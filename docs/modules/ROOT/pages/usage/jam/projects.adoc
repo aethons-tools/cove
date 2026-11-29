@@ -18,7 +18,8 @@ the UI), and those show names back.
 == Adding, listing, and removing
 
 A project is a directory in the config repo, `projects/<name>/` with its
-`project.yml` (members, rooms, escalation, chat service), its `context.md` and
+`project.yml` (members, rooms, escalation, chat service, and its
+xref:usage/jam/requisitioner.adoc[Requisitioner]), its `context.md` and
 its `roles/` (xref:usage/jam/config-git.adoc#layout[config-git]). It changes only by a
 commit: by hand, or on a branch in the admin console (Config › Projects,
 *New project*, and each project's pages: xref:usage/jam/ui-projects.adoc[];
@@ -58,7 +59,7 @@ nothing.
 `projects/apex/` is a delete of `acme` and a create of `apex`, a new project
 with a new id, under the preceding removal rules. The admin console's *Rename* on
 a branch commits the same move. *Update anything that names the project by
-name* too: a serve config's `runtime.requisitioner.project`, a
+name* too: a serve config's deprecated `runtime.requisitioner.project`, a
 ``dev-identity``'s deprecated `+{project, human}+` form, and scripts.
 
 == Admin API

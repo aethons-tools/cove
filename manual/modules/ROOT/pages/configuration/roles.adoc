@@ -217,7 +217,7 @@ API under `/app/admin/api/projects/<project>/agents` and `…/roles/<role>`
 * A role's file: `projects/<project>/roles/<name>.yml`.
 The allocation fields are `allocation.max-ephemeral`, `max-personal`, `max-personal-per-owner`,
 `idle-after`, `nag-every`, `reclaim-after`;
-an unset `max-ephemeral` falls back to the requisitioner's `max-concurrent`.
+an unset `max-ephemeral` falls back to the project's requisitioner's `max-concurrent`.
 The idle timeout is `turn-end`;
 the collaboration policy (`collaborate`) is not shown on the role page.
 * The cache profile is `+cache: {ttl, keep-warm, threshold}+`
