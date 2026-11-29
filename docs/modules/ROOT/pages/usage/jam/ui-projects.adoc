@@ -1,7 +1,7 @@
 = Admin console project pages
-:summary: The admin console's project pages under Config › Projects — the project list, a project's overview, its Members (and a member's page), Agents (roles and agents), Intercom and Escalation pages at /app/admin/config/projects/<name>[/…], what each shows and edits, and the role page at …/agents/<role>.
-:read_when: You are viewing or editing one project in the Jam admin console — its members, agents, roles, rooms and recent messages, escalation chains, chat service or agent context — or a role's page (scope, egress, allocation, cache, standing agents), or you open Config › Projects.
-:owns: a project's pages (/app/admin/config/projects/<name>[/members[/<user>]|agents|intercom|escalation]), creating a project and a role, the role page (/app/admin/config/projects/<project>/agents/<role>), and the project list (/app/admin/config/projects)
+:summary: The admin console's project pages under Config › Projects — the project list, a project's overview, its Members (and a member's page), Agents (roles and agents), Intercom, Escalation and Dispatch pages at /app/admin/config/projects/<name>[/…], what each shows and edits, and the role page at …/agents/<role>.
+:read_when: You are viewing or editing one project in the Jam admin console — its members, agents, roles, rooms and recent messages, escalation chains, dispatch (its Requisitioner), chat service or agent context — or a role's page (scope, egress, allocation, cache, standing agents), or you open Config › Projects.
+:owns: a project's pages (/app/admin/config/projects/<name>[/members[/<user>]|agents|intercom|escalation|dispatch]), creating a project and a role, the role page (/app/admin/config/projects/<project>/agents/<role>), and the project list (/app/admin/config/projects)
 :prereqs: ui-console.adoc for the Config tree and URLs; ui-attention.adoc for the badges; ui-editing.adoc for the write rules; projects.adoc for the project lifecycle; roster.adoc for roles and grants
 :tier: leaf
 :updated: 2026-11-17
@@ -9,7 +9,7 @@
 Everything scoped to one project lives under *Config › Projects* in the
 xref:usage/jam/ui-console.adoc#finding-a-page[Config tree]: the project's node opens its
 overview, and under it sit *Members* (each member), *Agents* (each role),
-*Intercom* and *Escalation*, each its own page and URL under
+*Intercom*, *Escalation* and *Dispatch*, each its own page and URL under
 `/app/admin/config/projects/<name>`. Roles sit under Agents because they are
 what its agents are granted. The project list
 (`/app/admin/config/projects`) shows every project (members, roles, rooms)
@@ -21,7 +21,7 @@ the project's xref:usage/jam/ui-attention.adoc[attention badges].
 
 Each page's edits are in place: a write answers with the page's content
 refreshed. Config edits (project, members, rooms, escalation, chat service,
-roles, context) are offered only on a branch of the config repo, where each
+requisitioner, roles, context) are offered only on a branch of the config repo, where each
 save is a commit (xref:usage/jam/config-branches.adoc[config-branches]); a standing
 reset or upgrade, and Request, stay live.
 
@@ -55,6 +55,19 @@ chain as one `targets@timeout` per line (the command-line tool's ``+--tier+``; t
 tier 0, the timeout a positive duration), add a category chain, or *Clear*
 one. A target that names nobody on this project's roster is flagged red—flagged,
 not blocked.
+* *Dispatch* (`+…/dispatch+`)—the project's xref:usage/jam/requisitioner.adoc[Requisitioner]:
+its tracker (connection, and Linear team or GitHub repo), role, caps (this project's ticket agents
+running of its cap, and the Jam-wide count of `runtime.dispatch.max-concurrent` when set),
+poll (the interval in use, the last poll's time and result,
+and the webhooks' state: `off`, `healthy` or `not heard from`),
+the state map and label prefixes,
+and the project's ticket agents now running (ticket, title, agent, since), each opening its agent page.
+Without a block it says Jam raises no agents for the project's tickets.
+On a branch, *Set up dispatch* or *Edit* writes the block
+(the same validation as the config plan, refused with the field named),
+and *Turn off* removes it, after a confirm.
+API: `+GET|PUT|DELETE /app/admin/api/projects/<p>/requisitioner+`;
+the GET answers `{config, status, tickets}`, `config` null without a block.
 
 [#role-pages]
 == Role pages

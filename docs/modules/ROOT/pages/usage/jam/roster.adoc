@@ -92,7 +92,7 @@ ephemeral studios.
 concurrent ephemeral sessions—Requisitioner-raised and manual
 (`studio raise`, the admin UI) alike. Jam's Allocator reads it
 live on each grant, so an applied change counts on the next grant. Unset = the Requisitioner's `max-concurrent`
-(xref:usage/jam/requisitioner.adoc#config-runtimerequisitioner[Config (`runtime.requisitioner`)]).
+(xref:usage/jam/requisitioner-config.adoc#config-project[the project's `requisitioner` block]).
 * `allocation.max-personal` caps the role's concurrent *personal sessions* across all
 owners (the pool); `max-personal-per-owner` caps one owner's share (unset =
 the pool cap only). An unset `max-personal` means the role
