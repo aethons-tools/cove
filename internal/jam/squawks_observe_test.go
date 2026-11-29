@@ -235,6 +235,100 @@ func TestObserveEvents(t *testing.T) {
 	}
 }
 
+// slim=true drops the raw lines and gives each result its own turn cost:
+// the growth of its claude session's running total since the result before
+// it, even when that one is in an earlier stream or page.
+func TestObserveEventsSlim(t *testing.T) {
+	f := newObsFixture(t)
+	const resumedOld, resumedNew = "33333333333333333333333333333333", "44444444444444444444444444444444"
+	add := func(stream string, seq uint64, at time.Duration, raw string) {
+		t.Helper()
+		ev := sessionevents.Event{ActorID: f.ticket.ActorID, StreamID: stream, Seq: seq, Kind: sessionevents.KindEvent, Turn: 1,
+			ObservedAt: f.t0.Add(at), ReceivedAt: f.t0.Add(at), Raw: []byte(raw), Index: sessionevents.DeriveIndex([]byte(raw))}
+		if err := f.events.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := func(cost string) string {
+		return `{"type":"result","session_id":"cs","total_cost_usd":` + cost +
+			`,"usage":{"input_tokens":4,"cache_creation_input_tokens":30,"cache_read_input_tokens":500,"output_tokens":60,"cache_creation":{"ephemeral_5m_input_tokens":10,"ephemeral_1h_input_tokens":20}}}`
+	}
+	add(resumedOld, 1, 90*time.Minute, result("1.0"))
+	add(resumedOld, 2, 91*time.Minute, result("1.75"))
+	add(resumedNew, 1, 100*time.Minute, `{"type":"system","session_id":"cs"}`)
+	add(resumedNew, 2, 101*time.Minute, result("2.0"))
+	add(resumedNew, 3, 102*time.Minute, result("2.5"))
+
+	base := "/squawks/observe/sessions/" + f.ticket.ActorID + "/events?stream=" + resumedNew
+	type turn struct {
+		CostUSD   float64 `json:"cost_usd"`
+		Input     int64   `json:"input_tokens"`
+		Output    int64   `json:"output_tokens"`
+		CacheRead int64   `json:"cache_read_tokens"`
+		Cache5m   int64   `json:"cache_creation_5m_tokens"`
+		Cache1h   int64   `json:"cache_creation_1h_tokens"`
+	}
+	type slimEv struct {
+		Seq     uint64          `json:"seq"`
+		Type    string          `json:"type"`
+		Raw     json.RawMessage `json:"raw"`
+		RawText *string         `json:"raw_text"`
+		Turn    *turn           `json:"turn"`
+	}
+	page := func(q string) []slimEv {
+		t.Helper()
+		var out observedEvents
+		if code := f.get(f.standing, base+q, &out); code != http.StatusOK {
+			t.Fatalf("events%s = %d", q, code)
+		}
+		evs := make([]slimEv, len(out.Events))
+		for i, raw := range out.Events {
+			if err := json.Unmarshal(raw, &evs[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return evs
+	}
+	// The first result's previous one is in the older stream; the second's
+	// is on the page before.
+	for q, want := range map[string]float64{"&slim=true&types=result&limit=1": 0.25, "&slim=true&types=result&after_seq=2": 0.5} {
+		evs := page(q)
+		if len(evs) != 1 || evs[0].Turn == nil || evs[0].Raw != nil || evs[0].RawText != nil {
+			t.Fatalf("events%s = %+v", q, evs)
+		}
+		if d := evs[0].Turn.CostUSD - want; d > 1e-9 || d < -1e-9 {
+			t.Errorf("events%s: turn cost = %v, want %v", q, evs[0].Turn.CostUSD, want)
+		}
+		if got := *evs[0].Turn; got.Input != 4 || got.Output != 60 || got.CacheRead != 500 || got.Cache5m != 10 || got.Cache1h != 20 {
+			t.Errorf("events%s: turn = %+v", q, got)
+		}
+	}
+	// Other events keep their turn number.
+	var out observedEvents
+	f.get(f.standing, base+"&slim=true&limit=1", &out)
+	var sys struct {
+		Type string          `json:"type"`
+		Turn uint32          `json:"turn"`
+		Raw  json.RawMessage `json:"raw"`
+	}
+	if len(out.Events) != 1 || json.Unmarshal(out.Events[0], &sys) != nil || sys.Type != "system" || sys.Turn != 1 || sys.Raw != nil {
+		t.Errorf("slim system event = %s", out.Events)
+	}
+	// Without slim, the full events, unchanged.
+	for _, q := range []string{"", "&slim=false"} {
+		f.get(f.standing, base+q, &out)
+		for _, raw := range out.Events {
+			var ev sessionevents.Event
+			if err := json.Unmarshal(raw, &ev); err != nil || len(ev.Raw) == 0 || ev.Turn != 1 {
+				t.Errorf("events%s: %s %v", q, raw, err)
+			}
+		}
+	}
+	if code := f.get(f.standing, base+"&slim=maybe", nil); code != http.StatusBadRequest {
+		t.Errorf("slim=maybe = %d, want 400", code)
+	}
+}
+
 func TestObserveEventsLimit(t *testing.T) {
 	f := newObsFixture(t)
 	for i := uint64(3); i <= 2100; i++ {
