@@ -40,7 +40,8 @@ func (h *SquawksHandler) SetObserve(events sessionevents.Store) {
 	}
 }
 
-// ObservedTotals are a session's lifetime totals (sessionevents.Totals).
+// ObservedTotals are a session's totals (sessionevents.Totals): over its
+// lifetime, or over the listing's window.
 type ObservedTotals struct {
 	Turns        uint32  `json:"turns"`
 	Episodes     uint32  `json:"episodes"`
@@ -65,6 +66,8 @@ type ObservedSession struct {
 	LastAt   time.Time      `json:"last_at"`
 	Live     bool           `json:"live"`
 	Totals   ObservedTotals `json:"totals"`
+	// WindowTotals are over the events observed in the listing's window.
+	WindowTotals ObservedTotals `json:"window_totals"`
 }
 
 type observedSessions struct {
@@ -198,7 +201,7 @@ func (h *SquawksHandler) observeSessions(w http.ResponseWriter, r *http.Request)
 	}
 	out := observedSessions{Sessions: []ObservedSession{}}
 	for _, id := range ids {
-		s, err := h.observedSession(id)
+		s, err := h.observedSession(id, since, until)
 		if err != nil {
 			h.observeFailed(w, "sessions", id, err)
 			return
@@ -211,8 +214,9 @@ func (h *SquawksHandler) observeSessions(w http.ResponseWriter, r *http.Request)
 }
 
 // observedSession is id's listing entry: its streams' span, its newest
-// event's stamp, its intercom label, whether Jam runs it, and its totals.
-func (h *SquawksHandler) observedSession(id string) (ObservedSession, error) {
+// event's stamp, its intercom label, whether Jam runs it, and its totals over
+// its life and over [since, until].
+func (h *SquawksHandler) observedSession(id string, since, until time.Time) (ObservedSession, error) {
 	s := ObservedSession{ID: id}
 	streams, err := h.events.Streams(id)
 	if err != nil {
@@ -246,9 +250,17 @@ func (h *SquawksHandler) observedSession(id string) (ObservedSession, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Totals = ObservedTotals{Turns: t.Turns, Episodes: t.Episodes, ToolCalls: t.ToolCalls, Errors: t.Errors,
-		InputTokens: t.InputTokens, OutputTokens: t.OutputTokens, CostUSD: t.CostUSD}
+	wt, err := h.totals.Window(id, since, until)
+	if err != nil {
+		return s, err
+	}
+	s.Totals, s.WindowTotals = observedTotals(t), observedTotals(wt)
 	return s, nil
+}
+
+func observedTotals(t sessionevents.Totals) ObservedTotals {
+	return ObservedTotals{Turns: t.Turns, Episodes: t.Episodes, ToolCalls: t.ToolCalls, Errors: t.Errors,
+		InputTokens: t.InputTokens, OutputTokens: t.OutputTokens, CostUSD: t.CostUSD}
 }
 
 func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, id string, streams []sessionevents.StreamInfo) {
@@ -275,6 +287,36 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 	if v := q.Get("types"); v != "" {
 		types = strings.Split(v, ",")
 	}
+	slim := false
+	if v := q.Get("slim"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			http.Error(w, "slim: not true or false", http.StatusBadRequest)
+			return
+		}
+		slim = b
+	}
+	// since and until keep the events observed in that range; zero is
+	// unbounded.
+	since, ok := observeTime(r, "since", time.Time{})
+	if !ok {
+		http.Error(w, "since: not an RFC 3339 time", http.StatusBadRequest)
+		return
+	}
+	until, ok := observeTime(r, "until", time.Time{})
+	if !ok {
+		http.Error(w, "until: not an RFC 3339 time", http.StatusBadRequest)
+		return
+	}
+	if !since.IsZero() && !until.IsZero() && since.After(until) {
+		http.Error(w, "since is after until", http.StatusBadRequest)
+		return
+	}
+	keep := func(ev sessionevents.Event) bool {
+		return (types == nil || slices.Contains(types, ev.Index.Type)) &&
+			(since.IsZero() || !ev.ObservedAt.Before(since)) &&
+			(until.IsZero() || !ev.ObservedAt.After(until))
+	}
 	stream := q.Get("stream")
 	if stream != "" && !sessionevents.ValidStreamID(stream) {
 		http.Error(w, "stream: not a stream id", http.StatusBadRequest)
@@ -291,7 +333,8 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	out := observedEvents{StreamID: info.StreamID, Events: []json.RawMessage{}, NextAfterSeq: after}
-	for scanned := 0; len(out.Events) < limit && out.NextAfterSeq < info.LastSeq && scanned < observeScanMax; {
+	var page []sessionevents.Event
+	for scanned := 0; len(page) < limit && out.NextAfterSeq < info.LastSeq && scanned < observeScanMax; {
 		evs, err := h.events.List(sessionevents.Filter{ActorID: id, StreamID: info.StreamID, AfterSeq: out.NextAfterSeq, Limit: min(limit, observeScanMax-scanned)})
 		if err != nil {
 			h.observeFailed(w, "events", id, err)
@@ -303,22 +346,55 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 		scanned += len(evs)
 		for _, ev := range evs {
 			out.NextAfterSeq = ev.Seq
-			if types != nil && !slices.Contains(types, ev.Index.Type) {
+			if !keep(ev) {
 				continue
 			}
-			b, err := json.Marshal(ev)
-			if err != nil {
-				h.observeFailed(w, "events", id, err)
-				return
-			}
-			out.Events = append(out.Events, b)
-			if len(out.Events) == limit {
+			page = append(page, ev)
+			if len(page) == limit {
 				break
 			}
 		}
 	}
+	events, err := h.observedEvents(id, page, slim)
+	if err != nil {
+		h.observeFailed(w, "events", id, err)
+		return
+	}
+	out.Events = events
 	out.More = out.NextAfterSeq < info.LastSeq
 	writeJSON(w, http.StatusOK, out)
+}
+
+// observedEvents is page's wire form; slim leaves out each event's raw line
+// and gives each result its turn: its own cost, taken against every one of
+// id's streams, and its usage.
+func (h *SquawksHandler) observedEvents(id string, page []sessionevents.Event, slim bool) ([]json.RawMessage, error) {
+	var costs []float64
+	if slim {
+		var err error
+		if costs, err = h.totals.TurnCosts(id, page); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]json.RawMessage, 0, len(page))
+	for i, ev := range page {
+		var v any = ev
+		if slim {
+			s := sessionevents.Slim{Event: ev}
+			if ev.Kind == sessionevents.KindEvent && ev.Index.Type == "result" {
+				t := sessionevents.TurnUsage(ev)
+				t.CostUSD = costs[i]
+				s.Turn = &t
+			}
+			v = s
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, nil
 }
 
 // observeActivity pages id's activity — every message it sent or was

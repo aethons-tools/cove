@@ -2,6 +2,7 @@ package sessionevents
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,5 +54,46 @@ func TestEventJSONRoundTripInvalidRaw(t *testing.T) {
 	json.Unmarshal(b, &out)
 	if string(out.Raw) != `{"type":"assist` || out.TruncatedBytes != 99 {
 		t.Fatalf("round trip: %+v", out)
+	}
+}
+
+// A slim result event leaves out the raw line, carries its turn, and stays
+// under 1 KiB however long the result's text.
+func TestSlimResultUnder1KiB(t *testing.T) {
+	raw := `{"type":"result","subtype":"success","is_error":false,"duration_ms":183422,"duration_api_ms":176310,"num_turns":41,` +
+		`"result":"` + strings.Repeat("Opened the pull request and set an alarm on its gate. ", 200) + `",` +
+		`"session_id":"7f3c2a9e-51b4-4d8e-9a61-0c5e2f7b8d13","total_cost_usd":12.3456789,` +
+		`"usage":{"input_tokens":1234,"cache_creation_input_tokens":456789,"cache_read_input_tokens":12345678,"output_tokens":98765,` +
+		`"cache_creation":{"ephemeral_5m_input_tokens":123456,"ephemeral_1h_input_tokens":333333}},` +
+		`"modelUsage":{"claude-opus-5-5[1m]":{"inputTokens":1234,"outputTokens":98765,"contextWindow":1000000,"costUSD":12.3456789}}}`
+	at := time.Date(2026, 11, 29, 18, 12, 20, 123456789, time.UTC)
+	ev := Event{ActorID: "ses_01JDQ8Z3X4V5W6Y7Z8A9B0C1D2", StreamID: strings.Repeat("ab", 16), Seq: 123456, Kind: KindEvent, Turn: 17,
+		ObservedAt: at, ReceivedAt: at.Add(time.Millisecond), Raw: []byte(raw),
+		Stamp: Stamp{Project: "aethons-tools-cove", Role: "jam-go-implementer", Unit: "COV-12345", Owner: "someone.with.a.long.name@example.com",
+			SessionKind: "ephemeral", RaisedAt: at.Add(-3 * time.Hour), ProjectID: "0b5e6c1a-2f3d-4e5f-8a9b-1c2d3e4f5a6b", OwnerID: "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d"},
+		Index: DeriveIndex([]byte(raw))}
+	turn := TurnUsage(ev)
+	turn.CostUSD = 1.23456789
+	b, err := json.Marshal(Slim{Event: ev, Turn: &turn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) >= 1024 {
+		t.Errorf("slim result is %d bytes, want under 1 KiB: %s", len(b), b)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m["raw"]; ok || m["raw_text"] != nil || m["seq"] != float64(123456) || m["claude_session_id"] != "7f3c2a9e-51b4-4d8e-9a61-0c5e2f7b8d13" {
+		t.Errorf("slim = %s", b)
+	}
+	tm, _ := m["turn"].(map[string]any)
+	if tm["cost_usd"] != 1.23456789 || tm["cache_creation_1h_tokens"] != float64(333333) || tm["input_tokens"] != float64(1234) {
+		t.Errorf("turn = %v", m["turn"])
+	}
+	// Without a turn object, the turn number stays.
+	if b, _ := json.Marshal(Slim{Event: ev}); !strings.Contains(string(b), `"turn":17,`) || strings.Contains(string(b), `"raw`) {
+		t.Errorf("slim without a turn = %s", b)
 	}
 }

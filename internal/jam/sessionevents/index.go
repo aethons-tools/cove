@@ -30,6 +30,11 @@ type rawUsage struct {
 	CacheCreation int64 `json:"cache_creation_input_tokens"`
 	CacheRead     int64 `json:"cache_read_input_tokens"`
 	OutputTokens  int64 `json:"output_tokens"`
+	// CacheSplit splits CacheCreation by cache lifetime.
+	CacheSplit *struct {
+		Ephemeral5m int64 `json:"ephemeral_5m_input_tokens"`
+		Ephemeral1h int64 `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
 }
 
 // DeriveIndex extracts the thin, queryable index from one stream-json line.
@@ -62,6 +67,33 @@ func DeriveIndex(raw []byte) Index {
 		}
 	}
 	return ix
+}
+
+// Turn is a result's turn: its own cost (Totals.TurnCost) and the tokens
+// its usage reports, the input split into uncached, cache reads, and cache
+// writes by lifetime.
+type Turn struct {
+	CostUSD               float64 `json:"cost_usd"`
+	InputTokens           int64   `json:"input_tokens"`
+	OutputTokens          int64   `json:"output_tokens"`
+	CacheReadTokens       int64   `json:"cache_read_tokens"`
+	CacheCreation5mTokens int64   `json:"cache_creation_5m_tokens"`
+	CacheCreation1hTokens int64   `json:"cache_creation_1h_tokens"`
+}
+
+// TurnUsage is the tokens of the result ev's usage, CostUSD left 0. Without
+// usage.cache_creation every cache write is taken as 5-minute, the default.
+func TurnUsage(ev Event) Turn {
+	var env rawEnvelope
+	if json.Unmarshal(ev.Raw, &env) != nil || env.Usage == nil {
+		return Turn{}
+	}
+	u := env.Usage
+	t := Turn{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, CacheReadTokens: u.CacheRead, CacheCreation5mTokens: u.CacheCreation}
+	if c := u.CacheSplit; c != nil {
+		t.CacheCreation5mTokens, t.CacheCreation1hTokens = c.Ephemeral5m, c.Ephemeral1h
+	}
+	return t
 }
 
 // contextLine is what a raw line says about the agent's context window: the
