@@ -208,9 +208,7 @@ type Target struct {
 // rooms, other live sessions, and units of work (their logs, and the workers
 // of those that have one) of each grant's project its addressing allows
 // (dedup by kind:name, grant then name order). An expired actor has none.
-// tracker is the tracker connection serve resolved (Intercom.Tracker); a
-// ticket session is listed like any other, so it is unused for now.
-func ListTargets(store Store, tracker func() (ident.ID, bool), a Actor, now time.Time) []Target {
+func ListTargets(store Store, a Actor, now time.Time) []Target {
 	if !a.Expiry.IsZero() && now.After(a.Expiry) {
 		return nil
 	}
@@ -267,16 +265,6 @@ func ListTargets(store Store, tracker func() (ident.ID, bool), a Actor, now time
 		}
 	}
 	return out
-}
-
-// trackerOrDefault is tracker's connection, or with no tracker func the
-// store's TrackerConnection.
-func trackerOrDefault(store Store, tracker func() (ident.ID, bool)) (ident.ID, bool) {
-	if tracker != nil {
-		return tracker()
-	}
-	c, ok := TrackerConnection(store)
-	return c.ID, ok
 }
 
 // liveSessionsOf lists the live sessions of the project named project, by id.

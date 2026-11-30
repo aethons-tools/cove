@@ -71,7 +71,7 @@ func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
 	if b.Ref == "" {
 		return RoomView{}, false, fmt.Errorf("room %q: ref required", b.Name)
 	}
-	conn, err := roomConnection(store, b.Connection)
+	conn, err := roomConnection(store, p.ID, b.Connection)
 	if err != nil {
 		return RoomView{}, false, err
 	}
@@ -115,11 +115,11 @@ func bindingRef(kind, ref string) (string, error) {
 
 // roomConnection resolves a room's connection: a kind (in any case; its
 // connection of that kind, created when there is none, as roster channels
-// always were), "" (the tracker connection; with none, the linear kind), or a
-// connection name or id.
-func roomConnection(store Store, ref string) (Connection, error) {
+// always were), "" (project's tracker connection; with none, the linear
+// kind), or a connection name or id.
+func roomConnection(store Store, project ident.ID, ref string) (Connection, error) {
 	if strings.TrimSpace(ref) == "" {
-		if c, ok := TrackerConnection(store); ok {
+		if c, ok := ProjectTracker(store, project); ok {
 			return c, nil
 		}
 	}

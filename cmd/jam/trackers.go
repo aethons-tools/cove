@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +50,9 @@ type trackerLookup struct {
 	roles    roleReader       // a role's max-ephemeral, for a status's cap
 	backstop time.Duration    // runtime.dispatch.backstop-interval
 	now      func() time.Time // the clock (a test's fake)
+	// jamWide is the Jam-wide cap and its count (the Allocator's JamWide);
+	// nil = none.
+	jamWide func(context.Context) (running, limit int, ok bool, err error)
 
 	mu        sync.RWMutex
 	byProject map[string]projectTracker
@@ -151,6 +156,13 @@ func (l *trackerLookup) set(pt projectTracker) {
 	l.mu.Unlock()
 }
 
+// projects lists the projects with a tracker, by id, sorted.
+func (l *trackerLookup) projects() []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return slices.Sorted(maps.Keys(l.byProject))
+}
+
 // forProject is project's (by id) tracker.
 func (l *trackerLookup) forProject(project string) (projectTracker, bool) {
 	l.mu.RLock()
@@ -176,8 +188,9 @@ func (l *trackerLookup) onConnection(conn ident.ID) []projectTracker {
 
 // status is project's Requisitioner as the admin API returns it. The poll
 // results, the running count and the tickets are not tracked yet and stay
-// zero.
-func (l *trackerLookup) status(project string) (jam.RequisitionerStatus, bool) {
+// zero. The Jam-wide cap and count are left out when there is no cap, or
+// when they can't be read.
+func (l *trackerLookup) status(ctx context.Context, project string) (jam.RequisitionerStatus, bool) {
 	pt, ok := l.forProject(project)
 	if !ok {
 		return jam.RequisitionerStatus{}, false
@@ -194,6 +207,11 @@ func (l *trackerLookup) status(project string) (jam.RequisitionerStatus, bool) {
 	if l.roles != nil {
 		if r, ok := l.roles.GetRole(project, pt.config.Role); ok && r.Allocation.MaxEphemeral > 0 {
 			st.Status.Cap = r.Allocation.MaxEphemeral
+		}
+	}
+	if l.jamWide != nil {
+		if running, limit, ok, err := l.jamWide(ctx); err == nil && ok {
+			st.Status.JamWide = &jam.RequisitionerJamWide{Running: running, Cap: limit}
 		}
 	}
 	return st, true

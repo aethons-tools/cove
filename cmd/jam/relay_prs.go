@@ -23,9 +23,9 @@ type pullReader interface {
 	PullReviews(ctx context.Context, repo string, n int) ([]githubissues.Review, error)
 }
 
-// prWatcher is the GitHub relay's pull request side
+// prWatcher is a project's GitHub relay's pull request side
 // (docs/modules/ROOT/pages/usage/jam/work-units.adoc#pr-watcher): each poll it
-// reads every open pull request the units of work record, and posts one
+// reads every open pull request the project's units of work record, and posts one
 // entry to the unit's work log for each new review and for a merge or a
 // close, as the GitHub account that did it. The entry's id names the event,
 // so the log refuses it a second time. Every submitted review is offered
@@ -34,12 +34,13 @@ type pullReader interface {
 // spares the log the repeats within a serve; after a restart the log's
 // refusal is what keeps each once. The store keeps the PR's title and state.
 type prWatcher struct {
-	store jam.Store
-	dir   *directory // who a GitHub account is in a log (directory.author)
-	ic    *jam.Intercom
-	gh    pullReader
-	poll  time.Duration // 0: a minute
-	log   *slog.Logger  // nil: no logging
+	project string // the project's id; "" = every project's units
+	store   jam.Store
+	dir     *directory // who a GitHub account is in a log (directory.author)
+	ic      *jam.Intercom
+	gh      pullReader
+	poll    time.Duration // 0: a minute
+	log     *slog.Logger  // nil: no logging
 
 	mu        sync.Mutex
 	notBefore time.Time                  // a rate limit's end
@@ -67,7 +68,7 @@ func (w *prWatcher) Run(ctx context.Context) {
 	}
 }
 
-// Tick reads every open pull request of every live work log once. A PR it
+// Tick reads every open pull request of the project's live work logs once. A PR it
 // can't read (another host, a repo the token can't see) is skipped, warned
 // once; a rate limit ends the tick and holds the next ones until it passes.
 func (w *prWatcher) Tick(ctx context.Context) error {
@@ -79,7 +80,7 @@ func (w *prWatcher) Tick(ctx context.Context) error {
 	var errs []error
 	for _, u := range w.store.ListWorkUnits() {
 		ch, ok := w.store.GetChannel(u.Log)
-		if !ok || ch.Status != jam.StatusLive {
+		if !ok || ch.Status != jam.StatusLive || w.project != "" && !inProject(w.store, w.project, ch) {
 			continue
 		}
 		for _, p := range u.PRs {
@@ -223,12 +224,12 @@ func (w *prWatcher) post(ch jam.Channel, id string, by githubissues.User, body s
 	return err
 }
 
-// prReader is the PR watcher's GitHub client: runtime.requisitioner's
-// pull-requests connection's (open) when set, else a github tracker's own;
-// ok=false: none (a Linear tracker without pull-requests).
-func prReader(dc *requisitionerConfig, trk tracker.Tracker, open func(conn string) (pullReader, error)) (pullReader, bool, error) {
-	if dc.PullRequests != "" {
-		r, err := open(dc.PullRequests)
+// prReader is a project's PR watcher's GitHub client: its requisitioner
+// block's pull-requests connection's (open) when set, else a github
+// tracker's own; ok=false: none (a Linear tracker without pull-requests).
+func prReader(pullRequests string, trk tracker.Tracker, open func(conn string) (pullReader, error)) (pullReader, bool, error) {
+	if pullRequests != "" {
+		r, err := open(pullRequests)
 		return r, err == nil, err
 	}
 	r, ok := trk.(pullReader)

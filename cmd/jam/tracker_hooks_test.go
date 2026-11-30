@@ -175,11 +175,11 @@ func TestWebhookHealthSwitchesTheInterval(t *testing.T) {
 		if got := l.interval("pid_off"); got != time.Minute {
 			t.Errorf("%s: pid_off interval %v, want 1m", when, got)
 		}
-		st, _ := l.status("pid_a")
+		st, _ := l.status(context.Background(), "pid_a")
 		if st.Status.Webhooks != state || st.Status.PollInterval != a {
 			t.Errorf("%s: status %+v, want webhooks %q at %v", when, st.Status, state, a)
 		}
-		if st, _ := l.status("pid_off"); st.Status.Webhooks != jam.WebhooksOff {
+		if st, _ := l.status(context.Background(), "pid_off"); st.Status.Webhooks != jam.WebhooksOff {
 			t.Errorf("%s: pid_off webhooks %q, want off", when, st.Status.Webhooks)
 		}
 	}
