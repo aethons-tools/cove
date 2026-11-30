@@ -153,9 +153,12 @@ type serveConfig struct {
 		ReconcileInterval string `yaml:"reconcile-interval"`
 		// Launcher only detects the removed runtime.launcher block, which
 		// parseServeConfig refuses (errRuntimeLauncherRemoved).
-		Launcher       yaml.Node            `yaml:"launcher"`
-		StudioManagers bool                 `yaml:"studio-managers"` // accept remote Studio Manager connections
-		Requisitioner  *requisitionerConfig `yaml:"requisitioner"`
+		Launcher       yaml.Node       `yaml:"launcher"`
+		StudioManagers bool            `yaml:"studio-managers"` // accept remote Studio Manager connections
+		Dispatch       *dispatchConfig `yaml:"dispatch"`
+		// Requisitioner is the deprecated runtime.requisitioner block: read
+		// as the requisitioner block of its project (legacyRequisitioner).
+		Requisitioner *requisitionerConfig `yaml:"requisitioner"`
 		// DeprecatedDispatcher is runtime.requisitioner's pre-rename name,
 		// accepted for one release with a warning (both set is an error);
 		// parseServeConfig folds it into Requisitioner and clears it.
@@ -822,6 +825,54 @@ type requisitionerConfig struct {
 	WaitMax                string `yaml:"wait-max"`
 	WarmTimeout            string `yaml:"warm-timeout"`
 	EscalationPollInterval string `yaml:"escalation-poll-interval"`
+}
+
+// dispatchConfig is runtime.dispatch: what is Jam-wide about the
+// per-project Requisitioners (requisitioner-config.adoc#config-runtimedispatch).
+type dispatchConfig struct {
+	// MaxConcurrent caps ticket sessions across every project; nil = no cap.
+	MaxConcurrent *int `yaml:"max-concurrent"`
+	// BackstopInterval is the poll interval while a tracker's webhooks are
+	// healthy; "" = defaultBackstopInterval.
+	BackstopInterval string `yaml:"backstop-interval"`
+}
+
+// defaultBackstopInterval is runtime.dispatch.backstop-interval's default.
+const defaultBackstopInterval = 10 * time.Minute
+
+// dispatch resolves runtime.dispatch: the Jam-wide cap (0 = none) and the
+// backstop interval. validateDispatch has checked the values.
+func (c serveConfig) dispatch() (maxConcurrent int, backstop time.Duration) {
+	backstop = defaultBackstopInterval
+	d := c.Runtime.Dispatch
+	if d == nil {
+		return 0, backstop
+	}
+	if d.MaxConcurrent != nil {
+		maxConcurrent = *d.MaxConcurrent
+	}
+	if v, err := time.ParseDuration(d.BackstopInterval); err == nil && v > 0 {
+		backstop = v
+	}
+	return maxConcurrent, backstop
+}
+
+// validateDispatch checks runtime.dispatch when present: a set
+// max-concurrent is > 0, and backstop-interval is a positive duration.
+func (c serveConfig) validateDispatch() error {
+	d := c.Runtime.Dispatch
+	if d == nil {
+		return nil
+	}
+	if d.MaxConcurrent != nil && *d.MaxConcurrent <= 0 {
+		return errors.New("runtime.dispatch.max-concurrent must be > 0 (omit it for no Jam-wide cap)")
+	}
+	if d.BackstopInterval != "" {
+		if v, err := time.ParseDuration(d.BackstopInterval); err != nil || v <= 0 {
+			return fmt.Errorf("runtime.dispatch.backstop-interval %q is not a positive duration (e.g. 10m)", d.BackstopInterval)
+		}
+	}
+	return nil
 }
 
 // trackerKind is the kind of the Requisitioner's tracker (and of its

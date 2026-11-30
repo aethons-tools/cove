@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup: a project's Dispatch page (COV-425)</title>
+<style>
+  :root { --muted:#868e96; --line:#dee2e6; --chip:#f1f3f5; --ok:#2f9e44; --warn:#e67700; --acc:#1971c2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; color:#212529; background:#fff; }
+  .bar { padding:6px 12px; background:#f8f9fa; border-bottom:1px solid var(--line); font-size:13px; display:flex; gap:14px; align-items:center; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .seg button { border:0; background:#fff; padding:3px 10px; font-size:12px; cursor:pointer; color:var(--muted); }
+  .seg button.on { background:#e7f5ff; color:var(--acc); }
+  main { padding:12px 16px 24px; max-width:900px; }
+  h1 { font-size:34px; margin:4px 0 0; }
+  .sub { color:var(--muted); font-size:17px; margin:2px 0 18px; }
+  .card { border:1px solid var(--line); border-radius:10px; margin-bottom:16px; }
+  .card h2 { font-size:20px; margin:0; padding:14px 22px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px; }
+  .card h2 .r { margin-left:auto; font-size:13px; font-weight:400; color:var(--muted); }
+  .card .in { padding:14px 22px; }
+  dl { display:grid; grid-template-columns:150px 1fr; gap:9px 16px; margin:0; font-size:15px; }
+  dt { color:var(--muted); font-weight:600; }
+  dd { margin:0; }
+  code, .mono { font-family: ui-monospace, monospace; font-size:13px; }
+  .chip { display:inline-block; background:var(--chip); border-radius:12px; padding:2px 10px; font-size:12px; font-weight:700; letter-spacing:.03em; margin-right:4px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .ok { color:var(--ok); } .ok .dot, .dot.ok { background:var(--ok); }
+  .warn { color:var(--warn); } .dot.warn { background:var(--warn); }
+  .meter { display:inline-block; width:120px; height:8px; background:var(--chip); border-radius:4px; vertical-align:middle; margin-left:8px; overflow:hidden; }
+  .meter i { display:block; height:100%; background:var(--acc); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; color:var(--muted); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--line); }
+  td { padding:7px 8px; border-bottom:1px solid #f1f3f5; }
+  a { color:var(--acc); text-decoration:none; }
+  .states td:first-child { color:var(--muted); width:150px; }
+  details { margin:10px 0; font-size:17px; }
+  summary { cursor:pointer; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 14px; font:inherit; font-size:14px; cursor:pointer; }
+  .btn.pri { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .btn.dan { color:#c92a2a; }
+  form { display:grid; grid-template-columns:150px 1fr; gap:10px 16px; font-size:15px; align-items:center; }
+  form label { color:var(--muted); font-weight:600; }
+  form input, form select { font:inherit; font-size:14px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; width:100%; max-width:360px; }
+  form .hint { grid-column:2; color:var(--muted); font-size:13px; margin-top:-6px; }
+  form .err { grid-column:2; color:#c92a2a; font-size:13px; margin-top:-6px; }
+  .actions { grid-column:2; display:flex; gap:8px; margin-top:4px; }
+  .empty { color:var(--muted); font-size:16px; }
+  .hidden { display:none !important; }
+  .shot .bar { display:none; }
+  .branch { background:#fff9db; border:1px solid #ffe066; border-radius:6px; padding:4px 10px; font-size:13px; display:inline-block; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <span>Mockup</span>
+  <span class="seg" id="mode">
+    <button data-m="view" class="on">Followed branch</button>
+    <button data-m="branch">On a branch</button>
+    <button data-m="edit">Editing</button>
+    <button data-m="none">No dispatch</button>
+  </span>
+</div>
+<main>
+  <div class="branch only-branch only-edit only-none-b hidden">On branch <b>donuts-dispatch</b></div>
+  <h1>Dispatch</h1>
+  <div class="sub">how Jam raises agents for donuts' ready tickets</div>
+
+  <div id="none" class="hidden">
+    <div class="card"><div class="in empty">Jam raises no agents for donuts' tickets.</div></div>
+    <details class="only-none-b"><summary>Set up dispatch</summary></details>
+  </div>
+
+  <div id="have">
+    <div class="card">
+      <h2>Tracker <span class="r">from projects/donuts/project.yml</span></h2>
+      <div class="in"><dl>
+        <dt>Tracker</dt><dd>Linear team <b>DON</b> <span class="mono" style="color:var(--muted)">via linear-don</span></dd>
+        <dt>Role</dt><dd><a href="#">jam-go</a></dd>
+        <dt>Running</dt><dd>2 of 3 <span class="meter"><i style="width:66%"></i></span> <span style="color:var(--muted);font-size:13px;margin-left:8px">Jam-wide 5 of 8</span></dd>
+        <dt>Poll</dt><dd>every 10m, last <b>1 min ago</b> <span class="ok">· 1 ticket ready</span></dd>
+        <dt>Webhooks</dt><dd class="ok"><span class="dot"></span>healthy <span style="color:var(--muted)">· last 3 min ago</span></dd>
+        <dt>Pull requests</dt><dd><span class="mono">gh-donuts</span></dd>
+        <dt>Labels</dt><dd><span class="chip">DISPATCH:</span> gates · <span class="chip">CLASS:</span> class</dd>
+      </dl></div>
+    </div>
+
+    <div class="card">
+      <h2>States</h2>
+      <div class="in"><table class="states">
+        <tr><td>ready</td><td>Todo</td></tr>
+        <tr><td>in progress</td><td>In Progress</td></tr>
+        <tr><td>in review</td><td>In Review</td></tr>
+        <tr><td>needs input</td><td>Needs Input</td></tr>
+        <tr><td>blocked</td><td>Blocked</td></tr>
+        <tr><td>done</td><td>Done</td></tr>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>Ticket agents now</h2>
+      <div class="in"><table>
+        <tr><th>Ticket</th><th>Title</th><th>Agent</th><th>Since</th></tr>
+        <tr><td><a href="#">DON-14</a></td><td>Glaze picker keeps the last choice</td><td><a href="#">jam-go · ses_01m8…</a></td><td>40 min</td></tr>
+        <tr><td><a href="#">DON-17</a></td><td>Box sizes on the order page</td><td><a href="#">jam-go · ses_01m8…</a></td><td>6 min</td></tr>
+      </table></div>
+    </div>
+
+    <div class="only-branch hidden" style="display:flex;gap:8px">
+      <button class="btn" onclick="setMode('edit')">Edit</button>
+      <button class="btn dan" onclick="confirm('Turn off dispatch for donuts? Running ticket agents carry on.')">Turn off</button>
+    </div>
+  </div>
+
+  <div id="edit" class="hidden">
+    <div class="card">
+      <h2>Edit dispatch</h2>
+      <div class="in"><form onsubmit="return false">
+        <label>Connection</label><select><option>linear-don (linear)</option><option>linear-main (linear)</option><option>gh-donuts (github)</option></select>
+        <label>Team</label><input value="DON">
+        <div class="hint">a GitHub connection asks for a repo, owner/name</div>
+        <label>Role</label><select><option>jam-go</option><option>worker</option></select>
+        <label>Max concurrent</label><input value="3" style="max-width:90px">
+        <div class="hint">the role's Max ephemeral wins when it is set</div>
+        <label>Poll interval</label><input value="30s" style="max-width:90px">
+        <label>Pull requests</label><select><option>gh-donuts (github)</option><option>— none —</option></select>
+        <label>Dispatch label</label><input value="dispatch:" style="max-width:160px">
+        <label>Class label</label><input value="class:" style="max-width:160px">
+        <label>Ready state</label><input value="Todo" style="max-width:200px">
+        <label>In progress</label><input value="In Progress" style="max-width:200px">
+        <label>In review</label><input value="In Review" style="max-width:200px">
+        <label>Needs input</label><input value="Needs Input" style="max-width:200px">
+        <label>Blocked</label><input value="Blocked" style="max-width:200px">
+        <label>Done</label><input value="Done" style="max-width:200px">
+        <div class="actions"><button class="btn pri">Save</button><button class="btn" onclick="setMode('branch')">Cancel</button></div>
+      </form></div>
+    </div>
+  </div>
+</main>
+<script>
+function setMode(m){
+  document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  const show=(sel,on)=>document.querySelectorAll(sel).forEach(e=>e.classList.toggle('hidden',!on));
+  show('#have', m==='view'||m==='branch');
+  show('#none', m==='none');
+  show('#edit', m==='edit');
+  show('.only-branch', m==='branch');
+  document.querySelector('.branch').classList.toggle('hidden', !(m==='branch'||m==='edit'||m==='none'));
+  show('.only-none-b', m==='none');
+  if(m==='none') document.querySelector('.branch').classList.remove('hidden');
+}
+document.querySelectorAll('#mode button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+const q=new URLSearchParams(location.search).get('mode'); if(q){ document.body.classList.add('shot'); setMode(q); }
+</script>
+</body>
+</html>

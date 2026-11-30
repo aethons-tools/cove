@@ -160,6 +160,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.planJamContext()
 	p.planJamNotes()
 	p.planDeletes()
+	p.checkRequisitioners()
 	p.planUnmanaged()
 	slices.Sort(p.plan.Refusals)
 	p.plan.Refusals = slices.Compact(p.plan.Refusals)
@@ -325,7 +326,10 @@ func (p *planner) planConnections() {
 			if err != nil {
 				return err
 			}
-			c.OperatorNotes = f.OperatorNotes
+			if f.WebhookCred != "" && !p.credExists(f.WebhookCred) {
+				return fmt.Errorf("webhook-cred %q is not a demanded credential", f.WebhookCred)
+			}
+			c.WebhookCred, c.OperatorNotes = f.WebhookCred, f.OperatorNotes
 			p.m.applyPutConnection(c)
 			p.w.Connections = append(p.w.Connections, c)
 			return nil
@@ -626,12 +630,65 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 	}
 	proj = setProjectContext(proj, f.Context, f.Resources)
 	proj.OperatorNotes = f.OperatorNotes
+	if proj.Requisitioner, err = p.resolveRequisitioner(f.Requisitioner); err != nil {
+		return err
+	}
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
 	if err := p.writeMembers(proj.ID, f.Members); err != nil {
 		return err
 	}
 	return p.writeRooms(proj.ID, f.Rooms)
+}
+
+// reqRefs is the planned state a requisitioner block resolves and checks against.
+func (p *planner) reqRefs() requisitionerRefs {
+	return requisitionerRefs{
+		hasRole: func(proj Project, role string) bool {
+			_, ok := p.m.roles[proj.ID][role]
+			return ok
+		},
+		conn: func(id ident.ID) (Connection, bool) {
+			c, ok := p.m.connections[id]
+			return c, ok
+		},
+		connNamed:  p.m.liveConnectionNamed,
+		credExists: p.credExists,
+	}
+}
+
+// resolveRequisitioner turns a file's requisitioner block into the stored
+// one, its connections by id (nil: none). checkRequisitioners checks it.
+func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitioner, error) {
+	return p.reqRefs().resolve(f)
+}
+
+// checkRequisitioners checks every live project's requisitioner block
+// against the planned state — changed or not, so a role, connection or
+// credential the block needs can't go from under it: its role is a role of
+// the project; its connections are live, of the right kind, with demanded
+// credentials; no two projects name the same tracker; and the serve
+// config's deprecated runtime.requisitioner doesn't set the same project's.
+func (p *planner) checkRequisitioners() {
+	refs := p.reqRefs()
+	claimed := map[string]string{} // TrackerRef → project
+	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
+		proj := p.m.projects[n]
+		r := proj.Requisitioner
+		if r == nil || proj.Status == StatusRemoved {
+			continue
+		}
+		path := ConfigKey{ConfigKindProject, n}.Path()
+		if err := refs.check(proj, *r); err != nil {
+			p.refuse("%s: %s", path, err)
+		}
+		ref := r.TrackerRef()
+		if other, ok := claimed[ref]; ok {
+			p.refuse("%s: %s", path, trackerClaimed(*r, other))
+			continue
+		}
+		claimed[ref] = n
+	}
 }
 
 // sameDelivery compares deliveries on service and address only (the bound

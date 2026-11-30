@@ -3,17 +3,23 @@ package allocator
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 type fakeCounter struct {
-	n    int
-	live map[string]bool
+	n         int
+	ephemeral int
+	live      map[string]bool
 }
 
 func (f fakeCounter) LiveCount(project, role string) int { return f.n }
+
+func (f fakeCounter) LiveEphemeral() int { return f.ephemeral }
 
 func (f fakeCounter) IsLive(actorID string) bool { return f.live[actorID] }
 
@@ -29,6 +35,14 @@ type fakeLedger struct {
 	records     []Event
 	outstanding []Reservation
 	outErr      error
+	ofKind      int
+}
+
+func (f *fakeLedger) OutstandingOfKind(_ context.Context, kind SessionKind) (int, error) {
+	if kind != SessionEphemeral {
+		return 0, errors.New("want the ephemeral count")
+	}
+	return f.ofKind, nil
 }
 
 func (f *fakeLedger) Grant(_ context.Context, req Request, caps Caps) (bool, error) {
@@ -343,5 +357,188 @@ func TestGrant_Standing_NilLedger_Granted(t *testing.T) {
 	ok, err := a.Grant(context.Background(), Request{Project: "acme", Role: "reviewer", ReservationID: "s", Kind: SessionStanding, Name: "alice-bot"})
 	if err != nil || !ok {
 		t.Fatalf("got %v,%v; want granted", ok, err)
+	}
+}
+
+// liveCounter is a registry whose live ephemeral instances change under the
+// test: LiveEphemeral counts them, IsLive reports one. Per-role counts stay 0
+// so only the Jam-wide cap binds.
+type liveCounter struct {
+	mu   sync.Mutex
+	live map[string]bool
+}
+
+func (c *liveCounter) LiveCount(project, role string) int { return 0 }
+
+func (c *liveCounter) LiveEphemeral() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.live)
+}
+
+func (c *liveCounter) IsLive(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.live[id]
+}
+
+func (c *liveCounter) set(id string, live bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if live {
+		c.live[id] = true
+	} else {
+		delete(c.live, id)
+	}
+}
+
+// twoProjects has room for five ephemeral sessions in each of acme and beta.
+var twoProjects = StaticPolicy{
+	{Project: "acme", Role: "worker"}: {MaxEphemeral: 5, MaxPersonal: 5, StandingNames: []string{"bot"}},
+	{Project: "beta", Role: "worker"}: {MaxEphemeral: 5},
+}
+
+func grantIn(t *testing.T, a *Allocator, project, id string) bool {
+	t.Helper()
+	ok, err := a.Grant(context.Background(), Request{Project: project, Role: "worker", ReservationID: id})
+	if err != nil {
+		t.Fatalf("grant %s/%s: %v", project, id, err)
+	}
+	return ok
+}
+
+// With a ledger, the Jam-wide cap rides along on every ephemeral grant
+// (Caps.Global), and never on a standing or personal one.
+func TestGrant_JamWideCap_LedgerCaps(t *testing.T) {
+	fl := &fakeLedger{grantResult: true}
+	a := New(fakeCounter{}, twoProjects, fl)
+	a.SetMaxConcurrent(8)
+	grantIn(t, a, "acme", "c1")
+	if fl.grantCaps != (Caps{Kind: 5, Global: 8}) {
+		t.Errorf("ephemeral caps = %+v, want {Kind:5 Global:8}", fl.grantCaps)
+	}
+	if _, err := a.Grant(context.Background(), Request{Project: "acme", Role: "worker", ReservationID: "p1", Kind: SessionPersonal, Owner: "ann"}); err != nil {
+		t.Fatal(err)
+	}
+	if fl.grantCaps.Global != 0 {
+		t.Errorf("personal caps = %+v, want no Global", fl.grantCaps)
+	}
+	if _, err := a.Grant(context.Background(), Request{Project: "acme", Role: "worker", ReservationID: "s1", Kind: SessionStanding, Name: "bot"}); err != nil {
+		t.Fatal(err)
+	}
+	if fl.grantCaps.Global != 0 {
+		t.Errorf("standing caps = %+v, want no Global", fl.grantCaps)
+	}
+
+	unset := New(fakeCounter{}, twoProjects, fl)
+	grantIn(t, unset, "acme", "c2")
+	if fl.grantCaps != (Caps{Kind: 5}) {
+		t.Errorf("unset caps = %+v, want no Global", fl.grantCaps)
+	}
+}
+
+// Without a ledger, two projects with room under their own caps are denied
+// once the Jam-wide cap is reached, and a freed slot goes to whichever asks
+// first.
+func TestGrant_JamWideCap_Registry(t *testing.T) {
+	c := &liveCounter{live: map[string]bool{}}
+	a := New(c, twoProjects, nil)
+	a.SetMaxConcurrent(3)
+	for _, g := range []struct{ project, id string }{{"acme", "a1"}, {"beta", "b1"}, {"acme", "a2"}} {
+		if !grantIn(t, a, g.project, g.id) {
+			t.Fatalf("%s/%s denied under the Jam-wide cap", g.project, g.id)
+		}
+	}
+	if grantIn(t, a, "beta", "b2") || grantIn(t, a, "acme", "a3") {
+		t.Fatal("granted past the Jam-wide cap")
+	}
+	// a1's instance goes live: it still holds one slot, not two.
+	c.set("a1", true)
+	if grantIn(t, a, "beta", "b3") {
+		t.Fatal("a live instance freed its pending slot")
+	}
+	// b1's raise fails and compensates: the next asker, beta, takes the slot.
+	if err := a.RecordRelease(context.Background(), "beta", "worker", "b1"); err != nil {
+		t.Fatal(err)
+	}
+	if !grantIn(t, a, "beta", "b4") {
+		t.Fatal("the freed slot was not granted to the first asker")
+	}
+	if grantIn(t, a, "acme", "a4") {
+		t.Fatal("granted past the Jam-wide cap after the slot was taken")
+	}
+	// a1's session ends: acme asks first and gets it.
+	c.set("a1", false)
+	if !grantIn(t, a, "acme", "a5") {
+		t.Fatal("an ended session's slot was not granted")
+	}
+	if running, limit, ok, err := a.JamWide(context.Background()); err != nil || !ok || running != 3 || limit != 3 {
+		t.Errorf("JamWide = %d of %d (%v, %v), want 3 of 3", running, limit, ok, err)
+	}
+}
+
+// A ledger-less grant that never goes live nor compensates stops holding its
+// slot after pendingTTL.
+func TestGrant_JamWideCap_RegistryPendingExpires(t *testing.T) {
+	now := time.Unix(1000, 0)
+	a := New(&liveCounter{live: map[string]bool{}}, twoProjects, nil)
+	a.now = func() time.Time { return now }
+	a.SetMaxConcurrent(1)
+	if !grantIn(t, a, "acme", "a1") || grantIn(t, a, "beta", "b1") {
+		t.Fatal("want the first grant only")
+	}
+	now = now.Add(pendingTTL + time.Second)
+	if !grantIn(t, a, "beta", "b2") {
+		t.Fatal("an expired pending grant still holds its slot")
+	}
+}
+
+// Concurrent ledger-less grants across projects never exceed the Jam-wide cap.
+func TestGrant_JamWideCap_RegistryConcurrent(t *testing.T) {
+	a := New(&liveCounter{live: map[string]bool{}}, StaticPolicy{
+		{Project: "acme", Role: "worker"}: {MaxEphemeral: 100},
+		{Project: "beta", Role: "worker"}: {MaxEphemeral: 100},
+	}, nil)
+	a.SetMaxConcurrent(4)
+	var granted atomic.Int32
+	var wg sync.WaitGroup
+	for i := range 64 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			project := []string{"acme", "beta"}[i%2]
+			ok, err := a.Grant(context.Background(), Request{Project: project, Role: "worker", ReservationID: project + strconv.Itoa(i)})
+			if err != nil {
+				t.Error(err)
+			}
+			if ok {
+				granted.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := granted.Load(); n != 4 {
+		t.Fatalf("granted %d, want exactly the cap of 4", n)
+	}
+}
+
+// Unset, there is no Jam-wide cap: grants are as before, whatever runs.
+func TestGrant_JamWideCap_Unset(t *testing.T) {
+	a := New(fakeCounter{n: 0, ephemeral: 1000}, twoProjects, nil)
+	if !grantIn(t, a, "acme", "a1") {
+		t.Fatal("denied with no Jam-wide cap")
+	}
+	if _, _, ok, err := a.JamWide(context.Background()); ok || err != nil {
+		t.Errorf("JamWide ok = %v, %v; want no cap", ok, err)
+	}
+}
+
+// With a ledger, the Jam-wide count is the ledger's outstanding ephemeral
+// reservations.
+func TestJamWide_Ledger(t *testing.T) {
+	a := New(fakeCounter{ephemeral: 99}, twoProjects, &fakeLedger{ofKind: 5})
+	a.SetMaxConcurrent(8)
+	if running, limit, ok, err := a.JamWide(context.Background()); err != nil || !ok || running != 5 || limit != 8 {
+		t.Errorf("JamWide = %d of %d (%v, %v), want 5 of 8", running, limit, ok, err)
 	}
 }

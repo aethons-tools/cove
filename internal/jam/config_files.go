@@ -20,6 +20,8 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
+	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // ConfigFileVersion is the `version:` every config file carries.
@@ -514,13 +516,15 @@ func ParseUserFile(path, name string, data []byte) (UserFile, error) {
 // ---- connection ----
 
 // ConnectionFile is connections/<name>.yml. The connection's service kind is
-// service: (kind: is the file's); cred: names the credential, never its value.
+// service: (kind: is the file's); cred: and webhook-cred: (the tracker
+// webhooks' signing secret) name credentials, never their values.
 type ConnectionFile struct {
 	Kind          string `yaml:"kind"`
 	Version       int    `yaml:"version"`
 	Name          string `yaml:"name,omitempty"`
 	Service       string `yaml:"service"`
 	Cred          string `yaml:"cred,omitempty"`
+	WebhookCred   string `yaml:"webhook-cred,omitempty"`
 	OperatorNotes string `yaml:"operator-notes,omitempty"`
 }
 
@@ -588,8 +592,83 @@ type ProjectFile struct {
 	Resources            []sessionctx.Resource           `yaml:"resources,omitempty"`
 	Members              []MemberFile                    `yaml:"members,omitempty"`
 	Rooms                []RoomFile                      `yaml:"rooms,omitempty"`
+	Requisitioner        *RequisitionerFile              `yaml:"requisitioner,omitempty"`
 	OperatorNotes        string                          `yaml:"operator-notes,omitempty"`
 	Context              sessionctx.Layer                `yaml:"-"`
+}
+
+// RequisitionerFile is project.yml's requisitioner block
+// (requisitioner-config.adoc): the project's Requisitioner, its connections
+// by name. Exactly one of Linear and GitHub is set.
+type RequisitionerFile struct {
+	Role          string             `yaml:"role"`
+	MaxConcurrent int                `yaml:"max-concurrent"`
+	PollInterval  string             `yaml:"poll-interval,omitempty"`
+	Connection    string             `yaml:"connection"`
+	PullRequests  string             `yaml:"pull-requests,omitempty"`
+	Linear        *kit.LinearTracker `yaml:"linear,omitempty"`
+	GitHub        *kit.GitHubTracker `yaml:"github,omitempty"`
+}
+
+// normalize checks the block's own rules (the cross-object ones are the
+// config plan's) and puts it in canonical form: the poll interval
+// canonical, a GitHub repo trimmed.
+func (r *RequisitionerFile) normalize() error {
+	if r.Role == "" {
+		return errors.New("requisitioner.role is required")
+	}
+	if r.MaxConcurrent <= 0 {
+		return errors.New("requisitioner.max-concurrent must be > 0")
+	}
+	if r.PollInterval != "" {
+		d, err := parseConfigDuration("requisitioner.poll-interval", r.PollInterval)
+		if err != nil {
+			return err
+		}
+		if d <= 0 {
+			return errors.New("requisitioner.poll-interval must be > 0")
+		}
+		r.PollInterval = formatConfigDuration(d)
+	}
+	if r.Connection == "" {
+		return errors.New("requisitioner.connection is required")
+	}
+	if (r.Linear == nil) == (r.GitHub == nil) {
+		return errors.New("requisitioner: set exactly one of linear or github")
+	}
+	if l := r.Linear; l != nil {
+		l.Team = strings.TrimSpace(l.Team)
+		if l.Team == "" {
+			return errors.New("requisitioner.linear.team is required")
+		}
+		if l.PollInterval != "" {
+			return errors.New("requisitioner.linear.poll-interval is not read; set requisitioner.poll-interval")
+		}
+		if l.Secrets != nil {
+			return errors.New("requisitioner.linear.secrets is not read; remove it (the token is the connection's cred)")
+		}
+	}
+	if g := r.GitHub; g != nil {
+		g.Repo = strings.TrimSpace(g.Repo)
+		if err := ticketkey.ValidRepo(g.Repo); err != nil {
+			return fmt.Errorf("requisitioner.github.repo: %w", err)
+		}
+		for _, s := range []struct{ name, label string }{
+			{"ready", g.States.Ready}, {"in-progress", g.States.InProgress}, {"in-review", g.States.InReview},
+			{"needs-input", g.States.NeedsInput}, {"blocked", g.States.Blocked},
+		} { // done = the issue is closed: no label
+			if strings.TrimSpace(s.label) == "" {
+				return fmt.Errorf("requisitioner.github.states.%s is required", s.name)
+			}
+		}
+		if g.PollInterval != "" {
+			return errors.New("requisitioner.github.poll-interval is not read; set requisitioner.poll-interval")
+		}
+		if g.Secrets != nil {
+			return errors.New("requisitioner.github.secrets is not read; remove it (the token is the connection's cred)")
+		}
+	}
+	return nil
 }
 
 func (f ProjectFile) configKey() ConfigKey { return ConfigKey{ConfigKindProject, f.Name} }
@@ -641,6 +720,9 @@ func (f *ProjectFile) normalize() error {
 		if err := normalizeTiers("escalation-by-category."+c, f.EscalationByCategory[c]); err != nil {
 			return err
 		}
+	}
+	if f.Requisitioner != nil {
+		return f.Requisitioner.normalize()
 	}
 	return nil
 }

@@ -88,7 +88,7 @@ func exportObjects(m *memState, inTree func(kit string) bool) (out map[ConfigKey
 		}
 		add(ConnectionFile{
 			Kind: ConfigKindConnection, Version: ConfigFileVersion, Name: c.Name, Service: c.Kind, Cred: c.CredName,
-			OperatorNotes: c.OperatorNotes,
+			WebhookCred: c.WebhookCred, OperatorNotes: c.OperatorNotes,
 		})
 	}
 	for name, p := range m.projects {
@@ -249,6 +249,10 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 			rf.Bindings = append(rf.Bindings, RoomBindingFile{Connection: connName(b.ConnectionID), Ref: b.Ref, Mode: string(b.Mode)})
 		}
 		f.Rooms = append(f.Rooms, rf)
+	}
+	if r := p.Requisitioner; r != nil {
+		rf := requisitionerFileOf(*r, func(id ident.ID) (Connection, bool) { c, ok := m.connections[id]; return c, ok })
+		f.Requisitioner = &rf
 	}
 	_ = f.normalize() // durations are formatted above, so they are canonical already
 	return f

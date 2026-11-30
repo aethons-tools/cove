@@ -100,7 +100,7 @@ func TestAPIRailEmptyIsAList(t *testing.T) {
 	}
 	dana, _ := st.LookupName(ident.User, "dana")
 	lg := intercom.NewMemLog(nil)
-	ic := jam.NewIntercom(st, func() (ident.ID, bool) { return "", false }, lg, nil, nil)
+	ic := jam.NewIntercom(st, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
 	p := jam.Participant{UserID: dana, Projects: []string{"proj"}, Name: "dana"}
 	rec := apiGet(t, Handler(Deps{Store: st, Intercom: ic, Log: lg}, nil), &p, "/app/user/api/rail")
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"me":[],"work":[],"agents":[],"history":[]`) {

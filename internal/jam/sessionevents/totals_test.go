@@ -2,6 +2,7 @@ package sessionevents
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -76,6 +77,67 @@ func TestTotalsOfAcrossStreamsCached(t *testing.T) {
 	}
 }
 
+// A restart that resumes the same claude session in a new stream carries its
+// cumulative cost on: the older stream must not read as a restart of the count,
+// whether it is folded cold or its late events arrive after the newer stream's.
+func TestTotalsOfResumedSessionAcrossStreams(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	resumed := func(stream string, seq uint64, cost float64, m int) Event {
+		ev := res("a", stream, seq, 1, cost, 1, 1, false, at(m))
+		ev.ReceivedAt, ev.Index.ClaudeSessionID = at(m), "cs"
+		return ev
+	}
+	early := []Event{resumed("old", 1, 1.0, 0), resumed("old", 2, 2.0, 1)}
+	late := resumed("old", 3, 2.5, 2) // observed before the restart, stored after
+	newer := []Event{resumed("new", 1, 3.0, 3), resumed("new", 2, 3.5, 4)}
+	check := func(name string, tot Totals, cost, turn float64) {
+		t.Helper()
+		if d := tot.CostUSD - cost; d > 1e-9 || d < -1e-9 {
+			t.Fatalf("%s: cost = %v, want %v", name, tot.CostUSD, cost)
+		}
+		if d := tot.TurnCostUSD - turn; d > 1e-9 || d < -1e-9 {
+			t.Fatalf("%s: this turn = %v, want %v", name, tot.TurnCostUSD, turn)
+		}
+	}
+
+	cold := NewMemStore()
+	for _, ev := range append(append(early, late), newer...) {
+		if err := cold.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tot, err := NewTotalsCache(cold).Of("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("cold", tot, 3.5, 0.5)
+
+	s := NewMemStore()
+	for _, ev := range append(early, newer...) {
+		if err := s.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewTotalsCache(s)
+	tot, _ = c.Of("a")
+	check("cached", tot, 3.5, 0.5)
+	if err := s.Append(late); err != nil {
+		t.Fatal(err)
+	}
+	tot, _ = c.Of("a")
+	check("late event in the older stream", tot, 3.5, 0.5)
+	if tot.Turns != 5 {
+		t.Fatalf("turns = %d, want 5", tot.Turns)
+	}
+
+	// A late result just before the latest one changes that turn's cost.
+	var fold Totals
+	fold.Add(resumed("new", 2, 3.5, 5))
+	fold.Add(resumed("new", 1, 3.25, 4))
+	check("result before the latest", fold, 3.5, 0.25)
+}
+
 func rawEv(seq uint64, at time.Time, raw string) Event {
 	return Event{ActorID: "a", StreamID: "s", Seq: seq, Kind: KindEvent, Turn: 1, ObservedAt: at, Raw: []byte(raw), Index: DeriveIndex([]byte(raw))}
 }
@@ -146,5 +208,100 @@ func TestTotalsCostAcrossContinue(t *testing.T) {
 	}
 	if d := tot.TurnCostUSD - 0.02; d > 1e-9 || d < -1e-9 {
 		t.Fatalf("this turn = %v, want 0.02", tot.TurnCostUSD)
+	}
+}
+
+// A turn's cost is the growth since the previous result in time of its
+// claude session: across a resumed stream, whichever order the streams are
+// read in, and from a result before the page asked for.
+func TestTurnCostsAcrossStreams(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	resumed := func(stream string, seq uint64, cost float64, m int) Event {
+		ev := res("a", stream, seq, 1, cost, 1, 1, false, at(m))
+		ev.ReceivedAt, ev.Index.ClaudeSessionID = at(m), "cs"
+		return ev
+	}
+	old := []Event{resumed("old", 1, 1.0, 0), resumed("old", 2, 2.5, 1)}
+	newer := []Event{resumed("new", 1, 3.0, 3), resumed("new", 2, 3.5, 4), resumed("new", 3, 0.25, 5)} // the last: claude restarted its count
+	s := NewMemStore()
+	for _, ev := range append(slices.Clone(old), newer...) {
+		if err := s.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewTotalsCache(s)
+	for _, tc := range []struct {
+		name string
+		evs  []Event
+		want []float64
+	}{
+		{"the resumed stream", newer, []float64{0.5, 0.5, 0.25}},
+		{"a later page", newer[1:], []float64{0.5, 0.25}},
+		{"the older stream", old, []float64{1.0, 1.5}},
+	} {
+		got, err := c.TurnCosts("a", tc.evs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range tc.want {
+			if d := got[i] - tc.want[i]; d > 1e-9 || d < -1e-9 {
+				t.Errorf("%s: turn costs = %v, want %v", tc.name, got, tc.want)
+				break
+			}
+		}
+	}
+	// The turns' costs add up to the lifetime cost.
+	tot, _ := c.Of("a")
+	if d := tot.CostUSD - 3.75; d > 1e-9 || d < -1e-9 {
+		t.Errorf("lifetime cost = %v, want 3.75", tot.CostUSD)
+	}
+}
+
+// A resumed claude session spans the window's edge: each turn in the window
+// costs only its own growth, its previous result in or before the window.
+func TestTotalsWindowAcrossResume(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	resumed := func(stream string, seq uint64, cost float64, m int) Event {
+		ev := res("a", stream, seq, 1, cost, 1, 2, false, at(m))
+		ev.ReceivedAt, ev.Index.ClaudeSessionID = at(m), "cs"
+		return ev
+	}
+	call := tool("a", "new", 1, 1, at(3))
+	call.ReceivedAt = at(3)
+	s := NewMemStore()
+	for _, ev := range []Event{resumed("old", 1, 1.0, 0), resumed("old", 2, 2.5, 1), call, resumed("new", 2, 3.0, 3), resumed("new", 3, 3.5, 4)} {
+		if err := s.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewTotalsCache(s)
+	for _, tc := range []struct {
+		name                       string
+		since, until               time.Time
+		turns, episodes, toolCalls int
+		cost                       float64
+	}{
+		{"after the restart", at(2), at(10), 2, 1, 1, 1.0},
+		{"across the restart", at(1), at(3), 2, 2, 1, 2.0},
+		{"the old stream's tail", at(1), at(2), 1, 1, 0, 1.5},
+		{"the whole life", at(0), at(10), 4, 2, 1, 3.5},
+		{"before any", at(-10), at(-1), 0, 0, 0, 0},
+	} {
+		w, err := c.Window("a", tc.since, tc.until)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int(w.Turns) != tc.turns || int(w.Episodes) != tc.episodes || w.ToolCalls != tc.toolCalls || w.InputTokens != int64(tc.turns) || w.OutputTokens != 2*int64(tc.turns) {
+			t.Errorf("%s: window = %+v", tc.name, w)
+		}
+		if d := w.CostUSD - tc.cost; d > 1e-9 || d < -1e-9 {
+			t.Errorf("%s: cost = %v, want %v", tc.name, w.CostUSD, tc.cost)
+		}
+	}
+	// The lifetime totals are the window over the whole life.
+	if tot, _ := c.Of("a"); tot.Turns != 4 || tot.CostUSD != 3.5 {
+		t.Errorf("lifetime = %+v", tot)
 	}
 }

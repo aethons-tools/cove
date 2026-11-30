@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -23,6 +24,9 @@ type Key struct{ Project, Role string }
 // Requisitioner's prior max-concurrent semantics.
 type Counter interface {
 	LiveCount(project, role string) int
+	// LiveEphemeral reports how many ephemeral (ticket) sessions are live
+	// across every project — the Jam-wide cap's count without a ledger.
+	LiveEphemeral() int
 	// IsLive reports whether a specific actor (reservationID == actorID) currently
 	// holds a live instance — the reconcile sweep's dangling-reservation signal.
 	IsLive(actorID string) bool
@@ -78,10 +82,13 @@ type Policy struct {
 
 // Caps are the limits a ledger grant must satisfy atomically: Kind caps the
 // outstanding reservations of the request's session kind in its (project, role)
-// stream; Owner, if > 0, also caps those with the request's owner.
+// stream; Owner, if > 0, also caps those with the request's owner; Global, if
+// > 0, also caps those of the request's session kind across every stream (the
+// Jam-wide cap).
 type Caps struct {
-	Kind  int
-	Owner int
+	Kind   int
+	Owner  int
+	Global int
 }
 
 // PolicySource returns the allocation policy for a (project, role); ok=false
@@ -145,7 +152,8 @@ type Reservation struct {
 // Ledger is the durable reservation ledger: it appends allocation events and, as
 // of Slice 4, is the authoritative OCC admission gate via Grant. Optional: a nil
 // Ledger (file-store dev, no Postgres) means the Allocator has no ledger, so Grant
-// falls back to the registry live count and RecordRelease is a no-op. Implemented
+// falls back to the registry live count and RecordRelease only frees an
+// in-flight Jam-wide slot. Implemented
 // by internal/allocator/allocpg.
 type Ledger interface {
 	Record(ctx context.Context, ev Event) error
@@ -154,6 +162,9 @@ type Ledger interface {
 	// and, when caps.Owner > 0, those of req.Kind with req.Owner are below
 	// caps.Owner — both checked in the same atomic step.
 	Grant(ctx context.Context, req Request, caps Caps) (bool, error)
+	// OutstandingOfKind returns the outstanding reservations of kind across
+	// every stream — the Jam-wide count.
+	OutstandingOfKind(ctx context.Context, kind SessionKind) (int, error)
 	// OutstandingReservations returns the net-outstanding reservations (granted −
 	// released > 0) whose latest grant predates olderThan — the reconcile sweep's
 	// grace-windowed candidate set.
@@ -170,7 +181,26 @@ type Allocator struct {
 	// projectKey maps a project reference to the form streams are keyed by
 	// (Jam: the project's id); nil = as given.
 	projectKey func(string) string
+	// maxConcurrent is the Jam-wide cap on ephemeral sessions
+	// (runtime.dispatch.max-concurrent); <= 0 = none.
+	maxConcurrent int
+
+	// Without a ledger, the Jam-wide count is the live ephemeral instances plus
+	// pending: the grants whose instance is not live yet, by reservation id
+	// (with when granted). mu serializes those grants so they can't overshoot.
+	mu      sync.Mutex
+	pending map[string]time.Time
 }
+
+// pendingTTL is how long a ledger-less Jam-wide grant counts before its
+// instance is live: a raise that neither goes live nor compensates in that
+// time stops holding its slot.
+const pendingTTL = 15 * time.Minute
+
+// SetMaxConcurrent sets the Jam-wide cap on ephemeral (ticket) sessions
+// across every project (runtime.dispatch.max-concurrent); n <= 0 means none.
+// Call before use.
+func (a *Allocator) SetMaxConcurrent(n int) { a.maxConcurrent = max(n, 0) }
 
 // SetProjectKey sets how a request's project is keyed in the ledger (Jam: a
 // name or id → the project's id), so callers that name a project and those
@@ -195,6 +225,7 @@ func New(counter Counter, policy PolicySource, ledger Ledger) *Allocator {
 		ledger:  ledger,
 		now:     time.Now,
 		log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		pending: map[string]time.Time{},
 	}
 }
 
@@ -205,7 +236,10 @@ func New(counter Counter, policy PolicySource, ledger Ledger) *Allocator {
 // authoritative OCC admission — an atomic append that grants iff the stream's
 // outstanding ephemeral reservations are below the cap. Without one (file-store
 // dev) it falls back to the registry live count vs the cap (Slice-1 global
-// behavior).
+// behavior). With a Jam-wide cap (SetMaxConcurrent), the ephemeral sessions
+// across every project must be below it too: with a ledger in the same atomic
+// grant (Caps.Global); without one, the live ephemeral instances plus the
+// grants not live yet, under a lock. First come, first served.
 //
 // Personal: req.Owner is required, and so is the ledger (ErrNeedsLedger — no
 // file-store fallback). The ledger grants iff the pool (MaxPersonal) and, when
@@ -221,8 +255,8 @@ func New(counter Counter, policy PolicySource, ledger Ledger) *Allocator {
 //
 // Grant reserves the slot before the raise; the caller must compensate (call
 // RecordRelease for the same reservation id) on any post-grant failure. In
-// file-store mode Grant reserves nothing and RecordRelease is a no-op, so
-// compensation is harmless there.
+// file-store mode Grant reserves only a Jam-wide slot until the instance is
+// live, and RecordRelease frees just that, so compensation is harmless there.
 func (a *Allocator) Grant(ctx context.Context, req Request) (bool, error) {
 	req.Project = a.key(req.Project)
 	if req.Kind == "" {
@@ -235,9 +269,18 @@ func (a *Allocator) Grant(ctx context.Context, req Request) (bool, error) {
 			return false, nil // no policy ⇒ fail closed
 		}
 		if a.ledger != nil {
-			return a.ledger.Grant(ctx, req, Caps{Kind: pol.MaxEphemeral})
+			return a.ledger.Grant(ctx, req, Caps{Kind: pol.MaxEphemeral, Global: a.maxConcurrent})
 		}
-		return a.counter.LiveCount(req.Project, req.Role) < pol.MaxEphemeral, nil
+		if a.maxConcurrent == 0 {
+			return a.counter.LiveCount(req.Project, req.Role) < pol.MaxEphemeral, nil
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.counter.LiveCount(req.Project, req.Role) >= pol.MaxEphemeral || a.jamWideLocked() >= a.maxConcurrent {
+			return false, nil
+		}
+		a.pending[req.ReservationID] = a.now()
+		return true, nil
 	case SessionPersonal:
 		if req.Owner == "" {
 			return false, errors.New("allocator: a personal session needs an owner")
@@ -262,6 +305,40 @@ func (a *Allocator) Grant(ctx context.Context, req Request) (bool, error) {
 	default:
 		return false, fmt.Errorf("%w: %s", ErrUnsupportedKind, req.Kind)
 	}
+}
+
+// jamWideLocked is the ledger-less Jam-wide count: the pending grants (less
+// the ones now live or expired) plus the live ephemeral instances. Pending is
+// read first, so an instance going live between the two counts twice rather
+// than not at all. Hold a.mu.
+func (a *Allocator) jamWideLocked() int {
+	cutoff := a.now().Add(-pendingTTL)
+	for id, at := range a.pending {
+		if at.Before(cutoff) || a.counter.IsLive(id) {
+			delete(a.pending, id)
+		}
+	}
+	return len(a.pending) + a.counter.LiveEphemeral()
+}
+
+// JamWide is the Jam-wide cap (runtime.dispatch.max-concurrent) and the
+// ephemeral sessions it counts across every project — the ledger's
+// outstanding reservations, else the registry's live ones plus grants not
+// live yet. ok=false means there is no Jam-wide cap.
+func (a *Allocator) JamWide(ctx context.Context) (running, limit int, ok bool, err error) {
+	if a.maxConcurrent == 0 {
+		return 0, 0, false, nil
+	}
+	if a.ledger != nil {
+		running, err = a.ledger.OutstandingOfKind(ctx, SessionEphemeral)
+		if err != nil {
+			return 0, 0, false, err
+		}
+		return running, a.maxConcurrent, true, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.jamWideLocked(), a.maxConcurrent, true, nil
 }
 
 // SetLogger routes the reconcile sweep's diagnostics to log (nil is ignored). The
@@ -332,9 +409,13 @@ func (a *Allocator) SweepLoop(ctx context.Context, interval, grace time.Duration
 
 // RecordRelease durably records that a session's reservation was released (its
 // Studio was torn down, or a post-grant failure compensated) for (project, role).
-// It frees the slot Grant reserved. A nil Ledger (file-store dev) is a no-op.
+// It frees the slot Grant reserved. With a nil Ledger (file-store dev) it only
+// frees a Jam-wide grant not live yet.
 func (a *Allocator) RecordRelease(ctx context.Context, project, role, reservationID string) error {
 	if a.ledger == nil {
+		a.mu.Lock()
+		delete(a.pending, reservationID)
+		a.mu.Unlock()
 		return nil
 	}
 	project = a.key(project)

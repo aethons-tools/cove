@@ -243,3 +243,30 @@ func TestFollowedLabel(t *testing.T) {
 		t.Fatalf("another unparsable source is %q", got)
 	}
 }
+
+// An applied project with a requisitioner block is logged: stored, not run.
+func TestFollowerLogsAppliedRequisitionerBlock(t *testing.T) {
+	st := NewMemStore()
+	f, commit := localFollowed(t, map[string]string{"config/users/bob.yml": localBob}, nil)
+	env := allCreds
+	env.Followed = f.Followed
+	fl, _ := followerFor(t, st, f, env)
+	var buf bytes.Buffer
+	fl.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	ctx := context.Background()
+	if _, err := ApplyConfigSource(ctx, st, f, gitsource.Source{}, fl.Env, syncOpts(), nil, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for p, body := range reqTreeFiles() {
+		files["config/"+p] = body
+	}
+	commit(files)
+	fl.Tick(ctx)
+	if s := fl.Status(); s.State != ConfigFollowInSync {
+		t.Fatalf("status %+v", s)
+	}
+	if out := buf.String(); !strings.Contains(out, "requisitioner: project block applied") || !strings.Contains(out, "project=donuts") {
+		t.Errorf("log:\n%s", out)
+	}
+}

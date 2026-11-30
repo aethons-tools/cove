@@ -17,14 +17,15 @@ type roleReader interface {
 
 // rosterPolicy is the Allocator's PolicySource: the roster Role is the source of
 // truth (read live from the memory-cached store on each grant, so a role edit
-// takes effect on the next grant with no restart); the Requisitioner's
-// max-concurrent is the fallback ephemeral cap for its own (project, role) when
-// the Role sets no max-ephemeral (fallback is empty when Jam serves without a
-// Requisitioner). The personal caps and the standing names come only from the
-// Role. No role and no fallback ⇒ no policy ⇒ fail closed.
+// takes effect on the next grant with no restart); each project's
+// Requisitioner block's max-concurrent is the fallback ephemeral cap for its
+// own (project, role) when the Role sets no max-ephemeral (fallback, read live
+// too, is nil or empty when no project runs a Requisitioner). The personal
+// caps and the standing names come only from the Role. No role and no
+// fallback ⇒ no policy ⇒ fail closed.
 type rosterPolicy struct {
 	store    roleReader
-	fallback allocator.StaticPolicy
+	fallback allocator.PolicySource // nil: none
 }
 
 var _ allocator.PolicySource = rosterPolicy{}
@@ -33,10 +34,14 @@ var _ allocator.PolicySource = rosterPolicy{}
 func (p rosterPolicy) Policy(project, role string) (allocator.Policy, bool) {
 	// The fallback is keyed by the Requisitioner project's id (by name in a
 	// hand-built table).
-	fb, hasFallback := p.fallback.Policy(project, role)
+	fallback := p.fallback
+	if fallback == nil {
+		fallback = allocator.StaticPolicy{}
+	}
+	fb, hasFallback := fallback.Policy(project, role)
 	if id, ok := jam.ProjectIDOf(p.store, project); ok && !hasFallback {
-		if fb, hasFallback = p.fallback.Policy(string(id), role); !hasFallback {
-			fb, hasFallback = p.fallback.Policy(jam.ProjectName(p.store, project), role)
+		if fb, hasFallback = fallback.Policy(string(id), role); !hasFallback {
+			fb, hasFallback = fallback.Policy(jam.ProjectName(p.store, project), role)
 		}
 	}
 	r, hasRole := p.store.GetRole(project, role)
@@ -61,19 +66,11 @@ func (p rosterPolicy) Policy(project, role string) (allocator.Policy, bool) {
 	return pol, true
 }
 
-// newRosterPolicy builds the Allocator's roster-sourced policy. The Requisitioner's
-// max-concurrent seeds the ephemeral fallback for its own (project, role) only
-// when a Requisitioner is configured (dc != nil); without one the roster alone
-// decides. The Requisitioner project is normalized (see requisitionerProject) so
-// grants and releases land on the same (project, role) stream.
-// project is the Requisitioner's project as resolveRequisitionerProject
-// returns it.
-func newRosterPolicy(store roleReader, dc *requisitionerConfig, project string) rosterPolicy {
-	p := rosterPolicy{store: store}
-	if dc != nil {
-		p.fallback = allocator.StaticPolicy{{Project: project, Role: dc.Role}: {MaxEphemeral: dc.MaxConcurrent}}
-	}
-	return p
+// newRosterPolicy builds the Allocator's roster-sourced policy, with
+// fallback the ephemeral caps the Requisitioners' blocks seed per (project,
+// role) (requisitionerSet.Policy; nil: the roster alone decides).
+func newRosterPolicy(store roleReader, fallback allocator.PolicySource) rosterPolicy {
+	return rosterPolicy{store: store, fallback: fallback}
 }
 
 // projectCreator is the slice of jam.Store resolveRequisitionerProject uses.

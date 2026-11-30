@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
 )
 
@@ -90,5 +91,42 @@ func TestRoleAPIAllocationEdit(t *testing.T) {
 	}
 	if after, _ := e.Store().GetRole("acme", "review"); !reflect.DeepEqual(after.Allocation, a) {
 		t.Errorf("a refused edit changed the allocation: %+v", after.Allocation)
+	}
+}
+
+// A scope edit that leaves out kit or model-spec keeps the stored one; one
+// that sends it empty clears it (COV-430).
+func TestRoleAPIScopeEditKeepsAbsentKitAndSpec(t *testing.T) {
+	store := seedRichRole(t)
+	if _, _, err := jam.PushStudioKit(store, "web", "kind: studio\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutModelSpec(jam.ModelSpec{Name: "opus", Type: jam.HarnessClaude, Version: "2.1.0",
+		Principal: jam.ModelPrincipal{Credential: "anth-key"}, Claude: &jam.ClaudeSpec{Provider: "anthropic"}}); err != nil {
+		t.Fatal(err)
+	}
+	e := editOn(t, editSetup{seed: store, cred: richRoleCred})
+	const path = "/app/admin/api/projects/acme/roles/review/scope"
+	post := func(body map[string]string) jam.Role {
+		t.Helper()
+		if rec := apiDo(t, e.H, "POST", path, body, nil); rec.Code != 200 {
+			t.Fatalf("scope %v = %d %s", body, rec.Code, rec.Body)
+		}
+		r, _ := e.Store().GetRole("acme", "review")
+		return r
+	}
+	if r := post(map[string]string{"kit": "web", "modelSpec": "opus"}); r.Kit != "web" || r.ModelSpec != "opus" {
+		t.Fatalf("set: kit %q, model-spec %q", r.Kit, r.ModelSpec)
+	}
+	before, _ := e.Store().GetRole("acme", "review")
+	if r := post(map[string]string{"ttl": "1h"}); r.Kit != "web" || r.ModelSpec != "opus" ||
+		!reflect.DeepEqual(r.Scope.Destinations, before.Scope.Destinations) || !reflect.DeepEqual(r.Scope.Addressing, before.Scope.Addressing) {
+		t.Errorf("absent fields: kit %q, model-spec %q, scope %+v; want them kept", r.Kit, r.ModelSpec, r.Scope)
+	}
+	if r := post(map[string]string{"modelSpec": ""}); r.Kit != "web" || r.ModelSpec != "" {
+		t.Errorf("modelSpec empty: kit %q, model-spec %q; want kit kept, spec cleared", r.Kit, r.ModelSpec)
+	}
+	if r := post(map[string]string{"kit": ""}); r.Kit != "" {
+		t.Errorf("kit empty: kit %q; want cleared", r.Kit)
 	}
 }

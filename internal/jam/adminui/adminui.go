@@ -8,6 +8,7 @@
 package adminui
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -71,7 +72,9 @@ type options struct {
 	appTokenRevoke  func(ident.ID)             // nil: revoking an app token ends no requests (WithAppTokenRevoke)
 	branches        *jam.ConfigBranches        // nil: no branch editor (WithConfigBranches)
 	branchHandler   func(jam.Store) http.Handler
-	draftBuilds     *jam.KitDraftBuilds // nil: Build answers 503 (WithKitDraftBuilds)
+	draftBuilds     *jam.KitDraftBuilds                                                       // nil: Build answers 503 (WithKitDraftBuilds)
+	reqStatus       func(ctx context.Context, project string) (jam.RequisitionerStatus, bool) // nil: no status on Dispatch pages (WithRequisitioners)
+	jamWideMax      int
 }
 
 // WithKitDraftBuilds turns on kit draft test builds
@@ -169,6 +172,7 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 	registerApp(mux, src, msgs, roleAPI{sup: sup, alloc: alloc, credExists: credExists, setup: o.setup, managers: o.setupManagers},
 		specUI{store: store, credExists: credExists, credNames: o.credNames, pool: o.poolConfigured, subdomains: cfgEnv.SubdomainsConfigured},
 		agentAPI{sup: sup, alloc: alloc, msgs: msgs, sess: o.sessStore, hub: o.sessHub, acc: accessDeps{o.live, o.exposures, o.previewURL}, setup: o.setup, credExists: credExists},
-		dashAPI{managers: o.managers, sup: sup, amURL: o.alertmanagerURL}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, log)
+		dashAPI{managers: o.managers, sup: sup, amURL: o.alertmanagerURL},
+		dispatchAPI{status: o.reqStatus, jamWideMax: o.jamWideMax, credExists: credExists}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, log)
 	return mux, o
 }

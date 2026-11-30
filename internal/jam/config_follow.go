@@ -135,6 +135,13 @@ func (f *ConfigFollower) Tick(ctx context.Context) {
 	f.mu.Lock()
 	f.applyFailed = ""
 	f.mu.Unlock()
+	var projects []string
+	for _, op := range res.Plan.Ops {
+		if op.Kind == ConfigKindProject && (op.Action == ConfigCreate || op.Action == ConfigUpdate) {
+			projects = append(projects, op.Name)
+		}
+	}
+	LogRequisitionerBlocks(f.Store, projects, f.Log)
 	st.State, st.Applied = ConfigFollowInSync, res.Commit
 	if rec, ok := f.Store.GetConfigSource(); ok && rec.Source() == src {
 		st.Applied = rec.Commit

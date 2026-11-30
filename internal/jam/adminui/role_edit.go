@@ -90,32 +90,57 @@ func splitList(s string) []string {
 func badRequest(msg string) error { return &jam.WriteError{Status: http.StatusBadRequest, Msg: msg} }
 
 // setRoleScope sets a role's scope section from its form fields (get reads
-// one by its form name: destinations, addressing, ttl, kit, model-spec).
-func setRoleScope(store jam.Store, credExists func(string) bool, project, name string, get func(string) string) error {
-	dests, creds, err := jam.ParseDestinations(get("destinations"))
-	if err != nil {
-		return badRequest(err.Error())
+// one by its form name: destinations, addressing, ttl, kit, model-spec, and
+// reports whether the request carries it). A field the request leaves out
+// keeps the role's stored value; one sent empty clears it.
+func setRoleScope(store jam.Store, credExists func(string) bool, project, name string, get func(string) (string, bool)) error {
+	var dests []string
+	var creds map[string]string
+	destsV, hasDests := get("destinations")
+	if hasDests {
+		var err error
+		if dests, creds, err = jam.ParseDestinations(destsV); err != nil {
+			return badRequest(err.Error())
+		}
 	}
-	ttl, err := parseDur("TTL", get("ttl"))
+	ttlV, hasTTL := get("ttl")
+	ttl, err := parseDur("TTL", ttlV)
 	if err != nil {
 		return err
 	}
-	kit := strings.TrimSpace(get("kit"))
+	kitV, hasKit := get("kit")
+	kit := strings.TrimSpace(kitV)
 	if kit != "" {
 		if _, ok := store.GetKit(kit); !ok {
 			return badRequest("kit " + strconv.Quote(kit) + " does not exist")
 		}
 	}
-	spec := strings.TrimSpace(get("model-spec"))
-	addressing := splitList(get("addressing"))
+	specV, hasSpec := get("model-spec")
+	spec := strings.TrimSpace(specV)
+	addressingV, hasAddressing := get("addressing")
+	addressing := splitList(addressingV)
 	return jam.UpdateRole(store, project, name, func(role *jam.Role) error {
 		// Fresh slices/maps: never mutate what the stored role may alias.
 		scope := role.Scope
-		scope.Destinations, scope.Credentials, scope.Addressing, scope.TTL = dests, creds, addressing, ttl
+		if hasDests {
+			scope.Destinations, scope.Credentials = dests, creds
+		}
+		if hasAddressing {
+			scope.Addressing = addressing
+		}
+		if hasTTL {
+			scope.TTL = ttl
+		}
 		if err := jam.ValidateCredentials(scope, credExists); err != nil {
 			return badRequest(err.Error())
 		}
-		role.Scope, role.Kit, role.ModelSpec = scope, kit, spec // UpdateRole checks spec exists
+		role.Scope = scope
+		if hasKit {
+			role.Kit = kit
+		}
+		if hasSpec {
+			role.ModelSpec = spec // UpdateRole checks spec exists
+		}
 		return nil
 	})
 }

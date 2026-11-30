@@ -41,7 +41,10 @@ type Connection struct {
 	Kind     string   `json:"kind"`
 	Name     string   `json:"name"`
 	CredName string   `json:"cred_name,omitempty"`
-	Status   Status   `json:"status"`
+	// WebhookCred names the credential holding the tracker webhooks'
+	// signing secret (requisitioner.adoc#webhooks); "" = no webhooks.
+	WebhookCred string `json:"webhook_cred,omitempty"`
+	Status      Status `json:"status"`
 	// OperatorNotes is free markdown for operators only.
 	OperatorNotes string `json:"operator_notes,omitempty"`
 }
@@ -75,6 +78,51 @@ func TrackerConnection(store Store) (Connection, bool) {
 		}
 	}
 	return Connection{}, false
+}
+
+// TrackerFor is the tracker connection a project's tickets are on, by
+// project id (ok=false: the project has none).
+type TrackerFor func(project ident.ID) (ident.ID, bool)
+
+// projectTrackers holds each project's tracker connection, as serve's
+// per-project tracker lookup holds it (SetProjectTracker), by project id.
+var projectTrackers sync.Map // ident.ID → ident.ID
+
+// SetProjectTracker records conn as project's (by id, or name) tracker
+// connection ("" forgets it). Serve sets it for each project its tracker
+// lookup holds.
+func SetProjectTracker(project, conn ident.ID) {
+	if conn == "" {
+		projectTrackers.Delete(project)
+		return
+	}
+	projectTrackers.Store(project, conn)
+}
+
+// ProjectTracker is project's (by id) tracker connection: the one serve set
+// for it (SetProjectTracker, by id, or by name while the project didn't
+// exist), when it is a live connection of store. A project serve set none
+// for has none, while serve set one for any project; while it set none at all
+// (no Requisitioner), every project's is TrackerConnection.
+func ProjectTracker(store Store, project ident.ID) (Connection, bool) {
+	set := false
+	var conn ident.ID
+	projectTrackers.Range(func(k, v any) bool {
+		set = true
+		if id, ok := ProjectIDOf(store, string(k.(ident.ID))); k.(ident.ID) == project || ok && id == project {
+			conn = v.(ident.ID)
+			return false
+		}
+		return true
+	})
+	if !set {
+		return TrackerConnection(store)
+	}
+	c, ok := store.GetConnection(conn)
+	if conn == "" || !ok || c.Status != StatusLive {
+		return Connection{}, false
+	}
+	return c, true
 }
 
 // trackerRepos holds the repo each github tracker connection serve

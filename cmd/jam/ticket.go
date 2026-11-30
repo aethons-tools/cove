@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"sync"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -67,35 +66,45 @@ func (l trackerTicketer) move(ctx context.Context, unit string, role scheduler.R
 	return l.t.PostComment(ctx, id, body)
 }
 
-// ticketHolder is the ticketer the cove endpoints and wake-on are built with
-// before the Requisitioner's tracker exists (set once it does). Unset, a
-// report answers jam.ErrNoTracker and a block is a no-op.
+// ticketHolder routes a ticket session's report and wake-on's block to the
+// tracker of the session's project (requisitioner.adoc#what-each-owns): the
+// lookup's, draining or not, so a session outlives its project's block. A
+// session in a project with no tracker has no ticket: a report answers
+// jam.ErrNoTracker and a block is a no-op.
 type ticketHolder struct {
-	mu sync.RWMutex
-	t  *trackerTicketer
+	lookup *trackerLookup
+	store  interface {
+		GetProject(ref string) (jam.Project, bool)
+	}
 }
 
-func (h *ticketHolder) set(t trackerTicketer) {
-	h.mu.Lock()
-	h.t = &t
-	h.mu.Unlock()
-}
-
-func (h *ticketHolder) get() *trackerTicketer {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.t
+// get is the ticketer for a session in project (an id, or a name as an
+// older instance or a project not yet created holds it); nil = none.
+func (h *ticketHolder) get(project string) *trackerTicketer {
+	if h == nil || h.lookup == nil {
+		return nil
+	}
+	pt, ok := h.lookup.forProject(project)
+	if !ok && h.store != nil {
+		if id, found := jam.ProjectIDOf(h.store, project); found {
+			pt, ok = h.lookup.forProject(string(id))
+		}
+	}
+	if !ok || pt.tracker == nil {
+		return nil
+	}
+	return &trackerTicketer{pt.tracker}
 }
 
 func (h *ticketHolder) Report(ctx context.Context, inst jam.Instance, r jam.TicketReport) error {
-	if t := h.get(); t != nil {
+	if t := h.get(inst.Project); t != nil {
 		return t.Report(ctx, inst, r)
 	}
 	return jam.ErrNoTracker
 }
 
 func (h *ticketHolder) BlockUnfinished(ctx context.Context, inst jam.Instance, reason string) error {
-	if t := h.get(); t != nil {
+	if t := h.get(inst.Project); t != nil {
 		return t.BlockUnfinished(ctx, inst, reason)
 	}
 	return nil

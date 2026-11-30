@@ -92,7 +92,7 @@ func TestChannelLogAPIChannelLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	lg := intercom.NewMemLog(nil)
-	ic := jam.NewIntercom(store, func() (ident.ID, bool) { return "", false }, lg, nil, nil)
+	ic := jam.NewIntercom(store, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
 	for _, c := range []struct {
 		ch   jam.Channel
 		from ident.ID

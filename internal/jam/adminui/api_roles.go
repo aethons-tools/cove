@@ -122,6 +122,14 @@ func formOf(m map[string]string, names map[string]string) func(string) string {
 	return func(field string) string { return m[names[field]] }
 }
 
+// lookupOf is formOf that also reports whether m carries the field.
+func lookupOf(m map[string]string, names map[string]string) func(string) (string, bool) {
+	return func(field string) (string, bool) {
+		v, ok := m[names[field]]
+		return v, ok
+	}
+}
+
 var (
 	scopeFields = map[string]string{"destinations": "destinations", "addressing": "addressing", "ttl": "ttl", "kit": "kit", "model-spec": "modelSpec"}
 	allocFields = map[string]string{"max-ephemeral": "maxEphemeral", "max-personal": "maxPersonal", "max-personal-per-owner": "maxPersonalPerOwner",
@@ -225,7 +233,7 @@ func apiRoles(api *http.ServeMux, src frameSource, ra roleAPI, log *slog.Logger)
 	}
 	base := apiPrefix + "projects/{project}/roles/{role}/"
 	api.HandleFunc("POST "+base+"scope", edit("scope set", quiet(func(_ *http.Request, project, name string, b map[string]string) error {
-		return setRoleScope(store, ra.credExists, project, name, formOf(b, scopeFields))
+		return setRoleScope(store, ra.credExists, project, name, lookupOf(b, scopeFields))
 	})))
 	api.HandleFunc("POST "+base+"allocation", edit("allocation set", quiet(func(_ *http.Request, project, name string, b map[string]string) error {
 		return setRoleAllocation(store, project, name, formOf(b, allocFields))

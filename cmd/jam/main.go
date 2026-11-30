@@ -22,6 +22,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"text/tabwriter"
 	"time"
@@ -38,7 +39,6 @@ import (
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/discord"
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
-	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/escalate"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -1645,6 +1645,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	if dc := cfg.Runtime.Requisitioner; dc != nil {
+		fmt.Fprintln(stderr, "jam: warning:", legacyRequisitionerWarning(dc))
+	}
+	if err := cfg.validateDispatch(); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
 	if err := cfg.validateStorage(); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -2035,19 +2042,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	logChanges := intercom.NewNotifier(pglog)
 	var chlog intercom.Store = logChanges
 	sup.SetTailReader(chlog) // seqs run on across the cutover: the tail is the channel log's, else the legacy log's
-	// Sessions follow their tickets' channels (intercom slice 2a); ticket
-	// channels key on the requisitioner's tracker connection, resolved below
-	// (until then, or with no requisitioner, jam.TrackerConnection: the
-	// linear connection, else the github one).
-	var trackerConn atomic.Value // ident.ID
-	icTracker := func() (ident.ID, bool) {
-		if id, ok := trackerConn.Load().(ident.ID); ok {
-			return id, true
-		}
-		c, ok := jam.TrackerConnection(st)
-		return c.ID, ok
-	}
-	ic := jam.NewIntercom(st, icTracker, chlog, nil, log)
+	// Sessions follow their tickets' channels (intercom slice 2a); a ticket's
+	// channel keys on its session's project's tracker connection
+	// (jam.ProjectTracker: the tracker lookup's, set below; with no
+	// Requisitioner, jam.TrackerConnection: the linear connection, else the
+	// github one).
+	ic := jam.NewIntercom(st, nil, chlog, nil, log)
 	sup.SetSessionChannels(ic)
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
 	// swept hourly.
@@ -2141,11 +2141,25 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		ledger = as
 	}
-	var reqProject string // the Requisitioner's project, by id
+	// The deprecated runtime.requisitioner is its project's requisitioner
+	// block, so that project's project.yml may not set one too.
+	if err := checkLegacyRequisitioner(st, cfg.Runtime.Requisitioner); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	maxConcurrent, backstop := cfg.dispatch()
+	trackers := newTrackerLookup(st, backstop)
+	trackers.instances = st.ListInstances
+	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
 	}
-	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, cfg.Runtime.Requisitioner, reqProject), ledger)
+	// One Requisitioner per project with a requisitioner block (started
+	// below, once the legacy block's tracker is open); each block's
+	// max-concurrent is the Allocator's fallback for its (project, role).
+	reqs := newRequisitionerSet(st, trackers, sup, nil, serveTrackerOpener(st, trackers, cfg.Credentials, specs), log)
+	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
+	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {
 		if id, ok := jam.ProjectIDOf(st, ref); ok {
 			return string(id)
@@ -2153,6 +2167,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return ref
 	})
 	alloc.SetLogger(log)
+	alloc.SetMaxConcurrent(maxConcurrent) // runtime.dispatch.max-concurrent: the Jam-wide cap on ticket sessions
+	trackers.jamWide = alloc.JamWide
 	sup.SetReleaser(alloc) // actual-state-out: teardown records ReservationReleased (frees the slot)
 	// Reconcile sweep (slice 5): with the authoritative ledger, a crash between a
 	// Grant and its raise leaves a dangling ReservationGranted (a leaked slot). The
@@ -2196,8 +2212,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// httpHandler is the cove-facing HTTP handler mounted on the :443 mux below:
 	// the broker, plus /squawks and /escalate (always available).
 	// tickets moves a ticket session's ticket (POST /report, and blocked on an
-	// unfinished teardown); its tracker is set below with the Requisitioner's.
-	tickets := &ticketHolder{}
+	// unfinished teardown) on its project's tracker.
+	tickets := &ticketHolder{lookup: trackers, store: st}
 	sup.SetTicketBlocker(tickets) // every teardown blocks an unfinished ticket
 	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
@@ -2283,7 +2299,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	)
 	runPush := vapid != nil
 	runNotify := cfg.AdminListen != "" // the user app is served: its streams carry notify events
-	dir := &directory{store: st, ic: ic, log: log, tracker: icTracker, pushOn: runPush, pushFocus: pushFocus}
+	dir := &directory{store: st, ic: ic, log: log, tracker: ic.TrackerOf, trackers: trackers.projects, pushOn: runPush, pushFocus: pushFocus}
 	dir.notifyOn = runNotify
 	runDiscord := cfg.Runtime.Discord != nil
 	var stateDir string
@@ -2364,39 +2380,73 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if dc.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
 			jam.SetTrackerRepo(tconn.ID, strings.TrimSpace(dc.GitHub.Repo))
 		}
-		trackerConn.Store(tconn.ID)
+		jam.SetProjectTracker(ident.ID(reqProject), tconn.ID) // its sessions' tickets are on it
 		tokEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tcred]})
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: requisitioner connection credential:", err)
 			return 1
 		}
 		log.Info("requisitioner: connection", "kind", kind, "connection", tconn.Name, "id", tconn.ID)
+		if tconn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.adoc#webhooks)
+			hookEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tconn.WebhookCred]})
+			if err != nil {
+				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
+				return 1
+			}
+			if err := trackers.setWebhook(tconn.ID, kind, []byte(hookEnv[tconn.WebhookCred])); err != nil {
+				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
+				return 1
+			}
+			log.Info("requisitioner: webhooks on", "connection", tconn.Name, "route", trackerHooksPrefix+tconn.Name, "backstop-interval", backstop)
+		}
 		trk, err := openTracker(dc, tokEnv[tcred], nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: requisitioner tracker:", err)
 			return 1
 		}
-		poll, _ := time.ParseDuration(dc.pollInterval()) // "" or invalid → 0 → Requisitioner default
-		// The Requisitioner's (project, role), normalized the same way as the
+		// The legacy block's (project, role), normalized the same way as the
 		// Allocator's fallback (see requisitionerProject).
 		project := reqProject
 		if r, ok := st.GetRole(project, dc.Role); ok && r.Allocation.MaxEphemeral > 0 && r.Allocation.MaxEphemeral != dc.MaxConcurrent {
 			log.Info("Jam allocator: roster max-ephemeral overrides Requisitioner max-concurrent",
 				"project", project, "role", dc.Role, "max-ephemeral", r.Allocation.MaxEphemeral, "max-concurrent", dc.MaxConcurrent)
 		}
-		tickets.set(trackerTicketer{trk})
-		disp := dispatcher.New(trk, sup, st, alloc, dispatcher.Config{
-			Role: dc.Role, Project: project, PollInterval: poll,
-		}, log)
-		go disp.Run(context.Background())
-		log.Info("requisitioner: resident", "kind", kind, "role", dc.Role, "max-concurrent", dc.MaxConcurrent)
-
-		// The tracker relay engine polls the tracker's comment feed and posts
-		// inbound replies into the channel log opened above (ingress). It also
-		// delivers outbound Log messages to the tracker (egress). The Log is
-		// the single source of truth for both directions.
-		dir.project = reqProject // by id: the relays' cursors and polling outlive a rename
-		dir.trackerKind = kind
+		var prConn ident.ID
+		if dc.PullRequests != "" {
+			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests) // resolved (and refused) with the PR watcher below
+		}
+		// The legacy block runs through the same per-project path as a
+		// project.yml block, on the tracker opened here.
+		reqs.legacy = &projectTracker{project: project, config: legacyRequisitioner(dc, tconn.ID, prConn), conn: tconn, tracker: trk}
+		trackers.set(*reqs.legacy)
+	}
+	// Each project's tracker relay and PR watcher, on each tracker its
+	// Requisitioner opens (requisitioner.adoc#what-each-owns).
+	reqs.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
+		kind := pt.config.TrackerKind()
+		field := "projects/" + jam.ProjectName(st, pt.project) + ": requisitioner"
+		legacy := reqs.legacy != nil && pt.project == reqs.legacy.project
+		if legacy {
+			field = "runtime.requisitioner"
+		}
+		// The project's tracker relay engine polls its tracker's comment feed
+		// and posts inbound replies into the project's channels in the channel
+		// log opened above (ingress). It also delivers the project's outbound
+		// Log messages to its tracker (egress). The Log is the single source
+		// of truth for both directions. Its project is by id: the relay's
+		// cursor and polling outlive a rename.
+		trel := &trackerRelay{directory: dir, project: pt.project, conn: pt.conn.ID, kind: kind}
+		// Its mark is kept by connection and project; an older Jam's, kept by
+		// kind, was runtime.requisitioner's and is moved over to it once, so
+		// an upgrade neither re-posts nor drops.
+		markKey := trackerMarkKey(kind, pt.conn.ID, pt.project)
+		if legacy {
+			if moved, err := relayMarkers.adopt(kind, markKey); err != nil {
+				return nil, fmt.Errorf("relay markers: %w", err)
+			} else if moved {
+				log.Info("relay: tracker egress mark moved to its connection and project", "service", kind, "key", markKey)
+			}
+		}
 		// Seed once: skip everything the 1a dual-write already delivered live,
 		// so turning egress on never re-posts the Log's shadow history.
 		// Persisted with a nonzero LastSeq → never re-seeds (a re-seed to a
@@ -2405,60 +2455,79 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// is zero, which covers a pre-COV-184 marker file (persisted the
 		// low-water as LastMsg, a string) upgrading in place — see
 		// fileMarkers.needsSeed. A new github service seeds at the tail.
-		if relayMarkers.needsSeed(kind) {
-			if err := relayMarkers.SetEgress(kind, relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
-				fmt.Fprintln(stderr, "jam: relay egress seed:", err)
-				return 1
+		if relayMarkers.needsSeed(markKey) {
+			if err := relayMarkers.SetEgress(markKey, relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
+				return nil, fmt.Errorf("relay egress seed: %w", err)
 			}
 		}
-		// startRelay runs the relay once Jam's tracker identity (the
-		// self-post filter) is known; only this engine reads selfIdentity.
-		startRelay := func(self string) {
-			dir.selfIdentity = self
-			surf := &trackerSurface{service: kind, feed: trk, poster: trk, started: time.Now()}
-			eng := relay.New(surf, chlog, relayMarkers, relayCursors, dir, relay.Config{EgressEnabled: true}, log)
-			go eng.Run(context.Background())
-			log.Info("Jam relay ("+kind+"): resident, egress ON", "self", self != "")
+		// The project's PR watcher (relay_prs.go): its units' pull request
+		// reviews, merges and closes into their work logs, read with a github
+		// tracker's own token or the block's pull-requests connection.
+		var prName string
+		if pt.config.PullRequests != "" {
+			c, ok := st.GetConnection(pt.config.PullRequests)
+			if !ok {
+				return nil, fmt.Errorf("%s.pull-requests: %s is not in Jam", field, pt.config.PullRequests)
+			}
+			prName = c.Name
 		}
-		if kind == tracker.KindGitHub {
-			// GitHub retries a failed Viewer (in the background: dispatch and
-			// reports run meanwhile) and starts the relay once it succeeds.
-			go func() {
-				if self, ok := trackerSelf(context.Background(), kind, trk.Viewer, log, sleepCtx); ok {
-					startRelay(self)
-				}
-			}()
-		} else {
-			self, _ := trackerSelf(context.Background(), kind, trk.Viewer, log, sleepCtx)
-			startRelay(self)
-		}
-
-		// The PR watcher (relay_prs.go): units' pull request reviews, merges
-		// and closes into their work logs, read with a github tracker's own
-		// token or runtime.requisitioner.pull-requests' connection.
-		prs, ok, err := prReader(dc, trk, func(name string) (pullReader, error) {
-			_, cred, err := resolveServeConnection(st, "runtime.requisitioner.pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
+		prs, prsOn, err := prReader(prName, pt.tracker, func(name string) (pullReader, error) {
+			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
 			if err != nil {
 				return nil, err
 			}
 			env, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cred]})
 			if err != nil {
-				return nil, fmt.Errorf("runtime.requisitioner.pull-requests credential: %w", err)
+				return nil, fmt.Errorf("%s.pull-requests credential: %w", field, err)
 			}
 			return githubissues.NewReader(env[cred], nil)
 		})
-		switch {
-		case err != nil:
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		case ok:
-			go (&prWatcher{store: st, dir: dir, ic: ic, gh: prs, poll: poll, log: log}).Run(context.Background())
-			log.Info("Jam relay (pull requests): resident")
-		default:
-			log.Info("Jam relay (pull requests): off (a Linear tracker without runtime.requisitioner.pull-requests)")
+		if err != nil {
+			return nil, err
 		}
-
+		ctx, cancel := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		// runRelay runs the relay once Jam's tracker identity (the
+		// self-post filter) is known; only this engine reads selfIdentity.
+		runRelay := func(self string) {
+			trel.selfIdentity = self
+			surf := &trackerSurface{service: kind, feed: pt.tracker, poster: pt.tracker, started: time.Now()}
+			eng := relay.New(surf, chlog, trackerMarks{fm: relayMarkers, key: markKey}, relayCursors, trel, relay.Config{EgressEnabled: true}, log)
+			trackers.addPoller(pt.project, eng) // a webhook reads the comment feed at once
+			log.Info("Jam relay ("+kind+"): resident, egress ON", "project", pt.project, "self", self != "")
+			eng.Run(ctx)
+			trackers.removePoller(pt.project, eng)
+		}
+		if kind == tracker.KindGitHub {
+			// GitHub retries a failed Viewer (in the background: dispatch and
+			// reports run meanwhile) and starts the relay once it succeeds.
+			wg.Go(func() {
+				if self, ok := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx); ok {
+					runRelay(self)
+				}
+			})
+		} else {
+			self, _ := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx)
+			wg.Go(func() { runRelay(self) })
+		}
+		if prsOn {
+			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log}
+			wg.Go(func() { w.Run(ctx) })
+			log.Info("Jam relay (pull requests): resident", "project", pt.project)
+		} else {
+			log.Info("Jam relay (pull requests): off (a Linear tracker without pull-requests)", "project", pt.project)
+		}
+		return func() { cancel(); wg.Wait() }, nil
 	}
+	// Start every project's Requisitioner (a tracker that can't open refuses
+	// serve here, as runtime.requisitioner's does), then follow the blocks
+	// the config follower applies.
+	if err := reqs.reconcile(context.Background()); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	go reqs.Run(context.Background(), requisitionerReconcile)
+
 	// Move the conversations over (conversations-sessions.adoc#migration):
 	// archive the session channels an older Jam made, give work logs their
 	// issue's binding, and set up every live session — a ticket session in
@@ -2704,8 +2773,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			log.Warn("setup inspect: sealed egress base unreadable; egress shows no sealed rows", "err", err.Error())
 		}
 		setupDeps := jam.SetupDeps{Store: st, Sup: sup, Images: images, SealedEgress: sealed}
+		jamWideMax, _ := cfg.dispatch()
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentialNames(cfg.credNames()...), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
-			adminui.WithAppTokenRevoke(appTokenLive.Revoke)}
+			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax)}
 		if built.router != nil {
 			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames))
 		}
@@ -2818,7 +2888,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			adminOpts = append(adminOpts, managers.AdminRoutes(managerHub)...)
 		}
 		admin := jam.NewAdminHandler(st, sup, personalAllocator{alloc}, auth, credExists, cfg.operatorLoginConfig(), log, browser, adminOpts...)
-		var adminServe http.Handler = admin
+		// The tracker webhooks (requisitioner.adoc#webhooks) answer on this
+		// listener without an admin session: the signature is their check.
+		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(trackers, func(name string) (ident.ID, bool) {
+			return st.LookupName(ident.Connection, name)
+		}, log))
 		if cfg.Previews != nil {
 			// The previews' login: sessions, single-use codes and the bounce
 			// through the login host (validatePreviews ensured browser login).
@@ -2841,7 +2915,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			previewHandler := collabhttp.Preview(collabDeps(nil), previewAuth, cfg.Previews.Domain)
 			inv := previewHandler.InvalidateLabels
 			invalidatePreviewLabels.Store(&inv)
-			adminServe = hostRouter(cfg.Previews.Domain, previewHandler, admin)
+			adminServe = hostRouter(cfg.Previews.Domain, previewHandler, adminServe)
 		}
 		go func() {
 			if adminTLSCfg != nil { // previews on: admin + wildcard preview cert by SNI

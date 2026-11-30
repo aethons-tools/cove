@@ -54,9 +54,9 @@ type Source interface {
 // Intercom is the posting side of the channel model.
 type Intercom struct {
 	store   Store
-	tracker func() (ident.ID, bool) // the connection ticket keys belong to
-	lg      intercom.Store          // the channel log posts append to
-	tail    func() int64            // the log's tail seq: where new members join
+	tracker TrackerFor     // the connection a project's ticket keys belong to
+	lg      intercom.Store // the channel log posts append to
+	tail    func() int64   // the log's tail seq: where new members join
 	log     *slog.Logger
 	sources map[SourceKind]Source
 	onAsks  func(session ident.ID) // SetOnAsksChanged
@@ -64,9 +64,16 @@ type Intercom struct {
 }
 
 // NewIntercom returns the intercom over store, appending to lg. tracker
-// names the tracker connection ticket channels are keyed on (ok=false: none,
-// so no ticket channels); tail reads the log's tail seq (nil: lg's).
-func NewIntercom(store Store, tracker func() (ident.ID, bool), lg intercom.Store, tail func() int64, log *slog.Logger) *Intercom {
+// names the tracker connection a project's ticket channels are keyed on
+// (ok=false: none, so no ticket channels; nil: ProjectTracker); tail reads
+// the log's tail seq (nil: lg's).
+func NewIntercom(store Store, tracker TrackerFor, lg intercom.Store, tail func() int64, log *slog.Logger) *Intercom {
+	if tracker == nil {
+		tracker = func(project ident.ID) (ident.ID, bool) {
+			c, ok := ProjectTracker(store, project)
+			return c.ID, ok
+		}
+	}
 	if tail == nil {
 		tail = func() int64 { seq, _ := lg.TailSeq(); return seq }
 	}
@@ -353,24 +360,27 @@ func (ic *Intercom) TicketChannelOf(inst Instance) (Channel, bool) {
 }
 
 // ticketChannel finds (or, with create, creates) the channel of inst's
-// ticket: keyed "<tracker connection>/<issue key>" in its project, bound to
-// the issue for ingress — taking the binding from a room that holds it
-// (takeRoomBinding). ok=false when there is no tracker connection, or inst's
-// unit is no ticket key on it (a github tracker's unit must be
-// owner/repo#<n>; any other, say a manual raise's free text, leaves the
-// session with no log).
+// ticket: keyed "<tracker connection>/<issue key>" in its project, on its
+// project's tracker, bound to the issue for ingress — taking the binding from
+// a room that holds it (takeRoomBinding). ok=false when its project has no
+// tracker connection, or inst's unit is no ticket key on it (a github
+// tracker's unit must be owner/repo#<n>; any other, say a manual raise's free
+// text, leaves the session with no log).
 func (ic *Intercom) ticketChannel(inst Instance, create bool) (Channel, bool, error) {
-	conn, ok := ic.tracker()
+	if inst.Unit == "" {
+		return Channel{}, false, nil
+	}
+	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
+	if !ok {
+		return Channel{}, false, fmt.Errorf("%w: %q", ErrProjectNotFound, inst.Project)
+	}
+	conn, ok := ic.tracker(p.ID)
 	if !ok {
 		return Channel{}, false, nil
 	}
 	unit, ok := TicketUnit(ic.store, conn, inst.Unit)
 	if !ok {
 		return Channel{}, false, nil
-	}
-	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
-	if !ok {
-		return Channel{}, false, fmt.Errorf("%w: %q", ErrProjectNotFound, inst.Project)
 	}
 	key := string(conn) + "/" + unit
 	if ch, ok := ic.store.ChannelByKey(p.ID, SourceWork, key); ok || !create {
@@ -430,9 +440,9 @@ func (ic *Intercom) takeRoomBinding(ch Channel) error {
 	return ic.store.SetChannelBindings(ch.ID, []Binding{b})
 }
 
-// Tracker is the tracker connection ticket channels are keyed on (the one
-// serve resolved; ok=false: none).
-func (ic *Intercom) Tracker() (ident.ID, bool) { return ic.tracker() }
+// TrackerOf is the tracker connection project's (by id) ticket channels are
+// keyed on (its tracker, as serve resolved it; ok=false: none).
+func (ic *Intercom) TrackerOf(project ident.ID) (ident.ID, bool) { return ic.tracker(project) }
 
 // TicketUnit is unit as a ticket key on tracker: a github tracker's in its
 // canonical spelling, ok=false when unit is no owner/repo#<n> or is on a
@@ -588,7 +598,7 @@ func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (
 	case "channel":
 		ch, ok = ic.store.ChannelByKey(project.ID, SourceRoom, rest)
 	case "ticket", "work":
-		if !ic.ownUnit(p, rest) {
+		if !ic.ownUnit(p, project, rest) {
 			ch, ok = ic.lookupTicket(p, project, rest)
 		}
 	case "worker":
@@ -614,7 +624,7 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 		return "channel:" + ch.Key
 	case SourceWork:
 		conn, unit, _ := strings.Cut(ch.Key, "/")
-		if tracker, ok := ic.tracker(); ok && conn == string(tracker) {
+		if tracker, ok := ic.tracker(ch.ProjectID); ok && conn == string(tracker) {
 			return "work:" + unit
 		}
 		return "work:" + ch.Key
@@ -640,7 +650,7 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 // lookupTicket is the existing work log ref names, regardless of addressing
 // (never one's own unit, which resolveTicket may create).
 func (ic *Intercom) lookupTicket(p Poster, project Project, ref string) (Channel, bool) {
-	if ic.ownUnit(p, ref) {
+	if ic.ownUnit(p, project, ref) {
 		return Channel{}, false
 	}
 	ch, err := ic.resolveTicket(p, project, ref, anyGlobs)
@@ -648,9 +658,10 @@ func (ic *Intercom) lookupTicket(p Poster, project Project, ref string) (Channel
 }
 
 // ownUnit reports whether ref names the poster's own unit's key on the
-// tracker (as written: a scoped or respelled ref is looked up instead).
-func (ic *Intercom) ownUnit(p Poster, ref string) bool {
-	tracker, ok := ic.tracker()
+// project's tracker (as written: a scoped or respelled ref is looked up
+// instead).
+func (ic *Intercom) ownUnit(p Poster, project Project, ref string) bool {
+	tracker, ok := ic.tracker(project.ID)
 	if !ok {
 		return false
 	}
@@ -739,25 +750,31 @@ func (ic *Intercom) planSessionDM(from ident.ID, inst Instance) (Planned, error)
 
 // PlanWorkerDM decides a person's post to a unit of work's current worker
 // from /me (worker:<key>): the dm between them (conversations.adoc#targets).
-// key is the issue key on the tracker, in a project the person is a member
-// of. ErrNoWorker when the unit has no live worker (or no log yet: nothing
-// is held for a later session); ErrSendDenied when they may not reach it.
+// key is the issue key on the project's tracker, in a project the person is
+// a member of. ErrNoWorker when the unit has no live worker (or no log yet:
+// nothing is held for a later session); ErrSendDenied when they may not
+// reach it.
 func (ic *Intercom) PlanWorkerDM(from ident.ID, key string) (Planned, error) {
-	tracker, ok := ic.tracker()
-	if !ok || from.Kind() != ident.User {
+	if from.Kind() != ident.User {
 		return Planned{}, ErrSendDenied
 	}
-	unit, ok := TicketUnit(ic.store, tracker, key)
-	if !ok {
-		return Planned{}, ErrSendUnresolved
-	}
-	member := false
+	member, tracked, isKey := false, false, false
 	for _, name := range ic.store.ListProjects() {
 		p, ok := ic.store.GetProject(name)
 		if !ok || !ic.projectUser(p.ID, from) {
 			continue
 		}
 		member = true
+		tracker, ok := ic.tracker(p.ID)
+		if !ok {
+			continue
+		}
+		tracked = true
+		unit, ok := TicketUnit(ic.store, tracker, key)
+		if !ok {
+			continue
+		}
+		isKey = true
 		log, ok := ic.store.ChannelByKey(p.ID, SourceWork, string(tracker)+"/"+unit)
 		if !ok {
 			continue
@@ -771,8 +788,11 @@ func (ic *Intercom) PlanWorkerDM(from ident.ID, key string) (Planned, error) {
 		}
 		return ic.planSessionDM(from, inst)
 	}
-	if !member {
+	switch {
+	case !member, !tracked:
 		return Planned{}, ErrSendDenied
+	case !isKey:
+		return Planned{}, ErrSendUnresolved
 	}
 	return Planned{}, ErrNoWorker
 }
@@ -1064,14 +1084,14 @@ func (ic *Intercom) resolveRoom(project Project, name string, globs []string) (C
 	return ch, nil
 }
 
-// resolveTicket finds a unit of work's log: "<key>" on the tracker connection,
-// or "<connection name|id>/<key>". A GitHub key (owner/repo#<n>) is itself
+// resolveTicket finds a unit of work's log in project: "<key>" on its
+// tracker connection, or "<connection name|id>/<key>". A GitHub key (owner/repo#<n>) is itself
 // split by '/', so it is matched whole first, and is authorized and looked
 // up in its canonical spelling only. A session's own ticket needs no addressing; any other
 // needs ticket:<glob> — checked before a malformed GitHub key is refused
 // (403 before 404), and the refusal never echoes the key.
 func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs []string) (Channel, error) {
-	tracker, hasTracker := ic.tracker()
+	tracker, hasTracker := ic.tracker(project.ID)
 	conn, key, scoped := strings.Cut(ref, "/")
 	if ticketkey.IsGitHub(ref) {
 		conn, key, scoped = "", ref, false

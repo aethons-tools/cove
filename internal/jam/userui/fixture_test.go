@@ -65,7 +65,7 @@ func fixture() (*env, jam.Participant) {
 		panic(err)
 	}
 	lg := intercom.NewMemLog(nil)
-	ic := jam.NewIntercom(st, func() (ident.ID, bool) { return "", false }, lg, nil, nil)
+	ic := jam.NewIntercom(st, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
 	e := &env{Deps: Deps{Store: st, Intercom: ic, Log: lg}, st: st, lg: lg, alice: alice, room: room}
 	e.post(alice.ID, "hi from alice", "")
 	p := jam.Participant{Issuer: "https://idp", Subject: "sub-alice", UserID: alice.ID, Projects: []string{"proj"}, Name: "alice"}
@@ -172,7 +172,7 @@ func (e *env) homeOf(t *testing.T, inst jam.Instance) string {
 // with a session channel an older Jam made besides (archived); p is in both.
 func ticketSession(t *testing.T, e *env, p jam.Participant) (inst jam.Instance, ticket, own ident.ID) {
 	t.Helper()
-	e.Deps.Intercom = jam.NewIntercom(e.st, func() (ident.ID, bool) { return "linear", true }, e.lg, nil, nil) // a tracker: ticket channels
+	e.Deps.Intercom = jam.NewIntercom(e.st, func(ident.ID) (ident.ID, bool) { return "linear", true }, e.lg, nil, nil) // a tracker: ticket channels
 	inst = jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "dev", Unit: "COV-1", Phase: jam.PhaseLive, RaisedAt: time.Now()}
 	if err := e.st.PutInstance(inst); err != nil {
 		t.Fatal(err)

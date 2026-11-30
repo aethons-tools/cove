@@ -226,7 +226,7 @@ func TestListTargetsWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, tg := range ListTargets(f.store, f.ic.Tracker, f.actor, f.now) {
+	for _, tg := range ListTargets(f.store, f.actor, f.now) {
 		got = append(got, tg.Kind+":"+tg.Name)
 	}
 	slices.Sort(got)
@@ -237,7 +237,7 @@ func TestListTargetsWork(t *testing.T) {
 	// The worker itself isn't offered its own worker: target.
 	self := f.actor
 	self.ID = f.ticket.ActorID
-	for _, tg := range ListTargets(f.store, f.ic.Tracker, self, f.now) {
+	for _, tg := range ListTargets(f.store, self, f.now) {
 		if tg.Kind == "worker" && tg.Name == "ACME-7" {
 			t.Fatalf("the worker is offered worker:<its own key>: %+v", tg)
 		}
