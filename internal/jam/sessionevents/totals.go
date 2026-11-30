@@ -229,6 +229,48 @@ func (c *TotalsCache) TurnCosts(actorID string, evs []Event) ([]float64, error) 
 	return out, nil
 }
 
+// Window is actorID's counts, tokens and CostUSD over only its events
+// observed in [since, until]; its other fields are the window's alone and
+// mean little. Each turn in it costs its TurnCost, against its totals brought up
+// to date, so a turn whose previous result is before since costs only its
+// own growth and none is counted twice.
+func (c *TotalsCache) Window(actorID string, since, until time.Time) (Totals, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a, err := c.update(actorID)
+	if err != nil {
+		return Totals{}, err
+	}
+	streams, err := c.store.Streams(actorID)
+	if err != nil {
+		return Totals{}, err
+	}
+	var w Totals
+	var cost float64
+	for _, st := range streams {
+		// An event is received after it is observed, so a stream last
+		// received before since has none in the window.
+		if st.LastAt.Before(since) {
+			continue
+		}
+		evs, err := c.store.List(Filter{ActorID: actorID, StreamID: st.StreamID})
+		if err != nil {
+			return Totals{}, err
+		}
+		for _, ev := range evs {
+			if ev.ObservedAt.Before(since) || ev.ObservedAt.After(until) {
+				continue
+			}
+			w.Add(ev)
+			if ev.Kind == KindEvent && ev.Index.Type == "result" {
+				cost += a.tot.TurnCost(ev)
+			}
+		}
+	}
+	w.CostUSD = cost
+	return w, nil
+}
+
 // update folds what is new in actorID's streams; c.mu is held.
 func (c *TotalsCache) update(actorID string) (*actorTotals, error) {
 	a := c.byAct[actorID]
