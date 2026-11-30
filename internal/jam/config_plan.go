@@ -103,10 +103,6 @@ type ConfigEnv struct {
 	// status, and a sync (the first apply's confirm) refreshes it. Planning
 	// never reads it.
 	Follower *ConfigFollower
-	// LegacyRequisitionerProject is the project the serve config's
-	// deprecated runtime.requisitioner block is read as the requisitioner
-	// of ("" = none): its project.yml may not set its own.
-	LegacyRequisitionerProject string
 }
 
 // ConfigPlanInput is one PlanConfig run's input.
@@ -720,9 +716,6 @@ func (p *planner) checkRequisitioners() {
 }
 
 func (p *planner) checkRequisitioner(proj Project, r ProjectRequisitioner) error {
-	if proj.Name == p.in.Env.LegacyRequisitionerProject {
-		return fmt.Errorf("requisitioner: the serve config's runtime.requisitioner is project %s's requisitioner; remove one", proj.Name)
-	}
 	if _, ok := p.m.roles[proj.ID][r.Role]; !ok {
 		return fmt.Errorf("requisitioner.role: %s is not a role of project %s", r.Role, proj.Name)
 	}
@@ -740,7 +733,11 @@ func (p *planner) checkRequisitioner(proj Project, r ProjectRequisitioner) error
 func (p *planner) checkRequisitionerConnection(field string, id ident.ID, kind string) error {
 	c, ok := p.m.connections[id]
 	if !ok || c.Status != StatusLive {
-		return fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, id)
+		name := string(id)
+		if ok {
+			name = c.Name
+		}
+		return fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, name)
 	}
 	switch {
 	case c.Kind != kind:

@@ -65,7 +65,9 @@ and `poll-interval` is a positive duration.
 * Set *exactly one* of `+linear:+` or ``+github:+``.
 A Linear block needs its `team`;
 a GitHub block needs a valid `repo` and its five status labels.
-Neither may carry the old `secrets:` map.
+Neither may carry the old `secrets:` map
+or its own `poll-interval`
+(set the block's `poll-interval`).
 * `role` must be a role in the same project.
 * The `connection` and `pull-requests` connections must exist
 and be of the right kind
@@ -78,9 +80,6 @@ or the same GitHub repo
 (case-insensitive),
 whatever the connection:
 both would claim the same tickets.
-* The project the serve config's `runtime.requisitioner` block is read as
-(<<legacy-runtime-requisitioner>>)
-may not set its own block.
 
 Two projects may share a connection
 (one Linear workspace, two teams).
@@ -132,8 +131,11 @@ Jam reads it as the `requisitioner` block of its `project`
 (`default` when unset),
 with the same fields.
 Serve refuses to start when that project's `project.yml` also has a block
-(`+runtime.requisitioner: project "<p>" sets its own requisitioner; remove one+`),
-and the config plan refuses adding one there while serve runs with the old block.
+(`+runtime.requisitioner: project "<p>" sets its own requisitioner; remove one+`).
+To move, copy the block into the project's `project.yml`
+without its `project` field,
+let the follower apply it,
+and remove it from the serve config.
 The block's `wake-poll-interval`, `warm-timeout` and `escalation-poll-interval`
 stay fallbacks for `runtime.wake` and `runtime.escalation-poll-interval` as before
 (xref:usage/jam/wake-on.adoc[wake-on], xref:usage/jam/escalation.adoc[escalation]);

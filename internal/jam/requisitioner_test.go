@@ -191,8 +191,13 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "secrets", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, secrets: {X: {description: y}}}\n")
 		}, want: "projects/donuts/project.yml: requisitioner.linear.secrets is not read"},
-		{name: "legacy block's project", env: ConfigEnv{LegacyRequisitionerProject: "donuts"},
-			want: "projects/donuts/project.yml: requisitioner: the serve config's runtime.requisitioner is project donuts's requisitioner; remove one"},
+		{name: "tracker poll-interval", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, poll-interval: 1m}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.linear.poll-interval is not read; set requisitioner.poll-interval"},
+		{name: "same team, padded", edit: func(f map[string]string) {
+			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: linear-don\n  linear: {team: \" DON \"}\n")
+			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
+		}, want: "projects/zoo/project.yml: requisitioner.linear.team DON is also project donuts's tracker; one tracker, one project"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := NewMemStore()

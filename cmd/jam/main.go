@@ -2606,9 +2606,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, SubdomainsConfigured: destDomain != "", Serve: portable, Conditions: conds,
 			Followed: cfg.followedSource()}
-		if dc := cfg.Runtime.Requisitioner; dc != nil {
-			cfgEnv.LegacyRequisitionerProject = requisitionerProject(dc)
-		}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

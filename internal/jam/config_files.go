@@ -637,8 +637,12 @@ func (r *RequisitionerFile) normalize() error {
 		return errors.New("requisitioner: set exactly one of linear or github")
 	}
 	if l := r.Linear; l != nil {
-		if strings.TrimSpace(l.Team) == "" {
+		l.Team = strings.TrimSpace(l.Team)
+		if l.Team == "" {
 			return errors.New("requisitioner.linear.team is required")
+		}
+		if l.PollInterval != "" {
+			return errors.New("requisitioner.linear.poll-interval is not read; set requisitioner.poll-interval")
 		}
 		if l.Secrets != nil {
 			return errors.New("requisitioner.linear.secrets is not read; remove it (the token is the connection's cred)")
@@ -656,6 +660,9 @@ func (r *RequisitionerFile) normalize() error {
 			if strings.TrimSpace(s.label) == "" {
 				return fmt.Errorf("requisitioner.github.states.%s is required", s.name)
 			}
+		}
+		if g.PollInterval != "" {
+			return errors.New("requisitioner.github.poll-interval is not read; set requisitioner.poll-interval")
 		}
 		if g.Secrets != nil {
 			return errors.New("requisitioner.github.secrets is not read; remove it (the token is the connection's cred)")
