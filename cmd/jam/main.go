@@ -1645,6 +1645,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	if dc := cfg.Runtime.Requisitioner; dc != nil {
+		fmt.Fprintln(stderr, "jam: warning:", legacyRequisitionerWarning(dc))
+	}
+	if err := cfg.validateDispatch(); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
 	if err := cfg.validateStorage(); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -2141,6 +2148,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		ledger = as
 	}
+	// The deprecated runtime.requisitioner is its project's requisitioner
+	// block, so that project's project.yml may not set one too. The
+	// project.yml blocks are stored but not run yet.
+	if err := checkLegacyRequisitioner(st, cfg.Runtime.Requisitioner); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	jam.LogRequisitionerBlocks(st, st.ListProjects(), log)
+	trackers := newTrackerLookup(st)
 	var reqProject string // the Requisitioner's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
@@ -2384,6 +2400,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			log.Info("Jam allocator: roster max-ephemeral overrides Requisitioner max-concurrent",
 				"project", project, "role", dc.Role, "max-ephemeral", r.Allocation.MaxEphemeral, "max-concurrent", dc.MaxConcurrent)
 		}
+		var prConn ident.ID
+		if dc.PullRequests != "" {
+			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests) // resolved (and refused) with the PR watcher below
+		}
+		trackers.set(projectTracker{project: project, config: legacyRequisitioner(dc, tconn.ID, prConn), conn: tconn, tracker: trk})
 		tickets.set(trackerTicketer{trk})
 		disp := dispatcher.New(trk, sup, st, alloc, dispatcher.Config{
 			Role: dc.Role, Project: project, PollInterval: poll,
@@ -2585,6 +2606,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, SubdomainsConfigured: destDomain != "", Serve: portable, Conditions: conds,
 			Followed: cfg.followedSource()}
+		if dc := cfg.Runtime.Requisitioner; dc != nil {
+			cfgEnv.LegacyRequisitionerProject = requisitionerProject(dc)
+		}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
 			// does not re-parse as a kit source, and carries no password.

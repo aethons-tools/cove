@@ -103,6 +103,10 @@ type ConfigEnv struct {
 	// status, and a sync (the first apply's confirm) refreshes it. Planning
 	// never reads it.
 	Follower *ConfigFollower
+	// LegacyRequisitionerProject is the project the serve config's
+	// deprecated runtime.requisitioner block is read as the requisitioner
+	// of ("" = none): its project.yml may not set its own.
+	LegacyRequisitionerProject string
 }
 
 // ConfigPlanInput is one PlanConfig run's input.
@@ -160,6 +164,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.planJamContext()
 	p.planJamNotes()
 	p.planDeletes()
+	p.checkRequisitioners()
 	p.planUnmanaged()
 	slices.Sort(p.plan.Refusals)
 	p.plan.Refusals = slices.Compact(p.plan.Refusals)
@@ -325,7 +330,10 @@ func (p *planner) planConnections() {
 			if err != nil {
 				return err
 			}
-			c.OperatorNotes = f.OperatorNotes
+			if f.WebhookCred != "" && !p.credExists(f.WebhookCred) {
+				return fmt.Errorf("webhook-cred %q is not a demanded credential", f.WebhookCred)
+			}
+			c.WebhookCred, c.OperatorNotes = f.WebhookCred, f.OperatorNotes
 			p.m.applyPutConnection(c)
 			p.w.Connections = append(p.w.Connections, c)
 			return nil
@@ -626,12 +634,125 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 	}
 	proj = setProjectContext(proj, f.Context, f.Resources)
 	proj.OperatorNotes = f.OperatorNotes
+	if proj.Requisitioner, err = p.resolveRequisitioner(f.Requisitioner); err != nil {
+		return err
+	}
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
 	if err := p.writeMembers(proj.ID, f.Members); err != nil {
 		return err
 	}
 	return p.writeRooms(proj.ID, f.Rooms)
+}
+
+// resolveRequisitioner turns a file's requisitioner block into the stored
+// one, its connections by id (nil: none). checkRequisitioners checks it.
+func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitioner, error) {
+	if f == nil {
+		return nil, nil
+	}
+	r := &ProjectRequisitioner{Role: f.Role, MaxConcurrent: f.MaxConcurrent}
+	if f.PollInterval != "" {
+		d, err := parseConfigDuration("requisitioner.poll-interval", f.PollInterval)
+		if err != nil {
+			return nil, err
+		}
+		r.PollInterval = d
+	}
+	conn := func(field, name string) (ident.ID, error) {
+		c, ok := p.m.liveConnectionNamed(name)
+		if !ok {
+			return "", fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, name)
+		}
+		return c.ID, nil
+	}
+	var err error
+	if r.Connection, err = conn("connection", f.Connection); err != nil {
+		return nil, err
+	}
+	if f.PullRequests != "" {
+		if r.PullRequests, err = conn("pull-requests", f.PullRequests); err != nil {
+			return nil, err
+		}
+	}
+	if f.Linear != nil {
+		l := *f.Linear
+		r.Linear = &l
+	}
+	if f.GitHub != nil {
+		g := *f.GitHub
+		r.GitHub = &g
+	}
+	return r, nil
+}
+
+// checkRequisitioners checks every live project's requisitioner block
+// against the planned state — changed or not, so a role, connection or
+// credential the block needs can't go from under it: its role is a role of
+// the project; its connections are live, of the right kind, with demanded
+// credentials; no two projects name the same tracker; and the serve
+// config's deprecated runtime.requisitioner doesn't set the same project's.
+func (p *planner) checkRequisitioners() {
+	claimed := map[string]string{} // TrackerRef → project
+	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
+		proj := p.m.projects[n]
+		r := proj.Requisitioner
+		if r == nil || proj.Status == StatusRemoved {
+			continue
+		}
+		path := ConfigKey{ConfigKindProject, n}.Path()
+		if err := p.checkRequisitioner(proj, *r); err != nil {
+			p.refuse("%s: %s", path, err)
+		}
+		ref := r.TrackerRef()
+		if other, ok := claimed[ref]; ok {
+			field, val := "linear.team", ""
+			if r.GitHub != nil {
+				field, val = "github.repo", r.GitHub.Repo
+			} else if r.Linear != nil {
+				val = r.Linear.Team
+			}
+			p.refuse("%s: requisitioner.%s %s is also project %s's tracker; one tracker, one project", path, field, val, other)
+			continue
+		}
+		claimed[ref] = n
+	}
+}
+
+func (p *planner) checkRequisitioner(proj Project, r ProjectRequisitioner) error {
+	if proj.Name == p.in.Env.LegacyRequisitionerProject {
+		return fmt.Errorf("requisitioner: the serve config's runtime.requisitioner is project %s's requisitioner; remove one", proj.Name)
+	}
+	if _, ok := p.m.roles[proj.ID][r.Role]; !ok {
+		return fmt.Errorf("requisitioner.role: %s is not a role of project %s", r.Role, proj.Name)
+	}
+	if err := p.checkRequisitionerConnection("connection", r.Connection, r.TrackerKind()); err != nil {
+		return err
+	}
+	if r.PullRequests != "" {
+		return p.checkRequisitionerConnection("pull-requests", r.PullRequests, "github")
+	}
+	return nil
+}
+
+// checkRequisitionerConnection checks a requisitioner block's connection
+// (field): live, of kind, and its credentials demanded.
+func (p *planner) checkRequisitionerConnection(field string, id ident.ID, kind string) error {
+	c, ok := p.m.connections[id]
+	if !ok || c.Status != StatusLive {
+		return fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, id)
+	}
+	switch {
+	case c.Kind != kind:
+		return fmt.Errorf("requisitioner.%s: %s is a %s connection, want %s", field, c.Name, c.Kind, kind)
+	case c.CredName == "":
+		return fmt.Errorf("requisitioner.%s: %s has no cred", field, c.Name)
+	case !p.credExists(c.CredName):
+		return fmt.Errorf("requisitioner.%s: %s's cred %q is not a demanded credential", field, c.Name, c.CredName)
+	case c.WebhookCred != "" && !p.credExists(c.WebhookCred):
+		return fmt.Errorf("requisitioner.%s: %s's webhook-cred %q is not a demanded credential", field, c.Name, c.WebhookCred)
+	}
+	return nil
 }
 
 // sameDelivery compares deliveries on service and address only (the bound

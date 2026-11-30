@@ -1,0 +1,250 @@
+package jam
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam/gitsource"
+)
+
+// reqTreeFiles is a project with a Linear requisitioner block, its role and
+// its connections (a webhook-cred on the tracker's).
+func reqTreeFiles() map[string]string {
+	return map[string]string{
+		"connections/linear-don.yml": "kind: connection\nversion: 1\nservice: linear\ncred: linear-don-bot\nwebhook-cred: linear-don-hook\n",
+		"connections/gh-don.yml":     "kind: connection\nversion: 1\nservice: github\ncred: gh-don-bot\n",
+		"projects/donuts/project.yml": `kind: project
+version: 1
+requisitioner:
+  role: jam-go
+  max-concurrent: 3
+  poll-interval: 90s
+  connection: linear-don
+  pull-requests: gh-don
+  linear:
+    team: DON
+    class-label-prefix: "class:"
+    states: {ready: Todo, in-progress: In Progress, in-review: In Review, done: Done, needs-input: Needs Input, blocked: Blocked}
+`,
+		"projects/donuts/roles/jam-go.yml": "kind: role\nversion: 1\n",
+	}
+}
+
+func planWith(t *testing.T, st *MemStore, tr *ConfigTree, env ConfigEnv) ConfigPlan {
+	t.Helper()
+	return PlanConfig(ConfigPlanInput{
+		Tree: tr, Snapshot: st.ExportConfig(), Instances: st.ListInstances(), Marks: st.ListConfigMarks(),
+		Env: env, Source: gitsource.Source{Repo: ConfigDirRepo}, Commit: ConfigDirCommit, Now: planNow,
+	})
+}
+
+// A valid block applies, is stored with its connections by id, exports as
+// written (canonical), and re-plans unchanged.
+func TestPlanRequisitionerRoundTrips(t *testing.T) {
+	st := NewMemStore()
+	files := reqTreeFiles()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	p, ok := st.GetProject("donuts")
+	if !ok || p.Requisitioner == nil {
+		t.Fatalf("project = %+v", p)
+	}
+	r := *p.Requisitioner
+	lin, _ := st.LookupName(ident.Connection, "linear-don")
+	gh, _ := st.LookupName(ident.Connection, "gh-don")
+	if r.Role != "jam-go" || r.MaxConcurrent != 3 || r.PollInterval != 90*time.Second || r.Connection != lin || r.PullRequests != gh {
+		t.Errorf("stored = %+v", r)
+	}
+	if r.Linear == nil || r.Linear.Team != "DON" || r.Linear.States.Ready != "Todo" || r.GitHub != nil {
+		t.Errorf("tracker = %+v / %+v", r.Linear, r.GitHub)
+	}
+	if c, _ := st.GetConnection(lin); c.WebhookCred != "linear-don-hook" {
+		t.Errorf("webhook-cred = %q", c.WebhookCred)
+	}
+
+	exp, err := ExportConfigTree(st.ExportConfig(), st.ListConfigMarks(), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(exp.Files["projects/donuts/project.yml"])
+	for _, want := range []string{"role: jam-go", "max-concurrent: 3", "poll-interval: 1m30s", "connection: linear-don", "pull-requests: gh-don", "team: DON", "ready: Todo"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("export lacks %q:\n%s", want, got)
+		}
+	}
+	if !strings.Contains(string(exp.Files["connections/linear-don.yml"]), "webhook-cred: linear-don-hook") {
+		t.Errorf("connection export:\n%s", exp.Files["connections/linear-don.yml"])
+	}
+
+	again := planOn(t, st, exportTree(t, exp))
+	if len(again.Refusals) > 0 {
+		t.Fatal(again.Refusals)
+	}
+	for _, op := range again.Ops {
+		if op.Action != ConfigUnchanged {
+			t.Errorf("re-plan of the export: %s %s %s", op.Action, op.Kind, op.Name)
+		}
+	}
+	if again := planOn(t, st, treeOf(t, files)); opOf(again, ConfigKindProject, "donuts").Action != ConfigUnchanged {
+		t.Errorf("re-plan of the repo: %+v", opOf(again, ConfigKindProject, "donuts"))
+	}
+
+	// Dropping the block clears it.
+	files["projects/donuts/project.yml"] = "kind: project\nversion: 1\n"
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	if p, _ := st.GetProject("donuts"); p.Requisitioner != nil {
+		t.Errorf("removed block still stored: %+v", p.Requisitioner)
+	}
+}
+
+// A GitHub block round-trips too (states are labels; done is unused).
+func TestPlanRequisitionerGitHub(t *testing.T) {
+	st := NewMemStore()
+	files := map[string]string{
+		"connections/gh-acme.yml": "kind: connection\nversion: 1\nservice: github\ncred: github-bot\n",
+		"projects/acme/project.yml": `kind: project
+version: 1
+requisitioner:
+  role: worker
+  max-concurrent: 5
+  connection: gh-acme
+  github:
+    repo: " acme/board "
+    states: {ready: status:ready, in-progress: status:in-progress, in-review: status:in-review, needs-input: status:needs-input, blocked: status:blocked}
+`,
+		"projects/acme/roles/worker.yml": "kind: role\nversion: 1\n",
+	}
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	p, _ := st.GetProject("acme")
+	if r := p.Requisitioner; r == nil || r.GitHub == nil || r.GitHub.Repo != "acme/board" || r.TrackerKind() != "github" || r.Poll() != DefaultRequisitionerPoll {
+		t.Fatalf("stored = %+v", r)
+	}
+	if again := planOn(t, st, treeOf(t, files)); opOf(again, ConfigKindProject, "acme").Action != ConfigUnchanged {
+		t.Errorf("re-plan: %+v", opOf(again, ConfigKindProject, "acme"))
+	}
+}
+
+// Each rule refuses the block, naming the project's file and the field,
+// and the apply writes nothing (the last good config stays).
+func TestPlanRequisitionerRefusals(t *testing.T) {
+	block := func(s string) string { return "kind: project\nversion: 1\nrequisitioner:\n" + s }
+	const linear = "  linear: {team: DON}\n"
+	const head = "  role: jam-go\n  max-concurrent: 3\n  connection: linear-don\n"
+	for _, tc := range []struct {
+		name  string
+		edit  func(files map[string]string)
+		creds []string // demanded; nil = all
+		env   ConfigEnv
+		want  string
+	}{
+		{name: "no role", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  max-concurrent: 3\n  connection: linear-don\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.role is required"},
+		{name: "role of another project", edit: func(f map[string]string) {
+			f["projects/other/project.yml"] = "kind: project\nversion: 1\n"
+			f["projects/other/roles/ops.yml"] = "kind: role\nversion: 1\n"
+			f["projects/donuts/project.yml"] = block("  role: ops\n  max-concurrent: 3\n  connection: linear-don\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.role: ops is not a role of project donuts"},
+		{name: "max-concurrent", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  connection: linear-don\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.max-concurrent must be > 0"},
+		{name: "poll-interval", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  poll-interval: soon\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.poll-interval"},
+		{name: "no tracker", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head)
+		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear or github"},
+		{name: "two trackers", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + linear + "  github: {repo: a/b}\n")
+		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear or github"},
+		{name: "github repo", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gh-don\n  github: {repo: nope}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.github.repo"},
+		{name: "github states", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gh-don\n  github: {repo: a/b}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.github.states.ready is required"},
+		{name: "no connection", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.connection is required"},
+		{name: "unknown connection", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: nope\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.connection: connection nope is not in the repo or Jam"},
+		{name: "connection kind", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gh-don\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.connection: gh-don is a github connection, want linear"},
+		{name: "pull-requests kind", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  pull-requests: linear-don\n" + linear)
+		}, want: "projects/donuts/project.yml: requisitioner.pull-requests: linear-don is a linear connection, want github"},
+		{name: "connection cred not demanded", creds: []string{"gh-don-bot", "linear-don-hook"},
+			want: "projects/donuts/project.yml: requisitioner.connection: linear-don's cred \"linear-don-bot\" is not a demanded credential"},
+		{name: "pull-requests cred not demanded", creds: []string{"linear-don-bot", "linear-don-hook"},
+			want: "projects/donuts/project.yml: requisitioner.pull-requests: gh-don's cred \"gh-don-bot\" is not a demanded credential"},
+		{name: "webhook-cred not demanded", creds: []string{"linear-don-bot", "gh-don-bot"},
+			want: "connections/linear-don.yml: webhook-cred \"linear-don-hook\" is not a demanded credential"},
+		{name: "one tracker, one project", edit: func(f map[string]string) {
+			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: linear-don\n  linear: {team: don}\n")
+			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
+		}, want: "projects/zoo/project.yml: requisitioner.linear.team don is also project donuts's tracker; one tracker, one project"},
+		{name: "secrets", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, secrets: {X: {description: y}}}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.linear.secrets is not read"},
+		{name: "legacy block's project", env: ConfigEnv{LegacyRequisitionerProject: "donuts"},
+			want: "projects/donuts/project.yml: requisitioner: the serve config's runtime.requisitioner is project donuts's requisitioner; remove one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := NewMemStore()
+			files := reqTreeFiles()
+			if tc.edit != nil {
+				tc.edit(files)
+			}
+			env := tc.env
+			env.CredExists = func(string) bool { return true }
+			if tc.creds != nil {
+				env.CredExists = func(n string) bool { return slices.Contains(tc.creds, n) }
+			}
+			p := planWith(t, st, treeOf(t, files), env)
+			if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.HasPrefix(r, tc.want) }) {
+				t.Fatalf("missing %q in %v", tc.want, p.Refusals)
+			}
+		})
+	}
+}
+
+// A role or connection the block needs can't be removed from under it, even
+// when its project file is unchanged.
+func TestPlanRequisitionerNeedsStayPut(t *testing.T) {
+	st := NewMemStore()
+	files := reqTreeFiles()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+
+	noRole := maps.Clone(files)
+	delete(noRole, "projects/donuts/roles/jam-go.yml")
+	p := planOn(t, st, treeOf(t, noRole))
+	if want := "projects/donuts/project.yml: requisitioner.role: jam-go is not a role of project donuts"; !slices.Contains(p.Refusals, want) {
+		t.Errorf("missing %q in %v", want, p.Refusals)
+	}
+
+	noConn := maps.Clone(files)
+	delete(noConn, "connections/gh-don.yml")
+	p = planOn(t, st, treeOf(t, noConn))
+	if !slices.ContainsFunc(p.Refusals, func(r string) bool {
+		return strings.HasPrefix(r, "cannot delete connection gh-don:") && strings.Contains(r, `project "donuts"'s requisitioner connection`)
+	}) {
+		t.Errorf("connection delete not refused: %v", p.Refusals)
+	}
+}
+
+func TestProjectRequisitionerTrackerRef(t *testing.T) {
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, reqTreeFiles())))
+	p, _ := st.GetProject("donuts")
+	if got := p.Requisitioner.TrackerRef(); got != "linear:DON" {
+		t.Errorf("TrackerRef = %q", got)
+	}
+	if p.Requisitioner.Poll() != 90*time.Second {
+		t.Errorf("Poll = %s", p.Requisitioner.Poll())
+	}
+}
