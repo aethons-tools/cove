@@ -399,6 +399,9 @@ type Project struct {
 	// OperatorNotes is free markdown for operators only: never part of the
 	// project's session context.
 	OperatorNotes string `json:"operator_notes,omitempty"`
+	// Requisitioner is the project's Requisitioner (project.yml's
+	// requisitioner block); nil = no intake for the project.
+	Requisitioner *ProjectRequisitioner `json:"requisitioner,omitempty"`
 }
 
 // DefaultProject backs Jam-side default enrollment when no project is named.

@@ -437,6 +437,9 @@ func (m *memState) prepareRemoveConnection(id ident.ID) (Connection, error) {
 		if p.ChatService == string(id) {
 			return Connection{}, fmt.Errorf("%w: connection %q is project %q's chat service", ErrConnectionInUse, c.Name, p.Name)
 		}
+		if r := p.Requisitioner; r != nil && (r.Connection == id || r.PullRequests == id) {
+			return Connection{}, fmt.Errorf("%w: connection %q is project %q's requisitioner connection", ErrConnectionInUse, c.Name, p.Name)
+		}
 	}
 	if ch, bound := m.boundConnection(id); bound {
 		return Connection{}, fmt.Errorf("%w: connection %q binds %s %q", ErrConnectionInUse, c.Name, ch.Kind, ch.Key)

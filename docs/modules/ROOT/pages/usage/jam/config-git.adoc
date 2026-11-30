@@ -4,7 +4,7 @@
 :owns: the config repo layout and file kinds, the `jam config write|diff --dir` verbs, replicating a Jam, the `/admin/config/diff|export-tree` routes and their limits
 :prereqs: serve.adoc (layered serve configs, host keys); backup.adoc (how this differs from export/import)
 :tier: leaf
-:updated: 2026-11-13
+:updated: 2026-11-30
 
 A Jam's configuration is a directory of small YAML files in a git repo, which
 you review and merge like code. *Config changes only by a commit* to the
