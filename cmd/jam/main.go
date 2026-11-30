@@ -2149,7 +2149,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	jam.LogRequisitionerBlocks(st, st.ListProjects(), log)
-	_, backstop := cfg.dispatch()
+	maxConcurrent, backstop := cfg.dispatch()
 	trackers := newTrackerLookup(st, backstop)
 	var reqProject string // the Requisitioner's project, by id
 	if cfg.Runtime.Requisitioner != nil {
@@ -2163,6 +2163,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return ref
 	})
 	alloc.SetLogger(log)
+	alloc.SetMaxConcurrent(maxConcurrent) // runtime.dispatch.max-concurrent: the Jam-wide cap on ticket sessions
+	trackers.jamWide = alloc.JamWide
 	sup.SetReleaser(alloc) // actual-state-out: teardown records ReservationReleased (frees the slot)
 	// Reconcile sweep (slice 5): with the authoritative ledger, a crash between a
 	// Grant and its raise leaves a dangling ReservationGranted (a leaked slot). The

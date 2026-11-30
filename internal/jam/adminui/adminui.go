@@ -8,6 +8,7 @@
 package adminui
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -71,8 +72,8 @@ type options struct {
 	appTokenRevoke  func(ident.ID)             // nil: revoking an app token ends no requests (WithAppTokenRevoke)
 	branches        *jam.ConfigBranches        // nil: no branch editor (WithConfigBranches)
 	branchHandler   func(jam.Store) http.Handler
-	draftBuilds     *jam.KitDraftBuilds                                  // nil: Build answers 503 (WithKitDraftBuilds)
-	reqStatus       func(project string) (jam.RequisitionerStatus, bool) // nil: no status on Dispatch pages (WithRequisitioners)
+	draftBuilds     *jam.KitDraftBuilds                                                       // nil: Build answers 503 (WithKitDraftBuilds)
+	reqStatus       func(ctx context.Context, project string) (jam.RequisitionerStatus, bool) // nil: no status on Dispatch pages (WithRequisitioners)
 	jamWideMax      int
 }
 

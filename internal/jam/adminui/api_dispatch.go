@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -19,26 +20,26 @@ import (
 // its Dispatch page: status is a project's, by id (ok=false: serve runs
 // none for it), and jamWideMax is runtime.dispatch.max-concurrent (0 =
 // none).
-func WithRequisitioners(status func(project string) (jam.RequisitionerStatus, bool), jamWideMax int) Option {
+func WithRequisitioners(status func(ctx context.Context, project string) (jam.RequisitionerStatus, bool), jamWideMax int) Option {
 	return func(o *options) { o.reqStatus, o.jamWideMax = status, jamWideMax }
 }
 
 // dispatchAPI is what the Dispatch page reads besides the store.
 type dispatchAPI struct {
-	status     func(project string) (jam.RequisitionerStatus, bool) // nil: none known
+	status     func(ctx context.Context, project string) (jam.RequisitionerStatus, bool) // nil: none known
 	jamWideMax int
 	credExists func(string) bool
 }
 
 // statusOf is serve's status of p's Requisitioner.
-func (d dispatchAPI) statusOf(p jam.Project) (jam.RequisitionerStatus, bool) {
+func (d dispatchAPI) statusOf(ctx context.Context, p jam.Project) (jam.RequisitionerStatus, bool) {
 	if d.status == nil {
 		return jam.RequisitionerStatus{}, false
 	}
-	if st, ok := d.status(string(p.ID)); ok {
+	if st, ok := d.status(ctx, string(p.ID)); ok {
 		return st, true
 	}
-	return d.status(p.Name) // serve keys a project it found by name only by its name
+	return d.status(ctx, p.Name) // serve keys a project it found by name only by its name
 }
 
 // Defaults a Dispatch set-up fills in for the fields it leaves out.
@@ -152,7 +153,7 @@ func dispatchFile(store jam.Store, saved *jam.ProjectRequisitioner, s DispatchSa
 }
 
 // projectDispatchOf is project's Dispatch page.
-func projectDispatchOf(store jam.Store, d dispatchAPI, project string) (ProjectDispatch, bool) {
+func projectDispatchOf(ctx context.Context, store jam.Store, d dispatchAPI, project string) (ProjectDispatch, bool) {
 	p, ok := store.GetProject(project)
 	if !ok {
 		return ProjectDispatch{}, false
@@ -171,7 +172,8 @@ func projectDispatchOf(store jam.Store, d dispatchAPI, project string) (ProjectD
 	if r := p.Requisitioner; r != nil {
 		out.Config = dispatchConfigOf(store, *r)
 	}
-	if st, ok := d.statusOf(p); ok {
+	st, hasStatus := d.statusOf(ctx, p)
+	if hasStatus {
 		out.Status = &DispatchStatus{PollInterval: fmtDur(st.Status.PollInterval), LastResult: st.Status.LastResult,
 			Webhooks: st.Status.Webhooks, Running: st.Status.Running, Cap: st.Status.Cap}
 		if !st.Status.LastPoll.IsZero() {
@@ -183,11 +185,14 @@ func projectDispatchOf(store jam.Store, d dispatchAPI, project string) (ProjectD
 				Role: st.Config.Role, Since: t.Since})
 		}
 	}
-	if d.jamWideMax > 0 {
+	switch {
+	case hasStatus && st.Status.JamWide != nil: // the Allocator's own count
+		out.JamWide = &DispatchJamWide{MaxConcurrent: st.Status.JamWide.Cap, Running: st.Status.JamWide.Running}
+	case d.jamWideMax > 0:
 		out.JamWide = &DispatchJamWide{MaxConcurrent: d.jamWideMax}
 		for _, n := range store.ListProjects() {
 			if q, ok := store.GetProject(n); ok {
-				if st, ok := d.statusOf(q); ok {
+				if st, ok := d.statusOf(ctx, q); ok {
 					out.JamWide.Running += st.Status.Running
 				}
 			}
@@ -227,15 +232,15 @@ func dispatchConfigOf(store jam.Store, r jam.ProjectRequisitioner) *DispatchConf
 
 func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.Logger) {
 	path := apiPrefix + "projects/{project}/requisitioner"
-	answer := func(w http.ResponseWriter, project string) {
-		out, ok := projectDispatchOf(store, d, project)
+	answer := func(w http.ResponseWriter, r *http.Request, project string) {
+		out, ok := projectDispatchOf(r.Context(), store, d, project)
 		if !ok {
 			writeAPIError(w, http.StatusNotFound, "not_found", "project "+`"`+project+`"`+" not found")
 			return
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
-	api.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { answer(w, r.PathValue("project")) })
+	api.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { answer(w, r, r.PathValue("project")) })
 	write := func(what string, apply func(s *DispatchSave, p jam.Project) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			var s *DispatchSave // nil: DELETE
@@ -256,7 +261,7 @@ func apiDispatch(api *http.ServeMux, store jam.Store, d dispatchAPI, log *slog.L
 				return
 			}
 			log.Info("ui project "+what, "operator", jam.OperatorID(r), "project", project)
-			answer(w, project)
+			answer(w, r, project)
 		}
 	}
 	api.HandleFunc("PUT "+path, write("requisitioner set", func(s *DispatchSave, p jam.Project) error {

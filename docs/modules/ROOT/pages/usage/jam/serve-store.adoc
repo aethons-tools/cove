@@ -4,7 +4,7 @@
 :owns: the `store-postgres` block and what the store holds, the removed storage keys, the allocation event store (atomic grant, release, reconcile sweep, per-kind counting, personal caps in the grant)
 :prereqs: serve.adoc for the rest of the serve config; credentials.adoc for supplying `password-cred`
 :tier: leaf
-:updated: 2026-11-13
+:updated: 2026-11-30
 
 The control plane lives in Postgres—the source of truth—while `serve`
 keeps an in-memory read cache (so the broker's hot path never round-trips the
@@ -60,7 +60,7 @@ append that writes a `+reservation_granted+` _if and only if_ the stream's outst
 (`+granted − released+`) is below budget, gated by `+UNIQUE(stream_id, stream_revision)+`. The grant happens *before* the raise (it reserves the slot,
 so admission cannot overshoot the budget under concurrency), and a
 `+reservation_released+` is written on teardown *and* as compensation if the
-claim/prompt/raise fails after a grant. The cap is therefore per-normalized-`(project, role)` `Outstanding`, not a global instance count. `serve` always has the ledger. (A ledger-less Allocator, used only in tests, falls back to the *registry
+claim/prompt/raise fails after a grant. The cap is therefore per-normalized-`(project, role)` `Outstanding`, not a global instance count. With a Jam-wide cap (`runtime.dispatch.max-concurrent`), an ephemeral grant's same conditional append also requires the outstanding ephemeral reservations across every stream to be below it; those grants take a Postgres advisory lock for their transaction, so grants for different projects can't overshoot it together. `serve` always has the ledger. (A ledger-less Allocator, used only in tests, falls back to the *registry
 live instance count vs budget*.) A crash _between_ a grant and the raise leaves a dangling
 `+reservation_granted+` (a leaked slot); a resident *reconcile sweep*
 reclaims it, so the ledger self-heals. Every minute the Allocator releases each

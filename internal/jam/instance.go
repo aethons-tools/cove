@@ -133,6 +133,19 @@ func (c InstanceCounter) LiveCount(project, role string) int {
 	return n
 }
 
+// LiveEphemeral counts the live ephemeral (ticket) instances across every
+// project — the Jam-wide cap's count without a ledger. Standing and personal
+// sessions don't count.
+func (c InstanceCounter) LiveEphemeral() int {
+	n := 0
+	for _, i := range c.Store.ListInstances() {
+		if i.Phase != PhaseGone && !IsResident(i.SessionKind) {
+			n++
+		}
+	}
+	return n
+}
+
 // IsLive reports whether a specific actor currently holds a live instance — used
 // by the Allocator's reconcile sweep to tell a real session from a leaked
 // (dangling) reservation. Live iff the instance exists and is not PhaseGone
