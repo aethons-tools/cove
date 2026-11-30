@@ -11,7 +11,8 @@ turns ready tracker tickets into managed-cove raises—the automatic counterpart
 to `jam studio raise` (xref:usage/jam/coves.adoc[coves]). Enable it with a
 `runtime.requisitioner` block; the supervisor + Launcher own everything after the
 raise (run → report → teardown).
-A project's `project.yml` can set its own `requisitioner` block, which Jam validates and stores but does not run yet
+A project's `project.yml` can set its own `requisitioner` block,
+which Jam validates and stores but does not run yet
 (xref:usage/jam/requisitioner-config.adoc[requisitioner-config]).
 
 [#the-flow-per-poll]
