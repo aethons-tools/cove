@@ -53,7 +53,9 @@ func newHookFixture() *hookFixture {
 		f.lookup.set(projectTracker{project: "pid_" + name, conn: c})
 		f.lookup.addPoller("pid_"+name, k)
 		if c.WebhookCred != "" {
-			f.lookup.setWebhook(c.ID, c.Kind, []byte(name+"-secret"))
+			if err := f.lookup.setWebhook(c.ID, c.Kind, []byte(name+"-secret")); err != nil {
+				panic(err)
+			}
 		}
 	}
 	names := func(name string) (ident.ID, bool) {
@@ -252,4 +254,14 @@ func TestRequisitionerBackstopPoll(t *testing.T) {
 		step(time.Minute, 4, "after the backstop")
 		step(time.Minute, 5, "a poll-interval after webhooks stopped")
 	})
+}
+
+func TestSetWebhookRefusesAnEmptySecret(t *testing.T) {
+	l := newTrackerLookup(nil, 10*time.Minute)
+	if err := l.setWebhook("con_1", "linear", nil); err == nil {
+		t.Fatal("an empty secret was accepted")
+	}
+	if _, ok := l.webhook("con_1"); ok {
+		t.Error("a refused secret is held")
+	}
 }

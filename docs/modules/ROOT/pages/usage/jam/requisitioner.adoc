@@ -163,7 +163,7 @@ or the GitHub repo's webhook (issues, issue comments, and pull requests; media t
 (xref:usage/jam/requisitioner-config.adoc#webhook-cred[requisitioner-config]),
 demanded in the serve config's `+credentials:+` like any other;
 serve resolves it when it starts the connection,
-and refuses to start if it can't.
+and refuses to start if it can't, or if the secret is empty.
 Jam checks the body's HMAC-SHA256 under the secret,
 in constant time, against the `Linear-Signature` header (Linear)
 or `X-Hub-Signature-256` (GitHub).

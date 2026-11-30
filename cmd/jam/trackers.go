@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -72,11 +73,16 @@ func (l *trackerLookup) addPoller(project string, p poller) {
 	l.mu.Unlock()
 }
 
-// setWebhook holds conn's webhook: its tracker kind and signing secret.
-func (l *trackerLookup) setWebhook(conn ident.ID, kind string, secret []byte) {
+// setWebhook holds conn's webhook: its tracker kind and signing secret. It
+// refuses an empty secret: anyone could sign with it.
+func (l *trackerLookup) setWebhook(conn ident.ID, kind string, secret []byte) error {
+	if len(secret) == 0 {
+		return errors.New("the signing secret is empty")
+	}
 	l.mu.Lock()
 	l.hooks[conn] = trackerHook{kind: kind, secret: secret}
 	l.mu.Unlock()
+	return nil
 }
 
 // webhook is conn's webhook; false when serve holds none for it (an unknown

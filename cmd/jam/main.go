@@ -2394,7 +2394,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
 				return 1
 			}
-			trackers.setWebhook(tconn.ID, kind, []byte(hookEnv[tconn.WebhookCred]))
+			if err := trackers.setWebhook(tconn.ID, kind, []byte(hookEnv[tconn.WebhookCred])); err != nil {
+				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
+				return 1
+			}
 			log.Info("requisitioner: webhooks on", "connection", tconn.Name, "route", trackerHooksPrefix+tconn.Name, "backstop-interval", backstop)
 		}
 		trk, err := openTracker(dc, tokEnv[tcred], nil)
