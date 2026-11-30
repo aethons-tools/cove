@@ -268,7 +268,7 @@ func (l *trackerLookup) status(ctx context.Context, project string) (jam.Requisi
 	}
 	if l.instances != nil {
 		for _, inst := range l.instances() {
-			if inst.Project != project || inst.Phase == jam.PhaseGone {
+			if inst.Phase == jam.PhaseGone || !onProject(l.roles, inst, project) {
 				continue
 			}
 			if inst.Role == pt.config.Role && inst.SessionKind != jam.SessionKindPersonal && inst.SessionKind != jam.SessionKindStanding {

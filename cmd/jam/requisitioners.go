@@ -53,11 +53,12 @@ type requisitionerSet struct {
 	raiser dispatcher.Raiser
 	admit  dispatcher.Admitter
 	open   trackerOpener
-	// relays starts project's tracker relay and PR watcher on its tracker,
-	// running until ctx ends (nil: none): each tracker reconcile opens gets
-	// its own, ended when the block moves to another tracker or the project
-	// drops its tracker.
-	relays func(ctx context.Context, pt projectTracker) error
+	// relays starts project's tracker relay and PR watcher on its tracker
+	// (nil: none) and returns their stop, which ends them and waits until
+	// they have. Each tracker reconcile opens gets its own; they restart
+	// when the block's pull-requests or poll-interval changes, and end when
+	// the block moves to another tracker or the project drops its tracker.
+	relays func(ctx context.Context, pt projectTracker) (stop func(), err error)
 	// run runs a started Requisitioner until ctx ends (go d.Run; a test's
 	// no-op, polling by hand).
 	run func(ctx context.Context, d *dispatcher.Dispatcher)
@@ -82,7 +83,7 @@ type projectRequisitioner struct {
 	disp   *dispatcher.Dispatcher // nil while draining
 	cancel context.CancelFunc
 	// endRelays ends the relays on pt's tracker (nil: none run).
-	endRelays context.CancelFunc
+	endRelays func()
 }
 
 func newRequisitionerSet(st requisitionerStore, lookup *trackerLookup, raiser dispatcher.Raiser, admit dispatcher.Admitter, open trackerOpener, log *slog.Logger) *requisitionerSet {
@@ -193,8 +194,11 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	if r != nil && r.disp != nil && reflect.DeepEqual(r.pt.config, cfg) {
 		return nil // unchanged
 	}
+	if f, ok := s.failed[project]; ok && reflect.DeepEqual(f, cfg) {
+		return errors.New("its tracker or relays didn't start (logged)")
+	}
 	pt := projectTracker{project: project, config: cfg}
-	var endRelays context.CancelFunc
+	var endRelays func()
 	if r != nil {
 		endRelays = r.endRelays
 	}
@@ -205,9 +209,6 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	case r != nil && sameTracker(r.pt.config, cfg):
 		pt.conn, pt.tracker = r.pt.conn, r.pt.tracker
 	default:
-		if f, ok := s.failed[project]; ok && reflect.DeepEqual(f, cfg) {
-			return errors.New("its tracker didn't open (logged)")
-		}
 		conn, trk, err := s.open(project, cfg)
 		if err != nil {
 			s.failed[project] = cfg
@@ -217,10 +218,17 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 		pt.conn, pt.tracker = conn, trk
 		opened = true
 	}
-	if opened && s.relays != nil {
-		relayCtx, end := context.WithCancel(ctx)
-		if err := s.relays(relayCtx, pt); err != nil {
-			end()
+	restart := r != nil && (r.pt.config.PullRequests != cfg.PullRequests || r.pt.config.PollInterval != cfg.PollInterval)
+	if (opened || restart) && s.relays != nil {
+		if !opened && endRelays != nil {
+			// The same tracker and relay mark: the old relays stop first, so
+			// two never deliver from one mark.
+			endRelays()
+			endRelays = nil
+			r.endRelays = nil
+		}
+		stop, err := s.relays(ctx, pt)
+		if err != nil {
 			s.failed[project] = cfg
 			s.log.Warn("requisitioner: starting the project's tracker relay failed; its last good block (if any) runs until the block changes", "project", project, "err", err.Error())
 			return err
@@ -228,7 +236,7 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 		if endRelays != nil {
 			endRelays() // the last tracker's
 		}
-		endRelays = end
+		endRelays = stop
 	}
 	delete(s.failed, project)
 	s.lookup.set(pt)
@@ -269,11 +277,26 @@ func (s *requisitionerSet) stop(project string, r *projectRequisitioner) {
 // still live: its tracker stays open for its report and wake-on.
 func (s *requisitionerSet) ticketsLive(project string) bool {
 	for _, inst := range s.store.ListInstances() {
-		if inst.Project == project && inst.Unit != "" && inst.Phase != jam.PhaseGone {
+		if inst.Unit != "" && inst.Phase != jam.PhaseGone && onProject(s.store, inst, project) {
 			return true
 		}
 	}
 	return false
+}
+
+// onProject reports whether inst is on project (an id). An older instance
+// holds its project by name (ticketHolder.get).
+func onProject(r interface {
+	GetProject(ref string) (jam.Project, bool)
+}, inst jam.Instance, project string) bool {
+	if inst.Project == project {
+		return true
+	}
+	if r == nil {
+		return false
+	}
+	id, ok := jam.ProjectIDOf(r, inst.Project)
+	return ok && string(id) == project
 }
 
 // sameTracker reports whether blocks a and b read the same tracker with the

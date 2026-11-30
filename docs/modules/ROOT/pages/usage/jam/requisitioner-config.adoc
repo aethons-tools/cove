@@ -23,8 +23,10 @@ with no restart:
 * A new block starts that project's Requisitioner
 (`requisitioner: resident`), which polls at once.
 * A changed block is used from its next poll:
-its role, cap and poll interval,
+its role, cap, and poll interval,
 and a new tracker client when its connection or tracker block changed.
+Its tracker relay and PR watcher restart when its tracker,
+pull-requests, or poll interval changed.
 * A removed block stops raising.
 Sessions already raised keep running,
 and Jam keeps their project's tracker open for `report` and wake-on

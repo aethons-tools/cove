@@ -22,6 +22,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"text/tabwriter"
 	"time"
@@ -2421,10 +2422,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	// Each project's tracker relay and PR watcher, on each tracker its
 	// Requisitioner opens (requisitioner.adoc#what-each-owns).
-	reqs.relays = func(ctx context.Context, pt projectTracker) error {
+	reqs.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
 		kind := pt.config.TrackerKind()
 		field := "projects/" + jam.ProjectName(st, pt.project) + ": requisitioner"
-		if reqs.legacy != nil && pt.project == reqs.legacy.project {
+		legacy := reqs.legacy != nil && pt.project == reqs.legacy.project
+		if legacy {
 			field = "runtime.requisitioner"
 		}
 		// The project's tracker relay engine polls its tracker's comment feed
@@ -2435,12 +2437,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// cursor and polling outlive a rename.
 		trel := &trackerRelay{directory: dir, project: pt.project, conn: pt.conn.ID, kind: kind}
 		// Its mark is kept by connection and project; an older Jam's, kept by
-		// kind, is moved over once, so an upgrade neither re-posts nor drops.
+		// kind, was runtime.requisitioner's and is moved over to it once, so
+		// an upgrade neither re-posts nor drops.
 		markKey := trackerMarkKey(kind, pt.conn.ID, pt.project)
-		if moved, err := relayMarkers.adopt(kind, markKey); err != nil {
-			return fmt.Errorf("relay markers: %w", err)
-		} else if moved {
-			log.Info("relay: tracker egress mark moved to its connection and project", "service", kind, "key", markKey)
+		if legacy {
+			if moved, err := relayMarkers.adopt(kind, markKey); err != nil {
+				return nil, fmt.Errorf("relay markers: %w", err)
+			} else if moved {
+				log.Info("relay: tracker egress mark moved to its connection and project", "service", kind, "key", markKey)
+			}
 		}
 		// Seed once: skip everything the 1a dual-write already delivered live,
 		// so turning egress on never re-posts the Log's shadow history.
@@ -2452,7 +2457,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// fileMarkers.needsSeed. A new github service seeds at the tail.
 		if relayMarkers.needsSeed(markKey) {
 			if err := relayMarkers.SetEgress(markKey, relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
-				return fmt.Errorf("relay egress seed: %w", err)
+				return nil, fmt.Errorf("relay egress seed: %w", err)
 			}
 		}
 		// The project's PR watcher (relay_prs.go): its units' pull request
@@ -2462,7 +2467,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if pt.config.PullRequests != "" {
 			c, ok := st.GetConnection(pt.config.PullRequests)
 			if !ok {
-				return fmt.Errorf("%s.pull-requests: %s is not in Jam", field, pt.config.PullRequests)
+				return nil, fmt.Errorf("%s.pull-requests: %s is not in Jam", field, pt.config.PullRequests)
 			}
 			prName = c.Name
 		}
@@ -2478,40 +2483,41 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return githubissues.NewReader(env[cred], nil)
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		// startRelay runs the relay once Jam's tracker identity (the
+		ctx, cancel := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		// runRelay runs the relay once Jam's tracker identity (the
 		// self-post filter) is known; only this engine reads selfIdentity.
-		startRelay := func(self string) {
+		runRelay := func(self string) {
 			trel.selfIdentity = self
 			surf := &trackerSurface{service: kind, feed: pt.tracker, poster: pt.tracker, started: time.Now()}
 			eng := relay.New(surf, chlog, trackerMarks{fm: relayMarkers, key: markKey}, relayCursors, trel, relay.Config{EgressEnabled: true}, log)
 			trackers.addPoller(pt.project, eng) // a webhook reads the comment feed at once
-			go func() {
-				eng.Run(ctx)
-				trackers.removePoller(pt.project, eng)
-			}()
 			log.Info("Jam relay ("+kind+"): resident, egress ON", "project", pt.project, "self", self != "")
+			eng.Run(ctx)
+			trackers.removePoller(pt.project, eng)
 		}
 		if kind == tracker.KindGitHub {
 			// GitHub retries a failed Viewer (in the background: dispatch and
 			// reports run meanwhile) and starts the relay once it succeeds.
-			go func() {
+			wg.Go(func() {
 				if self, ok := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx); ok {
-					startRelay(self)
+					runRelay(self)
 				}
-			}()
+			})
 		} else {
 			self, _ := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx)
-			startRelay(self)
+			wg.Go(func() { runRelay(self) })
 		}
 		if prsOn {
-			go (&prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log}).Run(ctx)
+			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log}
+			wg.Go(func() { w.Run(ctx) })
 			log.Info("Jam relay (pull requests): resident", "project", pt.project)
 		} else {
 			log.Info("Jam relay (pull requests): off (a Linear tracker without pull-requests)", "project", pt.project)
 		}
-		return nil
+		return func() { cancel(); wg.Wait() }, nil
 	}
 	// Start every project's Requisitioner (a tracker that can't open refuses
 	// serve here, as runtime.requisitioner's does), then follow the blocks

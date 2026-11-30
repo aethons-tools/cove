@@ -102,6 +102,7 @@ type reqFixture struct {
 // ends.
 type relayRun struct {
 	team string
+	prs  ident.ID // its block's pull-requests
 	ctx  context.Context
 }
 
@@ -133,9 +134,10 @@ func newReqFixture(t *testing.T) *reqFixture {
 			jam.SetProjectTracker(id, "")
 		}
 	})
-	f.set.relays = func(ctx context.Context, pt projectTracker) error {
-		f.relays = append(f.relays, relayRun{team: pt.config.Linear.Team, ctx: ctx})
-		return nil
+	f.set.relays = func(ctx context.Context, pt projectTracker) (func(), error) {
+		ctx, cancel := context.WithCancel(ctx)
+		f.relays = append(f.relays, relayRun{team: pt.config.Linear.Team, prs: pt.config.PullRequests, ctx: ctx})
+		return cancel, nil
 	}
 	f.set.run = func(ctx context.Context, d *dispatcher.Dispatcher) {
 		for p, r := range f.set.running {
@@ -456,4 +458,114 @@ func TestRequisitionersRunTheLegacyBlock(t *testing.T) {
 	if _, ok := f.set.running[bravo]; !ok {
 		t.Error("the project.yml block doesn't run beside it")
 	}
+}
+
+// A changed pull-requests or poll-interval restarts the project's relays on
+// the same tracker (the PR watcher reads both), the old ones first; a role
+// change doesn't.
+func TestRequisitionersRestartRelaysOnTheirSettings(t *testing.T) {
+	f := newReqFixture(t)
+	f.project(t, "alpha", "a-worker")
+	if err := f.st.PutRole("alpha", jam.Role{Name: "a-lead"}); err != nil {
+		t.Fatal(err)
+	}
+	b := linearBlock("a-worker", "ALP", 2)
+	f.block(t, "alpha", b)
+	f.reconcile(t)
+
+	steps := []struct {
+		name    string
+		change  func(*jam.ProjectRequisitioner)
+		restart bool
+	}{
+		{"pull-requests added", func(r *jam.ProjectRequisitioner) { r.PullRequests = "con_gh" }, true},
+		{"pull-requests changed", func(r *jam.ProjectRequisitioner) { r.PullRequests = "con_gh2" }, true},
+		{"poll-interval changed", func(r *jam.ProjectRequisitioner) { r.PollInterval = 2 * time.Minute }, true},
+		{"role changed", func(r *jam.ProjectRequisitioner) { r.Role = "a-lead" }, false},
+		{"pull-requests removed", func(r *jam.ProjectRequisitioner) { r.PullRequests = "" }, true},
+	}
+	for _, step := range steps {
+		before := len(f.relays)
+		step.change(b)
+		f.block(t, "alpha", b)
+		f.reconcile(t)
+		if len(f.opens) != 1 {
+			t.Fatalf("%s: reopened the tracker: %v", step.name, f.opens)
+		}
+		last := f.relays[len(f.relays)-1]
+		switch {
+		case !step.restart && len(f.relays) != before:
+			t.Errorf("%s: relays restarted", step.name)
+		case step.restart && len(f.relays) != before+1:
+			t.Errorf("%s: relays = %d, want %d", step.name, len(f.relays), before+1)
+		case step.restart && (f.relays[before-1].ctx.Err() == nil || last.ctx.Err() != nil || last.prs != b.PullRequests):
+			t.Errorf("%s: relays = %+v", step.name, f.relays)
+		}
+	}
+}
+
+// A relay start that fails isn't retried until the block changes; the
+// Requisitioner keeps running meanwhile.
+func TestRequisitionersRelayStartFailure(t *testing.T) {
+	f := newReqFixture(t)
+	alpha := f.project(t, "alpha", "a-worker")
+	b := linearBlock("a-worker", "ALP", 2)
+	f.block(t, "alpha", b)
+	f.reconcile(t)
+	starts := 0
+	f.set.relays = func(context.Context, projectTracker) (func(), error) {
+		starts++
+		return nil, errors.New("no such connection")
+	}
+	b.PullRequests = "con_gone"
+	f.block(t, "alpha", b)
+	for range 2 {
+		if err := f.set.reconcile(t.Context()); err == nil {
+			t.Error("reconcile hid the relay failure")
+		}
+	}
+	if starts != 1 {
+		t.Errorf("relay starts = %d, want 1 (not retried until the block changes)", starts)
+	}
+	if f.set.running[alpha].disp == nil || f.relays[0].ctx.Err() == nil {
+		t.Errorf("after the failure: running %+v, old relays ended %v", f.set.running[alpha], f.relays[0].ctx.Err() != nil)
+	}
+}
+
+// An older instance holds its project by name: it still keeps a removed
+// block's tracker open, and counts in its status.
+func TestRequisitionersCountSessionsByProjectName(t *testing.T) {
+	f := newReqFixture(t)
+	alpha := f.project(t, "alpha", "a-worker")
+	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
+	f.reconcile(t)
+	inst := jam.Instance{ActorID: "act_old", Project: alpha, Role: "a-worker", Unit: "ALP-9", Phase: jam.PhaseLive, RaisedAt: time.Now()}
+	if err := f.st.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	// The store writes ids; an older row read back holds the name.
+	byName := byNameStore{f.st}
+	f.set.store = byName
+	f.lookup.instances = byName.ListInstances
+	st, ok := f.lookup.status(t.Context(), alpha)
+	if !ok || st.Status.Running != 1 || len(st.Tickets) != 1 {
+		t.Errorf("status = %+v, %v", st, ok)
+	}
+	f.block(t, "alpha", nil)
+	f.reconcile(t)
+	if _, open := f.lookup.forProject(alpha); !open {
+		t.Error("the tracker closed under a live session that holds its project by name")
+	}
+}
+
+// byNameStore reads every instance's project back by name, as an older
+// instance holds it.
+type byNameStore struct{ *jam.MemStore }
+
+func (s byNameStore) ListInstances() []jam.Instance {
+	out := s.MemStore.ListInstances()
+	for i := range out {
+		out[i].Project = jam.ProjectName(s.MemStore, out[i].Project)
+	}
+	return out
 }
