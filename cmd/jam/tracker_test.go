@@ -187,14 +187,14 @@ func TestRouteLinearSelfAndBotUnchanged(t *testing.T) {
 	if _, err := k.ticketChannel(); err != nil {
 		t.Fatal(err)
 	}
-	k.dir.selfIdentity = ""
-	if _, ok := k.dir.Route("linear", "acme", relay.Event{ForeignID: "c1", Surface: "ACME-7", Author: "x", Body: "hi"}); ok {
+	k.trk.selfIdentity = ""
+	if _, ok := k.trk.Route("linear", "acme", relay.Event{ForeignID: "c1", Surface: "ACME-7", Author: "x", Body: "hi"}); ok {
 		t.Fatal("linear: an empty author id still equals an unknown viewer and is dropped")
 	}
-	if _, ok := k.dir.Route("linear", "acme", relay.Event{ForeignID: "c3", Surface: "ACME-7", AuthorID: "lin-9", Body: "hi"}); !ok {
+	if _, ok := k.trk.Route("linear", "acme", relay.Event{ForeignID: "c3", Surface: "ACME-7", AuthorID: "lin-9", Body: "hi"}); !ok {
 		t.Fatal("linear: an empty display name no longer matches an unknown viewer")
 	}
-	if _, ok := k.dir.Route("linear", "acme", relay.Event{ForeignID: "c2", Surface: "ACME-7", Author: "Robo", AuthorID: "lin-8", AuthorBot: true, Body: "hi"}); !ok {
+	if _, ok := k.trk.Route("linear", "acme", relay.Event{ForeignID: "c2", Surface: "ACME-7", Author: "Robo", AuthorID: "lin-8", AuthorBot: true, Body: "hi"}); !ok {
 		t.Fatal("linear: a bot-flagged comment is routed as before")
 	}
 }
@@ -220,7 +220,7 @@ func TestRelayEndToEndBothTrackers(t *testing.T) {
 			if err := st.PutInstance(inst); err != nil {
 				t.Fatal(err)
 			}
-			trackerFn := func() (ident.ID, bool) { return conn.ID, true }
+			trackerFn := func(ident.ID) (ident.ID, bool) { return conn.ID, true }
 			lg := intercom.NewMemLog(nil)
 			ic := jam.NewIntercom(st, trackerFn, lg, nil, nil)
 			if err := ic.SetUp(inst); err != nil {
@@ -230,7 +230,7 @@ func TestRelayEndToEndBothTrackers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dir := &directory{store: st, ic: ic, project: string(p.ID), selfIdentity: self, tracker: trackerFn, trackerKind: c.Kind}
+			dir := &trackerRelay{directory: &directory{store: st, ic: ic, tracker: trackerFn}, project: string(p.ID), conn: conn.ID, kind: c.Kind, selfIdentity: self}
 			surf := &trackerSurface{service: c.Kind, feed: c.Tracker, poster: c.Tracker, started: time.Now().Add(-2 * time.Minute)}
 
 			now := time.Now().UTC().Truncate(time.Second)
@@ -337,7 +337,7 @@ func TestTrackerSelfGitHubRetriesUntilKnown(t *testing.T) {
 		t.Fatalf("want one warn per failed attempt, no token:\n%s", buf.String())
 	}
 	// With the identity known, Jam's own comment is dropped.
-	dir := &directory{selfIdentity: started[0], trackerKind: "github", tracker: func() (ident.ID, bool) { return "", false }}
+	dir := &trackerRelay{directory: &directory{}, kind: "github", selfIdentity: started[0]}
 	if _, ok := dir.Route("github", "acme", relay.Event{ForeignID: "1", Surface: gh.Key, Author: gh.Self, AuthorID: "7"}); ok {
 		t.Fatal("Jam's own comment routed")
 	}
@@ -378,12 +378,13 @@ func TestRouteRecordsAuthorOnTheTrackerConnection(t *testing.T) {
 	if err := st.PutInstance(inst); err != nil {
 		t.Fatal(err)
 	}
-	trackerFn := func() (ident.ID, bool) { return conn.ID, true }
+	trackerFn := func(ident.ID) (ident.ID, bool) { return conn.ID, true }
 	ic := jam.NewIntercom(st, trackerFn, intercom.NewMemLog(nil), nil, nil)
 	if err := ic.SetUp(inst); err != nil {
 		t.Fatal(err)
 	}
-	dir := &directory{store: st, ic: ic, selfIdentity: "jam-bot", tracker: trackerFn, trackerKind: "github"}
+	acme, _ := jam.ProjectIDOf(st, "acme")
+	dir := &trackerRelay{directory: &directory{store: st, ic: ic, tracker: trackerFn}, project: string(acme), conn: conn.ID, kind: "github", selfIdentity: "jam-bot"}
 	if _, ok := dir.Route("github", "acme", relay.Event{ForeignID: "1", Surface: "acme/board#1", Author: "brent", AuthorID: "42", Body: "hi"}); !ok {
 		t.Fatal("unrouted")
 	}
@@ -404,6 +405,7 @@ type githubKit struct {
 	lg     *intercom.Log
 	ic     *jam.Intercom
 	dir    *directory
+	trk    *trackerRelay // acme's tracker relay, on gh-acme
 	conn   jam.Connection
 	carol  jam.Member
 	ticket jam.Instance
@@ -446,13 +448,14 @@ func newGitHubKit(t *testing.T) *githubKit {
 	}
 	jam.SetTrackerRepo(k.conn.ID, "acme/board")
 	t.Cleanup(func() { jam.SetTrackerRepo(k.conn.ID, "") })
-	trackerFn := func() (ident.ID, bool) { return k.conn.ID, true }
+	trackerFn := func(ident.ID) (ident.ID, bool) { return k.conn.ID, true }
 	k.lg = intercom.NewMemLog(nil)
 	k.ic = jam.NewIntercom(st, trackerFn, k.lg, nil, nil)
 	if err := k.ic.SetUp(k.ticket); err != nil {
 		t.Fatal(err)
 	}
-	k.dir = &directory{store: st, ic: k.ic, project: "acme", selfIdentity: "jam-bot", tracker: trackerFn, trackerKind: "github"}
+	k.dir = &directory{store: st, ic: k.ic, tracker: trackerFn}
+	k.trk = &trackerRelay{directory: k.dir, project: string(p.ID), conn: k.conn.ID, kind: "github", selfIdentity: "jam-bot"}
 	return k
 }
 
@@ -478,10 +481,10 @@ func TestSurfacesChatFallbackOnTheTrackersTickets(t *testing.T) {
 		}
 		return m
 	}
-	if got := addresses(k.dir.Surfaces("github", send("Acme/Board#02"))); len(got) != 1 || got["github:acme/board#2"] != "@carol-gh " {
+	if got := addresses(k.trk.Surfaces("github", send("Acme/Board#02"))); len(got) != 1 || got["github:acme/board#2"] != "@carol-gh " {
 		t.Fatalf("fallback = %v; want acme/board#2 (canonical) @carol-gh", got)
 	}
-	if got := k.dir.Surfaces("github", send("other/repo#3")); len(got) != 0 {
+	if got := k.trk.Surfaces("github", send("other/repo#3")); len(got) != 0 {
 		t.Fatalf("fallback onto another repo's ticket = %v; want none", addresses(got))
 	}
 }

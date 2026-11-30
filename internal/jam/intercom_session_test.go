@@ -363,7 +363,7 @@ func TestIntercomSessionTargetsIncludeTicketSessions(t *testing.T) {
 	g := newICFixture(t, "session:*")
 	a := Actor{ID: g.standing.ActorID, Grants: g.actor.Grants}
 	found := false
-	for _, tg := range ListTargets(g.store, nil, a, g.now) {
+	for _, tg := range ListTargets(g.store, a, g.now) {
 		if tg.Kind == "session" && (tg.Name == g.ticket.ActorID || tg.Name == sessionLabel(g.ticket)) {
 			found = true
 		}

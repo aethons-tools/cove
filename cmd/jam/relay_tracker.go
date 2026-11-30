@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/ticketkey"
@@ -362,6 +363,45 @@ func (fm *fileMarkers) SetEgress(service string, mk relay.EgressMark) error {
 		return err
 	}
 	return os.WriteFile(fm.path, data, 0o600)
+}
+
+// trackerMarks is one project's tracker relay's view of the markers file:
+// its egress mark is kept under key (trackerMarkKey), not under its service,
+// so two projects' relays of one kind never share a mark.
+type trackerMarks struct {
+	fm  *fileMarkers
+	key string
+}
+
+func (m trackerMarks) Egress(string) relay.EgressMark { return m.fm.Egress(m.key) }
+
+func (m trackerMarks) SetEgress(_ string, mk relay.EgressMark) error {
+	return m.fm.SetEgress(m.key, mk)
+}
+
+// trackerMarkKey is the markers file key of project's tracker relay on
+// connection conn of kind: "<kind>/<connection id>/<project id>".
+func trackerMarkKey(kind string, conn ident.ID, project string) string {
+	return kind + "/" + string(conn) + "/" + project
+}
+
+// adopt moves the mark under from (an older Jam's, kept by service) to to,
+// once: when to has none yet. It reports whether it moved one. The old key
+// is dropped, so only one relay ever adopts it.
+func (fm *fileMarkers) adopt(from, to string) (bool, error) {
+	fm.mu.Lock()
+	defer fm.mu.Unlock()
+	mk, ok := fm.m[from]
+	if _, taken := fm.m[to]; !ok || taken {
+		return false, nil
+	}
+	fm.m[to] = mk
+	delete(fm.m, from)
+	data, err := json.MarshalIndent(fm.m, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(fm.path, data, 0o600)
 }
 
 // has reports whether service has a persisted mark (the one-time seed guard).

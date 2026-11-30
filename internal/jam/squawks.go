@@ -353,12 +353,22 @@ type targetOut struct {
 	Name   string `json:"name"`
 }
 
-func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {
-	var tracker func() (ident.ID, bool)
-	if h.ic != nil {
-		tracker = h.ic.Tracker
+// sessionTracker is the tracker connection of inst's project (ok=false:
+// none, or no such project).
+func (h *SquawksHandler) sessionTracker(inst Instance) (ident.ID, bool) {
+	p, ok := h.store.GetProject(orDefaultProject(inst.Project))
+	if !ok {
+		return "", false
 	}
-	targets := ListTargets(h.store, tracker, actor, h.now())
+	if h.ic != nil {
+		return h.ic.TrackerOf(p.ID)
+	}
+	c, ok := ProjectTracker(h.store, p.ID)
+	return c.ID, ok
+}
+
+func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {
+	targets := ListTargets(h.store, actor, h.now())
 	out := make([]targetOut, 0, len(targets)+2)
 	seen := map[string]bool{}
 	add := func(kind, name string) {
@@ -368,10 +378,10 @@ func (h *SquawksHandler) handleTargets(w http.ResponseWriter, r *http.Request, a
 		}
 	}
 	// What a session may always message: its own unit's log, by its key on
-	// the tracker (canonical on github; a Unit that is no github key has no
-	// log there), and a personal session's starter.
+	// its project's tracker (canonical on github; a Unit that is no github
+	// key has no log there), and a personal session's starter.
 	unit, onTicket := inst.Unit, inst.Unit != ""
-	if id, ok := trackerOrDefault(h.store, tracker); ok {
+	if id, ok := h.sessionTracker(inst); ok {
 		unit, onTicket = TicketUnit(h.store, id, inst.Unit)
 	}
 	if onTicket {
@@ -523,7 +533,7 @@ func (h *SquawksHandler) ownWorkLog(inst Instance, channel string) (Channel, boo
 	if !isWork {
 		return Channel{}, false
 	}
-	conn, ok := h.ic.tracker()
+	conn, ok := h.ic.tracker(log.ProjectID)
 	if !ok {
 		return Channel{}, false
 	}

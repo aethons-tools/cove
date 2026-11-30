@@ -107,7 +107,7 @@ func TestAgentAPIChannelLogSquawks(t *testing.T) {
 		t.Fatal(err)
 	}
 	lg := intercom.NewMemLog(nil)
-	ic := jam.NewIntercom(store, func() (ident.ID, bool) { return tracker.ID, true }, lg, nil, nil)
+	ic := jam.NewIntercom(store, func(ident.ID) (ident.ID, bool) { return tracker.ID, true }, lg, nil, nil)
 	if err := ic.SetUp(inst); err != nil {
 		t.Fatal(err)
 	}

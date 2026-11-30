@@ -97,7 +97,7 @@ func TestPRWatcherPostsReviewsAndMergeOnce(t *testing.T) {
 		t.Fatalf("changes requested by %q, want ann", got)
 	}
 	// A Jam note: mirrored to the issue as the reviewer.
-	wantSurfaces(t, "review entry", k.dir.Surfaces("linear", es[1]), map[string]string{"linear:ACME-7": "ann: "})
+	wantSurfaces(t, "review entry", k.trk.Surfaces("linear", es[1]), map[string]string{"linear:ACME-7": "ann: "})
 	if p := k.pr(); p.Title != "Fix the thing" || p.State != jam.PROpen {
 		t.Fatalf("PR = %+v, want its title recorded", p)
 	}
@@ -176,13 +176,13 @@ func TestPRReaderChoice(t *testing.T) {
 	var opened string
 	open := func(conn string) (pullReader, error) { opened = conn; return gh, nil }
 	ghTracker := trackertest.NewGitHub(t, "acme/board", "jam-bot").Client(t)
-	if r, ok, err := prReader(&requisitionerConfig{}, ghTracker, open); err != nil || !ok || r != pullReader(ghTracker) || opened != "" {
+	if r, ok, err := prReader("", ghTracker, open); err != nil || !ok || r != pullReader(ghTracker) || opened != "" {
 		t.Fatalf("github tracker: %v %v %v; want its own client", r, ok, err)
 	}
-	if _, ok, err := prReader(&requisitionerConfig{}, &fakeLinearTracker{}, open); err != nil || ok {
+	if _, ok, err := prReader("", &fakeLinearTracker{}, open); err != nil || ok {
 		t.Fatalf("linear tracker without pull-requests: ok=%v %v; want no watcher", ok, err)
 	}
-	if r, ok, err := prReader(&requisitionerConfig{PullRequests: "gh"}, &fakeLinearTracker{}, open); err != nil || !ok || r != pullReader(gh) || opened != "gh" {
+	if r, ok, err := prReader("gh", &fakeLinearTracker{}, open); err != nil || !ok || r != pullReader(gh) || opened != "gh" {
 		t.Fatalf("linear tracker with pull-requests: %v %v %v, opened %q", r, ok, err, opened)
 	}
 }
@@ -204,5 +204,46 @@ func TestPRWatcherPostsAReviewSubmittedLate(t *testing.T) {
 	es := k.entries()
 	if len(es) != 2 || es[0].ID != "pr:acme/app#5:review:101" || es[1].ID != "pr:acme/app#5:review:100" || !strings.HasPrefix(es[1].Body, "requested changes") {
 		t.Fatalf("entries = %+v, want 101's approval then 100's request for changes", es)
+	}
+}
+
+// A project's PR watcher reads its own units' pull requests only, and posts
+// each event to that unit's work log in the project.
+func TestPRWatcherPostsToItsProjectsWorkLogs(t *testing.T) {
+	k := newTwoProjects(t)
+	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
+	urls := map[string]string{"alpha": "https://github.com/acme/app/pull/5", "beta": "https://github.com/acme/app/pull/6"}
+	for name, n := range map[string]int{"alpha": 5, "beta": 6} {
+		if err := k.st.ReportUnit(k.log(t, name).ID, jam.ReportInReview, urls[name], time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		gh.AddPull(trackertest.GHPull{Number: n, Title: "Fix " + name})
+		gh.AddReview(trackertest.GHReview{Pull: n, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	}
+	r, err := githubissues.NewReader(trackertest.Token, gh.HTTPClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &prWatcher{project: string(k.project["alpha"]), store: k.st, dir: k.dir, ic: k.ic, gh: r}
+	if err := w.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	prEntries := func(name string) []string {
+		var out []string
+		for _, m := range k.lg.ChannelBefore(k.log(t, name).ID, math.MaxInt64, 100) {
+			if strings.HasPrefix(m.ID, "pr:") {
+				out = append(out, m.Body)
+			}
+		}
+		return out
+	}
+	if es := prEntries("alpha"); len(es) != 1 || !strings.Contains(es[0], "#5: Fix alpha") {
+		t.Fatalf("alpha's log = %q, want #5's approval", es)
+	}
+	if es := prEntries("beta"); len(es) != 0 {
+		t.Fatalf("beta's log = %q: alpha's watcher read beta's unit", es)
+	}
+	if u, _ := k.st.WorkUnit(k.log(t, "beta").ID); u.PRs[0].Title != "" {
+		t.Fatalf("beta's PR = %+v: alpha's watcher recorded it", u.PRs[0])
 	}
 }

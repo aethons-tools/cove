@@ -194,7 +194,7 @@ func mustAddPerson(t *testing.T, e *env, name string) ident.ID {
 // it), and rooms.
 func TestNewMessageOptionsByKind(t *testing.T) {
 	c := newConvEnv(t)
-	c.Deps.Intercom = jam.NewIntercom(c.st, func() (ident.ID, bool) { return "linear", true }, c.lg, nil, nil) // COV-1 is on the tracker
+	c.Deps.Intercom = jam.NewIntercom(c.st, func(ident.ID) (ident.ID, bool) { return "linear", true }, c.lg, nil, nil) // COV-1 is on the tracker
 	ended := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "dev", Name: "gone", Phase: jam.PhaseGone}
 	if err := c.st.PutInstance(ended); err != nil {
 		t.Fatal(err)
