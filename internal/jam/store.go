@@ -136,6 +136,9 @@ type Store interface {
 	// SetChatService sets project's chat service to a connection, by id or
 	// name, or by chat kind for its implicit connection ("" clears).
 	SetChatService(project, ref string) error
+	// SetProjectRequisitioner replaces project's requisitioner block (nil
+	// removes it), unchecked: SetRequisitioner checks it first.
+	SetProjectRequisitioner(project string, r *ProjectRequisitioner) error
 	// SetProjectContext replaces a project's authored session context and
 	// resources (ErrProjectNotFound for an unknown project).
 	SetProjectContext(project string, l sessionctx.Layer, rs []sessionctx.Resource) error
