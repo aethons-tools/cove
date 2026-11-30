@@ -4,7 +4,7 @@
 :owns: the operator-facing RBAC story—Project/Role/Actor/Grant in practice, the role file's fields (`scope`, `kit`, `model-spec`, the `allocation` policy and the personal idle-ladder fields, `turn-end`, `collaborate`), the grant/ungrant/actors/enroll/revoke verbs, the enrollment snippet, and the in-progress identity registry (project ids, users, memberships, connections, accounts)
 :prereqs: INDEX.adoc for the service overview; operators.adoc for the admin-client flags; destinations.adoc for destinations (what a role's scope points at); kits.adoc for binding a kit to a role
 :tier: leaf
-:updated: 2026-11-17
+:updated: 2026-11-30
 
 Jam authorizes every brokered request against a *role-based* model:
 
@@ -91,8 +91,8 @@ ephemeral studios.
 * `allocation.max-ephemeral` is the role's *allocation policy*: the cap on its
 concurrent ephemeral sessions—Requisitioner-raised and manual
 (`studio raise`, the admin UI) alike. Jam's Allocator reads it
-live on each grant, so an applied change counts on the next grant. Unset = the Requisitioner's `max-concurrent`
-(xref:usage/jam/requisitioner-config.adoc#config-project[the project's `requisitioner` block]).
+live on each grant, so an applied change counts on the next grant. Unset = the `max-concurrent` of the project's requisitioner block, when the block's role is this one
+(xref:usage/jam/requisitioner-config.adoc#config-project[requisitioner-config]).
 * `allocation.max-personal` caps the role's concurrent *personal sessions* across all
 owners (the pool); `max-personal-per-owner` caps one owner's share (unset =
 the pool cap only). An unset `max-personal` means the role

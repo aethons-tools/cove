@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
+	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
@@ -83,14 +86,28 @@ func TestRosterPolicy_NoRoleNoFallback(t *testing.T) {
 // the default so grants and releases share one stream.
 func TestNewRosterPolicy_FallbackOnlyWithRequisitioner(t *testing.T) {
 	st := newPolicyStore(t)
-	if p := newRosterPolicy(st, nil, ""); len(p.fallback) != 0 {
-		t.Fatalf("no Requisitioner: fallback = %+v, want empty", p.fallback)
+	if pol, ok := newRosterPolicy(st, nil).Policy(jam.DefaultProject, "worker"); ok {
+		t.Fatalf("no Requisitioner: policy = %+v, want none", pol)
 	}
 	dc := &requisitionerConfig{Role: "worker", MaxConcurrent: 2}
-	p := newRosterPolicy(st, dc, resolveRequisitionerProject(st, dc, nil))
+	p := newRosterPolicy(st, legacyFallback(t, st, dc, resolveRequisitionerProject(st, dc, nil)))
 	if pol, ok := p.Policy(jam.DefaultProject, "worker"); !ok || pol.MaxEphemeral != 2 {
 		t.Fatalf("Requisitioner fallback = %+v,%v; want max-ephemeral 2 on %s/worker", pol, ok, jam.DefaultProject)
 	}
+}
+
+// legacyFallback is a requisitionerSet running only the legacy block dc in
+// project, reconciled: the Allocator's fallback serve builds for it.
+func legacyFallback(t *testing.T, st *jam.MemStore, dc *requisitionerConfig, project string) *requisitionerSet {
+	t.Helper()
+	lookup := newTrackerLookup(st, time.Minute)
+	s := newRequisitionerSet(st, lookup, nil, nil, nil, nil)
+	s.run = func(context.Context, *dispatcher.Dispatcher) {}
+	s.legacy = &projectTracker{project: project, config: legacyRequisitioner(dc, "con_1", ""), tracker: &fakeTracker{}}
+	if err := s.reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // The role's declared standing names pass through to the policy, and a role
@@ -121,7 +138,7 @@ func TestRequisitionerProjectByID(t *testing.T) {
 	mustCreateProject(t, st, "acme")
 	dc.Project = "acme"
 	id = resolveRequisitionerProject(st, dc, nil)
-	p := newRosterPolicy(st, dc, id)
+	p := newRosterPolicy(st, legacyFallback(t, st, dc, id))
 	if err := st.RenameProject("acme", "apex"); err != nil {
 		t.Fatal(err)
 	}

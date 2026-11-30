@@ -1,34 +1,52 @@
 = Requisitioner config
-:summary: The Requisitioner's config reference — the per-project `requisitioner` block in `project.yml` (Linear and GitHub Issues), its validation and how a change applies, the serve config's Jam-wide `runtime.dispatch` block, and the deprecated `runtime.requisitioner` block and how to move off it.
-:read_when: You are writing or changing a project's `requisitioner` block, setting the Jam-wide cap or backstop interval, a config plan refused a requisitioner block, or you are moving a serve config's old `runtime.requisitioner` block into a project.
-:owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, and the deprecated `runtime.requisitioner` block
-:prereqs: requisitioner.adoc for what the Requisitioner does with this config; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
+:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear and GitHub Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, how a change to a block applies with no restart, and how the old `runtime.requisitioner` block maps onto a project.
+:read_when: You are writing or changing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` block beside a project's.
+:owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
+:prereqs: requisitioner.adoc for what each project's Requisitioner does; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
 :tier: leaf
-:updated: 2026-11-29
+:updated: 2026-11-30
 
-What the Requisitioner does with this config is in xref:usage/jam/requisitioner.adoc[requisitioner].
+Jam runs *one Requisitioner per project* that sets one up:
+a `requisitioner` block in the project's `project.yml`
+(xref:usage/jam/requisitioner.adoc[requisitioner]).
+Omit it and Jam runs no intake for that project.
+
+[#how-a-change-applies]
+== How a change applies
+
+The config follower applies a change within a minute
+(xref:usage/jam/config-git.adoc[config-git];
+it logs `requisitioner: project block applied`),
+and serve reads the blocks from its store every 15 seconds,
+with no restart:
+
+* A new block starts that project's Requisitioner
+(`requisitioner: resident`), which polls at once.
+* A changed block is used from its next poll:
+its role, cap, and poll interval,
+and a new tracker client when its connection or tracker block changed.
+Its tracker relay and PR watcher restart when its tracker,
+pull-requests, or poll interval changed.
+* A removed block stops raising.
+Sessions already raised keep running,
+and Jam keeps their project's tracker open for `report` and wake-on
+until the last of them ends.
+
+A block whose connection or credential can't be resolved
+keeps serve from starting;
+one the follower applies later is logged,
+and the project keeps its last good block (or runs none)
+until the block changes.
 
 [#config-project]
-== Config (the `requisitioner` block in `project.yml`)
+== The `requisitioner` block in `project.yml`
 
 Add a `requisitioner` block to a project's `projects/<p>/project.yml`
 in the config repo
-(xref:usage/jam/projects.adoc[projects]);
-omit it and Jam runs no intake for that project.
-The config follower applies a change within a minute,
-with no serve restart
-(xref:usage/jam/config-git.adoc[config-git]):
-a new block starts that project's Requisitioner,
-a changed one is used from its next poll,
-and a removed one stops raising.
-Sessions already raised keep running,
-and Jam keeps their tracker open for `report` and the relay
-until the last of them ends.
-The Admin UI edits the block on the project's *Dispatch* page.
-
-The Requisitioner needs a connected
-xref:usage/jam/studio-managers.adoc[Studio Manager] to raise real studios
-(without `runtime.studio-managers` it exercises intake only).
+(xref:usage/jam/projects.adoc[projects]).
+The fields are the old block's
+without `project`
+and without the wake and escalation fallbacks:
 
 [source,yaml]
 ----
@@ -46,60 +64,69 @@ requisitioner:
     states: { ready: "Todo", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
 ----
 
-Set *exactly one* of `+linear:+` or ``+github:+``.
-The config plan refuses a block that breaks a rule here,
-naming the project and the field,
-and the follower keeps the last good config
-(xref:usage/jam/config-plan.adoc[config-plan]):
+A GitHub Issues block sets `github:` instead,
+with the same fields as the old block's
+(xref:usage/jam/requisitioner.adoc#github-issues[GitHub Issues]):
+`repo: owner/name` and its five status labels.
 
+[#validation]
+=== Validation
+
+The config plan refuses a block that breaks a rule here,
+naming the project's file and the field
+(for example, `+projects/donuts/project.yml: requisitioner.role: ops is not a role of project donuts+`),
+and the follower keeps the last good config
+(xref:usage/jam/config-plan.adoc[config-plan]).
+Jam checks every project's block on every plan,
+changed or not,
+so a role, connection, or credential a block needs
+can't be removed from under it.
+
+* `role` and `connection` are required, `max-concurrent` is > 0,
+and `poll-interval` is a positive duration.
+* Set *exactly one* of `+linear:+` or ``+github:+``.
+A Linear block needs its `team`;
+a GitHub block needs a valid `repo` and its five status labels.
+Neither may carry the old `secrets:` map
+or its own `poll-interval`
+(set the block's `poll-interval`).
 * `role` must be a role in the same project.
-* The `connection` and `pull-requests` connections must exist and be of the right kind,
-and their credentials must be demanded in the serve config's `+credentials:+`.
+* The `connection` and `pull-requests` connections must exist
+and be of the right kind
+(the tracker's for `connection`, `github` for `pull-requests`),
+and their credentials (`cred`, and `webhook-cred` when set)
+must be demanded in the serve config's `+credentials:+`.
+A connection a block names can't be deleted.
 * *One tracker, one project.* No two projects may name the same Linear team,
-or the same GitHub repo,
+or the same GitHub repo
+(case-insensitive),
 whatever the connection:
 both would claim the same tickets.
 
 Two projects may share a connection
-(one Linear workspace, two teams);
-each has its own Requisitioner and its own team.
+(one Linear workspace, two teams).
 
-=== GitHub Issues (`+github:+`)
+[#webhook-cred]
+== A connection's `webhook-cred`
+
+A tracker connection may name the credential
+that holds its webhooks' signing secret:
 
 [source,yaml]
 ----
-# projects/acme/project.yml
-requisitioner:
-  role: worker
-  max-concurrent: 5
-  connection: gh-acme       # connections/gh-acme.yml in the config repo: service: github, cred: github-bot
-  github:
-    repo: acme/board        # owner/name
-    class-label-prefix: "class:"
-    dispatch-label-prefix: "dispatch:"   # default dispatch:
-    states: { ready: "status:ready", in-progress: "status:in-progress", in-review: "status:in-review", needs-input: "status:needs-input", blocked: "status:blocked" }
+# connections/linear-don.yml
+kind: connection
+version: 1
+service: linear
+cred: linear-don-bot
+webhook-cred: linear-don-hook
 ----
 
-* *States are status labels.* Jam keeps exactly one on an issue, and done
-closes the issue (`states.done` is unused).
-* *Blockers.* Blockers are `+Depends on #N+` / `+Blocked by #N+` in the body, in the
-same repo; a cross-repo blocker is ignored with a warning.
-* *Ticket keys and the token.* Ticket keys are `+owner/repo#<n>+`, on the
-tracker's repo: a session whose unit names another repo has no ticket,
-and a delivery there is skipped. The token needs
-Issues read/write and Metadata read on the repo (a fine-grained PAT).
-* *The relay.* The tracker relay carries the issue's comments both ways; what it
-drops and how it waits out rate limits is in xref:usage/jam/intercom.adoc#enabling-it[intercom].
-
-The role must grant the `anthropic` and `git` destinations so the raised studio's
-agent can reach them (xref:usage/jam/roster.adoc[]).
-
-*Dispatch is opt-in per ticket.* Only issues in the READY state that _also_
-carry a label matching `dispatch-label-prefix` (default `+dispatch:+`) are raised—
-so pointing `states.ready` at a shared column (for example, `Todo`) does not sweep the
-whole backlog into studios; tag the specific tickets with `+dispatch:*+`. The gate is
-presence-only (any `+dispatch:<anything>+` counts). It is distinct from
-`class-label-prefix`, which parses a handler _class_ but does not gate.
+The config plan refuses a `webhook-cred`
+that isn't demanded in the serve config's `+credentials:+`.
+Serve resolves it when it starts the connection
+and checks the tracker's webhooks with it
+(xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
 
 [#config-runtimedispatch]
 == Config (`runtime.dispatch`)
@@ -111,16 +138,24 @@ The serve config holds what is Jam-wide
 ----
 runtime:
   dispatch:
-    max-concurrent: 8         # optional—the Jam-wide cap on ticket sessions; unset: none
+    max-concurrent: 8         # optional—the Jam-wide cap on ticket sessions, > 0; unset: none
     backstop-interval: 10m    # optional—the poll interval while a tracker's webhooks are healthy; defaults to 10m
 ----
 
-The backstop is in xref:usage/jam/requisitioner.adoc#webhooks[webhooks].
+Serve refuses to start on a `max-concurrent` of 0 or less,
+or a `backstop-interval` that isn't a positive duration.
+Each Requisitioner uses `backstop-interval`
+(xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]);
+`max-concurrent` caps the ticket sessions (ephemeral reservations) running across every project,
+on top of each project's own cap (xref:usage/jam/requisitioner.adoc[requisitioner], the *Cap* step);
+standing and personal sessions don't count.
+A project's Dispatch status shows it beside the project's count (`jam_wide`: `running` of `cap`).
 
 [#legacy-runtime-requisitioner]
-=== The old `runtime.requisitioner` block
+== The old `runtime.requisitioner` block
 
-A serve config's `runtime.requisitioner` block still works, with a warning:
+A serve config's `runtime.requisitioner` block still works as before,
+with a warning:
 Jam reads it as the `requisitioner` block of its `project`
 (`default` when unset),
 with the same fields.

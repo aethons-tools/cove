@@ -4,7 +4,7 @@
 :owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill
 :prereqs: roster.adoc for what Roles and Grants are; operators.adoc for the admin-client flags
 :tier: leaf
-:updated: 2026-11-01
+:updated: 2026-11-30
 
 A *Project* is a first-class record on a Jam: you create it before anything
 can live in it, and you can remove it only once nothing references it. It is
@@ -19,7 +19,7 @@ the UI), and those show names back.
 
 A project is a directory in the config repo, `projects/<name>/` with its
 `project.yml` (members, rooms, escalation, chat service, and its
-xref:usage/jam/requisitioner.adoc[Requisitioner]), its `context.md` and
+xref:usage/jam/requisitioner-config.adoc[`requisitioner` block]), its `context.md` and
 its `roles/` (xref:usage/jam/config-git.adoc#layout[config-git]). It changes only by a
 commit: by hand, or on a branch in the admin console (Config › Projects,
 *New project*, and each project's pages: xref:usage/jam/ui-projects.adoc[];
@@ -59,7 +59,7 @@ nothing.
 `projects/apex/` is a delete of `acme` and a create of `apex`, a new project
 with a new id, under the preceding removal rules. The admin console's *Rename* on
 a branch commits the same move. *Update anything that names the project by
-name* too: a serve config's deprecated `runtime.requisitioner.project`, a
+name* too: a serve config's `runtime.requisitioner.project`, a
 ``dev-identity``'s deprecated `+{project, human}+` form, and scripts.
 
 == Admin API

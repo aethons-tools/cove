@@ -159,9 +159,12 @@ Every list and page gives an agent one *status*:
 * *Standing* agents are raised by Jam
 as soon as a role declares them.
 Remove the name from the role to stop one for good.
-* *Ticket* agents are raised by Jam
-when a ticket on the project's tracker is ready and marked for dispatch
-(xref:configuration/projects.adoc#dispatch[Dispatch]).
+* *Ticket* agents are raised by Jam's requisitioner
+when a ticket is ready and marked for dispatch.
+Each project has a limit on how many run at once,
+and Jam can have one across every project too.
+When Jam's limit is reached, every project's tickets wait,
+and the next free place goes to whichever project asks first.
 * *Personal* agents are raised when a member asks for one:
 *New session* in the Inbox,
 or *Request* on a role in the admin console.
