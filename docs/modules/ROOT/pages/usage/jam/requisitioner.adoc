@@ -11,7 +11,7 @@ turns ready tracker tickets into managed-cove raises—the automatic counterpart
 to `jam studio raise` (xref:usage/jam/coves.adoc[coves]); the supervisor + Launcher
 own everything after the raise (run → report → teardown).
 Jam runs *one Requisitioner per project* that sets one up—a `requisitioner` block in its `project.yml`
-(xref:usage/jam/requisitioner-config.adoc[requisitioner-config]), `runtime.requisitioner` counting as its project's—each with its own tracker, role, cap and poll.
+(xref:usage/jam/requisitioner-config.adoc[requisitioner-config]), `runtime.requisitioner` counting as its project's—each with its own tracker, role, cap, and poll.
 A session's `report`, and wake-on's block of an unfinished ticket, go to its own project's tracker (<<what-each-owns>>).
 
 [#the-flow-per-poll]
