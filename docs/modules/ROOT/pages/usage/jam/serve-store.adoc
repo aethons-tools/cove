@@ -81,7 +81,7 @@ grant. All three kinds are admitted: `ephemeral` (Requisitioner) sessions,
 `standing` sessions (xref:usage/jam/standing-sessions.adoc#admission[Admission]).
 Pre-existing rows are tagged `ephemeral`. The reconcile sweep releases leaked
 ephemeral and standing reservations, never personal ones. The ephemeral budget is the role's roster `max-ephemeral`, falling
-back to the Requisitioner's `max-concurrent` (xref:usage/jam/roster.adoc#roles[Roles]). A
+back to the `max-concurrent` of its project's requisitioner block (xref:usage/jam/roster.adoc#roles[Roles]). A
 personal grant checks two caps in the same atomic append: the role's
 `max-personal` pool and, when set, the owner's `max-personal-per-owner` share.
 Personal sessions need the ledger, which `serve` always has.

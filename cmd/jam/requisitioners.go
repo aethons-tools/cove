@@ -1,0 +1,322 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/allocator"
+	"github.com/aethons-tools/cove/internal/dispatcher"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/runner"
+	"github.com/aethons-tools/cove/internal/secret"
+	"github.com/aethons-tools/cove/internal/tracker"
+)
+
+// requisitionerReconcile is how often serve reads the projects'
+// requisitioner blocks from the store: the config follower has no change
+// notification, so a block it applies takes effect within this.
+const requisitionerReconcile = 15 * time.Second
+
+// requisitionerStore is the slice of jam.Store requisitionerSet reads.
+type requisitionerStore interface {
+	ListProjects() []string
+	GetProject(ref string) (jam.Project, bool)
+	GetInstance(actorID string) (jam.Instance, bool)
+	ListInstances() []jam.Instance
+}
+
+// trackerOpener opens project's tracker for its block r: the block's
+// connection and the tracker on it (requisitionerSet.open).
+type trackerOpener func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error)
+
+// requisitionerSet runs one Requisitioner per project with a requisitioner
+// block (requisitioner.adoc), the deprecated runtime.requisitioner block
+// counting as its project's. reconcile keeps it in step with the store: it
+// starts a project's Requisitioner when its block appears, has it use a
+// changed block from its next poll, and stops it when the block goes. A
+// stopped one's tracker stays in the lookup, draining, until the last
+// session on one of its project's tickets ends.
+//
+// It is also the Allocator's fallback policy: each block's max-concurrent
+// for its (project, role).
+type requisitionerSet struct {
+	store  requisitionerStore
+	lookup *trackerLookup
+	raiser dispatcher.Raiser
+	admit  dispatcher.Admitter
+	open   trackerOpener
+	// relays starts project's tracker relay and PR watcher on its tracker,
+	// running until ctx ends (nil: none): each tracker reconcile opens gets
+	// its own, ended when the block moves to another tracker or the project
+	// drops its tracker.
+	relays func(ctx context.Context, pt projectTracker) error
+	// run runs a started Requisitioner until ctx ends (go d.Run; a test's
+	// no-op, polling by hand).
+	run func(ctx context.Context, d *dispatcher.Dispatcher)
+	log *slog.Logger
+	// legacy is the runtime.requisitioner block's project tracker, opened by
+	// serve at start (nil: none): a block reconcile neither reads from the
+	// store nor reopens.
+	legacy *projectTracker
+
+	mu      sync.Mutex
+	running map[string]*projectRequisitioner // by project id
+	// failed is the block whose tracker last failed to open, by project, so
+	// a failure is logged once, not every reconcile.
+	failed   map[string]jam.ProjectRequisitioner
+	fallback atomic.Pointer[allocator.StaticPolicy]
+}
+
+// projectRequisitioner is one project's Requisitioner as requisitionerSet
+// runs it.
+type projectRequisitioner struct {
+	pt     projectTracker
+	disp   *dispatcher.Dispatcher // nil while draining
+	cancel context.CancelFunc
+	// endRelays ends the relays on pt's tracker (nil: none run).
+	endRelays context.CancelFunc
+}
+
+func newRequisitionerSet(st requisitionerStore, lookup *trackerLookup, raiser dispatcher.Raiser, admit dispatcher.Admitter, open trackerOpener, log *slog.Logger) *requisitionerSet {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	s := &requisitionerSet{
+		store: st, lookup: lookup, raiser: raiser, admit: admit, open: open, log: log,
+		run:     func(ctx context.Context, d *dispatcher.Dispatcher) { go d.Run(ctx) },
+		running: map[string]*projectRequisitioner{},
+		failed:  map[string]jam.ProjectRequisitioner{},
+	}
+	s.fallback.Store(&allocator.StaticPolicy{})
+	return s
+}
+
+var _ allocator.PolicySource = (*requisitionerSet)(nil)
+
+// Policy implements allocator.PolicySource: the max-concurrent of the block
+// of project (by id) whose role is role.
+func (s *requisitionerSet) Policy(project, role string) (allocator.Policy, bool) {
+	return s.fallback.Load().Policy(project, role)
+}
+
+// Run reconciles every interval until ctx ends.
+func (s *requisitionerSet) Run(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			_ = s.reconcile(ctx) // logged
+		}
+	}
+}
+
+// blocks is every requisitioner block to run, by project id: each live
+// project's, and the legacy one.
+func (s *requisitionerSet) blocks() map[string]jam.ProjectRequisitioner {
+	out := map[string]jam.ProjectRequisitioner{}
+	for _, name := range s.store.ListProjects() {
+		p, ok := s.store.GetProject(name)
+		if !ok || p.Status == jam.StatusRemoved || p.Requisitioner == nil {
+			continue
+		}
+		key := string(p.ID)
+		if key == "" {
+			key = p.Name
+		}
+		out[key] = *p.Requisitioner
+	}
+	if s.legacy != nil {
+		out[s.legacy.project] = s.legacy.config
+	}
+	return out
+}
+
+// reconcile brings the running Requisitioners in step with the blocks. A
+// block whose tracker fails to open is logged once and not tried again until
+// it changes: a project's running Requisitioner keeps its last good block
+// meanwhile, and a new one doesn't start. The error joins those failures.
+func (s *requisitionerSet) reconcile(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want := s.blocks()
+	var errs []error
+	fallback := allocator.StaticPolicy{}
+	for project, cfg := range want {
+		if err := s.apply(ctx, project, cfg); err != nil {
+			errs = append(errs, fmt.Errorf("project %s: requisitioner: %w", project, err))
+		}
+		if r := s.running[project]; r != nil && r.disp != nil { // the block it runs: cfg, or the last good one
+			fallback[allocator.Key{Project: project, Role: r.pt.config.Role}] = allocator.Policy{MaxEphemeral: r.pt.config.MaxConcurrent}
+		}
+	}
+	s.fallback.Store(&fallback)
+	for project, r := range s.running {
+		if _, ok := want[project]; ok {
+			continue
+		}
+		if r.disp != nil {
+			s.stop(project, r)
+		}
+		if !s.ticketsLive(project) {
+			if r.endRelays != nil {
+				r.endRelays()
+			}
+			s.lookup.remove(project)
+			jam.SetProjectTracker(ident.ID(project), "")
+			delete(s.running, project)
+			s.log.Info("requisitioner: tracker closed (its last ticket session ended)", "project", project)
+		}
+	}
+	for project := range s.failed {
+		if _, ok := want[project]; !ok {
+			delete(s.failed, project)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// apply starts project's Requisitioner on block cfg, or updates the running
+// one to it.
+func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.ProjectRequisitioner) error {
+	r := s.running[project]
+	if r != nil && r.disp != nil && reflect.DeepEqual(r.pt.config, cfg) {
+		return nil // unchanged
+	}
+	pt := projectTracker{project: project, config: cfg}
+	var endRelays context.CancelFunc
+	if r != nil {
+		endRelays = r.endRelays
+	}
+	opened := false // pt's tracker is new: its relays start on it
+	switch {
+	case s.legacy != nil && project == s.legacy.project:
+		pt, opened = *s.legacy, r == nil
+	case r != nil && sameTracker(r.pt.config, cfg):
+		pt.conn, pt.tracker = r.pt.conn, r.pt.tracker
+	default:
+		if f, ok := s.failed[project]; ok && reflect.DeepEqual(f, cfg) {
+			return errors.New("its tracker didn't open (logged)")
+		}
+		conn, trk, err := s.open(project, cfg)
+		if err != nil {
+			s.failed[project] = cfg
+			s.log.Warn("requisitioner: opening the project's tracker failed; its last good block (if any) runs until the block changes", "project", project, "err", err.Error())
+			return err
+		}
+		pt.conn, pt.tracker = conn, trk
+		opened = true
+	}
+	if opened && s.relays != nil {
+		relayCtx, end := context.WithCancel(ctx)
+		if err := s.relays(relayCtx, pt); err != nil {
+			end()
+			s.failed[project] = cfg
+			s.log.Warn("requisitioner: starting the project's tracker relay failed; its last good block (if any) runs until the block changes", "project", project, "err", err.Error())
+			return err
+		}
+		if endRelays != nil {
+			endRelays() // the last tracker's
+		}
+		endRelays = end
+	}
+	delete(s.failed, project)
+	s.lookup.set(pt)
+	jam.SetProjectTracker(ident.ID(project), pt.conn.ID) // its sessions' tickets are on it
+	dcfg := dispatcher.Config{
+		Role: cfg.Role, Project: project, PollInterval: cfg.Poll(),
+		Interval: func() time.Duration { return s.lookup.interval(project) },
+	}
+	if r != nil && r.disp != nil {
+		r.disp.Update(pt.tracker, dcfg)
+		r.pt, r.endRelays = pt, endRelays
+		s.log.Info("requisitioner: block changed; used from its next poll", "project", project, "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
+		return nil
+	}
+	// While the connection's webhooks are healthy it polls every backstop
+	// instead; a verified webhook polls at once.
+	d := dispatcher.New(pt.tracker, s.raiser, s.store, s.admit, dcfg, s.log)
+	runCtx, cancel := context.WithCancel(ctx)
+	s.running[project] = &projectRequisitioner{pt: pt, disp: d, cancel: cancel, endRelays: endRelays}
+	s.lookup.addPoller(project, d)
+	s.lookup.setRequisitioner(project, d)
+	s.run(runCtx, d)
+	s.log.Info("requisitioner: resident", "project", project, "kind", cfg.TrackerKind(), "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
+	return nil
+}
+
+// stop stops project's Requisitioner (its block was removed): it raises no
+// more, and its tracker drains.
+func (s *requisitionerSet) stop(project string, r *projectRequisitioner) {
+	r.cancel()
+	s.lookup.removePoller(project, r.disp)
+	s.lookup.drain(project)
+	r.disp = nil
+	s.log.Info("requisitioner: stopped (its block was removed); sessions on its tickets keep running", "project", project)
+}
+
+// ticketsLive reports whether a session on one of project's tickets is
+// still live: its tracker stays open for its report and wake-on.
+func (s *requisitionerSet) ticketsLive(project string) bool {
+	for _, inst := range s.store.ListInstances() {
+		if inst.Project == project && inst.Unit != "" && inst.Phase != jam.PhaseGone {
+			return true
+		}
+	}
+	return false
+}
+
+// sameTracker reports whether blocks a and b read the same tracker with the
+// same client: same connection, same tracker block.
+func sameTracker(a, b jam.ProjectRequisitioner) bool {
+	return a.Connection == b.Connection && reflect.DeepEqual(a.Linear, b.Linear) && reflect.DeepEqual(a.GitHub, b.GitHub)
+}
+
+// serveTrackerOpener is serve's trackerOpener: it resolves the block's
+// connection and credential (and its webhook-cred into the lookup), as
+// serve does for runtime.requisitioner, and opens the tracker.
+func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, specs map[string]secret.Spec) trackerOpener {
+	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
+		kind := r.TrackerKind()
+		c, ok := st.GetConnection(r.Connection)
+		if !ok || c.Status != jam.StatusLive {
+			return jam.Connection{}, nil, fmt.Errorf("requisitioner.connection: %s is not in Jam", r.Connection)
+		}
+		field := "projects/" + jam.ProjectName(st, project) + ": requisitioner"
+		conn, cred, err := resolveServeConnection(st, field, kind, c.Name, "", demanded)
+		if err != nil {
+			return jam.Connection{}, nil, err
+		}
+		tok, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cred]})
+		if err != nil {
+			return jam.Connection{}, nil, fmt.Errorf("connection %s credential: %w", conn.Name, err)
+		}
+		if conn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.adoc#webhooks)
+			hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[conn.WebhookCred]})
+			if err != nil {
+				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)
+			}
+			if err := lookup.setWebhook(conn.ID, kind, []byte(hook[conn.WebhookCred])); err != nil {
+				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)
+			}
+		}
+		if r.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
+			jam.SetTrackerRepo(conn.ID, strings.TrimSpace(r.GitHub.Repo))
+		}
+		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub}, tok[cred], nil)
+		if err != nil {
+			return jam.Connection{}, nil, err
+		}
+		return conn, trk, nil
+	}
+}

@@ -70,7 +70,7 @@ API: `+GET|PUT|DELETE /app/admin/api/projects/<p>/requisitioner+`
 (`internal/jam/adminui/api_dispatch.go`, writes through `jam.SetRequisitioner`);
 the GET answers `{config, status, tickets}`, `config` null without a block,
 `status` null while serve runs no Requisitioner for the project
-(today it runs only the deprecated `runtime.requisitioner`'s),
+(its block not yet read, its tracker not opened, or the block removed),
 so the page shows those fields as not known;
 it also carries `jamWide` and the form's connections and roles.
 A PUT that leaves a field out keeps its saved value

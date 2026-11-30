@@ -266,7 +266,7 @@ func TestFollowerLogsAppliedRequisitionerBlock(t *testing.T) {
 	if s := fl.Status(); s.State != ConfigFollowInSync {
 		t.Fatalf("status %+v", s)
 	}
-	if out := buf.String(); !strings.Contains(out, "requisitioner: project block stored, not yet run") || !strings.Contains(out, "project=donuts") {
+	if out := buf.String(); !strings.Contains(out, "requisitioner: project block applied") || !strings.Contains(out, "project=donuts") {
 		t.Errorf("log:\n%s", out)
 	}
 }

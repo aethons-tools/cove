@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
@@ -83,23 +84,74 @@ If you need a person, ` + "`call_in`" + ` them into your channel (or ` + "`send`
 const logHistory = "If this ticket was worked before, its log `work:%[1]s` holds that history (earlier sessions' reports, people's replies): read it from the start with the intercom `read` tool and `channel: work:%[1]s`."
 
 type Dispatcher struct {
-	tracker  Tracker
 	raiser   Raiser
 	registry Registry
 	admitter Admitter
-	cfg      Config
 	log      *slog.Logger
-	kick     chan struct{} // a pending Kick (buffered 1: kicks coalesce)
+	kick     chan struct{}    // a pending Kick (buffered 1: kicks coalesce)
+	now      func() time.Time // the clock (a test's fake)
+
+	mu         sync.Mutex
+	tracker    Tracker
+	cfg        Config
+	lastPoll   time.Time // when the last poll started; zero before the first
+	lastResult string    // "ok", or why the last poll failed
 }
 
 func New(t Tracker, r Raiser, reg Registry, adm Admitter, cfg Config, log *slog.Logger) *Dispatcher {
-	if cfg.PollInterval <= 0 {
-		cfg.PollInterval = defaultPollInterval
-	}
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(discard{}, nil))
 	}
-	return &Dispatcher{tracker: t, raiser: r, registry: reg, admitter: adm, cfg: cfg, log: log, kick: make(chan struct{}, 1)}
+	return &Dispatcher{tracker: t, raiser: r, registry: reg, admitter: adm, cfg: withDefaults(cfg), log: log, kick: make(chan struct{}, 1), now: time.Now}
+}
+
+func withDefaults(cfg Config) Config {
+	if cfg.PollInterval <= 0 {
+		cfg.PollInterval = defaultPollInterval
+	}
+	return cfg
+}
+
+// Update has the Requisitioner poll t with cfg from its next poll (a
+// changed requisitioner block); a poll under way finishes with the old ones.
+func (d *Dispatcher) Update(t Tracker, cfg Config) {
+	d.mu.Lock()
+	d.tracker, d.cfg = t, withDefaults(cfg)
+	d.mu.Unlock()
+}
+
+// LastPoll is when the last poll started and its result: "ok", or why it
+// failed. Zero and "" before the first.
+func (d *Dispatcher) LastPoll() (time.Time, string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastPoll, d.lastResult
+}
+
+// Poll runs one poll now, as Run does each interval.
+func (d *Dispatcher) Poll(ctx context.Context) { d.tick(ctx) }
+
+// pass is one poll: the tracker and config it started with.
+type pass struct {
+	*Dispatcher
+	t   Tracker
+	cfg Config
+}
+
+// begin starts a poll: it records its start and snapshots the tracker and
+// config an Update may replace meanwhile.
+func (d *Dispatcher) begin() pass {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.lastPoll = d.now()
+	return pass{Dispatcher: d, t: d.tracker, cfg: d.cfg}
+}
+
+// result records the result of the poll under way.
+func (d *Dispatcher) result(r string) {
+	d.mu.Lock()
+	d.lastResult = r
+	d.mu.Unlock()
 }
 
 // Run polls until ctx is cancelled: an immediate tick, then one each
@@ -130,12 +182,15 @@ func (d *Dispatcher) Kick() {
 
 // interval is the wait before the next poll.
 func (d *Dispatcher) interval() time.Duration {
-	if d.cfg.Interval != nil {
-		if v := d.cfg.Interval(); v > 0 {
+	d.mu.Lock()
+	cfg := d.cfg
+	d.mu.Unlock()
+	if cfg.Interval != nil {
+		if v := cfg.Interval(); v > 0 {
 			return v
 		}
 	}
-	return d.cfg.PollInterval
+	return cfg.PollInterval
 }
 
 // tick runs one poll pass: list ready → dedup → grant → claim → prompt → raise.
@@ -147,11 +202,17 @@ func (d *Dispatcher) interval() time.Duration {
 // reserved slot (no compensation runs). A reconcile sweep that releases granted
 // reservations with no live instance closes it; the cap stays ≤ budget meanwhile.
 func (d *Dispatcher) tick(ctx context.Context) {
-	issues, err := d.tracker.ListReady(ctx)
+	d.begin().run(ctx)
+}
+
+func (d pass) run(ctx context.Context) {
+	issues, err := d.t.ListReady(ctx)
 	if err != nil {
-		d.log.Warn("requisitioner: list ready failed", "error", err.Error())
+		d.log.Warn("requisitioner: list ready failed", "project", d.cfg.Project, "error", err.Error())
+		d.result("list ready failed: " + err.Error())
 		return
 	}
+	d.result("ok")
 	for _, iss := range issues {
 		if !iss.DispatchLabeled {
 			continue // not tagged for dispatch — never claimed, counted, or raised
@@ -166,6 +227,7 @@ func (d *Dispatcher) tick(ctx context.Context) {
 		})
 		if err != nil {
 			d.log.Warn("requisitioner: grant failed", "actor", actorID, "err", err.Error())
+			d.result("grant failed: " + err.Error())
 			break // store trouble — back off this tick
 		}
 		if !granted {
@@ -173,7 +235,7 @@ func (d *Dispatcher) tick(ctx context.Context) {
 			break // backpressure — wait for a slot next tick
 		}
 		// slot reserved — any failure from here must release it (compensation)
-		if err := d.tracker.Transition(ctx, iss.ID, scheduler.RoleInProgress); err != nil {
+		if err := d.t.Transition(ctx, iss.ID, scheduler.RoleInProgress); err != nil {
 			d.log.Warn("requisitioner: claim failed", "issue", iss.Identifier, "error", err.Error())
 			d.release(ctx, actorID)
 			continue
@@ -211,22 +273,22 @@ func (d *Dispatcher) working(unit string) bool {
 // release compensates a reserved-but-not-raised slot (best-effort; the teardown
 // path releases normally-completed sessions). It is a no-op in file-store mode,
 // where Grant reserved nothing.
-func (d *Dispatcher) release(ctx context.Context, actorID string) {
+func (d pass) release(ctx context.Context, actorID string) {
 	if err := d.admitter.RecordRelease(ctx, d.cfg.Project, d.cfg.Role, actorID); err != nil {
 		d.log.Warn("requisitioner: compensating release failed", "actor", actorID, "err", err.Error())
 	}
 }
 
-func (d *Dispatcher) buildPrompt(ctx context.Context, iss scheduler.Issue) (string, error) {
-	comments, err := d.tracker.Comments(ctx, iss.ID)
+func (d pass) buildPrompt(ctx context.Context, iss scheduler.Issue) (string, error) {
+	comments, err := d.t.Comments(ctx, iss.ID)
 	if err != nil {
 		return "", fmt.Errorf("comments: %w", err)
 	}
 	return scheduler.AssembleBrief(iss, comments) + "\n\n" + fmt.Sprintf(logHistory, iss.Identifier) + "\n\n" + turnEndProtocol, nil
 }
 
-func (d *Dispatcher) needsInput(ctx context.Context, iss scheduler.Issue) {
-	if err := d.tracker.Transition(ctx, iss.ID, scheduler.RoleNeedsInput); err != nil {
+func (d pass) needsInput(ctx context.Context, iss scheduler.Issue) {
+	if err := d.t.Transition(ctx, iss.ID, scheduler.RoleNeedsInput); err != nil {
 		d.log.Warn("requisitioner: move to needs-input failed", "issue", iss.Identifier, "error", err.Error())
 	}
 }

@@ -1,5 +1,5 @@
 = The Requisitioner
-:summary: The Requisitioner — Jam's always-on poll loop that turns ready tracker tickets (Linear or GitHub Issues) into managed-cove raises, bounded by a concurrency cap. Covers the flow, the `runtime.requisitioner` serve-config block, the elastic-raise-under-a-cap model, and webhooks with a backstop poll.
+:summary: The Requisitioner — the poll loop that turns ready tracker tickets (Linear or GitHub Issues) into managed-cove raises, one per project that sets one up, bounded by a concurrency cap. Covers the flow, the `runtime.requisitioner` serve-config block, the elastic-raise-under-a-cap model, and webhooks with a backstop poll.
 :read_when: You are enabling or operating Jam's automatic intake — having it poll a tracker (Linear or GitHub Issues) and raise a managed studio per ready ticket — tuning its concurrency cap and poll interval, or setting up tracker webhooks.
 :owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, the concurrency-cap model, and webhook nudges with the backstop poll
 :prereqs: coves.adoc for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.adoc for the Studio Manager a raised studio needs; roster.adoc for the role tickets are raised for
@@ -8,12 +8,11 @@
 
 The *Requisitioner* is an always-on loop inside `jam serve` that
 turns ready tracker tickets into managed-cove raises—the automatic counterpart
-to `jam studio raise` (xref:usage/jam/coves.adoc[coves]). Enable it with a
-`runtime.requisitioner` block; the supervisor + Launcher own everything after the
-raise (run → report → teardown).
-A project's `project.yml` can set its own `requisitioner` block,
-which Jam validates and stores but does not run yet
-(xref:usage/jam/requisitioner-config.adoc[requisitioner-config]).
+to `jam studio raise` (xref:usage/jam/coves.adoc[coves]); the supervisor + Launcher
+own everything after the raise (run → report → teardown).
+Jam runs *one Requisitioner per project* that sets one up—a `requisitioner` block in its `project.yml`
+(xref:usage/jam/requisitioner-config.adoc[requisitioner-config]), `runtime.requisitioner` counting as its project's—each with its own tracker, role, cap and poll.
+A session's `report`, and wake-on's block of an unfinished ticket, go to its own project's tracker (<<what-each-owns>>).
 
 [#the-flow-per-poll]
 == The flow (per poll)
@@ -47,7 +46,7 @@ double-raised. The transition also drops it from the next `ListReady`.
 branch and PR through merge, keep the ticket current with `report`, `end` only
 once the work has landed, and wait for people rather than exit when stuck—
 see xref:usage/jam/turn-end.adoc#reporting-a-ticket[Reporting a ticket]) and call the supervisor's raise
-with `role`/`project` from config and `unit = <ticket key>` (``AET-42``; GitHub
+with the block's `role`, the block's project, and `unit = <ticket key>` (``AET-42``; GitHub
 `+owner/repo#<n>+`). On a raise
 failure the issue is moved to NEEDS INPUT (surfaced, not silently retried).
 
@@ -62,8 +61,8 @@ between the old single-task dispatcher and raising without bound.
 [#config-runtimerequisitioner]
 == Config (`runtime.requisitioner`)
 
-Add a `runtime.requisitioner` block to the serve config (see xref:usage/jam/serve.adoc[]);
-omit it and Jam runs no intake.
+A serve config's `runtime.requisitioner` block (see xref:usage/jam/serve.adoc[])
+runs its project's Requisitioner, as a `project.yml` block does.
 The block is deprecated:
 serve warns that it is read as its project's `requisitioner` block,
 and refuses to start when that project's `project.yml` sets one too
@@ -192,7 +191,7 @@ A Requisitioner's status reports its connection's webhooks as
 == What each project's Requisitioner owns
 
 Each project's Requisitioner brings its own tracker relay, carrying comments both ways on its project's tickets only (xref:usage/jam/intercom.adoc#enabling-it[intercom]), and its own PR watcher (xref:usage/jam/work-units.adoc#pr-watcher[work-units]).
-Jam resolves a session's ticket, its `work:` and `worker:` targets, a person's handle, and an unbound room by the project's tracker connection (today the one `runtime.requisitioner` opens; with no Requisitioner, the store's Linear connection, else GitHub's); while some project has a tracker, a session in a project with none has no ticket.
+Jam resolves a session's ticket, its `work:` and `worker:` targets, a person's handle, and an unbound room by the project's tracker connection (its block's; with no Requisitioner anywhere, the store's Linear connection, else GitHub's); while some project has a tracker, a session in a project with none has no ticket.
 A work log is keyed by `<connection>/<unit>` within its project, so two projects' tickets never share a log.
 
 == Not yet (deferred)
