@@ -62,7 +62,7 @@ func TestTreeShape(t *testing.T) {
 		t.Fatalf("top level = %s", got)
 	}
 	acme, ok := find(nodes, "config/projects/acme")
-	if !ok || !acme.Group || labels(acme.Children) != "Members,Agents,Intercom,Escalation" {
+	if !ok || !acme.Group || labels(acme.Children) != "Members,Agents,Intercom,Escalation,Dispatch" {
 		t.Fatalf("acme = %+v", acme)
 	}
 	m, ok := find(nodes, "config/projects/acme/members/"+string(alice.ID))

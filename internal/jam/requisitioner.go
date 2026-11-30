@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -127,4 +128,193 @@ type RequisitionerTicket struct {
 	Title  string    `json:"title,omitempty"`
 	Agent  string    `json:"agent"`
 	Since  time.Time `json:"since"`
+}
+
+// requisitionerRefs is what a requisitioner block resolves and is checked
+// against: the project's roles, the connections and the demanded
+// credentials — the planned state for the config plan (planner.reqRefs), the
+// store for an admin write (SetRequisitioner).
+type requisitionerRefs struct {
+	hasRole    func(proj Project, role string) bool
+	conn       func(id ident.ID) (Connection, bool)
+	connNamed  func(name string) (Connection, bool) // a live connection
+	credExists func(name string) bool
+}
+
+// resolve turns a file's requisitioner block into the stored one, its
+// connections by id (nil: none). check checks it.
+func (e requisitionerRefs) resolve(f *RequisitionerFile) (*ProjectRequisitioner, error) {
+	if f == nil {
+		return nil, nil
+	}
+	r := &ProjectRequisitioner{Role: f.Role, MaxConcurrent: f.MaxConcurrent}
+	if f.PollInterval != "" {
+		d, err := parseConfigDuration("requisitioner.poll-interval", f.PollInterval)
+		if err != nil {
+			return nil, err
+		}
+		r.PollInterval = d
+	}
+	conn := func(field, name string) (ident.ID, error) {
+		c, ok := e.connNamed(name)
+		if !ok {
+			return "", fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, name)
+		}
+		return c.ID, nil
+	}
+	var err error
+	if r.Connection, err = conn("connection", f.Connection); err != nil {
+		return nil, err
+	}
+	if f.PullRequests != "" {
+		if r.PullRequests, err = conn("pull-requests", f.PullRequests); err != nil {
+			return nil, err
+		}
+	}
+	if f.Linear != nil {
+		l := *f.Linear
+		r.Linear = &l
+	}
+	if f.GitHub != nil {
+		g := *f.GitHub
+		r.GitHub = &g
+	}
+	return r, nil
+}
+
+// check checks proj's block r: its role is a role of the project, and its
+// connections are live, of the right kind, with demanded credentials.
+func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
+	if !e.hasRole(proj, r.Role) {
+		return fmt.Errorf("requisitioner.role: %s is not a role of project %s", r.Role, proj.Name)
+	}
+	if err := e.checkConnection("connection", r.Connection, r.TrackerKind()); err != nil {
+		return err
+	}
+	if r.PullRequests != "" {
+		return e.checkConnection("pull-requests", r.PullRequests, "github")
+	}
+	return nil
+}
+
+// checkConnection checks a requisitioner block's connection (field): live,
+// of kind, and its credentials demanded.
+func (e requisitionerRefs) checkConnection(field string, id ident.ID, kind string) error {
+	c, ok := e.conn(id)
+	if !ok || c.Status != StatusLive {
+		name := string(id)
+		if ok {
+			name = c.Name
+		}
+		return fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, name)
+	}
+	cred := func(n string) bool { return e.credExists != nil && e.credExists(n) }
+	switch {
+	case c.Kind != kind:
+		return fmt.Errorf("requisitioner.%s: %s is a %s connection, want %s", field, c.Name, c.Kind, kind)
+	case c.CredName == "":
+		return fmt.Errorf("requisitioner.%s: %s has no cred", field, c.Name)
+	case !cred(c.CredName):
+		return fmt.Errorf("requisitioner.%s: %s's cred %q is not a demanded credential", field, c.Name, c.CredName)
+	case c.WebhookCred != "" && !cred(c.WebhookCred):
+		return fmt.Errorf("requisitioner.%s: %s's webhook-cred %q is not a demanded credential", field, c.Name, c.WebhookCred)
+	}
+	return nil
+}
+
+// trackerClaimed is the refusal for block r naming project other's tracker.
+func trackerClaimed(r ProjectRequisitioner, other string) error {
+	field, val := "linear.team", ""
+	if r.GitHub != nil {
+		field, val = "github.repo", r.GitHub.Repo
+	} else if r.Linear != nil {
+		val = r.Linear.Team
+	}
+	return fmt.Errorf("requisitioner.%s %s is also project %s's tracker; one tracker, one project", field, val, other)
+}
+
+// SetRequisitioner sets project's requisitioner block to f, or removes it
+// when f is nil — the admin console's Dispatch write. f is checked as the
+// config plan checks a project.yml block (its own rules, its role,
+// connections and credentials, one tracker per project), and a refusal
+// names the field. credExists says whether the serve config demands a
+// credential.
+func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExists func(string) bool) error {
+	p, ok := store.GetProject(project)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrProjectNotFound, project)
+	}
+	if f == nil {
+		return store.SetProjectRequisitioner(project, nil)
+	}
+	c := *f // normalize trims in place: leave the caller's block alone
+	if c.Linear != nil {
+		l := *c.Linear
+		c.Linear = &l
+	}
+	if c.GitHub != nil {
+		g := *c.GitHub
+		c.GitHub = &g
+	}
+	f = &c
+	if err := f.normalize(); err != nil {
+		return err
+	}
+	refs := requisitionerRefs{
+		hasRole: func(proj Project, role string) bool {
+			_, ok := store.GetRole(proj.Name, role)
+			return ok
+		},
+		conn: store.GetConnection,
+		connNamed: func(name string) (Connection, bool) {
+			for _, c := range store.ListConnections() {
+				if c.Status == StatusLive && c.Name == name {
+					return c, true
+				}
+			}
+			return Connection{}, false
+		},
+		credExists: credExists,
+	}
+	r, err := refs.resolve(f)
+	if err != nil {
+		return err
+	}
+	if err := refs.check(p, *r); err != nil {
+		return err
+	}
+	for _, n := range store.ListProjects() {
+		o, ok := store.GetProject(n)
+		if ok && o.ID != p.ID && o.Status != StatusRemoved && o.Requisitioner != nil && o.Requisitioner.TrackerRef() == r.TrackerRef() {
+			return trackerClaimed(*r, o.Name)
+		}
+	}
+	return store.SetProjectRequisitioner(project, r)
+}
+
+// RequisitionerFileOf is a stored requisitioner block as project.yml holds
+// it, its connections by name.
+func RequisitionerFileOf(store Store, r ProjectRequisitioner) RequisitionerFile {
+	name := func(id ident.ID) string {
+		if c, ok := store.GetConnection(id); ok {
+			return c.Name
+		}
+		return string(id)
+	}
+	f := RequisitionerFile{Role: r.Role, MaxConcurrent: r.MaxConcurrent, Connection: name(r.Connection)}
+	if r.PollInterval > 0 {
+		f.PollInterval = formatConfigDuration(r.PollInterval)
+	}
+	if r.PullRequests != "" {
+		f.PullRequests = name(r.PullRequests)
+	}
+	if r.Linear != nil {
+		l := *r.Linear
+		f.Linear = &l
+	}
+	if r.GitHub != nil {
+		g := *r.GitHub
+		f.GitHub = &g
+	}
+	return f
 }

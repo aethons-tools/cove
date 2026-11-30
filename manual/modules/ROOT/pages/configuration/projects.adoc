@@ -6,7 +6,7 @@
 You see and change a xref:concepts/project.adoc[project] under *Config › Projects*.
 Each project has an overview page,
 and below it, in the tree,
-*Members*, *Agents*, *Intercom*, and *Escalation*.
+*Members*, *Agents*, *Intercom*, *Escalation*, and *Dispatch*.
 To change a project you must be on a branch of the config repo
 (xref:configuration/config-branches.adoc[]);
 each save is a commit to that branch.
@@ -174,17 +174,97 @@ A chain needs at least one tier,
 and each tier needs at least one target and a wait.
 To remove a chain, use *Clear*.
 
+[#dispatch]
+== Dispatch
+
+image::project-dispatch.png[The donuts project's Dispatch page,800]
+
+*Dispatch* shows how Jam raises
+xref:concepts/agent.adoc[ticket agents]
+for the project's tickets.
+Each project that has it set up
+has its own tracker, role, and limit,
+so two projects can each dispatch their own tickets.
+Without it, the page says
+*Jam raises no agents for _project_'s tickets.*
+
+*Tracker* shows:
+
+* *Tracker*: the Linear team or GitHub repo,
+and the connection Jam reaches it through.
+* *Role*: the role each ticket agent gets.
+Click it to open the role.
+* *Running*: how many of the project's ticket agents are running,
+of its limit.
+When the whole Jam has a limit too,
+it is shown next to it,
+such as `Jam-wide 5 of 8`.
+A ready ticket waits while either limit is reached.
+* *Poll*: how often Jam checks the tracker for ready tickets,
+when it last did,
+and what it found.
+* *Webhooks*: `healthy` when the tracker tells Jam about changes as they happen,
+`not heard from` when it hasn't lately,
+or `off`.
+While webhooks are healthy,
+Jam checks the tracker less often,
+but still starts a ticket within seconds of it becoming ready.
+* *Pull requests*: the GitHub connection Jam watches ticket agents' pull requests with.
+* *Labels*: the label prefix that marks a ticket for dispatch,
+and the one that gives it a class.
+
+*States* maps each step of a ticket's life
+to the tracker's state or label.
+Jam raises an agent for a ticket
+only when it is in the *ready* state
+and carries a dispatch label.
+
+*Ticket agents now* lists the project's ticket agents that are running:
+the ticket,
+its title,
+the agent,
+and how long it has run.
+Click a ticket to open it on the tracker,
+or an agent to open its page.
+
+On a branch:
+
+image::project-dispatch-edit.png[Editing the donuts project's dispatch,800]
+
+* *Set up dispatch*, or *Edit*, opens the form.
+Pick a *Connection*,
+then type the Linear *Team*,
+or the GitHub *Repo* as `owner/name`.
+Pick the *Role* from the project's roles,
+and set *Max concurrent*:
+the project's limit.
+If the role has its own *Max ephemeral*
+(xref:configuration/roles.adoc[]),
+that wins.
+The rest have defaults.
+*Save* keeps it,
+or names the field that is wrong.
+No other project may use the same team or repo.
+* *Turn off* stops Jam from raising agents for the project's tickets,
+after you confirm.
+Ticket agents already running carry on.
+
 ifdef::internal[]
 == Notes for the team
 
-* Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`);
+* Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: validated and stored, not yet run; `docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc`).
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: validated and stored, not yet run, so the Dispatch page shows its status as not known; `docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc`).
+* Dispatch is the project's Requisitioner;
+the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
+and webhooks need `webhook-cred` on the connection.
+API `/app/admin/api/projects/<p>/requisitioner`.
+Prototype: xref:attachment$project-dispatch-prototype.html[].
 * The chain editor's hint shows `channel:eng` as a target, and a room's name is not flagged red,
 but the escalation engine calls in people only (`internal/escalate`, `resolveMembers`):
 a `channel:` target is skipped.
 * A delivery line with a Discord user id (`discord:<channel>:<user id>`) is refused:
 the user id is an account, added on the user's page.
 * *Delete* is off while `projectRef` finds a member, standing agent, role, session not yet gone or grant.
-* Depth: `docs/modules/ROOT/pages/usage/jam/ui-projects.adoc`, `projects.adoc`, `comms-addressing.adoc`, `escalation.adoc`.
+* Depth: `docs/modules/ROOT/pages/usage/jam/ui-projects.adoc`, `projects.adoc`, `comms-addressing.adoc`, `escalation.adoc`, `requisitioner.adoc`.
 endif::[]

@@ -1529,3 +1529,122 @@ export interface ConfigMergeResult {
 export interface ConfigPR {
   url: string;
 }
+/**
+ * ProjectDispatch is a project's Dispatch page: its Requisitioner (GET, and
+ * the answer to a PUT or DELETE of /app/admin/api/projects/<p>/requisitioner).
+ */
+export interface ProjectDispatch {
+  project: string;
+  config?: DispatchConfig; // null: the project has no requisitioner block
+  /**
+   * Status is how serve runs the block; null when it runs none for the
+   * project (not yet started, or on a branch's edit).
+   */
+  status?: DispatchStatus;
+  tickets: DispatchTicket[]; // its ticket agents now running
+  jamWide?: DispatchJamWide; // null: no runtime.dispatch.max-concurrent
+  /**
+   * Connections and Roles are the form's options: the live tracker
+   * connections (linear, github) and the project's roles.
+   */
+  connections: DispatchConnection[];
+  roles: string[];
+}
+/**
+ * DispatchConfig is project.yml's requisitioner block, flattened for the
+ * page: Team for a Linear tracker, Repo for a GitHub one.
+ */
+export interface DispatchConfig {
+  connection: string;
+  connectionKind: string; // linear or github
+  team: string;
+  repo: string;
+  role: string;
+  maxConcurrent: number /* int */;
+  pollInterval: string; // "" = the default, DefaultPoll
+  defaultPoll: string;
+  pullRequests: string; // "" = none set
+  dispatchLabel: string;
+  classLabel: string;
+  states: DispatchStates;
+}
+/**
+ * DispatchStates maps a ticket's lifecycle to the tracker's state names
+ * (Linear) or status labels (GitHub; done closes the issue).
+ */
+export interface DispatchStates {
+  ready: string;
+  inProgress: string;
+  inReview: string;
+  needsInput: string;
+  blocked: string;
+  done: string;
+}
+/**
+ * DispatchStatus is how serve runs a project's Requisitioner. A field
+ * nothing fills yet is zero, so shows as not known.
+ */
+export interface DispatchStatus {
+  pollInterval: string; // the interval in use
+  lastPoll: string; // RFC 3339; "" = not known
+  lastResult: string; // "ok", or why the last poll failed; "" = not known
+  webhooks: string; // off, healthy or not heard from
+  running: number /* int */;
+  cap: number /* int */; // the role's max-ephemeral, else max-concurrent
+}
+/**
+ * DispatchTicket is one ticket agent the project's Requisitioner raised.
+ */
+export interface DispatchTicket {
+  ticket: string;
+  title: string;
+  url: string; // the ticket on its tracker; "" = not known
+  agent: string;
+  role: string;
+  since: string;
+}
+/**
+ * DispatchJamWide is runtime.dispatch's Jam-wide cap and the ticket agents
+ * running across every project.
+ */
+export interface DispatchJamWide {
+  maxConcurrent: number /* int */;
+  running: number /* int */;
+}
+/**
+ * DispatchConnection is a connection the Dispatch form offers.
+ */
+export interface DispatchConnection {
+  name: string;
+  kind: string;
+}
+/**
+ * DispatchSave is a Dispatch write (PUT …/requisitioner). A field left out
+ * keeps its saved value — or, setting dispatch up, its default; one sent
+ * empty clears it. Team is read for a Linear connection, Repo for a GitHub
+ * one.
+ */
+export interface DispatchSave {
+  connection?: string;
+  team?: string;
+  repo?: string;
+  role?: string;
+  maxConcurrent?: number /* int */;
+  pollInterval?: string;
+  pullRequests?: string;
+  dispatchLabel?: string;
+  classLabel?: string;
+  states?: DispatchStatesSave;
+}
+/**
+ * DispatchStatesSave is DispatchSave's states: a state left out keeps its
+ * saved value.
+ */
+export interface DispatchStatesSave {
+  ready?: string;
+  inProgress?: string;
+  inReview?: string;
+  needsInput?: string;
+  blocked?: string;
+  done?: string;
+}
