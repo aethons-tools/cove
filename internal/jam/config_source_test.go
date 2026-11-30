@@ -490,8 +490,8 @@ func TestConfigFetchDeadlineExcludesQueueWait(t *testing.T) {
 				t.Fatal("no fetch ran")
 			}
 			for _, d := range deadlines {
-				if d.Before(released.Add(configFetchTimeout)) {
-					t.Fatalf("deadline %v started before configMu was released (%v)", d.Sub(released), configFetchTimeout)
+				if d.Before(released.Add(ConfigFetchTimeout)) {
+					t.Fatalf("deadline %v started before configMu was released (%v)", d.Sub(released), ConfigFetchTimeout)
 				}
 			}
 		})

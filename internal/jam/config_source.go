@@ -18,9 +18,6 @@ import (
 // config repo's and every kits/<name>.source.yml checkout.
 const ConfigFetchTimeout = 4 * time.Minute
 
-// configFetchTimeout is ConfigFetchTimeout, shortened by tests.
-var configFetchTimeout = ConfigFetchTimeout
-
 // ErrConfigNotTracked is a sync, or a diff/apply naming no source, on a Jam
 // with no followed config repo.
 var ErrConfigNotTracked = errors.New("no config repo is configured (config.github, config.gitlab or config.git in the serve config)")
@@ -33,7 +30,7 @@ var ErrConfigNotTracked = errors.New("no config repo is configured (config.githu
 func ApplyConfigSource(ctx context.Context, store Store, f KitFetcher, src gitsource.Source, env ConfigEnv, opt ConfigApplyOptions, log *slog.Logger, actor string) (ConfigApplyResult, error) {
 	configMu.Lock() // the fetch deadline starts here: queue wait does not count
 	defer configMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, configFetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ConfigFetchTimeout)
 	defer cancel()
 	return applyConfigSourceLocked(ctx, store, f, src, env, opt, log, actor)
 }
