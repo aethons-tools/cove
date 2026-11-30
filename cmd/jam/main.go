@@ -2156,7 +2156,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	jam.LogRequisitionerBlocks(st, st.ListProjects(), log)
-	trackers := newTrackerLookup(st)
+	_, backstop := cfg.dispatch()
+	trackers := newTrackerLookup(st, backstop)
 	var reqProject string // the Requisitioner's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
@@ -2387,6 +2388,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		log.Info("requisitioner: connection", "kind", kind, "connection", tconn.Name, "id", tconn.ID)
+		if tconn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.adoc#webhooks)
+			hookEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tconn.WebhookCred]})
+			if err != nil {
+				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
+				return 1
+			}
+			trackers.setWebhook(tconn.ID, kind, []byte(hookEnv[tconn.WebhookCred]))
+			log.Info("requisitioner: webhooks on", "connection", tconn.Name, "route", trackerHooksPrefix+tconn.Name, "backstop-interval", backstop)
+		}
 		trk, err := openTracker(dc, tokEnv[tcred], nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: requisitioner tracker:", err)
@@ -2406,9 +2416,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		trackers.set(projectTracker{project: project, config: legacyRequisitioner(dc, tconn.ID, prConn), conn: tconn, tracker: trk})
 		tickets.set(trackerTicketer{trk})
+		// While the connection's webhooks are healthy it polls every backstop
+		// instead; a verified webhook polls at once.
 		disp := dispatcher.New(trk, sup, st, alloc, dispatcher.Config{
 			Role: dc.Role, Project: project, PollInterval: poll,
+			Interval: func() time.Duration { return trackers.interval(project) },
 		}, log)
+		trackers.addPoller(project, disp)
 		go disp.Run(context.Background())
 		log.Info("requisitioner: resident", "kind", kind, "role", dc.Role, "max-concurrent", dc.MaxConcurrent)
 
@@ -2438,6 +2452,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			dir.selfIdentity = self
 			surf := &trackerSurface{service: kind, feed: trk, poster: trk, started: time.Now()}
 			eng := relay.New(surf, chlog, relayMarkers, relayCursors, dir, relay.Config{EgressEnabled: true}, log)
+			trackers.addPoller(reqProject, eng) // a webhook reads the comment feed at once
 			go eng.Run(context.Background())
 			log.Info("Jam relay ("+kind+"): resident, egress ON", "self", self != "")
 		}
@@ -2839,7 +2854,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			adminOpts = append(adminOpts, managers.AdminRoutes(managerHub)...)
 		}
 		admin := jam.NewAdminHandler(st, sup, personalAllocator{alloc}, auth, credExists, cfg.operatorLoginConfig(), log, browser, adminOpts...)
-		var adminServe http.Handler = admin
+		// The tracker webhooks (requisitioner.adoc#webhooks) answer on this
+		// listener without an admin session: the signature is their check.
+		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(trackers, func(name string) (ident.ID, bool) {
+			return st.LookupName(ident.Connection, name)
+		}, log))
 		if cfg.Previews != nil {
 			// The previews' login: sessions, single-use codes and the bounce
 			// through the login host (validatePreviews ensured browser login).
@@ -2862,7 +2881,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			previewHandler := collabhttp.Preview(collabDeps(nil), previewAuth, cfg.Previews.Domain)
 			inv := previewHandler.InvalidateLabels
 			invalidatePreviewLabels.Store(&inv)
-			adminServe = hostRouter(cfg.Previews.Domain, previewHandler, admin)
+			adminServe = hostRouter(cfg.Previews.Domain, previewHandler, adminServe)
 		}
 		go func() {
 			if adminTLSCfg != nil { // previews on: admin + wildcard preview cert by SNI

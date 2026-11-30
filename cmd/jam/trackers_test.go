@@ -155,7 +155,7 @@ func TestLegacyRequisitionerRefusedBesideAProjectBlock(t *testing.T) {
 
 func TestTrackerLookup(t *testing.T) {
 	roles := fakeProjects{roles: map[string]jam.Role{"pid_b/worker": {Allocation: jam.RoleAllocation{MaxEphemeral: 7}}}}
-	l := newTrackerLookup(roles)
+	l := newTrackerLookup(roles, 10*time.Minute)
 	if _, ok := l.forProject("pid_a"); ok {
 		t.Fatal("empty lookup found a tracker")
 	}

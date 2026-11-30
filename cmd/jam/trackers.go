@@ -21,20 +21,121 @@ type projectTracker struct {
 	tracker tracker.Tracker
 }
 
+// poller is a poll loop a webhook nudge runs at once: a project's
+// Requisitioner (*dispatcher.Dispatcher) and its tracker relay's comment feed
+// (*relay.Engine).
+type poller interface{ Kick() }
+
+// trackerHook is a tracker connection's webhook: its kind (which signature
+// header it sends) and the webhook-cred's value, the signing secret.
+type trackerHook struct {
+	kind   string
+	secret []byte
+}
+
 // trackerLookup is serve's per-project tracker lookup: what the
 // Requisitioner, ticketHolder, the relay directory, the PR watcher and
 // icTracker ask for a project's tracker, by project, or by connection for a
 // webhook nudge. Today it holds the one tracker serve opens from
 // runtime.requisitioner, under its project.
+//
+// It also keeps each connection's webhook health (requisitioner.adoc#webhooks):
+// a connection is healthy once a verified webhook arrived within the last
+// backstop, and its Requisitioners then poll every backstop instead of their
+// poll-interval.
 type trackerLookup struct {
-	roles roleReader // a role's max-ephemeral, for a status's cap
+	roles    roleReader       // a role's max-ephemeral, for a status's cap
+	backstop time.Duration    // runtime.dispatch.backstop-interval
+	now      func() time.Time // the clock (a test's fake)
 
 	mu        sync.RWMutex
 	byProject map[string]projectTracker
+	pollers   map[string][]poller      // by project
+	hooks     map[ident.ID]trackerHook // by connection: the ones with a webhook-cred
+	heard     map[ident.ID]time.Time   // by connection: the last verified webhook
 }
 
-func newTrackerLookup(roles roleReader) *trackerLookup {
-	return &trackerLookup{roles: roles, byProject: map[string]projectTracker{}}
+func newTrackerLookup(roles roleReader, backstop time.Duration) *trackerLookup {
+	return &trackerLookup{
+		roles: roles, backstop: backstop, now: time.Now,
+		byProject: map[string]projectTracker{},
+		pollers:   map[string][]poller{},
+		hooks:     map[ident.ID]trackerHook{},
+		heard:     map[ident.ID]time.Time{},
+	}
+}
+
+// addPoller has a webhook nudge on project's connection run p at once.
+func (l *trackerLookup) addPoller(project string, p poller) {
+	l.mu.Lock()
+	l.pollers[project] = append(l.pollers[project], p)
+	l.mu.Unlock()
+}
+
+// setWebhook holds conn's webhook: its tracker kind and signing secret.
+func (l *trackerLookup) setWebhook(conn ident.ID, kind string, secret []byte) {
+	l.mu.Lock()
+	l.hooks[conn] = trackerHook{kind: kind, secret: secret}
+	l.mu.Unlock()
+}
+
+// webhook is conn's webhook; false when serve holds none for it (an unknown
+// connection, or one without a webhook-cred).
+func (l *trackerLookup) webhook(conn ident.ID) (trackerHook, bool) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	h, ok := l.hooks[conn]
+	return h, ok
+}
+
+// nudge records a verified webhook on conn and runs at once the polls of
+// every project on it. It returns how many projects it nudged.
+func (l *trackerLookup) nudge(conn ident.ID) int {
+	l.mu.Lock()
+	l.heard[conn] = l.now()
+	var ps []poller
+	n := 0
+	for project, pt := range l.byProject {
+		if pt.conn.ID == conn {
+			ps = append(ps, l.pollers[project]...)
+			n++
+		}
+	}
+	l.mu.Unlock()
+	for _, p := range ps {
+		p.Kick()
+	}
+	return n
+}
+
+// webhooks is conn's webhook state: WebhooksOff without a webhook-cred,
+// WebhooksHealthy with a verified webhook within the last backstop, else
+// WebhooksNotHeardFrom.
+func (l *trackerLookup) webhooks(conn jam.Connection) string {
+	if conn.WebhookCred == "" {
+		return jam.WebhooksOff
+	}
+	l.mu.RLock()
+	at, ok := l.heard[conn.ID]
+	l.mu.RUnlock()
+	if ok && l.now().Sub(at) < l.backstop {
+		return jam.WebhooksHealthy
+	}
+	return jam.WebhooksNotHeardFrom
+}
+
+// interval is the poll interval project's Requisitioner uses now: the
+// backstop while its connection's webhooks are healthy, else its
+// poll-interval. 0 for a project without a tracker.
+func (l *trackerLookup) interval(project string) time.Duration {
+	pt, ok := l.forProject(project)
+	if !ok {
+		return 0
+	}
+	if l.webhooks(pt.conn) == jam.WebhooksHealthy {
+		return l.backstop
+	}
+	return pt.config.Poll()
 }
 
 // set holds pt as its project's tracker, replacing any before it.
@@ -69,8 +170,7 @@ func (l *trackerLookup) onConnection(conn ident.ID) []projectTracker {
 
 // status is project's Requisitioner as the admin API returns it. The poll
 // results, the running count and the tickets are not tracked yet and stay
-// zero; webhooks are never healthy yet, so the poll interval in use is the
-// block's.
+// zero.
 func (l *trackerLookup) status(project string) (jam.RequisitionerStatus, bool) {
 	pt, ok := l.forProject(project)
 	if !ok {
@@ -79,14 +179,11 @@ func (l *trackerLookup) status(project string) (jam.RequisitionerStatus, bool) {
 	st := jam.RequisitionerStatus{
 		Config: pt.config,
 		Status: jam.RequisitionerRun{
-			PollInterval: pt.config.Poll(),
-			Webhooks:     jam.WebhooksOff,
+			PollInterval: l.interval(project),
+			Webhooks:     l.webhooks(pt.conn),
 			Cap:          pt.config.MaxConcurrent,
 		},
 		Tickets: []jam.RequisitionerTicket{},
-	}
-	if pt.conn.WebhookCred != "" {
-		st.Status.Webhooks = jam.WebhooksNotHeardFrom
 	}
 	if l.roles != nil {
 		if r, ok := l.roles.GetRole(project, pt.config.Role); ok && r.Allocation.MaxEphemeral > 0 {
