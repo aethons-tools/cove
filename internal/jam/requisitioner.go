@@ -61,8 +61,8 @@ func (r ProjectRequisitioner) Poll() time.Duration {
 }
 
 // LogRequisitionerBlocks logs the requisitioner block of each of the named
-// projects that has one. Serve does not run them yet: it runs only the
-// serve config's runtime.requisitioner.
+// projects that has one, as the config follower applies it: serve starts or
+// updates the project's Requisitioner on its next reconcile.
 func LogRequisitionerBlocks(store Store, projects []string, log *slog.Logger) {
 	if log == nil {
 		return
@@ -73,7 +73,7 @@ func LogRequisitionerBlocks(store Store, projects []string, log *slog.Logger) {
 			continue
 		}
 		r := p.Requisitioner
-		log.Info("requisitioner: project block stored, not yet run (serve runs only runtime.requisitioner)",
+		log.Info("requisitioner: project block applied; serve runs it from its next reconcile",
 			"project", p.Name, "role", r.Role, "tracker", r.TrackerRef(), "max-concurrent", r.MaxConcurrent)
 	}
 }

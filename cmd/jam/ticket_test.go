@@ -5,9 +5,11 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 type fakeTicketTracker struct {
@@ -102,18 +104,55 @@ func TestTicketerErrorsPropagate(t *testing.T) {
 	}
 }
 
-func TestTicketHolder(t *testing.T) {
-	var h ticketHolder
-	if err := h.Report(context.Background(), jam.Instance{Unit: "AET-1"}, jam.TicketReport{}); !errors.Is(err, jam.ErrNoTracker) {
+// A session's report and block reach its own project's tracker, found by
+// the project's id or its name; a session in a project without one has no
+// ticket.
+func TestTicketHolderRoutesByProject(t *testing.T) {
+	ctx := context.Background()
+	var unset ticketHolder
+	if err := unset.Report(ctx, jam.Instance{Unit: "AET-1"}, jam.TicketReport{}); !errors.Is(err, jam.ErrNoTracker) {
 		t.Fatalf("unset holder: %v", err)
 	}
-	if err := h.BlockUnfinished(context.Background(), jam.Instance{Unit: "AET-1"}, "x"); err != nil {
+	if err := unset.BlockUnfinished(ctx, jam.Instance{Unit: "AET-1"}, "x"); err != nil {
 		t.Fatalf("unset holder block: %v", err)
 	}
-	tr := &fakeTicketTracker{}
-	h.set(trackerTicketer{tr})
-	_ = h.Report(context.Background(), jam.Instance{Unit: "AET-1"}, jam.TicketReport{State: "done", Summary: "x"})
-	if len(tr.calls) != 2 {
-		t.Fatalf("set holder calls = %q", tr.calls)
+	a, b := &fakeTicketTracker{}, &fakeTicketTracker{}
+	l := newTrackerLookup(nil, time.Minute)
+	l.set(projectTracker{project: "pid_a", tracker: ticketOnly{a}})
+	l.set(projectTracker{project: "pid_b", tracker: ticketOnly{b}})
+	h := &ticketHolder{lookup: l, store: fakeProjects{projects: map[string]jam.Project{"bravo": {ID: "pid_b", Name: "bravo"}}}}
+
+	if err := h.Report(ctx, jam.Instance{Project: "pid_a", Unit: "AET-1"}, jam.TicketReport{State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Report(ctx, jam.Instance{Project: "bravo", Unit: "BRV-2"}, jam.TicketReport{State: "in-review"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"lookup AET-1", "transition id-AET-1 done"}; !slices.Equal(a.calls, want) {
+		t.Errorf("project a's tracker: %q", a.calls)
+	}
+	if want := []string{"lookup BRV-2", "transition id-BRV-2 in-review"}; !slices.Equal(b.calls, want) {
+		t.Errorf("project b's tracker: %q", b.calls)
+	}
+	if err := h.Report(ctx, jam.Instance{Project: "pid_c", Unit: "C-1"}, jam.TicketReport{State: "done"}); !errors.Is(err, jam.ErrNoTracker) {
+		t.Errorf("a project without a tracker: %v", err)
+	}
+	if err := h.BlockUnfinished(ctx, jam.Instance{Project: "pid_c", Unit: "C-1"}, "x"); err != nil {
+		t.Errorf("block in a project without a tracker: %v", err)
+	}
+	l.drain("pid_a") // its block removed: its sessions still report
+	a.calls = nil
+	if err := h.BlockUnfinished(ctx, jam.Instance{Project: "pid_a", Unit: "AET-1"}, "x"); err != nil || len(a.calls) != 3 {
+		t.Errorf("draining tracker: %v, %q", err, a.calls)
 	}
 }
+
+// ticketOnly is a tracker.Tracker that answers only a ticket's calls.
+type ticketOnly struct{ *fakeTicketTracker }
+
+func (ticketOnly) ListReady(context.Context) ([]scheduler.Issue, error)          { return nil, nil }
+func (ticketOnly) Comments(context.Context, string) ([]scheduler.Comment, error) { return nil, nil }
+func (ticketOnly) CommentFeed(context.Context, time.Time, int) ([]tracker.FeedComment, error) {
+	return nil, nil
+}
+func (ticketOnly) Viewer(context.Context) (string, error) { return "", nil }

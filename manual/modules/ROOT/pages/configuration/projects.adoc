@@ -244,6 +244,8 @@ that wins.
 The rest have defaults.
 *Save* keeps it,
 or names the field that is wrong.
+Jam uses the change within a minute of the branch merging,
+with no restart.
 No other project may use the same team or repo.
 * *Turn off* stops Jam from raising agents for the project's tickets,
 after you confirm.
@@ -254,7 +256,7 @@ ifdef::internal[]
 
 * Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: validated and stored, not yet run, so the Dispatch page shows its status as not known; `docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc`).
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc`).
 * Dispatch is the project's Requisitioner;
 the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
 and webhooks need `webhook-cred` on the connection.

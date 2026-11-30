@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -313,4 +314,47 @@ func TestPromptTellsTheWorkerToReadItsLog(t *testing.T) {
 	if len(r.specs) != 1 || !strings.Contains(r.specs[0].Prompt, "`read` tool and `channel: work:AET-1`") {
 		t.Fatalf("prompt does not say how to read the log:\n%+v", r.specs)
 	}
+}
+
+// Update swaps the tracker and config from the next poll; LastPoll reports
+// when each poll started and how it went.
+func TestUpdateAndLastPoll(t *testing.T) {
+	old := &fakeTracker{ready: []scheduler.Issue{{ID: "id1", Identifier: "AET-1", DispatchLabeled: true}}}
+	r := &fakeRaiser{}
+	d := newTestDispatcher(old, r, &fakeRegistry{}, 5)
+	if at, res := d.LastPoll(); !at.IsZero() || res != "" {
+		t.Fatalf("before the first poll: %v %q", at, res)
+	}
+	at := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return at }
+	d.Poll(context.Background())
+	if got, res := d.LastPoll(); !got.Equal(at) || res != "ok" {
+		t.Errorf("after a poll: %v %q", got, res)
+	}
+
+	next := &fakeTracker{ready: []scheduler.Issue{{ID: "id2", Identifier: "DON-2", DispatchLabeled: true}}}
+	d.Update(next, Config{Role: "lead", Project: "donuts"})
+	d.Poll(context.Background())
+	if len(r.specs) != 2 || r.specs[1].Unit != "DON-2" || r.specs[1].Role != "lead" || r.specs[1].Project != "donuts" {
+		t.Fatalf("raises = %+v", r.specs)
+	}
+	if len(old.transitions) != 1 || len(next.transitions) != 1 {
+		t.Errorf("transitions old %+v, new %+v", old.transitions, next.transitions)
+	}
+	if d.interval() != defaultPollInterval {
+		t.Errorf("interval = %s, want the default", d.interval())
+	}
+
+	failing := &failingTracker{}
+	d.Update(failing, Config{Role: "lead", Project: "donuts"})
+	d.Poll(context.Background())
+	if _, res := d.LastPoll(); res != "list ready failed: down" {
+		t.Errorf("after a failed poll: %q", res)
+	}
+}
+
+type failingTracker struct{ fakeTracker }
+
+func (*failingTracker) ListReady(context.Context) ([]scheduler.Issue, error) {
+	return nil, errors.New("down")
 }

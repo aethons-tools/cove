@@ -22,7 +22,15 @@ type projectTracker struct {
 	config  jam.ProjectRequisitioner
 	conn    jam.Connection
 	tracker tracker.Tracker
+	// draining: the project's block was removed, and the tracker stays open
+	// only for the sessions it raised that still run (their report and
+	// wake-on). It has no status and no webhook nudges it.
+	draining bool
 }
+
+// lastPoller is a project's Requisitioner as its status reads it
+// (*dispatcher.Dispatcher).
+type lastPoller interface{ LastPoll() (time.Time, string) }
 
 // poller is a poll loop a webhook nudge runs at once: a project's
 // Requisitioner (*dispatcher.Dispatcher) and its tracker relay's comment feed
@@ -39,8 +47,9 @@ type trackerHook struct {
 // trackerLookup is serve's per-project tracker lookup: what the
 // Requisitioner, ticketHolder, the relay directory, the PR watcher and
 // icTracker ask for a project's tracker, by project, or by connection for a
-// webhook nudge. Today it holds the one tracker serve opens from
-// runtime.requisitioner, under its project.
+// webhook nudge. It holds the tracker of every project serve runs a
+// Requisitioner for (requisitionerSet keeps it current), and of every
+// project whose block was removed while sessions it raised still run.
 //
 // It also keeps each connection's webhook health (requisitioner.adoc#webhooks):
 // a connection is healthy once a verified webhook arrived within the last
@@ -53,10 +62,14 @@ type trackerLookup struct {
 	// jamWide is the Jam-wide cap and its count (the Allocator's JamWide);
 	// nil = none.
 	jamWide func(context.Context) (running, limit int, ok bool, err error)
+	// instances lists the Instance registry, for a status's running count
+	// and tickets; nil = none counted.
+	instances func() []jam.Instance
 
 	mu        sync.RWMutex
 	byProject map[string]projectTracker
 	pollers   map[string][]poller      // by project
+	polls     map[string]lastPoller    // by project: its Requisitioner
 	hooks     map[ident.ID]trackerHook // by connection: the ones with a webhook-cred
 	heard     map[ident.ID]time.Time   // by connection: the last verified webhook
 }
@@ -66,6 +79,7 @@ func newTrackerLookup(roles roleReader, backstop time.Duration) *trackerLookup {
 		roles: roles, backstop: backstop, now: time.Now,
 		byProject: map[string]projectTracker{},
 		pollers:   map[string][]poller{},
+		polls:     map[string]lastPoller{},
 		hooks:     map[ident.ID]trackerHook{},
 		heard:     map[ident.ID]time.Time{},
 	}
@@ -75,6 +89,25 @@ func newTrackerLookup(roles roleReader, backstop time.Duration) *trackerLookup {
 func (l *trackerLookup) addPoller(project string, p poller) {
 	l.mu.Lock()
 	l.pollers[project] = append(l.pollers[project], p)
+	l.mu.Unlock()
+}
+
+// removePoller undoes addPoller(project, p).
+func (l *trackerLookup) removePoller(project string, p poller) {
+	l.mu.Lock()
+	l.pollers[project] = slices.DeleteFunc(l.pollers[project], func(q poller) bool { return q == p })
+	l.mu.Unlock()
+}
+
+// setRequisitioner has project's status read its last poll from p (nil:
+// none).
+func (l *trackerLookup) setRequisitioner(project string, p lastPoller) {
+	l.mu.Lock()
+	if p == nil {
+		delete(l.polls, project)
+	} else {
+		l.polls[project] = p
+	}
 	l.mu.Unlock()
 }
 
@@ -107,7 +140,7 @@ func (l *trackerLookup) nudge(conn ident.ID) int {
 	var ps []poller
 	n := 0
 	for project, pt := range l.byProject {
-		if pt.conn.ID == conn {
+		if pt.conn.ID == conn && !pt.draining {
 			ps = append(ps, l.pollers[project]...)
 			n++
 		}
@@ -163,7 +196,28 @@ func (l *trackerLookup) projects() []string {
 	return slices.Sorted(maps.Keys(l.byProject))
 }
 
-// forProject is project's (by id) tracker.
+// drain marks project's tracker draining (its block was removed): it stays
+// for its sessions' report and wake-on until remove.
+func (l *trackerLookup) drain(project string) {
+	l.mu.Lock()
+	if pt, ok := l.byProject[project]; ok {
+		pt.draining = true
+		l.byProject[project] = pt
+	}
+	delete(l.polls, project)
+	l.mu.Unlock()
+}
+
+// remove drops project's tracker and its pollers.
+func (l *trackerLookup) remove(project string) {
+	l.mu.Lock()
+	delete(l.byProject, project)
+	delete(l.pollers, project)
+	delete(l.polls, project)
+	l.mu.Unlock()
+}
+
+// forProject is project's (by id) tracker, draining or not.
 func (l *trackerLookup) forProject(project string) (projectTracker, bool) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -178,7 +232,7 @@ func (l *trackerLookup) onConnection(conn ident.ID) []projectTracker {
 	defer l.mu.RUnlock()
 	var out []projectTracker
 	for _, pt := range l.byProject {
-		if pt.conn.ID == conn {
+		if pt.conn.ID == conn && !pt.draining {
 			out = append(out, pt)
 		}
 	}
@@ -186,13 +240,15 @@ func (l *trackerLookup) onConnection(conn ident.ID) []projectTracker {
 	return out
 }
 
-// status is project's Requisitioner as the admin API returns it. The poll
-// results, the running count and the tickets are not tracked yet and stay
-// zero. The Jam-wide cap and count are left out when there is no cap, or
+// status is project's Requisitioner as the admin API returns it: false when
+// serve runs none for it (none set up, or its block removed). Running counts
+// the live ephemeral sessions of the block's role in the project (what its
+// cap counts); Tickets are the project's live sessions on a ticket, oldest
+// first. The Jam-wide cap and count are left out when there is no cap, or
 // when they can't be read.
 func (l *trackerLookup) status(ctx context.Context, project string) (jam.RequisitionerStatus, bool) {
 	pt, ok := l.forProject(project)
-	if !ok {
+	if !ok || pt.draining {
 		return jam.RequisitionerStatus{}, false
 	}
 	st := jam.RequisitionerStatus{
@@ -203,6 +259,26 @@ func (l *trackerLookup) status(ctx context.Context, project string) (jam.Requisi
 			Cap:          pt.config.MaxConcurrent,
 		},
 		Tickets: []jam.RequisitionerTicket{},
+	}
+	l.mu.RLock()
+	p := l.polls[project]
+	l.mu.RUnlock()
+	if p != nil {
+		st.Status.LastPoll, st.Status.LastResult = p.LastPoll()
+	}
+	if l.instances != nil {
+		for _, inst := range l.instances() {
+			if inst.Phase == jam.PhaseGone || !onProject(l.roles, inst, project) {
+				continue
+			}
+			if inst.Role == pt.config.Role && inst.SessionKind != jam.SessionKindPersonal && inst.SessionKind != jam.SessionKindStanding {
+				st.Status.Running++
+			}
+			if inst.Unit != "" {
+				st.Tickets = append(st.Tickets, jam.RequisitionerTicket{Ticket: inst.Unit, Title: inst.UnitTitle, Agent: inst.ActorID, Since: inst.RaisedAt})
+			}
+		}
+		slices.SortStableFunc(st.Tickets, func(a, b jam.RequisitionerTicket) int { return a.Since.Compare(b.Since) })
 	}
 	if l.roles != nil {
 		if r, ok := l.roles.GetRole(project, pt.config.Role); ok && r.Allocation.MaxEphemeral > 0 {

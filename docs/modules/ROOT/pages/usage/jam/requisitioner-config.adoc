@@ -1,20 +1,42 @@
 = Requisitioner config
-:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear and GitHub Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, and how the old `runtime.requisitioner` block maps onto a project. Jam validates and stores these today; serve still runs only the old block's Requisitioner.
+:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear and GitHub Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, how a change to a block applies with no restart, and how the old `runtime.requisitioner` block maps onto a project.
 :read_when: You are writing or changing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` block beside a project's.
 :owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
-:prereqs: requisitioner.adoc for what the Requisitioner does and the `runtime.requisitioner` block it runs today; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
+:prereqs: requisitioner.adoc for what each project's Requisitioner does; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
 :tier: leaf
 :updated: 2026-11-30
 
-Jam is moving to *one Requisitioner per project*:
-a `requisitioner` block in each project's `project.yml`.
-*Today Jam validates and stores the block but does not run it*:
-serve runs one Requisitioner,
-from the serve config's `runtime.requisitioner` block
-(xref:usage/jam/requisitioner.adoc#config-runtimerequisitioner[requisitioner]).
-Serve logs each stored block at startup,
-and the config follower logs one when it applies it
-(`requisitioner: project block stored, not yet run`).
+Jam runs *one Requisitioner per project* that sets one up:
+a `requisitioner` block in the project's `project.yml`
+(xref:usage/jam/requisitioner.adoc[requisitioner]).
+Omit it and Jam runs no intake for that project.
+
+[#how-a-change-applies]
+== How a change applies
+
+The config follower applies a change within a minute
+(xref:usage/jam/config-git.adoc[config-git];
+it logs `requisitioner: project block applied`),
+and serve reads the blocks from its store every 15 seconds,
+with no restart:
+
+* A new block starts that project's Requisitioner
+(`requisitioner: resident`), which polls at once.
+* A changed block is used from its next poll:
+its role, cap, and poll interval,
+and a new tracker client when its connection or tracker block changed.
+Its tracker relay and PR watcher restart when its tracker,
+pull-requests, or poll interval changed.
+* A removed block stops raising.
+Sessions already raised keep running,
+and Jam keeps their project's tracker open for `report` and wake-on
+until the last of them ends.
+
+A block whose connection or credential can't be resolved
+keeps serve from starting;
+one the follower applies later is logged,
+and the project keeps its last good block (or runs none)
+until the block changes.
 
 [#config-project]
 == The `requisitioner` block in `project.yml`
