@@ -42,7 +42,7 @@ func TestParticipantSendWakesWaitingStudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	lg := intercom.NewMemLog(nil)
-	ic := jam.NewIntercom(st, func() (ident.ID, bool) { return tracker.ID, true }, lg, nil, nil)
+	ic := jam.NewIntercom(st, func(ident.ID) (ident.ID, bool) { return tracker.ID, true }, lg, nil, nil)
 	if err := ic.SetUp(inst); err != nil {
 		t.Fatal(err)
 	}

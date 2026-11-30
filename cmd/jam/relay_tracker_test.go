@@ -288,8 +288,8 @@ func TestFileMarkersEgressIsDeepCopied(t *testing.T) {
 }
 
 // Discord ingress covers every project whose chat service is discord (not just
-// a Requisitioner's project), plus the Requisitioner's project for back-compat;
-// Linear keeps its single Requisitioner project.
+// a Requisitioner's project), plus each project with a tracker relay; a
+// tracker relay polls its own project only.
 func TestDirectoryProjectsDiscordListsAllDiscordProjects(t *testing.T) {
 	st := newTestStore(t)
 	mustCreateProject(t, st, "acme", "beta", "gamma", "delta")
@@ -306,21 +306,37 @@ func TestDirectoryProjectsDiscordListsAllDiscordProjects(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
+	trackers := func(names ...string) func() []string {
+		return func() []string {
+			var out []string
+			for _, n := range names {
+				id, _ := jam.ProjectIDOf(st, n)
+				out = append(out, string(id))
+			}
+			return out
+		}
+	}
 
 	noRequisitioner := &directory{store: st}
 	if got := sorted(noRequisitioner.Projects("discord")); !reflect.DeepEqual(got, []string{"acme", "beta"}) {
 		t.Fatalf("discord projects (no Requisitioner) = %v, want [acme beta]", got)
 	}
-	withRequisitioner := &directory{store: st, project: "gamma"}
+	withRequisitioner := &directory{store: st, trackers: trackers("gamma")}
 	if got := sorted(withRequisitioner.Projects("discord")); !reflect.DeepEqual(got, []string{"acme", "beta", "gamma"}) {
 		t.Fatalf("discord projects (Requisitioner on gamma) = %v, want [acme beta gamma]", got)
 	}
-	acme, _ := jam.ProjectIDOf(st, "acme")
-	if got := (&directory{store: st, project: string(acme)}).Projects("discord"); len(got) != 2 {
+	if got := (&directory{store: st, trackers: trackers("acme")}).Projects("discord"); len(got) != 2 {
 		t.Fatalf("Requisitioner project already discord must not repeat: %v", got)
 	}
-	if got := withRequisitioner.Projects("linear"); !reflect.DeepEqual(got, []string{"gamma"}) {
-		t.Fatalf("linear projects = %v, want [gamma]", got)
+	if got := sorted((&directory{store: st, trackers: trackers("gamma", "delta")}).Projects("discord")); !reflect.DeepEqual(got, []string{"acme", "beta", "delta", "gamma"}) {
+		t.Fatalf("discord projects (Requisitioners on gamma and delta) = %v", got)
+	}
+	if got := withRequisitioner.Projects("linear"); got != nil {
+		t.Fatalf("the directory polls no tracker (its relays do): %v", got)
+	}
+	gamma := trackers("gamma")()[0]
+	if got := (&trackerRelay{directory: withRequisitioner, project: gamma, kind: "linear"}).Projects("linear"); !reflect.DeepEqual(got, []string{gamma}) {
+		t.Fatalf("gamma's tracker relay polls %v, want [gamma]", got)
 	}
 }
 
@@ -472,5 +488,48 @@ func TestDeliverUndeliverableTicketIsPermanent(t *testing.T) {
 	s := &trackerSurface{service: "github", poster: &fakePoster{resolveErr: errors.New("down")}}
 	if _, got := s.Deliver(context.Background(), d, m); got == nil || errors.Is(got, relay.ErrPermanent) {
 		t.Errorf("a transient resolve error → %v; want retryable", got)
+	}
+}
+
+// An older Jam's tracker mark, kept by kind, moves once to the relay's
+// connection-and-project key: nothing re-posts or drops after the upgrade,
+// and a second relay of the kind starts afresh.
+func TestFileMarkersAdoptLegacyTrackerMark(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "markers.json")
+	fm, err := newFileMarkers(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := relay.EgressMark{LastSeq: 41, Pending: map[string]map[string]bool{"m42": {"ACME-7": true}}}
+	if err := fm.SetEgress("linear", legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := fm.SetEgress("discord", relay.EgressMark{LastSeq: 7}); err != nil {
+		t.Fatal(err)
+	}
+	key := trackerMarkKey("linear", "con_a", "prj_a")
+	if moved, err := fm.adopt("linear", key); err != nil || !moved {
+		t.Fatalf("adopt = %v %v, want moved", moved, err)
+	}
+	reopened, err := newFileMarkers(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := trackerMarks{fm: reopened, key: key}
+	if got := marks.Egress("linear"); !reflect.DeepEqual(got, legacy) || reopened.needsSeed(key) {
+		t.Fatalf("relay's mark = %+v, want the legacy %+v (not re-seeded)", got, legacy)
+	}
+	if reopened.has("linear") || reopened.Egress("discord").LastSeq != 7 {
+		t.Fatal("the legacy key stays, or another service's mark moved")
+	}
+	other := trackerMarkKey("linear", "con_b", "prj_b")
+	if moved, err := reopened.adopt("linear", other); err != nil || moved || !reopened.needsSeed(other) {
+		t.Fatalf("a second relay adopted %v %v; want it seeded afresh", moved, err)
+	}
+	if err := marks.SetEgress("linear", relay.EgressMark{LastSeq: 50}); err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Egress(key).LastSeq != 50 || reopened.has("linear") {
+		t.Fatal("the relay's mark is not kept under its key")
 	}
 }

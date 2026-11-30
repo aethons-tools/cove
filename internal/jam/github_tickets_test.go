@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
@@ -37,7 +38,7 @@ func newGitHubICFixtureFrom(t *testing.T, f *icFixture) *icFixture {
 	if err := f.store.PutInstance(f.ticket); err != nil {
 		t.Fatal(err)
 	}
-	f.ic = NewIntercom(f.store, func() (ident.ID, bool) { return f.tracker.ID, true }, f.log, func() int64 { return f.tail }, nil)
+	f.ic = NewIntercom(f.store, func(ident.ID) (ident.ID, bool) { return f.tracker.ID, true }, f.log, func() int64 { return f.tail }, nil)
 	return f
 }
 
@@ -199,7 +200,7 @@ func TestListTargetsGitHubTicketSessions(t *testing.T) {
 	} {
 		f := newGitHubICFixture(t, c.addressing...)
 		var got []string
-		for _, tg := range ListTargets(f.store, f.ic.Tracker, f.actor, time.Now()) {
+		for _, tg := range ListTargets(f.store, f.actor, time.Now()) {
 			got = append(got, tg.Kind+":"+tg.Name)
 		}
 		if slices.Contains(got, "session:"+f.ticket.ActorID) != c.listed {
@@ -440,5 +441,59 @@ func TestRoomDefaultConnectionIsTheTrackers(t *testing.T) {
 	t.Cleanup(func() { SetTrackerRepo(gh.ID, "") })
 	if v, _, err := PutRoom(s, "acme", RoomBody{Name: "ops", Ref: "acme/board#4"}); err != nil || v.ConnectionID != gh.ID {
 		t.Fatalf("default-connection room beside linear = %+v, %v; want on serve's tracker %s", v, err, gh.ID)
+	}
+}
+
+// ProjectTracker: with no project's tracker set (no Requisitioner), every
+// project's is TrackerConnection; once serve sets one, each project has its
+// own (set by id, or by name for a project that didn't exist yet), and a
+// project without one has none.
+func TestProjectTracker(t *testing.T) {
+	s := NewMemStore()
+	for _, n := range []string{"alpha", "beta", "gamma"} {
+		if err := s.CreateProject(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lin, err := s.CreateConnection(Connection{Kind: "linear", Name: "linear"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh, err := s.CreateConnection(Connection{Kind: "github", Name: "gh-beta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha, _ := ProjectIDOf(s, "alpha")
+	beta, _ := ProjectIDOf(s, "beta")
+	gamma, _ := ProjectIDOf(s, "gamma")
+	if c, ok := ProjectTracker(s, gamma); !ok || c.ID != lin.ID {
+		t.Fatalf("no tracker set: %+v %v, want TrackerConnection (linear)", c, ok)
+	}
+	SetProjectTracker(alpha, lin.ID)
+	SetProjectTracker("beta", gh.ID) // by name
+	t.Cleanup(func() { SetProjectTracker(alpha, ""); SetProjectTracker("beta", "") })
+	for p, want := range map[ident.ID]ident.ID{alpha: lin.ID, beta: gh.ID, gamma: ""} {
+		c, ok := ProjectTracker(s, p)
+		if c.ID != want || ok != (want != "") {
+			t.Errorf("ProjectTracker(%s) = %s %v, want %q", ProjectName(s, string(p)), c.ID, ok, want)
+		}
+	}
+	f := NewIntercom(s, nil, intercom.NewMemLog(nil), nil, nil)
+	if c, ok := f.TrackerOf(beta); !ok || c != gh.ID {
+		t.Fatalf("the intercom's default tracker for beta = %s %v, want gh-beta", c, ok)
+	}
+	m, err := s.UpsertAccount(Account{ConnectionID: gh.ID, Handle: "carol-gh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AddPerson(s, "beta", Human{Name: "carol"}); err != nil {
+		t.Fatal(err)
+	}
+	uid, _ := s.LookupName(ident.User, "carol")
+	if err := s.LinkAccount(m.ID, uid); err != nil {
+		t.Fatal(err)
+	}
+	if mem, ok := MemberOf(s, beta, uid); !ok || mem.Handle != "carol-gh" {
+		t.Fatalf("carol's handle in beta = %+v, want her login on beta's github tracker", mem)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -153,6 +154,13 @@ func (l *trackerLookup) set(pt projectTracker) {
 	l.mu.Lock()
 	l.byProject[pt.project] = pt
 	l.mu.Unlock()
+}
+
+// projects lists the projects with a tracker, by id, sorted.
+func (l *trackerLookup) projects() []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return slices.Sorted(maps.Keys(l.byProject))
 }
 
 // forProject is project's (by id) tracker.

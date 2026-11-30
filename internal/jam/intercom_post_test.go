@@ -67,7 +67,7 @@ func newICFixture(t *testing.T, addressing ...string) *icFixture {
 		must(s.PutInstance(inst))
 	}
 	f.log = intercom.NewMemLog(nil)
-	f.ic = NewIntercom(s, func() (ident.ID, bool) { return f.tracker.ID, true }, f.log, func() int64 { return f.tail }, nil)
+	f.ic = NewIntercom(s, func(ident.ID) (ident.ID, bool) { return f.tracker.ID, true }, f.log, func() int64 { return f.tail }, nil)
 	return f
 }
 

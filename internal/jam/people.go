@@ -73,7 +73,7 @@ func MemberOf(store Store, project, user ident.ID) (Member, bool) {
 			m.Handles[kind] = a.Handle
 		}
 	}
-	if c, ok := TrackerConnection(store); ok {
+	if c, ok := ProjectTracker(store, project); ok {
 		m.Handle = m.HandleOn(c.Kind)
 	}
 	if a, ok := linkedAccount(store, "discord", user, func(a Account) bool { return a.ServiceUID != "" }); ok {
@@ -247,9 +247,9 @@ func AddPerson(store Store, project string, h Human) error {
 	if err := store.PutMembership(ms); err != nil {
 		return err
 	}
-	if h.Handle != "" { // on the tracker's kind; with no tracker connection yet, linear's (created)
+	if h.Handle != "" { // on the project's tracker's kind; with no tracker connection yet, linear's (created)
 		kind := "linear"
-		if c, ok := TrackerConnection(store); ok {
+		if c, ok := ProjectTracker(store, p.ID); ok {
 			kind = c.Kind
 		}
 		if err := linkPersonAccount(store, kind, u.ID, Account{Handle: h.Handle}); err != nil {

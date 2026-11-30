@@ -248,9 +248,9 @@ func newMessageOptions(p jam.Participant, d Deps) []NewMessageOption {
 
 // workerTo is the worker:<key> target of work log ch for p: the dm with the
 // live session working on it, when p may reach it ("" = none, or a log on a
-// connection other than the tracker, which worker: can't name).
+// connection other than its project's tracker, which worker: can't name).
 func workerTo(p jam.Participant, d Deps, ch jam.Channel) string {
-	tracker, ok := d.Intercom.Tracker()
+	tracker, ok := d.Intercom.TrackerOf(ch.ProjectID)
 	conn, key, _ := strings.Cut(ch.Key, "/")
 	if !ok || conn != string(tracker) || ch.Worker == "" {
 		return ""

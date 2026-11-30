@@ -213,7 +213,7 @@ func TestServeMuxRoutesGRPCAndHTTP(t *testing.T) {
 func TestCoveHTTPHandlerMountsSquawksWithoutRequisitioner(t *testing.T) {
 	st := jam.NewMemStore()
 	chlog := intercom.NewMemLog(nil)
-	msg := &messaging{ic: jam.NewIntercom(st, func() (ident.ID, bool) { return "", false }, chlog, nil, nil), log: chlog}
+	msg := &messaging{ic: jam.NewIntercom(st, func(ident.ID) (ident.ID, bool) { return "", false }, chlog, nil, nil), log: chlog}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sup := jam.NewSupervisor(st, placeholderLauncher{}, "h", time.Minute, 30*time.Second, time.Now, log)
 	broker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })

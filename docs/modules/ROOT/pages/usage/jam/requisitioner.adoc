@@ -188,6 +188,13 @@ until then, and whenever one hasn't, each polls at its `poll-interval`.
 A Requisitioner's status reports its connection's webhooks as
 `off` (no `webhook-cred`), `healthy`, or `not heard from`.
 
+[#what-each-owns]
+== What each project's Requisitioner owns
+
+Each project's Requisitioner brings its own tracker relay, carrying comments both ways on its project's tickets only (xref:usage/jam/intercom.adoc#enabling-it[intercom]), and its own PR watcher (xref:usage/jam/work-units.adoc#pr-watcher[work-units]).
+Jam resolves a session's ticket, its `work:` and `worker:` targets, a person's handle, and an unbound room by the project's tracker connection (today the one `runtime.requisitioner` opens; with no Requisitioner, the store's Linear connection, else GitHub's); while some project has a tracker, a session in a project with none has no ticket.
+A work log is keyed by `<connection>/<unit>` within its project, so two projects' tickets never share a log.
+
 == Not yet (deferred)
 
 * *Outcome → tracker writeback*—a ticket stays IN PROGRESS after its studio

@@ -2042,19 +2042,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	logChanges := intercom.NewNotifier(pglog)
 	var chlog intercom.Store = logChanges
 	sup.SetTailReader(chlog) // seqs run on across the cutover: the tail is the channel log's, else the legacy log's
-	// Sessions follow their tickets' channels (intercom slice 2a); ticket
-	// channels key on the requisitioner's tracker connection, resolved below
-	// (until then, or with no requisitioner, jam.TrackerConnection: the
-	// linear connection, else the github one).
-	var trackerConn atomic.Value // ident.ID
-	icTracker := func() (ident.ID, bool) {
-		if id, ok := trackerConn.Load().(ident.ID); ok {
-			return id, true
-		}
-		c, ok := jam.TrackerConnection(st)
-		return c.ID, ok
-	}
-	ic := jam.NewIntercom(st, icTracker, chlog, nil, log)
+	// Sessions follow their tickets' channels (intercom slice 2a); a ticket's
+	// channel keys on its session's project's tracker connection
+	// (jam.ProjectTracker: the tracker lookup's, set below; with no
+	// Requisitioner, jam.TrackerConnection: the linear connection, else the
+	// github one).
+	ic := jam.NewIntercom(st, nil, chlog, nil, log)
 	sup.SetSessionChannels(ic)
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
 	// swept hourly.
@@ -2302,7 +2295,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	)
 	runPush := vapid != nil
 	runNotify := cfg.AdminListen != "" // the user app is served: its streams carry notify events
-	dir := &directory{store: st, ic: ic, log: log, tracker: icTracker, pushOn: runPush, pushFocus: pushFocus}
+	dir := &directory{store: st, ic: ic, log: log, tracker: ic.TrackerOf, trackers: trackers.projects, pushOn: runPush, pushFocus: pushFocus}
 	dir.notifyOn = runNotify
 	runDiscord := cfg.Runtime.Discord != nil
 	var stateDir string
@@ -2383,7 +2376,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if dc.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
 			jam.SetTrackerRepo(tconn.ID, strings.TrimSpace(dc.GitHub.Repo))
 		}
-		trackerConn.Store(tconn.ID)
+		jam.SetProjectTracker(ident.ID(reqProject), tconn.ID) // its sessions' tickets are on it
 		tokEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tcred]})
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: requisitioner connection credential:", err)
@@ -2431,12 +2424,22 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		go disp.Run(context.Background())
 		log.Info("requisitioner: resident", "kind", kind, "role", dc.Role, "max-concurrent", dc.MaxConcurrent)
 
-		// The tracker relay engine polls the tracker's comment feed and posts
-		// inbound replies into the channel log opened above (ingress). It also
-		// delivers outbound Log messages to the tracker (egress). The Log is
-		// the single source of truth for both directions.
-		dir.project = reqProject // by id: the relays' cursors and polling outlive a rename
-		dir.trackerKind = kind
+		// The project's tracker relay engine polls its tracker's comment feed
+		// and posts inbound replies into the project's channels in the channel
+		// log opened above (ingress). It also delivers the project's outbound
+		// Log messages to its tracker (egress). The Log is the single source
+		// of truth for both directions. Its project is by id: the relay's
+		// cursor and polling outlive a rename.
+		trel := &trackerRelay{directory: dir, project: reqProject, conn: tconn.ID, kind: kind}
+		// Its mark is kept by connection and project; an older Jam's, kept by
+		// kind, is moved over once, so an upgrade neither re-posts nor drops.
+		markKey := trackerMarkKey(kind, tconn.ID, reqProject)
+		if moved, err := relayMarkers.adopt(kind, markKey); err != nil {
+			fmt.Fprintln(stderr, "jam: relay markers:", err)
+			return 1
+		} else if moved {
+			log.Info("relay: tracker egress mark moved to its connection and project", "service", kind, "key", markKey)
+		}
 		// Seed once: skip everything the 1a dual-write already delivered live,
 		// so turning egress on never re-posts the Log's shadow history.
 		// Persisted with a nonzero LastSeq → never re-seeds (a re-seed to a
@@ -2445,8 +2448,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// is zero, which covers a pre-COV-184 marker file (persisted the
 		// low-water as LastMsg, a string) upgrading in place — see
 		// fileMarkers.needsSeed. A new github service seeds at the tail.
-		if relayMarkers.needsSeed(kind) {
-			if err := relayMarkers.SetEgress(kind, relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
+		if relayMarkers.needsSeed(markKey) {
+			if err := relayMarkers.SetEgress(markKey, relay.EgressMark{LastSeq: logTailSeq(chlog)}); err != nil {
 				fmt.Fprintln(stderr, "jam: relay egress seed:", err)
 				return 1
 			}
@@ -2454,9 +2457,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// startRelay runs the relay once Jam's tracker identity (the
 		// self-post filter) is known; only this engine reads selfIdentity.
 		startRelay := func(self string) {
-			dir.selfIdentity = self
+			trel.selfIdentity = self
 			surf := &trackerSurface{service: kind, feed: trk, poster: trk, started: time.Now()}
-			eng := relay.New(surf, chlog, relayMarkers, relayCursors, dir, relay.Config{EgressEnabled: true}, log)
+			eng := relay.New(surf, chlog, trackerMarks{fm: relayMarkers, key: markKey}, relayCursors, trel, relay.Config{EgressEnabled: true}, log)
 			trackers.addPoller(reqProject, eng) // a webhook reads the comment feed at once
 			go eng.Run(context.Background())
 			log.Info("Jam relay ("+kind+"): resident, egress ON", "self", self != "")
@@ -2474,10 +2477,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			startRelay(self)
 		}
 
-		// The PR watcher (relay_prs.go): units' pull request reviews, merges
-		// and closes into their work logs, read with a github tracker's own
-		// token or runtime.requisitioner.pull-requests' connection.
-		prs, ok, err := prReader(dc, trk, func(name string) (pullReader, error) {
+		// The project's PR watcher (relay_prs.go): its units' pull request
+		// reviews, merges and closes into their work logs, read with a github
+		// tracker's own token or runtime.requisitioner.pull-requests'
+		// connection.
+		prs, ok, err := prReader(dc.PullRequests, trk, func(name string) (pullReader, error) {
 			_, cred, err := resolveServeConnection(st, "runtime.requisitioner.pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
 			if err != nil {
 				return nil, err
@@ -2493,7 +2497,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		case ok:
-			go (&prWatcher{store: st, dir: dir, ic: ic, gh: prs, poll: poll, log: log}).Run(context.Background())
+			go (&prWatcher{project: reqProject, store: st, dir: dir, ic: ic, gh: prs, poll: poll, log: log}).Run(context.Background())
 			log.Info("Jam relay (pull requests): resident")
 		default:
 			log.Info("Jam relay (pull requests): off (a Linear tracker without runtime.requisitioner.pull-requests)")

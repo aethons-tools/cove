@@ -4,7 +4,7 @@
 :owns: the unit of work's record (`jam.WorkUnit`), when it's written, the PR watcher, its storage, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`). Does NOT own the work log and its current worker (intercom.adoc), the `report` tool (turn-end.adoc), the rail (rail-api.adoc), or who may open a session view (session-view.adoc).
 :prereqs: intercom.adoc for the work log and its worker; turn-end.adoc for `report`
 :tier: leaf
-:updated: 2026-11-17
+:updated: 2026-11-30
 :page-normative:
 
 A unit of work is one tracker issue as Jam sees it
@@ -50,10 +50,12 @@ A record exists from its first write; every write needs the channel to be a `wor
 
 The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
 It posts a unit's pull request reviews, merge, and close to the unit's work log.
-It runs with the Requisitioner and polls at the Requisitioner's `poll-interval` (a minute when unset).
+Each project with a Requisitioner has its own,
+which polls at its Requisitioner's `poll-interval` (a minute when unset).
 
 * *What it reads.*
-Each poll, it MUST read every `open` PR of every live work log
+Each poll, it MUST read every `open` PR of every live work log in its project,
+and no other project's,
 whose URL is a github.com pull request:
 the pull request, then its reviews (`githubissues.Client.PullRequest`, `PullReviews`).
 A `merged` or `closed` PR MUST NOT be read again.
@@ -86,7 +88,7 @@ so a review left pending can be submitted after a later one.
 It remembers the ids it posted while it runs,
 so only the first poll after a restart offers the log a review again.
 * *Its token.*
-`runtime.requisitioner.pull-requests` names a `github` connection to read with
+Its project's `pull-requests` (`runtime.requisitioner.pull-requests`) names a `github` connection to read with
 (xref:usage/jam/requisitioner.adoc[requisitioner]);
 unset, a GitHub Issues tracker reads with its own connection,
 and a Linear tracker has no PR watcher.
