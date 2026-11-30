@@ -57,7 +57,7 @@ and the follower keeps the last good config
 (xref:usage/jam/config-plan.adoc[config-plan]).
 Jam checks every project's block on every plan,
 changed or not,
-so a role, connection or credential a block needs
+so a role, connection, or credential a block needs
 can't be removed from under it.
 
 * `role` and `connection` are required, `max-concurrent` is > 0,
