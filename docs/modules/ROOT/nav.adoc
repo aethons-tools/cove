@@ -75,6 +75,7 @@
 *** xref:usage/jam/renamed-from-at.adoc[]
 *** xref:usage/jam/renamed-from-harbor.adoc[]
 *** xref:usage/jam/requisitioner.adoc[]
+*** xref:usage/jam/requisitioner-config.adoc[]
 *** xref:usage/jam/role-egress.adoc[]
 *** xref:usage/jam/roster.adoc[]
 *** xref:usage/jam/serve-layering.adoc[]

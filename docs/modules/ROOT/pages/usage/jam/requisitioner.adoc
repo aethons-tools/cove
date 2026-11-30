@@ -4,13 +4,16 @@
 :owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, and the concurrency-cap model
 :prereqs: coves.adoc for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.adoc for the Studio Manager a raised studio needs; roster.adoc for the role tickets are raised for
 :tier: leaf
-:updated: 2026-11-17
+:updated: 2026-11-30
 
 The *Requisitioner* is an always-on loop inside `jam serve` that
 turns ready tracker tickets into managed-cove raises—the automatic counterpart
 to `jam studio raise` (xref:usage/jam/coves.adoc[coves]). Enable it with a
 `runtime.requisitioner` block; the supervisor + Launcher own everything after the
 raise (run → report → teardown).
+A project's `project.yml` can set its own `requisitioner` block,
+which Jam validates and stores but does not run yet
+(xref:usage/jam/requisitioner-config.adoc[requisitioner-config]).
 
 [#the-flow-per-poll]
 == The flow (per poll)
@@ -55,7 +58,11 @@ between the old single-task dispatcher and raising without bound.
 == Config (`runtime.requisitioner`)
 
 Add a `runtime.requisitioner` block to the serve config (see xref:usage/jam/serve.adoc[]);
-omit it and Jam runs no intake. The Requisitioner needs a connected
+omit it and Jam runs no intake.
+The block is deprecated:
+serve warns that it is read as its project's `requisitioner` block,
+and refuses to start when that project's `project.yml` sets one too
+(xref:usage/jam/requisitioner-config.adoc#legacy-runtime-requisitioner[the old block]). The Requisitioner needs a connected
 xref:usage/jam/studio-managers.adoc[Studio Manager] to raise real studios
 (without `runtime.studio-managers` it exercises intake only).
 
@@ -95,6 +102,7 @@ Each open PR costs two GitHub calls a poll,
 so many open PRs at a short `poll-interval` use a noticeable share of the token's hourly limit;
 with a GitHub tracker, that's the tracker's own token.
 
+[#github-issues]
 === GitHub Issues (`+github:+`)
 
 [source,yaml]

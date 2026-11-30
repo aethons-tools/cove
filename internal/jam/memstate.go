@@ -874,6 +874,7 @@ func copyProject(p Project) Project {
 		}
 		p.EscalationByCategory = mm
 	}
+	p.Requisitioner = copyRequisitioner(p.Requisitioner)
 	return p
 }
 

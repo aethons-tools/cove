@@ -179,7 +179,7 @@ ifdef::internal[]
 
 * Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`).
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: validated and stored, not yet run; `docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc`).
 * The chain editor's hint shows `channel:eng` as a target, and a room's name is not flagged red,
 but the escalation engine calls in people only (`internal/escalate`, `resolveMembers`):
 a `channel:` target is skipped.
