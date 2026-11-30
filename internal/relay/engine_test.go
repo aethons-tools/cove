@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -77,4 +78,21 @@ func TestRunStopsOnContextCancel(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return after context cancel")
 	}
+}
+
+func TestKickReadsIngressNow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		surf := &fakeSurface{service: "linear"}
+		dir := &fakeDirectory{projects: []string{"acme"}}
+		e := New(surf, openLog(t), &fakeMarkers{}, &fakeCursors{}, dir, Config{IngressPoll: time.Hour}, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go e.Run(ctx)
+		synctest.Wait()
+		e.Kick()
+		synctest.Wait()
+		if n := surf.pollCount(); n != 2 {
+			t.Fatalf("ingress polls after a kick = %d, want 2", n)
+		}
+	})
 }
