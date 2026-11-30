@@ -135,14 +135,7 @@ type wireEvent struct {
 // MarshalJSON encodes the flat wire form: Raw is embedded as a JSON object
 // under "raw" when valid JSON, else as a string under "raw_text".
 func (e Event) MarshalJSON() ([]byte, error) {
-	w := wireEvent{ActorID: e.ActorID, StreamID: e.StreamID, Seq: e.Seq, Kind: e.Kind, GapFrom: e.GapFrom, GapTo: e.GapTo,
-		Turn: e.Turn, ObservedAt: e.ObservedAt, ReceivedAt: e.ReceivedAt, TruncatedBytes: e.TruncatedBytes,
-		Project: e.Stamp.Project, Role: e.Stamp.Role, Unit: e.Stamp.Unit, Owner: e.Stamp.Owner,
-		ProjectID: e.Stamp.ProjectID, OwnerID: e.Stamp.OwnerID,
-		SessionKind: e.Stamp.SessionKind, RaisedAt: e.Stamp.RaisedAt,
-		Type: e.Index.Type, Subtype: e.Index.Subtype, ToolName: e.Index.ToolName, ClaudeSessionID: e.Index.ClaudeSessionID,
-		CostUSD: e.Index.CostUSD, InputTokens: e.Index.InputTokens, OutputTokens: e.Index.OutputTokens,
-		DurationMS: e.Index.DurationMS, IsError: e.Index.IsError}
+	w := e.wire()
 	switch {
 	case len(e.Raw) == 0:
 	case json.Valid(e.Raw):
@@ -152,6 +145,37 @@ func (e Event) MarshalJSON() ([]byte, error) {
 		w.RawText = &s
 	}
 	return json.Marshal(w)
+}
+
+// Slim is an event's wire form without raw and raw_text, and with Turn, a
+// result's turn, under "turn" (session-observe.adoc, slim=true) in place of
+// the turn number.
+type Slim struct {
+	Event Event
+	Turn  *Turn
+}
+
+// MarshalJSON encodes s's flat wire form.
+func (s Slim) MarshalJSON() ([]byte, error) {
+	if s.Turn == nil {
+		return json.Marshal(s.Event.wire())
+	}
+	return json.Marshal(struct {
+		wireEvent
+		Turn *Turn `json:"turn"` // hides wireEvent.Turn
+	}{s.Event.wire(), s.Turn})
+}
+
+// wire is e's wire form, Raw left out.
+func (e Event) wire() wireEvent {
+	return wireEvent{ActorID: e.ActorID, StreamID: e.StreamID, Seq: e.Seq, Kind: e.Kind, GapFrom: e.GapFrom, GapTo: e.GapTo,
+		Turn: e.Turn, ObservedAt: e.ObservedAt, ReceivedAt: e.ReceivedAt, TruncatedBytes: e.TruncatedBytes,
+		Project: e.Stamp.Project, Role: e.Stamp.Role, Unit: e.Stamp.Unit, Owner: e.Stamp.Owner,
+		ProjectID: e.Stamp.ProjectID, OwnerID: e.Stamp.OwnerID,
+		SessionKind: e.Stamp.SessionKind, RaisedAt: e.Stamp.RaisedAt,
+		Type: e.Index.Type, Subtype: e.Index.Subtype, ToolName: e.Index.ToolName, ClaudeSessionID: e.Index.ClaudeSessionID,
+		CostUSD: e.Index.CostUSD, InputTokens: e.Index.InputTokens, OutputTokens: e.Index.OutputTokens,
+		DurationMS: e.Index.DurationMS, IsError: e.Index.IsError}
 }
 
 // UnmarshalJSON decodes the flat wire form produced by MarshalJSON.

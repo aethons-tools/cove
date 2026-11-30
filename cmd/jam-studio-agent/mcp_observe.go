@@ -48,6 +48,7 @@ type observeEventsIn struct {
 	AfterSeq uint64   `json:"after_seq,omitempty" jsonschema:"page after this event number (a page's next_after_seq)"`
 	Limit    int      `json:"limit,omitempty" jsonschema:"max events (default 500, at most 2000)"`
 	Types    []string `json:"types,omitempty" jsonschema:"only events of these types (the event's type field, e.g. result, assistant)"`
+	Slim     bool     `json:"slim,omitempty" jsonschema:"leave out each event's raw line, and give each result a turn object: its own cost and its tokens"`
 }
 
 // observePath is /squawks/observe/sessions/{session}/{view}, or an error the
@@ -78,7 +79,7 @@ func (c *messagingClient) observeGet(ctx context.Context, path string, q url.Val
 	case status/100 != 2:
 		return nil, nil, fmt.Errorf("Jam observe: unexpected status %d", status)
 	case len(body) > maxObserveBytes:
-		return nil, nil, fmt.Errorf("Jam's answer is over %d MiB: ask for fewer (limit) or filter by types", maxObserveBytes>>20)
+		return nil, nil, fmt.Errorf("Jam's answer is over %d MiB: ask for fewer (limit), filter by types, or set slim", maxObserveBytes>>20)
 	}
 	return textResult(string(body)), nil, nil
 }
@@ -137,7 +138,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_events",
-		Description: "Read one stream's captured events (default: the newest stream), paged by after_seq (pass the answer's next_after_seq while more is true); limit defaults to 500, at most 2000. types filters by the event's type, e.g. [result] for the turn results first, then fetch the full events of the turns you want.",
+		Description: "Read one stream's captured events (default: the newest stream), paged by after_seq (pass the answer's next_after_seq while more is true); limit defaults to 500, at most 2000. types filters by the event's type, e.g. [result] for the turn results first, then fetch the full events of the turns you want. slim leaves out each event's raw line and gives each result a turn object: cost_usd (the turn's own cost, not claude's running total) and its input, output, cache-read and cache-creation (5m, 1h) tokens.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in observeEventsIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -155,6 +156,9 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 			q.Set("limit", strconv.Itoa(in.Limit))
 		}
 		setIf(q, "types", strings.Join(in.Types, ","))
+		if in.Slim {
+			q.Set("slim", "true")
+		}
 		return client.observeGet(ctx, path, q)
 	})
 }

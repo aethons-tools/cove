@@ -48,3 +48,21 @@ func TestDeriveIndexGarbage(t *testing.T) {
 		t.Fatalf("%+v", ix)
 	}
 }
+
+func TestTurnUsage(t *testing.T) {
+	for _, c := range []struct {
+		name, raw string
+		want      Turn
+	}{
+		{"split by lifetime", `{"type":"result","usage":{"input_tokens":12,"cache_creation_input_tokens":700,"cache_read_input_tokens":9000,"output_tokens":340,"cache_creation":{"ephemeral_5m_input_tokens":200,"ephemeral_1h_input_tokens":500}}}`,
+			Turn{InputTokens: 12, OutputTokens: 340, CacheReadTokens: 9000, CacheCreation5mTokens: 200, CacheCreation1hTokens: 500}},
+		{"no split: 5-minute", `{"type":"result","usage":{"input_tokens":3,"cache_creation_input_tokens":40,"output_tokens":5}}`,
+			Turn{InputTokens: 3, OutputTokens: 5, CacheCreation5mTokens: 40}},
+		{"no usage", `{"type":"result","total_cost_usd":1}`, Turn{}},
+		{"not JSON", `nope`, Turn{}},
+	} {
+		if got := TurnUsage(Event{Raw: []byte(c.raw)}); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
