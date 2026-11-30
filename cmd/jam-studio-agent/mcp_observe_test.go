@@ -118,6 +118,8 @@ func TestObserveToolsCallJam(t *testing.T) {
 		{"observe_streams", map[string]any{"session": "ses_1"}, "/squawks/observe/sessions/ses_1/streams", `"stream_id":"s1"`},
 		{"observe_events", map[string]any{"session": "ses_1", "stream": "s1", "after_seq": 4, "limit": 10, "types": []string{"result", "assistant"}},
 			"/squawks/observe/sessions/ses_1/events?after_seq=4&limit=10&stream=s1&types=result%2Cassistant", `"next_after_seq":9`},
+		{"observe_events", map[string]any{"session": "ses_1", "since": "2026-11-15T00:00:00Z", "until": "2026-11-16T00:00:00Z", "after_seq": 2},
+			"/squawks/observe/sessions/ses_1/events?after_seq=2&since=2026-11-15T00%3A00%3A00Z&until=2026-11-16T00%3A00%3A00Z", `"events"`},
 		{"observe_events", map[string]any{"session": "ses_1", "slim": true}, "/squawks/observe/sessions/ses_1/events?slim=true", `"next_after_seq":9`},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)

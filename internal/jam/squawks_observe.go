@@ -284,6 +284,27 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 		}
 		slim = b
 	}
+	// since and until keep the events observed in that range; zero is
+	// unbounded.
+	since, ok := observeTime(r, "since", time.Time{})
+	if !ok {
+		http.Error(w, "since: not an RFC 3339 time", http.StatusBadRequest)
+		return
+	}
+	until, ok := observeTime(r, "until", time.Time{})
+	if !ok {
+		http.Error(w, "until: not an RFC 3339 time", http.StatusBadRequest)
+		return
+	}
+	if !since.IsZero() && !until.IsZero() && since.After(until) {
+		http.Error(w, "since is after until", http.StatusBadRequest)
+		return
+	}
+	keep := func(ev sessionevents.Event) bool {
+		return (types == nil || slices.Contains(types, ev.Index.Type)) &&
+			(since.IsZero() || !ev.ObservedAt.Before(since)) &&
+			(until.IsZero() || !ev.ObservedAt.After(until))
+	}
 	stream := q.Get("stream")
 	if stream != "" && !sessionevents.ValidStreamID(stream) {
 		http.Error(w, "stream: not a stream id", http.StatusBadRequest)
@@ -313,7 +334,7 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 		scanned += len(evs)
 		for _, ev := range evs {
 			out.NextAfterSeq = ev.Seq
-			if types != nil && !slices.Contains(types, ev.Index.Type) {
+			if !keep(ev) {
 				continue
 			}
 			page = append(page, ev)
