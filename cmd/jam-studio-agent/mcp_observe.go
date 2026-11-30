@@ -95,7 +95,7 @@ func setIf(q url.Values, k, v string) {
 func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_sessions",
-		Description: "Your role observes sessions (read-only). List every session active in a window (default: the last 24 hours), most recently active first: id, label, kind, project, role, unit, owner, raised_at, first_at, last_at, live, and lifetime totals (turns, episodes, tool calls, errors, tokens, cost).",
+		Description: "Your role observes sessions (read-only). List every session active in a window (default: the last 24 hours), most recently active first: id, label, kind, project, role, unit, owner, raised_at, first_at, last_at, live, lifetime totals (turns, episodes, tool calls, errors, tokens, cost), and window_totals, the same over the window alone.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in observeSessionsIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

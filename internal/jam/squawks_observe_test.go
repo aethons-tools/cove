@@ -127,6 +127,20 @@ func TestObserveSessions(t *testing.T) {
 	if tot.Turns != 2 || tot.Episodes != 2 || tot.ToolCalls != 1 || tot.Errors != 1 || tot.InputTokens != 10 || tot.OutputTokens != 20 || tot.CostUSD != 0.75 {
 		t.Errorf("totals = %+v", tot)
 	}
+	// The default window holds every event, so the window's totals are the
+	// lifetime's.
+	if s.WindowTotals != tot {
+		t.Errorf("window totals = %+v, want %+v", s.WindowTotals, tot)
+	}
+	// A window from after the old stream: only the newer stream's turn.
+	q := "?since=" + f.t0.Add(30*time.Minute).Format(time.RFC3339)
+	f.get(f.standing, "/squawks/observe/sessions"+q, &out)
+	if len(out.Sessions) != 1 || out.Sessions[0].Totals != tot {
+		t.Fatalf("since %s = %+v", q, out.Sessions)
+	}
+	if w := out.Sessions[0].WindowTotals; w != (ObservedTotals{Turns: 1, Episodes: 1, Errors: 1, CostUSD: 0.25}) {
+		t.Errorf("window totals since %s = %+v", q, w)
+	}
 
 	// An ended session is still listed, not live.
 	gone := f.ticket
@@ -140,7 +154,7 @@ func TestObserveSessions(t *testing.T) {
 	}
 
 	// The window: a session whose streams lie outside it isn't listed.
-	q := "?since=" + f.t0.Add(-48*time.Hour).Format(time.RFC3339) + "&until=" + f.t0.Add(-47*time.Hour).Format(time.RFC3339)
+	q = "?since=" + f.t0.Add(-48*time.Hour).Format(time.RFC3339) + "&until=" + f.t0.Add(-47*time.Hour).Format(time.RFC3339)
 	f.get(f.standing, "/squawks/observe/sessions"+q, &out)
 	if len(out.Sessions) != 0 {
 		t.Errorf("outside the window = %+v", out.Sessions)
@@ -158,6 +172,41 @@ func TestObserveSessions(t *testing.T) {
 		if code := f.get(f.standing, "/squawks/observe/sessions"+bad, nil); code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", bad, code)
 		}
+	}
+}
+
+// A resumed claude session spans the window's start: the window counts each
+// of its turns once, at its own growth.
+func TestObserveSessionsWindowAcrossResume(t *testing.T) {
+	f := newObsFixture(t)
+	const resumedOld, resumedNew = "33333333333333333333333333333333", "44444444444444444444444444444444"
+	add := func(stream string, seq uint64, at time.Duration, cost string) {
+		t.Helper()
+		raw := `{"type":"result","session_id":"cs","total_cost_usd":` + cost + `}`
+		ev := sessionevents.Event{ActorID: f.ticket.ActorID, StreamID: stream, Seq: seq, Kind: sessionevents.KindEvent, Turn: 1,
+			ObservedAt: f.t0.Add(at), ReceivedAt: f.t0.Add(at), Raw: []byte(raw), Index: sessionevents.DeriveIndex([]byte(raw))}
+		if err := f.events.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(resumedOld, 1, 90*time.Minute, "1.0")
+	add(resumedOld, 2, 91*time.Minute, "1.75")
+	add(resumedNew, 1, 101*time.Minute, "2.0")
+	add(resumedNew, 2, 102*time.Minute, "2.5")
+	var out observedSessions
+	q := "?since=" + f.t0.Add(91*time.Minute).Format(time.RFC3339)
+	if code := f.get(f.standing, "/squawks/observe/sessions"+q, &out); code != http.StatusOK || len(out.Sessions) != 1 {
+		t.Fatalf("sessions%s = %d %+v", q, code, out.Sessions)
+	}
+	s := out.Sessions[0]
+	// 0.75 + 0.25 + 0.5: the window's first turn costs only its growth from
+	// the result before it.
+	if w := s.WindowTotals; w.Turns != 3 || w.Episodes != 2 || w.CostUSD < 1.5-1e-9 || w.CostUSD > 1.5+1e-9 {
+		t.Errorf("window totals = %+v, want 3 turns, 2 episodes, $1.5", w)
+	}
+	// 0.5 + 0.25 from the fixture, and 2.5 from the resumed session.
+	if tot := s.Totals; tot.Turns != 6 || tot.CostUSD < 3.25-1e-9 || tot.CostUSD > 3.25+1e-9 {
+		t.Errorf("lifetime totals = %+v, want 6 turns, $3.25", tot)
 	}
 }
 

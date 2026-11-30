@@ -40,7 +40,8 @@ func (h *SquawksHandler) SetObserve(events sessionevents.Store) {
 	}
 }
 
-// ObservedTotals are a session's lifetime totals (sessionevents.Totals).
+// ObservedTotals are a session's totals (sessionevents.Totals): over its
+// lifetime, or over the listing's window.
 type ObservedTotals struct {
 	Turns        uint32  `json:"turns"`
 	Episodes     uint32  `json:"episodes"`
@@ -65,6 +66,8 @@ type ObservedSession struct {
 	LastAt   time.Time      `json:"last_at"`
 	Live     bool           `json:"live"`
 	Totals   ObservedTotals `json:"totals"`
+	// WindowTotals are over the events observed in the listing's window.
+	WindowTotals ObservedTotals `json:"window_totals"`
 }
 
 type observedSessions struct {
@@ -198,7 +201,7 @@ func (h *SquawksHandler) observeSessions(w http.ResponseWriter, r *http.Request)
 	}
 	out := observedSessions{Sessions: []ObservedSession{}}
 	for _, id := range ids {
-		s, err := h.observedSession(id)
+		s, err := h.observedSession(id, since, until)
 		if err != nil {
 			h.observeFailed(w, "sessions", id, err)
 			return
@@ -211,8 +214,9 @@ func (h *SquawksHandler) observeSessions(w http.ResponseWriter, r *http.Request)
 }
 
 // observedSession is id's listing entry: its streams' span, its newest
-// event's stamp, its intercom label, whether Jam runs it, and its totals.
-func (h *SquawksHandler) observedSession(id string) (ObservedSession, error) {
+// event's stamp, its intercom label, whether Jam runs it, and its totals over
+// its life and over [since, until].
+func (h *SquawksHandler) observedSession(id string, since, until time.Time) (ObservedSession, error) {
 	s := ObservedSession{ID: id}
 	streams, err := h.events.Streams(id)
 	if err != nil {
@@ -246,9 +250,17 @@ func (h *SquawksHandler) observedSession(id string) (ObservedSession, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Totals = ObservedTotals{Turns: t.Turns, Episodes: t.Episodes, ToolCalls: t.ToolCalls, Errors: t.Errors,
-		InputTokens: t.InputTokens, OutputTokens: t.OutputTokens, CostUSD: t.CostUSD}
+	wt, err := h.totals.Window(id, since, until)
+	if err != nil {
+		return s, err
+	}
+	s.Totals, s.WindowTotals = observedTotals(t), observedTotals(wt)
 	return s, nil
+}
+
+func observedTotals(t sessionevents.Totals) ObservedTotals {
+	return ObservedTotals{Turns: t.Turns, Episodes: t.Episodes, ToolCalls: t.ToolCalls, Errors: t.Errors,
+		InputTokens: t.InputTokens, OutputTokens: t.OutputTokens, CostUSD: t.CostUSD}
 }
 
 func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, id string, streams []sessionevents.StreamInfo) {
