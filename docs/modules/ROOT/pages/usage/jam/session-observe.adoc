@@ -89,7 +89,7 @@ and fetch the full events only for the turns it wants.
 so a reader can start at a time instead of guessing an event number.
 They combine with `+after_seq+`, which still pages.
 `+slim=true+` leaves out each event's `raw` and `+raw_text+`,
-and gives each `result` event a `turn` object:
+and gives each `result` event a `turn` object, in place of its turn number:
 `+cost_usd+`, the turn's own cost (<<turn-cost,Turn cost>>),
 and `+input_tokens+`, `+output_tokens+`, `+cache_read_tokens+`,
 `+cache_creation_5m_tokens+`, and `+cache_creation_1h_tokens+`, from the event's `usage`.
