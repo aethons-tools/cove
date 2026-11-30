@@ -1,6 +1,7 @@
 package adminui_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -197,7 +198,7 @@ func TestDispatchAPIOffBranch(t *testing.T) {
 func TestDispatchAPIStatus(t *testing.T) {
 	seed := dispatchSeed(t)
 	since := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
-	status := func(project string) (jam.RequisitionerStatus, bool) {
+	status := func(_ context.Context, project string) (jam.RequisitionerStatus, bool) {
 		p, _ := seed.GetProject("donuts")
 		switch project {
 		case string(p.ID):
@@ -233,5 +234,25 @@ func TestDispatchAPIStatus(t *testing.T) {
 	}
 	if d.JamWide == nil || *d.JamWide != (adminui.DispatchJamWide{MaxConcurrent: 8, Running: 5}) {
 		t.Errorf("jam-wide = %+v", d.JamWide)
+	}
+}
+
+// The Jam-wide count comes from the Allocator when the status carries it
+// (the ledger's outstanding ticket sessions), not the projects' sum.
+func TestDispatchAPIJamWideFromAllocator(t *testing.T) {
+	seed := dispatchSeed(t)
+	p, _ := seed.GetProject("donuts")
+	status := func(_ context.Context, project string) (jam.RequisitionerStatus, bool) {
+		if project != string(p.ID) {
+			return jam.RequisitionerStatus{}, false
+		}
+		return jam.RequisitionerStatus{Status: jam.RequisitionerRun{Running: 1, Cap: 3,
+			JamWide: &jam.RequisitionerJamWide{Running: 6, Cap: 8}}}, true
+	}
+	h := adminui.Handler(seed, testLogger(), nil, nil, anyCred, nil, adminui.WithRequisitioners(status, 8))
+	var d adminui.ProjectDispatch
+	apiDo(t, h, "GET", dispatchPath, nil, &d)
+	if d.JamWide == nil || *d.JamWide != (adminui.DispatchJamWide{MaxConcurrent: 8, Running: 6}) {
+		t.Errorf("jam-wide = %+v, want 6 of 8", d.JamWide)
 	}
 }

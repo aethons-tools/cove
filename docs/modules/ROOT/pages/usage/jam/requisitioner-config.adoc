@@ -124,7 +124,10 @@ Serve refuses to start on a `max-concurrent` of 0 or less,
 or a `backstop-interval` that isn't a positive duration.
 Each Requisitioner uses `backstop-interval`
 (xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]);
-Jam doesn't enforce `max-concurrent` yet.
+`max-concurrent` caps the ticket sessions (ephemeral reservations) running across every project,
+on top of each project's own cap (xref:usage/jam/requisitioner.adoc[requisitioner], the *Cap* step);
+standing and personal sessions don't count.
+A project's Dispatch status shows it beside the project's count (`jam_wide`: `running` of `cap`).
 
 [#legacy-runtime-requisitioner]
 == The old `runtime.requisitioner` block

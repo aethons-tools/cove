@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -176,17 +178,35 @@ func TestTrackerLookup(t *testing.T) {
 		t.Errorf("onConnection = %+v", on)
 	}
 
-	st, ok := l.status("pid_a")
+	st, ok := l.status(context.Background(), "pid_a")
 	want := jam.RequisitionerRun{PollInterval: jam.DefaultRequisitionerPoll, Webhooks: jam.WebhooksOff, Cap: 3}
 	if !ok || st.Status != want || st.Config.Role != "ic" || st.Tickets == nil || len(st.Tickets) != 0 {
 		t.Errorf("status a = %+v, %v", st, ok)
 	}
-	st, _ = l.status("pid_b")
+	st, _ = l.status(context.Background(), "pid_b")
 	want = jam.RequisitionerRun{PollInterval: time.Minute, Webhooks: jam.WebhooksNotHeardFrom, Cap: 7}
 	if st.Status != want {
 		t.Errorf("status b = %+v, want %+v", st.Status, want)
 	}
-	if _, ok := l.status("pid_x"); ok {
+	if _, ok := l.status(context.Background(), "pid_x"); ok {
 		t.Error("status of a project without a tracker")
+	}
+
+	// With a Jam-wide cap, the status carries it and its count; without one,
+	// or when it can't be read, it is left out.
+	for _, c := range []struct {
+		name string
+		fn   func(context.Context) (int, int, bool, error)
+		want *jam.RequisitionerJamWide
+	}{
+		{"cap", func(context.Context) (int, int, bool, error) { return 5, 8, true, nil }, &jam.RequisitionerJamWide{Running: 5, Cap: 8}},
+		{"none", func(context.Context) (int, int, bool, error) { return 0, 0, false, nil }, nil},
+		{"error", func(context.Context) (int, int, bool, error) { return 0, 0, false, errors.New("down") }, nil},
+	} {
+		l.jamWide = c.fn
+		st, _ := l.status(context.Background(), "pid_a")
+		if got := st.Status.JamWide; (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+			t.Errorf("%s: jam-wide = %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }

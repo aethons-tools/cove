@@ -29,12 +29,17 @@ whose unit is the ticket), so a ticket is never raised twice. Each dispatch
 starts a new session (a minted `+ses_…+` id): a re-dispatch after the earlier
 one ended does not inherit its inbox.
 . *Cap*—ask Jam's Allocator for an ephemeral reservation; stop raising
-once it denies (the role's ephemeral cap is reached); the rest wait for the
-next poll. The cap is the role's roster `max-ephemeral`
+once it denies; the rest wait for the next poll. A raise needs room under both caps:
+the project's—the role's roster `max-ephemeral`
 (xref:usage/jam/roster.adoc#roles[Roles]), falling back to `max-concurrent` when the role
-sets none. The count is durable (the Postgres allocation ledger, else the
-Instance registry—see xref:usage/jam/serve.adoc[]), so the cap holds across a
-Jam restart.
+sets none—and the Jam-wide one, `runtime.dispatch.max-concurrent`: ticket sessions
+running at once across every project (unset, there is none;
+xref:usage/jam/requisitioner-config.adoc#config-runtimedispatch[requisitioner-config]).
+Both counts are durable (the Postgres allocation ledger, else the
+Instance registry—see xref:usage/jam/serve.adoc[]), so the caps hold across a
+Jam restart. When the Jam-wide cap is reached, every project's ready tickets wait;
+the next free slot goes to whichever Requisitioner asks first. There is no fair share
+between projects: give a project a smaller cap of its own to keep it from taking every slot.
 . *Claim*—transition the issue READY → IN PROGRESS _before_ raising, so a
 crash between claim and raise leaves the ticket claimed (recoverable), never
 double-raised. The transition also drops it from the next `ListReady`.

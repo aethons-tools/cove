@@ -60,6 +60,26 @@ func TestInstanceCounter_LiveCount(t *testing.T) {
 	}
 }
 
+// LiveEphemeral counts the live ticket sessions across every project: not
+// gone ones, nor standing or personal ones.
+func TestInstanceCounter_LiveEphemeral(t *testing.T) {
+	st := NewMemStore()
+	for _, i := range []Instance{
+		{ActorID: "a", Project: "acme", Phase: PhaseLive},
+		{ActorID: "b", Project: "beta", Phase: PhaseRaising, SessionKind: "ephemeral"},
+		{ActorID: "c", Project: "acme", Phase: PhaseGone},
+		{ActorID: "d", Project: "acme", Phase: PhaseLive, SessionKind: SessionKindStanding},
+		{ActorID: "e", Project: "beta", Phase: PhaseLive, SessionKind: SessionKindPersonal},
+	} {
+		if err := st.PutInstance(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := (InstanceCounter{Store: st}).LiveEphemeral(); got != 2 {
+		t.Fatalf("LiveEphemeral = %d, want 2", got)
+	}
+}
+
 func TestInstanceCounter_IsLive(t *testing.T) {
 	st := NewMemStore()
 	must := func(err error) {

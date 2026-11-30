@@ -120,6 +120,16 @@ type RequisitionerRun struct {
 	Webhooks     string        `json:"webhooks"`              // WebhooksOff, WebhooksHealthy or WebhooksNotHeardFrom
 	Running      int           `json:"running"`               // ticket sessions running
 	Cap          int           `json:"cap"`                   // the project's cap (the role's max-ephemeral, else max-concurrent)
+	// JamWide is runtime.dispatch.max-concurrent and the ticket sessions it
+	// counts across every project; nil = no Jam-wide cap.
+	JamWide *RequisitionerJamWide `json:"jam_wide,omitempty"`
+}
+
+// RequisitionerJamWide is the Jam-wide cap on ticket sessions and how many
+// run across every project (the Dispatch page's "Jam-wide 5 of 8").
+type RequisitionerJamWide struct {
+	Running int `json:"running"`
+	Cap     int `json:"cap"`
 }
 
 // RequisitionerTicket is one ticket session a project's Requisitioner raised.
