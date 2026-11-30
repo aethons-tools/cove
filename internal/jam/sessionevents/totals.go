@@ -65,6 +65,28 @@ func costStep(prev, cost float64) float64 {
 	return cost - prev
 }
 
+// costKey is the claude session whose running total ev's cost is.
+func costKey(ev Event) string {
+	if ev.Index.ClaudeSessionID != "" {
+		return ev.Index.ClaudeSessionID
+	}
+	// No session id: assume cumulative over the episode only.
+	return ev.StreamID + "/" + strconv.FormatUint(uint64(ev.Turn), 10)
+}
+
+// TurnCost is the cost of the turn the result ev ended, by the rule Add
+// folds it with: the growth since the previous result in time of its claude
+// session, whichever stream that result is in.
+func (t *Totals) TurnCost(ev Event) float64 {
+	pts := t.sessionCost[costKey(ev)]
+	i := sort.Search(len(pts), func(i int) bool { return !pts[i].at.Before(ev.ObservedAt) })
+	var prev float64
+	if i > 0 {
+		prev = pts[i-1].cost
+	}
+	return costStep(prev, ev.Index.CostUSD)
+}
+
 // episode is one claude process: a turn number within a stream.
 type episode struct {
 	stream string
@@ -103,10 +125,7 @@ func (t *Totals) Add(ev Event) {
 	if t.sessionCost == nil {
 		t.sessionCost = map[string][]costPoint{}
 	}
-	key := ev.Index.ClaudeSessionID
-	if key == "" { // no session id: assume cumulative over the episode only
-		key = ep.stream + "/" + strconv.FormatUint(uint64(ep.turn), 10)
-	}
+	key := costKey(ev)
 	pts := t.sessionCost[key]
 	i := sort.Search(len(pts), func(i int) bool { return pts[i].at.After(ev.ObservedAt) })
 	var prev float64
@@ -189,6 +208,29 @@ func NewTotalsCache(store Store) *TotalsCache {
 func (c *TotalsCache) Of(actorID string) (Totals, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	a, err := c.update(actorID)
+	return a.tot, err
+}
+
+// TurnCosts is the turn cost (Totals.TurnCost) of each of actorID's results
+// in evs, against its totals brought up to date: every stream, so a turn's
+// previous result may be in an earlier stream or page.
+func (c *TotalsCache) TurnCosts(actorID string, evs []Event) ([]float64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a, err := c.update(actorID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float64, len(evs))
+	for i, ev := range evs {
+		out[i] = a.tot.TurnCost(ev)
+	}
+	return out, nil
+}
+
+// update folds what is new in actorID's streams; c.mu is held.
+func (c *TotalsCache) update(actorID string) (*actorTotals, error) {
 	a := c.byAct[actorID]
 	if a == nil {
 		a = &actorTotals{seen: map[string]uint64{}}
@@ -196,7 +238,7 @@ func (c *TotalsCache) Of(actorID string) (Totals, error) {
 	}
 	streams, err := c.store.Streams(actorID)
 	if err != nil {
-		return a.tot, err
+		return a, err
 	}
 	// Oldest first, so a cold fold appends each result after the one before
 	// it in time.
@@ -207,12 +249,12 @@ func (c *TotalsCache) Of(actorID string) (Totals, error) {
 		}
 		evs, err := c.store.List(Filter{ActorID: actorID, StreamID: st.StreamID, AfterSeq: a.seen[st.StreamID]})
 		if err != nil {
-			return a.tot, err
+			return a, err
 		}
 		for _, ev := range evs {
 			a.tot.Add(ev)
 			a.seen[st.StreamID] = ev.Seq
 		}
 	}
-	return a.tot, nil
+	return a, nil
 }

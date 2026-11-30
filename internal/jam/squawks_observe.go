@@ -275,6 +275,15 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 	if v := q.Get("types"); v != "" {
 		types = strings.Split(v, ",")
 	}
+	slim := false
+	if v := q.Get("slim"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			http.Error(w, "slim: not true or false", http.StatusBadRequest)
+			return
+		}
+		slim = b
+	}
 	stream := q.Get("stream")
 	if stream != "" && !sessionevents.ValidStreamID(stream) {
 		http.Error(w, "stream: not a stream id", http.StatusBadRequest)
@@ -291,7 +300,8 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	out := observedEvents{StreamID: info.StreamID, Events: []json.RawMessage{}, NextAfterSeq: after}
-	for scanned := 0; len(out.Events) < limit && out.NextAfterSeq < info.LastSeq && scanned < observeScanMax; {
+	var page []sessionevents.Event
+	for scanned := 0; len(page) < limit && out.NextAfterSeq < info.LastSeq && scanned < observeScanMax; {
 		evs, err := h.events.List(sessionevents.Filter{ActorID: id, StreamID: info.StreamID, AfterSeq: out.NextAfterSeq, Limit: min(limit, observeScanMax-scanned)})
 		if err != nil {
 			h.observeFailed(w, "events", id, err)
@@ -306,19 +316,52 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 			if types != nil && !slices.Contains(types, ev.Index.Type) {
 				continue
 			}
-			b, err := json.Marshal(ev)
-			if err != nil {
-				h.observeFailed(w, "events", id, err)
-				return
-			}
-			out.Events = append(out.Events, b)
-			if len(out.Events) == limit {
+			page = append(page, ev)
+			if len(page) == limit {
 				break
 			}
 		}
 	}
+	events, err := h.observedEvents(id, page, slim)
+	if err != nil {
+		h.observeFailed(w, "events", id, err)
+		return
+	}
+	out.Events = events
 	out.More = out.NextAfterSeq < info.LastSeq
 	writeJSON(w, http.StatusOK, out)
+}
+
+// observedEvents is page's wire form; slim leaves out each event's raw line
+// and gives each result its turn: its own cost, taken against every one of
+// id's streams, and its usage.
+func (h *SquawksHandler) observedEvents(id string, page []sessionevents.Event, slim bool) ([]json.RawMessage, error) {
+	var costs []float64
+	if slim {
+		var err error
+		if costs, err = h.totals.TurnCosts(id, page); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]json.RawMessage, 0, len(page))
+	for i, ev := range page {
+		var v any = ev
+		if slim {
+			s := sessionevents.Slim{Event: ev}
+			if ev.Kind == sessionevents.KindEvent && ev.Index.Type == "result" {
+				t := sessionevents.TurnUsage(ev)
+				t.CostUSD = costs[i]
+				s.Turn = &t
+			}
+			v = s
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, nil
 }
 
 // observeActivity pages id's activity — every message it sent or was

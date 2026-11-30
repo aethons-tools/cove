@@ -2,6 +2,7 @@ package sessionevents
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -207,5 +208,52 @@ func TestTotalsCostAcrossContinue(t *testing.T) {
 	}
 	if d := tot.TurnCostUSD - 0.02; d > 1e-9 || d < -1e-9 {
 		t.Fatalf("this turn = %v, want 0.02", tot.TurnCostUSD)
+	}
+}
+
+// A turn's cost is the growth since the previous result in time of its
+// claude session: across a resumed stream, whichever order the streams are
+// read in, and from a result before the page asked for.
+func TestTurnCostsAcrossStreams(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	resumed := func(stream string, seq uint64, cost float64, m int) Event {
+		ev := res("a", stream, seq, 1, cost, 1, 1, false, at(m))
+		ev.ReceivedAt, ev.Index.ClaudeSessionID = at(m), "cs"
+		return ev
+	}
+	old := []Event{resumed("old", 1, 1.0, 0), resumed("old", 2, 2.5, 1)}
+	newer := []Event{resumed("new", 1, 3.0, 3), resumed("new", 2, 3.5, 4), resumed("new", 3, 0.25, 5)} // the last: claude restarted its count
+	s := NewMemStore()
+	for _, ev := range append(slices.Clone(old), newer...) {
+		if err := s.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewTotalsCache(s)
+	for _, tc := range []struct {
+		name string
+		evs  []Event
+		want []float64
+	}{
+		{"the resumed stream", newer, []float64{0.5, 0.5, 0.25}},
+		{"a later page", newer[1:], []float64{0.5, 0.25}},
+		{"the older stream", old, []float64{1.0, 1.5}},
+	} {
+		got, err := c.TurnCosts("a", tc.evs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range tc.want {
+			if d := got[i] - tc.want[i]; d > 1e-9 || d < -1e-9 {
+				t.Errorf("%s: turn costs = %v, want %v", tc.name, got, tc.want)
+				break
+			}
+		}
+	}
+	// The turns' costs add up to the lifetime cost.
+	tot, _ := c.Of("a")
+	if d := tot.CostUSD - 3.75; d > 1e-9 || d < -1e-9 {
+		t.Errorf("lifetime cost = %v, want 3.75", tot.CostUSD)
 	}
 }
