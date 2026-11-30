@@ -3,7 +3,9 @@ package jam
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -232,6 +234,67 @@ func TestObserveEvents(t *testing.T) {
 	}
 	if code := f.get(f.standing, "/squawks/observe/sessions/nobody/events", nil); code != http.StatusNotFound {
 		t.Errorf("unknown session = %d, want 404", code)
+	}
+}
+
+// since and until keep the events observed in that range (both ends in),
+// alone, with types, and with after_seq paging to the stream's end; a bad
+// time is 400.
+func TestObserveEventsTimeRange(t *testing.T) {
+	f := newObsFixture(t)
+	base := "/squawks/observe/sessions/" + f.ticket.ActorID + "/events?stream=" + obsStreamOld
+	at := func(d time.Duration) string { return url.QueryEscape(f.t0.Add(d).Format(time.RFC3339)) }
+	seqs := func(q string) ([]uint64, observedEvents) {
+		t.Helper()
+		var out observedEvents
+		if code := f.get(f.standing, base+q, &out); code != http.StatusOK {
+			t.Fatalf("events%s = %d", q, code)
+		}
+		var got []uint64
+		for _, raw := range out.Events {
+			var e struct{ Seq uint64 }
+			_ = json.Unmarshal(raw, &e)
+			got = append(got, e.Seq)
+		}
+		return got, out
+	}
+	// The old stream's events are at t0, t0+1m and t0+2m.
+	for q, want := range map[string][]uint64{
+		"&since=" + at(time.Minute):                                     {2, 3},
+		"&until=" + at(time.Minute):                                     {1, 2},
+		"&since=" + at(time.Minute) + "&until=" + at(time.Minute):       {2},
+		"&since=" + at(30*time.Second) + "&until=" + at(90*time.Second): {2},
+		"&since=" + at(time.Hour):                                       nil,
+		"&since=" + at(0) + "&types=result":                             {3},
+		"&until=" + at(time.Minute) + "&types=result":                   nil,
+	} {
+		if got, out := seqs(q); !slices.Equal(got, want) || out.More || out.NextAfterSeq != 3 {
+			t.Errorf("events%s = %v %+v, want %v", q, got, out, want)
+		}
+	}
+	// after_seq still pages within the range, to the end.
+	var all []uint64
+	for after, n := uint64(0), 0; ; n++ {
+		got, out := seqs("&since=" + at(0) + "&until=" + at(time.Hour) + "&limit=1&after_seq=" + strconv.FormatUint(after, 10))
+		all = append(all, got...)
+		after = out.NextAfterSeq
+		if !out.More {
+			break
+		}
+		if n > 5 {
+			t.Fatal("paging doesn't end")
+		}
+	}
+	if !slices.Equal(all, []uint64{1, 2, 3}) {
+		t.Errorf("paged = %v", all)
+	}
+	if got, _ := seqs("&since=" + at(time.Minute) + "&after_seq=2"); !slices.Equal(got, []uint64{3}) {
+		t.Errorf("since with after_seq = %v", got)
+	}
+	for _, q := range []string{"&since=yesterday", "&until=2026-11-30", "&since=" + at(time.Minute) + "&until=" + at(0)} {
+		if code := f.get(f.standing, base+q, nil); code != http.StatusBadRequest {
+			t.Errorf("events%s = %d, want 400", q, code)
+		}
 	}
 }
 
