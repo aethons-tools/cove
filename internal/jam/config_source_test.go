@@ -431,50 +431,68 @@ func TestConfigRoundTripWithSourceKit(t *testing.T) {
 	}
 }
 
-// ctxFetcher fails a fetch whose context is already done, as the real
-// Fetcher does once a deadline passes.
-type ctxFetcher struct{ KitFetcher }
+// deadlineRecorder records the deadline of every fetch's context.
+type deadlineRecorder struct {
+	KitFetcher
+	deadlines *[]time.Time
+}
 
-func (f ctxFetcher) Fetch(ctx context.Context, src gitsource.Source, fn func(root, commit string) error) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("%w: config fetch timed out", gitsource.ErrFetch)
+func (f deadlineRecorder) Fetch(ctx context.Context, src gitsource.Source, fn func(root, commit string) error) error {
+	d, ok := ctx.Deadline()
+	if !ok {
+		return fmt.Errorf("%w: fetch has no deadline", gitsource.ErrFetch)
 	}
+	*f.deadlines = append(*f.deadlines, d)
 	return f.KitFetcher.Fetch(ctx, src, fn)
 }
 
 // The fetch deadline starts once configMu is taken: a run queued behind
-// another longer than the deadline still fetches.
+// another gets the whole timeout from when it takes the lock. The test
+// compares deadlines rather than racing a short timeout, so a slow machine
+// cannot fail it.
 func TestConfigFetchDeadlineExcludesQueueWait(t *testing.T) {
-	old := configFetchTimeout
-	configFetchTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { configFetchTimeout = old })
 	kits := newFakeFetcher(t, map[string]string{"main": "k1"}, map[string]map[string]string{"k1": {"app/kit.yml": "kind: studio\n"}})
-	runs := map[string]func(st *MemStore) error{
-		"apply source": func(st *MemStore) error {
+	runs := map[string]func(st *MemStore, d *[]time.Time) error{
+		"apply source": func(st *MemStore, d *[]time.Time) error {
 			f, _ := cfgFetcher(t, cfgFiles)
-			_, err := ApplyConfigSource(context.Background(), st, ctxFetcher{f}, cfgSrc, allCreds, syncOpts(), nil, "alice")
+			_, err := ApplyConfigSource(context.Background(), st, deadlineRecorder{f, d}, cfgSrc, allCreds, syncOpts(), nil, "alice")
 			return err
 		},
-		"sync": func(st *MemStore) error {
+		"sync": func(st *MemStore, d *[]time.Time) error {
 			f, _ := cfgFetcher(t, cfgFiles)
-			_, err := ApplyConfigSource(context.Background(), st, ctxFetcher{f}, gitsource.Source{}, followEnv, syncOpts(), nil, "alice")
+			_, err := ApplyConfigSource(context.Background(), st, deadlineRecorder{f, d}, gitsource.Source{}, followEnv, syncOpts(), nil, "alice")
 			return err
 		},
-		"apply tree": func(st *MemStore) error {
+		"apply tree": func(st *MemStore, d *[]time.Time) error {
 			tr := treeOf(t, map[string]string{"kits/app.source.yml": appSourceYML})
-			_, err := ApplyConfigTree(context.Background(), st, ctxFetcher{repoFetcher{kitsRepo: kits}}, tr, allCreds, dirOpts(), nil, "local")
+			_, err := ApplyConfigTree(context.Background(), st, deadlineRecorder{repoFetcher{kitsRepo: kits}, d}, tr, allCreds, dirOpts(), nil, "local")
 			return err
 		},
 	}
 	for name, run := range runs {
 		t.Run(name, func(t *testing.T) {
+			var deadlines []time.Time
 			configMu.Lock()
+			started := make(chan struct{})
 			done := make(chan error, 1)
-			go func() { done <- run(NewMemStore()) }()
-			time.Sleep(4 * configFetchTimeout) // queued behind a held configMu
+			go func() {
+				close(started)
+				done <- run(NewMemStore(), &deadlines)
+			}()
+			<-started
+			time.Sleep(20 * time.Millisecond) // let the run queue behind the held configMu
+			released := time.Now()
 			configMu.Unlock()
 			if err := <-done; err != nil {
-				t.Fatalf("a queued run timed out: %v", err)
+				t.Fatal(err)
+			}
+			if len(deadlines) == 0 {
+				t.Fatal("no fetch ran")
+			}
+			for _, d := range deadlines {
+				if d.Before(released.Add(ConfigFetchTimeout)) {
+					t.Fatalf("deadline %v started before configMu was released (%v)", d.Sub(released), ConfigFetchTimeout)
+				}
 			}
 		})
 	}
