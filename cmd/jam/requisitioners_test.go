@@ -505,7 +505,8 @@ func TestRequisitionersRestartRelaysOnTheirSettings(t *testing.T) {
 }
 
 // A relay start that fails isn't retried until the block changes; the
-// Requisitioner keeps running meanwhile.
+// Requisitioner keeps running meanwhile, and the old block put back starts
+// its relays again.
 func TestRequisitionersRelayStartFailure(t *testing.T) {
 	f := newReqFixture(t)
 	alpha := f.project(t, "alpha", "a-worker")
@@ -513,6 +514,7 @@ func TestRequisitionersRelayStartFailure(t *testing.T) {
 	f.block(t, "alpha", b)
 	f.reconcile(t)
 	starts := 0
+	relays := f.set.relays
 	f.set.relays = func(context.Context, projectTracker) (func(), error) {
 		starts++
 		return nil, errors.New("no such connection")
@@ -529,6 +531,15 @@ func TestRequisitionersRelayStartFailure(t *testing.T) {
 	}
 	if f.set.running[alpha].disp == nil || f.relays[0].ctx.Err() == nil {
 		t.Errorf("after the failure: running %+v, old relays ended %v", f.set.running[alpha], f.relays[0].ctx.Err() != nil)
+	}
+
+	// The old block put back: its relays start again.
+	f.set.relays = relays
+	b.PullRequests = ""
+	f.block(t, "alpha", b)
+	f.reconcile(t)
+	if len(f.relays) != 2 || f.relays[1].ctx.Err() != nil {
+		t.Errorf("relays after the old block came back = %+v", f.relays)
 	}
 }
 

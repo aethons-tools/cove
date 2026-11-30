@@ -191,7 +191,9 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 // one to it.
 func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.ProjectRequisitioner) error {
 	r := s.running[project]
-	if r != nil && r.disp != nil && reflect.DeepEqual(r.pt.config, cfg) {
+	// relaysDown: its relays should run but don't (a restart on it failed).
+	relaysDown := r != nil && s.relays != nil && r.endRelays == nil
+	if r != nil && r.disp != nil && !relaysDown && reflect.DeepEqual(r.pt.config, cfg) {
 		return nil // unchanged
 	}
 	if f, ok := s.failed[project]; ok && reflect.DeepEqual(f, cfg) {
@@ -218,7 +220,7 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 		pt.conn, pt.tracker = conn, trk
 		opened = true
 	}
-	restart := r != nil && (r.pt.config.PullRequests != cfg.PullRequests || r.pt.config.PollInterval != cfg.PollInterval)
+	restart := relaysDown || r != nil && (r.pt.config.PullRequests != cfg.PullRequests || r.pt.config.PollInterval != cfg.PollInterval)
 	if (opened || restart) && s.relays != nil {
 		if !opened && endRelays != nil {
 			// The same tracker and relay mark: the old relays stop first, so
@@ -230,7 +232,7 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 		stop, err := s.relays(ctx, pt)
 		if err != nil {
 			s.failed[project] = cfg
-			s.log.Warn("requisitioner: starting the project's tracker relay failed; its last good block (if any) runs until the block changes", "project", project, "err", err.Error())
+			s.log.Warn("requisitioner: starting the project's tracker relay and PR watcher failed; its last good block (if any) raises, without them, until the block changes", "project", project, "err", err.Error())
 			return err
 		}
 		if endRelays != nil {
