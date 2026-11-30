@@ -55,6 +55,10 @@ type Config struct {
 	Role         string        // role raised coves get (must grant anthropic + git)
 	Project      string        // optional
 	PollInterval time.Duration // default 30s if <= 0
+	// Interval, when set, is read before each wait instead of PollInterval:
+	// the poll interval in use now (the backstop while the tracker's webhooks
+	// are healthy). A result <= 0 falls back to PollInterval.
+	Interval func() time.Duration
 }
 
 const defaultPollInterval = 30 * time.Second
@@ -85,6 +89,7 @@ type Dispatcher struct {
 	admitter Admitter
 	cfg      Config
 	log      *slog.Logger
+	kick     chan struct{} // a pending Kick (buffered 1: kicks coalesce)
 }
 
 func New(t Tracker, r Raiser, reg Registry, adm Admitter, cfg Config, log *slog.Logger) *Dispatcher {
@@ -94,23 +99,43 @@ func New(t Tracker, r Raiser, reg Registry, adm Admitter, cfg Config, log *slog.
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(discard{}, nil))
 	}
-	return &Dispatcher{tracker: t, raiser: r, registry: reg, admitter: adm, cfg: cfg, log: log}
+	return &Dispatcher{tracker: t, raiser: r, registry: reg, admitter: adm, cfg: cfg, log: log, kick: make(chan struct{}, 1)}
 }
 
-// Run polls until ctx is cancelled: an immediate tick, then every PollInterval
-// (mirrors Supervisor.Run).
+// Run polls until ctx is cancelled: an immediate tick, then one each
+// interval (see Config.Interval) after the last, and one at once on a Kick.
 func (d *Dispatcher) Run(ctx context.Context) {
-	d.tick(ctx)
-	tk := time.NewTicker(d.cfg.PollInterval)
-	defer tk.Stop()
 	for {
+		d.tick(ctx)
+		t := time.NewTimer(d.interval())
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			return
-		case <-tk.C:
-			d.tick(ctx)
+		case <-t.C:
+		case <-d.kick:
+			t.Stop()
 		}
 	}
+}
+
+// Kick asks Run to poll now (a webhook nudge); kicks while a poll is pending
+// coalesce into one. It never blocks.
+func (d *Dispatcher) Kick() {
+	select {
+	case d.kick <- struct{}{}:
+	default:
+	}
+}
+
+// interval is the wait before the next poll.
+func (d *Dispatcher) interval() time.Duration {
+	if d.cfg.Interval != nil {
+		if v := d.cfg.Interval(); v > 0 {
+			return v
+		}
+	}
+	return d.cfg.PollInterval
 }
 
 // tick runs one poll pass: list ready → dedup → grant → claim → prompt → raise.

@@ -102,7 +102,9 @@ webhook-cred: linear-don-hook
 
 The config plan refuses a `webhook-cred`
 that isn't demanded in the serve config's `+credentials:+`.
-Jam stores it but doesn't serve webhooks yet.
+Serve resolves it when it starts the connection
+and checks the tracker's webhooks with it
+(xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
 
 [#config-runtimedispatch]
 == Config (`runtime.dispatch`)
@@ -120,7 +122,9 @@ runtime:
 
 Serve refuses to start on a `max-concurrent` of 0 or less,
 or a `backstop-interval` that isn't a positive duration.
-Jam reads both but doesn't enforce them yet.
+Each Requisitioner uses `backstop-interval`
+(xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]);
+Jam doesn't enforce `max-concurrent` yet.
 
 [#legacy-runtime-requisitioner]
 == The old `runtime.requisitioner` block
