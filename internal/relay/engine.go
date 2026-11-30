@@ -34,6 +34,7 @@ type Engine struct {
 	// waitLogged is the end of the last rate-limit wait egress logged
 	// (egress loop only): one Warn per wait.
 	waitLogged time.Time
+	kick       chan struct{} // a pending Kick of ingress (buffered 1: kicks coalesce)
 }
 
 // New constructs an Engine for surf, rebuilding seen from the Log's existing
@@ -49,7 +50,7 @@ func New(surf Surface, lg intercom.Store, mk Markers, cur Cursors, dir Directory
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	e := &Engine{surf: surf, lg: lg, mk: mk, cur: cur, dir: dir, cfg: cfg, log: log, seen: map[string]bool{}}
+	e := &Engine{surf: surf, lg: lg, mk: mk, cur: cur, dir: dir, cfg: cfg, log: log, seen: map[string]bool{}, kick: make(chan struct{}, 1)}
 	prefix := "in:" + surf.Service() + ":"
 	for _, id := range lg.SeenIDs(prefix) {
 		e.seen[id] = true
@@ -62,14 +63,23 @@ func New(surf Surface, lg intercom.Store, mk Markers, cur Cursors, dir Directory
 // egress loop only starts when cfg.EgressEnabled; ingress always runs.
 func (e *Engine) Run(ctx context.Context) {
 	if e.cfg.EgressEnabled {
-		go e.loop(ctx, e.cfg.EgressPoll, e.egressTick)
+		go e.loop(ctx, e.cfg.EgressPoll, nil, e.egressTick)
 	}
-	e.loop(ctx, e.cfg.IngressPoll, e.ingressTick)
+	e.loop(ctx, e.cfg.IngressPoll, e.kick, e.ingressTick)
 }
 
-// loop runs tick immediately, then again on every interval tick, until
-// ctx.Done() fires.
-func (e *Engine) loop(ctx context.Context, interval time.Duration, tick func(context.Context)) {
+// Kick asks the ingress loop to read the Service now (a tracker webhook
+// nudge); kicks while one is pending coalesce. It never blocks.
+func (e *Engine) Kick() {
+	select {
+	case e.kick <- struct{}{}:
+	default:
+	}
+}
+
+// loop runs tick immediately, then again on every interval tick and on
+// every receive from kick (nil: never), until ctx.Done() fires.
+func (e *Engine) loop(ctx context.Context, interval time.Duration, kick <-chan struct{}, tick func(context.Context)) {
 	tick(ctx)
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -78,6 +88,8 @@ func (e *Engine) loop(ctx context.Context, interval time.Duration, tick func(con
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			tick(ctx)
+		case <-kick:
 			tick(ctx)
 		}
 	}

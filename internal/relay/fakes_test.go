@@ -20,6 +20,7 @@ type fakeSurface struct {
 	events        []Event
 	pollErr       error
 	next          string
+	polls         int
 }
 type deliverCall struct {
 	MsgID      string
@@ -43,6 +44,7 @@ func (f *fakeSurface) Deliver(ctx context.Context, d Delivery, m intercom.Squawk
 func (f *fakeSurface) Poll(ctx context.Context, project, since string) ([]Event, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.polls++
 	if f.pollErr != nil {
 		return nil, since, f.pollErr
 	}
@@ -50,6 +52,7 @@ func (f *fakeSurface) Poll(ctx context.Context, project, since string) ([]Event,
 }
 func (f *fakeSurface) Close() error      { return nil }
 func (f *fakeSurface) deliverCount() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.delivers) }
+func (f *fakeSurface) pollCount() int    { f.mu.Lock(); defer f.mu.Unlock(); return f.polls }
 
 // fakeMarkers / fakeCursors: in-memory persistence.
 type fakeMarkers struct{ m map[string]EgressMark }

@@ -1,7 +1,7 @@
 = The Requisitioner
-:summary: The Requisitioner — Jam's always-on poll loop that turns ready tracker tickets (Linear or GitHub Issues) into managed-cove raises, bounded by a concurrency cap. Covers the flow, the `runtime.requisitioner` serve-config block, and the elastic-raise-under-a-cap model.
-:read_when: You are enabling or operating Jam's automatic intake — having it poll a tracker (Linear or GitHub Issues) and raise a managed studio per ready ticket — or tuning its concurrency cap and poll interval.
-:owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, and the concurrency-cap model
+:summary: The Requisitioner — Jam's always-on poll loop that turns ready tracker tickets (Linear or GitHub Issues) into managed-cove raises, bounded by a concurrency cap. Covers the flow, the `runtime.requisitioner` serve-config block, the elastic-raise-under-a-cap model, and webhooks with a backstop poll.
+:read_when: You are enabling or operating Jam's automatic intake — having it poll a tracker (Linear or GitHub Issues) and raise a managed studio per ready ticket — tuning its concurrency cap and poll interval, or setting up tracker webhooks.
+:owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, the concurrency-cap model, and webhook nudges with the backstop poll
 :prereqs: coves.adoc for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.adoc for the Studio Manager a raised studio needs; roster.adoc for the role tickets are raised for
 :tier: leaf
 :updated: 2026-11-30
@@ -141,12 +141,53 @@ whole backlog into studios; tag the specific tickets with `+dispatch:*+`. The ga
 presence-only (any `+dispatch:<anything>+` counts). It is distinct from
 `class-label-prefix`, which parses a handler _class_ but does not gate.
 
+[#webhooks]
+== Webhooks and the backstop poll
+
+A tracker can push its changes to Jam instead of waiting for the next poll.
+A webhook is only a *nudge*:
+Jam verifies its signature,
+then runs a poll at once for every Requisitioner on that connection
+(and the tracker relay's comment feed).
+The poll is still the one path that reads and claims tickets,
+so Jam trusts nothing in the payload beyond "something changed."
+
+* *The route.* `+POST /hooks/tracker/<connection>+` (the connection's name),
+on the listener that serves the Admin API;
+the tracker must be able to reach it.
+It needs no admin session: the signature is its only check.
+Point the Linear workspace's webhook (issues and comments)
+or the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`) at it.
+* *The secret.* The connection names it:
+`webhook-cred: <credential>` in `connections/<c>.yml`
+(xref:usage/jam/requisitioner-config.adoc#webhook-cred[requisitioner-config]),
+demanded in the serve config's `+credentials:+` like any other;
+serve resolves it when it starts the connection,
+and refuses to start if it can't, or if the secret is empty.
+Jam checks the body's HMAC-SHA256 under the secret,
+in constant time, against the `Linear-Signature` header (Linear)
+or `X-Hub-Signature-256` (GitHub).
+It answers *200* to a verified webhook,
+*401* to a bad or missing signature,
+*404* to an unknown connection or one without `webhook-cred`
+(or one no Requisitioner runs on),
+and *413* to a body over 5 MiB.
+Only a verified webhook polls;
+Jam never logs the secret or the payload.
+* *The backstop poll.* While a connection's webhooks are healthy,
+each Requisitioner on it polls every `runtime.dispatch.backstop-interval`
+(default `10m`) instead of its `poll-interval`,
+so a missed webhook is still picked up.
+A connection is healthy once a verified webhook has arrived within the last `backstop-interval`;
+until then, and whenever one hasn't, each polls at its `poll-interval`.
+A Requisitioner's status reports its connection's webhooks as
+`off` (no `webhook-cred`), `healthy`, or `not heard from`.
+
 == Not yet (deferred)
 
 * *Outcome → tracker writeback*—a ticket stays IN PROGRESS after its studio
 finishes; writing Done/Needs-Input back (with a result comment) on completion is
 the next slice (it needs the studio's outcome propagated over the Attach stream).
-* *Webhook intake*—poll only for now.
 * *Multiple Jam instances*—the Requisitioner is single-instance today (the
 tracker-transition claim + registry deduplication); multi-instance ticket-leasing is
 deferred.
