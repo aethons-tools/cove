@@ -747,6 +747,10 @@ func (c *capturingLedger) OutstandingReservations(context.Context, time.Time) ([
 	return nil, nil
 }
 
+func (c *capturingLedger) OutstandingOfKind(context.Context, allocator.SessionKind) (int, error) {
+	return 0, nil
+}
+
 // With a ledger, the adapter grants a personal-kind reservation owned by the
 // requester against the role's pool and per-owner caps.
 func TestPersonalAllocator_MapsRequest(t *testing.T) {

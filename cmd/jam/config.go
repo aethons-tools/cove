@@ -829,7 +829,6 @@ type requisitionerConfig struct {
 
 // dispatchConfig is runtime.dispatch: what is Jam-wide about the
 // per-project Requisitioners (requisitioner-config.adoc#config-runtimedispatch).
-// Parsed and validated only, for now.
 type dispatchConfig struct {
 	// MaxConcurrent caps ticket sessions across every project; nil = no cap.
 	MaxConcurrent *int `yaml:"max-concurrent"`

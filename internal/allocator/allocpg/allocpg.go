@@ -146,7 +146,11 @@ func sessionKindOrDefault(k allocator.SessionKind) allocator.SessionKind {
 // one stream, so all appends still serialize on it — so the
 // cap check and the append are one atomic step: concurrent grants cannot
 // overshoot, because the loser of a revision race retries and re-evaluates the
-// caps against the winner's grant. Returns (true, nil) granted, (false, nil)
+// caps against the winner's grant. When caps.Global > 0, the outstanding
+// reservations of req.Kind across every stream must also be below it, in the
+// same WHERE; since that spans streams, such grants also run one at a time
+// under an advisory lock, so grants on different streams cannot overshoot it
+// either. Returns (true, nil) granted, (false, nil)
 // at a cap (no retry), and ErrConflictExhausted after maxAppendRetries lost
 // races.
 //
@@ -162,38 +166,93 @@ func (s *Store) Grant(ctx context.Context, req allocator.Request, caps allocator
 	if err != nil {
 		return false, fmt.Errorf("allocpg: marshal: %w", err)
 	}
+	args := []any{req.Project, streamID, 0, string(allocator.KindReservationGranted), req.ReservationID, data,
+		string(allocator.KindReservationReleased), caps.Kind, kind, req.Name, req.Owner, max(caps.Owner, 0), max(caps.Global, 0)}
 	for attempt := 0; attempt < maxAppendRetries; attempt++ {
-		var head int64
-		if err := s.pool.QueryRow(ctx,
-			`SELECT COALESCE(MAX(stream_revision), 0) FROM alloc_events WHERE stream_id = $1`,
-			streamID).Scan(&head); err != nil {
-			return false, fmt.Errorf("allocpg: grant head: %w", err)
+		var granted bool
+		if caps.Global > 0 {
+			err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(globalGrantAdvisoryLock)); err != nil {
+					return err
+				}
+				var err error
+				granted, err = grantOnce(ctx, tx, streamID, args)
+				return err
+			})
+		} else {
+			granted, err = grantOnce(ctx, s.pool, streamID, args)
 		}
-		tag, err := s.pool.Exec(ctx,
-			`INSERT INTO alloc_events (category, stream_id, stream_revision, kind, reservation_id, data,
-			                          session_kind, session_name, session_owner)
-			 SELECT $1, $2, $3, $4, $5, $6, $9, $10, $11
-			 WHERE (SELECT COUNT(*) FILTER (WHERE kind = $4 AND session_kind = $9)
-			               - COUNT(*) FILTER (WHERE kind = $7 AND session_kind = $9)
-			        FROM alloc_events WHERE stream_id = $2) < $8
-			   AND ($12::int = 0 OR
-			        (SELECT COUNT(*) FILTER (WHERE kind = $4 AND session_kind = $9 AND session_owner = $11)
-			              - COUNT(*) FILTER (WHERE kind = $7 AND session_kind = $9 AND session_owner = $11)
-			         FROM alloc_events WHERE stream_id = $2) < $12::int)`,
-			req.Project, streamID, head+1, string(allocator.KindReservationGranted), req.ReservationID, data,
-			string(allocator.KindReservationReleased), caps.Kind, kind, req.Name, req.Owner, max(caps.Owner, 0))
 		if err != nil {
 			if isUniqueViolation(err) {
 				continue // lost the revision race — re-read head and re-evaluate the caps
 			}
 			return false, fmt.Errorf("allocpg: grant: %w", err)
 		}
-		if tag.RowsAffected() == 1 {
-			return true, nil
-		}
-		return false, nil // 0 rows inserted: at/over a cap
+		return granted, nil // false: at/over a cap
 	}
 	return false, ErrConflictExhausted
+}
+
+// globalGrantAdvisoryLock serializes grants under a Jam-wide cap: the cap
+// spans every stream, so the per-stream revision alone can't stop two grants
+// on different streams from both passing it. Held for the grant's
+// transaction; each statement after it sees the previous holder's commit.
+const globalGrantAdvisoryLock = 0x6a616d77696465 // "jamwide"
+
+// querier is what one grant attempt runs on: the pool, or a transaction.
+type querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// grantOnce reads the stream's head and appends at head+1 iff the caps hold
+// (grantInsert with args, whose $3 it sets). A unique violation is returned
+// as is, for the caller to retry.
+func grantOnce(ctx context.Context, q querier, streamID string, args []any) (bool, error) {
+	var head int64
+	if err := q.QueryRow(ctx,
+		`SELECT COALESCE(MAX(stream_revision), 0) FROM alloc_events WHERE stream_id = $1`,
+		streamID).Scan(&head); err != nil {
+		return false, fmt.Errorf("head: %w", err)
+	}
+	args[2] = head + 1
+	tag, err := q.Exec(ctx, grantInsert, args...)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// grantInsert appends a grant iff the request's kind is below its stream cap
+// ($8), its owner's share is below $12 (0 = none) and, across every stream,
+// below $13 (0 = none).
+const grantInsert = `INSERT INTO alloc_events (category, stream_id, stream_revision, kind, reservation_id, data,
+                          session_kind, session_name, session_owner)
+ SELECT $1, $2, $3, $4, $5, $6, $9, $10, $11
+ WHERE (SELECT COUNT(*) FILTER (WHERE kind = $4 AND session_kind = $9)
+               - COUNT(*) FILTER (WHERE kind = $7 AND session_kind = $9)
+        FROM alloc_events WHERE stream_id = $2) < $8
+   AND ($12::int = 0 OR
+        (SELECT COUNT(*) FILTER (WHERE kind = $4 AND session_kind = $9 AND session_owner = $11)
+              - COUNT(*) FILTER (WHERE kind = $7 AND session_kind = $9 AND session_owner = $11)
+         FROM alloc_events WHERE stream_id = $2) < $12::int)
+   AND ($13::int = 0 OR
+        (SELECT COUNT(*) FILTER (WHERE kind = $4) - COUNT(*) FILTER (WHERE kind = $7)
+         FROM alloc_events WHERE session_kind = $9) < $13::int)`
+
+// OutstandingOfKind returns the outstanding reservations (granted − released)
+// of kind across every stream — the Jam-wide count Grant caps with
+// Caps.Global.
+func (s *Store) OutstandingOfKind(ctx context.Context, kind allocator.SessionKind) (int, error) {
+	var n int
+	if err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FILTER (WHERE kind = $2) - COUNT(*) FILTER (WHERE kind = $3)
+		 FROM alloc_events WHERE session_kind = $1`,
+		string(sessionKindOrDefault(kind)), string(allocator.KindReservationGranted), string(allocator.KindReservationReleased),
+	).Scan(&n); err != nil {
+		return 0, fmt.Errorf("allocpg: outstanding of kind: %w", err)
+	}
+	return n, nil
 }
 
 // Outstanding returns the live reservation count for a (project, role) stream —

@@ -6,6 +6,8 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -486,5 +488,103 @@ func TestAllocpg_RewriteRefsOwnersByReservation(t *testing.T) {
 	rs, _ := st.OutstandingReservations(ctx, time.Now().Add(time.Hour))
 	if len(rs) != 1 || rs[0].Owner != "usr_a" {
 		t.Fatalf("reservations = %+v", rs)
+	}
+}
+
+// ephemeralIn builds an ephemeral <project>/worker grant request for id.
+func ephemeralIn(project, id string) allocator.Request {
+	return allocator.Request{Project: project, Role: "worker", ReservationID: id, Kind: allocator.SessionEphemeral}
+}
+
+// The Jam-wide cap (Caps.Global) spans every stream: two projects with room
+// under their own caps are denied once it is reached, a freed slot goes to
+// whichever asks first, standing reservations don't count, and the count
+// holds across a restart (a new Store over the same database).
+func TestAllocpg_Grant_JamWideCapAcrossProjects(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	caps := allocator.Caps{Kind: 5, Global: 3}
+	grant := func(s *Store, project, id string) bool {
+		t.Helper()
+		ok, err := s.Grant(ctx, ephemeralIn(project, id), caps)
+		if err != nil {
+			t.Fatalf("grant %s/%s: %v", project, id, err)
+		}
+		return ok
+	}
+	standing := allocator.Request{Project: "acme", Role: "worker", ReservationID: "s1", Kind: allocator.SessionStanding, Name: "bot"}
+	if ok, err := st.Grant(ctx, standing, allocator.Caps{Kind: 1}); err != nil || !ok {
+		t.Fatalf("standing grant = %v, %v", ok, err)
+	}
+	for _, g := range [][2]string{{"acme", "a1"}, {"beta", "b1"}, {"acme", "a2"}} {
+		if !grant(st, g[0], g[1]) {
+			t.Fatalf("%s/%s denied under the Jam-wide cap", g[0], g[1])
+		}
+	}
+	if grant(st, "beta", "b2") || grant(st, "acme", "a3") {
+		t.Fatal("granted past the Jam-wide cap")
+	}
+	if err := st.Record(ctx, allocator.Event{Category: "beta", Project: "beta", Role: "worker", Kind: allocator.KindReservationReleased, ReservationID: "b1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !grant(st, "beta", "b3") {
+		t.Fatal("the freed slot was not granted to the first asker")
+	}
+	if grant(st, "acme", "a4") {
+		t.Fatal("granted past the Jam-wide cap after the slot was taken")
+	}
+	restarted, err := New(ctx, st.pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grant(restarted, "acme", "a5") {
+		t.Fatal("the Jam-wide cap did not hold across a restart")
+	}
+	if n, err := restarted.OutstandingOfKind(ctx, allocator.SessionEphemeral); err != nil || n != 3 {
+		t.Fatalf("OutstandingOfKind = %d, %v; want 3", n, err)
+	}
+	// Unset (Global 0): only the project's own cap binds.
+	if ok, err := st.Grant(ctx, ephemeralIn("acme", "a6"), allocator.Caps{Kind: 5}); err != nil || !ok {
+		t.Fatalf("grant with no Jam-wide cap = %v, %v", ok, err)
+	}
+}
+
+// Concurrent grants from several stores (separate pools, like several
+// Requisitioners) across projects never exceed the Jam-wide cap.
+func TestAllocpg_Grant_JamWideCapConcurrent(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	other, err := pgxpool.New(ctx, os.Getenv("JAM_TEST_POSTGRES_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	st2, err := New(ctx, other, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stores := []*Store{st, st2}
+	projects := []string{"acme", "beta", "gamma", "delta"}
+	var granted atomic.Int32
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ok, err := stores[i%2].Grant(ctx, ephemeralIn(projects[i%4], "c"+strconv.Itoa(i)), allocator.Caps{Kind: 100, Global: 5})
+			if err != nil {
+				t.Error(err)
+			}
+			if ok {
+				granted.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := granted.Load(); n != 5 {
+		t.Fatalf("granted %d, want exactly the cap of 5", n)
+	}
+	if n, err := st.OutstandingOfKind(ctx, allocator.SessionEphemeral); err != nil || n != 5 {
+		t.Fatalf("OutstandingOfKind = %d, %v; want 5", n, err)
 	}
 }
