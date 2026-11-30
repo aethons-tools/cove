@@ -76,6 +76,7 @@ func buildTree(store jam.Store, items []attnItem) []TreeNode {
 			group(base+"/agents", "Agents", roles...),
 			leaf(base+"/intercom", "Intercom"),
 			leaf(base+"/escalation", "Escalation"),
+			leaf(base+"/dispatch", "Dispatch"),
 		))
 	}
 	var users []TreeNode

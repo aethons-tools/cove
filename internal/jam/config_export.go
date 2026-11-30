@@ -251,21 +251,8 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		f.Rooms = append(f.Rooms, rf)
 	}
 	if r := p.Requisitioner; r != nil {
-		f.Requisitioner = &RequisitionerFile{Role: r.Role, MaxConcurrent: r.MaxConcurrent, Connection: connName(r.Connection)}
-		if r.PollInterval > 0 {
-			f.Requisitioner.PollInterval = formatConfigDuration(r.PollInterval)
-		}
-		if r.PullRequests != "" {
-			f.Requisitioner.PullRequests = connName(r.PullRequests)
-		}
-		if r.Linear != nil {
-			l := *r.Linear
-			f.Requisitioner.Linear = &l
-		}
-		if r.GitHub != nil {
-			g := *r.GitHub
-			f.Requisitioner.GitHub = &g
-		}
+		rf := requisitionerFileOf(*r, func(id ident.ID) (Connection, bool) { c, ok := m.connections[id]; return c, ok })
+		f.Requisitioner = &rf
 	}
 	_ = f.normalize() // durations are formatted above, so they are canonical already
 	return f

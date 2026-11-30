@@ -352,6 +352,18 @@ func (fs *MemStore) SetEscalationPolicy(project, category string, tiers []Escala
 	return nil
 }
 
+func (fs *MemStore) SetProjectRequisitioner(project string, r *ProjectRequisitioner) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	p, _, err := fs.requireProject(project)
+	if err != nil {
+		return err
+	}
+	p.Requisitioner = copyRequisitioner(r)
+	fs.applyPutProject(p)
+	return nil
+}
+
 func (fs *MemStore) SetProjectContext(project string, l sessionctx.Layer, rs []sessionctx.Resource) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()

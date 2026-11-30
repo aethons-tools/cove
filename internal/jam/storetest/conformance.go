@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
+	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // RunConformance exercises the full jam.Store contract. newStore must return
@@ -739,6 +740,21 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 		if len(dave.User.OIDC) != 1 || dave.User.OIDC[0].Issuer != "https://accounts.google.com" || dave.User.OIDC[0].Subject != "dave-sub" {
 			t.Fatalf("dave identity = %+v", dave.User.OIDC)
 		}
+		// a requisitioner block set + removed round-trips through GetProject
+		req := &jam.ProjectRequisitioner{Role: "coder", MaxConcurrent: 2, PollInterval: time.Minute, Connection: "con_x",
+			Linear: &kit.LinearTracker{Team: "ACME", States: kit.StateMap{Ready: "Todo"}}}
+		if err := s.SetProjectRequisitioner("acme", req); err != nil {
+			t.Fatalf("SetProjectRequisitioner: %v", err)
+		}
+		if p, _ := s.GetProject("acme"); p.Requisitioner == nil || !reflect.DeepEqual(*p.Requisitioner, *req) {
+			t.Fatalf("Requisitioner = %+v, want %+v", p.Requisitioner, req)
+		}
+		if err := s.SetProjectRequisitioner("acme", nil); err != nil {
+			t.Fatalf("SetProjectRequisitioner(nil): %v", err)
+		}
+		if p, _ := s.GetProject("acme"); p.Requisitioner != nil {
+			t.Fatalf("Requisitioner after removal = %+v", p.Requisitioner)
+		}
 		// chat-service set + clear round-trips through GetProject
 		if err := s.SetChatService("acme", "discord"); err != nil {
 			t.Fatalf("SetChatService: %v", err)
@@ -786,6 +802,9 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 			},
 			"SetEscalationPolicy": func() error { return s.SetEscalationPolicy("ghost", "", nil) },
 			"SetChatService":      func() error { return s.SetChatService("ghost", "discord") },
+			"SetProjectRequisitioner": func() error {
+				return s.SetProjectRequisitioner("ghost", &jam.ProjectRequisitioner{Role: "r", MaxConcurrent: 1})
+			},
 			"AddActor": func() error {
 				return s.AddActor(jam.Actor{ID: "a2", TokenHash: "h2", Grants: []jam.Grant{{Project: "ghost", Role: "r"}}})
 			},

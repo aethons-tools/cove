@@ -1116,6 +1116,18 @@ func (s *PostgresStore) SetEscalationPolicy(project, category string, tiers []Es
 	return s.putProject(setEscalation(copyProject(p), category, tiers))
 }
 
+func (s *PostgresStore) SetProjectRequisitioner(project string, r *ProjectRequisitioner) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, _, err := s.requireProject(project)
+	if err != nil {
+		return err
+	}
+	p = copyProject(p)
+	p.Requisitioner = copyRequisitioner(r)
+	return s.putProject(p)
+}
+
 func (s *PostgresStore) SetProjectContext(project string, l sessionctx.Layer, rs []sessionctx.Resource) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

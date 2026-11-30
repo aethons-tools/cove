@@ -8,8 +8,9 @@ import { Confirm } from "./Confirm";
 // twice), asks first when confirm is set, and shows a refusal inline, keeping
 // what was typed. A config edit, it renders only on a branch; live is a
 // write to live state (an account, a grant), shown on the followed branch too.
-export function EditForm({ submit, onSubmit, confirm, resetOnSuccess, live, children }: {
-  submit: string; onSubmit: () => Promise<unknown>; confirm?: string; resetOnSuccess?: () => void; live?: boolean; children?: ReactNode;
+// onCancel, when set, puts a Cancel button by the submit.
+export function EditForm({ submit, onSubmit, onCancel, confirm, resetOnSuccess, live, children }: {
+  submit: string; onSubmit: () => Promise<unknown>; onCancel?: () => void; confirm?: string; resetOnSuccess?: () => void; live?: boolean; children?: ReactNode;
 }) {
   const editable = useConfigEditable();
   const [busy, setBusy] = useState(false);
@@ -42,7 +43,10 @@ export function EditForm({ submit, onSubmit, confirm, resetOnSuccess, live, chil
       <Stack gap="xs">
         {children}
         {error && <Alert color="red" p="xs">{error}</Alert>}
-        <Group><Button type="submit" size="xs" loading={busy} disabled={busy}>{submit}</Button></Group>
+        <Group gap="xs">
+          <Button type="submit" size="xs" loading={busy} disabled={busy}>{submit}</Button>
+          {onCancel && <Button size="xs" variant="default" disabled={busy} onClick={onCancel}>Cancel</Button>}
+        </Group>
       </Stack>
       {confirm && <Confirm opened={asking} text={confirm} action="Confirm" onCancel={() => setAsking(false)} onConfirm={() => void run()} />}
     </form>

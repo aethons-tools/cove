@@ -5,7 +5,7 @@
 // answers 404, is logged and fails the shot, naming what it still needs.
 import type { ConfigBranches, Plan, SpecListRow, SpecsResponse, Tracking, TreeNode, TreeResponse } from "../admin/api/types";
 import { adminBoot } from "../admin/fixtures";
-import { filledContext, project } from "../admin/projects/fixtures";
+import { dispatchOn, filledContext, project } from "../admin/projects/fixtures";
 import { dest, destFields, endpoint, spec, specFields } from "../admin/specs/fixtures";
 import type { AgentDetail, AgentListRow, AgentsResponse, CoveRow } from "../admin/api/types";
 import { agents as projectAgents, role } from "../admin/roles/fixtures";
@@ -30,7 +30,7 @@ const badged = (n: TreeNode): TreeNode => ({ ...n, badge: 1, badgeTitle: "1 conf
 
 const acme = "config/projects/acme";
 const projectNode = (name: string, base = "config/projects/" + name) => group(base, name,
-  group(base + "/members", "Members"), group(base + "/agents", "Agents"), leaf(base + "/intercom", "Intercom"), leaf(base + "/escalation", "Escalation"));
+  group(base + "/members", "Members"), group(base + "/agents", "Agents"), leaf(base + "/intercom", "Intercom"), leaf(base + "/escalation", "Escalation"), leaf(base + "/dispatch", "Dispatch"));
 const tree: TreeResponse = {
   nodes: [
     leaf("config/tracking", "Tracking"),
@@ -39,6 +39,7 @@ const tree: TreeResponse = {
       group(acme + "/agents", "Agents", leaf(acme + "/agents/coder", "coder"), leaf(acme + "/agents/reviewer", "reviewer")),
       leaf(acme + "/intercom", "Intercom"),
       badged(leaf(acme + "/escalation", "Escalation")),
+      leaf(acme + "/dispatch", "Dispatch"),
     )), projectNode("default"), projectNode("website"))),
     group("config/users", "Users", leaf("config/users/usr_1", "alice"), leaf("config/users/usr_2", "bob"), leaf("config/users/usr_3", "carol")),
     group("config/kits", "Kits", ...["default", "go-tools", "review-kit", "web-dev"].map((k) => leaf("config/kits/" + k, k))),
@@ -637,6 +638,8 @@ export const mocks: Record<string, unknown> = {
   "POST /app/admin/api/tracking/diff": trackingPlan,
   "GET /app/admin/api/projects": projectList,
   "GET /app/admin/api/projects/acme": acmeProject,
+  // The manual's Dispatch section (ROOT/configuration/projects#dispatch).
+  "GET /app/admin/api/projects/donuts/requisitioner": dispatchOn,
   "GET /app/admin/api/projects/acme?section=intercom": { ...acmeProject, squawks: acmeSquawks },
   "GET /app/admin/api/users": userList,
   "GET /app/admin/api/users/usr_1": aliceDetail,

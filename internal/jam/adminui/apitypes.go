@@ -1390,3 +1390,109 @@ type ConfigMergeResult struct {
 type ConfigPR struct {
 	URL string `json:"url"`
 }
+
+// ProjectDispatch is a project's Dispatch page: its Requisitioner (GET, and
+// the answer to a PUT or DELETE of /app/admin/api/projects/<p>/requisitioner).
+type ProjectDispatch struct {
+	Project string          `json:"project"`
+	Config  *DispatchConfig `json:"config"` // null: the project has no requisitioner block
+	// Status is how serve runs the block; null when it runs none for the
+	// project (not yet started, or on a branch's edit).
+	Status  *DispatchStatus  `json:"status"`
+	Tickets []DispatchTicket `json:"tickets"` // its ticket agents now running
+	JamWide *DispatchJamWide `json:"jamWide"` // null: no runtime.dispatch.max-concurrent
+	// Connections and Roles are the form's options: the live tracker
+	// connections (linear, github) and the project's roles.
+	Connections []DispatchConnection `json:"connections"`
+	Roles       []string             `json:"roles"`
+}
+
+// DispatchConfig is project.yml's requisitioner block, flattened for the
+// page: Team for a Linear tracker, Repo for a GitHub one.
+type DispatchConfig struct {
+	Connection     string         `json:"connection"`
+	ConnectionKind string         `json:"connectionKind"` // linear or github
+	Team           string         `json:"team"`
+	Repo           string         `json:"repo"`
+	Role           string         `json:"role"`
+	MaxConcurrent  int            `json:"maxConcurrent"`
+	PollInterval   string         `json:"pollInterval"` // "" = the default, DefaultPoll
+	DefaultPoll    string         `json:"defaultPoll"`
+	PullRequests   string         `json:"pullRequests"` // "" = none set
+	DispatchLabel  string         `json:"dispatchLabel"`
+	ClassLabel     string         `json:"classLabel"`
+	States         DispatchStates `json:"states"`
+}
+
+// DispatchStates maps a ticket's lifecycle to the tracker's state names
+// (Linear) or status labels (GitHub; done closes the issue).
+type DispatchStates struct {
+	Ready      string `json:"ready"`
+	InProgress string `json:"inProgress"`
+	InReview   string `json:"inReview"`
+	NeedsInput string `json:"needsInput"`
+	Blocked    string `json:"blocked"`
+	Done       string `json:"done"`
+}
+
+// DispatchStatus is how serve runs a project's Requisitioner. A field
+// nothing fills yet is zero, so shows as not known.
+type DispatchStatus struct {
+	PollInterval string `json:"pollInterval"` // the interval in use
+	LastPoll     string `json:"lastPoll"`     // RFC 3339; "" = not known
+	LastResult   string `json:"lastResult"`   // "ok", or why the last poll failed; "" = not known
+	Webhooks     string `json:"webhooks"`     // off, healthy or not heard from
+	Running      int    `json:"running"`
+	Cap          int    `json:"cap"` // the role's max-ephemeral, else max-concurrent
+}
+
+// DispatchTicket is one ticket agent the project's Requisitioner raised.
+type DispatchTicket struct {
+	Ticket string    `json:"ticket"`
+	Title  string    `json:"title"`
+	URL    string    `json:"url"` // the ticket on its tracker; "" = not known
+	Agent  string    `json:"agent"`
+	Role   string    `json:"role"`
+	Since  time.Time `json:"since"`
+}
+
+// DispatchJamWide is runtime.dispatch's Jam-wide cap and the ticket agents
+// running across every project.
+type DispatchJamWide struct {
+	MaxConcurrent int `json:"maxConcurrent"`
+	Running       int `json:"running"`
+}
+
+// DispatchConnection is a connection the Dispatch form offers.
+type DispatchConnection struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+// DispatchSave is a Dispatch write (PUT …/requisitioner). A field left out
+// keeps its saved value — or, setting dispatch up, its default; one sent
+// empty clears it. Team is read for a Linear connection, Repo for a GitHub
+// one.
+type DispatchSave struct {
+	Connection    *string             `json:"connection,omitempty"`
+	Team          *string             `json:"team,omitempty"`
+	Repo          *string             `json:"repo,omitempty"`
+	Role          *string             `json:"role,omitempty"`
+	MaxConcurrent *int                `json:"maxConcurrent,omitempty"`
+	PollInterval  *string             `json:"pollInterval,omitempty"`
+	PullRequests  *string             `json:"pullRequests,omitempty"`
+	DispatchLabel *string             `json:"dispatchLabel,omitempty"`
+	ClassLabel    *string             `json:"classLabel,omitempty"`
+	States        *DispatchStatesSave `json:"states,omitempty"`
+}
+
+// DispatchStatesSave is DispatchSave's states: a state left out keeps its
+// saved value.
+type DispatchStatesSave struct {
+	Ready      *string `json:"ready,omitempty"`
+	InProgress *string `json:"inProgress,omitempty"`
+	InReview   *string `json:"inReview,omitempty"`
+	NeedsInput *string `json:"needsInput,omitempty"`
+	Blocked    *string `json:"blocked,omitempty"`
+	Done       *string `json:"done,omitempty"`
+}

@@ -641,45 +641,26 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 	return p.writeRooms(proj.ID, f.Rooms)
 }
 
+// reqRefs is the planned state a requisitioner block resolves and checks against.
+func (p *planner) reqRefs() requisitionerRefs {
+	return requisitionerRefs{
+		hasRole: func(proj Project, role string) bool {
+			_, ok := p.m.roles[proj.ID][role]
+			return ok
+		},
+		conn: func(id ident.ID) (Connection, bool) {
+			c, ok := p.m.connections[id]
+			return c, ok
+		},
+		connNamed:  p.m.liveConnectionNamed,
+		credExists: p.credExists,
+	}
+}
+
 // resolveRequisitioner turns a file's requisitioner block into the stored
 // one, its connections by id (nil: none). checkRequisitioners checks it.
 func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitioner, error) {
-	if f == nil {
-		return nil, nil
-	}
-	r := &ProjectRequisitioner{Role: f.Role, MaxConcurrent: f.MaxConcurrent}
-	if f.PollInterval != "" {
-		d, err := parseConfigDuration("requisitioner.poll-interval", f.PollInterval)
-		if err != nil {
-			return nil, err
-		}
-		r.PollInterval = d
-	}
-	conn := func(field, name string) (ident.ID, error) {
-		c, ok := p.m.liveConnectionNamed(name)
-		if !ok {
-			return "", fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, name)
-		}
-		return c.ID, nil
-	}
-	var err error
-	if r.Connection, err = conn("connection", f.Connection); err != nil {
-		return nil, err
-	}
-	if f.PullRequests != "" {
-		if r.PullRequests, err = conn("pull-requests", f.PullRequests); err != nil {
-			return nil, err
-		}
-	}
-	if f.Linear != nil {
-		l := *f.Linear
-		r.Linear = &l
-	}
-	if f.GitHub != nil {
-		g := *f.GitHub
-		r.GitHub = &g
-	}
-	return r, nil
+	return p.reqRefs().resolve(f)
 }
 
 // checkRequisitioners checks every live project's requisitioner block
@@ -689,6 +670,7 @@ func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitio
 // credentials; no two projects name the same tracker; and the serve
 // config's deprecated runtime.requisitioner doesn't set the same project's.
 func (p *planner) checkRequisitioners() {
+	refs := p.reqRefs()
 	claimed := map[string]string{} // TrackerRef → project
 	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
 		proj := p.m.projects[n]
@@ -697,59 +679,16 @@ func (p *planner) checkRequisitioners() {
 			continue
 		}
 		path := ConfigKey{ConfigKindProject, n}.Path()
-		if err := p.checkRequisitioner(proj, *r); err != nil {
+		if err := refs.check(proj, *r); err != nil {
 			p.refuse("%s: %s", path, err)
 		}
 		ref := r.TrackerRef()
 		if other, ok := claimed[ref]; ok {
-			field, val := "linear.team", ""
-			if r.GitHub != nil {
-				field, val = "github.repo", r.GitHub.Repo
-			} else if r.Linear != nil {
-				val = r.Linear.Team
-			}
-			p.refuse("%s: requisitioner.%s %s is also project %s's tracker; one tracker, one project", path, field, val, other)
+			p.refuse("%s: %s", path, trackerClaimed(*r, other))
 			continue
 		}
 		claimed[ref] = n
 	}
-}
-
-func (p *planner) checkRequisitioner(proj Project, r ProjectRequisitioner) error {
-	if _, ok := p.m.roles[proj.ID][r.Role]; !ok {
-		return fmt.Errorf("requisitioner.role: %s is not a role of project %s", r.Role, proj.Name)
-	}
-	if err := p.checkRequisitionerConnection("connection", r.Connection, r.TrackerKind()); err != nil {
-		return err
-	}
-	if r.PullRequests != "" {
-		return p.checkRequisitionerConnection("pull-requests", r.PullRequests, "github")
-	}
-	return nil
-}
-
-// checkRequisitionerConnection checks a requisitioner block's connection
-// (field): live, of kind, and its credentials demanded.
-func (p *planner) checkRequisitionerConnection(field string, id ident.ID, kind string) error {
-	c, ok := p.m.connections[id]
-	if !ok || c.Status != StatusLive {
-		name := string(id)
-		if ok {
-			name = c.Name
-		}
-		return fmt.Errorf("requisitioner.%s: connection %s is not in the repo or Jam", field, name)
-	}
-	switch {
-	case c.Kind != kind:
-		return fmt.Errorf("requisitioner.%s: %s is a %s connection, want %s", field, c.Name, c.Kind, kind)
-	case c.CredName == "":
-		return fmt.Errorf("requisitioner.%s: %s has no cred", field, c.Name)
-	case !p.credExists(c.CredName):
-		return fmt.Errorf("requisitioner.%s: %s's cred %q is not a demanded credential", field, c.Name, c.CredName)
-	case c.WebhookCred != "" && !p.credExists(c.WebhookCred):
-		return fmt.Errorf("requisitioner.%s: %s's webhook-cred %q is not a demanded credential", field, c.Name, c.WebhookCred)
-	}
-	return nil
 }
 
 // sameDelivery compares deliveries on service and address only (the bound
