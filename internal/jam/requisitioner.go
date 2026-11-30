@@ -295,8 +295,14 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 // RequisitionerFileOf is a stored requisitioner block as project.yml holds
 // it, its connections by name.
 func RequisitionerFileOf(store Store, r ProjectRequisitioner) RequisitionerFile {
+	return requisitionerFileOf(r, func(id ident.ID) (Connection, bool) { return store.GetConnection(id) })
+}
+
+// requisitionerFileOf is RequisitionerFileOf, with conn looking up a
+// connection by id.
+func requisitionerFileOf(r ProjectRequisitioner, conn func(ident.ID) (Connection, bool)) RequisitionerFile {
 	name := func(id ident.ID) string {
-		if c, ok := store.GetConnection(id); ok {
+		if c, ok := conn(id); ok {
 			return c.Name
 		}
 		return string(id)
