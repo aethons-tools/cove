@@ -3,7 +3,9 @@ package jam
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +127,20 @@ func TestObserveSessions(t *testing.T) {
 	if tot.Turns != 2 || tot.Episodes != 2 || tot.ToolCalls != 1 || tot.Errors != 1 || tot.InputTokens != 10 || tot.OutputTokens != 20 || tot.CostUSD != 0.75 {
 		t.Errorf("totals = %+v", tot)
 	}
+	// The default window holds every event, so the window's totals are the
+	// lifetime's.
+	if s.WindowTotals != tot {
+		t.Errorf("window totals = %+v, want %+v", s.WindowTotals, tot)
+	}
+	// A window from after the old stream: only the newer stream's turn.
+	q := "?since=" + f.t0.Add(30*time.Minute).Format(time.RFC3339)
+	f.get(f.standing, "/squawks/observe/sessions"+q, &out)
+	if len(out.Sessions) != 1 || out.Sessions[0].Totals != tot {
+		t.Fatalf("since %s = %+v", q, out.Sessions)
+	}
+	if w := out.Sessions[0].WindowTotals; w != (ObservedTotals{Turns: 1, Episodes: 1, Errors: 1, CostUSD: 0.25}) {
+		t.Errorf("window totals since %s = %+v", q, w)
+	}
 
 	// An ended session is still listed, not live.
 	gone := f.ticket
@@ -138,7 +154,7 @@ func TestObserveSessions(t *testing.T) {
 	}
 
 	// The window: a session whose streams lie outside it isn't listed.
-	q := "?since=" + f.t0.Add(-48*time.Hour).Format(time.RFC3339) + "&until=" + f.t0.Add(-47*time.Hour).Format(time.RFC3339)
+	q = "?since=" + f.t0.Add(-48*time.Hour).Format(time.RFC3339) + "&until=" + f.t0.Add(-47*time.Hour).Format(time.RFC3339)
 	f.get(f.standing, "/squawks/observe/sessions"+q, &out)
 	if len(out.Sessions) != 0 {
 		t.Errorf("outside the window = %+v", out.Sessions)
@@ -156,6 +172,41 @@ func TestObserveSessions(t *testing.T) {
 		if code := f.get(f.standing, "/squawks/observe/sessions"+bad, nil); code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", bad, code)
 		}
+	}
+}
+
+// A resumed claude session spans the window's start: the window counts each
+// of its turns once, at its own growth.
+func TestObserveSessionsWindowAcrossResume(t *testing.T) {
+	f := newObsFixture(t)
+	const resumedOld, resumedNew = "33333333333333333333333333333333", "44444444444444444444444444444444"
+	add := func(stream string, seq uint64, at time.Duration, cost string) {
+		t.Helper()
+		raw := `{"type":"result","session_id":"cs","total_cost_usd":` + cost + `}`
+		ev := sessionevents.Event{ActorID: f.ticket.ActorID, StreamID: stream, Seq: seq, Kind: sessionevents.KindEvent, Turn: 1,
+			ObservedAt: f.t0.Add(at), ReceivedAt: f.t0.Add(at), Raw: []byte(raw), Index: sessionevents.DeriveIndex([]byte(raw))}
+		if err := f.events.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(resumedOld, 1, 90*time.Minute, "1.0")
+	add(resumedOld, 2, 91*time.Minute, "1.75")
+	add(resumedNew, 1, 101*time.Minute, "2.0")
+	add(resumedNew, 2, 102*time.Minute, "2.5")
+	var out observedSessions
+	q := "?since=" + f.t0.Add(91*time.Minute).Format(time.RFC3339)
+	if code := f.get(f.standing, "/squawks/observe/sessions"+q, &out); code != http.StatusOK || len(out.Sessions) != 1 {
+		t.Fatalf("sessions%s = %d %+v", q, code, out.Sessions)
+	}
+	s := out.Sessions[0]
+	// 0.75 + 0.25 + 0.5: the window's first turn costs only its growth from
+	// the result before it.
+	if w := s.WindowTotals; w.Turns != 3 || w.Episodes != 2 || w.CostUSD < 1.5-1e-9 || w.CostUSD > 1.5+1e-9 {
+		t.Errorf("window totals = %+v, want 3 turns, 2 episodes, $1.5", w)
+	}
+	// 0.5 + 0.25 from the fixture, and 2.5 from the resumed session.
+	if tot := s.Totals; tot.Turns != 6 || tot.CostUSD < 3.25-1e-9 || tot.CostUSD > 3.25+1e-9 {
+		t.Errorf("lifetime totals = %+v, want 6 turns, $3.25", tot)
 	}
 }
 
@@ -232,6 +283,67 @@ func TestObserveEvents(t *testing.T) {
 	}
 	if code := f.get(f.standing, "/squawks/observe/sessions/nobody/events", nil); code != http.StatusNotFound {
 		t.Errorf("unknown session = %d, want 404", code)
+	}
+}
+
+// since and until keep the events observed in that range (both ends in),
+// alone, with types, and with after_seq paging to the stream's end; a bad
+// time is 400.
+func TestObserveEventsTimeRange(t *testing.T) {
+	f := newObsFixture(t)
+	base := "/squawks/observe/sessions/" + f.ticket.ActorID + "/events?stream=" + obsStreamOld
+	at := func(d time.Duration) string { return url.QueryEscape(f.t0.Add(d).Format(time.RFC3339)) }
+	seqs := func(q string) ([]uint64, observedEvents) {
+		t.Helper()
+		var out observedEvents
+		if code := f.get(f.standing, base+q, &out); code != http.StatusOK {
+			t.Fatalf("events%s = %d", q, code)
+		}
+		var got []uint64
+		for _, raw := range out.Events {
+			var e struct{ Seq uint64 }
+			_ = json.Unmarshal(raw, &e)
+			got = append(got, e.Seq)
+		}
+		return got, out
+	}
+	// The old stream's events are at t0, t0+1m and t0+2m.
+	for q, want := range map[string][]uint64{
+		"&since=" + at(time.Minute):                                     {2, 3},
+		"&until=" + at(time.Minute):                                     {1, 2},
+		"&since=" + at(time.Minute) + "&until=" + at(time.Minute):       {2},
+		"&since=" + at(30*time.Second) + "&until=" + at(90*time.Second): {2},
+		"&since=" + at(time.Hour):                                       nil,
+		"&since=" + at(0) + "&types=result":                             {3},
+		"&until=" + at(time.Minute) + "&types=result":                   nil,
+	} {
+		if got, out := seqs(q); !slices.Equal(got, want) || out.More || out.NextAfterSeq != 3 {
+			t.Errorf("events%s = %v %+v, want %v", q, got, out, want)
+		}
+	}
+	// after_seq still pages within the range, to the end.
+	var all []uint64
+	for after, n := uint64(0), 0; ; n++ {
+		got, out := seqs("&since=" + at(0) + "&until=" + at(time.Hour) + "&limit=1&after_seq=" + strconv.FormatUint(after, 10))
+		all = append(all, got...)
+		after = out.NextAfterSeq
+		if !out.More {
+			break
+		}
+		if n > 5 {
+			t.Fatal("paging doesn't end")
+		}
+	}
+	if !slices.Equal(all, []uint64{1, 2, 3}) {
+		t.Errorf("paged = %v", all)
+	}
+	if got, _ := seqs("&since=" + at(time.Minute) + "&after_seq=2"); !slices.Equal(got, []uint64{3}) {
+		t.Errorf("since with after_seq = %v", got)
+	}
+	for _, q := range []string{"&since=yesterday", "&until=2026-11-30", "&since=" + at(time.Minute) + "&until=" + at(0)} {
+		if code := f.get(f.standing, base+q, nil); code != http.StatusBadRequest {
+			t.Errorf("events%s = %d, want 400", q, code)
+		}
 	}
 }
 

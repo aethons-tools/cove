@@ -46,6 +46,8 @@ type observeEventsIn struct {
 	Session  string   `json:"session" jsonschema:"the session's id, from observe_sessions"`
 	Stream   string   `json:"stream,omitempty" jsonschema:"the stream, from observe_streams; default the newest"`
 	AfterSeq uint64   `json:"after_seq,omitempty" jsonschema:"page after this event number (a page's next_after_seq)"`
+	Since    string   `json:"since,omitempty" jsonschema:"optional RFC 3339 time: only events observed at or after it"`
+	Until    string   `json:"until,omitempty" jsonschema:"optional RFC 3339 time: only events observed at or before it"`
 	Limit    int      `json:"limit,omitempty" jsonschema:"max events (default 500, at most 2000)"`
 	Types    []string `json:"types,omitempty" jsonschema:"only events of these types (the event's type field, e.g. result, assistant)"`
 	Slim     bool     `json:"slim,omitempty" jsonschema:"leave out each event's raw line, and give each result a turn object: its own cost and its tokens"`
@@ -93,7 +95,7 @@ func setIf(q url.Values, k, v string) {
 func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_sessions",
-		Description: "Your role observes sessions (read-only). List every session active in a window (default: the last 24 hours), most recently active first: id, label, kind, project, role, unit, owner, raised_at, first_at, last_at, live, and lifetime totals (turns, episodes, tool calls, errors, tokens, cost).",
+		Description: "Your role observes sessions (read-only). List every session active in a window (default: the last 24 hours), most recently active first: id, label, kind, project, role, unit, owner, raised_at, first_at, last_at, live, lifetime totals (turns, episodes, tool calls, errors, tokens, cost), and window_totals, the same over the window alone.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in observeSessionsIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -138,7 +140,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_events",
-		Description: "Read one stream's captured events (default: the newest stream), paged by after_seq (pass the answer's next_after_seq while more is true); limit defaults to 500, at most 2000. types filters by the event's type, e.g. [result] for the turn results first, then fetch the full events of the turns you want. slim leaves out each event's raw line and gives each result a turn object: cost_usd (the turn's own cost, not claude's running total) and its input, output, cache-read and cache-creation (5m, 1h) tokens.",
+		Description: "Read one stream's captured events (default: the newest stream), paged by after_seq (pass the answer's next_after_seq while more is true); limit defaults to 500, at most 2000. types filters by the event's type, e.g. [result] for the turn results first, then fetch the full events of the turns you want. since and until (RFC 3339) keep only the events observed in that range, so you can start at a time instead of guessing an event number; they combine with after_seq, which still pages. A filtered page reads at most 20000 events, so it can come back short with more set: keep paging. slim leaves out each event's raw line and gives each result a turn object: cost_usd (the turn's own cost, not claude's running total) and its input, output, cache-read and cache-creation (5m, 1h) tokens.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in observeEventsIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -152,6 +154,8 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if in.AfterSeq != 0 {
 			q.Set("after_seq", strconv.FormatUint(in.AfterSeq, 10))
 		}
+		setIf(q, "since", in.Since)
+		setIf(q, "until", in.Until)
 		if in.Limit != 0 {
 			q.Set("limit", strconv.Itoa(in.Limit))
 		}
