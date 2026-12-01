@@ -787,6 +787,66 @@ func TestTurnEndCompactWithoutResumeStillWakes(t *testing.T) {
 	}
 }
 
+// COV-441: review-bot's last events on 2026-11-18, replayed in an open
+// episode: a compaction (pressed, or asked for with turn_end) during which a
+// message arrives; that message's turn, delivered at the compaction's end,
+// ends with turn_end next: compact; the second compaction ends. The session
+// reports waiting, and a new message and a due alarm each wake it.
+func TestTurnEndCompactAfterCoalescedWakeStillWakes(t *testing.T) {
+	for _, pressed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "pressed", false: "turn_end"}[pressed], func(t *testing.T) {
+			h := &recordHandle{}
+			io := &fakeTurnIO{pages: [][]InboxEntry{{entry("m1", "a")}, {entry("m2", "b")}, {entry("m3", "c")}, {}}}
+			sock := shortSock(t)
+			w, _, p := openRun(t, h, time.Hour, func(c *Config) { c.TurnIO, c.AgentSocket = io, sock; structuredContext(t, c) })
+			turnEndCompact := func() {
+				t.Helper()
+				p.emit(lnInit)
+				if err := DialAgentSocket(sock).SetTurnEnd(context.Background(), Directives{Next: "compact", NoReply: true}); err != nil {
+					t.Fatal(err)
+				}
+				p.emit(resultLine("a note"))
+				if got := p.in.next(t); got != "/compact" {
+					t.Fatalf("after the turn = %q, want /compact", got)
+				}
+			}
+			if pressed {
+				compact(w, "Jam (compact-due)", "keep")
+				if got := p.in.next(t); !strings.HasPrefix(got, "/compact") {
+					t.Fatalf("delivered %q, want /compact", got)
+				}
+			} else {
+				squawk(w)
+				if got := p.in.next(t); !strings.Contains(got, "id m1") {
+					t.Fatalf("wake prompt = %q", got)
+				}
+				turnEndCompact()
+			}
+			squawk(w) // coalesced into the compaction
+			time.Sleep(10 * time.Millisecond)
+			p.emit(lnInit, resultLine(""))
+			if got := p.in.next(t); !strings.Contains(got, "New messages") {
+				t.Fatalf("after the compaction = %q, want the message's wake", got)
+			}
+			turnEndCompact()
+			waits := h.count(studioagent.Waiting)
+			p.emit(lnInit, resultLine(""))
+			if !eventually(func() bool { return h.count(studioagent.Waiting) == waits+1 }) {
+				t.Fatalf("no waiting after the second compaction: %v", h.got)
+			}
+			squawk(w)
+			if got := p.in.next(t); !strings.Contains(got, "New messages") {
+				t.Fatalf("message wake = %q", got)
+			}
+			p.emit(lnInit, resultLine(""))
+			w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "alarm", Alarm: "reviews"}}})
+			if got := p.in.next(t); !strings.Contains(got, `Alarm "reviews" fired`) {
+				t.Fatalf("alarm wake = %q", got)
+			}
+		})
+	}
+}
+
 // COV-441: a compaction in a live episode whose turn never ends (claude never
 // answers the /compact) is stopped after compactTimeout, as a maintenance
 // episode's is: the session waits, and the message that arrived meanwhile
