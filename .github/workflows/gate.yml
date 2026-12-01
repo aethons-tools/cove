@@ -3,7 +3,8 @@ name: gate
 # The merge gate for main and release: every PR must pass this before it can be
 # merged, and the post-merge commit on either branch is verified too. Branch protection (configured
 # in repo settings, not here) is what makes it blocking; this workflow only
-# reports.
+# reports. It also runs on the merge queue's branches (gh-readonly-queue/main/...),
+# where the queue waits for `gate`; no step reads pull-request-only context.
 #
 # Scope: the hermetic checks only — `go test ./...` and scripts/lint.sh. The
 # real-ssh integration suite is deliberately out (it is tracked separately).
@@ -13,9 +14,10 @@ on:
     branches: [main, release]
   push:
     branches: [main, release]
+  merge_group:
 
-# Supersede in-flight runs for the same PR, but never skip a commit on main or release:
-# each one must be verified on its own.
+# Supersede in-flight runs for the same PR, but never skip a commit on main or release
+# or a merge-queue run (its ref is unique per queue branch): each one must be verified on its own.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
