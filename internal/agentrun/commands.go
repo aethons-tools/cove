@@ -125,9 +125,10 @@ func (b *cmdBox) repost() {
 	}
 }
 
-// compactTimeout bounds a maintenance episode (a Compact pressed with no live
-// episode): past it the process is stopped and Run goes back to waiting. A var
-// so tests can shrink it.
+// compactTimeout bounds a compaction: a maintenance episode (a Compact pressed
+// with no live episode), or a /compact written into a live episode. Past it
+// the process is stopped and Run goes back to waiting. A var so tests can
+// shrink it.
 var compactTimeout = 10 * time.Minute
 
 // compactReq is a taken Compact: who pressed it (or agentBy), the

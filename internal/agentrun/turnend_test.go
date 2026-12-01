@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -682,6 +683,150 @@ func TestTurnEndCompactWithoutResumeWaits(t *testing.T) {
 	p.emit(lnInit, resultLine("Compacted."))
 	p.in.waitClosed(t)
 	p.exit <- nil
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// COV-441: a standing session that compacted with turn_end (no resume) and
+// waits is still woken: a new message starts a turn showing it, and so does a
+// due alarm after a second compaction. Closed: the episode ends at the
+// compaction's end (no idle timeout); open: it stays open until the deadline,
+// and each wake is written into it.
+func TestTurnEndCompactWithoutResumeStillWakes(t *testing.T) {
+	for _, open := range []bool{false, true} {
+		t.Run(map[bool]string{false: "closed", true: "open"}[open], func(t *testing.T) {
+			s := newStreamSpawner()
+			io := &fakeTurnIO{pages: [][]InboxEntry{{entry("m1", "hello")}, {entry("m2", "review #768")}, {}}}
+			sock := shortSock(t)
+			w := streamWL(t, t.TempDir(), s, func(c *Config) { c.TurnIO, c.AgentSocket = io, sock; structuredContext(t, c) })
+			if open {
+				pushTimeout(w, time.Hour)
+			}
+			h := &recordHandle{}
+			done := runAsyncEpisodes(w, h, 3)
+			p := s.next(t)
+			p.in.next(t)
+			p.emit(lnInit)
+			// compactThenWait waits for the session's turn to start and end, then
+			// compacts: the compaction reports neither Running nor Waiting.
+			compactThenWait := func(p *streamProc, waits int) *streamProc {
+				t.Helper()
+				p.emit(lnInit)
+				if err := DialAgentSocket(sock).SetTurnEnd(context.Background(), Directives{Next: "compact", NoReply: true}); err != nil {
+					t.Fatal(err)
+				}
+				p.emit(resultLine(""))
+				if got := p.in.next(t); got != "/compact" {
+					t.Fatalf("after the turn = %q, want /compact", got)
+				}
+				p.emit(lnInit, resultLine("Compacted."))
+				if open {
+					p.in.staysOpen(t, 20*time.Millisecond)
+				} else {
+					p.in.waitClosed(t)
+					p.exit <- nil
+				}
+				if !eventually(func() bool { return h.count(studioagent.Waiting) == waits }) {
+					t.Fatalf("waiting reported %d times, want %d", h.count(studioagent.Waiting), waits)
+				}
+				if open {
+					return p
+				}
+				return nil
+			}
+			// nextPrompt is the prompt a wake delivers: into the open episode,
+			// or as the first message of the next one (--continue).
+			nextPrompt := func(p *streamProc) (*streamProc, string) {
+				t.Helper()
+				if p == nil {
+					p = s.next(t)
+					if !slices.Contains(p.args, "--continue") {
+						t.Fatalf("woken episode not continued: %v", p.args)
+					}
+				}
+				return p, p.in.next(t)
+			}
+
+			// The turn after the raise, woken by m1, compacts.
+			w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "squawk"}}})
+			time.Sleep(10 * time.Millisecond)
+			p.emit(resultLine(""))
+			if got := p.in.next(t); !strings.Contains(got, "id m1") {
+				t.Fatalf("wake prompt = %q", got)
+			}
+			p = compactThenWait(p, 1)
+
+			// A new message wakes it.
+			w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "squawk"}}})
+			p, got := nextPrompt(p)
+			if !strings.Contains(got, "id m2") || !strings.Contains(got, "review #768") {
+				t.Fatalf("message wake prompt = %q", got)
+			}
+			p = compactThenWait(p, 2)
+
+			// A due alarm wakes it.
+			w.Control(studioagent.Control{Kind: studioagent.Wake, Reasons: []studioagent.WakeReason{{Kind: "alarm", Alarm: "reviews", Note: "check the queue"}}})
+			p, got = nextPrompt(p)
+			if !strings.Contains(got, `Alarm "reviews" fired`) {
+				t.Fatalf("alarm wake prompt = %q", got)
+			}
+			p.emit(lnInit, resultLine(""))
+			if !open {
+				p.in.waitClosed(t)
+				p.exit <- nil
+			}
+			if !eventually(func() bool { return h.count(studioagent.Waiting) == 3 }) {
+				t.Fatalf("waiting reported %d times after the alarm's turn, want 3", h.count(studioagent.Waiting))
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			wantCalls(t, io.callList(), "Inbox", "Commit m1", "Inbox", "Commit m2", "Inbox")
+		})
+	}
+}
+
+// COV-441: a compaction in a live episode whose turn never ends (claude never
+// answers the /compact) is stopped after compactTimeout, as a maintenance
+// episode's is: the session waits, and the message that arrived meanwhile
+// wakes it in the next episode. Unbounded, the session stayed Running with
+// every wake coalesced into a turn that never ended.
+func TestTurnEndCompactThatNeverEndsIsStopped(t *testing.T) {
+	old := compactTimeout
+	compactTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { compactTimeout = old })
+	s := newStreamSpawner()
+	io := &fakeTurnIO{pages: [][]InboxEntry{{entry("m1", "hello")}, {entry("m2", "review #768")}, {}}}
+	sock := shortSock(t)
+	w := streamWL(t, t.TempDir(), s, func(c *Config) { c.TurnIO, c.AgentSocket = io, sock; structuredContext(t, c) })
+	pushTimeout(w, time.Hour) // the episode would stay open
+	h := &recordHandle{}
+	done := runAsyncEpisodes(w, h, 2)
+	p := s.next(t)
+	p.in.next(t)
+	p.emit(lnInit)
+	squawk(w)
+	time.Sleep(10 * time.Millisecond)
+	p.emit(resultLine(""))
+	if got := p.in.next(t); !strings.Contains(got, "id m1") {
+		t.Fatalf("wake prompt = %q", got)
+	}
+	p.emit(lnInit)
+	if err := DialAgentSocket(sock).SetTurnEnd(context.Background(), Directives{Next: "compact", NoReply: true}); err != nil {
+		t.Fatal(err)
+	}
+	p.emit(resultLine(""))
+	if got := p.in.next(t); got != "/compact" {
+		t.Fatalf("after the turn = %q, want /compact", got)
+	}
+	squawk(w) // m2 arrives while the compaction hangs
+	p.in.waitClosed(t)
+	p = s.next(t) // the hung process was stopped; the wake starts the next episode
+	if got := p.in.next(t); !strings.Contains(got, "id m2") {
+		t.Fatalf("message wake prompt = %q", got)
+	}
+	p.emit(lnInit, resultLine("")) // Waiting again: Run returns
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
