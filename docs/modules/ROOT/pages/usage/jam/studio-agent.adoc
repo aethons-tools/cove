@@ -120,7 +120,7 @@ report; wakes stay buffered; bounded by a 10m timeout), or in the open episode w
 It always runs before a pending wake's turn. A compaction written into a live episode is bounded
 by the same 10m timeout: past it the agent process is stopped, the session waits, and a wake that
 arrived meanwhile starts the next episode (``+--continue+``). Until the turn of a compaction ends,
-every wake is coalesced into it, so a compaction that never ended left the session running and
+every wake is coalesced into it, so a compaction that never ended would leave the session running and
 never woken again (COV-441). The agent can ask for one too, with `+turn_end+`
 (`next: compact`); with a `resume` note, the session is woken once it's compacted
 (xref:usage/jam/structured-turn-end.adoc#turn_end[structured-turn-end.adoc]).
