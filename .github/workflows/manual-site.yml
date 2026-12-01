@@ -94,7 +94,9 @@ jobs:
           ../scripts/npm-ci.sh
           JAM_BROWSER="$(../scripts/manual-browser.sh)"
           export JAM_BROWSER
-          npx antora antora-playbook.yml
+          # --url makes Antora write 404.html; without it Pages serves the root
+          # start-page redirect for a missing path, which loops (COV-449).
+          npx antora --url https://aethons-tools-jam.pages.dev antora-playbook.yml
 
       - name: Deploy to Cloudflare Pages
         working-directory: manual
