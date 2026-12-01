@@ -117,7 +117,10 @@ for a turn that had just finished (benign).
 holding, and, when waiting, in a *maintenance episode* (``+--continue+``; no `running`/`waiting`
 report; wakes stay buffered; bounded by a 10m timeout), or in the open episode when one is open
 (xref:usage/jam/open-episode.adoc#controls[open-episode]). Skipped when a clear is pending.
-It always runs before a pending wake's turn. The agent can ask for one too, with `+turn_end+`
+It always runs before a pending wake's turn. A compaction written into a live episode is bounded
+by the same 10m timeout: past it the agent process is stopped, the session waits, and a wake that
+arrived meanwhile starts the next episode (``+--continue+``). The bound exists because every
+wake is coalesced into a compaction until its turn ends. The agent can ask for one too, with `+turn_end+`
 (`next: compact`); with a `resume` note, the session is woken once it's compacted
 (xref:usage/jam/structured-turn-end.adoc#turn_end[structured-turn-end.adoc]).
 * *Clear.* Applies only while waiting: dropped during a running or holding episode (an open episode is closed first, xref:usage/jam/open-episode.adoc#controls[open-episode]); one pressed during an idle compaction applies once it finishes.
