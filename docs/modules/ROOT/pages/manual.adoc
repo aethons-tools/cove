@@ -163,6 +163,9 @@ variable `+CLOUDFLARE_ACCOUNT_ID+`, and `+JAM_CONFIG_DEPLOY_KEY+` for the proces
 workflow (not in `manual/package.json`, so manual builds never install it).
 The build always uses ``main``'s playbook, UI and extensions, whichever branch
 pushed. A branch that does not exist yet is skipped.
+It builds with `+--url https://aethons-tools-jam.pages.dev+`, so Antora writes
+`404.html`: without it, Pages answers a missing path with the root start-page
+redirect, which is relative, so the redirect loops.
 *The deployed site includes internal content and is safe only because
 Cloudflare Access gates it.* Never remove the Access policy (it must cover
 the production host `aethons-tools-jam.pages.dev`, not just preview
