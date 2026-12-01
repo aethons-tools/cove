@@ -229,6 +229,30 @@ func TestKeepWarm_AnsweredCompactDueEnds(t *testing.T) {
 	}
 }
 
+// COV-441: a standing session waiting after it compacted (turn_end next:
+// compact at its compact-due turn) is still woken by a new message and by a
+// due alarm, both while Jam checks the compaction and after.
+func TestKeepWarm_CompactedSessionStillWakes(t *testing.T) {
+	for _, check := range []time.Time{warmNow.Add(-5 * time.Second), warmNow.Add(-time.Minute)} {
+		k := jam.KeepWarm{Until: warmNow.Add(30 * time.Second), Next: warmNow.Add(time.Hour), Resets: 2, CompactCheck: check}
+		sizes := fakeSizes{"a1": {Tokens: 3000, Resets: 3}}
+
+		inbox := &fakeInbox{byActor: map[string][]intercom.Squawk{"a1": {extInbound("a1", 6, "id-6")}}}
+		e, wake, _, _, comp := warmEngine(waitingWarm(k), inbox, sizes)
+		e.tick(context.Background())
+		wantWake(t, wake, jam.WakeSquawk)
+
+		inst := waitingWarm(k)
+		inst.Alarms = []jam.Alarm{{Name: "reviews", Schedule: dueAt, NextAt: due}}
+		e, wake, _, _, comp2 := warmEngine(inst, nil, sizes)
+		e.tick(context.Background())
+		wantWake(t, wake, jam.WakeAlarm)
+		if len(comp.compacted)+len(comp2.compacted) != 0 {
+			t.Fatalf("compacted again: %v %v", comp.compacted, comp2.compacted)
+		}
+	}
+}
+
 // Without a schedule (a role without cache.keep-warm) nothing changes.
 func TestKeepWarm_NoScheduleNoWake(t *testing.T) {
 	e, wake, _, warm, comp := warmEngine(waitingWarm(jam.KeepWarm{}), nil, fakeSizes{"a1": {Tokens: 40000}})

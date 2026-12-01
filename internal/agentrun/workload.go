@@ -391,8 +391,12 @@ func (w *Workload) Run(ctx context.Context, h studioagent.Handle) error {
 		if turn == 1 {
 			first += keptNotice
 		}
-		proc, tr, split, err := w.spawn(ctx, h, t, continued)
+		// ectx is the process's: cancelled, it stops this episode's agent
+		// alone (a compaction that never ends, see episode).
+		ectx, stop := context.WithCancel(ctx)
+		proc, tr, split, err := w.spawn(ectx, h, t, continued)
 		if err != nil {
+			stop()
 			return err
 		}
 		w.recordTurn = func(outcome string) { emitTurn(h, t, outcome) }
@@ -401,7 +405,8 @@ func (w *Workload) Run(ctx context.Context, h studioagent.Handle) error {
 		w.log.Info("agentrun: agent started", "workdir", w.cfg.WorkDir, "continued", continued)
 		started := time.Now()
 
-		waitErr := w.episode(ctx, h, t, proc, tr, first, false)
+		waitErr := w.episode(ctx, h, t, proc, tr, first, false, stop)
+		stop()
 		split.Flush()
 		for _, r := range tr.TakeTurnEnds() {
 			if w.interrupted {
@@ -502,7 +507,7 @@ func (w *Workload) compactIdle(ctx context.Context, h studioagent.Handle, turn u
 	w.emitCommand(h, turn, "compact", c.by, "")
 	w.dropStaleInterrupt(h, turn)
 	w.newTurn(turnMeta{quiet: true})
-	waitErr := w.episode(mctx, h, turn, proc, tr, compactText(c.instructions), true)
+	waitErr := w.episode(mctx, h, turn, proc, tr, compactText(c.instructions), true, cancel)
 	split.Flush()
 	// The episode consumed any command signal without taking a Clear (or a
 	// newer Compact restored on exit): hand them on to the wait.
@@ -734,7 +739,13 @@ func (w *Workload) overlayEnv(env []string, extra map[string]string) []string {
 //
 // A maintenance episode's prompt is a /compact: it reads no Wakes (they stay
 // buffered), takes no Clear, and closes stdin once the compaction's turn ends.
-func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint32, proc Process, tr *idleTracker, prompt string, maintenance bool) error {
+//
+// stop stops the process. A compaction written into a live episode whose turn
+// hasn't ended after compactTimeout is stopped with it, as compactIdle's
+// timeout stops a maintenance episode: until its turn ends every Wake is
+// coalesced, so a compaction that never ends would leave the session running
+// and never woken again (COV-441).
+func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint32, proc Process, tr *idleTracker, prompt string, maintenance bool, stop func()) error {
 	exited := make(chan error, 1)
 	go func() { exited <- proc.Wait() }()
 	in := proc.Input()
@@ -779,6 +790,16 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 		}
 	}
 	defer stopIdle()
+	// compactC fires when a live compaction has run for compactTimeout.
+	var compactT *time.Timer
+	var compactC <-chan time.Time
+	stopCompactT := func() {
+		if compactT != nil {
+			compactT.Stop()
+			compactT, compactC = nil, nil
+		}
+	}
+	defer stopCompactT()
 	if !maintenance {
 		w.idle.arm(time.Time{}) // the prompt starts a turn
 	}
@@ -936,6 +957,12 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 		case <-pushed: // Jam replaced the deadline: checked below
 		case <-idleC: // the deadline passed: checked below
 			idleT, idleC = nil, nil
+		case <-compactC:
+			compactT, compactC = nil, nil
+			w.log.Warn("agentrun: compact timed out; stopping the agent (a pending wake starts the next episode)",
+				"by", running.by, "timeout", compactTimeout.String())
+			closeInput("compact timed out")
+			stop()
 		case <-holdC:
 			_, tasks := tr.Next()
 			w.log.Warn("agentrun: background-wait elapsed with tasks outstanding; closing stdin (the agent stops them)",
@@ -976,6 +1003,7 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 				continue
 			}
 			compacting = false
+			stopCompactT()
 			if maintenance {
 				closeInput("compacted")
 				continue
@@ -1000,6 +1028,8 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 			tr.NoteWrite(w.inflight.gen)
 			write(compactText(compact.instructions))
 			compacting, running = true, *compact
+			compactT = time.NewTimer(compactTimeout)
+			compactC = compactT.C
 			w.emitCommand(h, turn, "compact", compact.by, "")
 			compact = nil
 			continue
