@@ -131,8 +131,13 @@ jobs:
       # The VS Code extension (web/vscode): checks, bundle and the .vsix.
       - name: vscode extension
         run: ./scripts/vscode.sh
-      # The user manual's Antora extensions (manual/extensions) and the docs
-      # converter (manual/tools/docs-to-adoc.js) tests.
+      # standards/ is an exact copy from aethons-tools/jam-config (the books'
+      # shared Vale style, UI layer and Antora extensions): a hand edit fails.
+      - name: standards copy
+        run: standards/scripts/check.sh
+      # The books' own Antora extension (manual/extensions/books.js), the docs
+      # converter (manual/tools/docs-to-adoc.js) and, on the shared
+      # standards/extensions/, the customer fixture's leak tests.
       - name: manual extension tests
         run: cd manual && ../scripts/npm-ci.sh && npm test
       # The customer manual jam embeds: a leak of internal content, or any
@@ -145,8 +150,8 @@ jobs:
           cd manual && npx antora antora-playbook.jam.yml --to-dir "$RUNNER_TEMP/manual"
       # Mirrors `just vale`, on every page under manual/ and docs/: Vale with
       # the Google and Jam styles (.vale.ini), pinned and sha256-verified by
-      # scripts/vale.sh. Errors and warnings fail it; suggestions are
-      # reported. Then the Jam style's own test.
+      # standards/scripts/vale.sh. Errors and warnings fail it; suggestions are
+      # reported. Then the test of which pages it lints and what fails it.
       # The pinned Asciidoctor.js CLI Vale reads AsciiDoc through doesn't run
       # on Node 26 (its yargs loads as an ES module), so this step, the leg's
       # last, runs on Node 22, as the studio kit does.
@@ -156,7 +161,7 @@ jobs:
       - name: books prose (Vale)
         run: ./scripts/vale.sh
       # It installs the pinned Vale and asciidoctor itself.
-      - name: Jam Vale style test
+      - name: Vale wiring test
         run: bash scripts/vale.test.sh
       - uses: actions/upload-artifact@v7
         with:

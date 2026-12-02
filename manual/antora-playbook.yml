@@ -8,6 +8,11 @@
 site:
   title: Jam books
   start_page: released@jam:ROOT:index.adoc
+  # The brand in the header is the title; the accent of the shared UI layer
+  # (standards/README.md, "The UI"): Jam's, in light and dark.
+  keys:
+    book_accent: '#a8285a'
+    book_accent_dark: '#e07aa5'
 content:
   sources:
   - url: ..
@@ -51,29 +56,31 @@ antora:
   # Drops internal pages, modules, phrases and their files when `internal` is
   # unset; badges internal pages in the nav when it is set. Whole internal
   # modules are listed in antora.yml. See docs/modules/ROOT/pages/manual.adoc ("Marking content internal").
-  - require: ./extensions/internal.js
+  - require: ../standards/extensions/internal.js
   # Full-text search (team builds only: the customer build is embedded in Jam,
   # whose CSP allows no scripts). Index includes internal content, like the site.
   - require: '@antora/lunr-extension'
   # Mermaid diagrams (`[mermaid,alt="…"]` blocks) as SVG image files, rendered
-  # by mmdc with headless Chrome and cached in build/diagrams/. See
+  # by mmdc with headless Chrome and cached in build/diagrams/. The three
+  # extensions are the shared ones in standards/extensions/. See
   # docs/modules/ROOT/pages/manual-diagrams.adoc.
-  - require: ./extensions/diagrams.js
+  - require: ../standards/extensions/diagrams.js
 asciidoc:
   attributes:
     # The team manual: keep (and mark) internal content. The customer build omits it.
     internal: ''
   extensions:
   # Drops `[.internal]` blocks and sections when `internal` is unset.
-  - ./extensions/internal-blocks.js
+  - ../standards/extensions/internal-blocks.js
 # spring-io/antora-ui-spring (MPL-2.0), fetched and sha256-verified by
-# scripts/manual-ui.sh (Antora can't verify a bundle it fetches), plus our
-# supplemental files. The customer manual keeps ./ui. See
+# scripts/manual-ui.sh (Antora can't verify a bundle it fetches), plus the
+# shared supplemental files (standards/ui/supplemental). The customer manual
+# keeps ./ui. See
 # docs/modules/ROOT/pages/manual-books.adoc ("The team site's UI").
 ui:
   bundle:
     url: ./build/ui-spring.zip
-  supplemental_files: ./ui-spring
+  supplemental_files: ../standards/ui/supplemental
 output:
   dir: ./build/site
 runtime:

@@ -11,5 +11,5 @@ nav:
 ext:
   internal:
     # Whole modules that are internal: the customer build drops them, the team
-    # build badges them (manual/extensions/internal.js). See docs/modules/ROOT/pages/manual.adoc.
+    # build badges them (standards/extensions/internal.js). See docs/modules/ROOT/pages/manual.adoc.
     modules: []
