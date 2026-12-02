@@ -293,11 +293,6 @@ type Supervisor struct {
 	// (RaiseManual's reserveLabel).
 	labelsMu      sync.Mutex
 	pendingLabels map[string]bool
-	// recordsMu guards keptRecords: the session records of torn-down
-	// standing sessions, by actor id, which the next raise of that id
-	// restores (see keepRecord). In memory only: a Jam restart drops them.
-	recordsMu   sync.Mutex
-	keptRecords map[string]sessionRecord
 }
 
 func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile time.Duration, now func() time.Time, log *slog.Logger) *Supervisor {
@@ -1827,7 +1822,9 @@ func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 	if err := s.revokeActor(actorID); err != nil {
 		return fmt.Errorf("teardown revoke identity: %w", err)
 	}
-	s.keepRecord(actorID)
+	if err := s.keepRecord(actorID); err != nil && s.log != nil {
+		s.log.Warn("teardown: the session's next raise starts with an empty record", "id", actorID, "err", err.Error())
+	}
 	if err := s.store.RemoveInstance(actorID); err != nil {
 		return err
 	}

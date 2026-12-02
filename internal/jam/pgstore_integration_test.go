@@ -1028,3 +1028,44 @@ func TestPostgresWorkUnitsReload(t *testing.T) {
 		t.Fatalf("reload: WorkUnit = %+v, %v\nwant %+v", got, ok, want)
 	}
 }
+
+// TestPostgresSessionRecordReload proves a kept session record survives a
+// reload, and that its removal does too.
+func TestPostgresSessionRecordReload(t *testing.T) {
+	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set JAM_TEST_POSTGRES_DSN to run the Postgres store integration tests")
+	}
+	ctx := context.Background()
+	open := func() *jam.PostgresStore {
+		t.Helper()
+		s, err := jam.NewPostgresStore(ctx, dsn, nil)
+		if err != nil {
+			t.Fatalf("NewPostgresStore: %v", err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := open()
+	if err := s.TruncateAllForTest(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rec := jam.SessionRecord{
+		CommitSeq: 42, CommitCursor: "m42", Focus: "fixing tests", EscalationCategory: "infra",
+		Report: &jam.TicketReport{State: jam.ReportInReview, PR: "https://x/pr/1"},
+		Alarms: []jam.Alarm{{Name: "check", Schedule: "*/5 * * * *", NextAt: time.Unix(2000, 0).UTC()}},
+	}
+	if err := s.PutSessionRecord("ses_x", rec); err != nil {
+		t.Fatal(err)
+	}
+	again := open()
+	if got, ok := again.SessionRecord("ses_x"); !ok || !reflect.DeepEqual(got, rec) {
+		t.Fatalf("reload: record = %+v, %v; want %+v", got, ok, rec)
+	}
+	if err := again.RemoveSessionRecord("ses_x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := open().SessionRecord("ses_x"); ok {
+		t.Fatal("reload after remove: record still kept")
+	}
+}
