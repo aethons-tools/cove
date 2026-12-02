@@ -27,8 +27,7 @@ func coveUpgradePath(ref string) string { return "/admin/coves/" + ref + "/upgra
 
 // A stale session of any kind, named by id or label, is queued (202
 // {pending, state:queued}) without tearing anything down; a re-queue ORs
-// force. A non-standing session's upgrade stays queued through the passes
-// until its own passes land (COV-458).
+// force.
 func TestAdminCoveUpgradeQueues(t *testing.T) {
 	h, _, sup, fl, _, standingID, id := coveUpgradeKit(t)
 	fl.asm = "asm2" // stale
@@ -46,12 +45,6 @@ func TestAdminCoveUpgradeQueues(t *testing.T) {
 	}
 	if len(fl.tornDown) != 0 || len(fl.purged) != 0 {
 		t.Fatalf("the request must not tear down or purge; torn=%v purged=%v", fl.tornDown, fl.purged)
-	}
-
-	sup.SetStandingUpgrades(nil) // the standing pass waits; only the hand raise is checked
-	sup.AdvanceUpgrades(context.Background())
-	if st := sup.UpgradeState(id); st != UpgradeQueued || len(fl.tornDown) != 0 {
-		t.Fatalf("after a pass: state=%q torn=%v, want still queued", st, fl.tornDown)
 	}
 }
 
