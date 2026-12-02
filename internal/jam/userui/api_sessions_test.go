@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -432,5 +433,52 @@ func TestAPIRailRowSessionAndSSH(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"session":"`+personal.ActorID+`","ssh":true`) {
 		t.Errorf("rail JSON lacks session/ssh: %s", rec.Body)
+	}
+}
+
+// Upgrade is an operator's for every kind (standing-upgrade.adoc#requests):
+// highlighted when the session's image is stale, it queues by session id and
+// its pending state shows beside it.
+func TestAPISessionUpgradeEveryKind(t *testing.T) {
+	e, p, personal, standing, ops := sessionEnv(t)
+	ephemeral := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "dev",
+		Phase: jam.PhaseLive, Activity: jam.ActivityWaiting, RaisedAt: time.Now(), ImageTag: "jam-dev:old"}
+	personal.ImageTag = "jam-pair:new"
+	for _, inst := range []jam.Instance{ephemeral, personal} {
+		if err := e.st.PutInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Deps.Images = imagesFunc(func(_, role, _ string) (jam.CurrentImage, error) {
+		tag := map[string]string{"dev": "jam-dev:new", "pair": "jam-pair:new"}[role]
+		return jam.CurrentImage{Kit: jam.KitRef{ID: role, Version: 1}, HasKit: true, Tag: tag}, nil
+	})
+	for _, tc := range []struct {
+		inst  jam.Instance
+		stale bool
+	}{{ephemeral, true}, {personal, false}, {standing, false}} {
+		kind := tc.inst.SessionKind
+		if hd := decodeAs[SessionHead](t, sessAPI(t, e, p, "GET", tc.inst.ActorID, "", true)); !hd.CanUpgrade || hd.ImageStale != tc.stale || hd.UpgradeState != "" {
+			t.Errorf("%q head (operator) = canUpgrade %v, imageStale %v, upgradeState %q; want true, %v, \"\"", kind, hd.CanUpgrade, hd.ImageStale, hd.UpgradeState, tc.stale)
+		}
+		if rec := sessAPI(t, e, p, "POST", tc.inst.ActorID+"/upgrade", "{}", true); rec.Code != http.StatusNoContent {
+			t.Errorf("%q upgrade (operator) = %d %s", kind, rec.Code, rec.Body)
+		}
+		if hd := decodeAs[SessionHead](t, sessAPI(t, e, p, "GET", tc.inst.ActorID, "", true)); hd.UpgradeState != "queued" {
+			t.Errorf("%q upgradeState after the press = %q, want queued", kind, hd.UpgradeState)
+		}
+	}
+	if want := []string{ephemeral.ActorID, personal.ActorID, standing.ActorID}; !slices.Equal(ops.upgraded, want) {
+		t.Errorf("upgraded %v, want %v", ops.upgraded, want)
+	}
+	// Not a non-operator's: its owner sees no Upgrade, and a press is refused.
+	if hd := decodeAs[SessionHead](t, sessAPI(t, e, p, "GET", personal.ActorID, "", false)); hd.CanUpgrade || hd.ImageStale || hd.UpgradeState != "" {
+		t.Errorf("personal head (owner) = canUpgrade %v, imageStale %v, upgradeState %q", hd.CanUpgrade, hd.ImageStale, hd.UpgradeState)
+	}
+	if rec := sessAPI(t, e, p, "POST", personal.ActorID+"/upgrade", "{}", false); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "operators only") {
+		t.Errorf("personal upgrade (owner) = %d %s", rec.Code, rec.Body)
+	}
+	if len(ops.upgraded) != 3 {
+		t.Errorf("a refused press upgraded: %v", ops.upgraded)
 	}
 }

@@ -65,6 +65,10 @@ func TestImageStatusUsesInstanceManager(t *testing.T) {
 		if got := summaryImage(t, store, sup, id); got != want {
 			t.Errorf("%s status = %q, want %q", id, got, want)
 		}
+		inst, _ := store.GetInstance(id)
+		if got := ImageStatus(sup, inst); got != want {
+			t.Errorf("ImageStatus(%s) = %q, want %q", id, got, want)
+		}
 	}
 }
 

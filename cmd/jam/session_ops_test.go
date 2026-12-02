@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -154,3 +156,36 @@ func TestSessionOpsClearResetsMissionAndFocus(t *testing.T) {
 }
 
 var _ sessionCommander = (*fakeCommander)(nil)
+
+// Upgrade queues by session id for an ephemeral and a personal session,
+// unforced, and answers its state; UpgradeState reads it back by id. A
+// session that ended is refused.
+func TestSessionOpsUpgradeBySessionID(t *testing.T) {
+	store := jam.NewMemStore()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, log)
+	o := sessionOps{store: store, sup: sup}
+	for _, kind := range []string{"", jam.SessionKindPersonal} {
+		inst := jam.Instance{ActorID: "ses_" + kind, Project: "p", Role: "dev", SessionKind: kind,
+			Phase: jam.PhaseLive, Recoverable: true, ImageTag: "jam-dev:old"}
+		if err := store.PutInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := o.Upgrade(inst); err != nil || got != jam.UpgradeQueued {
+			t.Fatalf("%q Upgrade = %q, %v; want %q", kind, got, err, jam.UpgradeQueued)
+		}
+		if st := o.UpgradeState(inst); st != jam.UpgradeQueued {
+			t.Errorf("%q UpgradeState = %q, want %q", kind, st, jam.UpgradeQueued)
+		}
+	}
+	gone := jam.Instance{ActorID: "ses_gone", Project: "p", Role: "dev", Phase: jam.PhaseGone}
+	if err := store.PutInstance(gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.Upgrade(gone); err == nil {
+		t.Error("Upgrade of an ended session succeeded")
+	}
+	if st := o.UpgradeState(gone); st != "" {
+		t.Errorf("ended session's UpgradeState = %q, want none", st)
+	}
+}

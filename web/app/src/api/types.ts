@@ -565,7 +565,7 @@ export interface SessionHead {
   canRelease: boolean;
   canRestart: boolean; // restart its studio, keeping the session (operators, every kind)
   canEnd: boolean; // end it for good (operators; a personal session ends by Release)
-  canUpgrade: boolean;
+  canUpgrade: boolean; // upgrade it to the current image (operators, every kind)
   ops: boolean; // the session actions are wired
   /**
    * CanInterrupt, CanCompact, CanClear: shown whenever Ops is set; disabled when false.
@@ -575,6 +575,7 @@ export interface SessionHead {
   canClear: boolean;
   restartLabel: string; // always "Restart" (kept for older clients)
   upgradeState: string;
+  imageStale: boolean; // its image is stale: Upgrade is highlighted (operators)
 }
 /**
  * SessionPane is one tab of a session's pane (GET api/sessions/{id}/pane/{tab}).

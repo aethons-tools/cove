@@ -467,14 +467,15 @@ type SessionHead struct {
 	CanRelease bool        `json:"canRelease"`
 	CanRestart bool        `json:"canRestart"` // restart its studio, keeping the session (operators, every kind)
 	CanEnd     bool        `json:"canEnd"`     // end it for good (operators; a personal session ends by Release)
-	CanUpgrade bool        `json:"canUpgrade"`
-	Ops        bool        `json:"ops"` // the session actions are wired
+	CanUpgrade bool        `json:"canUpgrade"` // upgrade it to the current image (operators, every kind)
+	Ops        bool        `json:"ops"`        // the session actions are wired
 	// CanInterrupt, CanCompact, CanClear: shown whenever Ops is set; disabled when false.
 	CanInterrupt bool   `json:"canInterrupt"`
 	CanCompact   bool   `json:"canCompact"`
 	CanClear     bool   `json:"canClear"`
 	RestartLabel string `json:"restartLabel"` // always "Restart" (kept for older clients)
 	UpgradeState string `json:"upgradeState"`
+	ImageStale   bool   `json:"imageStale"` // its image is stale: Upgrade is highlighted (operators)
 }
 
 // SessionPane is one tab of a session's pane (GET api/sessions/{id}/pane/{tab}).
