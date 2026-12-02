@@ -179,30 +179,6 @@ type StandingResetter interface {
 	ResetStanding(ctx context.Context, project, role, name string) error
 }
 
-// StandingUpgrader is the standing reconciler's upgrade queue (COV-251). The
-// admin API and UI only record intent (QueueUpgrade); each reconciler pass
-// then prepares the current image, waits for the session to be idle (unless
-// forced), tears its cove down keeping its state, and raises it again. Pending
-// upgrades are in memory: a Jam restart drops them.
-type StandingUpgrader interface {
-	// QueueUpgrade records a pending upgrade (a re-queue keeps one, OR-ing
-	// force). Errors wrap ErrStandingNotDeclared or ErrStandingResetPending.
-	QueueUpgrade(project, role, name string, force bool) error
-	// UpgradeState is the name's pending upgrade state — queued, preparing,
-	// waiting-for-idle, teardown-failed or error, with a detail after ": " —
-	// or "" when none is pending.
-	UpgradeState(project, role, name string) string
-}
-
-// Pending-upgrade states (StandingUpgrader.UpgradeState's prefix).
-const (
-	UpgradeQueued         = "queued"
-	UpgradePreparing      = "preparing"
-	UpgradeWaitingIdle    = "waiting-for-idle"
-	UpgradeTeardownFailed = "teardown-failed"
-	UpgradeError          = "error"
-)
-
 // Standing-reconciler refusals, mapped to HTTP statuses by the admin API.
 var (
 	ErrStandingNotDeclared  = errors.New("standing session not declared")
@@ -283,9 +259,22 @@ type Supervisor struct {
 	// resetter is the standing reconciler (SetStandingResetter); nil → a
 	// standing reset is unavailable (503).
 	resetter StandingResetter
-	// upgrader is the standing reconciler (SetStandingUpgrader); nil → a
-	// standing upgrade is unavailable (503).
-	upgrader StandingUpgrader
+	// standingUp is the standing reconciler's part in an upgrade
+	// (SetStandingUpgrades); nil → a standing upgrade is unavailable (503).
+	standingUp StandingUpgrades
+	// upgMu guards upgrades, the pending upgrades by session id (in memory
+	// only: a Jam restart drops them; upgrade.go).
+	upgMu    sync.Mutex
+	upgrades map[string]*pendingUpgrade
+	// upgradeKick asks runUpgrades for a pass now (an upgrade queued, a
+	// prepare finished).
+	upgradeKick chan struct{}
+	// spawn runs an upgrade's prepare off the pass (nil: go f(); tests run it
+	// inline).
+	spawn func(f func())
+	// kits finds a manager's build of a kit, for a preparing upgrade's state
+	// (SetKitActivity; nil: none shown).
+	kits KitActivityFunc
 	// exposureSink hears a session's exposed ports change (SetExposureSink).
 	exposureSink ExposureSink
 	// previews: studio previews are enabled on this Jam (SetPreviewsEnabled).
@@ -315,7 +304,8 @@ func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile
 	if now == nil {
 		now = time.Now
 	}
-	return &Supervisor{store: store, launcher: launcher, holder: holder, ttl: ttl, reconcile: reconcile, now: now, log: log}
+	return &Supervisor{store: store, launcher: launcher, holder: holder, ttl: ttl, reconcile: reconcile, now: now, log: log,
+		upgrades: map[string]*pendingUpgrade{}, upgradeKick: make(chan struct{}, 1)}
 }
 
 // NewHolderID mints a per-process lease-holder id: <hostname>/<pid>/<4 hex>.
@@ -1889,20 +1879,6 @@ func (s *Supervisor) StateOwners(ctx context.Context) ([]string, error) {
 // the admin API and UI (jam.ResetStanding). Call before serving.
 func (s *Supervisor) SetStandingResetter(r StandingResetter) { s.resetter = r }
 
-// SetStandingUpgrader wires the standing reconciler in as the upgrade queue for
-// the admin API and UI (jam.UpgradeStanding). Call before serving.
-func (s *Supervisor) SetStandingUpgrader(u StandingUpgrader) { s.upgrader = u }
-
-// StandingUpgradeState is the declared standing session's pending upgrade
-// state ("" none, or no upgrader wired). Nil-safe: the UI holds a possibly-nil
-// *Supervisor as its ImageResolver.
-func (s *Supervisor) StandingUpgradeState(project, role, name string) string {
-	if s == nil || s.upgrader == nil {
-		return ""
-	}
-	return s.upgrader.UpgradeState(project, role, name)
-}
-
 // PrepareImage makes the image a raise for project/role would run now ready,
 // via the launcher's PrepareKit (idempotent: an image already present returns
 // at once; otherwise it builds, which may take minutes — callers must not hold
@@ -2179,7 +2155,9 @@ func (s *Supervisor) warn(msg string, args ...any) {
 // Run drives the reconciler: one startup pass (restart re-adoption) then a tick
 // every reconcile interval until ctx is cancelled. reconcile MUST be < ttl so a
 // live owner renews before its own lease expires (enforced by serve config).
+// The upgrade passes run beside it (runUpgrades).
 func (s *Supervisor) Run(ctx context.Context) {
+	go s.runUpgrades(ctx)
 	_ = s.Reconcile(ctx)
 	t := time.NewTicker(s.reconcile)
 	defer t.Stop()

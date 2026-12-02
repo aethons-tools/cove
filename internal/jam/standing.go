@@ -31,7 +31,7 @@ type StandingResetResult struct {
 
 // StandingStatus is one declared standing session as the list route reports
 // it: the declaration plus its pending upgrade state ("" none; see
-// StandingUpgrader.UpgradeState).
+// Supervisor.UpgradeState).
 type StandingStatus struct {
 	StandingSession
 	// SessionID is the session the declaration currently is ("" until first
@@ -91,17 +91,6 @@ func ResetStanding(ctx context.Context, store Store, sup *Supervisor, project, r
 	return StandingResetResult{}, nil
 }
 
-// StandingUpgradeResult is the upgrade route's body. Pending: the upgrade is
-// queued with the standing reconciler, State its current pending state (watch
-// it in the standing list). Not pending: the session already runs the current
-// image (Image) and was left alone (Reason "already current").
-type StandingUpgradeResult struct {
-	Pending bool   `json:"pending"`
-	State   string `json:"state,omitempty"`
-	Image   string `json:"image,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-}
-
 // UpgradeBusy names the state that puts inst mid-episode, or "" when it may be
 // restarted: idled (paused), or live and waiting, blocked or done; a
 // terminating or lost cove is going away anyway. holding is busy — its turn
@@ -124,40 +113,41 @@ func UpgradeBusy(inst Instance) string {
 }
 
 // UpgradeStanding queues an upgrade of the declared standing session name of
-// project's role with the standing reconciler (sup's StandingUpgrader,
-// COV-251): on its next passes the reconciler prepares the image a raise would
-// run now, waits until the session is idle (UpgradeBusy; force skips the
-// wait), tears its cove down keeping its state, and raises it again on that
-// image, resuming its conversation and workspace. A session already on the
-// current image (status ok) is left alone unless force. Nothing slow happens
-// here. Errors are *WriteError: standingTarget's 404/503/409, 409 while a
-// reset of the name is pending, 404 if the name was dismissed meanwhile.
-func UpgradeStanding(store Store, sup *Supervisor, project, roleName, name string, force bool) (StandingUpgradeResult, error) {
-	id, err := standingTarget(store, project, roleName, name, sup != nil && sup.upgrader != nil)
+// project's role with the supervisor, keyed by its session id (COV-251,
+// COV-457): its next passes prepare the image a raise would run now, wait
+// until the session is idle (UpgradeBusy; force skips the wait), tear its
+// cove down keeping its state, and the standing reconciler raises it again on
+// that image, resuming its conversation and workspace. A session already on
+// the current image (status ok) is left alone unless force. Nothing slow
+// happens here. Errors are *WriteError: standingTarget's 404/503/409, 409
+// while a reset of the name is pending, 404 if the name was dismissed
+// meanwhile.
+func UpgradeStanding(store Store, sup *Supervisor, project, roleName, name string, force bool) (UpgradeResult, error) {
+	id, err := standingTarget(store, project, roleName, name, sup != nil && sup.standingUp != nil)
 	if err != nil {
-		return StandingUpgradeResult{}, err
+		return UpgradeResult{}, err
 	}
 	if id == "" {
-		return StandingUpgradeResult{Reason: "not started yet; its first raise runs the current image"}, nil
+		return UpgradeResult{Reason: "not started yet; its first raise runs the current image"}, nil
 	}
 	if inst, ok := store.GetInstance(id); ok && !force &&
 		imageStatus(sup, map[[3]string]currentImage{}, inst) == "ok" {
-		return StandingUpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
+		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
-	if err := sup.upgrader.QueueUpgrade(project, roleName, name, force); err != nil {
+	if err := sup.QueueUpgrade(id, force); err != nil {
 		switch {
 		case errors.Is(err, ErrStandingNotDeclared):
-			return StandingUpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
+			return UpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
 		case errors.Is(err, ErrStandingResetPending):
-			return StandingUpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
+			return UpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
 		}
-		return StandingUpgradeResult{}, err
+		return UpgradeResult{}, err
 	}
-	st := sup.upgrader.UpgradeState(project, roleName, name)
+	st := sup.UpgradeState(id)
 	if st == "" {
 		st = UpgradeQueued
 	}
-	return StandingUpgradeResult{Pending: true, State: st}, nil
+	return UpgradeResult{Pending: true, State: st}, nil
 }
 
 // writeStandingResult answers a per-name standing operation: its error with
@@ -188,8 +178,8 @@ func registerStanding(mux *http.ServeMux, store Store, sup *Supervisor, log *slo
 		}
 		out := []StandingStatus{}
 		for _, s := range role.Allocation.Standing {
-			out = append(out, StandingStatus{StandingSession: s, SessionID: StandingSessionOf(store, r.PathValue("project"), role.Name, s.Name),
-				Upgrade: sup.StandingUpgradeState(r.PathValue("project"), role.Name, s.Name)})
+			id := StandingSessionOf(store, r.PathValue("project"), role.Name, s.Name)
+			out = append(out, StandingStatus{StandingSession: s, SessionID: id, Upgrade: sup.UpgradeState(id)})
 		}
 		writeJSON(w, http.StatusOK, out)
 	})

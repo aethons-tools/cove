@@ -1,10 +1,10 @@
 = Upgrading a standing session
 :summary: How `jam standing upgrade` (or the role page's Upgrade button) restarts a standing session on the current image while keeping its state—the queue, prepare-first on its pinned manager, the wait for idle, `--force`, `--wait`, and what is lost on a Jam restart.
 :read_when: A standing session shows `image=stale` and you want it on the current image, an upgrade stays `preparing` or `waiting-for-idle`, or `standing upgrade` answered 200, 202 or 409 and you want to know why.
-:owns: standing-session upgrade—the request and its answers, the prepare / wait-for-idle / restart passes, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
+:owns: standing-session upgrade—the request and its answers, the supervisor's pending-upgrade queue (keyed by session id) and its prepare / wait-for-idle / restart passes, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
 :prereqs: standing-sessions.adoc for standing sessions, reset and the reconciler; standing-state.adoc for the volumes a restart keeps; coves.adoc for `image` status and managers
 :tier: leaf
-:updated: 2026-11-13
+:updated: 2026-12-02
 
 A standing studio keeps the image it was raised on. When `standing list` or the
 role page shows xref:usage/jam/coves.adoc#the-studio-verbs[`image=stale`]—after a new jam
@@ -13,7 +13,10 @@ an upgrade with `standing upgrade` (or the role page's *Upgrade* button,
 highlighted when stale). The request only records intent and answers at once:
 *202* `+{"pending":true,"state":"queued"}+`, or *200*
 `+{"pending":false,"reason":"already current"}+` when the studio's image is `ok`
-(unless ``+--force+``; `unknown` is queued). The reconciler's passes then:
+(unless ``+--force+``; `unknown` is queued).
+The upgrade is queued with the supervisor, keyed by the session's id
+(a re-queue keeps the one upgrade, OR-ing `force`),
+and the supervisor's reconcile loop takes it through these passes:
 
 . *Prepare* (`preparing`): it builds the image a raise would run now, off its lock, and
 waits until that image is ready, on the session's xref:usage/jam/coves.adoc#managers-and-placement[pinned manager]
@@ -26,8 +29,8 @@ it re-checks that the session is between episodes—`idled`, or live and
 `waiting`, `blocked` or `done`. `running`, `raising`, an unreported activity,
 and xref:usage/jam/turn-end.adoc#holding[`holding`] (background tasks a teardown would stop)
 are busy: the upgrade waits, it is never refused. `+--force+` skips the wait.
-. *Restart*: a plain teardown—*its volumes are kept*—then a raise of the same
-session, which *resumes its conversation, workspace, and xref:usage/jam/standing-state.adoc#session-record[session record]* like any restart (its Docker
+. *Restart*: a plain teardown—*its volumes are kept*—then the standing
+reconciler raises the same session again, which *resumes its conversation, workspace, and xref:usage/jam/standing-state.adoc#session-record[session record]* like any restart (its Docker
 cache starts clean: it is the studio's). A failed teardown stays pending
 (`+teardown-failed: <reason>+`), retried every pass; a failed raise backs the name off as usual.
 A name with no studio is just raised, its backoff cleared.
@@ -35,5 +38,6 @@ A name with no studio is just raised, its backoff cleared.
 `standing list` shows a pending upgrade as `upgrade=<state>` (and the role page
 row as an *upgrade:* pill); `+standing upgrade --wait+` polls it until done
 (`+--wait-timeout+`, default 15m), exiting 0 once the studio runs an `ok` or `unknown` image.
-A pending reset refuses an upgrade (*409*; the reset raises it fresh anyway).
+A pending reset refuses an upgrade (*409*; the reset raises it fresh anyway),
+and a reset or a dismissal drops a pending one.
 Pending upgrades are *in memory*: re-run `standing upgrade` after a Jam restart. Jam never upgrades on its own (a restart interrupts a teammate).
