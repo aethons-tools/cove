@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -154,3 +155,73 @@ func TestSessionOpsClearResetsMissionAndFocus(t *testing.T) {
 }
 
 var _ sessionCommander = (*fakeCommander)(nil)
+
+// fakeUpgrades is the supervisor's upgrade queue: queued is each
+// QueueUpgrade's session id and force.
+type fakeUpgrades struct {
+	queued []string
+	state  map[string]string
+	err    error
+}
+
+func (f *fakeUpgrades) QueueUpgrade(sessionID string, force bool) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.queued = append(f.queued, fmt.Sprintf("%s force=%v", sessionID, force))
+	return nil
+}
+
+func (f *fakeUpgrades) UpgradeState(sessionID string) string { return f.state[sessionID] }
+
+// currentTag resolves every role's current image to tag.
+type currentTag string
+
+func (c currentTag) CurrentImage(_, role, _ string) (jam.CurrentImage, error) {
+	return jam.CurrentImage{Kit: jam.KitRef{ID: role, Version: 1}, HasKit: true, Tag: string(c)}, nil
+}
+
+// Upgrade queues by session id for every kind, unforced, and answers its
+// state; a session on the current image is left alone.
+func TestSessionOpsUpgradeBySessionID(t *testing.T) {
+	stale := func(id, kind string) jam.Instance {
+		return jam.Instance{ActorID: id, Project: "p", Role: "dev", SessionKind: kind, Name: "n", Phase: jam.PhaseLive, ImageTag: "jam-dev:old"}
+	}
+	for _, tt := range []struct {
+		name, kind, state, want string
+	}{
+		{"ephemeral", "", "", jam.UpgradeQueued},
+		{"personal", jam.SessionKindPersonal, jam.UpgradePreparing, jam.UpgradePreparing},
+		{"standing", jam.SessionKindStanding, jam.UpgradeQueued, jam.UpgradeQueued},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			q := &fakeUpgrades{state: map[string]string{"ses_1": tt.state}}
+			o := sessionOps{upgrades: q, images: currentTag("jam-dev:new")}
+			got, err := o.Upgrade(stale("ses_1", tt.kind))
+			if err != nil || got != tt.want {
+				t.Fatalf("Upgrade = %q, %v; want %q", got, err, tt.want)
+			}
+			if !slices.Equal(q.queued, []string{"ses_1 force=false"}) {
+				t.Errorf("queued %v, want [ses_1 force=false]", q.queued)
+			}
+			if st := o.UpgradeState(stale("ses_1", tt.kind)); st != tt.state {
+				t.Errorf("UpgradeState = %q, want %q", st, tt.state)
+			}
+		})
+	}
+	t.Run("already current", func(t *testing.T) {
+		q := &fakeUpgrades{}
+		inst := stale("ses_1", "")
+		inst.ImageTag = "jam-dev:new"
+		got, err := sessionOps{upgrades: q, images: currentTag("jam-dev:new")}.Upgrade(inst)
+		if err != nil || got != "already current" || len(q.queued) != 0 {
+			t.Errorf("Upgrade = %q, %v, queued %v; want already current, nothing queued", got, err, q.queued)
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		q := &fakeUpgrades{err: errors.New("reset pending")}
+		if _, err := (sessionOps{upgrades: q, images: currentTag("jam-dev:new")}).Upgrade(stale("ses_1", jam.SessionKindStanding)); err == nil {
+			t.Error("Upgrade succeeded on a refused queue")
+		}
+	})
+}

@@ -132,7 +132,8 @@ It asks you to confirm.
 
 |*Restart*
 |Operators
-|Restarts the session's studio and keeps the session and its work.
+|Restarts the session's studio now, even in the middle of a turn,
+and keeps the session and its work.
 
 |*End*
 |Operators, for sessions that are not personal
@@ -140,9 +141,14 @@ It asks you to confirm.
 If it works on a ticket, the ticket is marked blocked.
 
 |*Upgrade*
-|Operators, for standing sessions
-|Moves the standing session to the current studio image.
-A pending upgrade shows beside the action.
+|Operators
+|Moves the session to the current studio image.
+Jam builds the image first, waits until the session is between turns,
+and then restarts it.
+The session keeps its conversation, its files,
+and its ticket, if it works on one.
+The action is highlighted when the session's image is stale,
+and a pending upgrade shows beside it.
 |===
 
 If the session's studio is paused,

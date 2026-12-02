@@ -261,6 +261,12 @@ type currentImage struct {
 	err error
 }
 
+// ImageStatus is one cove's image status (ok, stale, unknown, draft, or "-"),
+// as CoveSummary.Image reports it; see imageStatus.
+func ImageStatus(img ImageResolver, i Instance) string {
+	return imageStatus(img, map[[3]string]currentImage{}, i)
+}
+
 // imageStatus compares the image a cove was raised on with the one a raise for
 // its role would run now. With both tags it compares them (ok/stale). Without
 // one — a cove raised before tags were recorded, or a launcher that cannot name

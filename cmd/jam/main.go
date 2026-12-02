@@ -2270,7 +2270,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	eng.SetTickets(tickets /*TicketCloser*/, sup /*ReportRecorder*/)
 	// Keep a waiting session's prompt cache warm per its role's cache
 	// profile, then ask it to compact; compact it if it doesn't.
-	compactor := keepWarmCompactor{ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}}
+	compactor := keepWarmCompactor{ops: sessionOps{sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}}
 	eng.SetKeepWarm(contextSizes{totals: sessionevents.NewTotalsCache(sessStore)}, sup /*WarmState*/, compactor)
 	// Wake on signal, not only on the poll: every message-log append and every
 	// activity a cove reports (incl. its reconnect after an unpause) kicks a
@@ -2743,7 +2743,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		sendH := jam.NewParticipantSendHandler(st, ic, log)
 		sendH.SetAttachments(att)
 		userMux.Handle("/app/user/send", sendH)
-		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
+		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{sup: sup, upgrades: sup, images: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
 			AgentLimit: eng /*the session view's Resume*/}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so

@@ -30,6 +30,13 @@ type statusLineSetter interface {
 	SetFocus(actorID, focus string) error
 }
 
+// upgradeQueue is the supervisor's pending-upgrade queue, keyed by session
+// id (usage/jam/standing-upgrade.adoc#passes).
+type upgradeQueue interface {
+	QueueUpgrade(sessionID string, force bool) error
+	UpgradeState(sessionID string) string
+}
+
 // errNoStream is a command with no live Attach stream to carry it.
 var errNoStream = errors.New("no live stream")
 
@@ -39,13 +46,16 @@ const (
 )
 
 // sessionOps are the /app/user session header's actions over the supervisor
-// (userui.SessionOps): teardown (release / restart / end), a standing
-// session's upgrade, and the session-control commands.
+// (userui.SessionOps): teardown (release / restart / end), a session's
+// upgrade, and the session-control commands.
 type sessionOps struct {
-	store jam.Store
-	sup   *jam.Supervisor
-	res   resumer
-	cmd   sessionCommander
+	sup *jam.Supervisor
+	// upgrades queues and reads upgrades; images tells an upgrade whether the
+	// session already runs the current image (both the supervisor).
+	upgrades upgradeQueue
+	images   jam.ImageResolver
+	res      resumer
+	cmd      sessionCommander
 	// lines (mission and focus) are reset on Clear: Clear means a new task,
 	// so the old lines would be stale.
 	lines statusLineSetter
@@ -64,19 +74,23 @@ func (o sessionOps) Restart(ctx context.Context, actorID string) error {
 	return o.sup.Restart(ctx, actorID)
 }
 
+// Upgrade queues inst's upgrade by its session id, any kind, returning its
+// state; a session already on the current image is left alone.
 func (o sessionOps) Upgrade(inst jam.Instance) (string, error) {
-	res, err := jam.UpgradeStanding(o.store, o.sup, jam.ProjectName(o.store, inst.Project), inst.Role, inst.Name, false)
-	if err != nil {
+	if jam.ImageStatus(o.images, inst) == "ok" {
+		return "already current", nil
+	}
+	if err := o.upgrades.QueueUpgrade(inst.ActorID, false); err != nil {
 		return "", err
 	}
-	if res.State != "" {
-		return res.State, nil
+	if st := o.upgrades.UpgradeState(inst.ActorID); st != "" {
+		return st, nil
 	}
-	return res.Reason, nil
+	return jam.UpgradeQueued, nil
 }
 
 func (o sessionOps) UpgradeState(inst jam.Instance) string {
-	return o.sup.StandingUpgradeState(jam.ProjectName(o.store, inst.Project), inst.Role, inst.Name)
+	return o.upgrades.UpgradeState(inst.ActorID)
 }
 
 // Command sends c, pressed by by, to inst, first resuming a paused session
