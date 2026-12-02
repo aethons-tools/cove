@@ -31,7 +31,7 @@ The API below, the rail's `WorkRow.state`, and the <<pr-watcher,PR watcher>> rea
 When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
 Jam MUST record a new worker starting now, stopping the previous worker at the same time.
 Recording the current worker again MUST be a no-op,
-so a restart doesn't add a turn.
+so a restart or an upgrade doesn't add a turn.
 The session's issue title and URL, when set, replace the unit's.
 * *A session ends* (`Intercom.Ended`):
 its turn MUST stop now when it's the current worker.
