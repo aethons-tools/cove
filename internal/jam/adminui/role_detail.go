@@ -117,9 +117,9 @@ func buildRoleDetail(store jam.Store, img jam.ImageResolver, project, name strin
 		id := jam.StandingSessionOf(store, project, name, s.Name)
 		row := standingRow{Name: s.Name, Prompt: s.Prompt, ActorID: id, Phase: running[id].Phase, Activity: running[id].Activity, Image: running[id].Image}
 		if u, ok := img.(interface {
-			StandingUpgradeState(project, role, name string) string
+			UpgradeState(sessionID string) string
 		}); ok {
-			row.Upgrade = u.StandingUpgradeState(project, name, s.Name)
+			row.Upgrade = u.UpgradeState(id)
 		}
 		d.Standing = append(d.Standing, row)
 	}

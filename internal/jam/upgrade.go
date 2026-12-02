@@ -1,0 +1,322 @@
+package jam
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"time"
+)
+
+// Pending-upgrade states (Supervisor.UpgradeState's prefix).
+const (
+	UpgradeQueued         = "queued"
+	UpgradePreparing      = "preparing"
+	UpgradeWaitingIdle    = "waiting-for-idle"
+	UpgradeTeardownFailed = "teardown-failed"
+	UpgradeError          = "error"
+	// UpgradeWaitingManager: the restart pass found the manager holding the
+	// session's state gone. Unused until other session kinds upgrade.
+	UpgradeWaitingManager = "waiting-for-manager"
+)
+
+// UpgradeResult is an upgrade request's answer (docs/modules/ROOT/pages/usage/jam/standing-upgrade.adoc#requests).
+// Pending: the upgrade is queued with the supervisor, State its current
+// pending state (watch it in the standing list). Not pending: there is
+// nothing to do (Reason), e.g. the session already runs the current image
+// (Image, Reason "already current").
+type UpgradeResult struct {
+	Pending bool   `json:"pending"`
+	State   string `json:"state,omitempty"`
+	Image   string `json:"image,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// StandingUpgradeTarget is the declaration a standing session currently is,
+// for its upgrade's passes: its project's current name, role and name, and
+// the manager holding its state ("" = not yet pinned).
+type StandingUpgradeTarget struct {
+	Project, Role, Name, Manager string
+}
+
+// StandingUpgrades is the standing reconciler's part in a standing session's
+// upgrade (COV-251, COV-457). The supervisor owns the queue and its passes;
+// the reconciler says which declaration a session is and raises it again
+// after the restart pass's teardown.
+type StandingUpgrades interface {
+	// StandingUpgradeTarget resolves a session id to the declaration it
+	// currently is. Errors wrap ErrStandingNotDeclared (no declaration's
+	// current session: dismissed, or not standing) or ErrStandingResetPending;
+	// either drops a pending upgrade.
+	StandingUpgradeTarget(sessionID string) (StandingUpgradeTarget, error)
+	// RaiseUpgraded raises the session again right after its upgrade's
+	// teardown (or at once when it had no studio), clearing its backoff; a
+	// failed raise backs it off as usual.
+	RaiseUpgraded(ctx context.Context, sessionID string) error
+}
+
+// pendingUpgrade is one session's pending upgrade.
+type pendingUpgrade struct {
+	force         bool
+	state, detail string // Upgrade* state and why
+	readyKey      string // the image key PrepareImage last reported ready
+	preparing     bool   // a PrepareImage is in flight
+	prepErr       string // the last prepare's failure
+	kit           KitRef // the kit the prepare in flight builds
+	manager       string // and the manager it builds on ("": the default, any manager's build counts)
+}
+
+func (u *pendingUpgrade) status() string {
+	if u.detail == "" {
+		return u.state
+	}
+	return u.state + ": " + u.detail
+}
+
+// SetStandingUpgrades wires the standing reconciler into the upgrade queue
+// (jam.UpgradeStanding queues into it). Call before serving (Run may
+// already run: its passes read it only for a queued upgrade); nil leaves
+// standing upgrades unavailable (503).
+func (s *Supervisor) SetStandingUpgrades(u StandingUpgrades) { s.standingUp = u }
+
+// SetKitActivity lets a preparing upgrade's state show its kit build's step
+// ("preparing: building step 7/12"): managers.Hub.KitActivity. Call before
+// serving, like SetStandingUpgrades.
+func (s *Supervisor) SetKitActivity(f KitActivityFunc) { s.kits = f }
+
+// QueueUpgrade records a pending upgrade of the session sessionID: the
+// supervisor's passes restart it on the current image, keeping its state
+// (see advanceUpgrade). It only records intent and never waits on a pass. A
+// re-queue keeps the one upgrade, OR-ing force. Only standing sessions upgrade
+// for now: errors wrap ErrStandingNotDeclared or ErrStandingResetPending.
+func (s *Supervisor) QueueUpgrade(sessionID string, force bool) error {
+	if s.standingUp == nil {
+		return fmt.Errorf("%w: %s (standing reconciler not running)", ErrStandingNotDeclared, sessionID)
+	}
+	if _, err := s.standingUp.StandingUpgradeTarget(sessionID); err != nil {
+		return err
+	}
+	s.upgMu.Lock()
+	if s.upgrades == nil {
+		s.upgrades = map[string]*pendingUpgrade{}
+	}
+	if u, ok := s.upgrades[sessionID]; ok {
+		u.force = u.force || force
+	} else {
+		s.upgrades[sessionID] = &pendingUpgrade{force: force, state: UpgradeQueued}
+	}
+	s.upgMu.Unlock()
+	s.logInfo("upgrade queued", "id", sessionID, "force", force)
+	s.kickUpgrades()
+	return nil
+}
+
+// UpgradeState is the session's pending upgrade state — queued, preparing,
+// waiting-for-idle, teardown-failed or error, with a detail after ": " — or ""
+// when none is pending. Nil-safe: the UI holds a possibly-nil *Supervisor.
+func (s *Supervisor) UpgradeState(sessionID string) string {
+	if s == nil || sessionID == "" {
+		return ""
+	}
+	s.upgMu.Lock()
+	u, ok := s.upgrades[sessionID]
+	if !ok {
+		s.upgMu.Unlock()
+		return ""
+	}
+	c := *u
+	s.upgMu.Unlock()
+	// A prepare in flight shows its build's step, when a manager reports one.
+	if c.state == UpgradePreparing && c.preparing && s.kits != nil {
+		if a, ok := s.kits(c.kit, c.manager); ok && a.Progress() != "" {
+			return c.state + ": " + a.Progress()
+		}
+	}
+	return c.status()
+}
+
+// DropUpgrade forgets the session's pending upgrade, if any (a reset raises
+// it fresh on the current image anyway).
+func (s *Supervisor) DropUpgrade(sessionID string) {
+	s.upgMu.Lock()
+	delete(s.upgrades, sessionID)
+	s.upgMu.Unlock()
+}
+
+// kickUpgrades asks the upgrade loop for a pass now, without blocking.
+func (s *Supervisor) kickUpgrades() {
+	select {
+	case s.upgradeKick <- struct{}{}:
+	default:
+	}
+}
+
+// runUpgrades runs the upgrade passes until ctx is cancelled: every reconcile
+// interval, and at once when an upgrade is queued or a prepare finishes. It
+// runs beside Reconcile, not in it, so a slow restart never holds up lease
+// renewals.
+func (s *Supervisor) runUpgrades(ctx context.Context) {
+	t := time.NewTicker(s.reconcile)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.upgradeKick:
+		}
+		s.AdvanceUpgrades(ctx)
+	}
+}
+
+// setUpgrade records id's pending state and why (if it's still pending).
+func (s *Supervisor) setUpgrade(id, state, detail string) {
+	s.upgMu.Lock()
+	defer s.upgMu.Unlock()
+	if u, ok := s.upgrades[id]; ok {
+		u.state, u.detail = state, detail
+	}
+}
+
+// AdvanceUpgrades runs one pass over every pending upgrade (runUpgrades calls
+// it; exported for tests driving the passes by hand).
+func (s *Supervisor) AdvanceUpgrades(ctx context.Context) {
+	s.upgMu.Lock()
+	pending := make([]pendingUpgrade, 0, len(s.upgrades))
+	ids := make([]string, 0, len(s.upgrades))
+	for id, u := range s.upgrades {
+		ids, pending = append(ids, id), append(pending, *u)
+	}
+	s.upgMu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	insts := map[string]Instance{}
+	for _, inst := range s.store.ListInstances() {
+		if inst.Phase != PhaseGone {
+			insts[inst.ActorID] = inst
+		}
+	}
+	for i, id := range ids {
+		s.advanceUpgrade(ctx, id, pending[i], insts)
+	}
+}
+
+// advanceUpgrade takes one pending upgrade (a snapshot u) as far as it can go
+// this pass (docs/modules/ROOT/pages/usage/jam/standing-upgrade.adoc#passes).
+//
+//  1. Prepare first: until the image a raise would run now is ready, start (or
+//     await) an off-pass PrepareImage and stay "preparing". Nothing is torn
+//     down and the session's backoff is untouched.
+//  2. Re-check right before teardown: the studio (if any) must be this
+//     session's and idle (UpgradeBusy) unless forced; a busy one stays
+//     "waiting-for-idle".
+//  3. Restart: a plain Teardown (state kept); a failure stays
+//     "teardown-failed" and the next pass retries. Then drop the upgrade and
+//     hand the session to the standing reconciler, which raises it again.
+func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpgrade, insts map[string]Instance) {
+	if s.standingUp == nil {
+		return
+	}
+	t, err := s.standingUp.StandingUpgradeTarget(id)
+	if err != nil {
+		s.DropUpgrade(id)
+		s.logInfo("upgrade dropped (name dismissed or reset)", "id", id, "err", err.Error())
+		return
+	}
+	pin := t.Manager
+	if inst, live := insts[id]; live && pin == "" && inst.SessionKind == SessionKindStanding && inst.Role == t.Role && inst.Name == t.Name {
+		// Raised before pins existed: its state is where its studio runs
+		// (raised before managers existed: it ran locally).
+		pin = cmp.Or(inst.Manager, LocalManager)
+	}
+	cur, err := s.CurrentImage(t.Project, t.Role, pin)
+	if err != nil {
+		s.setUpgrade(id, UpgradeError, "resolving the current image: "+err.Error())
+		return
+	}
+	if key := cur.Key(); cur.HasKit && u.readyKey != key {
+		if !u.preparing {
+			s.startPrepare(ctx, id, t.Project, t.Role, pin, cur.Kit)
+		}
+		s.upgMu.Lock()
+		if p, ok := s.upgrades[id]; ok {
+			p.state, p.detail = UpgradePreparing, p.prepErr // the latest prepare's outcome
+		}
+		s.upgMu.Unlock()
+		return
+	}
+	if inst, live := insts[id]; live {
+		if inst.SessionKind != SessionKindStanding || !SameProject(s.store, inst.Project, t.Project) || inst.Role != t.Role || inst.Name != t.Name {
+			s.setUpgrade(id, UpgradeError, "actor id held by another cove")
+			return
+		}
+		if busy := UpgradeBusy(inst); busy != "" && !u.force {
+			s.setUpgrade(id, UpgradeWaitingIdle, busy)
+			return
+		}
+		if err := s.Teardown(ctx, id); err != nil {
+			s.logWarn("upgrade teardown failed; retrying next pass", "id", id, "err", err.Error())
+			s.setUpgrade(id, UpgradeTeardownFailed, err.Error())
+			return
+		}
+	}
+	s.DropUpgrade(id)
+	if err := s.standingUp.RaiseUpgraded(ctx, id); err != nil {
+		s.logWarn("upgrade re-raise failed", "id", id, "err", err.Error())
+		return
+	}
+	s.logInfo("session upgraded", "id", id, "image", cur.Key())
+}
+
+// startPrepare runs PrepareImage for (project, role) on manager off the pass,
+// recording the outcome on id's upgrade and kicking a pass. kit is the kit it
+// builds (UpgradeState looks up its progress).
+func (s *Supervisor) startPrepare(ctx context.Context, id, project, role, manager string, kit KitRef) {
+	s.upgMu.Lock()
+	if p, ok := s.upgrades[id]; ok {
+		// The build's manager, for the progress lookup: the legacy local
+		// pin names none (PrepareImage builds on the default manager).
+		lookup := manager
+		if lookup == LocalManager {
+			lookup = ""
+		}
+		p.preparing, p.kit, p.manager = true, kit, lookup
+	}
+	s.upgMu.Unlock()
+	spawn := s.spawn
+	if spawn == nil {
+		spawn = func(f func()) { go f() }
+	}
+	spawn(func() {
+		cur, st, err := s.PrepareImage(ctx, project, role, manager)
+		s.upgMu.Lock()
+		if p, ok := s.upgrades[id]; ok {
+			p.preparing = false
+			switch {
+			case err != nil:
+				p.prepErr = "last attempt failed: " + err.Error()
+			case st.State == KitReady:
+				p.readyKey, p.prepErr = cur.Key(), ""
+			case st.Err != "":
+				p.prepErr = st.Err
+			}
+		}
+		s.upgMu.Unlock()
+		if err != nil {
+			s.logWarn("upgrade prepare failed; retrying next pass", "id", id, "err", err.Error())
+		}
+		s.kickUpgrades()
+	})
+}
+
+func (s *Supervisor) logInfo(msg string, args ...any) {
+	if s.log != nil {
+		s.log.Info(msg, args...)
+	}
+}
+
+func (s *Supervisor) logWarn(msg string, args ...any) {
+	if s.log != nil {
+		s.log.Warn(msg, args...)
+	}
+}

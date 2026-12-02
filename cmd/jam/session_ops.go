@@ -76,7 +76,7 @@ func (o sessionOps) Upgrade(inst jam.Instance) (string, error) {
 }
 
 func (o sessionOps) UpgradeState(inst jam.Instance) string {
-	return o.sup.StandingUpgradeState(jam.ProjectName(o.store, inst.Project), inst.Role, inst.Name)
+	return o.sup.UpgradeState(inst.ActorID)
 }
 
 // Command sends c, pressed by by, to inst, first resuming a paused session
