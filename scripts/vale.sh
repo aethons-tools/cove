@@ -43,6 +43,14 @@ while IFS= read -r f; do
   [ -f "$f" ] && pages+=("$f")
 done < <(printf '%s\n' "$files" | grep -E '^(manual|docs)/modules/.*\.adoc$' | sort -u || true)
 
+# The old scripts/vale.sh unpacked the Google package into styles/Google/
+# (marked by its .version). The shared script copies styles/ over the
+# pinned styles, so a leftover would override them: remove it.
+if [ -f styles/Google/.version ]; then
+  rm -rf styles/Google
+  rmdir styles 2>/dev/null || true
+fi
+
 if [ "$list" = 1 ]; then
   [ "${#pages[@]}" -eq 0 ] || printf '%s\n' "${pages[@]}"
   exit 0
