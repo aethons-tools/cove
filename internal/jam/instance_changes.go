@@ -46,6 +46,14 @@ func (c *InstanceChanges) RemoveInstance(actorID string) error {
 	return nil
 }
 
+func (c *InstanceChanges) EndInstance(actorID string) error {
+	if err := c.Store.EndInstance(actorID); err != nil {
+		return err
+	}
+	c.note(actorID, "")
+	return nil
+}
+
 // note records actor's fingerprint fp ("" = removed), signalling if it changed.
 func (c *InstanceChanges) note(actor, fp string) {
 	c.mu.Lock()

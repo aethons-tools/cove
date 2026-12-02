@@ -1,10 +1,10 @@
 = The rail: sections and saved order
 :summary: What `GET /app/user/api/rail` returns: the rail's sections (`me`, `work`, `agents`, `history`) and `unreadTotal`; each person's saved order of `me` and `agents` (`PUT /app/user/api/rail/order`, the `rail_orders` table); and the lookup of finished conversations and ended sessions (`GET /app/user/api/lookup`), with what a finished conversation allows.
-:read_when: You are building a client on the rail's sections, its saved order, or its lookup, changing the Jam app's rail (`web/app/src/rail`), or changing `userui.railSections`, `apiRailOrder`, `apiLookup`, `jam.InMe`, `jam.Finished`, `jam.RailOrderStore`, or the `rail_orders` table.
-:owns: the rail response's sections and `unreadTotal`, how the clients show them (`RailSections`: the `Me` filter, reordering), the rail-order API, and its storage; the lookup API, what makes a conversation finished (`jam.Finished`), and the `409` on posting to one. Does NOT own the rest of the user area (intercom-ui.adoc), the VS Code rail's clicks (vscode-hub.adoc), the status card (session-card.adoc), or who may open a session view (session-view.adoc).
+:read_when: You are building a client on the rail's sections, its saved order, or its lookup, changing the Jam app's rail (`web/app/src/rail`), or changing `userui.railSections`, `apiRailOrder`, `apiLookup`, `jam.InMe`, `jam.Finished`, `jam.RailOrderStore`, `jam.EndedSessionStore`, or the `rail_orders` or `ended_sessions` tables.
+:owns: the rail response's sections and `unreadTotal`, how the clients show them (`RailSections`: the `Me` filter, reordering), the rail-order API, and its storage; the lookup API, the ended sessions' record (`ended_sessions`), what makes a conversation finished (`jam.Finished`), and the `409` on posting to one. Does NOT own the rest of the user area (intercom-ui.adoc), the VS Code rail's clicks (vscode-hub.adoc), the status card (session-card.adoc), or who may open a session view (session-view.adoc).
 :prereqs: intercom-ui.adoc for the user area; session-card.adoc for the card
 :tier: leaf
-:updated: 2026-11-18
+:updated: 2026-12-02
 
 `GET /app/user/api/rail` (`userui.RailResponse`) serves the rail.
 Its sections are the rail the Jam app and the VS Code rail show (<<clients>>).
@@ -121,9 +121,15 @@ A `group` has fixed members, so none is ever left.
 `finished` is a done unit's report time, a `dm`'s or `group`'s last session's end,
 or else (an archive keeps no time) the conversation's last message.
 `title` is a work log's issue title.
-* *Ended sessions* are the gone sessions whose view the person may open (`mayOpen`:
+* *Ended sessions* are the ended sessions whose view the person may open (`mayOpen`:
 operators every one, a person their own personal sessions;
 xref:usage/jam/session-view.adoc[session-view]).
+A session's instance leaves the store when it ends, so `Supervisor.Teardown` keeps its record:
+`Store.EndInstance` moves the instance, its phase `gone`, to the `+ended_sessions+` table (migration `0030`; `jam.EndedSessionStore`)
+in the same write that removes it.
+Rows are never deleted; a standing session's next end replaces its row,
+and while it runs again under the same id it isn't an ended session.
+The session view and a session's name (`Intercom.PartyOf`) read the record too.
 `kind` is the session header's: `standing`, `personal`, `ticket`, or `session`.
 `ended` is when it was last seen.
 * `q` matches, case-insensitively, as the admin search does:
