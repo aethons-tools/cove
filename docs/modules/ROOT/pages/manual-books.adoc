@@ -1,7 +1,7 @@
 = Books and search on the team site
-:summary: The team site's books (Antora components on "Jam books"—the Jam manual, the architecture book from docs/, and the process book from the private aethons-tools/jam-config, pulled in by manual/extensions/books.js from a local clone or CI checkout with the JAM_CONFIG_DEPLOY_KEY secret) its full-text search (@antora/lunr-extension) with the UI contract it needs, and its UI (spring-io/antora-ui-spring, pinned and sha256-verified, plus the shared supplemental files in standards/ui/supplemental).
-:read_when: You are adding a book to the team site, building the team site with or without the process book, setting up its jam-config deploy key, touching search or the book switcher, or changing or bumping the team site's UI bundle.
-:owns: the team site's books (the content sources and manual/extensions/books.js), the architecture book's and the process book's branch-to-version mappings and how it is pulled in (JAM_CONFIG_DIR, JAM_CONFIG_DEPLOY_KEY), search (@antora/lunr-extension and the UI's side of it), and how the team site uses the shared UI (scripts/manual-ui.sh, the playbooks' ui and site.keys)
+:summary: The team site's books (Antora components on "Jam books"—the Jam manual and the architecture book from docs/, pulled in by manual/extensions/books.js; the process book is its own site, built by aethons-tools/jam-config), its full-text search (@antora/lunr-extension) with the UI contract it needs, and its UI (spring-io/antora-ui-spring, pinned and sha256-verified, plus the shared supplemental files in standards/ui/supplemental).
+:read_when: You are adding a book to the team site, looking for the process book, touching search or the book switcher, or changing or bumping the team site's UI bundle.
+:owns: the team site's books (the content sources and manual/extensions/books.js), the architecture book's branch-to-version mapping, search (@antora/lunr-extension and the UI's side of it), and how the team site uses the shared UI (scripts/manual-ui.sh, the playbooks' ui and site.keys)
 :prereqs: manual.adoc for the manual, its versions and its builds
 :tier: leaf
 :updated: 2026-12-02
@@ -13,25 +13,15 @@ the book and version panel: every component (`site.components`) and each of
 its versions. To add a book, add a content source to
 `antora-playbook.yml` (and `antora-playbook.local.yml` if it should build
 locally): a repo `url`, `+start_path+` to the dir holding its `antora.yml`
-(its own `name`, `title`, `nav`), and `branches`—or, for a repo not
-everyone can read, an entry in the `books` list (below), which also suits a book some
-branches don't have yet. Its pages use this repo's UI and
+(its own `name`, `title`, `nav`), and `branches`—or, for a book some
+branches don't have yet, an entry in the `books` list of
+`manual/extensions/books.js` (below). Its pages use this repo's UI and
 extensions; `internal` applies to it as to `jam`. Never add one to
 ``antora-playbook.jam.yml``: the customer manual is `jam` alone
 (`scripts/manual.sh` and the extension tests check it).
-* *The process book* (`process`, _Process_: how the team runs Jam's development)
-lives in the private `aethons-tools/jam-config` under ``process/``; its
-`main` is version `current` (the default) and `goal` is `goal`. A missing
-branch, or one without `process/`, is skipped. Antora's git can't do SSH and
-a playbook can't read the environment, so it is not a content source: the
-`books` list of `manual/extensions/books.js` in `antora-playbook.yml` adds it
-from a local clone—`+$JAM_CONFIG_DIR+` (which must then exist), else
-`../jam-config` beside your cove checkout, else none (a warning, and the site
-is the manual alone). It reads the local branch of each name, else origin's,
-like cove's; fetch first. CI checks jam-config out into the workspace with
-the read-only deploy key in secret `+JAM_CONFIG_DEPLOY_KEY+` (not kept for later
-steps) and sets ``+JAM_CONFIG_DIR+``; without the secret it warns and deploys the
-manual alone. Tests: `manual/extensions/test/books.test.js`.
+* *The process book* (how the team runs Jam's development) is not on this
+site: it is its own site, built by `aethons-tools/jam-config`, at
+https://process.aethons.tools.
 * *The architecture book* (`architecture`, _Architecture_: how cove is
 built) is this repo's `docs/` (`docs/antora.yml`; its layout is in
 xref:docs-asciidoc.adoc[]). Its versions are the manual's: `release` is
@@ -39,7 +29,8 @@ xref:docs-asciidoc.adoc[]). Its versions are the manual's: `release` is
 entry in the `books` list (`dir: ..`, cove itself), not a content source,
 because a branch without `docs/antora.yml` would fail the build (`release`
 until the book is released; `goal` until `main` is merged in): `books.js`
-skips such a branch with a warning. The local playbook adds it as a content
+skips such a branch with a warning (tests:
+`manual/extensions/test/books.test.js`). The local playbook adds it as a content
 source from your working tree, like the manual. Never in the customer
 manual: `scripts/manual.sh` fails if an `architecture/` directory ends up in
 it, and the extension tests check the customer playbook.

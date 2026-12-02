@@ -152,16 +152,14 @@ of the same tree.
 * `just manual-site` builds the *team site*: `release`, `main` and `goal`
 together, with a _Released_ / _Next_ / _Goal_ switcher, opening on Released:
 your local branch of each name if you have one (the checked-out one from the
-working tree), else origin's. Fetch first. It adds the process book when you
-have a clone of jam-config, and the architecture book from each branch
-that has `docs/antora.yml` (xref:manual-books.adoc[]); a missing book or
+working tree), else origin's. Fetch first. It adds the architecture book
+from each branch that has `docs/antora.yml` (xref:manual-books.adoc[]); a missing book or
 branch is a warning, not a failure.
 * The *team site* is the same build, deployed to Cloudflare Pages at
 https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
 `.github/workflows/manual-site.yml` on every push to `release`, `main` or
-`goal` (of cove; a push to jam-config redeploys nothing until the next one,
-or a manual run). It needs the secret `+CLOUDFLARE_API_TOKEN+` and the repository
-variable `+CLOUDFLARE_ACCOUNT_ID+`, and `+JAM_CONFIG_DEPLOY_KEY+` for the process book; the deploy runs `wrangler`, pinned in the
+`goal`. It needs the secret `+CLOUDFLARE_API_TOKEN+` and the repository
+variable `+CLOUDFLARE_ACCOUNT_ID+`; the deploy runs `wrangler`, pinned in the
 workflow (not in `manual/package.json`, so manual builds never install it).
 The build always uses ``main``'s playbook, UI and extensions, whichever branch
 pushed. A branch that does not exist yet is skipped.
@@ -188,6 +186,6 @@ scripts), not Antora's default UI, which would be downloaded from gitlab.com
 at build time. The team site and `just manual` use a pinned, verified
 third-party UI instead (xref:manual-books.adoc[]).
 
-The team site's books (the architecture and process books included) and search: xref:manual-books.adoc[].
+The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: xref:manual-books.adoc[].
 
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: xref:manual-vale.adoc[].
