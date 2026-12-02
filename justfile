@@ -143,8 +143,7 @@ app-dev:
 manual:
     scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml
 
-# the process book comes from a jam-config clone ($JAM_CONFIG_DIR, else ../jam-config) if any
-# build the team site (Released, Next and Goal manuals + architecture and process books) into manual/build/site/; local branches win (docs/modules/ROOT/pages/manual.adoc)
+# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win (docs/modules/ROOT/pages/manual.adoc)
 manual-site:
     scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml
 
