@@ -1,0 +1,5 @@
+# The Google Vale package (errata-ai/Google) the books are checked with:
+# standards/scripts/vale.sh fetches this release and checks its sha256.
+# Sourced by the shell: keep it to plain assignments.
+google_version=v0.7.2
+google_sha256=c1f61ae1c4cee3f2c2ffb2912fbbdff48a02c0e47e114dfd6435b15438171d97
