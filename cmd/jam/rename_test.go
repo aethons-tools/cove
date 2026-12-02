@@ -152,7 +152,7 @@ func TestCoveVerbIsADeprecatedAliasForStudio(t *testing.T) {
 
 	// A usage error under the alias still names the new verb.
 	errb.Reset()
-	if code := run([]string{"cove"}, getenv, &out, &errb); code != 2 || !strings.Contains(errb.String(), "jam studio: expected raise|list|status|teardown") {
+	if code := run([]string{"cove"}, getenv, &out, &errb); code != 2 || !strings.Contains(errb.String(), "jam studio: expected raise|list|status|upgrade|teardown") {
 		t.Fatalf("bare cove: exit=%d stderr=%q", code, errb.String())
 	}
 }

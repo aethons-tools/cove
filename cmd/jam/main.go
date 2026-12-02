@@ -147,7 +147,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "grant", Brief: "grant a role to an actor", Run: cmdGrant},
 			{Name: "ungrant", Brief: "remove a role grant from an actor", Run: cmdUngrant},
 			{Name: "actors", Brief: "list actors and their grants", Run: cmdActors},
-			{Name: "studio", Brief: "manage studios (raise|list|status|teardown|inspect) via the admin API, and who may reach one (share|unshare|access)", Run: cmdStudio},
+			{Name: "studio", Brief: "manage studios (raise|list|status|upgrade|teardown|inspect) via the admin API, and who may reach one (share|unshare|access)", Run: cmdStudio},
 			{Name: "cove", Brief: "deprecated alias for studio", Run: cmdCove},
 			{Name: "standing", Brief: "list, reset or upgrade a role's named standing sessions (list|reset|upgrade) via the admin API", Run: cmdStanding},
 			{Name: "egress", Brief: "show a role's raw-egress policy (show) via the admin API", Run: cmdEgress},
@@ -695,6 +695,14 @@ func cmdProjectChatService(args []string, stdout, stderr io.Writer) int {
 
 // managerCol is a studio list line's trailing "\tmanager=<name>", empty for a
 // studio raised before managers existed (its line keeps its old shape).
+// upgradeCol is a studio's pending upgrade column for `studio list` ("" when none is pending).
+func upgradeCol(state string) string {
+	if state == "" {
+		return ""
+	}
+	return "\tupgrade=" + state
+}
+
 func managerCol(m string) string {
 	if m == "" {
 		return ""
@@ -1021,7 +1029,7 @@ func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 // Studio; ids, routes and the admin API still say "cove").
 func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "jam studio: expected raise|list|status|teardown|inspect|share|unshare|access")
+		fmt.Fprintln(stderr, "jam studio: expected raise|list|status|upgrade|teardown|inspect|share|unshare|access")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -1044,6 +1052,9 @@ func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	var managers multiFlag
 	fs.Var(&managers, "manager", "raise only: a manager the studio may land on, in preference order (repeatable; default any)")
 	placementTimeout := fs.String("placement-timeout", "", "raise only: how long to look for a manager that accepts, e.g. 2m (default: do not wait)")
+	force := fs.Bool("force", false, "upgrade only: restart even if busy or already current")
+	wait := fs.Bool("wait", false, "upgrade only: wait until the upgrade is done and report the result")
+	waitTimeout := fs.Duration("wait-timeout", 15*time.Minute, "upgrade only: how long --wait waits")
 	pos, code, ok := cli.ParseFlags(fs, rest, stdout, stderr)
 	if !ok {
 		return code
@@ -1082,9 +1093,28 @@ func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for _, cv := range coves {
-			fmt.Fprintf(stdout, "%s\tname=%s\trole=%s\tunit=%s\tphase=%s\tactivity=%s\tholder=%s\tconnector=%s\timage=%s%s\n",
-				cv.ID, cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager))
+			fmt.Fprintf(stdout, "%s\tname=%s\trole=%s\tunit=%s\tphase=%s\tactivity=%s\tholder=%s\tconnector=%s\timage=%s%s%s\n",
+				cv.ID, cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager), upgradeCol(cv.Upgrade))
 		}
+	case "upgrade":
+		if *id == "" {
+			fmt.Fprintln(stderr, "jam studio upgrade: --id is required")
+			return 2
+		}
+		res, err := c.UpgradeCove(*id, *force)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		if !res.Pending {
+			fmt.Fprintf(stdout, "studio %s already runs the current image (%s); nothing restarted (--force restarts it anyway)\n", *id, imageOrUnknown(res.Image))
+			break
+		}
+		if !*wait {
+			fmt.Fprintf(stdout, "upgrade of studio %s queued (%s); watch `jam studio list`\n", *id, res.State)
+			break
+		}
+		return waitCoveUpgrade(c, *id, *waitTimeout, stdout, stderr)
 	case "status":
 		if *id == "" || *activity == "" {
 			fmt.Fprintln(stderr, "jam studio status: --id and --activity are required")
@@ -1304,7 +1334,8 @@ func cmdStanding(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// standingWaitPoll is how often `standing upgrade --wait` polls (tests shorten it).
+// standingWaitPoll is how often `standing upgrade --wait` and `studio upgrade
+// --wait` poll (tests shorten it).
 var standingWaitPoll = 2 * time.Second
 
 // waitStandingUpgrade polls the standing list until name's pending upgrade is
@@ -1364,6 +1395,60 @@ func waitStandingUpgrade(c *adminclient.Client, proj, role, name string, timeout
 	}
 	fmt.Fprintf(stderr, "jam: upgrade of %s finished but its studio is phase=%s image=%s; see `jam standing list` and Jam's log\n", name, phase, image)
 	return 1
+}
+
+// findCove is the studio ref names in coves: its id, else the one live
+// studio labelled ref (as the admin API resolves a manual raise's --id).
+func findCove(coves []jam.CoveSummary, ref string) (jam.CoveSummary, bool) {
+	for _, cv := range coves {
+		if cv.ID == ref {
+			return cv, true
+		}
+	}
+	for _, cv := range coves {
+		if cv.Name == ref && cv.Phase != string(jam.PhaseGone) {
+			return cv, true
+		}
+	}
+	return jam.CoveSummary{}, false
+}
+
+// waitCoveUpgrade polls the studio list until ref's pending upgrade is gone
+// (printing each state change), then reports its studio's phase and image:
+// exit 0 when it runs with image ok (or unknown, when Jam can't name images),
+// 1 when it isn't running on a current image or the wait timed out.
+func waitCoveUpgrade(c *adminclient.Client, ref string, timeout time.Duration, stdout, stderr io.Writer) int {
+	deadline := time.Now().Add(timeout)
+	last := ""
+	for {
+		coves, err := c.ListCoves()
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		cv, found := findCove(coves, ref)
+		if !found || cv.Upgrade == "" {
+			phase, image := "-", "-"
+			if found {
+				phase, image = cv.Phase, imageOrUnknown(cv.Image)
+			}
+			if phase != "-" && phase != string(jam.PhaseGone) && (image == "ok" || image == "unknown") {
+				fmt.Fprintf(stdout, "upgraded studio %s: phase=%s image=%s (conversation and workspace kept)\n", ref, phase, image)
+				return 0
+			}
+			fmt.Fprintf(stderr, "jam: upgrade of %s finished but its studio is phase=%s image=%s; see `jam studio list` and Jam's log\n", ref, phase, image)
+			return 1
+		}
+		if cv.Upgrade != last {
+			fmt.Fprintf(stdout, "upgrade of %s: %s\n", ref, cv.Upgrade)
+			last = cv.Upgrade
+		}
+		if time.Now().After(deadline) {
+			fmt.Fprintf(stderr, "jam: timed out after %s waiting for the upgrade of %s (still %s); it stays queued\n", timeout, ref, cv.Upgrade)
+			return 1
+		}
+		time.Sleep(standingWaitPoll)
+	}
 }
 
 // imageOrUnknown is a studio's image status for listings: an older Jam that

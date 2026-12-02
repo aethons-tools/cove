@@ -3,7 +3,9 @@ package jam
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 )
 
@@ -86,13 +88,16 @@ func (s *Supervisor) SetKitActivity(f KitActivityFunc) { s.kits = f }
 // QueueUpgrade records a pending upgrade of the session sessionID: the
 // supervisor's passes restart it on the current image, keeping its state
 // (see advanceUpgrade). It only records intent and never waits on a pass. A
-// re-queue keeps the one upgrade, OR-ing force. Only standing sessions upgrade
-// for now: errors wrap ErrStandingNotDeclared or ErrStandingResetPending.
+// re-queue keeps the one upgrade, OR-ing force. Errors wrap
+// ErrStandingNotDeclared (no such session, or not a declaration's) or
+// ErrStandingResetPending, or are ErrNotRestartable. A live session of another
+// kind is queued but stays queued: its passes land with COV-458.
 func (s *Supervisor) QueueUpgrade(sessionID string, force bool) error {
-	if s.standingUp == nil {
-		return fmt.Errorf("%w: %s (standing reconciler not running)", ErrStandingNotDeclared, sessionID)
-	}
-	if _, err := s.standingUp.StandingUpgradeTarget(sessionID); err != nil {
+	if err := s.standingUpgradeTarget(sessionID); err != nil && !s.otherKindUpgrade(sessionID) {
+		if inst, ok := s.store.GetInstance(sessionID); ok && inst.Phase != PhaseGone &&
+			inst.SessionKind != SessionKindStanding && inst.EndRequested == nil && !inst.Recoverable {
+			return ErrNotRestartable
+		}
 		return err
 	}
 	s.upgMu.Lock()
@@ -132,6 +137,64 @@ func (s *Supervisor) UpgradeState(sessionID string) string {
 		}
 	}
 	return c.status()
+}
+
+// UpgradeSession queues an upgrade of session id, of any kind, with the
+// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). A session
+// already on the current image (status ok) is left alone unless force. Errors
+// are *WriteError: 404 for no such session or one that ended, 409 when it
+// asked to end, a reset of it is pending, or it is not restartable, 503
+// without a supervisor (or, for a standing session, its reconciler).
+func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (UpgradeResult, error) {
+	if sup == nil {
+		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "runtime supervisor not configured")
+	}
+	inst, ok := store.GetInstance(id)
+	switch {
+	case !ok || inst.Phase == PhaseGone:
+		return UpgradeResult{}, writeErr(http.StatusNotFound, "no session %q", id)
+	case inst.EndRequested != nil:
+		return UpgradeResult{}, writeErr(http.StatusConflict, "%s", ErrEnding.Error())
+	case inst.SessionKind == SessionKindStanding && sup.standingUp == nil:
+		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "standing reconciler not running")
+	}
+	if !force && imageStatus(sup, map[[3]string]currentImage{}, inst) == "ok" {
+		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
+	}
+	if err := sup.QueueUpgrade(id, force); err != nil {
+		switch {
+		case errors.Is(err, ErrStandingNotDeclared):
+			return UpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
+		case errors.Is(err, ErrStandingResetPending):
+			return UpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
+		case errors.Is(err, ErrNotRestartable):
+			return UpgradeResult{}, writeErr(http.StatusConflict, "%s", err.Error())
+		}
+		return UpgradeResult{}, err
+	}
+	st := sup.UpgradeState(id)
+	if st == "" {
+		st = UpgradeQueued
+	}
+	return UpgradeResult{Pending: true, State: st}, nil
+}
+
+// standingUpgradeTarget is the standing reconciler's check that sessionID is
+// a declaration's current session (StandingUpgrades.StandingUpgradeTarget).
+func (s *Supervisor) standingUpgradeTarget(sessionID string) error {
+	if s.standingUp == nil {
+		return fmt.Errorf("%w: %s (standing reconciler not running)", ErrStandingNotDeclared, sessionID)
+	}
+	_, err := s.standingUp.StandingUpgradeTarget(sessionID)
+	return err
+}
+
+// otherKindUpgrade reports whether sessionID is a live, restartable session
+// of a kind other than standing: its upgrade stays queued until its passes
+// land (COV-458), and is dropped once it ends.
+func (s *Supervisor) otherKindUpgrade(sessionID string) bool {
+	inst, ok := s.store.GetInstance(sessionID)
+	return ok && inst.Phase != PhaseGone && inst.SessionKind != SessionKindStanding && recoverable(inst)
 }
 
 // DropUpgrade forgets the session's pending upgrade, if any (a reset raises
@@ -219,6 +282,9 @@ func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpg
 	}
 	t, err := s.standingUp.StandingUpgradeTarget(id)
 	if err != nil {
+		if s.otherKindUpgrade(id) {
+			return
+		}
 		s.DropUpgrade(id)
 		s.logInfo("upgrade dropped (name dismissed or reset)", "id", id, "err", err.Error())
 		return
