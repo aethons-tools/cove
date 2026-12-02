@@ -693,8 +693,6 @@ func cmdProjectChatService(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// managerCol is a studio list line's trailing "\tmanager=<name>", empty for a
-// studio raised before managers existed (its line keeps its old shape).
 // upgradeCol is a studio's pending upgrade column for `studio list` ("" when none is pending).
 func upgradeCol(state string) string {
 	if state == "" {
@@ -703,6 +701,8 @@ func upgradeCol(state string) string {
 	return "\tupgrade=" + state
 }
 
+// managerCol is a studio list line's trailing "\tmanager=<name>", empty for a
+// studio raised before managers existed (its line keeps its old shape).
 func managerCol(m string) string {
 	if m == "" {
 		return ""
@@ -1397,8 +1397,9 @@ func waitStandingUpgrade(c *adminclient.Client, proj, role, name string, timeout
 	return 1
 }
 
-// findCove is the studio ref names in coves: its id, else the one live
-// studio labelled ref (as the admin API resolves a manual raise's --id).
+// findCove is the studio ref names in coves: its id, else the live
+// non-standing studio labelled ref, as the admin API resolves a manual
+// raise's --id (ResolveSession).
 func findCove(coves []jam.CoveSummary, ref string) (jam.CoveSummary, bool) {
 	for _, cv := range coves {
 		if cv.ID == ref {
@@ -1406,7 +1407,7 @@ func findCove(coves []jam.CoveSummary, ref string) (jam.CoveSummary, bool) {
 		}
 	}
 	for _, cv := range coves {
-		if cv.Name == ref && cv.Phase != string(jam.PhaseGone) {
+		if cv.Name == ref && cv.Phase != string(jam.PhaseGone) && cv.Kind != jam.SessionKindStanding {
 			return cv, true
 		}
 	}

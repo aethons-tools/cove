@@ -191,6 +191,7 @@ type CoveRaiseResult struct {
 type CoveSummary struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name,omitempty"` // a standing session's name, or a manual session's label
+	Kind        string    `json:"kind,omitempty"` // the session's kind (Instance.SessionKind; "" = ephemeral)
 	Project     string    `json:"project"`
 	Role        string    `json:"role"`
 	Unit        string    `json:"unit,omitempty"`
@@ -248,7 +249,7 @@ func coveSummaries(store Store, img ImageResolver, keep func(Instance) bool) []C
 			continue
 		}
 		out = append(out, CoveSummary{
-			ID: i.ActorID, Name: i.Name, Project: ProjectName(store, i.Project), Role: i.Role, Unit: i.Unit,
+			ID: i.ActorID, Name: i.Name, Kind: i.SessionKind, Project: ProjectName(store, i.Project), Role: i.Role, Unit: i.Unit,
 			Phase: string(i.Phase), Activity: string(i.Activity),
 			LeaseHolder: i.Lease.Holder, RaisedAt: i.RaisedAt, LastSeen: i.LastSeen,
 			Connector: connectorStatus(store, actors, i),

@@ -1026,7 +1026,8 @@ func coveWaitServer(t *testing.T, pending int, image string) *httptest.Server {
 		if polls <= pending {
 			cv.Upgrade = jam.UpgradePreparing
 		}
-		_ = json.NewEncoder(w).Encode([]jam.CoveSummary{{ID: "other", Name: "bot", Phase: "live"}, cv})
+		// A standing session named like the label is never the one watched.
+		_ = json.NewEncoder(w).Encode([]jam.CoveSummary{{ID: "other", Name: "spider-42", Kind: jam.SessionKindStanding, Phase: "live", Upgrade: jam.UpgradeQueued}, cv})
 	}))
 	t.Cleanup(ts.Close)
 	return ts

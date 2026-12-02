@@ -286,6 +286,10 @@ func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpg
 			return
 		}
 		s.DropUpgrade(id)
+		if inst, ok := s.store.GetInstance(id); ok && inst.SessionKind != SessionKindStanding {
+			s.logInfo("upgrade dropped (session ended)", "id", id)
+			return
+		}
 		s.logInfo("upgrade dropped (name dismissed or reset)", "id", id, "err", err.Error())
 		return
 	}
