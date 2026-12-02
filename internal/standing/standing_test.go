@@ -3,7 +3,6 @@ package standing
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -27,17 +26,10 @@ type fakeWorld struct {
 	failPurge map[string]bool // PurgeState of these ids fails
 	failTear  map[string]bool // Teardown of these ids fails
 	failRaise map[string]bool
-	tag       string // the image tag Raise records (the "current" image)
-	notReady  bool   // PrepareImage reports the current image still preparing
-	prepErr   error  // PrepareImage fails
-	prepares  int    // PrepareImage calls
-	// pins maps "project/role/name" to the manager its session is pinned to;
-	// curMgrs and prepMgrs record the manager each CurrentImage/PrepareImage got;
-	// prepFail makes PrepareImage on that manager fail as unavailable.
-	pins     map[string]string
-	curMgrs  []string
-	prepMgrs []string
-	prepFail string
+	tag       string   // the image tag Raise records (the "current" image)
+	dropped   []string // DropUpgrade ids, in order
+	// pins maps "project/role/name" to the manager its session is pinned to.
+	pins map[string]string
 	// sessions is the standing-session map, keyed "project/role/name".
 	sessions map[string]string
 	// renamed maps a renamed project's name to the name its id was made from.
@@ -120,28 +112,6 @@ func (w *fakeWorld) ListStandingSessions() []jam.StandingSessionRef {
 	return out
 }
 
-func (w *fakeWorld) CurrentImage(_, _, manager string) (jam.CurrentImage, error) {
-	w.curMgrs = append(w.curMgrs, manager)
-	return jam.CurrentImage{Kit: jam.KitRef{ID: "web", Digest: w.tag}, HasKit: true, Tag: w.tag}, nil
-}
-
-func (w *fakeWorld) PrepareImage(_ context.Context, p, r, manager string) (jam.CurrentImage, jam.KitStatus, error) {
-	w.prepares++
-	w.prepMgrs = append(w.prepMgrs, manager)
-	cur, _ := w.CurrentImage(p, r, manager)
-	if w.prepFail != "" && manager == w.prepFail {
-		err := fmt.Errorf("manager %s: %w", manager, jam.ErrManagerUnavailable)
-		return cur, jam.KitStatus{State: jam.KitPreparing, Err: err.Error()}, err
-	}
-	if w.prepErr != nil {
-		return cur, jam.KitStatus{State: jam.KitPreparing, Err: w.prepErr.Error()}, w.prepErr
-	}
-	if w.notReady {
-		return cur, jam.KitStatus{State: jam.KitPreparing}, nil
-	}
-	return cur, jam.KitStatus{State: jam.KitReady}, nil
-}
-
 func newWorld() *fakeWorld {
 	return &fakeWorld{roles: map[string][]jam.Role{}, insts: map[string]jam.Instance{}, failRaise: map[string]bool{},
 		state: map[string]bool{}, failPurge: map[string]bool{}, failTear: map[string]bool{}, sessions: map[string]string{}, renamed: map[string]string{}}
@@ -204,6 +174,8 @@ func (w *fakeWorld) PurgeState(_ context.Context, id string) error {
 
 func (w *fakeWorld) ForgetRecord(id string) { w.forgot = append(w.forgot, id) }
 
+func (w *fakeWorld) DropUpgrade(id string) { w.dropped = append(w.dropped, id) }
+
 func (w *fakeWorld) StateOwners(context.Context) ([]string, error) {
 	var out []string
 	for id := range w.state {
@@ -259,7 +231,6 @@ func kit() (*Reconciler, *fakeWorld, *fakeGranter, func(time.Duration)) {
 	r := New(w, w, g, w, 0, nil)
 	now := time.Unix(1_000_000, 0)
 	r.now = func() time.Time { return now }
-	r.spawn = func(f func()) { f() } // prepares run inline: deterministic
 	return r, w, g, func(d time.Duration) { now = now.Add(d) }
 }
 
@@ -717,167 +688,105 @@ func (w *fakeWorld) setActivity(id string, a jam.Activity) {
 	w.insts[id] = inst
 }
 
-// upgradeKit: alice-bot declared and raised on img:old, now waiting; the
-// current image is img:new.
-func upgradeKit(t *testing.T) (*Reconciler, *fakeWorld, *fakeGranter, func(time.Duration)) {
-	t.Helper()
-	r, w, g, advance := kit()
+// The supervisor owns upgrades (jam.Supervisor.QueueUpgrade); the reconciler
+// resolves the declaration a session is (StandingUpgradeTarget) and raises it
+// again after the upgrade's teardown (RaiseUpgraded).
+
+// A declared session resolves to its declaration and pin; an undeclared one,
+// a dismissed one and one being reset are refused (the supervisor drops its
+// upgrade).
+func TestStandingUpgradeTarget(t *testing.T) {
+	r, w, _, _ := kit()
+	ctx := context.Background()
 	w.declare("acme", "reviewer", bot)
-	w.tag = "img:old"
-	r.Tick(context.Background())
-	w.setActivity(botID, jam.ActivityWaiting)
-	w.tag = "img:new"
-	return r, w, g, advance
+	r.Tick(ctx)
+	w.pins = map[string]string{"acme/reviewer/alice-bot": "m1"}
+	if got, err := r.StandingUpgradeTarget(botID); err != nil || got != (jam.StandingUpgradeTarget{Project: "acme", Role: "reviewer", Name: "alice-bot", Manager: "m1"}) {
+		t.Fatalf("target = %+v, %v", got, err)
+	}
+	if _, err := r.StandingUpgradeTarget("nobody"); !errors.Is(err, jam.ErrStandingNotDeclared) {
+		t.Fatalf("unknown session = %v", err)
+	}
+	w.failPurge[botID] = true
+	_ = r.ResetStanding(ctx, "acme", "reviewer", "alice-bot") // pending
+	if _, err := r.StandingUpgradeTarget(botID); !errors.Is(err, jam.ErrStandingResetPending) {
+		t.Fatalf("during a pending reset = %v", err)
+	}
+
+	r, w, _, _ = kit()
+	w.declare("acme", "reviewer", bot)
+	r.Tick(ctx)
+	w.declareNew("acme", "reviewer") // dismissed; its entry stays while its studio lives
+	if _, err := r.StandingUpgradeTarget(botID); !errors.Is(err, jam.ErrStandingNotDeclared) {
+		t.Fatalf("dismissed = %v", err)
+	}
 }
 
-func (r *Reconciler) state() string { return r.UpgradeState("acme", "reviewer", "alice-bot") }
-
-// An idle session's upgrade (COV-251) completes on the reconciler's passes:
-// the first prepares the current image, the next tears the cove down —
-// keeping its state, no purge — and raises it again on the new image.
-func TestUpgrade_IdleCompletesOnTick(t *testing.T) {
-	r, w, g, _ := upgradeKit(t)
-	ctx := context.Background()
-	if err := r.QueueUpgrade("acme", "reviewer", "alice-bot", false); err != nil {
+// A rename while an upgrade waits keeps it: the session resolves to the
+// declaration under its project's new name.
+func TestStandingUpgradeTargetSurvivesProjectRename(t *testing.T) {
+	r, w, _, _ := kit()
+	w.declare("acme", "reviewer", bot)
+	r.Tick(context.Background())
+	w.rename("acme", "acme2")
+	if got, err := r.StandingUpgradeTarget(botID); err != nil || got.Project != "acme2" || got.Name != "alice-bot" {
+		t.Fatalf("after the rename: %+v, %v", got, err)
+	}
+	w.tag = "img:new"
+	if err := w.Teardown(context.Background(), botID); err != nil { // the upgrade's teardown
 		t.Fatal(err)
 	}
-	if got := r.state(); got != "queued" {
-		t.Fatalf("state = %q, want queued", got)
+	if err := r.RaiseUpgraded(context.Background(), botID); err != nil {
+		t.Fatal(err)
 	}
-	r.Tick(ctx) // prepares (inline here)
-	if w.prepares != 1 || len(w.torn) != 0 {
-		t.Fatalf("first pass must prepare before any teardown; prepares=%d torn=%v", w.prepares, w.torn)
-	}
-	r.Tick(ctx)
-	if !slices.Equal(w.torn, []string{botID}) || len(w.raised) != 2 || len(g.grants) != 2 {
-		t.Fatalf("torn=%v raised=%d grants=%d; want one teardown and a re-raise", w.torn, len(w.raised), len(g.grants))
-	}
-	if len(w.purged) != 0 || !w.state[botID] || len(w.forgot) != 0 {
-		t.Fatalf("upgrade must keep the state and record; purged %v, forgot %v", w.purged, w.forgot)
-	}
-	if got := w.insts[botID].ImageTag; got != "img:new" {
-		t.Fatalf("re-raised on %q, want img:new", got)
-	}
-	if got := r.state(); got != "" {
-		t.Fatalf("state after the upgrade = %q, want none", got)
-	}
-	r.Tick(ctx)
-	if len(w.raised) != 2 {
-		t.Fatalf("a done upgrade must not repeat; raised=%d", len(w.raised))
+	if last := w.raised[len(w.raised)-1]; len(w.raised) != 2 || last.Project != "acme2" || last.ActorID != botID {
+		t.Fatalf("re-raised %+v, want %s under acme2", last, botID)
 	}
 }
 
-// Idle is idled, or live and waiting, blocked or done; a busy session's
-// upgrade waits (never refused) and completes once it is idle.
-func TestUpgrade_BusyWaitsThenCompletes(t *testing.T) {
-	for _, busy := range []jam.Activity{jam.ActivityRunning, jam.ActivityHolding, ""} {
-		r, w, _, _ := upgradeKit(t)
-		ctx := context.Background()
-		w.setActivity(botID, busy)
-		_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-		r.Tick(ctx)
-		r.Tick(ctx)
-		r.Tick(ctx)
-		if len(w.torn) != 0 || !strings.HasPrefix(r.state(), "waiting-for-idle") {
-			t.Fatalf("%q: torn=%v state=%q; want waiting-for-idle", busy, w.torn, r.state())
-		}
-		w.setActivity(botID, jam.ActivityBlocked)
-		r.Tick(ctx)
-		if !slices.Equal(w.torn, []string{botID}) || w.insts[botID].ImageTag != "img:new" || r.state() != "" {
-			t.Fatalf("%q: once idle: torn=%v tag=%q state=%q", busy, w.torn, w.insts[botID].ImageTag, r.state())
-		}
-	}
-	for _, idle := range []struct {
-		p jam.Phase
-		a jam.Activity
-	}{{jam.PhaseIdled, jam.ActivityWaiting}, {jam.PhaseLive, jam.ActivityDone}} {
-		r, w, _, _ := upgradeKit(t)
-		inst := w.insts[botID]
-		inst.Phase, inst.Activity = idle.p, idle.a
-		w.insts[botID] = inst
-		_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-		r.Tick(context.Background())
-		r.Tick(context.Background())
-		if len(w.torn) != 1 {
-			t.Fatalf("%s/%s must count as idle; torn=%v", idle.p, idle.a, w.torn)
-		}
-	}
-}
-
-// A forced upgrade proceeds while the session is busy.
-func TestUpgrade_ForceProceedsWhileBusy(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	w.setActivity(botID, jam.ActivityRunning)
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", true)
-	r.Tick(context.Background())
-	r.Tick(context.Background())
-	if !slices.Equal(w.torn, []string{botID}) || w.insts[botID].ImageTag != "img:new" {
-		t.Fatalf("forced: torn=%v tag=%q", w.torn, w.insts[botID].ImageTag)
-	}
-}
-
-// While the current image is not ready the upgrade stays "preparing": no
-// teardown, no raise, and the name's backoff is untouched; each pass
-// re-checks it, and once ready the upgrade goes ahead.
-func TestUpgrade_PreparingNoTeardownNoBackoff(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
+// After the upgrade's teardown the session is raised at once on the current
+// image, keeping its state and despite its backoff; a studio already back
+// (a pass raised it) is kept.
+func TestRaiseUpgraded(t *testing.T) {
+	r, w, g, _ := kit()
 	ctx := context.Background()
-	w.notReady = true
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(ctx)
-	r.Tick(ctx)
-	if len(w.torn) != 0 || len(w.raised) != 1 || !strings.HasPrefix(r.state(), "preparing") || w.prepares != 2 {
-		t.Fatalf("not ready: torn=%v raised=%d state=%q prepares=%d", w.torn, len(w.raised), r.state(), w.prepares)
-	}
-	if _, ok := r.backoff[botID]; ok {
-		t.Fatal("preparing must not count as a raise failure")
-	}
-	w.notReady, w.prepErr = false, errors.New("build: base not verified")
-	r.Tick(ctx)
-	if !strings.Contains(r.state(), "base not verified") || len(w.torn) != 0 {
-		t.Fatalf("prepare error: state=%q torn=%v", r.state(), w.torn)
-	}
-	if _, ok := r.backoff[botID]; ok {
-		t.Fatal("a failed prepare must not back the name off")
-	}
-	w.prepErr = nil
-	r.Tick(ctx)
-	r.Tick(ctx)
-	if !slices.Equal(w.torn, []string{botID}) || w.insts[botID].ImageTag != "img:new" {
-		t.Fatalf("once ready: torn=%v tag=%q", w.torn, w.insts[botID].ImageTag)
-	}
-}
-
-// A failed teardown keeps the upgrade pending with its reason, and the next
-// pass retries it.
-func TestUpgrade_TeardownFailureStaysPending(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	ctx := context.Background()
-	w.failTear[botID] = true
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(ctx)
-	r.Tick(ctx)
-	if st := r.state(); !strings.HasPrefix(st, "teardown-failed") || !strings.Contains(st, "teardown failed") || len(w.raised) != 1 {
-		t.Fatalf("state=%q raised=%d; want teardown-failed, no re-raise", st, len(w.raised))
-	}
-	w.failTear[botID] = false
-	r.Tick(ctx)
-	if w.insts[botID].ImageTag != "img:new" || r.state() != "" {
-		t.Fatalf("retry: tag=%q state=%q", w.insts[botID].ImageTag, r.state())
-	}
-}
-
-// A raise that fails once the image is ready clears the upgrade and backs the
-// name off as usual (ensure's backoff); a later pass raises it.
-func TestUpgrade_RaiseFailureBacksOff(t *testing.T) {
-	r, w, g, advance := upgradeKit(t)
-	ctx := context.Background()
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(ctx)
+	w.declare("acme", "reviewer", bot)
+	w.tag = "img:old"
 	w.failRaise[botID] = true
+	r.Tick(ctx) // fails → backing off
+	w.failRaise[botID] = false
+	w.tag = "img:new"
+	if err := r.RaiseUpgraded(ctx, botID); err != nil {
+		t.Fatal(err)
+	}
+	if w.insts[botID].ImageTag != "img:new" || len(w.purged) != 0 || len(w.forgot) != 0 || len(g.grants) != 2 {
+		t.Fatalf("tag=%q purged=%v forgot=%v grants=%d; want raised on img:new, state kept", w.insts[botID].ImageTag, w.purged, w.forgot, len(g.grants))
+	}
+	if _, ok := r.backoff[botID]; ok {
+		t.Fatal("RaiseUpgraded must clear the backoff")
+	}
+	if err := r.RaiseUpgraded(ctx, botID); err != nil || len(w.raised) != 2 {
+		t.Fatalf("a live studio must be kept: %v, raised %d", err, len(w.raised))
+	}
+	if err := r.RaiseUpgraded(ctx, "nobody"); !errors.Is(err, jam.ErrStandingNotDeclared) {
+		t.Fatalf("unknown session = %v", err)
+	}
+}
+
+// A re-raise that fails backs the name off as usual (ensure's backoff), with
+// its grant released and its state kept; a later pass raises it.
+func TestRaiseUpgraded_FailureBacksOff(t *testing.T) {
+	r, w, g, advance := kit()
+	ctx := context.Background()
+	w.declare("acme", "reviewer", bot)
 	r.Tick(ctx)
-	if r.state() != "" {
-		t.Fatalf("state = %q; a failed raise clears the upgrade", r.state())
+	if err := w.Teardown(ctx, botID); err != nil { // the upgrade's teardown
+		t.Fatal(err)
+	}
+	w.failRaise[botID] = true
+	w.tag = "img:new"
+	if err := r.RaiseUpgraded(ctx, botID); err == nil {
+		t.Fatal("want the raise's failure")
 	}
 	if _, ok := r.backoff[botID]; !ok || len(g.releases) == 0 || len(w.purged) != 0 {
 		t.Fatalf("want backoff + released grant + kept state; backoff=%v releases=%v purged=%v", r.backoff, g.releases, w.purged)
@@ -890,42 +799,18 @@ func TestUpgrade_RaiseFailureBacksOff(t *testing.T) {
 	}
 }
 
-// A name with no studio is raised by its upgrade at once, despite its backoff.
-func TestUpgrade_NoInstanceRaisesClearingBackoff(t *testing.T) {
+// A reset drops the session's pending upgrade: the reset raises it fresh on
+// the current image anyway.
+func TestResetDropsUpgrade(t *testing.T) {
 	r, w, _, _ := kit()
 	ctx := context.Background()
 	w.declare("acme", "reviewer", bot)
-	w.tag = "img:new"
-	w.failRaise[botID] = true
-	r.Tick(ctx) // fails → backing off
-	w.failRaise[botID] = false
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
 	r.Tick(ctx)
-	r.Tick(ctx)
-	if _, ok := w.insts[botID]; !ok || r.state() != "" {
-		t.Fatalf("upgrade of a down name must raise it despite its backoff; state=%q", r.state())
+	if err := r.ResetStanding(ctx, "acme", "reviewer", "alice-bot"); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// Queueing refuses an undeclared name and a name whose reset is pending; a
-// re-queue keeps one upgrade, a force sticks.
-func TestUpgrade_QueueRefusals(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	if err := r.QueueUpgrade("acme", "reviewer", "nobody", false); !errors.Is(err, jam.ErrStandingNotDeclared) {
-		t.Fatalf("undeclared = %v", err)
-	}
-	w.setActivity(botID, jam.ActivityRunning)
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", true)
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(context.Background())
-	r.Tick(context.Background())
-	if len(w.torn) != 1 {
-		t.Fatalf("a re-queue must keep the earlier force; torn=%v", w.torn)
-	}
-	w.failPurge[botID] = true
-	_ = r.ResetStanding(context.Background(), "acme", "reviewer", "alice-bot") // pending
-	if err := r.QueueUpgrade("acme", "reviewer", "alice-bot", false); !errors.Is(err, jam.ErrStandingResetPending) {
-		t.Fatalf("during a pending reset = %v", err)
+	if !slices.Equal(w.dropped, []string{botID}) {
+		t.Fatalf("dropped = %v, want %s", w.dropped, botID)
 	}
 }
 
@@ -947,44 +832,6 @@ func TestRedeclareWhileDismissedStudioLives(t *testing.T) {
 	}
 }
 
-// Queuing an upgrade never starts a session: a declaration not yet raised
-// has nothing to upgrade (its first raise uses the current image).
-func TestQueueUpgradeNeverMints(t *testing.T) {
-	r, w, _, _ := kit()
-	w.declareNew("acme", "reviewer", bot)
-	if err := r.QueueUpgrade("acme", "reviewer", "alice-bot", false); err != nil {
-		t.Fatal(err)
-	}
-	if len(w.sessions) != 0 || r.UpgradeState("acme", "reviewer", "alice-bot") != "" {
-		t.Fatalf("sessions %v, upgrade %q; want nothing minted or queued", w.sessions, r.UpgradeState("acme", "reviewer", "alice-bot"))
-	}
-}
-
-// A rename while an upgrade waits keeps it: it is tracked by project id and
-// completes under the new name.
-func TestUpgrade_SurvivesProjectRename(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	ctx := context.Background()
-	w.setActivity(botID, jam.ActivityRunning)
-	if err := r.QueueUpgrade("acme", "reviewer", "alice-bot", false); err != nil {
-		t.Fatal(err)
-	}
-	r.Tick(ctx)
-	r.Tick(ctx)
-	if got := r.UpgradeState("acme", "reviewer", "alice-bot"); !strings.HasPrefix(got, jam.UpgradeWaitingIdle) {
-		t.Fatalf("state = %q, want waiting-for-idle", got)
-	}
-	w.rename("acme", "acme2")
-	w.setActivity(botID, jam.ActivityWaiting)
-	r.Tick(ctx)
-	if !slices.Equal(w.torn, []string{botID}) || w.insts[botID].ImageTag != "img:new" {
-		t.Fatalf("torn=%v tag=%q; want the upgrade done after the rename", w.torn, w.insts[botID].ImageTag)
-	}
-	if last := w.raised[len(w.raised)-1]; last.Project != "acme2" || last.ActorID != botID {
-		t.Fatalf("re-raised %+v, want %s under acme2", last, botID)
-	}
-}
-
 // A reset still pending across a rename still ends the session.
 func TestReset_PendingSurvivesProjectRename(t *testing.T) {
 	r, w, _, _ := kit()
@@ -1003,115 +850,5 @@ func TestReset_PendingSurvivesProjectRename(t *testing.T) {
 	}
 	if last := w.raised[len(w.raised)-1]; last.ActorID == botID || last.Project != "acme2" {
 		t.Fatalf("raised %+v; want a new session under acme2", last)
-	}
-}
-
-// The upgrade prepares on the session's pinned manager and no other: while the
-// pin is unavailable it stays preparing and retries there; once it answers the
-// upgrade proceeds.
-func TestUpgradePreparesOnlyOnPin(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	ctx := context.Background()
-	w.pins = map[string]string{"acme/reviewer/alice-bot": "m1"}
-	w.prepFail = "m1"
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(ctx)
-	r.Tick(ctx)
-	if !strings.HasPrefix(r.state(), "preparing") || len(w.torn) != 0 || w.prepares != 2 {
-		t.Fatalf("pin down: state=%q torn=%v prepares=%d", r.state(), w.torn, w.prepares)
-	}
-	w.prepFail = ""
-	r.Tick(ctx)
-	r.Tick(ctx)
-	if !slices.Equal(w.torn, []string{botID}) {
-		t.Fatalf("once the pin answers: torn=%v state=%q", w.torn, r.state())
-	}
-	for _, m := range append(slices.Clone(w.prepMgrs), w.curMgrs...) {
-		if m != "m1" {
-			t.Fatalf("image calls used manager %q, want only m1 (prep %v cur %v)", m, w.prepMgrs, w.curMgrs)
-		}
-	}
-}
-
-// An unpinned session with no live studio uses the default manager ("") for
-// both calls.
-func TestUpgradeUnpinnedUsesDefault(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	ctx := context.Background()
-	inst := w.insts[botID]
-	inst.Phase = jam.PhaseGone
-	w.insts[botID] = inst
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(ctx)
-	if w.prepares != 1 {
-		t.Fatalf("prepares = %d, want 1", w.prepares)
-	}
-	for _, m := range append(slices.Clone(w.prepMgrs), w.curMgrs...) {
-		if m != "" {
-			t.Fatalf("unpinned used manager %q, want the default (prep %v cur %v)", m, w.prepMgrs, w.curMgrs)
-		}
-	}
-}
-
-// A session raised before pins existed (pin "") whose studio is live prepares
-// where its state is — its instance's manager, "" meaning local — never on
-// whichever manager happens to be the default.
-func TestUpgradeLegacyUnpinnedUsesLiveInstanceManager(t *testing.T) {
-	for _, tc := range []struct{ instMgr, want string }{{"", jam.LocalManager}, {"m2", "m2"}} {
-		r, w, _, _ := upgradeKit(t)
-		ctx := context.Background()
-		inst := w.insts[botID]
-		inst.Manager = tc.instMgr
-		w.insts[botID] = inst
-		_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-		r.Tick(ctx)
-		r.Tick(ctx)
-		if !slices.Equal(w.torn, []string{botID}) {
-			t.Fatalf("instance manager %q: torn=%v state=%q", tc.instMgr, w.torn, r.state())
-		}
-		if len(w.prepMgrs) == 0 || len(w.curMgrs) == 0 {
-			t.Fatalf("instance manager %q: no image calls recorded", tc.instMgr)
-		}
-		for _, m := range append(slices.Clone(w.prepMgrs), w.curMgrs...) {
-			if m != tc.want {
-				t.Fatalf("instance manager %q: image calls used %q, want only %q (prep %v cur %v)", tc.instMgr, m, tc.want, w.prepMgrs, w.curMgrs)
-			}
-		}
-	}
-}
-
-// While a prepare is in flight, the upgrade state carries its manager's
-// kit build step; once the prepare returns, the step is gone.
-func TestUpgrade_PreparingShowsKitActivity(t *testing.T) {
-	r, w, _, _ := upgradeKit(t)
-	ctx := context.Background()
-	var asked []string
-	building := true
-	r.SetKitActivity(func(kit jam.KitRef, manager string) (jam.ManagerActivity, bool) {
-		asked = append(asked, kit.ID+"/"+kit.Digest+" on "+manager)
-		return jam.ManagerActivity{Kind: jam.ActivityPrepareKit, Kit: kit, Step: "building", Detail: "step 7/12"}, building
-	})
-	var pending func()
-	r.spawn = func(f func()) { pending = f }
-	_ = r.QueueUpgrade("acme", "reviewer", "alice-bot", false)
-	r.Tick(ctx)
-	if pending == nil {
-		t.Fatal("no prepare started")
-	}
-	if got := r.state(); got != "preparing: building step 7/12" {
-		t.Fatalf("state = %q", got)
-	}
-	if !slices.Equal(asked, []string{"web/img:new on "}) {
-		t.Fatalf("lookups = %q", asked)
-	}
-	building = false
-	if got := r.state(); got != "preparing" {
-		t.Fatalf("no activity: state = %q", got)
-	}
-	building = true
-	w.notReady = true
-	pending()
-	if got := r.state(); got != "preparing" {
-		t.Fatalf("prepare returned: state = %q, want no step", got)
 	}
 }

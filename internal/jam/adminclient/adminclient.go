@@ -460,8 +460,8 @@ func (c *Client) ResetStanding(project, role, name string) (jam.StandingResetRes
 // image and waits for the session to be idle; force skips the wait and the
 // already-current check. A pending reset is ErrConflict; an undeclared name
 // ErrNotFound.
-func (c *Client) UpgradeStanding(project, role, name string, force bool) (jam.StandingUpgradeResult, error) {
-	var out jam.StandingUpgradeResult
+func (c *Client) UpgradeStanding(project, role, name string, force bool) (jam.UpgradeResult, error) {
+	var out jam.UpgradeResult
 	path := standingPath(project, role) + "/" + url.PathEscape(name) + "/upgrade"
 	if force {
 		path += "?force=true"

@@ -830,27 +830,15 @@ func TestStandingResetCommand(t *testing.T) {
 	}
 }
 
-// queueUpgrader is a jam.StandingUpgrader queue: it records the last force
-// and fails with err.
-type queueUpgrader struct {
-	force, queued bool
-	err           error
+// standingTargets is the standing reconciler's side of an upgrade: every
+// session resolves to a declaration, or err refuses it; no pass runs here.
+type standingTargets struct{ err error }
+
+func (s *standingTargets) StandingUpgradeTarget(string) (jam.StandingUpgradeTarget, error) {
+	return jam.StandingUpgradeTarget{}, s.err
 }
 
-func (q *queueUpgrader) QueueUpgrade(_, _, _ string, force bool) error {
-	if q.err != nil {
-		return q.err
-	}
-	q.force, q.queued = force, true
-	return nil
-}
-
-func (q *queueUpgrader) UpgradeState(string, string, string) string {
-	if q.queued {
-		return jam.UpgradeQueued
-	}
-	return ""
-}
+func (s *standingTargets) RaiseUpgraded(context.Context, string) error { return nil }
 
 // `standing upgrade` queues the upgrade and says how to watch it; --force
 // reaches the server; `standing list` shows upgrade=; a pending reset or an
@@ -864,21 +852,26 @@ func TestStandingUpgradeCommand(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, log)
-	q := &queueUpgrader{}
-	sup.SetStandingUpgrader(q)
+	q := &standingTargets{}
+	sup.SetStandingUpgrades(q)
 	jam.SeedStandingSession(store, "acme", "reviewer", "alice-bot") // a session to upgrade (down)
-	ts := httptest.NewServer(jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil))
+	var force []string                                              // each request's force query parameter
+	admin := jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		force = append(force, r.URL.Query().Get("force"))
+		admin.ServeHTTP(w, r)
+	}))
 	defer ts.Close()
 	getenv := func(string) string { return "" }
 	args := []string{"standing", "upgrade", "--admin-url", ts.URL, "--project", "acme", "--role", "reviewer", "alice-bot"}
 
 	var out, errb bytes.Buffer
-	if code := run(args, getenv, &out, &errb); code != 0 || !strings.Contains(out.String(), "queued") || !strings.Contains(out.String(), "standing list") || q.force {
-		t.Fatalf("upgrade: exit=%d out=%q stderr=%s force=%v", code, out.String(), errb.String(), q.force)
+	if code := run(args, getenv, &out, &errb); code != 0 || !strings.Contains(out.String(), "queued") || !strings.Contains(out.String(), "standing list") || slices.Contains(force, "true") {
+		t.Fatalf("upgrade: exit=%d out=%q stderr=%s force=%v", code, out.String(), errb.String(), force)
 	}
 	out.Reset()
-	if code := run(append(args, "--force"), getenv, &out, &errb); code != 0 || !q.force {
-		t.Fatalf("forced upgrade: exit=%d out=%q force=%v", code, out.String(), q.force)
+	if code := run(append(args, "--force"), getenv, &out, &errb); code != 0 || force[len(force)-1] != "true" {
+		t.Fatalf("forced upgrade: exit=%d out=%q force=%v", code, out.String(), force)
 	}
 	out.Reset()
 	if code := run([]string{"standing", "list", "--admin-url", ts.URL, "--project", "acme", "--role", "reviewer"}, getenv, &out, &errb); code != 0 ||
@@ -898,7 +891,7 @@ func TestStandingUpgradeCommand(t *testing.T) {
 
 	// Already current: nothing restarted, said so.
 	cur := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(jam.StandingUpgradeResult{Image: "jam-kit:abc", Reason: "already current"})
+		_ = json.NewEncoder(w).Encode(jam.UpgradeResult{Image: "jam-kit:abc", Reason: "already current"})
 	}))
 	defer cur.Close()
 	out.Reset()
@@ -918,7 +911,7 @@ func waitServer(t *testing.T, pending int, image string) *httptest.Server {
 		switch {
 		case r.Method == "POST":
 			w.WriteHeader(http.StatusAccepted)
-			_ = json.NewEncoder(w).Encode(jam.StandingUpgradeResult{Pending: true, State: jam.UpgradeQueued})
+			_ = json.NewEncoder(w).Encode(jam.UpgradeResult{Pending: true, State: jam.UpgradeQueued})
 		case strings.HasSuffix(r.URL.Path, "/standing"):
 			polls++
 			st := jam.StandingStatus{StandingSession: jam.StandingSession{Name: "bot", Prompt: "p"}, SessionID: jam.StandingActorID(jam.DefaultProject, "dev", "bot")}

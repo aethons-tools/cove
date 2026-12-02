@@ -2195,9 +2195,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	stdg := standing.New(st /*Roster*/, st /*Registry*/, alloc /*Granter*/, sup /*Supervisor*/, standing.DefaultInterval, log)
 	stdg.SetActors(st)            // clear a standing identity left over from an interrupted raise
 	sup.SetStandingResetter(stdg) // `standing reset` (API + UI) runs serialized with its passes
-	sup.SetStandingUpgrader(stdg) // `standing upgrade` queues into it; its passes carry it out
+	sup.SetStandingUpgrades(stdg) // `standing upgrade` queues into the supervisor; the reconciler raises the restarted session
 	if managerHub != nil {
-		stdg.SetKitActivity(managerHub.KitActivity) // a preparing upgrade shows its kit build's step
+		sup.SetKitActivity(managerHub.KitActivity) // a preparing upgrade shows its kit build's step
 	}
 	go stdg.Run(context.Background())
 	log.Info("Jam standing reconciler: resident", "interval", standing.DefaultInterval)

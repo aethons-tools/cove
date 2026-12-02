@@ -12,36 +12,12 @@ import (
 	"testing"
 )
 
-// fakeUpgrader is a StandingUpgrader queue: it records each QueueUpgrade
-// (name → force), reports state, and fails queueing with err.
-type fakeUpgrader struct {
-	queued map[string]bool
-	state  map[string]string
-	err    error
-}
-
-func newFakeUpgrader() *fakeUpgrader {
-	return &fakeUpgrader{queued: map[string]bool{}, state: map[string]string{}}
-}
-
-func (f *fakeUpgrader) QueueUpgrade(project, role, name string, force bool) error {
-	if f.err != nil {
-		return f.err
-	}
-	f.queued[name] = f.queued[name] || force
-	if f.state[name] == "" {
-		f.state[name] = UpgradeQueued
-	}
-	return nil
-}
-
-func (f *fakeUpgrader) UpgradeState(_, _, name string) string { return f.state[name] }
-
 const upgradePath = "/admin/roles/default/dev/standing/bot/upgrade"
 
 // upgradeKit: role default/dev (kit "web") declaring standing session "bot",
-// raised on image asm1, behind an admin handler; the upgrader is wired.
-func upgradeKit(t *testing.T) (http.Handler, Store, *Supervisor, *fakeLauncher, *fakeUpgrader, string) {
+// raised on image asm1, behind an admin handler; the supervisor's upgrade
+// queue is wired to a fakeStanding (no passes run here).
+func upgradeKit(t *testing.T) (http.Handler, Store, *Supervisor, *fakeLauncher, *fakeStanding, string) {
 	t.Helper()
 	fl := &fakeLauncher{liveness: LivenessAlive, asm: "asm1"}
 	sup, store := imageKit(t, fl)
@@ -52,17 +28,17 @@ func upgradeKit(t *testing.T) (http.Handler, Store, *Supervisor, *fakeLauncher, 
 	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: id, Project: "default", Role: "dev", Name: "bot", SessionKind: SessionKindStanding}); err != nil {
 		t.Fatal(err)
 	}
-	up := newFakeUpgrader()
-	sup.SetStandingUpgrader(up)
+	up := &fakeStanding{sup: sup, targets: map[string]StandingUpgradeTarget{id: {Project: "default", Role: "dev", Name: "bot"}}}
+	sup.SetStandingUpgrades(up)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := NewAdminHandler(store, sup, nil, LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil)
 	return h, store, sup, fl, up, id
 }
 
-func upgrade(t *testing.T, h http.Handler, path string) (int, StandingUpgradeResult, string) {
+func postUpgrade(t *testing.T, h http.Handler, path string) (int, UpgradeResult, string) {
 	t.Helper()
 	rec := doReq(t, h, "POST", path, nil)
-	var res StandingUpgradeResult
+	var res UpgradeResult
 	if rec.Code == http.StatusOK || rec.Code == http.StatusAccepted {
 		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
 			t.Fatalf("body %q: %v", rec.Body.String(), err)
@@ -72,23 +48,23 @@ func upgrade(t *testing.T, h http.Handler, path string) (int, StandingUpgradeRes
 }
 
 // The request only records intent (COV-251): a stale session — busy or not —
-// is queued with the reconciler and answered 202 {pending, state:queued} at
+// is queued with the supervisor, by its session id, and answered 202 {pending, state:queued} at
 // once; nothing is torn down or raised in the request.
 func TestAdminStandingUpgradeQueues(t *testing.T) {
 	for _, a := range []Activity{ActivityWaiting, ActivityRunning} {
-		h, store, _, fl, up, id := upgradeKit(t)
+		h, store, sup, fl, _, id := upgradeKit(t)
 		inst, _ := store.GetInstance(id)
 		inst.Activity = a
 		if err := store.PutInstance(inst); err != nil {
 			t.Fatal(err)
 		}
 		fl.asm = "asm2" // stale
-		code, res, body := upgrade(t, h, upgradePath)
+		code, res, body := postUpgrade(t, h, upgradePath)
 		if code != http.StatusAccepted || !res.Pending || res.State != UpgradeQueued {
 			t.Fatalf("%s: upgrade = %d %s, want 202 queued", a, code, body)
 		}
-		if force, ok := up.queued["bot"]; !ok || force {
-			t.Fatalf("%s: queued = %v, want bot unforced", a, up.queued)
+		if u, ok := sup.upgrades[id]; !ok || u.force {
+			t.Fatalf("%s: queued = %v, want %s unforced", a, sup.upgrades, id)
 		}
 		if len(fl.tornDown) != 0 || len(fl.raised) != 1 || len(fl.purged) != 0 {
 			t.Fatalf("%s: the request must not tear down, raise or purge; torn=%v raised=%v purged=%v", a, fl.tornDown, fl.raised, fl.purged)
@@ -99,23 +75,23 @@ func TestAdminStandingUpgradeQueues(t *testing.T) {
 // An already-current session is 200 "already current" and not queued; force
 // queues it anyway. A name with no studio is queued (the reconciler raises it).
 func TestAdminStandingUpgradeAlreadyCurrentAndDown(t *testing.T) {
-	h, _, sup, _, up, id := upgradeKit(t)
-	code, res, body := upgrade(t, h, upgradePath)
+	h, _, sup, _, _, id := upgradeKit(t)
+	code, res, body := postUpgrade(t, h, upgradePath)
 	if code != http.StatusOK || res.Pending || res.Reason != "already current" || !strings.HasSuffix(res.Image, "-asm1") {
 		t.Fatalf("already current = %d %s", code, body)
 	}
-	if len(up.queued) != 0 {
-		t.Fatalf("already current must not queue; queued %v", up.queued)
+	if len(sup.upgrades) != 0 {
+		t.Fatalf("already current must not queue; queued %v", sup.upgrades)
 	}
-	if code, res, body := upgrade(t, h, upgradePath+"?force=true"); code != http.StatusAccepted || !res.Pending || !up.queued["bot"] {
-		t.Fatalf("forced = %d %s (queued %v)", code, body, up.queued)
+	if code, res, body := postUpgrade(t, h, upgradePath+"?force=true"); code != http.StatusAccepted || !res.Pending || !sup.upgrades[id].force {
+		t.Fatalf("forced = %d %s (queued %v)", code, body, sup.upgrades)
 	}
 
-	h, _, sup, _, up, id = upgradeKit(t)
+	h, _, sup, _, _, id = upgradeKit(t)
 	if err := sup.Teardown(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, body := upgrade(t, h, upgradePath); code != http.StatusAccepted || len(up.queued) != 1 {
+	if code, _, body := postUpgrade(t, h, upgradePath); code != http.StatusAccepted || sup.UpgradeState(id) != UpgradeQueued {
 		t.Fatalf("no studio = %d %s, want queued", code, body)
 	}
 }
@@ -135,13 +111,13 @@ func TestAdminStandingUpgradeErrors(t *testing.T) {
 		{errors.New("boom"), http.StatusInternalServerError},
 	} {
 		up.err = c.err
-		if code, _, body := upgrade(t, h, upgradePath); code != c.want {
+		if code, _, body := postUpgrade(t, h, upgradePath); code != c.want {
 			t.Fatalf("queue error %v = %d %s, want %d", c.err, code, body, c.want)
 		}
 	}
 	up.err = nil
 	for _, p := range []string{"/admin/roles/default/dev/standing/nobody/upgrade", "/admin/roles/default/ghost/standing/bot/upgrade"} {
-		if code, _, _ := upgrade(t, h, p); code != http.StatusNotFound {
+		if code, _, _ := postUpgrade(t, h, p); code != http.StatusNotFound {
 			t.Fatalf("%s = %d, want 404", p, code)
 		}
 	}
@@ -150,7 +126,7 @@ func TestAdminStandingUpgradeErrors(t *testing.T) {
 	if err := store.PutInstance(inst); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := upgrade(t, h, upgradePath+"?force=true"); code != http.StatusConflict {
+	if code, _, _ := postUpgrade(t, h, upgradePath+"?force=true"); code != http.StatusConflict {
 		t.Fatalf("held id = %d, want 409", code)
 	}
 
@@ -158,19 +134,19 @@ func TestAdminStandingUpgradeErrors(t *testing.T) {
 	if err := store2.PutRole("default", Role{Name: "dev", Allocation: RoleAllocation{Standing: []StandingSession{{Name: "bot", Prompt: "p"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := upgrade(t, h2, upgradePath); code != http.StatusServiceUnavailable {
+	if code, _, _ := postUpgrade(t, h2, upgradePath); code != http.StatusServiceUnavailable {
 		t.Fatalf("no reconciler = %d, want 503", code)
 	}
 }
 
 // The standing list carries each name's pending upgrade state.
 func TestAdminStandingListShowsUpgrade(t *testing.T) {
-	h, _, _, _, up, _ := upgradeKit(t)
-	up.state["bot"] = UpgradeWaitingIdle + ": live, activity running"
+	h, _, sup, _, _, id := upgradeKit(t)
+	sup.upgrades[id] = &pendingUpgrade{state: UpgradeWaitingIdle, detail: "live, activity running"}
 	rec := doReq(t, h, "GET", "/admin/roles/default/dev/standing", nil)
 	var list []StandingStatus
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 1 ||
-		list[0].Name != "bot" || list[0].Prompt != "p" || list[0].Upgrade != up.state["bot"] {
+		list[0].Name != "bot" || list[0].Prompt != "p" || list[0].Upgrade != UpgradeWaitingIdle+": live, activity running" || list[0].SessionID != id {
 		t.Fatalf("list = %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -220,5 +196,21 @@ func TestSupervisorPrepareImage(t *testing.T) {
 	}
 	if _, _, err := sup.PrepareImage(context.Background(), "default", "ghost", ""); err == nil {
 		t.Fatal("unknown role must error")
+	}
+}
+
+// A declaration never raised has nothing to upgrade: 200, not started yet,
+// and nothing is queued or minted (its first raise runs the current image).
+func TestAdminStandingUpgradeNotStarted(t *testing.T) {
+	h, store, sup, _, _, _ := upgradeKit(t)
+	if err := AddStanding(store, "default", "dev", StandingSession{Name: "new", Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	code, res, body := postUpgrade(t, h, "/admin/roles/default/dev/standing/new/upgrade?force=true")
+	if code != http.StatusOK || res.Pending || !strings.HasPrefix(res.Reason, "not started yet") {
+		t.Fatalf("not started = %d %s", code, body)
+	}
+	if len(sup.upgrades) != 0 || StandingSessionOf(store, "default", "dev", "new") != "" {
+		t.Fatalf("queued %v / minted %q; want nothing", sup.upgrades, StandingSessionOf(store, "default", "dev", "new"))
 	}
 }
