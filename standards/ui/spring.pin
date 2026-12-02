@@ -1,0 +1,5 @@
+# The books' UI bundle: spring-io/antora-ui-spring (MPL-2.0). standards/scripts/ui.sh
+# fetches it and checks its sha256. Sourced by the shell: keep it to plain assignments.
+spring_version=v0.4.26
+spring_url=https://github.com/spring-io/antora-ui-spring/releases/download/v0.4.26/ui-bundle.zip
+spring_sha256=4f26ec21a4eeb3c1946afdb5066e0ee8a12767cdbec27d214c9bc8a7130b74d6

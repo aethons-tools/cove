@@ -1,0 +1,3 @@
+= The current book
+
+The current version.

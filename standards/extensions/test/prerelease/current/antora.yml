@@ -1,0 +1,4 @@
+# A version of the component the prerelease tests build (extensions/test/prerelease.test.js).
+name: book
+version: current
+title: Book
