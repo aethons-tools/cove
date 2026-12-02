@@ -1,0 +1,14 @@
+{{!-- The extension tests' UI: just the nav and the page, as the tests read them. --}}
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{{{page.title}}} · {{{page.component.title}}}</title></head>
+<body>
+<nav class="side">{{> nav-tree items=page.navigation}}</nav>
+<main class="main">
+<article class="doc">
+<h1 class="page">{{{page.title}}}</h1>
+{{{page.contents}}}
+</article>
+</main>
+</body>
+</html>
