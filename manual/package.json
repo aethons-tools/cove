@@ -10,6 +10,7 @@
     "puppeteer": "25.17.0"
   },
   "scripts": {
-    "test": "node --test extensions/test/*.test.js tools/test/*.test.js"
+    "test": "node --test extensions/test/*.test.js tools/test/*.test.js && npm run test:leaks",
+    "test:leaks": "NODE_PATH=\"$PWD/node_modules\" node --test ../standards/extensions/test/internal.test.js"
   }
 }

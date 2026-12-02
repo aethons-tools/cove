@@ -162,13 +162,18 @@ manual-shot *ARGS:
 vale *PATHS:
     ./scripts/vale.sh "$@"
 
-# test the Jam Vale style's rules and the pages scripts/vale.sh picks
+# test the pages scripts/vale.sh picks and the alert levels that fail it
 test-vale:
     bash scripts/vale.test.sh
 
-# test the manual's Antora extensions (internal content, diagrams: manual/extensions/test/)
+# test the manual's Antora extension (books.js), the docs converter, and the
+# customer fixture's leak tests on the shared standards/extensions/
 manual-check:
     cd manual && ../scripts/npm-ci.sh && npm test
+
+# check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
+standards-check:
+    standards/scripts/check.sh
 
 # build the Jam VS Code extension's .vsix into web/vscode/dist/jam.vsix (needs Node/npm)
 vscode:
