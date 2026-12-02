@@ -90,6 +90,13 @@
       "matchFileNames": ["web/vscode/package.json"],
       "matchPackageNames": ["@types/vscode"],
       "allowedVersions": "<1.106"
+    },
+    {
+      "description": "The manual's @asciidoctor/core stays on the line Antora loads: @antora/asciidoc-loader 3.2.x depends on @asciidoctor/core ~2.2. The manual's extensions and docs-to-adoc test must render with the same Asciidoctor as Antora, and the top-level copy is what the fallback in standards/extensions/internal-blocks.js and the test require. v4 (#710) is an ES module rewrite whose require() no longer returns the factory function, and it would split the manual from Antora's 2.2 instance. Move this ceiling with Antora's own @asciidoctor/core range (COV-452).",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["manual/package.json"],
+      "matchPackageNames": ["@asciidoctor/core"],
+      "allowedVersions": "~2.2"
     }
   ],
   "customManagers": [
