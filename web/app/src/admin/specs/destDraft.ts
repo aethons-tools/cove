@@ -48,6 +48,11 @@ const OUT_PRESETS: Record<string, OutDraft> = {
 export const inSpecOf = (r: EndpointRow): InDraft | null => (r.identityIn === EXPRESSION ? r.inSpec : IN_PRESETS[r.identityIn] ?? null);
 export const outSpecOf = (r: EndpointRow): OutDraft | null => (r.apply === EXPRESSION ? r.outSpec : OUT_PRESETS[r.apply] ?? null);
 
+// seedIn / seedOut start an expression from the preset it replaces (bearer's
+// for none or an unknown preset).
+export const seedIn = (preset: string): InDraft => ({ ...(IN_PRESETS[preset] ?? IN_PRESETS.bearer!) });
+export const seedOut = (preset: string): OutDraft => ({ ...(OUT_PRESETS[preset] ?? OUT_PRESETS.bearer!) });
+
 const method = (m: string) => (m === "custom" ? EXPRESSION : m);
 const inDraft = (s: DestInboundSpec): InDraft => ({ header: s.header, prefixes: s.prefixes.join(", "), encoding: s.encoding || "raw" });
 const outDraft = (s: DestOutboundSpec): OutDraft => ({ header: s.header, template: s.template, encoding: s.encoding || "raw", basicUser: s.basicUser });
@@ -78,11 +83,11 @@ export function withRows(prev: EndpointRow[], next: EndpointRow[]): EndpointRow[
     if (!p) return r;
     const out = { ...r };
     if (r.identityIn === EXPRESSION && p.identityIn !== EXPRESSION) {
-      out.inSpec ??= { ...(IN_PRESETS[p.identityIn] ?? IN_PRESETS.bearer!) };
+      out.inSpec ??= seedIn(p.identityIn);
       out.open = true;
     }
     if (r.apply === EXPRESSION && p.apply !== EXPRESSION) {
-      out.outSpec ??= { ...(OUT_PRESETS[p.apply] ?? OUT_PRESETS.bearer!) };
+      out.outSpec ??= seedOut(p.apply);
       out.open = true;
     }
     return out;
@@ -107,6 +112,24 @@ function headerProblem(h: string): string | undefined {
   return undefined;
 }
 
+// inSpecProblems / outSpecProblems add an expression's problems to out,
+// keyed p + its field (header, template, …).
+export function inSpecProblems(s: InDraft, p: string, out: Problems) {
+  const h = headerProblem(s.header);
+  if (h) out[p + "header"] = h;
+  if (s.encoding === "basic" && s.header.trim().toLowerCase() !== "authorization") out[p + "encoding"] = "Basic needs header Authorization";
+  if (s.encoding === "basic" && prefixList(s.prefixes).length > 0) out[p + "prefixes"] = "Prefixes don't apply to basic encoding";
+}
+
+export function outSpecProblems(s: OutDraft, p: string, out: Problems) {
+  const h = headerProblem(s.header);
+  if (h) out[p + "header"] = h;
+  if (s.template.split("{cred}").length !== 2) out[p + "template"] = "The template needs {cred} exactly once";
+  if (s.encoding === "basic" && s.header.trim().toLowerCase() !== "authorization") out[p + "encoding"] = "Basic needs header Authorization";
+  if (s.encoding === "basic" && (s.basicUser.trim() === "" || s.basicUser.includes(":"))) out[p + "basicUser"] = "Basic needs a user without :";
+  else if (s.encoding !== "basic" && s.basicUser.trim() !== "") out[p + "basicUser"] = "Only for basic encoding";
+}
+
 // problemsOf is every problem the card can see before saving.
 export function problemsOf(d: Draft): Problems {
   const out: Problems = {};
@@ -126,24 +149,8 @@ export function problemsOf(d: Draft): Problems {
     addrs.add(addr);
     if (r.upstream.trim() === "") out[at + "upstream"] = "Required";
     if (words(r.allowPaths).some((p) => !p.startsWith("/"))) out[at + "allowPaths"] = "Each path starts with /";
-    if (r.identityIn === EXPRESSION && r.inSpec) {
-      const s = r.inSpec;
-      const p = at + "identityInSpec.";
-      const h = headerProblem(s.header);
-      if (h) out[p + "header"] = h;
-      if (s.encoding === "basic" && s.header.trim().toLowerCase() !== "authorization") out[p + "encoding"] = "Basic needs header Authorization";
-      if (s.encoding === "basic" && prefixList(s.prefixes).length > 0) out[p + "prefixes"] = "Prefixes don't apply to basic encoding";
-    }
-    if (r.apply === EXPRESSION && r.outSpec) {
-      const s = r.outSpec;
-      const p = at + "applySpec.";
-      const h = headerProblem(s.header);
-      if (h) out[p + "header"] = h;
-      if (s.template.split("{cred}").length !== 2) out[p + "template"] = "The template needs {cred} exactly once";
-      if (s.encoding === "basic" && s.header.trim().toLowerCase() !== "authorization") out[p + "encoding"] = "Basic needs header Authorization";
-      if (s.encoding === "basic" && (s.basicUser.trim() === "" || s.basicUser.includes(":"))) out[p + "basicUser"] = "Basic needs a user without :";
-      else if (s.encoding !== "basic" && s.basicUser.trim() !== "") out[p + "basicUser"] = "Only for basic encoding";
-    }
+    if (r.identityIn === EXPRESSION && r.inSpec) inSpecProblems(r.inSpec, at + "identityInSpec.", out);
+    if (r.apply === EXPRESSION && r.outSpec) outSpecProblems(r.outSpec, at + "applySpec.", out);
   });
   const keys = new Set<string>();
   d.env.forEach((e, i) => {
@@ -161,6 +168,10 @@ export function problemsOf(d: Draft): Problems {
   return out;
 }
 
+// inSpecBody / outSpecBody are an expression as the API takes it (custom).
+export const inSpecBody = (s: InDraft): DestInboundSpec => ({ header: s.header.trim(), prefixes: prefixList(s.prefixes), encoding: s.encoding });
+export const outSpecBody = (s: OutDraft): DestOutboundSpec => ({ header: s.header.trim(), template: s.template, encoding: s.encoding, basicUser: s.basicUser.trim() });
+
 // saveOf is the update body: every field (a save replaces them all).
 export function saveOf(d: Draft): DestFields {
   return {
@@ -169,9 +180,9 @@ export function saveOf(d: Draft): DestFields {
     endpoints: d.endpoints.map((r) => ({
       name: r.name.trim(), subdomain: r.subdomain.trim(), route: r.route.trim(), upstream: r.upstream.trim(),
       identityIn: r.identityIn === EXPRESSION ? "custom" : r.identityIn,
-      identityInSpec: r.identityIn === EXPRESSION && r.inSpec ? { header: r.inSpec.header.trim(), prefixes: prefixList(r.inSpec.prefixes), encoding: r.inSpec.encoding } : null,
+      identityInSpec: r.identityIn === EXPRESSION && r.inSpec ? inSpecBody(r.inSpec) : null,
       apply: r.apply === EXPRESSION ? "custom" : r.apply,
-      applySpec: r.apply === EXPRESSION && r.outSpec ? { header: r.outSpec.header.trim(), template: r.outSpec.template, encoding: r.outSpec.encoding, basicUser: r.outSpec.basicUser.trim() } : null,
+      applySpec: r.apply === EXPRESSION && r.outSpec ? outSpecBody(r.outSpec) : null,
       allowPaths: words(r.allowPaths), git: r.git === "yes", logHeadersIn: r.logHeadersIn, logHeadersOut: r.logHeadersOut,
     })),
   };

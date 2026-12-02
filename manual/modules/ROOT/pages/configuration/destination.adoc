@@ -15,6 +15,10 @@ what agents set to use it,
 and how many roles list it.
 *New destination* there makes a destination with one endpoint;
 you add the rest on its page.
+Its *Identity in* and *Apply as* offer the same choices as the endpoints grid;
+choosing *expression* opens the same fields,
+starting from the preset it replaces
+(see <<_identity_in_and_apply_as,Identity in and apply as>>).
 
 image::destination-view.png[The GitHub destination, viewing,800]
 

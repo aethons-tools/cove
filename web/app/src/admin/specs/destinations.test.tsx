@@ -44,6 +44,64 @@ describe("destinations", () => {
       identityIn: "bearer", identityInSpec: null, apply: "bearer", applySpec: null, allowPaths: [], git: false, logHeadersIn: "none", logHeadersOut: "none" }] });
   });
 
+  it("creates one with expressions", async () => {
+    base();
+    let sent: Record<string, unknown> = {};
+    server.use(
+      http.get("/app/admin/api/destinations", () => HttpResponse.json({ destinations: [row], methods: ["bearer", "x-api-key"] })),
+      http.post("/app/admin/api/destinations", async ({ request }) => { sent = await request.json() as Record<string, unknown>; return HttpResponse.json({ id: "kong", path: "config/destinations/kong" }, { status: 201 }); }),
+      http.get("/app/admin/api/destinations/kong", () => HttpResponse.json(dest({ name: "kong" }))),
+    );
+    const user = userEvent.setup();
+    const { router } = renderAdmin(adminBoot, ADMIN + "config/destinations");
+    await user.click(await screen.findByText("New destination", { selector: "summary" }));
+    await user.type(screen.getByLabelText(/^Name/), "kong");
+    await user.type(screen.getByLabelText(/^Route \*/), "/kong/");
+    await user.type(screen.getByLabelText(/^Upstream URL/), "https://kong.example.com");
+    // Each starts from the preset it replaces.
+    await user.selectOptions(screen.getByLabelText(/^Identity in/), "x-api-key");
+    await user.selectOptions(screen.getByLabelText(/^Identity in/), "expression");
+    expect(screen.getByLabelText("Header, identity in")).toHaveValue("X-Api-Key");
+    await user.selectOptions(screen.getByLabelText(/^Apply as/), "expression");
+    const template = screen.getByLabelText("Template, with {cred} once, apply as");
+    expect(template).toHaveValue("Bearer {cred}");
+    await user.clear(screen.getByLabelText("Header, identity in"));
+    await user.type(screen.getByLabelText("Header, identity in"), "apikey");
+    await user.clear(screen.getByLabelText("Header, apply as"));
+    await user.type(screen.getByLabelText("Header, apply as"), "apikey");
+    await user.clear(template);
+    await user.type(template, "{{cred}");
+    await user.click(screen.getByRole("button", { name: "Create destination" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(ADMIN + "config/destinations/kong"));
+    expect(sent.endpoints).toEqual([{ name: "", subdomain: "", route: "/kong/", upstream: "https://kong.example.com",
+      identityIn: "custom", identityInSpec: { header: "apikey", prefixes: [], encoding: "raw" },
+      apply: "custom", applySpec: { header: "apikey", template: "{cred}", encoding: "raw", basicUser: "" },
+      allowPaths: [], git: false, logHeadersIn: "none", logHeadersOut: "none" }]);
+  });
+
+  it("refuses a create with a bad expression at its field", async () => {
+    base();
+    let posted = false;
+    server.use(
+      http.get("/app/admin/api/destinations", () => HttpResponse.json({ destinations: [row], methods: ["bearer"] })),
+      http.post("/app/admin/api/destinations", () => { posted = true; return HttpResponse.json({ id: "x", path: "config/destinations/x" }, { status: 201 }); }),
+    );
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, ADMIN + "config/destinations");
+    await user.click(await screen.findByText("New destination", { selector: "summary" }));
+    await user.type(screen.getByLabelText(/^Name/), "kong");
+    await user.type(screen.getByLabelText(/^Route \*/), "/kong/");
+    await user.type(screen.getByLabelText(/^Upstream URL/), "https://kong.example.com");
+    await user.selectOptions(screen.getByLabelText(/^Apply as/), "expression");
+    const template = screen.getByLabelText("Template, with {cred} once, apply as");
+    await user.clear(template);
+    await user.type(template, "token");
+    expect(screen.getByText("The template needs {cred} exactly once")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create destination" }));
+    expect(await screen.findByText("Fix the expression's problems first")).toBeInTheDocument();
+    expect(posted).toBe(false);
+  });
+
   it("shows a refused create inline", async () => {
     base();
     server.use(
