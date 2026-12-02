@@ -160,7 +160,9 @@ override can still differ.
 
 *New destination* on the list is a form for a destination with one endpoint
 (client environment one `KEY=TEMPLATE` per line, empty = the route's legacy default);
-subdomains, more endpoints, and expressions are set on its page.
+choosing `expression` for Identity in or Apply as opens the same fields as the grid's expanded row
+(`ExprFields.tsx`, validated by `destDraft.ts` as the grid is);
+subdomains and more endpoints are set on its page.
 *Delete* is on the page header.
 
 The user-facing description is the manual's `ROOT/configuration/destination` page.

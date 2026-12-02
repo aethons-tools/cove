@@ -30,7 +30,7 @@ export function DestinationsPage() {
   const navigate = useNavigate();
   const editable = useConfigEditable();
   const [v, setV] = useState<DestValues>({ name: "", route: "", upstream: "", identityIn: "bearer", apply: "bearer", credName: "", env: "", allowPaths: "",
-    note: "", logHeadersIn: "none", logHeadersOut: "none", git: false });
+    note: "", logHeadersIn: "none", logHeadersOut: "none", git: false, inSpec: null, outSpec: null });
   const create = useAdminMutation(() => adminApi.post<Created>("destinations", destBody(v)), { invalidate: [destsKey], onSuccess: (c) => void navigate(nodeHref(c.path)) });
   const remove = useAdminMutation((name: string) => adminApi.del(`destinations/${enc(name)}`), { invalidate: [destsKey] });
   return (
