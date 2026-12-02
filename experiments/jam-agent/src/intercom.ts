@@ -18,6 +18,10 @@ export interface IntercomConfig {
 
 export interface TurnState {
   sent: boolean
+  // lastTo is where this turn last sent: a send without `to` goes there.
+  // The agent owns the turn, so it tracks this itself instead of asking the
+  // supervisor (GET /turn) as jam-studio-agent mcp does.
+  lastTo?: string
   directives?: Record<string, unknown>
 }
 
@@ -55,8 +59,11 @@ export function intercomTools(c: IntercomConfig, turn: TurnState) {
       mentions: z.array(z.string()).optional(),
     }),
     callback: async ({ text, to, mentions }) => {
+      to ??= turn.lastTo
+      if (!to) throw new Error('the first send of a turn needs a `to`')
       const out = await jam(c, 'POST', '/squawks', { body: text, to, mentions })
       turn.sent = true
+      turn.lastTo = to
       if (c.socket) await sock(c.socket, 'POST', '/turn/sent', { tool: 'send', to }).catch(() => 0)
       return out as never
     },
@@ -102,11 +109,11 @@ export function intercomTools(c: IntercomConfig, turn: TurnState) {
       turn.directives = d
       if (c.socket) {
         const status = await sock(c.socket, 'PUT', '/turn-end', d)
-        if (status / 100 !== 2) throw new Error(`turn_end: agent socket answered ${status}`)
+        if (status < 200 || status >= 300) throw new Error(`turn_end: agent socket answered ${status}`)
       }
       return { ok: true }
     },
   })
 
-  return [send, read, commit, turnEnd]
+  return [send, read, commit, turnEnd] as const
 }

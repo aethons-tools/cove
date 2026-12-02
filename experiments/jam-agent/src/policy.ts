@@ -61,10 +61,13 @@ function parseRule(r: string): Rule {
   return m ? { tool: m[1], spec: m[2] } : { tool: r }
 }
 
-function globToRegExp(spec: string): RegExp {
-  // Legacy prefix form: `npm run:*` matches `npm run` and `npm run …`.
-  if (spec.endsWith(':*')) spec = spec.slice(0, -2) + '*'
-  const re = spec.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+function globToRegExp(name: string, spec: string): RegExp {
+  const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+  // Bash's legacy prefix form: `npm run:*` matches `npm run` and
+  // `npm run …`, but not `npm runx`: the prefix ends at a word boundary, as
+  // in Claude Code. Elsewhere `:` is literal (`send(user:*)`).
+  if (name === 'Bash' && spec.endsWith(':*')) return new RegExp(`^${esc(spec.slice(0, -2))}(\\s.*)?$`, 's')
+  const re = spec.split('*').map(esc).join('.*')
   return new RegExp(`^${re}$`, 's')
 }
 
@@ -74,7 +77,7 @@ export function ruleMatches(rule: string, name: string, arg: string | undefined)
     r.tool === name || (r.tool.startsWith('mcp__') && !r.tool.slice(5).includes('__') && name.startsWith(r.tool + '__'))
   if (!nameMatches) return false
   if (r.spec === undefined || r.spec === '*') return true
-  return arg !== undefined && globToRegExp(r.spec).test(arg)
+  return arg !== undefined && globToRegExp(name, r.spec).test(arg)
 }
 
 // subcommands splits a shell command on ; && || | and newlines, as Claude

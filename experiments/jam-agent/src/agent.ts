@@ -78,6 +78,7 @@ let running = false
 
 async function runTurn(text: string): Promise<void> {
   turn.sent = false
+  turn.lastTo = undefined
   turn.directives = undefined
   let final = ''
   let ok = false

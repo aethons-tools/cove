@@ -50,10 +50,13 @@ The test replays a recorded six-turn transcript through `ParseEvent` and gets si
 The first three call the same endpoints `jam-studio-agent mcp` calls (`POST /squawks`, `GET /squawks`, and `POST /squawks/commit`) with the cove's `JAM_IDENTITY_TOKEN`.
 `turn_end` sends `PUT /turn-end` with the `agentrun.Directives` body to the supervisor's unix socket, as the MCP tool does, and echoes the directives on the `result` event.
 `send` also reports `POST /turn/sent` to the socket.
+A `send` without `to` goes where this turn last sent, and the first `send` of a turn without one fails.
+The agent tracks that itself, because it owns the turn; `jam-studio-agent mcp` instead retries with the supervisor's `GET /turn`.
 
 **Ran and saw:**
 
 - Against the stub, `send` posted, the stub's socket received `POST /turn/sent` and `PUT /turn-end {"next":"end",...}`, and the `result` event carried the directives (`demo.out.txt`).
+  The stub's socket answers 204, as `jam-studio-agent`'s does. The first version of `turn_end` treated 204 as a failure (`status / 100 !== 2` is float division in JavaScript), and a stub answering 200 hid it; `src/intercom.test.ts` covers both.
 - Against the real Jam, `read` returned this session's inbox (`squawks`, `committed_cursor`, `page_first`, and `page_last`). I didn't run `send` or `commit` against the real Jam, because they post or move the cursor as this session.
 - An alternative to native tools is Strands' `McpClient` running `jam-studio-agent mcp` over stdio, which gives every intercom tool (`ask`, `report`, alarms, boards) at no cost. Native tools matter only where the harness must observe them, as with `turn_end` and `send`.
 
@@ -94,12 +97,13 @@ Native tools are matched by their Claude names (`bash` as `Bash`, `send` as `mcp
 - `bypassPermissions`, or an empty mode, allows anything not denied.
 - Any other mode allows only what an allow rule or `mcp__messaging` matches, because the agent runs headless and has nobody to ask.
 
-**Ran:** `npm test` (seven tests) and the demo, where `Bash(rm:*)` refused `rm -rf /tmp/nothing` and the model received `denied by policy.deny rule "Bash(rm:*)"`.
+**Ran:** `npm test` (the policy tests) and the demo, where `Bash(rm:*)` refused `rm -rf /tmp/nothing` and the model received `denied by policy.deny rule "Bash(rm:*)"`.
 
 **Saw:**
 
 - The hook is the right seam: about 100 lines, and it runs before every tool, including MCP tools.
 - Claude Code's rule matching is richer than a reimplementation is likely to be. The first version let `ls && rm -rf x` through a `Bash(rm:*)` deny. Splitting on `;`, `&&`, `||`, and `|` fixed that case, but `echo $(rm -rf x)` still passes (a test records the gap). Path rules such as `Read(./src/**)` and `WebFetch(domain:...)` aren't implemented.
+  The legacy `Bash(cmd:*)` prefix form ends at a word boundary, so `Bash(rm:*)` doesn't match `rmdir`; any other difference from Claude Code's matcher is a gap that no one has found yet.
 - The hook runs inside the process the model drives. Claude Code's managed settings, which the hardening layer sets image-wide, have no Strands counterpart, so the agent and its policy code would have to be root-owned in the image so that the model's `bash` can't edit them before the next spawn.
 
 ## 6. The subscription pool

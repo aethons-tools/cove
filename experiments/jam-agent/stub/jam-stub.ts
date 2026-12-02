@@ -102,7 +102,9 @@ if (socketPath) {
     .createServer(async (req, res) => {
       const data = await body(req)
       log(`agent socket ${req.method} ${req.url} ${data.toString()}`)
-      json(res, 200, {})
+      // 204, as jam-studio-agent's socket answers (internal/agentrun/agentsock.go).
+      res.writeHead(204)
+      res.end()
     })
     .listen(socketPath)
 }
