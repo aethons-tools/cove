@@ -168,8 +168,8 @@ covered in xref:usage/jam/previews.adoc[previews.adoc].
 |429 too many tunnels |16 are open to this studio; close one and retry.
 |503 not connected / "could not resume" |The studio's Attach stream is down, or resuming the paused studio failed; retry shortly.
 |504 "resumed but did not reconnect" |The paused studio was resumed but its stream took over 10 s to return; retry.
-|504 dial-back timeout |The studio's image predates collaboration—re-raise it (`jam standing upgrade` for a standing session).
-|`Permission denied (publickey)` on connect |Once, after a long gap: the cert on disk had expired (OpenSSH read it before `ssh-proxy` renewed it); reconnect—`jam ssh` renews first. Every time: the studio's sshd does not trust Jam's CA—look in the `serve` log for `SSH user CA install failed` for that session, then re-raise the studio—`+jam standing upgrade --force+` for a standing session (its image is current, so `+--force+`), else end it and raise a new one; reconnecting won't help.
+|504 dial-back timeout |The studio's image predates collaboration—re-raise it (`jam studio upgrade`).
+|`Permission denied (publickey)` on connect |Once, after a long gap: the cert on disk had expired (OpenSSH read it before `ssh-proxy` renewed it); reconnect—`jam ssh` renews first. Every time: the studio's sshd does not trust Jam's CA—look in the `serve` log for `SSH user CA install failed` for that session, then re-raise the studio—`+jam studio upgrade --force+` (its image is current, so `+--force+`); reconnecting won't help.
 |`REMOTE HOST IDENTIFICATION HAS CHANGED` |The studio was rebuilt or upgraded and its sshd has a new host key. Drop the old one—`ssh-keygen -R jam-<studio>` (it is pinned in `+~/.ssh/known_hosts+` under that alias)—and reconnect; from VS Code, run _Jam: Forget Host Key_ (xref:usage/jam/vscode.adoc[vscode.adoc]).
 |Behind a corporate proxy, `ssh-proxy` can't reach Jam |It does not use ``+HTTPS_PROXY+``; Jam's admin URL must be directly reachable.
 |===
