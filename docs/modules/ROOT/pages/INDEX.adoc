@@ -4,7 +4,7 @@
 :owns: routing for all docs
 :prereqs: none
 :tier: index
-:updated: 2026-11-11
+:updated: 2026-12-02
 
 This is a *map, not a manual*. Find the row whose "Read when" matches your task,
 open only that doc, and stop when you have enough.
@@ -24,6 +24,7 @@ open only that doc, and stop when you have enough.
 |xref:docs-asciidoc.adoc[] |You are converting a doc in docs/ to AsciiDoc, adding or moving a page of this book (the architecture book), auditing a docs tree that mixes .md and .adoc, or changing the converter or the checker's AsciiDoc handling.
 |xref:usage/INDEX.adoc[] |You are running one of the binaries (`jam`, `jam-colima`) and need its flags, config, or I/O contract.
 |xref:usage/jam/INDEX.adoc[usage/jam/] |You are running or administering a Jam (`jam serve`, operators, the roster, kits, studios, the intercom).
+|xref:decisions/INDEX.adoc[decisions/] |You are about to reopen a design choice, or want to know why Jam doesn't do something that seems obvious (the decision records).
 |https://github.com/aethons-tools/cove/blob/main/docs/superpowers[superpowers/] |You need the design history (dated specs in `specs/` and implementation plans in `plans/`) behind a structural decision.
 |xref:TODO.adoc[] |You want the loose backlog of known follow-ups not yet filed as tickets.
 |===
