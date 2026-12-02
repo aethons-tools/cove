@@ -1,8 +1,8 @@
 = Upgrading a session
-:summary: How an upgrade restarts a session on the current image while keeping its state—the requests (`studio upgrade`, `standing upgrade`, the role page's Upgrade) and their answers, the prepare / wait-for-idle / restart passes, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and what is lost on a Jam restart. The file keeps its standing-era name.
-:read_when: A session shows `image=stale` and you want it on the current image, an upgrade stays `queued`, `preparing` or `waiting-for-idle`, or an upgrade answered 200, 202, 404 or 409 and you want to know why.
-:owns: session upgrade—the requests and their answers, the supervisor's pending-upgrade queue (keyed by session id) and its prepare / wait-for-idle / restart passes, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
-:prereqs: standing-sessions.adoc for standing sessions, reset and the reconciler; standing-state.adoc for the volumes a restart keeps; coves.adoc for `image` status, managers and recovery
+:summary: How an upgrade restarts any session (standing, personal, or ephemeral: a ticket worker or a hand raise) on the current image while keeping its state—the requests (`studio upgrade`, `standing upgrade`, the role page's Upgrade) and their answers, the prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and what is lost on a Jam restart. The file keeps its standing-era name.
+:read_when: A session shows `image=stale` and you want it on the current image, an upgrade stays `queued`, `preparing`, `waiting-for-idle` or `waiting-for-manager`, or an upgrade answered 200, 202, 404 or 409 and you want to know why.
+:owns: session upgrade, for every kind—the requests and their answers, the supervisor's pending-upgrade queue (keyed by session id) and its prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
+:prereqs: standing-sessions.adoc for standing sessions, reset and the reconciler; standing-state.adoc for the volumes a restart keeps; coves.adoc for `image` status, managers and recovery; work-units.adoc for a unit's worker
 :tier: leaf
 :updated: 2026-12-02
 
@@ -40,13 +40,16 @@ Only operators may request an upgrade.
 [#passes]
 == The passes
 
-The supervisor's reconcile loop takes each pending standing upgrade through these passes.
-Any other session's upgrade stays `queued` until its passes land, and is dropped once the session ends.
+The supervisor's reconcile loop takes each pending upgrade through these passes:
 
-. *Prepare* (`preparing`): it builds the image a raise would run now, off the upgrade pass, and
-waits until that image is ready, on the session's xref:usage/jam/coves.adoc#managers-and-placement[pinned manager]
-only (default when unpinned; unavailable keeps it `preparing`). Nothing is torn down
-meanwhile; a slow or failed build is no raise failure. While the build runs, the
+. *Prepare* (`preparing`): it builds the image a raise would run now, off its lock, and
+waits until that image is ready,
+on the manager that holds the session's state only:
+a standing session's xref:usage/jam/coves.adoc#managers-and-placement[pin],
+and any other session's manager, where its recovery re-raises it.
+An unavailable manager keeps it `preparing`.
+Nothing is torn down meanwhile; a slow or failed build is no raise failure.
+While the build runs, the
 state carries the manager's reported step (``+preparing: building step 7/12+``;
 xref:usage/jam/studio-managers.adoc#activities[activities]).
 . *Wait for idle* (`+waiting-for-idle: <state>+`): right before the teardown
@@ -54,13 +57,37 @@ it re-checks that the session is between episodes—`idled`, or live and
 `waiting`, `blocked` or `done`. `running`, `raising`, an unreported activity,
 and xref:usage/jam/turn-end.adoc#holding[`holding`] (background tasks a teardown would stop)
 are busy: the upgrade waits, it is never refused. `+--force+` skips the wait.
-. *Restart*: a plain teardown—*its volumes are kept*—then the standing
-reconciler raises the same session again, which *resumes its conversation, workspace, and xref:usage/jam/standing-state.adoc#session-record[session record]* like any restart (its Docker
-cache starts clean: it is the studio's). A failed teardown stays pending
-(`+teardown-failed: <reason>+`), retried every pass; a failed raise backs the name off as usual.
-A name with no studio is just raised, its backoff cleared.
+. *Restart*: the session's xref:usage/jam/session-view.adoc[Restart], once the image is ready.
+A standing session gets a plain teardown, and its reconciler raises it again.
+Any other session is xref:usage/jam/coves.adoc#recovery[recovered] at once:
+its studio is torn down and re-raised under the same id, on the same manager.
+The restart pass MUST re-check that manager first:
+if it has dropped out since the prepare pass, the upgrade stays pending (`+waiting-for-manager+`)
+rather than restarting the session on a manager without its volumes.
+Either way its volumes are kept, and the new studio *resumes its conversation, workspace, and xref:usage/jam/standing-state.adoc#session-record[session record]* (its Docker
+cache starts clean: it is the studio's).
+A failed teardown stays pending
+(`+teardown-failed: <reason>+`), retried every pass.
+A failed re-raise is the reconciler's (a standing name backs off)
+or recovery's (attempts back off, and recovery gives up as it would after a crash).
+A standing name with no studio is just raised, its backoff cleared.
 
-A reset or a dismissal drops a pending upgrade.
+An End, a standing dismissal, or a reset that lands while an upgrade is pending MUST drop it.
+
+[#ticket-workers]
+== What a ticket worker keeps
+
+An upgraded ticket worker is the same session,
+so it MUST keep everything a recovery keeps:
+
+* its ticket, its report, and its allocator slot.
+Its instance stays through the restart,
+so the xref:usage/jam/requisitioner.adoc[Requisitioner] never sees the ticket as free;
+* its place as the unit's current worker.
+The re-raise records the same worker again,
+which adds no turn to the unit's record (xref:usage/jam/work-units.adoc#writes[work-units]);
+* its work log, its channels, and the messages that arrive while it restarts,
+which its `read` returns once it's back.
 
 [#display]
 == Watching an upgrade
