@@ -65,6 +65,9 @@ are busy: the upgrade waits, it is never refused. `+--force+` skips the wait.
 A standing session gets a plain teardown, and its reconciler raises it again.
 Any other session is xref:usage/jam/coves.adoc#recovery[recovered] at once:
 its studio is torn down and re-raised under the same id, on the same manager.
+The restart pass MUST re-check that manager first:
+if it has dropped out since the prepare pass, the upgrade stays pending (`+waiting-for-manager+`)
+rather than restarting the session on a manager without its volumes.
 Either way its volumes are kept, and the new studio *resumes its conversation, workspace, and xref:usage/jam/standing-state.adoc#session-record[session record]* (its Docker
 cache starts clean: it is the studio's).
 A failed teardown stays pending
