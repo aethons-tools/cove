@@ -18,7 +18,7 @@ The upgrade is queued with the supervisor, keyed by the session's id
 (a re-queue keeps the one upgrade, OR-ing `force`),
 and the supervisor's reconcile loop takes it through these passes:
 
-. *Prepare* (`preparing`): it builds the image a raise would run now, off its lock, and
+. *Prepare* (`preparing`): it builds the image a raise would run now, off the upgrade pass, and
 waits until that image is ready, on the session's xref:usage/jam/coves.adoc#managers-and-placement[pinned manager]
 only (default when unpinned; unavailable keeps it `preparing`). Nothing is torn down
 meanwhile; a slow or failed build is no raise failure. While the build runs, the

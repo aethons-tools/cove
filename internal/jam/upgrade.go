@@ -73,13 +73,14 @@ func (u *pendingUpgrade) status() string {
 }
 
 // SetStandingUpgrades wires the standing reconciler into the upgrade queue
-// (jam.UpgradeStanding queues into it). Call before serving; nil leaves
+// (jam.UpgradeStanding queues into it). Call before serving (Run may
+// already run: its passes read it only for a queued upgrade); nil leaves
 // standing upgrades unavailable (503).
 func (s *Supervisor) SetStandingUpgrades(u StandingUpgrades) { s.standingUp = u }
 
 // SetKitActivity lets a preparing upgrade's state show its kit build's step
 // ("preparing: building step 7/12"): managers.Hub.KitActivity. Call before
-// Run.
+// serving, like SetStandingUpgrades.
 func (s *Supervisor) SetKitActivity(f KitActivityFunc) { s.kits = f }
 
 // QueueUpgrade records a pending upgrade of the session sessionID: the
