@@ -48,6 +48,9 @@ type ConfigFollower struct {
 	Env     ConfigEnv
 	Log     *slog.Logger
 	Now     func() time.Time // nil = time.Now
+	// Applied, when set, is called after each apply that succeeded: serve
+	// has its Requisitioners follow the applied projects and roles at once.
+	Applied func()
 
 	tickMu sync.Mutex // one tick at a time
 	mu     sync.Mutex // guards status and applyFailed
@@ -142,6 +145,9 @@ func (f *ConfigFollower) Tick(ctx context.Context) {
 		}
 	}
 	LogRequisitionerBlocks(f.Store, projects, f.Log)
+	if f.Applied != nil {
+		f.Applied()
+	}
 	st.State, st.Applied = ConfigFollowInSync, res.Commit
 	if rec, ok := f.Store.GetConfigSource(); ok && rec.Source() == src {
 		st.Applied = rec.Commit
