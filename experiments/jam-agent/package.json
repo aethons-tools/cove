@@ -1,0 +1,22 @@
+{
+  "name": "jam-agent",
+  "version": "1.0.0",
+  "description": "COV-465 spike: a Jam agent on the Strands SDK",
+  "scripts": {
+    "agent": "tsx src/agent.ts",
+    "stub": "tsx stub/jam-stub.ts",
+    "test": "tsx --test src/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@strands-agents/sdk": "^1.27.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "type": "module",
+  "private": true
+}
