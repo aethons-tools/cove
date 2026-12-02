@@ -62,13 +62,13 @@ function parseRule(r: string): Rule {
 }
 
 function globToRegExp(name: string, spec: string): RegExp {
-  const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+  // glob turns `*` into `.*` and escapes everything else.
+  const glob = (s: string) => s.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
   // Bash's legacy prefix form: `npm run:*` matches `npm run` and
   // `npm run …`, but not `npm runx`: the prefix ends at a word boundary, as
   // in Claude Code. Elsewhere `:` is literal (`send(user:*)`).
-  if (name === 'Bash' && spec.endsWith(':*')) return new RegExp(`^${esc(spec.slice(0, -2))}(\\s.*)?$`, 's')
-  const re = spec.split('*').map(esc).join('.*')
-  return new RegExp(`^${re}$`, 's')
+  if (name === 'Bash' && spec.endsWith(':*')) return new RegExp(`^${glob(spec.slice(0, -2))}(\\s.*)?$`, 's')
+  return new RegExp(`^${glob(spec)}$`, 's')
 }
 
 export function ruleMatches(rule: string, name: string, arg: string | undefined): boolean {
