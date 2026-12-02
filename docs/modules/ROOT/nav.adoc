@@ -9,6 +9,8 @@
 ** xref:manual-vale.adoc[]
 ** xref:docs-asciidoc.adoc[]
 ** xref:TODO.adoc[]
+* xref:decisions/INDEX.adoc[]
+** xref:decisions/0001-strands-harness.adoc[]
 * xref:usage/INDEX.adoc[]
 ** xref:usage/jam-mint.adoc[]
 ** xref:usage/jam-colima.adoc[]
