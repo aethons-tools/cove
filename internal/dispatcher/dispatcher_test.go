@@ -401,3 +401,71 @@ type failingTracker struct{ fakeTracker }
 func (*failingTracker) ListReady(context.Context) ([]scheduler.Issue, error) {
 	return nil, errors.New("down")
 }
+
+// cancelOnClaim is a fakeTracker whose claim (the move to in-progress)
+// cancels the poll's context, as a Requisitioner stopped mid-poll. Like a
+// real client, it fails a call on an ended context.
+type cancelOnClaim struct {
+	*fakeTracker
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClaim) Comments(ctx context.Context, id string) ([]scheduler.Comment, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.fakeTracker.Comments(ctx, id)
+}
+
+func (c cancelOnClaim) Transition(ctx context.Context, id string, role scheduler.Role) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := c.fakeTracker.Transition(ctx, id, role)
+	if role == scheduler.RoleInProgress {
+		c.cancel()
+	}
+	return err
+}
+
+// ctxRaiser is a fakeRaiser that fails on an ended context.
+type ctxRaiser struct{ *fakeRaiser }
+
+func (r ctxRaiser) Raise(ctx context.Context, spec jam.RaiseSpec) (jam.Instance, string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return jam.Instance{}, "", "", err
+	}
+	return r.fakeRaiser.Raise(ctx, spec)
+}
+
+// A Requisitioner stopped mid-poll raises the ticket it already claimed,
+// never leaving it In Progress with no session, and claims no other.
+func TestStoppedMidPollFinishesItsClaim(t *testing.T) {
+	tr := &fakeTracker{ready: []scheduler.Issue{
+		{ID: "id1", Identifier: "AET-1", DispatchLabeled: true},
+		{ID: "id2", Identifier: "AET-2", DispatchLabeled: true},
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &fakeRaiser{}
+	adm := &fakeAdmitter{grant: true}
+	d := New(cancelOnClaim{tr, cancel}, ctxRaiser{r}, &fakeRegistry{}, adm, Config{Role: "worker", Project: "acme"}, nil)
+	d.tick(ctx)
+	if len(r.specs) != 1 || r.specs[0].Unit != "AET-1" {
+		t.Fatalf("raised %+v, want AET-1 only", r.specs)
+	}
+	if len(tr.transitions) != 1 || len(adm.granted) != 1 || len(adm.released) != 0 {
+		t.Fatalf("transitions %+v, granted %v, released %v", tr.transitions, adm.granted, adm.released)
+	}
+
+	// Its raise failing after the stop still releases the claim: needs-input.
+	tr.transitions = nil
+	ctx, cancel = context.WithCancel(context.Background())
+	r = &fakeRaiser{err: errors.New("boom")}
+	adm = &fakeAdmitter{grant: true}
+	tr.ready = tr.ready[:1]
+	d = New(cancelOnClaim{tr, cancel}, ctxRaiser{r}, &fakeRegistry{}, adm, Config{Role: "worker", Project: "acme"}, nil)
+	d.tick(ctx)
+	if len(tr.transitions) != 2 || tr.transitions[1].role != scheduler.RoleNeedsInput || len(adm.released) != 1 {
+		t.Fatalf("transitions %+v, released %v", tr.transitions, adm.released)
+	}
+}

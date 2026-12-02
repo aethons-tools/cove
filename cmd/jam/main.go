@@ -2766,7 +2766,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// checked now and every minute; a new commit applies once the first
 		// is confirmed.
 		if cfgEnv.Followed.Repo != "" {
-			cfgEnv.Follower = &jam.ConfigFollower{Store: st, Fetcher: configFetcher, Env: cfgEnv, Log: log}
+			cfgEnv.Follower = &jam.ConfigFollower{Store: st, Fetcher: configFetcher, Env: cfgEnv, Log: log, Applied: reqs.Kick}
 			go cfgEnv.Follower.Run(context.Background(), jam.ConfigFollowEvery)
 		}
 

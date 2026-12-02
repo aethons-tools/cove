@@ -221,6 +221,13 @@ func (d pass) run(ctx context.Context) {
 		if d.working(iss.Identifier) {
 			continue // a session is already on this ticket (dedup)
 		}
+		if ctx.Err() != nil {
+			return // stopped: it claims nothing more
+		}
+		// From the grant on, the ticket is raised or released even if the
+		// Requisitioner is stopped meanwhile: never left In Progress with no
+		// session.
+		ctx := context.WithoutCancel(ctx)
 		// Each dispatch starts a new session (a re-dispatch is a new one too).
 		actorID := string(ident.New(ident.Session))
 		granted, err := d.admitter.Grant(ctx, allocator.Request{
