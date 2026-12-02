@@ -218,6 +218,7 @@ func (r *readyCounter) ListReady(context.Context) ([]scheduler.Issue, error) {
 }
 func (*readyCounter) Comments(context.Context, string) ([]scheduler.Comment, error) { return nil, nil }
 func (*readyCounter) Transition(context.Context, string, scheduler.Role) error      { return nil }
+func (*readyCounter) PostComment(context.Context, string, string) error             { return nil }
 
 func (r *readyCounter) count() int {
 	r.mu.Lock()

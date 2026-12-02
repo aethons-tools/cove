@@ -20,6 +20,8 @@ type fakeTracker struct {
 		role scheduler.Role
 	}
 	transitionErr error
+	posted        []struct{ id, body string }
+	postErr       error
 }
 
 func (f *fakeTracker) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
@@ -34,6 +36,11 @@ func (f *fakeTracker) Transition(ctx context.Context, id string, role scheduler.
 		role scheduler.Role
 	}{id, role})
 	return f.transitionErr
+}
+
+func (f *fakeTracker) PostComment(ctx context.Context, id, body string) error {
+	f.posted = append(f.posted, struct{ id, body string }{id, body})
+	return f.postErr
 }
 
 type fakeRaiser struct {
@@ -272,6 +279,42 @@ func TestTickRaiseFailureMovesToNeedsInput(t *testing.T) {
 	}
 }
 
+// A raise failure leaves a comment on the ticket naming the error and the
+// requisitioner (project, role) that tried, and still moves it to Needs Input.
+func TestTickRaiseFailureCommentsOnTicket(t *testing.T) {
+	tr := &fakeTracker{ready: []scheduler.Issue{{ID: "id1", Identifier: "AET-1", DispatchLabeled: true}}}
+	r := &fakeRaiser{err: errors.New(`role "jam-go" not found in project acme`)}
+	newTestDispatcher(tr, r, &fakeRegistry{}, 5).tick(context.Background())
+	if len(tr.posted) != 1 || tr.posted[0].id != "id1" {
+		t.Fatalf("want one comment on id1, got %+v", tr.posted)
+	}
+	for _, want := range []string{`role "jam-go" not found in project acme`, "project `acme`", "role `worker`"} {
+		if !strings.Contains(tr.posted[0].body, want) {
+			t.Errorf("comment missing %q:\n%s", want, tr.posted[0].body)
+		}
+	}
+	if len(tr.transitions) != 2 || tr.transitions[1].role != scheduler.RoleNeedsInput {
+		t.Fatalf("want [InProgress, NeedsInput], got %+v", tr.transitions)
+	}
+}
+
+// A comment that fails to post is logged; the ticket still moves to Needs
+// Input and the poll goes on to the next ticket.
+func TestTickRaiseFailureCommentErrorKeepsGoing(t *testing.T) {
+	tr := &fakeTracker{
+		ready:   []scheduler.Issue{{ID: "id1", Identifier: "AET-1", DispatchLabeled: true}, {ID: "id2", Identifier: "AET-2", DispatchLabeled: true}},
+		postErr: errors.New("tracker down"),
+	}
+	r := &fakeRaiser{err: errors.New("launch boom")}
+	newTestDispatcher(tr, r, &fakeRegistry{}, 5).tick(context.Background())
+	if len(r.specs) != 2 {
+		t.Fatalf("want both tickets tried, got %d raises", len(r.specs))
+	}
+	if len(tr.transitions) != 4 || tr.transitions[1].role != scheduler.RoleNeedsInput || tr.transitions[3].role != scheduler.RoleNeedsInput {
+		t.Fatalf("want each ticket moved to NeedsInput, got %+v", tr.transitions)
+	}
+}
+
 func TestTickClaimFailureSkipsRaise(t *testing.T) {
 	tr := &fakeTracker{ready: []scheduler.Issue{{ID: "id1", Identifier: "AET-1", DispatchLabeled: true}}, transitionErr: errors.New("claim boom")}
 	r := &fakeRaiser{}
@@ -357,4 +400,72 @@ type failingTracker struct{ fakeTracker }
 
 func (*failingTracker) ListReady(context.Context) ([]scheduler.Issue, error) {
 	return nil, errors.New("down")
+}
+
+// cancelOnClaim is a fakeTracker whose claim (the move to in-progress)
+// cancels the poll's context, as a Requisitioner stopped mid-poll. Like a
+// real client, it fails a call on an ended context.
+type cancelOnClaim struct {
+	*fakeTracker
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClaim) Comments(ctx context.Context, id string) ([]scheduler.Comment, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.fakeTracker.Comments(ctx, id)
+}
+
+func (c cancelOnClaim) Transition(ctx context.Context, id string, role scheduler.Role) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := c.fakeTracker.Transition(ctx, id, role)
+	if role == scheduler.RoleInProgress {
+		c.cancel()
+	}
+	return err
+}
+
+// ctxRaiser is a fakeRaiser that fails on an ended context.
+type ctxRaiser struct{ *fakeRaiser }
+
+func (r ctxRaiser) Raise(ctx context.Context, spec jam.RaiseSpec) (jam.Instance, string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return jam.Instance{}, "", "", err
+	}
+	return r.fakeRaiser.Raise(ctx, spec)
+}
+
+// A Requisitioner stopped mid-poll raises the ticket it already claimed,
+// never leaving it In Progress with no session, and claims no other.
+func TestStoppedMidPollFinishesItsClaim(t *testing.T) {
+	tr := &fakeTracker{ready: []scheduler.Issue{
+		{ID: "id1", Identifier: "AET-1", DispatchLabeled: true},
+		{ID: "id2", Identifier: "AET-2", DispatchLabeled: true},
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &fakeRaiser{}
+	adm := &fakeAdmitter{grant: true}
+	d := New(cancelOnClaim{tr, cancel}, ctxRaiser{r}, &fakeRegistry{}, adm, Config{Role: "worker", Project: "acme"}, nil)
+	d.tick(ctx)
+	if len(r.specs) != 1 || r.specs[0].Unit != "AET-1" {
+		t.Fatalf("raised %+v, want AET-1 only", r.specs)
+	}
+	if len(tr.transitions) != 1 || len(adm.granted) != 1 || len(adm.released) != 0 {
+		t.Fatalf("transitions %+v, granted %v, released %v", tr.transitions, adm.granted, adm.released)
+	}
+
+	// Its raise failing after the stop still releases the claim: needs-input.
+	tr.transitions = nil
+	ctx, cancel = context.WithCancel(context.Background())
+	r = &fakeRaiser{err: errors.New("boom")}
+	adm = &fakeAdmitter{grant: true}
+	tr.ready = tr.ready[:1]
+	d = New(cancelOnClaim{tr, cancel}, ctxRaiser{r}, &fakeRegistry{}, adm, Config{Role: "worker", Project: "acme"}, nil)
+	d.tick(ctx)
+	if len(tr.transitions) != 2 || tr.transitions[1].role != scheduler.RoleNeedsInput || len(adm.released) != 1 {
+		t.Fatalf("transitions %+v, released %v", tr.transitions, adm.released)
+	}
 }

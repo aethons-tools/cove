@@ -97,9 +97,13 @@ func TestNewRosterPolicy_FallbackOnlyWithRequisitioner(t *testing.T) {
 }
 
 // legacyFallback is a requisitionerSet running only the legacy block dc in
-// project, reconciled: the Allocator's fallback serve builds for it.
+// project, with its role, reconciled: the Allocator's fallback serve builds
+// for it.
 func legacyFallback(t *testing.T, st *jam.MemStore, dc *requisitionerConfig, project string) *requisitionerSet {
 	t.Helper()
+	if err := st.PutRole(project, jam.Role{Name: dc.Role}); err != nil {
+		t.Fatal(err)
+	}
 	lookup := newTrackerLookup(st, time.Minute)
 	s := newRequisitionerSet(st, lookup, nil, nil, nil, nil)
 	s.run = func(context.Context, *dispatcher.Dispatcher) {}

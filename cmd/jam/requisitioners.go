@@ -29,6 +29,7 @@ const requisitionerReconcile = 15 * time.Second
 type requisitionerStore interface {
 	ListProjects() []string
 	GetProject(ref string) (jam.Project, bool)
+	GetRole(project, name string) (jam.Role, bool)
 	GetInstance(actorID string) (jam.Instance, bool)
 	ListInstances() []jam.Instance
 }
@@ -41,9 +42,9 @@ type trackerOpener func(project string, r jam.ProjectRequisitioner) (jam.Connect
 // block (requisitioner.adoc), the deprecated runtime.requisitioner block
 // counting as its project's. reconcile keeps it in step with the store: it
 // starts a project's Requisitioner when its block appears, has it use a
-// changed block from its next poll, and stops it when the block goes. A
-// stopped one's tracker stays in the lookup, draining, until the last
-// session on one of its project's tickets ends.
+// changed block from its next poll, and stops it when the block, its project
+// or the role it raises goes. A stopped one's tracker stays in the lookup,
+// draining, until the last session on one of its project's tickets ends.
 //
 // It is also the Allocator's fallback policy: each block's max-concurrent
 // for its (project, role).
@@ -72,8 +73,12 @@ type requisitionerSet struct {
 	running map[string]*projectRequisitioner // by project id
 	// failed is the block whose tracker last failed to open, by project, so
 	// a failure is logged once, not every reconcile.
-	failed   map[string]jam.ProjectRequisitioner
+	failed map[string]jam.ProjectRequisitioner
+	// noRole is the role each block waits for, by project: a block whose
+	// role isn't in its project doesn't run, logged once.
+	noRole   map[string]string
 	fallback atomic.Pointer[allocator.StaticPolicy]
+	kick     chan struct{} // a pending Kick (buffered 1: kicks coalesce)
 }
 
 // projectRequisitioner is one project's Requisitioner as requisitionerSet
@@ -95,6 +100,8 @@ func newRequisitionerSet(st requisitionerStore, lookup *trackerLookup, raiser di
 		run:     func(ctx context.Context, d *dispatcher.Dispatcher) { go d.Run(ctx) },
 		running: map[string]*projectRequisitioner{},
 		failed:  map[string]jam.ProjectRequisitioner{},
+		noRole:  map[string]string{},
+		kick:    make(chan struct{}, 1),
 	}
 	s.fallback.Store(&allocator.StaticPolicy{})
 	return s
@@ -108,7 +115,7 @@ func (s *requisitionerSet) Policy(project, role string) (allocator.Policy, bool)
 	return s.fallback.Load().Policy(project, role)
 }
 
-// Run reconciles every interval until ctx ends.
+// Run reconciles every interval, and at once on a Kick, until ctx ends.
 func (s *requisitionerSet) Run(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -117,13 +124,25 @@ func (s *requisitionerSet) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			_ = s.reconcile(ctx) // logged
+		case <-s.kick:
 		}
+		_ = s.reconcile(ctx) // logged
+	}
+}
+
+// Kick asks Run to reconcile now (the config follower applied a commit);
+// kicks while one is pending coalesce. It never blocks.
+func (s *requisitionerSet) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
 	}
 }
 
 // blocks is every requisitioner block to run, by project id: each live
-// project's, and the legacy one.
+// project's, and the legacy one while its project is live. A block whose
+// role isn't in its project is left out: its Requisitioner claims nothing
+// it couldn't raise.
 func (s *requisitionerSet) blocks() map[string]jam.ProjectRequisitioner {
 	out := map[string]jam.ProjectRequisitioner{}
 	for _, name := range s.store.ListProjects() {
@@ -138,8 +157,22 @@ func (s *requisitionerSet) blocks() map[string]jam.ProjectRequisitioner {
 		out[key] = *p.Requisitioner
 	}
 	if s.legacy != nil {
-		out[s.legacy.project] = s.legacy.config
+		if p, ok := s.store.GetProject(s.legacy.project); ok && p.Status != jam.StatusRemoved {
+			out[s.legacy.project] = s.legacy.config
+		}
 	}
+	noRole := map[string]string{}
+	for project, cfg := range out {
+		if _, ok := s.store.GetRole(project, cfg.Role); ok {
+			continue
+		}
+		delete(out, project)
+		noRole[project] = cfg.Role
+		if s.noRole[project] != cfg.Role {
+			s.log.Warn("requisitioner: its role is not in the project; it claims no tickets until the role is back", "project", project, "role", cfg.Role)
+		}
+	}
+	s.noRole = noRole
 	return out
 }
 
@@ -265,14 +298,15 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	return nil
 }
 
-// stop stops project's Requisitioner (its block was removed): it raises no
-// more, and its tracker drains.
+// stop stops project's Requisitioner (its block, project or role was
+// removed): it claims no more, a poll under way finishing the ticket it
+// claimed, and its tracker drains.
 func (s *requisitionerSet) stop(project string, r *projectRequisitioner) {
 	r.cancel()
 	s.lookup.removePoller(project, r.disp)
 	s.lookup.drain(project)
 	r.disp = nil
-	s.log.Info("requisitioner: stopped (its block was removed); sessions on its tickets keep running", "project", project)
+	s.log.Info("requisitioner: stopped (its block, project or role was removed); sessions on its tickets keep running", "project", project)
 }
 
 // ticketsLive reports whether a session on one of project's tickets is

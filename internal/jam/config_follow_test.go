@@ -244,7 +244,8 @@ func TestFollowedLabel(t *testing.T) {
 	}
 }
 
-// An applied project with a requisitioner block is logged: stored, not run.
+// An applied project with a requisitioner block is logged, and Applied
+// called.
 func TestFollowerLogsAppliedRequisitionerBlock(t *testing.T) {
 	st := NewMemStore()
 	f, commit := localFollowed(t, map[string]string{"config/users/bob.yml": localBob}, nil)
@@ -253,6 +254,8 @@ func TestFollowerLogsAppliedRequisitionerBlock(t *testing.T) {
 	fl, _ := followerFor(t, st, f, env)
 	var buf bytes.Buffer
 	fl.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	applied := 0
+	fl.Applied = func() { applied++ }
 	ctx := context.Background()
 	if _, err := ApplyConfigSource(ctx, st, f, gitsource.Source{}, fl.Env, syncOpts(), nil, "alice"); err != nil {
 		t.Fatal(err)
@@ -268,5 +271,11 @@ func TestFollowerLogsAppliedRequisitionerBlock(t *testing.T) {
 	}
 	if out := buf.String(); !strings.Contains(out, "requisitioner: project block applied") || !strings.Contains(out, "project=donuts") {
 		t.Errorf("log:\n%s", out)
+	}
+	// The apply has serve's Requisitioners follow it at once; a tick with
+	// nothing to apply doesn't.
+	fl.Tick(ctx)
+	if applied != 1 {
+		t.Errorf("Applied called %d times, want 1", applied)
 	}
 }

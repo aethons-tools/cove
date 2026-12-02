@@ -24,6 +24,7 @@ func (p *pollCounter) ListReady(context.Context) ([]scheduler.Issue, error) {
 }
 func (*pollCounter) Comments(context.Context, string) ([]scheduler.Comment, error) { return nil, nil }
 func (*pollCounter) Transition(context.Context, string, scheduler.Role) error      { return nil }
+func (*pollCounter) PostComment(context.Context, string, string) error             { return nil }
 
 func (p *pollCounter) count() int {
 	p.mu.Lock()

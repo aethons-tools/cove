@@ -17,7 +17,8 @@ Omit it and Jam runs no intake for that project.
 The config follower applies a change within a minute
 (xref:usage/jam/config-git.adoc[config-git];
 it logs `requisitioner: project block applied`),
-and serve reads the blocks from its store every 15 seconds,
+and serve reads the blocks from its store right after each apply
+and every 15 seconds,
 with no restart:
 
 * A new block starts that project's Requisitioner
@@ -27,7 +28,14 @@ its role, cap, and poll interval,
 and a new tracker client when its connection or tracker block changed.
 Its tracker relay and PR watcher restart when its tracker,
 pull-requests, or poll interval changed.
-* A removed block stops raising.
+* A removed block stops raising,
+and so does a block whose project is removed
+or whose role is no longer in the project
+(`+requisitioner: stopped+`; a missing role is logged once,
+and the block runs again once the role is back).
+A poll under way claims no further tickets;
+a ticket it already claimed is raised,
+or moved to Needs Input if the raise fails.
 Sessions already raised keep running,
 and Jam keeps their project's tracker open for `report` and wake-on
 until the last of them ends.
@@ -159,6 +167,11 @@ with a warning:
 Jam reads it as the `requisitioner` block of its `project`
 (`default` when unset),
 with the same fields.
+Like a project's block, it stops with no restart
+when a config removes its project or its role
+(xref:#how-a-change-applies[How a change applies]).
+A project created again under the same name
+picks it up only when serve restarts.
 Serve refuses to start when that project's `project.yml` also has a block
 (`+runtime.requisitioner: project "<p>" sets its own requisitioner; remove one+`).
 To move, copy the block into the project's `project.yml`

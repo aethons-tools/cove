@@ -48,7 +48,9 @@ once the work has landed, and wait for people rather than exit when stuck—
 see xref:usage/jam/turn-end.adoc#reporting-a-ticket[Reporting a ticket]) and call the supervisor's raise
 with the block's `role`, the block's project, and `unit = <ticket key>` (``AET-42``; GitHub
 `+owner/repo#<n>+`). On a raise
-failure the issue is moved to NEEDS INPUT (surfaced, not silently retried).
+failure the issue is moved to NEEDS INPUT (surfaced, not silently retried), with a
+comment that gives the raise error and the Requisitioner's project and role; a comment
+that fails to post is logged, and the move still happens.
 
 == The model: elastic raise under a cap
 
