@@ -35,6 +35,7 @@ type Tracker interface {
 	ListReady(ctx context.Context) ([]scheduler.Issue, error)
 	Comments(ctx context.Context, issueID string) ([]scheduler.Comment, error)
 	Transition(ctx context.Context, issueID string, role scheduler.Role) error
+	PostComment(ctx context.Context, issueID, body string) error
 }
 
 // Admitter is Jam's capacity authority: the Requisitioner no longer counts
@@ -251,6 +252,7 @@ func (d pass) run(ctx context.Context) {
 			ActorID: actorID, Role: d.cfg.Role, Project: d.cfg.Project, Unit: iss.Identifier, UnitTitle: iss.Title, UnitURL: iss.URL, Mission: iss.Title, Prompt: prompt,
 		}); err != nil {
 			d.log.Warn("requisitioner: raise failed", "issue", iss.Identifier, "error", err.Error())
+			d.commentRaiseFailed(ctx, iss, err)
 			d.needsInput(ctx, iss)
 			d.release(ctx, actorID)
 			continue
@@ -285,6 +287,17 @@ func (d pass) buildPrompt(ctx context.Context, iss scheduler.Issue) (string, err
 		return "", fmt.Errorf("comments: %w", err)
 	}
 	return scheduler.AssembleBrief(iss, comments) + "\n\n" + fmt.Sprintf(logHistory, iss.Identifier) + "\n\n" + turnEndProtocol, nil
+}
+
+// commentRaiseFailed tells the ticket why it stopped: the raise error and
+// the requisitioner (project, role) that tried. A failed post is logged,
+// never fatal.
+func (d pass) commentRaiseFailed(ctx context.Context, iss scheduler.Issue, raiseErr error) {
+	body := fmt.Sprintf("Jam's requisitioner (project `%s`, role `%s`) could not raise a session for this ticket, so it moved it to Needs Input:\n\n```\n%s\n```\n\nFix the cause, then move the ticket back to ready.",
+		d.cfg.Project, d.cfg.Role, raiseErr.Error())
+	if err := d.t.PostComment(ctx, iss.ID, body); err != nil {
+		d.log.Warn("requisitioner: raise-failure comment failed", "issue", iss.Identifier, "error", err.Error())
+	}
 }
 
 func (d pass) needsInput(ctx context.Context, iss scheduler.Issue) {

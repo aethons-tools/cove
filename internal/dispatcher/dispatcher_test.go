@@ -20,6 +20,8 @@ type fakeTracker struct {
 		role scheduler.Role
 	}
 	transitionErr error
+	posted        []struct{ id, body string }
+	postErr       error
 }
 
 func (f *fakeTracker) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
@@ -34,6 +36,11 @@ func (f *fakeTracker) Transition(ctx context.Context, id string, role scheduler.
 		role scheduler.Role
 	}{id, role})
 	return f.transitionErr
+}
+
+func (f *fakeTracker) PostComment(ctx context.Context, id, body string) error {
+	f.posted = append(f.posted, struct{ id, body string }{id, body})
+	return f.postErr
 }
 
 type fakeRaiser struct {
@@ -269,6 +276,42 @@ func TestTickRaiseFailureMovesToNeedsInput(t *testing.T) {
 		tr.transitions[0].role != scheduler.RoleInProgress ||
 		tr.transitions[1].role != scheduler.RoleNeedsInput {
 		t.Fatalf("want [InProgress, NeedsInput], got %+v", tr.transitions)
+	}
+}
+
+// A raise failure leaves a comment on the ticket naming the error and the
+// requisitioner (project, role) that tried, and still moves it to Needs Input.
+func TestTickRaiseFailureCommentsOnTicket(t *testing.T) {
+	tr := &fakeTracker{ready: []scheduler.Issue{{ID: "id1", Identifier: "AET-1", DispatchLabeled: true}}}
+	r := &fakeRaiser{err: errors.New(`role "jam-go" not found in project acme`)}
+	newTestDispatcher(tr, r, &fakeRegistry{}, 5).tick(context.Background())
+	if len(tr.posted) != 1 || tr.posted[0].id != "id1" {
+		t.Fatalf("want one comment on id1, got %+v", tr.posted)
+	}
+	for _, want := range []string{`role "jam-go" not found in project acme`, "project `acme`", "role `worker`"} {
+		if !strings.Contains(tr.posted[0].body, want) {
+			t.Errorf("comment missing %q:\n%s", want, tr.posted[0].body)
+		}
+	}
+	if len(tr.transitions) != 2 || tr.transitions[1].role != scheduler.RoleNeedsInput {
+		t.Fatalf("want [InProgress, NeedsInput], got %+v", tr.transitions)
+	}
+}
+
+// A comment that fails to post is logged; the ticket still moves to Needs
+// Input and the poll goes on to the next ticket.
+func TestTickRaiseFailureCommentErrorKeepsGoing(t *testing.T) {
+	tr := &fakeTracker{
+		ready:   []scheduler.Issue{{ID: "id1", Identifier: "AET-1", DispatchLabeled: true}, {ID: "id2", Identifier: "AET-2", DispatchLabeled: true}},
+		postErr: errors.New("tracker down"),
+	}
+	r := &fakeRaiser{err: errors.New("launch boom")}
+	newTestDispatcher(tr, r, &fakeRegistry{}, 5).tick(context.Background())
+	if len(r.specs) != 2 {
+		t.Fatalf("want both tickets tried, got %d raises", len(r.specs))
+	}
+	if len(tr.transitions) != 4 || tr.transitions[1].role != scheduler.RoleNeedsInput || tr.transitions[3].role != scheduler.RoleNeedsInput {
+		t.Fatalf("want each ticket moved to NeedsInput, got %+v", tr.transitions)
 	}
 }
 
