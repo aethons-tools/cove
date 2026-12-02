@@ -123,7 +123,7 @@ func (h *handler) finishedConv(ch jam.Channel, why string) finishedConv {
 	}
 	if why == jam.FinishedEnded {
 		for _, m := range h.d.Store.ChannelMembers(ch.ID) {
-			if inst, ok := h.d.Store.GetInstance(string(m.ParticipantID)); ok && ended(inst).After(c.at) {
+			if inst, ok := h.d.Store.EndedSession(string(m.ParticipantID)); ok && ended(inst).After(c.at) {
 				c.at = ended(inst)
 			}
 		}
@@ -136,12 +136,13 @@ func (h *handler) finishedConv(ch jam.Channel, why string) finishedConv {
 	return c
 }
 
-// lookupSessions is the ended sessions whose view p may open, matching q
-// (lowered) on their label, mission, or activity.
+// lookupSessions is the ended sessions (jam.EndedSessionStore) whose view p
+// may open, matching q (lowered) on their label, mission, or activity.
 func (h *handler) lookupSessions(r *http.Request, p jam.Participant, q string) []LookupSession {
 	var cands []jam.Instance
-	for _, inst := range h.d.Store.ListInstances() {
-		if inst.Phase == jam.PhaseGone && mayOpen(r, p, inst) {
+	for _, inst := range h.d.Store.ListEndedSessions() {
+		// A standing session re-raised under its id is live again.
+		if _, live := h.d.Store.GetInstance(inst.ActorID); !live && mayOpen(r, p, inst) {
 			cands = append(cands, inst)
 		}
 	}

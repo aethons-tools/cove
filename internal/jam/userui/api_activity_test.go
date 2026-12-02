@@ -56,8 +56,7 @@ func TestSessionViewEnded(t *testing.T) {
 	if _, err := e.Intercom.PostTrusted(home, intercom.Squawk{From: ident.ID(personal.ActorID), Body: "done"}); err != nil {
 		t.Fatal(err)
 	}
-	personal.Phase = jam.PhaseGone
-	if err := e.st.PutInstance(personal); err != nil {
+	if err := e.st.EndInstance(personal.ActorID); err != nil { // as Supervisor.Teardown ends it
 		t.Fatal(err)
 	}
 	for _, path := range []string{"", "/pane/status"} {

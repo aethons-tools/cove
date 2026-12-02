@@ -628,6 +628,25 @@ func TestTeardownIsIdempotent(t *testing.T) {
 	}
 }
 
+// Teardown keeps the ended session's record, gone, as it removes its
+// instance: the rail's lookup and the session view read it (COV-446).
+func TestTeardownKeepsEndedSession(t *testing.T) {
+	sup, store, _ := supTestKit(t, &fakeLauncher{})
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Mission: "Fix the login test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.GetInstance("w1"); ok {
+		t.Fatal("instance still present after teardown")
+	}
+	ended, ok := store.EndedSession("w1")
+	if !ok || ended.Phase != PhaseGone || ended.Mission != "Fix the login test" || ended.Role != "guest" {
+		t.Fatalf("EndedSession = %+v, %v; want w1, gone, with its mission", ended, ok)
+	}
+}
+
 // revokeFailingStore wraps a real Store and forces RemoveActor to fail with a
 // real error (as opposed to "not found") while delegating everything else, so
 // tests can exercise Teardown's revoke-before-deregister failure path.

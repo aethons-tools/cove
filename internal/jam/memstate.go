@@ -65,6 +65,9 @@ type memState struct {
 	// sessionColors is each session id's color (session_colors.go); never
 	// dropped, so an ended session's messages keep it.
 	sessionColors map[string]string
+	// ended is the ended sessions' records by actor id (ended_sessions.go);
+	// never dropped.
+	ended map[string]Instance
 	// railOrders is each person's saved rail order per section
 	// (rail_orders.go).
 	railOrders map[ident.ID]map[RailSection][]string
@@ -122,6 +125,7 @@ func newMemState() *memState {
 		appTokens:       map[ident.ID]AppToken{},
 		appTokenByHash:  map[string]ident.ID{},
 		sessionColors:   map[string]string{},
+		ended:           map[string]Instance{},
 		railOrders:      map[ident.ID]map[RailSection][]string{},
 		units:           map[ident.ID]WorkUnit{},
 		managers:        map[string]ManagerRecord{},

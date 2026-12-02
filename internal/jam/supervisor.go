@@ -1792,7 +1792,8 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 }
 
 // Teardown tears the cove down and deregisters it: Launcher.Teardown, then
-// revoke the identity, then remove the Instance. Revoke-before-deregister so a
+// revoke the identity, then end the Instance (removed, kept as an ended
+// session: EndedSessionStore). Revoke-before-deregister so a
 // failed revoke leaves the Instance in place and the whole teardown is
 // retryable — a dangling identity is never left behind silently. Idempotent —
 // an absent instance, or an already-revoked identity, is a no-op.
@@ -1825,7 +1826,7 @@ func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 	if err := s.keepRecord(actorID); err != nil && s.log != nil {
 		s.log.Warn("teardown: the session's next raise starts with an empty record", "id", actorID, "err", err.Error())
 	}
-	if err := s.store.RemoveInstance(actorID); err != nil {
+	if err := s.store.EndInstance(actorID); err != nil {
 		return err
 	}
 	if s.tunnels != nil {
