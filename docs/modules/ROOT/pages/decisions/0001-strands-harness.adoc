@@ -2,7 +2,7 @@
 :summary: Decision record for running Jam sessions on a Strands Agents harness instead of Claude Code: it works, but only on API pricing, so it waits on Anthropic's pricing.
 :read_when: You are considering an agent harness other than Claude Code (Strands Agents, the Agent SDK), Jam-held session state, or running a role on the subscription pool outside Claude Code.
 :owns: the decision on a Strands harness and the condition that reopens it
-:prereqs: xref:usage/jam/model-spec-harness.adoc[] for what a harness is
+:prereqs: usage/jam/model-spec-harness.adoc for what a harness is
 :tier: leaf
 :updated: 2026-12-02
 
@@ -31,7 +31,7 @@ It found the following:
 * *The harness fits.*
 A TypeScript agent of about 560 lines speaks the stream-json subset
 that `agentrun.Claude` parses,
-so a Strands `Harness` needs only its own `Command` and `Validate`.
+so a Strands `Harness` overrides only `Validate`, `Prepare`, and `Command`.
 Interrupts work,
 and the intercom tools are native.
 * *Jam can hold the session.*
