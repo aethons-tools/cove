@@ -158,7 +158,7 @@ func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (Upgrad
 	case inst.SessionKind == SessionKindStanding && sup.standingUp == nil:
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "standing reconciler not running")
 	}
-	if !force && imageStatus(sup, map[[3]string]currentImage{}, inst) == "ok" {
+	if !force && ImageStatus(sup, inst) == "ok" {
 		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
 	if err := sup.QueueUpgrade(id, force); err != nil {

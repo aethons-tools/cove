@@ -403,7 +403,7 @@ const helperHead: SessionHead = {
   context: "ctx 84k / 200k · 42%", contextTip: "context: 84,112 of 200,000 tokens (claude-opus-5-5)", uptime: "1h 12m",
   mission: "Draft the 1.14 release notes", card: card({ session: helperId, name: "helper", color: helperColor, mission: "Draft the 1.14 release notes", focus: "Adding the upgrade steps" }),
   ssh: "jam ssh ses_helper", canRelease: true, canRestart: false, canEnd: false, canUpgrade: false, ops: true,
-  canInterrupt: true, canCompact: true, canClear: false, restartLabel: "Restart", upgradeState: "",
+  canInterrupt: true, canCompact: true, canClear: false, restartLabel: "Restart", upgradeState: "", imageStale: false,
 };
 const helperPane = (tab: string, over: Partial<SessionPane>): SessionPane => ({
   id: helperId, tab, previews: [], previewsOff: false, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false, ...over,

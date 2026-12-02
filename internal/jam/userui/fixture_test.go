@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +119,13 @@ func (f *fakeOps) Upgrade(inst jam.Instance) (string, error) {
 	return "queued", nil
 }
 
-func (f *fakeOps) UpgradeState(jam.Instance) string { return "" }
+// UpgradeState is "queued" once inst's upgrade was pressed.
+func (f *fakeOps) UpgradeState(inst jam.Instance) string {
+	if slices.Contains(f.upgraded, inst.ActorID) {
+		return "queued"
+	}
+	return ""
+}
 
 // sessionEnv adds sessions alice has a dm with: her personal session and a
 // standing one; ops and events are fakes.
