@@ -77,8 +77,8 @@ func newLookupEnv(t *testing.T) *lookupEnv {
 	say(pl.Channel, c.bob, "login is broken for me")
 	l.bobSpider = pl.Channel.ID
 	l.bobPersonal = jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "pair", SessionKind: jam.SessionKindPersonal,
-		OwnerID: c.bob, Mission: "Try the login flow", Phase: jam.PhaseGone, RaisedAt: lookupT0, LastSeen: lookupT0.Add(time.Minute)}
-	must(c.st.PutInstance(l.bobPersonal))
+		OwnerID: c.bob, Mission: "Try the login flow", Phase: jam.PhaseLive, RaisedAt: lookupT0, LastSeen: lookupT0.Add(time.Minute)}
+	endSession(t, c.st, l.bobPersonal)
 	must(c.st.CreateProject("other"))
 	must(jam.AddPerson(c.st, "other", jam.Human{Name: "carol"}))
 	other, _ := c.st.GetProject("other")
@@ -95,11 +95,23 @@ func newLookupEnv(t *testing.T) *lookupEnv {
 	l.otherWork = work.ID
 
 	// Spider and alice's personal session end.
-	c.spider.Phase, c.spider.LastSeen, c.spider.Mission = jam.PhaseGone, lookupT0.Add(3*time.Minute), "Fix the flaky login test"
-	must(c.st.PutInstance(c.spider))
-	c.personal.Phase, c.personal.LastSeen, c.personal.Mission = jam.PhaseGone, lookupT0.Add(4*time.Minute), "Check out the cart"
-	must(c.st.PutInstance(c.personal))
+	c.spider.LastSeen, c.spider.Mission = lookupT0.Add(3*time.Minute), "Fix the flaky login test"
+	endSession(t, c.st, c.spider)
+	c.personal.LastSeen, c.personal.Mission = lookupT0.Add(4*time.Minute), "Check out the cart"
+	endSession(t, c.st, c.personal)
 	return l
+}
+
+// endSession ends inst as Supervisor.Teardown does: its instance is
+// removed, and the store keeps it as an ended session.
+func endSession(t *testing.T, st jam.Store, inst jam.Instance) {
+	t.Helper()
+	if err := st.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EndInstance(inst.ActorID); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // lookupAs is GET api/lookup?q= as the env's viewer, an operator when admin.
@@ -253,10 +265,8 @@ func TestLookupCap(t *testing.T) {
 	l := newLookupEnv(t)
 	for i := range lookupMax + 5 {
 		inst := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "pair", SessionKind: jam.SessionKindPersonal,
-			OwnerID: l.p.UserID, Mission: "many", Phase: jam.PhaseGone, RaisedAt: lookupT0, LastSeen: lookupT0.Add(time.Duration(i) * time.Minute)}
-		if err := l.st.PutInstance(inst); err != nil {
-			t.Fatal(err)
-		}
+			OwnerID: l.p.UserID, Mission: "many", Phase: jam.PhaseLive, RaisedAt: lookupT0, LastSeen: lookupT0.Add(time.Duration(i) * time.Minute)}
+		endSession(t, l.st, inst)
 	}
 	r := lookupAs(t, l, false, "many")
 	if len(r.Sessions) != lookupMax {

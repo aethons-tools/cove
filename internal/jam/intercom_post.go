@@ -1067,6 +1067,9 @@ func (ic *Intercom) label(id ident.ID) string {
 	if inst, ok := ic.store.GetInstance(string(id)); ok {
 		return sessionLabel(inst)
 	}
+	if inst, ok := ic.store.EndedSession(string(id)); ok {
+		return sessionLabel(inst)
+	}
 	return string(id)
 }
 

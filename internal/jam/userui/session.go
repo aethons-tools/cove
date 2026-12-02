@@ -73,6 +73,9 @@ func (h *handler) sessionFor(r *http.Request, p jam.Participant, id string) (jam
 // view: an ended session's view keeps its activity.
 func (h *handler) viewedSession(r *http.Request, p jam.Participant, id string) (jam.Instance, bool) {
 	inst, ok := h.d.Store.GetInstance(id)
+	if !ok {
+		inst, ok = h.d.Store.EndedSession(id)
+	}
 	if !ok || !mayOpen(r, p, inst) {
 		return jam.Instance{}, false
 	}
