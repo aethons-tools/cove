@@ -15,7 +15,7 @@ import (
 // reusing the connection pool. Test-only: compiled only under the integration
 // build tag.
 func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
-	if _, err := s.pool.Exec(ctx, `TRUNCATE work_unit_prs, work_unit_workers, work_units, channel_reads, channel_members, channel_bindings, channels, actors, roles, kits, instance_setup, instances, destinations, model_specs, projects, standing_sessions, share_grants, push_subscriptions, app_tokens, session_colors, rail_orders, managers, legacy_human_aliases, memberships, accounts, connections, user_oidc, user_logins, users, participants, config_marks, kit_trees, kit_blobs, kit_drafts`); err != nil {
+	if _, err := s.pool.Exec(ctx, `TRUNCATE work_unit_prs, work_unit_workers, work_units, channel_reads, channel_members, channel_bindings, channels, actors, roles, kits, instance_setup, instances, destinations, model_specs, projects, standing_sessions, share_grants, push_subscriptions, app_tokens, session_colors, kept_session_records, rail_orders, managers, legacy_human_aliases, memberships, accounts, connections, user_oidc, user_logins, users, participants, config_marks, kit_trees, kit_blobs, kit_drafts`); err != nil {
 		return err
 	}
 	// The Jam context lives in jam_settings, which is not truncated (it also
@@ -51,6 +51,7 @@ func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
 	s.units = map[ident.ID]WorkUnit{}
 	s.managers = map[string]ManagerRecord{}
 	s.setup = map[string]map[string]SetupSnapshot{}
+	s.records = map[string]SessionRecord{}
 	s.channels = map[ident.ID]Channel{}
 	s.chanMembers = map[ident.ID][]ChannelMember{}
 	s.reads = map[ident.ID]map[ident.ID]int64{}

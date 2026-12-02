@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"reflect"
 	"testing"
 	"time"
@@ -203,6 +205,44 @@ func TestForgottenStandingRecordStartsEmpty(t *testing.T) {
 	}
 	raiseWorker(t, sup) // not standing: takes no kept record
 	empty()
+}
+
+// A standing session torn down, then raised by a new Supervisor on the same
+// store (a Jam restart in between), gets its kept record back; a reset's
+// ForgetRecord deletes it from the store.
+func TestStandingRecordSurvivesJamRestart(t *testing.T) {
+	f := &fakeLauncher{liveness: LivenessAlive}
+	sup, store, clk := supTestKit(t, f)
+	raiseBot(t, sup)
+	alarms := []Alarm{{Name: "pr", Schedule: "*/5 * * * *", Gate: "true", Note: "pr", NextAt: clk.Add(5 * time.Minute)}}
+	sup.patchInstance("w1", func(i *Instance) {
+		i.CommitSeq, i.CommitCursor = 42, "m42"
+		i.Alarms = alarms
+	})
+	if err := sup.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewSupervisor(store, f, "holder-B", 60*time.Second, 30*time.Second,
+		func() time.Time { return *clk }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	raiseBot(t, restarted)
+	got, _ := store.GetInstance("w1")
+	if got.CommitSeq != 42 || got.CommitCursor != "m42" || !reflect.DeepEqual(got.Alarms, alarms) {
+		t.Fatalf("record after restart = %+v, want cursor m42@42 and alarms %+v", got, alarms)
+	}
+	if _, ok := store.SessionRecord("w1"); ok {
+		t.Fatal("the raise that restored the record must delete it")
+	}
+
+	if err := restarted.Teardown(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.SessionRecord("w1"); !ok {
+		t.Fatal("a standing teardown must keep the record in the store")
+	}
+	restarted.ForgetRecord("w1")
+	if _, ok := store.SessionRecord("w1"); ok {
+		t.Fatal("ForgetRecord must delete the kept record from the store")
+	}
 }
 
 // A re-raise that keeps failing backs off, then gives up: the session ends
