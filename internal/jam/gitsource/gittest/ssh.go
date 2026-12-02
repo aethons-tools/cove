@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -86,14 +87,33 @@ func ServeSSH(t testing.TB, files map[string]string, opts ...SSHOption) (url, kn
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
+	// Registered after t.TempDir, so it runs before the TempDir is removed:
+	// close the listener and every open conn, then wait for the git
+	// processes serving them to exit.
+	srv := &sshServer{conns: map[net.Conn]struct{}{}}
+	t.Cleanup(func() {
+		ln.Close()
+		srv.closeAll()
+		srv.wg.Wait()
+	})
+	srv.wg.Add(1)
 	go func() {
+		defer srv.wg.Done()
 		for {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			go serveSSHConn(c, cfg, bare)
+			if !srv.track(c) {
+				c.Close()
+				return
+			}
+			srv.wg.Add(1)
+			go func() {
+				defer srv.wg.Done()
+				defer srv.untrack(c)
+				serveSSHConn(c, cfg, bare, &srv.wg)
+			}()
 		}
 	}()
 
@@ -150,7 +170,42 @@ func newSigner(t testing.TB) ssh.Signer {
 	return s
 }
 
-func serveSSHConn(nc net.Conn, cfg *ssh.ServerConfig, bare string) {
+// sshServer tracks ServeSSH's open conns and the goroutines serving them.
+type sshServer struct {
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	closed bool
+	conns  map[net.Conn]struct{}
+}
+
+// track records c; it reports false once closeAll has run.
+func (s *sshServer) track(c net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.conns[c] = struct{}{}
+	return true
+}
+
+func (s *sshServer) untrack(c net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.conns, c)
+}
+
+// closeAll closes every open conn, which ends their sessions' git processes.
+func (s *sshServer) closeAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for c := range s.conns {
+		c.Close()
+	}
+}
+
+func serveSSHConn(nc net.Conn, cfg *ssh.ServerConfig, bare string, wg *sync.WaitGroup) {
 	defer nc.Close()
 	conn, chans, reqs, err := ssh.NewServerConn(nc, cfg)
 	if err != nil {
@@ -167,7 +222,11 @@ func serveSSHConn(nc net.Conn, cfg *ssh.ServerConfig, bare string) {
 		if err != nil {
 			return
 		}
-		go serveSSHSession(ch, creqs, bare)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			serveSSHSession(ch, creqs, bare)
+		}()
 	}
 }
 

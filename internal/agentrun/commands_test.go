@@ -679,10 +679,10 @@ func TestClearNextEpisodeFresh(t *testing.T) {
 	h := &recordHandle{}
 	w, s, _, _ := idleRun(t, h)
 	pressClear(w, "Bob")
-	if !eventually(func() bool { return fileExists(w.cfg.ClearMarker) }) {
-		t.Fatal("clear marker not written")
-	}
-	if b, err := os.ReadFile(w.cfg.ClearMarker); err != nil || string(b) != "Bob" {
+	// os.WriteFile creates the marker before writing it: wait for the
+	// contents, not just the file.
+	if !eventually(func() bool { b, _ := os.ReadFile(w.cfg.ClearMarker); return string(b) == "Bob" }) {
+		b, err := os.ReadFile(w.cfg.ClearMarker)
 		t.Fatalf("clear marker = %q, %v; want Bob", b, err)
 	}
 	if !eventually(func() bool { return hasCommand(h, "clear", "Bob") }) {
