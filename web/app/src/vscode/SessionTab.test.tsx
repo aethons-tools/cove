@@ -24,7 +24,7 @@ const head: SessionHead = {
   state: { label: "pair", text: "is idle", tool: "", class: "idle" }, since: "4m", openAsks: 0,
   cost: "", turnCost: "", tokens: "", context: "", contextTip: "", uptime: "1h", mission: "", ssh: "",
   canRelease: false, canRestart: false, canEnd: false, canUpgrade: false, ops: true,
-  canInterrupt: true, canCompact: false, canClear: false, restartLabel: "Restart", upgradeState: "", channel: ROOM, card: card(),
+  canInterrupt: true, canCompact: false, canClear: false, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: ROOM, card: card(),
 };
 const row = (over: Partial<ActivityRow>): ActivityRow => ({
   from: "alice", body: "<p>hello pair</p>", raw: "hello pair", plain: false, at: "09:00", time: "2026-11-14T09:00:00Z", mine: true, seq: 1,

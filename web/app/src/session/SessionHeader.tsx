@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Badge, Button, Group, Loader, Menu, Modal, Stack, Text } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Button, Group, Indicator, Loader, Menu, Modal, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -45,6 +45,8 @@ export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHe
   const press = (a: Action) => (confirmText(a, h) ? setAsking(a) : run.mutate(a));
   const tabs = PANE_TABS;
   const menu = h.ops || h.canRelease || h.canRestart || h.canEnd || h.canUpgrade;
+  // A stale image highlights Upgrade, and dots the ⋯ menu that holds it.
+  const stale = h.canUpgrade && h.imageStale;
   return (
     <Group component="section" aria-label="Session" gap="md" px="sm" py={6} wrap="wrap"
       style={{ borderBottom: "1px solid var(--mantine-color-default-border)" }}>
@@ -85,18 +87,21 @@ export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHe
         {h.ops && <Button size="compact-xs" variant="default" title="Stop the agent's current turn" disabled={!h.canInterrupt}
           loading={run.isPending && run.variables === "interrupt"} onClick={() => press("interrupt")}>Interrupt</Button>}
         {menu && (
-          <Menu position="bottom-end">
-            <Menu.Target><ActionIcon variant="subtle" aria-label="More actions">⋯</ActionIcon></Menu.Target>
-            <Menu.Dropdown>
-              {h.ops && <Menu.Item disabled={!h.canCompact} onClick={() => press("compact")}>Compact</Menu.Item>}
-              {h.ops && <Menu.Item disabled={!h.canClear} onClick={() => press("clear")}>Clear</Menu.Item>}
-              {h.canRelease && <Menu.Item onClick={() => press("release")}>Release</Menu.Item>}
-              {h.canRestart && <Menu.Item onClick={() => press("restart")}>Restart</Menu.Item>}
-              {h.canEnd && <Menu.Item onClick={() => press("end")}>End</Menu.Item>}
-              {h.canUpgrade && <Menu.Item onClick={() => press("upgrade")}
-                rightSection={h.upgradeState && <Text size="xs" c="dimmed">{h.upgradeState}</Text>}>Upgrade</Menu.Item>}
-            </Menu.Dropdown>
-          </Menu>
+          <Indicator disabled={!stale} color="yellow" size={8} offset={4}>
+            <Menu position="bottom-end">
+              <Menu.Target><ActionIcon variant="subtle" aria-label="More actions" title={stale ? "Its image is stale: Upgrade moves it to the current one" : undefined}>⋯</ActionIcon></Menu.Target>
+              <Menu.Dropdown>
+                {h.ops && <Menu.Item disabled={!h.canCompact} onClick={() => press("compact")}>Compact</Menu.Item>}
+                {h.ops && <Menu.Item disabled={!h.canClear} onClick={() => press("clear")}>Clear</Menu.Item>}
+                {h.canRelease && <Menu.Item onClick={() => press("release")}>Release</Menu.Item>}
+                {h.canRestart && <Menu.Item onClick={() => press("restart")}>Restart</Menu.Item>}
+                {h.canEnd && <Menu.Item onClick={() => press("end")}>End</Menu.Item>}
+                {h.canUpgrade && <Menu.Item onClick={() => press("upgrade")} color={stale ? "yellow.8" : undefined}
+                  title={stale ? "Its image is stale" : undefined} data-stale={stale || undefined}
+                  rightSection={h.upgradeState && <Text size="xs" c="dimmed">{h.upgradeState}</Text>}>Upgrade</Menu.Item>}
+              </Menu.Dropdown>
+            </Menu>
+          </Indicator>
         )}
       </Group>
       <Modal opened={asking !== null} onClose={() => setAsking(null)} title="Confirm" size="sm">

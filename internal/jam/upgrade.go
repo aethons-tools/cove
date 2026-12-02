@@ -16,8 +16,8 @@ const (
 	UpgradeWaitingIdle    = "waiting-for-idle"
 	UpgradeTeardownFailed = "teardown-failed"
 	UpgradeError          = "error"
-	// UpgradeWaitingManager: the restart pass found the manager holding the
-	// session's state gone. Unused until other session kinds upgrade.
+	// UpgradeWaitingManager: the manager holding a session's state (not a
+	// standing one's) is no longer configured, so it isn't restarted.
 	UpgradeWaitingManager = "waiting-for-manager"
 )
 
@@ -85,20 +85,30 @@ func (s *Supervisor) SetStandingUpgrades(u StandingUpgrades) { s.standingUp = u 
 // serving, like SetStandingUpgrades.
 func (s *Supervisor) SetKitActivity(f KitActivityFunc) { s.kits = f }
 
+// ErrNoSession is an upgrade of a session that has ended.
+var ErrNoSession = errors.New("no such session")
+
 // QueueUpgrade records a pending upgrade of the session sessionID: the
 // supervisor's passes restart it on the current image, keeping its state
 // (see advanceUpgrade). It only records intent and never waits on a pass. A
 // re-queue keeps the one upgrade, OR-ing force. Errors wrap
-// ErrStandingNotDeclared (no such session, or not a declaration's) or
-// ErrStandingResetPending, or are ErrNotRestartable. A live session of another
-// kind is queued but stays queued: its passes land with COV-458.
+// ErrStandingNotDeclared (no such session, or a standing one no
+// declaration's) or ErrStandingResetPending; a session that isn't standing is
+// refused with ErrNoSession once it ended, ErrEnding once it asked to end, or
+// ErrNotRestartable.
 func (s *Supervisor) QueueUpgrade(sessionID string, force bool) error {
-	if err := s.standingUpgradeTarget(sessionID); err != nil && !s.otherKindUpgrade(sessionID) {
-		if inst, ok := s.store.GetInstance(sessionID); ok && inst.Phase != PhaseGone &&
-			inst.SessionKind != SessionKindStanding && inst.EndRequested == nil && !inst.Recoverable {
+	if err := s.standingUpgradeTarget(sessionID); err != nil {
+		inst, ok := s.store.GetInstance(sessionID)
+		switch {
+		case !ok || inst.SessionKind == SessionKindStanding:
+			return err
+		case inst.Phase == PhaseGone:
+			return fmt.Errorf("%w: %s", ErrNoSession, sessionID)
+		case inst.EndRequested != nil:
+			return ErrEnding
+		case !inst.Recoverable:
 			return ErrNotRestartable
 		}
-		return err
 	}
 	s.upgMu.Lock()
 	if s.upgrades == nil {
@@ -116,8 +126,8 @@ func (s *Supervisor) QueueUpgrade(sessionID string, force bool) error {
 }
 
 // UpgradeState is the session's pending upgrade state — queued, preparing,
-// waiting-for-idle, teardown-failed or error, with a detail after ": " — or ""
-// when none is pending. Nil-safe: the UI holds a possibly-nil *Supervisor.
+// waiting-for-idle, waiting-for-manager, teardown-failed or error, with a
+// detail after ": " — or "" when none is pending. Nil-safe: the UI holds a possibly-nil *Supervisor.
 func (s *Supervisor) UpgradeState(sessionID string) string {
 	if s == nil || sessionID == "" {
 		return ""
@@ -158,16 +168,16 @@ func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (Upgrad
 	case inst.SessionKind == SessionKindStanding && sup.standingUp == nil:
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "standing reconciler not running")
 	}
-	if !force && imageStatus(sup, map[[3]string]currentImage{}, inst) == "ok" {
+	if !force && ImageStatus(sup, inst) == "ok" {
 		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
 	if err := sup.QueueUpgrade(id, force); err != nil {
 		switch {
-		case errors.Is(err, ErrStandingNotDeclared):
+		case errors.Is(err, ErrNoSession), errors.Is(err, ErrStandingNotDeclared):
 			return UpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
 		case errors.Is(err, ErrStandingResetPending):
 			return UpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
-		case errors.Is(err, ErrNotRestartable):
+		case errors.Is(err, ErrNotRestartable), errors.Is(err, ErrEnding):
 			return UpgradeResult{}, writeErr(http.StatusConflict, "%s", err.Error())
 		}
 		return UpgradeResult{}, err
@@ -187,14 +197,6 @@ func (s *Supervisor) standingUpgradeTarget(sessionID string) error {
 	}
 	_, err := s.standingUp.StandingUpgradeTarget(sessionID)
 	return err
-}
-
-// otherKindUpgrade reports whether sessionID is a live, restartable session
-// of a kind other than standing: its upgrade stays queued until its passes
-// land (COV-458), and is dropped once it ends.
-func (s *Supervisor) otherKindUpgrade(sessionID string) bool {
-	inst, ok := s.store.GetInstance(sessionID)
-	return ok && inst.Phase != PhaseGone && inst.SessionKind != SessionKindStanding && recoverable(inst)
 }
 
 // DropUpgrade forgets the session's pending upgrade, if any (a reset raises
@@ -276,20 +278,23 @@ func (s *Supervisor) AdvanceUpgrades(ctx context.Context) {
 //  3. Restart: a plain Teardown (state kept); a failure stays
 //     "teardown-failed" and the next pass retries. Then drop the upgrade and
 //     hand the session to the standing reconciler, which raises it again.
+//
+// A session that isn't standing takes advanceSessionUpgrade's passes instead.
 func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpgrade, insts map[string]Instance) {
-	if s.standingUp == nil {
-		return
+	var t StandingUpgradeTarget
+	err := errors.New("standing reconciler not running")
+	if s.standingUp != nil {
+		t, err = s.standingUp.StandingUpgradeTarget(id)
 	}
-	t, err := s.standingUp.StandingUpgradeTarget(id)
 	if err != nil {
-		if s.otherKindUpgrade(id) {
+		if inst, ok := s.store.GetInstance(id); ok && inst.SessionKind != SessionKindStanding {
+			s.advanceSessionUpgrade(ctx, id, u, inst)
+			return
+		}
+		if s.standingUp == nil {
 			return
 		}
 		s.DropUpgrade(id)
-		if inst, ok := s.store.GetInstance(id); ok && inst.SessionKind != SessionKindStanding {
-			s.logInfo("upgrade dropped (session ended)", "id", id)
-			return
-		}
 		s.logInfo("upgrade dropped (name dismissed or reset)", "id", id, "err", err.Error())
 		return
 	}
@@ -299,20 +304,8 @@ func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpg
 		// (raised before managers existed: it ran locally).
 		pin = cmp.Or(inst.Manager, LocalManager)
 	}
-	cur, err := s.CurrentImage(t.Project, t.Role, pin)
-	if err != nil {
-		s.setUpgrade(id, UpgradeError, "resolving the current image: "+err.Error())
-		return
-	}
-	if key := cur.Key(); cur.HasKit && u.readyKey != key {
-		if !u.preparing {
-			s.startPrepare(ctx, id, t.Project, t.Role, pin, cur.Kit)
-		}
-		s.upgMu.Lock()
-		if p, ok := s.upgrades[id]; ok {
-			p.state, p.detail = UpgradePreparing, p.prepErr // the latest prepare's outcome
-		}
-		s.upgMu.Unlock()
+	cur, ok := s.imageReady(ctx, id, u, t.Project, t.Role, pin)
+	if !ok {
 		return
 	}
 	if inst, live := insts[id]; live {
@@ -336,6 +329,75 @@ func (s *Supervisor) advanceUpgrade(ctx context.Context, id string, u pendingUpg
 		return
 	}
 	s.logInfo("session upgraded", "id", id, "image", cur.Key())
+}
+
+// imageReady reports whether the image a raise of project/role would run now
+// is ready on manager for id's upgrade (u, a snapshot). Until it is, it
+// starts (or awaits) an off-pass PrepareImage and keeps the upgrade
+// "preparing"; an image it can't resolve keeps it "error".
+func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade, project, role, manager string) (CurrentImage, bool) {
+	cur, err := s.CurrentImage(project, role, manager)
+	if err != nil {
+		s.setUpgrade(id, UpgradeError, "resolving the current image: "+err.Error())
+		return cur, false
+	}
+	if key := cur.Key(); cur.HasKit && u.readyKey != key {
+		if !u.preparing {
+			s.startPrepare(ctx, id, project, role, manager, cur.Kit)
+		}
+		s.upgMu.Lock()
+		if p, ok := s.upgrades[id]; ok {
+			p.state, p.detail = UpgradePreparing, p.prepErr // the latest prepare's outcome
+		}
+		s.upgMu.Unlock()
+		return cur, false
+	}
+	return cur, true
+}
+
+// advanceSessionUpgrade takes the pending upgrade (a snapshot u) of inst, a
+// session that isn't standing (personal or ephemeral, a ticket worker
+// included), as far as it can go this pass
+// (docs/modules/ROOT/pages/usage/jam/standing-upgrade.adoc#passes). Its state
+// is on its own manager, where recovery re-raises it.
+//
+//  1. A session that ended, or asked to, drops the upgrade.
+//  2. Its manager must still be configured; one that dropped out keeps the
+//     upgrade "waiting-for-manager", so a restart never lands it on a manager
+//     without its volumes.
+//  3. Prepare on that manager, as advanceUpgrade does.
+//  4. Wait until it is idle (UpgradeBusy) unless forced.
+//  5. Restart through recovery (Restart): its studio is torn down and the
+//     reconcile loop re-raises it under the same id on the same manager,
+//     keeping its instance, volumes, ticket and record. A failed teardown
+//     stays "teardown-failed", retried next pass; a failed re-raise is
+//     recovery's.
+func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pendingUpgrade, inst Instance) {
+	if inst.Phase == PhaseGone || inst.Phase == PhaseTerminating || !recoverable(inst) {
+		s.DropUpgrade(id)
+		s.logInfo("upgrade dropped (session ended)", "id", id)
+		return
+	}
+	manager := cmp.Or(inst.Manager, LocalManager) // raised before managers existed: it ran locally
+	if pl, ok := s.launcher.(PlacingLauncher); ok && !pl.HasManager(manager) {
+		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not configured")
+		return
+	}
+	cur, ok := s.imageReady(ctx, id, u, inst.Project, inst.Role, manager)
+	if !ok {
+		return
+	}
+	if busy := UpgradeBusy(inst); busy != "" && !u.force {
+		s.setUpgrade(id, UpgradeWaitingIdle, busy)
+		return
+	}
+	if err := s.Restart(ctx, id); err != nil {
+		s.logWarn("upgrade restart failed; retrying next pass", "id", id, "err", err.Error())
+		s.setUpgrade(id, UpgradeTeardownFailed, err.Error())
+		return
+	}
+	s.DropUpgrade(id)
+	s.logInfo("session upgrading through recovery", "id", id, "image", cur.Key())
 }
 
 // startPrepare runs PrepareImage for (project, role) on manager off the pass,

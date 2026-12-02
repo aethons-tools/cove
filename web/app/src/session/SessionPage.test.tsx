@@ -12,7 +12,7 @@ const head: SessionHead = {
   state: { label: "pair", text: "is idle", tool: "", class: "idle" }, since: "4m", openAsks: 0,
   cost: "", turnCost: "", tokens: "", context: "", contextTip: "", uptime: "1h", mission: "", ssh: "",
   canRelease: true, canRestart: false, canEnd: false, canUpgrade: false, ops: true,
-  canInterrupt: false, canCompact: true, canClear: true, restartLabel: "Restart", upgradeState: "", channel: "chn_home", card: card(),
+  canInterrupt: false, canCompact: true, canClear: true, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: "chn_home", card: card(),
 };
 
 const row = (over: Partial<ActivityRow>): ActivityRow => ({

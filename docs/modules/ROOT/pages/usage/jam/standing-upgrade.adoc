@@ -1,17 +1,14 @@
 = Upgrading a session
-:summary: How an upgrade restarts any session (standing, personal, or ephemeral: a ticket worker or a hand raise) on the current image while keeping its state—the requests (`studio upgrade`, `standing upgrade`, the session view's and role page's Upgrade), their answers, the prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and what is lost on a Jam restart. The file keeps its standing-era name.
-:read_when: A session shows `image=stale` and you want it on the current image (a kit fix that work in flight needs), an upgrade stays `preparing` or `waiting-for-idle`, or an upgrade answered 200, 202, 404 or 409 and you want to know why.
-:owns: session upgrade, for every kind—the requests and their answers, the prepare / wait-for-idle / restart passes, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades. Does NOT own the recovery re-raise it restarts through (coves.adoc#recovery), the standing reconciler (standing-sessions.adoc), or what a restart keeps (standing-state.adoc).
-:prereqs: coves.adoc for `image` status, managers and recovery; standing-sessions.adoc for standing sessions and reset; standing-state.adoc for the volumes and record a restart keeps; work-units.adoc for a unit's worker
+:summary: How an upgrade restarts any session (standing, personal, or ephemeral: a ticket worker or a hand raise) on the current image while keeping its state—the requests (`studio upgrade`, `standing upgrade`, the role page's Upgrade) and their answers, the prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and what is lost on a Jam restart. The file keeps its standing-era name.
+:read_when: A session shows `image=stale` and you want it on the current image, an upgrade stays `queued`, `preparing`, `waiting-for-idle` or `waiting-for-manager`, or an upgrade answered 200, 202, 404 or 409 and you want to know why.
+:owns: session upgrade, for every kind—the requests and their answers, the supervisor's pending-upgrade queue (keyed by session id) and its prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
+:prereqs: standing-sessions.adoc for standing sessions, reset and the reconciler; standing-state.adoc for the volumes a restart keeps; coves.adoc for `image` status, managers and recovery; work-units.adoc for a unit's worker
 :tier: leaf
 :updated: 2026-12-02
-:page-normative:
 
 A studio keeps the image it was raised on.
-When xref:usage/jam/coves.adoc#the-studio-verbs[`studio list`], `standing list`, the Agents list, or the role page shows `image=stale`—after a new Jam
+When xref:usage/jam/coves.adoc#the-studio-verbs[`studio list`], `standing list`, or the role page shows `image=stale`—after a new Jam
 build, a build-changing kit edit, or a xref:usage/jam/model-specs.adoc[model-spec] change—an operator queues an *upgrade*.
-An upgrade works on every session kind:
-standing, personal, and ephemeral (a ticket worker, or a studio raised by hand).
 
 [#requests]
 == The requests
@@ -19,14 +16,13 @@ standing, personal, and ephemeral (a ticket worker, or a studio raised by hand).
 All of these queue the same upgrade, keyed by the session's id:
 
 * `+jam studio upgrade --id <label|id> [--force] [--wait] [--wait-timeout 15m]+`
-(admin `+POST /admin/coves/{id}/upgrade[?force=true]+`);
+(admin `+POST /admin/coves/{id}/upgrade[?force=true]+`), for every session kind;
 * `+jam standing upgrade --project P --role R <name>+`
 (admin `+POST /admin/roles/{project}/{role}/standing/{name}/upgrade[?force=true]+`),
 which names a declared standing session;
-* *Upgrade* in the xref:usage/jam/session-view.adoc[session view], for every kind,
-and on the role page's standing rows
-(xref:usage/jam/ui-projects.adoc[ui-projects]).
-Both highlight it when the session's image is `stale`.
+* *Upgrade* on the role page's standing rows
+(xref:usage/jam/ui-projects.adoc[ui-projects]),
+highlighted when the session's image is `stale`.
 
 A request only records intent and answers at once.
 It MUST answer:
@@ -96,13 +92,10 @@ which its `read` returns once it's back.
 [#display]
 == Watching an upgrade
 
-`studio list` and `standing list` show a pending upgrade as `upgrade=<state>`.
-The session view's header shows it beside *Upgrade*,
+`studio list` and `standing list` show a pending upgrade as `upgrade=<state>`,
 and the role page's standing row as an *upgrade:* pill.
 `+--wait+` on either verb polls it until done
 (`+--wait-timeout+`, default 15m), exiting 0 once the studio runs an `ok` or `unknown` image.
 
 Pending upgrades are *in memory*: re-run the request after a Jam restart.
 Jam never upgrades a session on its own, since a restart interrupts a teammate.
-
-The first issue of the build that lands this page moves the pending-upgrade queue from the standing reconciler to the supervisor, keyed by session id, with `standing upgrade` queuing into it and today's standing behavior unchanged.

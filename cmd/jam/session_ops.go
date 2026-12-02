@@ -39,8 +39,8 @@ const (
 )
 
 // sessionOps are the /app/user session header's actions over the supervisor
-// (userui.SessionOps): teardown (release / restart / end), a standing
-// session's upgrade, and the session-control commands.
+// (userui.SessionOps): teardown (release / restart / end), a session's
+// upgrade, and the session-control commands.
 type sessionOps struct {
 	store jam.Store
 	sup   *jam.Supervisor
@@ -64,8 +64,10 @@ func (o sessionOps) Restart(ctx context.Context, actorID string) error {
 	return o.sup.Restart(ctx, actorID)
 }
 
+// Upgrade queues inst's upgrade by its session id, any kind, returning its
+// state; a session already on the current image is left alone.
 func (o sessionOps) Upgrade(inst jam.Instance) (string, error) {
-	res, err := jam.UpgradeStanding(o.store, o.sup, jam.ProjectName(o.store, inst.Project), inst.Role, inst.Name, false)
+	res, err := jam.UpgradeSession(o.store, o.sup, inst.ActorID, false)
 	if err != nil {
 		return "", err
 	}

@@ -131,7 +131,7 @@ func UpgradeStanding(store Store, sup *Supervisor, project, roleName, name strin
 		return UpgradeResult{Reason: "not started yet; its first raise runs the current image"}, nil
 	}
 	if inst, ok := store.GetInstance(id); ok && !force &&
-		imageStatus(sup, map[[3]string]currentImage{}, inst) == "ok" {
+		ImageStatus(sup, inst) == "ok" {
 		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
 	if err := sup.QueueUpgrade(id, force); err != nil {
