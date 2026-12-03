@@ -33,7 +33,7 @@ with today's behavior unchanged.
 * `v` MUST be `1`.
 A consumer MUST drop, with one warning per serve, a signal whose `v` it doesn't know.
 * `id` MUST be unique per change:
-the webhook's delivery id (`X-GitHub-Delivery`, the Linear `webhookId` and `createdAt`),
+the webhook's delivery id (`X-GitHub-Delivery`, `Linear-Delivery`),
 or, for Jam's own signals, the squawk id, the session id and a sequence, or the board id and a sequence.
 Consumers MAY use it to drop a duplicate.
 * `at` is when the source says the change happened, in UTC.
@@ -43,7 +43,8 @@ and exactly the block of that name MUST be present.
 (`github` and `linear` only).
 * `origin` names the Jam that published the signal
 (`runtime.signal-hub.subscription`'s last segment, or `local` with no hub),
-and is left out of a webhook's signal.
+and is left out of a signal the receiver publishes;
+a webhook that arrives on Jam's own route carries that Jam's `origin`.
 A Jam MUST drop a signal whose `origin` is its own when it reads it from Pub/Sub:
 it already delivered it in-process.
 * A signal MUST be at most 4 KiB.

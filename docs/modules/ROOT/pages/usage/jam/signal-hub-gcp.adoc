@@ -112,7 +112,7 @@ gcloud iam service-accounts keys create jam-main.json \
 demand it in the serve config,
 and set `runtime.signal-hub`
 (xref:usage/jam/signal-hub.adoc#config[config]).
-. Allow the Jam host's egress to `pubsub.googleapis.com` on 443.
+. Allow the Jam host's egress to `pubsub.googleapis.com` and, with a key, `oauth2.googleapis.com` (where the key is exchanged for a token), both on 443.
 . Restart serve.
 
 [#check]
