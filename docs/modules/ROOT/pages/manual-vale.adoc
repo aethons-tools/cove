@@ -4,7 +4,7 @@
 :owns: .vale.ini, scripts/vale.sh (which pages), scripts/vale.test.sh, a word list of this repo's own (styles/), and the gate's Vale step
 :prereqs: manual.adoc for the manual and its builds
 :tier: leaf
-:updated: 2026-12-02
+:updated: 2026-12-03
 
 https://vale.sh[Vale] checks the prose of the pages under `manual/` and `docs/`
 (the AsciiDoc in their `modules/`, so not `docs/superpowers/` or the extensions' test fixtures).
@@ -36,7 +36,7 @@ Vale also enforces each entry's case,
 so add a common noun as `+[Ss]parkline+`.
 A term only this repo uses would go in a word list of its own,
 `styles/config/vocabularies/<Name>/accept.txt`, with `Vocab = Jam, <Name>` in `.vale.ini`;
-there is none today.
+this repo's is `Cove`, with Google Cloud names.
 * *Running it*: `scripts/vale.sh` picks the pages and `standards/scripts/vale.sh` lints them,
 assembling the styles into `build/vale/` (`.vale.ini` says `StylesPath = build/vale`).
 `just vale` checks every page, `just vale <paths>` the pages among them,

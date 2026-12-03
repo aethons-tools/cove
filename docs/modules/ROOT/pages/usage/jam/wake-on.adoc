@@ -4,7 +4,7 @@
 :owns: wake-on—waiting, pausing at `warm-timeout` and waking on a reply, the `WaitSeq` trigger, who wakes per conversation kind and mentions, the agent-to-agent limit and Resume, and the `runtime.wake` and `runtime.agent-wakes` config
 :prereqs: intercom.adoc for the tools, the channel log and the relays; turn-end.adoc for how a turn ends
 :tier: leaf
-:updated: 2026-11-14
+:updated: 2026-12-03
 
 A raised studio is not one-shot. When its agent's turn ends (typically after asking
 a question via `send`), the studio *suspends*—it reports Activity `waiting` and
@@ -12,8 +12,9 @@ blocks instead of ending (xref:usage/jam/turn-end.adoc[turn-end.adoc]). Jam's re
 watches the studio's inbox and, when a reply arrives, *wakes* it
 over the Attach stream; the studio runs its next turn—written into the live agent if one is running, else a new `+claude --continue+` episode—``read``s the
 reply, and resumes. When its xref:usage/jam/session-context.adoc#refresh[session context] changed
-meanwhile, the wake text says so. The engine reacts *on signal*: every append to
-the channel log and every activity a studio reports runs a check about 200 ms later
+meanwhile, the wake text says so. The engine reacts *on signal*: every `intercom` and `studio`
+xref:usage/jam/signal-hub.adoc[signal] (an append to
+the channel log, an activity a studio reports) runs a check about 200 ms later
 (a burst coalesces into one), so a reply typically wakes its studio in well under a
 second; `poll-interval` is only the backstop for alarms, deadlines, and a missed
 signal. *No session is torn down for waiting*, whatever started it: a session
@@ -36,7 +37,7 @@ paused or torn down for this.
 
 While waiting, a studio doesn't stay live-and-idle indefinitely: once it's been waiting
 past a *``warm-timeout``* with no reply, the engine *pauses* it (`docker pause`, ≈0
-CPU; not while a tunnel is open, an alarm's xref:usage/jam/turn-end.adoc#gates[gate] is running, or it xref:usage/jam/structured-turn-end.adoc#kept-processes[keeps processes] running) and moves it to the `idled` xref:usage/jam/coves.adoc#the-model[phase]—a paused, intentionally
+CPU; not while a tunnel is open, an alarm's xref:usage/jam/alarms.adoc#gates[gate] is running, or it xref:usage/jam/structured-turn-end.adoc#kept-processes[keeps processes] running) and moves it to the `idled` xref:usage/jam/coves.adoc#the-model[phase]—a paused, intentionally
 idle studio whose lease-reaping is suspended (see xref:usage/jam/coves.adoc[coves] for the phase
 chain). When a reply then lands, the engine *unpauses* it (`Resume`) and sends `Wake`
 on the next check once it's reconnected and reporting Live + `waiting` again—the
