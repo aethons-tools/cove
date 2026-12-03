@@ -162,6 +162,8 @@ func reduceGitHub(h http.Header, body []byte) (signal.Signal, bool, error) {
 			s.At = firstTime(c.CompletedAt, c.StartedAt)
 		}
 	case "status":
+		// GitHub's status payload names no pull requests, so numbers
+		// stays empty: a consumer matches the sha.
 		g.SHA, g.State = p.SHA, p.State
 		s.At = firstTime(p.UpdatedAt)
 	default:

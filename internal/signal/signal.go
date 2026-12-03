@@ -184,8 +184,9 @@ func (s Signal) clone() Signal {
 	return s
 }
 
-// cut halves s's longest list (dropping at least one item from its end),
-// marks its block truncated, and reports whether there was a list to cut.
+// cut halves the list in s's block (dropping at least one item from its
+// end), marks the block truncated, and reports whether there was a list to
+// cut. A signal has one block, and each block has at most one list.
 func (s *Signal) cut() bool {
 	n := func(l int) int { return min(l-1, l/2) }
 	switch g, c, st := s.GitHub, s.Intercom, s.Studio; {
