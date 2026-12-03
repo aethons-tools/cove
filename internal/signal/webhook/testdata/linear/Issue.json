@@ -1,0 +1,1 @@
+{"action":"update","type":"Issue","createdAt":"2026-12-03T21:10:00.000Z","webhookTimestamp":1796332200000,"url":"https://linear.app/x","data":{"id":"u1","identifier":"COV-470","title":"secret title","description":"secret","team":{"id":"t1","key":"COV","name":"Cove"},"state":{"id":"s1","name":"In Progress","type":"started"}},"updatedFrom":{"stateId":"s0"}}

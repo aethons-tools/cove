@@ -1,0 +1,1 @@
+{"action":"created","issue":{"number":42,"title":"secret","state":"open","pull_request":{"url":"x"},"updated_at":"2026-12-03T20:00:00Z"},"comment":{"id":3,"body":"secret comment","updated_at":"2026-12-03T21:03:00Z"},"repository":{"id":1,"name":"cove","full_name":"aethons-tools/cove","private":true},"sender":{"login":"octocat"}}
