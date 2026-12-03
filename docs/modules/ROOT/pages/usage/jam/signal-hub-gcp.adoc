@@ -1,0 +1,150 @@
+= Setting up the signal hub on Google Cloud
+:summary: How to stand up a Jam's signal hub on Google Cloud — the Pub/Sub topic and the Jam's subscription, the `jam-hub` receiver on Cloud Run with its secrets, the two service accounts, the GitHub and Linear webhooks pointed at it, the Jam's serve config and egress, and how to check it end to end.
+:read_when: You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a GitHub or Linear source to it, or rotating a webhook secret or the Jam's key.
+:owns: the Google Cloud setup runbook for the signal hub (topic, subscription, receiver, service accounts, secrets, webhooks, the check). Does NOT own the hub model or `runtime.signal-hub` (signal-hub.adoc), or the receiver's routes and variables (signal-format.adoc).
+:prereqs: signal-hub.adoc for what the hub is; signal-format.adoc#receiver for the receiver's config
+:tier: leaf
+:updated: 2026-12-03
+
+One Google Cloud project holds one Jam's hub:
+a topic, one subscription per Jam, the receiver, and two service accounts.
+The examples use the project `acme-jam`,
+the GitHub connection `gh-acme`,
+and the Linear connection `linear-acme`.
+
+[#topic]
+== Create the topic and the subscription
+
+. Enable Pub/Sub, Cloud Run, and Secret Manager:
++
+----
+gcloud services enable pubsub.googleapis.com run.googleapis.com secretmanager.googleapis.com --project acme-jam
+----
+. Create the topic and this Jam's subscription,
+keeping a day of signals for a Jam that is down:
++
+----
+gcloud pubsub topics create jam-signals --project acme-jam
+gcloud pubsub subscriptions create jam-main --topic jam-signals \
+  --message-retention-duration 1d --ack-deadline 30 --project acme-jam
+----
+
+[#receiver]
+== Deploy the receiver
+
+. Store each source's webhook secret in Secret Manager.
+Use the same value as the connection's `webhook-cred` in Jam,
+so the source can also point at Jam directly:
++
+----
+printf %s "$GH_SECRET" | gcloud secrets create jam-hub-gh-acme --data-file=- --project acme-jam
+printf %s "$LINEAR_SECRET" | gcloud secrets create jam-hub-linear-acme --data-file=- --project acme-jam
+----
+. Create the receiver's service account,
+and let it publish to the topic and read only its secrets:
++
+----
+gcloud iam service-accounts create jam-hub-receiver --project acme-jam
+gcloud pubsub topics add-iam-policy-binding jam-signals --project acme-jam \
+  --member serviceAccount:jam-hub-receiver@acme-jam.iam.gserviceaccount.com --role roles/pubsub.publisher
+gcloud secrets add-iam-policy-binding jam-hub-gh-acme --project acme-jam \
+  --member serviceAccount:jam-hub-receiver@acme-jam.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
+----
++
+Repeat the last command for each secret.
+. Copy the release image of `jam-hub` (`ghcr.io/aethons-tools/jam-hub`, private, like Jam's own)
+into an Artifact Registry repository,
+because Cloud Run can't pull from ghcr.io:
++
+----
+gcloud artifacts repositories create jam --repository-format docker --location us-central1 --project acme-jam
+docker pull ghcr.io/aethons-tools/jam-hub:<version>
+docker tag ghcr.io/aethons-tools/jam-hub:<version> us-central1-docker.pkg.dev/acme-jam/jam/jam-hub:<version>
+docker push us-central1-docker.pkg.dev/acme-jam/jam/jam-hub:<version>
+----
+. Deploy it,
+open to unauthenticated callers
+(the webhook signature is its only check):
++
+----
+gcloud run deploy jam-hub --project acme-jam --region us-central1 \
+  --image us-central1-docker.pkg.dev/acme-jam/jam/jam-hub:<version> \
+  --service-account jam-hub-receiver@acme-jam.iam.gserviceaccount.com \
+  --allow-unauthenticated --min-instances 0 --max-instances 3 \
+  --set-env-vars 'JAM_HUB_TOPIC=gcppubsub://projects/acme-jam/topics/jam-signals,JAM_HUB_SOURCES=gh-acme=github linear-acme=linear' \
+  --set-secrets JAM_HUB_SECRET_GH_ACME=jam-hub-gh-acme:latest,JAM_HUB_SECRET_LINEAR_ACME=jam-hub-linear-acme:latest
+----
++
+The command prints the service URL, such as `+https://jam-hub-…run.app+`.
+
+[#webhooks]
+== Point the webhooks at the receiver
+
+* *GitHub:* on the organization, or on each repository the Jam's agents work in,
+add a webhook to `+https://<receiver>/hooks/gh-acme+`,
+media type `application/json`, with the source's secret,
+for the events *Pull requests*, *Pull request reviews*, *Pull request review comments*,
+*Issues*, *Issue comments*, *Pushes*, *Check suites*, *Check runs*, and *Statuses*.
+* *Linear:* in the workspace's API settings,
+add a webhook to `+https://<receiver>/hooks/linear-acme+`
+for *Issues*, *Comments*, and *Issue labels*,
+and set its signing secret to the source's secret.
+
+[#jam]
+== Connect the Jam
+
+. Create the Jam's service account,
+let it publish to the topic and read its own subscription,
+and make it a key:
++
+----
+gcloud iam service-accounts create jam-main --project acme-jam
+gcloud pubsub topics add-iam-policy-binding jam-signals --project acme-jam \
+  --member serviceAccount:jam-main@acme-jam.iam.gserviceaccount.com --role roles/pubsub.publisher
+gcloud pubsub subscriptions add-iam-policy-binding jam-main --project acme-jam \
+  --member serviceAccount:jam-main@acme-jam.iam.gserviceaccount.com --role roles/pubsub.subscriber
+gcloud iam service-accounts keys create jam-main.json \
+  --iam-account jam-main@acme-jam.iam.gserviceaccount.com
+----
+. On a machine outside Google Cloud, add the key to the Jam's credentials file as `jam-hub-reader`
+(on a Google Cloud VM, attach the service account instead and skip the key)
+(xref:usage/jam/credentials.adoc[credentials]),
+demand it in the serve config,
+and set `runtime.signal-hub`
+(xref:usage/jam/signal-hub.adoc#config[config]).
+. Allow the Jam host's egress to `pubsub.googleapis.com` on 443.
+. Restart serve.
+
+[#check]
+== Check it
+
+. In GitHub, on the webhook's *Recent Deliveries*, redeliver the `ping`:
+the receiver answers `200`.
+. Open or comment on a pull request in a watched repository.
+Within a few seconds,
+Jam's status shows the bus as `healthy`,
+and the project's *Webhooks* shows `healthy`.
+. If it stays `not heard from`,
+the `+signal-hub:bus+` condition names the last error.
+Check the receiver's logs (`gcloud run services logs read jam-hub`)
+and the subscription's backlog
+(`gcloud pubsub subscriptions describe jam-main`).
+
+[#rotate]
+== Rotate a secret or the key
+
+* *A webhook secret:* add a version in Secret Manager,
+redeploy `jam-hub` (it reads `latest` on start),
+then change the secret in GitHub or Linear and in the Jam's credentials file.
+Deliveries signed with the old secret are refused (`401`) in between;
+redeliver them from the source.
+* *The Jam's key:* create a new key, replace it in the credentials file,
+restart serve, then delete the old key.
+
+[#cost]
+== Cost
+
+The receiver scales to zero,
+and a signal is well under 1 KiB,
+so a Jam's hub normally stays within Cloud Run's and Pub/Sub's free tiers.
+Check the project's billing report after the first month.
