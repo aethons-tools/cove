@@ -4,7 +4,7 @@
 :owns: the project overview: studio image assembly, security model, package map
 :prereqs: none
 :tier: leaf
-:updated: 2026-11-14
+:updated: 2026-12-03
 
 This repo builds Jam and the *hardened Claude Code studios* it runs: a Studio
 Manager assembles each studio image (a kit base, the harness layer, then the
@@ -265,6 +265,8 @@ internal/colimacfg/            pure colima.yaml edit: Sysbox provision hook + sy
 internal/studioagent/          jam-studio-agent's Attach-stream client: activity up, control down
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
+internal/signal/               the signal hub's format (Signal), bus (Bus, mem://), coalescing and connection health
+internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget
 internal/standing/             standing-session reconciler: one live cove per declared standing session

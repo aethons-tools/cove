@@ -1,0 +1,1 @@
+{"action":"opened","number":812,"pull_request":{"number":812,"state":"open","merged":false,"title":"secret title","body":"secret body","updated_at":"2026-12-03T20:59:04Z","head":{"ref":"manual/goal-signal-hub","sha":"9c0e"},"base":{"ref":"main","sha":"aaaa"}},"repository":{"id":1,"name":"cove","full_name":"aethons-tools/cove","private":true},"sender":{"login":"octocat"}}
