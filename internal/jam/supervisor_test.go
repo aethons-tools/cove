@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/harnessinstall"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/kittree"
 	"github.com/aethons-tools/cove/internal/kittree/kittreetest"
 	"github.com/aethons-tools/cove/internal/studio"
@@ -1885,7 +1887,7 @@ func TestRecordActivityClearsMuteAtTurnStart(t *testing.T) {
 func TestSetAlarmSchedulesInRoleZone(t *testing.T) {
 	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{TimeZone: "America/New_York"})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	a, err := sup.SetAlarm("w1", "standup", "0 9 * * *", "post the standup", "")
+	a, err := sup.SetAlarm("w1", "standup", "0 9 * * *", "post the standup", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1895,7 +1897,7 @@ func TestSetAlarmSchedulesInRoleZone(t *testing.T) {
 	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || inst.Alarms[0].Note != "post the standup" {
 		t.Fatalf("alarms = %+v", inst.Alarms)
 	}
-	if _, err := sup.SetAlarm("w1", "standup", "0 10 * * *", "", ""); err != nil {
+	if _, err := sup.SetAlarm("w1", "standup", "0 10 * * *", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || inst.Alarms[0].Schedule != "0 10 * * *" {
@@ -1906,15 +1908,15 @@ func TestSetAlarmSchedulesInRoleZone(t *testing.T) {
 func TestSetAlarmLimits(t *testing.T) {
 	sup, store, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
 	for i := 0; i < MaxAlarms; i++ {
-		if _, err := sup.SetAlarm("w1", fmt.Sprintf("a%d", i), "@hourly", "", ""); err != nil {
+		if _, err := sup.SetAlarm("w1", fmt.Sprintf("a%d", i), "@hourly", "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := sup.SetAlarm("w1", "one-more", "@hourly", "", ""); !errors.Is(err, ErrAlarmLimit) {
+	if _, err := sup.SetAlarm("w1", "one-more", "@hourly", "", "", nil); !errors.Is(err, ErrAlarmLimit) {
 		t.Fatalf("21st alarm: err = %v, want ErrAlarmLimit", err)
 	}
 	for _, c := range [][3]string{{"BAD", "@hourly", ""}, {"ok", "@every 1s", ""}, {"ok", "@hourly", strings.Repeat("x", 1001)}} {
-		if _, err := sup.SetAlarm("w1", c[0], c[1], c[2], ""); err == nil {
+		if _, err := sup.SetAlarm("w1", c[0], c[1], c[2], "", nil); err == nil {
 			t.Errorf("accepted %q", c)
 		}
 	}
@@ -1925,7 +1927,7 @@ func TestSetAlarmLimits(t *testing.T) {
 
 func TestClearAlarm(t *testing.T) {
 	sup, store, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
-	_, _ = sup.SetAlarm("w1", "x", "@hourly", "", "")
+	_, _ = sup.SetAlarm("w1", "x", "@hourly", "", "", nil)
 	if err := sup.ClearAlarm("w1", "x"); err != nil {
 		t.Fatal(err)
 	}
@@ -1940,9 +1942,9 @@ func TestClearAlarm(t *testing.T) {
 func TestFireAlarmsNoCatchUp(t *testing.T) {
 	sup, _, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	_, _ = sup.SetAlarm("w1", "hourly", "0 * * * *", "", "")
-	_, _ = sup.SetAlarm("w1", "once", "2026-10-05T12:30:00Z", "", "")
-	_, _ = sup.SetAlarm("w1", "later", "2026-10-06T00:00:00Z", "", "")
+	_, _ = sup.SetAlarm("w1", "hourly", "0 * * * *", "", "", nil)
+	_, _ = sup.SetAlarm("w1", "once", "2026-10-05T12:30:00Z", "", "", nil)
+	_, _ = sup.SetAlarm("w1", "later", "2026-10-06T00:00:00Z", "", "", nil)
 	_ = sup.Report(context.Background(), "w1", ActivityWaiting) // alarms fire once the turn is over
 	at := time.Date(2026, 10, 5, 17, 5, 0, 0, time.UTC)         // 5 hourly matches missed
 	got, err := sup.FireAlarms("w1", at)
@@ -1973,8 +1975,8 @@ func TestFireAlarmsNoCatchUp(t *testing.T) {
 func TestReportTurnStartRetiresFiredAlarms(t *testing.T) {
 	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	_, _ = sup.SetAlarm("w1", "hourly", "0 * * * *", "", "")
-	_, _ = sup.SetAlarm("w1", "once", "2026-10-05T12:30:00Z", "", "")
+	_, _ = sup.SetAlarm("w1", "hourly", "0 * * * *", "", "", nil)
+	_, _ = sup.SetAlarm("w1", "once", "2026-10-05T12:30:00Z", "", "", nil)
 	_ = sup.Report(context.Background(), "w1", ActivityWaiting)
 	_, _ = sup.FireAlarms("w1", time.Date(2026, 10, 5, 13, 0, 0, 0, time.UTC))
 	_ = sup.Report(context.Background(), "w1", ActivityRunning)
@@ -2008,7 +2010,7 @@ func (r *racyStore) GetInstance(id string) (Instance, bool) {
 func TestFireAlarmsHeldWhileRunning(t *testing.T) {
 	sup, _, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	_, _ = sup.SetAlarm("w1", "x", "@hourly", "", "")
+	_, _ = sup.SetAlarm("w1", "x", "@hourly", "", "", nil)
 	got, err := sup.FireAlarms("w1", time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC))
 	if err != nil || len(got) != 1 || !got[0].FiredAt.IsZero() {
 		t.Fatalf("fired while running: %+v %v", got, err)
@@ -2028,7 +2030,7 @@ func TestInstanceWritersSerialized(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = sup.Report(context.Background(), "w1", ActivityWaiting)
-	if _, err := sup.SetAlarm("w1", "due", "2026-10-05T12:30:00Z", "", ""); err != nil {
+	if _, err := sup.SetAlarm("w1", "due", "2026-10-05T12:30:00Z", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -2036,7 +2038,7 @@ func TestInstanceWritersSerialized(t *testing.T) {
 	rs.hook = func() {
 		go func() {
 			defer close(done)
-			if _, err := sup.SetAlarm("w1", "added", "@hourly", "", ""); err != nil {
+			if _, err := sup.SetAlarm("w1", "added", "@hourly", "", "", nil); err != nil {
 				t.Error(err)
 			}
 			_ = sup.Report(context.Background(), "w1", ActivityRunning)
@@ -2062,7 +2064,7 @@ func gatedSession(t *testing.T, extra func(*Supervisor)) (*Supervisor, Store, *t
 	t.Helper()
 	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	if _, err := sup.SetAlarm("w1", "ci", "*/5 * * * *", "CI changed", "gh run view --exit-status"); err != nil {
+	if _, err := sup.SetAlarm("w1", "ci", "*/5 * * * *", "CI changed", "gh run view --exit-status", nil); err != nil {
 		t.Fatal(err)
 	}
 	if extra != nil {
@@ -2087,7 +2089,7 @@ func mustAlarm(t *testing.T, store Store, name string) Alarm {
 
 func TestSetAlarmGateLimit(t *testing.T) {
 	sup, _, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
-	if _, err := sup.SetAlarm("w1", "g", "@hourly", "", strings.Repeat("x", 4097)); err == nil {
+	if _, err := sup.SetAlarm("w1", "g", "@hourly", "", strings.Repeat("x", 4097), nil); err == nil {
 		t.Fatal("accepted a gate over 4096 bytes")
 	}
 }
@@ -2138,7 +2140,7 @@ func TestResolveGateFailureWakesWithCause(t *testing.T) {
 
 func TestResolveGateNotYet(t *testing.T) {
 	sup, store, now := gatedSession(t, func(sup *Supervisor) {
-		if _, err := sup.SetAlarm("w1", "once", "2026-10-05T12:01:00Z", "", "false"); err != nil {
+		if _, err := sup.SetAlarm("w1", "once", "2026-10-05T12:01:00Z", "", "false", nil); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -2156,7 +2158,7 @@ func TestResolveGateNotYet(t *testing.T) {
 func TestResolveGateIgnoresStaleRun(t *testing.T) {
 	sup, store, now := gatedSession(t, nil)
 	_, _, _ = sup.StartGate("w1", "ci", "r1", *now)
-	_, _ = sup.SetAlarm("w1", "ci", "*/5 * * * *", "CI changed", "true") // re-set while r1 runs
+	_, _ = sup.SetAlarm("w1", "ci", "*/5 * * * *", "CI changed", "true", nil) // re-set while r1 runs
 	if err := sup.ResolveGate("w1", "r1", GateOutcome{At: *now, Exit: 0}); err != nil {
 		t.Fatal(err)
 	}
@@ -2325,5 +2327,99 @@ func TestRaiseHandsDestinationHostsToTheLauncher(t *testing.T) {
 	}
 	if want := []string{"linear.jam.example.com"}; !reflect.DeepEqual(f.gotSpec.DestinationHosts, want) {
 		t.Fatalf("launcher spec hosts = %v, want %v", f.gotSpec.DestinationHosts, want)
+	}
+}
+
+// An alarm's on filter is parsed, scoped to what the session may name, and
+// stored as written; a refused one stores nothing.
+func TestSetAlarmOn(t *testing.T) {
+	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
+	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	p, _ := store.GetProject("default")
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: "conn-linear", PullRequests: "conn-gh",
+		Linear: &kit.LinearTracker{Team: "COV"}}); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "ops", Status: StatusLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, _ := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "dev", Label: "dev", Status: StatusLive})
+	other, _ := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "qa", Label: "qa", Status: StatusLive})
+	for _, err := range []error{
+		store.JoinChannel(mine.ID, "w1", 0), store.JoinChannel(left.ID, "w1", 0), store.LeaveChannel(left.ID, "w1", 1),
+		store.JoinChannel(other.ID, "w2", 0),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w2", Project: "default", Role: "te"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateProject("elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutRole("elsewhere", Role{Name: "te", Scope: Scope{Destinations: []string{"anthropic"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "x1", Project: "elsewhere", Role: "te"}); err != nil {
+		t.Fatal(err)
+	}
+
+	on := []string{"github:aethons-tools/cove#812 pull_request_review.submitted", "github:aethons-tools/cove@main push",
+		"linear:cov", "linear:COV-470 Comment", "intercom:" + string(mine.ID), "studio:w2 waiting", "studio:w1"}
+	a, err := sup.SetAlarm("w1", "pr", "@hourly", "", "./gate.sh", on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || !slices.Equal(inst.Alarms[0].On, on) || !slices.Equal(a.On, on) {
+		t.Fatalf("alarms = %+v", inst.Alarms)
+	}
+
+	for _, c := range []struct {
+		on   []string
+		want string
+	}{
+		{[]string{"linear:AET"}, "Linear tracker"},
+		{[]string{"linear:AET-1"}, "Linear tracker"},
+		{[]string{"intercom:" + string(other.ID)}, "member"},
+		{[]string{"intercom:" + string(left.ID)}, "member"},
+		{[]string{"intercom:chn_nope"}, "member"},
+		{[]string{"studio:x1"}, "project"},
+		{[]string{"studio:nobody"}, "project"},
+		{[]string{"github:a/*"}, "wildcard"},
+		{[]string{"board:brd_1"}, "source"},
+		{slices.Repeat([]string{"linear:COV"}, 9), "at most 8"},
+		{[]string{"intercom:" + strings.Repeat("x", 200)}, "200 bytes"},
+	} {
+		if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", c.on); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("on %v: err = %v, want %q", c.on, err, c.want)
+		}
+	}
+	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || len(inst.Alarms[0].On) != len(on) {
+		t.Fatalf("a refused set changed the alarm: %+v", inst.Alarms)
+	}
+}
+
+// A github entry needs a github connection: with a GitHub tracker and no
+// pull-requests, only the tracker's repo; with no Requisitioner, none.
+func TestSetAlarmOnGitHubScope(t *testing.T) {
+	sup, store, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove"}); err == nil || !strings.Contains(err.Error(), "connections") {
+		t.Fatalf("no Requisitioner: err = %v", err)
+	}
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: "conn-gh",
+		GitHub: &kit.GitHubTracker{Repo: "Aethons-Tools/Cove"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/cove#1"}); err != nil {
+		t.Fatalf("the tracker's repo: %v", err)
+	}
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"github:aethons-tools/other"}); err == nil {
+		t.Fatal("accepted a repo off the tracker")
+	}
+	if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"linear:COV"}); err == nil {
+		t.Fatal("accepted a linear team with a GitHub tracker")
 	}
 }

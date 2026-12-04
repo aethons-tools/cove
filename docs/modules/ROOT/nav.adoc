@@ -105,6 +105,7 @@
 *** xref:usage/jam/studio-manager-live-test.adoc[]
 *** xref:usage/jam/studio-managers.adoc[]
 *** xref:usage/jam/turn-end.adoc[]
+*** xref:usage/jam/alarms.adoc[]
 *** xref:usage/jam/ui-attention.adoc[]
 *** xref:usage/jam/ui-config.adoc[]
 *** xref:usage/jam/ui-console.adoc[]

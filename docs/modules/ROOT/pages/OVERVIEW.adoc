@@ -268,6 +268,7 @@ internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent 
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
 internal/signal/               the signal hub's format (Signal), bus (Bus, mem://), coalescing and connection health
 internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
+internal/signal/filter/        an alarm's on filter: parses its entries, checks their limits, and matches a signal (Match)
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget
 internal/standing/             standing-session reconciler: one live cove per declared standing session
