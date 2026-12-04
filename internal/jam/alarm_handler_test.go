@@ -15,12 +15,12 @@ type fakeAlarmSetter struct {
 	clearErr error
 }
 
-func (f *fakeAlarmSetter) SetAlarm(_, n, s, note, gate string) (Alarm, error) {
+func (f *fakeAlarmSetter) SetAlarm(_, n, s, note, gate string, on []string) (Alarm, error) {
 	if f.setErr != nil {
 		return Alarm{}, f.setErr
 	}
-	f.set = append(f.set, n+"|"+s+"|"+note+"|"+gate)
-	return Alarm{Name: n, Schedule: s, Note: note, Gate: gate, NextAt: time.Date(2026, 10, 5, 13, 0, 0, 0, time.UTC)}, nil
+	f.set = append(f.set, n+"|"+s+"|"+note+"|"+gate+"|"+strings.Join(on, ";"))
+	return Alarm{Name: n, Schedule: s, Note: note, Gate: gate, On: on, NextAt: time.Date(2026, 10, 5, 13, 0, 0, 0, time.UTC)}, nil
 }
 
 func (f *fakeAlarmSetter) ClearAlarm(_, n string) error {
@@ -34,7 +34,8 @@ func alarmFixture() (*AlarmHandler, *fakeAlarmSetter) {
 	st.instances["cove-1"] = Instance{ActorID: "cove-1", Alarms: []Alarm{
 		{Name: "nightly", Schedule: "0 2 * * *", Note: "backup", NextAt: time.Date(2026, 10, 6, 2, 0, 0, 0, time.UTC)},
 		{Name: "ci", Schedule: "*/5 * * * *", Gate: "gh run view", NextAt: time.Date(2026, 10, 6, 2, 5, 0, 0, time.UTC),
-			LastGate: &GateOutcome{At: time.Date(2026, 10, 6, 2, 0, 0, 0, time.UTC), Exit: 1, Output: "in progress"}},
+			LastGate: &GateOutcome{At: time.Date(2026, 10, 6, 2, 0, 0, 0, time.UTC), Exit: 1, Output: "in progress"},
+			On:       []string{"github:o/r#7"}, LastSignal: "github:o/r#7 check_suite.completed"},
 	}}
 	set := &fakeAlarmSetter{}
 	return NewAlarmHandler(st, set, testLogger()), set
@@ -53,7 +54,7 @@ func TestAlarmsSetAndClear(t *testing.T) {
 	if rec := doTurnEnd(h, "PUT", "/alarms/pr-watch", "tok", `{"schedule":"*/5 * * * *","note":"check the PR"}`); rec.Code != 200 {
 		t.Fatalf("PUT %d %s", rec.Code, rec.Body)
 	}
-	if len(set.set) != 1 || set.set[0] != "pr-watch|*/5 * * * *|check the PR|" {
+	if len(set.set) != 1 || set.set[0] != "pr-watch|*/5 * * * *|check the PR||" {
 		t.Fatalf("set = %v", set.set)
 	}
 	if rec := doTurnEnd(h, "DELETE", "/alarms/pr-watch", "tok", ""); rec.Code != 204 {
@@ -118,7 +119,7 @@ func TestAlarmsGate(t *testing.T) {
 	if rec := doTurnEnd(h, "PUT", "/alarms/ci", "tok", `{"schedule":"*/5 * * * *","gate":"gh run view --exit-status"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"gate":"gh run view --exit-status"`) {
 		t.Fatalf("PUT %d %s", rec.Code, rec.Body)
 	}
-	if set.set[0] != "ci|*/5 * * * *||gh run view --exit-status" {
+	if set.set[0] != "ci|*/5 * * * *||gh run view --exit-status|" {
 		t.Fatalf("set = %v", set.set)
 	}
 	rec := doTurnEnd(h, "GET", "/alarms", "tok", "")
@@ -126,5 +127,26 @@ func TestAlarmsGate(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("list missing %s: %s", want, rec.Body)
 		}
+	}
+}
+
+func TestAlarmsOn(t *testing.T) {
+	h, set := alarmFixture()
+	body := `{"schedule":"@hourly","on":["github:o/r#7 pull_request_review","github:o/r@main push"]}`
+	if rec := doTurnEnd(h, "PUT", "/alarms/pr", "tok", body); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"on":["github:o/r#7 pull_request_review","github:o/r@main push"]`) {
+		t.Fatalf("PUT %d %s", rec.Code, rec.Body)
+	}
+	if set.set[0] != "pr|@hourly|||github:o/r#7 pull_request_review;github:o/r@main push" {
+		t.Fatalf("set = %v", set.set)
+	}
+	rec := doTurnEnd(h, "GET", "/alarms", "tok", "")
+	for _, want := range []string{`"on":["github:o/r#7"]`, `"last_signal":"github:o/r#7 check_suite.completed"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("list missing %s: %s", want, rec.Body)
+		}
+	}
+	set.setErr = errors.New(`on entry "github:*": no wildcards`)
+	if rec := doTurnEnd(h, "PUT", "/alarms/pr", "tok", `{"schedule":"@hourly","on":["github:*"]}`); rec.Code != 400 || !strings.Contains(rec.Body.String(), "wildcards") {
+		t.Fatalf("refused on → %d %s", rec.Code, rec.Body)
 	}
 }
