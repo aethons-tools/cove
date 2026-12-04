@@ -14,6 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -33,14 +34,23 @@ type pullReader interface {
 // started, so one left pending can be submitted after a later one. posted
 // spares the log the repeats within a serve; after a restart the log's
 // refusal is what keeps each once. The store keeps the PR's title and state.
+//
+// A github signal on its connection that names a PR it reads makes it read
+// that PR at once, a burst coalesced into one read; while those signals are
+// healthy, the full poll runs every backstop instead of every poll.
 type prWatcher struct {
-	project string // the project's id; "" = every project's units
-	store   jam.Store
-	dir     *directory // who a GitHub account is in a log (directory.author)
-	ic      *jam.Intercom
-	gh      pullReader
-	poll    time.Duration // 0: a minute
-	log     *slog.Logger  // nil: no logging
+	project  string // the project's id; "" = every project's units
+	store    jam.Store
+	dir      *directory // who a GitHub account is in a log (directory.author)
+	ic       *jam.Intercom
+	gh       pullReader
+	poll     time.Duration  // 0: a minute
+	log      *slog.Logger   // nil: no logging
+	conn     string         // the pull-requests connection's name, which its signals carry
+	signals  signal.Bus     // nil: no signals, the poll alone
+	health   *signal.Health // conn's signals' health; nil: never healthy
+	backstop time.Duration  // runtime.dispatch.backstop-interval
+	settle   time.Duration  // how long a burst of signals gathers; 0: prSignalSettle
 
 	mu        sync.Mutex
 	notBefore time.Time                  // a rate limit's end
@@ -48,30 +58,122 @@ type prWatcher struct {
 	posted    map[string]map[string]bool // open PR URL → entry ids in its log
 }
 
-// Run polls until ctx ends.
+// prSignalSettle is how long a burst of signals gathers before the read.
+const prSignalSettle = time.Second
+
+// Run polls, and reads the PRs its signals name, until ctx ends.
 func (w *prWatcher) Run(ctx context.Context) {
-	poll := w.poll
-	if poll <= 0 {
-		poll = time.Minute
+	var batches <-chan []signal.Signal
+	if w.signals != nil {
+		ch, cancel := w.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceGitHub}, Connection: w.conn})
+		settle := w.settle
+		if settle <= 0 {
+			settle = prSignalSettle
+		}
+		batches = signal.Coalesce(ch, settle)
+		defer func() {
+			cancel()
+			for range batches { // Coalesce closes it once ch closes
+			}
+		}()
 	}
-	t := time.NewTicker(poll)
+	last := time.Now()
+	w.logged(w.Tick(ctx))
+	t := time.NewTimer(w.wait(last))
 	defer t.Stop()
 	for {
-		if err := w.Tick(ctx); err != nil && w.log != nil {
-			w.log.Warn("relay (pull requests): poll failed", "err", err.Error())
-		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if !time.Now().Before(last.Add(w.interval())) {
+				last = time.Now()
+				w.logged(w.Tick(ctx))
+			}
+		case b, ok := <-batches:
+			if !ok {
+				batches = nil
+				continue
+			}
+			w.logged(w.Signaled(ctx, b))
+			t.Stop()
+		}
+		t.Reset(w.wait(last))
+	}
+}
+
+func (w *prWatcher) logged(err error) {
+	if err != nil && w.log != nil {
+		w.log.Warn("relay (pull requests): poll failed", "err", err.Error())
+	}
+}
+
+// interval is the full poll's interval now: the backstop while the
+// connection's signals are healthy, else poll (a minute when unset).
+func (w *prWatcher) interval() time.Duration {
+	if w.health != nil && w.backstop > 0 && w.health.Healthy(w.conn, w.backstop) {
+		return w.backstop
+	}
+	if w.poll <= 0 {
+		return time.Minute
+	}
+	return w.poll
+}
+
+// wait is how long after now Run next looks at the poll: when it is due
+// since the poll at last, or sooner when the connection's signals stop
+// being healthy, which shortens the interval.
+func (w *prWatcher) wait(last time.Time) time.Duration {
+	d := time.Until(last.Add(w.interval()))
+	if w.health != nil && w.backstop > 0 && w.health.Healthy(w.conn, w.backstop) {
+		if at, ok := w.health.Last(w.conn); ok {
+			d = min(d, time.Until(at.Add(w.backstop))+time.Millisecond)
 		}
 	}
+	return max(d, 0)
+}
+
+// Signaled observes a batch of its connection's signals and reads, once
+// each, the open PRs of the project's live work logs that their github
+// blocks name. A signal never posts by itself: what is posted is what the
+// read finds.
+func (w *prWatcher) Signaled(ctx context.Context, batch []signal.Signal) error {
+	named := map[string]bool{}
+	for _, s := range batch {
+		if w.health != nil {
+			w.health.Observe(s)
+		}
+		g := s.GitHub
+		if g == nil {
+			continue
+		}
+		for _, n := range append([]int{g.Number}, g.Numbers...) {
+			if n > 0 {
+				named[prKey(g.Repo, n)] = true
+			}
+		}
+	}
+	if len(named) == 0 {
+		return nil
+	}
+	return w.read(ctx, func(repo string, n int) bool { return named[prKey(repo, n)] })
+}
+
+// prKey names a PR in a repo; GitHub's repo names ignore case.
+func prKey(repo string, n int) string {
+	return strings.ToLower(repo) + "#" + strconv.Itoa(n)
 }
 
 // Tick reads every open pull request of the project's live work logs once. A PR it
 // can't read (another host, a repo the token can't see) is skipped, warned
 // once; a rate limit ends the tick and holds the next ones until it passes.
 func (w *prWatcher) Tick(ctx context.Context) error {
+	return w.read(ctx, nil)
+}
+
+// read reads the open pull requests of the project's live work logs that
+// want takes (nil: every one), as Tick says.
+func (w *prWatcher) read(ctx context.Context, want func(repo string, n int) bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if time.Now().Before(w.notBefore) {
@@ -86,6 +188,11 @@ func (w *prWatcher) Tick(ctx context.Context) error {
 		for _, p := range u.PRs {
 			if p.State != jam.PROpen {
 				continue
+			}
+			if want != nil {
+				if repo, n, err := githubPR(p.URL); err != nil || !want(repo, n) {
+					continue
+				}
 			}
 			err := w.watch(ctx, ch, p)
 			var rl *tracker.RateLimitError
