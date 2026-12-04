@@ -2251,8 +2251,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	maxConcurrent, backstop := cfg.dispatch()
+	// Tracker webhooks reach the tracker lookup on the signal hub's bus,
+	// from Jam's own route or the hub's receiver.
 	trackers := newTrackerLookup(st, backstop)
 	trackers.instances = st.ListInstances
+	trackers.hub = cfg.Runtime.SignalHub != nil
+	trackers.follow(context.Background(), signalBus)
 	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
@@ -2571,6 +2575,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 				return nil, fmt.Errorf("%s.pull-requests: %s is not in Jam", field, pt.config.PullRequests)
 			}
 			prName = c.Name
+			if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.adoc#webhook-cred)
+				hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[c.WebhookCred]})
+				if err != nil {
+					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
+				}
+				if err := trackers.setWebhook(c.ID, tracker.KindGitHub, []byte(hook[c.WebhookCred])); err != nil {
+					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
+				}
+				log.Info("Jam relay (pull requests): webhooks on", "project", pt.project, "connection", c.Name, "route", trackerHooksPrefix+c.Name)
+			}
 		}
 		prs, prsOn, err := prReader(prName, pt.tracker, func(name string) (pullReader, error) {
 			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
@@ -3007,9 +3021,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		admin := jam.NewAdminHandler(st, sup, personalAllocator{alloc}, auth, credExists, cfg.operatorLoginConfig(), log, browser, adminOpts...)
 		// The tracker webhooks (requisitioner.adoc#webhooks) answer on this
 		// listener without an admin session: the signature is their check.
+		// Each verified one is published to the bus as this Jam's signal.
 		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(trackers, func(name string) (ident.ID, bool) {
 			return st.LookupName(ident.Connection, name)
-		}, log))
+		}, signalBus, signalBus.Origin(), log))
 		if cfg.Previews != nil {
 			// The previews' login: sessions, single-use codes and the bounce
 			// through the login host (validatePreviews ensured browser login).

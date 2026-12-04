@@ -4,7 +4,7 @@
 :owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
 :prereqs: requisitioner.adoc for what each project's Requisitioner does; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
 :tier: leaf
-:updated: 2026-11-30
+:updated: 2026-12-04
 
 Jam runs *one Requisitioner per project* that sets one up:
 a `requisitioner` block in the project's `project.yml`
@@ -133,8 +133,12 @@ webhook-cred: linear-don-hook
 The config plan refuses a `webhook-cred`
 that isn't demanded in the serve config's `+credentials:+`.
 Serve resolves it when it starts the connection
-and checks the tracker's webhooks with it
+and checks webhooks to Jam's own route with it
 (xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
+A `github` connection named as `pull-requests` may set one too.
+With a xref:usage/jam/signal-hub.adoc[signal hub],
+the receiver holds the secret, under the connection's name,
+and Jam needs `webhook-cred` only if webhooks also come to its own route.
 
 [#config-runtimedispatch]
 == Config (`runtime.dispatch`)
