@@ -18,6 +18,7 @@ func TestParse(t *testing.T) {
 		{"github:aethons-tools/cove@main push", Entry{Source: "github", Subject: "aethons-tools/cove", Ref: "main", What: []What{{Name: "push"}}}},
 		{"GitHub:a/b#1 pull_request_review.submitted, check_suite.completed", Entry{Source: "github", Subject: "a/b", Number: 1,
 			What: []What{{"pull_request_review", "submitted"}, {"check_suite", "completed"}}}},
+		{"github:aethons-tools/cove@manual/goal-signal-hub push", Entry{Source: "github", Subject: "aethons-tools/cove", Ref: "manual/goal-signal-hub", What: []What{{Name: "push"}}}},
 		{"linear:COV", Entry{Source: "linear", Subject: "COV"}},
 		{"linear:COV-470 Comment.create", Entry{Source: "linear", Subject: "COV-470", Issue: true, What: []What{{"Comment", "create"}}}},
 		{"intercom:chn_01abc", Entry{Source: "intercom", Subject: "chn_01abc"}},
@@ -42,7 +43,7 @@ func TestParse(t *testing.T) {
 func TestParseRefuses(t *testing.T) {
 	for _, in := range []string{
 		"", "github", "github:", "github:cove", "github:a/b/c", "github:a/b#", "github:a/b#0", "github:a/b#x", "github:a/b#-1",
-		"github:a/b@", "github:a/*", "github:a/b push.x.y", "github:a/b push,", "linear:COV-", "linear:C/V",
+		"github:a/b@", "github:a/*", "github:a/b@x,y", "github:a/b@x#1", "github:a/b@feat/*", "github:a/b push.x.y", "github:a/b push,", "linear:COV-", "linear:C/V",
 		"intercom:chn_1 push", "studio:w1 waiting.now", "board:brd_1", "slack:x", "intercom:" + strings.Repeat("x", MaxEntryBytes),
 	} {
 		if _, err := Parse(in); !errors.Is(err, ErrInvalid) {
@@ -81,6 +82,7 @@ func TestMatch(t *testing.T) {
 	review := gh(signal.GitHub{Repo: "aethons-tools/cove", Event: "pull_request_review", Action: "submitted", Number: 812, Ref: "feat"})
 	suite := gh(signal.GitHub{Repo: "aethons-tools/cove", Event: "check_suite", Action: "completed", Numbers: []int{811, 812}, Ref: "feat"})
 	push := gh(signal.GitHub{Repo: "Aethons-Tools/Cove", Event: "push", Ref: "main"})
+	branch := gh(signal.GitHub{Repo: "aethons-tools/cove", Event: "push", Ref: "manual/goal-signal-hub"})
 	issue := signal.Signal{V: 1, ID: "x", Source: signal.SourceLinear, Linear: &signal.Linear{Team: "COV", Issue: "COV-470", Type: "Comment", Action: "create"}}
 	msg := signal.Signal{V: 1, ID: "x", Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "chn_01abc"}}
 	card := signal.Signal{V: 1, ID: "x", Source: signal.SourceStudio, Studio: &signal.Studio{Session: "w1", Activity: "waiting"}}
@@ -98,6 +100,9 @@ func TestMatch(t *testing.T) {
 		{"github:aethons-tools/cove@main", push, true}, // case-insensitive repo
 		{"github:aethons-tools/cove@MAIN push", push, true},
 		{"github:aethons-tools/cove@main", review, false},
+		{"github:aethons-tools/cove@manual/goal-signal-hub push", branch, true},
+		{"github:aethons-tools/cove@manual/goal", branch, false},
+		{"github:aethons-tools/cove@main", branch, false},
 		{"github:aethons-tools/cove#812 pull_request_review", review, true},
 		{"github:aethons-tools/cove#812 Pull_Request_Review.Submitted", review, true},
 		{"github:aethons-tools/cove#812 pull_request_review.dismissed", review, false},

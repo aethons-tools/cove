@@ -52,7 +52,8 @@ var (
 	repoRe     = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	teamRe     = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	issueRe    = regexp.MustCompile(`^[A-Za-z0-9_]+-[0-9]+$`)
-	nameRe     = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`) // a channel, a session or a ref
+	nameRe     = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`) // a channel or a session
+	refRe      = regexp.MustCompile(`^[^\s,#*]+$`)        // a branch or tag, slashes and all
 	whatRe     = regexp.MustCompile(`^[A-Za-z_]+(\.[A-Za-z_]+)?$`)
 	activityRe = regexp.MustCompile(`^[A-Za-z_]+$`)
 )
@@ -95,7 +96,7 @@ func Parse(s string) (Entry, error) {
 	case signal.SourceGitHub:
 		repo := subject
 		if r, ref, ok := strings.Cut(subject, "@"); ok {
-			if !nameRe.MatchString(ref) {
+			if !refRe.MatchString(ref) {
 				return bad("want github:<owner/repo>@<ref>")
 			}
 			repo, e.Ref = r, ref
