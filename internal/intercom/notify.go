@@ -1,58 +1,51 @@
 package intercom
 
 import (
-	"sync"
-
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/signal"
 )
 
-// Notifier wraps a Store and signals subscribers after each successful Append,
-// so live views (the /app/user SSE stream) refresh on change instead of polling. The
-// signal carries no message: subscribers re-read what they are authorized to
-// see. Each subscriber's channel holds one pending signal, so a burst of
-// appends coalesces and a slow subscriber never blocks a writer. In-process
-// only — correct while the serve process is the log's sole writer.
+// Notifier wraps a Store and publishes an `intercom` signal on the bus after
+// each successful Append (signal-hub.adoc#sources), so live views (the
+// /app/user SSE stream), the wake-on engine and the notify relay act on
+// change instead of polling. The signal names the squawk, its channel and
+// the sessions among its audience, never its content: consumers re-read what
+// they are authorized to see. Publishing never blocks or fails the append.
 type Notifier struct {
 	Store
-	mu   sync.Mutex
-	subs map[chan struct{}]struct{}
+	bus      signal.Bus
+	describe func(channel ident.ID) (kind, unit string)
 }
 
-// NewNotifier wraps s.
-func NewNotifier(s Store) *Notifier {
-	return &Notifier{Store: s, subs: map[chan struct{}]struct{}{}}
+// NewNotifier wraps s, publishing on bus. describe names a channel's kind
+// and, for a work log, its unit (nil: neither).
+func NewNotifier(s Store, bus signal.Bus, describe func(channel ident.ID) (kind, unit string)) *Notifier {
+	return &Notifier{Store: s, bus: bus, describe: describe}
 }
 
-// Append appends through the wrapped store, then signals every subscriber.
+// Append appends through the wrapped store, then publishes the append.
 func (n *Notifier) Append(m Squawk, audience []ident.ID) (Squawk, error) {
 	got, err := n.Store.Append(m, audience)
 	if err != nil {
 		return got, err
 	}
-	n.mu.Lock()
-	for ch := range n.subs {
-		select {
-		case ch <- struct{}{}:
-		default: // already pending: coalesce
-		}
-	}
-	n.mu.Unlock()
+	n.bus.Publish(appendSignal(got, audience, n.describe))
 	return got, nil
 }
 
-// Subscribe returns a channel signalled after appends, and an idempotent
-// cancel that unsubscribes it.
-func (n *Notifier) Subscribe() (<-chan struct{}, func()) {
-	ch := make(chan struct{}, 1)
-	n.mu.Lock()
-	n.subs[ch] = struct{}{}
-	n.mu.Unlock()
-	var once sync.Once
-	return ch, func() {
-		once.Do(func() {
-			n.mu.Lock()
-			delete(n.subs, ch)
-			n.mu.Unlock()
-		})
+// appendSignal is the `intercom` signal for the append of m to audience
+// (signal-format.adoc#blocks); describe as for NewNotifier.
+func appendSignal(m Squawk, audience []ident.ID, describe func(ident.ID) (kind, unit string)) signal.Signal {
+	b := &signal.Intercom{Channel: string(m.Channel), Message: m.ID}
+	if describe != nil {
+		b.Kind, b.Unit = describe(m.Channel)
 	}
+	seen := map[ident.ID]bool{}
+	for _, id := range audience {
+		if id.Kind() == ident.Session && !seen[id] {
+			seen[id] = true
+			b.Sessions = append(b.Sessions, string(id))
+		}
+	}
+	return signal.Signal{V: signal.Version, ID: "intercom:" + m.ID, At: m.At, Source: signal.SourceIntercom, Intercom: b}
 }

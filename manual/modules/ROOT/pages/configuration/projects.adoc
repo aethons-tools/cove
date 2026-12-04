@@ -259,7 +259,7 @@ API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api
 * Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc`).
 * Dispatch is the project's Requisitioner;
 the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
-and webhooks need `webhook-cred` on the connection.
+and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.
 API `/app/admin/api/projects/<p>/requisitioner`.
 Prototype: xref:attachment$project-dispatch-prototype.html[].
 * The chain editor's hint shows `channel:eng` as a target, and a room's name is not flagged red,

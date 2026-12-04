@@ -96,3 +96,21 @@ func TestKickReadsIngressNow(t *testing.T) {
 		}
 	})
 }
+
+func TestKickEgressDeliversNow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		surf := &fakeSurface{service: "linear"}
+		dir := &fakeDirectory{surfaces: map[ident.ID][]Delivery{chOps: {{Service: "linear", Address: "ACME-1"}}}}
+		e := New(surf, openLog(t), &fakeMarkers{}, &fakeCursors{}, dir, Config{EgressEnabled: true, EgressPoll: time.Hour, IngressPoll: time.Hour}, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go e.Run(ctx)
+		synctest.Wait()
+		post(t, e.lg, intercom.Squawk{})
+		e.KickEgress()
+		synctest.Wait()
+		if n := surf.deliverCount(); n != 1 {
+			t.Fatalf("deliveries after a kick = %d, want 1", n)
+		}
+	})
+}

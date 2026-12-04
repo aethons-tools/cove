@@ -4,7 +4,7 @@
 :owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, the concurrency-cap model, and webhook nudges, as signal-hub signals, with the backstop poll
 :prereqs: coves.adoc for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.adoc for the Studio Manager a raised studio needs; roster.adoc for the role tickets are raised for
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 The *Requisitioner* is an always-on loop inside `jam serve` that
 turns ready tracker tickets into managed-cove raises—the automatic counterpart

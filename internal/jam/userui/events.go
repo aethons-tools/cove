@@ -4,35 +4,28 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/notify"
+	"github.com/aethons-tools/cove/internal/signal"
 )
-
-// Changes is a source of "the intercom log changed" signals —
-// *intercom.Notifier. Subscribe returns a coalescing channel and an
-// unsubscribe func.
-type Changes interface {
-	Subscribe() (<-chan struct{}, func())
-}
 
 // Option configures Handler.
 type Option func(*handler)
 
-// WithChanges enables GET /app/user/events, the live-push stream: each log change is
-// sent as a payload-free `changed` event, and the app refetches what it
-// shows through the API. Without it the stream answers 204 and the app polls.
-func WithChanges(c Changes) Option {
-	return func(h *handler) { h.changes = c }
-}
-
-// WithInstanceChanges pushes a `presence` event on GET /app/user/events when
-// an instance change alters what a session's status card shows
-// (*jam.InstanceChanges), under the same throttle as a status change.
-func WithInstanceChanges(c Changes) Option {
-	return func(h *handler) { h.instances = c }
+// WithSignals enables GET /app/user/events, the live-push stream, from the
+// signal hub's bus (signal-hub.adoc#consumers): each `intercom` signal (the
+// log grew) is sent as a payload-free `changed` event, each `studio` signal
+// (what a session's status card shows changed) as `presence`, under the same
+// throttle as a status change, and each `board` signal as `board` with the
+// board's id, to a viewer who may read it. The app refetches what it shows
+// through the API. Without a source the stream answers 204 and the app
+// polls.
+func WithSignals(bus signal.Bus) Option {
+	return func(h *handler) { h.signals = bus }
 }
 
 // WithNotify streams the viewer's own notifications (hub) on GET
@@ -66,7 +59,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	if h.changes == nil && h.presence == nil && h.instances == nil && h.d.Boards == nil && h.notify == nil {
+	if h.signals == nil && h.presence == nil && h.notify == nil {
 		w.WriteHeader(http.StatusNoContent) // EventSource stops retrying; the page polls
 		return
 	}
@@ -75,27 +68,17 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	var changed, presence, instances <-chan struct{} // nil channels never fire
-	if h.changes != nil {
-		ch, cancel := h.changes.Subscribe()
-		defer cancel()
-		changed = ch
-	}
+	var presence <-chan struct{} // nil channels never fire
 	if h.presence != nil {
 		ch, cancel := h.presence.Subscribe()
 		defer cancel()
 		presence = ch
 	}
-	if h.instances != nil {
-		ch, cancel := h.instances.Subscribe()
+	var signals <-chan signal.Signal
+	if h.signals != nil {
+		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard}})
 		defer cancel()
-		instances = ch
-	}
-	var boards <-chan ident.ID
-	if h.d.Boards != nil {
-		ch, cancel := h.d.Boards.Subscribe()
-		defer cancel()
-		boards = ch
+		signals = ch
 	}
 	var notes <-chan notify.Event
 	if h.notify != nil {
@@ -109,6 +92,9 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	readable := map[ident.ID]access{}
 	mayRead := func(id ident.ID) bool {
+		if h.d.Boards == nil {
+			return false
+		}
 		if a, hit := readable[id]; hit && time.Since(a.at) < boardAccessTTL {
 			return a.ok
 		}
@@ -143,29 +129,35 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-changed:
-			// An event needs a data line to be dispatched by EventSource.
-			_, _ = fmt.Fprint(w, "event: changed\ndata: 1\n\n")
-		case <-presence:
-			if !presenceDue() {
-				continue
+		case s, ok := <-signals:
+			if !ok { // the bus closed: serve is stopping
+				return
 			}
-			sendPresence()
-		case <-instances:
+			// A burst coalesces: one `changed`, one `presence`, and one
+			// `board` per board.
+			b := burstOf(s, signals)
+			if b.changed {
+				// An event needs a data line to be dispatched by EventSource.
+				_, _ = fmt.Fprint(w, "event: changed\ndata: 1\n\n")
+			}
+			if b.presence && presenceDue() {
+				sendPresence()
+			}
+			for _, id := range b.boards {
+				// Only boards this viewer may read (checked at most every
+				// boardAccessTTL per board, not on every stroke); the editor
+				// refetches by seq.
+				if mayRead(id) {
+					_, _ = fmt.Fprintf(w, "event: board\ndata: %s\n\n", id)
+				}
+			}
+		case <-presence:
 			if !presenceDue() {
 				continue
 			}
 			sendPresence()
 		case <-held:
 			sendPresence()
-		case id := <-boards:
-			// Only boards this viewer may read (checked at most every
-			// boardAccessTTL per board, not on every stroke); the editor
-			// refetches by seq.
-			if !mayRead(id) {
-				continue
-			}
-			_, _ = fmt.Fprintf(w, "event: board\ndata: %s\n\n", id)
 		case ev := <-notes:
 			b, err := json.Marshal(ev)
 			if err != nil {
@@ -176,5 +168,41 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
 		}
 		fl.Flush()
+	}
+}
+
+// burst is what a burst of signals asks the stream to send.
+type burst struct {
+	changed, presence bool
+	boards            []ident.ID
+}
+
+// burstOf folds first and every signal already waiting on more into one
+// burst.
+func burstOf(first signal.Signal, more <-chan signal.Signal) burst {
+	var b burst
+	add := func(s signal.Signal) {
+		switch {
+		case s.Intercom != nil:
+			b.changed = true
+		case s.Studio != nil:
+			b.presence = true
+		case s.Board != nil:
+			if id := ident.ID(s.Board.Board); !slices.Contains(b.boards, id) {
+				b.boards = append(b.boards, id)
+			}
+		}
+	}
+	add(first)
+	for {
+		select {
+		case s, ok := <-more:
+			if !ok {
+				return b
+			}
+			add(s)
+		default:
+			return b
+		}
 	}
 }

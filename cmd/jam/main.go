@@ -76,6 +76,7 @@ import (
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/standing"
 	"github.com/aethons-tools/cove/internal/studio"
 	"github.com/aethons-tools/cove/internal/textesc"
@@ -1847,14 +1848,26 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	warnPreRenameCredentialCommands(specs, log)
 
+	// The signal hub's bus (docs/modules/ROOT/pages/usage/jam/signal-hub.adoc):
+	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
+	// hub whose credential can't be resolved or used refuses to start. Jam's
+	// own change signals go from their writers (the channel log, instance
+	// writes, whiteboards) to the app's live refresh, the wake-on engine and
+	// the notify relay.
+	signalBus, err := openSignalHub(cfg, specs, log)
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	defer signalBus.Close()
+	log.Info("Jam signal hub: bus open", "bus", signalBus.Status().State, "origin", signalBus.Origin()) // never the key
 	// Postgres is the only store backend (validateStorage guarantees
 	// store-postgres is set). The DB password is resolved on the host in memory and assembled into
 	// the DSN — never written to disk/argv, never logged.
 	var st jam.Store
 	var pgPool *pgxpool.Pool // shared with the message log and session events
-	// Every instance write goes through instChanges, which signals the app's
-	// live stream when a session's status card would change.
-	var instChanges *jam.InstanceChanges
+	// Every instance write goes through InstanceChanges, which publishes a
+	// studio signal when a session's status card would change.
 	{
 		pc := cfg.StorePostgres
 		resolved, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[pc.PasswordCred]})
@@ -1870,8 +1883,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer ps.Close()
-		instChanges = jam.NewInstanceChanges(ps)
-		st = instChanges
+		st = jam.NewInstanceChanges(ps, signalBus)
 		pgPool = ps.Pool()
 		log.Info("Jam store: postgres", "host", pc.Host, "database", pc.Database) // never the password
 	}
@@ -1951,16 +1963,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// The periodic conditions (kit.migrate, reserved destination env): checked
 	// now and every minute.
 	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
-	// The signal hub's bus (docs/modules/ROOT/pages/usage/jam/signal-hub.adoc):
-	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
-	// hub whose credential can't be resolved or used refuses to start.
-	signalBus, err := openSignalHub(cfg, specs, log)
-	if err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
-		return 1
-	}
-	defer signalBus.Close()
-	log.Info("Jam signal hub: bus open", "bus", signalBus.Status().State, "origin", signalBus.Origin()) // never the key
 	go watchSignalHub(context.Background(), signalBus, conds, signalHubCheckEvery)
 
 	var base jam.CredResolver = jam.NewSecretResolver(runner.OS{}, specs)
@@ -2139,9 +2141,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	ml := pglog.Legacy()
 	log.Info("Jam message log: postgres (shared control-plane database)")
 	// Every writer (agent send, relay ingress, /app/user/send, Jam's notices) shares
-	// this one handle, so wrapping it lets live views (/app/user/events) see each append.
-	logChanges := intercom.NewNotifier(pglog)
-	var chlog intercom.Store = logChanges
+	// this one handle, so wrapping it publishes an intercom signal for each append.
+	var chlog intercom.Store = intercom.NewNotifier(pglog, signalBus, jam.ChannelSignal(st))
 	sup.SetTailReader(chlog) // seqs run on across the cutover: the tail is the channel log's, else the legacy log's
 	// Sessions follow their tickets' channels (intercom slice 2a); a ticket's
 	// channel keys on its session's project's tracker connection
@@ -2158,6 +2159,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	att := jam.NewAttachments(chlog, blobs, ic, blobMax)
 	boards := jam.NewBoards(chlog, ic)
+	boards.SetSignals(signalBus)
 	att.SetLogger(log)
 	if att.Enabled() {
 		go func() {
@@ -2249,8 +2251,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	maxConcurrent, backstop := cfg.dispatch()
+	// Tracker webhooks reach the tracker lookup on the signal hub's bus,
+	// from Jam's own route or the hub's receiver.
 	trackers := newTrackerLookup(st, backstop)
 	trackers.instances = st.ListInstances
+	trackers.hub = cfg.Runtime.SignalHub != nil
+	trackers.follow(context.Background(), signalBus)
 	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
@@ -2376,17 +2382,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// profile, then ask it to compact; compact it if it doesn't.
 	compactor := keepWarmCompactor{ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}}
 	eng.SetKeepWarm(contextSizes{totals: sessionevents.NewTotalsCache(sessStore)}, sup /*WarmState*/, compactor)
-	// Wake on signal, not only on the poll: every message-log append and every
-	// activity a cove reports (incl. its reconnect after an unpause) kicks a
-	// tick, so a reply wakes its session within the kick delay; the poll stays
-	// the backstop.
+	// Wake on signal, not only on the poll: every intercom and studio signal
+	// (a message-log append, a status-card change) and every activity a cove
+	// reports (incl. its reconnect after an unpause) kicks a tick, so a reply
+	// wakes its session within the kick delay; the poll stays the backstop.
 	rsrv.SetOnStatus(eng.Kick)
-	appends, _ := logChanges.Subscribe()
-	go func() {
-		for range appends {
-			eng.Kick()
-		}
-	}()
+	eng.KickOn(context.Background(), signalBus)
 	go eng.Run(context.Background())
 	log.Info("Jam wake-on engine: resident")
 	if wcfg.MaxWait > 0 {
@@ -2574,6 +2575,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 				return nil, fmt.Errorf("%s.pull-requests: %s is not in Jam", field, pt.config.PullRequests)
 			}
 			prName = c.Name
+			if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.adoc#webhook-cred)
+				hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[c.WebhookCred]})
+				if err != nil {
+					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
+				}
+				if err := trackers.setWebhook(c.ID, tracker.KindGitHub, []byte(hook[c.WebhookCred])); err != nil {
+					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
+				}
+				log.Info("Jam relay (pull requests): webhooks on", "project", pt.project, "connection", c.Name, "route", trackerHooksPrefix+c.Name)
+			}
 		}
 		prs, prsOn, err := prReader(prName, pt.tracker, func(name string) (pullReader, error) {
 			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
@@ -2726,6 +2737,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		nsurf := &notify.Surface{Hub: notifyHub, Event: notifyEvent(reader, pushFocus, unread, preview), Now: time.Now}
 		neng := relay.New(nsurf, chlog, newMemMarkers(notify.Service, relay.EgressMark{LastSeq: logTailSeq(chlog)}), noCursors{}, dir, relay.Config{EgressEnabled: true}, log)
 		go neng.Run(context.Background())
+		// Each append's intercom signal sends its notify events at once; the
+		// egress poll stays the backstop.
+		appends, _ := signalBus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom}})
+		go func() {
+			for range appends {
+				neng.KickEgress()
+			}
+		}()
 		log.Info("Jam relay (notify): resident, egress ON")
 	}
 
@@ -2870,7 +2889,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		// The user area is the Jam app (web/app) and its API; the app's CSP
 		// frames the preview hosts when the pane may.
-		userOpts := []userui.Option{userui.WithChanges(logChanges), userui.WithPresence(sessPresence), userui.WithInstanceChanges(instChanges), userui.WithPush(pushPublic), userui.WithPushFocus(pushFocus),
+		userOpts := []userui.Option{userui.WithSignals(signalBus), userui.WithPresence(sessPresence), userui.WithPush(pushPublic), userui.WithPushFocus(pushFocus),
 			userui.WithFrameSrc(appFrameSrc(&cfg)), userui.WithAppTokenRevoke(appTokenLive.Revoke)}
 		if runNotify {
 			userOpts = append(userOpts, userui.WithNotify(notifyHub))
@@ -3002,9 +3021,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		admin := jam.NewAdminHandler(st, sup, personalAllocator{alloc}, auth, credExists, cfg.operatorLoginConfig(), log, browser, adminOpts...)
 		// The tracker webhooks (requisitioner.adoc#webhooks) answer on this
 		// listener without an admin session: the signature is their check.
+		// Each verified one is published to the bus as this Jam's signal.
 		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(trackers, func(name string) (ident.ID, bool) {
 			return st.LookupName(ident.Connection, name)
-		}, log))
+		}, signalBus, signalBus.Origin(), log))
 		if cfg.Previews != nil {
 			// The previews' login: sessions, single-use codes and the bounce
 			// through the login host (validatePreviews ensured browser login).
