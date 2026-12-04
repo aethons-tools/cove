@@ -392,6 +392,52 @@ func TestPRWatcherRunReadsOnSignal(t *testing.T) {
 	}
 }
 
+// Run returns once ctx ends even when the bus closed its channel first,
+// as a closed bus does.
+func TestPRWatcherRunReturnsAfterTheBusCloses(t *testing.T) {
+	k := newPRKit(t)
+	bus := &fakeBus{ch: make(chan signal.Signal, 8), filter: make(chan signal.Filter, 1)}
+	k.w.signals, k.w.conn, k.w.poll = bus, "gh-acme", time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.w.Run(ctx); close(done) }()
+	<-bus.filter
+	bus.once.Do(func() { close(bus.ch) })
+	time.Sleep(50 * time.Millisecond) // Run sees batches close
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return")
+	}
+}
+
+// A signal that comes during a rate limit is read once the limit passes,
+// not left for the next poll.
+func TestPRWatcherReadsASignalHeldByARateLimit(t *testing.T) {
+	k := newPRKit(t)
+	r := counted(k.w)
+	bus := &fakeBus{ch: make(chan signal.Signal, 8), filter: make(chan signal.Filter, 1)}
+	k.w.signals, k.w.conn, k.w.poll, k.w.settle = bus, "gh-acme", time.Hour, 10*time.Millisecond
+	k.w.notBefore = time.Now().Add(300 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	<-bus.filter
+	k.gh.AddReview(trackertest.GHReview{ID: 500, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	bus.Publish(ghSignal("s1", "acme/app", "pull_request_review", 5))
+	time.Sleep(100 * time.Millisecond)
+	if n := r.total(); n != 0 {
+		t.Fatalf("reads = %v during the rate limit, want none", r.reads)
+	}
+	waitFor(t, func() bool { return len(k.entries()) == 1 })
+	if n := r.total(); n != 1 {
+		t.Fatalf("reads = %v, want one of #5 after the rate limit", r.reads)
+	}
+}
+
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); !ok(); {

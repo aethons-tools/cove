@@ -54,6 +54,7 @@ type prWatcher struct {
 
 	mu        sync.Mutex
 	notBefore time.Time                  // a rate limit's end
+	held      map[string]bool            // prKeys signals named that a rate limit kept from a read
 	skipped   map[string]bool            // PR URLs already warned unreadable
 	posted    map[string]map[string]bool // open PR URL → entry ids in its log
 }
@@ -71,9 +72,10 @@ func (w *prWatcher) Run(ctx context.Context) {
 			settle = prSignalSettle
 		}
 		batches = signal.Coalesce(ch, settle)
+		drain := batches // batches goes nil once closed; a nil drain would block
 		defer func() {
 			cancel()
-			for range batches { // Coalesce closes it once ch closes
+			for range drain { // Coalesce closes it once ch closes
 			}
 		}()
 	}
@@ -89,6 +91,8 @@ func (w *prWatcher) Run(ctx context.Context) {
 			if !time.Now().Before(last.Add(w.interval())) {
 				last = time.Now()
 				w.logged(w.Tick(ctx))
+			} else if _, ok := w.heldUntil(); ok {
+				w.logged(w.read(ctx, map[string]bool{}))
 			}
 		case b, ok := <-batches:
 			if !ok {
@@ -130,7 +134,18 @@ func (w *prWatcher) wait(last time.Time) time.Duration {
 			d = min(d, time.Until(at.Add(w.backstop))+time.Millisecond)
 		}
 	}
+	if until, ok := w.heldUntil(); ok {
+		d = min(d, time.Until(until))
+	}
 	return max(d, 0)
+}
+
+// heldUntil is when the rate limit that holds PRs signals named ends, if
+// it holds any.
+func (w *prWatcher) heldUntil() (time.Time, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.notBefore, len(w.held) > 0
 }
 
 // Signaled observes a batch of its connection's signals and reads, once
@@ -156,7 +171,7 @@ func (w *prWatcher) Signaled(ctx context.Context, batch []signal.Signal) error {
 	if len(named) == 0 {
 		return nil
 	}
-	return w.read(ctx, func(repo string, n int) bool { return named[prKey(repo, n)] })
+	return w.read(ctx, named)
 }
 
 // prKey names a PR in a repo; GitHub's repo names ignore case.
@@ -171,11 +186,21 @@ func (w *prWatcher) Tick(ctx context.Context) error {
 	return w.read(ctx, nil)
 }
 
-// read reads the open pull requests of the project's live work logs that
-// want takes (nil: every one), as Tick says.
-func (w *prWatcher) read(ctx context.Context, want func(repo string, n int) bool) error {
+// read reads the open pull requests of the project's live work logs, as
+// Tick says: every one when named is nil, else those named (prKeys) and
+// those still held. A rate limit holds the named ones for the read Run
+// makes once it passes, so a signal isn't lost to it.
+func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if named != nil {
+		if w.held == nil {
+			w.held = map[string]bool{}
+		}
+		for k := range named {
+			w.held[k] = true
+		}
+	}
 	if time.Now().Before(w.notBefore) {
 		return nil
 	}
@@ -189,8 +214,8 @@ func (w *prWatcher) read(ctx context.Context, want func(repo string, n int) bool
 			if p.State != jam.PROpen {
 				continue
 			}
-			if want != nil {
-				if repo, n, err := githubPR(p.URL); err != nil || !want(repo, n) {
+			if named != nil {
+				if repo, n, err := githubPR(p.URL); err != nil || !w.held[prKey(repo, n)] {
 					continue
 				}
 			}
@@ -200,7 +225,7 @@ func (w *prWatcher) read(ctx context.Context, want func(repo string, n int) bool
 			case err == nil:
 			case errors.As(err, &rl):
 				w.notBefore = time.Now().Add(rl.RetryAfter)
-				return err
+				return err // held stays for the read after it
 			case errors.Is(err, githubissues.ErrNoPullRequest), errors.Is(err, errNotGitHubPR):
 				w.skip(p.URL, err)
 			default:
@@ -208,6 +233,7 @@ func (w *prWatcher) read(ctx context.Context, want func(repo string, n int) bool
 			}
 		}
 	}
+	clear(w.held)
 	return errors.Join(errs...)
 }
 
