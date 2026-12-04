@@ -148,3 +148,38 @@ func TestIngressFollowsIngressInterval(t *testing.T) {
 		}
 	})
 }
+
+// A read that failed, or that a rate limit kept quiet, is retried at
+// IngressPoll, not an IngressInterval later: a kick it lost isn't lost for
+// a backstop.
+func TestIngressShortAfterAFailedOrLimitedRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		surf := &backoffSurface{fakeSurface: fakeSurface{service: "linear", pollErr: context.DeadlineExceeded}}
+		surf.until = time.Now().Add(20 * time.Second) // ends between the failed read's retry and the next
+		dir := &fakeDirectory{projects: []string{"acme"}}
+		e := New(surf, openLog(t), &fakeMarkers{}, &fakeCursors{}, dir, Config{IngressPoll: 15 * time.Second,
+			IngressInterval: func() time.Duration { return 10 * time.Minute }}, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go e.Run(ctx)
+		synctest.Wait()
+		surf.mu.Lock()
+		surf.pollErr = nil
+		surf.mu.Unlock()
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 2 {
+			t.Fatalf("polls after a failed read = %d, want a retry at IngressPoll", n)
+		}
+		time.Sleep(15 * time.Second) // read fine, but at 15 s the rate limit was still in force
+		synctest.Wait()
+		if n := surf.pollCount(); n != 3 {
+			t.Fatalf("polls during a rate limit = %d, want every IngressPoll", n)
+		}
+		time.Sleep(10*time.Minute - time.Second)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 3 {
+			t.Fatalf("polls after the limit ended = %d, want none before the interval", n)
+		}
+	})
+}

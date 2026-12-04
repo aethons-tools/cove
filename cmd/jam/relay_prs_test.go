@@ -500,7 +500,6 @@ func TestPRWatcherOnTheBus(t *testing.T) {
 		t.Fatalf("no signal yet: interval %v, want the poll-interval", got)
 	}
 	k.gh.AddReview(trackertest.GHReview{ID: 400, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
-	time.Sleep(50 * time.Millisecond) // let Run subscribe
 	bus.Publish(ghSignal("s1", "acme/app", "pull_request_review", 5))
 	waitFor(t, func() bool { return r.total() == 2 }) // the signal's read, long before the poll's
 	waitFor(t, func() bool { return len(k.entries()) == 1 })

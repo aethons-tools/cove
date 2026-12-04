@@ -35,7 +35,10 @@ type Engine struct {
 	// (egress loop only): one Warn per wait.
 	waitLogged time.Time
 	kick       chan struct{} // a pending Kick of ingress (buffered 1: kicks coalesce)
-	egressKick chan struct{} // a pending KickEgress (buffered 1: kicks coalesce)
+	// ingressShort: the last ingress read failed or appended short
+	// (ingress loop only), so the next is at IngressPoll.
+	ingressShort bool
+	egressKick   chan struct{} // a pending KickEgress (buffered 1: kicks coalesce)
 }
 
 // New constructs an Engine for surf, rebuilding seen from the Log's existing
@@ -70,8 +73,13 @@ func (e *Engine) Run(ctx context.Context) {
 }
 
 // ingressInterval is the ingress poll's interval now: cfg.IngressInterval's,
-// else cfg.IngressPoll.
+// else cfg.IngressPoll. It is IngressPoll after a read that failed or
+// appended short, and while the surface (a Backoff) waits out a rate limit,
+// so a kick's read lost to either is retried soon, not a backstop later.
 func (e *Engine) ingressInterval() time.Duration {
+	if b, ok := e.surf.(Backoff); e.ingressShort || ok && time.Now().Before(b.Until()) {
+		return e.cfg.IngressPoll
+	}
 	if e.cfg.IngressInterval != nil {
 		if d := e.cfg.IngressInterval(); d > 0 {
 			return d

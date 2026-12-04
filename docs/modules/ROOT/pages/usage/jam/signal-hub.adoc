@@ -119,7 +119,7 @@ so a hub that is down makes Jam slower,
 never wrong:
 
 * the Requisitioner, the tracker relay, and the PR watcher poll every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`);
-while they aren't, the Requisitioner and the PR watcher poll every `poll-interval` (xref:usage/jam/requisitioner.adoc#webhooks[webhooks]), and the tracker relay reads the comment feed every 15 s;
+while they aren't, the Requisitioner and the PR watcher poll every `poll-interval` (xref:usage/jam/requisitioner.adoc#webhooks[webhooks]), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force;
 * an alarm fires on its `schedule`;
 * the wake-on engine sweeps every `runtime.wake.poll-interval`;
 * the notify relay reads the log every 2 s;
