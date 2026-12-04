@@ -74,7 +74,7 @@ runtime:                            # optional — supervisor lease/reconcile ti
 ----
 
 The cove-facing `+listen:+`/`+tls:+` endpoint serves *both* the HTTP broker and the
-xref:usage/jam/studio-agent.adoc#the-attach-stream[Attach] gRPC stream on the one :443 TLS port: Jam
+xref:usage/jam-studio-agent/attach.adoc#the-attach-stream[Attach] gRPC stream on the one :443 TLS port: Jam
 terminates TLS once, then multiplexes the decrypted stream by `content-type`
 (`application/grpc` → the Attach server, everything else → the broker). This is
 why a hardened studio—whose sealed egress only permits `+CONNECT … :443+`—can
@@ -86,7 +86,7 @@ reach the Attach stream at all. `runtime.listen` is now only an *optional plaint
 
 |`display-name` |no |Names this Jam in the xref:usage/jam/ui.adoc[admin UI]: the title bar and browser tab title read `<name> Jam`. One line of printable text, at most 64 characters, trimmed; anything else fails serve at startup. Unset, the UI says `Jam`. Don't end it in `Jam`—the title bar adds that.
 |`operator-notes` |no |The Jam's operator notes (markdown, operators only). Not a serve setting: serve ignores it, a config apply takes it from the followed repo—xref:usage/jam/operator-notes.adoc[].
-|`listen` |yes |Address the cove-facing endpoint serves on—*both* the broker and the xref:usage/jam/studio-agent.adoc#the-attach-stream[Attach] gRPC stream, multiplexed by `content-type`. Use `+:443+` in production—a sealed studio can only `CONNECT` to 443.
+|`listen` |yes |Address the cove-facing endpoint serves on—*both* the broker and the xref:usage/jam-studio-agent/attach.adoc#the-attach-stream[Attach] gRPC stream, multiplexed by `content-type`. Use `+:443+` in production—a sealed studio can only `CONNECT` to 443.
 |`admin-listen` |no |Address the admin API serves on. Omit to run the broker alone.
 |`ui-hosts` |no |Extra `Host` values the browser UI accepts on a *loopback* connection, beyond the loopback literals (`127.0.0.1`/`+::1+`/`localhost`). Set a custom name that DNS-binds to loopback (for example, `jam.local.example`); otherwise the UI refuses it as a possible DNS-rebinding attempt. See xref:usage/jam/ui.adoc#signing-in-one-login-one-principal[Signing in: one login, one Principal].
 |`ui-origins` |no |Extra exact origins (`+scheme://host[:port]+`, no path) the browser UI's write checks (`/app/admin` and `/app/user`) accept, besides the request's own `Host`. For a proxy that fronts the admin listener on another address (for example, `+http://localhost:8090+`). Matching is exact: another port or scheme is another origin. Malformed entries fail serve at startup. They are also the only pages that may frame a preview, and framed preview pages post their status to the first entry, so list the production UI origin first (xref:usage/jam/previews.adoc#framing-the-jam-pane[Framing (the Jam pane)]); serve warns when previews are on and this is empty.
@@ -127,7 +127,7 @@ The `store-postgres` block, what the store holds, the removed storage keys and t
 
 === Running studios
 
-Jam runs no studios itself: xref:usage/jam/studio-managers.adoc[Studio Managers] next to Colima host them, set up per xref:usage/jam-colima.adoc[jam-colima].
+Jam runs no studios itself: xref:usage/jam/studio-managers.adoc[Studio Managers] next to Colima host them, set up per xref:usage/jam-colima/host.adoc[jam-colima].
 With `runtime.studio-managers` off (dev and tests), `jam studio raise` records a placeholder instance and starts nothing.
 
 [#layering-serve-configs]

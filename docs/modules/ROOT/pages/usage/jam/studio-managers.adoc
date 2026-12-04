@@ -7,7 +7,7 @@
 :updated: 2026-11-05
 
 A *Studio Manager* is a remote process that hosts studios on another machine and dials _into_ Jam; Jam registers it under a name.
-The manager binary is xref:usage/jam-colima.adoc[jam-colima]; this doc covers Jam's side.
+The manager binary is xref:usage/jam-colima/host.adoc[jam-colima]; this doc covers Jam's side.
 How a raise chooses among managers is in xref:usage/jam/coves.adoc#managers-and-placement[Managers and placement].
 
 == Enable it
@@ -55,9 +55,9 @@ Managers must use the TLS :443 endpoint, because the dev listener carries the be
 == Status reports
 
 A manager may send unsolicited *status reports* (op `status`, frame id 0): its host stats (memory and disk used/total, disk reclaimable as images, build cache and volumes, last cleanup) and its work in progress.
-It sends one right after Welcome (once its first measurement is in), every 30 seconds, and (throttled to one a second) when its work in progress changes or it finishes a disk cleanup (xref:usage/jam-colima.adoc#disk-cleanup[jam-colima's]); a manager with nothing to measure sends none.
+It sends one right after Welcome (once its first measurement is in), every 30 seconds, and (throttled to one a second) when its work in progress changes or it finishes a disk cleanup (xref:usage/jam-colima/host.adoc#disk-cleanup[jam-colima's]); a manager with nothing to measure sends none.
 Measuring runs apart from sending, so an on-demand report never waits on a measurement (it reuses the last host stats, or the manager's newer cached ones, such as a cleanup's); a measurement over 20 seconds is cut off and reported as none.
-How xref:usage/jam-colima.adoc#host-stats[jam-colima] measures its VM is on its page.
+How xref:usage/jam-colima/host.adoc#host-stats[jam-colima] measures its VM is on its page.
 
 Jam keeps the latest report per manager.
 Host stats are kept across a disconnect and a reconnect until the next report (the dashboard's tooltip says when they were measured); work in progress is dropped on disconnect.
@@ -69,7 +69,7 @@ A malformed report is logged and ignored.
 
 A report's work in progress is a list of *activities*, each `+{id, kind, kit, step, detail, started}+`.
 Kinds: `prepare-kit` (a kit image build; `kit` names it), `build-kit-draft` (a draft's test build) and `cleanup` (a disk cleanup).
-What xref:usage/jam-colima.adoc#work-in-progress[jam-colima] reports for each is on its page.
+What xref:usage/jam-colima/host.adoc#work-in-progress[jam-colima] reports for each is on its page.
 A kit prepare is a request Jam makes and waits on; its progress reaches Jam only through these reports, never in the request's answer.
 
 Jam shows them:
@@ -116,8 +116,8 @@ Manager metrics are in xref:usage/jam/monitoring.adoc#metrics[`/metrics`].
 
 Jam used to run studios itself under `runtime.launcher` as the `local` manager; that block, the `local` manager, and the `colima` verbs of the `jam` command-line tool are gone.
 A serve config that still has `runtime.launcher` is refused at startup with a message pointing here.
-Remove the block, run xref:usage/jam-colima.adoc[jam-colima] next to Colima, set `+runtime.studio-managers: true+`, and register the manager (`jam manager add`).
-`colima setup-docker|check-docker` are now `+jam-colima colima ...+` (xref:usage/docker-in-sandbox.adoc[docker-in-sandbox]).
+Remove the block, run xref:usage/jam-colima/host.adoc[jam-colima] next to Colima, set `+runtime.studio-managers: true+`, and register the manager (`jam manager add`).
+`colima setup-docker|check-docker` are now `+jam-colima colima ...+` (xref:usage/jam-colima/docker-in-sandbox.adoc[docker-in-sandbox]).
 
 What Jam does at the cutover:
 

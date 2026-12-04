@@ -1,0 +1,110 @@
+= `jam` command syntax
+:page-area: commands
+:page-id: commands/jam/command-syntax
+:page-conventions:
+
+[source,text]
+----
+jam [global flags] <command> [flags] [args]
+----
+
+Global flags go before the command.
+A command's own flags and arguments go after it, in any order.
+`jam help` lists the commands, and `jam <command> -h` lists a command's flags.
+`jam version` prints the version, and so does `jam --version`.
+
+== Global flags
+
+[cols="1,3"]
+|===
+|Flag |Effect
+
+|`--dry-run` |Show what a command would do, without doing it, in the commands that support it.
+|`--log-mode attended\|unattended` |Choose how `jam` logs. By default, it works this out itself.
+|`--log-level debug\|info\|warn\|error` |Set the lowest level of message that `jam` prints. The default is `info`.
+|`--no-log-file` |Don't write the debug log file.
+|===
+
+== Choose a Jam
+
+Most commands talk to a Jam.
+They use the Jam that you signed in to with `jam login`.
+To use another one, pass `--admin-url <url>`, or `--app <profile>` to pick a saved sign-in.
+To use an operator token instead of your sign-in, pass `--token <token>`, or set the `JAM_ADMIN_TOKEN` environment variable.
+
+== Run a Jam
+
+[cols="1,3"]
+|===
+|Command |What it does
+
+|`jam serve` |Run the Jam service.
+|`jam update` |Update `jam` and `jam-colima` to the latest release.
+|`jam push keygen` |Print a new key pair for push notifications.
+|`jam pool` |Add or list the subscription accounts that studios share.
+|`jam mint` |Mint a short-lived GitHub or Anthropic token. Jam runs this itself.
+|===
+
+== Sign in
+
+[cols="1,3"]
+|===
+|Command |What it does
+
+|`jam login` |Sign in to a Jam.
+|`jam logout` |Sign out.
+|`jam whoami` |Show who you're signed in as.
+|===
+
+== Reach a studio
+
+[cols="1,3"]
+|===
+|Command |What it does
+
+|`jam ssh <studio>` |Open an SSH session in a studio.
+|`jam ssh-config <studio>` |Print, or add to your SSH config, the settings that let `ssh` and your editor reach a studio.
+|`jam ssh-proxy` |Connect `ssh` to a studio through Jam. Your SSH config runs it for you.
+|`jam vscode install` |Install the Jam VS Code extension.
+|===
+
+== Look at and change the Jam's setup
+
+[cols="1,3"]
+|===
+|Command |What it does
+
+|`jam config` |Write the Jam's configuration to a git checkout, show what applying a checkout would change, and apply the repository the Jam follows.
+|`jam export`, `jam import` |Back up the Jam's configuration, and restore it into an empty Jam.
+|`jam kit` |List, show, and compare kits, and bring kits in from git.
+|`jam destination` |List destinations.
+|`jam model-spec` |List and show model specs.
+|`jam context` |Show the agent context of a role, a project, or the Jam.
+|`jam egress` |Show the outside domains a role's studios may reach.
+|`jam project` |List projects, and show a project's members, escalation policy, and chat service.
+|`jam user`, `jam account` |Manage users and their accounts on connected services.
+|`jam room`, `jam connection` |List a project's rooms, and the Jam's connections to other services.
+|`jam role` |List and inspect roles, and show the image that a role's studios run on each Studio Manager.
+|`jam enroll`, `jam revoke` |Enroll an identity, and revoke one.
+|`jam grant`, `jam ungrant`, `jam actors` |Grant roles, remove them, and list who has which.
+|`jam manager` |Add, list, rotate, and revoke Studio Managers.
+|`jam attention` |List the things Jam says need an operator's attention.
+|===
+
+== Studios and sessions
+
+[cols="1,3"]
+|===
+|Command |What it does
+
+|`jam studio` |Raise, list, upgrade, inspect, and tear down studios, and share a studio with other people.
+|`jam standing` |List, reset, and upgrade a role's standing sessions.
+|`jam session` |Request, list, and release your personal sessions.
+|===
+
+`jam cove` is an older name for `jam studio`.
+
+ifdef::internal[]
+.Notes for the team
+The architecture book's `jam` section map (`usage/jam/INDEX.adoc`) names the page that describes each command's implementation and flags.
+endif::[]

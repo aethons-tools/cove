@@ -57,7 +57,7 @@ The server re-checks permission (403 otherwise). Once a session ends, its header
 === Session controls
 
 Interrupt, Compact and Clear act on the session's agent; jam-studio-agent's handling is in
-xref:usage/jam/studio-agent.adoc#session-controls-interrupt-compact-clear[studio-agent]. Anyone who may open the
+xref:usage/jam-studio-agent/attach.adoc#session-controls-interrupt-compact-clear[jam-studio-agent/attach]. Anyone who may open the
 session's view may press them, on any session kind. Clear asks for confirmation.
 
 [%header]
