@@ -1,10 +1,10 @@
-= Signal format
-:summary: The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `intercom`, `studio`, `board`), the Pub/Sub attributes, and how a webhook is reduced to a signal.
-:read_when: You are publishing or consuming a signal, or changing how a GitHub or Linear webhook becomes a signal.
-:owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, and the webhook-to-signal reduction. Does NOT own the bus or its consumers.
+= Signal format and the receiver
+:summary: The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `intercom`, `studio`, `board`), the Pub/Sub attributes, how a webhook is reduced to a signal, and the receiver (`jam-hub`): its routes, its sources config, and its answers.
+:read_when: You are publishing or consuming a signal, changing how a GitHub or Linear webhook becomes a signal, or building, deploying, or debugging the `jam-hub` receiver.
+:owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, the webhook-to-signal reduction, and the `jam-hub` receiver's routes, sources config, and status codes. Does NOT own the bus or its consumers, or the Google Cloud setup (signal-hub-gcp.adoc).
 :prereqs: none
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 :page-normative:
 
 A signal is one JSON object,
@@ -13,6 +13,7 @@ It names what changed and carries no content:
 no message text, no comment or review body, no issue title.
 Package `internal/signal` holds the format and the in-memory bus (`signal.Bus`, opened as `mem://`);
 nothing in `jam serve` publishes or consumes signals yet.
+The receiver, `jam-hub` (<<receiver>>), publishes the webhooks it takes.
 
 [#envelope]
 == The envelope
@@ -78,8 +79,8 @@ the attributes only let a subscription filter, later, without parsing it.
 == From a webhook to a signal
 
 `internal/signal/webhook` turns a webhook into a signal.
-Nothing calls it yet:
-the receiver and Jam's own `+POST /hooks/tracker/<connection>+` route move onto it later.
+The receiver runs it;
+Jam's own `+POST /hooks/tracker/<connection>+` route moves onto the same code later.
 
 . Check the body's size (at most 5 MiB) and the signature:
 HMAC-SHA256 under the source's secret, in constant time,
@@ -90,3 +91,42 @@ An event that names nothing a block can hold
 (GitHub's `ping`, for example) publishes nothing and is still answered `200`.
 
 It never logs a secret or a payload.
+
+[#receiver]
+== The receiver (`jam-hub`)
+
+`jam-hub` is a small binary, released with `jam`,
+that runs on Cloud Run (xref:usage/jam/signal-hub-gcp.adoc[signal-hub-gcp]).
+It has no store and no state.
+
+[%header,cols="2,3"]
+|===
+|Route |Does
+
+|`+POST /hooks/<source>+` |checks, reduces, and publishes one webhook from the named source
+|`+GET /healthz+` |`200` once it has opened the topic
+|===
+
+Its answers to a webhook:
+*200* once the signal is published (or there was nothing to publish),
+*400* for a signed body that isn't the webhook it says it is,
+*401* for a bad or missing signature,
+*404* for an unknown source,
+*413* for a body over 5 MiB,
+and *503* when the publish fails,
+so GitHub and Linear show the failure and can redeliver it.
+
+It reads its config from the environment:
+
+[%header,cols="1,3"]
+|===
+|Variable |Value
+
+|`JAM_HUB_TOPIC` |the topic URL, `+gcppubsub://projects/<p>/topics/<t>+`
+|`JAM_HUB_SOURCES` |the sources, space-separated, each `<name>=<kind>`: `gh-acme=github linear-acme=linear`
+|`JAM_HUB_SECRET_<NAME>` |each source's webhook secret, the name upper-cased with `-` as `_`; Cloud Run maps them from Secret Manager
+|===
+
+A source's name MUST be the name of the Jam connection it stands for,
+so a signal's `connection` matches the connection Jam's Requisitioner and relays run on.
+The receiver refuses to start when a source has no secret or an unknown kind.

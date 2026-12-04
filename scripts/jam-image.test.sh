@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# jam-image.test.sh — hermetic tests for scripts/jam-image.sh.
+# jam-image.test.sh — hermetic tests for scripts/jam-image.sh (the jam and
+# jam-hub images).
 # A fake `docker` on PATH records its argv and the build context's file list.
 # Run: bash scripts/jam-image.test.sh
 set -euo pipefail
@@ -152,6 +153,52 @@ assert_contains "release.yml: go filter has images/jam/**" "$filter_block" "- 'i
 assert_contains "release.yml: go filter has jam-image.sh" "$filter_block" "- 'scripts/jam-image.sh'"
 assert_contains "release.yml: go filter is the binaries input" "$filter_block" "- 'cmd/**'"
 assert_contains "release.yml: JAM_IMAGE env" "$(cat "$rel")" "JAM_IMAGE: ghcr.io/aethons-tools/jam"
+
+# 7. --image jam-hub: its own Dockerfile and binary, amd64 from goreleaser's layout.
+reset
+mkbin "$WORK/dist/jam-hub_linux_amd64_v1/jam-hub"
+run --image jam-hub --dist "$WORK/dist" --platforms linux/amd64 --tag jam-hub:ci
+assert_eq "jam-hub: exit 0" 0 "$RC"
+case "$(cat "$DOCKER_LOG")" in
+  "buildx build --platform linux/amd64 -t jam-hub:ci --load "*) ok "jam-hub: argv" ;;
+  *) bad "jam-hub: argv" "actual: $(cat "$DOCKER_LOG")" ;;
+esac
+ctx="$(cat "$CTX_LOG")"
+assert_contains "jam-hub: ctx binary" "$ctx" "bin/linux-amd64/jam-hub"
+case "$ctx" in *bin/linux-amd64/jam$'\n'*|*bin/linux-amd64/jam) bad "jam-hub: no jam in ctx" ;; *) ok "jam-hub: no jam in ctx" ;; esac
+reset
+mkbin "$WORK/dist/linux-amd64/jam"
+run --image jam-hub --dist "$WORK/dist" --platforms linux/amd64
+assert_eq "jam-hub missing: exit 1" 1 "$RC"
+assert_contains "jam-hub missing: names binary" "$ERR" "no jam-hub for linux/amd64"
+reset
+run --image jam-colima --dist "$WORK/dist" --platforms linux/amd64
+assert_eq "unknown image: exit 2" 2 "$RC"
+assert_contains "unknown image: message" "$ERR" "unknown image jam-colima"
+if [ ! -e "$DOCKER_LOG" ]; then ok "unknown image: docker not called"; else bad "unknown image: docker not called"; fi
+
+hub_df="$(cat "$REPO/images/jam-hub/Dockerfile")"
+# shellcheck disable=SC2016 # literal ${...} patterns are grep targets, not expansions
+for pat in 'FROM alpine:3.24' 'ca-certificates' 'USER jam' 'ENTRYPOINT ["jam-hub"]' 'ARG TARGETARCH' \
+  'COPY bin/linux-${TARGETARCH}/jam-hub /usr/local/bin/jam-hub' 'ENV PORT=8080' '= 10001:10001' \
+  'LABEL org.opencontainers.image.source="https://github.com/aethons-tools/cove"'; do
+  assert_contains "jam-hub Dockerfile: $pat" "$hub_df" "$pat"
+done
+
+hub_pr="$(step_block 'Build jam-hub image (PR')"
+hub_smoke="$(step_block 'Smoke-test jam-hub image')"
+hub_rel="$(step_block 'Publish jam-hub image (release')"
+assert_contains "release.yml: jam-hub PR step guarded" "$hub_pr" "github.ref != 'refs/heads/release'"
+assert_contains "release.yml: jam-hub PR step builds" "$hub_pr" "scripts/jam-image.sh --image jam-hub --platforms linux/amd64 --tag jam-hub:ci"
+case "$hub_pr" in *--push*) bad "release.yml: jam-hub PR step has no --push" ;; *) ok "release.yml: jam-hub PR step has no --push" ;; esac
+assert_contains "release.yml: jam-hub smoke guarded" "$hub_smoke" "github.ref != 'refs/heads/release'"
+assert_contains "release.yml: jam-hub smoke version" "$hub_smoke" "docker run --rm jam-hub:ci version"
+assert_contains "release.yml: jam-hub smoke healthz" "$hub_smoke" "/healthz"
+assert_contains "release.yml: jam-hub release guarded" "$hub_rel" "github.ref == 'refs/heads/release'"
+assert_contains "release.yml: jam-hub release amd64" "$hub_rel" "scripts/jam-image.sh --image jam-hub --platforms linux/amd64"
+assert_contains "release.yml: jam-hub release --push" "$hub_rel" "--push"
+assert_contains "release.yml: JAM_HUB_IMAGE env" "$(cat "$rel")" "JAM_HUB_IMAGE: ghcr.io/aethons-tools/jam-hub"
+assert_contains "release.yml: go filter has images/jam-hub/**" "$filter_block" "- 'images/jam-hub/**'"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
