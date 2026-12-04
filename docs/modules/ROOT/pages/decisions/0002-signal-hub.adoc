@@ -2,7 +2,7 @@
 :summary: Decision record for routing every "something changed" signal in Jam through one bus — Google Cloud Pub/Sub with a Cloud Run webhook receiver, or in memory — opened with `gocloud.dev/pubsub`, so Jam can run where webhooks can't reach it and agents stop waiting out poll intervals.
 :read_when: You are about to move the signal hub off Google Cloud Pub/Sub, replace `gocloud.dev/pubsub`, put content in a signal, or bring back a separate in-process notifier.
 :owns: the decision on the signal hub's queue, receiver host, and library, the options weighed, and what would reopen it
-:prereqs: usage/jam/signal-index.adoc for the signal hub docs
+:prereqs: usage/jam/signal-hub.adoc for the hub itself
 :tier: leaf
 :updated: 2026-12-04
 
@@ -28,7 +28,7 @@ where webhooks need a static address or a tunnel.
 == Decision
 
 Every signal takes one bus, `signal.Bus`
-(xref:usage/jam/signal-index.adoc[the signal hub]):
+(xref:usage/jam/signal-hub.adoc[signal-hub]):
 
 * *Google Cloud Pub/Sub* is the durable queue:
 one topic, one subscription per Jam, which Jam pulls over an outbound connection.

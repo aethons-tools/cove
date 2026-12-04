@@ -10,15 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
+	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
-
-// fakeChanges is a Changes source the test fires by hand.
-type fakeChanges struct{ ch chan struct{} }
-
-func (f *fakeChanges) Subscribe() (<-chan struct{}, func()) { return f.ch, func() {} }
 
 // eventsServer serves h with the participant injected, as the /app/user gate would.
 func eventsServer(t *testing.T, h http.Handler, p jam.Participant) *httptest.Server {
@@ -53,10 +51,13 @@ func readUntil(t *testing.T, sc *bufio.Scanner, want string) {
 	}
 }
 
-func TestEventsStreamsChangedOnEachSignal(t *testing.T) {
+// An append to the channel log publishes an intercom signal on the bus,
+// which refreshes an open stream with `changed`.
+func TestEventsStreamsChangedOnEachAppend(t *testing.T) {
 	e, p := fixture()
-	fc := &fakeChanges{ch: make(chan struct{}, 1)}
-	srv := eventsServer(t, Handler(e.Deps, nil, WithChanges(fc)), p)
+	bus := signaltest.Bus(t)
+	lg := intercom.NewNotifier(e.lg, bus, nil)
+	srv := eventsServer(t, Handler(e.Deps, nil, WithSignals(bus)), p)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -70,10 +71,37 @@ func TestEventsStreamsChangedOnEachSignal(t *testing.T) {
 		t.Fatalf("events = %d %q, want 200 text/event-stream", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 	sc := bufio.NewScanner(resp.Body)
-	fc.ch <- struct{}{}
+	appendHi := func() {
+		t.Helper()
+		if _, err := lg.Append(intercom.Squawk{Channel: e.room.ID, From: p.UserID, Body: "hi"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendHi()
 	readUntil(t, sc, "event: changed")
-	fc.ch <- struct{}{}
+	appendHi()
 	readUntil(t, sc, "event: changed")
+}
+
+// A burst of signals coalesces: one `changed`, one `presence`, one `board`
+// per board.
+func TestBurstOfCoalesces(t *testing.T) {
+	sig := func(id string, s signal.Signal) signal.Signal {
+		s.V, s.ID = signal.Version, id
+		return s
+	}
+	more := make(chan signal.Signal, 8)
+	more <- sig("i2", signal.Signal{Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "c"}})
+	more <- sig("b1", signal.Signal{Source: signal.SourceBoard, Board: &signal.Board{Board: "brd_1"}})
+	more <- sig("b2", signal.Signal{Source: signal.SourceBoard, Board: &signal.Board{Board: "brd_1"}})
+	more <- sig("b3", signal.Signal{Source: signal.SourceBoard, Board: &signal.Board{Board: "brd_2"}})
+	b := burstOf(sig("i1", signal.Signal{Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "c"}}), more)
+	if !b.changed || b.presence || len(b.boards) != 2 || b.boards[0] != "brd_1" || b.boards[1] != "brd_2" {
+		t.Fatalf("burst = %+v", b)
+	}
+	if len(more) != 0 {
+		t.Fatal("the burst should drain what was waiting")
+	}
 }
 
 func TestEventsWithoutChangeSourceIs204(t *testing.T) {
@@ -92,7 +120,7 @@ func TestEventsWithoutChangeSourceIs204(t *testing.T) {
 
 func TestEventsRequiresParticipant(t *testing.T) {
 	e, _ := fixture()
-	h := Handler(e.Deps, nil, WithChanges(&fakeChanges{ch: make(chan struct{})}))
+	h := Handler(e.Deps, nil, WithSignals(signaltest.Bus(t)))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/app/user/events", nil))
 	if rec.Code != http.StatusForbidden {
@@ -217,13 +245,22 @@ func TestEventsNotifyUnsubscribesOnDisconnect(t *testing.T) {
 	waitSubscribers(t, hub, p, 0)
 }
 
-// An instance change a status card shows (mission, phase, counts…) is pushed
-// as `presence`, so the rail and header refetch without waiting for the poll.
-func TestEventsStreamsInstanceChangesAsPresence(t *testing.T) {
+// An instance change a status card shows (mission, phase, focus…) publishes
+// a studio signal, pushed as `presence`, so the rail and header refetch
+// without waiting for the poll.
+func TestEventsStreamsFocusChangeAsPresence(t *testing.T) {
 	e, p := fixture()
-	ic := &fakeChanges{ch: make(chan struct{}, 1)}
-	srv := eventsServer(t, Handler(e.Deps, nil, WithInstanceChanges(ic)), p)
+	bus := signaltest.Bus(t)
+	st := jam.NewInstanceChanges(jam.NewMemStore(), bus)
+	inst := jam.Instance{ActorID: "ses_01j9q3ffffffffffffffffffff", Phase: jam.PhaseLive, Activity: jam.ActivityRunning}
+	if err := st.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	srv := eventsServer(t, Handler(e.Deps, nil, WithSignals(bus)), p)
 	sc, _ := openStream(t, srv.URL)
-	ic.ch <- struct{}{}
+	inst.Focus = "reviewing the PR"
+	if err := st.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
 	readUntil(t, sc, "event: presence")
 }

@@ -12,20 +12,22 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/boardrender"
+	"github.com/aethons-tools/cove/internal/signal"
 )
 
 // Whiteboards (docs/modules/ROOT/pages/usage/jam/whiteboards.adoc): a board lives in a channel and
 // takes its access from it — readable by whoever may read the channel (a
 // person who can see it, a session in it), writable by whoever may post
 // there; an archived channel's boards are read-only. Merges go to the
-// intercom store (per element) and are published on the hub, which /me's
-// live push forwards. Board edits never post to chat or wake a session.
+// intercom store (per element), and each accepted one publishes a `board`
+// signal (signal-hub.adoc#sources), which the app's live push forwards.
+// Board edits never post to chat or wake a session.
 type Boards struct {
-	lg intercom.Store
-	ic *Intercom
+	lg  intercom.Store
+	ic  *Intercom
+	bus signal.Bus // nil: no signals
 
 	mu      sync.Mutex
-	subs    map[chan ident.ID]bool
 	renders map[string][]byte // PNG snapshots by board/seq/size
 	locks   map[ident.ID]*sync.Mutex
 	render  chan struct{} // bounds concurrent renders
@@ -47,7 +49,7 @@ func (b *Boards) lock(id ident.ID) func() {
 
 // NewBoards returns boards over lg's store, with ic's access rules.
 func NewBoards(lg intercom.Store, ic *Intercom) *Boards {
-	return &Boards{lg: lg, ic: ic, subs: map[chan ident.ID]bool{}, renders: map[string][]byte{}, locks: map[ident.ID]*sync.Mutex{}, render: make(chan struct{}, 2)}
+	return &Boards{lg: lg, ic: ic, renders: map[string][]byte{}, locks: map[ident.ID]*sync.Mutex{}, render: make(chan struct{}, 2)}
 }
 
 // Create starts a board titled title and posts its card: a person names the
@@ -160,7 +162,7 @@ func (b *Boards) merge(id ident.ID, docs []json.RawMessage) (int64, []json.RawMe
 		out[i] = e.Doc
 	}
 	if seq != before.Seq {
-		b.publish(id) // something was accepted
+		b.publish(id, before.Channel, seq) // something was accepted
 	}
 	return seq, out, nil
 }
@@ -201,29 +203,16 @@ func (b *Boards) ForChannelsOf(viewer ident.ID) []intercom.Board {
 	return out
 }
 
-// Subscribe receives the ids of boards that changed; a slow subscriber
-// misses pushes (it catches up by seq).
-func (b *Boards) Subscribe() (<-chan ident.ID, func()) {
-	ch := make(chan ident.ID, 16)
-	b.mu.Lock()
-	b.subs[ch] = true
-	b.mu.Unlock()
-	return ch, func() {
-		b.mu.Lock()
-		delete(b.subs, ch)
-		b.mu.Unlock()
-	}
-}
+// SetSignals publishes each board change on bus.
+func (b *Boards) SetSignals(bus signal.Bus) { b.bus = bus }
 
-func (b *Boards) publish(id ident.ID) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for ch := range b.subs {
-		select {
-		case ch <- id:
-		default:
-		}
+// publish publishes the `board` signal for board id's merge up to seq.
+func (b *Boards) publish(id, channel ident.ID, seq int64) {
+	if b.bus == nil {
+		return
 	}
+	b.bus.Publish(signal.Signal{V: signal.Version, ID: "board:" + string(id) + ":" + strconv.FormatInt(seq, 10), At: time.Now(), Source: signal.SourceBoard,
+		Board: &signal.Board{Board: string(id), Channel: string(channel)}})
 }
 
 // ThumbSize is a board card thumbnail's longer side.
