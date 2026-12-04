@@ -1,5 +1,5 @@
 = What the build tools do
-:summary: What the build tools `adopt-base`, `gen-blessed`, and `gen-icons` read and write, where the release pipeline runs them, and the environment they need.
+:summary: What the build tools `adopt-base`, `gen-blessed`, and `gen-icons` do, where the release pipeline runs `gen-blessed`, and which pages own the details of `adopt-base` and `gen-blessed`.
 :read_when: You need what `adopt-base`, `gen-blessed`, or `gen-icons` changes in the repository, or why one did nothing.
 :owns: what `gen-icons` writes, and where the release pipeline runs `gen-blessed`. Does NOT own their command lines (the manual's build tools command syntax page), `adopt-base` and when to adopt a base (DEVELOPMENT.adoc#adopting-a-new-base), or what `gen-blessed` writes and how blessed bases are trusted (OVERVIEW.adoc).
 :prereqs: none
