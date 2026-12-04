@@ -1,0 +1,18 @@
+= Build tools
+:summary: Section index for the three build tools in `cmd/` that the team runs while building and releasing Jam: `adopt-base`, `gen-blessed`, and `gen-icons`.
+:read_when: You are building or releasing Jam and need what one of the build tools does, how to run it, or which page owns it.
+:owns: the map of the build-tool docs
+:prereqs: ../DEVELOPMENT.adoc for the build and release process
+:tier: section
+:updated: 2026-12-04
+
+The build tools aren't released.
+You run each one from the repository root through `just`, or the release pipeline runs it.
+
+[%header]
+|===
+|Doc |Read when
+
+|xref:usage/build-tools/command-syntax.adoc[command-syntax] |You need the command line of `adopt-base`, `gen-blessed`, or `gen-icons`.
+|xref:DEVELOPMENT.adoc#adopting-a-new-base[Adopting a new base] |You are raising the blessed watermark for a breaking base image.
+|===

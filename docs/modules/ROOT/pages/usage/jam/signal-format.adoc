@@ -1,7 +1,7 @@
-= Signal format and the receiver
-:summary: The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `intercom`, `studio`, `board`), the Pub/Sub attributes, how a webhook is reduced to a signal, and the receiver (`jam-hub`): its routes, its sources config, and its answers.
-:read_when: You are publishing or consuming a signal, writing an alarm's `on` filter and need what a signal names, changing how a GitHub or Linear webhook becomes a signal, or building, deploying, or debugging the `jam-hub` receiver.
-:owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, the webhook-to-signal reduction, and the `jam-hub` receiver's routes, sources config, and status codes. Does NOT own what consumers do with a signal or the serve config (signal-hub.adoc), or the Google Cloud setup (signal-hub-gcp.adoc).
+= Signal format
+:summary: The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `intercom`, `studio`, `board`), the Pub/Sub attributes, and how a webhook is reduced to a signal. The `jam-hub` receiver is in jam-hub/receiver.adoc.
+:read_when: You are publishing or consuming a signal, writing an alarm's `on` filter and need what a signal names, or changing how a GitHub or Linear webhook becomes a signal. For the `jam-hub` receiver, read jam-hub/receiver.adoc.
+:owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, and the webhook-to-signal reduction. Does NOT own the `jam-hub` receiver (jam-hub/receiver.adoc), what consumers do with a signal or the serve config (signal-hub.adoc), or the Google Cloud setup (jam-hub/gcp.adoc).
 :prereqs: signal-hub.adoc for the bus and its consumers
 :tier: leaf
 :updated: 2026-12-04
@@ -94,38 +94,4 @@ Neither ever logs a secret or a payload.
 [#receiver]
 == The receiver (`jam-hub`)
 
-`jam-hub` is a small binary, released with `jam`,
-that runs on Cloud Run (xref:usage/jam/signal-hub-gcp.adoc[signal-hub-gcp]).
-It has no store and no state.
-
-[%header,cols="2,3"]
-|===
-|Route |Does
-
-|`+POST /hooks/<source>+` |checks, reduces, and publishes one webhook from the named source
-|`+GET /healthz+` |`200` once it has opened the topic
-|===
-
-Its answers to a webhook:
-*200* once the signal is published (or there was nothing to publish),
-*400* for a signed body that isn't the webhook it says it is,
-*401* for a bad or missing signature,
-*404* for an unknown source,
-*413* for a body over 5 MiB,
-and *503* when the publish fails,
-so GitHub and Linear show the failure and can redeliver it.
-
-It reads its config from the environment:
-
-[%header,cols="1,3"]
-|===
-|Variable |Value
-
-|`JAM_HUB_TOPIC` |the topic URL, `+gcppubsub://projects/<p>/topics/<t>+`
-|`JAM_HUB_SOURCES` |the sources, space-separated, each `<name>=<kind>`: `gh-acme=github linear-acme=linear`
-|`JAM_HUB_SECRET_<NAME>` |each source's webhook secret, the name upper-cased with `-` as `_`; Cloud Run maps them from Secret Manager
-|===
-
-A source's name MUST be the name of the Jam connection it stands for,
-so a signal's `connection` matches the connection Jam's Requisitioner and relays run on.
-The receiver refuses to start when a source has no secret or an unknown kind.
+The receiver moved to xref:usage/jam-hub/receiver.adoc[].

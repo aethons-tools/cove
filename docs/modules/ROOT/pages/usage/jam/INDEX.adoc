@@ -4,7 +4,7 @@
 :owns: the map of the jam operator/usage docs and how they relate
 :prereqs: ../../OVERVIEW.adoc for the studio image and its security model
 :tier: section
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 `jam` is a *durable, always-on host service* that a fleet of hardened
 studios points at. It does three things for the studios it serves:
@@ -18,7 +18,7 @@ enforces.
 * *Serves the kit registry*—named, versioned kit definitions a Role can bind.
 
 `jam` ships as one binary (minting is `jam mint`), released alongside
-xref:usage/jam-colima.adoc[`jam-colima`] for remote manager hosts: install
+xref:usage/jam-colima/INDEX.adoc[`jam-colima`] for remote manager hosts: install
 them with the one-command installer and keep them current with `jam update` (see
 xref:OVERVIEW.adoc#installing-the-binaries[installing the binaries]).
 
@@ -33,6 +33,8 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |===
 |Doc |Read when
 
+|xref:usage/jam/command-syntax.adoc[command-syntax] |You need the shape of a `jam` command line, which command does a job, or which page owns a command's flags.
+|xref:usage/jam/mint.adoc[mint] |You are supplying a credential that mints a token: a GitHub App installation token or an Anthropic WIF bearer.
 |xref:usage/jam/dispatch-runbook.adoc[dispatch-runbook] |You are standing up (or reproducing) a real Linear→studio dispatch loop end to end and want the ordered steps + the field gotchas (egress, cert-name, flat-vs-grouped labels), not the per-field reference.
 |xref:usage/jam/credentials.adoc[credentials] |You are supplying the real secrets a Jam brokers/uses—writing ~/.config/jam/credentials.yml, choosing value/command/global/mint per credential, or wiring credentials-file—and want the file format and the demand/supply split.
 |xref:usage/jam/serve.adoc[serve.adoc] |Standing up the service: `jam serve`, the serve-config YAML (listen, TLS, `store-postgres`, `state-dir`, credentials, the subscription account pool) and its key table, the broker model, where studios run (Studio Managers), and the off-loopback exposure rule.
@@ -66,11 +68,9 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |xref:usage/jam/config-git-sources.adoc[config-git-sources] |You want a Jam to follow a config repo (on GitHub, GitLab, a local path or over SSH), or to know why it applied, or didn't apply, a commit; are confirming the first apply, running `+config sync\|status\|diff --git+`, are referencing a kit by its own git source (`kits/<name>.source.yml`), or a config sync or follow failed to fetch, refused a commit, or refused a host key.
 |xref:usage/jam/coves.adoc[coves] |You are raising/tearing down a managed studio, inspecting the runtime registry, need to know how a session whose studio died is recovered (re-raised with its state), tuning the supervisor's lease/reconcile timing, or running the cove-side Attach client (jam-studio-agent).
 |xref:usage/jam/coves-raise.adoc[coves-raise] |A raise on a Studio Manager failed or did something unexpected (egress refused, kit not ready, an image rebuilt), you are changing the raise sequence or kit-prepare protocol, or a live studio's egress differs from its role's.
-|xref:usage/jam/studio-agent.adoc[studio-agent] |You are configuring or debugging `jam-studio-agent` or the Attach stream, need to know how an agent episode is run, woken, interrupted, compacted or cleared, or why a studio did not pick up a connector or model-spec change.
-|xref:usage/jam/open-episode.adoc[open-episode] |You need to know why a woken agent did or did not start a new `claude` process, or you are changing what a studio does between turns or the `IdleDeadline` message.
+|xref:usage/jam-studio-agent/INDEX.adoc[jam-studio-agent/] |You are configuring or debugging the studio side: the Attach stream, agent episodes, and open episodes between turns. It's a section of its own.
 |xref:usage/jam/studio-managers.adoc[studio-managers.adoc] |You register, rotate or revoke a remote Studio Manager (`jam manager add\|list\|rotate\|revoke`, `runtime.studio-managers`), or debug a manager connection, its strays, a refused revoke, its reported memory/disk, or its activities (kit-prepare progress).
 |xref:usage/jam/container.adoc[container] |You run Jam from its container image (`ghcr.io/aethons-tools/jam`, the dev compose `jam` service), reach its admin API, decide what must persist, or point managers at it.
-|xref:usage/jam/studio-manager-live-test.adoc[studio-manager-live-test.adoc] |You run the Studio Manager live test (Jam container plus a manager on a Mac), a runbook for validating managers; it gated removing the in-process launcher.
 |xref:usage/jam/inspect.adoc[inspect] |You want to see everything a studio (or a raise of a role now) is set up with—context files, egress, destinations, environment, model-spec, kit/image, seed, MCP, policy—or why a studio differs from its role: `role inspect`, `+studio inspect --diff+`, or an agent or role page's Setup section.
 |xref:usage/jam/session-context-authoring.adoc[session-context-authoring.adoc] |You want sessions of a role or project (or every session on the Jam) to know something at raise—rules, goals, repos—and need where it goes in the config repo, its format, limits, or API.
 |xref:usage/jam/session-context.adoc[session-context.adoc] |You are writing a kit prompt, debugging what a session was told at raise, or changing how session context is compiled or delivered.
@@ -98,7 +98,7 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |xref:usage/jam/renamed-from-at.adoc[renamed-from-at.adoc] |You are upgrading from a release whose binaries were `at-jam`/`at-mint`/`at-studio-manager`, or you have a kit, script, environment variable, or path that still says `at-`, `cove-` or `harbor.cove`, and need the new name and the upgrade steps.
 |xref:usage/jam/renamed-from-harbor.adoc[renamed-from-harbor.adoc] |You have a kit, config, script, or environment variable that still says `harbor`, or saw a `deprecated name` warning, and need the new name and how long the old one keeps working.
 |xref:usage/jam/studio-kit-migration.adoc[studio-kit-migration.adoc] |Your `jam.yml` still sets `runtime.launcher` (or the old `install-manifest`), or a pre-existing full-kit registry row now fails `kit show`/resolution, and you need what to change.
-|xref:usage/docker-in-sandbox.adoc#prerequisite-install-sysbox-in-the-colima-vm-one-time[docker-in-sandbox] |You are preparing a Jam host's colima VM for `+docker: true+` kits—`jam-colima colima setup-docker` / `check-docker`.
+|xref:usage/jam-colima/docker-in-sandbox.adoc#prerequisite-install-sysbox-in-the-colima-vm-one-time[docker-in-sandbox] |You are preparing a Jam host's colima VM for `+docker: true+` kits—`jam-colima colima setup-docker` / `check-docker`.
 |===
 
 == The shape of a working Jam

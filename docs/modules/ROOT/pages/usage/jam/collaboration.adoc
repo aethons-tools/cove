@@ -129,12 +129,12 @@ or stopping takes no new tunnels (409, retry).
 . `jam ssh-proxy` asks Jam's admin/UI listener for the tunnel
 (`+GET …/studios/<studio>/ssh+`, HTTP/1.1 `+Upgrade: jam-tunnel+`).
 . Jam authorizes the caller, then pushes `+OpenTunnel{id, port 2222}+` down the
-studio's Attach stream (xref:usage/jam/studio-agent.adoc#the-attach-stream[studio-agent]).
+studio's Attach stream (xref:usage/jam-studio-agent/attach.adoc#the-attach-stream[jam-studio-agent/attach]).
 . The studio's jam-studio-agent dials the `Tunnel` RPC back to Jam on 443 (the
 same egress as Attach), claims the id, and connects it to its loopback sshd
 (`+127.0.0.1:2222+`). It dials only loopback, and only sshd's port and the
 ports the session exposes as xref:usage/jam/previews.adoc[previews]
-(xref:usage/jam/studio-agent.adoc#the-attach-stream[allow-list]).
+(xref:usage/jam-studio-agent/attach.adoc#the-attach-stream[allow-list]).
 . Jam answers `101` and splices the two; every allowed request is audited
 (user, session, reason, port—never a key, token or cert) and the session
 gets a "connected over SSH" notice.

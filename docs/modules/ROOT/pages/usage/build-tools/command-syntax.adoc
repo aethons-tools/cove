@@ -1,0 +1,52 @@
+= Build tools command syntax
+:summary: The command lines of the build tools `adopt-base`, `gen-blessed`, and `gen-icons`, the `just` recipes that run them, and the environment they need.
+:read_when: You need how to run `adopt-base`, `gen-blessed`, or `gen-icons`, or what each one writes.
+:owns: the synopsis, flags, and environment of `adopt-base`, `gen-blessed`, and `gen-icons`. Does NOT own when to adopt a base (DEVELOPMENT.adoc#adopting-a-new-base) or how blessed bases are trusted (OVERVIEW.adoc).
+:prereqs: none
+:tier: leaf
+:updated: 2026-12-04
+
+Run each tool from the repository root.
+
+== `adopt-base`
+
+[source,text]
+----
+just adopt-base <tag> [--pr] [--reason "<text>"]
+----
+
+`adopt-base` resolves `<tag>` to the `jam-studio-base` index digest and raises the blessed watermark in `internal/basedigest/blessed/watermark.txt` to it.
+
+[%header,cols="1,3"]
+|===
+|Flag |Effect
+
+|`--pr` |Branch, commit, push, and open a pull request.
+|`--reason "<text>"` |The note in parentheses in the watermark's comment.
+|===
+
+It needs `GITHUB_TOKEN` with `read:packages`, and it can't run offline.
+For when to run it, see xref:DEVELOPMENT.adoc#adopting-a-new-base[Adopting a new base].
+
+== `gen-blessed`
+
+[source,text]
+----
+just gen-blessed
+go run ./cmd/gen-blessed [<dir>]
+----
+
+`gen-blessed` lists the published `jam-studio-base` digests at or after the watermark and writes them, with each digest's layer diff IDs, beside the watermark.
+`<dir>` overrides the directory it writes to.
+The release pipeline runs it before `go build`.
+It reads `GITHUB_TOKEN`, and without one it does nothing, so a local build works offline.
+
+== `gen-icons`
+
+[source,text]
+----
+just icons
+----
+
+`gen-icons` renders the Jam app's PNG icons from the J mark SVG into `internal/jam/uiassets/static/icons`, and the VS Code extension's icons into `web/vscode/media`.
+It takes no arguments.

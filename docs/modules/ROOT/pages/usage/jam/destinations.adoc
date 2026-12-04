@@ -112,7 +112,7 @@ as before.
 broker). The domain itself may be the Jam host.
 * [[studio-reach]]*Studios reach subdomain endpoints* when their Studio Manager sets
 `colima.destinations-domain` to the same domain
-(xref:usage/jam-colima.adoc#destinations-domain[jam-colima]).
+(xref:usage/jam-colima/host.adoc#destinations-domain[jam-colima]).
 The manager then bakes `+.<domain>+` into the studio's infra egress list,
 so the role's egress does not have to name it.
 `/etc/hosts` cannot hold a wildcard, so each raise maps named hosts instead.

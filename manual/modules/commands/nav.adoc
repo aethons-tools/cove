@@ -1,0 +1,10 @@
+.Command-line tools
+* xref:index.adoc[The command-line tools]
+* xref:jam/index.adoc[`jam`]
+** xref:jam/command-syntax.adoc[Command syntax]
+* xref:jam-colima/index.adoc[`jam-colima`]
+** xref:jam-colima/command-syntax.adoc[Command syntax]
+* xref:jam-hub/index.adoc[`jam-hub`]
+** xref:jam-hub/command-syntax.adoc[Command syntax]
+* xref:jam-studio-agent/index.adoc[`jam-studio-agent`]
+** xref:jam-studio-agent/command-syntax.adoc[Command syntax]

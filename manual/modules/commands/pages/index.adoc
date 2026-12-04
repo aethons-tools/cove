@@ -1,0 +1,23 @@
+= The command-line tools
+:page-area: commands
+:page-id: commands/index
+:page-conventions:
+
+Jam is one service and a few programs around it.
+You use the Jam app in a browser for most of your work.
+You use the command-line tools to run Jam, to run the hosts its studios live on, and to reach a studio from your own machine.
+
+[cols="1,3"]
+|===
+|Program |What it's for
+
+|xref:jam/index.adoc[`jam`] |Runs the Jam service, and is the command line that operators and members use against a Jam.
+|xref:jam-colima/index.adoc[`jam-colima`] |Runs a Studio Manager: the program on each host that holds studios.
+|xref:jam-hub/index.adoc[`jam-hub`] |Receives GitHub and Linear webhooks for a Jam that those services can't reach.
+|xref:jam-studio-agent/index.adoc[`jam-studio-agent`] |Runs inside every studio. You don't run it yourself.
+|===
+
+Each program's section starts with its command syntax.
+
+The one-command installer and `jam update` install `jam` and `jam-colima` together.
+A Studio Manager's `jam-colima` must be the same version as its Jam.

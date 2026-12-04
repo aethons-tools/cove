@@ -7,6 +7,7 @@ title: Jam manual
 nav:
 - modules/ROOT/nav.adoc
 - modules/projects/nav.adoc
+- modules/commands/nav.adoc
 - modules/conventions/nav.adoc
 ext:
   internal:
