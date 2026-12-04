@@ -129,10 +129,13 @@ then pull the signal it published
 gcloud pubsub subscriptions pull jam-main --auto-ack --limit 5 --project acme-jam
 ----
 . Once the Jam is connected,
-open or comment on a pull request in a watched repository.
+comment on an issue on a Requisitioner's tracker
+(a Linear issue, or an issue in a GitHub Issues tracker's repository).
+A pull request event counts only for a GitHub Issues tracker on that repository,
+since the PR watcher doesn't track webhook health yet.
 Within a few seconds,
 Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
-and the status of each Requisitioner on that repository's connection
+and the status of each Requisitioner on that tracker's connection
 reports its webhooks as `healthy`
 (xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
 . If the webhooks stay `not heard from`,
