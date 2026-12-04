@@ -116,7 +116,7 @@ a `studio` entry, a live session in its own project, by its id.
 Anything else is a `400`.
 Jam checks membership again when a signal matches,
 so a session that has left a channel no longer wakes on it,
-and a `github` signal counts only when its `connection` is one of the project's.
+and a `github` or `linear` signal counts only when its `connection` is one of the project's.
 * *What an agent learns.* A matching signal tells the agent nothing beyond its gate's output and the wake:
 the wake names the signal's source and subject (`github:aethons-tools/cove#812 pull_request_review.submitted`),
 never more of the signal.
