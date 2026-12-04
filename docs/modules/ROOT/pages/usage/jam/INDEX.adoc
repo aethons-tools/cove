@@ -21,6 +21,7 @@ enforces.
 xref:usage/jam-colima/INDEX.adoc[`jam-colima`] for remote manager hosts: install
 them with the one-command installer and keep them current with `jam update` (see
 xref:OVERVIEW.adoc#installing-the-binaries[installing the binaries]).
+Its command syntax is in the manual (`manual/modules/commands/pages/jam/command-syntax.adoc`).
 
 This is the _how to run and administer it_ layer.
 For _why_ it's built this way (threat model, the broker's boundary relocation, the
@@ -33,7 +34,6 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |===
 |Doc |Read when
 
-|xref:usage/jam/command-syntax.adoc[command-syntax] |You need the shape of a `jam` command line, which command does a job, or which page owns a command's flags.
 |xref:usage/jam/mint.adoc[mint] |You are supplying a credential that mints a token: a GitHub App installation token or an Anthropic WIF bearer.
 |xref:usage/jam/dispatch-runbook.adoc[dispatch-runbook] |You are standing up (or reproducing) a real Linear→studio dispatch loop end to end and want the ordered steps + the field gotchas (egress, cert-name, flat-vs-grouped labels), not the per-field reference.
 |xref:usage/jam/credentials.adoc[credentials] |You are supplying the real secrets a Jam brokers/uses—writing ~/.config/jam/credentials.yml, choosing value/command/global/mint per credential, or wiring credentials-file—and want the file format and the demand/supply split.

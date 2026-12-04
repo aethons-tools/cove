@@ -1,7 +1,7 @@
 = The `jam-hub` receiver
 :summary: The `jam-hub` receiver—the signal hub's webhook endpoint on Cloud Run: its routes, its answers to a webhook, and the environment it reads its sources and secrets from.
 :read_when: You are building, deploying, or debugging the `jam-hub` receiver, adding a source to it, or reading why GitHub or Linear shows a failed delivery.
-:owns: the `jam-hub` receiver's routes, status codes, and environment (`JAM_HUB_TOPIC`, `JAM_HUB_SOURCES`, `JAM_HUB_SECRET_<NAME>`). Does NOT own the signal it publishes or how a webhook becomes one (jam/signal-format.adoc), the hub model (jam/signal-hub.adoc), or the Google Cloud setup (gcp.adoc).
+:owns: the `jam-hub` receiver's routes, status codes, and environment (`JAM_HUB_TOPIC`, `JAM_HUB_SOURCES`, `JAM_HUB_SECRET_<NAME>`, `PORT`). Does NOT own the signal it publishes or how a webhook becomes one (jam/signal-format.adoc), the hub model (jam/signal-hub.adoc), or the Google Cloud setup (gcp.adoc).
 :prereqs: jam/signal-format.adoc for the signal record and the reduction
 :tier: leaf
 :updated: 2026-12-04
@@ -37,8 +37,10 @@ It reads its config from the environment:
 |`JAM_HUB_TOPIC` |the topic URL, `+gcppubsub://projects/<p>/topics/<t>+`
 |`JAM_HUB_SOURCES` |the sources, space-separated, each `<name>=<kind>`: `gh-acme=github linear-acme=linear`
 |`JAM_HUB_SECRET_<NAME>` |each source's webhook secret, the name upper-cased with `-` as `_`; Cloud Run maps them from Secret Manager
+|`PORT` |the port to serve on, which Cloud Run sets; 8080 when unset
 |===
 
 A source's name MUST be the name of the Jam connection it stands for,
 so a signal's `connection` matches the connection Jam's Requisitioner and relays run on.
 The receiver refuses to start when a source has no secret or an unknown kind.
+Otherwise it opens the topic and serves until `SIGINT` or `SIGTERM`.

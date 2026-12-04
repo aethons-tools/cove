@@ -11,7 +11,7 @@ jam [global flags] <command> [flags] [args]
 Global flags go before the command.
 A command's own flags and arguments go after it, in any order.
 `jam help` lists the commands, and `jam <command> -h` lists a command's flags.
-`jam version` prints the version.
+`jam version` prints the version, and so does `jam --version`.
 
 == Global flags
 
@@ -30,6 +30,7 @@ A command's own flags and arguments go after it, in any order.
 Most commands talk to a Jam.
 They use the Jam that you signed in to with `jam login`.
 To use another one, pass `--admin-url <url>`, or `--app <profile>` to pick a saved sign-in.
+To use an operator token instead of your sign-in, pass `--token <token>`, or set the `JAM_ADMIN_TOKEN` environment variable.
 
 == Run a Jam
 
@@ -105,5 +106,5 @@ To use another one, pass `--admin-url <url>`, or `--app <profile>` to pick a sav
 
 ifdef::internal[]
 .Notes for the team
-The architecture book's `jam` command syntax page (`usage/jam/command-syntax.adoc`) links each command to the page that owns its flags.
+The architecture book's `jam` section map (`usage/jam/INDEX.adoc`) names the page that describes each command's implementation and flags.
 endif::[]

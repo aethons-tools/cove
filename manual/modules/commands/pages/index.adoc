@@ -14,7 +14,10 @@ You use the command-line tools to run Jam, to run the hosts its studios live on,
 |xref:jam/index.adoc[`jam`] |Runs the Jam service, and is the command line that operators and members use against a Jam.
 |xref:jam-colima/index.adoc[`jam-colima`] |Runs a Studio Manager: the program on each host that holds studios.
 |xref:jam-hub/index.adoc[`jam-hub`] |Receives GitHub and Linear webhooks for a Jam that those services can't reach.
+ifdef::internal[]
 |xref:jam-studio-agent/index.adoc[`jam-studio-agent`] |Runs inside every studio. You don't run it yourself.
+|xref:build-tools/index.adoc[Build tools] |`adopt-base`, `gen-blessed`, and `gen-icons`, which the team runs to build and release Jam.
+endif::[]
 |===
 
 Each program's section starts with its command syntax.

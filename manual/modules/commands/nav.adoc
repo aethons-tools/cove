@@ -8,3 +8,5 @@
 ** xref:jam-hub/command-syntax.adoc[Command syntax]
 * xref:jam-studio-agent/index.adoc[`jam-studio-agent`]
 ** xref:jam-studio-agent/command-syntax.adoc[Command syntax]
+* xref:build-tools/index.adoc[Build tools]
+** xref:build-tools/command-syntax.adoc[Command syntax]

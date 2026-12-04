@@ -1,12 +1,13 @@
 = Usage reference
 :summary: Section index for the usage and reference docs of the executables this repo ships—one section per executable (`jam`, `jam-studio-agent`, `jam-colima`, `jam-hub`) and one for the build tools—plus the forwarding pages left where moved pages used to be.
-:read_when: You are running one of the executables directly (not developing it) and need its section: its command syntax, configuration, or I/O contract.
+:read_when: You need how one of the executables works: its configuration, its I/O contract, or its implementation.
 :owns: the map of the per-executable sections and the list of forwarding pages
 :prereqs: none—see OVERVIEW for what the project is
 :tier: section
 :updated: 2026-12-04
 
-Each executable has a section, and each section opens with its command syntax page.
+Each executable has a section about how it works.
+The command syntax of each executable is in the manual's *Command-line tools* part (`manual/modules/commands/`).
 For _why_ it is built this way, see xref:OVERVIEW.adoc[].
 
 [%header]

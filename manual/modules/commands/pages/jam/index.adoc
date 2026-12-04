@@ -21,5 +21,5 @@ For every command, see xref:jam/command-syntax.adoc[].
 
 ifdef::internal[]
 .Notes for the team
-Each command's flags are in the architecture book, in the `jam` section's command syntax page (`usage/jam/command-syntax.adoc`).
+How each command works, and its flags, are in the architecture book's `jam` section (`usage/jam/INDEX.adoc`).
 endif::[]
