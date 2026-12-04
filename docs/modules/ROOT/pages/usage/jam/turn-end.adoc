@@ -1,10 +1,10 @@
 = Turn end
 :summary: What happens when a managed session's turn ends—it waits for wake conditions or ends—covering `end(reason)`, a ticket session's `report`, alarms in brief (alarms.adoc has them), the role's idle timeout and the agent's `idle_timeout` override, the `holding` activity, and the reasons a Wake carries into the agent's resume prompt.
 :read_when: You want a ticket session to report its ticket's state or a session to end itself, to be woken at a time or on a schedule (optionally gated by a check), or to be woken (or torn down) after sitting idle; or you need to know why a studio shows `holding`, what a woken agent is told about why it woke, or how Jam decides a session whose turn ended may be woken, paused, or torn down.
-:owns: the turn-end model, the `end`, `idle_timeout` and `report` tools and their `/end`, `/idle`, `/report` endpoints, how a ticket session finishes (blocked when ended without a final report) the role's turn-end policy (`--idle-timeout`/`--on-idle`/`--time-zone` semantics), the `holding` activity (its wake/pause/teardown semantics and the WaitSeq rule), and wake reasons (kinds, rendering, the legacy fallback). Does NOT own the `alarm_*` tools, gates, or signal filters (alarms.adoc), reply detection, wait-max, or warm-timeout pausing — see intercom.md.
+:owns: the turn-end model, the `end`, `idle_timeout` and `report` tools and their `/end`, `/idle`, `/report` endpoints, how a ticket session finishes (blocked when ended without a final report), the role's turn-end policy (`--idle-timeout`/`--on-idle`/`--time-zone` semantics), the `holding` activity (its wake/pause/teardown semantics and the WaitSeq rule), and wake reasons (kinds, rendering, the legacy fallback). Does NOT own the `alarm_*` tools, gates, or signal filters (alarms.adoc), reply detection, wait-max, or warm-timeout pausing — see intercom.md.
 :prereqs: coves.adoc for Phase vs Activity; intercom.adoc for the wake-on engine and how a reply is detected
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 When a managed session's turn ends, it either *ends* (it called `end`) or
 *waits* for something worth another turn—an inbound squawk
