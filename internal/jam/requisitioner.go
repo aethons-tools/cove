@@ -98,9 +98,9 @@ func copyRequisitioner(r *ProjectRequisitioner) *ProjectRequisitioner {
 
 // The webhook states a RequisitionerStatus reports (requisitioner.adoc#webhooks).
 const (
-	WebhooksOff          = "off"            // the connection has no webhook-cred
-	WebhooksHealthy      = "healthy"        // a verified webhook arrived within the backstop interval
-	WebhooksNotHeardFrom = "not heard from" // a webhook-cred, but no verified webhook within it
+	WebhooksOff          = "off"            // no webhook-cred and no Google Cloud signal hub
+	WebhooksHealthy      = "healthy"        // a signal on the connection arrived within the backstop interval
+	WebhooksNotHeardFrom = "not heard from" // a webhook-cred or a hub, but no signal within it
 )
 
 // RequisitionerStatus is one project's Requisitioner as the admin API

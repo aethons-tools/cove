@@ -12,6 +12,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -32,29 +33,31 @@ type projectTracker struct {
 // (*dispatcher.Dispatcher).
 type lastPoller interface{ LastPoll() (time.Time, string) }
 
-// poller is a poll loop a webhook nudge runs at once: a project's
+// poller is a poll loop a webhook signal runs at once: a project's
 // Requisitioner (*dispatcher.Dispatcher) and its tracker relay's comment feed
 // (*relay.Engine).
 type poller interface{ Kick() }
 
-// trackerHook is a tracker connection's webhook: its kind (which signature
-// header it sends) and the webhook-cred's value, the signing secret.
+// trackerHook is a connection's webhook on Jam's own route: its kind (which
+// signature header it sends, and the signal's source) and the
+// webhook-cred's value, the signing secret.
 type trackerHook struct {
-	kind   string
+	kind   signal.Source
 	secret []byte
 }
 
 // trackerLookup is serve's per-project tracker lookup: what the
 // Requisitioner, ticketHolder, the relay directory, the PR watcher and
 // icTracker ask for a project's tracker, by project, or by connection for a
-// webhook nudge. It holds the tracker of every project serve runs a
+// webhook signal. It holds the tracker of every project serve runs a
 // Requisitioner for (requisitionerSet keeps it current), and of every
 // project whose block was removed while sessions it raised still run.
 //
-// It also keeps each connection's webhook health (requisitioner.adoc#webhooks):
-// a connection is healthy once a verified webhook arrived within the last
-// backstop, and its Requisitioners then poll every backstop instead of their
-// poll-interval.
+// It follows the bus's github and linear signals (follow): each nudges the
+// Requisitioners and tracker relays on its connection, and keeps that
+// connection's health (requisitioner.adoc#webhooks). A connection is healthy
+// once a signal on it arrived within the last backstop, and its
+// Requisitioners then poll every backstop instead of their poll-interval.
 type trackerLookup struct {
 	roles    roleReader       // a role's max-ephemeral, for a status's cap
 	backstop time.Duration    // runtime.dispatch.backstop-interval
@@ -65,27 +68,32 @@ type trackerLookup struct {
 	// instances lists the Instance registry, for a status's running count
 	// and tickets; nil = none counted.
 	instances func() []jam.Instance
+	// hub: a Google Cloud signal hub is set (runtime.signal-hub), so
+	// webhooks can reach a connection without its webhook-cred.
+	hub bool
+	// health is each connection's signal health, by connection name.
+	health *signal.Health
 
 	mu        sync.RWMutex
 	byProject map[string]projectTracker
 	pollers   map[string][]poller      // by project
 	polls     map[string]lastPoller    // by project: its Requisitioner
 	hooks     map[ident.ID]trackerHook // by connection: the ones with a webhook-cred
-	heard     map[ident.ID]time.Time   // by connection: the last verified webhook
 }
 
 func newTrackerLookup(roles roleReader, backstop time.Duration) *trackerLookup {
-	return &trackerLookup{
+	l := &trackerLookup{
 		roles: roles, backstop: backstop, now: time.Now,
 		byProject: map[string]projectTracker{},
 		pollers:   map[string][]poller{},
 		polls:     map[string]lastPoller{},
 		hooks:     map[ident.ID]trackerHook{},
-		heard:     map[ident.ID]time.Time{},
 	}
+	l.health = signal.NewHealth(func() time.Time { return l.now() })
+	return l
 }
 
-// addPoller has a webhook nudge on project's connection run p at once.
+// addPoller has a signal on project's connection run p at once.
 func (l *trackerLookup) addPoller(project string, p poller) {
 	l.mu.Lock()
 	l.pollers[project] = append(l.pollers[project], p)
@@ -111,14 +119,19 @@ func (l *trackerLookup) setRequisitioner(project string, p lastPoller) {
 	l.mu.Unlock()
 }
 
-// setWebhook holds conn's webhook: its tracker kind and signing secret. It
-// refuses an empty secret: anyone could sign with it.
+// setWebhook holds conn's webhook: its kind (tracker.KindLinear or
+// tracker.KindGitHub) and signing secret. It refuses an empty secret: anyone
+// could sign with it.
 func (l *trackerLookup) setWebhook(conn ident.ID, kind string, secret []byte) error {
 	if len(secret) == 0 {
 		return errors.New("the signing secret is empty")
 	}
+	src := signal.Source(kind)
+	if src != signal.SourceLinear && src != signal.SourceGitHub {
+		return fmt.Errorf("a %s connection takes no webhooks", kind)
+	}
 	l.mu.Lock()
-	l.hooks[conn] = trackerHook{kind: kind, secret: secret}
+	l.hooks[conn] = trackerHook{kind: src, secret: secret}
 	l.mu.Unlock()
 	return nil
 }
@@ -132,38 +145,61 @@ func (l *trackerLookup) webhook(conn ident.ID) (trackerHook, bool) {
 	return h, ok
 }
 
-// nudge records a verified webhook on conn and runs at once the polls of
-// every project on it. It returns how many projects it nudged.
-func (l *trackerLookup) nudge(conn ident.ID) int {
-	l.mu.Lock()
-	l.heard[conn] = l.now()
+// trackerSignals are the signals the lookup follows.
+var trackerSignals = signal.Filter{Sources: []signal.Source{signal.SourceGitHub, signal.SourceLinear}}
+
+// follow subscribes to bus's github and linear signals, and takes them
+// until ctx ends: each records its connection's health and nudges it. A
+// burst on a connection is one nudge: each poller's Kick coalesces.
+func (l *trackerLookup) follow(ctx context.Context, bus signal.Bus) {
+	ch, cancel := bus.Subscribe(trackerSignals)
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case s, ok := <-ch:
+				if !ok {
+					return
+				}
+				l.health.Observe(s)
+				l.nudge(s.Connection)
+			}
+		}
+	}()
+}
+
+// nudge runs at once the polls of every project on the connection named
+// conn: its Requisitioner and its tracker relay's comment feed. It returns
+// how many projects it nudged.
+func (l *trackerLookup) nudge(conn string) int {
+	l.mu.RLock()
 	var ps []poller
 	n := 0
 	for project, pt := range l.byProject {
-		if pt.conn.ID == conn && !pt.draining {
+		if pt.conn.Name == conn && !pt.draining {
 			ps = append(ps, l.pollers[project]...)
 			n++
 		}
 	}
-	l.mu.Unlock()
+	l.mu.RUnlock()
 	for _, p := range ps {
 		p.Kick()
 	}
 	return n
 }
 
-// webhooks is conn's webhook state: WebhooksOff without a webhook-cred,
-// WebhooksHealthy with a verified webhook within the last backstop, else
-// WebhooksNotHeardFrom.
+// webhooks is conn's webhook state: WebhooksHealthy with a signal on it
+// within the last backstop; else WebhooksOff when nothing can deliver one
+// (no webhook-cred and no Google Cloud hub), and WebhooksNotHeardFrom when
+// something can.
 func (l *trackerLookup) webhooks(conn jam.Connection) string {
-	if conn.WebhookCred == "" {
-		return jam.WebhooksOff
-	}
-	l.mu.RLock()
-	at, ok := l.heard[conn.ID]
-	l.mu.RUnlock()
-	if ok && l.now().Sub(at) < l.backstop {
+	switch {
+	case l.health.Healthy(conn.Name, l.backstop):
 		return jam.WebhooksHealthy
+	case conn.WebhookCred == "" && !l.hub:
+		return jam.WebhooksOff
 	}
 	return jam.WebhooksNotHeardFrom
 }
@@ -226,7 +262,7 @@ func (l *trackerLookup) forProject(project string) (projectTracker, bool) {
 }
 
 // onConnection is every project's tracker on connection conn, by project:
-// the Requisitioners a webhook nudge on conn polls.
+// the Requisitioners a signal on conn polls.
 func (l *trackerLookup) onConnection(conn ident.ID) []projectTracker {
 	l.mu.RLock()
 	defer l.mu.RUnlock()

@@ -4,7 +4,7 @@
 :owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
 :prereqs: requisitioner.adoc for what each project's Requisitioner does; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 Jam runs *one Requisitioner per project* that sets one up:
 a `requisitioner` block in the project's `project.yml`

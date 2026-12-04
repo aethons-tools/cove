@@ -1,8 +1,8 @@
 = The signal hub
-:summary: The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, and whiteboard changes, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what each consumer does with a signal, the backstops, and health.
-:read_when: You are running Jam where GitHub or a tracker can't reach it (a local machine, behind NAT), setting up or debugging the signal hub, changing a component that publishes or consumes signals, or asking why an alarm, a wake, the live refresh, or a dispatch was slow.
-:owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format and the receiver's routes (signal-format.adoc), setting up the hub on Google Cloud (signal-hub-gcp.adoc), or why Pub/Sub (decisions/0002-signal-hub.adoc).
-:prereqs: requisitioner.adoc for webhooks today; turn-end.adoc for alarms; wake-on.adoc for how a session wakes
+:summary: The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, and whiteboard changes, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what publishes a signal, what each consumer does with it, the backstops, and health.
+:read_when: You are running Jam where GitHub or a tracker can't reach it (a local machine, behind NAT), setting up or debugging the signal hub, changing a component that publishes or consumes signals, or asking why an alarm, a wake, the live refresh, a notify event, or a dispatch was slow.
+:owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, what publishes a signal, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format and the receiver's routes (signal-format.adoc), setting up the hub on Google Cloud (signal-hub-gcp.adoc), or why Pub/Sub (decisions/0002-signal-hub.adoc).
+:prereqs: requisitioner.adoc for webhooks today; turn-end.adoc for alarms; wake-on.adoc for how a session wakes; intercom-ui.adoc for the live refresh
 :tier: leaf
 :updated: 2026-12-04
 
