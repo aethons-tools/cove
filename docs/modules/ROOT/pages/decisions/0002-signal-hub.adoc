@@ -4,7 +4,7 @@
 :owns: the decision on the signal hub's queue, receiver host, and library, the options weighed, and what would reopen it
 :prereqs: usage/jam/signal-hub.adoc for the hub itself
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 *Status:* proposed, December 3, 2026 (COV-470).
 

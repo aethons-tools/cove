@@ -4,7 +4,7 @@
 :owns: the map of the jam operator/usage docs and how they relate
 :prereqs: ../../OVERVIEW.adoc for the studio image and its security model
 :tier: section
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 `jam` is a *durable, always-on host service* that a fleet of hardened
 studios points at. It does three things for the studios it serves:
