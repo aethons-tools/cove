@@ -623,23 +623,23 @@ func TestClientResetStanding(t *testing.T) {
 	}
 }
 
-// queueUpgrader is a jam.StandingUpgrader queue that records the last force,
-// fails with err, and reports state for every name.
-type queueUpgrader struct {
-	force *bool
-	err   error
-	state string
+// standingTargets is the standing reconciler's side of an upgrade: every
+// session resolves to a declaration, or err refuses it; no pass runs here.
+type standingTargets struct{ err error }
+
+func (s *standingTargets) StandingUpgradeTarget(string) (jam.StandingUpgradeTarget, error) {
+	return jam.StandingUpgradeTarget{}, s.err
 }
 
-func (q *queueUpgrader) QueueUpgrade(_, _, _ string, force bool) error {
-	if q.err != nil {
-		return q.err
-	}
-	q.force, q.state = &force, jam.UpgradeQueued
-	return nil
-}
+func (s *standingTargets) RaiseUpgraded(context.Context, string) error { return nil }
 
-func (q *queueUpgrader) UpgradeState(string, string, string) string { return q.state }
+// forceSeen wraps h, recording each request's force query parameter.
+func forceSeen(h http.Handler, seen *[]string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*seen = append(*seen, r.URL.Query().Get("force"))
+		h.ServeHTTP(w, r)
+	})
+}
 
 // TestClientUpgradeStanding: an upgrade is queued (Pending, State queued) with
 // the force flag reaching the server; a pending reset is ErrConflict; an
@@ -651,18 +651,19 @@ func TestClientUpgradeStanding(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, log)
-	q := &queueUpgrader{}
-	sup.SetStandingUpgrader(q)
+	q := &standingTargets{}
+	sup.SetStandingUpgrades(q)
 	jam.SeedStandingSession(store, jam.DefaultProject, "guest", "bot") // a session to upgrade (down)
-	ts := httptest.NewServer(jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil))
+	var force []string
+	ts := httptest.NewServer(forceSeen(jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil), &force))
 	t.Cleanup(ts.Close)
 	c := New(ts.URL, "")
 
-	if res, err := c.UpgradeStanding(jam.DefaultProject, "guest", "bot", false); err != nil || !res.Pending || res.State != jam.UpgradeQueued || q.force == nil || *q.force {
+	if res, err := c.UpgradeStanding(jam.DefaultProject, "guest", "bot", false); err != nil || !res.Pending || res.State != jam.UpgradeQueued || force[len(force)-1] == "true" {
 		t.Fatalf("UpgradeStanding = %+v, %v", res, err)
 	}
-	if _, err := c.UpgradeStanding(jam.DefaultProject, "guest", "bot", true); err != nil || !*q.force {
-		t.Fatalf("forced UpgradeStanding: %v (force reached server: %v)", err, *q.force)
+	if _, err := c.UpgradeStanding(jam.DefaultProject, "guest", "bot", true); err != nil || force[len(force)-1] != "true" {
+		t.Fatalf("forced UpgradeStanding: %v (force reached server: %v)", err, force)
 	}
 	if list, err := c.ListStanding(jam.DefaultProject, "guest"); err != nil || len(list) != 1 || list[0].Upgrade != jam.UpgradeQueued {
 		t.Fatalf("ListStanding = %+v, %v", list, err)
@@ -673,6 +674,47 @@ func TestClientUpgradeStanding(t *testing.T) {
 	}
 	if _, err := c.UpgradeStanding(jam.DefaultProject, "guest", "nobody", false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("undeclared UpgradeStanding = %v, want ErrNotFound", err)
+	}
+}
+
+// TestClientUpgradeCove: an upgrade of a hand-raised studio, by label, is
+// queued (Pending, State queued) with the force flag reaching the server;
+// ListCoves carries the upgrade state; an unknown studio is ErrNotFound and
+// one that asked to end ErrConflict.
+func TestClientUpgradeCove(t *testing.T) {
+	store := jam.NewMemStore()
+	if err := store.PutRole(jam.DefaultProject, jam.Role{Name: "guest", Scope: jam.Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, log)
+	if _, _, _, err := sup.Raise(context.Background(), jam.RaiseSpec{ActorID: "w1", Project: jam.DefaultProject, Role: "guest", Name: "spider-42"}); err != nil {
+		t.Fatal(err)
+	}
+	var force []string
+	ts := httptest.NewServer(forceSeen(jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil), &force))
+	t.Cleanup(ts.Close)
+	c := New(ts.URL, "")
+
+	if res, err := c.UpgradeCove("spider-42", false); err != nil || !res.Pending || res.State != jam.UpgradeQueued || force[len(force)-1] == "true" {
+		t.Fatalf("UpgradeCove = %+v, %v", res, err)
+	}
+	if _, err := c.UpgradeCove("w1", true); err != nil || force[len(force)-1] != "true" {
+		t.Fatalf("forced UpgradeCove: %v (force reached server: %v)", err, force)
+	}
+	if list, err := c.ListCoves(); err != nil || len(list) != 1 || list[0].Upgrade != jam.UpgradeQueued {
+		t.Fatalf("ListCoves = %+v, %v", list, err)
+	}
+	if _, err := c.UpgradeCove("nobody", false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown UpgradeCove = %v, want ErrNotFound", err)
+	}
+	inst, _ := store.GetInstance("w1")
+	inst.EndRequested = &jam.EndRequest{}
+	if err := store.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UpgradeCove("w1", false); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ending UpgradeCove = %v, want ErrConflict", err)
 	}
 }
 

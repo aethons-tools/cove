@@ -14,7 +14,7 @@ const head = (over: Partial<SessionHead> = {}): SessionHead => ({
   cost: "$1.20", turnCost: "$0.10", tokens: "1,200 in / 300 out tokens", context: "ctx 84k / 200k · 42%",
   contextTip: "context: 84,300 of 200,000 tokens (claude-x)", uptime: "2h 5m", mission: "Jam SPA slice 5", ssh: "jam ssh ses_1",
   canRelease: false, canRestart: true, canEnd: true, canUpgrade: true, ops: true,
-  canInterrupt: true, canCompact: false, canClear: true, restartLabel: "Restart", upgradeState: "", channel: "chn_s", card: card(), ...over,
+  canInterrupt: true, canCompact: false, canClear: true, restartLabel: "Restart", upgradeState: "", imageStale: false, channel: "chn_s", card: card(), ...over,
 });
 const pane = (tab: string, over: Partial<SessionPane> = {}): SessionPane => ({
   id: "ses_1", tab, previews: [], previewsOff: false, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false, ...over,
@@ -98,6 +98,29 @@ describe("the session header", () => {
     expect(within(d3).getByText(/for good/)).toBeInTheDocument();
     await user.click(within(d3).getByRole("button", { name: "End" }));
     await waitFor(() => expect(posts).toEqual(["interrupt", "clear", "end"]));
+  });
+
+  it("offers Upgrade for every kind, highlighted when its image is stale, and shows the pending state", async () => {
+    for (const kind of ["ticket", "personal", "session"]) {
+      let state = "";
+      const posts = serve(() => head({ kind, imageStale: kind !== "session", upgradeState: state }));
+      server.use(http.post("/app/user/api/sessions/:id/upgrade", () => { posts.push("upgrade"); state = "queued"; return new HttpResponse(null, { status: 204 }); }));
+      const user = userEvent.setup();
+      const { unmount } = renderApp(boot, "/app/user/c/chn_s");
+      await user.click(await screen.findByRole("button", { name: "More actions" }));
+      const item = await screen.findByRole("menuitem", { name: "Upgrade" });
+      if (kind === "session") expect(item).not.toHaveAttribute("data-stale");
+      else expect(item).toHaveAttribute("data-stale", "true");
+      await user.click(item);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("Upgrade intercom-spider to the current image?")).toBeInTheDocument();
+      await user.click(within(dialog).getByRole("button", { name: "Upgrade" }));
+      await waitFor(() => expect(posts).toEqual(["upgrade"]));
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(await screen.findByRole("menuitem", { name: /Upgrade/ })).toHaveTextContent("queued");
+      unmount();
+      server.resetHandlers();
+    }
   });
 
   it("shows only what the viewer may do", async () => {

@@ -11,6 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
+	"github.com/aethons-tools/cove/internal/signal"
 )
 
 // Handler serves the user area under /app/user: the Jam app (web/app) for
@@ -51,12 +52,11 @@ func newHandler(d Deps, lg *slog.Logger, opts ...Option) *handler {
 }
 
 type handler struct {
-	d         Deps
-	lg        *slog.Logger
-	changes   Changes  // nil = no `changed` push
-	presence  Presence // nil = no `presence` push; live sessions read "working"
-	instances Changes  // card-visible instance changes (WithInstanceChanges); nil = none pushed
-	pushKey   string   // VAPID public key; "" = Web Push off (routes 404)
+	d        Deps
+	lg       *slog.Logger
+	signals  signal.Bus // intercom, studio and board signals (WithSignals); nil = none pushed
+	presence Presence   // nil = no session-event `presence` push; live sessions read "working"
+	pushKey  string     // VAPID public key; "" = Web Push off (routes 404)
 	// pushFocus records the conversation each user has focused (nil: off).
 	pushFocus *push.Focus
 	notify    *notify.Hub // nil = no `notify` push

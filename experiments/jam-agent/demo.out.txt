@@ -1,0 +1,37 @@
+== run 1: hold a conversation, then kill -9 mid-turn
+jam-agent: session demo: restored 0 messages from Jam
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":0}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Noted: the codeword is heron"}]},"parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"result":"Noted: the codeword is heron","queued_turn_count":0,"jam_directives":null,"jam_sent":false}
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":2}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu_X","name":"bash","input":{"mode":"execute","command":"rm -r
+jam-agent: policy refused bash: denied by policy.deny rule "Bash(rm:*)"
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu_X","is_error":true,"content":"[{\"text\":\"denied by poli
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"tool error: [\"denied by policy.deny rule \\\"Bash(rm:*)\\\"\"]"}]},"parent_
+{"type":"result","subtype":"success","is_error":false,"result":"tool error: [\"denied by policy.deny rule \\\"Bash(rm:*)\\\"\"]","queued_turn_count":0,"jam_dire
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":6}
+./demo.sh: line 26: <pid> Killed                  ( cd "$dir" && HOME=$dir node --import tsx src/agent.ts )
+== run 2: a fresh process and directory, same session
+jam-agent: session demo: restored 7 messages from Jam
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":7}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I hold 8 messages; you asked me to remember: the codeword is heron"}]},"pare
+{"type":"result","subtype":"success","is_error":false,"result":"I hold 8 messages; you asked me to remember: the codeword is heron","queued_turn_count":0,"jam_d
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":9}
+{"type":"control_response","response":{"subtype":"success","request_id":"int-1"}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","queued_turn_count":0,"jam_directives":null,"jam_sent":false}
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":11}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu_X","name":"send","input":{"to":"user:you","text":"back with
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu_X","is_error":false,"content":"[{\"json\":{\"id\":\"17962
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"tool success: [{\"id\":\"<id>\",\"channel\":\"user:you\"}]"}]},"par
+{"type":"result","subtype":"success","is_error":false,"result":"tool success: [{\"id\":\"<id>\",\"channel\":\"user:you\"}]","queued_turn_count":0,"jam_
+{"type":"system","subtype":"init","session_id":"demo","model":"scripted","messages":15}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu_X","name":"turn_end","input":{"next":"end","reason":"demo f
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu_X","is_error":false,"content":"[{\"json\":{\"ok\":true}}]
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"tool success: [{\"ok\":true}]"}]},"parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"result":"tool success: [{\"ok\":true}]","queued_turn_count":0,"jam_directives":{"next":"end","reason":"de
+== stub log (Jam side)
+jam-stub: listening on 127.0.0.1:<port>, state in /tmp/<state>/session-state
+jam-stub: send to user:you: back with my context
+jam-stub: agent socket POST /turn/sent {"tool":"send","to":"user:you"}
+jam-stub: agent socket PUT /turn-end {"next":"end","reason":"demo finished"}
+snapshot writes: 25

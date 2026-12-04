@@ -100,9 +100,13 @@ When a newer version would build a different image,
 the session shows *image stale*
 (xref:configuration/agents.adoc[]).
 It gets the new image the next time it is raised.
-To move a standing agent now,
-use *Upgrade* on its role's page
+To move a running agent now,
+such as a ticket worker that needs a fix in the kit,
+use *Upgrade* in its session view
+(xref:inbox/session.adoc[]).
+For a standing agent, *Upgrade* is also on its role's page
 (xref:configuration/roles.adoc#_standing_agents[Standing agents]).
+The agent keeps its conversation, its files, and its ticket.
 
 A change to the prompt or the notes
 needs no new image.

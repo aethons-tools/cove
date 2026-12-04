@@ -830,27 +830,15 @@ func TestStandingResetCommand(t *testing.T) {
 	}
 }
 
-// queueUpgrader is a jam.StandingUpgrader queue: it records the last force
-// and fails with err.
-type queueUpgrader struct {
-	force, queued bool
-	err           error
+// standingTargets is the standing reconciler's side of an upgrade: every
+// session resolves to a declaration, or err refuses it; no pass runs here.
+type standingTargets struct{ err error }
+
+func (s *standingTargets) StandingUpgradeTarget(string) (jam.StandingUpgradeTarget, error) {
+	return jam.StandingUpgradeTarget{}, s.err
 }
 
-func (q *queueUpgrader) QueueUpgrade(_, _, _ string, force bool) error {
-	if q.err != nil {
-		return q.err
-	}
-	q.force, q.queued = force, true
-	return nil
-}
-
-func (q *queueUpgrader) UpgradeState(string, string, string) string {
-	if q.queued {
-		return jam.UpgradeQueued
-	}
-	return ""
-}
+func (s *standingTargets) RaiseUpgraded(context.Context, string) error { return nil }
 
 // `standing upgrade` queues the upgrade and says how to watch it; --force
 // reaches the server; `standing list` shows upgrade=; a pending reset or an
@@ -864,21 +852,26 @@ func TestStandingUpgradeCommand(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, log)
-	q := &queueUpgrader{}
-	sup.SetStandingUpgrader(q)
+	q := &standingTargets{}
+	sup.SetStandingUpgrades(q)
 	jam.SeedStandingSession(store, "acme", "reviewer", "alice-bot") // a session to upgrade (down)
-	ts := httptest.NewServer(jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil))
+	var force []string                                              // each request's force query parameter
+	admin := jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		force = append(force, r.URL.Query().Get("force"))
+		admin.ServeHTTP(w, r)
+	}))
 	defer ts.Close()
 	getenv := func(string) string { return "" }
 	args := []string{"standing", "upgrade", "--admin-url", ts.URL, "--project", "acme", "--role", "reviewer", "alice-bot"}
 
 	var out, errb bytes.Buffer
-	if code := run(args, getenv, &out, &errb); code != 0 || !strings.Contains(out.String(), "queued") || !strings.Contains(out.String(), "standing list") || q.force {
-		t.Fatalf("upgrade: exit=%d out=%q stderr=%s force=%v", code, out.String(), errb.String(), q.force)
+	if code := run(args, getenv, &out, &errb); code != 0 || !strings.Contains(out.String(), "queued") || !strings.Contains(out.String(), "standing list") || slices.Contains(force, "true") {
+		t.Fatalf("upgrade: exit=%d out=%q stderr=%s force=%v", code, out.String(), errb.String(), force)
 	}
 	out.Reset()
-	if code := run(append(args, "--force"), getenv, &out, &errb); code != 0 || !q.force {
-		t.Fatalf("forced upgrade: exit=%d out=%q force=%v", code, out.String(), q.force)
+	if code := run(append(args, "--force"), getenv, &out, &errb); code != 0 || force[len(force)-1] != "true" {
+		t.Fatalf("forced upgrade: exit=%d out=%q force=%v", code, out.String(), force)
 	}
 	out.Reset()
 	if code := run([]string{"standing", "list", "--admin-url", ts.URL, "--project", "acme", "--role", "reviewer"}, getenv, &out, &errb); code != 0 ||
@@ -898,7 +891,7 @@ func TestStandingUpgradeCommand(t *testing.T) {
 
 	// Already current: nothing restarted, said so.
 	cur := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(jam.StandingUpgradeResult{Image: "jam-kit:abc", Reason: "already current"})
+		_ = json.NewEncoder(w).Encode(jam.UpgradeResult{Image: "jam-kit:abc", Reason: "already current"})
 	}))
 	defer cur.Close()
 	out.Reset()
@@ -918,7 +911,7 @@ func waitServer(t *testing.T, pending int, image string) *httptest.Server {
 		switch {
 		case r.Method == "POST":
 			w.WriteHeader(http.StatusAccepted)
-			_ = json.NewEncoder(w).Encode(jam.StandingUpgradeResult{Pending: true, State: jam.UpgradeQueued})
+			_ = json.NewEncoder(w).Encode(jam.UpgradeResult{Pending: true, State: jam.UpgradeQueued})
 		case strings.HasSuffix(r.URL.Path, "/standing"):
 			polls++
 			st := jam.StandingStatus{StandingSession: jam.StandingSession{Name: "bot", Prompt: "p"}, SessionID: jam.StandingActorID(jam.DefaultProject, "dev", "bot")}
@@ -952,6 +945,122 @@ func TestStandingUpgradeWait(t *testing.T) {
 		t.Fatalf("wait, not raised: exit=%d out=%q", code, out)
 	}
 	if code, out := up(waitServer(t, 1<<30, "stale").URL, "--wait-timeout", "20ms"); code != 1 || !strings.Contains(out, "timed out") || !strings.Contains(out, "preparing") {
+		t.Fatalf("wait timeout: exit=%d out=%q", code, out)
+	}
+}
+
+// `studio upgrade` queues an upgrade of a hand-raised studio by its label and
+// says how to watch it; --force reaches the server; `studio list` shows
+// upgrade=; an unknown studio exits 1; an already-current one says so; --id
+// is required (COV-459).
+func TestStudioUpgradeCommand(t *testing.T) {
+	store := jam.NewMemStore()
+	if err := store.PutRole("default", jam.Role{Name: "guest", Scope: jam.Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, log)
+	var force []string // each request's force query parameter
+	admin := jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, log, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		force = append(force, r.URL.Query().Get("force"))
+		admin.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+	getenv := func(string) string { return "" }
+
+	var out, errb bytes.Buffer
+	if code := run([]string{"studio", "raise", "--admin-url", ts.URL, "--id", "spider-42", "--role", "guest"}, getenv, &out, &errb); code != 0 {
+		t.Fatalf("studio raise: exit=%d stderr=%s", code, errb.String())
+	}
+	args := []string{"studio", "upgrade", "--admin-url", ts.URL, "--id", "spider-42"}
+	out.Reset()
+	if code := run(args, getenv, &out, &errb); code != 0 || !strings.Contains(out.String(), "upgrade of studio spider-42 queued (queued)") ||
+		!strings.Contains(out.String(), "studio list") || slices.Contains(force, "true") {
+		t.Fatalf("upgrade: exit=%d out=%q stderr=%s force=%v", code, out.String(), errb.String(), force)
+	}
+	out.Reset()
+	if code := run(append(args, "--force"), getenv, &out, &errb); code != 0 || force[len(force)-1] != "true" {
+		t.Fatalf("forced upgrade: exit=%d out=%q force=%v", code, out.String(), force)
+	}
+	out.Reset()
+	if code := run([]string{"studio", "list", "--admin-url", ts.URL}, getenv, &out, &errb); code != 0 ||
+		!strings.Contains(out.String(), "name=spider-42") || !strings.HasSuffix(out.String(), "\tupgrade=queued\n") {
+		t.Fatalf("list: exit=%d out=%q", code, out.String())
+	}
+
+	errb.Reset()
+	if code := run([]string{"studio", "upgrade", "--admin-url", ts.URL, "--id", "nobody"}, getenv, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no session") {
+		t.Fatalf("upgrade of an unknown studio: exit=%d stderr=%q, want 1", code, errb.String())
+	}
+	if code := run([]string{"studio", "upgrade", "--admin-url", ts.URL}, getenv, &out, &errb); code != 2 {
+		t.Fatalf("upgrade without --id: exit=%d, want 2", code)
+	}
+
+	// Already current: nothing restarted, said so.
+	cur := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(jam.UpgradeResult{Image: "jam-kit:abc", Reason: "already current"})
+	}))
+	defer cur.Close()
+	out.Reset()
+	if code := run([]string{"studio", "upgrade", "--admin-url", cur.URL, "--id", "spider-42"}, getenv, &out, &errb); code != 0 ||
+		!strings.Contains(out.String(), "already runs the current image (jam-kit:abc)") {
+		t.Fatalf("already current: exit=%d out=%q", code, out.String())
+	}
+}
+
+// coveWaitServer is a fake admin API for `studio upgrade --wait`: the upgrade
+// is queued; the studio list reports studio spider-42 (id w1) pending for the
+// first pending polls, then done on image image.
+func coveWaitServer(t *testing.T, pending int, image string) *httptest.Server {
+	t.Helper()
+	polls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(jam.UpgradeResult{Pending: true, State: jam.UpgradeQueued})
+			return
+		}
+		polls++
+		cv := jam.CoveSummary{ID: "w1", Name: "spider-42", Phase: "live", Image: image}
+		if polls <= pending {
+			cv.Upgrade = jam.UpgradePreparing
+		}
+		// A standing session named like the label is never the one watched.
+		_ = json.NewEncoder(w).Encode([]jam.CoveSummary{{ID: "other", Name: "spider-42", Kind: jam.SessionKindStanding, Phase: "live", Upgrade: jam.UpgradeQueued}, cv})
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// `studio upgrade --wait` polls until the upgrade is done and reports the
+// studio's image, finding it by label or id; exit 1 when it ends not ok or
+// times out.
+func TestStudioUpgradeWait(t *testing.T) {
+	defer func(d time.Duration) { standingWaitPoll = d }(standingWaitPoll)
+	standingWaitPoll = time.Millisecond
+	getenv := func(string) string { return "" }
+	up := func(url, ref string, extra ...string) (int, string) {
+		var out, errb bytes.Buffer
+		code := run(append([]string{"studio", "upgrade", "--admin-url", url, "--id", ref, "--wait"}, extra...), getenv, &out, &errb)
+		return code, out.String() + errb.String()
+	}
+	for _, ref := range []string{"spider-42", "w1"} {
+		if code, out := up(coveWaitServer(t, 2, "ok").URL, ref); code != 0 || !strings.Contains(out, "upgrade of "+ref+": preparing") ||
+			!strings.Contains(out, "upgraded studio "+ref) || !strings.Contains(out, "image=ok") {
+			t.Fatalf("wait ok (%s): exit=%d out=%q", ref, code, out)
+		}
+	}
+	if code, out := up(coveWaitServer(t, 0, "").URL, "w1"); code != 0 || !strings.Contains(out, "image=unknown") {
+		t.Fatalf("wait, unknown image: exit=%d out=%q", code, out)
+	}
+	if code, out := up(coveWaitServer(t, 0, "stale").URL, "w1"); code != 1 || !strings.Contains(out, "image=stale") {
+		t.Fatalf("wait, still stale: exit=%d out=%q", code, out)
+	}
+	if code, out := up(coveWaitServer(t, 0, "ok").URL, "gone"); code != 1 || !strings.Contains(out, "phase=- image=-") {
+		t.Fatalf("wait, studio gone: exit=%d out=%q", code, out)
+	}
+	if code, out := up(coveWaitServer(t, 1<<30, "stale").URL, "w1", "--wait-timeout", "20ms"); code != 1 || !strings.Contains(out, "timed out") || !strings.Contains(out, "preparing") {
 		t.Fatalf("wait timeout: exit=%d out=%q", code, out)
 	}
 }

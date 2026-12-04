@@ -76,6 +76,7 @@ import (
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/standing"
 	"github.com/aethons-tools/cove/internal/studio"
 	"github.com/aethons-tools/cove/internal/textesc"
@@ -147,7 +148,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "grant", Brief: "grant a role to an actor", Run: cmdGrant},
 			{Name: "ungrant", Brief: "remove a role grant from an actor", Run: cmdUngrant},
 			{Name: "actors", Brief: "list actors and their grants", Run: cmdActors},
-			{Name: "studio", Brief: "manage studios (raise|list|status|teardown|inspect) via the admin API, and who may reach one (share|unshare|access)", Run: cmdStudio},
+			{Name: "studio", Brief: "manage studios (raise|list|status|upgrade|teardown|inspect) via the admin API, and who may reach one (share|unshare|access)", Run: cmdStudio},
 			{Name: "cove", Brief: "deprecated alias for studio", Run: cmdCove},
 			{Name: "standing", Brief: "list, reset or upgrade a role's named standing sessions (list|reset|upgrade) via the admin API", Run: cmdStanding},
 			{Name: "egress", Brief: "show a role's raw-egress policy (show) via the admin API", Run: cmdEgress},
@@ -693,6 +694,14 @@ func cmdProjectChatService(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// upgradeCol is a studio's pending upgrade column for `studio list` ("" when none is pending).
+func upgradeCol(state string) string {
+	if state == "" {
+		return ""
+	}
+	return "\tupgrade=" + state
+}
+
 // managerCol is a studio list line's trailing "\tmanager=<name>", empty for a
 // studio raised before managers existed (its line keeps its old shape).
 func managerCol(m string) string {
@@ -1021,7 +1030,7 @@ func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 // Studio; ids, routes and the admin API still say "cove").
 func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "jam studio: expected raise|list|status|teardown|inspect|share|unshare|access")
+		fmt.Fprintln(stderr, "jam studio: expected raise|list|status|upgrade|teardown|inspect|share|unshare|access")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -1044,6 +1053,9 @@ func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	var managers multiFlag
 	fs.Var(&managers, "manager", "raise only: a manager the studio may land on, in preference order (repeatable; default any)")
 	placementTimeout := fs.String("placement-timeout", "", "raise only: how long to look for a manager that accepts, e.g. 2m (default: do not wait)")
+	force := fs.Bool("force", false, "upgrade only: restart even if busy or already current")
+	wait := fs.Bool("wait", false, "upgrade only: wait until the upgrade is done and report the result")
+	waitTimeout := fs.Duration("wait-timeout", 15*time.Minute, "upgrade only: how long --wait waits")
 	pos, code, ok := cli.ParseFlags(fs, rest, stdout, stderr)
 	if !ok {
 		return code
@@ -1082,9 +1094,28 @@ func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for _, cv := range coves {
-			fmt.Fprintf(stdout, "%s\tname=%s\trole=%s\tunit=%s\tphase=%s\tactivity=%s\tholder=%s\tconnector=%s\timage=%s%s\n",
-				cv.ID, cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager))
+			fmt.Fprintf(stdout, "%s\tname=%s\trole=%s\tunit=%s\tphase=%s\tactivity=%s\tholder=%s\tconnector=%s\timage=%s%s%s\n",
+				cv.ID, cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager), upgradeCol(cv.Upgrade))
 		}
+	case "upgrade":
+		if *id == "" {
+			fmt.Fprintln(stderr, "jam studio upgrade: --id is required")
+			return 2
+		}
+		res, err := c.UpgradeCove(*id, *force)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		if !res.Pending {
+			fmt.Fprintf(stdout, "studio %s already runs the current image (%s); nothing restarted (--force restarts it anyway)\n", *id, imageOrUnknown(res.Image))
+			break
+		}
+		if !*wait {
+			fmt.Fprintf(stdout, "upgrade of studio %s queued (%s); watch `jam studio list`\n", *id, res.State)
+			break
+		}
+		return waitCoveUpgrade(c, *id, *waitTimeout, stdout, stderr)
 	case "status":
 		if *id == "" || *activity == "" {
 			fmt.Fprintln(stderr, "jam studio status: --id and --activity are required")
@@ -1304,7 +1335,8 @@ func cmdStanding(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// standingWaitPoll is how often `standing upgrade --wait` polls (tests shorten it).
+// standingWaitPoll is how often `standing upgrade --wait` and `studio upgrade
+// --wait` poll (tests shorten it).
 var standingWaitPoll = 2 * time.Second
 
 // waitStandingUpgrade polls the standing list until name's pending upgrade is
@@ -1364,6 +1396,61 @@ func waitStandingUpgrade(c *adminclient.Client, proj, role, name string, timeout
 	}
 	fmt.Fprintf(stderr, "jam: upgrade of %s finished but its studio is phase=%s image=%s; see `jam standing list` and Jam's log\n", name, phase, image)
 	return 1
+}
+
+// findCove is the studio ref names in coves: its id, else the live
+// non-standing studio labelled ref, as the admin API resolves a manual
+// raise's --id (ResolveSession).
+func findCove(coves []jam.CoveSummary, ref string) (jam.CoveSummary, bool) {
+	for _, cv := range coves {
+		if cv.ID == ref {
+			return cv, true
+		}
+	}
+	for _, cv := range coves {
+		if cv.Name == ref && cv.Phase != string(jam.PhaseGone) && cv.Kind != jam.SessionKindStanding {
+			return cv, true
+		}
+	}
+	return jam.CoveSummary{}, false
+}
+
+// waitCoveUpgrade polls the studio list until ref's pending upgrade is gone
+// (printing each state change), then reports its studio's phase and image:
+// exit 0 when it runs with image ok (or unknown, when Jam can't name images),
+// 1 when it isn't running on a current image or the wait timed out.
+func waitCoveUpgrade(c *adminclient.Client, ref string, timeout time.Duration, stdout, stderr io.Writer) int {
+	deadline := time.Now().Add(timeout)
+	last := ""
+	for {
+		coves, err := c.ListCoves()
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		cv, found := findCove(coves, ref)
+		if !found || cv.Upgrade == "" {
+			phase, image := "-", "-"
+			if found {
+				phase, image = cv.Phase, imageOrUnknown(cv.Image)
+			}
+			if phase != "-" && phase != string(jam.PhaseGone) && (image == "ok" || image == "unknown") {
+				fmt.Fprintf(stdout, "upgraded studio %s: phase=%s image=%s (conversation and workspace kept)\n", ref, phase, image)
+				return 0
+			}
+			fmt.Fprintf(stderr, "jam: upgrade of %s finished but its studio is phase=%s image=%s; see `jam studio list` and Jam's log\n", ref, phase, image)
+			return 1
+		}
+		if cv.Upgrade != last {
+			fmt.Fprintf(stdout, "upgrade of %s: %s\n", ref, cv.Upgrade)
+			last = cv.Upgrade
+		}
+		if time.Now().After(deadline) {
+			fmt.Fprintf(stderr, "jam: timed out after %s waiting for the upgrade of %s (still %s); it stays queued\n", timeout, ref, cv.Upgrade)
+			return 1
+		}
+		time.Sleep(standingWaitPoll)
+	}
 }
 
 // imageOrUnknown is a studio's image status for listings: an older Jam that
@@ -1668,6 +1755,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	if err := cfg.validateSignalHub(); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
 	if err := cfg.validateDisplayName(); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -1757,14 +1848,26 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	warnPreRenameCredentialCommands(specs, log)
 
+	// The signal hub's bus (docs/modules/ROOT/pages/usage/jam/signal-hub.adoc):
+	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
+	// hub whose credential can't be resolved or used refuses to start. Jam's
+	// own change signals go from their writers (the channel log, instance
+	// writes, whiteboards) to the app's live refresh, the wake-on engine and
+	// the notify relay.
+	signalBus, err := openSignalHub(cfg, specs, log)
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	defer signalBus.Close()
+	log.Info("Jam signal hub: bus open", "bus", signalBus.Status().State, "origin", signalBus.Origin()) // never the key
 	// Postgres is the only store backend (validateStorage guarantees
 	// store-postgres is set). The DB password is resolved on the host in memory and assembled into
 	// the DSN — never written to disk/argv, never logged.
 	var st jam.Store
 	var pgPool *pgxpool.Pool // shared with the message log and session events
-	// Every instance write goes through instChanges, which signals the app's
-	// live stream when a session's status card would change.
-	var instChanges *jam.InstanceChanges
+	// Every instance write goes through InstanceChanges, which publishes a
+	// studio signal when a session's status card would change.
 	{
 		pc := cfg.StorePostgres
 		resolved, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[pc.PasswordCred]})
@@ -1780,8 +1883,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer ps.Close()
-		instChanges = jam.NewInstanceChanges(ps)
-		st = instChanges
+		st = jam.NewInstanceChanges(ps, signalBus)
 		pgPool = ps.Pool()
 		log.Info("Jam store: postgres", "host", pc.Host, "database", pc.Database) // never the password
 	}
@@ -1861,6 +1963,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// The periodic conditions (kit.migrate, reserved destination env): checked
 	// now and every minute.
 	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
+	go watchSignalHub(context.Background(), signalBus, conds, signalHubCheckEvery)
 
 	var base jam.CredResolver = jam.NewSecretResolver(runner.OS{}, specs)
 	if names := cfg.gcpCredentials(); len(names) > 0 {
@@ -2038,9 +2141,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	ml := pglog.Legacy()
 	log.Info("Jam message log: postgres (shared control-plane database)")
 	// Every writer (agent send, relay ingress, /app/user/send, Jam's notices) shares
-	// this one handle, so wrapping it lets live views (/app/user/events) see each append.
-	logChanges := intercom.NewNotifier(pglog)
-	var chlog intercom.Store = logChanges
+	// this one handle, so wrapping it publishes an intercom signal for each append.
+	var chlog intercom.Store = intercom.NewNotifier(pglog, signalBus, jam.ChannelSignal(st))
 	sup.SetTailReader(chlog) // seqs run on across the cutover: the tail is the channel log's, else the legacy log's
 	// Sessions follow their tickets' channels (intercom slice 2a); a ticket's
 	// channel keys on its session's project's tracker connection
@@ -2057,6 +2159,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	att := jam.NewAttachments(chlog, blobs, ic, blobMax)
 	boards := jam.NewBoards(chlog, ic)
+	boards.SetSignals(signalBus)
 	att.SetLogger(log)
 	if att.Enabled() {
 		go func() {
@@ -2148,8 +2251,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	maxConcurrent, backstop := cfg.dispatch()
+	// Tracker webhooks reach the tracker lookup on the signal hub's bus,
+	// from Jam's own route or the hub's receiver.
 	trackers := newTrackerLookup(st, backstop)
 	trackers.instances = st.ListInstances
+	trackers.hub = cfg.Runtime.SignalHub != nil
+	trackers.follow(context.Background(), signalBus)
 	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
@@ -2195,9 +2302,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	stdg := standing.New(st /*Roster*/, st /*Registry*/, alloc /*Granter*/, sup /*Supervisor*/, standing.DefaultInterval, log)
 	stdg.SetActors(st)            // clear a standing identity left over from an interrupted raise
 	sup.SetStandingResetter(stdg) // `standing reset` (API + UI) runs serialized with its passes
-	sup.SetStandingUpgrader(stdg) // `standing upgrade` queues into it; its passes carry it out
+	sup.SetStandingUpgrades(stdg) // `standing upgrade` queues into the supervisor; the reconciler raises the restarted session
 	if managerHub != nil {
-		stdg.SetKitActivity(managerHub.KitActivity) // a preparing upgrade shows its kit build's step
+		sup.SetKitActivity(managerHub.KitActivity) // a preparing upgrade shows its kit build's step
 	}
 	go stdg.Run(context.Background())
 	log.Info("Jam standing reconciler: resident", "interval", standing.DefaultInterval)
@@ -2264,6 +2371,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Turn end: enforce end(reason) and the role's idle timeout.
 	eng.SetTurnEnd(st /*RoleLookup*/, nagger /*Ender*/, sup /*AlarmFirer*/)
 	eng.SetGates(sup /*GateState*/, rsrv /*GateRunner*/)
+	// Alarm signals (eng.SetSignals(bus, sup)) need the signal hub's bus,
+	// which serve doesn't open yet: until it does, alarms fire on their
+	// schedule alone.
 	// An open SSH connection is activity: a studio with a tunnel in use is not
 	// paused, reclaimed or torn down for waiting.
 	eng.SetTunnels(tunnels)
@@ -2272,17 +2382,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// profile, then ask it to compact; compact it if it doesn't.
 	compactor := keepWarmCompactor{ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}}
 	eng.SetKeepWarm(contextSizes{totals: sessionevents.NewTotalsCache(sessStore)}, sup /*WarmState*/, compactor)
-	// Wake on signal, not only on the poll: every message-log append and every
-	// activity a cove reports (incl. its reconnect after an unpause) kicks a
-	// tick, so a reply wakes its session within the kick delay; the poll stays
-	// the backstop.
+	// Wake on signal, not only on the poll: every intercom and studio signal
+	// (a message-log append, a status-card change) and every activity a cove
+	// reports (incl. its reconnect after an unpause) kicks a tick, so a reply
+	// wakes its session within the kick delay; the poll stays the backstop.
 	rsrv.SetOnStatus(eng.Kick)
-	appends, _ := logChanges.Subscribe()
-	go func() {
-		for range appends {
-			eng.Kick()
-		}
-	}()
+	eng.KickOn(context.Background(), signalBus)
 	go eng.Run(context.Background())
 	log.Info("Jam wake-on engine: resident")
 	if wcfg.MaxWait > 0 {
@@ -2470,6 +2575,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 				return nil, fmt.Errorf("%s.pull-requests: %s is not in Jam", field, pt.config.PullRequests)
 			}
 			prName = c.Name
+			if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.adoc#webhook-cred)
+				hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[c.WebhookCred]})
+				if err != nil {
+					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
+				}
+				if err := trackers.setWebhook(c.ID, tracker.KindGitHub, []byte(hook[c.WebhookCred])); err != nil {
+					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
+				}
+				log.Info("Jam relay (pull requests): webhooks on", "project", pt.project, "connection", c.Name, "route", trackerHooksPrefix+c.Name)
+			}
 		}
 		prs, prsOn, err := prReader(prName, pt.tracker, func(name string) (pullReader, error) {
 			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
@@ -2511,7 +2626,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			wg.Go(func() { runRelay(self) })
 		}
 		if prsOn {
-			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log}
+			// Its signals come on its pull-requests connection, else the
+			// github tracker's own. Serve opens no signal hub yet, so the
+			// watcher polls alone (signals and health nil).
+			prConnName := prName
+			if prConnName == "" {
+				prConnName = pt.conn.Name
+			}
+			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log, conn: prConnName, backstop: backstop}
 			wg.Go(func() { w.Run(ctx) })
 			log.Info("Jam relay (pull requests): resident", "project", pt.project)
 		} else {
@@ -2615,6 +2737,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		nsurf := &notify.Surface{Hub: notifyHub, Event: notifyEvent(reader, pushFocus, unread, preview), Now: time.Now}
 		neng := relay.New(nsurf, chlog, newMemMarkers(notify.Service, relay.EgressMark{LastSeq: logTailSeq(chlog)}), noCursors{}, dir, relay.Config{EgressEnabled: true}, log)
 		go neng.Run(context.Background())
+		// Each append's intercom signal sends its notify events at once; the
+		// egress poll stays the backstop.
+		appends, _ := signalBus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom}})
+		go func() {
+			for range appends {
+				neng.KickEgress()
+			}
+		}()
 		log.Info("Jam relay (notify): resident, egress ON")
 	}
 
@@ -2680,7 +2810,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		// checked now and every minute; a new commit applies once the first
 		// is confirmed.
 		if cfgEnv.Followed.Repo != "" {
-			cfgEnv.Follower = &jam.ConfigFollower{Store: st, Fetcher: configFetcher, Env: cfgEnv, Log: log}
+			cfgEnv.Follower = &jam.ConfigFollower{Store: st, Fetcher: configFetcher, Env: cfgEnv, Log: log, Applied: reqs.Kick}
 			go cfgEnv.Follower.Run(context.Background(), jam.ConfigFollowEvery)
 		}
 
@@ -2759,7 +2889,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		// The user area is the Jam app (web/app) and its API; the app's CSP
 		// frames the preview hosts when the pane may.
-		userOpts := []userui.Option{userui.WithChanges(logChanges), userui.WithPresence(sessPresence), userui.WithInstanceChanges(instChanges), userui.WithPush(pushPublic), userui.WithPushFocus(pushFocus),
+		userOpts := []userui.Option{userui.WithSignals(signalBus), userui.WithPresence(sessPresence), userui.WithPush(pushPublic), userui.WithPushFocus(pushFocus),
 			userui.WithFrameSrc(appFrameSrc(&cfg)), userui.WithAppTokenRevoke(appTokenLive.Revoke)}
 		if runNotify {
 			userOpts = append(userOpts, userui.WithNotify(notifyHub))
@@ -2876,6 +3006,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		adminOpts := []jam.AdminOption{
 			jam.WithAdminRoute("GET /admin/sessions/{actor_id}/events", sessionevents.ExportHandler(sessStore)),
 			jam.WithAdminRoute("GET /admin/attention", condition.AdminHandler(conds)),
+			jam.WithAdminRoute("GET /admin/signal-hub", signalHubStatusHandler(signalBus)),
 			jam.WithAdminRoute("/admin/vscode", vscodeext.Routes("/admin", vscodeext.Embedded(), nil)),
 			jam.WithAdminRoute("/admin/vscode/jam.vsix", vscodeext.Routes("/admin", vscodeext.Embedded(), nil)),
 			jam.WithAdminRoute("/admin/studios/", collabhttp.Routes("/admin", collabDeps(operatorPrincipal(st)))),
@@ -2890,9 +3021,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		admin := jam.NewAdminHandler(st, sup, personalAllocator{alloc}, auth, credExists, cfg.operatorLoginConfig(), log, browser, adminOpts...)
 		// The tracker webhooks (requisitioner.adoc#webhooks) answer on this
 		// listener without an admin session: the signature is their check.
+		// Each verified one is published to the bus as this Jam's signal.
 		var adminServe http.Handler = withTrackerHooks(admin, trackerHooks(trackers, func(name string) (ident.ID, bool) {
 			return st.LookupName(ident.Connection, name)
-		}, log))
+		}, signalBus, signalBus.Origin(), log))
 		if cfg.Previews != nil {
 			// The previews' login: sessions, single-use codes and the bounce
 			// through the login host (validatePreviews ensured browser login).

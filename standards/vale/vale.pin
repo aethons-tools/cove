@@ -1,0 +1,12 @@
+# The Vale and Asciidoctor.js the books are checked with: standards/scripts/vale.sh
+# uses a vale on PATH only when it is this version, else fetches this release
+# and checks its sha256; it uses an asciidoctor on PATH, else installs these.
+# Bump them together with the studio kit. Sourced by the shell: keep it to
+# plain assignments.
+vale_version=3.27.0
+vale_sha256_Linux_64_bit=c80d62f6bce87b81843ac5b512a26e63213927b957adba0a64fc594570da2000
+vale_sha256_Linux_arm64=dcaee812fd892c5750702d16ed348a1f7113be57c73cf36fe9e016c789cae6e2
+vale_sha256_macOS_64_bit=0288ab603ee6d67240ac5b97e67b0915efcfc28bb33f212a885110a2a5a6e2bc
+vale_sha256_macOS_arm64=91bcd6352a832e5995a61dde73ee6367c5006669c6efa4091e0404ec8d7dd7e3
+asciidoctor_cli=4.0.0
+asciidoctor_core=3.0.4

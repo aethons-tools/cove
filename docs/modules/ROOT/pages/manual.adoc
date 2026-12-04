@@ -1,10 +1,10 @@
 = The Jam manual (`manual/`)
 :summary: The Jam manual in manual/: the user-facing manual in AsciiDoc built with Antora, taking its screenshots (`just manual-shot`), its released, next and goal versions (from the release, main and goal branches), the page shape and conventions attributes, the in-repo UI, marking content internal (team-only pages, areas and passages the customer build drops), and `just manual` / `manual-site` / `manual-check`.
 :read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing a change on the goal branch, or building the manual.
-:owns: the manual/ tree, its screenshots (just manual-shot, web/app/src/shots), its build (antora playbooks, manual/ui, just manual and manual-site), the branch-to-version model, the page attributes (page-area, page-id, page-conventions), and marking content internal (manual/extensions, just manual-check)
+:owns: the manual/ tree, its screenshots (just manual-shot, web/app/src/shots), its build (antora playbooks, manual/ui, just manual and manual-site), the branch-to-version model, the page attributes (page-area, page-id, page-conventions), and marking content internal (with the shared standards/extensions, just manual-check)
 :prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 :tier: leaf
-:updated: 2026-11-16
+:updated: 2026-12-02
 
 `manual/` is the *user-facing* manual: what each part of the Jam app does,
 for the person using it. `docs/` stays the developer documentation.
@@ -132,14 +132,16 @@ carry); an internal site or component start page; a kept section with
 of the whole title: give it one, `+[#some-id]+`); and, as a backstop, any
 published page still carrying the class `internal` (for example
 `+[.internal]#…#+` inside a nav entry's text: mark the whole entry).
-* *How*: `manual/extensions/internal.js` (Antora extension: pages, modules,
-phrases, nav, files, the leak check) and `manual/extensions/internal-blocks.js`
-(Asciidoctor tree processor: `+[.internal]+` blocks). A playbook registers both:
-`+antora.extensions: [{require: ./extensions/internal.js}]+` and
-``+asciidoc.extensions: [./extensions/internal-blocks.js]+``; `internal.js` fails
+* *How*: `standards/extensions/internal.js` (Antora extension: pages, modules,
+phrases, nav, files, the leak check) and `standards/extensions/internal-blocks.js`
+(Asciidoctor tree processor: `+[.internal]+` blocks), shared from
+`aethons-tools/jam-config` and never edited here (`standards/README.md`). Every playbook registers both:
+`+antora.extensions: [{require: ../standards/extensions/internal.js}]+` and
+``+asciidoc.extensions: [../standards/extensions/internal-blocks.js]+``; `internal.js` fails
 the build if the second is missing, or if the playbook lists `+modules:+` itself.
-* *Tests*: `just manual-check` builds a fixture
-(`manual/extensions/test/fixture/`) as customer and as team.
+* *Tests*: `just manual-check` runs the shared leak tests
+(`standards/extensions/test/internal.test.js`), which build the customer fixture
+(`standards/extensions/test/fixture/`) as customer and as team, with this repo's pinned Antora.
 
 == Building
 
@@ -150,19 +152,20 @@ of the same tree.
 * `just manual-site` builds the *team site*: `release`, `main` and `goal`
 together, with a _Released_ / _Next_ / _Goal_ switcher, opening on Released:
 your local branch of each name if you have one (the checked-out one from the
-working tree), else origin's. Fetch first. It adds the process book when you
-have a clone of jam-config, and the architecture book from each branch
-that has `docs/antora.yml` (xref:manual-books.adoc[]); a missing book or
+working tree), else origin's. Fetch first. It adds the architecture book
+from each branch that has `docs/antora.yml` (xref:manual-books.adoc[]); a missing book or
 branch is a warning, not a failure.
 * The *team site* is the same build, deployed to Cloudflare Pages at
 https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
 `.github/workflows/manual-site.yml` on every push to `release`, `main` or
-`goal` (of cove; a push to jam-config redeploys nothing until the next one,
-or a manual run). It needs the secret `+CLOUDFLARE_API_TOKEN+` and the repository
-variable `+CLOUDFLARE_ACCOUNT_ID+`, and `+JAM_CONFIG_DEPLOY_KEY+` for the process book; the deploy runs `wrangler`, pinned in the
+`goal`. It needs the secret `+CLOUDFLARE_API_TOKEN+` and the repository
+variable `+CLOUDFLARE_ACCOUNT_ID+`; the deploy runs `wrangler`, pinned in the
 workflow (not in `manual/package.json`, so manual builds never install it).
 The build always uses ``main``'s playbook, UI and extensions, whichever branch
 pushed. A branch that does not exist yet is skipped.
+It builds with `+--url https://aethons-tools-jam.pages.dev+`, so Antora writes
+`404.html`: without it, Pages answers a missing path with the root start-page
+redirect, which is relative, so the redirect loops.
 *The deployed site includes internal content and is safe only because
 Cloudflare Access gates it.* Never remove the Access policy (it must cover
 the production host `aethons-tools-jam.pages.dev`, not just preview
@@ -183,6 +186,6 @@ scripts), not Antora's default UI, which would be downloaded from gitlab.com
 at build time. The team site and `just manual` use a pinned, verified
 third-party UI instead (xref:manual-books.adoc[]).
 
-The team site's books (the architecture and process books included) and search: xref:manual-books.adoc[].
+The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: xref:manual-books.adoc[].
 
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: xref:manual-vale.adoc[].

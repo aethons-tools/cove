@@ -1,0 +1,5 @@
+{{!-- Ours: replaces the theme's (Google Analytics) with our stylesheet, which must load after its site.css, and the accent from the playbook's site.keys.book_accent (and book_accent_dark; else the light one), when set: Antora gives the UI site.keys camel-cased. --}}
+    <link rel="stylesheet" href="{{{uiRootPath}}}/css/book.css">
+    {{#with site.keys.bookAccent}}
+    <style>:root{--book-acc:{{this}};}html.dark-theme{--book-acc:{{or @root.site.keys.bookAccentDark this}};}</style>
+    {{/with}}

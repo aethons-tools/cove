@@ -404,6 +404,23 @@ func (c *Client) TeardownCove(id string) error {
 	return c.do("DELETE", "/admin/coves/"+url.PathEscape(id), nil, nil)
 }
 
+// UpgradeCove queues an upgrade of session id (a label or id) of any kind
+// onto the current image, keeping its state: Pending with its State (watch
+// ListCoves' Upgrade) when queued; not Pending with Reason "already current"
+// when it already runs that image. force skips the idle wait and the
+// already-current check. A session that asked to end, has a pending reset or
+// is not restartable is ErrConflict; no such session (or an ended one)
+// ErrNotFound.
+func (c *Client) UpgradeCove(id string, force bool) (jam.UpgradeResult, error) {
+	var out jam.UpgradeResult
+	path := "/admin/coves/" + url.PathEscape(id) + "/upgrade"
+	if force {
+		path += "?force=true"
+	}
+	err := c.do("POST", path, nil, &out)
+	return out, err
+}
+
 // RequestPersonalSession asks Jam for a personal session of b.Role in b.Project
 // ("" = the default project), owned by the roster human linked to the caller's
 // login. The prompt travels in the request body, never on argv.
@@ -460,8 +477,8 @@ func (c *Client) ResetStanding(project, role, name string) (jam.StandingResetRes
 // image and waits for the session to be idle; force skips the wait and the
 // already-current check. A pending reset is ErrConflict; an undeclared name
 // ErrNotFound.
-func (c *Client) UpgradeStanding(project, role, name string, force bool) (jam.StandingUpgradeResult, error) {
-	var out jam.StandingUpgradeResult
+func (c *Client) UpgradeStanding(project, role, name string, force bool) (jam.UpgradeResult, error) {
+	var out jam.UpgradeResult
 	path := standingPath(project, role) + "/" + url.PathEscape(name) + "/upgrade"
 	if force {
 		path += "?force=true"

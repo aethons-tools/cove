@@ -143,8 +143,7 @@ app-dev:
 manual:
     scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml
 
-# the process book comes from a jam-config clone ($JAM_CONFIG_DIR, else ../jam-config) if any
-# build the team site (Released, Next and Goal manuals + architecture and process books) into manual/build/site/; local branches win (docs/modules/ROOT/pages/manual.adoc)
+# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win (docs/modules/ROOT/pages/manual.adoc)
 manual-site:
     scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml
 
@@ -162,13 +161,18 @@ manual-shot *ARGS:
 vale *PATHS:
     ./scripts/vale.sh "$@"
 
-# test the Jam Vale style's rules and the pages scripts/vale.sh picks
+# test the pages scripts/vale.sh picks and the alert levels that fail it
 test-vale:
     bash scripts/vale.test.sh
 
-# test the manual's Antora extensions (internal content, diagrams: manual/extensions/test/)
+# test the manual's Antora extension (books.js), the docs converter, and the
+# customer fixture's leak tests on the shared standards/extensions/
 manual-check:
     cd manual && ../scripts/npm-ci.sh && npm test
+
+# check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
+standards-check:
+    standards/scripts/check.sh
 
 # build the Jam VS Code extension's .vsix into web/vscode/dist/jam.vsix (needs Node/npm)
 vscode:

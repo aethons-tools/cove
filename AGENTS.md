@@ -13,7 +13,7 @@ as [`docs-asciidoc.adoc`](docs/modules/ROOT/pages/docs-asciidoc.adoc) ("Auditing
 
 ## Quick orientation
 
-- **Module:** `github.com/aethons-tools/cove` · **Binaries:** `jam` (minting is `jam mint`), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in studio images); dev tools `adopt-base`, `gen-blessed`, `gen-icons`
+- **Module:** `github.com/aethons-tools/cove` · **Binaries:** `jam` (minting is `jam mint`), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in studio images), `jam-hub` (the signal hub's webhook receiver); dev tools `adopt-base`, `gen-blessed`, `gen-icons`
 - **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at [`docs/modules/ROOT/pages/usage/jam/INDEX.adoc`](docs/modules/ROOT/pages/usage/jam/INDEX.adoc)), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
 - **Packages:** see the package map in [the overview](docs/modules/ROOT/pages/OVERVIEW.adoc#architecture).
 

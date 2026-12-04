@@ -301,7 +301,10 @@ func TestOpenEpisodeClearCloses(t *testing.T) {
 	if !eventually(func() bool { return hasCommand(h, "clear", "Bob") }) {
 		t.Fatalf("no clear record in %+v", h.eventList())
 	}
-	if b, err := os.ReadFile(w.cfg.ClearMarker); err != nil || string(b) != "Bob" {
+	// The clear record is emitted before the marker is written: wait for the
+	// marker's contents, not just the record.
+	if !eventually(func() bool { b, _ := os.ReadFile(w.cfg.ClearMarker); return string(b) == "Bob" }) {
+		b, err := os.ReadFile(w.cfg.ClearMarker)
 		t.Fatalf("clear marker = %q, %v", b, err)
 	}
 	noSpawn(t, s, 30*time.Millisecond)

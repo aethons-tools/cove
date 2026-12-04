@@ -26,6 +26,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/signal"
 )
 
 type Registry interface{ ListInstances() []jam.Instance }
@@ -139,6 +140,12 @@ type GateState interface {
 	ResolveGate(actorID, runID string, o jam.GateOutcome) error
 }
 
+// SignalAlarms brings due a cove's alarms whose on list a signal matches
+// (Supervisor.SignalAlarms), reporting whether one came due by now.
+type SignalAlarms interface {
+	SignalAlarms(actorID string, s signal.Signal, now time.Time) (bool, error)
+}
+
 // GateRunner asks a cove to run a gate (attach.Server). RunGate is sent only
 // while Connected: a request to a cove with no stream would be dropped.
 type GateRunner interface {
@@ -238,6 +245,10 @@ type Engine struct {
 	gates      GateState
 	gateRunner GateRunner
 
+	// Alarm signals (SetSignals); off while either is nil.
+	bus          signal.Bus
+	signalAlarms SignalAlarms
+
 	// Sessions waking sessions (SetSessionWakes); off while history is nil.
 	history ChannelHistory
 	resumes Resumes // nil = no Resume
@@ -278,8 +289,9 @@ func New(reg Registry, wake Waker, reap Reaper, idler Idler, inbox Inbox, cfg Co
 }
 
 // Kick asks Run for a tick now rather than at the next poll — wired to every
-// message-log append and every activity a cove reports, so a reply wakes its
-// session within kickDelay instead of up to PollInterval later. Kicks within
+// `intercom` and `studio` signal (KickOn) and every activity a cove reports,
+// so a reply wakes its session within kickDelay instead of up to
+// PollInterval later. Kicks within
 // kickDelay coalesce into one tick; the poll still runs as the backstop (alarms,
 // deadlines, a missed signal). Safe from any goroutine; never blocks.
 func (e *Engine) Kick() {
@@ -287,6 +299,27 @@ func (e *Engine) Kick() {
 	case e.kick <- struct{}{}:
 	default: // one already pending: coalesce
 	}
+}
+
+// KickOn kicks the engine on every `intercom` and `studio` signal on bus
+// (signal-hub.adoc#consumers) until ctx ends. It subscribes before it
+// returns.
+func (e *Engine) KickOn(ctx context.Context, bus signal.Bus) {
+	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio}})
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-ch:
+				if !ok {
+					return
+				}
+				e.Kick()
+			}
+		}
+	}()
 }
 
 // SetSessionWakes lets another session's post wake a waiting session — up
@@ -330,6 +363,12 @@ func (e *Engine) SetRunningWake(cursor Cursor) { e.cursor = cursor }
 // (resuming a paused one first) and its verdict decides whether it fires; a
 // run with no result within GateTimeout+GateGrace fails. Call before Run.
 func (e *Engine) SetGates(state GateState, runner GateRunner) { e.gates, e.gateRunner = state, runner }
+
+// SetSignals turns on alarm signals (alarms.adoc#alarm-signals): Run
+// subscribes to bus, and each signal brings due the alarms whose on list it
+// matches (alarms), then kicks a tick, so a due gate runs as soon as the
+// session's turn is over. Call before Run.
+func (e *Engine) SetSignals(bus signal.Bus, alarms SignalAlarms) { e.bus, e.signalAlarms = bus, alarms }
 
 // SetTunnels makes a studio's open tunnels count as activity: while one is in
 // use the studio is not paused at warm-timeout, not torn down for waiting
@@ -390,6 +429,15 @@ func (e *Engine) SetTurnEnd(roles RoleLookup, ender Ender, alarms AlarmFirer) {
 }
 
 func (e *Engine) Run(ctx context.Context) {
+	if e.bus != nil && e.signalAlarms != nil {
+		ch, cancel := e.bus.Subscribe(signal.Filter{})
+		defer cancel()
+		go func() {
+			for s := range ch {
+				e.signal(s)
+			}
+		}()
+	}
 	e.tick(ctx)
 	tk := time.NewTicker(e.cfg.PollInterval)
 	defer tk.Stop()
@@ -503,6 +551,26 @@ func (e *Engine) tick(ctx context.Context) {
 	}
 }
 
+// signal brings due the alarms signal s matches, on every session with an
+// on list, and kicks a tick when one came due.
+func (e *Engine) signal(s signal.Signal) {
+	due := false
+	for _, inst := range e.reg.ListInstances() {
+		if !slices.ContainsFunc(inst.Alarms, func(a jam.Alarm) bool { return len(a.On) > 0 }) {
+			continue
+		}
+		ok, err := e.signalAlarms.SignalAlarms(inst.ActorID, s, e.now())
+		if err != nil {
+			e.log.Warn("wakeon: alarm signal failed", "actor", inst.ActorID, "signal", s.ID, "error", err.Error())
+			continue
+		}
+		due = due || ok
+	}
+	if due {
+		e.Kick()
+	}
+}
+
 // wakeRunning Wakes a Live, Running or Holding cove that has replies past its baseline and
 // advances the baseline past them (see SetRunningWake), reporting whether it
 // woke it; extra reasons (a Holding cove's fired alarms) ride along, or wake
@@ -547,7 +615,7 @@ func (e *Engine) runGates(ctx context.Context, inst jam.Instance) (resumed, star
 	}
 	now := e.now()
 	for _, a := range inst.Alarms {
-		if a.Gate == "" || a.NextAt.IsZero() || a.NextAt.After(now) {
+		if a.Gate == "" || !a.Due(now) {
 			continue
 		}
 		if r := a.GateRun; r != nil {
@@ -606,7 +674,7 @@ func (e *Engine) alarmReasons(inst jam.Instance) []jam.WakeReason {
 	}
 	alarms, now := inst.Alarms, e.now()
 	for _, a := range alarms {
-		if !a.NextAt.IsZero() && !a.NextAt.After(now) {
+		if a.Due(now) {
 			fired, err := e.alarms.FireAlarms(inst.ActorID, now)
 			if err != nil {
 				e.log.Warn("wakeon: fire alarms failed", "actor", inst.ActorID, "error", err.Error())
@@ -623,7 +691,7 @@ func (e *Engine) alarmReasons(inst jam.Instance) []jam.WakeReason {
 			if kind == "" {
 				kind = jam.WakeAlarm
 			}
-			out = append(out, jam.WakeReason{Kind: kind, Alarm: a.Name, Note: a.Note, Detail: a.FireDetail})
+			out = append(out, jam.WakeReason{Kind: kind, Alarm: a.Name, Note: a.Note, Detail: a.FireDetail, Signal: a.FireSignal})
 		}
 	}
 	return out

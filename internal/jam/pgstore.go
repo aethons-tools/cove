@@ -221,6 +221,9 @@ func (s *PostgresStore) load(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.loadSessionRecords(ctx); err != nil {
+		return err
+	}
 	if err := s.loadSetupSnapshots(ctx); err != nil {
 		return err
 	}

@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Box, Button, Group, List, Loader, NativeSelect, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Button, Group, List, Loader, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { Problem } from "../../Problem";
@@ -19,10 +19,11 @@ import { TypeAhead } from "../ui/TypeAhead";
 import { useAdminMutation } from "../ui/useAdminMutation";
 import { OperatorNotes } from "../ui/OperatorNotes";
 import {
-  blankRow, draftOf, ENCODINGS, EXPRESSION, inSpecOf, LOG_IN, LOG_OUT, logs, MAX_ENDPOINTS, MAX_NOTE, outSpecOf, problemsOf, saveOf, withRows,
+  blankRow, draftOf, EXPRESSION, inSpecOf, LOG_IN, LOG_OUT, logs, MAX_ENDPOINTS, MAX_NOTE, outSpecOf, problemsOf, saveOf, withRows,
   type Draft, type EndpointRow, type EnvDraft, type InDraft, type OutDraft,
 } from "./destDraft";
 import { deleteDestConfirm, destsKey } from "./DestinationsPage";
+import { ExprField, InExprFields, OutExprFields } from "./ExprFields";
 import "./destination.css";
 
 const enc = encodeURIComponent;
@@ -266,44 +267,24 @@ function EndpointDetail({ r, i, editing, problems, onChange }: {
   const outEdit = editing && r.apply === EXPRESSION && r.outSpec !== null;
   const setIn = (k: keyof InDraft, v: string) => onChange({ inSpec: { ...r.inSpec!, [k]: v } }, `identityInSpec.${k}`);
   const setOut = (k: keyof OutDraft, v: string) => onChange({ outSpec: { ...r.outSpec!, [k]: v } }, `applySpec.${k}`);
-  const field = (text: string, value: string, on: boolean, set: (v: string) => void, err?: string, choices?: readonly string[]): ReactNode => (
-    <div className="field">
-      <Text size="xs" c="dimmed">{text}</Text>
-      {on && choices
-        ? <NativeSelect size="xs" aria-label={`${text}, ${label}`} data={[...choices]} value={value} error={err} onChange={(e) => set(e.currentTarget.value)} />
-        : on
-          ? <TextInput size="xs" aria-label={`${text}, ${label}`} value={value} error={err} onChange={(e) => set(e.currentTarget.value)}
-              styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }} />
-          : <><Text size="sm" ff="monospace" className="ro">{value || dim("—")}</Text>{bad(err)}</>}
-    </div>
-  );
   const kind = (m: string) => (m === EXPRESSION ? null : <Text span size="xs" c="dimmed" fw={400}> {m ? `(preset ${m})` : "(none)"}</Text>);
   return (
     <div className="jam-dest-detail" data-endpoint={r.name}>
       <div>
         <Text size="sm" fw={600}>Identity in{kind(r.identityIn)}</Text>
         {bad(p("identityInSpec"))}
-        {inSpec && <>
-          {field("Header", inSpec.header, inEdit, (v) => setIn("header", v), p("identityInSpec.header"))}
-          {field("Prefixes, comma-separated", inSpec.prefixes, inEdit, (v) => setIn("prefixes", v), p("identityInSpec.prefixes"))}
-          {field("Encoding", inSpec.encoding, inEdit, (v) => setIn("encoding", v), p("identityInSpec.encoding"), ENCODINGS)}
-        </>}
+        {inSpec && <InExprFields spec={inSpec} label={label} on={inEdit} set={setIn} err={(k) => p(`identityInSpec.${k}`)} />}
       </div>
       <div>
         <Text size="sm" fw={600}>Apply as{kind(r.apply)}</Text>
         {bad(p("applySpec"))}
-        {outSpec && <>
-          {field("Header", outSpec.header, outEdit, (v) => setOut("header", v), p("applySpec.header"))}
-          {field("Template, with {cred} once", outSpec.template, outEdit, (v) => setOut("template", v), p("applySpec.template"))}
-          {field("Encoding", outSpec.encoding, outEdit, (v) => setOut("encoding", v), p("applySpec.encoding"), ENCODINGS)}
-          {field("Basic user", outSpec.basicUser, outEdit, (v) => setOut("basicUser", v), p("applySpec.basicUser"))}
-        </>}
+        {outSpec && <OutExprFields spec={outSpec} label={label} on={outEdit} set={setOut} err={(k) => p(`applySpec.${k}`)} />}
       </div>
       <div className="logging">
         <Text size="sm" fw={600}>Header logging <Text span size="xs" c="dimmed" fw={400}>for debugging; credentials never logged in clear</Text></Text>
         <SimpleGrid cols={2}>
-          {field("Log incoming headers", r.logHeadersIn, editing, (v) => onChange({ logHeadersIn: v }, "logHeadersIn"), p("logHeadersIn"), LOG_IN)}
-          {field("Log outgoing headers", r.logHeadersOut, editing, (v) => onChange({ logHeadersOut: v }, "logHeadersOut"), p("logHeadersOut"), LOG_OUT)}
+          <ExprField text="Log incoming headers" label={label} value={r.logHeadersIn} on={editing} set={(v) => onChange({ logHeadersIn: v }, "logHeadersIn")} err={p("logHeadersIn")} choices={LOG_IN} />
+          <ExprField text="Log outgoing headers" label={label} value={r.logHeadersOut} on={editing} set={(v) => onChange({ logHeadersOut: v }, "logHeadersOut")} err={p("logHeadersOut")} choices={LOG_OUT} />
         </SimpleGrid>
       </div>
     </div>

@@ -11,6 +11,7 @@ name: release
 #                                                                │
 #                                                                ▼
 #                                                         jam image (alpine + that binary)
+#                                                         jam-hub image (alpine + jam-hub, amd64)
 #
 # Only a merge into the `release` branch publishes (spec §5); pull requests and
 # pushes to main build + smoke the touched legs but NEVER publish.
@@ -36,6 +37,7 @@ env:
   BASE_IMAGE: ghcr.io/aethons-tools/jam-studio-base
   STUDIO_IMAGE: ghcr.io/aethons-tools/jam-studio
   JAM_IMAGE: ghcr.io/aethons-tools/jam
+  JAM_HUB_IMAGE: ghcr.io/aethons-tools/jam-hub
 
 jobs:
   # Decide, from the push/PR diff, which DAG legs run — and stamp the version.
@@ -308,6 +310,32 @@ jobs:
           echo "$out"
           test "$out" = "$VERSION"
 
+      # The jam-hub receiver's image (signal-format.adoc#receiver), from the
+      # jam-hub binary goreleaser built: linux/amd64 only, for Cloud Run.
+      - name: Build jam-hub image (PR — load, no push)
+        if: github.ref != 'refs/heads/release'
+        run: bash scripts/jam-image.sh --image jam-hub --platforms linux/amd64 --tag jam-hub:ci
+
+      # It prints its version, refuses to start without a config, and on a
+      # mem:// topic answers /healthz and refuses an unsigned webhook.
+      - name: Smoke-test jam-hub image (PR)
+        if: github.ref != 'refs/heads/release'
+        env:
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: |
+          out="$(docker run --rm jam-hub:ci version)"
+          echo "$out"
+          test "$out" = "$VERSION"
+          if docker run --rm jam-hub:ci; then echo "jam-hub started without a config" >&2; exit 1; fi
+          docker run -d --name jam-hub-smoke -p 127.0.0.1:18080:8080 \
+            -e JAM_HUB_TOPIC=mem://smoke -e JAM_HUB_SOURCES=gh-smoke=github -e JAM_HUB_SECRET_GH_SMOKE=smoke \
+            jam-hub:ci
+          trap 'docker logs jam-hub-smoke; docker rm -f jam-hub-smoke' EXIT
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:18080/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18080/healthz
+          code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' http://127.0.0.1:18080/hooks/gh-smoke)"
+          test "$code" = 401
+
       # release: publish the multi-arch image as <N>-<MMDD> + latest.
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/release'
@@ -325,6 +353,15 @@ jobs:
           bash scripts/jam-image.sh --platforms linux/amd64,linux/arm64 \
             --tag "${JAM_IMAGE}:${VERSION}" --tag "${JAM_IMAGE}:latest" --push
           echo "Image: ${JAM_IMAGE}:${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish jam-hub image (release)
+        if: github.ref == 'refs/heads/release'
+        env:
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: |
+          bash scripts/jam-image.sh --image jam-hub --platforms linux/amd64 \
+            --tag "${JAM_HUB_IMAGE}:${VERSION}" --tag "${JAM_HUB_IMAGE}:latest" --push
+          echo "Image: ${JAM_HUB_IMAGE}:${VERSION}" >> "$GITHUB_STEP_SUMMARY"
 
       # The arm64 half of the manifest was only cross-built; run it under QEMU.
       - name: Smoke-test Jam image (arm64, release)

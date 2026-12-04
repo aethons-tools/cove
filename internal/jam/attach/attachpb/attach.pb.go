@@ -747,6 +747,7 @@ type WakeReason struct {
 	Alarm         string                 `protobuf:"bytes,2,opt,name=alarm,proto3" json:"alarm,omitempty"`   // alarm name (alarm, gate-failed)
 	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`     // the alarm's note
 	Detail        string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"` // free text: gate stdout, failure cause, …
+	Signal        string                 `protobuf:"bytes,5,opt,name=signal,proto3" json:"signal,omitempty"` // the signal that fired the alarm, by source and subject; "" = its schedule
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -805,6 +806,13 @@ func (x *WakeReason) GetNote() string {
 func (x *WakeReason) GetDetail() string {
 	if x != nil {
 		return x.Detail
+	}
+	return ""
+}
+
+func (x *WakeReason) GetSignal() string {
+	if x != nil {
+		return x.Signal
 	}
 	return ""
 }
@@ -1656,13 +1664,14 @@ const file_attach_proto_rawDesc = "" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\";\n" +
 	"\x04Wake\x123\n" +
-	"\areasons\x18\x01 \x03(\v2\x19.jam.attach.v1.WakeReasonR\areasons\"b\n" +
+	"\areasons\x18\x01 \x03(\v2\x19.jam.attach.v1.WakeReasonR\areasons\"z\n" +
 	"\n" +
 	"WakeReason\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05alarm\x18\x02 \x01(\tR\x05alarm\x12\x12\n" +
 	"\x04note\x18\x03 \x01(\tR\x04note\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail\"\x1b\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x16\n" +
+	"\x06signal\x18\x05 \x01(\tR\x06signal\"\x1b\n" +
 	"\tInterrupt\x12\x0e\n" +
 	"\x02by\x18\x01 \x01(\tR\x02by\"=\n" +
 	"\aCompact\x12\x0e\n" +

@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/appui"
 	"github.com/aethons-tools/cove/internal/jam/userui"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
 // token stores an app token for user and returns its row and raw value.
@@ -112,15 +113,10 @@ func TestBearerUserInNoProject(t *testing.T) {
 	}
 }
 
-// fakeChanges is a userui.Changes that never fires.
-type fakeChanges struct{ ch chan struct{} }
-
-func (f *fakeChanges) Subscribe() (<-chan struct{}, func()) { return f.ch, func() {} }
-
 func TestRevokeEndsEventStream(t *testing.T) {
 	f := newFixture(t)
 	tok, raw := f.token(f.alice, "")
-	user := userui.Handler(userui.Deps{Store: f.store}, nil, userui.WithChanges(&fakeChanges{ch: make(chan struct{})}))
+	user := userui.Handler(userui.Deps{Store: f.store}, nil, userui.WithSignals(signaltest.Bus(t)))
 	h := appui.Handler(appui.Deps{User: user, Admin: http.NotFoundHandler(), Bearer: f.svc.Bearer(), SessionCookies: []string{idCookie, atCookie}})
 	srv := httptest.NewServer(h)
 	defer srv.Close()

@@ -55,8 +55,6 @@ by a hand `studio teardown`, a restart, or an upgrade,
 starts the session under the same id with the same record.
 So a restarted session's `read` returns what arrived while it was down,
 and its alarms fire on their schedule without being set again.
-Jam keeps the record in memory between the teardown and the re-raise,
-so a Jam restart in that gap starts the session with an empty record.
 xref:usage/jam/standing-sessions.adoc#reset[Reset] and
 xref:usage/jam/standing-sessions.adoc#dismissal[dismissal] don't:
 reset starts a new session with an empty record.

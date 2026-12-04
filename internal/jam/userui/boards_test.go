@@ -11,14 +11,17 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
 // The user area creates a board, merges and reads elements, and the live stream says
 // `board` with its id when it changes.
 func TestMeBoardsRoutesAndPush(t *testing.T) {
 	e, p := fixture()
+	bus := signaltest.Bus(t)
 	e.Deps.Boards = jam.NewBoards(e.lg, e.Intercom)
-	h := Handler(e.Deps, nil)
+	e.Deps.Boards.SetSignals(bus)
+	h := Handler(e.Deps, nil, WithSignals(bus))
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

@@ -65,6 +65,9 @@ type memState struct {
 	// sessionColors is each session id's color (session_colors.go); never
 	// dropped, so an ended session's messages keep it.
 	sessionColors map[string]string
+	// ended is the ended sessions' records by actor id (ended_sessions.go);
+	// never dropped.
+	ended map[string]Instance
 	// railOrders is each person's saved rail order per section
 	// (rail_orders.go).
 	railOrders map[ident.ID]map[RailSection][]string
@@ -75,6 +78,9 @@ type memState struct {
 	// setup is the per-instance setup snapshots: actor id → part → snapshot
 	// (setup_snapshot.go). Dropped with the instance.
 	setup map[string]map[string]SetupSnapshot
+	// records is the kept records of torn-down standing sessions, by
+	// session id (session_record.go).
+	records map[string]SessionRecord
 	// channels is the channel registry, keyed by id (archived ones stay), and
 	// chanMembers each channel's membership rows (channel_registry.go).
 	channels    map[ident.ID]Channel
@@ -119,10 +125,12 @@ func newMemState() *memState {
 		appTokens:       map[ident.ID]AppToken{},
 		appTokenByHash:  map[string]ident.ID{},
 		sessionColors:   map[string]string{},
+		ended:           map[string]Instance{},
 		railOrders:      map[ident.ID]map[RailSection][]string{},
 		units:           map[ident.ID]WorkUnit{},
 		managers:        map[string]ManagerRecord{},
 		setup:           map[string]map[string]SetupSnapshot{},
+		records:         map[string]SessionRecord{},
 		channels:        map[ident.ID]Channel{},
 		chanMembers:     map[ident.ID][]ChannelMember{},
 		reads:           map[ident.ID]map[ident.ID]int64{},

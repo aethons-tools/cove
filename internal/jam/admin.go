@@ -191,6 +191,7 @@ type CoveRaiseResult struct {
 type CoveSummary struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name,omitempty"` // a standing session's name, or a manual session's label
+	Kind        string    `json:"kind,omitempty"` // the session's kind (Instance.SessionKind; "" = ephemeral)
 	Project     string    `json:"project"`
 	Role        string    `json:"role"`
 	Unit        string    `json:"unit,omitempty"`
@@ -207,6 +208,9 @@ type CoveSummary struct {
 	Image string `json:"image"`
 	// Manager is the manager the cove was raised on ("" = raised before managers).
 	Manager string `json:"manager,omitempty"`
+	// Upgrade is the cove's pending upgrade state ("" = none; see
+	// Supervisor.UpgradeState).
+	Upgrade string `json:"upgrade,omitempty"`
 }
 
 // ImageResolver resolves what a raise for a role would run now. A nil resolver
@@ -245,20 +249,36 @@ func coveSummaries(store Store, img ImageResolver, keep func(Instance) bool) []C
 			continue
 		}
 		out = append(out, CoveSummary{
-			ID: i.ActorID, Name: i.Name, Project: ProjectName(store, i.Project), Role: i.Role, Unit: i.Unit,
+			ID: i.ActorID, Name: i.Name, Kind: i.SessionKind, Project: ProjectName(store, i.Project), Role: i.Role, Unit: i.Unit,
 			Phase: string(i.Phase), Activity: string(i.Activity),
 			LeaseHolder: i.Lease.Holder, RaisedAt: i.RaisedAt, LastSeen: i.LastSeen,
 			Connector: connectorStatus(store, actors, i),
 			Image:     imageStatus(img, current, i),
 			Manager:   i.Manager,
+			Upgrade:   upgradeState(img, i.ActorID),
 		})
 	}
 	return out
 }
 
+// upgradeState is the cove's pending upgrade state when img is the
+// supervisor (Supervisor.UpgradeState), else "".
+func upgradeState(img ImageResolver, id string) string {
+	if u, ok := img.(interface{ UpgradeState(string) string }); ok {
+		return u.UpgradeState(id)
+	}
+	return ""
+}
+
 type currentImage struct {
 	CurrentImage
 	err error
+}
+
+// ImageStatus is one cove's image status (ok, stale, unknown, draft, or "-"),
+// as CoveSummary.Image reports it; see imageStatus.
+func ImageStatus(img ImageResolver, i Instance) string {
+	return imageStatus(img, map[[3]string]currentImage{}, i)
 }
 
 // imageStatus compares the image a cove was raised on with the one a raise for
@@ -790,6 +810,19 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 		}
 		log.Info("admin cove status", "operator", OperatorID(r), "id", r.PathValue("id"), "activity", b.Activity)
 		w.WriteHeader(http.StatusNoContent)
+	})
+	// Upgrade: see UpgradeSession. ?force=true skips the already-current
+	// check and the idle wait. 202 {pending:true, state} when queued, 200
+	// {pending:false, reason:"already current"} when there's nothing to do.
+	mux.HandleFunc("POST /admin/coves/{id}/upgrade", func(w http.ResponseWriter, r *http.Request) {
+		id := ResolveSession(store, r.PathValue("id"))
+		force := r.URL.Query().Get("force") == "true"
+		res, err := UpgradeSession(store, sup, id, force)
+		if err == nil {
+			log.Info("admin cove upgrade", "operator", OperatorID(r), "id", id, "force", force,
+				"pending", res.Pending, "state", res.State, "reason", res.Reason)
+		}
+		writeStandingResult(w, res, res.Pending, err)
 	})
 	mux.HandleFunc("DELETE /admin/coves/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if sup == nil {

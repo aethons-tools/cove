@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# vale.test.sh — test for the books' Vale setup: the Jam style's rules
-# (styles/Jam, on the pages in testdata/vale/), the pages scripts/vale.sh
-# picks and the alert levels that fail it (a temp git repo). It installs the pinned vale and asciidoctor first
-# (scripts/vale.sh --which), so it runs on a fresh clone.
+# vale.test.sh — test for this repo's Vale wiring: the pages scripts/vale.sh
+# picks and the alert levels that fail it, linted by standards/scripts/vale.sh
+# with this repo's .vale.ini (a temp git repo). The Jam style's own rules are
+# tested in aethons-tools/jam-config (standards/scripts/vale.test.sh). It
+# installs the pinned vale and asciidoctor first (scripts/vale.sh --which), so
+# it runs on a fresh clone.
 # Run: bash scripts/vale.test.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Install the pinned Vale and asciidoctor first (a fresh clone has neither),
-# then put that asciidoctor on PATH: vale.sh's own PATH stays in its process.
+# so a failed install shows here, not as a failed lint below.
 "$root/scripts/vale.sh" --which >/dev/null
-PATH="$PATH:$(echo "$root"/.vale/asciidoctor-*/node_modules/.bin | tr ' ' :)"
 fail=0
 expect() { # name expected actual
   if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; else
@@ -19,29 +20,16 @@ expect() { # name expected actual
   fi
 }
 
-# --- the Jam rules, alone, on the fixtures: one line per alert ---
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-cat >"$tmp/.vale.ini" <<INI
-StylesPath = $root/styles
-MinAlertLevel = suggestion
-[*.adoc]
-BasedOnStyles = Jam
-INI
-vale="$("$root/scripts/vale.sh" --which)"
-alerts() { # page
-  { "$vale" --config "$tmp/.vale.ini" --output line "$root/testdata/vale/$1" 2>&1 || true; } |
-    sed -E 's/^[^:]*:([0-9]+):[0-9]+:([A-Za-z.]+):.*/\1 \2/' | sort -n | paste -sd, -
-}
-expect "normative page: vague words are errors, items without a keyword are suggestions" \
-  "7 Jam.Normative,7 Jam.NormativeKeyword,10 Jam.NormativeKeyword,12 Jam.Normative,12 Jam.NormativeKeyword,15 Jam.Normative" \
-  "$(alerts normative.adoc)"
-expect "a page without :page-normative: is not checked" "" "$(alerts plain.adoc)"
 
 # --- the pages scripts/vale.sh lints ---
 repo="$tmp/repo"
 mkdir -p "$repo"/{manual/modules/ROOT/pages,manual/extensions/test,docs/modules/ROOT/pages,docs/superpowers,web}
 git -C "$repo" init -q
+cp "$root/.vale.ini" "$repo/.vale.ini"
+# The word list of this repo's own that .vale.ini names (Vocab).
+cp -R "$root/styles" "$repo/styles"
 for f in manual/modules/ROOT/pages/a.adoc manual/extensions/test/fixture.adoc \
   docs/modules/ROOT/pages/b.adoc docs/superpowers/c.adoc docs/modules/ROOT/pages/d.md web/e.adoc; do
   echo "= Page" >"$repo/$f"

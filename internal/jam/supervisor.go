@@ -19,6 +19,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/jam/snippet"
+	"github.com/aethons-tools/cove/internal/signal"
 )
 
 // Liveness is a Launcher.Probe result.
@@ -179,30 +180,6 @@ type StandingResetter interface {
 	ResetStanding(ctx context.Context, project, role, name string) error
 }
 
-// StandingUpgrader is the standing reconciler's upgrade queue (COV-251). The
-// admin API and UI only record intent (QueueUpgrade); each reconciler pass
-// then prepares the current image, waits for the session to be idle (unless
-// forced), tears its cove down keeping its state, and raises it again. Pending
-// upgrades are in memory: a Jam restart drops them.
-type StandingUpgrader interface {
-	// QueueUpgrade records a pending upgrade (a re-queue keeps one, OR-ing
-	// force). Errors wrap ErrStandingNotDeclared or ErrStandingResetPending.
-	QueueUpgrade(project, role, name string, force bool) error
-	// UpgradeState is the name's pending upgrade state — queued, preparing,
-	// waiting-for-idle, teardown-failed or error, with a detail after ": " —
-	// or "" when none is pending.
-	UpgradeState(project, role, name string) string
-}
-
-// Pending-upgrade states (StandingUpgrader.UpgradeState's prefix).
-const (
-	UpgradeQueued         = "queued"
-	UpgradePreparing      = "preparing"
-	UpgradeWaitingIdle    = "waiting-for-idle"
-	UpgradeTeardownFailed = "teardown-failed"
-	UpgradeError          = "error"
-)
-
 // Standing-reconciler refusals, mapped to HTTP statuses by the admin API.
 var (
 	ErrStandingNotDeclared  = errors.New("standing session not declared")
@@ -283,9 +260,22 @@ type Supervisor struct {
 	// resetter is the standing reconciler (SetStandingResetter); nil → a
 	// standing reset is unavailable (503).
 	resetter StandingResetter
-	// upgrader is the standing reconciler (SetStandingUpgrader); nil → a
-	// standing upgrade is unavailable (503).
-	upgrader StandingUpgrader
+	// standingUp is the standing reconciler's part in an upgrade
+	// (SetStandingUpgrades); nil → a standing upgrade is unavailable (503).
+	standingUp StandingUpgrades
+	// upgMu guards upgrades, the pending upgrades by session id (in memory
+	// only: a Jam restart drops them; upgrade.go).
+	upgMu    sync.Mutex
+	upgrades map[string]*pendingUpgrade
+	// upgradeKick asks runUpgrades for a pass now (an upgrade queued, a
+	// prepare finished).
+	upgradeKick chan struct{}
+	// spawn runs an upgrade's prepare off the pass (nil: go f(); tests run it
+	// inline).
+	spawn func(f func())
+	// kits finds a manager's build of a kit, for a preparing upgrade's state
+	// (SetKitActivity; nil: none shown).
+	kits KitActivityFunc
 	// exposureSink hears a session's exposed ports change (SetExposureSink).
 	exposureSink ExposureSink
 	// previews: studio previews are enabled on this Jam (SetPreviewsEnabled).
@@ -304,18 +294,14 @@ type Supervisor struct {
 	// (RaiseManual's reserveLabel).
 	labelsMu      sync.Mutex
 	pendingLabels map[string]bool
-	// recordsMu guards keptRecords: the session records of torn-down
-	// standing sessions, by actor id, which the next raise of that id
-	// restores (see keepRecord). In memory only: a Jam restart drops them.
-	recordsMu   sync.Mutex
-	keptRecords map[string]sessionRecord
 }
 
 func NewSupervisor(store Store, launcher Launcher, holder string, ttl, reconcile time.Duration, now func() time.Time, log *slog.Logger) *Supervisor {
 	if now == nil {
 		now = time.Now
 	}
-	return &Supervisor{store: store, launcher: launcher, holder: holder, ttl: ttl, reconcile: reconcile, now: now, log: log}
+	return &Supervisor{store: store, launcher: launcher, holder: holder, ttl: ttl, reconcile: reconcile, now: now, log: log,
+		upgrades: map[string]*pendingUpgrade{}, upgradeKick: make(chan struct{}, 1)}
 }
 
 // NewHolderID mints a per-process lease-holder id: <hostname>/<pid>/<4 hex>.
@@ -1429,8 +1415,9 @@ func (s *Supervisor) SetKeptProcesses(actorID string, n int) error {
 }
 
 // SetAlarm validates and schedules the named alarm on the cove (replacing one
-// of the same name), in its role's time zone.
-func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string) (Alarm, error) {
+// of the same name), in its role's time zone, with its on filter (nil =
+// none; checkAlarmOn).
+func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string, on []string) (Alarm, error) {
 	s.instMu.Lock()
 	defer s.instMu.Unlock()
 	if err := ValidateAlarmName(name); err != nil {
@@ -1450,7 +1437,10 @@ func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string) (Alarm
 	if err != nil {
 		return Alarm{}, err
 	}
-	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate}
+	if err := checkAlarmOn(s.store, inst, on); err != nil {
+		return Alarm{}, err
+	}
+	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: slices.Clone(on)}
 	alarms := slices.Clone(inst.Alarms)
 	if i := slices.IndexFunc(alarms, func(x Alarm) bool { return x.Name == name }); i >= 0 {
 		alarms[i] = a
@@ -1479,10 +1469,12 @@ func (s *Supervisor) ClearAlarm(actorID, name string) error {
 	return s.store.PutInstance(inst)
 }
 
-// FireAlarms marks the cove's due alarms fired (keeping an earlier FiredAt)
-// and moves each cron alarm to its next match after now (no catch-up); a
-// one-shot's NextAt goes zero. It returns the alarms after the update. Report
-// retires fired alarms when the cove next starts a turn.
+// FireAlarms marks the cove's due ungated alarms fired (keeping an earlier
+// FiredAt). A cron alarm its schedule brought due moves to its next match
+// after now (no catch-up); a one-shot's NextAt goes zero. One a signal
+// brought due settles that signal (signalRan) and names it, its schedule
+// unchanged. It returns the alarms after the update. Report retires fired
+// alarms when the cove next starts a turn.
 func (s *Supervisor) FireAlarms(actorID string, now time.Time) ([]Alarm, error) {
 	s.instMu.Lock()
 	defer s.instMu.Unlock()
@@ -1496,13 +1488,23 @@ func (s *Supervisor) FireAlarms(actorID string, now time.Time) ([]Alarm, error) 
 	}
 	changed := false
 	for i, a := range alarms {
-		if a.Gate != "" || a.NextAt.IsZero() || a.NextAt.After(now) {
+		if a.Gate != "" || !a.Due(now) {
 			continue // a gated alarm fires only on its gate's verdict (ResolveGate)
 		}
+		sched := a.ScheduleDue(now)
 		if a.FiredAt.IsZero() {
-			a.FiredAt, a.FireKind, a.FireDetail = now, WakeAlarm, ""
+			a.FiredAt, a.FireKind, a.FireDetail, a.FireSignal = now, WakeAlarm, "", ""
+			if !sched {
+				a.FireSignal = a.LastSignal
+			}
 		}
-		a.NextAt = NextAfter(a, s.alarmZone(inst), now)
+		if sched {
+			a.NextAt = NextAfter(a, s.alarmZone(inst), now)
+		}
+		if a.SignalDueBy(now) {
+			a.SignalDue = time.Time{}
+			a.signalRan(now)
+		}
 		alarms[i], changed = a, true
 	}
 	if !changed {
@@ -1512,9 +1514,43 @@ func (s *Supervisor) FireAlarms(actorID string, now time.Time) ([]Alarm, error) 
 	return alarms, s.store.PutInstance(inst)
 }
 
-// StartGate records a gate run for the named alarm when it is gated, due, has
-// no run in flight, and the cove's turn is over; it reports whether it did
-// (the caller then sends RunGate).
+// SignalAlarms brings due each of the cove's alarms whose on list signal sig
+// matches, within what the session may still name (alarmSignalMatch), and
+// records it as the alarm's LastSignal; at most once a minute (signalMatched).
+// A one-shot alarm already fired is left to retire. It reports whether an
+// alarm came due by now; the caller then runs the wake-on engine's check.
+func (s *Supervisor) SignalAlarms(actorID string, sig signal.Signal, now time.Time) (bool, error) {
+	s.instMu.Lock()
+	defer s.instMu.Unlock()
+	inst, ok := s.store.GetInstance(actorID)
+	if !ok || inst.Phase == PhaseGone || inst.EndRequested != nil {
+		return false, nil
+	}
+	var req *ProjectRequisitioner
+	if p, ok := s.store.GetProject(orDefaultProject(inst.Project)); ok {
+		req = p.Requisitioner
+	}
+	alarms := slices.Clone(inst.Alarms)
+	changed, due := false, false
+	for i, a := range alarms {
+		if len(a.On) == 0 || (a.OneShot() && !a.FiredAt.IsZero()) || !alarmSignalMatch(s.store, inst, req, a, sig) {
+			continue
+		}
+		a.signalMatched(SignalLabel(sig), now)
+		alarms[i], changed = a, true
+		due = due || a.SignalDueBy(now)
+	}
+	if !changed {
+		return false, nil
+	}
+	inst.Alarms = alarms
+	return due, s.store.PutInstance(inst)
+}
+
+// StartGate records a gate run for the named alarm when it is gated, due (on
+// its schedule or a signal), has no run in flight, and the cove's turn is
+// over; it reports whether it did (the caller then sends RunGate). A run
+// answers a signal that brought the alarm due by now.
 func (s *Supervisor) StartGate(actorID, name, runID string, now time.Time) (Alarm, bool, error) {
 	s.instMu.Lock()
 	defer s.instMu.Unlock()
@@ -1531,10 +1567,14 @@ func (s *Supervisor) StartGate(actorID, name, runID string, now time.Time) (Alar
 		return Alarm{}, false, nil
 	}
 	a := alarms[i]
-	if a.Gate == "" || a.GateRun != nil || a.NextAt.IsZero() || a.NextAt.After(now) {
+	if a.Gate == "" || a.GateRun != nil || !a.Due(now) {
 		return a, false, nil
 	}
 	a.GateRun = &GateRun{RunID: runID, StartedAt: now}
+	if a.SignalDueBy(now) {
+		a.GateRun.Signal = a.LastSignal
+		a.SignalDue = time.Time{} // a match from now on counts again
+	}
 	alarms[i] = a
 	inst.Alarms = alarms
 	return a, true, s.store.PutInstance(inst)
@@ -1543,8 +1583,10 @@ func (s *Supervisor) StartGate(actorID, name, runID string, now time.Time) (Alar
 // ResolveGate applies a gate run's outcome to the alarm whose run it is (a
 // stale run — the alarm cleared, re-set, or already resolved — is ignored):
 // pass fires it with the output, failed fires it as gate-failed with the
-// cause, not-yet lets it sleep (a cron alarm to its next match; a one-shot is
-// removed).
+// cause, not-yet lets it sleep. A run its schedule brought due moves a cron
+// alarm to its next match, and one that doesn't pass removes a one-shot; a
+// signal's run leaves the schedule as it was, and keeps the alarm either
+// way. A run that answered a signal starts its quiet minute (signalRan).
 func (s *Supervisor) ResolveGate(actorID, runID string, o GateOutcome) error {
 	s.instMu.Lock()
 	defer s.instMu.Unlock()
@@ -1558,15 +1600,26 @@ func (s *Supervisor) ResolveGate(actorID, runID string, o GateOutcome) error {
 		return nil
 	}
 	a := alarms[i]
+	run := *a.GateRun
+	scheduled := a.ScheduleDue(run.StartedAt) // else only a signal brought it due
 	a.GateRun, a.LastGate = nil, &o
-	a.NextAt = NextAfter(a, s.alarmZone(inst), o.At)
+	if scheduled {
+		a.NextAt = NextAfter(a, s.alarmZone(inst), o.At)
+	}
+	if run.Signal != "" {
+		a.signalRan(o.At)
+	}
+	var fireSignal string
+	if !scheduled {
+		fireSignal = run.Signal
+	}
 	switch o.Verdict() {
 	case GatePass:
 		a.FireKind, a.FireDetail = WakeAlarm, o.Output
 	case GateFailed:
 		a.FireKind, a.FireDetail = WakeGateFailed, gateFailure(o)
 	default: // not yet
-		if a.OneShot() {
+		if a.OneShot() && scheduled {
 			if s.log != nil {
 				s.log.Info("alarm gate said not yet; one-shot alarm dropped", "id", actorID, "alarm", a.Name, "exit", o.Exit)
 			}
@@ -1578,7 +1631,7 @@ func (s *Supervisor) ResolveGate(actorID, runID string, o GateOutcome) error {
 		return s.store.PutInstance(inst)
 	}
 	if a.FiredAt.IsZero() {
-		a.FiredAt = o.At
+		a.FiredAt, a.FireSignal = o.At, fireSignal
 	}
 	alarms[i] = a
 	inst.Alarms = alarms
@@ -1807,7 +1860,8 @@ func (s *Supervisor) Resume(ctx context.Context, actorID string) error {
 }
 
 // Teardown tears the cove down and deregisters it: Launcher.Teardown, then
-// revoke the identity, then remove the Instance. Revoke-before-deregister so a
+// revoke the identity, then end the Instance (removed, kept as an ended
+// session: EndedSessionStore). Revoke-before-deregister so a
 // failed revoke leaves the Instance in place and the whole teardown is
 // retryable — a dangling identity is never left behind silently. Idempotent —
 // an absent instance, or an already-revoked identity, is a no-op.
@@ -1837,8 +1891,10 @@ func (s *Supervisor) Teardown(ctx context.Context, actorID string) error {
 	if err := s.revokeActor(actorID); err != nil {
 		return fmt.Errorf("teardown revoke identity: %w", err)
 	}
-	s.keepRecord(actorID)
-	if err := s.store.RemoveInstance(actorID); err != nil {
+	if err := s.keepRecord(actorID); err != nil && s.log != nil {
+		s.log.Warn("teardown: the session's next raise starts with an empty record", "id", actorID, "err", err.Error())
+	}
+	if err := s.store.EndInstance(actorID); err != nil {
 		return err
 	}
 	if s.tunnels != nil {
@@ -1888,20 +1944,6 @@ func (s *Supervisor) StateOwners(ctx context.Context) ([]string, error) {
 // SetStandingResetter wires the standing reconciler in as the reset path for
 // the admin API and UI (jam.ResetStanding). Call before serving.
 func (s *Supervisor) SetStandingResetter(r StandingResetter) { s.resetter = r }
-
-// SetStandingUpgrader wires the standing reconciler in as the upgrade queue for
-// the admin API and UI (jam.UpgradeStanding). Call before serving.
-func (s *Supervisor) SetStandingUpgrader(u StandingUpgrader) { s.upgrader = u }
-
-// StandingUpgradeState is the declared standing session's pending upgrade
-// state ("" none, or no upgrader wired). Nil-safe: the UI holds a possibly-nil
-// *Supervisor as its ImageResolver.
-func (s *Supervisor) StandingUpgradeState(project, role, name string) string {
-	if s == nil || s.upgrader == nil {
-		return ""
-	}
-	return s.upgrader.UpgradeState(project, role, name)
-}
 
 // PrepareImage makes the image a raise for project/role would run now ready,
 // via the launcher's PrepareKit (idempotent: an image already present returns
@@ -2179,7 +2221,9 @@ func (s *Supervisor) warn(msg string, args ...any) {
 // Run drives the reconciler: one startup pass (restart re-adoption) then a tick
 // every reconcile interval until ctx is cancelled. reconcile MUST be < ttl so a
 // live owner renews before its own lease expires (enforced by serve config).
+// The upgrade passes run beside it (runUpgrades).
 func (s *Supervisor) Run(ctx context.Context) {
+	go s.runUpgrades(ctx)
 	_ = s.Reconcile(ctx)
 	t := time.NewTicker(s.reconcile)
 	defer t.Stop()

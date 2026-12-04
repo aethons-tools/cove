@@ -121,8 +121,8 @@ A chained kit's build digest covers every link's build-affecting fields
 When a parent that a kit follows changes one of those, directly or further up
 the chain, its running studios show
 xref:usage/jam/coves.adoc#the-studio-verbs[`image=stale`];
-xref:usage/jam/standing-upgrade.adoc[`standing upgrade`] moves a
-standing one to the new image. A pinned parent's later versions don't make a
+an xref:usage/jam/standing-upgrade.adoc[upgrade] moves
+one to the new image. A pinned parent's later versions don't make a
 child stale. A pin fixes only its own link, though: if the pinned version
 itself follows _its_ parent, changes further up still reach the child. A
 prompt-only or notes-only change upstream never makes a child stale.

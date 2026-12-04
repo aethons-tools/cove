@@ -4,7 +4,7 @@
 :owns: the map of the jam operator/usage docs and how they relate
 :prereqs: ../../OVERVIEW.adoc for the studio image and its security model
 :tier: section
-:updated: 2026-11-17
+:updated: 2026-12-04
 
 `jam` is a *durable, always-on host service* that a fleet of hardened
 studios points at. It does three things for the studios it serves:
@@ -77,7 +77,7 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |xref:usage/jam/personal-sessions.adoc[personal-sessions.adoc] |You want your own session of a role: New session in the Inbox, linking your login (operators), the role's personal caps, `session request\|list\|release`, talking to it until you release it, and why it needs `store-postgres`.
 |xref:usage/jam/personal-idle-ladder.adoc[personal-idle-ladder] |Your personal session is nagging you or was reclaimed, you want to answer a nag with `keep`/`release`, or you are tuning a role's `idle-after`/`nag-every`/`reclaim-after`.
 |xref:usage/jam/standing-sessions.adoc[standing-sessions.adoc] |You want a role to have a permanent, named agent running (a standing teammate), or you are removing or resetting one, or a standing session keeps restarting / isn't coming up and you want to know why, or you need to know how a standing session reaches people.
-|xref:usage/jam/standing-upgrade.adoc[standing-upgrade] |A standing session shows `image=stale` and you want it on the current image, or an upgrade is stuck `preparing`/`waiting-for-idle` or was refused.
+|xref:usage/jam/standing-upgrade.adoc[standing-upgrade] |A session of any kind (a ticket worker too) shows `image=stale` and you want it on the current image, or an upgrade is stuck `preparing`/`waiting-for-idle` or was refused.
 |xref:usage/jam/standing-state.adoc[standing-state.adoc] |You need to know what survives a session's restart, recovery or upgrade (every kind keeps state), where its conversation and workspace live (labeled volumes), why it did or didn't resume, or which volumes Jam may delete.
 |xref:usage/jam/collaboration.adoc[collaboration] |You want to SSH or point an IDE at an agent's studio, share a studio with a teammate, set a role's `collaborate` policy or the `+ssh:+` serve config, or a `jam ssh` connection was refused or timed out.
 |xref:usage/jam/collaboration-sharing.adoc[collaboration-sharing] |You want to let a teammate into an agent's studio (`studio share`), see who can reach it (`studio access`), remove a share, or an open SSH or preview connection was dropped.
@@ -89,6 +89,7 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |xref:usage/jam/previews.adoc[previews.adoc] |You want to open or script against a studio preview, set up previews on a Jam (`+previews:+`, DNS, wildcard cert), run your own web IDE in a studio, or a preview link returns 404, 403, 502, or 504.
 |xref:usage/jam/requisitioner.adoc[requisitioner.adoc] |You are enabling Jam's always-on intake—polling a tracker (Linear or GitHub Issues) and raising a managed studio per ready ticket—tuning its concurrency cap / poll interval, or setting up tracker webhooks.
 |xref:usage/jam/requisitioner-config.adoc[requisitioner-config.adoc] |You are writing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` beside a project's.
+|xref:usage/jam/signal-index.adoc[signal-index] |You are running Jam where GitHub or a tracker can't reach it, setting up the signal hub's `jam-hub` receiver, or working on the signal hub: the bus, its sources and consumers, the signal format and receiver, or setting it up on Google Cloud.
 |xref:usage/jam/ui-index.adoc[ui-index] |You are using, exposing or changing the Jam app in a browser—the `/app` login and routes, the admin console's pages, editing from the UI, attention badges, old links—the map of the UI docs.
 |xref:usage/jam/session-events.adoc[session-events.adoc] |You want to watch, audit, or export what a managed studio's agent did—the captured Claude Code event stream, its storage/retention config, redaction, and the export API.
 |xref:usage/jam/session-observe.adoc[session-observe.adoc] |You are building, configuring, or reviewing a role that reads other sessions (the optimizer): the `scope.observe` grant and the `/squawks/observe` endpoints and tools.

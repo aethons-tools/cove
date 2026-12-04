@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,8 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/push"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 	"github.com/aethons-tools/cove/internal/jam/uiassets"
+	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
 // pageProblems collects, from when its step runs, the tab's CSP violations
@@ -115,30 +118,18 @@ func TestBrowserAppShowsRail(t *testing.T) {
 	}
 }
 
-// testChanges is a Changes source the test fires by hand (the events stream's
-// `changed`).
+// testChanges is an in-memory bus the test fires by hand (the events
+// stream's `changed`).
 type testChanges struct {
-	mu   sync.Mutex
-	subs []chan struct{}
+	bus signal.Bus
+	n   atomic.Int64
 }
 
-func (c *testChanges) Subscribe() (<-chan struct{}, func()) {
-	ch := make(chan struct{}, 1)
-	c.mu.Lock()
-	c.subs = append(c.subs, ch)
-	c.mu.Unlock()
-	return ch, func() {}
-}
+func newTestChanges(t *testing.T) *testChanges { return &testChanges{bus: signaltest.Bus(t)} }
 
 func (c *testChanges) fire() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, ch := range c.subs {
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-	}
+	c.bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("intercom:test-%d", c.n.Add(1)), At: time.Now(),
+		Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: engID}})
 }
 
 // The conversation renders squawkrender's markdown (code blocks get a copy
@@ -154,8 +145,8 @@ func TestBrowserAppConversation(t *testing.T) {
 		e.post(p.UserID, fmt.Sprintf("filler %d", i), "")
 	}
 	e.post(p.UserID, "```\ngo test ./...\n```\n<img src=x onerror=\"window.__pwned=1\"> <script>window.__pwned=2</script>", "")
-	changes := &testChanges{}
-	api := Handler(e.Deps, nil, WithChanges(changes))
+	changes := newTestChanges(t)
+	api := Handler(e.Deps, nil, WithSignals(changes.bus))
 	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
 		r = appui.WithPrincipal(jam.WithParticipant(r, p), appui.Principal{User: &p})
 		api.ServeHTTP(w, r)
@@ -222,8 +213,8 @@ func TestBrowserAppComposerSends(t *testing.T) {
 	ctx := browserCtx(t)
 	e, p := fixture()
 	e.Send = jam.NewParticipantSendHandler(e.st, e.Intercom, nil)
-	changes := &testChanges{}
-	api := Handler(e.Deps, nil, WithChanges(changes))
+	changes := newTestChanges(t)
+	api := Handler(e.Deps, nil, WithSignals(changes.bus))
 	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
 		r = appui.WithPrincipal(jam.WithParticipant(r, p), appui.Principal{User: &p})
 		api.ServeHTTP(w, r)
@@ -291,8 +282,8 @@ func TestBrowserAppAnswersAnAsk(t *testing.T) {
 	ctx := browserCtx(t)
 	e, p := fixture()
 	m := e.ask(intercom.AskEvent{Question: "Merge PR #12?", Options: yesNoOpts})
-	changes := &testChanges{}
-	api := Handler(e.Deps, nil, WithChanges(changes))
+	changes := newTestChanges(t)
+	api := Handler(e.Deps, nil, WithSignals(changes.bus))
 	srv := httptest.NewServer(withPWA(func(w http.ResponseWriter, r *http.Request) {
 		r = appui.WithPrincipal(jam.WithParticipant(r, p), appui.Principal{User: &p})
 		api.ServeHTTP(w, r)

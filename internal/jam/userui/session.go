@@ -22,12 +22,13 @@ import (
 // tabs for the pane beside the messages.
 
 // SessionOps are the session actions the header offers (serve: the
-// supervisor and the standing reconciler).
+// supervisor).
 type SessionOps interface {
 	Teardown(ctx context.Context, actorID string) error
-	// Upgrade queues a standing session's upgrade, returning its state.
+	// Upgrade queues a session's upgrade to the current image, returning its
+	// state (standing-upgrade.adoc).
 	Upgrade(inst jam.Instance) (string, error)
-	// UpgradeState is a standing session's pending upgrade ("" none).
+	// UpgradeState is a session's pending upgrade ("" none).
 	UpgradeState(inst jam.Instance) string
 	// Restart restarts a session's studio, keeping the session (a standing
 	// one is re-raised by its reconciler, any other recovered).
@@ -72,6 +73,9 @@ func (h *handler) sessionFor(r *http.Request, p jam.Participant, id string) (jam
 // view: an ended session's view keeps its activity.
 func (h *handler) viewedSession(r *http.Request, p jam.Participant, id string) (jam.Instance, bool) {
 	inst, ok := h.d.Store.GetInstance(id)
+	if !ok {
+		inst, ok = h.d.Store.EndedSession(id)
+	}
 	if !ok || !mayOpen(r, p, inst) {
 		return jam.Instance{}, false
 	}
@@ -128,9 +132,10 @@ func (h *handler) sessionHead(r *http.Request, p jam.Participant, inst jam.Insta
 		hd.CanRelease = mayRelease(inst, p, op)
 		hd.CanRestart, hd.RestartLabel = op, "Restart"
 		hd.CanEnd = op && inst.SessionKind != jam.SessionKindPersonal // Release is how a personal session ends
-		if inst.SessionKind == jam.SessionKindStanding {
-			hd.CanUpgrade = op
+		if op {
+			hd.CanUpgrade = true
 			hd.UpgradeState = h.d.Ops.UpgradeState(inst)
+			hd.ImageStale = jam.ImageStatus(h.d.Images, inst) == "stale"
 		}
 		a := jam.CommandActivity(inst)
 		hd.CanInterrupt = jam.CommandAllowed(jam.CmdInterrupt, a)
@@ -240,8 +245,8 @@ func (h *handler) sessionOutcome(r *http.Request, p jam.Participant, inst jam.In
 		}
 		err = h.d.Ops.Teardown(r.Context(), inst.ActorID)
 	case "upgrade":
-		if !op || inst.SessionKind != jam.SessionKindStanding {
-			return http.StatusForbidden, "forbidden", "operators only, standing sessions"
+		if !op {
+			return http.StatusForbidden, "forbidden", "operators only"
 		}
 		_, err = h.d.Ops.Upgrade(inst)
 	case string(jam.CmdInterrupt), string(jam.CmdCompact), string(jam.CmdClear):

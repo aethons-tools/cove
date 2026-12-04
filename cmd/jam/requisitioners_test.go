@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -579,4 +580,147 @@ func (s byNameStore) ListInstances() []jam.Instance {
 		out[i].Project = jam.ProjectName(s.MemStore, out[i].Project)
 	}
 	return out
+}
+
+// reqConfig is a config tree: project donuts with role jam-go, the
+// requisitioner block block (none when ""), and a Linear connection.
+func reqConfig(block string) map[string]string {
+	project := "kind: project\nversion: 1\n"
+	if block != "" {
+		project += "requisitioner:\n" + block
+	}
+	return map[string]string{
+		"connections/linear-don.yml":       "kind: connection\nversion: 1\nservice: linear\ncred: linear-don-bot\n",
+		"projects/donuts/project.yml":      project,
+		"projects/donuts/roles/jam-go.yml": "kind: role\nversion: 1\n",
+	}
+}
+
+const donBlock = `  role: jam-go
+  max-concurrent: 3
+  connection: linear-don
+  linear:
+    team: DON
+    states: {ready: Todo, in-progress: In Progress, in-review: In Review, done: Done, needs-input: Needs Input, blocked: Blocked}
+`
+
+// applyFiles applies the config tree files to f's store, as config-follow
+// does, and reconciles the Requisitioners, as its Kick has serve do.
+func (f *reqFixture) applyFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+	dir := t.TempDir()
+	for p, body := range files {
+		mustWrite(t, filepath.Join(dir, p), body, 0o644)
+	}
+	applyDir(t, f.st, dir)
+	f.reconcile(t)
+}
+
+// stoppedClaimingNothing checks project's Requisitioner was stopped: its
+// run ended, and a poll on what was its run context claims none of the ready
+// tickets on trk.
+func (f *reqFixture) stoppedClaimingNothing(t *testing.T, project string, d *dispatcher.Dispatcher, trk *fakeTracker) {
+	t.Helper()
+	if r := f.set.running[project]; r != nil && r.disp != nil {
+		t.Fatal("its Requisitioner still runs")
+	}
+	ctx := f.ctxs[project]
+	if ctx.Err() == nil {
+		t.Fatal("its Requisitioner's run didn't end")
+	}
+	before := len(trk.moves())
+	d.Poll(ctx)
+	if m := trk.moves(); len(m) != before {
+		t.Errorf("a stopped Requisitioner claimed: %q", m[before:])
+	}
+}
+
+// A config that removes a project stops its Requisitioner, with no restart.
+func TestRequisitionersStopWhenConfigRemovesTheProject(t *testing.T) {
+	f := newReqFixture(t)
+	f.applyFiles(t, reqConfig(donBlock))
+	id, _ := jam.ProjectIDOf(f.st, "donuts")
+	project := string(id)
+	r := f.set.running[project]
+	if r == nil || r.disp == nil {
+		t.Fatal("the block's Requisitioner doesn't run")
+	}
+	d := r.disp
+	f.teams["DON"].ready = []scheduler.Issue{readyIssue("DON-1")}
+
+	files := reqConfig(donBlock)
+	delete(files, "projects/donuts/project.yml")
+	delete(files, "projects/donuts/roles/jam-go.yml")
+	f.applyFiles(t, files)
+	if p, ok := f.st.GetProject(project); ok && p.Status != jam.StatusRemoved {
+		t.Fatalf("donuts wasn't removed: %+v", p)
+	}
+	f.stoppedClaimingNothing(t, project, d, f.teams["DON"])
+}
+
+// A config that removes only the project's requisitioner block stops its
+// Requisitioner.
+func TestRequisitionersStopWhenConfigRemovesTheBlock(t *testing.T) {
+	f := newReqFixture(t)
+	f.applyFiles(t, reqConfig(donBlock))
+	id, _ := jam.ProjectIDOf(f.st, "donuts")
+	project := string(id)
+	r := f.set.running[project]
+	if r == nil || r.disp == nil {
+		t.Fatal("the block's Requisitioner doesn't run")
+	}
+	d := r.disp
+	f.teams["DON"].ready = []scheduler.Issue{readyIssue("DON-1")}
+	f.applyFiles(t, reqConfig(""))
+	f.stoppedClaimingNothing(t, project, d, f.teams["DON"])
+}
+
+// The deprecated runtime.requisitioner block (whose project's config holds
+// none) stops when a config removes its project, or the role it raises;
+// it runs again when the role is back.
+func TestRequisitionersStopTheLegacyBlockWithItsProjectOrRole(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		remove []string
+	}{
+		{"project", []string{"projects/donuts/project.yml", "projects/donuts/roles/jam-go.yml"}},
+		{"role", []string{"projects/donuts/roles/jam-go.yml"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newReqFixture(t)
+			f.applyFiles(t, reqConfig(""))
+			id, _ := jam.ProjectIDOf(f.st, "donuts")
+			project := string(id)
+			trk := &fakeTracker{}
+			f.set.legacy = &projectTracker{project: project, config: *linearBlock("jam-go", "LEG", 3), tracker: trk}
+			f.reconcile(t)
+			r := f.set.running[project]
+			if r == nil || r.disp == nil {
+				t.Fatal("the legacy block's Requisitioner doesn't run")
+			}
+			d := r.disp
+			trk.ready = []scheduler.Issue{readyIssue("LEG-1")}
+
+			files := reqConfig("")
+			for _, p := range c.remove {
+				delete(files, p)
+			}
+			f.applyFiles(t, files)
+			f.stoppedClaimingNothing(t, project, d, trk)
+			if _, ok := f.set.Policy(project, "jam-go"); ok {
+				t.Error("a stopped block keeps its fallback")
+			}
+			if c.name != "role" {
+				return
+			}
+			f.applyFiles(t, reqConfig(""))
+			if r := f.set.running[project]; r == nil || r.disp == nil {
+				t.Fatal("the legacy block doesn't run again with its role back")
+			}
+			f.poll(t, project)
+			if m := trk.moves(); !slices.Equal(m, []string{"id-LEG-1 in-progress"}) {
+				t.Errorf("moves = %q", m)
+			}
+		})
+	}
 }

@@ -4,7 +4,7 @@
 :owns: the project overview: studio image assembly, security model, package map
 :prereqs: none
 :tier: leaf
-:updated: 2026-11-14
+:updated: 2026-12-04
 
 This repo builds Jam and the *hardened Claude Code studios* it runs: a Studio
 Manager assembles each studio image (a kit base, the harness layer, then the
@@ -12,7 +12,7 @@ sealed hardening layer), raises it in Colima, brokers its credentials, and
 starts `jam-studio-agent`, the in-studio agent supervisor.
 
 * *Module:* `github.com/aethons-tools/cove`
-* *Binaries:* `jam` (the service and its command-line tool; `jam mint` is its host-side token minter), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in every studio image); dev tools `adopt-base`, `gen-blessed`, `gen-icons`.
+* *Binaries:* `jam` (the service and its command-line tool; `jam mint` is its host-side token minter), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in every studio image), `jam-hub` (the signal hub's webhook receiver, on Cloud Run); dev tools `adopt-base`, `gen-blessed`, `gen-icons`.
 * *Dependencies:* see `go.mod`—no command-line framework.
 
 == Why it exists
@@ -240,6 +240,7 @@ cmd/jam/                       jam: `serve` (broker + control plane + Requisitio
 internal/mintcmd/              `jam mint`: the host-side token minter (github / anthropic)
 cmd/jam-colima/                remote Studio Manager: dials Jam, hosts studios on a Colima host
 cmd/jam-studio-agent/          the in-studio agent supervisor (embedded in every studio image)
+cmd/jam-hub/                   the signal hub's webhook receiver: verifies, reduces, publishes to Pub/Sub (Cloud Run)
 cmd/{adopt-base,gen-blessed,gen-icons}/  dev tools: raise the blessed watermark, snapshot blessed bases, regenerate app icons
 internal/jam/                  broker + control plane (store, roster, intercom, admin API/UI); internal/jam/launcher is the code a Studio Manager raises studios with
 internal/dispatcher/           the Requisitioner's poll → claim → raise loop
@@ -265,6 +266,9 @@ internal/colimacfg/            pure colima.yaml edit: Sysbox provision hook + sy
 internal/studioagent/          jam-studio-agent's Attach-stream client: activity up, control down
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
+internal/signal/               the signal hub's format (Signal), bus (Bus; Hub: mem://, plus gcppubsub:// with a hub), coalescing and connection health
+internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
+internal/signal/filter/        an alarm's on filter: parses its entries, checks their limits, and matches a signal (Match)
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget
 internal/standing/             standing-session reconciler: one live cove per declared standing session

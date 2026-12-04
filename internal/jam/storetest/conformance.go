@@ -27,6 +27,8 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 	runPushConformance(t, newStore)
 	runAppTokenConformance(t, newStore)
 	runSessionColorConformance(t, newStore)
+	runSessionRecordConformance(t, newStore)
+	runEndedSessionConformance(t, newStore)
 	runRailOrderConformance(t, newStore)
 	runWorkUnitConformance(t, newStore)
 	runManagerConformance(t, newStore)

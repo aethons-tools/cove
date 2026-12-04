@@ -4,7 +4,7 @@
 :owns: the unit of work's record (`jam.WorkUnit`), when it's written, the PR watcher, its storage, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`). Does NOT own the work log and its current worker (intercom.adoc), the `report` tool (turn-end.adoc), the rail (rail-api.adoc), or who may open a session view (session-view.adoc).
 :prereqs: intercom.adoc for the work log and its worker; turn-end.adoc for `report`
 :tier: leaf
-:updated: 2026-11-30
+:updated: 2026-12-04
 :page-normative:
 
 A unit of work is one tracker issue as Jam sees it
@@ -31,7 +31,7 @@ The API below, the rail's `WorkRow.state`, and the <<pr-watcher,PR watcher>> rea
 When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
 Jam MUST record a new worker starting now, stopping the previous worker at the same time.
 Recording the current worker again MUST be a no-op,
-so a restart doesn't add a turn.
+so a restart or an upgrade doesn't add a turn.
 The session's issue title and URL, when set, replace the unit's.
 * *A session ends* (`Intercom.Ended`):
 its turn MUST stop now when it's the current worker.
@@ -52,6 +52,15 @@ The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
 It posts a unit's pull request reviews, merge, and close to the unit's work log.
 Each project with a Requisitioner has its own,
 which polls at its Requisitioner's `poll-interval` (a minute when unset).
+
+* *On a signal* (not wired yet: serve doesn't pass the watcher the signal hub's bus, so for now it polls alone; xref:usage/jam/signal-hub.adoc#not-yet[not yet]).
+A `github` xref:usage/jam/signal-format.adoc[signal] that names an open PR the watcher reads
+(its `repo`, and its `number` or `numbers`)
+MUST make the watcher read that PR at once,
+coalescing a burst into one read.
+While the signals of its `pull-requests` connection are healthy
+(xref:usage/jam/requisitioner.adoc#webhooks[webhooks]),
+the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its `poll-interval`.
 
 * *What it reads.*
 Each poll, it MUST read every `open` PR of every live work log in its project,

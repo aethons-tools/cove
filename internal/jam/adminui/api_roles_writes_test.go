@@ -211,22 +211,15 @@ func (l taggingLauncher) ImageTag(ref jam.KitRef) string {
 	return "jam-kit:" + ref.Digest + "-" + *l.asm
 }
 
-// queueUpgrader is a jam.StandingUpgrader queue: QueueUpgrade records the
-// name as queued (or fails with err); UpgradeState reports it.
-type queueUpgrader struct {
-	state map[string]string
-	err   error
+// standingTargets is the standing reconciler's side of an upgrade: every
+// session resolves to a declaration, or err refuses it; no pass runs here.
+type standingTargets struct{ err error }
+
+func (s *standingTargets) StandingUpgradeTarget(string) (jam.StandingUpgradeTarget, error) {
+	return jam.StandingUpgradeTarget{}, s.err
 }
 
-func (q *queueUpgrader) QueueUpgrade(_, _, name string, _ bool) error {
-	if q.err != nil {
-		return q.err
-	}
-	q.state[name] = jam.UpgradeQueued
-	return nil
-}
-
-func (q *queueUpgrader) UpgradeState(_, _, name string) string { return q.state[name] }
+func (s *standingTargets) RaiseUpgraded(context.Context, string) error { return nil }
 
 // An upgrade of a current studio restarts nothing; of a stale one it is
 // queued and the standing row shows it; during a pending reset it is a 409.
@@ -247,15 +240,15 @@ func TestRoleStandingUpgrade(t *testing.T) {
 	if _, _, _, err := sup.Raise(context.Background(), jam.RaiseSpec{ActorID: id, Project: "acme", Role: "review", Name: "nightly", SessionKind: "standing"}); err != nil {
 		t.Fatal(err)
 	}
-	q := &queueUpgrader{state: map[string]string{}}
-	sup.SetStandingUpgrader(q)
+	q := &standingTargets{}
+	sup.SetStandingUpgrades(q)
 	h := adminui.Handler(store, testLogger(), sup, nil, anyCred, nil)
 	const path = "/app/admin/api/projects/acme/roles/review/standing/nightly/upgrade"
 
 	var res adminui.RoleResult
 	if rec := apiDo(t, h, "POST", path, nil, &res); rec.Code != 200 ||
-		res.Message != "standing agent nightly already runs the current image; nothing restarted" || len(q.state) != 0 {
-		t.Fatalf("already current = %d %q %v", rec.Code, res.Message, q.state)
+		res.Message != "standing agent nightly already runs the current image; nothing restarted" || sup.UpgradeState(id) != "" {
+		t.Fatalf("already current = %d %q %q", rec.Code, res.Message, sup.UpgradeState(id))
 	}
 	asm = "a2" // a Jam-side rebuild: the raised image is stale
 	if rec := apiDo(t, h, "POST", path, nil, &res); rec.Code != 200 ||

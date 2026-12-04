@@ -1,15 +1,9 @@
-// Antora extension: books from local clones of other repos (docs/modules/ROOT/pages/manual-books.adoc).
-// A playbook can't read the environment and fails on a
-// content source whose url is missing, so a book that lives in a repo not
-// everyone has (the process book, in the private aethons-tools/jam-config) is
-// listed here instead of under content.sources, and added only when a clone exists:
-//   - the env var `dir_env` names the clone: it must then exist (CI sets it
-//     only after checking the repo out), or the build fails;
-//   - else `dir` (relative to the playbook): if there is a git clone there, it
-//     is added, else the book is skipped with a warning.
-// `prerelease` lists versions that are never the book's default (Antora sorts
-// non-semver versions in reverse alphabetical order and opens a book on the
-// first, so without it the process book would open on goal, not current).
+// Antora extension: books from local git clones (docs/modules/ROOT/pages/manual-books.adoc).
+// A content source fails the build on a branch without its `start_path`, so a
+// book some branches don't have yet (the architecture book, docs/ of this
+// repo) is listed here instead of under content.sources. Its clone is `dir`
+// (relative to the playbook): if there is no git clone there, the book is
+// skipped with a warning.
 // Antora reads each branch from the clone: the local branch of that name (the
 // working tree if it is checked out), else origin's; and fails if that has no
 // `start_path`. So a branch is kept only when the one Antora will read has it;
@@ -21,13 +15,11 @@
 //     extensions:
 //     - require: ./extensions/books.js
 //       books:
-//       - name: process            # the component name, from its antora.yml
-//         dir_env: JAM_CONFIG_DIR
-//         dir: ../../jam-config
-//         start_path: process
-//         branches: [main, goal]
-//         version: {main: current, goal: goal}
-//         prerelease: [goal]
+//       - name: architecture       # the component name, from its antora.yml
+//         dir: ..
+//         start_path: docs
+//         branches: [release, main, goal]
+//         version: {release: released, main: next, goal: goal}
 'use strict'
 
 const { execFileSync } = require('node:child_process')
@@ -56,18 +48,14 @@ function branchState (clone, branch, startPath) {
 }
 
 // bookSources resolves each book to a content source, or to a warning when its
-// clone isn't there. It throws when an env var names a clone that doesn't exist.
-function bookSources (books = [], { env = {}, playbookDir = '.' } = {}) {
+// clone isn't there.
+function bookSources (books = [], { playbookDir = '.' } = {}) {
   const sources = []
   const warnings = []
-  for (const { name, dirEnv, dir, startPath, branches, version } of books) {
-    const fromEnv = dirEnv && env[dirEnv]
-    const clone = path.resolve(playbookDir, fromEnv || dir || '')
+  for (const { name, dir, startPath, branches, version } of books) {
+    const clone = path.resolve(playbookDir, dir || '')
     if (!fs.existsSync(path.join(clone, '.git'))) {
-      if (fromEnv) throw new Error(`books.js: ${dirEnv}=${fromEnv} is not a git clone (${name} book)`)
-      warnings.push(
-        `no clone at ${clone}${dirEnv ? ` (set ${dirEnv})` : ''}; building without the ${name} book`
-      )
+      warnings.push(`no clone at ${clone}; building without the ${name} book`)
       continue
     }
     const kept = []
@@ -85,24 +73,14 @@ function bookSources (books = [], { env = {}, playbookDir = '.' } = {}) {
   return { sources, warnings }
 }
 
-// markPrereleases flags the versions each book lists under `prerelease`.
-function markPrereleases (contentAggregate, books = []) {
-  for (const { name, prerelease = [] } of books) {
-    for (const cv of contentAggregate) {
-      if (cv.name === name && prerelease.includes(cv.version)) cv.prerelease = true
-    }
-  }
-}
-
 function register ({ config }) {
   const logger = this.getLogger('books')
   this.once('playbookBuilt', ({ playbook }) => {
-    const { sources, warnings } = bookSources(config.books, { env: playbook.env, playbookDir: playbook.dir })
+    const { sources, warnings } = bookSources(config.books, { playbookDir: playbook.dir })
     warnings.forEach((w) => logger.warn(w))
     for (const s of sources) logger.info(`adding a book from ${s.url}`)
     playbook.content.sources.push(...sources)
   })
-  this.once('contentAggregated', ({ contentAggregate }) => markPrereleases(contentAggregate, config.books))
 }
 
-module.exports = { register, bookSources, markPrereleases }
+module.exports = { register, bookSources }

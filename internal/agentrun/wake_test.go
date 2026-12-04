@@ -104,3 +104,17 @@ func TestRenderWakeKeepWarm(t *testing.T) {
 		t.Fatalf("keep-warm with squawk = %q", got)
 	}
 }
+
+// An alarm a signal fired names the signal by its source and subject, and
+// nothing more of it.
+func TestRenderWakeAlarmOnSignal(t *testing.T) {
+	got := renderWake(standingResumePrompt, []studioagent.WakeReason{
+		{Kind: "alarm", Alarm: "pr", Note: "check the PR", Detail: "reviewed", Signal: "github:aethons-tools/cove#812 pull_request_review.submitted"},
+		{Kind: "gate-failed", Alarm: "ci", Detail: "exit 127 (command not found)", Signal: "github:aethons-tools/cove@main push"},
+	})
+	want := "Alarm \"pr\" fired on signal github:aethons-tools/cove#812 pull_request_review.submitted: check the PR\nGate output:\nreviewed\n" +
+		"Alarm \"ci\" gate could not run on signal github:aethons-tools/cove@main push: exit 127 (command not found)\nContinue."
+	if got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}

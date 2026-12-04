@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# jam-image.sh — build the Jam container image from already-built release
-# binaries (no compiling). Usage:
-#   scripts/jam-image.sh [--dist DIR] [--platforms LIST] [--tag T]... [--push]
+# jam-image.sh — build the Jam container image, or the jam-hub receiver's
+# (--image jam-hub), from already-built release binaries (no compiling). Usage:
+#   scripts/jam-image.sh [--image jam|jam-hub] [--dist DIR] [--platforms LIST] [--tag T]... [--push]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 
+image=jam
 dist=dist
 platforms=""
 tags=()
@@ -14,6 +15,7 @@ push=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --image) image="${2:?--image needs a value}"; shift 2 ;;
     --dist) dist="${2:?--dist needs a value}"; shift 2 ;;
     --platforms) platforms="${2:?--platforms needs a value}"; shift 2 ;;
     --tag) tags+=("${2:?--tag needs a value}"); shift 2 ;;
@@ -22,8 +24,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+case "$image" in
+  jam|jam-hub) ;;
+  *) echo "jam-image: unknown image $image (only jam, jam-hub)" >&2; exit 2 ;;
+esac
+# Each image holds the one binary of its name: jam (also the minter, `jam
+# mint`), or jam-hub.
+bin="$image"
+
 [ -n "$platforms" ] || platforms="linux/$(go env GOARCH)"
-[ "${#tags[@]}" -gt 0 ] || tags=(jam:dev)
+[ "${#tags[@]}" -gt 0 ] || tags=("$image:dev")
 
 IFS=, read -r -a plist <<<"$platforms"
 if [ "$push" -eq 0 ] && [ "${#plist[@]}" -gt 1 ]; then
@@ -33,7 +43,7 @@ fi
 
 ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT
-cp "$REPO/images/jam/Dockerfile" "$ctx/Dockerfile"
+cp "$REPO/images/$image/Dockerfile" "$ctx/Dockerfile"
 
 # looked_in <binary> <arch>: the candidate paths, for error messages.
 looked_in() { echo "$dist/linux-$2/$1, $dist/${1}_linux_${2}*/$1"; }
@@ -55,12 +65,11 @@ for plat in "${plist[@]}"; do
     *) echo "jam-image: unsupported platform $plat (only linux/amd64, linux/arm64)" >&2; exit 1 ;;
   esac
   mkdir -p "$ctx/bin/linux-$arch"
-  # Only jam: it is also the minter (`jam mint`).
-  if ! src="$(find_bin jam "$arch")"; then
-    echo "jam-image: no jam for $plat (looked in $(looked_in jam "$arch"))" >&2
+  if ! src="$(find_bin "$bin" "$arch")"; then
+    echo "jam-image: no $bin for $plat (looked in $(looked_in "$bin" "$arch"))" >&2
     exit 1
   fi
-  cp "$src" "$ctx/bin/linux-$arch/jam"
+  cp "$src" "$ctx/bin/linux-$arch/$bin"
 done
 
 # Multi-platform --push needs a docker-container buildx builder (CI runs

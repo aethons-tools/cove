@@ -1,0 +1,24 @@
+= The signal hub—section index
+:summary: Section index for the signal hub docs — the bus every "something changed" signal takes, the signal format and the `jam-hub` receiver, and setting the hub up on Google Cloud.
+:read_when: You are running Jam where GitHub or a tracker can't reach it, setting up the signal hub's receiver, or working on how signals reach Jam's consumers, and need the map of the signal hub docs.
+:owns: the map of the signal hub docs
+:prereqs: INDEX.adoc for the rest of the jam operator docs
+:tier: section
+:updated: 2026-12-04
+
+Webhooks and Jam's own changes reach Jam's consumers as *signals*, through one bus.
+The `jam-hub` receiver publishes GitHub and Linear webhooks to the hub,
+and Jam's own tracker webhook route publishes them to the bus;
+each Requisitioner and tracker relay takes them from there
+(xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
+Jam's own changes reach its consumers on the same bus.
+Why it's built on Google Cloud Pub/Sub: xref:decisions/0002-signal-hub.adoc[ADR 0002].
+
+[%header]
+|===
+|Doc |Read when
+
+|xref:usage/jam/signal-hub.adoc[signal-hub.adoc] |You are running Jam where GitHub or a tracker can't reach it, setting up or debugging the signal hub, changing a component that publishes or consumes signals, or asking why an alarm, a wake, the live refresh, a notify event, or a dispatch was slow.
+|xref:usage/jam/signal-format.adoc[signal-format.adoc] |You are publishing or consuming a signal, writing an alarm's `on` filter, changing how a webhook becomes a signal, or building or deploying the `jam-hub` receiver.
+|xref:usage/jam/signal-hub-gcp.adoc[signal-hub-gcp.adoc] |You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a source to it, or rotating a webhook secret or the Jam's key.
+|===
