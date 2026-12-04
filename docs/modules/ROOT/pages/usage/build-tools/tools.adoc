@@ -1,7 +1,7 @@
 = What the build tools do
 :summary: What the build tools `adopt-base`, `gen-blessed`, and `gen-icons` read and write, where the release pipeline runs them, and the environment they need.
 :read_when: You need what `adopt-base`, `gen-blessed`, or `gen-icons` changes in the repository, or why one did nothing.
-:owns: what `gen-blessed` and `gen-icons` read and write, and the environment they need. Does NOT own their command lines (the manual's build tools command syntax page), or `adopt-base` and when to adopt a base (DEVELOPMENT.adoc#adopting-a-new-base), or how blessed bases are trusted (OVERVIEW.adoc).
+:owns: what `gen-icons` writes, and where the release pipeline runs `gen-blessed`. Does NOT own their command lines (the manual's build tools command syntax page), `adopt-base` and when to adopt a base (DEVELOPMENT.adoc#adopting-a-new-base), or what `gen-blessed` writes and how blessed bases are trusted (OVERVIEW.adoc).
 :prereqs: none
 :tier: leaf
 :updated: 2026-12-04
@@ -14,10 +14,9 @@ What it does, what it needs, and when to run it are in xref:DEVELOPMENT.adoc#ado
 
 == `gen-blessed`
 
-`gen-blessed` lists the published `jam-studio-base` digests at or after the watermark,
-and writes them, with each digest's layer diff IDs, beside the watermark.
+`gen-blessed` writes the list of blessed `jam-studio-base` digests, and their layer diff IDs, beside the watermark.
 The release pipeline runs it before `go build`.
-It reads `GITHUB_TOKEN`, and without one it does nothing, so a local build works offline.
+What it writes, and what it does without `GITHUB_TOKEN`, are in xref:OVERVIEW.adoc#the-base-image-and-the-provenance-gate[The base image and the provenance gate].
 
 == `gen-icons`
 

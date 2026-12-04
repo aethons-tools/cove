@@ -31,8 +31,8 @@ just gen-blessed
 go run ./cmd/gen-blessed [<dir>]
 ----
 
-`<dir>` is the directory to write to.
-By default, `gen-blessed` writes beside the watermark.
+`<dir>` is the directory that holds `watermark.txt`, which `gen-blessed` reads and writes beside.
+By default, it's the watermark's directory in the repository.
 `gen-blessed` reads `GITHUB_TOKEN`.
 Without it, `gen-blessed` does nothing.
 

@@ -90,6 +90,7 @@ After it,
 the assembler writes the managed public key into the context's `+authorized_keys+`—an explicit assembly step,
 keeping overlay precedence pure.
 
+[#the-base-image-and-the-provenance-gate]
 === The base image and the provenance gate
 
 The assembled `Dockerfile` starts `+FROM ${BASE}+` (the harness stage; hardening then builds `FROM harness`)—a build argument the backend
