@@ -289,8 +289,9 @@ func New(reg Registry, wake Waker, reap Reaper, idler Idler, inbox Inbox, cfg Co
 }
 
 // Kick asks Run for a tick now rather than at the next poll — wired to every
-// message-log append and every activity a cove reports, so a reply wakes its
-// session within kickDelay instead of up to PollInterval later. Kicks within
+// `intercom` and `studio` signal (KickOn) and every activity a cove reports,
+// so a reply wakes its session within kickDelay instead of up to
+// PollInterval later. Kicks within
 // kickDelay coalesce into one tick; the poll still runs as the backstop (alarms,
 // deadlines, a missed signal). Safe from any goroutine; never blocks.
 func (e *Engine) Kick() {
@@ -298,6 +299,27 @@ func (e *Engine) Kick() {
 	case e.kick <- struct{}{}:
 	default: // one already pending: coalesce
 	}
+}
+
+// KickOn kicks the engine on every `intercom` and `studio` signal on bus
+// (signal-hub.adoc#consumers) until ctx ends. It subscribes before it
+// returns.
+func (e *Engine) KickOn(ctx context.Context, bus signal.Bus) {
+	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio}})
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-ch:
+				if !ok {
+					return
+				}
+				e.Kick()
+			}
+		}
+	}()
 }
 
 // SetSessionWakes lets another session's post wake a waiting session — up

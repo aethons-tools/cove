@@ -8,9 +8,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
+	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
 
 func rect(id string, version int64) json.RawMessage {
@@ -37,19 +40,16 @@ func TestBoardsCreateReadWrite(t *testing.T) {
 	if len(last.Parts) != 1 || last.Parts[0].Type != intercom.BoardPartType || last.Body != "started a whiteboard: Architecture" {
 		t.Fatalf("card = %+v", last)
 	}
-	sub, cancel := bs.Subscribe()
+	bus := signaltest.Bus(t)
+	bs.SetSignals(bus)
+	sub, cancel := bus.Subscribe(signal.Filter{})
 	defer cancel()
 	seq, lost, err := bs.Merge(f.alice.ID, b.ID, []json.RawMessage{rect("r1", 1)})
 	if err != nil || seq != 1 || len(lost) != 0 {
 		t.Fatalf("merge = %d %v %v", seq, lost, err)
 	}
-	select {
-	case id := <-sub:
-		if id != b.ID {
-			t.Fatalf("hub sent %s", id)
-		}
-	default:
-		t.Fatal("a merge publishes the board")
+	if s := signaltest.Recv(t, sub); s.Board == nil || s.Board.Board != string(b.ID) || s.Board.Channel != string(f.room.ID) {
+		t.Fatalf("a merge publishes the board: got %+v", s)
 	}
 	// bob is in the project and can see the room: he reads and, posting
 	// being open in a room, writes.
@@ -133,16 +133,14 @@ func TestBoardsNoOpMergeIsQuiet(t *testing.T) {
 	if _, _, err := bs.Merge(f.alice.ID, b.ID, []json.RawMessage{rect("a", 2)}); err != nil {
 		t.Fatal(err)
 	}
-	sub, cancel := bs.Subscribe()
+	bus := signaltest.Bus(t)
+	bs.SetSignals(bus)
+	sub, cancel := bus.Subscribe(signal.Filter{})
 	defer cancel()
 	if _, _, err := bs.Merge(f.alice.ID, b.ID, []json.RawMessage{rect("a", 1)}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-sub:
-		t.Fatal("a merge that changed nothing published")
-	default:
-	}
+	signaltest.None(t, sub, 50*time.Millisecond)
 }
 
 // A session's board with no target goes to its default conversation: for
