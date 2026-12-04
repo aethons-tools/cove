@@ -1,8 +1,8 @@
 = Signal format and the receiver
 :summary: The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `intercom`, `studio`, `board`), the Pub/Sub attributes, how a webhook is reduced to a signal, and the receiver (`jam-hub`): its routes, its sources config, and its answers.
-:read_when: You are publishing or consuming a signal, changing how a GitHub or Linear webhook becomes a signal, or building, deploying, or debugging the `jam-hub` receiver.
-:owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, the webhook-to-signal reduction, and the `jam-hub` receiver's routes, sources config, and status codes. Does NOT own the bus or its consumers, or the Google Cloud setup (signal-hub-gcp.adoc).
-:prereqs: none
+:read_when: You are publishing or consuming a signal, writing an alarm's `on` filter and need what a signal names, changing how a GitHub or Linear webhook becomes a signal, or building, deploying, or debugging the `jam-hub` receiver.
+:owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, the webhook-to-signal reduction, and the `jam-hub` receiver's routes, sources config, and status codes. Does NOT own what consumers do with a signal or the serve config (signal-hub.adoc), or the Google Cloud setup (signal-hub-gcp.adoc).
+:prereqs: signal-hub.adoc for the bus and its consumers
 :tier: leaf
 :updated: 2026-12-04
 :page-normative:
@@ -13,7 +13,10 @@ It names what changed and carries no content:
 no message text, no comment or review body, no issue title.
 Package `internal/signal` holds the format and the bus
 (`signal.Hub`, xref:usage/jam/signal-hub.adoc#the-bus[the bus]);
-`jam serve` opens the bus, but nothing in it publishes or consumes signals yet.
+`jam serve` opens the bus,
+and Jam's own components publish and consume signals on it
+(xref:usage/jam/signal-hub.adoc#sources[what publishes],
+xref:usage/jam/signal-hub.adoc#consumers[what consumes]).
 The receiver, `jam-hub` (<<receiver>>), publishes the webhooks it takes.
 
 [#envelope]
@@ -79,9 +82,8 @@ the attributes only let a subscription filter, later, without parsing it.
 [#reduction]
 == From a webhook to a signal
 
-`internal/signal/webhook` turns a webhook into a signal.
-The receiver runs it;
-Jam's own `+POST /hooks/tracker/<connection>+` route moves onto the same code later.
+The receiver, and Jam's own `+POST /hooks/tracker/<connection>+` route,
+run the same code (`internal/signal/webhook`):
 
 . Check the body's size (at most 5 MiB) and the signature:
 HMAC-SHA256 under the source's secret, in constant time,
@@ -91,7 +93,7 @@ against `X-Hub-Signature-256` (GitHub) or `Linear-Signature` (Linear).
 An event that names nothing a block can hold
 (GitHub's `ping`, for example) publishes nothing and is still answered `200`.
 
-It never logs a secret or a payload.
+Neither ever logs a secret or a payload.
 
 [#receiver]
 == The receiver (`jam-hub`)

@@ -1,5 +1,5 @@
 = Alarms
-:summary: Alarms a managed session sets to be woken after its turn ends — `alarm_set`/`alarm_clear`/`alarm_list` and their `/alarms` endpoints, one-shot or cron in the role's time zone, the limits and firing rules, gates (a shell command run in the cove; `RunGate`/`GateResult`), and `on` filters that bring an alarm due at once on a matching signal-hub signal.
+:summary: Alarms a managed session sets to be woken after its turn ends — `alarm_set`/`alarm_clear`/`alarm_list` and their `/alarms` endpoints, one-shot or cron in the role's time zone, the limits and firing rules, gates (a shell command run in the cove; `RunGate`/`GateResult`), and `on` filters, which will bring an alarm due at once on a matching signal-hub signal once serve passes alarms the bus (not yet: today an alarm fires on its schedule alone).
 :read_when: You want a session woken at a time, on a schedule, or when a pull request, a branch, a ticket, or a channel changes (optionally only once a check passes), or you need to know why an alarm did or didn't fire.
 :owns: the `alarm_*` tools and their `/alarms` endpoints, the alarm limits and firing rules, gates (`RunGate`/`GateResult`), and alarm signal filters (`on`). Does NOT own what happens at turn end (turn-end.adoc) or the signal format (signal-format.adoc).
 :prereqs: turn-end.adoc for how a turn ends and what wakes a session; signal-format.adoc for what a signal names
@@ -63,7 +63,12 @@ flight. `+alarm_list+` shows the latest gate result (`pass`, `failed`,
 
 An alarm's *``on``* lists the xref:usage/jam/signal-format.adoc[signals] that make it come due at once,
 besides its `schedule`.
-A PR-watch alarm can then check every hour and still wake within seconds of a review:
+A PR-watch alarm can then check every hour and still wake within seconds of a review.
+Serve doesn't pass alarms the signal hub's bus yet,
+so for now an alarm fires on its `schedule` alone
+(xref:usage/jam/signal-hub.adoc#not-yet[not yet]);
+`alarm_set` already takes and checks `on`.
+Here's an example:
 
 ----
 alarm_set(name: "pr", schedule: "@hourly",

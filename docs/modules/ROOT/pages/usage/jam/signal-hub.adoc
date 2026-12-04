@@ -54,6 +54,8 @@ The format is in xref:usage/jam/signal-format.adoc[signal-format].
 |===
 |Source |Publishes when
 
+|`github` |the receiver, or Jam's own webhook route, verifies a GitHub webhook
+|`linear` |the receiver, or Jam's own webhook route, verifies a Linear webhook
 |`intercom` |an append to the channel log succeeds (every writer: an agent's `send`, a relay, the user area, Jam's notices)
 |`studio` |anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes
 |`board` |a whiteboard changes
@@ -65,6 +67,12 @@ so they stay on the in-process session-events hub
 (xref:usage/jam/session-events.adoc[session-events]).
 The status strip's `presence` signal comes from them, and stays in-process too.
 
+Jam's own webhook route, `+POST /hooks/tracker/<connection>+`,
+publishes to the bus instead of nudging the polls directly,
+so a Jam that tracker webhooks can reach
+works the same with or without a hub
+(xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
+
 [#consumers]
 == What consumes a signal
 
@@ -72,6 +80,8 @@ The status strip's `presence` signal comes from them, and stays in-process too.
 |===
 |Consumer |Takes |Does
 
+|Requisitioner |`github`, `linear` on its connection |polls its tracker at once (xref:usage/jam/requisitioner.adoc#webhooks[webhooks])
+|Tracker relay |`github`, `linear` on its connection |reads the comment feed at once
 |Wake-on engine |`intercom`, `studio` |runs its check about 200 ms later (xref:usage/jam/wake-on.adoc[wake-on])
 |The app's live refresh |`intercom`, `studio`, `board` |sends `changed`, `presence`, or `board` on `/app/user/events` (xref:usage/jam/intercom-ui.adoc#unread-and-refresh[refresh])
 |Notify relay |`intercom` |publishes the recipient's `notify` event (xref:usage/jam/push-delivery.adoc[push-delivery])
@@ -99,10 +109,18 @@ and Jam reads it on start.
 Every consumer also runs once on start,
 so nothing depends on that backlog.
 
-Each consumer keeps a backstop that works with no signals at all:
-the wake-on engine sweeps every `runtime.wake.poll-interval`,
-the notify relay reads the log every 2 s,
-and the app polls every 30 s.
+[#backstops]
+== Backstops
+
+Every consumer keeps a backstop that works with no signals at all,
+so a hub that is down makes Jam slower,
+never wrong:
+
+* the Requisitioner polls every `runtime.dispatch.backstop-interval` while its connection's signals are healthy, and every `poll-interval` while they aren't (xref:usage/jam/requisitioner.adoc#webhooks[webhooks]);
+* the tracker relay reads the comment feed every 15 s;
+* the wake-on engine sweeps every `runtime.wake.poll-interval`;
+* the notify relay reads the log every 2 s;
+* the app polls every 30 s.
 
 [#config]
 == Config (`runtime.signal-hub`)
@@ -142,10 +160,24 @@ Jam raises the `+signal-hub:bus+` condition
 (xref:usage/jam/monitoring.adoc#v1-conditions[monitoring]),
 and the consumers of webhook signals fall back to their backstops;
 Jam's own signals still reach its consumers in-process.
-A connection's health is separate:
-it is healthy while a signal on it has arrived within `backstop-interval`.
+A connection's health is separate,
+so a webhook that was never set up shows as `not heard from` on its own
+(the Requisitioner's status, xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
 
 A publish that fails is logged and dropped,
 and the writer carries on:
 an append, a transition, or a webhook never fails because the hub did.
 
+[#not-yet]
+== Not yet
+
+* *The PR watcher and alarm `on` filters take no signals.*
+Serve doesn't pass them the bus yet,
+so the PR watcher polls at its `poll-interval` alone
+(xref:usage/jam/work-units.adoc#pr-watcher[PR watcher]),
+and an alarm fires on its `schedule` alone
+(xref:usage/jam/alarms.adoc#alarm-signals[alarm signals]).
+* *Several Jams on one hub* get every signal each (one subscription each),
+but the Requisitioner still runs on one Jam only;
+electing which one is a later decision.
+* *Per-source topics or Pub/Sub filters*: one topic carries every source.
