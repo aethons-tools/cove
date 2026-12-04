@@ -140,3 +140,29 @@ func TestPublishNeverBlocks(t *testing.T) {
 		t.Fatal("Publish blocked")
 	}
 }
+
+// A delivery waiting on a subscriber that is behind holds up neither this
+// Jam's own signals nor Subscribe and cancel.
+func TestDeliverWaitsOutsideTheBusLock(t *testing.T) {
+	b := openMem(t)
+	_, cancelBehind := b.Subscribe(Filter{Sources: []Source{SourceGitHub}})
+	defer cancelBehind()
+	for range subscriberBuf {
+		b.dispatch(prSignal())
+	}
+	done := make(chan bool)
+	go func() { done <- b.deliver(context.Background(), prSignal(), 2*time.Second) }()
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	ch, cancel := b.Subscribe(Filter{Sources: []Source{SourceBoard}})
+	b.Publish(boardSignal("board:1"))
+	recv(t, ch)
+	cancel()
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("own signal and Subscribe waited %v on the delivery", d)
+	}
+	if <-done {
+		t.Error("delivered to a subscriber that never took it")
+	}
+}

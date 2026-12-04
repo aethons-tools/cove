@@ -4,7 +4,7 @@
 :owns: the `jam serve` command + serve-config key table (listen/admin-listen/tls/admin-tls/store-postgres/state-dir/credentials/pool/ssh/config/kits/blobs/previews/destinations), the broker model, and the off-loopback exposure guard (the store and ledger are serve-store.adoc's, upgrade notes serve-upgrades.adoc's, the `--config` overlay serve-layering.adoc's, destinations destinations.adoc's)
 :prereqs: INDEX.adoc for the service overview; operators.adoc for the `operator-auth.oidc` block referenced here
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 `+jam serve --config <file>+` runs one process that is both the *broker*
 (the reverse proxy studios send Anthropic/git through) and a *loopback admin API*

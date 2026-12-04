@@ -37,7 +37,7 @@ func loadContainerExample(t *testing.T, mutate func(string) string) (serveConfig
 	for _, v := range []func() error{
 		cfg.validateAdminExposure, cfg.validateRequisitioner,
 		cfg.validateStorage, cfg.validateStorePostgres, cfg.validateDiscord,
-		cfg.validatePush, cfg.validateDisplayName, cfg.validateWake, cfg.validateMetrics,
+		cfg.validatePush, cfg.validateSignalHub, cfg.validateDisplayName, cfg.validateWake, cfg.validateMetrics,
 		cfg.validateSSH, cfg.validateKits, cfg.validateBlobs, cfg.validatePreviews,
 		cfg.validatePool, cfg.validateCredentials, cfg.validateSessionEvents,
 	} {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gocloud.dev/pubsub"
@@ -63,15 +64,32 @@ type PubSub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu     sync.Mutex
-	subs   map[int]*subscriber
-	next   int
-	closed bool
+	// closed is read without mu, so a consumer that publishes while a
+	// delivery blocks on its own channel (deliver) never waits on it.
+	closed atomic.Bool
+
+	mu   sync.Mutex
+	subs map[int]*subscriber
+	next int
 }
 
 type subscriber struct {
 	f  Filter
 	ch chan Signal
+	// mu guards closing ch against deliver, which waits on ch without
+	// holding the bus's lock; closed is set once ch is closed.
+	mu     sync.Mutex
+	closed bool
+}
+
+// close closes the subscriber's channel once, after any deliver waiting on it.
+func (sub *subscriber) close() {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if !sub.closed {
+		sub.closed = true
+		close(sub.ch)
+	}
 }
 
 var _ Bus = (*PubSub)(nil)
@@ -114,10 +132,7 @@ func (b *PubSub) Publish(s Signal) {
 		b.log.Warn("signal: not published", "id", s.ID, "source", s.Source, "err", err)
 		return
 	}
-	b.mu.Lock()
-	closed := b.closed
-	b.mu.Unlock()
-	if closed {
+	if b.closed.Load() {
 		return
 	}
 	select {
@@ -195,12 +210,54 @@ func (b *PubSub) dispatch(s Signal) {
 	}
 }
 
+// deliver hands s to every subscriber whose filter matches it, waiting up to
+// wait for one that is behind, and reports whether every one took it: a
+// signal read from a durable subscription is acknowledged only then
+// (signal-hub.adoc#delivery).
+func (b *PubSub) deliver(ctx context.Context, s Signal, wait time.Duration) bool {
+	// Wait for a subscriber that is behind outside the bus's lock, so this
+	// Jam's own signals, Subscribe and cancel never wait on it.
+	b.mu.Lock()
+	var subs []*subscriber
+	for _, sub := range b.subs {
+		if sub.f.Match(s) {
+			subs = append(subs, sub)
+		}
+	}
+	b.mu.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for _, sub := range subs {
+		if !sub.take(ctx, s, timer.C) {
+			return false
+		}
+	}
+	return true
+}
+
+// take hands s to sub, waiting until timeout or ctx ends. A subscriber that
+// has been cancelled takes nothing and doesn't hold the signal back.
+func (sub *subscriber) take(ctx context.Context, s Signal, timeout <-chan time.Time) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.closed {
+		return true
+	}
+	select {
+	case sub.ch <- s:
+		return true
+	case <-timeout:
+	case <-ctx.Done():
+	}
+	return false
+}
+
 // Subscribe implements Bus. After Close, the channel is already closed.
 func (b *PubSub) Subscribe(f Filter) (<-chan Signal, func()) {
 	ch := make(chan Signal, subscriberBuf)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed.Load() {
 		close(ch)
 		return ch, func() {}
 	}
@@ -211,10 +268,11 @@ func (b *PubSub) Subscribe(f Filter) (<-chan Signal, func()) {
 	return ch, func() {
 		once.Do(func() {
 			b.mu.Lock()
-			defer b.mu.Unlock()
-			if sub, ok := b.subs[id]; ok {
-				delete(b.subs, id)
-				close(sub.ch)
+			sub, ok := b.subs[id]
+			delete(b.subs, id)
+			b.mu.Unlock()
+			if ok {
+				sub.close()
 			}
 		})
 	}
@@ -225,11 +283,11 @@ func (b *PubSub) Subscribe(f Filter) (<-chan Signal, func()) {
 // idempotent.
 func (b *PubSub) Close() error {
 	b.mu.Lock()
-	if b.closed {
+	if b.closed.Load() {
 		b.mu.Unlock()
 		return nil
 	}
-	b.closed = true
+	b.closed.Store(true)
 	b.mu.Unlock()
 
 	b.cancel()
@@ -242,7 +300,7 @@ func (b *PubSub) Close() error {
 	defer b.mu.Unlock()
 	for id, sub := range b.subs {
 		delete(b.subs, id)
-		close(sub.ch)
+		sub.close()
 	}
 	return err
 }
