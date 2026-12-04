@@ -63,10 +63,6 @@ flight. `+alarm_list+` shows the latest gate result (`pass`, `failed`,
 
 An alarm's *``on``* lists the xref:usage/jam/signal-format.adoc[signals] that make it come due at once,
 besides its `schedule`.
-Jam accepts, checks, stores, and lists `on` today (`internal/signal/filter` parses and matches it);
-a signal bringing an alarm due follows in the signal hub's next issue,
-so until then an alarm fires on its `schedule` only,
-and `alarm_list`'s last matching signal (`last_signal`) stays empty.
 A PR-watch alarm can then check every hour and still wake within seconds of a review:
 
 ----
@@ -95,7 +91,7 @@ Linear `type` names, or `studio` activities,
 optionally with `.<action>` (`pull_request_review.submitted`, `check_suite.completed`)
 (xref:usage/jam/signal-format.adoc#blocks[the blocks]).
 Matching is case-insensitive.
-* *What a match does* (follows in the next issue). The alarm comes due now:
+* *What a match does.* The alarm comes due now:
 it waits for the turn to end, then its gate runs,
 and the alarm fires only if the gate passes.
 An alarm without a gate fires on every matching signal.
@@ -104,7 +100,7 @@ one-shot or cron:
 only a run at the alarm's own `schedule` drops a one-shot alarm.
 A cron alarm's next scheduled match is unchanged;
 a one-shot alarm that fires on a signal is removed.
-* *At most once a minute* (follows in the next issue). After a signal makes an alarm due,
+* *At most once a minute.* After a signal makes an alarm due,
 further matches wait until a minute after that gate run,
 then count once.
 * *The schedule is the backstop.* `schedule` stays required,
@@ -120,8 +116,8 @@ a `studio` entry, a live session in its own project, by its id.
 Anything else is a `400`.
 Jam checks membership again when a signal matches,
 so a session that has left a channel no longer wakes on it,
-and a `github` signal counts only when its `connection` is one of the project's (both follow in the next issue).
-* *What an agent learns* (follows in the next issue). A matching signal tells the agent nothing beyond its gate's output and the wake:
+and a `github` or `linear` signal counts only when its `connection` is one of the project's.
+* *What an agent learns.* A matching signal tells the agent nothing beyond its gate's output and the wake:
 the wake names the signal's source and subject (`github:aethons-tools/cove#812 pull_request_review.submitted`),
 never more of the signal.
 

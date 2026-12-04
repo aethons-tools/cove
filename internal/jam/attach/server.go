@@ -340,7 +340,7 @@ func (s *Server) RequestTeardown(actorID string) {
 func (s *Server) Wake(actorID string, reasons ...jam.WakeReason) {
 	pb := make([]*attachpb.WakeReason, 0, len(reasons))
 	for _, r := range reasons {
-		pb = append(pb, &attachpb.WakeReason{Kind: r.Kind, Alarm: r.Alarm, Note: r.Note, Detail: r.Detail})
+		pb = append(pb, &attachpb.WakeReason{Kind: r.Kind, Alarm: r.Alarm, Note: r.Note, Detail: r.Detail, Signal: r.Signal})
 	}
 	s.enqueue(actorID, &attachpb.ControlDown{Msg: &attachpb.ControlDown_Wake{Wake: &attachpb.Wake{Reasons: pb}}})
 }
