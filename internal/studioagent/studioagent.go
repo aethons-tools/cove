@@ -65,7 +65,7 @@ type GateResult struct {
 }
 
 // WakeReason mirrors attachpb.WakeReason (studioagent never imports internal/jam).
-type WakeReason struct{ Kind, Alarm, Note, Detail string }
+type WakeReason struct{ Kind, Alarm, Note, Detail, Signal string }
 
 type Control struct {
 	Kind    ControlKind
@@ -88,7 +88,7 @@ func controlFromPB(cd *attachpb.ControlDown) (Control, bool) {
 	case *attachpb.ControlDown_Wake:
 		var rs []WakeReason
 		for _, r := range m.Wake.GetReasons() {
-			rs = append(rs, WakeReason{Kind: r.GetKind(), Alarm: r.GetAlarm(), Note: r.GetNote(), Detail: r.GetDetail()})
+			rs = append(rs, WakeReason{Kind: r.GetKind(), Alarm: r.GetAlarm(), Note: r.GetNote(), Detail: r.GetDetail(), Signal: r.GetSignal()})
 		}
 		return Control{Kind: Wake, Reasons: rs}, true
 	case *attachpb.ControlDown_Gate:
