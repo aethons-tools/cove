@@ -76,6 +76,20 @@ type PubSub struct {
 type subscriber struct {
 	f  Filter
 	ch chan Signal
+	// mu guards closing ch against deliver, which waits on ch without
+	// holding the bus's lock; closed is set once ch is closed.
+	mu     sync.Mutex
+	closed bool
+}
+
+// close closes the subscriber's channel once, after any deliver waiting on it.
+func (sub *subscriber) close() {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if !sub.closed {
+		sub.closed = true
+		close(sub.ch)
+	}
 }
 
 var _ Bus = (*PubSub)(nil)
@@ -201,32 +215,41 @@ func (b *PubSub) dispatch(s Signal) {
 // signal read from a durable subscription is acknowledged only then
 // (signal-hub.adoc#delivery).
 func (b *PubSub) deliver(ctx context.Context, s Signal, wait time.Duration) bool {
+	// Wait for a subscriber that is behind outside the bus's lock, so this
+	// Jam's own signals, Subscribe and cancel never wait on it.
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	var timeout <-chan time.Time
+	var subs []*subscriber
 	for _, sub := range b.subs {
-		if !sub.f.Match(s) {
-			continue
+		if sub.f.Match(s) {
+			subs = append(subs, sub)
 		}
-		select {
-		case sub.ch <- s:
-			continue
-		default:
-		}
-		if timeout == nil {
-			t := time.NewTimer(wait)
-			defer t.Stop()
-			timeout = t.C
-		}
-		select {
-		case sub.ch <- s:
-		case <-timeout:
-			return false
-		case <-ctx.Done():
+	}
+	b.mu.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for _, sub := range subs {
+		if !sub.take(ctx, s, timer.C) {
 			return false
 		}
 	}
 	return true
+}
+
+// take hands s to sub, waiting until timeout or ctx ends. A subscriber that
+// has been cancelled takes nothing and doesn't hold the signal back.
+func (sub *subscriber) take(ctx context.Context, s Signal, timeout <-chan time.Time) bool {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.closed {
+		return true
+	}
+	select {
+	case sub.ch <- s:
+		return true
+	case <-timeout:
+	case <-ctx.Done():
+	}
+	return false
 }
 
 // Subscribe implements Bus. After Close, the channel is already closed.
@@ -245,10 +268,11 @@ func (b *PubSub) Subscribe(f Filter) (<-chan Signal, func()) {
 	return ch, func() {
 		once.Do(func() {
 			b.mu.Lock()
-			defer b.mu.Unlock()
-			if sub, ok := b.subs[id]; ok {
-				delete(b.subs, id)
-				close(sub.ch)
+			sub, ok := b.subs[id]
+			delete(b.subs, id)
+			b.mu.Unlock()
+			if ok {
+				sub.close()
 			}
 		})
 	}
@@ -276,7 +300,7 @@ func (b *PubSub) Close() error {
 	defer b.mu.Unlock()
 	for id, sub := range b.subs {
 		delete(b.subs, id)
-		close(sub.ch)
+		sub.close()
 	}
 	return err
 }

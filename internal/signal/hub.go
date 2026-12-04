@@ -139,8 +139,12 @@ type Hub struct {
 	now    func() time.Time
 
 	// The Pub/Sub half; nil topic: memory only.
-	topic   *pubsub.Topic
-	sub     *pubsub.Subscription
+	topic *pubsub.Topic
+	sub   *pubsub.Subscription // owned by the receive loop once it runs
+	// openSub opens the subscription again: a gocloud subscription keeps
+	// a receive error that isn't retryable (NotFound, PermissionDenied)
+	// for good, so the receive loop reopens it after one.
+	openSub func() (*pubsub.Subscription, error)
 	conn    *grpc.ClientConn // owned: closed by Close
 	queue   chan Signal
 	cancel  context.CancelFunc
@@ -225,7 +229,10 @@ func (h *Hub) openPubSub(ctx context.Context, cfg HubConfig) error {
 	if h.topic, err = gcppubsub.OpenTopicByPath(pc, topicPath, nil); err != nil {
 		return fail(fmt.Errorf("signal: open topic: %w", err))
 	}
-	if h.sub, err = gcppubsub.OpenSubscriptionByPath(sc, subPath, nil); err != nil {
+	h.openSub = func() (*pubsub.Subscription, error) {
+		return gcppubsub.OpenSubscriptionByPath(sc, subPath, nil)
+	}
+	if h.sub, err = h.openSub(); err != nil {
 		_ = h.topic.Shutdown(ctx)
 		return fail(fmt.Errorf("signal: open subscription: %w", err))
 	}
@@ -342,6 +349,21 @@ func (h *Hub) send(ctx context.Context) {
 	}
 }
 
+// reopen replaces the subscription after a receive error, so the loop
+// recovers once the fault is fixed. If it can't, the old one is kept and the
+// next receive fails again.
+func (h *Hub) reopen(ctx context.Context) {
+	sub, err := h.openSub()
+	if err != nil {
+		h.log.Warn("signal: reopen the hub's subscription failed", "err", err)
+		return
+	}
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_ = h.sub.Shutdown(sctx) // it holds only the error
+	h.sub = sub
+}
+
 // receive hands what the subscription receives to the local subscribers. It
 // acknowledges a signal once every subscriber has taken it, and drops,
 // unread, one this Jam published itself or one that isn't a signal it
@@ -363,6 +385,7 @@ func (h *Hub) receive(ctx context.Context) {
 			case <-time.After(backoff):
 			}
 			backoff = min(2*backoff, maxBackoff)
+			h.reopen(ctx)
 			continue
 		}
 		backoff = minBackoff

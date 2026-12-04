@@ -361,9 +361,10 @@ func TestHubHealth(t *testing.T) {
 	}
 }
 
-func TestHubReceiveFailureIsFailing(t *testing.T) {
+func TestHubRecoversOnceTheSubscriptionIsBack(t *testing.T) {
 	f := newFakeHub(t)
-	if _, err := f.srv.GServer.DeleteSubscription(context.Background(), &pubsubpb.DeleteSubscriptionRequest{Subscription: f.sub}); err != nil {
+	ctx := context.Background()
+	if _, err := f.srv.GServer.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: f.sub}); err != nil {
 		t.Fatal(err)
 	}
 	h := f.open(t)
@@ -371,4 +372,25 @@ func TestHubReceiveFailureIsFailing(t *testing.T) {
 	if st := h.Status(); !strings.Contains(st.Error, "receive") {
 		t.Errorf("status %+v", st)
 	}
+
+	// The subscription comes back: a foreign signal is delivered, and a
+	// publish and a receive make the bus healthy again.
+	if _, err := f.srv.GServer.CreateSubscription(ctx, &pubsubpb.Subscription{Name: f.sub, Topic: f.topic, AckDeadlineSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	ch, cancel := h.Subscribe(Filter{Sources: []Source{SourceGitHub}})
+	defer cancel()
+	s := prSignal()
+	s.Origin = ""
+	f.publishForeign(t, s)
+	select { // the loop reopens after its backoff
+	case got := <-ch:
+		if got.ID != s.ID {
+			t.Errorf("got %+v", got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no signal once the subscription is back")
+	}
+	h.Publish(boardSignal("board:1"))
+	eventually(t, "healthy", func() bool { return h.Status().State == BusHealthy })
 }
