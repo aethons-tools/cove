@@ -266,7 +266,7 @@ internal/colimacfg/            pure colima.yaml edit: Sysbox provision hook + sy
 internal/studioagent/          jam-studio-agent's Attach-stream client: activity up, control down
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
-internal/signal/               the signal hub's format (Signal), bus (Bus, mem://), coalescing and connection health
+internal/signal/               the signal hub's format (Signal), bus (Bus; Hub: mem://, plus gcppubsub:// with a hub), coalescing and connection health
 internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget

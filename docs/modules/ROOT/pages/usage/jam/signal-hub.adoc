@@ -1,0 +1,113 @@
+= The signal hub
+:summary: The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, and whiteboard changes, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what each consumer does with a signal, the backstops, and health.
+:read_when: You are running Jam where GitHub or a tracker can't reach it (a local machine, behind NAT), setting up or debugging the signal hub, changing a component that publishes or consumes signals, or asking why an alarm, a wake, the live refresh, or a dispatch was slow.
+:owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format and the receiver's routes (signal-format.adoc), setting up the hub on Google Cloud (signal-hub-gcp.adoc), or why Pub/Sub (decisions/0002-signal-hub.adoc).
+:prereqs: requisitioner.adoc for webhooks today; turn-end.adoc for alarms; wake-on.adoc for how a session wakes
+:tier: leaf
+:updated: 2026-12-04
+
+The *signal hub* is the one path a "something changed" signal takes through Jam.
+A signal is a small record of metadata,
+such as a review submitted on `aethons-tools/cove#812`
+or a message appended to channel `chn_…`,
+and never the content itself:
+the channel log, the work units, and the tracker stay the sources of truth,
+and every consumer reads them again before it acts.
+
+The hub lets Jam run where GitHub and the trackers can't reach it,
+such as a machine behind NAT:
+the webhooks go to a small receiver at a well-known address,
+which publishes them to a durable queue,
+and Jam reads that queue over an outbound connection only.
+
+[#the-bus]
+== The bus
+
+Jam publishes and consumes every signal through one interface, the *bus*
+(`internal/signal`, `signal.Bus`).
+The bus is a topic Jam publishes to
+and a subscription Jam reads from,
+opened by URL with `gocloud.dev/pubsub`:
+
+* *No hub configured:* an in-memory topic (`mem://`).
+A signal Jam publishes reaches its own subscribers in-process.
+* *A Google Cloud hub:* the in-memory topic, plus a Pub/Sub topic and this Jam's own subscription to it
+(`gcppubsub://`; setup in xref:usage/jam/signal-hub-gcp.adoc[signal-hub-gcp]).
+A signal Jam publishes reaches its own subscribers in-process at once,
+exactly as with no hub,
+and also goes to Pub/Sub for any other Jam on the hub.
+What Jam reads from its subscription goes to its subscribers too,
+except a signal it published itself:
+Jam recognizes its own by `origin` (xref:usage/jam/signal-format.adoc#envelope[the envelope]) and acknowledges it unread.
+The receiver's webhooks arrive only this way.
+
+Consumers see one interface either way;
+the hub only adds the Pub/Sub half.
+A Jam's own wakes and live refresh never wait on the network,
+and keep working while the hub is down.
+The format is in xref:usage/jam/signal-format.adoc[signal-format].
+
+[#delivery]
+== Delivery
+
+* *At least once.*
+Jam acknowledges a signal once every consumer has taken it.
+A redelivered or duplicate signal repeats a read;
+consumers MUST be safe to run twice.
+* *Not ordered.*
+A consumer MUST NOT depend on the order of signals.
+* *Coalesced.*
+Each consumer coalesces a burst into one read,
+as the wake-on engine and the live refresh do today.
+* *After a restart.*
+With a Google Cloud hub,
+the subscription keeps what arrived while Jam was down (up to its retention, 1 day),
+and Jam reads it on start.
+Every consumer also runs once on start,
+so nothing depends on that backlog.
+
+[#config]
+== Config (`runtime.signal-hub`)
+
+[source,yaml]
+----
+runtime:
+  signal-hub:
+    topic: gcppubsub://projects/acme-jam/topics/jam-signals
+    subscription: gcppubsub://projects/acme-jam/subscriptions/jam-main
+    cred: jam-hub-reader   # optional: a Google service account key (JSON), demanded in credentials:
+----
+
+Omit the block for the in-memory bus.
+Set `topic` and `subscription` together, or serve refuses to start
+(`runtime.signal-hub: set topic and subscription`).
+Without `cred`, Jam uses Application Default Credentials,
+for example a VM's attached service account or Workload Identity;
+a machine outside Google Cloud needs `cred`.
+Serve resolves the credential when it starts the bus
+and refuses to start if it can't;
+it never logs the key.
+The service account needs `roles/pubsub.publisher` on the topic
+and `roles/pubsub.subscriber` on the subscription, and nothing else.
+Each Jam MUST have its own subscription:
+two Jams on one subscription would each miss half the signals.
+
+[#health]
+== Health
+
+Jam's status (`GET /admin/signal-hub` on the admin API) reports the bus as `memory`,
+or, for a Google Cloud hub,
+`healthy` (Jam is publishing and receiving without error)
+or `failing`, with the last error.
+While it is `failing` for longer than a minute,
+Jam raises the `+signal-hub:bus+` condition
+(xref:usage/jam/monitoring.adoc#v1-conditions[monitoring]),
+and the consumers of webhook signals fall back to their backstops;
+Jam's own signals still reach its consumers in-process.
+A connection's health is separate:
+it is healthy while a signal on it has arrived within `backstop-interval`.
+
+A publish that fails is logged and dropped,
+and the writer carries on:
+an append, a transition, or a webhook never fails because the hub did.
+

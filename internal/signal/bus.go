@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gocloud.dev/pubsub"
@@ -63,10 +64,13 @@ type PubSub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu     sync.Mutex
-	subs   map[int]*subscriber
-	next   int
-	closed bool
+	// closed is read without mu, so a consumer that publishes while a
+	// delivery blocks on its own channel (deliver) never waits on it.
+	closed atomic.Bool
+
+	mu   sync.Mutex
+	subs map[int]*subscriber
+	next int
 }
 
 type subscriber struct {
@@ -114,10 +118,7 @@ func (b *PubSub) Publish(s Signal) {
 		b.log.Warn("signal: not published", "id", s.ID, "source", s.Source, "err", err)
 		return
 	}
-	b.mu.Lock()
-	closed := b.closed
-	b.mu.Unlock()
-	if closed {
+	if b.closed.Load() {
 		return
 	}
 	select {
@@ -195,12 +196,45 @@ func (b *PubSub) dispatch(s Signal) {
 	}
 }
 
+// deliver hands s to every subscriber whose filter matches it, waiting up to
+// wait for one that is behind, and reports whether every one took it: a
+// signal read from a durable subscription is acknowledged only then
+// (signal-hub.adoc#delivery).
+func (b *PubSub) deliver(ctx context.Context, s Signal, wait time.Duration) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var timeout <-chan time.Time
+	for _, sub := range b.subs {
+		if !sub.f.Match(s) {
+			continue
+		}
+		select {
+		case sub.ch <- s:
+			continue
+		default:
+		}
+		if timeout == nil {
+			t := time.NewTimer(wait)
+			defer t.Stop()
+			timeout = t.C
+		}
+		select {
+		case sub.ch <- s:
+		case <-timeout:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
+}
+
 // Subscribe implements Bus. After Close, the channel is already closed.
 func (b *PubSub) Subscribe(f Filter) (<-chan Signal, func()) {
 	ch := make(chan Signal, subscriberBuf)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed.Load() {
 		close(ch)
 		return ch, func() {}
 	}
@@ -225,11 +259,11 @@ func (b *PubSub) Subscribe(f Filter) (<-chan Signal, func()) {
 // idempotent.
 func (b *PubSub) Close() error {
 	b.mu.Lock()
-	if b.closed {
+	if b.closed.Load() {
 		b.mu.Unlock()
 		return nil
 	}
-	b.closed = true
+	b.closed.Store(true)
 	b.mu.Unlock()
 
 	b.cancel()

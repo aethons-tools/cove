@@ -165,6 +165,7 @@ type serveConfig struct {
 		DeprecatedDispatcher *requisitionerConfig `yaml:"dispatcher"`
 		Discord              *discordConfig       `yaml:"discord"`
 		Push                 *pushConfig          `yaml:"push"`
+		SignalHub            *signalHubConfig     `yaml:"signal-hub"`
 		Wake                 *wakeConfig          `yaml:"wake"`
 		AgentWakes           *agentWakesConfig    `yaml:"agent-wakes"`
 		// EscalationPollInterval is how often the escalation engine checks
