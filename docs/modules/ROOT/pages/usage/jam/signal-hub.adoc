@@ -4,7 +4,7 @@
 :owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, what publishes a signal, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format and the receiver's routes (signal-format.adoc), setting up the hub on Google Cloud (signal-hub-gcp.adoc), or why Pub/Sub (decisions/0002-signal-hub.adoc).
 :prereqs: requisitioner.adoc for webhooks today; turn-end.adoc for alarms; wake-on.adoc for how a session wakes; intercom-ui.adoc for the live refresh
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 The *signal hub* is the one path a "something changed" signal takes through Jam.
 A signal is a small record of metadata,
@@ -152,7 +152,7 @@ two Jams on one subscription would each miss half the signals.
 [#health]
 == Health
 
-Jam's status reports the bus as `memory`,
+Jam's status (`GET /admin/signal-hub` on the admin API) reports the bus as `memory`,
 or, for a Google Cloud hub,
 `healthy` (Jam is publishing and receiving without error)
 or `failing`, with the last error.

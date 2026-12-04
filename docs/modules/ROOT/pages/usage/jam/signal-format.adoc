@@ -4,7 +4,7 @@
 :owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, the webhook-to-signal reduction, and the `jam-hub` receiver's routes, sources config, and status codes. Does NOT own what consumers do with a signal or the serve config (signal-hub.adoc), or the Google Cloud setup (signal-hub-gcp.adoc).
 :prereqs: signal-hub.adoc for the bus and its consumers
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 :page-normative:
 
 A signal is one JSON object,
@@ -108,6 +108,7 @@ It has no store and no state.
 
 Its answers to a webhook:
 *200* once the signal is published (or there was nothing to publish),
+*400* for a signed body that isn't the webhook it says it is,
 *401* for a bad or missing signature,
 *404* for an unknown source,
 *413* for a body over 5 MiB,

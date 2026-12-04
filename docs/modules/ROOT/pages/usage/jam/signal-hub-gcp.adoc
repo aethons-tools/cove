@@ -4,7 +4,7 @@
 :owns: the Google Cloud setup runbook for the signal hub (topic, subscription, receiver, service accounts, secrets, webhooks, the check). Does NOT own the hub model or `runtime.signal-hub` (signal-hub.adoc), or the receiver's routes and variables (signal-format.adoc).
 :prereqs: signal-hub.adoc for what the hub is; signal-format.adoc#receiver for the receiver's config
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 One Google Cloud project holds one Jam's hub:
 a topic, one subscription per Jam, the receiver, and two service accounts.
@@ -120,13 +120,23 @@ and set `runtime.signal-hub`
 
 . In GitHub, on the webhook's *Recent Deliveries*, redeliver the `ping`:
 the receiver answers `200`.
+. Optional: Before you connect the Jam,
+open or comment on a pull request in a watched repository,
+then pull the signal it published
+(once the Jam reads the subscription, it takes them first):
++
+----
+gcloud pubsub subscriptions pull jam-main --auto-ack --limit 5 --project acme-jam
+----
 . Open or comment on a pull request in a watched repository.
 Within a few seconds,
-Jam's status shows the bus as `healthy`,
+Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
 and the project's *Webhooks* shows `healthy`.
 . If it stays `not heard from`,
 the `+signal-hub:bus+` condition names the last error.
-Check the receiver's logs (`gcloud run services logs read jam-hub`)
+Check the webhook's answer in *Recent Deliveries*,
+the receiver's logs (`gcloud run services logs read jam-hub`),
+which name each delivery's source, signal id, and answer,
 and the subscription's backlog
 (`gcloud pubsub subscriptions describe jam-main`).
 

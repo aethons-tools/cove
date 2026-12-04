@@ -1,6 +1,6 @@
 = The signal hub—section index
 :summary: Section index for the signal hub docs — the bus every "something changed" signal takes, the signal format and the `jam-hub` receiver, and setting the hub up on Google Cloud.
-:read_when: You are running Jam where GitHub or a tracker can't reach it, or working on how signals reach Jam's consumers, and need the map of the signal hub docs.
+:read_when: You are running Jam where GitHub or a tracker can't reach it, setting up the signal hub's receiver, or working on how signals reach Jam's consumers, and need the map of the signal hub docs.
 :owns: the map of the signal hub docs
 :prereqs: INDEX.adoc for the rest of the jam operator docs
 :tier: section
