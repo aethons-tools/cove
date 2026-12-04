@@ -58,12 +58,109 @@ type Alarm struct {
 	// LastSignal names the latest signal that matched On, by its source and
 	// subject; "" = none yet.
 	LastSignal string `json:"last_signal,omitempty"`
+	// SignalDue is when a matching signal brings the alarm due, besides
+	// NextAt: now, or the end of SignalQuiet for a match within it; zero =
+	// none pending.
+	SignalDue time.Time `json:"signal_due,omitzero"`
+	// SignalQuiet is a minute after the latest run a signal brought due:
+	// a match before it waits until then.
+	SignalQuiet time.Time `json:"signal_quiet,omitzero"`
+	// FireSignal names the signal whose run fired the alarm (the wake names
+	// it); "" = the schedule fired it.
+	FireSignal string `json:"fire_signal,omitempty"`
 }
+
+// SignalQuiet is how long after a signal-brought run further matching
+// signals wait (alarms.adoc#alarm-signals).
+const SignalQuiet = time.Minute
 
 // GateRun is a gate run in flight.
 type GateRun struct {
 	RunID     string    `json:"run_id"`
 	StartedAt time.Time `json:"started_at"`
+	// Signal names the signal the run answers (one that brought the alarm
+	// due), by its source and subject; "" = none. Its quiet minute starts
+	// when the run finishes.
+	Signal string `json:"signal,omitempty"`
+}
+
+// ScheduleDue reports whether the alarm's schedule has come due by now.
+func (a Alarm) ScheduleDue(now time.Time) bool {
+	return !a.NextAt.IsZero() && !a.NextAt.After(now)
+}
+
+// SignalDueBy reports whether a matching signal has brought the alarm due by
+// now.
+func (a Alarm) SignalDueBy(now time.Time) bool {
+	return !a.SignalDue.IsZero() && !a.SignalDue.After(now)
+}
+
+// Due reports whether the alarm is due by now, on its schedule or a signal.
+func (a Alarm) Due(now time.Time) bool { return a.ScheduleDue(now) || a.SignalDueBy(now) }
+
+// signalMatched brings the alarm due on a matching signal named label: now,
+// or at the end of its quiet minute; a match while one is pending counts
+// with it.
+func (a *Alarm) signalMatched(label string, now time.Time) {
+	a.LastSignal = label
+	if !a.SignalDue.IsZero() {
+		return
+	}
+	a.SignalDue = now
+	if now.Before(a.SignalQuiet) {
+		a.SignalDue = a.SignalQuiet
+	}
+}
+
+// signalRan starts the quiet minute after a run (or a fire) that answered a
+// signal, done when it finished: a match that came since waits until the
+// minute ends.
+func (a *Alarm) signalRan(done time.Time) {
+	a.SignalQuiet = done.Add(SignalQuiet)
+	if !a.SignalDue.IsZero() && a.SignalDue.Before(a.SignalQuiet) {
+		a.SignalDue = a.SignalQuiet
+	}
+}
+
+// SignalLabel names a signal by its source and subject, and its event, type
+// or activity: what an alarm's wake and alarm_list show of it
+// (github:aethons-tools/cove#812 pull_request_review.submitted).
+func SignalLabel(s signal.Signal) string {
+	what := func(name, action string) string {
+		if action != "" {
+			return name + "." + action
+		}
+		return name
+	}
+	var subject, w string
+	switch g, l, c, st := s.GitHub, s.Linear, s.Intercom, s.Studio; {
+	case g != nil:
+		subject, w = g.Repo, what(g.Event, g.Action)
+		switch {
+		case g.Number != 0:
+			subject += fmt.Sprintf("#%d", g.Number)
+		case len(g.Numbers) == 1:
+			subject += fmt.Sprintf("#%d", g.Numbers[0])
+		case g.Ref != "":
+			subject += "@" + g.Ref
+		}
+	case l != nil:
+		subject, w = l.Team, what(l.Type, l.Action)
+		if l.Issue != "" {
+			subject = l.Issue
+		}
+	case c != nil:
+		subject = c.Channel
+	case st != nil:
+		subject, w = st.Session, st.Activity
+	default:
+		_, subject = s.Subject()
+	}
+	label := string(s.Source) + ":" + subject
+	if w != "" {
+		label += " " + w
+	}
+	return label
 }
 
 // GateOutcome is a gate run's result.
@@ -258,4 +355,40 @@ func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filte
 		}
 	}
 	return nil
+}
+
+// alarmSignalMatch reports whether signal s matches one of a's on entries
+// that inst may still name: Jam checks the scope again when a signal
+// matches (a channel the session has left no longer counts), and a github
+// or linear signal counts only on one of the project's connections.
+func alarmSignalMatch(store Store, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal) bool {
+	entries, err := filter.ParseList(a.On)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if filter.Match(e, s) && alarmOnScope(store, inst, req, e) == nil && onProjectConnection(store, req, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// onProjectConnection reports whether a github or linear signal came on one
+// of the project's connections (its Requisitioner's tracker or
+// pull-requests), which a signal names by connection name; other sources
+// carry no connection.
+func onProjectConnection(store Store, req *ProjectRequisitioner, s signal.Signal) bool {
+	if s.Source != signal.SourceGitHub && s.Source != signal.SourceLinear {
+		return true
+	}
+	if req == nil || s.Connection == "" {
+		return false
+	}
+	for _, id := range []ident.ID{req.Connection, req.PullRequests} {
+		if c, ok := store.GetConnection(id); ok && id != "" && c.Name == s.Connection {
+			return true
+		}
+	}
+	return false
 }

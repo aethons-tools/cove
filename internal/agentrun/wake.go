@@ -133,12 +133,18 @@ func wakeLine(r studioagent.WakeReason) (line string, ok bool) {
 		return "", false
 	case "alarm":
 		l := fmt.Sprintf("Alarm %q fired: %s", r.Alarm, r.Note)
+		if r.Signal != "" {
+			l = fmt.Sprintf("Alarm %q fired on signal %s: %s", r.Alarm, r.Signal, r.Note)
+		}
 		if r.Detail != "" {
 			l += "\nGate output:\n" + r.Detail
 		}
 		return l, true
 	case "gate-failed":
 		l := fmt.Sprintf("Alarm %q gate could not run: %s", r.Alarm, r.Detail)
+		if r.Signal != "" {
+			l = fmt.Sprintf("Alarm %q gate could not run on signal %s: %s", r.Alarm, r.Signal, r.Detail)
+		}
 		if r.Note != "" {
 			l += "\nNote: " + r.Note
 		}
