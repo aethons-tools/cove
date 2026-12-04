@@ -468,3 +468,25 @@ func TestSetWebhookRefusesAnEmptySecret(t *testing.T) {
 		t.Error("a discord connection's webhook was accepted")
 	}
 }
+
+// The tracker relay on a connection reads its comment feed every backstop
+// while the connection's signals are healthy, else at its own interval.
+func TestRelayIntervalFollowsHealth(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	l := newTrackerLookup(nil, 10*time.Minute)
+	l.now = func() time.Time { return now }
+	if got := l.relayInterval("hooked"); got != 0 {
+		t.Fatalf("before any signal: %v, want 0 (the relay's own)", got)
+	}
+	l.health.Observe(linearSignal("hooked"))
+	if got := l.relayInterval("hooked"); got != 10*time.Minute {
+		t.Fatalf("healthy: %v, want the backstop", got)
+	}
+	if got := l.relayInterval("plain"); got != 0 {
+		t.Fatalf("another connection: %v, want 0", got)
+	}
+	now = now.Add(10*time.Minute + time.Second)
+	if got := l.relayInterval("hooked"); got != 0 {
+		t.Fatalf("signals stopped: %v, want 0", got)
+	}
+}

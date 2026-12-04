@@ -218,6 +218,16 @@ func (l *trackerLookup) interval(project string) time.Duration {
 	return pt.config.Poll()
 }
 
+// relayInterval is how often the tracker relay on the connection named
+// conn reads its comment feed now: the backstop while conn's signals are
+// healthy, else 0, the relay's own interval (15 s).
+func (l *trackerLookup) relayInterval(conn string) time.Duration {
+	if l.health.Healthy(conn, l.backstop) {
+		return l.backstop
+	}
+	return 0
+}
+
 // set holds pt as its project's tracker, replacing any before it.
 func (l *trackerLookup) set(pt projectTracker) {
 	l.mu.Lock()
