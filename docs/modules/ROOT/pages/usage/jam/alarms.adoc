@@ -63,7 +63,12 @@ flight. `+alarm_list+` shows the latest gate result (`pass`, `failed`,
 
 An alarm's *``on``* lists the xref:usage/jam/signal-format.adoc[signals] that make it come due at once,
 besides its `schedule`.
-A PR-watch alarm can then check every hour and still wake within seconds of a review:
+A PR-watch alarm can then check every hour and still wake within seconds of a review.
+Serve doesn't pass alarms the signal hub's bus yet,
+so for now an alarm fires on its `schedule` alone
+(xref:usage/jam/signal-hub.adoc#not-yet[not yet]);
+`alarm_set` already takes and checks `on`.
+Here's an example:
 
 ----
 alarm_set(name: "pr", schedule: "@hourly",

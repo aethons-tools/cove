@@ -45,7 +45,8 @@ One interface either way, and a Jam's own wakes never wait on the network.
 and every consumer reads its source of truth again,
 and keeps a backstop poll,
 so a lost, forged, or late signal costs a read, never a wrong action.
-* *Alarms gain an `on` filter*,
+* *Alarms gain an `on` filter*
+(xref:usage/jam/alarms.adoc#alarm-signals[alarm signals]),
 so a gated alarm comes due when its signal arrives.
 
 == Options weighed
