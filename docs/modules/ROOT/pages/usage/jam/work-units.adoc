@@ -4,7 +4,7 @@
 :owns: the unit of work's record (`jam.WorkUnit`), when it's written, the PR watcher, its storage, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`). Does NOT own the work log and its current worker (intercom.adoc), the `report` tool (turn-end.adoc), the rail (rail-api.adoc), or who may open a session view (session-view.adoc).
 :prereqs: intercom.adoc for the work log and its worker; turn-end.adoc for `report`
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 :page-normative:
 
 A unit of work is one tracker issue as Jam sees it
@@ -54,7 +54,7 @@ Each project with a Requisitioner has its own,
 which polls at its Requisitioner's `poll-interval` (a minute when unset).
 
 * *On a signal.*
-A `github` xref:usage/jam/signal-hub.adoc[signal] that names an open PR the watcher reads
+A `github` xref:usage/jam/signal-format.adoc[signal] that names an open PR the watcher reads
 (its `repo`, and its `number` or `numbers`)
 MUST make the watcher read that PR at once,
 coalescing a burst into one read.
