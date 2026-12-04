@@ -7,6 +7,11 @@
 :updated: 2026-12-04
 
 Webhooks and Jam's own changes reach Jam's consumers as *signals*, through one bus.
+The `jam-hub` receiver publishes GitHub and Linear webhooks to the hub,
+and Jam's own tracker webhook route publishes them to the bus;
+each Requisitioner and tracker relay takes them from there
+(xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
+Jam's own changes reach its consumers on the same bus.
 Why it's built on Google Cloud Pub/Sub: xref:decisions/0002-signal-hub.adoc[ADR 0002].
 
 [%header]

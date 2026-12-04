@@ -2371,9 +2371,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Turn end: enforce end(reason) and the role's idle timeout.
 	eng.SetTurnEnd(st /*RoleLookup*/, nagger /*Ender*/, sup /*AlarmFirer*/)
 	eng.SetGates(sup /*GateState*/, rsrv /*GateRunner*/)
-	// Alarm signals (eng.SetSignals(bus, sup)) need the signal hub's bus,
-	// which serve doesn't open yet: until it does, alarms fire on their
-	// schedule alone.
+	// Alarm signals: a signal an alarm's on list matches brings it due at
+	// once, and kicks a tick to run its gate; its schedule stays the backstop.
+	eng.SetSignals(signalBus, sup /*SignalAlarms*/)
 	// An open SSH connection is activity: a studio with a tunnel in use is not
 	// paused, reclaimed or torn down for waiting.
 	eng.SetTunnels(tunnels)
@@ -2607,7 +2607,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		runRelay := func(self string) {
 			trel.selfIdentity = self
 			surf := &trackerSurface{service: kind, feed: pt.tracker, poster: pt.tracker, started: time.Now()}
-			eng := relay.New(surf, chlog, trackerMarks{fm: relayMarkers, key: markKey}, relayCursors, trel, relay.Config{EgressEnabled: true}, log)
+			// It reads the comment feed every backstop while the connection's
+			// signals are healthy, else every 15 s.
+			rcfg := relay.Config{EgressEnabled: true, IngressInterval: func() time.Duration { return trackers.relayInterval(pt.conn.Name) }}
+			eng := relay.New(surf, chlog, trackerMarks{fm: relayMarkers, key: markKey}, relayCursors, trel, rcfg, log)
 			trackers.addPoller(pt.project, eng) // a webhook reads the comment feed at once
 			log.Info("Jam relay ("+kind+"): resident, egress ON", "project", pt.project, "self", self != "")
 			eng.Run(ctx)
@@ -2627,13 +2630,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		if prsOn {
 			// Its signals come on its pull-requests connection, else the
-			// github tracker's own. Serve opens no signal hub yet, so the
-			// watcher polls alone (signals and health nil).
+			// github tracker's own; the tracker lookup keeps their health.
 			prConnName := prName
 			if prConnName == "" {
 				prConnName = pt.conn.Name
 			}
-			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log, conn: prConnName, backstop: backstop}
+			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log,
+				conn: prConnName, signals: signalBus, health: trackers.health, backstop: backstop}
 			wg.Go(func() { w.Run(ctx) })
 			log.Info("Jam relay (pull requests): resident", "project", pt.project)
 		} else {

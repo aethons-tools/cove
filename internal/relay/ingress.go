@@ -11,10 +11,12 @@ import (
 // foreign events to the Log with a deterministic id, idempotently.
 func (e *Engine) ingressTick(ctx context.Context) {
 	service := e.surf.Service()
+	e.ingressShort = false
 	for _, project := range e.dir.Projects(service) {
 		evts, next, err := e.surf.Poll(ctx, project, e.cur.Ingress(service, project))
 		if err != nil {
 			e.log.Warn("relay: ingress poll failed", "service", service, "project", project, "error", err.Error())
+			e.ingressShort = true
 			continue // do NOT advance the cursor
 		}
 		failed := false
@@ -46,6 +48,7 @@ func (e *Engine) ingressTick(ctx context.Context) {
 			e.seen[id] = true
 		}
 		if failed {
+			e.ingressShort = true
 			// A transient append failure must not advance the cursor: leave
 			// it so the next tick re-Polls (over-reports) and retries the
 			// failed append. Idempotency (via `seen`) makes the replay safe.

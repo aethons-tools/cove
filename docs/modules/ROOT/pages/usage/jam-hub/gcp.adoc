@@ -120,7 +120,7 @@ and set `runtime.signal-hub`
 
 . In GitHub, on the webhook's *Recent Deliveries*, redeliver the `ping`:
 the receiver answers `200`.
-. Optional: Before you connect the Jam,
+. Optionally, before you connect the Jam,
 open or comment on a pull request in a watched repository,
 then pull the signal it published
 (once the Jam reads the subscription, it takes them first):
@@ -128,17 +128,22 @@ then pull the signal it published
 ----
 gcloud pubsub subscriptions pull jam-main --auto-ack --limit 5 --project acme-jam
 ----
-. Open or comment on a pull request in a watched repository.
+. Once the Jam is connected,
+comment on an issue on a Requisitioner's tracker
+(a Linear issue, or an issue in a GitHub Issues tracker's repository).
+A pull request event counts only for a GitHub Issues tracker on that repository,
+since the PR watcher doesn't track webhook health yet.
 Within a few seconds,
 Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
-and the project's *Webhooks* shows `healthy`.
-. If it stays `not heard from`,
+and the status of each Requisitioner on that tracker's connection
+reports its webhooks as `healthy`
+(xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
+. If the webhooks stay `not heard from`,
+check the webhook's answer in *Recent Deliveries*
+and the receiver's logs (`gcloud run services logs read jam-hub`),
+which name each delivery's source, signal id, and answer.
+If the bus fails for over a minute,
 the `+signal-hub:bus+` condition names the last error.
-Check the webhook's answer in *Recent Deliveries*,
-the receiver's logs (`gcloud run services logs read jam-hub`),
-which name each delivery's source, signal id, and answer,
-and the subscription's backlog
-(`gcloud pubsub subscriptions describe jam-main`).
 
 [#rotate]
 == Rotate a secret or the key

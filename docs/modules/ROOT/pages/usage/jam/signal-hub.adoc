@@ -68,7 +68,7 @@ so they stay on the in-process session-events hub
 The status strip's `presence` signal comes from them, and stays in-process too.
 
 Jam's own webhook route, `+POST /hooks/tracker/<connection>+`,
-publishes to the bus instead of polling directly,
+publishes to the bus instead of nudging the polls directly,
 so a Jam that tracker webhooks can reach
 works the same with or without a hub
 (xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
@@ -118,9 +118,11 @@ Every consumer keeps a backstop that works with no signals at all,
 so a hub that is down makes Jam slower,
 never wrong:
 
-* the Requisitioner, the tracker relay, and the PR watcher poll every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`), and every `poll-interval` while they aren't;
+* the Requisitioner, the tracker relay, and the PR watcher poll every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`);
+while they aren't, the Requisitioner and the PR watcher poll every `poll-interval` (xref:usage/jam/requisitioner.adoc#webhooks[webhooks]), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force;
 * an alarm fires on its `schedule`;
 * the wake-on engine sweeps every `runtime.wake.poll-interval`;
+* the notify relay reads the log every 2 s;
 * the app polls every 30 s.
 
 [#config]
@@ -161,15 +163,15 @@ Jam raises the `+signal-hub:bus+` condition
 (xref:usage/jam/monitoring.adoc#v1-conditions[monitoring]),
 and the consumers of webhook signals fall back to their backstops;
 Jam's own signals still reach its consumers in-process.
-A connection's health is separate:
-it is healthy while a signal on it has arrived within `backstop-interval`,
+A connection's health is separate,
 so a webhook that was never set up shows as `not heard from` on its own
-(the Requisitioner's *Webhooks*, xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
+(the Requisitioner's status, xref:usage/jam/requisitioner.adoc#webhooks[webhooks]).
 
 A publish that fails is logged and dropped,
 and the writer carries on:
 an append, a transition, or a webhook never fails because the hub did.
 
+[#not-yet]
 == Not yet
 
 * *Several Jams on one hub* get every signal each (one subscription each),

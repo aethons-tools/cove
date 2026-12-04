@@ -4,7 +4,7 @@
 :owns: wake-on—waiting, pausing at `warm-timeout` and waking on a reply, the `WaitSeq` trigger, who wakes per conversation kind and mentions, the agent-to-agent limit and Resume, and the `runtime.wake` and `runtime.agent-wakes` config
 :prereqs: intercom.adoc for the tools, the channel log and the relays; turn-end.adoc for how a turn ends
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 A raised studio is not one-shot. When its agent's turn ends (typically after asking
 a question via `send`), the studio *suspends*—it reports Activity `waiting` and

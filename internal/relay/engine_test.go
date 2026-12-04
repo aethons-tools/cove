@@ -114,3 +114,93 @@ func TestKickEgressDeliversNow(t *testing.T) {
 		}
 	})
 }
+
+// IngressInterval sets the ingress poll's interval, asked after each read;
+// a result <= 0 is IngressPoll.
+func TestIngressFollowsIngressInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		surf := &fakeSurface{service: "linear"}
+		dir := &fakeDirectory{projects: []string{"acme"}}
+		every := 10 * time.Minute // a healthy connection's backstop
+		e := New(surf, openLog(t), &fakeMarkers{}, &fakeCursors{}, dir, Config{IngressPoll: 15 * time.Second,
+			IngressInterval: func() time.Duration { return every }}, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go e.Run(ctx)
+		synctest.Wait()
+		time.Sleep(10*time.Minute - time.Second)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 1 {
+			t.Fatalf("polls before the backstop = %d, want the first only", n)
+		}
+		e.Kick() // a signal reads at once, and the backstop runs from there
+		synctest.Wait()
+		every = 0 // the connection's signals stop being healthy
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 3 {
+			t.Fatalf("polls a backstop after the kick = %d, want 3", n)
+		}
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 4 {
+			t.Fatalf("polls once unhealthy = %d, want every IngressPoll", n)
+		}
+	})
+}
+
+// A read that failed, appended short, or that a rate limit kept quiet is
+// retried at IngressPoll, not an IngressInterval later: a kick it lost
+// isn't lost for a backstop. The next good read goes back to the interval.
+func TestIngressShortAfterAFailedOrLimitedRead(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		short func(*backoffSurface, *fakeDirectory) // makes the first read fall short
+		clear func(*backoffSurface, *fakeDirectory) // undoes it, before the retry
+	}{
+		{"failed read",
+			func(s *backoffSurface, _ *fakeDirectory) { s.pollErr = context.DeadlineExceeded },
+			func(s *backoffSurface, _ *fakeDirectory) { s.mu.Lock(); s.pollErr = nil; s.mu.Unlock() }},
+		{"short append",
+			func(s *backoffSurface, d *fakeDirectory) {
+				s.events = []Event{{ForeignID: "c1", Body: "hi"}} // an event that routes, so the failing append runs
+				d.route = map[string]Routed{"c1": {Channel: chOps, From: alice}}
+				d.postErr = true
+			},
+			func(_ *backoffSurface, d *fakeDirectory) { d.postErr = false }}, // the engine is parked on its timer
+		{"rate limit",
+			func(s *backoffSurface, _ *fakeDirectory) { s.until = time.Now().Add(10 * time.Second) },
+			func(*backoffSurface, *fakeDirectory) {}}, // ends before the retry
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				surf := &backoffSurface{fakeSurface: fakeSurface{service: "linear"}}
+				lg := openLog(t)
+				dir := &fakeDirectory{projects: []string{"acme"}, lg: lg}
+				tc.short(surf, dir)
+				e := New(surf, lg, &fakeMarkers{}, &fakeCursors{}, dir, Config{IngressPoll: 15 * time.Second,
+					IngressInterval: func() time.Duration { return 10 * time.Minute }}, nil)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go e.Run(ctx)
+				synctest.Wait()
+				tc.clear(surf, dir)
+				time.Sleep(15 * time.Second)
+				synctest.Wait()
+				if n := surf.pollCount(); n != 2 {
+					t.Fatalf("polls 15 s after the short read = %d, want a retry at IngressPoll", n)
+				}
+				time.Sleep(10*time.Minute - time.Second)
+				synctest.Wait()
+				if n := surf.pollCount(); n != 2 {
+					t.Fatalf("polls after a good read = %d, want none before the interval", n)
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if n := surf.pollCount(); n != 3 {
+					t.Fatalf("polls at the interval = %d, want 3", n)
+				}
+			})
+		})
+	}
+}
