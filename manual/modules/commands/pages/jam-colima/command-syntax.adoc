@@ -21,4 +21,4 @@ jam-colima [global flags] <command> [flags]
 |===
 
 `--profile` names the Colima virtual machine to prepare.
-Without it, the commands use the one in the manager's configuration.
+Without it, the commands use the one in the manager's configuration file, or the `default` profile when there's no configuration file.

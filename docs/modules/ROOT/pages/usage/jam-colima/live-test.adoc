@@ -2,7 +2,7 @@
 :summary: The manual live-test checklist for remote Studio Managers — a containerized Jam plus a bare-metal `jam-colima` on a Mac, covering raise, teardown, pause, a kit build, a draft build, a Jam restart and a manager restart. It gated removing the in-process launcher (done in plan 6).
 :read_when: You are running the Studio Manager live test (a Jam container plus a manager on a Mac), validating a new manager build or host, or reproducing a manager problem end to end.
 :owns: the Studio Manager live-test procedure, its expected results, and the gate it set for deleting the in-process launcher (done in plan 6)
-:prereqs: container.adoc (running Jam in a container); ../jam-colima.md (the manager's config); studio-managers.adoc (Jam's side)
+:prereqs: jam/container.adoc (running Jam in a container); host.adoc (the manager's config); jam/studio-managers.adoc (Jam's side)
 :tier: leaf
 :updated: 2026-11-05
 

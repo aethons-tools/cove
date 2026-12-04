@@ -1,7 +1,7 @@
 = What the build tools do
 :summary: What the build tools `adopt-base`, `gen-blessed`, and `gen-icons` read and write, where the release pipeline runs them, and the environment they need.
 :read_when: You need what `adopt-base`, `gen-blessed`, or `gen-icons` changes in the repository, or why one did nothing.
-:owns: what `adopt-base`, `gen-blessed`, and `gen-icons` read and write, and the environment they need. Does NOT own their command lines (the manual's build tools command syntax page), when to adopt a base (DEVELOPMENT.adoc#adopting-a-new-base), or how blessed bases are trusted (OVERVIEW.adoc).
+:owns: what `gen-blessed` and `gen-icons` read and write, and the environment they need. Does NOT own their command lines (the manual's build tools command syntax page), or `adopt-base` and when to adopt a base (DEVELOPMENT.adoc#adopting-a-new-base), or how blessed bases are trusted (OVERVIEW.adoc).
 :prereqs: none
 :tier: leaf
 :updated: 2026-12-04
@@ -9,12 +9,8 @@
 
 == `adopt-base`
 
-`adopt-base` resolves an image tag to the `jam-studio-base` index digest,
-and raises the blessed watermark in `internal/basedigest/blessed/watermark.txt` to that digest.
-With `--pr`, it also branches, commits, pushes, and opens a pull request.
-
-It needs `GITHUB_TOKEN` with `read:packages`, and it can't run offline.
-For when to run it, see xref:DEVELOPMENT.adoc#adopting-a-new-base[Adopting a new base].
+`adopt-base` raises the blessed watermark in `internal/basedigest/blessed/watermark.txt`.
+What it does, what it needs, and when to run it are in xref:DEVELOPMENT.adoc#adopting-a-new-base[Adopting a new base].
 
 == `gen-blessed`
 

@@ -8,3 +8,8 @@
 
 This page moved to xref:usage/jam-studio-agent/open-episode.adoc[].
 Update the link that brought you here.
+
+[#idle-deadline]
+== The idle timeout and deadline
+
+This section moved to xref:usage/jam-studio-agent/open-episode.adoc#idle-deadline[The idle timeout and deadline].

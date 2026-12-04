@@ -2,7 +2,7 @@
 :summary: The `jam mint` usage doc—the host-side token minter (a `jam` subcommand), its two subcommands (github, anthropic), their flags/env, and the flags=non-secret/env=secret/one-token-to-stdout/fail-closed contract.
 :read_when: You are configuring a machine-side secret supply that mints a token—a GitHub App installation token or an Anthropic WIF bearer.
 :owns: the jam mint CLI usage—the github and anthropic subcommands, their flags/env, and the minting contract
-:prereqs: jam/credentials.adoc—how a credential is supplied by a mint: profile or a command: that invokes jam mint
+:prereqs: credentials.adoc—how a credential is supplied by a mint: profile or a command: that invokes jam mint
 :tier: leaf
 :updated: 2026-11-11
 

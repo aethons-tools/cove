@@ -84,7 +84,7 @@ To use an operator token instead of your sign-in, pass `--token <token>`, or set
 |`jam project` |List projects, and show a project's members, escalation policy, and chat service.
 |`jam user`, `jam account` |Manage users and their accounts on connected services.
 |`jam room`, `jam connection` |List a project's rooms, and the Jam's connections to other services.
-|`jam role` |List and inspect roles.
+|`jam role` |List and inspect roles, and show the image that a role's studios run on each Studio Manager.
 |`jam enroll`, `jam revoke` |Enroll an identity, and revoke one.
 |`jam grant`, `jam ungrant`, `jam actors` |Grant roles, remove them, and list who has which.
 |`jam manager` |Add, list, rotate, and revoke Studio Managers.

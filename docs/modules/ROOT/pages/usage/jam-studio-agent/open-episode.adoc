@@ -1,8 +1,8 @@
 = Keeping an episode open until the idle deadline
 :summary: How jam-studio-agent keeps an agent episode's process running after a turn ends, until the session's idle deadline: the `IdleTimeout` and `IdleDeadline` Attach messages, when an open episode closes, and how wakes, session controls, connector refresh, and pausing treat one.
 :read_when: You are building or debugging what a studio does between turns, need to know why a woken agent did or did not start a new `claude` process, or are changing the idle timeout or the Attach stream's control messages.
-:owns: the open episode (a live process between turns), the `IdleTimeout` and `IdleDeadline` control messages, the rules that close an open episode, and how wakes, `Interrupt`, `Compact`, `Clear`, and connector refresh act on one. Does NOT own the idle timeout itself (turn-end.adoc), episodes, holds, and session controls in general (jam-studio-agent/attach.adoc), or pausing (wake-on.adoc).
-:prereqs: jam-studio-agent/attach.adoc for episodes and session controls; turn-end.adoc for the idle timeout and wake reasons
+:owns: the open episode (a live process between turns), the `IdleTimeout` and `IdleDeadline` control messages, the rules that close an open episode, and how wakes, `Interrupt`, `Compact`, `Clear`, and connector refresh act on one. Does NOT own the idle timeout itself (jam/turn-end.adoc), episodes, holds, and session controls in general (attach.adoc), or pausing (jam/wake-on.adoc).
+:prereqs: attach.adoc for episodes and session controls; jam/turn-end.adoc for the idle timeout and wake reasons
 :tier: leaf
 :updated: 2026-11-18
 :page-normative:

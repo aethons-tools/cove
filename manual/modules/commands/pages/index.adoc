@@ -23,4 +23,3 @@ endif::[]
 Each program's section starts with its command syntax.
 
 The one-command installer and `jam update` install `jam` and `jam-colima` together.
-A Studio Manager's `jam-colima` must be the same version as its Jam.

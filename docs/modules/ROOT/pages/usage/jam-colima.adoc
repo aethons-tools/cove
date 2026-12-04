@@ -8,3 +8,13 @@
 
 This page moved to xref:usage/jam-colima/host.adoc[].
 Update the link that brought you here.
+
+[#upgrading-from-jam-studio-manager]
+== Upgrading from jam-studio-manager
+
+This section moved to xref:usage/jam-colima/host.adoc#upgrading-from-jam-studio-manager[Upgrading from jam-studio-manager].
+
+[#disk-cleanup]
+== Disk cleanup
+
+This section moved to xref:usage/jam-colima/host.adoc#disk-cleanup[Disk cleanup].
