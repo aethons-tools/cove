@@ -19,4 +19,5 @@ go:
   - 'install.sh' # embedded in jam (`update`)
   - 'scripts/release/**' # the archive check
   - 'images/jam/**' # the Jam container image built in the binaries leg
+  - 'images/jam-hub/**' # ... and the jam-hub receiver's image
   - 'scripts/jam-image.sh' # ... and the script that builds it

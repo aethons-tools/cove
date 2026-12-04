@@ -1,0 +1,20 @@
+= The signal hub—section index
+:summary: Section index for the signal hub docs — the bus every "something changed" signal takes, the signal format and the `jam-hub` receiver, and setting the hub up on Google Cloud.
+:read_when: You are setting up the signal hub's receiver, or working on how signals reach Jam's consumers, and need the map of the signal hub docs.
+:owns: the map of the signal hub docs
+:prereqs: INDEX.adoc for the rest of the jam operator docs
+:tier: section
+:updated: 2026-12-04
+
+Webhooks and Jam's own changes reach Jam's consumers as *signals*, through one bus.
+Today the `jam-hub` receiver publishes webhooks to the hub;
+Jam doesn't publish or consume signals yet.
+Why it's built on Google Cloud Pub/Sub: xref:decisions/0002-signal-hub.adoc[ADR 0002].
+
+[%header]
+|===
+|Doc |Read when
+
+|xref:usage/jam/signal-format.adoc[signal-format.adoc] |You are publishing or consuming a signal, changing how a webhook becomes a signal, or building or deploying the `jam-hub` receiver.
+|xref:usage/jam/signal-hub-gcp.adoc[signal-hub-gcp.adoc] |You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a source to it, or rotating a webhook secret.
+|===

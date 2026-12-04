@@ -69,6 +69,20 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
+  # The signal hub's webhook receiver (signal-format.adoc#receiver): not in
+  # the archive; release.yml builds the jam-hub image from it, for Cloud Run.
+  - id: jam-hub
+    main: ./cmd/jam-hub
+    binary: jam-hub
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
 archives:
   # One archive holding exactly `jam` and `jam-colima` — what
   # install.sh (and so `jam update`) installs. `none*` matches nothing, so
