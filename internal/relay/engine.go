@@ -64,9 +64,20 @@ func New(surf Surface, lg intercom.Store, mk Markers, cur Cursors, dir Directory
 // egress loop only starts when cfg.EgressEnabled; ingress always runs.
 func (e *Engine) Run(ctx context.Context) {
 	if e.cfg.EgressEnabled {
-		go e.loop(ctx, e.cfg.EgressPoll, e.egressKick, e.egressTick)
+		go e.loop(ctx, func() time.Duration { return e.cfg.EgressPoll }, e.egressKick, e.egressTick)
 	}
-	e.loop(ctx, e.cfg.IngressPoll, e.kick, e.ingressTick)
+	e.loop(ctx, e.ingressInterval, e.kick, e.ingressTick)
+}
+
+// ingressInterval is the ingress poll's interval now: cfg.IngressInterval's,
+// else cfg.IngressPoll.
+func (e *Engine) ingressInterval() time.Duration {
+	if e.cfg.IngressInterval != nil {
+		if d := e.cfg.IngressInterval(); d > 0 {
+			return d
+		}
+	}
+	return e.cfg.IngressPoll
 }
 
 // Kick asks the ingress loop to read the Service now (a tracker webhook
@@ -87,11 +98,11 @@ func (e *Engine) KickEgress() {
 	}
 }
 
-// loop runs tick immediately, then again on every interval tick and on
+// loop runs tick immediately, then again interval() after each run and on
 // every receive from kick (nil: never), until ctx.Done() fires.
-func (e *Engine) loop(ctx context.Context, interval time.Duration, kick <-chan struct{}, tick func(context.Context)) {
+func (e *Engine) loop(ctx context.Context, interval func() time.Duration, kick <-chan struct{}, tick func(context.Context)) {
 	tick(ctx)
-	t := time.NewTicker(interval)
+	t := time.NewTimer(interval())
 	defer t.Stop()
 	for {
 		select {
@@ -101,6 +112,8 @@ func (e *Engine) loop(ctx context.Context, interval time.Duration, kick <-chan s
 			tick(ctx)
 		case <-kick:
 			tick(ctx)
+			t.Stop()
 		}
+		t.Reset(interval())
 	}
 }

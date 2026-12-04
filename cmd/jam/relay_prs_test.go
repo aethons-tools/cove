@@ -478,3 +478,33 @@ func TestPRWatcherIntervalFollowsHealth(t *testing.T) {
 		t.Fatalf("defaults: %v, want a minute", got)
 	}
 }
+
+// As serve wires it, the watcher takes its signals from the bus and their
+// health from the tracker lookup: a github signal naming its PR reads it at
+// once, and the full poll then runs every backstop.
+func TestPRWatcherOnTheBus(t *testing.T) {
+	bus := memBus(t)
+	trackers := newTrackerLookup(nil, 10*time.Minute)
+	trackers.follow(t.Context(), bus)
+	k := newPRKit(t)
+	r := counted(k.w)
+	k.w.signals, k.w.health, k.w.conn = bus, trackers.health, "gh-acme"
+	k.w.poll, k.w.backstop, k.w.settle = 30*time.Second, 10*time.Minute, 20*time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	waitFor(t, func() bool { return r.total() == 1 }) // the first poll
+	if got := k.w.interval(); got != 30*time.Second {
+		t.Fatalf("no signal yet: interval %v, want the poll-interval", got)
+	}
+	k.gh.AddReview(trackertest.GHReview{ID: 400, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	time.Sleep(50 * time.Millisecond) // let Run subscribe
+	bus.Publish(ghSignal("s1", "acme/app", "pull_request_review", 5))
+	waitFor(t, func() bool { return r.total() == 2 }) // the signal's read, long before the poll's
+	waitFor(t, func() bool { return len(k.entries()) == 1 })
+	if got := k.w.interval(); got != 10*time.Minute {
+		t.Fatalf("healthy: interval %v, want the backstop", got)
+	}
+}

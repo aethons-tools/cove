@@ -114,3 +114,37 @@ func TestKickEgressDeliversNow(t *testing.T) {
 		}
 	})
 }
+
+// IngressInterval sets the ingress poll's interval, asked after each read;
+// a result <= 0 is IngressPoll.
+func TestIngressFollowsIngressInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		surf := &fakeSurface{service: "linear"}
+		dir := &fakeDirectory{projects: []string{"acme"}}
+		every := 10 * time.Minute // a healthy connection's backstop
+		e := New(surf, openLog(t), &fakeMarkers{}, &fakeCursors{}, dir, Config{IngressPoll: 15 * time.Second,
+			IngressInterval: func() time.Duration { return every }}, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go e.Run(ctx)
+		synctest.Wait()
+		time.Sleep(10*time.Minute - time.Second)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 1 {
+			t.Fatalf("polls before the backstop = %d, want the first only", n)
+		}
+		e.Kick() // a signal reads at once, and the backstop runs from there
+		synctest.Wait()
+		every = 0 // the connection's signals stop being healthy
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 3 {
+			t.Fatalf("polls a backstop after the kick = %d, want 3", n)
+		}
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		if n := surf.pollCount(); n != 4 {
+			t.Fatalf("polls once unhealthy = %d, want every IngressPoll", n)
+		}
+	})
+}

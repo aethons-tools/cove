@@ -125,6 +125,10 @@ var ErrPermanent = errors.New("relay: permanent")
 // 2s / 15s).
 type Config struct {
 	EgressPoll, IngressPoll time.Duration
+	// IngressInterval, when set, is the ingress poll's interval now, asked
+	// after each read: a tracker relay's backstop while its connection's
+	// signals are healthy. A result <= 0 is IngressPoll.
+	IngressInterval func() time.Duration
 	// EgressEnabled gates whether Run starts the egress loop at all; the
 	// ingress loop always runs. Defaults to false (ingress-only) so a new
 	// Service can be wired up shadow-reading before it's trusted to deliver.
