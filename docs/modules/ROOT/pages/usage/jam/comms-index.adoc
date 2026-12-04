@@ -4,7 +4,7 @@
 :owns: the map of the comms docs
 :prereqs: INDEX.adoc for the rest of the jam operator docs
 :tier: section
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 Sessions and people talk in *channels* of Jam's channel log. An agent uses the xref:usage/jam/intercom.adoc[intercom] tools; a person uses the xref:usage/jam/intercom-ui.adoc[Jam app], Discord, or the tracker. Open the doc for your task.
 

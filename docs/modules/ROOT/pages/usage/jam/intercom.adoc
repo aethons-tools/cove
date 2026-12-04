@@ -4,7 +4,7 @@
 :owns: the operator-facing intercom-MCP story — the `/squawks` broker endpoint and its wire shapes, the `mission` and `focus` tools and their `PUT /mission` and `PUT /focus` endpoints, content types, the channel log and its cutover from the legacy log, channel membership (call-in, join, leave, sessions in rooms), the inbox as a queue, the relays, the `jam-studio-agent mcp` stdio delivery, and how it's enabled. Does NOT own the target space or access-graph rules — see comms-addressing.md. Does NOT own escalation-category semantics for the `escalate` tool — see escalation.md. Does NOT own wake-on — see wake-on.adoc.
 :prereqs: coves.adoc for the managed studio a squawk is scoped to; personal-sessions.adoc for a ticketless studio that talks to the person who started it; requisitioner.adoc for the tracker/Linear client this reuses; roster.adoc for the identity a squawk is attributed to; comms-addressing.adoc for addressing a target other than the studio's own ticket
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 A managed studio's agent gets *Jam-brokered* tools—`read`, `send`,
 `+list_targets+`, and `escalate`—over Jam's *channel log*: every squawk is in

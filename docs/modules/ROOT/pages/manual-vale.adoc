@@ -4,7 +4,7 @@
 :owns: .vale.ini, scripts/vale.sh (which pages), scripts/vale.test.sh, a word list of this repo's own (styles/), and the gate's Vale step
 :prereqs: manual.adoc for the manual and its builds
 :tier: leaf
-:updated: 2026-12-03
+:updated: 2026-12-04
 
 https://vale.sh[Vale] checks the prose of the pages under `manual/` and `docs/`
 (the AsciiDoc in their `modules/`, so not `docs/superpowers/` or the extensions' test fixtures).

@@ -28,6 +28,8 @@ repo="$tmp/repo"
 mkdir -p "$repo"/{manual/modules/ROOT/pages,manual/extensions/test,docs/modules/ROOT/pages,docs/superpowers,web}
 git -C "$repo" init -q
 cp "$root/.vale.ini" "$repo/.vale.ini"
+# The word list of this repo's own that .vale.ini names (Vocab).
+cp -R "$root/styles" "$repo/styles"
 for f in manual/modules/ROOT/pages/a.adoc manual/extensions/test/fixture.adoc \
   docs/modules/ROOT/pages/b.adoc docs/superpowers/c.adoc docs/modules/ROOT/pages/d.md web/e.adoc; do
   echo "= Page" >"$repo/$f"

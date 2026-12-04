@@ -420,7 +420,7 @@ func TestRunGateDelivery(t *testing.T) {
 
 func TestGateResultResolves(t *testing.T) {
 	store, sup, srv, dial, tok, secret := harness(t)
-	if _, err := sup.SetAlarm("w1", "ci", "@every 1m", "CI changed", "true"); err != nil {
+	if _, err := sup.SetAlarm("w1", "ci", "@every 1m", "CI changed", "true", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := sup.Report(context.Background(), "w1", jam.ActivityWaiting); err != nil {
@@ -452,7 +452,7 @@ func TestGateResultResolves(t *testing.T) {
 // Postgres store reject the instance, and a modified client could send MBs.
 func TestGateResultSanitized(t *testing.T) {
 	store, sup, _, dial, tok, secret := harness(t)
-	if _, err := sup.SetAlarm("w1", "ci", "@every 1m", "", "true"); err != nil {
+	if _, err := sup.SetAlarm("w1", "ci", "@every 1m", "", "true", nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = sup.Report(context.Background(), "w1", jam.ActivityWaiting)

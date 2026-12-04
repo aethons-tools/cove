@@ -4,11 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/robfig/cron/v3"
+
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/signal/filter"
 )
 
 // Alarm limits (turn-end spec §1).
@@ -33,7 +38,7 @@ var alarmName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // Alarm is one of a session's named wake conditions (the alarm_* tools): a
 // one-shot RFC 3339 time or a cron schedule in the role's time zone. See
-// docs/modules/ROOT/pages/usage/jam/turn-end.adoc#alarms.
+// docs/modules/ROOT/pages/usage/jam/alarms.adoc.
 type Alarm struct {
 	Name     string    `json:"name"`
 	Schedule string    `json:"schedule"`
@@ -47,6 +52,12 @@ type Alarm struct {
 	LastGate   *GateOutcome `json:"last_gate,omitempty"`   // the latest gate result
 	FireKind   string       `json:"fire_kind,omitempty"`   // WakeAlarm | WakeGateFailed, set with FiredAt
 	FireDetail string       `json:"fire_detail,omitempty"` // the gate's output, or why it failed
+	// On lists the signals that bring the alarm due at once
+	// (alarms.adoc#alarm-signals), as the agent wrote them; nil = none.
+	On []string `json:"on,omitempty"`
+	// LastSignal names the latest signal that matched On, by its source and
+	// subject; "" = none yet.
+	LastSignal string `json:"last_signal,omitempty"`
 }
 
 // GateRun is a gate run in flight.
@@ -188,4 +199,63 @@ func parseCron(s string) (cron.Schedule, error) {
 		return nil, fmt.Errorf("%s: %v", want, err)
 	}
 	return sched, nil
+}
+
+// checkAlarmOn parses inst's alarm on list and checks it names only what the
+// session may (alarms.adoc#alarm-signals): a github repo or a linear team
+// on its project's connections, a channel it is a member of, or a session
+// of its own project.
+func checkAlarmOn(store Store, inst Instance, on []string) error {
+	entries, err := filter.ParseList(on)
+	if err != nil {
+		return err
+	}
+	var req *ProjectRequisitioner
+	if p, ok := store.GetProject(orDefaultProject(inst.Project)); ok {
+		req = p.Requisitioner
+	}
+	for i, e := range entries {
+		if err := alarmOnScope(store, inst, req, e); err != nil {
+			return fmt.Errorf("on entry %q: %w", on[i], err)
+		}
+	}
+	return nil
+}
+
+// alarmOnScope refuses an entry naming what inst may not. req is its
+// project's Requisitioner (nil = none).
+func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filter.Entry) error {
+	switch e.Source {
+	case signal.SourceGitHub:
+		// A pull-requests connection names no repos: any repo it delivers
+		// webhooks for is on it. A GitHub tracker alone is on its own repo.
+		switch {
+		case req != nil && req.PullRequests != "":
+		case req != nil && req.GitHub != nil && strings.EqualFold(req.GitHub.Repo, e.Subject):
+		default:
+			return errors.New("the repository is not on one of the project's connections (its Requisitioner's tracker or pull-requests)")
+		}
+	case signal.SourceLinear:
+		team := e.Subject
+		if e.Issue {
+			team = team[:strings.LastIndex(team, "-")]
+		}
+		if req == nil || req.Linear == nil || !strings.EqualFold(req.Linear.Team, team) {
+			return errors.New("the team is not the project's Linear tracker's")
+		}
+	case signal.SourceIntercom:
+		self := ident.ID(inst.ActorID)
+		member := slices.ContainsFunc(store.ChannelMembers(ident.ID(strings.ToLower(e.Subject))), func(m ChannelMember) bool {
+			return m.ParticipantID == self && !m.Left
+		})
+		if !member {
+			return errors.New("not a channel this session is a member of")
+		}
+	case signal.SourceStudio:
+		other, ok := store.GetInstance(e.Subject)
+		if !ok || other.Phase == PhaseGone || !SameProject(store, other.Project, inst.Project) {
+			return errors.New("not a session in this session's project")
+		}
+	}
+	return nil
 }

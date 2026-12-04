@@ -165,10 +165,11 @@ type reportIn struct {
 
 // alarmSetIn is the "alarm_set" tool's typed input.
 type alarmSetIn struct {
-	Name     string `json:"name" jsonschema:"the alarm's name: lowercase letters, digits, - and _ (setting an existing name replaces it)"`
-	Schedule string `json:"schedule" jsonschema:"an RFC 3339 time (fires once, e.g. 2026-10-05T14:30:00Z) or a 5-field cron expression in the role's time zone (recurring, at most once a minute, e.g. */5 * * * *)"`
-	Note     string `json:"note,omitempty" jsonschema:"what the wake tells you to do when the alarm fires"`
-	Gate     string `json:"gate,omitempty" jsonschema:"optional shell command run in your workspace when the alarm comes due (60s limit): exit 0 wakes you with its output; any other exit keeps sleeping; a timeout or a missing command wakes you with the error"`
+	Name     string   `json:"name" jsonschema:"the alarm's name: lowercase letters, digits, - and _ (setting an existing name replaces it)"`
+	Schedule string   `json:"schedule" jsonschema:"an RFC 3339 time (fires once, e.g. 2026-10-05T14:30:00Z) or a 5-field cron expression in the role's time zone (recurring, at most once a minute, e.g. */5 * * * *)"`
+	Note     string   `json:"note,omitempty" jsonschema:"what the wake tells you to do when the alarm fires"`
+	Gate     string   `json:"gate,omitempty" jsonschema:"optional shell command run in your workspace when the alarm comes due (60s limit): exit 0 wakes you with its output; any other exit keeps sleeping; a timeout or a missing command wakes you with the error"`
+	On       []string `json:"on,omitempty" jsonschema:"optional signals that bring the alarm due at once, besides its schedule: up to 8 entries, each <source>:<subject>[ <what>,…] — github:<owner/repo>[#<n>|@<ref>], linear:<TEAM> or linear:<KEY-n>, intercom:<channel>, studio:<session> — e.g. github:acme/app#812 pull_request_review.submitted"`
 }
 
 // alarmNameIn is the "alarm_clear" tool's typed input.
@@ -193,6 +194,8 @@ type alarmItem struct {
 		Exit    int    `json:"exit"`
 		Output  string `json:"output,omitempty"`
 	} `json:"last_gate,omitempty"`
+	On         []string `json:"on,omitempty"`
+	LastSignal string   `json:"last_signal,omitempty"`
 }
 
 // alarmsOut is the "alarm_list" tool's typed output.
@@ -597,12 +600,13 @@ func (c *messagingClient) report(ctx context.Context, state, summary, pr string)
 }
 
 // setAlarm sets (or replaces) a named alarm (PUT /alarms/{name}).
-func (c *messagingClient) setAlarm(ctx context.Context, name, schedule, note, gate string) error {
+func (c *messagingClient) setAlarm(ctx context.Context, name, schedule, note, gate string, on []string) error {
 	payload, err := json.Marshal(struct {
-		Schedule string `json:"schedule"`
-		Note     string `json:"note,omitempty"`
-		Gate     string `json:"gate,omitempty"`
-	}{Schedule: schedule, Note: note, Gate: gate})
+		Schedule string   `json:"schedule"`
+		Note     string   `json:"note,omitempty"`
+		Gate     string   `json:"gate,omitempty"`
+		On       []string `json:"on,omitempty"`
+	}{Schedule: schedule, Note: note, Gate: gate, On: on})
 	if err != nil {
 		return fmt.Errorf("encoding alarm payload: %w", err)
 	}
@@ -879,12 +883,12 @@ func newMessagingServer(getenv func(string) string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "alarm_set",
-		Description: "Set (or replace) a named alarm that wakes you after your turn ends: schedule is an RFC 3339 time (once) or a 5-field cron expression in the role's time zone (recurring, at most once a minute); note is what the wake tells you to do; gate optionally decides whether a due alarm wakes you. Up to 20 alarms. Alarms due while you are working fire when your turn ends.",
+		Description: "Set (or replace) a named alarm that wakes you after your turn ends: schedule is an RFC 3339 time (once) or a 5-field cron expression in the role's time zone (recurring, at most once a minute); note is what the wake tells you to do; gate optionally decides whether a due alarm wakes you; on optionally lists signals (a pull request, a branch, a ticket, a channel, a session) that bring it due at once. Up to 20 alarms. Alarms due while you are working fire when your turn ends.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in alarmSetIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
 		}
-		return nil, nil, client.setAlarm(ctx, in.Name, in.Schedule, in.Note, in.Gate)
+		return nil, nil, client.setAlarm(ctx, in.Name, in.Schedule, in.Note, in.Gate, in.On)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

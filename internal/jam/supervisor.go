@@ -1414,8 +1414,9 @@ func (s *Supervisor) SetKeptProcesses(actorID string, n int) error {
 }
 
 // SetAlarm validates and schedules the named alarm on the cove (replacing one
-// of the same name), in its role's time zone.
-func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string) (Alarm, error) {
+// of the same name), in its role's time zone, with its on filter (nil =
+// none; checkAlarmOn).
+func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string, on []string) (Alarm, error) {
 	s.instMu.Lock()
 	defer s.instMu.Unlock()
 	if err := ValidateAlarmName(name); err != nil {
@@ -1435,7 +1436,10 @@ func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string) (Alarm
 	if err != nil {
 		return Alarm{}, err
 	}
-	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate}
+	if err := checkAlarmOn(s.store, inst, on); err != nil {
+		return Alarm{}, err
+	}
+	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: slices.Clone(on)}
 	alarms := slices.Clone(inst.Alarms)
 	if i := slices.IndexFunc(alarms, func(x Alarm) bool { return x.Name == name }); i >= 0 {
 		alarms[i] = a

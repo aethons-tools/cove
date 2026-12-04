@@ -4,7 +4,7 @@
 :owns: dev-sandbox toolchain settings (GOPROXY/GOSUMDB/GOPATH), build/test workarounds, and CI (the merge gate, the store integration job, the release pipeline)
 :prereqs: OVERVIEW.adoc
 :tier: leaf
-:updated: 2026-12-02
+:updated: 2026-12-04
 
 Operational notes for building and testing this repo,
 including the workarounds needed inside the egress-locked dev sandbox this repo is developed in.
@@ -249,7 +249,7 @@ base); `+cmd/**+` · `+internal/**+` · `+go.*+` · `.goreleaser.yaml` · `insta
 embeds; the filters file is the full list) → re-cut the host binaries (blessed list
 recomputed from the registry head). So a manual edit re-cuts the binaries. On `main`
 and PRs a `docs/`-only change builds nothing; *a merge into `release` always re-cuts the
-binaries, publishes the Jam image and cuts a GitHub release* (``scripts/release/legs.sh``'s
+binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64, xref:usage/jam/signal-format.adoc#receiver[the receiver]) and cuts a GitHub release* (``scripts/release/legs.sh``'s
 `RELEASE`), because
 every approved release is one and `jam update` / `install.sh` need its archives. The
 images still rebuild only when their paths change.
@@ -263,7 +263,7 @@ manifests tagged `<N>-<MMDD>` (immutable) + ``latest``; the binaries are built b
 `+goreleaser --snapshot+` (`jam` and `jam-colima` for darwin/linux ×
 amd64/arm64, one `+jam_<ver>_<os>_<arch>.tar.gz+` per target holding exactly
 those two—checked by
-`scripts/release/check-archive.sh`—plus checksums, stamped `<N>-<MMDD>`) and the
+`scripts/release/check-archive.sh`—plus checksums, stamped `<N>-<MMDD>`; and `jam-hub` for linux/amd64 only, outside the archives, for its image) and the
 release cut with `gh`, its notes the approved release PR's description with its manual links turned from Next to Released (a generic line
 if none is found). See <<versioning,Versioning>>.
 * *jam-studio-agent is embedded*, not shipped standalone—re-cutting the binaries

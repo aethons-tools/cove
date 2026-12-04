@@ -11,14 +11,14 @@ import (
 
 // alarmSetter is the narrow slice of *Supervisor the /alarms handler needs.
 type alarmSetter interface {
-	SetAlarm(actorID, name, schedule, note, gate string) (Alarm, error)
+	SetAlarm(actorID, name, schedule, note, gate string, on []string) (Alarm, error)
 	ClearAlarm(actorID, name string) error
 }
 
 // AlarmHandler is Jam's brokered alarm endpoint, self-scoped to the caller's
 // OWN instance like /end: GET /alarms lists its alarms, PUT /alarms/{name}
 // sets (or replaces) one, DELETE /alarms/{name} removes one. See
-// docs/modules/ROOT/pages/usage/jam/turn-end.adoc#alarms. Implements http.Handler.
+// docs/modules/ROOT/pages/usage/jam/alarms.adoc. Implements http.Handler.
 type AlarmHandler struct {
 	store  escalateStore
 	setter alarmSetter
@@ -39,6 +39,9 @@ type alarmView struct {
 	Fired    bool      `json:"fired,omitempty"`   // fired, awaiting the session's next run
 	Gate     string    `json:"gate,omitempty"`
 	LastGate *gateView `json:"last_gate,omitempty"`
+	On       []string  `json:"on,omitempty"`
+	// LastSignal names the latest signal that matched On; "" = none yet.
+	LastSignal string `json:"last_signal,omitempty"`
 }
 
 // gateView is an alarm's latest gate result on the wire.
@@ -54,7 +57,7 @@ func viewAlarm(a Alarm) alarmView {
 	if !a.NextAt.IsZero() {
 		v.NextAt = a.NextAt.UTC().Format(time.RFC3339)
 	}
-	v.Gate = a.Gate
+	v.Gate, v.On, v.LastSignal = a.Gate, a.On, a.LastSignal
 	if g := a.LastGate; g != nil {
 		v.LastGate = &gateView{At: g.At.UTC().Format(time.RFC3339), Verdict: g.Verdict(), Exit: g.Exit, Output: g.Output}
 	}
@@ -109,9 +112,10 @@ func (h *AlarmHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default: // PUT
 		r.Body = http.MaxBytesReader(w, r.Body, maxTurnEndBodyBytes)
 		var req struct {
-			Schedule string `json:"schedule"`
-			Note     string `json:"note"`
-			Gate     string `json:"gate"`
+			Schedule string   `json:"schedule"`
+			Note     string   `json:"note"`
+			Gate     string   `json:"gate"`
+			On       []string `json:"on"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			var maxErr *http.MaxBytesError
@@ -122,7 +126,7 @@ func (h *AlarmHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		a, err := h.setter.SetAlarm(actor.ID, name, req.Schedule, req.Note, req.Gate)
+		a, err := h.setter.SetAlarm(actor.ID, name, req.Schedule, req.Note, req.Gate, req.On)
 		if err != nil {
 			// Validation and the alarm limit: the agent reads the reason.
 			http.Error(w, err.Error(), http.StatusBadRequest)

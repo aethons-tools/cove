@@ -4,12 +4,14 @@ import (
 	"context"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
@@ -245,5 +247,234 @@ func TestPRWatcherPostsToItsProjectsWorkLogs(t *testing.T) {
 	}
 	if u, _ := k.st.WorkUnit(k.log(t, "beta").ID); u.PRs[0].Title != "" {
 		t.Fatalf("beta's PR = %+v: alpha's watcher recorded it", u.PRs[0])
+	}
+}
+
+// countingReader counts the pull requests a watcher reads, by "repo#n".
+type countingReader struct {
+	pullReader
+	mu    sync.Mutex
+	reads map[string]int
+}
+
+func (r *countingReader) PullRequest(ctx context.Context, repo string, n int) (githubissues.PullRequest, error) {
+	r.mu.Lock()
+	if r.reads == nil {
+		r.reads = map[string]int{}
+	}
+	r.reads[prKey(repo, n)]++
+	r.mu.Unlock()
+	return r.pullReader.PullRequest(ctx, repo, n)
+}
+
+// total is how many reads there were.
+func (r *countingReader) total() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, c := range r.reads {
+		n += c
+	}
+	return n
+}
+
+// counted makes w's reads counted.
+func counted(w *prWatcher) *countingReader {
+	r := &countingReader{pullReader: w.gh}
+	w.gh = r
+	return r
+}
+
+// ghSignal is a github signal on connection gh-acme.
+func ghSignal(id, repo, event string, number int, numbers ...int) signal.Signal {
+	return signal.Signal{V: signal.Version, ID: id, At: time.Now(), Source: signal.SourceGitHub, Connection: "gh-acme",
+		GitHub: &signal.GitHub{Repo: repo, Event: event, Number: number, Numbers: numbers}}
+}
+
+// A burst of signals that name a watched PR is one read of it, which posts
+// what it finds; a signal alone posts nothing.
+func TestPRWatcherReadsASignaledPROnce(t *testing.T) {
+	k := newPRKit(t)
+	r := counted(k.w)
+	k.gh.AddReview(trackertest.GHReview{ID: 300, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	burst := []signal.Signal{
+		ghSignal("s1", "acme/app", "pull_request_review", 5),
+		ghSignal("s2", "Acme/App", "pull_request_review_comment", 5),
+		ghSignal("s3", "acme/app", "check_suite", 0, 5, 9),
+	}
+	if err := k.w.Signaled(context.Background(), burst); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.total(); n != 1 {
+		t.Fatalf("reads = %v, want one of #5", r.reads)
+	}
+	if es := k.entries(); len(es) != 1 || es[0].ID != "pr:acme/app#5:review:300" {
+		t.Fatalf("entries = %+v, want the approval", es)
+	}
+}
+
+// A signal for a PR the watcher doesn't read, or for another project's
+// PR, reads nothing.
+func TestPRWatcherIgnoresSignalsForOtherPRs(t *testing.T) {
+	k := newPRKit(t)
+	r := counted(k.w)
+	k.gh.AddReview(trackertest.GHReview{Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	for _, s := range []signal.Signal{
+		ghSignal("s1", "acme/app", "pull_request_review", 6),
+		ghSignal("s2", "other/repo", "pull_request_review", 5),
+		ghSignal("s3", "acme/app", "push", 0),
+	} {
+		if err := k.w.Signaled(context.Background(), []signal.Signal{s}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := r.total(); n != 0 || len(k.entries()) != 0 {
+		t.Fatalf("reads = %v, entries = %+v: want none", r.reads, k.entries())
+	}
+
+	p := newTwoProjects(t)
+	gh := trackertest.NewGitHub(t, "acme/app", "jam-bot")
+	if err := p.st.ReportUnit(p.log(t, "beta").ID, jam.ReportInReview, "https://github.com/acme/app/pull/6", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	gh.AddPull(trackertest.GHPull{Number: 6, Title: "Fix beta"})
+	gr, err := githubissues.NewReader(trackertest.Token, gh.HTTPClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr := &countingReader{pullReader: gr}
+	w := &prWatcher{project: string(p.project["alpha"]), store: p.st, dir: p.dir, ic: p.ic, gh: cr}
+	if err := w.Signaled(context.Background(), []signal.Signal{ghSignal("s4", "acme/app", "pull_request_review", 6)}); err != nil {
+		t.Fatal(err)
+	}
+	if n := cr.total(); n != 0 {
+		t.Fatalf("alpha's watcher read %v: beta's PR", cr.reads)
+	}
+}
+
+// fakeBus is a Bus whose one subscriber's channel the test feeds.
+type fakeBus struct {
+	ch     chan signal.Signal
+	filter chan signal.Filter
+	once   sync.Once
+}
+
+func (b *fakeBus) Publish(s signal.Signal) { b.ch <- s }
+
+func (b *fakeBus) Subscribe(f signal.Filter) (<-chan signal.Signal, func()) {
+	b.filter <- f
+	return b.ch, func() { b.once.Do(func() { close(b.ch) }) }
+}
+
+// Run reads a signaled PR at once, a burst in one read, and long before
+// its next poll.
+func TestPRWatcherRunReadsOnSignal(t *testing.T) {
+	k := newPRKit(t)
+	r := counted(k.w)
+	bus := &fakeBus{ch: make(chan signal.Signal, 8), filter: make(chan signal.Filter, 1)}
+	k.w.signals, k.w.conn, k.w.poll, k.w.settle = bus, "gh-acme", time.Hour, 20*time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	if f := <-bus.filter; f.Connection != "gh-acme" || len(f.Sources) != 1 || f.Sources[0] != signal.SourceGitHub {
+		t.Fatalf("filter = %+v, want github on gh-acme", f)
+	}
+	waitFor(t, func() bool { return r.total() == 1 }) // the first poll
+	k.gh.AddReview(trackertest.GHReview{ID: 400, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	bus.Publish(ghSignal("s1", "acme/app", "pull_request_review", 5))
+	bus.Publish(ghSignal("s2", "acme/app", "pull_request_review", 5))
+	waitFor(t, func() bool { return len(k.entries()) == 1 })
+	time.Sleep(100 * time.Millisecond)
+	if n := r.total(); n != 2 {
+		t.Fatalf("reads = %v, want the first poll and one read for the burst", r.reads)
+	}
+}
+
+// Run returns once ctx ends even when the bus closed its channel first,
+// as a closed bus does.
+func TestPRWatcherRunReturnsAfterTheBusCloses(t *testing.T) {
+	k := newPRKit(t)
+	bus := &fakeBus{ch: make(chan signal.Signal, 8), filter: make(chan signal.Filter, 1)}
+	k.w.signals, k.w.conn, k.w.poll = bus, "gh-acme", time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.w.Run(ctx); close(done) }()
+	<-bus.filter
+	bus.once.Do(func() { close(bus.ch) })
+	time.Sleep(50 * time.Millisecond) // Run sees batches close
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return")
+	}
+}
+
+// A signal that comes during a rate limit is read once the limit passes,
+// not left for the next poll.
+func TestPRWatcherReadsASignalHeldByARateLimit(t *testing.T) {
+	k := newPRKit(t)
+	r := counted(k.w)
+	bus := &fakeBus{ch: make(chan signal.Signal, 8), filter: make(chan signal.Filter, 1)}
+	k.w.signals, k.w.conn, k.w.poll, k.w.settle = bus, "gh-acme", time.Hour, 10*time.Millisecond
+	k.w.notBefore = time.Now().Add(300 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	<-bus.filter
+	k.gh.AddReview(trackertest.GHReview{ID: 500, Pull: 5, State: "APPROVED", User: trackertest.GHUser{Login: "ann", ID: 7}})
+	bus.Publish(ghSignal("s1", "acme/app", "pull_request_review", 5))
+	time.Sleep(100 * time.Millisecond)
+	if n := r.total(); n != 0 {
+		t.Fatalf("reads = %v during the rate limit, want none", r.reads)
+	}
+	waitFor(t, func() bool { return len(k.entries()) == 1 })
+	if n := r.total(); n != 1 {
+		t.Fatalf("reads = %v, want one of #5 after the rate limit", r.reads)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); {
+		if time.Now().After(end) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The full poll runs every backstop while the connection's signals are
+// healthy, and every poll-interval otherwise.
+func TestPRWatcherIntervalFollowsHealth(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	h := signal.NewHealth(func() time.Time { return now })
+	w := &prWatcher{conn: "gh-acme", poll: 30 * time.Second, backstop: 10 * time.Minute, health: h}
+	if got := w.interval(); got != 30*time.Second {
+		t.Fatalf("no signal yet: %v, want the poll-interval", got)
+	}
+	other := ghSignal("s0", "acme/app", "push", 0)
+	other.Connection = "gh-other"
+	h.Observe(other)
+	if got := w.interval(); got != 30*time.Second {
+		t.Fatalf("a signal on another connection: %v, want the poll-interval", got)
+	}
+	// A signal the watcher gets is observed, even one naming no PR it reads.
+	if err := w.Signaled(context.Background(), []signal.Signal{ghSignal("s1", "acme/app", "push", 0)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.interval(); got != 10*time.Minute {
+		t.Fatalf("healthy: %v, want the backstop", got)
+	}
+	now = now.Add(10*time.Minute + time.Second)
+	if got := w.interval(); got != 30*time.Second {
+		t.Fatalf("no signal for a backstop: %v, want the poll-interval", got)
+	}
+	if got := (&prWatcher{}).interval(); got != time.Minute {
+		t.Fatalf("defaults: %v, want a minute", got)
 	}
 }

@@ -2597,7 +2597,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			wg.Go(func() { runRelay(self) })
 		}
 		if prsOn {
-			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log}
+			// Its signals come on its pull-requests connection, else the
+			// github tracker's own. Serve opens no signal hub yet, so the
+			// watcher polls alone (signals and health nil).
+			prConnName := prName
+			if prConnName == "" {
+				prConnName = pt.conn.Name
+			}
+			w := &prWatcher{project: pt.project, store: st, dir: dir, ic: ic, gh: prs, poll: pt.config.PollInterval, log: log, conn: prConnName, backstop: backstop}
 			wg.Go(func() { w.Run(ctx) })
 			log.Info("Jam relay (pull requests): resident", "project", pt.project)
 		} else {
