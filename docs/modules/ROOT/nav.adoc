@@ -80,6 +80,7 @@
 *** xref:usage/jam/requisitioner.adoc[]
 *** xref:usage/jam/requisitioner-config.adoc[]
 *** xref:usage/jam/signal-index.adoc[]
+*** xref:usage/jam/signal-hub.adoc[]
 *** xref:usage/jam/signal-format.adoc[]
 *** xref:usage/jam/signal-hub-gcp.adoc[]
 *** xref:usage/jam/role-egress.adoc[]

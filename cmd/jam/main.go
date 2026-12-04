@@ -1754,6 +1754,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	if err := cfg.validateSignalHub(); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
 	if err := cfg.validateDisplayName(); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -1947,6 +1951,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// The periodic conditions (kit.migrate, reserved destination env): checked
 	// now and every minute.
 	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
+	// The signal hub's bus (docs/modules/ROOT/pages/usage/jam/signal-hub.adoc):
+	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
+	// hub whose credential can't be resolved or used refuses to start.
+	signalBus, err := openSignalHub(cfg, specs, log)
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	defer signalBus.Close()
+	log.Info("Jam signal hub: bus open", "bus", signalBus.Status().State, "origin", signalBus.Origin()) // never the key
+	go watchSignalHub(context.Background(), signalBus, conds, signalHubCheckEvery)
 
 	var base jam.CredResolver = jam.NewSecretResolver(runner.OS{}, specs)
 	if names := cfg.gcpCredentials(); len(names) > 0 {
@@ -2969,6 +2984,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		adminOpts := []jam.AdminOption{
 			jam.WithAdminRoute("GET /admin/sessions/{actor_id}/events", sessionevents.ExportHandler(sessStore)),
 			jam.WithAdminRoute("GET /admin/attention", condition.AdminHandler(conds)),
+			jam.WithAdminRoute("GET /admin/signal-hub", signalHubStatusHandler(signalBus)),
 			jam.WithAdminRoute("/admin/vscode", vscodeext.Routes("/admin", vscodeext.Embedded(), nil)),
 			jam.WithAdminRoute("/admin/vscode/jam.vsix", vscodeext.Routes("/admin", vscodeext.Embedded(), nil)),
 			jam.WithAdminRoute("/admin/studios/", collabhttp.Routes("/admin", collabDeps(operatorPrincipal(st)))),

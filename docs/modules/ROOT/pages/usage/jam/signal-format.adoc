@@ -11,8 +11,9 @@ A signal is one JSON object,
 the body of one Pub/Sub message (or one in-memory message).
 It names what changed and carries no content:
 no message text, no comment or review body, no issue title.
-Package `internal/signal` holds the format and the in-memory bus (`signal.Bus`, opened as `mem://`);
-nothing in `jam serve` publishes or consumes signals yet.
+Package `internal/signal` holds the format and the bus
+(`signal.Hub`, xref:usage/jam/signal-hub.adoc#the-bus[the bus]);
+`jam serve` opens the bus, but nothing in it publishes or consumes signals yet.
 The receiver, `jam-hub` (<<receiver>>), publishes the webhooks it takes.
 
 [#envelope]
