@@ -137,8 +137,8 @@ A Wake carries a list of reasons; the agent's resume prompt names them.
 |`squawk` |the pending messages (xref:usage/jam/structured-turn-end.adoc[structured turn end]), else the session kind's usual "a message may have arrived—`read`…" prompt
 |`returned` |its detail: why the last turn was returned (it ended with text it sent nowhere, or its `to` was refused)—a local wake (xref:usage/jam/structured-turn-end.adoc#the-turn-end-rule[the turn-end rule])
 |`process-exited` |`+Kept process `<name>` exited (status N); last lines:+`—a xref:usage/jam/structured-turn-end.adoc#kept-processes[kept process] (raised in the studio, not by Jam)
-|`alarm` |`+Alarm "<name>" fired: <note>+` (plus the gate's output, when gated)
-|`gate-failed` |`+Alarm "<name>" gate could not run: <detail>+`
+|`alarm` |`+Alarm "<name>" fired: <note>+` (plus the gate's output, when gated); `+fired on signal <source>:<subject> <what>: <note>+` when a xref:usage/jam/alarms.adoc#alarm-signals[signal] fired it
+|`gate-failed` |`+Alarm "<name>" gate could not run: <detail>+`, with `+on signal <source>:<subject> <what>+` after `run` when a signal brought it due
 |`idle` |`+Idle timeout: no other wake arrived.+`
 |`keep-warm`, `compact-due` |the role's cache profile (xref:usage/jam/prompt-cache.adoc[prompt-cache])
 |`context-changed` |nothing extra: the context-changed notice is appended separately

@@ -81,6 +81,7 @@ message WakeReason {
   string alarm  = 2; // alarm name (alarm, gate-failed)
   string note   = 3; // the alarm's note
   string detail = 4; // free text: gate stdout, failure cause, …
+  string signal = 5; // the signal that fired the alarm, by source and subject; "" = its schedule
 }
 // Interrupt, Compact and Clear are the session-header buttons; by is the
 // display name of who pressed it. instructions is the /compact focus text,
