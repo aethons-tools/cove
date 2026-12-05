@@ -2,7 +2,7 @@
 # already-built release binary (scripts/jam-image.sh --image jam-hub stages it
 # into bin/linux-<arch>/), not compiled here. Runs on Cloud Run, which sets
 # PORT; never runs as root; holds no state.
-FROM alpine:3.24
+FROM alpine:3.25
 
 LABEL org.opencontainers.image.source="https://github.com/aethons-tools/cove"
 
