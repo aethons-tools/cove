@@ -214,6 +214,21 @@ func (c *Client) ListModelSpecs() ([]jam.ModelSpec, error) {
 	return out, err
 }
 
+// GetAssistantSpec fetches one assistant spec (ErrNotFound if absent).
+func (c *Client) GetAssistantSpec(name string) (jam.AssistantSpec, error) {
+	var out jam.AssistantSpec
+	err := c.do("GET", "/admin/assistant-specs/"+url.PathEscape(name), nil, &out)
+	return out, err
+}
+
+// ListAssistantSpecs lists every assistant spec, sorted by name, each with
+// the model-specs that name it.
+func (c *Client) ListAssistantSpecs() ([]jam.AssistantSpecRow, error) {
+	var out []jam.AssistantSpecRow
+	err := c.do("GET", "/admin/assistant-specs", nil, &out)
+	return out, err
+}
+
 // ListRoles lists the roles configured for project ("" lists DefaultProject).
 func (c *Client) ListRoles(project string) ([]jam.Role, error) {
 	var out []jam.RoleSummary

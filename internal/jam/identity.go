@@ -402,6 +402,18 @@ type Project struct {
 	// Requisitioner is the project's Requisitioner (project.yml's
 	// requisitioner block); nil = no intake for the project.
 	Requisitioner *ProjectRequisitioner `json:"requisitioner,omitempty"`
+	// Repos are the project's GitHub repositories, the default first
+	// (project.yml's repos:); nil = none.
+	Repos []ProjectRepo `json:"repos,omitempty"`
+	// DocsSite is the base URL of the project's book site; "" = none.
+	DocsSite string `json:"docs_site,omitempty"`
+}
+
+// ProjectRepo is one of a project's GitHub repositories: owner/name and the
+// github connection whose credential reads it.
+type ProjectRepo struct {
+	Repo       string   `json:"repo"`
+	Connection ident.ID `json:"connection"`
 }
 
 // DefaultProject backs Jam-side default enrollment when no project is named.

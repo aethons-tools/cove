@@ -228,6 +228,7 @@ func apiSpecs(api *http.ServeMux, src frameSource, u specUI, credExists func(str
 		m, err := specFromFields(formOf(body, specFields), r.PathValue("name"))
 		if cur, ok := store.GetModelSpec(m.Name); ok {
 			m.OperatorNotes = cur.OperatorNotes // not on the form: kept (the notes have their own write)
+			m.Assistant = cur.Assistant         // not on the form yet: kept
 		}
 		if err == nil {
 			err = jam.UpdateModelSpec(store, m, u.credExists, u.pool)

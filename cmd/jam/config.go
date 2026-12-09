@@ -1342,6 +1342,14 @@ func (c serveConfig) credConfigured(n string) bool {
 	return c.Pool != nil && n == c.Pool.CredName
 }
 
+// poolCredName is the pool's cred-name; "" when no pool is enabled.
+func (c serveConfig) poolCredName() string {
+	if c.Pool == nil {
+		return ""
+	}
+	return c.Pool.CredName
+}
+
 // credentialsFileHint is the shared tail for every "an inline secret is no longer
 // allowed here" error — it points the operator at the supply file + its doc.
 const credentialsFileHint = "supply its strategy in the jam credentials file (see docs/modules/ROOT/pages/usage/jam/credentials.adoc)"

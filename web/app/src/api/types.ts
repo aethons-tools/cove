@@ -283,6 +283,7 @@ export interface SessionCard {
   tool: string; // the tool in progress while working; "" otherwise
   mission: string; // the end goal or standing order; "" = none
   focus: string; // what the session is on right now; "" = none
+  focus_by?: string; // who set the focus: "assistant" (the session assistant) or "" (the session)
   counts: CardCounts;
   context: CardContext;
   /**

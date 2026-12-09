@@ -19,6 +19,7 @@
 ** xref:usage/jam/INDEX.adoc[]
 *** xref:usage/jam/app-tokens.adoc[]
 *** xref:usage/jam/asks.adoc[]
+*** xref:usage/jam/assistant-specs.adoc[]
 *** xref:usage/jam/attachments.adoc[]
 *** xref:usage/jam/backup.adoc[]
 *** xref:usage/jam/collaboration-sharing.adoc[]

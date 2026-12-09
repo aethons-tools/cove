@@ -79,33 +79,35 @@ type ConfigRoleWrite struct {
 // ConfigWrite is one config apply's whole write set, in apply order. Removals
 // of registry entities are tombstones in Connections/Users/Projects.
 type ConfigWrite struct {
-	Connections        []Connection
-	Users              []User
-	Accounts           []Account // accounts a user removal unlinks
-	Destinations       []Destination
-	RemoveDestinations []string
-	ModelSpecs         []ModelSpec
-	RemoveModelSpecs   []string
-	Kits               []Kit // whole docs, as PutKitDocs
-	RemoveKits         []string
-	KitObjects         KitObjects   // the trees and blobs Kits reference, written in the same transaction
-	Projects           []Project    // upserts; StatusRemoved = a tombstone
-	RemoveMemberships  []Membership // by ProjectID + UserID
-	Memberships        []Membership
-	Channels           []Channel         // rooms: creates, rebinds, archives
-	RemoveRoles        []ConfigRoleWrite // by ProjectID + Role.Name
-	Roles              []ConfigRoleWrite
-	JamContext         *sessionctx.Layer // nil = untouched; empty = cleared
-	JamNotes           *string           // the Jam's operator notes; nil = untouched; "" = cleared
-	Marks              []ConfigMark
-	RemoveMarks        []ConfigKey
-	ConfigSource       *ConfigSource // the tracked source's new record; nil = untouched
+	Connections          []Connection
+	Users                []User
+	Accounts             []Account // accounts a user removal unlinks
+	Destinations         []Destination
+	RemoveDestinations   []string
+	ModelSpecs           []ModelSpec
+	RemoveModelSpecs     []string
+	AssistantSpecs       []AssistantSpec
+	RemoveAssistantSpecs []string
+	Kits                 []Kit // whole docs, as PutKitDocs
+	RemoveKits           []string
+	KitObjects           KitObjects   // the trees and blobs Kits reference, written in the same transaction
+	Projects             []Project    // upserts; StatusRemoved = a tombstone
+	RemoveMemberships    []Membership // by ProjectID + UserID
+	Memberships          []Membership
+	Channels             []Channel         // rooms: creates, rebinds, archives
+	RemoveRoles          []ConfigRoleWrite // by ProjectID + Role.Name
+	Roles                []ConfigRoleWrite
+	JamContext           *sessionctx.Layer // nil = untouched; empty = cleared
+	JamNotes             *string           // the Jam's operator notes; nil = untouched; "" = cleared
+	Marks                []ConfigMark
+	RemoveMarks          []ConfigKey
+	ConfigSource         *ConfigSource // the tracked source's new record; nil = untouched
 }
 
 // Empty reports whether the write changes nothing.
 func (w ConfigWrite) Empty() bool {
 	return len(w.Connections)+len(w.Users)+len(w.Accounts)+len(w.Destinations)+len(w.RemoveDestinations)+
-		len(w.ModelSpecs)+len(w.RemoveModelSpecs)+len(w.Kits)+len(w.RemoveKits)+len(w.Projects)+
+		len(w.ModelSpecs)+len(w.RemoveModelSpecs)+len(w.AssistantSpecs)+len(w.RemoveAssistantSpecs)+len(w.Kits)+len(w.RemoveKits)+len(w.Projects)+
 		len(w.RemoveMemberships)+len(w.Memberships)+len(w.Channels)+len(w.RemoveRoles)+len(w.Roles)+
 		len(w.Marks)+len(w.RemoveMarks) == 0 && w.JamContext == nil && w.JamNotes == nil && w.ConfigSource == nil && w.KitObjects.empty()
 }
@@ -154,6 +156,14 @@ func checkConfigWrite(m *memState, w ConfigWrite) error {
 			return err
 		}
 		if _, err := prepareModelSpec(s); err != nil {
+			return fmt.Errorf("config write: %w", err)
+		}
+	}
+	for i, a := range w.AssistantSpecs {
+		if err := empty("assistant spec", i, a.Name); err != nil {
+			return err
+		}
+		if _, err := prepareAssistantSpec(a); err != nil {
 			return fmt.Errorf("config write: %w", err)
 		}
 	}
@@ -230,7 +240,7 @@ func checkConfigWrite(m *memState, w ConfigWrite) error {
 }
 
 // prepareConfigWrite returns w ready to persist and apply identically in both
-// stores: model specs are deep-copied, and a tombstone of a live project
+// stores: model and assistant specs are deep-copied, and a tombstone of a live project
 // becomes the live doc with Status removed plus archived copies of all its
 // live channels (as RemoveProject does). Caller holds mu and has run
 // checkConfigWrite.
@@ -240,6 +250,11 @@ func prepareConfigWrite(m *memState, w ConfigWrite) ConfigWrite {
 	for _, s := range w.ModelSpecs {
 		c, _ := prepareModelSpec(s) // checked by checkConfigWrite
 		out.ModelSpecs = append(out.ModelSpecs, c)
+	}
+	out.AssistantSpecs = nil
+	for _, a := range w.AssistantSpecs {
+		c, _ := prepareAssistantSpec(a) // checked by checkConfigWrite
+		out.AssistantSpecs = append(out.AssistantSpecs, c)
 	}
 	out.Projects = slices.Clone(w.Projects)
 	var archived []Channel
@@ -296,6 +311,12 @@ func applyConfigWrite(m *memState, w ConfigWrite) {
 	}
 	for _, n := range w.RemoveModelSpecs {
 		m.applyRemoveModelSpec(n)
+	}
+	for _, a := range w.AssistantSpecs {
+		m.applyPutAssistantSpec(a) // prepared by prepareConfigWrite
+	}
+	for _, n := range w.RemoveAssistantSpecs {
+		m.applyRemoveAssistantSpec(n)
 	}
 	m.applyKitObjects(w.KitObjects)
 	for _, k := range w.Kits {

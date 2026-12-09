@@ -43,3 +43,16 @@ func validateMentions(p Part) error {
 	}
 	return nil
 }
+
+// ByPartType is the part a message the session assistant wrote carries
+// (session-assistant.adoc#marks): {"by": "assistant"}.
+const ByPartType = "application/vnd.jam.by+json"
+
+// ByAssistant is the by part's (and a focus line's) value for the session
+// assistant.
+const ByAssistant = "assistant"
+
+// LinksPartType is the part recording the links the session assistant added
+// to a message (session-assistant-links.adoc): {"links": [{"start", "end",
+// "kind", "key", "url"}]}, offsets into the agent's original text.
+const LinksPartType = "application/vnd.jam.links+json"

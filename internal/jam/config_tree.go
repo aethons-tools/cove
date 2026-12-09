@@ -32,6 +32,7 @@ type ConfigTree struct {
 	JamNotes          string // jam.yml's operator-notes; "" = none
 	Destinations      map[string]DestinationFile
 	ModelSpecs        map[string]ModelSpecFile
+	AssistantSpecs    map[string]AssistantSpecFile
 	Users             map[string]UserFile
 	Connections       map[string]ConnectionFile
 	Projects          map[string]ProjectFile
@@ -114,7 +115,8 @@ func LoadConfigTree(root string) (*ConfigTree, error) {
 	defer r.Close()
 	l := &treeLoader{root: root, r: r, fsys: r.FS(), tr: &ConfigTree{
 		Destinations: map[string]DestinationFile{}, ModelSpecs: map[string]ModelSpecFile{},
-		Users: map[string]UserFile{}, Connections: map[string]ConnectionFile{},
+		AssistantSpecs: map[string]AssistantSpecFile{},
+		Users:          map[string]UserFile{}, Connections: map[string]ConnectionFile{},
 		Projects: map[string]ProjectFile{}, Roles: map[string]RoleFile{},
 		KitSources: map[string]KitSourceRef{},
 	}}
@@ -134,6 +136,7 @@ func LoadConfigTree(root string) (*ConfigTree, error) {
 	}
 	loadFlat(l, "destinations", l.tr.Destinations, ParseDestinationFile)
 	loadFlat(l, "model-specs", l.tr.ModelSpecs, ParseModelSpecFile)
+	loadFlat(l, "assistant-specs", l.tr.AssistantSpecs, ParseAssistantSpecFile)
 	loadFlat(l, "users", l.tr.Users, ParseUserFile)
 	loadFlat(l, "connections", l.tr.Connections, ParseConnectionFile)
 	l.loadProjects()
