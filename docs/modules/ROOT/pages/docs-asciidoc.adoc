@@ -16,9 +16,9 @@ reads both formats. `docs/superpowers/` stays Markdown and outside the book.
 
 `docs/antora.yml` makes `docs/` the component `architecture`, with one
 `ROOT` module whose pages keep their old paths: `docs/OVERVIEW.md` is
-`docs/modules/ROOT/pages/OVERVIEW.adoc`, `docs/usage/jam-colima.md` is
-`docs/modules/ROOT/pages/usage/jam-colima.adoc`. So xrefs carry no module
-(`xref:usage/jam-colima.adoc[]`, the same from every page), and a doc's
+`docs/modules/ROOT/pages/OVERVIEW.adoc`, `docs/usage/jam/serve.md` is
+`docs/modules/ROOT/pages/usage/jam/serve.adoc`. So xrefs carry no module
+(`xref:usage/jam/serve.adoc[]`, the same from every page), and a doc's
 place in the book is its place in the tree. The map is `INDEX.adoc`
 (`start_page`); every page is in `modules/ROOT/nav.adoc`. A converted doc's
 `.md` is removed in the same change, and every link into it is fixed:
@@ -64,7 +64,7 @@ explicit `+[#id]+`, so inbound links keep working.
 
 The *layout is a parameter*: by default one `ROOT` module holding the tree's
 paths; `+--module usage=usage+` sends `+docs/usage/**+` to module `usage` (prefix
-dropped), and xrefs between modules carry it (`+xref:usage:jam-colima.adoc[]+`);
+dropped), and xrefs between modules carry it (`+xref:usage:jam/serve.adoc[]+`);
 `+--plain+` targets a plain AsciiDoc tree (relative xrefs). `+--keep-md GLOB+`
 names docs that stay Markdown (`+superpowers/**+`, and docs not converted yet),
 which get GitHub links. `+--docs-root+` and `+--repo-root+` default to `docs` and `.`.

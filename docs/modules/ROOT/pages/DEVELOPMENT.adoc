@@ -249,7 +249,7 @@ base); `+cmd/**+` · `+internal/**+` · `+go.*+` · `.goreleaser.yaml` · `insta
 embeds; the filters file is the full list) → re-cut the host binaries (blessed list
 recomputed from the registry head). So a manual edit re-cuts the binaries. On `main`
 and PRs a `docs/`-only change builds nothing; *a merge into `release` always re-cuts the
-binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64, xref:usage/jam/signal-format.adoc#receiver[the receiver]) and cuts a GitHub release* (``scripts/release/legs.sh``'s
+binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64, xref:usage/jam-hub/receiver.adoc[the receiver]) and cuts a GitHub release* (``scripts/release/legs.sh``'s
 `RELEASE`), because
 every approved release is one and `jam update` / `install.sh` need its archives. The
 images still rebuild only when their paths change.
@@ -302,6 +302,7 @@ tree. To have a local `jam` build studios FROM those images, use `just local`
 minter is always version-matched), falling back to `jam` on PATH when it can't
 resolve its own path.
 
+[#adopting-a-new-base]
 === Adopting a new base
 
 Publishing is automatic (see earlier), and so is adopting a routine base: the release's
