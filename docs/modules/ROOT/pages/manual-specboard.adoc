@@ -1,7 +1,7 @@
 = The spec whiteboard
 :summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session co-edit goal pages in AsciiDoc beside a live preview: topics and their branches, the screen, live co-editing (Yjs) merged with the session's file edits, the change marks it keeps for changes.js, the fast preview and Check, line comments that wake the session, checkpoints and Propose.
-:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, a whiteboard's marks, preview, comments or checkpoints misbehave, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's co-editing and file sync, how it keeps change marks, its preview and Check, its comments (.specboard/comments.json) and the specboard alarm, checkpoints and Propose. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, the marks, preview, comments or checkpoints of a whiteboard misbehave, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's co-editing and file sync, how it keeps change marks, its preview and Check, its comments (.specboard/comments/, the specboard/<topic> branches) and the specboard alarm, checkpoints and Propose. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-09
@@ -12,7 +12,7 @@ an AsciiDoc editor that both of them type in at once,
 and a preview of the page as the book renders it, with every change from `goal` marked.
 It is a Node server in `manual/specboard/`
 that runs in the editor's studio and is opened as a studio preview.
-Jam itself has no part in it beyond the preview.
+Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
 
 image::specboard.png["A spec whiteboard: the page tree, the editor with a comment, and the preview with a marked change",800]
 
@@ -28,7 +28,7 @@ The session runs it with `keep_start` and calls `expose(4410, "specboard")` (xre
 so whoever has the `preview` right on the studio can open it.
 The proxy's `X-Jam-User` header names the viewer:
 the whiteboard shows it on their cursor, on their comments, and in its commits.
-A request without the header is refused, so the server answers only through the preview.
+The server listens on loopback only, so outside the studio it is reached only through the preview.
 
 The session also keeps a gated alarm, `specboard`,
 every minute, with the gate `just specboard pending`:
@@ -106,8 +106,10 @@ Nobody types a mark; one typed by hand is kept if it names this topic and is rep
 
 == Preview and Check
 
-At start, the server loads each book's Antora catalog once:
+At start, the server loads each book's Antora catalog:
 pages, nav, images, attachments, and attributes.
+It updates the catalog when a page, image or attachment is added, removed or renamed,
+by *New page* or *Remove* or on disk, so an xref to a new page resolves at once.
 On each edit it renders the open page with Asciidoctor.js,
 the book's extensions (`internal-blocks.js`, `diagrams.js`)
 and the same comparison as `changes.js` against the page on `goal`,
@@ -115,9 +117,11 @@ in the team site's UI styles, in about 100 ms.
 An xref that names no page shows red.
 Mermaid diagrams render after a pause of 2 s.
 
-*Check* runs what the gate runs on the topic's pages, in the worktree:
-the books' build with `changes.js` comparing the topic with `goal` and `+unmarked: error+`,
-`just vale`, `just manual-check`, and the docs audit on `docs/`.
+*Check* runs, in the worktree:
+the books' build with `changes.js` and `+unmarked: error+` twice,
+once comparing the topic with `goal` (this topic's marks)
+and once with its merge base with `origin/main` (as the gate on `goal` does),
+`just vale` on the topic's pages, and the docs audit on `docs/`.
 Each finding shows in the gutter at its line and in a list under the preview;
 a finding with no line goes on the list only.
 
@@ -128,8 +132,9 @@ Select lines and click *Comment*.
 A comment is anchored to its text (a Yjs relative position),
 so it moves with edits, and it shows in the editor's margin and beside the preview.
 Replies thread under it, and *Resolve* closes the thread.
-Comments live in `.specboard/comments.json` on the topic's branch,
-which no book builds.
+Comments live outside the worktree, in `.specboard/comments/<topic>.json`,
+and each checkpoint pushes them to the branch `specboard/<topic>` (that one file),
+so they survive a restart and never enter the topic's branch.
 
 A new comment or reply from a person posts to the topic's conversation,
 as `<name> on <path>:<lines>: <text>`,
@@ -148,11 +153,15 @@ After a restart the session runs `just specboard` again, and the topics reopen f
 
 *Propose* asks for nothing and posts `<name> proposes <topic>` to the conversation,
 which `pending` lists.
-The session tidies the commits,
-drops `.specboard/` from the branch,
-opens the pull request into `goal` (xref:manual.adoc[the goal branch]),
+The session runs `just specboard tidy <topic>`:
+the server commits what is pending, pauses checkpoints,
+lets the session squash the topic's commits,
+refuses the result unless its tree is the same as before,
+and pushes it with `--force-with-lease`.
+Because a tidy changes history and never text, the open pages stay as they are.
+The session then opens the pull request into `goal` (xref:manual.adoc[the goal branch])
 and requests the review.
-Checkpoints after that update the pull request.
+Checkpoints after that add commits on top and update the pull request.
 When it merges, the session closes the topic.
 
 == Limits
