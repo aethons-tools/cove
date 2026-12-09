@@ -1556,7 +1556,7 @@ export interface ProjectDispatch {
  */
 export interface DispatchConfig {
   connection: string;
-  connectionKind: string; // linear or github
+  connectionKind: string; // linear, github or gitlab
   team: string;
   repo: string;
   role: string;

@@ -446,17 +446,41 @@ func (ic *Intercom) TrackerOf(project ident.ID) (ident.ID, bool) { return ic.tra
 
 // TicketUnit is unit as a ticket key on tracker: a github tracker's in its
 // canonical spelling, ok=false when unit is no owner/repo#<n> or is on a
-// repo other than the tracker's (SetTrackerRepo); any other tracker's as
-// given (ok=false only when empty).
+// repo other than the tracker's (SetTrackerRepo); a gitlab tracker's in its
+// canonical spelling, ok=false when unit is no group/project#<iid>; any
+// other tracker's as given (ok=false only when empty).
 func TicketUnit(store Store, tracker ident.ID, unit string) (string, bool) {
 	if unit == "" {
 		return "", false
 	}
-	if connKind(store, tracker) != "github" {
+	kind := connKind(store, tracker)
+	if !keyedKind(kind) {
 		return unit, true
 	}
-	key, err := ticketkey.Canonical(unit)
-	return key, err == nil && onTrackerRepo(tracker, key)
+	key, err := canonicalKey(kind, unit)
+	return key, err == nil && (kind != "github" || onTrackerRepo(tracker, key))
+}
+
+// keyedKind reports whether a connection of kind keys its tickets by a
+// path and number (github: owner/repo#<n>; gitlab: group/project#<iid>),
+// in a canonical spelling, rather than by an opaque key.
+func keyedKind(kind string) bool { return kind == "github" || kind == "gitlab" }
+
+// canonicalKey is key's canonical spelling on a connection of keyed kind:
+// ticketkey.ErrGitHub or ErrGitLab when it is no key of that kind.
+func canonicalKey(kind, key string) (string, error) {
+	if kind == "gitlab" {
+		project, iid, err := ticketkey.ParseGitLab(key)
+		if err != nil {
+			return "", err
+		}
+		return ticketkey.GitLab(project, iid), nil
+	}
+	repo, n, err := ticketkey.ParseGitHub(key)
+	if err != nil {
+		return "", err
+	}
+	return ticketkey.GitHub(repo, n), nil
 }
 
 // connKind is connection id's kind ("" when unknown).
@@ -1089,14 +1113,16 @@ func (ic *Intercom) resolveRoom(project Project, name string, globs []string) (C
 
 // resolveTicket finds a unit of work's log in project: "<key>" on its
 // tracker connection, or "<connection name|id>/<key>". A GitHub key (owner/repo#<n>) is itself
-// split by '/', so it is matched whole first, and is authorized and looked
-// up in its canonical spelling only. A session's own ticket needs no addressing; any other
+// split by '/', so it is matched whole first; on a gitlab tracker a
+// group/…/project#<iid> key is matched whole too unless its first segment
+// names a connection and the whole key is no ticket there (gitLabKeyFirst). Either is authorized and looked up in its canonical
+// spelling only. A session's own ticket needs no addressing; any other
 // needs ticket:<glob> — checked before a malformed GitHub key is refused
 // (403 before 404), and the refusal never echoes the key.
 func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs []string) (Channel, error) {
 	tracker, hasTracker := ic.tracker(project.ID)
 	conn, key, scoped := strings.Cut(ref, "/")
-	if ticketkey.IsGitHub(ref) {
+	if ticketkey.IsGitHub(ref) || scoped && ic.gitLabKeyFirst(p, project, tracker, hasTracker, ref) {
 		conn, key, scoped = "", ref, false
 	}
 	connID, connOK := tracker, hasTracker
@@ -1104,8 +1130,8 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 		key = ref
 	} else if id, err := ResolveRegistryRef(ic.store, ident.Connection, conn); err == nil {
 		connID, connOK = id, true
-	} else if hasTracker && connKind(ic.store, tracker) == "github" {
-		conn, key = "", ref // owner/repo#… on the tracker, malformed: refused below
+	} else if hasTracker && keyedKind(connKind(ic.store, tracker)) {
+		conn, key = "", ref // owner/repo#… or group/…/project#… on the tracker (malformed: refused below)
 	} else {
 		connOK = false
 	}
@@ -1113,15 +1139,24 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 		return Channel{}, ErrSendDenied
 	}
 	forms := []string{"ticket:" + key, "ticket:" + ref}
+	malformed := ticketkey.ErrGitHub // a malformed key's fixed refusal
+	bareGitLab := ""                 // a gitlab key's bare form
 	canon, isKey := key, true
 	if connOK {
+		kind := connKind(ic.store, connID)
+		if kind == "gitlab" {
+			malformed = ticketkey.ErrGitLab
+		}
 		canon, isKey = TicketUnit(ic.store, connID, key)
-		if c, err := ticketkey.Canonical(key); err == nil && connKind(ic.store, connID) == "github" {
-			// A GitHub key is authorized by its canonical spelling only (as
+		if c, err := canonicalKey(kind, key); err == nil && keyedKind(kind) {
+			// A GitHub or GitLab key is authorized by its canonical spelling only (as
 			// session: is): how it is spelled can't change the answer.
 			forms = []string{"ticket:" + c}
 			if conn != "" {
 				forms = append(forms, "ticket:"+conn+"/"+c)
+			}
+			if kind == "gitlab" {
+				bareGitLab = "ticket:" + c
 			}
 		}
 	}
@@ -1130,7 +1165,7 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 		ownUnit, onTicket = TicketUnit(ic.store, tracker, p.Session.Unit)
 	}
 	own := isKey && onTicket && ownUnit == canon && connOK && connID == tracker
-	if !own && !anyAllowed(forms, globs) {
+	if !own && !anyAllowed(forms, globs) && !allowsGitLabKey(bareGitLab, globs) {
 		return Channel{}, ErrSendDenied
 	}
 	switch {
@@ -1142,13 +1177,53 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 	case !isKey && ticketkey.IsGitHub(key):
 		return Channel{}, ErrSendUnresolved // another repo's: no ticket on the tracker
 	case !isKey:
-		return Channel{}, fmt.Errorf("%w: %w", ErrSendUnresolved, ticketkey.ErrGitHub)
+		return Channel{}, fmt.Errorf("%w: %w", ErrSendUnresolved, malformed)
 	}
 	ch, ok := ic.store.ChannelByKey(project.ID, SourceWork, string(connID)+"/"+canon)
 	if !ok {
 		return Channel{}, errNoLog
 	}
 	return ch, nil
+}
+
+// gitLabKeyFirst reports whether ref, on a gitlab tracker, is read whole as
+// a key (group/sub/project#<iid>) rather than as "<connection>/<key>": when
+// its first segment names no connection, or when the whole key is the
+// poster's own ticket or has a work log on the tracker — so a connection
+// named after the GitLab group can't capture its keys.
+func (ic *Intercom) gitLabKeyFirst(p Poster, project Project, tracker ident.ID, hasTracker bool, ref string) bool {
+	if !hasTracker || connKind(ic.store, tracker) != "gitlab" {
+		return false
+	}
+	canon, ok := TicketUnit(ic.store, tracker, ref)
+	if !ok {
+		return false
+	}
+	conn, _, _ := strings.Cut(ref, "/")
+	if _, err := ResolveRegistryRef(ic.store, ident.Connection, conn); err != nil {
+		return true
+	}
+	if own, ok := TicketUnit(ic.store, tracker, p.Session.Unit); ok && own == canon {
+		return true
+	}
+	_, ok = ic.store.ChannelByKey(project.ID, SourceWork, string(tracker)+"/"+canon)
+	return ok
+}
+
+// allowsGitLabKey reports whether a glob, made canonical whole, matches a
+// gitlab key's bare form (ticket:group/sub/project#<iid>; "" = none).
+// globMatch reads a ticket form with more than one '/' as scoped to a
+// connection and keeps the glob's first segment as written, so a nested
+// group's mixed-case glob (ticket:Group/*) needs this second look.
+func allowsGitLabKey(form string, globs []string) bool {
+	if form == "" {
+		return false
+	}
+	canon := make([]string, len(globs))
+	for i, g := range globs {
+		canon[i] = canonicalGlob(g)
+	}
+	return anyAllowed([]string{form}, canon)
 }
 
 // errNoLog is resolveTicket's unit with no work log yet.

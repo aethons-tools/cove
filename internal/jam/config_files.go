@@ -599,7 +599,7 @@ type ProjectFile struct {
 
 // RequisitionerFile is project.yml's requisitioner block
 // (requisitioner-config.adoc): the project's Requisitioner, its connections
-// by name. Exactly one of Linear and GitHub is set.
+// by name. Exactly one of Linear, GitHub and GitLab is set.
 type RequisitionerFile struct {
 	Role          string             `yaml:"role"`
 	MaxConcurrent int                `yaml:"max-concurrent"`
@@ -608,11 +608,12 @@ type RequisitionerFile struct {
 	PullRequests  string             `yaml:"pull-requests,omitempty"`
 	Linear        *kit.LinearTracker `yaml:"linear,omitempty"`
 	GitHub        *kit.GitHubTracker `yaml:"github,omitempty"`
+	GitLab        *kit.GitLabTracker `yaml:"gitlab,omitempty"`
 }
 
 // normalize checks the block's own rules (the cross-object ones are the
 // config plan's) and puts it in canonical form: the poll interval
-// canonical, a GitHub repo trimmed.
+// canonical, a GitHub repo and a GitLab project and url trimmed.
 func (r *RequisitionerFile) normalize() error {
 	if r.Role == "" {
 		return errors.New("requisitioner.role is required")
@@ -633,8 +634,8 @@ func (r *RequisitionerFile) normalize() error {
 	if r.Connection == "" {
 		return errors.New("requisitioner.connection is required")
 	}
-	if (r.Linear == nil) == (r.GitHub == nil) {
-		return errors.New("requisitioner: set exactly one of linear or github")
+	if n := btoi(r.Linear != nil) + btoi(r.GitHub != nil) + btoi(r.GitLab != nil); n != 1 {
+		return errors.New("requisitioner: set exactly one of linear, github or gitlab")
 	}
 	if l := r.Linear; l != nil {
 		l.Team = strings.TrimSpace(l.Team)
@@ -668,7 +669,20 @@ func (r *RequisitionerFile) normalize() error {
 			return errors.New("requisitioner.github.secrets is not read; remove it (the token is the connection's cred)")
 		}
 	}
+	if g := r.GitLab; g != nil {
+		g.URL, g.Project = strings.TrimSpace(g.URL), strings.TrimSpace(g.Project)
+		if err := g.Check("requisitioner.gitlab"); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func (f ProjectFile) configKey() ConfigKey { return ConfigKey{ConfigKindProject, f.Name} }
