@@ -30,10 +30,13 @@ its sessions are its `context.md` (xref:usage/jam/session-context-authoring.adoc
 jam project list          # every project, one per line
 ----
 
-`repos:` lists the project's GitHub repositories as `owner/name`, first the default:
-a xref:usage/jam/session-assistant.adoc#link-map[session assistant] links pull requests and code paths into them,
+`repos:` lists the project's GitHub repositories, first the default,
+each as `+{repo: owner/name, connection: <a github connection>}+`:
+a xref:usage/jam/session-assistant.adoc#link-map[session assistant] links pull requests and code paths only into them,
+checking each link with the connection's credential,
 and a bare `#813` means the first one.
-It is optional, and the plan refuses an entry that isn't `owner/name`.
+It is optional; the plan refuses an entry whose `repo` isn't `owner/name`
+or whose `connection` isn't a `github` connection.
 
 Its admin-client flags: xref:usage/jam/operators.adoc[].
 

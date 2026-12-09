@@ -21,6 +21,7 @@ one-file snapshot instead, see xref:usage/jam/backup.adoc[backup].
 jam.yml                          portable serve settings (see serve.md)
 context.md                       Jam-wide session context
 destinations/<n>.yml  model-specs/<n>.yml  users/<n>.yml  connections/<n>.yml
+assistant-specs/<n>.yml          an assistant spec (see assistant-specs.adoc)
 kits/<n>/kit.yml                 today's studio-kit format
 kits/<n>/…                       the rest of its directory (Dockerfile, scripts…; modes 0644/0755)
 kits/<n>.source.yml              or a reference to the kit's own git source

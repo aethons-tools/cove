@@ -40,7 +40,7 @@ Pick a small, fast model:
 the assistant answers before a message wakes a session.
 Principal credential::
 A credential name from the Jam's configuration.
-The subscription pool isn't offered,
+The subscription pool and its credential aren't offered,
 because Jam calls the model's API directly.
 Provider::
 `anthropic`, `vertex` or `bedrock`.
@@ -51,12 +51,13 @@ Do not put credentials here.
 Duties::
 *Triage*, *Focus*, and *Links*.
 At least one must be on.
-Triage timeout and Links timeout::
+Triage, Focus, and Links timeouts::
 Optional; how long Jam waits for the assistant,
 from `500ms` to `10s`.
-Empty is `3s`.
+Empty is `3s` for triage and links, and `10s` for focus.
 Past it, the message wakes the session,
-or goes out without links.
+the focus line stays as it was,
+or the message goes out without links.
 Note::
 A hint for other operators, up to 300 bytes.
 

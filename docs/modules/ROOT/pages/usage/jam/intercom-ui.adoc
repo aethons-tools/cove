@@ -52,7 +52,7 @@ day dividers and *Load earlier* for older pages, a *"Needs you"* chip
 when a session in it asked for a person or is blocked, the *Open asks*
 panel, the session status strip, and a composer. Each message renders per
 its xref:usage/jam/intercom.adoc#content-type-markdown-or-plain-text[media type]: markdown
-as sanitized HTML, plain text as-is with its whitespace. A message with a `by: assistant` part (xref:usage/jam/session-assistant.adoc#marks[session-assistant]) shows in a lighter shade of the session's color, with `✻` after its time and the tooltip *Sent by <session>'s assistant*. A wide code block
+as sanitized HTML, plain text as-is with its whitespace. A message with a `by: assistant` part (xref:usage/jam/session-assistant.adoc#marks[session-assistant]) shows in a lighter shade of the session's color, with `✻` after its time and the tooltip *Sent by <session>'s assistant*; a focus line the assistant set shows the same `✻` on the status card. *Markdown* copies the body as posted, with any links the assistant added. A wide code block
 scrolls sideways inside its bubble. It opens at the latest message; a new
 message scrolls into view only if you were already at the bottom, and Send
 always scrolls there.

@@ -36,6 +36,7 @@ duties:
   links: true                     # mark up references in the session's outbound messages
 timeouts:
   triage: 3s                      # past this, the message wakes the session
+  focus: 10s                      # past this, the focus line stays as it was
   links: 3s                       # past this, the message goes out unchanged
 note: ""                          # operator hint, ≤ 300 bytes
 ----
@@ -59,11 +60,11 @@ a refusal names the field, and nothing is stored.
 
 |`name` |Required; in the config repo, the filename. It is the key.
 |`model.id` |Required; a non-empty model id. Jam doesn't check it against the provider's list at write; a model the provider refuses makes every call fail, which fails open (xref:usage/jam/session-assistant.adoc#failing-open[session-assistant]).
-|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. `pool` is refused: the pool holds Claude Code subscriptions, not API keys.
+|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. Neither `pool` nor the pool's `cred-name` is accepted: the pool holds Claude Code subscriptions, not API keys.
 |`provider` |Required; `anthropic`, `vertex` or `bedrock`.
 |`provider-env` |The same rules as a model-spec's `claude.provider-env` (xref:usage/jam/model-specs.adoc#validation[model-specs]).
 |`duties` |At least one duty is `true`; an assistant with none is refused.
-|`timeouts.*` |Optional; a duration from `500ms` to `10s`. Empty is `3s`.
+|`timeouts.*` |Optional; a duration from `500ms` to `10s`. Empty is `3s` for `triage` and `links`, and `10s` for `focus`.
 |`note` |≤ 300 bytes.
 |model-spec `assistant` |Empty, or the name of an assistant spec that exists.
 |===
@@ -71,8 +72,8 @@ a refusal names the field, and nothing is stored.
 An assistant spec that a model-spec names can't be deleted;
 the refusal names the model-spec.
 
-*No secrets.* As in a model-spec, the credential appears by name only,
-and refusals never echo an environment value.
+The credential appears by name only, never as a secret,
+and a refusal doesn't echo an environment value.
 
 [#when-it-takes-effect]
 == When a change takes effect
@@ -90,19 +91,19 @@ so that change reaches the agent at its next context refresh.
 
 == The `jam assistant-spec` verb
 
-All subcommands go through the xref:usage/jam/serve.adoc#exposing-the-admin-api-fail-closed[admin API]
-and take the usual `+--admin-url+`, `+--app+` and `+--token+` flags (xref:usage/jam/operators.adoc[]).
+Both subcommands read through the xref:usage/jam/serve.adoc#exposing-the-admin-api-fail-closed[admin API],
+with the admin-client flags in xref:usage/jam/operators.adoc[].
 
 ----
 jam assistant-spec show <name>      # print as YAML
 jam assistant-spec list             # name, model, provider, duties, used by
 ----
 
-A spec is added, changed, or deleted by a commit to the config repo:
+You add, change, or delete an assistant spec with a commit to the config repo:
 `assistant-specs/<name>.yml` (xref:usage/jam/config-git.adoc#layout[config-git])
 carries the preceding schema with `+kind: assistant-spec+` and `+version: 1+` on top,
 and no `+name:+` (the filename is it).
-Spec files are decoded strictly: an unknown key is an error.
+Jam refuses a spec file with an unknown key.
 
 == In the admin UI
 
@@ -121,4 +122,4 @@ The model-spec form gains an *Assistant* select listing them, with *None* first.
 |===
 
 Assistant specs persist in the Postgres `+assistant_specs+` table (one `jsonb` doc per name)
-and are included in xref:usage/jam/backup.adoc[config backups].
+and `jam export` writes them in xref:usage/jam/backup.adoc[config backups].
