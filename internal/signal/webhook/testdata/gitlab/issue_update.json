@@ -1,0 +1,18 @@
+{
+  "object_kind": "issue",
+  "event_type": "issue",
+  "user": {"id": 1, "name": "Administrator", "username": "root"},
+  "project": {"id": 42, "name": "Board", "path_with_namespace": "Acme/Ops/Board"},
+  "object_attributes": {
+    "id": 301,
+    "iid": 12,
+    "title": "secret new title",
+    "state": "opened",
+    "action": "update",
+    "updated_at": "2026-12-03T21:21:00Z"
+  },
+  "changes": {
+    "title": {"previous": "secret old title", "current": "secret new title"},
+    "updated_at": {"previous": "2026-12-03T21:20:00Z", "current": "2026-12-03T21:21:00Z"}
+  }
+}

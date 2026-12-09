@@ -127,8 +127,8 @@ Two projects may share a connection
 [#webhook-cred]
 == A connection's `webhook-cred`
 
-A tracker connection may name the credential
-that holds its webhooks' signing secret:
+A tracker connection may name the credential that holds its webhooks' signing secret
+(a `gitlab` connection's: the secret token GitLab sends in `X-Gitlab-Token`):
 
 [source,yaml]
 ----
@@ -146,7 +146,7 @@ Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 (xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
 A `github` connection named as `pull-requests` may set one too.
-A `gitlab` connection's is checked the same way, but nothing reads it yet (<<gitlab,GitLab Issues>>).
+A `gitlab` connection's is checked the same way; the receiver takes its webhooks now, Jam's own route once serve runs the GitLab tracker (<<gitlab,GitLab Issues>>).
 With a xref:usage/jam/signal-hub.adoc[signal hub],
 the receiver holds the secret, under the connection's name,
 and Jam needs `webhook-cred` only if webhooks also come to its own route.

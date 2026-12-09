@@ -119,15 +119,15 @@ func (l *trackerLookup) setRequisitioner(project string, p lastPoller) {
 	l.mu.Unlock()
 }
 
-// setWebhook holds conn's webhook: its kind (tracker.KindLinear or
-// tracker.KindGitHub) and signing secret. It refuses an empty secret: anyone
-// could sign with it.
+// setWebhook holds conn's webhook: its kind (tracker.KindLinear,
+// tracker.KindGitHub or tracker.KindGitLab) and signing secret (GitLab's
+// token). It refuses an empty secret: anyone could sign with it.
 func (l *trackerLookup) setWebhook(conn ident.ID, kind string, secret []byte) error {
 	if len(secret) == 0 {
 		return errors.New("the signing secret is empty")
 	}
 	src := signal.Source(kind)
-	if src != signal.SourceLinear && src != signal.SourceGitHub {
+	if src != signal.SourceLinear && src != signal.SourceGitHub && src != signal.SourceGitLab {
 		return fmt.Errorf("a %s connection takes no webhooks", kind)
 	}
 	l.mu.Lock()
@@ -146,11 +146,11 @@ func (l *trackerLookup) webhook(conn ident.ID) (trackerHook, bool) {
 }
 
 // trackerSignals are the signals the lookup follows.
-var trackerSignals = signal.Filter{Sources: []signal.Source{signal.SourceGitHub, signal.SourceLinear}}
+var trackerSignals = signal.Filter{Sources: []signal.Source{signal.SourceGitHub, signal.SourceLinear, signal.SourceGitLab}}
 
-// follow subscribes to bus's github and linear signals, and takes them
-// until ctx ends: each records its connection's health and nudges it. A
-// burst on a connection is one nudge: each poller's Kick coalesces.
+// follow subscribes to bus's github, linear and gitlab signals, and takes
+// them until ctx ends: each records its connection's health and nudges it.
+// A burst on a connection is one nudge: each poller's Kick coalesces.
 func (l *trackerLookup) follow(ctx context.Context, bus signal.Bus) {
 	ch, cancel := bus.Subscribe(trackerSignals)
 	go func() {

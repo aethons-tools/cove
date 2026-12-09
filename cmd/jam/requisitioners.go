@@ -348,7 +348,7 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, specs map[string]secret.Spec) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
-		if r.GitLab != nil { // before the webhook-cred, which a gitlab connection can't take yet
+		if r.GitLab != nil { // until Jam has a GitLab client (COV-498)
 			return jam.Connection{}, nil, kit.ErrGitLabUnsupported
 		}
 		c, ok := st.GetConnection(r.Connection)

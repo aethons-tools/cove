@@ -29,6 +29,7 @@ import (
 const (
 	ghSecret  = "gh-s3cret"
 	linSecret = "lin-s3cret"
+	glSecret  = "gl-s3cret"
 )
 
 var topicN atomic.Int64
@@ -38,14 +39,15 @@ func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-// goodEnv is a config with one GitHub and one Linear source on a fresh
-// mem:// topic.
+// goodEnv is a config with one GitHub, one Linear and one GitLab source on
+// a fresh mem:// topic.
 func goodEnv() map[string]string {
 	return map[string]string{
 		"JAM_HUB_TOPIC":              fmt.Sprintf("mem://jam-hub-test-%d", topicN.Add(1)),
-		"JAM_HUB_SOURCES":            "gh-acme=github  linear-acme=linear",
+		"JAM_HUB_SOURCES":            "gh-acme=github  linear-acme=linear gl-acme=gitlab",
 		"JAM_HUB_SECRET_GH_ACME":     ghSecret,
 		"JAM_HUB_SECRET_LINEAR_ACME": linSecret,
+		"JAM_HUB_SECRET_GL_ACME":     glSecret,
 	}
 }
 
@@ -65,8 +67,11 @@ func TestLoadConfig(t *testing.T) {
 	if lin.Kind != signal.SourceLinear || string(lin.Secret) != linSecret {
 		t.Errorf("linear-acme = %v, %q", lin.Kind, lin.Secret)
 	}
-	if len(cfg.Sources) != 2 {
-		t.Errorf("sources = %d, want 2", len(cfg.Sources))
+	if gl := cfg.Sources["gl-acme"]; gl.Kind != signal.SourceGitLab || string(gl.Secret) != glSecret {
+		t.Errorf("gl-acme = %v, %q", gl.Kind, gl.Secret)
+	}
+	if len(cfg.Sources) != 3 {
+		t.Errorf("sources = %d, want 3", len(cfg.Sources))
 	}
 }
 
@@ -79,7 +84,7 @@ func TestLoadConfigRefuses(t *testing.T) {
 		{"no topic", func(m map[string]string) { delete(m, "JAM_HUB_TOPIC") }, "JAM_HUB_TOPIC"},
 		{"no sources", func(m map[string]string) { m["JAM_HUB_SOURCES"] = " " }, "JAM_HUB_SOURCES"},
 		{"no secret", func(m map[string]string) { delete(m, "JAM_HUB_SECRET_LINEAR_ACME") }, "JAM_HUB_SECRET_LINEAR_ACME"},
-		{"unknown kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=gitlab" }, `unknown kind "gitlab"`},
+		{"unknown kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=bitbucket" }, `unknown kind "bitbucket"`},
 		{"intercom is not a webhook kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme=intercom" }, `unknown kind "intercom"`},
 		{"no kind", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "gh-acme" }, "<name>=<kind>"},
 		{"no name", func(m map[string]string) { m["JAM_HUB_SOURCES"] = "=github" }, "<name>=<kind>"},
@@ -103,7 +108,7 @@ func TestLoadConfigRefuses(t *testing.T) {
 
 func TestErrorsNeverNameTheSecret(t *testing.T) {
 	m := goodEnv()
-	m["JAM_HUB_SOURCES"] = "gh-acme=gitlab"
+	m["JAM_HUB_SOURCES"] = "gh-acme=bitbucket"
 	_, err := loadConfig(env(m))
 	if err == nil || strings.Contains(err.Error(), ghSecret) {
 		t.Fatalf("err = %v", err)
@@ -284,6 +289,41 @@ func TestLinearWebhookPublishesOneSignal(t *testing.T) {
 	}
 	h.nothingPublished(t)
 	h.logHasNo(t, linSecret, s.Linear.Issue)
+}
+
+func glHeader(hook, token string) http.Header {
+	h := http.Header{}
+	h.Set("X-Gitlab-Event", hook)
+	h.Set("X-Gitlab-Event-UUID", "e-1")
+	h.Set("X-Gitlab-Token", token)
+	return h
+}
+
+func TestGitLabWebhookPublishesOneSignal(t *testing.T) {
+	h := newHarness(t)
+	body := fixture(t, "gitlab", "issue_labeled")
+	resp := h.post(t, "gl-acme", glHeader("Issue Hook", glSecret), body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	s, attrs := h.received(t)
+	if s.Source != signal.SourceGitLab || s.Connection != "gl-acme" || s.ID != "gitlab:e-1" || s.GitLab == nil || s.GitLab.Issue != "acme/ops/board#12" {
+		t.Fatalf("signal = %+v", s)
+	}
+	if attrs["source"] != "gitlab" || attrs["issue"] != "acme/ops/board#12" {
+		t.Errorf("attributes = %v", attrs)
+	}
+	h.nothingPublished(t)
+	h.logHasNo(t, glSecret, s.GitLab.Issue)
+	// A wrong or missing token is a 401; another source's secret is a
+	// wrong token.
+	for _, token := range []string{"", ghSecret} {
+		if resp := h.post(t, "gl-acme", glHeader("Issue Hook", token), body); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("token %q: status = %d, want 401", token, resp.StatusCode)
+		}
+	}
+	h.nothingPublished(t)
+	h.logHasNo(t, glSecret, ghSecret)
 }
 
 func TestNothingToPublishIs200(t *testing.T) {

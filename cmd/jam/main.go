@@ -2477,7 +2477,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 
 	if dc != nil {
 		kind := dc.trackerKind()
-		if dc.GitLab != nil { // before the webhook-cred, which a gitlab connection can't take yet
+		if dc.GitLab != nil { // until Jam has a GitLab client (COV-498)
 			fmt.Fprintln(stderr, "jam: requisitioner tracker:", kit.ErrGitLabUnsupported)
 			return 1
 		}

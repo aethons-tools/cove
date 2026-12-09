@@ -3,8 +3,8 @@
 // and Pub/Sub attributes, the Bus that carries it (opened by URL with
 // gocloud.dev/pubsub), a coalescing helper for consumers, and a tracker of
 // each connection's health. A signal names what changed and never carries
-// content. Package webhook reduces a verified GitHub or Linear webhook to one
-// signal.
+// content. Package webhook reduces a verified GitHub, Linear or GitLab
+// webhook to one signal.
 package signal
 
 import (
@@ -30,6 +30,7 @@ type Source string
 const (
 	SourceGitHub   Source = "github"
 	SourceLinear   Source = "linear"
+	SourceGitLab   Source = "gitlab"
 	SourceIntercom Source = "intercom"
 	SourceStudio   Source = "studio"
 	SourceBoard    Source = "board"
@@ -48,6 +49,7 @@ type Signal struct {
 
 	GitHub   *GitHub   `json:"github,omitempty"`
 	Linear   *Linear   `json:"linear,omitempty"`
+	GitLab   *GitLab   `json:"gitlab,omitempty"`
 	Intercom *Intercom `json:"intercom,omitempty"`
 	Studio   *Studio   `json:"studio,omitempty"`
 	Board    *Board    `json:"board,omitempty"`
@@ -74,6 +76,18 @@ type Linear struct {
 	Type   string `json:"type"`
 	Action string `json:"action,omitempty"`
 	State  string `json:"state,omitempty"`
+}
+
+// GitLab is a GitLab webhook's block: an issue or a note on one, in the
+// github block's shape (Event issues or issue_comment, GitHub's actions and
+// states).
+type GitLab struct {
+	Project string `json:"project"`
+	Issue   string `json:"issue"`
+	Number  int    `json:"number"`
+	Event   string `json:"event"`
+	Action  string `json:"action,omitempty"`
+	State   string `json:"state,omitempty"`
 }
 
 // Intercom is a channel-log append's block.
@@ -126,6 +140,7 @@ func (s Signal) Validate() error {
 	blocks := map[Source]bool{
 		SourceGitHub:   s.GitHub != nil,
 		SourceLinear:   s.Linear != nil,
+		SourceGitLab:   s.GitLab != nil,
 		SourceIntercom: s.Intercom != nil,
 		SourceStudio:   s.Studio != nil,
 		SourceBoard:    s.Board != nil,
@@ -226,7 +241,8 @@ func Decode(b []byte) (Signal, error) {
 }
 
 // Subject is the value a consumer filters on first: the github block's
-// repo, the linear block's team, the intercom block's channel, the studio
+// repo, the linear block's team, the gitlab block's issue (its ticket
+// key), the intercom block's channel, the studio
 // block's session, or the board block's board.
 func (s Signal) Subject() (key, value string) {
 	switch {
@@ -234,6 +250,8 @@ func (s Signal) Subject() (key, value string) {
 		return "repo", s.GitHub.Repo
 	case s.Linear != nil:
 		return "team", s.Linear.Team
+	case s.GitLab != nil:
+		return "issue", s.GitLab.Issue
 	case s.Intercom != nil:
 		return "channel", s.Intercom.Channel
 	case s.Studio != nil:

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // Limits on an alarm's on list.
@@ -28,11 +29,12 @@ var ErrInvalid = errors.New("invalid on entry")
 type Entry struct {
 	Source signal.Source
 	// Subject is the repo (github), the team or issue key (linear), the
-	// channel (intercom), or the session (studio), as written.
+	// project path (gitlab), the channel (intercom), or the session
+	// (studio), as written.
 	Subject string
 	// Issue reports that a linear Subject is an issue key, not a team.
 	Issue bool
-	// Number is a github entry's #<n>; 0 = none.
+	// Number is a github entry's #<n>, or a gitlab entry's #<iid>; 0 = none.
 	Number int
 	// Ref is a github entry's @<ref>; "" = none.
 	Ref string
@@ -41,8 +43,8 @@ type Entry struct {
 	What []What
 }
 
-// What is one <what>: a GitHub event, a Linear type or a studio activity,
-// optionally with an action.
+// What is one <what>: a GitHub or GitLab event, a Linear type or a studio
+// activity, optionally with an action.
 type What struct {
 	Name   string
 	Action string // "" = any
@@ -111,6 +113,19 @@ func Parse(s string) (Entry, error) {
 			return bad("want github:<owner/repo>")
 		}
 		e.Subject = repo
+	case signal.SourceGitLab:
+		project := subject
+		if p, n, ok := strings.Cut(subject, "#"); ok {
+			num, err := strconv.Atoi(n)
+			if err != nil || num <= 0 || n[0] == '+' {
+				return bad("want gitlab:<group/project>#<iid>")
+			}
+			project, e.Number = p, num
+		}
+		if ticketkey.ValidProject(project) != nil {
+			return bad("want gitlab:<group/project>, its full path")
+		}
+		e.Subject = project
 	case signal.SourceLinear:
 		switch {
 		case issueRe.MatchString(subject):
@@ -123,7 +138,7 @@ func Parse(s string) (Entry, error) {
 			return bad(fmt.Sprintf("want %s:<%s>", e.Source, map[signal.Source]string{signal.SourceIntercom: "channel", signal.SourceStudio: "session"}[e.Source]))
 		}
 	default:
-		return bad("source must be github, linear, intercom or studio")
+		return bad("source must be github, linear, gitlab, intercom or studio")
 	}
 	if whats = strings.TrimSpace(whats); whats != "" {
 		if e.Source == signal.SourceIntercom {
@@ -152,7 +167,7 @@ func Match(e Entry, s signal.Signal) bool {
 	if !eq(string(e.Source), string(s.Source)) {
 		return false
 	}
-	switch g, l, c, st := s.GitHub, s.Linear, s.Intercom, s.Studio; {
+	switch g, l, gl, c, st := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio; {
 	case g != nil:
 		return eq(e.Subject, g.Repo) &&
 			(e.Number == 0 || g.Number == e.Number || slices.Contains(g.Numbers, e.Number)) &&
@@ -164,6 +179,10 @@ func Match(e Entry, s signal.Signal) bool {
 			subject = l.Issue
 		}
 		return eq(e.Subject, subject) && e.matchWhat(l.Type, l.Action)
+	case gl != nil:
+		return eq(e.Subject, gl.Project) &&
+			(e.Number == 0 || gl.Number == e.Number) &&
+			e.matchWhat(gl.Event, gl.Action)
 	case c != nil:
 		return eq(e.Subject, c.Channel)
 	case st != nil:

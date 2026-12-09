@@ -2,6 +2,7 @@ package jam
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -178,6 +179,44 @@ func TestSignalGitHubOnProjectConnectionOnly(t *testing.T) {
 	}
 }
 
+// An alarm on a gitlab issue comes due when a signal on it arrives on the
+// project's GitLab connection.
+func TestSignalGitLabIssue(t *testing.T) {
+	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
+	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	conn, err := store.CreateConnection(Connection{Kind: "gitlab", Name: "gl-acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetProjectRequisitioner("default", &ProjectRequisitioner{Role: "te", Connection: conn.ID,
+		GitLab: &kit.GitLabTracker{Project: "Acme/Ops/Board"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sup.SetAlarm("w1", "other", "@hourly", "", "", []string{"gitlab:acme/ops/other#12"}); err == nil {
+		t.Fatal("an alarm on another gitlab project was set")
+	}
+	if _, err := sup.SetAlarm("w1", "issue", "@hourly", "", "./gate.sh", []string{"gitlab:acme/ops/board#12"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = sup.Report(context.Background(), "w1", ActivityWaiting)
+	note := func(conn string, iid int) signal.Signal {
+		return signal.Signal{V: signal.Version, ID: "s1", Source: signal.SourceGitLab, Connection: conn,
+			GitLab: &signal.GitLab{Project: "acme/ops/board", Issue: fmt.Sprintf("acme/ops/board#%d", iid), Number: iid, Event: "issue_comment", Action: "created"}}
+	}
+	if due, _ := sup.SignalAlarms("w1", note("gl-acme", 13), *now); due {
+		t.Fatal("a signal on another issue brought the alarm due")
+	}
+	if due, _ := sup.SignalAlarms("w1", note("gl-other", 12), *now); due {
+		t.Fatal("a signal on another connection brought the alarm due")
+	}
+	if due, _ := sup.SignalAlarms("w1", note("gl-acme", 12), *now); !due {
+		t.Fatal("a signal on the issue didn't bring the alarm due")
+	}
+	if a := mustAlarm(t, store, "issue"); !a.SignalDue.Equal(*now) || a.LastSignal != "gitlab:acme/ops/board#12 issue_comment.created" {
+		t.Fatalf("alarm = %+v", a)
+	}
+}
+
 func TestSignalLabel(t *testing.T) {
 	for _, c := range []struct {
 		s    signal.Signal
@@ -190,6 +229,8 @@ func TestSignalLabel(t *testing.T) {
 		{signal.Signal{Source: signal.SourceGitHub, GitHub: &signal.GitHub{Repo: "o/r", Event: "push", Ref: "main"}}, "github:o/r@main push"},
 		{signal.Signal{Source: signal.SourceLinear, Linear: &signal.Linear{Team: "COV", Issue: "COV-1", Type: "Comment", Action: "create"}},
 			"linear:COV-1 Comment.create"},
+		{signal.Signal{Source: signal.SourceGitLab, GitLab: &signal.GitLab{Project: "a/b/c", Issue: "a/b/c#12", Number: 12, Event: "issues", Action: "labeled"}},
+			"gitlab:a/b/c#12 issues.labeled"},
 		{signal.Signal{Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "chn_1", Message: "m"}}, "intercom:chn_1"},
 		{signal.Signal{Source: signal.SourceStudio, Studio: &signal.Studio{Session: "w2", Activity: "waiting", Changed: []string{"activity"}}},
 			"studio:w2 waiting"},

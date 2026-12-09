@@ -4,7 +4,7 @@
 :owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, the concurrency-cap model, and webhook nudges, as signal-hub signals, with the backstop poll
 :prereqs: coves.adoc for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.adoc for the Studio Manager a raised studio needs; roster.adoc for the role tickets are raised for
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 The *Requisitioner* is an always-on loop inside `jam serve` that
 turns ready tracker tickets into managed-cove raises—the automatic counterpart
@@ -155,7 +155,7 @@ Its webhooks reach Jam as xref:usage/jam/signal-hub.adoc[signals]:
 through the signal hub's receiver, when Jam runs where the tracker can't reach it,
 or through Jam's own route.
 A signal is only a *nudge*:
-a `github` or `linear` signal on a connection
+a `github`, `linear` or `gitlab` signal on a connection
 runs a poll at once for every Requisitioner on that connection
 (and the tracker relay's comment feed).
 The poll is still the one path that reads and claims tickets,
@@ -167,12 +167,16 @@ Jam needs no inbound route.
 * *Jam's own route.* `+POST /hooks/tracker/<connection>+` (the connection's name),
 on the listener that serves the Admin API;
 the tracker must be able to reach it.
-It needs no admin session: the signature is its only check.
+It needs no admin session: the signature (GitLab's token) is its only check.
 It checks, reduces, and publishes the webhook as the receiver does (xref:usage/jam/signal-format.adoc#reduction[signal-format]).
-Point the Linear workspace's webhook (issues and comments)
-or the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`) at it.
-It answers *200*, *401* (bad or missing signature), *404* (unknown connection, or no `webhook-cred`), or *413* (over 5 MiB).
-* *The secret.* The connection names it:
+Point the Linear workspace's webhook (issues and comments),
+the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`),
+or the GitLab project's webhook (issues events and comments, with the secret token set) at it.
+It answers *200*, *401* (bad or missing signature or token), *404* (unknown connection, or no `webhook-cred`), or *413* (over 5 MiB).
+* *The secret.* GitLab signs nothing:
+it sends its webhook's secret token as is, in `X-Gitlab-Token`,
+and Jam compares that with the secret in constant time.
+The connection names the secret:
 `webhook-cred: <credential>` in `connections/<c>.yml`
 (xref:usage/jam/requisitioner-config.adoc#webhook-cred[requisitioner-config]),
 demanded in the serve config's `+credentials:+` like any other;
