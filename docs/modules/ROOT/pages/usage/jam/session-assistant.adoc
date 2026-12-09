@@ -1,0 +1,177 @@
+= The session assistant
+:summary: The session assistant—a small model Jam runs beside a session, acting with it as one: it triages the session's inbound messages (wake or stay quiet, with an optional short reply), keeps its focus line current, and marks up references in its outbound messages as links; what each duty reads and writes, the link map, the marks it leaves, its cost record, and how it fails open.
+:read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, a reference in a session's message was or wasn't linked, or you are changing triage, focus, or linking.
+:owns: the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path), the link map and its sources, the `by` and `links` message parts, the `assistant` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc.
+:prereqs: wake-on.adoc for who wakes; intercom.adoc for the tools and the squawk path; assistant-specs.adoc for the spec
+:tier: leaf
+:updated: 2026-12-09
+
+A session whose model-spec names an xref:usage/jam/assistant-specs.adoc[assistant spec] has a *session assistant*:
+a small model that Jam calls for routine intercom work,
+so that the session's own model spends its turns on the task.
+The assistant and the session act as one:
+it speaks with the session's identity,
+in the session's conversations,
+and everything it does reaches the session's next prompt.
+
+The assistant runs in Jam.
+A paused studio stays paused while its assistant works,
+and the studio and `jam-studio-agent` don't take part.
+Jam calls the spec's model directly on the provider's API,
+with the spec's credential.
+
+[#triage]
+== Triage
+
+Triage decides whether an inbound message wakes the session.
+It runs in the xref:usage/jam/wake-on.adoc[wake-on] check,
+after Jam has found that the message would wake the session
+(xref:usage/jam/wake-on.adoc#who-wakes[who wakes])
+and before the message counts as a reply past `WaitSeq`.
+The assistant gets the message,
+the conversation's last 10 messages,
+the session's mission and focus,
+and its open asks,
+and answers with one *verdict*:
+
+* *Wake.* The message wakes the session, exactly as without an assistant.
+* *Quiet.* The message stays in the session's inbox but doesn't wake it.
+The verdict can carry a short *reply* (at most 280 characters),
+which Jam posts in the conversation as the session.
+
+The assistant is told to answer *quiet* only for a message that needs nothing from the session:
+thanks, an acknowledgment, a greeting, or an emoji.
+Jam doesn't ask the assistant at all, and the message wakes, when it is any of the following:
+
+* An answer to one of the session's asks.
+* A call-in notice.
+* A message with an attachment.
+* A message from a person that mentions the session in a room.
+
+Each verdict is cached by the message's `seq`,
+so a later wake-on check doesn't call the model again.
+A *quiet* message never advances `WaitSeq`:
+the session wakes for the next message that needs it,
+or for any other wake reason,
+and its prompt carries the quiet messages as well.
+
+For a session that is running or holding,
+a *quiet* message isn't coalesced into the resume prompt,
+so it doesn't start an extra turn.
+
+[#what-the-session-sees]
+=== What the session sees
+
+A quiet message stays past the commit cursor until the session handles it,
+so the next xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wake[wake batch] shows it.
+Its entry gets one more line after the body:
+
+----
+[your assistant didn't wake you for this; it replied: "You're welcome!"]
+----
+
+or, with no reply, `+[your assistant didn't wake you for this]+`.
+
+[#focus]
+== Focus
+
+With the focus duty on,
+the assistant keeps the session's xref:usage/jam/intercom.adoc#what-the-tools-do[focus] line current.
+While the session runs,
+Jam sends the assistant the turn's latest xref:usage/jam/session-events.adoc[session events]
+(the agent's text and tool calls, at most 16 KiB),
+at most once a minute and once more at the end of each turn.
+The assistant answers with one line,
+which Jam sets as with `PUT /focus`,
+with the same normalization.
+
+The session's own `focus` call still works,
+and it wins until its next turn starts.
+The session's context doesn't tell it to set its focus
+(xref:usage/jam/session-context.adoc[session-context]):
+its Status line names only `mission`.
+The mission is always the session's own.
+
+[#links]
+== Links
+
+With the links duty on,
+Jam marks up the references in everything the session sends:
+a `send` body,
+an `ask` question,
+a `report` summary,
+and the text posted at turn end.
+It skips plain-text messages,
+and text in fenced code blocks and existing links.
+
+The model never writes the message.
+Jam sends it the text and the project's link map,
+and the model answers with a list of *references*:
+each one's offset and length in the text,
+its kind,
+and its key, such as `COV-485` or `+internal/jam/wakeon.go:88+`.
+For each reference, Jam does the following:
+
+. Checks that the text at the offset is the key, as written.
+. Builds the URL from the link map.
+. Checks that the target exists.
+. Wraps the text in a markdown link, `+[COV-485](https://…)+`.
+
+A reference that fails any of these steps stays plain text.
+The message records what Jam added as its `links` part,
+so the conversation's *Markdown* copy shows the linked text.
+
+[#link-map]
+=== The link map
+
+[%header]
+|===
+|Kind |Written as |Links to |Exists when
+
+|`ticket` |`COV-485`, `#12` in a GitHub-tracked project |the issue in the project's xref:usage/jam/requisitioner.adoc[tracker] |the tracker returns it (cached for 10 minutes)
+|`pr` |`owner/name#813`, or `#813` for the project's first repo |the pull request on GitHub |GitHub returns it
+|`code` |`path`, `path:line`, `path:start-end` |the file on GitHub, at the commit the session last pushed, else the repo's default branch |the path is in that commit
+|`page` |a book page's path, such as `usage/jam/wake-on.adoc` |the page on the team site |the page is in the site's index
+|`session` |a session's label, such as `j.editor` |its xref:usage/jam/session-view.adoc[session view] |the session is in the project
+|===
+
+The repos come from the project's `repos:` list
+(xref:usage/jam/projects.adoc[projects]);
+a project without one gets no `pr` or `code` links.
+
+[#marks]
+== The marks it leaves
+
+A message the assistant writes,
+such as a triage reply,
+carries a `by` part
+(`application/vnd.jam.by+json`, `+{"by": "assistant"}+`).
+The Jam app shows that message in a lighter shade of the session's color,
+with a small `✻` after the time
+(xref:usage/jam/intercom-ui.adoc[intercom-ui]).
+A focus line the assistant set shows the same `✻` on the status card.
+`read` returns the part,
+so agents can tell an assistant's reply too.
+
+An assistant's reply never wakes another session,
+and it doesn't count toward the xref:usage/jam/wake-on.adoc#agent-limit[agent-to-agent limit].
+
+[#cost]
+== Cost and audit
+
+Each call is recorded as a session event of the session,
+`+{"type": "assistant", "duty": "triage|focus|links", "verdict": …, "usage": {…}, "ms": …}+`,
+so it shows in the session view's Thinking tab
+and its usage counts toward the session's cost.
+
+[#failing-open]
+== Failing open
+
+Every failure leaves the session as it would be without an assistant:
+
+* A triage call that fails, times out (`timeouts.triage`), or answers anything but a verdict wakes the session.
+* A focus call that fails leaves the focus line as it was.
+* A links call that fails or times out (`timeouts.links`) sends the message unchanged.
+
+Each failure is logged at WARN with the session and the duty,
+and recorded as an `assistant` event with an `error`.

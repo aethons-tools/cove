@@ -90,6 +90,12 @@ only the unit's current worker (`Channel.Worker`),
 unless it's the author.
 A session called into the log doesn't wake for its messages.
 
+A session with a xref:usage/jam/session-assistant.adoc#triage[session assistant]
+has one more step:
+the assistant can keep a message that needs nothing from the session,
+such as thanks, from waking it.
+Such a message stays in the inbox and doesn't advance `WaitSeq`.
+
 A call-in notice always wakes the session it calls in.
 A message in a conversation Jam doesn't know,
 such as a legacy squawk, wakes as before.

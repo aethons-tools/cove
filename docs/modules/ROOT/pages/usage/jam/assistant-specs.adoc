@@ -1,0 +1,124 @@
+= Assistant specs
+:summary: Assistant specs—named descriptions of a session assistant (the small model Jam runs beside a session): the YAML schema, validation, how a model-spec names one, its file in the config repo, the `jam assistant-spec` verb and the admin API.
+:read_when: You are authoring, listing, changing or deleting an assistant spec, naming one from a model-spec, or an assistant-spec write or delete was refused.
+:owns: the assistant-spec entity—its schema, validation rules, the model-spec's `assistant` field, its `assistant-specs/<name>.yml` file, the `jam assistant-spec` verb and the `/admin/assistant-specs` admin API. Does NOT own what the assistant does at run time—see session-assistant.adoc.
+:prereqs: model-specs.adoc for the model-spec it hangs off; serve.adoc for serve-config `credentials:`
+:tier: leaf
+:updated: 2026-12-09
+
+An *assistant spec* is a named, stored description of a xref:usage/jam/session-assistant.adoc[session assistant]:
+which model Jam calls for it,
+which credential and provider Jam calls it with,
+and which of its duties are on.
+A xref:usage/jam/model-specs.adoc[model-spec] names at most one,
+and every session whose role resolves to that model-spec gets the assistant.
+A model-spec that names none gives its sessions no assistant,
+and they behave exactly as before assistants existed.
+
+The assistant runs in Jam, never in the studio,
+so an assistant spec builds nothing into the studio image
+and needs no studio egress.
+
+== Schema
+
+[source,yaml]
+----
+name: haiku-assistant
+model:
+  id: claude-haiku-4-5-20251001   # required
+principal:
+  credential: anthropic           # a serve-config credential NAME (required)
+provider: anthropic               # anthropic | vertex | bedrock (required)
+provider-env: {}                  # non-secret settings, e.g. the Vertex region
+duties:
+  triage: true                    # decide whether an inbound message wakes the session
+  focus: true                     # keep the session's focus line current
+  links: true                     # mark up references in the session's outbound messages
+timeouts:
+  triage: 3s                      # past this, the message wakes the session
+  links: 3s                       # past this, the message goes out unchanged
+note: ""                          # operator hint, ≤ 300 bytes
+----
+
+A model-spec names it with one optional top-level field:
+
+[source,yaml]
+----
+assistant: haiku-assistant   # optional; empty = no assistant
+----
+
+[#validation]
+== Validation
+
+Every write (a config plan, a branch save, a snapshot xref:usage/jam/backup.adoc[import]) is checked;
+a refusal names the field, and nothing is stored.
+
+[%header]
+|===
+|Field |Rule
+
+|`name` |Required; in the config repo, the filename. It is the key.
+|`model.id` |Required; a non-empty model id. Jam doesn't check it against the provider's list at write; a model the provider refuses makes every call fail, which fails open (xref:usage/jam/session-assistant.adoc#failing-open[session-assistant]).
+|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. `pool` is refused: the pool holds Claude Code subscriptions, not API keys.
+|`provider` |Required; `anthropic`, `vertex` or `bedrock`.
+|`provider-env` |The same rules as a model-spec's `claude.provider-env` (xref:usage/jam/model-specs.adoc#validation[model-specs]).
+|`duties` |At least one duty is `true`; an assistant with none is refused.
+|`timeouts.*` |Optional; a duration from `500ms` to `10s`. Empty is `3s`.
+|`note` |≤ 300 bytes.
+|model-spec `assistant` |Empty, or the name of an assistant spec that exists.
+|===
+
+An assistant spec that a model-spec names can't be deleted;
+the refusal names the model-spec.
+
+*No secrets.* As in a model-spec, the credential appears by name only,
+and refusals never echo an environment value.
+
+[#when-it-takes-effect]
+== When a change takes effect
+
+Jam reads a session's assistant spec each time it calls the assistant,
+so an edit, or a model-spec that names a different spec,
+applies to the next message the session gets or sends.
+No studio restarts and no image rebuilds.
+
+Turning `focus` on or off also changes the session's
+xref:usage/jam/session-context.adoc[session context]:
+a session with the focus duty isn't told to set its own focus
+(xref:usage/jam/session-assistant.adoc#focus[session-assistant]),
+so that change reaches the agent at its next context refresh.
+
+== The `jam assistant-spec` verb
+
+All subcommands go through the xref:usage/jam/serve.adoc#exposing-the-admin-api-fail-closed[admin API]
+and take the usual `+--admin-url+`, `+--app+` and `+--token+` flags (xref:usage/jam/operators.adoc[]).
+
+----
+jam assistant-spec show <name>      # print as YAML
+jam assistant-spec list             # name, model, provider, duties, used by
+----
+
+A spec is added, changed, or deleted by a commit to the config repo:
+`assistant-specs/<name>.yml` (xref:usage/jam/config-git.adoc#layout[config-git])
+carries the preceding schema with `+kind: assistant-spec+` and `+version: 1+` on top,
+and no `+name:+` (the filename is it).
+Spec files are decoded strictly: an unknown key is an error.
+
+== In the admin UI
+
+The xref:usage/jam/ui-console.adoc[admin console] lists assistant specs at `/app/admin/config/assistant-specs`
+and, on a branch, creates, edits and deletes them through the same validation.
+The model-spec form gains an *Assistant* select listing them, with *None* first.
+
+== Admin API
+
+[%header]
+|===
+|Method + path |Effect
+
+|`GET /admin/assistant-specs` |List (sorted by name), each with the model-specs that name it.
+|`+GET /admin/assistant-specs/{name}+` |Show—404 if absent.
+|===
+
+Assistant specs persist in the Postgres `+assistant_specs+` table (one `jsonb` doc per name)
+and are included in xref:usage/jam/backup.adoc[config backups].

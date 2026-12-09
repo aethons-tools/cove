@@ -79,6 +79,16 @@ Settings are preferences only.
 Permissions, hooks, MCP servers and plugins are not settings:
 other parts of the spec, the kit, or the studio own them.
 
+== The assistant
+
+The spec can name an *assistant spec*.
+Then every session of the spec's roles gets a session assistant:
+a small model that keeps messages that need nothing from the session from waking it,
+keeps its focus line up to date,
+and turns the references in its messages into links
+(xref:concepts/session-assistant.adoc[]).
+With none, the sessions have no assistant.
+
 == The policy
 
 The *policy* says what the agent may do without asking.

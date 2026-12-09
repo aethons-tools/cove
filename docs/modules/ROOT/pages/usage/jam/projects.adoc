@@ -18,8 +18,8 @@ the UI), and those show names back.
 == Adding, listing, and removing
 
 A project is a directory in the config repo, `projects/<name>/` with its
-`project.yml` (members, rooms, escalation, chat service, and its
-xref:usage/jam/requisitioner-config.adoc[`requisitioner` block]), its `context.md` and
+`project.yml` (members, rooms, escalation, chat service, its
+xref:usage/jam/requisitioner-config.adoc[`requisitioner` block], and its `repos:`), its `context.md` and
 its `roles/` (xref:usage/jam/config-git.adoc#layout[config-git]). It changes only by a
 commit: by hand, or on a branch in the admin console (Config › Projects,
 *New project*, and each project's pages: xref:usage/jam/ui-projects.adoc[];
@@ -29,6 +29,11 @@ its sessions are its `context.md` (xref:usage/jam/session-context-authoring.adoc
 ----
 jam project list          # every project, one per line
 ----
+
+`repos:` lists the project's GitHub repositories as `owner/name`, first the default:
+a xref:usage/jam/session-assistant.adoc#link-map[session assistant] links pull requests and code paths into them,
+and a bare `#813` means the first one.
+It is optional, and the plan refuses an entry that isn't `owner/name`.
 
 Its admin-client flags: xref:usage/jam/operators.adoc[].
 
