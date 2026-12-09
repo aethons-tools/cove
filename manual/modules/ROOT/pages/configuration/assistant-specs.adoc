@@ -6,6 +6,11 @@
 You see the assistant specs under *Config › Assistant Specs*.
 For what a session assistant does,
 see xref:concepts/session-assistant.adoc[].
+
+NOTE: Jam doesn't run session assistants yet,
+so a spec doesn't change what a session does
+(xref:concepts/session-assistant.adoc[]).
+
 You change assistant specs on a branch of the config repo;
 saving is a commit to that branch
 (xref:configuration/config-branches.adoc[]).
@@ -74,7 +79,8 @@ set *Assistant* to the assistant spec
 (xref:configuration/model-specs.adoc#_editing[Editing a model spec]).
 *None* turns the assistant off.
 
-A saved change applies to the next message each session gets or sends.
+Once Jam runs session assistants,
+a saved change applies to the next message each session gets or sends.
 A change to *Focus* also changes what the session is told to do,
 at the start of its next turn.
 

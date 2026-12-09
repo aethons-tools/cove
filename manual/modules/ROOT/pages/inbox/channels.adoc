@@ -130,6 +130,8 @@ Your own messages are on the right.
 A message from a session has the session's color on its left edge.
 A message that the session's xref:concepts/session-assistant.adoc[assistant] wrote is lighter,
 with a small `✻` after its time.
+Jam doesn't run session assistants yet,
+so you won't see these messages until it does.
 
 image::channels-assistant-reply.png["A session's message with links, and its assistant's reply to thanks",600]
 
