@@ -1,6 +1,6 @@
-// Package trackertest holds hermetic httptest fakes of the GitHub REST and
-// Linear GraphQL APIs. They cover enough of each for Jam's tracker.Tracker,
-// plus Both, which seeds one Case per tracker for shared-interface tests.
+// Package trackertest holds hermetic httptest fakes of the GitHub REST,
+// GitLab REST v4 and Linear GraphQL APIs. They cover enough of each for
+// Jam's tracker.Tracker (GitLab: its read half so far), plus Both, which seeds one Case per tracker for shared-interface tests.
 // Tests only.
 package trackertest
 
