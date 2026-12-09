@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -39,6 +40,7 @@ type Client struct {
 	prefix         string                    // class label prefix, e.g. "class:"
 	dispatchPrefix string                    // dispatch label prefix: only issues with a label under it are dispatchable
 	labels         map[scheduler.Role]string // role → status label
+	bots           sync.Map                  // note author id (int64) → is a bot (bool), from GET /users/:id
 }
 
 // NewJam builds the Client Jam uses. Ticket keys are "group/project#iid", the
@@ -468,16 +470,17 @@ func (c *Client) Viewer(ctx context.Context) (string, error) {
 	return out.Username, nil
 }
 
-// glNote is the projection of an issue note.
+// glNote is the projection of an issue note. Its author is a UserBasic,
+// which carries no bot flag (isBot looks it up).
 type glNote struct {
 	ID        int64  `json:"id"`
 	Body      string `json:"body"`
 	System    bool   `json:"system"`
+	Internal  bool   `json:"internal"`
 	CreatedAt string `json:"created_at"`
 	Author    struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
-		Bot      bool   `json:"bot"`
 	} `json:"author"`
 }
 
@@ -501,7 +504,9 @@ func (c *Client) CommentFeed(ctx context.Context, since time.Time, limit int) ([
 // issue), reads each one's notes newest first down to since, and returns
 // the notes created at or after since across them, in creation order, at
 // most limit. One created exactly at since is kept (the relay dedups by
-// id). System notes (label and state changes) are skipped.
+// id). System notes (label and state changes) are skipped, and so are
+// internal notes, which only the project's Reporters and above may see.
+// AuthorBot is the author's bot flag (isBot).
 //
 // next is where the following poll should start, by GitHub's rules: the
 // latest created_at of every note this call consumed — returned or
@@ -550,16 +555,57 @@ func (c *Client) CommentFeedCursor(ctx context.Context, since time.Time, limit i
 		if f.at.After(next) {
 			next = f.at
 		}
-		if f.n.System {
+		if f.n.System || f.n.Internal {
 			continue
+		}
+		bot, err := c.isBot(ctx, f.n.Author.ID, f.n.Author.Username)
+		if err != nil {
+			return nil, since, err
 		}
 		out = append(out, tracker.FeedComment{
 			ID: strconv.FormatInt(f.n.ID, 10), Body: f.n.Body, CreatedAt: f.at,
-			Author: f.n.Author.Username, AuthorID: strconv.FormatInt(f.n.Author.ID, 10), AuthorBot: f.n.Author.Bot,
+			Author: f.n.Author.Username, AuthorID: strconv.FormatInt(f.n.Author.ID, 10), AuthorBot: bot,
 			IssueIdentifier: c.key(f.iid),
 		})
 	}
 	return out, next, nil
+}
+
+// tokenBot matches the username GitLab gives a project or group access
+// token's bot user (project_<id>_bot_<hex>, group_<id>_bot_<hex>).
+var tokenBot = regexp.MustCompile(`^(?:project|group)_\d+_bot(?:_[0-9a-f]+)?$`)
+
+// isBot reports whether note author id (username) is a bot user. A note's
+// author carries no bot flag, so it is read from GET /users/:id once per
+// author and kept; an access token's bot is known by its username without
+// a call, and a user GitLab no longer has (404) is no bot. A rate limit is
+// a *tracker.RateLimitError.
+func (c *Client) isBot(ctx context.Context, id int64, username string) (bool, error) {
+	if tokenBot.MatchString(username) {
+		return true, nil
+	}
+	if bot, ok := c.bots.Load(id); ok {
+		return bot.(bool), nil
+	}
+	u := c.api + "/users/" + strconv.FormatInt(id, 10)
+	code, raw, err := c.do(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		Bot bool `json:"bot"`
+	}
+	switch code {
+	case http.StatusOK:
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return false, err
+		}
+	case http.StatusNotFound:
+	default:
+		return false, fmt.Errorf("gitlabissues: GET %s: http %d: %s", u, code, c.bodyText(raw))
+	}
+	c.bots.Store(id, out.Bot)
+	return out.Bot, nil
 }
 
 // notesSince is issue iid's notes created at or after since, read newest

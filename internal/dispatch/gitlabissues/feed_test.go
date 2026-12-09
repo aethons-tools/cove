@@ -32,7 +32,8 @@ func TestCommentFeedMapsAndFilters(t *testing.T) {
 	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "first", Username: "brent", UserID: 7, CreatedAt: at(1)})
 	gl.AddNote(trackertest.GLNote{Issue: 2, Body: "changed the label", Username: "brent", System: true, CreatedAt: at(2)})
 	gl.AddNote(trackertest.GLNote{Issue: 2, Body: "second", Username: "renovate", Bot: true, CreatedAt: at(3)})
-	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "third", Username: "brent", CreatedAt: at(4)})
+	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "for members only", Username: "brent", Internal: true, CreatedAt: at(4)})
+	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "third", Username: "brent", UserID: 7, CreatedAt: at(4)})
 	got, next, err := gl.Client(t).CommentFeedCursor(context.Background(), since, 100)
 	if err != nil {
 		t.Fatalf("CommentFeedCursor: %v", err)
@@ -49,6 +50,30 @@ func TestCommentFeedMapsAndFilters(t *testing.T) {
 	}
 	if !next.Equal(at(4)) {
 		t.Fatalf("next = %v; want %v", next, at(4))
+	}
+	if gl.UserLookups != 2 {
+		t.Fatalf("user lookups = %d; want 2 (one per author: brent's kept)", gl.UserLookups)
+	}
+}
+
+// A note's author carries no bot flag: it is looked up once per author and
+// kept, and an access token's bot user is known by its username alone.
+func TestCommentFeedBotAuthors(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	since := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	gl.AddIssue(trackertest.GLIssue{IID: 1})
+	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "token bot", Username: "project_42_bot_3f2a", CreatedAt: since.Add(time.Minute)})
+	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "renovate", Username: "renovate", Bot: true, CreatedAt: since.Add(2 * time.Minute)})
+	gl.AddNote(trackertest.GLNote{Issue: 1, Body: "person", Username: "brent", CreatedAt: since.Add(3 * time.Minute)})
+	c := gl.Client(t)
+	for range 2 {
+		got, err := c.CommentFeed(context.Background(), since, 100)
+		if err != nil || len(got) != 3 || !got[0].AuthorBot || !got[1].AuthorBot || got[2].AuthorBot {
+			t.Fatalf("feed = %+v, %v; want two bots, then a person", got, err)
+		}
+	}
+	if gl.UserLookups != 2 {
+		t.Fatalf("user lookups = %d; want 2 (renovate and brent, once each; none for the token bot)", gl.UserLookups)
 	}
 }
 

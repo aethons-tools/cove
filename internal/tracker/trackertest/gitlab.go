@@ -35,8 +35,9 @@ type GLNote struct {
 	Body     string
 	Username string
 	UserID   int64 // 0: derived from Username
-	Bot      bool  // the author is a bot user
+	Bot      bool  // the author is a bot user (shown by /users/:id, never on the note)
 	System   bool  // a system note (label or state change), not a person's
+	Internal bool  // an internal note, seen only by Reporter and above
 	// CreatedAt is the note's creation (zero: when it is added).
 	CreatedAt time.Time
 }
@@ -45,7 +46,7 @@ type GLNote struct {
 // covers what gitlabissues calls: the issue list (labels, state,
 // updated_after, ordered by iid or updated_at, paginated with X-Next-Page),
 // one issue and its edit (state_event, add_labels, remove_labels), its notes
-// (listed, created) and /user. The project is routed only by its URL-escaped
+// (listed, created), /user and /users/:id. The project is routed only by its URL-escaped
 // full path, as GitLab takes it.
 type GitLab struct {
 	Project, Username string
@@ -60,6 +61,8 @@ type GitLab struct {
 	notes  []GLNote
 	seq    int64
 	writes []string // "METHOD path" of each write served
+	// UserLookups counts the GET /users/:id requests served.
+	UserLookups int
 }
 
 func NewGitLab(t testing.TB, project, username string) *GitLab {
@@ -180,6 +183,8 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, msg("405 Method Not Allowed"))
 	case path == "/api/v4/user" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]any{"id": 1, "username": g.Username})
+	case strings.HasPrefix(path, "/api/v4/users/") && r.Method == http.MethodGet:
+		g.user(w, strings.TrimPrefix(path, "/api/v4/users/"))
 	case path == prefix && r.Method == http.MethodGet:
 		g.list(w, r)
 	case strings.HasPrefix(path, prefix+"/"):
@@ -366,12 +371,31 @@ func splitLabels(s string) []string {
 	return out
 }
 
-func noteJSON(c GLNote) map[string]any {
-	uid := c.UserID
-	if uid == 0 {
-		uid = int64(crc32.ChecksumIEEE([]byte(c.Username)))
+// user serves GET /users/:id for a note's author: its username and bot
+// flag, as the notes' author (UserBasic) does not carry it.
+func (g *GitLab) user(w http.ResponseWriter, id string) {
+	g.UserLookups++
+	for _, n := range g.notes {
+		if strconv.FormatInt(n.uid(), 10) == id {
+			writeJSON(w, http.StatusOK, map[string]any{"id": n.uid(), "username": n.Username, "bot": n.Bot})
+			return
+		}
 	}
-	return map[string]any{"id": c.ID, "body": c.Body, "system": c.System, "noteable_iid": c.Issue,
+	writeJSON(w, http.StatusNotFound, msg("404 User Not Found"))
+}
+
+// uid is the note author's id: UserID, else derived from Username.
+func (c GLNote) uid() int64 {
+	if c.UserID != 0 {
+		return c.UserID
+	}
+	return int64(crc32.ChecksumIEEE([]byte(c.Username)))
+}
+
+// noteJSON is a note as the notes API returns it: its author a UserBasic,
+// with no bot field.
+func noteJSON(c GLNote) map[string]any {
+	return map[string]any{"id": c.ID, "body": c.Body, "system": c.System, "internal": c.Internal, "noteable_iid": c.Issue,
 		"created_at": c.CreatedAt.Format(time.RFC3339Nano),
-		"author":     map[string]any{"id": uid, "username": c.Username, "bot": c.Bot}}
+		"author":     map[string]any{"id": c.uid(), "username": c.Username}}
 }
