@@ -90,6 +90,7 @@ After it,
 the assembler writes the managed public key into the context's `+authorized_keys+`—an explicit assembly step,
 keeping overlay precedence pure.
 
+[#the-base-image-and-the-provenance-gate]
 === The base image and the provenance gate
 
 The assembled `Dockerfile` starts `+FROM ${BASE}+` (the harness stage; hardening then builds `FROM harness`)—a build argument the backend
@@ -204,7 +205,7 @@ cleared; that mode takes no domains)—see xref:usage/jam/coves-raise.adoc#egres
 *Nested-container egress is contained too.* The `nftables` `output` chain locks the
 agent's _direct_ egress (only the `proxy` user reaches the network); a `forward` chain
 extends the same lock to _forwarded_ traffic. This matters for the opt-in
-xref:usage/docker-in-sandbox.adoc[`docker`] capability (nested containers run via Sysbox): a
+xref:usage/jam-colima/docker-in-sandbox.adoc[`docker`] capability (nested containers run via Sysbox): a
 nested container's traffic is masqueraded and forwarded out the uplink, so without the
 `forward` drop it would sidestep the `output`-chain lock. The chain default-drops
 forwarded packets and accepts only established/related, so a nested container reaches
@@ -225,8 +226,8 @@ How the running pieces connect:
 |Piece |Runs |Links
 
 |Jam (`jam serve`) |anywhere, including xref:usage/jam/container.adoc[a container] |xref:usage/jam/serve.adoc[]
-|Studio Managers (`jam-colima`) |bare-metal next to their substrate (Colima), dialing Jam |xref:usage/jam-colima.adoc[], xref:usage/jam/studio-managers.adoc[]
-|Studios (`jam-studio-agent`) |on a manager's host, dialing Jam's Attach stream |xref:usage/jam/studio-agent.adoc#jam-studio-agent-the-in-cove-client[studio-agent]
+|Studio Managers (`jam-colima`) |bare-metal next to their substrate (Colima), dialing Jam |xref:usage/jam-colima/host.adoc[], xref:usage/jam/studio-managers.adoc[]
+|Studios (`jam-studio-agent`) |on a manager's host, dialing Jam's Attach stream |xref:usage/jam-studio-agent/attach.adoc#jam-studio-agent-the-in-cove-client[jam-studio-agent/attach]
 |===
 
 A pure *plan* (what to do) is separated from *execution* (doing it),
@@ -345,7 +346,7 @@ drives a copy of this same `install.sh` *embedded* in the binary (so it needs no
 repo checkout and never re-fetches the script over the network), reusing its
 resolve → download → verify → replace flow—including the `checksums.txt`
 verification—untouched. It reads the same `+JAM_VERSION+`/`BINDIR`/`+JAM_SYSTEM+`/`+JAM_REPO+`
-knobs, no-ops when already current (unless a half-finished xref:usage/jam-colima.adoc[upgrade] left the old manager binary beside `jam` without ``jam-colima``: then it reinstalls the current release), and takes `+--version TAG+` (pin) and `+--dry-run+`.
+knobs, no-ops when already current (unless a half-finished xref:usage/jam-colima/host.adoc[upgrade] left the old manager binary beside `jam` without ``jam-colima``: then it reinstalls the current release), and takes `+--version TAG+` (pin) and `+--dry-run+`.
 
 *``jam version``* (and `+jam --version+`) prints the bare release version—`<N>-<MMDD>`, or `dev` for an unstamped build—and nothing else on stdout,
 so it can go straight into an image tag: `+…/jam:$(jam version)+` (the tags in xref:usage/jam/container.adoc[container]).
