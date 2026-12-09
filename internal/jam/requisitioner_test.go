@@ -9,6 +9,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
+	"github.com/aethons-tools/cove/internal/kit"
 )
 
 // reqTreeFiles is a project with a Linear requisitioner block, its role and
@@ -133,6 +134,9 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 	block := func(s string) string { return "kind: project\nversion: 1\nrequisitioner:\n" + s }
 	const linear = "  linear: {team: DON}\n"
 	const head = "  role: jam-go\n  max-concurrent: 3\n  connection: linear-don\n"
+	const glStates = "{ready: status::ready, in-progress: status::in-progress, in-review: status::in-review, needs-input: status::needs-input, blocked: status::blocked}"
+	const glConn = "kind: connection\nversion: 1\nservice: gitlab\ncred: gl-don-bot\nwebhook-cred: gl-don-hook\n"
+	const gitlab = "  gitlab: {project: acme/sub/board, states: " + glStates + "}\n"
 	for _, tc := range []struct {
 		name  string
 		edit  func(files map[string]string)
@@ -156,10 +160,10 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		}, want: "projects/donuts/project.yml: requisitioner.poll-interval"},
 		{name: "no tracker", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head)
-		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear or github"},
+		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},
 		{name: "two trackers", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + linear + "  github: {repo: a/b}\n")
-		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear or github"},
+		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},
 		{name: "github repo", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gh-don\n  github: {repo: nope}\n")
 		}, want: "projects/donuts/project.yml: requisitioner.github.repo"},
@@ -194,6 +198,48 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "tracker poll-interval", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, poll-interval: 1m}\n")
 		}, want: "projects/donuts/project.yml: requisitioner.linear.poll-interval is not read; set requisitioner.poll-interval"},
+		{name: "gitlab not supported yet", edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n" + gitlab)
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab: gitlab tracker: not supported yet"},
+		{name: "linear and gitlab", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + linear + gitlab)
+		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},
+		{name: "github and gitlab", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block(head + "  github: {repo: a/b}\n" + gitlab)
+		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},
+		{name: "gitlab project one segment", edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  gitlab: {project: board, states: " + glStates + "}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab.project: gitlab project must be a full path"},
+		{name: "gitlab project dot-dot", edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  gitlab: {project: acme/../board, states: " + glStates + "}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab.project: gitlab project must be a full path"},
+		{name: "gitlab url", edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  gitlab: {url: \"ssh://gitlab.com\", project: acme/board, states: " + glStates + "}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab.url \"ssh://gitlab.com\" must be an http or https URL"},
+		{name: "gitlab empty label", edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  gitlab: {project: acme/board}\n")
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab.states.ready is required"},
+		{name: "gitlab connection kind", edit: func(f map[string]string) {
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gh-don\n" + gitlab)
+		}, want: "projects/donuts/project.yml: requisitioner.connection: gh-don is a github connection, want gitlab"},
+		{name: "gitlab one tracker, one project", edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n" + gitlab)
+			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: gl-don\n  gitlab: {url: \"https://GitLab.com/\", project: Acme/Sub/Board, states: " + glStates + "}\n")
+			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
+		}, want: "projects/zoo/project.yml: requisitioner.gitlab.project gitlab.com/Acme/Sub/Board is also project donuts's tracker; one tracker, one project"},
+		{name: "gitlab webhook-cred not demanded", creds: []string{"linear-don-bot", "linear-don-hook", "gh-don-bot", "gl-don-bot"}, edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+		}, want: "connections/gl-don.yml: webhook-cred \"gl-don-hook\" is not a demanded credential"},
+		{name: "gitlab cred not demanded", creds: []string{"linear-don-bot", "linear-don-hook", "gh-don-bot", "gl-don-hook"}, edit: func(f map[string]string) {
+			f["connections/gl-don.yml"] = glConn
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n" + gitlab)
+		}, want: "projects/donuts/project.yml: requisitioner.connection: gl-don's cred \"gl-don-bot\" is not a demanded credential"},
 		{name: "same team, padded", edit: func(f map[string]string) {
 			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: linear-don\n  linear: {team: \" DON \"}\n")
 			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
@@ -251,5 +297,31 @@ func TestProjectRequisitionerTrackerRef(t *testing.T) {
 	}
 	if p.Requisitioner.Poll() != 90*time.Second {
 		t.Errorf("Poll = %s", p.Requisitioner.Poll())
+	}
+}
+
+func TestTrackerRef(t *testing.T) {
+	for _, c := range []struct {
+		r    ProjectRequisitioner
+		kind string
+		ref  string
+	}{
+		{ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "don"}}, "linear", "linear:DON"},
+		{ProjectRequisitioner{GitHub: &kit.GitHubTracker{Repo: "Acme/Board"}}, "github", "github:acme/board"},
+		{ProjectRequisitioner{GitLab: &kit.GitLabTracker{Project: "Acme/Sub/Board"}}, "gitlab", "gitlab:gitlab.com/acme/sub/board"},
+		{ProjectRequisitioner{GitLab: &kit.GitLabTracker{URL: "https://GL.example.com:8443/", Project: "acme/board"}}, "gitlab", "gitlab:gl.example.com:8443/acme/board"},
+	} {
+		if got := c.r.TrackerKind(); got != c.kind {
+			t.Errorf("TrackerKind(%+v) = %q; want %q", c.r, got, c.kind)
+		}
+		if got := c.r.TrackerRef(); got != c.ref {
+			t.Errorf("TrackerRef(%+v) = %q; want %q", c.r, got, c.ref)
+		}
+	}
+	// One GitLab project on two instances is two trackers.
+	a := ProjectRequisitioner{GitLab: &kit.GitLabTracker{Project: "acme/board"}}
+	b := ProjectRequisitioner{GitLab: &kit.GitLabTracker{URL: "https://gitlab.example.com", Project: "acme/board"}}
+	if a.TrackerRef() == b.TrackerRef() {
+		t.Errorf("TrackerRef on two instances = %q for both", a.TrackerRef())
 	}
 }

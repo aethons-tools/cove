@@ -1,10 +1,10 @@
 = Requisitioner config
-:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear and GitHub Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, how a change to a block applies with no restart, and how the old `runtime.requisitioner` block maps onto a project.
+:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear, GitHub Issues, and the not-yet-runnable GitLab Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, how a change to a block applies with no restart, and how the old `runtime.requisitioner` block maps onto a project.
 :read_when: You are writing or changing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` block beside a project's.
 :owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
 :prereqs: requisitioner.adoc for what each project's Requisitioner does; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 Jam runs *one Requisitioner per project* that sets one up:
 a `requisitioner` block in the project's `project.yml`
@@ -63,7 +63,7 @@ requisitioner:
   role: jam-go              # required—a role in this project; raised coves get it (must grant anthropic + git)
   max-concurrent: 3         # required, > 0—this project's cap (the role's roster max-ephemeral wins when set)
   poll-interval: 30s        # optional; defaults to 30s
-  connection: linear-don    # a connection of the tracker's kind, `linear` or `github` (connections/linear-don.yml: service: linear, cred: linear-don-bot)
+  connection: linear-don    # a connection of the tracker's kind, `linear`, `github` or `gitlab` (connections/linear-don.yml: service: linear, cred: linear-don-bot)
   pull-requests: gh-donuts  # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear tracker has no PR watcher)
   linear:                   # the Linear team + lifecycle-state map
     team: DON
@@ -76,6 +76,16 @@ A GitHub Issues block sets `github:` instead,
 with the same fields as the old block's
 (xref:usage/jam/requisitioner.adoc#github-issues[GitHub Issues]):
 `repo: owner/name` and its five status labels.
+
+[#gitlab]
+A GitLab Issues block sets `gitlab:` on a `gitlab` connection.
+*It is not runnable yet:* the config plan refuses it
+(`+gitlab tracker: not supported yet+`) until Jam has a GitLab client
+(link:https://linear.app/aethons-tools/issue/COV-498[COV-498]).
+It holds `url` (optional, default `+https://gitlab.com+`), `project` (the full path, `acme/sub/donuts`),
+the two label prefixes,
+and five status labels in `states`, as GitHub's: a closed issue is done.
+Its ticket keys are the lowercased path and iid, `acme/sub/donuts#12`.
 
 [#validation]
 === Validation
@@ -92,10 +102,12 @@ can't be removed from under it.
 
 * `role` and `connection` are required, `max-concurrent` is > 0,
 and `poll-interval` is a positive duration.
-* Set *exactly one* of `+linear:+` or ``+github:+``.
+* Set *exactly one* of `+linear:+`, `+github:+` or ``+gitlab:+``.
 A Linear block needs its `team`;
-a GitHub block needs a valid `repo` and its five status labels.
-Neither may carry the old `secrets:` map
+a GitHub block needs a valid `repo` and its five status labels;
+a GitLab block (<<gitlab>>) a `project` of two or more segments (none empty, `.` or `..`),
+a valid `url` when set, and its five status labels.
+Neither a Linear nor a GitHub block may carry the old `secrets:` map
 or its own `poll-interval`
 (set the block's `poll-interval`).
 * `role` must be a role in the same project.
@@ -106,8 +118,7 @@ and their credentials (`cred`, and `webhook-cred` when set)
 must be demanded in the serve config's `+credentials:+`.
 A connection a block names can't be deleted.
 * *One tracker, one project.* No two projects may name the same Linear team,
-or the same GitHub repo
-(case-insensitive),
+the same GitHub repo, or the same GitLab project on one host (case-insensitive),
 whatever the connection:
 both would claim the same tickets.
 
@@ -135,7 +146,7 @@ that isn't demanded in the serve config's `+credentials:+`.
 Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 (xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
-A `github` connection named as `pull-requests` may set one too.
+A `github` connection named as `pull-requests` may set one too; a `gitlab` connection follows the same rules.
 With a xref:usage/jam/signal-hub.adoc[signal hub],
 the receiver holds the secret, under the connection's name,
 and Jam needs `webhook-cred` only if webhooks also come to its own route.

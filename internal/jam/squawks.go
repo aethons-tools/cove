@@ -252,6 +252,9 @@ func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, acto
 	case errors.Is(err, ticketkey.ErrGitHub): // the fixed refusal; never the key sent
 		http.Error(w, "target not found: "+ticketkey.ErrGitHub.Error(), http.StatusNotFound)
 		return
+	case errors.Is(err, ticketkey.ErrGitLab):
+		http.Error(w, "target not found: "+ticketkey.ErrGitLab.Error(), http.StatusNotFound)
+		return
 	case errors.Is(err, ErrSendUnresolved), errors.Is(err, ErrRemoved):
 		http.Error(w, "target not found", http.StatusNotFound)
 		return

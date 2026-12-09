@@ -40,6 +40,14 @@ func TestOpenTrackerPicksTheBlock(t *testing.T) {
 
 // F6: a requisitioner with neither block is a soft error, never a nil
 // dereference.
+// Until Jam has a GitLab client (COV-498), a gitlab block is refused.
+func TestOpenTrackerRefusesGitLab(t *testing.T) {
+	trk, err := openTracker(&requisitionerConfig{GitLab: glBlock()}, "tok", nil)
+	if trk != nil || err == nil || err.Error() != "gitlab tracker: not supported yet" {
+		t.Fatalf("openTracker(gitlab) = %v, %v; want a nil interface and the not-supported error", trk, err)
+	}
+}
+
 func TestOpenTrackerNoBlockIsAnError(t *testing.T) {
 	trk, err := openTracker(&requisitionerConfig{}, "tok", nil)
 	if err == nil || trk != nil || !strings.Contains(err.Error(), "no linear tracker configured") {

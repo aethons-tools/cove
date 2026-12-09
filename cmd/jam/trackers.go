@@ -357,6 +357,11 @@ func legacyRequisitioner(dc *requisitionerConfig, conn, pullRequests ident.ID) j
 		g.Repo = strings.TrimSpace(g.Repo)
 		r.GitHub = &g
 	}
+	if dc.GitLab != nil {
+		g := *dc.GitLab
+		g.URL, g.Project = strings.TrimSpace(g.URL), strings.TrimSpace(g.Project)
+		r.GitLab = &g
+	}
 	return r
 }
 

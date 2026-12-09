@@ -50,10 +50,10 @@ type Connection struct {
 }
 
 // ConnectionKinds are the services a connection may be.
-var ConnectionKinds = []string{"linear", "discord", "github"}
+var ConnectionKinds = []string{"linear", "discord", "github", "gitlab"}
 
 // TrackerKinds are the connection kinds a Requisitioner's tracker may be.
-var TrackerKinds = []string{"linear", "github"}
+var TrackerKinds = []string{"linear", "github", "gitlab"}
 
 // TrackerConnection is the tracker connection ticket bindings, room refs
 // and @-handles default to: the github tracker serve resolved (recorded by
