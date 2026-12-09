@@ -109,6 +109,7 @@ jam update [--version <tag>]
 
 Install the latest release of `jam` and `jam-colima` over the ones that you have.
 To install a particular release, pass `--version <tag>`, or set the `JAM_VERSION` environment variable.
+To see what it would install without installing it, run `jam --dry-run update`.
 
 == `push`
 
@@ -211,7 +212,7 @@ jam ssh-proxy [--participant|--operator] <studio>
 
 |`ssh` |Open an SSH session in a studio. It renews the studio's SSH certificate if it needs to, then runs `ssh jam-<studio>` with any arguments that you add.
 |`ssh-config` |Print the `Host jam-<studio>` block that lets `ssh` and your editor reach a studio. With `--write`, it adds the block to `~/.ssh/config` instead, in place of any earlier block for that studio.
-|`ssh-config --prune` |Remove the blocks, certificates, and saved host keys of studios that their Jam no longer has. With `--dry-run`, it only lists what it would remove.
+|`ssh-config --prune` |Remove the blocks, certificates, and saved host keys of studios that their Jam no longer has. It also removes any blocks written before the rename. With `--dry-run`, it only lists what it would remove.
 |`ssh-proxy` |Connect `ssh` to a studio through Jam. The block that `ssh-config` writes runs it for you. It renews the studio's certificate when less than one hour is left, and the renewal applies from the next connection.
 |===
 
@@ -264,7 +265,8 @@ jam export [--format json|yaml] [<file>]
 jam import [--format json|yaml] [<file>]
 ----
 
-`export` writes the Jam's configuration (its actors, roles, kits, destinations, model specs, and projects) to `<file>`, or to standard output without one.
+`export` writes the Jam's configuration (its actors, roles, kits, destinations, model specs, projects, users and their accounts, connections, rooms, and standing sessions) to `<file>`, or to standard output without one.
+Only you can read the file that it writes.
 The default format is JSON.
 
 `import` reads a file that `export` wrote, from `<file>` or from standard input, into a Jam that has no configuration.
@@ -512,7 +514,7 @@ jam studio access <studio>
 |Command |What it does
 
 |`studio raise` |Raise a studio for a role.
-|`studio list` |List the studios, with each one's role, unit of work, phase, activity, image, and Studio Manager.
+|`studio list` |List the studios, with each one's name, role, unit of work, phase, activity, holder, connector, image, Studio Manager, and any pending upgrade.
 |`studio status` |Report a studio's activity: `running`, `holding`, `waiting`, `blocked`, or `done`.
 |`studio upgrade` |Restart a studio on its role's current image, once the studio isn't busy.
 |`studio teardown` |Tear down a studio. `--id <studio>` works too.
