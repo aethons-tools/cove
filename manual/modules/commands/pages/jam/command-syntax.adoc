@@ -71,6 +71,7 @@ The following sections list only the flags that a command adds to these.
 |<<_kit,`kit`>> |List, show, and compare kits, and bring kits in from git.
 |<<_destination,`destination`>> |List destinations.
 |<<_model_spec,`model-spec`>> |List and show model specs.
+|<<_assistant_spec,`assistant-spec`>> |List and show assistant specs.
 |<<_context,`context`>> |Show the agent context of a role, a project, or the Jam.
 |<<_egress,`egress`>> |Show the outside domains that a role's studios can reach.
 |<<_project,`project`>> |List projects, and show a project's members, escalation policy, and chat service.
@@ -265,7 +266,7 @@ jam export [--format json|yaml] [<file>]
 jam import [--format json|yaml] [<file>]
 ----
 
-`export` writes the Jam's configuration (its actors, roles, kits, destinations, model specs, projects, users and their accounts, connections, rooms, and standing sessions) to `<file>`, or to standard output without one.
+`export` writes the Jam's configuration (its actors, roles, kits, destinations, model specs, assistant specs, projects, users and their accounts, connections, rooms, and standing sessions) to `<file>`, or to standard output without one.
 Only you can read the file that it writes.
 The default format is JSON.
 
@@ -323,6 +324,18 @@ jam model-spec show <model spec>
 ----
 
 List the model specs, or show one: its harness, version, principal, model, and policy.
+
+== `assistant-spec`
+
+[source,text]
+----
+jam assistant-spec list
+jam assistant-spec show <assistant spec>
+----
+
+List the assistant specs, or show one as YAML.
+An assistant spec is the session assistant that a model spec names.
+`list` shows each one's name, model, provider, duties, and the model specs that use it.
 
 == `context`
 
