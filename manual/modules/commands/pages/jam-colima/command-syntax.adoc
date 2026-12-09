@@ -20,5 +20,8 @@ jam-colima [global flags] <command> [flags]
 |`jam-colima colima check-docker [--config <path>] [--profile <name>]` |Check that the Colima virtual machine is ready for studios that run Docker.
 |===
 
+`--sysbox-version` is the Sysbox release that `setup-docker` installs.
+It must be 0.7.1 or later, and it defaults to 0.7.1.
+
 `--profile` names the Colima virtual machine to prepare.
 Without it, the commands use the one in the manager's configuration file, or the `default` profile when there's no configuration file.
