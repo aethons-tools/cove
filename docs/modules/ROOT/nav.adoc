@@ -87,6 +87,7 @@
 *** xref:usage/jam/serve-upgrades.adoc[]
 *** xref:usage/jam/serve.adoc[]
 *** xref:usage/jam/session-activity.adoc[]
+*** xref:usage/jam/session-assistant-links.adoc[]
 *** xref:usage/jam/session-assistant.adoc[]
 *** xref:usage/jam/session-card.adoc[]
 *** xref:usage/jam/session-colors.adoc[]

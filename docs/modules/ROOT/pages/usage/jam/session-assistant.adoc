@@ -1,7 +1,7 @@
 = The session assistant
 :summary: The session assistant—a small model Jam runs beside a session, acting with it as one: it triages the session's inbound messages (wake or stay quiet, with an optional plain-text reply), keeps its focus line current, and marks up references in its outbound messages as links; what each duty reads and writes, the link map, the marks it leaves, its cost record, and how it fails open.
-:read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, a reference in a session's message was or wasn't linked, or you are changing triage, focus, or linking.
-:owns: the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path), the link map and its sources, the `by` and `links` message parts, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc.
+:read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, or you are changing triage, focus, or the assistant's context.
+:owns: the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc.
 :prereqs: wake-on.adoc for who wakes; intercom.adoc for the tools and the squawk path; assistant-specs.adoc for the spec
 :tier: leaf
 :updated: 2026-12-09
@@ -20,6 +20,24 @@ and the studio and `jam-studio-agent` don't take part.
 Jam calls the spec's model directly on its provider's API, with the spec's credential.
 That provider and credential can differ from the model-spec's,
 so a session's messages and events then also go to a second provider or account.
+
+[#context]
+== The assistant's context
+
+The assistant keeps no conversation of its own.
+Each call is one request that Jam builds from what it already stores,
+so nothing grows, nothing needs compacting,
+and a Jam restart loses nothing.
+A request has two parts:
+
+* A fixed instruction for the duty, the same for every session,
+which the provider can cache.
+* The call's input, named in each duty's section,
+which Jam reads from the channel log, the session record, and the session events.
+
+The assistant's own earlier replies and focus lines are in that input
+(the conversation's messages, the session's focus),
+so it sees what it said before.
 
 [#triage]
 == Triage
@@ -100,51 +118,9 @@ The mission is always the session's own.
 [#links]
 == Links
 
-Jam marks up the references in the session's markdown posts:
-a `send` body, an `ask` question, a `report` summary, and the text posted at turn end.
-It skips plain-text posts, fenced code blocks, and existing links.
-Inline code spans are linked whole: ``+[`path`](url)+``.
-
-The model never writes the message.
-Jam sends it the text and the kinds in the link map,
-and it answers with a list of references:
-each one's start and end as UTF-8 byte offsets into the text, its kind, and its key,
-such as `COV-485` or `+internal/jam/wakeon.go:88+`.
-For each reference, Jam does the following:
-
-. Checks that the text between the offsets is the key, as written.
-. Builds the URL from the link map.
-. Checks that the target exists, with the credential the link map names.
-. Wraps the text in a markdown link.
-
-A reference that fails any step stays plain text.
-The posted body is the linked text;
-its `links` part (`application/vnd.jam.links+json`,
-`+{"links": [{"start", "end", "kind", "key", "url"}]}+`, offsets into the agent's original text)
-records what Jam added.
-
-[#link-map]
-=== The link map
-
-Links go only to the project's own tracker and repos,
-so a reference can't probe a repo the project wasn't given.
-The repos are the project's `repos:` list
-(xref:usage/jam/projects.adoc[projects]),
-each with the GitHub connection whose credential Jam checks it with.
-
-[%header]
-|===
-|Kind |Written as |Links to |Checked with
-
-|`ticket` |`COV-485`; `#12` in a GitHub-tracked project |the issue in the project's xref:usage/jam/requisitioner.adoc[tracker] |the tracker's connection (cached for 10 minutes)
-|`pr` |`owner/name#813` for a repo in `repos:`, or `#813` for the first one |the pull request |the repo's connection
-|`code` |`path`, `path:line`, `path:start-end` |the file in the first repo (open: at which commit) |the repo's connection
-|`page` |a book page's path, such as `usage/jam/wake-on.adoc` |open: the team site or the file on GitHub |
-|`session` |a session's label, such as `j.editor` |its xref:usage/jam/session-view.adoc[session view] |Jam's own records, the project's sessions only
-|===
-
-GitHub numbers issues and pull requests together,
-so a bare `#N` is a `pr` when GitHub says it's a pull request, and otherwise a `ticket`.
+The assistant also finds the references in the session's markdown posts,
+and Jam turns them into links;
+see xref:usage/jam/session-assistant-links.adoc[].
 
 [#marks]
 == The marks it leaves
