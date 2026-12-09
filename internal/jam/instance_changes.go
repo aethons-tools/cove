@@ -36,13 +36,14 @@ type card struct {
 	needsPerson         bool
 	asks                int
 	mission, focus      string
+	focusBy             string
 	alarms, previews    int
 	kept                int
 }
 
 func cardOf(i Instance) card {
 	return card{project: i.Project, role: i.Role, unit: i.Unit, phase: string(i.Phase), activity: string(i.Activity), name: i.Name,
-		needsPerson: NeedsPerson(i), asks: i.OpenAsks, mission: i.Mission, focus: i.Focus,
+		needsPerson: NeedsPerson(i), asks: i.OpenAsks, mission: i.Mission, focus: i.Focus, focusBy: i.FocusBy,
 		alarms: len(i.Alarms), previews: len(i.Exposures), kept: i.KeptProcesses}
 }
 
@@ -58,7 +59,7 @@ func (c card) changed(old card) []string {
 	add(c.phase != old.phase, "phase")
 	add(c.activity != old.activity, "activity")
 	add(c.mission != old.mission, "mission")
-	add(c.focus != old.focus, "focus")
+	add(c.focus != old.focus || c.focusBy != old.focusBy, "focus")
 	add(c.asks != old.asks || c.needsPerson != old.needsPerson, "asks")
 	add(c.alarms != old.alarms, "alarms")
 	add(c.previews != old.previews, "previews")

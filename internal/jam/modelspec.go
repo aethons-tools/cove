@@ -97,10 +97,13 @@ func cloneModelSpec(m ModelSpec) (ModelSpec, error) {
 // the write are one step (as destMu does for destinations).
 var modelSpecMu sync.Mutex
 
-// CreateModelSpec validates and stores a new model-spec; an existing name is a
-// 409 WriteError.
+// CreateModelSpec validates and stores a new model-spec (its assistant, if
+// any, must exist); an existing name is a 409 WriteError.
 func CreateModelSpec(store Store, m ModelSpec, credExists func(string) bool, poolConfigured bool) error {
 	if err := ValidateModelSpec(m, credExists, poolConfigured); err != nil {
+		return err
+	}
+	if err := checkModelSpecAssistant(m, storeHasAssistantSpec(store)); err != nil {
 		return err
 	}
 	modelSpecMu.Lock()
@@ -115,6 +118,9 @@ func CreateModelSpec(store Store, m ModelSpec, credExists func(string) bool, poo
 // the name is the key); a missing one is a 404 WriteError.
 func UpdateModelSpec(store Store, m ModelSpec, credExists func(string) bool, poolConfigured bool) error {
 	if err := ValidateModelSpec(m, credExists, poolConfigured); err != nil {
+		return err
+	}
+	if err := checkModelSpecAssistant(m, storeHasAssistantSpec(store)); err != nil {
 		return err
 	}
 	modelSpecMu.Lock()

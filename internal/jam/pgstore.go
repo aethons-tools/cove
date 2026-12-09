@@ -247,6 +247,16 @@ func (s *PostgresStore) load(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.loadDocs(ctx, "assistant_specs", func(doc []byte) error {
+		var a AssistantSpec
+		if err := json.Unmarshal(doc, &a); err != nil {
+			return err
+		}
+		s.aspecs[a.Name] = a
+		return nil
+	}); err != nil {
+		return err
+	}
 	if err := s.loadDocs(ctx, "projects", func(doc []byte) error {
 		var p Project
 		if err := json.Unmarshal(doc, &p); err != nil {
@@ -549,6 +559,15 @@ func (s *PostgresStore) ImportConfig(snap ConfigSnapshot) error {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO model_specs (name, doc) VALUES ($1,$2)`, ms.Name, doc); err != nil {
+				return err
+			}
+		}
+		for _, a := range snap.AssistantSpecs {
+			doc, err := json.Marshal(a)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO assistant_specs (name, doc) VALUES ($1,$2)`, a.Name, doc); err != nil {
 				return err
 			}
 		}
@@ -1106,6 +1125,40 @@ func (s *PostgresStore) RemoveModelSpec(name string) error {
 		return err
 	}
 	s.applyRemoveModelSpec(name)
+	return nil
+}
+
+func (s *PostgresStore) PutAssistantSpec(a AssistantSpec) error {
+	c, err := prepareAssistantSpec(a)
+	if err != nil {
+		return err
+	}
+	doc, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.exec("PutAssistantSpec",
+		`INSERT INTO assistant_specs (name, doc) VALUES ($1,$2)
+		 ON CONFLICT (name) DO UPDATE SET doc = EXCLUDED.doc, version = assistant_specs.version + 1, updated_at = now()`,
+		c.Name, doc); err != nil {
+		return err
+	}
+	s.applyPutAssistantSpec(c)
+	return nil
+}
+
+func (s *PostgresStore) RemoveAssistantSpec(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkRemoveAssistantSpec(name); err != nil {
+		return err
+	}
+	if err := s.exec("RemoveAssistantSpec", `DELETE FROM assistant_specs WHERE name = $1`, name); err != nil {
+		return err
+	}
+	s.applyRemoveAssistantSpec(name)
 	return nil
 }
 

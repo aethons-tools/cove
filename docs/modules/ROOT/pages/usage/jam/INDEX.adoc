@@ -4,7 +4,7 @@
 :owns: the map of the jam operator/usage docs and how they relate
 :prereqs: ../../OVERVIEW.adoc for the studio image and its security model
 :tier: section
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 `jam` is a *durable, always-on host service* that a fleet of hardened
 studios points at. It does three things for the studios it serves:
@@ -58,7 +58,7 @@ https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-1
 |xref:usage/jam/model-spec-harness.adoc[model-spec-harness.adoc] |You are changing a model-spec's version or plugins and want to know when coves get them, a plugin is missing or unexpectedly enabled in a cove, you need to know where a Claude setting (theme, remote control, permissions default) comes from, or Jam logged a model-spec migration warning after an upgrade.
 |xref:usage/jam/model-spec-policy.adoc[model-spec-policy.adoc] |You are setting a model-spec's policy.mode / allow / deny, or a cove's agent was denied (or allowed) a tool and you need the `claude` flags it ran with.
 |xref:usage/jam/model-spec-headers.adoc[model-spec-headers.adoc] |A model-spec's principal must send an extra upstream header (for example the `oauth-2025-04-20` beta for a subscription token outside the pool), a `principal.headers` write was refused, or a header rule isn't reaching the upstream.
-|xref:usage/jam/backup.adoc[backup] |Backing up or restoring a Jam's config (actors, roles, kits, destinations, model-specs, projects) with `jam export`/`import`—the file's scope, the refuse-unless-empty restore, and the token-hash sensitivity note.
+|xref:usage/jam/backup.adoc[backup] |Backing up or restoring a Jam's config (actors, roles, kits, destinations, model-specs, assistant-specs, projects) with `jam export`/`import`—the file's scope, the refuse-unless-empty restore, and the token-hash sensitivity note.
 |xref:usage/jam/config-git.adoc[config-git] |You are writing a Jam's config into a repo for the first time, editing the repo's files by hand, standing up a replica, or a config diff, sync, or merge refused, updated, or listed something unmanaged.
 |xref:usage/jam/config-plan.adoc[config-plan] |A config diff, sync or merge refused, updated, deleted or listed something unmanaged and you want to know why, or you need to know what a managed mark is.
 |xref:usage/jam/operator-notes.adoc[operator-notes.adoc] |You want to record why a config object exists or how to handle it, for other operators only; are wondering whether agents see an object's notes; or a notes edit, its plan op, or its console section behaves unexpectedly.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/assistantspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/kit"
 )
@@ -528,6 +529,88 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 			t.Fatalf("ImportConfig: %v", err)
 		}
 		if got, ok := dst.GetModelSpec("m"); !ok || got.Claude == nil || got.Claude.Provider != "anthropic" {
+			t.Fatalf("imported spec = %+v, %v", got, ok)
+		}
+	})
+
+	assistant := func(name string) jam.AssistantSpec {
+		return jam.AssistantSpec{Name: name, Model: assistantspec.Model{ID: "claude-haiku-4-5-20251001"}, Principal: jam.AssistantPrincipal{Credential: "c"},
+			Provider: "anthropic", ProviderEnv: map[string]string{"X": "1"}, Duties: jam.AssistantDuties{Triage: true}}
+	}
+	t.Run("assistant_specs_put_get_list_remove", func(t *testing.T) {
+		s := newStore(t)
+		if _, ok := s.GetAssistantSpec("haiku"); ok {
+			t.Fatal("fresh store has an assistant spec")
+		}
+		for _, n := range []string{"haiku", "a-first"} {
+			if err := s.PutAssistantSpec(assistant(n)); err != nil {
+				t.Fatalf("PutAssistantSpec: %v", err)
+			}
+		}
+		got, ok := s.GetAssistantSpec("haiku")
+		if !ok || got.Model.ID != "claude-haiku-4-5-20251001" || got.ProviderEnv["X"] != "1" {
+			t.Fatalf("GetAssistantSpec = %+v, %v", got, ok)
+		}
+		got.ProviderEnv["X"] = "mutated"
+		if again, _ := s.GetAssistantSpec("haiku"); again.ProviderEnv["X"] != "1" {
+			t.Fatal("GetAssistantSpec must return a copy")
+		}
+		up := assistant("haiku")
+		up.Note = "edited"
+		if err := s.PutAssistantSpec(up); err != nil {
+			t.Fatal(err)
+		}
+		all := s.ListAssistantSpecs()
+		if len(all) != 2 || all[0].Name != "a-first" || all[1].Note != "edited" {
+			t.Fatalf("ListAssistantSpecs = %+v (want 2, sorted, upserted)", all)
+		}
+		if err := s.PutAssistantSpec(jam.AssistantSpec{}); err == nil {
+			t.Fatal("PutAssistantSpec without a name must error")
+		}
+		if err := s.RemoveAssistantSpec("haiku"); err != nil {
+			t.Fatalf("RemoveAssistantSpec: %v", err)
+		}
+		if err := s.RemoveAssistantSpec("haiku"); err == nil {
+			t.Fatal("RemoveAssistantSpec of an absent spec must error")
+		}
+	})
+
+	t.Run("assistant_specs_remove_refused_while_named", func(t *testing.T) {
+		s := newStore(t)
+		if err := s.PutAssistantSpec(assistant("haiku")); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PutModelSpec(jam.ModelSpec{Name: "m", Type: jam.HarnessClaude, Version: "2.1.3", Principal: jam.ModelPrincipal{Credential: "c"}, Claude: &jam.ClaudeSpec{Provider: "anthropic"}, Assistant: "haiku"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RemoveAssistantSpec("haiku"); !errors.Is(err, jam.ErrAssistantSpecInUse) {
+			t.Fatalf("RemoveAssistantSpec = %v, want ErrAssistantSpecInUse", err)
+		}
+		if _, ok := s.GetAssistantSpec("haiku"); !ok {
+			t.Fatal("a refused remove must keep the spec")
+		}
+		if m, _ := s.GetModelSpec("m"); m.Assistant != "haiku" {
+			t.Fatalf("model-spec assistant = %q", m.Assistant)
+		}
+	})
+
+	t.Run("assistant_specs_export_import", func(t *testing.T) {
+		src := newStore(t)
+		if err := src.PutAssistantSpec(assistant("haiku")); err != nil {
+			t.Fatal(err)
+		}
+		snap := src.ExportConfig()
+		if len(snap.AssistantSpecs) != 1 || snap.AssistantSpecs[0].Name != "haiku" {
+			t.Fatalf("export AssistantSpecs = %+v", snap.AssistantSpecs)
+		}
+		if err := src.ImportConfig(snap); !errors.Is(err, jam.ErrConfigNotEmpty) {
+			t.Fatalf("import into a store holding an assistant spec = %v, want ErrConfigNotEmpty", err)
+		}
+		dst := newStore(t)
+		if err := dst.ImportConfig(snap); err != nil {
+			t.Fatalf("ImportConfig: %v", err)
+		}
+		if got, ok := dst.GetAssistantSpec("haiku"); !ok || !got.Duties.Triage || got.Provider != "anthropic" {
 			t.Fatalf("imported spec = %+v, %v", got, ok)
 		}
 	})

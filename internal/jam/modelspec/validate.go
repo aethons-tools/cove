@@ -141,16 +141,20 @@ func Validate(m Spec, checkPrincipal func(Principal) error) error {
 // CheckProviderEnvKey is Validate's rule for one claude.provider-env key: an
 // env-var name, not reserved, protected or credential-carrying. The error
 // names the key only, never a value.
-func CheckProviderEnvKey(k string) error {
+func CheckProviderEnvKey(k string) error { return CheckEnvKey("claude.provider-env", k) }
+
+// CheckEnvKey is CheckProviderEnvKey for the provider env named field (an
+// assistant spec's is provider-env).
+func CheckEnvKey(field, k string) error {
 	switch {
 	case !ValidEnvKey(k):
-		return fmt.Errorf("claude.provider-env key %q is not an env-var name", k)
+		return fmt.Errorf("%s key %q is not an env-var name", field, k)
 	case ReservedEnvKey(k):
-		return fmt.Errorf("claude.provider-env key %q is reserved", k)
+		return fmt.Errorf("%s key %q is reserved", field, k)
 	case ProtectedEnvKey(k):
-		return fmt.Errorf("claude.provider-env: %q is a sealed-owned/security-relevant variable and cannot be set", k)
+		return fmt.Errorf("%s: %q is a sealed-owned/security-relevant variable and cannot be set", field, k)
 	case CredentialEnvKey(k):
-		return fmt.Errorf("claude.provider-env: %q carries a credential; name credentials via principal.credential, never by value", k)
+		return fmt.Errorf("%s: %q carries a credential; name credentials via principal.credential, never by value", field, k)
 	}
 	return nil
 }

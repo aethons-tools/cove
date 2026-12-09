@@ -1698,10 +1698,10 @@ func (s *Supervisor) SetMission(actorID, mission string) error {
 }
 
 // SetFocus stamps the agent-declared focus — what it is on right now
-// (normalised; "" clears it) — on its instance. Errors if the actor has no
-// instance.
+// (normalised; "" clears it) — on its instance, set by the agent (FocusBy
+// ""). Errors if the actor has no instance.
 func (s *Supervisor) SetFocus(actorID, focus string) error {
-	return s.setStatusLine(actorID, func(inst *Instance) { inst.Focus = NormalizeStatusLine(focus) })
+	return s.setStatusLine(actorID, func(inst *Instance) { inst.Focus, inst.FocusBy = NormalizeStatusLine(focus), "" })
 }
 
 // setStatusLine applies set to actorID's instance under the instance lock.
