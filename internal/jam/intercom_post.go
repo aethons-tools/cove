@@ -1113,16 +1113,16 @@ func (ic *Intercom) resolveRoom(project Project, name string, globs []string) (C
 
 // resolveTicket finds a unit of work's log in project: "<key>" on its
 // tracker connection, or "<connection name|id>/<key>". A GitHub key (owner/repo#<n>) is itself
-// split by '/', so it is matched whole first; on a gitlab tracker a ref
-// whose first segment names no connection is a key (group/project#<iid>)
-// matched whole too. Either is authorized and looked up in its canonical
+// split by '/', so it is matched whole first; on a gitlab tracker a
+// group/…/project#<iid> key is matched whole too unless its first segment
+// names a connection and the whole key is no ticket there (gitLabKeyFirst). Either is authorized and looked up in its canonical
 // spelling only. A session's own ticket needs no addressing; any other
 // needs ticket:<glob> — checked before a malformed GitHub key is refused
 // (403 before 404), and the refusal never echoes the key.
 func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs []string) (Channel, error) {
 	tracker, hasTracker := ic.tracker(project.ID)
 	conn, key, scoped := strings.Cut(ref, "/")
-	if ticketkey.IsGitHub(ref) {
+	if ticketkey.IsGitHub(ref) || scoped && ic.gitLabKeyFirst(p, project, tracker, hasTracker, ref) {
 		conn, key, scoped = "", ref, false
 	}
 	connID, connOK := tracker, hasTracker
@@ -1184,6 +1184,30 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 		return Channel{}, errNoLog
 	}
 	return ch, nil
+}
+
+// gitLabKeyFirst reports whether ref, on a gitlab tracker, is read whole as
+// a key (group/sub/project#<iid>) rather than as "<connection>/<key>": when
+// its first segment names no connection, or when the whole key is the
+// poster's own ticket or has a work log on the tracker — so a connection
+// named after the GitLab group can't capture its keys.
+func (ic *Intercom) gitLabKeyFirst(p Poster, project Project, tracker ident.ID, hasTracker bool, ref string) bool {
+	if !hasTracker || connKind(ic.store, tracker) != "gitlab" {
+		return false
+	}
+	canon, ok := TicketUnit(ic.store, tracker, ref)
+	if !ok {
+		return false
+	}
+	conn, _, _ := strings.Cut(ref, "/")
+	if _, err := ResolveRegistryRef(ic.store, ident.Connection, conn); err != nil {
+		return true
+	}
+	if own, ok := TicketUnit(ic.store, tracker, p.Session.Unit); ok && own == canon {
+		return true
+	}
+	_, ok = ic.store.ChannelByKey(project.ID, SourceWork, string(tracker)+"/"+canon)
+	return ok
 }
 
 // allowsGitLabKey reports whether a glob, made canonical whole, matches a

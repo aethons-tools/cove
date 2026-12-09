@@ -103,3 +103,24 @@ func TestGitLabRoomBindingIsCanonical(t *testing.T) {
 		t.Fatalf("PutRoom(board#3) = %v; want ErrGitLab", err)
 	}
 }
+
+// A connection named after the GitLab group (connection group, project
+// group/sub/board) doesn't capture the key: the whole ref is tried as a
+// key on the tracker first, and the scoped form still works.
+func TestPlanGitLabKeyWhoseGroupNamesAConnection(t *testing.T) {
+	f := newGitLabICFixture(t, "ticket:*")
+	if _, err := f.store.CreateConnection(Connection{Kind: "gitlab", Name: "group"}); err != nil {
+		t.Fatal(err)
+	}
+	own := f.mustPlan(f.ticket, "work:group/sub/board#7")
+	for _, addr := range []string{"work:group/sub/board#7", "work:Group/Sub/Board#07", "work:gl-acme/group/sub/board#7"} {
+		if got := f.mustPlan(f.standing, addr); got.Channel.ID != own.Channel.ID {
+			t.Fatalf("%s → %s; want %s", addr, got.Channel.ID, own.Channel.ID)
+		}
+	}
+	// With no log for the whole key, a first segment naming a connection
+	// still scopes the ref to it.
+	if _, err := f.plan(f.standing, "work:group/sub/board#9"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("no log either way: %v", err)
+	}
+}

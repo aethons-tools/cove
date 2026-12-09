@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -347,6 +348,9 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, specs map[string]secret.Spec) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
+		if r.GitLab != nil { // before the webhook-cred, which a gitlab connection can't take yet
+			return jam.Connection{}, nil, kit.ErrGitLabUnsupported
+		}
 		c, ok := st.GetConnection(r.Connection)
 		if !ok || c.Status != jam.StatusLive {
 			return jam.Connection{}, nil, fmt.Errorf("requisitioner.connection: %s is not in Jam", r.Connection)

@@ -496,3 +496,12 @@ func TestSurfacesChatFallbackOnTheTrackersTickets(t *testing.T) {
 		t.Fatalf("fallback onto another repo's ticket = %v; want none", addresses(got))
 	}
 }
+
+// A project's gitlab block is refused before its connection's
+// webhook-cred is touched, with the same not-supported error.
+func TestServeTrackerOpenerRefusesGitLab(t *testing.T) {
+	open := serveTrackerOpener(nil, nil, nil, nil)
+	if _, trk, err := open("acme", jam.ProjectRequisitioner{GitLab: glBlock()}); trk != nil || !errors.Is(err, kit.ErrGitLabUnsupported) {
+		t.Fatalf("open(gitlab) = %v, %v; want the not-supported error", trk, err)
+	}
+}

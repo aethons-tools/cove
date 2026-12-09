@@ -219,7 +219,7 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "gitlab url", edit: func(f map[string]string) {
 			f["connections/gl-don.yml"] = glConn
 			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  gitlab: {url: \"ssh://gitlab.com\", project: acme/board, states: " + glStates + "}\n")
-		}, want: "projects/donuts/project.yml: requisitioner.gitlab.url \"ssh://gitlab.com\" must be an http or https URL"},
+		}, want: "projects/donuts/project.yml: requisitioner.gitlab.url must be an http or https URL"},
 		{name: "gitlab empty label", edit: func(f map[string]string) {
 			f["connections/gl-don.yml"] = glConn
 			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  gitlab: {project: acme/board}\n")
@@ -310,6 +310,7 @@ func TestTrackerRef(t *testing.T) {
 		{ProjectRequisitioner{GitHub: &kit.GitHubTracker{Repo: "Acme/Board"}}, "github", "github:acme/board"},
 		{ProjectRequisitioner{GitLab: &kit.GitLabTracker{Project: "Acme/Sub/Board"}}, "gitlab", "gitlab:gitlab.com/acme/sub/board"},
 		{ProjectRequisitioner{GitLab: &kit.GitLabTracker{URL: "https://GL.example.com:8443/", Project: "acme/board"}}, "gitlab", "gitlab:gl.example.com:8443/acme/board"},
+		{ProjectRequisitioner{GitLab: &kit.GitLabTracker{URL: "https://gitlab.com:443", Project: "acme/board"}}, "gitlab", "gitlab:gitlab.com/acme/board"},
 	} {
 		if got := c.r.TrackerKind(); got != c.kind {
 			t.Errorf("TrackerKind(%+v) = %q; want %q", c.r, got, c.kind)

@@ -84,25 +84,35 @@ func (g GitLabTracker) BaseURL() string {
 	return DefaultGitLabURL
 }
 
-// Host is the instance's host (and port), lowercased; "" when the URL does
-// not parse.
+// Host is the instance's host, lowercased, with its port unless it is the
+// scheme's default (so https://gitlab.com:443 is gitlab.com); "" when the
+// URL does not parse.
 func (g GitLabTracker) Host() string {
 	u, err := url.Parse(g.BaseURL())
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Host)
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if port == "" || u.Scheme == "https" && port == "443" || u.Scheme == "http" && port == "80" {
+		return host
+	}
+	return host + ":" + port
 }
 
 // Check validates the block; field prefixes its refusals (e.g.
-// "requisitioner.gitlab"). The url is an http or https URL with a host, the
+// "requisitioner.gitlab"). The url is an http or https URL with a host and
+// no userinfo, query or fragment (its refusal never echoes it); the
 // project a full path (ticketkey.ValidProject), and the five non-terminal
 // state labels are set.
 func (g GitLabTracker) Check(field string) error {
 	if g.URL != "" {
 		u, err := url.Parse(strings.TrimSpace(g.URL))
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("%s.url %q must be an http or https URL", field, g.URL)
+			return fmt.Errorf("%s.url must be an http or https URL", field)
+		}
+		if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			// a userinfo token would sit in project.yml and be echoed back
+			return fmt.Errorf("%s.url must not carry a user, password, query or fragment (the token is the connection's cred)", field)
 		}
 	}
 	if err := ticketkey.ValidProject(strings.TrimSpace(g.Project)); err != nil {

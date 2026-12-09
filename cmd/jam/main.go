@@ -70,6 +70,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/jam/vscodeext"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/mint"
 	"github.com/aethons-tools/cove/internal/mintcmd"
@@ -2476,6 +2477,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 
 	if dc != nil {
 		kind := dc.trackerKind()
+		if dc.GitLab != nil { // before the webhook-cred, which a gitlab connection can't take yet
+			fmt.Fprintln(stderr, "jam: requisitioner tracker:", kit.ErrGitLabUnsupported)
+			return 1
+		}
 		// Resolve Jam's own tracker token (never injected into a cove, never logged).
 		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.Credentials)
 		if err != nil {

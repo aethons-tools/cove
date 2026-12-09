@@ -83,8 +83,7 @@ A GitLab Issues block sets `gitlab:` on a `gitlab` connection.
 (`+gitlab tracker: not supported yet+`) until Jam has a GitLab client
 (link:https://linear.app/aethons-tools/issue/COV-498[COV-498]).
 It holds `url` (optional, default `+https://gitlab.com+`), `project` (the full path, `acme/sub/donuts`),
-the two label prefixes,
-and five status labels in `states`, as GitHub's: a closed issue is done.
+the two label prefixes, and five status labels in `states`, as GitHub's: a closed issue is done.
 Its ticket keys are the lowercased path and the issue `iid`, `acme/sub/donuts#12`.
 
 [#validation]
@@ -102,11 +101,11 @@ can't be removed from under it.
 
 * `role` and `connection` are required, `max-concurrent` is > 0,
 and `poll-interval` is a positive duration.
-* Set *exactly one* of `+linear:+`, `+github:+` or ``+gitlab:+``.
+* Set *exactly one* of `+linear:+`, `+github:+` or `+gitlab:+`.
 A Linear block needs its `team`;
 a GitHub block needs a valid `repo` and its five status labels;
-a GitLab block (<<gitlab>>) a `project` of two or more segments (none empty, `.` or `..`),
-a valid `url` when set, and its five status labels.
+a GitLab block (<<gitlab,GitLab Issues>>) a `project` of two or more segments (none empty, `.` or `..`),
+a valid `url` when set (no user, password, query or fragment), and its five status labels.
 Neither a Linear nor a GitHub block may carry the old `secrets:` map
 or its own `poll-interval`
 (set the block's `poll-interval`).
@@ -146,7 +145,8 @@ that isn't demanded in the serve config's `+credentials:+`.
 Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 (xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
-A `github` connection named as `pull-requests` may set one too; a `gitlab` connection follows the same rules.
+A `github` connection named as `pull-requests` may set one too.
+A `gitlab` connection's is checked the same way, but nothing reads it yet (<<gitlab,GitLab Issues>>).
 With a xref:usage/jam/signal-hub.adoc[signal hub],
 the receiver holds the secret, under the connection's name,
 and Jam needs `webhook-cred` only if webhooks also come to its own route.
