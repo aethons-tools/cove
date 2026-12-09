@@ -5,8 +5,8 @@ import (
 	"unicode"
 )
 
-// BypassPrefix marks a message that goes straight to a session, past its
-// assistant: a body that starts with it, after any leading whitespace.
+// BypassPrefix starts a body (after any leading whitespace) whose prefix a
+// session doesn't see: DeliveredBody strips it.
 const BypassPrefix = "!!"
 
 // DeliveredBody is body as a session sees it: a leading BypassPrefix (after

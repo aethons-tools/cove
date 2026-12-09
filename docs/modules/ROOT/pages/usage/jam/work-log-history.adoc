@@ -18,7 +18,8 @@ and only while the log records the caller as its worker;
 anything else—another unit's log, a room, a dm, the old worker after a takeover—is `403`.
 Every other channel keeps the inbox rules (xref:usage/jam/intercom.adoc#the-inbox-as-a-durable-queue[intercom]).
 * *The log's entries, not the inbox's.* The page is every entry in the log,
-the caller's own posts included, with the same entry shape.
+the caller's own posts included, with the same entry shape
+(a leading `!!` stripped from each body as for the inbox, xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wake[structured-turn-end]).
 `anchor` defaults to `start`, and takes `start`, `end`, or `id` with `dir` and `limit` as for the inbox;
 `anchor=cursor` is `400`, since the commit cursor is a position in the inbox, not in the log.
 The legacy log before the cutover isn't read.

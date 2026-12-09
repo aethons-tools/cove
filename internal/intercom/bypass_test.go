@@ -15,6 +15,7 @@ func TestDeliveredBody(t *testing.T) {
 		"!! !! hi":       "!! hi", // stripped once
 		"hi !! there":    "hi !! there",
 		"! hi":           "! hi",
+		"!!!x":           "!x",
 		"hi":             "hi",
 		"":               "",
 		"  plain, kept ": "  plain, kept ",
