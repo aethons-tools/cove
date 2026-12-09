@@ -425,7 +425,9 @@ const (
 // ?channel= (ownWorkLog) the page is that work log's entries instead, from
 // "start" by default: a unit's worker reads the history it joined after. A read never
 // advances the commit cursor; only POST /squawks/commit does. The wire stays
-// id-based (seq is internal, never returned).
+// id-based (seq is internal, never returned). Each body is as the session
+// sees it (intercom.DeliveredBody): this read is also how a wake batch is
+// fetched.
 func (h *SquawksHandler) handleGet(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {
 	if !h.configured(w) {
 		return
@@ -497,7 +499,7 @@ func (h *SquawksHandler) handleGet(w http.ResponseWriter, r *http.Request, actor
 	for _, m := range msgs {
 		at := m.At
 		from := h.ic.PartyOf(m.From)
-		sq := Squawk{ID: m.ID, Author: from.Label, Body: m.Body, At: &at, ContentType: m.ContentType, From: &from, Parts: m.Parts}
+		sq := Squawk{ID: m.ID, Author: from.Label, Body: intercom.DeliveredBody(m.Body), At: &at, ContentType: m.ContentType, From: &from, Parts: m.Parts}
 		if m.Channel != "" {
 			ch := h.ic.ChannelParty(m.Channel)
 			sq.Channel = &ch
