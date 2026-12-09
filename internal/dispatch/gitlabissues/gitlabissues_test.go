@@ -208,6 +208,10 @@ func TestRateLimitIsRateLimitError(t *testing.T) {
 		"Comments":          func() error { _, err := c.Comments(ctx, "1"); return err },
 		"IssueByIdentifier": func() error { _, err := c.IssueByIdentifier(ctx, "acme/board#1"); return err },
 		"Viewer":            func() error { _, err := c.Viewer(ctx); return err },
+		"Transition":        func() error { return c.Transition(ctx, "1", scheduler.RoleInReview) },
+		"Transition(Done)":  func() error { return c.Transition(ctx, "1", scheduler.RoleDone) },
+		"PostComment":       func() error { return c.PostComment(ctx, "1", "hi") },
+		"CommentFeed":       func() error { _, err := c.CommentFeed(ctx, time.Now(), 100); return err },
 	}
 	for name, call := range calls {
 		var rl *tracker.RateLimitError

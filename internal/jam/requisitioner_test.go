@@ -101,6 +101,28 @@ func TestPlanRequisitionerRoundTrips(t *testing.T) {
 	}
 }
 
+// A GitLab block applies and is stored, with or without a github
+// pull-requests connection (without one there is no PR watcher).
+func TestPlanRequisitionerGitLab(t *testing.T) {
+	for _, prs := range []string{"", "  pull-requests: gh-acme\n"} {
+		st := NewMemStore()
+		files := map[string]string{
+			"connections/gl-acme.yml": "kind: connection\nversion: 1\nservice: gitlab\ncred: gitlab-bot\n",
+			"connections/gh-acme.yml": "kind: connection\nversion: 1\nservice: github\ncred: github-bot\n",
+			"projects/acme/project.yml": "kind: project\nversion: 1\nrequisitioner:\n  role: worker\n  max-concurrent: 5\n  connection: gl-acme\n" + prs +
+				"  gitlab:\n    url: https://gl.example.com\n    project: acme/sub/board\n" +
+				"    states: {ready: status::ready, in-progress: status::in-progress, in-review: status::in-review, needs-input: status::needs-input, blocked: status::blocked}\n",
+			"projects/acme/roles/worker.yml": "kind: role\nversion: 1\n",
+		}
+		applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+		p, _ := st.GetProject("acme")
+		r := p.Requisitioner
+		if r == nil || r.GitLab == nil || r.GitLab.Project != "acme/sub/board" || r.TrackerKind() != "gitlab" || (r.PullRequests != "") != (prs != "") {
+			t.Fatalf("pull-requests %q: stored = %+v", prs, r)
+		}
+	}
+}
+
 // A GitHub block round-trips too (states are labels; done is unused).
 func TestPlanRequisitionerGitHub(t *testing.T) {
 	st := NewMemStore()
@@ -198,10 +220,10 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "tracker poll-interval", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, poll-interval: 1m}\n")
 		}, want: "projects/donuts/project.yml: requisitioner.linear.poll-interval is not read; set requisitioner.poll-interval"},
-		{name: "gitlab not supported yet", edit: func(f map[string]string) {
+		{name: "gitlab pull-requests kind", edit: func(f map[string]string) {
 			f["connections/gl-don.yml"] = glConn
-			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n" + gitlab)
-		}, want: "projects/donuts/project.yml: requisitioner.gitlab: gitlab tracker: not supported yet"},
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  pull-requests: gl-don\n" + gitlab)
+		}, want: "projects/donuts/project.yml: requisitioner.pull-requests: gl-don is a gitlab connection, want github"},
 		{name: "linear and gitlab", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + linear + gitlab)
 		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},
