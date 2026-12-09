@@ -4,7 +4,7 @@
 :owns: reading a work log's history—`read`'s `channel` and `GET /squawks?channel=`, who may, its anchors, and the ticket brief's line about it
 :prereqs: intercom.adoc for the `read` tool, the channel log and the inbox as a queue
 :tier: leaf
-:updated: 2026-11-17
+:updated: 2026-12-09
 
 A session joins its unit's work log at the log's tail,
 so its inbox holds only what was posted after it joined
