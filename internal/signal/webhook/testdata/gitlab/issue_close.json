@@ -1,0 +1,7 @@
+{
+  "object_kind": "issue",
+  "event_type": "issue",
+  "project": {"id": 42, "name": "Board", "path_with_namespace": "Acme/Ops/Board"},
+  "object_attributes": {"id": 301, "iid": 12, "title": "secret issue title", "state": "closed", "action": "close", "updated_at": "2026-12-03T21:24:00Z"},
+  "changes": {"state_id": {"previous": 1, "current": 2}}
+}

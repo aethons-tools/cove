@@ -4,7 +4,7 @@
 :owns: the project overview: studio image assembly, security model, package map
 :prereqs: none
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 This repo builds Jam and the *hardened Claude Code studios* it runs: a Studio
 Manager assembles each studio image (a kit base, the harness layer, then the
@@ -268,7 +268,7 @@ internal/studioagent/          jam-studio-agent's Attach-stream client: activity
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
 internal/signal/               the signal hub's format (Signal), bus (Bus; Hub: mem://, plus gcppubsub:// with a hub), coalescing and connection health
-internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
+internal/signal/webhook/       verifies a GitHub, Linear or GitLab webhook and reduces it to one signal
 internal/signal/filter/        an alarm's on filter: parses its entries, checks their limits, and matches a signal (Match)
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget

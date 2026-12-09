@@ -133,7 +133,7 @@ func SignalLabel(s signal.Signal) string {
 		return name
 	}
 	var subject, w string
-	switch g, l, c, st := s.GitHub, s.Linear, s.Intercom, s.Studio; {
+	switch g, l, gl, c, st := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio; {
 	case g != nil:
 		subject, w = g.Repo, what(g.Event, g.Action)
 		switch {
@@ -149,6 +149,8 @@ func SignalLabel(s signal.Signal) string {
 		if l.Issue != "" {
 			subject = l.Issue
 		}
+	case gl != nil:
+		subject, w = gl.Issue, what(gl.Event, gl.Action)
 	case c != nil:
 		subject = c.Channel
 	case st != nil:
@@ -299,8 +301,8 @@ func parseCron(s string) (cron.Schedule, error) {
 }
 
 // checkAlarmOn parses inst's alarm on list and checks it names only what the
-// session may (alarms.adoc#alarm-signals): a github repo or a linear team
-// on its project's connections, a channel it is a member of, or a session
+// session may (alarms.adoc#alarm-signals): a github repo, a linear team or
+// a gitlab project on its project's connections, a channel it is a member of, or a session
 // of its own project.
 func checkAlarmOn(store Store, inst Instance, on []string) error {
 	entries, err := filter.ParseList(on)
@@ -340,6 +342,10 @@ func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filte
 		if req == nil || req.Linear == nil || !strings.EqualFold(req.Linear.Team, team) {
 			return errors.New("the team is not the project's Linear tracker's")
 		}
+	case signal.SourceGitLab:
+		if req == nil || req.GitLab == nil || !strings.EqualFold(req.GitLab.Project, e.Subject) {
+			return errors.New("the project is not the project's GitLab tracker's")
+		}
 	case signal.SourceIntercom:
 		self := ident.ID(inst.ActorID)
 		member := slices.ContainsFunc(store.ChannelMembers(ident.ID(strings.ToLower(e.Subject))), func(m ChannelMember) bool {
@@ -359,8 +365,8 @@ func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filte
 
 // alarmSignalMatch reports whether signal s matches one of a's on entries
 // that inst may still name: Jam checks the scope again when a signal
-// matches (a channel the session has left no longer counts), and a github
-// or linear signal counts only on one of the project's connections.
+// matches (a channel the session has left no longer counts), and a github,
+// linear or gitlab signal counts only on one of the project's connections.
 func alarmSignalMatch(store Store, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal) bool {
 	entries, err := filter.ParseList(a.On)
 	if err != nil {
@@ -374,12 +380,12 @@ func alarmSignalMatch(store Store, inst Instance, req *ProjectRequisitioner, a A
 	return false
 }
 
-// onProjectConnection reports whether a github or linear signal came on one
-// of the project's connections (its Requisitioner's tracker or
+// onProjectConnection reports whether a github, linear or gitlab signal
+// came on one of the project's connections (its Requisitioner's tracker or
 // pull-requests), which a signal names by connection name; other sources
 // carry no connection.
 func onProjectConnection(store Store, req *ProjectRequisitioner, s signal.Signal) bool {
-	if s.Source != signal.SourceGitHub && s.Source != signal.SourceLinear {
+	if s.Source != signal.SourceGitHub && s.Source != signal.SourceLinear && s.Source != signal.SourceGitLab {
 		return true
 	}
 	if req == nil || s.Connection == "" {

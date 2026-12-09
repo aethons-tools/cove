@@ -169,7 +169,7 @@ type alarmSetIn struct {
 	Schedule string   `json:"schedule" jsonschema:"an RFC 3339 time (fires once, e.g. 2026-10-05T14:30:00Z) or a 5-field cron expression in the role's time zone (recurring, at most once a minute, e.g. */5 * * * *)"`
 	Note     string   `json:"note,omitempty" jsonschema:"what the wake tells you to do when the alarm fires"`
 	Gate     string   `json:"gate,omitempty" jsonschema:"optional shell command run in your workspace when the alarm comes due (60s limit): exit 0 wakes you with its output; any other exit keeps sleeping; a timeout or a missing command wakes you with the error"`
-	On       []string `json:"on,omitempty" jsonschema:"optional signals that bring the alarm due at once, besides its schedule: up to 8 entries, each <source>:<subject>[ <what>,…] — github:<owner/repo>[#<n>|@<ref>], linear:<TEAM> or linear:<KEY-n>, intercom:<channel>, studio:<session> — e.g. github:acme/app#812 pull_request_review.submitted"`
+	On       []string `json:"on,omitempty" jsonschema:"optional signals that bring the alarm due at once, besides its schedule: up to 8 entries, each <source>:<subject>[ <what>,…] — github:<owner/repo>[#<n>|@<ref>], linear:<TEAM> or linear:<KEY-n>, gitlab:<group/project>[#<iid>], intercom:<channel>, studio:<session> — e.g. github:acme/app#812 pull_request_review.submitted"`
 }
 
 // alarmNameIn is the "alarm_clear" tool's typed input.

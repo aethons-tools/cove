@@ -68,6 +68,7 @@ func (b *pubRecorder) published() []signal.Signal {
 const (
 	linBody = `{"action":"update","type":"Issue","createdAt":"2026-12-03T20:59:04Z","data":{"identifier":"COV-474","team":{"key":"COV"},"state":{"name":"Todo"}}}`
 	ghBody  = `{"action":"opened","issue":{"number":7,"updated_at":"2026-12-03T20:59:04Z"},"repository":{"full_name":"acme/x"}}`
+	glBody  = `{"object_kind":"issue","project":{"path_with_namespace":"Acme/Ops/Board"},"object_attributes":{"iid":12,"state":"opened","action":"open","updated_at":"2026-12-03T20:59:04Z"}}`
 )
 
 func linHeaders(secret, body string) map[string]string {
@@ -78,9 +79,14 @@ func ghHeaders(secret, event, body string) map[string]string {
 	return map[string]string{"X-GitHub-Event": event, "X-GitHub-Delivery": "gd-1", "X-Hub-Signature-256": "sha256=" + sign(secret, body)}
 }
 
-// hookFixture is a lookup with a Linear connection "lin" and a GitHub one
-// "gh" (both with webhooks, a project each, and a Requisitioner and a relay
-// on each), and "plain" (no webhook-cred, one project), behind the admin
+func glHeaders(token string) map[string]string {
+	return map[string]string{"X-Gitlab-Event": "Issue Hook", "X-Gitlab-Event-UUID": "ge-1", "X-Gitlab-Token": token}
+}
+
+// hookFixture is a lookup with a Linear connection "lin", a GitHub one "gh"
+// and a GitLab one "gl" (all with webhooks, a project each, and a
+// Requisitioner and a relay on each), and "plain" and "gl-plain" (no
+// webhook-cred, one project each), behind the admin
 // handler; the admin handler answers 418. The route publishes to bus.
 type hookFixture struct {
 	lookup     *trackerLookup
@@ -93,9 +99,11 @@ type hookFixture struct {
 func newHookFixture(bus signal.Bus) *hookFixture {
 	f := &hookFixture{lookup: newTrackerLookup(nil, 10*time.Minute), kicks: map[string][2]*kickCounter{}, bus: bus}
 	conns := map[string]jam.Connection{
-		"lin":   {ID: "con_lin", Kind: "linear", Name: "lin", WebhookCred: "lin-hook"},
-		"gh":    {ID: "con_gh", Kind: "github", Name: "gh", WebhookCred: "gh-hook"},
-		"plain": {ID: "con_plain", Kind: "linear", Name: "plain"},
+		"lin":      {ID: "con_lin", Kind: "linear", Name: "lin", WebhookCred: "lin-hook"},
+		"gh":       {ID: "con_gh", Kind: "github", Name: "gh", WebhookCred: "gh-hook"},
+		"gl":       {ID: "con_gl", Kind: "gitlab", Name: "gl", WebhookCred: "gl-hook"},
+		"plain":    {ID: "con_plain", Kind: "linear", Name: "plain"},
+		"gl-plain": {ID: "con_gl_plain", Kind: "gitlab", Name: "gl-plain"},
 	}
 	for name, c := range conns {
 		k := [2]*kickCounter{{}, {}}
@@ -193,7 +201,7 @@ func TestTrackerHooksNudgeThroughTheBus(t *testing.T) {
 	if s.Source != signal.SourceLinear || s.Connection != "lin" || s.Origin != "local" || s.ID != "linear:ld-1" || s.Linear == nil || s.Linear.Issue != "COV-474" {
 		t.Errorf("Linear signal = %+v", s)
 	}
-	waitKicks("after Linear", map[string][2]int{"lin": {1, 1}, "gh": {0, 0}, "plain": {0, 0}})
+	waitKicks("after Linear", map[string][2]int{"lin": {1, 1}, "gh": {0, 0}, "gl": {0, 0}, "plain": {0, 0}, "gl-plain": {0, 0}})
 
 	if c := f.post("/hooks/tracker/gh", ghBody, ghHeaders("gh-secret", "issues", ghBody)); c != http.StatusOK {
 		t.Fatalf("signed GitHub webhook: %d, want 200", c)
@@ -202,10 +210,19 @@ func TestTrackerHooksNudgeThroughTheBus(t *testing.T) {
 	if s.Source != signal.SourceGitHub || s.Connection != "gh" || s.Origin != "local" || s.GitHub == nil || s.GitHub.Repo != "acme/x" || s.GitHub.Number != 7 {
 		t.Errorf("GitHub signal = %+v", s)
 	}
-	waitKicks("after GitHub", map[string][2]int{"lin": {1, 1}, "gh": {1, 1}, "plain": {0, 0}})
+	waitKicks("after GitHub", map[string][2]int{"lin": {1, 1}, "gh": {1, 1}, "gl": {0, 0}, "plain": {0, 0}, "gl-plain": {0, 0}})
 	if f.lookup.webhooks(jam.Connection{Name: "gh", WebhookCred: "gh-hook"}) != jam.WebhooksHealthy {
 		t.Error("a signal on gh left it not healthy")
 	}
+
+	if c := f.post("/hooks/tracker/gl", glBody, glHeaders("gl-secret")); c != http.StatusOK {
+		t.Fatalf("GitLab webhook with its token: %d, want 200", c)
+	}
+	s = next()
+	if s.Source != signal.SourceGitLab || s.Connection != "gl" || s.Origin != "local" || s.ID != "gitlab:ge-1" || s.GitLab == nil || s.GitLab.Issue != "acme/ops/board#12" {
+		t.Errorf("GitLab signal = %+v", s)
+	}
+	waitKicks("after GitLab", map[string][2]int{"lin": {1, 1}, "gh": {1, 1}, "gl": {1, 1}, "plain": {0, 0}, "gl-plain": {0, 0}})
 	if f.adminCalls != 0 {
 		t.Errorf("the admin handler served %d webhook(s)", f.adminCalls)
 	}
@@ -245,6 +262,10 @@ func TestTrackerHooksRefused(t *testing.T) {
 		{"missing GitHub signature", "/hooks/tracker/gh", map[string]string{"X-GitHub-Event": "issues", "X-GitHub-Delivery": "gd-1"}, http.StatusUnauthorized},
 		{"GitHub signature without sha256=", "/hooks/tracker/gh", map[string]string{"X-GitHub-Event": "issues", "X-GitHub-Delivery": "gd-1", "X-Hub-Signature-256": sign("gh-secret", body)}, http.StatusUnauthorized},
 		{"bad GitHub signature", "/hooks/tracker/gh", ghHeaders("lin-secret", "issues", body), http.StatusUnauthorized},
+		{"missing GitLab token", "/hooks/tracker/gl", map[string]string{"X-Gitlab-Event": "Issue Hook", "X-Gitlab-Event-UUID": "ge-1"}, http.StatusUnauthorized},
+		{"wrong GitLab token", "/hooks/tracker/gl", glHeaders("gh-secret"), http.StatusUnauthorized},
+		{"GitHub's signature on GitLab", "/hooks/tracker/gl", ghHeaders("gl-secret", "issues", body), http.StatusUnauthorized},
+		{"GitLab without a webhook-cred", "/hooks/tracker/gl-plain", glHeaders("gl-plain-secret"), http.StatusNotFound},
 		{"unknown connection", "/hooks/tracker/nope", linHeaders("lin-secret", body), http.StatusNotFound},
 		{"no webhook-cred", "/hooks/tracker/plain", linHeaders("plain-secret", body), http.StatusNotFound},
 		{"no connection", "/hooks/tracker/", nil, http.StatusNotFound},
@@ -466,6 +487,9 @@ func TestSetWebhookRefusesAnEmptySecret(t *testing.T) {
 	}
 	if err := l.setWebhook("con_1", "discord", []byte("s")); err == nil {
 		t.Error("a discord connection's webhook was accepted")
+	}
+	if err := l.setWebhook("con_2", "gitlab", []byte("s")); err != nil {
+		t.Errorf("a gitlab connection's webhook: %v", err)
 	}
 }
 

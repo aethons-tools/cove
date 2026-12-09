@@ -4,7 +4,7 @@
 :owns: the `alarm_*` tools and their `/alarms` endpoints, the alarm limits and firing rules, gates (`RunGate`/`GateResult`), and alarm signal filters (`on`). Does NOT own what happens at turn end (turn-end.adoc) or the signal format (signal-format.adoc).
 :prereqs: turn-end.adoc for how a turn ends and what wakes a session; signal-format.adoc for what a signal names
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 An agent sets named alarms that wake it after its turn ends
 (xref:usage/jam/turn-end.adoc[turn-end])—for example, a custodian
@@ -82,11 +82,14 @@ a signal matches the alarm when it matches any entry:
 |`+github:<owner/repo>#<n>+` |`repo` is it, and `number` is `n` or `numbers` holds `n`
 |`+github:<owner/repo>@<ref>+` |`repo` is it, and `ref` is `ref`
 |`+linear:<TEAM>+`, `+linear:<KEY-n>+` |`team`, or `issue`, is it
+|`+gitlab:<group/project>+` |`project` (the full path, subgroups and all) is it
+|`+gitlab:<group/project>#<iid>+` |`project` is it, and `number` is `iid`: `gitlab:acme/ops/board#12`
 |`+intercom:<channel>+` |`channel` is it
 |`+studio:<session>+` |`session` is it
 |===
 +
-The optional `<what>` list narrows an entry to those GitHub `event` names,
+The optional `<what>` list narrows an entry to those GitHub or GitLab `event` names
+(`issues.labeled`, `issue_comment`),
 Linear `type` names, or `studio` activities,
 optionally with `.<action>` (`pull_request_review.submitted`, `check_suite.completed`)
 (xref:usage/jam/signal-format.adoc#blocks[the blocks]).
@@ -107,16 +110,17 @@ then count once.
 so an alarm still fires if a signal is lost or the hub is down.
 * *Limits:* at most 8 entries, each at most 200 bytes, no `*`.
 An entry that doesn't parse is a `400`, and nothing is stored.
-* *What a session may name.* A `github` or `linear` entry MUST name a repository or team
+* *What a session may name.* A `github`, `linear` or `gitlab` entry MUST name a repository, team, or project
 on one of its project's connections (its Requisitioner's tracker or `pull-requests`):
 a `pull-requests` connection names no repositories, so any repository is on it,
 and a GitHub Issues tracker without one is on its own repository only;
+a `gitlab` entry, the project of its GitLab Issues tracker;
 an `intercom` entry, a channel the session is a member of, by its id (`+chn_…+`);
 a `studio` entry, a live session in its own project, by its id.
 Anything else is a `400`.
 Jam checks membership again when a signal matches,
 so a session that has left a channel no longer wakes on it,
-and a `github` or `linear` signal counts only when its `connection` is one of the project's.
+and a `github`, `linear` or `gitlab` signal counts only when its `connection` is one of the project's.
 * *What an agent learns.* A matching signal tells the agent nothing beyond its gate's output and the wake:
 the wake names the signal's source and subject (`github:aethons-tools/cove#812 pull_request_review.submitted`),
 never more of the signal.
