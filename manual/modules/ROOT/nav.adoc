@@ -11,6 +11,7 @@
 * xref:concepts/destination.adoc[Destinations]
 * xref:concepts/kit.adoc[Kits and studios]
 * xref:concepts/model-spec.adoc[Model specs]
+* xref:concepts/session-assistant.adoc[Session assistants]
 * xref:concepts/config-repo.adoc[The config repo and its branches]
 
 .Using the Inbox
@@ -29,5 +30,6 @@
 * xref:configuration/agents.adoc[An agent's page]
 * xref:configuration/destination.adoc[Destinations]
 * xref:configuration/model-specs.adoc[Configuring a model spec]
+* xref:configuration/assistant-specs.adoc[Configuring an assistant spec]
 * xref:configuration/kits.adoc[Configuring a kit]
 * xref:configuration/config-branches.adoc[Editing on a branch and applying the config repo]

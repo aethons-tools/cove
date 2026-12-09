@@ -42,6 +42,7 @@ func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra role
 	apiDispatch(api, src.store, dp, log)
 	apiRoles(api, src, ra, log)
 	apiSpecs(api, src, su, ra.credExists, log)
+	apiAssistantSpecs(api, su, log)
 	apiKits(api, src, f.kits, log)
 	apiKitDraft(api, src.store, log)
 	apiKitDraftFiles(api, src.store, log)

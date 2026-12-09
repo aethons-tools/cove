@@ -95,6 +95,13 @@ carries the preceding schema with `+kind: assistant-spec+` and `+version: 1+` on
 and no `+name:+` (the filename is it).
 Jam refuses a spec file with an unknown key.
 
+== In the admin UI
+
+The xref:usage/jam/ui-console.adoc[admin console] lists assistant specs at `/app/admin/config/assistant-specs`
+and, on a branch, creates, edits and deletes them through the same validation
+(its JSON API, `/app/admin/api/assistant-specs`, is a branch path).
+The model-spec form gains an *Assistant* select listing them, with *None* first.
+
 == Admin API
 
 [%header]

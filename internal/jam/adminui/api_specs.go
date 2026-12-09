@@ -18,7 +18,7 @@ import (
 
 var specFields = map[string]string{"type": "type", "version": "version", "version-constraint": "versionConstraint", "principal": "principal",
 	"model-id": "modelId", "effort": "effort", "mode": "mode", "provider": "provider", "headers": "headers", "allow": "allow", "deny": "deny",
-	"provider-env": "providerEnv", "plugins": "plugins", "settings": "settings", "note": "note", "name": "name"}
+	"provider-env": "providerEnv", "plugins": "plugins", "settings": "settings", "note": "note", "name": "name", "assistant": "assistant"}
 
 func methodNames() []string {
 	out := []string{}
@@ -75,11 +75,13 @@ func specFieldsOf(d specDetail) SpecFields {
 	m := d.Spec
 	return SpecFields{Type: string(m.Type), Version: m.Version, VersionConstraint: m.VersionConstraint, Principal: m.Principal.Credential,
 		ModelID: m.Model.ID, Effort: m.Model.Effort, Mode: m.Policy.Mode, Provider: d.Provider, Headers: d.Form.Headers, Allow: d.Form.Allow,
-		Deny: d.Form.Deny, ProviderEnv: d.Form.ProviderEnv, Plugins: d.Form.Plugins, Settings: d.Form.Settings, Note: m.Note}
+		Deny: d.Form.Deny, ProviderEnv: d.Form.ProviderEnv, Plugins: d.Form.Plugins, Settings: d.Form.Settings, Note: m.Note,
+		Assistant: m.Assistant}
 }
 
 func specChoicesOf(c specChoices) SpecChoices {
-	out := SpecChoices{Types: []string{}, Principals: append([]string{}, c.Principals...), Modes: append([]string{}, c.Modes...), Providers: append([]string{}, c.Providers...)}
+	out := SpecChoices{Types: []string{}, Principals: append([]string{}, c.Principals...), Modes: append([]string{}, c.Modes...), Providers: append([]string{}, c.Providers...),
+		Assistants: append([]string{}, c.Assistants...)}
 	for _, t := range c.Types {
 		out.Types = append(out.Types, string(t))
 	}
@@ -187,7 +189,7 @@ func apiSpecs(api *http.ServeMux, src frameSource, u specUI, credExists func(str
 		out := SpecsResponse{Specs: []SpecListRow{}, New: specFieldsOf(seed), Choices: specChoicesOf(seed.Choices)}
 		for _, m := range store.ListModelSpecs() {
 			row := SpecListRow{Name: m.Name, Type: string(m.Type), Version: m.Version, VersionConstraint: m.VersionConstraint, Principal: m.Principal.Credential,
-				ModelID: m.Model.ID, Effort: m.Model.Effort, Mode: m.Policy.Mode, UsedBy: len(specUses(store, m.Name))}
+				ModelID: m.Model.ID, Effort: m.Model.Effort, Mode: m.Policy.Mode, Assistant: m.Assistant, UsedBy: len(specUses(store, m.Name))}
 			if m.Claude != nil {
 				row.Provider = m.Claude.Provider
 			}
@@ -228,7 +230,6 @@ func apiSpecs(api *http.ServeMux, src frameSource, u specUI, credExists func(str
 		m, err := specFromFields(formOf(body, specFields), r.PathValue("name"))
 		if cur, ok := store.GetModelSpec(m.Name); ok {
 			m.OperatorNotes = cur.OperatorNotes // not on the form: kept (the notes have their own write)
-			m.Assistant = cur.Assistant         // not on the form yet: kept
 		}
 		if err == nil {
 			err = jam.UpdateModelSpec(store, m, u.credExists, u.pool)

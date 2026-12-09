@@ -128,6 +128,11 @@ The page opens at the newest message.
 If older messages exist, *Load earlier* at the top shows them.
 Your own messages are on the right.
 A message from a session has the session's color on its left edge.
+A message that the session's xref:concepts/session-assistant.adoc[assistant] wrote is lighter,
+with a small `✻` after its time.
+
+image::channels-assistant-reply.png["A session's message with links, and its assistant's reply to thanks",600]
+
 Notes from Jam, such as `alice called in carol`, are a short line in the middle.
 
 Point at a message to copy it:

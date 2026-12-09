@@ -335,6 +335,11 @@ export interface MessageRow {
    */
   color?: string;
   /**
+   * By is who wrote the message for its sender: "assistant" (the sending
+   * session's assistant, from its by part) or "" (the sender itself).
+   */
+  by?: string;
+  /**
    * Ask is the card of an ask's own squawk; System marks an ask's later
    * event (a one-line note, not a bubble); ReAsk a reply about an ask.
    */

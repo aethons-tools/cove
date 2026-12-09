@@ -65,6 +65,7 @@ function Spec({ d, dataKey }: { d: SpecDetail; dataKey: unknown[] }) {
             ["Header rules", chips(d.headerRules.map((r) => `${r.name} ${r.op} ${r.value}`)), "none"],
             ["Model", f.modelId ? mono(f.modelId) : null, "harness default"],
             ["Effort", f.effort ? mono(f.effort) : null, "harness default"],
+            ["Assistant", f.assistant ? <Anchor component={Link} to={nodeHref("config/assistant-specs/" + enc(f.assistant))} ff="monospace">{f.assistant}</Anchor> : null, "none"],
             ["Note", f.note || null, "none"],
           ]} />
         </Section>
