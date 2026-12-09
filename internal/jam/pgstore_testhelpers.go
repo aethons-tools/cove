@@ -29,6 +29,7 @@ func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
 	s.actors = map[string]Actor{}
 	s.dests = map[string]Destination{}
 	s.specs = map[string]ModelSpec{}
+	s.aspecs = map[string]AssistantSpec{}
 	s.kits = map[string]Kit{}
 	s.kitTrees = map[string]kittree.Tree{}
 	s.kitBlobs = map[string][]byte{}

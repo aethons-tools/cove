@@ -64,7 +64,7 @@ a refusal names the field, and nothing is stored.
 
 |`name` |Required; in the config repo, the filename. It is the key.
 |`model.id` |Required; a non-empty model id. Jam doesn't check it against the provider's list at write.
-|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. Neither `pool` nor the pool's `cred-name` is accepted: the pool holds Claude Code subscriptions, not API keys.
+|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. Neither `pool` nor the pool's `cred-name` is accepted (a snapshot import checks only `pool`): the pool holds Claude Code subscriptions, not API keys.
 |`provider` |Required; `anthropic`, `vertex` or `bedrock`.
 |`provider-env` |The same rules as a model-spec's `claude.provider-env` (xref:usage/jam/model-specs.adoc#validation[model-specs]).
 |`duties` |At least one duty is `true`; an assistant with none is refused.
