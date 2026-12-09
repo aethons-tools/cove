@@ -134,6 +134,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "attention", Brief: "list operator-attention conditions (list [--all]) via the admin API", Run: cmdAttention},
 			{Name: "manager", Brief: "manage Studio Managers (add|list|rotate|revoke) via the admin API", Run: cmdManager},
 			{Name: "model-spec", Brief: "show model-specs — how a cove runs its agent: harness, version, principal, model, policy (list|show) via the admin API", Run: cmdModelSpec},
+			{Name: "assistant-spec", Brief: "show assistant specs — the session assistant a model-spec names: model, provider, duties (list|show) via the admin API", Run: cmdAssistantSpec},
 			{Name: "role", Brief: "list and inspect roles (list|inspect|images) via the admin API", Run: cmdRole},
 			{Name: "project", Brief: "list projects (list), or show a project's members (member list), escalation policy (escalation list), or chat service (chat-service show) via the admin API", Run: cmdProject},
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
@@ -2784,7 +2785,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		credExists := cfg.credConfigured
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, SubdomainsConfigured: destDomain != "", Serve: portable, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, Conditions: conds,
 			Followed: cfg.followedSource()}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
@@ -3013,6 +3014,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			jam.WithAdminRoute("/admin/vscode/jam.vsix", vscodeext.Routes("/admin", vscodeext.Embedded(), nil)),
 			jam.WithAdminRoute("/admin/studios/", collabhttp.Routes("/admin", collabDeps(operatorPrincipal(st)))),
 			jam.WithModelSpecs(st),
+			jam.WithAssistantSpecs(st),
 			jam.WithKitFetcher(st, kitFetcher, log),
 			jam.WithConfig(st, configFetcher, cfgEnv, log),
 			jam.WithSetupInspect(setupDeps, log),

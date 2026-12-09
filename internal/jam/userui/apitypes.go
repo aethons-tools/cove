@@ -235,10 +235,11 @@ type SessionCard struct {
 	Session string      `json:"session"` // actor id
 	Name    string      `json:"name"`
 	State   CardState   `json:"state"`
-	Pill    string      `json:"pill"`    // the pill's text: "working", "needs you", "paused"…
-	Tool    string      `json:"tool"`    // the tool in progress while working; "" otherwise
-	Mission string      `json:"mission"` // the end goal or standing order; "" = none
-	Focus   string      `json:"focus"`   // what the session is on right now; "" = none
+	Pill    string      `json:"pill"`               // the pill's text: "working", "needs you", "paused"…
+	Tool    string      `json:"tool"`               // the tool in progress while working; "" otherwise
+	Mission string      `json:"mission"`            // the end goal or standing order; "" = none
+	Focus   string      `json:"focus"`              // what the session is on right now; "" = none
+	FocusBy string      `json:"focus_by,omitempty"` // who set the focus: "assistant" (the session assistant) or "" (the session)
 	Counts  CardCounts  `json:"counts"`
 	Context CardContext `json:"context"`
 	// Inits is how many system/init events Jam has seen for the session since

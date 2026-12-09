@@ -132,15 +132,16 @@ func ConfigChanges(plan ConfigPlan) int {
 
 // configAuditMsgs is each kind's usual admin audit message by action.
 var configAuditMsgs = map[string]map[string]string{
-	ConfigKindDestination: {ConfigCreate: "admin destination added", ConfigUpdate: "admin destination added", ConfigDelete: "admin destination removed"},
-	ConfigKindModelSpec:   {ConfigCreate: "admin model-spec created", ConfigUpdate: "admin model-spec updated", ConfigDelete: "admin model-spec deleted"},
-	ConfigKindUser:        {ConfigCreate: "admin user created", ConfigUpdate: "admin user updated", ConfigDelete: "admin user removed"},
-	ConfigKindConnection:  {ConfigCreate: "admin connection created", ConfigUpdate: "admin connection cred set", ConfigDelete: "admin connection removed"},
-	ConfigKindKit:         {ConfigCreate: "admin kit pushed", ConfigUpdate: "admin kit pushed", ConfigDelete: "admin kit removed"},
-	ConfigKindProject:     {ConfigCreate: "admin project created", ConfigUpdate: "admin project updated", ConfigDelete: "admin project removed"},
-	ConfigKindRole:        {ConfigCreate: "admin role put", ConfigUpdate: "admin role put", ConfigDelete: "admin role removed"},
-	ConfigKindJamContext:  {ConfigCreate: "admin jam context set", ConfigUpdate: "admin jam context set", ConfigDelete: "admin jam context set"},
-	ConfigKindJamNotes:    {ConfigCreate: "admin jam notes set", ConfigUpdate: "admin jam notes set", ConfigDelete: "admin jam notes set"},
+	ConfigKindDestination:   {ConfigCreate: "admin destination added", ConfigUpdate: "admin destination added", ConfigDelete: "admin destination removed"},
+	ConfigKindModelSpec:     {ConfigCreate: "admin model-spec created", ConfigUpdate: "admin model-spec updated", ConfigDelete: "admin model-spec deleted"},
+	ConfigKindAssistantSpec: {ConfigCreate: "admin assistant spec created", ConfigUpdate: "admin assistant spec updated", ConfigDelete: "admin assistant spec deleted"},
+	ConfigKindUser:          {ConfigCreate: "admin user created", ConfigUpdate: "admin user updated", ConfigDelete: "admin user removed"},
+	ConfigKindConnection:    {ConfigCreate: "admin connection created", ConfigUpdate: "admin connection cred set", ConfigDelete: "admin connection removed"},
+	ConfigKindKit:           {ConfigCreate: "admin kit pushed", ConfigUpdate: "admin kit pushed", ConfigDelete: "admin kit removed"},
+	ConfigKindProject:       {ConfigCreate: "admin project created", ConfigUpdate: "admin project updated", ConfigDelete: "admin project removed"},
+	ConfigKindRole:          {ConfigCreate: "admin role put", ConfigUpdate: "admin role put", ConfigDelete: "admin role removed"},
+	ConfigKindJamContext:    {ConfigCreate: "admin jam context set", ConfigUpdate: "admin jam context set", ConfigDelete: "admin jam context set"},
+	ConfigKindJamNotes:      {ConfigCreate: "admin jam notes set", ConfigUpdate: "admin jam notes set", ConfigDelete: "admin jam notes set"},
 }
 
 // logConfigApply writes the apply's audit: one "config applied" entry with

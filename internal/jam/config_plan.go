@@ -86,6 +86,9 @@ func (o ConfigPlan) Counts() map[string]int {
 type ConfigEnv struct {
 	CredExists     func(string) bool
 	PoolConfigured bool
+	// PoolCredName is the pool's cred-name ("" = no pool), which an
+	// assistant spec's principal may not name.
+	PoolCredName string
 	// SubdomainsConfigured is whether the serve has a destinations domain
 	// (destinations: in the serve config): only then may an endpoint have a
 	// subdomain (ValidateDestination).
@@ -153,6 +156,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.planUsers()
 	p.planConnections()
 	p.planDestinations()
+	p.planAssistantSpecs()
 	p.planModelSpecs()
 	p.planKits()
 	p.planProjects()
@@ -376,12 +380,36 @@ func (p *planner) planModelSpecs() {
 			if err := ValidateModelSpec(f.spec(), p.credExists, p.in.Env.PoolConfigured); err != nil {
 				return err
 			}
+			if err := checkModelSpecAssistant(f.spec(), func(n string) bool { _, ok := p.m.aspecs[n]; return ok }); err != nil {
+				return err
+			}
 			c, err := prepareModelSpec(f.spec())
 			if err != nil {
 				return err
 			}
 			p.m.applyPutModelSpec(c)
 			p.w.ModelSpecs = append(p.w.ModelSpecs, c)
+			return nil
+		})
+	}
+}
+
+// planAssistantSpecs runs before planModelSpecs, so a model-spec's
+// assistant resolves against the planned state.
+func (p *planner) planAssistantSpecs() {
+	for _, n := range slices.Sorted(maps.Keys(p.in.Tree.AssistantSpecs)) {
+		f := p.in.Tree.AssistantSpecs[n]
+		o := newConfigObject(f)
+		p.upsert(o.Key, o, func(bool) error {
+			if err := ValidateAssistantSpec(f.spec(), p.credExists, p.in.Env.PoolCredName); err != nil {
+				return err
+			}
+			c, err := prepareAssistantSpec(f.spec())
+			if err != nil {
+				return err
+			}
+			p.m.applyPutAssistantSpec(c)
+			p.w.AssistantSpecs = append(p.w.AssistantSpecs, c)
 			return nil
 		})
 	}
@@ -633,12 +661,33 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 	if proj.Requisitioner, err = p.resolveRequisitioner(f.Requisitioner); err != nil {
 		return err
 	}
+	if proj.Repos, err = p.resolveRepos(f.Repos); err != nil {
+		return err
+	}
+	proj.DocsSite = f.DocsSite
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
 	if err := p.writeMembers(proj.ID, f.Members); err != nil {
 		return err
 	}
 	return p.writeRooms(proj.ID, f.Rooms)
+}
+
+// resolveRepos turns a file's repos into the stored ones, each connection by
+// id: a live github connection (nil: none).
+func (p *planner) resolveRepos(repos []RepoFile) ([]ProjectRepo, error) {
+	var out []ProjectRepo
+	for _, r := range repos {
+		c, ok := p.m.liveConnectionNamed(r.Connection)
+		if !ok {
+			return nil, fmt.Errorf("repos: %s's connection %s is not in the repo or Jam", r.Repo, r.Connection)
+		}
+		if c.Kind != "github" {
+			return nil, fmt.Errorf("repos: %s's connection %q is a %s connection; want a github connection", r.Repo, c.Name, c.Kind)
+		}
+		out = append(out, ProjectRepo{Repo: r.Repo, Connection: c.ID})
+	}
+	return out, nil
 }
 
 // reqRefs is the planned state a requisitioner block resolves and checks against.

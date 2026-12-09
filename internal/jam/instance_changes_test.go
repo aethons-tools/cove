@@ -42,6 +42,7 @@ func TestInstanceChangesPublishesCardFieldsOnly(t *testing.T) {
 		{"asked", func() { inst.EscalationAsked = true }, []string{"asks"}},
 		{"mission", func() { inst.Mission = "m" }, []string{"mission"}},
 		{"focus", func() { inst.Focus = "f" }, []string{"focus"}},
+		{"focus by", func() { inst.FocusBy = "assistant" }, []string{"focus"}},
 		{"asks", func() { inst.OpenAsks = 1 }, []string{"asks"}},
 		{"alarms", func() { inst.Alarms = []Alarm{{Name: "x"}} }, []string{"alarms"}},
 		{"exposures", func() { inst.Exposures = []Exposure{{Name: "p"}} }, []string{"previews"}},

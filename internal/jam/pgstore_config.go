@@ -92,6 +92,23 @@ func writeConfigTx(ctx context.Context, tx pgx.Tx, w ConfigWrite) error {
 			return err
 		}
 	}
+	for _, a := range w.AssistantSpecs {
+		doc, err := json.Marshal(a) // prepared by prepareConfigWrite
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO assistant_specs (name, doc) VALUES ($1,$2)
+			 ON CONFLICT (name) DO UPDATE SET doc = EXCLUDED.doc, version = assistant_specs.version + 1, updated_at = now()`,
+			a.Name, doc); err != nil {
+			return err
+		}
+	}
+	for _, n := range w.RemoveAssistantSpecs {
+		if _, err := tx.Exec(ctx, `DELETE FROM assistant_specs WHERE name = $1`, n); err != nil {
+			return err
+		}
+	}
 	if err := insertKitObjectsTx(ctx, tx, w.KitObjects); err != nil {
 		return err
 	}

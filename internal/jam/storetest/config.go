@@ -7,6 +7,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/assistantspec"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 )
 
@@ -19,10 +20,12 @@ func ConfigWriteFixture() (jam.ConfigWrite, ident.ID, ident.ID, ident.ID) {
 		Connections:  []jam.Connection{{ID: cid, Kind: "linear", Name: "acme", CredName: "linear", Status: jam.StatusLive}},
 		Users:        []jam.User{{ID: uid, Name: "bob", Status: jam.StatusLive, Logins: []string{"bob@acme"}}},
 		Destinations: []jam.Destination{{Name: "gh", Endpoints: []jam.Endpoint{{Name: "gh", Route: "/gh/", Upstream: "https://api.github.com"}}, CredName: "gh"}},
-		ModelSpecs:   []jam.ModelSpec{{Name: "fast", Type: jam.HarnessClaude, Version: "2.1.3"}},
-		Kits:         []jam.Kit{{Name: "web", Current: 1, Versions: map[int]string{1: `{"kind":"studio"}`}}},
-		Projects:     []jam.Project{{ID: pid, Name: "app", ChatService: string(cid)}},
-		Memberships:  []jam.Membership{{ProjectID: pid, UserID: uid}},
+		ModelSpecs:   []jam.ModelSpec{{Name: "fast", Type: jam.HarnessClaude, Version: "2.1.3", Assistant: "haiku"}},
+		AssistantSpecs: []jam.AssistantSpec{{Name: "haiku", Model: assistantspec.Model{ID: "claude-haiku-4-5-20251001"},
+			Principal: jam.AssistantPrincipal{Credential: "anthropic"}, Provider: "anthropic", Duties: jam.AssistantDuties{Links: true}}},
+		Projects:    []jam.Project{{ID: pid, Name: "app", ChatService: string(cid), DocsSite: "https://docs.example.com/"}},
+		Kits:        []jam.Kit{{Name: "web", Current: 1, Versions: map[int]string{1: `{"kind":"studio"}`}}},
+		Memberships: []jam.Membership{{ProjectID: pid, UserID: uid}},
 		Channels: []jam.Channel{{ID: ident.New(ident.Channel), ProjectID: pid, Kind: jam.SourceRoom, Key: "ops", Label: "ops",
 			Status: jam.StatusLive, Bindings: []jam.Binding{{ConnectionID: cid, Ref: "ACME-1", Mode: jam.BindBoth}}}},
 		Roles:      []jam.ConfigRoleWrite{{ProjectID: pid, Role: jam.Role{Name: "ic", Kit: "web", ModelSpec: "fast"}}},
@@ -87,10 +90,13 @@ func runConfigConformance(t *testing.T, mk func(t *testing.T) jam.Store) {
 		if _, ok := st.GetKit("web"); !ok {
 			t.Fatal("kit")
 		}
-		if _, ok := st.GetModelSpec("fast"); !ok {
+		if m, ok := st.GetModelSpec("fast"); !ok || m.Assistant != "haiku" {
 			t.Fatal("model-spec")
 		}
-		if p, ok := st.GetProject("app"); !ok || p.ID != pid {
+		if a, ok := st.GetAssistantSpec("haiku"); !ok || !a.Duties.Links {
+			t.Fatalf("assistant spec %+v", a)
+		}
+		if p, ok := st.GetProject("app"); !ok || p.ID != pid || p.DocsSite != "https://docs.example.com/" {
 			t.Fatalf("project %+v", p)
 		}
 		if _, ok := st.GetMembership(pid, uid); !ok {
@@ -158,17 +164,18 @@ func runConfigConformance(t *testing.T, mk func(t *testing.T) jam.Store) {
 		ch, _ := st.ChannelByKey(pid, jam.SourceRoom, "ops")
 		ch.Status = jam.StatusArchived
 		del := jam.ConfigWrite{
-			RemoveRoles:        []jam.ConfigRoleWrite{{ProjectID: pid, Role: jam.Role{Name: "ic"}}},
-			RemoveMemberships:  []jam.Membership{{ProjectID: pid, UserID: uid}},
-			Channels:           []jam.Channel{ch},
-			Projects:           []jam.Project{{ID: pid, Name: "app", Status: jam.StatusRemoved}},
-			RemoveKits:         []string{"web"},
-			RemoveModelSpecs:   []string{"fast"},
-			RemoveDestinations: []string{"gh"},
-			Connections:        []jam.Connection{{ID: cid, Kind: "linear", Name: "acme", Status: jam.StatusRemoved}},
-			Users:              []jam.User{{ID: uid, Name: "bob", Status: jam.StatusRemoved}},
-			JamContext:         &sessionctx.Layer{},
-			RemoveMarks:        []jam.ConfigKey{{Kind: jam.ConfigKindRole, Name: "app/ic"}},
+			RemoveRoles:          []jam.ConfigRoleWrite{{ProjectID: pid, Role: jam.Role{Name: "ic"}}},
+			RemoveMemberships:    []jam.Membership{{ProjectID: pid, UserID: uid}},
+			Channels:             []jam.Channel{ch},
+			Projects:             []jam.Project{{ID: pid, Name: "app", Status: jam.StatusRemoved}},
+			RemoveKits:           []string{"web"},
+			RemoveModelSpecs:     []string{"fast"},
+			RemoveAssistantSpecs: []string{"haiku"},
+			RemoveDestinations:   []string{"gh"},
+			Connections:          []jam.Connection{{ID: cid, Kind: "linear", Name: "acme", Status: jam.StatusRemoved}},
+			Users:                []jam.User{{ID: uid, Name: "bob", Status: jam.StatusRemoved}},
+			JamContext:           &sessionctx.Layer{},
+			RemoveMarks:          []jam.ConfigKey{{Kind: jam.ConfigKindRole, Name: "app/ic"}},
 		}
 		if err := st.ApplyConfig(del); err != nil {
 			t.Fatal(err)
@@ -178,6 +185,9 @@ func runConfigConformance(t *testing.T, mk func(t *testing.T) jam.Store) {
 		}
 		if _, ok := st.GetKit("web"); ok {
 			t.Fatal("kit kept")
+		}
+		if _, ok := st.GetAssistantSpec("haiku"); ok {
+			t.Fatal("assistant spec kept")
 		}
 		if c, _ := st.GetChannel(ch.ID); c.Status != jam.StatusArchived {
 			t.Fatalf("room %+v", c)

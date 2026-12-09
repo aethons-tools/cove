@@ -32,6 +32,7 @@ type memState struct {
 	actors    map[string]Actor             // keyed by TokenHash
 	dests     map[string]Destination       // keyed by Name
 	specs     map[string]ModelSpec         // keyed by Name; values are owned deep copies
+	aspecs    map[string]AssistantSpec     // assistant specs, keyed by Name; values are owned deep copies
 	kits      map[string]Kit               // keyed by Name
 	kitTrees  map[string]kittree.Tree      // kit tree sha256 → tree (kit_objects.go)
 	kitBlobs  map[string][]byte            // blob sha256 → bytes
@@ -107,6 +108,7 @@ func newMemState() *memState {
 		actors:          map[string]Actor{},
 		dests:           map[string]Destination{},
 		specs:           map[string]ModelSpec{},
+		aspecs:          map[string]AssistantSpec{},
 		kits:            map[string]Kit{},
 		kitTrees:        map[string]kittree.Tree{},
 		kitBlobs:        map[string][]byte{},
@@ -319,6 +321,32 @@ func (m *memState) ListModelSpecs() []ModelSpec {
 		}
 	}
 	slices.SortFunc(out, func(a, b ModelSpec) int { return cmp.Compare(a.Name, b.Name) })
+	return out
+}
+
+// GetAssistantSpec returns a deep copy of the named assistant spec.
+func (m *memState) GetAssistantSpec(name string) (AssistantSpec, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	a, ok := m.aspecs[name]
+	if !ok {
+		return AssistantSpec{}, false
+	}
+	c, err := cloneAssistantSpec(a)
+	return c, err == nil
+}
+
+// ListAssistantSpecs returns deep copies of every assistant spec, sorted by name.
+func (m *memState) ListAssistantSpecs() []AssistantSpec {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]AssistantSpec, 0, len(m.aspecs))
+	for _, a := range m.aspecs {
+		if c, err := cloneAssistantSpec(a); err == nil {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b AssistantSpec) int { return cmp.Compare(a.Name, b.Name) })
 	return out
 }
 
@@ -674,6 +702,49 @@ func (m *memState) applyRemoveModelSpec(name string) bool {
 	return true
 }
 
+// applyPutAssistantSpec caches a, which the caller has already deep-copied
+// (prepareAssistantSpec). Caller holds mu.Lock().
+func (m *memState) applyPutAssistantSpec(a AssistantSpec) { m.aspecs[a.Name] = a }
+
+// checkRemoveAssistantSpec validates a RemoveAssistantSpec: the spec exists
+// and no model-spec names it. Caller holds the lock.
+func (m *memState) checkRemoveAssistantSpec(name string) error {
+	if _, ok := m.aspecs[name]; !ok {
+		return fmt.Errorf("assistant spec %q not found", name)
+	}
+	if users := m.assistantSpecUsers(name); len(users) > 0 {
+		return fmt.Errorf("%w: %q is named by model-spec %s", ErrAssistantSpecInUse, name, users[0])
+	}
+	return nil
+}
+
+// assistantSpecUsers are the model-specs naming assistant spec name, sorted.
+// Caller holds the lock.
+func (m *memState) assistantSpecUsers(name string) []string {
+	var out []string
+	for _, n := range slices.Sorted(maps.Keys(m.specs)) {
+		if m.specs[n].Assistant == name {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// AssistantSpecUsers lists the model-specs naming assistant spec name, sorted.
+func (m *memState) AssistantSpecUsers(name string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.assistantSpecUsers(name)
+}
+
+func (m *memState) applyRemoveAssistantSpec(name string) bool {
+	if _, ok := m.aspecs[name]; !ok {
+		return false
+	}
+	delete(m.aspecs, name)
+	return true
+}
+
 // prepareModelSpec checks a PutModelSpec's key and returns the owned copy to
 // persist and cache.
 func prepareModelSpec(ms ModelSpec) (ModelSpec, error) {
@@ -883,6 +954,7 @@ func copyProject(p Project) Project {
 		p.EscalationByCategory = mm
 	}
 	p.Requisitioner = copyRequisitioner(p.Requisitioner)
+	p.Repos = slices.Clone(p.Repos)
 	return p
 }
 

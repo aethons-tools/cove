@@ -12,6 +12,7 @@ type SessionRecord struct {
 	CommitSeq          int64         `json:"commit_seq,omitempty"`
 	CommitCursor       string        `json:"commit_cursor,omitempty"`
 	Focus              string        `json:"focus,omitempty"`
+	FocusBy            string        `json:"focus_by,omitempty"`
 	Report             *TicketReport `json:"report,omitempty"`
 	Alarms             []Alarm       `json:"alarms,omitempty"`
 	EscalationCategory string        `json:"escalation_category,omitempty"`
@@ -54,14 +55,14 @@ func (fs *MemStore) RemoveSessionRecord(actorID string) error {
 func recordOf(inst Instance) SessionRecord {
 	return SessionRecord{
 		CommitSeq: inst.CommitSeq, CommitCursor: inst.CommitCursor,
-		Focus: inst.Focus, Report: inst.Report, Alarms: inst.Alarms, EscalationCategory: inst.EscalationCategory,
+		Focus: inst.Focus, FocusBy: inst.FocusBy, Report: inst.Report, Alarms: inst.Alarms, EscalationCategory: inst.EscalationCategory,
 	}
 }
 
 // restore writes r onto i.
 func (r SessionRecord) restore(i *Instance) {
 	i.CommitSeq, i.CommitCursor = r.CommitSeq, r.CommitCursor
-	i.Focus, i.Report, i.Alarms, i.EscalationCategory = r.Focus, r.Report, r.Alarms, r.EscalationCategory
+	i.Focus, i.FocusBy, i.Report, i.Alarms, i.EscalationCategory = r.Focus, r.FocusBy, r.Report, r.Alarms, r.EscalationCategory
 }
 
 // keepRecord keeps the record of actorID's instance, when it is a standing

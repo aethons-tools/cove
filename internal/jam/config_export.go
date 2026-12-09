@@ -76,6 +76,9 @@ func exportObjects(m *memState, inTree func(kit string) bool) (out map[ConfigKey
 	for _, ms := range m.specs {
 		add(modelSpecFileOf(ms))
 	}
+	for _, a := range m.aspecs {
+		add(assistantSpecFileOf(a))
+	}
 	for _, u := range m.users {
 		if u.Status == StatusRemoved {
 			continue
@@ -250,6 +253,10 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		}
 		f.Rooms = append(f.Rooms, rf)
 	}
+	for _, r := range p.Repos {
+		f.Repos = append(f.Repos, RepoFile{Repo: r.Repo, Connection: connName(r.Connection)})
+	}
+	f.DocsSite = p.DocsSite
 	if r := p.Requisitioner; r != nil {
 		rf := requisitionerFileOf(*r, func(id ident.ID) (Connection, bool) { c, ok := m.connections[id]; return c, ok })
 		f.Requisitioner = &rf

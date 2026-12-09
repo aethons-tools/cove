@@ -4,7 +4,7 @@
 :owns: the `jam export` / `jam import` command surface and the backup file's scope + semantics
 :prereqs: operators.adoc for signing in (`--app`/`--token`); roster.adoc and kits.adoc for what the aggregates are
 :tier: leaf
-:updated: 2026-11-14
+:updated: 2026-12-09
 
 For a reviewable, mergeable source of the same config in git, see xref:usage/jam/config-git.adoc[config-git].
 

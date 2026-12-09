@@ -121,8 +121,18 @@ type Store interface {
 	PrincipalHeaderRules(name string) (provider string, rules []ModelHeaderRule, ok bool)
 	ListModelSpecs() []ModelSpec
 	RemoveModelSpec(name string) error
+	// PutAssistantSpec upserts an assistant spec by name (validation is the
+	// caller's: see ValidateAssistantSpec); GetAssistantSpec /
+	// ListAssistantSpecs return copies, the list sorted by name;
+	// RemoveAssistantSpec errors for an absent name and refuses with
+	// ErrAssistantSpecInUse while a model-spec names it.
+	PutAssistantSpec(a AssistantSpec) error
+	GetAssistantSpec(name string) (AssistantSpec, bool)
+	ListAssistantSpecs() []AssistantSpec
+	RemoveAssistantSpec(name string) error
 	// ExportConfig snapshots the config aggregates (actors, roles, kits,
-	// destinations, model-specs, projects); it never reads instances or unread cursors.
+	// destinations, model-specs, assistant specs, projects); it never reads
+	// instances or unread cursors.
 	ExportConfig() ConfigSnapshot
 	// configSnapshot is ExportConfig sharing the stored blob slices: the
 	// read-only input of in-process scratch state (planner, drift, export
