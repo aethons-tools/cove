@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import * as topics from '../src/topics.js'
@@ -28,8 +28,18 @@ test('a new topic branches from origin/goal and adds its Changes section', async
 test('a topic name is [a-z0-9-]+, and an open topic cannot open again', async (t) => {
   const { root } = fixture(t)
   await assert.rejects(topics.open(root, { topic: 'No Good', title: 'x' }, quiet), /\[a-z0-9-\]\+/)
+  await assert.rejects(topics.open(root, { topic: '--x', title: 'x' }, quiet), /not starting with -/)
   await topics.open(root, { topic: 'a', title: 'A' }, quiet)
   await assert.rejects(topics.open(root, { topic: 'a', title: 'A' }, quiet), /already open/)
+})
+
+test('a topic whose worktree was deleted by hand opens again', async (t) => {
+  const { root } = fixture(t)
+  await topics.open(root, { topic: 'lost', title: 'Lost' }, quiet)
+  rmSync(topics.worktree(root, 'lost'), { recursive: true, force: true })
+  const out = await topics.open(root, { topic: 'lost', title: 'Lost' }, quiet)
+  assert.equal(out.reopened, true)
+  assert.ok(existsSync(topics.worktree(root, 'lost')))
 })
 
 test('a topic whose branch is on origin reopens from it', async (t) => {

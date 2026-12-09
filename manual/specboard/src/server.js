@@ -19,6 +19,8 @@ import * as checkpoints from './checkpoints.js'
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client')
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' }
+// A page is small; a body over this is a mistake or abuse.
+const MAX_BODY = 4 << 20
 
 export const viewer = (req) => req.headers['x-jam-user'] || 'unknown'
 
@@ -118,9 +120,14 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
   })
   // A module's attachments (its prototypes), served as is.
   app.route('GET', '/files/:topic/(.+/attachments/[^/]+)', async ({ params }) => {
-    const abs = fileOf(await wt(params.topic), decodeURIComponent(params[0]))
+    const abs = fileOf(await wt(params.topic), params[0])
     if (!existsSync(abs)) throw new HTTPError(404, 'no such attachment')
-    return { type: TYPES[extname(abs)] || 'application/octet-stream', body: await readFile(abs) }
+    // A prototype runs its scripts in an origin of its own, not the API's.
+    return {
+      type: TYPES[extname(abs)] || 'application/octet-stream',
+      headers: { 'content-security-policy': 'sandbox allow-scripts allow-forms allow-modals' },
+      body: await readFile(abs),
+    }
   })
 
   for (const m of [cosync, preview, marks, check, comments, checkpoints]) m.mount(app)
@@ -132,20 +139,32 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
       if (!r) throw new HTTPError(404, 'not found')
       const m = r.re.exec(url.pathname)
       const params = {}
-      m.slice(1).forEach((v, i) => { params[r.keys[i] ?? i - r.keys.length] = decodeURIComponent(v) })
+      m.slice(1).forEach((v, i) => {
+        try {
+          params[r.keys[i] ?? i - r.keys.length] = decodeURIComponent(v)
+        } catch {
+          throw new HTTPError(400, 'malformed escape in the path')
+        }
+      })
       let body = {}
       if (req.method !== 'GET' && req.method !== 'DELETE') {
         const chunks = []
-        for await (const c of req) chunks.push(c)
+        let size = 0
+        for await (const c of req) {
+          size += c.length
+          if (size > MAX_BODY) throw new HTTPError(413, `the body is over ${MAX_BODY} bytes`)
+          chunks.push(c)
+        }
         try {
           body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}
         } catch {
           throw new HTTPError(400, 'the body is not JSON')
         }
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HTTPError(400, 'the body is not a JSON object')
       }
       const out = await r.handler({ req, params, query: url.searchParams, body })
       if (out && out.type) {
-        res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store' })
+        res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store', ...out.headers })
         res.end(out.body)
       } else {
         res.writeHead(200, { 'content-type': 'application/json' })

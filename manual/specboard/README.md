@@ -6,7 +6,7 @@ What it does and how to run it: [`manual-specboard.adoc`](../../docs/modules/ROO
 ```sh
 just specboard --to <target> [--port 4410]              # serve every open topic on 127.0.0.1
 just specboard new <topic> --title <title> [--to <target>]
-just specboard pending                                  # exit 1 when nothing waits
+just specboard pending                                  # exit 1 when nothing waits, 2 on error
 just specboard-check                                    # the tests (node --test)
 ```
 

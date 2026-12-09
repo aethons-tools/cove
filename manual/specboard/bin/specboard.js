@@ -3,7 +3,7 @@
 //
 //   specboard --to <target> [--port 4410]              serve every open topic
 //   specboard new <topic> --title <title> [--to <target>]  open a topic
-//   specboard pending                                  print what waits; exit 1 if nothing
+//   specboard pending                                  print what waits; exit 1 if nothing, 2 on error
 //
 // --root names the repository (default: the one this file is in).
 import { dirname, resolve } from 'node:path'
@@ -63,5 +63,5 @@ try {
   }
 } catch (err) {
   console.error(`specboard: ${err.message}`)
-  process.exit(1)
+  process.exit(2)
 }

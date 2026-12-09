@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { git, ok } from './git.js'
 import { changesPage } from './books.js'
 
-export const TOPIC = /^[a-z0-9-]+$/
+export const TOPIC = /^[a-z0-9][a-z0-9-]*$/
 
 export const stateDir = (root) => join(root, '.specboard')
 export const worktree = (root, topic) => join(stateDir(root), 'worktrees', topic)
@@ -19,10 +19,13 @@ const record = (root, topic) => join(stateDir(root), 'topics', `${topic}.json`)
 // branch exists (locally, or on origin) reopens from it; a new one branches
 // from origin/goal and adds its section to each book's Changes page.
 export async function open (root, { topic, title, to = null }, { log = console.warn } = {}) {
-  if (!TOPIC.test(topic || '')) throw new Error(`topic ${JSON.stringify(topic)}: use [a-z0-9-]+`)
+  if (!TOPIC.test(topic || '')) throw new Error(`topic ${JSON.stringify(topic)}: use [a-z0-9-]+, not starting with -`)
   const wt = worktree(root, topic)
   if (existsSync(wt)) throw new Error(`topic ${topic} is already open`)
   const br = branch(topic)
+  // Forget worktrees whose directory was deleted by hand, so git lets this
+  // one be added again.
+  await git(root, 'worktree', 'prune')
   await git(root, 'fetch', '--quiet', 'origin', 'goal')
   const remote = (await git(root, 'ls-remote', '--heads', 'origin', br)) !== ''
   if (remote) await git(root, 'fetch', '--quiet', 'origin', `+refs/heads/${br}:refs/remotes/origin/${br}`)

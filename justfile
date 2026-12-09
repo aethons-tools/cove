@@ -173,10 +173,10 @@ manual-check:
 # the spec whiteboard (manual/specboard/, docs/modules/ROOT/pages/manual-specboard.adoc):
 # `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
-# `just specboard pending` prints what waits for the session (exits 1 if nothing does)
+# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error)
 [positional-arguments]
 specboard *ARGS:
-    @cd manual/specboard && ../../scripts/npm-ci.sh && NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA bin/specboard.js "$@"
+    @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } && NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA bin/specboard.js "$@"
 
 # test the spec whiteboard (node --test)
 specboard-check:

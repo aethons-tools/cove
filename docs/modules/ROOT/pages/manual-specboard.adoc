@@ -8,7 +8,7 @@
 
 A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
 It shows both books' pages from a `goal` branch
-and an AsciiDoc editor that saves to the topic's branch.
+and an AsciiDoc editor that saves to the topic's worktree.
 It is a Node server in `manual/specboard/`
 that runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
@@ -31,7 +31,7 @@ The proxy's `X-Jam-User` header names the viewer, and the whiteboard shows it at
 with no header, the viewer is `unknown`.
 The server listens on loopback only, so outside the studio it is reached only through the preview.
 
-`just specboard pending` prints what waits for the session and exits 0, or exits 1 when nothing does.
+`just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails.
 For now nothing does: comments fill it in.
 `just specboard-check` runs its tests.
 

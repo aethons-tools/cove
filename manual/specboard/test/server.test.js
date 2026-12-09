@@ -56,13 +56,17 @@ test('a topic opens, and a page loads, saves to the worktree, and is created and
 })
 
 test('the page routes refuse files outside the books and unknown topics', async (t) => {
-  const { call } = await serve(t)
+  const { server, call } = await serve(t)
   await call('POST', '/api/topics', { topic: 'board', title: 'Board' })
   assert.equal((await call('GET', `/api/topics/board/page?file=${encodeURIComponent('../../../etc/passwd')}`)).status, 400)
   assert.equal((await call('PUT', `/api/topics/board/page?file=justfile`, { text: 'x' })).status, 400)
   assert.equal((await call('GET', '/api/topics/nope/tree')).status, 404)
   assert.equal((await call('GET', '/api/topics/..%2F..%2Fetc/tree')).status, 404)
   assert.equal((await call('POST', '/api/topics', { topic: 'Bad Name', title: 'x' })).status, 400)
+  assert.equal((await call('POST', '/api/topics', null)).status, 400)
+  const raw = await fetch(new URL('/api/topics', `http://127.0.0.1:${server.address().port}`), { method: 'POST', body: 'null' })
+  assert.deepEqual([raw.status, await raw.json()], [400, { error: 'the body is not a JSON object' }])
+  assert.equal((await call('GET', '/files/board/manual/modules/ROOT/attachments/%E0')).status, 400)
 })
 
 test('post sends to /squawks with the identity token', async (t) => {

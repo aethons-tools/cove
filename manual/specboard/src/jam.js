@@ -20,6 +20,7 @@ export async function post (to, text, { env = process.env, fetch = globalThis.fe
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ to, body: text, content_type: 'text/plain' }),
+    signal: AbortSignal.timeout(30_000),
   })
   // Never echo the token: the error names the status only.
   if (!res.ok) throw new Error(`Jam messages: unexpected status ${res.status}`)
