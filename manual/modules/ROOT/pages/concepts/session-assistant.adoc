@@ -69,6 +69,10 @@ as if the session had no assistant.
 
 The assistant never keeps any of these messages quiet:
 
+* A message that starts with `!!`.
+To make sure a session wakes for a message,
+start it with `!!`.
+The session gets the message without the `!!`.
 * Any message from a person while the session is asking for one:
 it has an open ask, it reported that it needs input, or it asked for help
 (xref:concepts/escalation.adoc[Escalation]).

@@ -67,6 +67,7 @@ Jam doesn't ask the assistant, and the message wakes, in each of these cases:
 * The session is xref:usage/jam/escalation.adoc#asking-for-a-person[asking for a person]
 (a `needs-input` report, an open ask, or an `escalate` since its last wake),
 and the message is from a person or an account.
+* The message starts with `!!` (<<bypass>>).
 * The message answers one of the session's asks (it carries an ask `answer` part),
 even when that answer closed the session's last open ask.
 * The message is a call-in notice, or has an attachment.
@@ -77,6 +78,18 @@ so a later check doesn't call the model again.
 A *quiet* message never advances `WaitSeq`:
 the session wakes for the next message that needs it, or for any other wake reason.
 For a running or holding session, a quiet message isn't coalesced into the resume prompt.
+
+[#bypass]
+=== Bypassing the assistant: `!!`
+
+A message whose body starts with `!!`, after any leading whitespace,
+goes straight to the session: triage doesn't run, and it wakes the session as without an assistant.
+The stored message keeps the `!!`, so the conversation shows what was typed.
+When Jam delivers it to any session, in a wake batch or through `read`,
+it strips the `!!` and one space after it.
+It does this for every session, with or without an assistant,
+so a sender doesn't need to know which sessions have one.
+A plain-text message is stripped the same way.
 
 [#reply]
 === The reply
