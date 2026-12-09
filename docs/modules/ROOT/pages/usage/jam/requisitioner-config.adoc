@@ -85,7 +85,7 @@ A GitLab Issues block sets `gitlab:` on a `gitlab` connection.
 It holds `url` (optional, default `+https://gitlab.com+`), `project` (the full path, `acme/sub/donuts`),
 the two label prefixes,
 and five status labels in `states`, as GitHub's: a closed issue is done.
-Its ticket keys are the lowercased path and iid, `acme/sub/donuts#12`.
+Its ticket keys are the lowercased path and the issue `iid`, `acme/sub/donuts#12`.
 
 [#validation]
 === Validation
