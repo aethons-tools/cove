@@ -447,8 +447,9 @@ func (ic *Intercom) TrackerOf(project ident.ID) (ident.ID, bool) { return ic.tra
 // TicketUnit is unit as a ticket key on tracker: a github tracker's in its
 // canonical spelling, ok=false when unit is no owner/repo#<n> or is on a
 // repo other than the tracker's (SetTrackerRepo); a gitlab tracker's in its
-// canonical spelling, ok=false when unit is no group/project#<iid>; any
-// other tracker's as given (ok=false only when empty).
+// canonical spelling, ok=false when unit is no group/project#<iid> or is on
+// a project other than the tracker's; any other tracker's as given
+// (ok=false only when empty).
 func TicketUnit(store Store, tracker ident.ID, unit string) (string, bool) {
 	if unit == "" {
 		return "", false
@@ -458,7 +459,7 @@ func TicketUnit(store Store, tracker ident.ID, unit string) (string, bool) {
 		return unit, true
 	}
 	key, err := canonicalKey(kind, unit)
-	return key, err == nil && (kind != "github" || onTrackerRepo(tracker, key))
+	return key, err == nil && onTrackerRepo(tracker, key)
 }
 
 // keyedKind reports whether a connection of kind keys its tickets by a
@@ -1122,7 +1123,7 @@ func (ic *Intercom) resolveRoom(project Project, name string, globs []string) (C
 func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs []string) (Channel, error) {
 	tracker, hasTracker := ic.tracker(project.ID)
 	conn, key, scoped := strings.Cut(ref, "/")
-	if ticketkey.IsGitHub(ref) || scoped && ic.gitLabKeyFirst(p, project, tracker, hasTracker, ref) {
+	if ticketkey.IsGitHub(ref) || scoped && ic.gitLabKeyFirst(p, project, tracker, hasTracker, ref, globs) {
 		conn, key, scoped = "", ref, false
 	}
 	connID, connOK := tracker, hasTracker
@@ -1142,6 +1143,7 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 	malformed := ticketkey.ErrGitHub // a malformed key's fixed refusal
 	bareGitLab := ""                 // a gitlab key's bare form
 	canon, isKey := key, true
+	wellFormed := false // a well-formed key of the connection's kind (maybe another repo's or project's)
 	if connOK {
 		kind := connKind(ic.store, connID)
 		if kind == "gitlab" {
@@ -1149,6 +1151,7 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 		}
 		canon, isKey = TicketUnit(ic.store, connID, key)
 		if c, err := canonicalKey(kind, key); err == nil && keyedKind(kind) {
+			wellFormed = true
 			// A GitHub or GitLab key is authorized by its canonical spelling only (as
 			// session: is): how it is spelled can't change the answer.
 			forms = []string{"ticket:" + c}
@@ -1174,8 +1177,8 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 		return ch, err
 	case !connOK:
 		return Channel{}, ErrSendUnresolved
-	case !isKey && ticketkey.IsGitHub(key):
-		return Channel{}, ErrSendUnresolved // another repo's: no ticket on the tracker
+	case !isKey && (wellFormed || ticketkey.IsGitHub(key)):
+		return Channel{}, ErrSendUnresolved // another repo's or project's: no ticket on the tracker
 	case !isKey:
 		return Channel{}, fmt.Errorf("%w: %w", ErrSendUnresolved, malformed)
 	}
@@ -1189,9 +1192,12 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 // gitLabKeyFirst reports whether ref, on a gitlab tracker, is read whole as
 // a key (group/sub/project#<iid>) rather than as "<connection>/<key>": when
 // its first segment names no connection, or when the whole key is the
-// poster's own ticket or has a work log on the tracker — so a connection
-// named after the GitLab group can't capture its keys.
-func (ic *Intercom) gitLabKeyFirst(p Poster, project Project, tracker ident.ID, hasTracker bool, ref string) bool {
+// poster's own ticket, or one globs authorize that has a work log on the
+// tracker — so a connection named after the GitLab group can't capture its
+// keys. A log is looked up only once the whole key is authorized, so which
+// keys have logs never shows in the answer to a poster who may not address
+// them.
+func (ic *Intercom) gitLabKeyFirst(p Poster, project Project, tracker ident.ID, hasTracker bool, ref string, globs []string) bool {
 	if !hasTracker || connKind(ic.store, tracker) != "gitlab" {
 		return false
 	}
@@ -1205,6 +1211,9 @@ func (ic *Intercom) gitLabKeyFirst(p Poster, project Project, tracker ident.ID, 
 	}
 	if own, ok := TicketUnit(ic.store, tracker, p.Session.Unit); ok && own == canon {
 		return true
+	}
+	if form := "ticket:" + canon; !anyAllowed([]string{form}, globs) && !allowsGitLabKey(form, globs) {
+		return false
 	}
 	_, ok = ic.store.ChannelByKey(project.ID, SourceWork, string(tracker)+"/"+canon)
 	return ok

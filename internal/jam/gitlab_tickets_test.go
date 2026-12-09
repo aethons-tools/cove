@@ -124,3 +124,50 @@ func TestPlanGitLabKeyWhoseGroupNamesAConnection(t *testing.T) {
 		t.Fatalf("no log either way: %v", err)
 	}
 }
+
+// With a connection named after the GitLab group, a poster the whole key's
+// glob doesn't cover gets the same answer whether or not the key has a
+// work log: the log is never looked up for it, so 403 vs 404 can't show
+// which keys have logs.
+func TestPlanGitLabKeyFirstIsNoLogOracle(t *testing.T) {
+	for _, glob := range []string{"ticket:sub/*", "ticket:group/sub/board#8", "session:*"} {
+		f := newGitLabICFixture(t, glob)
+		if _, err := f.store.CreateConnection(Connection{Kind: "gitlab", Name: "group"}); err != nil {
+			t.Fatal(err)
+		}
+		_, withLog := f.plan(f.standing, "work:group/sub/board#7")
+		_, noLog := f.plan(f.standing, "work:group/sub/board#9")
+		if withLog == nil || noLog == nil || withLog.Error() != noLog.Error() {
+			t.Errorf("glob %s: with a log %v, without %v; want the same refusal", glob, withLog, noLog)
+		}
+	}
+}
+
+// With the tracker's project known (serve's SetTrackerRepo), another
+// project's key is no ticket on the tracker, and a room can't be bound to
+// it — nothing could ever be delivered there.
+func TestTrackerProjectScopesGitLabBindingsAndTickets(t *testing.T) {
+	f := newGitLabICFixture(t, "ticket:*")
+	SetTrackerRepo(f.tracker.ID, "Group/Sub/Board")
+	t.Cleanup(func() { SetTrackerRepo(f.tracker.ID, "") })
+	if unit, ok := TicketUnit(f.store, f.tracker.ID, "group/other#7"); ok {
+		t.Fatalf("TicketUnit(group/other#7) = %q; want none on the group/sub/board tracker", unit)
+	}
+	if unit, ok := TicketUnit(f.store, f.tracker.ID, "GROUP/sub/board#07"); !ok || unit != "group/sub/board#7" {
+		t.Fatalf("TicketUnit(GROUP/sub/board#07) = %q, %v; want group/sub/board#7", unit, ok)
+	}
+	_, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gl-acme", Ref: "group/other#3"})
+	if !errors.Is(err, ticketkey.ErrOtherRepo) || strings.Contains(err.Error(), "group/other") {
+		t.Fatalf("room on another project = %v; want the fixed ErrOtherRepo", err)
+	}
+	if _, _, err := PutRoom(f.store, "acme", RoomBody{Name: "eng", Connection: "gl-acme", Ref: "Group/Sub/Board#3"}); err != nil {
+		t.Fatalf("room on the tracker's project: %v", err)
+	}
+	// Another project's key is unresolved, not malformed.
+	if _, err := f.plan(f.standing, "work:group/other/board#7"); !errors.Is(err, ErrSendUnresolved) || errors.Is(err, ticketkey.ErrGitLab) {
+		t.Fatalf("work:group/other/board#7 = %v; want unresolved, not malformed", err)
+	}
+	if c, ok := TrackerConnection(f.store); !ok || c.ID != f.tracker.ID {
+		t.Fatalf("TrackerConnection = %+v, %v; want serve's gitlab tracker", c, ok)
+	}
+}

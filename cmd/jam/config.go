@@ -805,7 +805,7 @@ type requisitionerConfig struct {
 	TrackerTokenCred string `yaml:"tracker-token-cred"`
 	// PullRequests names the github connection the PR watcher reads units'
 	// pull requests with (relay_prs.go). Unset: a github tracker's own
-	// connection; with a Linear tracker, no PR watcher.
+	// connection; with a Linear or GitLab tracker, no PR watcher.
 	PullRequests string `yaml:"pull-requests"`
 	// DeprecatedTrackerToken detects the removed inline form (see discordConfig).
 	DeprecatedTrackerToken *credSpec          `yaml:"tracker-token"`
@@ -813,8 +813,8 @@ type requisitionerConfig struct {
 	// GitHub dispatches from one repo's Issues instead (exactly one of
 	// linear or github): status labels for states, done = closed.
 	GitHub *kit.GitHubTracker `yaml:"github"`
-	// GitLab dispatches from one GitLab project's Issues (not runnable yet:
-	// openTracker refuses it until Jam has a GitLab client, COV-498).
+	// GitLab dispatches from one GitLab project's Issues: status labels for
+	// states, done = closed.
 	GitLab *kit.GitLabTracker `yaml:"gitlab"`
 
 	// WakePollInterval, WaitMax, and WarmTimeout configure the resident wake-on

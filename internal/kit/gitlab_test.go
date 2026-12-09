@@ -64,6 +64,9 @@ func TestGitLabTrackerURLDefault(t *testing.T) {
 		{"https://gitlab.com:443", "https://gitlab.com:443", "gitlab.com"},
 		{"http://gl.internal:80", "http://gl.internal:80", "gl.internal"},
 		{"http://gl.internal:443", "http://gl.internal:443", "gl.internal:443"},
+		{"https://[::1]:8443", "https://[::1]:8443", "[::1]:8443"},
+		{"https://[::1]:443", "https://[::1]:443", "[::1]"},
+		{"https://[FE80::1]", "https://[FE80::1]", "[fe80::1]"},
 	} {
 		g := GitLabTracker{URL: c.url}
 		if got := g.BaseURL(); got != c.base {

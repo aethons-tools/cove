@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// TestTrackersShareTheInterface drives Linear and GitHub through the same
+// TestTrackersShareTheInterface drives Linear, GitHub and GitLab through the same
 // tracker.Tracker calls Jam makes, against their httptest fakes.
 func TestTrackersShareTheInterface(t *testing.T) {
 	ctx := context.Background()
@@ -18,9 +18,10 @@ func TestTrackersShareTheInterface(t *testing.T) {
 		t.Run(c.Kind, func(t *testing.T) {
 			ready, err := c.Tracker.ListReady(ctx)
 			// Linear lists the unlabeled ready issue too (flagged); GitHub
-			// gates on the dispatch label before resolving blockers, so it
-			// lists only the labeled one. GitHub's PR #3 is never listed.
-			want := map[string]int{tracker.KindLinear: 2, tracker.KindGitHub: 1}[c.Kind]
+			// and GitLab gate on the dispatch label before resolving
+			// blockers, so they list only the labeled one. GitHub's PR #3
+			// is never listed.
+			want := map[string]int{tracker.KindLinear: 2, tracker.KindGitHub: 1, tracker.KindGitLab: 1}[c.Kind]
 			if err != nil || len(ready) != want {
 				t.Fatalf("ListReady = %+v, %v; want %d open ready issues", ready, err, want)
 			}
@@ -71,16 +72,17 @@ func TestTrackersShareTheInterface(t *testing.T) {
 }
 
 // TestFeedCursorBothPaths polls each tracker's feed the way the relay does:
-// through tracker.CursorFeed when the tracker offers it (GitHub), else with
-// a cursor derived from the comments returned (Linear). Either way a poll
-// picks up where the last left off — nothing lost across pages — and the
-// cursor never moves back (on GitHub, past the skipped pull request comment).
+// through tracker.CursorFeed when the tracker offers it (GitHub, GitLab),
+// else with a cursor derived from the comments returned (Linear). Either way
+// a poll picks up where the last left off — nothing lost across pages — and
+// the cursor never moves back (on GitHub, past the skipped pull request
+// comment; on GitLab, past the skipped system note).
 func TestFeedCursorBothPaths(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range Both(t) {
 		t.Run(c.Kind, func(t *testing.T) {
 			cf, isCursor := c.Tracker.(tracker.CursorFeed)
-			if want := c.Kind == tracker.KindGitHub; isCursor != want {
+			if want := c.Kind != tracker.KindLinear; isCursor != want {
 				t.Fatalf("%s implements tracker.CursorFeed = %v; want %v", c.Kind, isCursor, want)
 			}
 			prAt := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
@@ -88,6 +90,11 @@ func TestFeedCursorBothPaths(t *testing.T) {
 				c.GitHub.PerPage = 1 // every comment on its own page: the cursor must span them
 				// A pull request's conversation moves the cursor but never surfaces.
 				c.GitHub.AddComment(GHComment{Issue: 3, Body: "on the PR", Login: "brent", UserID: 7, OnPull: true, CreatedAt: prAt})
+			}
+			if c.GitLab != nil {
+				c.GitLab.PerPage = 1
+				// A system note moves the cursor but never surfaces.
+				c.GitLab.AddNote(GLNote{Issue: 2, Body: "on the PR", Username: "brent", System: true, CreatedAt: prAt})
 			}
 			base := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 			poll := func(since time.Time, limit int) ([]tracker.FeedComment, time.Time) {
@@ -134,8 +141,8 @@ func TestFeedCursorBothPaths(t *testing.T) {
 			if want := []string{"one", "two", "three"}; !slices.Equal(seen, want) {
 				t.Fatalf("seen %q; want %q", seen, want)
 			}
-			if c.GitHub != nil && cursor.Before(prAt) {
-				t.Fatalf("cursor %v stopped before the pull request comment (%v): it was consumed", cursor, prAt)
+			if c.Kind != tracker.KindLinear && cursor.Before(prAt) {
+				t.Fatalf("cursor %v stopped before the skipped comment (%v): it was consumed", cursor, prAt)
 			}
 			// A comment after the cursor is picked up by the next poll.
 			c.Comment("brent", "four", time.Now().UTC().Truncate(time.Second))

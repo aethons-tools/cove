@@ -1,5 +1,5 @@
 = Requisitioner config
-:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear, GitHub Issues, and the not-yet-runnable GitLab Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, how a change to a block applies with no restart, and how the old `runtime.requisitioner` block maps onto a project.
+:summary: The per-project Requisitioner config — the `requisitioner` block in `project.yml` (Linear, GitHub Issues or GitLab Issues) and its validation, the serve config's Jam-wide `runtime.dispatch` block, a connection's `webhook-cred`, how a change to a block applies with no restart, and how the old `runtime.requisitioner` block maps onto a project.
 :read_when: You are writing or changing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` block beside a project's.
 :owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
 :prereqs: requisitioner.adoc for what each project's Requisitioner does; projects.adoc for `project.yml`; config-git.adoc for how the config repo applies
@@ -64,7 +64,7 @@ requisitioner:
   max-concurrent: 3         # required, > 0—this project's cap (the role's roster max-ephemeral wins when set)
   poll-interval: 30s        # optional; defaults to 30s
   connection: linear-don    # a connection of the tracker's kind, `linear`, `github` or `gitlab` (connections/linear-don.yml: service: linear, cred: linear-don-bot)
-  pull-requests: gh-donuts  # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear tracker has no PR watcher)
+  pull-requests: gh-donuts  # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear or GitLab tracker has no PR watcher)
   linear:                   # the Linear team + lifecycle-state map
     team: DON
     class-label-prefix: "class:"
@@ -78,10 +78,8 @@ with the same fields as the old block's
 `repo: owner/name` and its five status labels.
 
 [#gitlab]
-A GitLab Issues block sets `gitlab:` on a `gitlab` connection.
-*It is not runnable yet:* the config plan refuses it
-(`+gitlab tracker: not supported yet+`) until Jam has a GitLab client
-(link:https://linear.app/aethons-tools/issue/COV-498[COV-498]).
+A GitLab Issues block sets `gitlab:` on a `gitlab` connection
+(xref:usage/jam/requisitioner.adoc#gitlab-issues[GitLab Issues]).
 It holds `url` (optional, default `+https://gitlab.com+`), `project` (the full path, `acme/sub/donuts`),
 the two label prefixes, and five status labels in `states`, as GitHub's: a closed issue is done.
 Its ticket keys are the lowercased path and the issue `iid`, `acme/sub/donuts#12`.
@@ -146,7 +144,7 @@ Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 (xref:usage/jam/requisitioner.adoc#webhooks[requisitioner]).
 A `github` connection named as `pull-requests` may set one too.
-A `gitlab` connection's is checked the same way; the receiver takes its webhooks now, Jam's own route once serve runs the GitLab tracker (<<gitlab,GitLab Issues>>).
+A `gitlab` connection's is checked the same way (<<gitlab,GitLab Issues>>).
 With a xref:usage/jam/signal-hub.adoc[signal hub],
 the receiver holds the secret, under the connection's name,
 and Jam needs `webhook-cred` only if webhooks also come to its own route.

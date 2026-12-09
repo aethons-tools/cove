@@ -217,9 +217,6 @@ func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
 	if err := e.checkConnection("connection", r.Connection, r.TrackerKind()); err != nil {
 		return err
 	}
-	if r.GitLab != nil { // until Jam has a GitLab client (COV-498)
-		return fmt.Errorf("requisitioner.gitlab: %w", kit.ErrGitLabUnsupported)
-	}
 	if r.PullRequests != "" {
 		return e.checkConnection("pull-requests", r.PullRequests, "github")
 	}

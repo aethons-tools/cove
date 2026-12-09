@@ -78,7 +78,7 @@ func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
 	if b.Ref, err = bindingRef(conn.Kind, b.Ref); err != nil {
 		return RoomView{}, false, fmt.Errorf("room %q: %w", b.Name, err)
 	}
-	if conn.Kind == "github" && !onTrackerRepo(conn.ID, b.Ref) {
+	if keyedKind(conn.Kind) && !onTrackerRepo(conn.ID, b.Ref) {
 		return RoomView{}, false, fmt.Errorf("room %q: %w", b.Name, ticketkey.ErrOtherRepo) // never delivered: refused
 	}
 	bind := Binding{ConnectionID: conn.ID, Ref: b.Ref, Mode: BindBoth}

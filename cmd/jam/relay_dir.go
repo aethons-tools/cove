@@ -282,12 +282,13 @@ func (d *directory) Route(service, project string, e relay.Event) (relay.Routed,
 // then maps the issue to the channel holding its binding on the project's
 // tracker connection: a ticket's, or a room bound to it, in the project. A
 // comment on an issue no channel of the project holds is unroutable.
-// On GitHub it also drops any Bot account's comment, and an unknown viewer
-// (an App token's ErrNoViewer) drops nobody by name. On Linear it drops an
-// author id equal to the viewer's, even an empty one: never a display name,
-// which another person may share (COV-359).
+// On GitHub and GitLab it drops Jam's own by login or username, and any bot
+// account's comment; an unknown viewer (a GitHub App token's ErrNoViewer)
+// drops nobody by name. On Linear it drops an author id equal to the
+// viewer's, even an empty one: never a display name, which another person
+// may share (COV-359).
 func (t *trackerRelay) routeTracker(service string, e relay.Event) (relay.Routed, bool) {
-	if service == tracker.KindGitHub {
+	if service == tracker.KindGitHub || service == tracker.KindGitLab {
 		if e.AuthorBot || (t.selfIdentity != "" && e.Author == t.selfIdentity) {
 			return relay.Routed{}, false
 		}

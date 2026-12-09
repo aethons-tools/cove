@@ -348,9 +348,6 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, specs map[string]secret.Spec) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
-		if r.GitLab != nil { // until Jam has a GitLab client (COV-498)
-			return jam.Connection{}, nil, kit.ErrGitLabUnsupported
-		}
 		c, ok := st.GetConnection(r.Connection)
 		if !ok || c.Status != jam.StatusLive {
 			return jam.Connection{}, nil, fmt.Errorf("requisitioner.connection: %s is not in Jam", r.Connection)
@@ -373,13 +370,23 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string
 				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)
 			}
 		}
-		if r.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
-			jam.SetTrackerRepo(conn.ID, strings.TrimSpace(r.GitHub.Repo))
-		}
+		setTrackerRepo(conn.ID, r.GitHub, r.GitLab)
 		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub, GitLab: r.GitLab}, tok[cred], nil)
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}
 		return conn, trk, nil
+	}
+}
+
+// setTrackerRepo records the repo (github) or project (gitlab) tracker
+// connection conn is on: only its issues are deliverable, so other repos'
+// and projects' keys are refused. A linear tracker records nothing.
+func setTrackerRepo(conn ident.ID, gh *kit.GitHubTracker, gl *kit.GitLabTracker) {
+	switch {
+	case gh != nil:
+		jam.SetTrackerRepo(conn, strings.TrimSpace(gh.Repo))
+	case gl != nil:
+		jam.SetTrackerRepo(conn, strings.Trim(strings.TrimSpace(gl.Project), "/"))
 	}
 }
