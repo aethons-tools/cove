@@ -27,7 +27,7 @@ For each reference, Jam does the following:
 A reference that fails any step stays plain text.
 The posted body is the linked text;
 its `links` part (`application/vnd.jam.links+json`,
-`+{"links": [{"start", "end", "kind", "key", "url"}]}+`, offsets into the agent's original text)
+`+{"links": [{"start": 41, "end": 48, "kind": "ticket", "key": "COV-485", "url": "https://…"}]}+`, offsets into the agent's original text)
 records what Jam added.
 
 [#link-map]
@@ -43,15 +43,23 @@ each with the GitHub connection whose credential Jam checks it with.
 |===
 |Kind |Written as |Links to |Checked with
 
-|`ticket` |`COV-485`; `#12` in a GitHub-tracked project |the issue in the project's xref:usage/jam/requisitioner.adoc[tracker] |the tracker's connection (cached for 10 minutes)
-|`pr` |`owner/name#813` for a repo in `repos:`, or `#813` for the first one |the pull request |the repo's connection
+|`ticket` |`COV-485`; in a GitHub-tracked project, `#12` too (<<bare-numbers>>) |the issue in the project's xref:usage/jam/requisitioner.adoc[tracker] |the tracker's connection (cached for 10 minutes)
+|`pr` |`owner/name#813` for a repo in `repos:`, or a bare `#813` (<<bare-numbers>>) |the pull request |the repo's connection
 |`code` |`path`, `path:line`, `path:start-end`, any of them with `@<commit or branch>` |the file in the first repo, at the commit the message refers to (<<code-commit>>) |the repo's connection
 |`page` |a book page's path, such as `usage/jam/wake-on.adoc` |the page on the project's book site, `docs-site:` (xref:usage/jam/projects.adoc[projects]) |the site's search index (cached for 10 minutes)
 |`session` |a session's label, such as `j.editor` |its xref:usage/jam/session-view.adoc[session view] |Jam's own records, the project's sessions only
 |===
 
+[#bare-numbers]
+A bare `#N` names a number in one GitHub repo:
+the tracker's repo in a GitHub-tracked project,
+else the first repo in `repos:`.
+Jam asks that repo with its connection.
 GitHub numbers issues and pull requests together,
-so a bare `#N` is a `pr` when GitHub says it's a pull request, and otherwise a `ticket`.
+so `#N` is a `pr` when GitHub says it's a pull request,
+and a `ticket` only when the repo is the tracker's.
+Otherwise, it stays plain text.
+A Linear issue is never written as `#N`.
 
 [#code-commit]
 == The commit a code link points at

@@ -72,6 +72,7 @@ The assistant never keeps any of these messages quiet:
 * Any message from a person while the session is asking for one:
 it has an open ask, it reported that it needs input, or it asked for help
 (xref:concepts/escalation.adoc[Escalation]).
+* An answer to one of the session's asks.
 * A message with a file.
 * A message in a room that mentions the session by name.
 * A note that someone called the session in.

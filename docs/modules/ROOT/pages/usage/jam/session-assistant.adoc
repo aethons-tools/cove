@@ -67,6 +67,8 @@ Jam doesn't ask the assistant, and the message wakes, in each of these cases:
 * The session is xref:usage/jam/escalation.adoc#asking-for-a-person[asking for a person]
 (a `needs-input` report, an open ask, or an `escalate` since its last wake),
 and the message is from a person or an account.
+* The message answers one of the session's asks (it carries an ask `answer` part),
+even when that answer closed the session's last open ask.
 * The message is a call-in notice, or has an attachment.
 * The message is in a room and mentions the session.
 
