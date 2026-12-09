@@ -798,7 +798,7 @@ type requisitionerConfig struct {
 	MaxConcurrent int    `yaml:"max-concurrent"`
 	PollInterval  string `yaml:"poll-interval"` // optional; empty/invalid ⇒ the Requisitioner's 30s default
 	// Connection names the tracker connection the Requisitioner, escalation
-	// and the tracker relay use: kind linear or github, matching the block
+	// and the tracker relay use: kind linear, github or gitlab, matching the block
 	// set below. Exclusive with the deprecated TrackerTokenCred (Linear only),
 	// which binds the implicit connection named "linear".
 	Connection       string `yaml:"connection"`
@@ -813,6 +813,9 @@ type requisitionerConfig struct {
 	// GitHub dispatches from one repo's Issues instead (exactly one of
 	// linear or github): status labels for states, done = closed.
 	GitHub *kit.GitHubTracker `yaml:"github"`
+	// GitLab dispatches from one GitLab project's Issues (not runnable yet:
+	// openTracker refuses it until Jam has a GitLab client, COV-498).
+	GitLab *kit.GitLabTracker `yaml:"gitlab"`
 
 	// WakePollInterval, WaitMax, and WarmTimeout configure the resident wake-on
 	// engine (internal/wakeon), which watches Waiting instances' tickets and
@@ -881,6 +884,9 @@ func (c serveConfig) validateDispatch() error {
 func (d *requisitionerConfig) trackerKind() string {
 	if d.GitHub != nil {
 		return tracker.KindGitHub
+	}
+	if d.GitLab != nil {
+		return tracker.KindGitLab
 	}
 	return tracker.KindLinear
 }
@@ -982,7 +988,7 @@ func (c serveConfig) validateStorePostgres() error {
 }
 
 // validateRequisitioner checks runtime.requisitioner when present (required fields:
-// role, max-concurrent > 0, exactly one of linear or github). A no-op when runtime.requisitioner is unset —
+// role, max-concurrent > 0, exactly one of linear, github or gitlab). A no-op when runtime.requisitioner is unset —
 // the Requisitioner stays disabled, unchanged from before this block existed.
 func (c serveConfig) validateRequisitioner() error {
 	d := c.Runtime.Requisitioner
@@ -995,8 +1001,8 @@ func (c serveConfig) validateRequisitioner() error {
 	if d.MaxConcurrent <= 0 {
 		return fmt.Errorf("runtime.requisitioner.max-concurrent must be > 0")
 	}
-	if (d.Linear == nil) == (d.GitHub == nil) {
-		return errors.New("runtime.requisitioner: set exactly one of linear or github")
+	if n := btoi(d.Linear != nil) + btoi(d.GitHub != nil) + btoi(d.GitLab != nil); n != 1 {
+		return errors.New("runtime.requisitioner: set exactly one of linear, github or gitlab")
 	}
 	if d.DeprecatedTrackerToken != nil {
 		return fmt.Errorf("runtime.requisitioner.tracker-token is no longer inline — set runtime.requisitioner.tracker-token-cred: <name> and %s", credentialsFileHint)
@@ -1017,7 +1023,22 @@ func (c serveConfig) validateRequisitioner() error {
 			return fmt.Errorf("runtime.requisitioner.tracker-token-cred is Linear-only; set runtime.requisitioner.connection to a github connection")
 		}
 	}
+	if g := d.GitLab; g != nil {
+		if err := g.Check("runtime.requisitioner.gitlab"); err != nil {
+			return err
+		}
+		if d.TrackerTokenCred != "" {
+			return fmt.Errorf("runtime.requisitioner.tracker-token-cred is Linear-only; set runtime.requisitioner.connection to a gitlab connection")
+		}
+	}
 	return checkConnectionOrCred(c, "runtime.requisitioner", d.Connection, "tracker-token-cred", d.TrackerTokenCred)
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // checkConnectionOrCred checks a block's exactly-one-of `connection` / its

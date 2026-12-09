@@ -1411,7 +1411,7 @@ type ProjectDispatch struct {
 // page: Team for a Linear tracker, Repo for a GitHub one.
 type DispatchConfig struct {
 	Connection     string         `json:"connection"`
-	ConnectionKind string         `json:"connectionKind"` // linear or github
+	ConnectionKind string         `json:"connectionKind"` // linear, github or gitlab
 	Team           string         `json:"team"`
 	Repo           string         `json:"repo"`
 	Role           string         `json:"role"`

@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -338,7 +339,7 @@ func onProject(r interface {
 // sameTracker reports whether blocks a and b read the same tracker with the
 // same client: same connection, same tracker block.
 func sameTracker(a, b jam.ProjectRequisitioner) bool {
-	return a.Connection == b.Connection && reflect.DeepEqual(a.Linear, b.Linear) && reflect.DeepEqual(a.GitHub, b.GitHub)
+	return a.Connection == b.Connection && reflect.DeepEqual(a.Linear, b.Linear) && reflect.DeepEqual(a.GitHub, b.GitHub) && reflect.DeepEqual(a.GitLab, b.GitLab)
 }
 
 // serveTrackerOpener is serve's trackerOpener: it resolves the block's
@@ -347,6 +348,9 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, specs map[string]secret.Spec) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
+		if r.GitLab != nil { // before the webhook-cred, which a gitlab connection can't take yet
+			return jam.Connection{}, nil, kit.ErrGitLabUnsupported
+		}
 		c, ok := st.GetConnection(r.Connection)
 		if !ok || c.Status != jam.StatusLive {
 			return jam.Connection{}, nil, fmt.Errorf("requisitioner.connection: %s is not in Jam", r.Connection)
@@ -372,7 +376,7 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string
 		if r.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
 			jam.SetTrackerRepo(conn.ID, strings.TrimSpace(r.GitHub.Repo))
 		}
-		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub}, tok[cred], nil)
+		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub, GitLab: r.GitLab}, tok[cred], nil)
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}

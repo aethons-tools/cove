@@ -16,18 +16,19 @@ const DefaultRequisitionerPoll = 30 * time.Second
 
 // ProjectRequisitioner is a project's Requisitioner: the requisitioner block
 // of its project.yml (requisitioner-config.adoc), with its connections by id.
-// Exactly one of Linear and GitHub is set.
+// Exactly one of Linear, GitHub and GitLab is set.
 type ProjectRequisitioner struct {
 	Role          string        `json:"role"`
 	MaxConcurrent int           `json:"max_concurrent"`
 	PollInterval  time.Duration `json:"poll_interval,omitempty"` // 0 = DefaultRequisitionerPoll
-	// Connection is the tracker's connection (kind linear or github, as the
+	// Connection is the tracker's connection (kind linear, github or gitlab, as the
 	// tracker block); PullRequests the github connection the PR watcher
 	// reads with ("" = a GitHub tracker's own; a Linear tracker has none).
 	Connection   ident.ID           `json:"connection"`
 	PullRequests ident.ID           `json:"pull_requests,omitempty"`
 	Linear       *kit.LinearTracker `json:"linear,omitempty"`
 	GitHub       *kit.GitHubTracker `json:"github,omitempty"`
+	GitLab       *kit.GitLabTracker `json:"gitlab,omitempty"`
 }
 
 // TrackerKind is the kind of the block's tracker (and of its connection).
@@ -35,16 +36,23 @@ func (r ProjectRequisitioner) TrackerKind() string {
 	if r.GitHub != nil {
 		return "github"
 	}
+	if r.GitLab != nil {
+		return "gitlab"
+	}
 	return "linear"
 }
 
 // TrackerRef names the tracker the block claims tickets from: the Linear
-// team or the GitHub repo, prefixed by its kind. No two projects may share
+// team, the GitHub repo, or the GitLab instance's host and project path,
+// prefixed by its kind. No two projects may share
 // one (one tracker, one project), so it is case-folded as the trackers
 // match them.
 func (r ProjectRequisitioner) TrackerRef() string {
 	if r.GitHub != nil {
 		return "github:" + strings.ToLower(r.GitHub.Repo)
+	}
+	if r.GitLab != nil {
+		return "gitlab:" + r.GitLab.Host() + "/" + strings.ToLower(r.GitLab.Project)
 	}
 	if r.Linear != nil {
 		return "linear:" + strings.ToUpper(r.Linear.Team)
@@ -92,6 +100,10 @@ func copyRequisitioner(r *ProjectRequisitioner) *ProjectRequisitioner {
 		g := *r.GitHub
 		g.Secrets = nil
 		c.GitHub = &g
+	}
+	if r.GitLab != nil {
+		g := *r.GitLab
+		c.GitLab = &g
 	}
 	return &c
 }
@@ -189,6 +201,10 @@ func (e requisitionerRefs) resolve(f *RequisitionerFile) (*ProjectRequisitioner,
 		g := *f.GitHub
 		r.GitHub = &g
 	}
+	if f.GitLab != nil {
+		g := *f.GitLab
+		r.GitLab = &g
+	}
 	return r, nil
 }
 
@@ -200,6 +216,9 @@ func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
 	}
 	if err := e.checkConnection("connection", r.Connection, r.TrackerKind()); err != nil {
 		return err
+	}
+	if r.GitLab != nil { // until Jam has a GitLab client (COV-498)
+		return fmt.Errorf("requisitioner.gitlab: %w", kit.ErrGitLabUnsupported)
 	}
 	if r.PullRequests != "" {
 		return e.checkConnection("pull-requests", r.PullRequests, "github")
@@ -237,6 +256,8 @@ func trackerClaimed(r ProjectRequisitioner, other string) error {
 	field, val := "linear.team", ""
 	if r.GitHub != nil {
 		field, val = "github.repo", r.GitHub.Repo
+	} else if r.GitLab != nil {
+		field, val = "gitlab.project", r.GitLab.Host()+"/"+r.GitLab.Project
 	} else if r.Linear != nil {
 		val = r.Linear.Team
 	}
@@ -265,6 +286,10 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 	if c.GitHub != nil {
 		g := *c.GitHub
 		c.GitHub = &g
+	}
+	if c.GitLab != nil {
+		g := *c.GitLab
+		c.GitLab = &g
 	}
 	f = &c
 	if err := f.normalize(); err != nil {
@@ -331,6 +356,10 @@ func requisitionerFileOf(r ProjectRequisitioner, conn func(ident.ID) (Connection
 	if r.GitHub != nil {
 		g := *r.GitHub
 		f.GitHub = &g
+	}
+	if r.GitLab != nil {
+		g := *r.GitLab
+		f.GitLab = &g
 	}
 	return f
 }

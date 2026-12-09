@@ -16,6 +16,7 @@ import (
 const (
 	KindLinear = "linear"
 	KindGitHub = "github"
+	KindGitLab = "gitlab"
 )
 
 // Tracker is what Jam needs from an issue tracker. Ids are the tracker's

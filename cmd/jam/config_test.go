@@ -1334,6 +1334,11 @@ func ghBlock() *kit.GitHubTracker {
 		InReview: "status:in-review", NeedsInput: "status:needs-input", Blocked: "status:blocked"}}
 }
 
+func glBlock() *kit.GitLabTracker {
+	return &kit.GitLabTracker{Project: "acme/board", States: kit.StateMap{Ready: "status::ready", InProgress: "status::in-progress",
+		InReview: "status::in-review", NeedsInput: "status::needs-input", Blocked: "status::blocked"}}
+}
+
 func TestValidateRequisitionerTrackerChoice(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mutate func(*requisitionerConfig)
@@ -1341,13 +1346,26 @@ func TestValidateRequisitionerTrackerChoice(t *testing.T) {
 	}{
 		"github":          {func(d *requisitionerConfig) { d.GitHub = ghBlock() }, ""},
 		"linear":          {func(d *requisitionerConfig) { d.Linear = &kit.LinearTracker{Team: "T"} }, ""},
-		"neither":         {func(d *requisitionerConfig) {}, "runtime.requisitioner: set exactly one of linear or github"},
-		"both":            {func(d *requisitionerConfig) { d.Linear, d.GitHub = &kit.LinearTracker{Team: "T"}, ghBlock() }, "runtime.requisitioner: set exactly one of linear or github"},
+		"neither":         {func(d *requisitionerConfig) {}, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
+		"both":            {func(d *requisitionerConfig) { d.Linear, d.GitHub = &kit.LinearTracker{Team: "T"}, ghBlock() }, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
 		"padded repo":     {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.Repo = " acme/board " }, ""}, // checked trimmed, as NewJam uses it
 		"bad repo":        {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.Repo = "acme" }, "runtime.requisitioner.github.repo: github repo must be owner/name"},
 		"dot-dot repo":    {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.Repo = "acme/.." }, "github repo must be owner/name"},
 		"missing state":   {func(d *requisitionerConfig) { d.GitHub = ghBlock(); d.GitHub.States.Blocked = "" }, "runtime.requisitioner.github.states.blocked is required"},
 		"github + legacy": {func(d *requisitionerConfig) { d.GitHub, d.Connection, d.TrackerTokenCred = ghBlock(), "", "gh-bot" }, "tracker-token-cred is Linear-only"},
+		"gitlab":          {func(d *requisitionerConfig) { d.GitLab = glBlock() }, ""},
+		"gitlab nested":   {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.Project = "acme/sub/board" }, ""},
+		"gitlab url":      {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.URL = "https://gl.example.com" }, ""},
+		"gitlab bad url":  {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.URL = "gl.example.com" }, "runtime.requisitioner.gitlab.url"},
+		"gitlab project":  {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.Project = "acme" }, "runtime.requisitioner.gitlab.project"},
+		"gitlab dots":     {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.Project = "acme/../board" }, "runtime.requisitioner.gitlab.project"},
+		"gitlab state":    {func(d *requisitionerConfig) { d.GitLab = glBlock(); d.GitLab.States.Ready = "" }, "runtime.requisitioner.gitlab.states.ready is required"},
+		"gitlab + legacy": {func(d *requisitionerConfig) { d.GitLab, d.Connection, d.TrackerTokenCred = glBlock(), "", "gh-bot" }, "tracker-token-cred is Linear-only"},
+		"linear + gitlab": {func(d *requisitionerConfig) { d.Linear, d.GitLab = &kit.LinearTracker{Team: "T"}, glBlock() }, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
+		"github + gitlab": {func(d *requisitionerConfig) { d.GitHub, d.GitLab = ghBlock(), glBlock() }, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
+		"all three": {func(d *requisitionerConfig) {
+			d.Linear, d.GitHub, d.GitLab = &kit.LinearTracker{Team: "T"}, ghBlock(), glBlock()
+		}, "runtime.requisitioner: set exactly one of linear, github or gitlab"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := serveConfig{Credentials: map[string]credSpec{"gh-bot": {}}}
@@ -1390,6 +1408,30 @@ runtime:
 	d.PollInterval = "45s"
 	if d.pollInterval() != "45s" {
 		t.Fatal("requisitioner poll-interval wins over the tracker block's")
+	}
+}
+
+func TestParseRequisitionerGitLabBlock(t *testing.T) {
+	cfg, err := parseServeConfig([]byte(`
+runtime:
+  requisitioner:
+    role: worker
+    max-concurrent: 1
+    connection: gl-acme
+    gitlab:
+      project: acme/sub/board
+      dispatch-label-prefix: "go:"
+      states: { ready: "status::ready", in-progress: "status::in-progress", in-review: "status::in-review", needs-input: "status::needs-input", blocked: "status::blocked" }
+`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	d := cfg.Runtime.Requisitioner
+	if d.GitLab == nil || d.GitLab.Project != "acme/sub/board" || d.GitLab.BaseURL() != "https://gitlab.com" || d.trackerKind() != "gitlab" {
+		t.Fatalf("gitlab block = %+v", d.GitLab)
+	}
+	if err := cfg.validateRequisitioner(); err != nil {
+		t.Fatalf("validate: %v", err)
 	}
 }
 

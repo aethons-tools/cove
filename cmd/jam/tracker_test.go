@@ -40,6 +40,14 @@ func TestOpenTrackerPicksTheBlock(t *testing.T) {
 
 // F6: a requisitioner with neither block is a soft error, never a nil
 // dereference.
+// Until Jam has a GitLab client (COV-498), a gitlab block is refused.
+func TestOpenTrackerRefusesGitLab(t *testing.T) {
+	trk, err := openTracker(&requisitionerConfig{GitLab: glBlock()}, "tok", nil)
+	if trk != nil || err == nil || err.Error() != "gitlab tracker: not supported yet" {
+		t.Fatalf("openTracker(gitlab) = %v, %v; want a nil interface and the not-supported error", trk, err)
+	}
+}
+
 func TestOpenTrackerNoBlockIsAnError(t *testing.T) {
 	trk, err := openTracker(&requisitionerConfig{}, "tok", nil)
 	if err == nil || trk != nil || !strings.Contains(err.Error(), "no linear tracker configured") {
@@ -486,5 +494,14 @@ func TestSurfacesChatFallbackOnTheTrackersTickets(t *testing.T) {
 	}
 	if got := k.trk.Surfaces("github", send("other/repo#3")); len(got) != 0 {
 		t.Fatalf("fallback onto another repo's ticket = %v; want none", addresses(got))
+	}
+}
+
+// A project's gitlab block is refused before its connection's
+// webhook-cred is touched, with the same not-supported error.
+func TestServeTrackerOpenerRefusesGitLab(t *testing.T) {
+	open := serveTrackerOpener(nil, nil, nil, nil)
+	if _, trk, err := open("acme", jam.ProjectRequisitioner{GitLab: glBlock()}); trk != nil || !errors.Is(err, kit.ErrGitLabUnsupported) {
+		t.Fatalf("open(gitlab) = %v, %v; want the not-supported error", trk, err)
 	}
 }
