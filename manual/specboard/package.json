@@ -1,0 +1,21 @@
+{
+  "name": "jam-specboard",
+  "private": true,
+  "description": "The spec whiteboard: a server where a person and the editor session write a book's goal together; see docs/modules/ROOT/pages/manual-specboard.adoc.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "dependencies": {
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "6.0.2",
+    "esbuild": "0.28.2",
+    "yaml": "2.9.1"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

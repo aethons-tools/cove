@@ -1,0 +1,55 @@
+// fixture makes a repository like cove's: a bare origin whose goal branch
+// holds two small books, and a clone of it, the root the whiteboard runs in.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = 'test'
+process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = 'test@example.com'
+process.env.GIT_CONFIG_NOSYSTEM = '1'
+process.env.GIT_CONFIG_GLOBAL = '/dev/null'
+
+export const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+
+export const FILES = {
+  'manual/antora.yml': 'name: jam\ntitle: Jam manual\nnav:\n- modules/ROOT/nav.adoc\n- modules/projects/nav.adoc\n',
+  'manual/modules/ROOT/nav.adoc': '* xref:index.adoc[About]\n\n.Inbox\n* xref:inbox/channels.adoc[Channels]\n** xref:inbox/threads.adoc[Threads]\n* xref:inbox/boards.adoc[Boards]\n',
+  'manual/modules/ROOT/pages/index.adoc': '= About\n',
+  'manual/modules/ROOT/pages/inbox/channels.adoc': '= Channels\n',
+  'manual/modules/ROOT/pages/inbox/threads.adoc': '= Threads\n',
+  'manual/modules/ROOT/pages/inbox/boards.adoc': '= Boards\n',
+  'manual/modules/ROOT/pages/orphan.adoc': '= Orphan\n',
+  'manual/modules/ROOT/attachments/proto.html': '<p>proto</p>\n',
+  'manual/modules/projects/nav.adoc': '.Projects\n* xref:agent-context.adoc[Context]\n',
+  'manual/modules/projects/pages/agent-context.adoc': '= Context\n',
+  'docs/antora.yml': 'name: architecture\ntitle: Architecture\nstart_page: INDEX.adoc\nnav:\n- modules/ROOT/nav.adoc\n',
+  'docs/modules/ROOT/nav.adoc': '* xref:INDEX.adoc[]\n** xref:manual.adoc[]\n** xref:changes.adoc[]\n',
+  'docs/modules/ROOT/pages/INDEX.adoc': '= Index\n',
+  'docs/modules/ROOT/pages/manual.adoc': '= Manual\n',
+  'docs/modules/ROOT/pages/changes.adoc': '= Changes\n\n[#older]\n== An older change\n\nIt changed.\n',
+}
+
+export function fixture (t) {
+  const tmp = mkdtempSync(join(tmpdir(), 'specboard-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const origin = join(tmp, 'origin.git')
+  const seed = join(tmp, 'seed')
+  git(tmp, 'init', '--quiet', '--bare', '-b', 'main', origin)
+  git(tmp, 'init', '--quiet', '-b', 'main', seed)
+  writeFileSync(join(seed, 'README'), 'cove\n')
+  git(seed, 'add', '-A')
+  git(seed, 'commit', '--quiet', '-m', 'main')
+  git(seed, 'checkout', '--quiet', '-b', 'goal')
+  for (const [file, text] of Object.entries(FILES)) {
+    mkdirSync(dirname(join(seed, file)), { recursive: true })
+    writeFileSync(join(seed, file), text)
+  }
+  git(seed, 'add', '-A')
+  git(seed, 'commit', '--quiet', '-m', 'goal')
+  git(seed, 'remote', 'add', 'origin', origin)
+  git(seed, 'push', '--quiet', 'origin', 'main', 'goal')
+  const root = join(tmp, 'cove')
+  git(tmp, 'clone', '--quiet', origin, root)
+  return { tmp, origin, seed, root }
+}

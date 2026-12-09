@@ -1,0 +1,82 @@
+= The spec whiteboard
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, and the screen (the page tree, New page and Remove, the editor, the preview column).
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics or page tree misbehave, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
+:tier: leaf
+:updated: 2026-12-09
+
+A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
+It shows both books' pages from a `goal` branch
+and an AsciiDoc editor that saves to the topic's worktree.
+It is a Node server in `manual/specboard/`
+that runs in the editor's studio and is opened as a studio preview.
+Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
+
+This page describes what is built.
+Co-editing, change marks, the preview and *Check*, comments, and checkpoints are designed on the `goal` branch
+(https://github.com/aethons-tools/cove/blob/goal/docs/modules/ROOT/pages/manual-specboard.adoc[manual-specboard.adoc on goal])
+and land one at a time.
+`manual/specboard/README.md` names the module each one goes in.
+
+== Running it
+
+`just specboard --to <target> [--port 4410]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
+and serves every open topic on `127.0.0.1:4410`.
+`--to` is the conversation a topic posts to (a `send` target: xref:usage/jam/comms-addressing.adoc[comms-addressing]),
+usually where the person asked for the whiteboard.
+The session runs it with `keep_start` and calls `expose(4410, "specboard")` (xref:usage/jam/previews.adoc[previews]),
+so whoever has the `preview` right on the studio can open it.
+The proxy's `X-Jam-User` header names the viewer, and the whiteboard shows it at the top;
+with no header, the viewer is `unknown`.
+The server listens on loopback only, so outside the studio it is reached only through the preview.
+
+`just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails.
+For now nothing does: comments fill it in.
+`just specboard-check` runs its tests.
+
+== Topics
+
+A topic is one proposal.
+*New topic* in the topic picker asks for a name (``+[a-z0-9-]+``) and a title;
+the session opens one with `just specboard new <topic> --title <title> [--to <target>]`,
+which works whether the server runs or not.
+A topic keeps the conversation it posts to (by default the server's `--to`).
+The server fetches `origin/goal`,
+adds a worktree under `.specboard/worktrees/<topic>/` on the branch `manual/goal-<topic>`,
+and opens it.
+The topic's name is its change id.
+The server adds the change's section to each book's Changes page (`changes.adoc`)—`[#<topic>]`, the title, and an empty description to write—
+and that section is the first thing the topic changes.
+A book with no Changes page yet is skipped, with a warning.
+
+A topic whose branch exists reopens from it:
+the local branch, caught up with `origin` when it is only behind, or else the branch on `origin`.
+*Close* removes the worktree but keeps the branch;
+it asks first when the worktree has edits not committed yet.
+When the server starts, it adds back the worktree of each open topic that lost it.
+
+== The screen
+
+The screen follows the prototype on `goal` (`docs/modules/ROOT/attachments/specboard-prototype.html`).
+
+* *Pages*, on the left: both books' trees in nav order, under the headings in `nav.adoc`,
+then the pages no nav lists.
+*New page* asks the book, module, path and title,
+creates the page with its header
+(the manual's `page-area` and `page-id`, or the architecture book's metadata),
+and adds it to the module's `nav.adoc`,
+after the last entry in the same directory, at its depth.
+*Remove* removes the open page and its nav entry; the entry's children move up a level.
+* *Editor*, in the middle: CodeMirror with AsciiDoc highlighting.
+It saves the page to the topic's worktree 500 ms after the last edit, or on kbd:[Ctrl+S].
+* *Preview*, on the right: its tabs are *Page*, *Changes*,
+and one tab for each prototype (an `.html` file) under the open page's module's `attachments/`, served as is.
+*Page* and *Changes* are empty until the preview lands.
+
+== Limits
+
+* One server per studio; every topic shares it.
+* One person edits a page at a time until co-editing lands: the last save wins.
+* The server trusts `X-Jam-User` for names only;
+who may open the whiteboard is the preview's `preview` right.

@@ -4,7 +4,7 @@
 :owns: routing for all docs
 :prereqs: none
 :tier: index
-:updated: 2026-12-02
+:updated: 2026-12-09
 
 This is a *map, not a manual*. Find the row whose "Read when" matches your task,
 open only that doc, and stop when you have enough.
@@ -20,6 +20,7 @@ open only that doc, and stop when you have enough.
 |xref:manual.adoc[] |You are changing anything a Jam user can see (its manual page changes in the same PR), writing a manual page, taking or refreshing its screenshots, marking content team-only, proposing a change on the goal branch, or building the manual.
 |xref:manual-books.adoc[] |You are adding a book to the team site (Jam books) or changing how this one is published, looking for the process book, touching search or the book switcher, or changing or bumping the team site's UI bundle.
 |xref:manual-diagrams.adoc[] |You are drawing a diagram in a book, a build fails on a mermaid block, you are bumping mmdc, puppeteer or the pinned Chrome, or a books build can't find a headless Chrome.
+|xref:manual-specboard.adoc[] |You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics or page tree misbehave, or you are changing manual/specboard/.
 |xref:manual-vale.adoc[] |Vale fails the gate or reports on a page you changed, you are adding a term to the word list or changing a Jam rule, or you are bumping the Vale or Google pin.
 |xref:docs-asciidoc.adoc[] |You are converting a doc in docs/ to AsciiDoc, adding or moving a page of this book (the architecture book), auditing a docs tree that mixes .md and .adoc, or changing the converter or the checker's AsciiDoc handling.
 |xref:usage/INDEX.adoc[] |You are running one of the binaries (`jam`, `jam-colima`) and need its flags, config, or I/O contract.
