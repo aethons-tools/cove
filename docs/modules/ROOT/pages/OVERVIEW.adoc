@@ -4,7 +4,7 @@
 :owns: the project overview: studio image assembly, security model, package map
 :prereqs: none
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 This repo builds Jam and the *hardened Claude Code studios* it runs: a Studio
 Manager assembles each studio image (a kit base, the harness layer, then the
@@ -246,6 +246,7 @@ cmd/{adopt-base,gen-blessed,gen-icons}/  dev tools: raise the blessed watermark,
 internal/jam/                  broker + control plane (store, roster, intercom, admin API/UI); internal/jam/launcher is the code a Studio Manager raises studios with
 internal/dispatcher/           the Requisitioner's poll → claim → raise loop
 internal/dispatch/{linear,githubissues}/  Jam's trackers (Linear GraphQL, GitHub Issues REST) behind internal/tracker.Tracker
+internal/dispatch/gitlabissues/  GitLab Issues (REST v4): the read half so far (COV-498), not yet a tracker.Tracker
 internal/dispatch/scheduler/   tracker vocabulary: Role, Issue, Comment, ClassifyLabels, AssembleBrief
 internal/assemble/             the studio build context: harness stage + embedded sealed hardening layer + egress lists + key
 internal/harnessinstall/       the harness layer: a model-spec's CLI install (exact version) + plugin seed
@@ -268,7 +269,7 @@ internal/studioagent/          jam-studio-agent's Attach-stream client: activity
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
 internal/signal/               the signal hub's format (Signal), bus (Bus; Hub: mem://, plus gcppubsub:// with a hub), coalescing and connection health
-internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
+internal/signal/webhook/       verifies a GitHub, Linear or GitLab webhook and reduces it to one signal
 internal/signal/filter/        an alarm's on filter: parses its entries, checks their limits, and matches a signal (Match)
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget

@@ -4,7 +4,7 @@
 :owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, what publishes a signal, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format (signal-format.adoc), the receiver's routes (jam-hub/receiver.adoc), setting up the hub on Google Cloud (jam-hub/gcp.adoc), or why Pub/Sub (decisions/0002-signal-hub.adoc).
 :prereqs: requisitioner.adoc for webhooks today; turn-end.adoc for alarms; wake-on.adoc for how a session wakes; intercom-ui.adoc for the live refresh
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 The *signal hub* is the one path a "something changed" signal takes through Jam.
 A signal is a small record of metadata,
@@ -56,6 +56,7 @@ The format is in xref:usage/jam/signal-format.adoc[signal-format].
 
 |`github` |the receiver, or Jam's own webhook route, verifies a GitHub webhook
 |`linear` |the receiver, or Jam's own webhook route, verifies a Linear webhook
+|`gitlab` |the receiver, or Jam's own webhook route, verifies a GitLab webhook (an issue, or a comment on one)
 |`intercom` |an append to the channel log succeeds (every writer: an agent's `send`, a relay, the user area, Jam's notices)
 |`studio` |anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes
 |`board` |a whiteboard changes
@@ -80,8 +81,8 @@ works the same with or without a hub
 |===
 |Consumer |Takes |Does
 
-|Requisitioner |`github`, `linear` on its connection |polls its tracker at once (xref:usage/jam/requisitioner.adoc#webhooks[webhooks])
-|Tracker relay |`github`, `linear` on its connection |reads the comment feed at once
+|Requisitioner |`github`, `linear`, `gitlab` on its connection |polls its tracker at once (xref:usage/jam/requisitioner.adoc#webhooks[webhooks])
+|Tracker relay |`github`, `linear`, `gitlab` on its connection |reads the comment feed at once
 |PR watcher |`github` naming a pull request it watches |reads that pull request at once (xref:usage/jam/work-units.adoc#pr-watcher[PR watcher])
 |Alarms |every source |an alarm whose `on` filter matches comes due at once, and Jam runs its gate (xref:usage/jam/alarms.adoc#alarm-signals[alarm signals])
 |Wake-on engine |`intercom`, `studio` |runs its check about 200 ms later (xref:usage/jam/wake-on.adoc[wake-on])

@@ -1,0 +1,15 @@
+{
+  "object_kind": "note",
+  "event_type": "note",
+  "project_id": 42,
+  "project": {"id": 42, "name": "Board", "path_with_namespace": "Acme/Ops/Board"},
+  "object_attributes": {
+    "id": 1244,
+    "note": "secret review comment",
+    "noteable_type": "MergeRequest",
+    "noteable_id": 7,
+    "action": "create",
+    "updated_at": "2026-12-03 21:27:00 UTC"
+  },
+  "merge_request": {"id": 7, "iid": 3, "title": "secret MR", "state": "opened"}
+}
