@@ -53,7 +53,7 @@ type trackerHook struct {
 // Requisitioner for (requisitionerSet keeps it current), and of every
 // project whose block was removed while sessions it raised still run.
 //
-// It follows the bus's github and linear signals (follow): each nudges the
+// It follows the bus's github, linear and gitlab signals (follow): each nudges the
 // Requisitioners and tracker relays on its connection, and keeps that
 // connection's health (requisitioner.adoc#webhooks). A connection is healthy
 // once a signal on it arrived within the last backstop, and its

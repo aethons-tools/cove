@@ -97,6 +97,8 @@ An event that names nothing a block can hold
 From GitLab, only an `Issue Hook` and a `Note Hook` on an issue publish
 (a confidential one too);
 a note on a merge request, commit or snippet, and every other hook, publish nothing.
+GitLab reports a label change as one update, so it is `labeled` when any label was added, else `unlabeled`:
+a label swapped for another is only `labeled`, where GitHub sends both.
 
 Neither ever logs a secret or a payload.
 

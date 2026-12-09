@@ -171,7 +171,8 @@ It needs no admin session: the signature (GitLab's token) is its only check.
 It checks, reduces, and publishes the webhook as the receiver does (xref:usage/jam/signal-format.adoc#reduction[signal-format]).
 Point the Linear workspace's webhook (issues and comments),
 the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`),
-or the GitLab project's webhook (issues events and comments, with the secret token set) at it.
+or the GitLab project's webhook (issues events and comments, with the secret token set) at it;
+the GitLab one only once serve runs the GitLab tracker, so until then send it through the hub.
 It answers *200*, *401* (bad or missing signature or token), *404* (unknown connection, or no `webhook-cred`), or *413* (over 5 MiB).
 * *The secret.* GitLab signs nothing:
 it sends its webhook's secret token as is, in `X-Gitlab-Token`,
