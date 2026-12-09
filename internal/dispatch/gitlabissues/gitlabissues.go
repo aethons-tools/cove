@@ -50,7 +50,8 @@ func NewJam(gt kit.GitLabTracker, token string, httpc *http.Client) (*Client, er
 	}
 	base, err := url.Parse(gt.BaseURL())
 	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") {
-		return nil, fmt.Errorf("gitlabissues: url %q is not an http(s) GitLab instance", gt.BaseURL())
+		// Not the URL itself: it can carry a user and password.
+		return nil, fmt.Errorf("gitlabissues: url is not an http(s) GitLab instance")
 	}
 	if token == "" {
 		return nil, fmt.Errorf("gitlabissues: empty tracker token")
@@ -230,13 +231,13 @@ func (c *Client) list(ctx context.Context, label string) ([]glIssue, error) {
 // group 1 is set.
 var blockerRef = regexp.MustCompile(`(?i)(?:depends on|blocked by)\s+([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*)?#(\d+)`)
 
-// parseBlockers extracts the same-project blocker iids referenced in body. A
-// cross-project marker (group/proj#N) is dropped with a logged note; a
-// self-reference is ignored.
+// parseBlockers extracts the same-project blocker iids referenced in body,
+// bare (#N) or by this project's full path. A cross-project marker
+// (group/proj#N) is dropped with a logged note; a self-reference is ignored.
 func (c *Client) parseBlockers(ctx context.Context, body string, self int) []int {
 	var iids []int
 	for _, m := range blockerRef.FindAllStringSubmatch(body, -1) {
-		if m[1] != "" {
+		if m[1] != "" && !strings.EqualFold(m[1], c.project) {
 			logging.From(ctx).Warn("ignoring cross-project blocker reference (same-project only)",
 				slog.String("project", c.project), slog.Int("issue", self), slog.String("ref", m[1]+"#"+m[2]))
 			continue

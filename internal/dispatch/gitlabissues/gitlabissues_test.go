@@ -42,15 +42,19 @@ func TestNewJamRefuses(t *testing.T) {
 		gt    kit.GitLabTracker
 		token string
 	}{
-		"empty token":    {kit.GitLabTracker{Project: "acme/board"}, ""},
-		"no project":     {kit.GitLabTracker{}, "tok"},
-		"one segment":    {kit.GitLabTracker{Project: "board"}, "tok"},
-		"dot segment":    {kit.GitLabTracker{Project: "acme/../board"}, "tok"},
-		"not http(s)":    {kit.GitLabTracker{URL: "ftp://gl.example.com", Project: "acme/board"}, "tok"},
-		"no host in url": {kit.GitLabTracker{URL: "https://", Project: "acme/board"}, "tok"},
+		"empty token":       {kit.GitLabTracker{Project: "acme/board"}, ""},
+		"no project":        {kit.GitLabTracker{}, "tok"},
+		"one segment":       {kit.GitLabTracker{Project: "board"}, "tok"},
+		"dot segment":       {kit.GitLabTracker{Project: "acme/../board"}, "tok"},
+		"not http(s)":       {kit.GitLabTracker{URL: "ftp://gl.example.com", Project: "acme/board"}, "tok"},
+		"no host in url":    {kit.GitLabTracker{URL: "https://", Project: "acme/board"}, "tok"},
+		"url with password": {kit.GitLabTracker{URL: "ftp://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
 	} {
-		if _, err := gitlabissues.NewJam(tc.gt, tc.token, nil); err == nil {
+		_, err := gitlabissues.NewJam(tc.gt, tc.token, nil)
+		if err == nil {
 			t.Errorf("%s: NewJam = nil error; want a refusal", name)
+		} else if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: NewJam error %q leaks the URL's password", name, err)
 		}
 	}
 }
@@ -105,7 +109,9 @@ func TestListReadyBlockers(t *testing.T) {
 		{IID: 4, Description: "Blocked by other/proj#9"},      // cross-project: ignored
 		{IID: 5, Description: "Blocked by #5"},                // self: ignored
 		{IID: 6, Description: "Depends on #8, depends on #9"}, // one open: held
-		{IID: 7, Description: "Depends on #77"},               // unresolvable: held
+		{IID: 7, Description: "Depends on #77"},
+		{IID: 10, Description: "Depends on Acme/Board#8"}, // this project by path: closed, listed
+		{IID: 11, Description: "Depends on acme/board#9"}, // this project by path: open, held               // unresolvable: held
 	} {
 		i.Labels = ready
 		gl.AddIssue(i)
@@ -120,8 +126,8 @@ func TestListReadyBlockers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListReady: %v", err)
 	}
-	if s := strings.Join(ids(got), ","); s != "2,3,4,5" {
-		t.Fatalf("ListReady ids = %s; want 2,3,4,5", s)
+	if s := strings.Join(ids(got), ","); s != "2,3,4,5,10" {
+		t.Fatalf("ListReady ids = %s; want 2,3,4,5,10", s)
 	}
 	if !strings.Contains(logs.String(), "other/proj#9") {
 		t.Fatalf("log = %q; want the cross-project reference noted", logs.String())
