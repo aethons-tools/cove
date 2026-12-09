@@ -31,7 +31,7 @@ its `links` part (`application/vnd.jam.links+json`,
 records what Jam added.
 
 [#link-map]
-=== The link map
+== The link map
 
 Links go only to the project's own tracker and repos,
 so a reference can't probe a repo the project wasn't given.
@@ -54,7 +54,7 @@ GitHub numbers issues and pull requests together,
 so a bare `#N` is a `pr` when GitHub says it's a pull request, and otherwise a `ticket`.
 
 [#code-commit]
-=== The commit a code link points at
+== The commit a code link points at
 
 A code link points at the commit the message refers to,
 so its line numbers stay right after the file changes.
