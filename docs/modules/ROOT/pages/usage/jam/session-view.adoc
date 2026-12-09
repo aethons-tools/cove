@@ -29,7 +29,7 @@ One line, refreshed on push and every 30 seconds (`+GET /app/user/api/sessions/{
 * *Identity:* the name (or actor id), kind (standing, personal, ticket, session), ticket (a link to its xref:usage/jam/work-units.adoc#page[unit of work's page]), role, project, and owner. Under them, the session's xref:usage/jam/intercom.adoc#what-the-tools-do[mission] (one truncated line), when it has one.
 * *State:* the same status as the xref:usage/jam/intercom-ui.adoc#session-status[status strip], how
 long it has been in that state, and open asks.
-* *Cost:* the total and the latest turn's cost. The tooltip shows input and output tokens.
+* *Cost:* the total and the latest turn's cost, including the session assistant's calls (xref:usage/jam/session-assistant.adoc#cost[session-assistant]). The tooltip shows input and output tokens.
 * *Context:* how full the agent's context is, for example, ``+ctx 84k / 200k · 42%+``; the tooltip
 gives exact tokens and the model. The size comes from the main thread's latest model call
 (its input, cache and output tokens; subagents' calls don't count). The window comes from the

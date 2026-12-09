@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup: session assistants (COV-485)</title>
+<style>
+  :root { --muted:#868e96; --line:#dee2e6; --chip:#f1f3f5; --acc:#1971c2; --sess:#7048e8; --sess-light:#b9a6f5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; color:#212529; background:#fff; }
+  .bar { padding:6px 12px; background:#f8f9fa; border-bottom:1px solid var(--line); font-size:13px; display:flex; gap:14px; align-items:center; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .seg button { border:0; background:#fff; padding:3px 10px; font-size:12px; cursor:pointer; color:var(--muted); }
+  .seg button.on { background:#e7f5ff; color:var(--acc); }
+  .view { display:none; } .view.on { display:block; }
+  a { color:var(--acc); text-decoration:none; }
+  code { font-family: ui-monospace, monospace; font-size:13px; background:var(--chip); padding:1px 4px; border-radius:4px; }
+  a code { color:var(--acc); }
+
+  /* conversation */
+  .conv { max-width:600px; padding:0 0 12px; }
+  .conv header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:baseline; }
+  .conv header b { font-size:17px; }
+  .conv header span { color:var(--muted); font-size:13px; }
+  .msgs { padding:12px 16px; display:flex; flex-direction:column; gap:12px; }
+  .m { max-width:80%; }
+  .m .who { font-size:12px; color:var(--muted); margin-bottom:3px; }
+  .m .who b { color:#212529; font-weight:600; }
+  .m .body { padding:8px 12px; border-radius:10px; font-size:14px; line-height:1.45; }
+  .m.mine { align-self:flex-end; }
+  .m.mine .body { background:#e7f5ff; }
+  .m.sess .body { background:#f8f9fa; border-left:4px solid var(--sess); }
+  .m.asst .body { background:#fbfaff; border-left:4px solid var(--sess-light); color:#5c636a; }
+  .star { color:var(--sess); cursor:help; margin-left:4px; position:relative; }
+  .star:hover::after { content:attr(data-tip); position:absolute; left:14px; top:-4px; white-space:nowrap; background:#212529; color:#fff; font-size:11px; padding:3px 7px; border-radius:4px; }
+  .strip { margin:4px 16px 0; padding:6px 10px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); }
+
+  /* form */
+  main { padding:12px 16px 24px; max-width:800px; }
+  h1 { font-size:28px; margin:4px 0 0; }
+  .sub { color:var(--muted); font-size:15px; margin:2px 0 18px; }
+  .card { border:1px solid var(--line); border-radius:10px; }
+  .card h2 { font-size:18px; margin:0; padding:12px 20px; border-bottom:1px solid var(--line); }
+  .card .in { padding:14px 20px; display:grid; grid-template-columns:170px 1fr; gap:12px 16px; align-items:center; font-size:14px; }
+  label.k { color:var(--muted); font-weight:600; }
+  input[type=text], select, textarea { font:inherit; font-size:14px; padding:5px 8px; border:1px solid var(--line); border-radius:6px; width:100%; }
+  textarea { height:44px; font-family: ui-monospace, monospace; font-size:13px; }
+  .duties label { margin-right:18px; }
+  .hint { color:var(--muted); font-size:12px; }
+  .btns { padding:12px 20px; border-top:1px solid var(--line); display:flex; gap:8px; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 14px; font-size:14px; }
+  .btn.p { background:var(--acc); color:#fff; border-color:var(--acc); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <span>Mockup</span>
+  <div class="seg">
+    <button data-v="conv">Conversation</button>
+    <button data-v="form">Edit assistant spec</button>
+  </div>
+  <span style="color:var(--muted)">Point at ✻ for its tooltip.</span>
+</div>
+
+<section class="view" id="conv">
+  <div class="conv">
+    <header><b>j.editor</b><span>jam · DM</span></header>
+    <div class="msgs">
+      <div class="m sess">
+        <div class="who"><b>j.editor</b> · 3:12 PM</div>
+        <div class="body">
+          The goal proposal is up as <a href="#">#824</a>.
+          It plans <a href="#">COV-485</a>; the triage step sits in
+          <a href="#"><code>internal/wakeon/wakes.go:88</code></a>,
+          and the pages are <a href="#">usage/jam/session-assistant.adoc</a>
+          and <a href="#">usage/jam/assistant-specs.adoc</a>.
+          <a href="#">j.pm</a> has the idea's history.
+        </div>
+      </div>
+      <div class="m mine">
+        <div class="who"><b>You</b> · 3:14 PM</div>
+        <div class="body">Thanks, I'll look tonight.</div>
+      </div>
+      <div class="m asst">
+        <div class="who"><b>j.editor</b> · 3:14 PM<span class="star" data-tip="Sent by j.editor's assistant">✻</span></div>
+        <div class="body">Thanks! It'll be here when you're ready.</div>
+      </div>
+    </div>
+    <div class="strip">j.editor is waiting</div>
+  </div>
+</section>
+
+<section class="view" id="form">
+  <main>
+    <h1>haiku-assistant</h1>
+    <div class="sub">Assistant spec · on branch <code>assistants</code></div>
+    <div class="card">
+      <h2>Edit assistant spec</h2>
+      <div class="in">
+        <label class="k">Model id</label><input type="text" value="claude-haiku-4-5-20251001">
+        <label class="k">Principal credential</label><select><option>anthropic</option><option>vertex-sa</option></select>
+        <label class="k">Provider</label><select><option>anthropic</option><option>vertex</option><option>bedrock</option></select>
+        <label class="k">Provider env</label><textarea placeholder="KEY=VALUE"></textarea>
+        <label class="k">Duties</label>
+        <div class="duties">
+          <label><input type="checkbox" checked> Triage</label>
+          <label><input type="checkbox" checked> Focus</label>
+          <label><input type="checkbox" checked> Links</label>
+        </div>
+        <label class="k">Triage timeout</label><div><input type="text" placeholder="3s" style="width:100px"> <span class="hint">500ms to 10s</span></div>
+        <label class="k">Focus timeout</label><div><input type="text" placeholder="10s" style="width:100px"> <span class="hint">500ms to 10s</span></div>
+        <label class="k">Links timeout</label><div><input type="text" placeholder="3s" style="width:100px"> <span class="hint">500ms to 10s</span></div>
+        <label class="k">Note</label><input type="text" value="Small model for triage, focus and links">
+      </div>
+      <div class="btns"><button class="btn p">Save assistant spec</button><button class="btn">Cancel</button></div>
+    </div>
+  </main>
+</section>
+
+<script>
+  const show = v => {
+    document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === v));
+    document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  };
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { location.hash = b.dataset.v; show(b.dataset.v); });
+  if (location.search.includes('shot')) document.querySelector('.bar').style.display = 'none';
+  show((location.hash || '#conv').slice(1));
+</script>
+</body>
+</html>

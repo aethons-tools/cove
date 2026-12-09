@@ -1,5 +1,5 @@
 = Backing up and restoring Jam config
-:summary: Back up and restore a Jam's control-plane CONFIG (actors, roles, kits, destinations, model-specs, projects, Jam-wide session context) with `jam export` / `jam import`—a single file, excluding studio and intercom state.
+:summary: Back up and restore a Jam's control-plane CONFIG (actors, roles, kits, destinations, model-specs, assistant-specs, projects, Jam-wide session context) with `jam export` / `jam import`—a single file, excluding studio and intercom state.
 :read_when: You are snapshotting a Jam's config for backup, or restoring it onto a fresh/rebuilt Jam.
 :owns: the `jam export` / `jam import` command surface and the backup file's scope + semantics
 :prereqs: operators.adoc for signing in (`--app`/`--token`); roster.adoc and kits.adoc for what the aggregates are
@@ -16,6 +16,7 @@ control-plane aggregates:
 * *kits* (every version: its files, as content-addressed trees and blobs, with the current pin and provenance)
 * *destinations*
 * *model-specs* (xref:usage/jam/model-specs.adoc[model-specs.adoc]; omitted from the file when there are none)
+* *assistant-specs* (xref:usage/jam/assistant-specs.adoc[assistant-specs.adoc]; omitted when there are none)
 * *projects* (escalation policy, chat service, session context and resources)
 * the *identity registry*—users (removed ones too: their ids back history),
 connections, accounts, project memberships and the legacy human aliases—with

@@ -1,0 +1,169 @@
+= The session assistant
+:summary: The session assistant—a small model Jam runs beside a session, acting with it as one: it triages the session's inbound messages (wake or stay quiet, with an optional plain-text reply), keeps its focus line current, and marks up references in its outbound messages as links (detail in session-assistant-links.adoc); what each duty reads and writes, its context, the marks it leaves, its cost record, and how it fails open.
+:read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, or you are changing triage, focus, or the assistant's context.
+:owns: the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc.
+:prereqs: wake-on.adoc for who wakes; intercom.adoc for the tools and the squawk path; assistant-specs.adoc for the spec
+:tier: leaf
+:updated: 2026-12-09
+
+A session whose model-spec names an xref:usage/jam/assistant-specs.adoc[assistant spec] has a *session assistant*:
+a small model that Jam calls for routine intercom work,
+so that the session's own model spends its turns on the task.
+The assistant and the session act as one:
+it speaks with the session's identity,
+and everything it does reaches the session's next prompt.
+Each duty is on only when the spec turns it on.
+
+The assistant runs in Jam.
+A paused studio stays paused while its assistant works,
+and the studio and `jam-studio-agent` don't take part.
+Jam calls the spec's model directly on its provider's API, with the spec's credential.
+That provider and credential can differ from the model-spec's,
+so a session's messages and events then also go to a second provider or account.
+
+[#context]
+== The assistant's context
+
+The assistant keeps no conversation of its own.
+Each call is one request that Jam builds from what it already stores,
+so nothing grows, nothing needs compacting,
+and a Jam restart loses nothing.
+A request has two parts:
+
+* A fixed instruction for the duty, the same for every session,
+which the provider can cache.
+* The call's input, named in each duty's section,
+which Jam reads from the channel log, the session record, and the session events.
+
+The assistant's own earlier replies and focus lines are in that input
+(the conversation's messages, the session's focus),
+so it sees what it said before.
+
+[#triage]
+== Triage
+
+Triage decides whether an inbound message wakes the session.
+It runs in the xref:usage/jam/wake-on.adoc[wake-on] check,
+after Jam has found that the message would wake the session
+(xref:usage/jam/wake-on.adoc#who-wakes[who wakes]) and that the
+xref:usage/jam/wake-on.adoc#agent-limit[agent-to-agent limit] doesn't hold it,
+and before the message counts as a reply past `WaitSeq`.
+The model call runs on its own worker, so a check for other sessions doesn't wait for it;
+the message's own wake waits at most `timeouts.triage`.
+
+The assistant gets the message,
+the conversation's last 10 messages,
+the session's mission and focus,
+and answers with one *triage result*:
+
+* *Wake.* The message wakes the session, exactly as without an assistant.
+* *Quiet.* The message stays in the session's inbox but doesn't wake it.
+The result can carry a short *reply*.
+
+The assistant is told to answer *quiet* only for a message that needs nothing from the session:
+thanks, an acknowledgment, a greeting, or an emoji.
+Jam doesn't ask the assistant, and the message wakes, in each of these cases:
+
+* The session is xref:usage/jam/escalation.adoc#asking-for-a-person[asking for a person]
+(a `needs-input` report, an open ask, or an `escalate` since its last wake),
+and the message is from a person or an account.
+* The message starts with `!!` (<<bypass>>).
+* The message answers one of the session's asks (it carries an ask `answer` part),
+even when that answer closed the session's last open ask.
+* The message is a call-in notice, or has an attachment.
+* The message is in a room and mentions the session.
+
+Results are cached by session and message `seq`,
+so a later check doesn't call the model again.
+A *quiet* message never advances `WaitSeq`:
+the session wakes for the next message that needs it, or for any other wake reason.
+For a running or holding session, a quiet message isn't coalesced into the resume prompt.
+
+[#bypass]
+=== Bypassing the assistant: `!!`
+
+A message whose body starts with `!!`, after any leading whitespace,
+goes straight to the session: triage doesn't run, and it wakes the session as without an assistant.
+The stored message keeps the `!!`, so the conversation shows what was typed.
+When Jam delivers it to any session, in a wake batch or through `read`,
+it strips the `!!` and one space after it.
+It does this for every session, with or without an assistant,
+so a sender doesn't need to know which sessions have one.
+A plain-text message is stripped the same way.
+
+[#reply]
+=== The reply
+
+A reply is posted only in a `dm` or a `group`,
+never in a room or a work log,
+which can be mirrored to a tracker or to Discord.
+Jam posts it as the session, with `+content_type: text/plain+`,
+and drops it, keeping the result quiet, when it is over 280 characters,
+or holds a URL, an `@`, or a line break.
+Jam resolves no mentions in it, and it never wakes another session
+or counts toward the agent-to-agent limit.
+
+[#what-the-session-sees]
+=== What the session sees
+
+A quiet message stays past the commit cursor,
+so the next xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wake[wake batch] shows it,
+with one more line after the body:
+`+[your assistant didn't wake you for this; it replied: "…"]+`,
+or `+[your assistant didn't wake you for this]+`.
+
+[#focus]
+== Focus
+
+The assistant keeps the session's xref:usage/jam/intercom.adoc#what-the-tools-do[focus] line current.
+While the session runs,
+Jam sends it the turn's latest xref:usage/jam/session-events.adoc[session events],
+at most once a minute and once at the end of each turn.
+It sends only the agent's own text and the names of the tools it called,
+never a tool's input or output, at most 16 KiB.
+The assistant answers with one line within `timeouts.focus`,
+and Jam sets it as with `PUT /focus`, with the same normalization.
+
+A focus the session set itself during a turn stays until the session's next turn starts:
+the assistant's lines for that turn, including the one at its end, are dropped.
+The session's context doesn't ask it to set its focus
+(xref:usage/jam/session-context.adoc[session-context]).
+The mission is always the session's own.
+
+[#links]
+== Links
+
+The assistant also finds the references in the session's markdown posts,
+and Jam turns them into links;
+see xref:usage/jam/session-assistant-links.adoc[].
+
+[#marks]
+== The marks it leaves
+
+A message the assistant writes carries a `by` part
+(`application/vnd.jam.by+json`, `+{"by": "assistant"}+`),
+and a focus line it sets is stored with `by: assistant`.
+The Jam app shows both with a small `✻`
+(xref:usage/jam/intercom-ui.adoc[intercom-ui]).
+`read` returns the part, so agents can tell an assistant's reply too.
+
+[#cost]
+== Cost and audit
+
+Each call is a session event of the session,
+`+{"type": "cove", "subtype": "assistant", "duty": "triage|focus|links", "result": …, "usage": {…}, "cost_usd": …, "ms": …}+`,
+so it shows in the Thinking tab,
+and its `+cost_usd+` adds to the session's total
+(xref:usage/jam/session-view.adoc[session-view]).
+
+[#failing-open]
+== Failing open
+
+Every failure leaves the session as it would be without an assistant:
+
+* A triage call that fails, times out, or answers anything but a result wakes the session.
+* A focus call that fails or times out leaves the focus line as it was.
+* A links call that fails or times out sends the message unchanged.
+
+Each failure is logged at WARN with the session and the duty,
+and recorded as an assistant event with an `error`.

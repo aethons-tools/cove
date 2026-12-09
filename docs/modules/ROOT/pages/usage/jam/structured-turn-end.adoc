@@ -30,12 +30,13 @@ and a `send` with no `to` from it goes to the session's
 xref:usage/jam/intercom.adoc#default-conversation[default conversation].
 * *Otherwise it stays off.* A studio without a live context refresh, or a Jam that answers without the protocol it asked for, keeps the legacy behavior: the read prompt, explicit `send`/`commit`, and the legacy guidance. This prevents a Jam and a studio that disagree from duplicating replies (or the reverse, losing them).
 
+[#delivery-messages-in-the-wake]
 == Delivery: messages in the wake
 
 * *Every wake carries a batch.* Whatever woke the session (a squawk, an alarm, the idle timeout, a kept process), its prompt carries its pending inbox entries:
 ** the entries are past the commit cursor (xref:usage/jam/intercom.adoc#the-inbox-as-a-durable-queue[intercom]), oldest first;
 ** the batch is capped at *20 entries or 32 KiB* of rendered text.
-* *What an entry looks like.* Each entry is a header line, `+From <author> in <channel> (<kind>) at <time> — id <id> — reply: to=<reply_to>+`, followed by its body. The `to` is the entry's `+reply_to+` (xref:usage/jam/comms-addressing.adoc[comms-addressing]); an older Jam sends none, and the header ends at the id. Each attachment adds an `+[attachment <name> ref <ref>]+` line.
+* *What an entry looks like.* Each entry is a header line, `+From <author> in <channel> (<kind>) at <time> — id <id> — reply: to=<reply_to>+`, followed by its body. The `to` is the entry's `+reply_to+` (xref:usage/jam/comms-addressing.adoc[comms-addressing]); an older Jam sends none, and the header ends at the id. Each attachment adds an `+[attachment <name> ref <ref>]+` line. A body that starts with `!!` is shown without it (xref:usage/jam/session-assistant.adoc#bypass[session-assistant]). A message the session's assistant kept from waking it adds the line in xref:usage/jam/session-assistant.adoc#what-the-session-sees[session-assistant].
 * *Oversized entries.* An entry alone over the cap is cut, with a marker telling the agent to `read` that id for the rest. A cut entry isn't committed for the agent: it commits it itself once handled, and until then auto-commit doesn't pass it.
 * *The closing line* says either `+Reply with `send` to a message's reply `to` … or end with `turn_end` and that `to`…+` or, when entries were left out, `+More messages are waiting — use `read`…+`.
 * *Fetched just before writing.* The batch is fetched (`GET /squawks`) just before the prompt is written into the episode. Because it starts from the commit cursor at that moment, it never re-shows messages the agent already read and committed itself.

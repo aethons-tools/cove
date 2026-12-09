@@ -47,6 +47,7 @@ an agent's *Setup* is a section read only when opened
 |Kits · a kit |`config/kits` · `config/kits/<kit>`
 |Destinations · one |`config/destinations` · `config/destinations/<name>`
 |Model Specs · one |`config/model-specs` · `config/model-specs/<name>`
+|Assistant Specs · one |`config/assistant-specs` · `config/assistant-specs/<name>`
 |Agents · an agent · its timeline |`agents` · `agents/<id>` · `agents/<id>/session`
 |Health · the Channel log |`health` · `health/intercom`
 |Search |`+search?q=…+`

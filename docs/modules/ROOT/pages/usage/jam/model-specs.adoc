@@ -8,7 +8,7 @@
 
 A *model-spec* is a named, stored description of _how a cove runs its agent_:
 which harness (and command-line tool version), which principal it authenticates as, which model,
-and which permission policy. Every *role* resolves to one (unbound = `claude-default`);
+which permission policy, and which xref:usage/jam/session-assistant.adoc[session assistant], if any. Every *role* resolves to one (unbound = `claude-default`);
 Jam delivers the resolved spec to each of the role's coves, which apply it at their
 next episode—except its harness command-line tool `version` and `claude.plugins`, which are
 xref:usage/jam/model-spec-harness.adoc[built into the image]. The permission
@@ -36,6 +36,7 @@ policy:
   allow: []                 # permission rules
   deny: []
 note: ""                    # operator hint, ≤ 300 bytes
+assistant: ""               # optional assistant-spec name; empty = no session assistant
 claude:                     # the body matching `type` (required)
   provider: anthropic       # anthropic | vertex | bedrock (required)
   provider-env: {}          # non-secret env, e.g. Vertex project/region
@@ -62,6 +63,7 @@ names the field, and nothing is stored.
 |`policy.mode` |Empty (= `bypassPermissions`), or one of Claude's modes `default`, `acceptEdits`, `bypassPermissions`, `dontAsk`. `plan` is refused: a cove runs `claude` headless with nobody to approve a plan, so it could never leave plan mode.
 |`policy.allow` / `deny` |No empty rules, and no leading or trailing whitespace on a rule.
 |`note` |≤ 300 bytes.
+|`assistant` |Empty, or an existing xref:usage/jam/assistant-specs.adoc[assistant spec].
 |body |The body matching `type` must be set (`+claude:+` for `+type: claude+`).
 |`claude.provider` |Required; `anthropic`, `vertex` or `bedrock`.
 |`claude.provider-env` |Keys are env-var names; not ``+JAM_*+``; not a protected variable (the proxy vars, `PATH`, `+CLAUDE_CONFIG_DIR+`, `+GOOGLE_APPLICATION_CREDENTIALS+`); not a credential-carrying variable (`+ANTHROPIC_API_KEY+`, `+ANTHROPIC_AUTH_TOKEN+`, `+CLAUDE_CODE_OAUTH_TOKEN+`, `+AWS_ACCESS_KEY_ID+`, `+AWS_SECRET_ACCESS_KEY+`, `+AWS_SESSION_TOKEN+`, `+AWS_BEARER_TOKEN_BEDROCK+`).

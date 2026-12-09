@@ -58,6 +58,7 @@ denial or a `401`, without the studio calling `escalate`) is not implemented yet
 see <<not-yet-deferred,Not yet>>.
 
 [#when-it-opens-waiting-and-asking-for-a-person]
+[#asking-for-a-person]
 == When it opens: Waiting and asking for a person
 
 Every turn ends in Waiting, so an escalation opens only when the waiting session
