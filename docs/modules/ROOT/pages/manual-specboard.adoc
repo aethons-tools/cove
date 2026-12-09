@@ -1,0 +1,173 @@
+= The spec whiteboard
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session co-edit goal pages in AsciiDoc beside a live preview: topics and their branches, the screen, live co-editing (Yjs) merged with the session's file edits, the change marks it keeps for changes.js, the fast preview and Check, line comments that wake the session, checkpoints and Propose.
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, the marks, preview, comments or checkpoints of a whiteboard misbehave, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's co-editing and file sync, how it keeps change marks, its preview and Check, its comments (.specboard/comments/, the specboard/<topic> branches) and the specboard alarm, checkpoints and Propose. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
+:tier: leaf
+:updated: 2026-12-09
+
+A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
+It shows both books' pages from a `goal` branch,
+an AsciiDoc editor that both of them type in at once,
+and a preview of the page as the book renders it, with every change from `goal` marked.
+It is a Node server in `manual/specboard/`
+that runs in the editor's studio and is opened as a studio preview.
+Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
+
+image::specboard.png["A spec whiteboard: the page tree, the editor with a comment, and the preview with a marked change",800]
+
+The prototype is xref:attachment$specboard-prototype.html[specboard-prototype.html].
+
+== Running it
+
+`just specboard --to <target> [--port 4410]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
+and serves every open topic on `127.0.0.1:4410`.
+`--to` is the conversation a new topic posts to (a `send` target: xref:usage/jam/comms-addressing.adoc[comms-addressing]),
+usually where the person asked for the whiteboard.
+The session runs it with `keep_start` and calls `expose(4410, "specboard")` (xref:usage/jam/previews.adoc[previews]),
+so whoever has the `preview` right on the studio can open it.
+The proxy's `X-Jam-User` header names the viewer:
+the whiteboard shows it on their cursor, on their comments, and in its commits.
+The server listens on loopback only, so outside the studio it is reached only through the preview.
+
+The session also keeps a gated alarm, `specboard`,
+every minute, with the gate `just specboard pending`:
+it exits 0, and prints what is new, when a comment or a *Propose* is waiting
+(<<comments,Comments>>).
+
+== Topics
+
+A topic is one proposal.
+*New topic* asks for a name (``+[a-z0-9-]+``) and a title;
+the session opens one with `just specboard new <topic> --title <title> [--to <target>]`.
+A topic keeps the conversation it posts to (by default the server's `--to`).
+The server fetches `origin/goal`,
+adds a worktree under `.specboard/worktrees/<topic>/` on the branch `manual/goal-<topic>`,
+and opens it.
+The topic's name is its change id.
+The server adds the change's section to each book's Changes page (`changes.adoc`)—`[#<topic>]`, the title, and an empty description to write—
+and that section is the first thing the topic changes.
+A topic whose branch exists on `origin` reopens from it.
+The topic picker lists the open topics; *Close* removes the worktree but keeps the branch.
+
+== The screen
+
+* *Pages*, on the left: both books' trees in nav order,
+with each changed, new or removed page flagged.
+*New page* asks the book, module and path,
+creates the page with its header,
+adds it to the module's `nav.adoc`,
+and marks it new.
+*Remove* removes a page and its nav entry and marks the removal.
+* *Editor*, in the middle: CodeMirror with AsciiDoc highlighting,
+everyone's cursor and selection under their name,
+comments in the margin, and Check findings in the gutter.
+* *Preview*, on the right: the rendered page, with its change sites marked;
+it follows the editor's scroll.
+Its tabs are *Page*, *Changes* (every site of this topic, in nav order),
+and one tab for each prototype under the module's `attachments/`, served as is.
+Dropping an image on the editor saves it under the module's `images/`
+and inserts an `image::` line.
+
+== Co-editing
+
+Each open page is a Yjs document on the server,
+synced to each editor over a WebSocket (`/sync/<topic>/<path>`; y-websocket).
+Edits merge character by character, so two people never overwrite each other.
+The server writes the merged text to the file 500 ms after the last edit.
+
+The session edits the same files with its own tools.
+The server watches the worktree:
+when a file changes on disk and its text differs from what the server last wrote,
+the server diffs the two and applies the difference to the page's document as the session's edit,
+so it shows in every editor and merges with typing in flight.
+A page that no one has open is read from disk when someone opens it.
+
+== Change marks
+
+The server keeps the topic's marks in step with its difference from `goal` (the topic's merge base with `origin/goal`),
+1 s after the last edit,
+as an edit of its own that shows in every editor.
+It uses the marks that `changes.js` reads (standards/README.md):
+
+* A block whose text differs gets `[change=<topic>]`,
+and a section whose blocks all differ gets one mark, on its heading, that its blocks inherit.
+A block that differs only by its mark is not a difference.
+* A new page gets `:page-change: <topic>` in its header.
+* Removed text with no new text in its place gets `change::<topic>[]`,
+and a removed page `change::<topic>[removed=<page>.adoc]` on the Changes page.
+* A block that goes back to its `goal` text loses its mark.
+
+A block already marked with another change, that this topic edits, takes this topic's mark:
+a block has one change.
+If the other change has no site left, Check says so,
+and the person and the session decide what its section on the Changes page says.
+Nobody types a mark; one typed by hand is kept if it names this topic and is replaced if not.
+
+== Preview and Check
+
+At start, the server loads each book's Antora catalog:
+pages, nav, images, attachments, and attributes.
+It updates the catalog when a page, image or attachment is added, removed or renamed,
+by *New page* or *Remove* or on disk, so an xref to a new page resolves at once.
+On each edit it renders the open page with Asciidoctor.js,
+the book's extensions (`internal-blocks.js`, `diagrams.js`)
+and the same comparison as `changes.js` against the page on `goal`,
+in the team site's UI styles, in about 100 ms.
+An xref that names no page shows red.
+Mermaid diagrams render after a pause of 2 s.
+
+*Check* runs, in the worktree:
+the books' build with `changes.js` and `+unmarked: error+` twice,
+once comparing the topic with `goal` (this topic's marks)
+and once with its merge base with `origin/main` (as the gate on `goal` does),
+`just vale` on the topic's pages, and the docs audit on `docs/`.
+Each finding shows in the gutter at its line and in a list under the preview;
+a finding with no line goes on the list only.
+
+[#comments]
+== Comments
+
+Select lines and click *Comment*.
+A comment is anchored to its text (a Yjs relative position),
+so it moves with edits, and it shows in the editor's margin and beside the preview.
+Replies thread under it, and *Resolve* closes the thread.
+Comments live outside the worktree, in `.specboard/comments/<topic>.json`,
+and each checkpoint pushes them to the branch `specboard/<topic>` (that one file),
+so they survive a restart and never enter the topic's branch.
+
+A new comment or reply from a person posts to the topic's conversation,
+as `<name> on <path>:<lines>: <text>`,
+sent by the session through Jam's `/squawks` with the studio's identity token.
+That post does not wake the session (its own posts never do),
+so `just specboard pending` lists it and the `specboard` alarm wakes the session.
+The session reads the diff since it last looked (`just specboard pending` prints the commit it last saw),
+answers in the thread or in the conversation, edits, and resolves.
+Plain edits wake nobody.
+
+== Checkpoints and Propose
+
+Two minutes after the last edit, the server commits the topic and pushes its branch,
+with an `Edited-by:` trailer for each person and the session that edited since the last checkpoint.
+After a restart the session runs `just specboard` again, and the topics reopen from their branches.
+
+*Propose* asks for nothing and posts `<name> proposes <topic>` to the conversation,
+which `pending` lists.
+The session runs `just specboard tidy <topic>`:
+the server commits what is pending, pauses checkpoints,
+lets the session squash the topic's commits,
+refuses the result unless its tree is the same as before,
+and pushes it with `--force-with-lease`.
+Because a tidy changes history and never text, the open pages stay as they are.
+The session then opens the pull request into `goal` (xref:manual.adoc[the goal branch])
+and requests the review.
+Checkpoints after that add commits on top and update the pull request.
+When it merges, the session closes the topic.
+
+== Limits
+
+* One server per studio; every topic shares it.
+* The preview renders the open page only.
+Nav, the Changes page's links and the site's search show after Check.
+* The server trusts `X-Jam-User` for names only;
+who may open the whiteboard is the preview's `preview` right.
