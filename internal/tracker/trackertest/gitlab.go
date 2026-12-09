@@ -1,6 +1,9 @@
 package trackertest
 
 import (
+	"cmp"
+	"encoding/json"
+	"hash/crc32"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +25,7 @@ type GLIssue struct {
 	Title, Description string
 	Closed             bool
 	Labels             []string
+	UpdatedAt          time.Time // its last edit; a note on it counts too (zero: none)
 }
 
 // GLNote is one note (comment) on an issue in the fake project.
@@ -30,13 +34,19 @@ type GLNote struct {
 	Issue    int
 	Body     string
 	Username string
-	System   bool // a system note (label or state change), not a person's
+	UserID   int64 // 0: derived from Username
+	Bot      bool  // the author is a bot user
+	System   bool  // a system note (label or state change), not a person's
+	// CreatedAt is the note's creation (zero: when it is added).
+	CreatedAt time.Time
 }
 
 // GitLab is a fake GitLab REST v4 API for one project, at srv.URL/api/v4. It
-// covers what the read half of gitlabissues calls: the issue list (labels,
-// state, paginated with X-Next-Page), one issue, its notes, and /user. The
-// project is routed only by its URL-escaped full path, as GitLab takes it.
+// covers what gitlabissues calls: the issue list (labels, state,
+// updated_after, ordered by iid or updated_at, paginated with X-Next-Page),
+// one issue and its edit (state_event, add_labels, remove_labels), its notes
+// (listed, created) and /user. The project is routed only by its URL-escaped
+// full path, as GitLab takes it.
 type GitLab struct {
 	Project, Username string
 	PerPage           int // page size override (0: the request's per_page)
@@ -49,6 +59,7 @@ type GitLab struct {
 	issues map[int]*GLIssue
 	notes  []GLNote
 	seq    int64
+	writes []string // "METHOD path" of each write served
 }
 
 func NewGitLab(t testing.TB, project, username string) *GitLab {
@@ -78,15 +89,72 @@ func (g *GitLab) AddIssue(i GLIssue) {
 	g.issues[i.IID] = &i
 }
 
-// AddNote adds a note, assigning its id when 0.
+// AddNote adds a note, assigning its id when 0 and its creation when zero.
 func (g *GitLab) AddNote(n GLNote) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.addNote(n)
+}
+
+func (g *GitLab) addNote(n GLNote) {
 	if n.ID == 0 {
 		g.seq++
 		n.ID = g.seq
 	}
+	if n.CreatedAt.IsZero() {
+		n.CreatedAt = time.Now().UTC()
+	}
 	g.notes = append(g.notes, n)
+}
+
+// State is issue iid's role: "done" when closed, else its status label's
+// ("in-review"), else "".
+func (g *GitLab) State(iid int) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	i, ok := g.issues[iid]
+	switch {
+	case !ok:
+		return ""
+	case i.Closed:
+		return "done"
+	}
+	for _, l := range i.Labels {
+		if r, ok := trimStatus(l); ok {
+			return r
+		}
+	}
+	return ""
+}
+
+// Labels is issue iid's labels.
+func (g *GitLab) Labels(iid int) []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if i, ok := g.issues[iid]; ok {
+		return slices.Clone(i.Labels)
+	}
+	return nil
+}
+
+// NotesOn is the notes on issue iid, in the order they were added.
+func (g *GitLab) NotesOn(iid int) []GLNote {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []GLNote
+	for _, n := range g.notes {
+		if n.Issue == iid {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// Writes is the "METHOD path" of each write the fake served, in order.
+func (g *GitLab) Writes() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.writes)
 }
 
 func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
@@ -104,12 +172,15 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.EscapedPath()
 	prefix := "/api/v4/projects/" + url.PathEscape(g.Project) + "/issues"
+	if r.Method != http.MethodGet {
+		g.writes = append(g.writes, r.Method+" "+path)
+	}
 	switch {
-	case r.Method != http.MethodGet:
+	case r.Method != http.MethodGet && r.Method != http.MethodPut && r.Method != http.MethodPost:
 		writeJSON(w, http.StatusMethodNotAllowed, msg("405 Method Not Allowed"))
-	case path == "/api/v4/user":
+	case path == "/api/v4/user" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]any{"id": 1, "username": g.Username})
-	case path == prefix:
+	case path == prefix && r.Method == http.MethodGet:
 		g.list(w, r)
 	case strings.HasPrefix(path, prefix+"/"):
 		g.issue(w, r, strings.Split(strings.TrimPrefix(path, prefix+"/"), "/"))
@@ -119,24 +190,56 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // list serves GET /projects/:id/issues, honouring state (opened, closed,
-// all) and labels (comma-separated, all required), in iid order.
+// all), labels (comma-separated, all required) and updated_after (on or
+// after), in iid order or, with order_by=updated_at, by update (sort=asc;
+// else newest first, as GitLab's default).
 func (g *GitLab) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var want []string
 	if l := q.Get("labels"); l != "" {
 		want = strings.Split(l, ",")
 	}
-	var all []map[string]any
+	var after time.Time
+	if a := q.Get("updated_after"); a != "" {
+		var err error
+		if after, err = time.Parse(time.RFC3339Nano, a); err != nil {
+			writeJSON(w, http.StatusBadRequest, msg("updated_after is invalid"))
+			return
+		}
+	}
+	var hits []*GLIssue
 	for _, n := range slices.Sorted(maps.Keys(g.issues)) {
 		i := g.issues[n]
 		switch {
 		case q.Get("state") == "opened" && i.Closed, q.Get("state") == "closed" && !i.Closed:
 		case slices.ContainsFunc(want, func(l string) bool { return !slices.Contains(i.Labels, l) }):
+		case !after.IsZero() && g.updated(i).Before(after):
 		default:
-			all = append(all, g.issueJSON(i))
+			hits = append(hits, i)
 		}
 	}
+	if q.Get("order_by") == "updated_at" {
+		slices.SortStableFunc(hits, func(a, b *GLIssue) int { return g.updated(a).Compare(g.updated(b)) })
+		if q.Get("sort") != "asc" {
+			slices.Reverse(hits)
+		}
+	}
+	all := make([]map[string]any, 0, len(hits))
+	for _, i := range hits {
+		all = append(all, g.issueJSON(i))
+	}
 	writePage(w, q, g.PerPage, all)
+}
+
+// updated is issue i's updated_at: its last edit, or a later note on it.
+func (g *GitLab) updated(i *GLIssue) time.Time {
+	at := i.UpdatedAt
+	for _, n := range g.notes {
+		if n.Issue == i.IID && n.CreatedAt.After(at) {
+			at = n.CreatedAt
+		}
+	}
+	return at
 }
 
 // writePage writes all's page of q (page, per_page; GitLab's default 20),
@@ -170,12 +273,12 @@ func (g *GitLab) issueJSON(i *GLIssue) map[string]any {
 		state = "closed"
 	}
 	return map[string]any{"id": 5000 + i.IID, "iid": i.IID, "title": i.Title, "description": i.Description,
-		"state": state, "labels": slices.Clone(i.Labels),
+		"state": state, "labels": slices.Clone(i.Labels), "updated_at": g.updated(i).Format(time.RFC3339Nano),
 		"web_url": g.srv.URL + "/" + g.Project + "/-/issues/" + strconv.Itoa(i.IID)}
 }
 
-// issue serves GET /projects/:id/issues/:iid and its notes (sort=asc|desc,
-// default desc as GitLab's).
+// issue serves GET and PUT /projects/:id/issues/:iid, and GET and POST its
+// notes (listed by creation, sort=asc|desc, default desc as GitLab's).
 func (g *GitLab) issue(w http.ResponseWriter, r *http.Request, seg []string) {
 	n, err := strconv.Atoi(seg[0])
 	i, ok := g.issues[n]
@@ -184,21 +287,91 @@ func (g *GitLab) issue(w http.ResponseWriter, r *http.Request, seg []string) {
 		return
 	}
 	switch {
-	case len(seg) == 1:
+	case len(seg) == 1 && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, g.issueJSON(i))
-	case len(seg) == 2 && seg[1] == "notes":
+	case len(seg) == 1 && r.Method == http.MethodPut:
+		g.edit(w, r, i)
+	case len(seg) == 2 && seg[1] == "notes" && r.Method == http.MethodGet:
+		notes := slices.Clone(g.notes)
+		slices.SortStableFunc(notes, func(a, b GLNote) int {
+			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
+		})
 		var all []map[string]any
-		for _, c := range g.notes {
+		for _, c := range notes {
 			if c.Issue == n {
-				all = append(all, map[string]any{"id": c.ID, "body": c.Body, "system": c.System,
-					"noteable_iid": c.Issue, "author": map[string]any{"username": c.Username}})
+				all = append(all, noteJSON(c))
 			}
 		}
 		if r.URL.Query().Get("sort") != "asc" {
 			slices.Reverse(all)
 		}
 		writePage(w, r.URL.Query(), g.PerPage, all)
+	case len(seg) == 2 && seg[1] == "notes" && r.Method == http.MethodPost:
+		var in struct {
+			Body string `json:"body"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Body == "" {
+			writeJSON(w, http.StatusBadRequest, msg("body is missing"))
+			return
+		}
+		g.addNote(GLNote{Issue: n, Body: in.Body, Username: g.Username})
+		writeJSON(w, http.StatusCreated, noteJSON(g.notes[len(g.notes)-1]))
 	default:
 		writeJSON(w, http.StatusNotFound, msg("404 Not found"))
 	}
+}
+
+// edit serves PUT /projects/:id/issues/:iid: state_event (close, reopen),
+// add_labels and remove_labels (comma-separated). Closing a closed issue,
+// adding a label it carries and removing one it lacks are no-ops (200).
+func (g *GitLab) edit(w http.ResponseWriter, r *http.Request, i *GLIssue) {
+	var in struct {
+		StateEvent   string `json:"state_event"`
+		AddLabels    string `json:"add_labels"`
+		RemoveLabels string `json:"remove_labels"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, msg("400 Bad request"))
+		return
+	}
+	switch in.StateEvent {
+	case "":
+	case "close":
+		i.Closed = true
+	case "reopen":
+		i.Closed = false
+	default:
+		writeJSON(w, http.StatusBadRequest, msg("state_event does not have a valid value"))
+		return
+	}
+	for _, l := range splitLabels(in.RemoveLabels) {
+		i.Labels = slices.DeleteFunc(i.Labels, func(x string) bool { return x == l })
+	}
+	for _, l := range splitLabels(in.AddLabels) {
+		if !slices.Contains(i.Labels, l) {
+			i.Labels = append(i.Labels, l)
+		}
+	}
+	i.UpdatedAt = time.Now().UTC()
+	writeJSON(w, http.StatusOK, g.issueJSON(i))
+}
+
+func splitLabels(s string) []string {
+	var out []string
+	for l := range strings.SplitSeq(s, ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func noteJSON(c GLNote) map[string]any {
+	uid := c.UserID
+	if uid == 0 {
+		uid = int64(crc32.ChecksumIEEE([]byte(c.Username)))
+	}
+	return map[string]any{"id": c.ID, "body": c.Body, "system": c.System, "noteable_iid": c.Issue,
+		"created_at": c.CreatedAt.Format(time.RFC3339Nano),
+		"author":     map[string]any{"id": uid, "username": c.Username, "bot": c.Bot}}
 }

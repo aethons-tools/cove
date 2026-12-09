@@ -244,8 +244,7 @@ cmd/jam-hub/                   the signal hub's webhook receiver: verifies, redu
 cmd/{adopt-base,gen-blessed,gen-icons}/  dev tools: raise the blessed watermark, snapshot blessed bases, regenerate app icons
 internal/jam/                  broker + control plane (store, roster, intercom, admin API/UI); internal/jam/launcher is the code a Studio Manager raises studios with
 internal/dispatcher/           the Requisitioner's poll → claim → raise loop
-internal/dispatch/{linear,githubissues}/  Jam's trackers (Linear GraphQL, GitHub Issues REST) behind internal/tracker.Tracker
-internal/dispatch/gitlabissues/  GitLab Issues (REST v4): the read half so far (COV-498), not yet a tracker.Tracker
+internal/dispatch/{linear,githubissues,gitlabissues}/  Jam's trackers (Linear GraphQL, GitHub Issues REST, GitLab Issues REST v4) behind internal/tracker.Tracker
 internal/dispatch/scheduler/   tracker vocabulary: Role, Issue, Comment, ClassifyLabels, AssembleBrief
 internal/assemble/             the studio build context: harness stage + embedded sealed hardening layer + egress lists + key
 internal/harnessinstall/       the harness layer: a model-spec's CLI install (exact version) + plugin seed

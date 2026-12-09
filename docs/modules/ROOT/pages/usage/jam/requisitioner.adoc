@@ -1,6 +1,6 @@
 = The Requisitioner
-:summary: The Requisitioner — the poll loop that turns ready tracker tickets (Linear or GitHub Issues) into managed-cove raises, one per project that sets one up, bounded by a concurrency cap. Covers the flow, the `runtime.requisitioner` serve-config block, the elastic-raise-under-a-cap model, and webhooks with a backstop poll.
-:read_when: You are enabling or operating Jam's automatic intake — having it poll a tracker (Linear or GitHub Issues) and raise a managed studio per ready ticket — tuning its concurrency cap and poll interval, or setting up tracker webhooks.
+:summary: The Requisitioner — the poll loop that turns ready tracker tickets (Linear, GitHub Issues or GitLab Issues) into managed-cove raises, one per project that sets one up, bounded by a concurrency cap. Covers the flow, the `runtime.requisitioner` serve-config block, the elastic-raise-under-a-cap model, and webhooks with a backstop poll.
+:read_when: You are enabling or operating Jam's automatic intake — having it poll a tracker (Linear, GitHub Issues or GitLab Issues) and raise a managed studio per ready ticket — tuning its concurrency cap and poll interval, or setting up tracker webhooks.
 :owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, the concurrency-cap model, and webhook nudges, as signal-hub signals, with the backstop poll
 :prereqs: coves.adoc for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.adoc for the Studio Manager a raised studio needs; roster.adoc for the role tickets are raised for
 :tier: leaf
@@ -18,7 +18,8 @@ A session's `report`, and wake-on's block of an unfinished ticket, go to its own
 == The flow (per poll)
 
 . *List ready*—poll the tracker for issues in its READY state (GitHub: open
-issues with the ready status label; pull requests never count).
+issues with the ready status label, pull requests never count; GitLab: open
+issues with the ready status label).
 . *Gate on the dispatch label*—skip any issue that does _not_ carry a label
 matching `dispatch-label-prefix` (default `+dispatch:+`). Only tickets
 explicitly tagged for dispatch are worked; an unlabeled READY backlog is left
@@ -47,7 +48,7 @@ branch and PR through merge, keep the ticket current with `report`, `end` only
 once the work has landed, and wait for people rather than exit when stuck—
 see xref:usage/jam/turn-end.adoc#reporting-a-ticket[Reporting a ticket]) and call the supervisor's raise
 with the block's `role`, the block's project, and `unit = <ticket key>` (``AET-42``; GitHub
-`+owner/repo#<n>+`). On a raise
+`+owner/repo#<n>+`; GitLab `+group/project#<iid>+`). On a raise
 failure the issue is moved to NEEDS INPUT (surfaced, not silently retried), with a
 comment that gives the raise error and the Requisitioner's project and role; a comment
 that fails to post is logged, and the move still happens.
@@ -80,8 +81,8 @@ runtime:
     project: acme             # optional
     max-concurrent: 5         # required, > 0—the backpressure cap (fallback: the role's roster max-ephemeral wins when set)
     poll-interval: 30s        # optional; defaults to 30s
-    connection: linear-acme   # a connection of the tracker's kind, `linear` or `github` (`connections/linear-acme.yml` in the config repo: `service: linear`, `cred: linear-bot`); its credential is demanded in credentials.adoc, never inline here
-    pull-requests: gh-acme    # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear tracker has no PR watcher)
+    connection: linear-acme   # a connection of the tracker's kind, `linear`, `github` or `gitlab` (`connections/linear-acme.yml` in the config repo: `service: linear`, `cred: linear-bot`); its credential is demanded in credentials.adoc, never inline here
+    pull-requests: gh-acme    # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear or GitLab tracker has no PR watcher)
     linear:                   # the Linear team + lifecycle-state map
       team: AET
       class-label-prefix: "class:"
@@ -89,8 +90,8 @@ runtime:
       states: { ready: "Ready", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
 ----
 
-Set *exactly one* of `+linear:+` or ``+github:+``; serve refuses to start otherwise
-(`+runtime.requisitioner: set exactly one of linear or github+`). `poll-interval` falls back
+Set *exactly one* of `+linear:+`, `+github:+` or ``+gitlab:+``; serve refuses to start otherwise
+(`+runtime.requisitioner: set exactly one of linear, github or gitlab+`). `poll-interval` falls back
 to the tracker block's when unset (GitHub's; a Linear block's `poll-interval` is
 not read).
 
@@ -98,7 +99,7 @@ The block also accepts `wake-poll-interval`, `wait-max` (deprecated and ignored)
 and `warm-timeout` (the wake-on engine) and `escalation-poll-interval` (the escalation engine). These are now a
 *fallback*: the matching `runtime.wake` field, or `runtime.escalation-poll-interval`,
 wins when set—see xref:usage/jam/wake-on.adoc[wake-on] and
-xref:usage/jam/escalation.adoc[escalation]. The Requisitioner also brings the tracker relay (Linear or GitHub comments), which
+xref:usage/jam/escalation.adoc[escalation]. The Requisitioner also brings the tracker relay (Linear or GitHub comments, GitLab notes), which
 needs its tracker; the intercom itself (`/squawks`, wake-on, escalation, the Discord
 relay) runs without a Requisitioner.
 It also brings the PR watcher, which posts the reviews, merge, and close of a unit's pull requests to its work log
@@ -137,6 +138,45 @@ Issues read/write and Metadata read on the repo (a fine-grained PAT).
 * *The relay.* The tracker relay carries the issue's comments both ways; what it
 drops and how it waits out rate limits is in xref:usage/jam/intercom.adoc#enabling-it[intercom].
 
+[#gitlab-issues]
+=== GitLab Issues (`+gitlab:+`)
+
+[source,yaml]
+----
+runtime:
+  requisitioner:
+    role: worker
+    max-concurrent: 5
+    connection: gl-acme       # connections/gl-acme.yml in the config repo: service: gitlab, cred: gitlab-bot
+    pull-requests: gh-acme    # optional; a github connection for the PR watcher (unset: none)
+    gitlab:
+      url: https://gitlab.example.com   # optional; default https://gitlab.com
+      project: acme/sub/board # the project's full path
+      class-label-prefix: "class:"
+      dispatch-label-prefix: "dispatch:"   # default dispatch:
+      states: { ready: "status::ready", in-progress: "status::in-progress", in-review: "status::in-review", needs-input: "status::needs-input", blocked: "status::blocked" }
+----
+
+* *States are status labels*, as on GitHub. Jam moves an issue between them
+in one edit, adding the new label and removing the others,
+so an open issue never carries two. Done closes the issue (`states.done` is unused).
+* *Blockers.* Blockers are `+Depends on #N+` / `+Blocked by #N+` in the description,
+in the same project; a cross-project blocker is ignored with a warning.
+* *Ticket keys and the token.* Ticket keys are the project's lowercased path and the issue's `iid`,
+`+acme/sub/board#12+`, on the tracker's project:
+a session whose unit names another project has no ticket,
+and a delivery there is skipped.
+The token (a project or group access token, or a personal one) needs the `api` scope,
+and a role that can edit issues (Reporter or higher).
+`tracker-token-cred` is Linear-only.
+* *The relay.* The tracker relay carries the issue's notes both ways.
+Inbound, it reads the notes on each issue updated since its last poll,
+skips system notes (label and state changes),
+and drops Jam's own notes (by its username) and any bot user's.
+* *Pull requests.* GitLab merge requests aren't watched.
+`pull-requests` may name a `github` connection whose pull requests the PR watcher reads;
+unset, there's no PR watcher.
+
 The role must grant the `anthropic` and `git` destinations so the raised studio's
 agent can reach them (xref:usage/jam/roster.adoc[]).
 
@@ -171,8 +211,7 @@ It needs no admin session: the signature (GitLab's token) is its only check.
 It checks, reduces, and publishes the webhook as the receiver does (xref:usage/jam/signal-format.adoc#reduction[signal-format]).
 Point the Linear workspace's webhook (issues and comments),
 the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`),
-or the GitLab project's webhook (issues events and comments, with the secret token set) at it;
-the GitLab one only once serve runs the GitLab tracker, so until then send it through the hub.
+or the GitLab project's webhook (issues events and comments, with the secret token set) at it.
 It answers *200*, *401* (bad or missing signature or token), *404* (unknown connection, or no `webhook-cred`), or *413* (over 5 MiB).
 * *The secret.* GitLab signs nothing:
 it sends its webhook's secret token as is, in `X-Gitlab-Token`,

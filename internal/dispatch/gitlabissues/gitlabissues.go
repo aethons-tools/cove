@@ -3,8 +3,7 @@
 // <url>/api/v4, the project addressed by its URL-escaped full path. Lifecycle
 // states are status labels and Done is an issue being closed; blocker gating
 // is a description convention (Depends on #N / Blocked by #N, same-project).
-// This is the read half (COV-500): ListReady, Comments, IssueByIdentifier and
-// Viewer. It is not the config repo's GitLab client (internal/jam/configrepo).
+// It is not the config repo's GitLab client (internal/jam/configrepo).
 package gitlabissues
 
 import (
@@ -12,11 +11,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +29,8 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// Client talks to one GitLab project's Issues.
+// Client talks to one GitLab project's Issues; it satisfies tracker.Tracker
+// and tracker.CursorFeed.
 type Client struct {
 	http           *http.Client
 	token          string
@@ -149,34 +151,43 @@ func rateLimit(code int, h http.Header, now time.Time) error {
 // project can't drain the rate budget in one poll.
 const maxPages = 10
 
+// errStop is a page callback's "read no further pages" (not an error).
+var errStop = errors.New("gitlabissues: stop paging")
+
 // getPages GETs u (whose query sets per_page) and each following page,
 // as GitLab's X-Next-Page names it, for at most maxPages pages, passing each
-// 200 body to page. A rate limit is a *tracker.RateLimitError.
-func (c *Client) getPages(ctx context.Context, u string, page func(raw []byte) error) error {
+// 200 body to page; page returning errStop ends it early. more reports that
+// the page cap left pages unread. A rate limit is a *tracker.RateLimitError.
+func (c *Client) getPages(ctx context.Context, u string, page func(raw []byte) error) (more bool, err error) {
 	next := u
-	for pages := 0; next != "" && pages < maxPages; pages++ {
+	for pages := 0; next != ""; pages++ {
+		if pages == maxPages {
+			return true, nil
+		}
 		code, h, raw, err := c.send(ctx, http.MethodGet, next, nil)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if rl := rateLimit(code, h, time.Now()); rl != nil {
-			return rl
+			return false, rl
 		}
 		if code != http.StatusOK {
-			return fmt.Errorf("gitlabissues: GET %s: http %d: %s", next, code, c.bodyText(raw))
+			return false, fmt.Errorf("gitlabissues: GET %s: http %d: %s", next, code, c.bodyText(raw))
 		}
-		if err := page(raw); err != nil {
-			return err
+		if err := page(raw); errors.Is(err, errStop) {
+			return false, nil
+		} else if err != nil {
+			return false, err
 		}
 		next = ""
 		if n, err := strconv.Atoi(h.Get("X-Next-Page")); err == nil && n > 0 {
 			next, err = withPage(u, n)
 			if err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // withPage is u with its page query parameter set to n.
@@ -216,7 +227,7 @@ func (c *Client) key(iid int) string { return ticketkey.GitLab(c.project, iid) }
 func (c *Client) list(ctx context.Context, label string) ([]glIssue, error) {
 	q := url.Values{"state": {"opened"}, "labels": {label}, "per_page": {"100"}}
 	var items []glIssue
-	err := c.getPages(ctx, c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
+	_, err := c.getPages(ctx, c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
 		var page []glIssue
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
@@ -331,7 +342,7 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comment, error) {
 	q := url.Values{"sort": {"asc"}, "order_by": {"created_at"}, "per_page": {"100"}}
 	cs := []scheduler.Comment{}
-	err := c.getPages(ctx, c.projectURL("/issues/"+url.PathEscape(issueID)+"/notes?"+q.Encode()), func(raw []byte) error {
+	_, err := c.getPages(ctx, c.projectURL("/issues/"+url.PathEscape(issueID)+"/notes?"+q.Encode()), func(raw []byte) error {
 		var page []struct {
 			Body   string `json:"body"`
 			System bool   `json:"system"`
@@ -353,6 +364,61 @@ func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comm
 		return nil, err
 	}
 	return cs, nil
+}
+
+// Transition realizes a role change on an issue, in one PUT. For
+// scheduler.RoleDone the issue is closed (state_event=close: a closed issue
+// IS done); for every other role the role's status label is added and its
+// sibling status labels removed (add_labels, remove_labels), so an open
+// issue never carries two. Both are idempotent: GitLab answers 200 to
+// closing a closed issue, adding a present label and removing an absent
+// one. issueID is the iid (as set on Issue.ID).
+func (c *Client) Transition(ctx context.Context, issueID string, role scheduler.Role) error {
+	edit := map[string]string{"state_event": "close"}
+	if role != scheduler.RoleDone {
+		label := c.labels[role]
+		if label == "" {
+			return fmt.Errorf("gitlabissues: no status label for role %d", role)
+		}
+		var siblings []string
+		for r, sib := range c.labels {
+			if r != role && sib != "" && sib != label && !slices.Contains(siblings, sib) {
+				siblings = append(siblings, sib)
+			}
+		}
+		slices.Sort(siblings)
+		edit = map[string]string{"add_labels": label, "remove_labels": strings.Join(siblings, ",")}
+	}
+	payload, err := json.Marshal(edit)
+	if err != nil {
+		return err
+	}
+	u := c.projectURL("/issues/" + url.PathEscape(issueID))
+	code, raw, err := c.do(ctx, http.MethodPut, u, payload)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusOK {
+		return fmt.Errorf("gitlabissues: PUT %s: http %d: %s", u, code, c.bodyText(raw))
+	}
+	return nil
+}
+
+// PostComment creates a note on an issue. issueID is the iid.
+func (c *Client) PostComment(ctx context.Context, issueID, body string) error {
+	payload, err := json.Marshal(map[string]string{"body": body})
+	if err != nil {
+		return err
+	}
+	u := c.projectURL("/issues/" + url.PathEscape(issueID) + "/notes")
+	code, raw, err := c.do(ctx, http.MethodPost, u, payload)
+	if err != nil {
+		return err
+	}
+	if code != http.StatusCreated && code != http.StatusOK {
+		return fmt.Errorf("gitlabissues: POST %s: http %d: %s", u, code, c.bodyText(raw))
+	}
+	return nil
 }
 
 // IssueByIdentifier resolves a ticket key ("group/project#iid") to the iid
@@ -401,3 +467,145 @@ func (c *Client) Viewer(ctx context.Context) (string, error) {
 	}
 	return out.Username, nil
 }
+
+// glNote is the projection of an issue note.
+type glNote struct {
+	ID        int64  `json:"id"`
+	Body      string `json:"body"`
+	System    bool   `json:"system"`
+	CreatedAt string `json:"created_at"`
+	Author    struct {
+		ID       int64  `json:"id"`
+		Username string `json:"username"`
+		Bot      bool   `json:"bot"`
+	} `json:"author"`
+}
+
+// feedNote is a note the feed read: created at at, on issue iid.
+type feedNote struct {
+	n   glNote
+	at  time.Time
+	iid int
+}
+
+// CommentFeed returns the project's issue notes created at or after since,
+// oldest first, at most limit (100 when limit <= 0). It is CommentFeedCursor
+// without the cursor.
+func (c *Client) CommentFeed(ctx context.Context, since time.Time, limit int) ([]tracker.FeedComment, error) {
+	out, _, err := c.CommentFeedCursor(ctx, since, limit)
+	return out, err
+}
+
+// CommentFeedCursor lists the project's issues updated at or after since
+// (updated_after, order_by=updated_at, sort=asc; a new note updates its
+// issue), reads each one's notes newest first down to since, and returns
+// the notes created at or after since across them, in creation order, at
+// most limit. One created exactly at since is kept (the relay dedups by
+// id). System notes (label and state changes) are skipped.
+//
+// next is where the following poll should start, by GitHub's rules: the
+// latest created_at of every note this call consumed — returned or
+// skipped — and never before since. A note past the limit is not consumed,
+// so it is read again. On an error next is since. A rate limit is a
+// *tracker.RateLimitError. Each listing reads at most maxPages pages; one
+// cut short is logged, as a note beyond it can be missed.
+func (c *Client) CommentFeedCursor(ctx context.Context, since time.Time, limit int) (out []tracker.FeedComment, next time.Time, err error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	q := url.Values{"updated_after": {since.UTC().Format(time.RFC3339Nano)}, "order_by": {"updated_at"}, "sort": {"asc"}, "per_page": {"100"}}
+	var iids []int
+	more, err := c.getPages(ctx, c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
+		var page []glIssue
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return err
+		}
+		for _, n := range page {
+			iids = append(iids, n.IID)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, since, err
+	}
+	if more {
+		c.truncated(ctx, "issues updated since the cursor", 0)
+	}
+	var notes []feedNote
+	for _, iid := range iids {
+		ns, err := c.notesSince(ctx, iid, since)
+		if err != nil {
+			return nil, since, err
+		}
+		notes = append(notes, ns...)
+	}
+	slices.SortStableFunc(notes, func(a, b feedNote) int {
+		return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.n.ID, b.n.ID))
+	})
+	next = since
+	for _, f := range notes {
+		if len(out) >= limit {
+			break // unconsumed: the cursor stays before it
+		}
+		if f.at.After(next) {
+			next = f.at
+		}
+		if f.n.System {
+			continue
+		}
+		out = append(out, tracker.FeedComment{
+			ID: strconv.FormatInt(f.n.ID, 10), Body: f.n.Body, CreatedAt: f.at,
+			Author: f.n.Author.Username, AuthorID: strconv.FormatInt(f.n.Author.ID, 10), AuthorBot: f.n.Author.Bot,
+			IssueIdentifier: c.key(f.iid),
+		})
+	}
+	return out, next, nil
+}
+
+// notesSince is issue iid's notes created at or after since, read newest
+// first and no further than the first page reaching before since.
+func (c *Client) notesSince(ctx context.Context, iid int, since time.Time) ([]feedNote, error) {
+	q := url.Values{"order_by": {"created_at"}, "sort": {"desc"}, "per_page": {"100"}}
+	var out []feedNote
+	more, err := c.getPages(ctx, c.projectURL("/issues/"+strconv.Itoa(iid)+"/notes?"+q.Encode()), func(raw []byte) error {
+		var page []glNote
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return err
+		}
+		done := false
+		for _, n := range page {
+			at, err := time.Parse(time.RFC3339Nano, n.CreatedAt)
+			if err != nil {
+				continue
+			}
+			if at.Before(since) {
+				done = true
+				continue
+			}
+			out = append(out, feedNote{n: n, at: at, iid: iid})
+		}
+		if done {
+			return errStop
+		}
+		return nil
+	})
+	if more {
+		c.truncated(ctx, "notes created since the cursor", iid)
+	}
+	return out, err
+}
+
+// truncated logs a feed listing the page cap cut short.
+func (c *Client) truncated(ctx context.Context, what string, iid int) {
+	attrs := []any{slog.String("project", c.project), slog.Int("pages", maxPages)}
+	if iid > 0 {
+		attrs = append(attrs, slog.Int("issue", iid))
+	}
+	logging.From(ctx).Warn("gitlab comment feed: more "+what+" than one poll reads; notes beyond it can be missed", attrs...)
+}
+
+// Jam's tracker contract.
+var _ tracker.Tracker = (*Client)(nil)
+
+// The client places its own feed cursor (notes it reads and skips).
+var _ tracker.CursorFeed = (*Client)(nil)

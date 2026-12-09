@@ -70,7 +70,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/jam/vscodeext"
-	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/mint"
 	"github.com/aethons-tools/cove/internal/mintcmd"
@@ -2477,19 +2476,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 
 	if dc != nil {
 		kind := dc.trackerKind()
-		if dc.GitLab != nil { // until Jam has a GitLab client (COV-498)
-			fmt.Fprintln(stderr, "jam: requisitioner tracker:", kit.ErrGitLabUnsupported)
-			return 1
-		}
 		// Resolve Jam's own tracker token (never injected into a cove, never logged).
 		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.Credentials)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		if dc.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
-			jam.SetTrackerRepo(tconn.ID, strings.TrimSpace(dc.GitHub.Repo))
-		}
+		setTrackerRepo(tconn.ID, dc.GitHub, dc.GitLab)
 		jam.SetProjectTracker(ident.ID(reqProject), tconn.ID) // its sessions' tickets are on it
 		tokEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tcred]})
 		if err != nil {
@@ -2621,9 +2614,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			eng.Run(ctx)
 			trackers.removePoller(pt.project, eng)
 		}
-		if kind == tracker.KindGitHub {
-			// GitHub retries a failed Viewer (in the background: dispatch and
-			// reports run meanwhile) and starts the relay once it succeeds.
+		if retriesViewer(kind) {
+			// GitHub and GitLab retry a failed Viewer (in the background:
+			// dispatch and reports run meanwhile) and start the relay once it
+			// succeeds.
 			wg.Go(func() {
 				if self, ok := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx); ok {
 					runRelay(self)
@@ -2645,7 +2639,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			wg.Go(func() { w.Run(ctx) })
 			log.Info("Jam relay (pull requests): resident", "project", pt.project)
 		} else {
-			log.Info("Jam relay (pull requests): off (a Linear tracker without pull-requests)", "project", pt.project)
+			log.Info("Jam relay (pull requests): off (a Linear or GitLab tracker without pull-requests)", "project", pt.project)
 		}
 		return func() { cancel(); wg.Wait() }, nil
 	}

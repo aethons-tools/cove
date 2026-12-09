@@ -6,8 +6,8 @@
 package kit
 
 import (
-	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -72,10 +72,6 @@ type GitLabTracker struct {
 // DefaultGitLabURL is a GitLabTracker's URL when it sets none.
 const DefaultGitLabURL = "https://gitlab.com"
 
-// ErrGitLabUnsupported refuses a gitlab tracker block until Jam has a GitLab
-// client (COV-498).
-var ErrGitLabUnsupported = errors.New("gitlab tracker: not supported yet")
-
 // BaseURL is the tracker's instance URL, with the default applied.
 func (g GitLabTracker) BaseURL() string {
 	if u := strings.TrimSpace(g.URL); u != "" {
@@ -85,8 +81,8 @@ func (g GitLabTracker) BaseURL() string {
 }
 
 // Host is the instance's host, lowercased, with its port unless it is the
-// scheme's default (so https://gitlab.com:443 is gitlab.com); "" when the
-// URL does not parse.
+// scheme's default (so https://gitlab.com:443 is gitlab.com); an IPv6 host
+// keeps its brackets ([::1]:8443). "" when the URL does not parse.
 func (g GitLabTracker) Host() string {
 	u, err := url.Parse(g.BaseURL())
 	if err != nil {
@@ -94,9 +90,12 @@ func (g GitLabTracker) Host() string {
 	}
 	host, port := strings.ToLower(u.Hostname()), u.Port()
 	if port == "" || u.Scheme == "https" && port == "443" || u.Scheme == "http" && port == "80" {
+		if strings.Contains(host, ":") {
+			return "[" + host + "]"
+		}
 		return host
 	}
-	return host + ":" + port
+	return net.JoinHostPort(host, port)
 }
 
 // Check validates the block; field prefixes its refusals (e.g.
