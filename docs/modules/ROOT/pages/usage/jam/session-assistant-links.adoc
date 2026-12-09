@@ -33,8 +33,9 @@ records what Jam added.
 [#link-map]
 == The link map
 
-Links go only to the project's own tracker and repos,
-so a reference can't probe a repo the project wasn't given.
+Links go only to targets the project already has:
+its tracker, its `repos:`, its book site, and its own sessions.
+So a reference can't probe a repo or service the project wasn't given.
 The repos are the project's `repos:` list
 (xref:usage/jam/projects.adoc[projects]),
 each with the GitHub connection whose credential Jam checks it with.
@@ -43,10 +44,10 @@ each with the GitHub connection whose credential Jam checks it with.
 |===
 |Kind |Written as |Links to |Checked with
 
-|`ticket` |`COV-485`; in a GitHub-tracked project, `#12` too (<<bare-numbers>>) |the issue in the project's xref:usage/jam/requisitioner.adoc[tracker] |the tracker's connection (cached for 10 minutes)
+|`ticket` |`COV-485` (Linear); `group/project#12` (GitLab); in a GitHub-tracked project, `#12` too (<<bare-numbers>>) |the issue in the project's xref:usage/jam/requisitioner.adoc[tracker] |the tracker's connection (cached for 10 minutes)
 |`pr` |`owner/name#813` for a repo in `repos:`, or a bare `#813` (<<bare-numbers>>) |the pull request |the repo's connection
 |`code` |`path`, `path:line`, `path:start-end`, any of them with `@<commit or branch>` |the file in the first repo, at the commit the message refers to (<<code-commit>>) |the repo's connection
-|`page` |a book page's path, such as `usage/jam/wake-on.adoc` |the page on the project's book site, `docs-site:` (xref:usage/jam/projects.adoc[projects]) |the site's search index (cached for 10 minutes)
+|`page` |a book page's path, such as `usage/jam/wake-on.adoc` |the page on the project's book site, `docs-site:` (xref:usage/jam/projects.adoc[projects]): the version the site serves at that URL, in the book whose search index has the path; a path in two books stays plain text |the site's search index (cached for 10 minutes)
 |`session` |a session's label, such as `j.editor` |its xref:usage/jam/session-view.adoc[session view] |Jam's own records, the project's sessions only
 |===
 
@@ -74,6 +75,8 @@ Jam picks the first of these that applies:
 . The head commit of the session's own open pull request
 (xref:usage/jam/work-units.adoc[work-units] records it).
 . The head of the repo's default branch when the message is sent.
+
+A step whose commit isn't in the first repo is skipped, and Jam moves on to the next step.
 
 Jam always writes a commit hash into the URL, never a branch,
 so a link doesn't change after it is sent.

@@ -81,7 +81,8 @@ it has an open ask, it reported that it needs input, or it asked for help
 * A message in a room that mentions the session by name.
 * A note that someone called the session in.
 
-Links go only to the project's own tracker and repositories.
+Links go only to places the project already has:
+its tracker, its repositories, its book site, and its sessions.
 
 == Cost
 
@@ -97,7 +98,8 @@ ifdef::internal[]
 == Notes for the team
 
 * The assistant runs in Jam, not in the studio, so it doesn't unpause a paused studio.
-* Architecture pages: `docs/modules/ROOT/pages/usage/jam/session-assistant.adoc` (the duties, the link map, failing open)
+* Architecture pages: `docs/modules/ROOT/pages/usage/jam/session-assistant.adoc` (the duties, the context, failing open),
+`session-assistant-links.adoc` (the link map),
 and `assistant-specs.adoc` (the spec).
 * Prototype: xref:attachment$session-assistant-prototype.html[].
 endif::[]
