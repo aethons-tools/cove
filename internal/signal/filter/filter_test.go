@@ -21,6 +21,8 @@ func TestParse(t *testing.T) {
 		{"github:aethons-tools/cove@manual/goal-signal-hub push", Entry{Source: "github", Subject: "aethons-tools/cove", Ref: "manual/goal-signal-hub", What: []What{{Name: "push"}}}},
 		{"linear:COV", Entry{Source: "linear", Subject: "COV"}},
 		{"linear:COV-470 Comment.create", Entry{Source: "linear", Subject: "COV-470", Issue: true, What: []What{{"Comment", "create"}}}},
+		{"gitlab:acme/board", Entry{Source: "gitlab", Subject: "acme/board"}},
+		{"gitlab:Acme/Ops/Board#12 issues.labeled", Entry{Source: "gitlab", Subject: "Acme/Ops/Board", Number: 12, What: []What{{"issues", "labeled"}}}},
 		{"intercom:chn_01abc", Entry{Source: "intercom", Subject: "chn_01abc"}},
 		{"studio:w1 waiting,holding", Entry{Source: "studio", Subject: "w1", What: []What{{Name: "waiting"}, {Name: "holding"}}}},
 	} {
@@ -44,6 +46,7 @@ func TestParseRefuses(t *testing.T) {
 	for _, in := range []string{
 		"", "github", "github:", "github:cove", "github:a/b/c", "github:a/b#", "github:a/b#0", "github:a/b#x", "github:a/b#-1",
 		"github:a/b@", "github:a/*", "github:a/b@x,y", "github:a/b@x#1", "github:a/b@feat/*", "github:a/b push.x.y", "github:a/b push,", "linear:COV-", "linear:C/V",
+		"gitlab:board", "gitlab:acme/board#", "gitlab:acme/board#0", "gitlab:acme//board", "gitlab:acme/../board#1", "gitlab:acme/board@main",
 		"intercom:chn_1 push", "studio:w1 waiting.now", "board:brd_1", "slack:x", "intercom:" + strings.Repeat("x", MaxEntryBytes),
 	} {
 		if _, err := Parse(in); !errors.Is(err, ErrInvalid) {
@@ -84,6 +87,8 @@ func TestMatch(t *testing.T) {
 	push := gh(signal.GitHub{Repo: "Aethons-Tools/Cove", Event: "push", Ref: "main"})
 	branch := gh(signal.GitHub{Repo: "aethons-tools/cove", Event: "push", Ref: "manual/goal-signal-hub"})
 	issue := signal.Signal{V: 1, ID: "x", Source: signal.SourceLinear, Linear: &signal.Linear{Team: "COV", Issue: "COV-470", Type: "Comment", Action: "create"}}
+	note := signal.Signal{V: 1, ID: "x", Source: signal.SourceGitLab, GitLab: &signal.GitLab{
+		Project: "acme/ops/board", Issue: "acme/ops/board#12", Number: 12, Event: "issue_comment", Action: "created"}}
 	msg := signal.Signal{V: 1, ID: "x", Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "chn_01abc"}}
 	card := signal.Signal{V: 1, ID: "x", Source: signal.SourceStudio, Studio: &signal.Studio{Session: "w1", Activity: "waiting"}}
 	for _, c := range []struct {
@@ -114,6 +119,14 @@ func TestMatch(t *testing.T) {
 		{"linear:COV-471", issue, false},
 		{"linear:COV-470 comment.create", issue, true},
 		{"linear:COV Issue", issue, false},
+		{"gitlab:acme/ops/board", note, true},
+		{"gitlab:Acme/Ops/Board#12", note, true},
+		{"gitlab:acme/ops/board#13", note, false},
+		{"gitlab:acme/ops", note, false},
+		{"gitlab:acme/ops/board#12 issue_comment.created", note, true},
+		{"gitlab:acme/ops/board#12 issues", note, false},
+		{"github:acme/board", note, false},
+		{"gitlab:acme/board", gh(signal.GitHub{Repo: "acme/board", Event: "issues"}), false},
 		{"intercom:chn_01abc", msg, true},
 		{"intercom:chn_01abd", msg, false},
 		{"studio:w1", card, true},

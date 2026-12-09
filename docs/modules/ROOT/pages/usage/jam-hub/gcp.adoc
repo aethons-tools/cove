@@ -1,10 +1,10 @@
 = Setting up the signal hub on Google Cloud
-:summary: How to stand up a Jam's signal hub on Google Cloud — the Pub/Sub topic and the Jam's subscription, the `jam-hub` receiver on Cloud Run with its secrets, the two service accounts, the GitHub and Linear webhooks pointed at it, the Jam's serve config and egress, and how to check it end to end.
-:read_when: You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a GitHub or Linear source to it, or rotating a webhook secret or the Jam's key.
+:summary: How to stand up a Jam's signal hub on Google Cloud — the Pub/Sub topic and the Jam's subscription, the `jam-hub` receiver on Cloud Run with its secrets, the two service accounts, the GitHub, Linear and GitLab webhooks pointed at it, the Jam's serve config and egress, and how to check it end to end.
+:read_when: You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a GitHub, Linear or GitLab source to it, or rotating a webhook secret or the Jam's key.
 :owns: the Google Cloud setup runbook for the signal hub (topic, subscription, receiver, service accounts, secrets, webhooks, the check). Does NOT own the hub model or `runtime.signal-hub` (jam/signal-hub.adoc), or the receiver's routes and variables (receiver.adoc).
 :prereqs: jam/signal-hub.adoc for what the hub is; receiver.adoc for the receiver's config
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 One Google Cloud project holds one Jam's hub:
 a topic, one subscription per Jam, the receiver, and two service accounts.
@@ -89,6 +89,10 @@ for the events *Pull requests*, *Pull request reviews*, *Pull request review com
 add a webhook to `+https://<receiver>/hooks/linear-acme+`
 for *Issues*, *Comments*, and *Issue labels*,
 and set its signing secret to the source's secret.
+* *GitLab:* in the project's *Settings > Webhooks*,
+add a webhook to `+https://<receiver>/hooks/<source>+` (a `gitlab` source in `JAM_HUB_SOURCES`)
+for *Issues events* and *Comments*,
+and set its *Secret token* to the source's secret.
 
 [#jam]
 == Connect the Jam
@@ -150,7 +154,7 @@ the `+signal-hub:bus+` condition names the last error.
 
 * *A webhook secret:* add a version in Secret Manager,
 redeploy `jam-hub` (it reads `latest` on start),
-then change the secret in GitHub or Linear and in the Jam's credentials file.
+then change the secret in GitHub, Linear or GitLab and in the Jam's credentials file.
 Deliveries signed with the old secret are refused (`401`) in between;
 redeliver them from the source.
 * *The Jam's key:* create a new key, replace it in the credentials file,
