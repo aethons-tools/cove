@@ -49,6 +49,7 @@ func TestNewJamRefuses(t *testing.T) {
 		"not http(s)":       {kit.GitLabTracker{URL: "ftp://gl.example.com", Project: "acme/board"}, "tok"},
 		"no host in url":    {kit.GitLabTracker{URL: "https://", Project: "acme/board"}, "tok"},
 		"url with password": {kit.GitLabTracker{URL: "ftp://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
+		"https userinfo":    {kit.GitLabTracker{URL: "https://u:hunter2@gl.example.com", Project: "acme/board"}, "tok"},
 	} {
 		_, err := gitlabissues.NewJam(tc.gt, tc.token, nil)
 		if err == nil {
@@ -109,9 +110,9 @@ func TestListReadyBlockers(t *testing.T) {
 		{IID: 4, Description: "Blocked by other/proj#9"},      // cross-project: ignored
 		{IID: 5, Description: "Blocked by #5"},                // self: ignored
 		{IID: 6, Description: "Depends on #8, depends on #9"}, // one open: held
-		{IID: 7, Description: "Depends on #77"},
-		{IID: 10, Description: "Depends on Acme/Board#8"}, // this project by path: closed, listed
-		{IID: 11, Description: "Depends on acme/board#9"}, // this project by path: open, held               // unresolvable: held
+		{IID: 7, Description: "Depends on #77"},               // unresolvable: held
+		{IID: 10, Description: "Depends on Acme/Board#8"},     // this project by path: closed, listed
+		{IID: 11, Description: "Depends on Acme/Board#9"},     // this project by path, any case: open, held
 	} {
 		i.Labels = ready
 		gl.AddIssue(i)

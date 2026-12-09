@@ -49,9 +49,10 @@ func NewJam(gt kit.GitLabTracker, token string, httpc *http.Client) (*Client, er
 		return nil, fmt.Errorf("gitlabissues: %w", err)
 	}
 	base, err := url.Parse(gt.BaseURL())
-	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") {
-		// Not the URL itself: it can carry a user and password.
-		return nil, fmt.Errorf("gitlabissues: url is not an http(s) GitLab instance")
+	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") || base.User != nil {
+		// Not the URL itself: it can carry a user and password, which would
+		// otherwise ride along in every request error.
+		return nil, fmt.Errorf("gitlabissues: url is not an http(s) GitLab instance without credentials")
 	}
 	if token == "" {
 		return nil, fmt.Errorf("gitlabissues: empty tracker token")
@@ -227,8 +228,8 @@ func (c *Client) list(ctx context.Context, label string) ([]glIssue, error) {
 }
 
 // blockerRef matches a description blocker marker: "Depends on #N" /
-// "Blocked by #N" (same project), or a cross-project "path#N" whose optional
-// group 1 is set.
+// "Blocked by #N" (same project), or "path#N" whose optional group 1 is the
+// path — this project's (same project) or another's (cross-project).
 var blockerRef = regexp.MustCompile(`(?i)(?:depends on|blocked by)\s+([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*)?#(\d+)`)
 
 // parseBlockers extracts the same-project blocker iids referenced in body,
