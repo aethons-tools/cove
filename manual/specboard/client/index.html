@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spec whiteboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <b class="brand">Spec whiteboard</b>
+  <select id="topic" aria-label="Topic"></select>
+  <button class="btn" id="close" type="button">Close</button>
+  <div class="who"><span class="chip me" id="me"></span></div>
+  <span class="saved" id="saved"></span>
+</header>
+<div class="cols">
+  <nav class="tree" id="tree"></nav>
+  <section class="ed">
+    <div class="edbar"><code id="path">No page open</code><span id="status"></span><button class="btn" id="remove" type="button" disabled>Remove</button></div>
+    <div class="edwrap" id="editor"></div>
+  </section>
+  <section class="pv">
+    <div class="tabs" id="tabs"></div>
+    <div class="pane" id="pane"></div>
+  </section>
+</div>
+<div class="modal" id="modal"><form class="box" id="mform"><b id="mtitle"></b><div id="mfields"></div><p class="err" id="merr"></p><div class="b"><button class="btn" type="button" id="mcancel">Cancel</button><button class="btn p" id="mok"></button></div></form></div>
+<div class="toast" id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

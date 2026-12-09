@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import * as topics from '../src/topics.js'
+import { fixture, git } from './fixture.js'
+
+const quiet = { log: () => {} }
+
+test('a new topic branches from origin/goal and adds its Changes section', async (t) => {
+  const { root } = fixture(t)
+  const warnings = []
+  const out = await topics.open(root, { topic: 'spec-board', title: 'Write specs together' }, { log: (m) => warnings.push(m) })
+  assert.equal(out.reopened, false)
+  assert.equal(out.branch, 'manual/goal-spec-board')
+  const wt = topics.worktree(root, 'spec-board')
+  assert.equal(wt, join(root, '.specboard/worktrees/spec-board'))
+  assert.equal(git(wt, 'branch', '--show-current'), 'manual/goal-spec-board')
+  assert.equal(git(wt, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'origin/goal'))
+  assert.equal(readFileSync(join(wt, 'docs/modules/ROOT/pages/changes.adoc'), 'utf8'),
+    '= Changes\n\n[#older]\n== An older change\n\nIt changed.\n\n[#spec-board]\n== Write specs together\n\n')
+  // The manual has no changes.adoc: skipped, with a warning.
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /manual has no changes\.adoc/)
+  assert.deepEqual((await topics.list(root)).map((r) => [r.topic, r.title, r.to]), [['spec-board', 'Write specs together', null]])
+})
+
+test('a topic name is [a-z0-9-]+, and an open topic cannot open again', async (t) => {
+  const { root } = fixture(t)
+  await assert.rejects(topics.open(root, { topic: 'No Good', title: 'x' }, quiet), /\[a-z0-9-\]\+/)
+  await topics.open(root, { topic: 'a', title: 'A' }, quiet)
+  await assert.rejects(topics.open(root, { topic: 'a', title: 'A' }, quiet), /already open/)
+})
+
+test('a topic whose branch is on origin reopens from it', async (t) => {
+  const { tmp, origin, root } = fixture(t)
+  // Someone else's clone pushed the topic's branch.
+  const other = join(tmp, 'other')
+  git(tmp, 'clone', '--quiet', origin, other)
+  git(other, 'checkout', '--quiet', '-b', 'manual/goal-pushed', 'origin/goal')
+  writeFileSync(join(other, 'docs/modules/ROOT/pages/manual.adoc'), '= Manual\n\nEdited.\n')
+  git(other, 'commit', '--quiet', '-am', 'edit')
+  git(other, 'push', '--quiet', 'origin', 'manual/goal-pushed')
+
+  const out = await topics.open(root, { topic: 'pushed', title: 'Pushed' }, quiet)
+  assert.equal(out.reopened, true)
+  const wt = topics.worktree(root, 'pushed')
+  assert.equal(git(wt, 'rev-parse', 'HEAD'), git(other, 'rev-parse', 'HEAD'))
+  assert.equal(readFileSync(join(wt, 'docs/modules/ROOT/pages/manual.adoc'), 'utf8'), '= Manual\n\nEdited.\n')
+  // Reopening adds no second Changes section.
+  assert.doesNotMatch(readFileSync(join(wt, 'docs/modules/ROOT/pages/changes.adoc'), 'utf8'), /\[#pushed\]/)
+})
+
+test('Close keeps the branch; the topic reopens from it, caught up with origin', async (t) => {
+  const { tmp, origin, root } = fixture(t)
+  await topics.open(root, { topic: 'later', title: 'Later', to: 'user:ana' }, quiet)
+  const wt = topics.worktree(root, 'later')
+  await assert.rejects(topics.close(root, 'later'), /not committed/)
+  git(wt, 'commit', '--quiet', '-am', 'changes section')
+  git(wt, 'push', '--quiet', 'origin', 'manual/goal-later')
+  await topics.close(root, 'later')
+  assert.equal(existsSync(wt), false)
+  assert.deepEqual(await topics.list(root), [])
+  assert.ok(git(root, 'rev-parse', '--verify', 'refs/heads/manual/goal-later'))
+
+  // Origin moves on while it is closed.
+  const other = join(tmp, 'other')
+  git(tmp, 'clone', '--quiet', '-b', 'manual/goal-later', origin, other)
+  writeFileSync(join(other, 'docs/modules/ROOT/pages/INDEX.adoc'), '= Index\n\nMore.\n')
+  git(other, 'commit', '--quiet', '-am', 'more')
+  git(other, 'push', '--quiet', 'origin', 'manual/goal-later')
+
+  const out = await topics.open(root, { topic: 'later', title: 'Later' }, quiet)
+  assert.equal(out.reopened, true)
+  assert.equal(git(wt, 'rev-parse', 'HEAD'), git(other, 'rev-parse', 'HEAD'))
+})
+
+test('reopenAll adds back a recorded topic that lost its worktree', async (t) => {
+  const { root } = fixture(t)
+  await topics.open(root, { topic: 'gone', title: 'Gone', to: 'user:ana' }, quiet)
+  git(root, 'worktree', 'remove', '--force', topics.worktree(root, 'gone'))
+  assert.deepEqual(await topics.list(root), [])
+  await topics.reopenAll(root, quiet)
+  assert.deepEqual((await topics.list(root)).map((r) => [r.topic, r.title, r.to]), [['gone', 'Gone', 'user:ana']])
+})
+
+test("a topic posts to its own conversation, else the server's", async (t) => {
+  const { root } = fixture(t)
+  await topics.open(root, { topic: 'own', title: 'Own', to: 'user:ana' }, quiet)
+  await topics.open(root, { topic: 'shared', title: 'Shared' }, quiet)
+  writeFileSync(join(topics.stateDir(root), 'server.json'), JSON.stringify({ to: 'channel:specs' }))
+  assert.equal(await topics.conversation(root, 'own'), 'user:ana')
+  assert.equal(await topics.conversation(root, 'shared'), 'channel:specs')
+})

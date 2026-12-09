@@ -1,0 +1,186 @@
+// The HTTP server: the screen's shell (client/), the topic and page routes,
+// and the seams the other modules mount on. It listens on loopback only; a
+// studio preview is the way in, and its X-Jam-User header names the viewer.
+import { EventEmitter } from 'node:events'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { dirname, extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import * as books from './books.js'
+import * as topics from './topics.js'
+import { post } from './jam.js'
+import * as cosync from './cosync.js'
+import * as preview from './preview.js'
+import * as marks from './marks.js'
+import * as check from './check.js'
+import * as comments from './comments.js'
+import * as checkpoints from './checkpoints.js'
+
+const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client')
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' }
+
+export const viewer = (req) => req.headers['x-jam-user'] || 'unknown'
+
+class HTTPError extends Error {
+  constructor (status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+// createApp builds the server's routes for the repository at root; listen
+// starts it. `to` is the conversation topics post to by default.
+export async function createApp ({ root, to, log = console.warn, bundle = bundleClient }) {
+  const routes = []
+  const app = {
+    root,
+    to,
+    log,
+    events: new EventEmitter(),
+    post,
+    route (method, pattern, handler) {
+      const keys = []
+      const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)' }) + '$')
+      routes.push({ method, re, keys, handler })
+    },
+  }
+  const clientJS = await bundle()
+
+  const wt = async (topic) => {
+    if (!topics.TOPIC.test(topic) || !(await topics.read(root, topic))) throw new HTTPError(404, `no open topic ${topic}`)
+    const dir = topics.worktree(root, topic)
+    if (!existsSync(dir)) throw new HTTPError(404, `no open topic ${topic}`)
+    return dir
+  }
+  const fileOf = (dir, file) => {
+    try {
+      return books.pageFile(dir, file || '')
+    } catch (err) {
+      throw new HTTPError(400, err.message)
+    }
+  }
+
+  app.route('GET', '/', async () => ({ type: TYPES['.html'], body: await readFile(join(CLIENT, 'index.html')) }))
+  app.route('GET', '/style.css', async () => ({ type: TYPES['.css'], body: await readFile(join(CLIENT, 'style.css')) }))
+  app.route('GET', '/app.js', async () => ({ type: TYPES['.js'], body: clientJS }))
+  app.route('GET', '/api/me', async ({ req }) => ({ name: viewer(req) }))
+  app.route('GET', '/api/topics', async () => ({ topics: await topics.list(root) }))
+  app.route('POST', '/api/topics', async ({ body }) => {
+    try {
+      return await topics.open(root, { topic: body.topic, title: body.title }, { log })
+    } catch (err) {
+      throw new HTTPError(400, err.message)
+    }
+  })
+  app.route('POST', '/api/topics/:topic/close', async ({ params, body }) => {
+    await wt(params.topic)
+    try {
+      await topics.close(root, params.topic, { force: !!body.force })
+    } catch (err) {
+      throw new HTTPError(err.code === 'DIRTY' ? 409 : 400, err.message)
+    }
+    return {}
+  })
+  app.route('GET', '/api/topics/:topic/tree', async ({ params }) => ({ books: await books.tree(await wt(params.topic)) }))
+  app.route('GET', '/api/topics/:topic/page', async ({ params, query }) => {
+    const abs = fileOf(await wt(params.topic), query.get('file'))
+    if (!existsSync(abs)) throw new HTTPError(404, `no page ${query.get('file')}`)
+    return { file: query.get('file'), text: await readFile(abs, 'utf8') }
+  })
+  app.route('PUT', '/api/topics/:topic/page', async ({ req, params, query, body }) => {
+    const abs = fileOf(await wt(params.topic), query.get('file'))
+    if (typeof body.text !== 'string') throw new HTTPError(400, 'the body needs a text')
+    await mkdir(dirname(abs), { recursive: true })
+    await writeFile(abs, body.text)
+    app.events.emit('page-saved', { topic: params.topic, file: query.get('file'), by: viewer(req) })
+    return {}
+  })
+  app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {
+    let out
+    try {
+      out = await books.newPage(await wt(params.topic), body)
+    } catch (err) {
+      throw err instanceof HTTPError ? err : new HTTPError(400, err.message)
+    }
+    app.events.emit('page-added', { topic: params.topic, file: out.file, by: viewer(req) })
+    return out
+  })
+  app.route('DELETE', '/api/topics/:topic/page', async ({ req, params, query }) => {
+    const dir = await wt(params.topic)
+    try {
+      await books.removePage(dir, query.get('file') || '')
+    } catch (err) {
+      throw new HTTPError(400, err.message)
+    }
+    app.events.emit('page-removed', { topic: params.topic, file: query.get('file'), by: viewer(req) })
+    return {}
+  })
+  // A module's attachments (its prototypes), served as is.
+  app.route('GET', '/files/:topic/(.+/attachments/[^/]+)', async ({ params }) => {
+    const abs = fileOf(await wt(params.topic), decodeURIComponent(params[0]))
+    if (!existsSync(abs)) throw new HTTPError(404, 'no such attachment')
+    return { type: TYPES[extname(abs)] || 'application/octet-stream', body: await readFile(abs) }
+  })
+
+  for (const m of [cosync, preview, marks, check, comments, checkpoints]) m.mount(app)
+
+  app.handle = async (req, res) => {
+    const url = new URL(req.url, 'http://specboard')
+    const r = routes.find((r) => r.method === req.method && r.re.test(url.pathname))
+    try {
+      if (!r) throw new HTTPError(404, 'not found')
+      const m = r.re.exec(url.pathname)
+      const params = {}
+      m.slice(1).forEach((v, i) => { params[r.keys[i] ?? i - r.keys.length] = decodeURIComponent(v) })
+      let body = {}
+      if (req.method !== 'GET' && req.method !== 'DELETE') {
+        const chunks = []
+        for await (const c of req) chunks.push(c)
+        try {
+          body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}
+        } catch {
+          throw new HTTPError(400, 'the body is not JSON')
+        }
+      }
+      const out = await r.handler({ req, params, query: url.searchParams, body })
+      if (out && out.type) {
+        res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store' })
+        res.end(out.body)
+      } else {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(out ?? {}))
+      }
+    } catch (err) {
+      const status = err.status || 500
+      if (status === 500) log(`specboard: ${req.method} ${url.pathname}: ${err.stack || err}`)
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: err.message }))
+    }
+  }
+
+  app.listen = async (port) => {
+    await mkdir(topics.stateDir(root), { recursive: true })
+    await writeFile(join(topics.stateDir(root), 'server.json'), JSON.stringify({ to, port }, null, 2) + '\n')
+    const server = createServer((req, res) => app.handle(req, res))
+    app.events.emit('server', server)
+    await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve))
+    return server
+  }
+  return app
+}
+
+// bundleClient bundles client/app.js and its CodeMirror packages for the
+// browser.
+async function bundleClient () {
+  const { build } = await import('esbuild')
+  const out = await build({
+    entryPoints: [join(CLIENT, 'app.js')],
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+    logLevel: 'error',
+  })
+  return out.outputFiles[0].contents
+}

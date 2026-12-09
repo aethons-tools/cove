@@ -60,3 +60,6 @@
 # headless Chrome).
 /.vale/
 /build/
+
+# The spec whiteboard's topics, their worktrees and comments (manual-specboard.adoc).
+/.specboard/
