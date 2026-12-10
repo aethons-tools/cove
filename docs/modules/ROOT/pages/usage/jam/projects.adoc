@@ -4,7 +4,7 @@
 :owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill
 :prereqs: roster.adoc for what Roles and Grants are; operators.adoc for the admin-client flags
 :tier: leaf
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 A *Project* is a first-class record on a Jam: you create it before anything
 can live in it, and you can remove it only once nothing references it. It is
@@ -32,14 +32,14 @@ jam project list          # every project, one per line
 
 `repos:` lists the project's GitHub repositories, first the default,
 each as `+{repo: owner/name, connection: <a github connection>}+`:
-a session assistant links pull requests and code paths only into them,
-checking each link with the connection's credential.
+a xref:usage/jam/session-assistant-links.adoc#link-map[session assistant] links pull requests and code paths only into them,
+checking each link with the connection's credential,
+and a bare `#813` resolves as xref:usage/jam/session-assistant-links.adoc#bare-numbers[bare numbers] says.
 It is optional; the plan refuses an entry whose `repo` isn't `owner/name`
 or whose `connection` isn't a `github` connection,
 and a connection a repo names can't be deleted.
 `docs-site:` is the optional base URL of the project's book site,
 which the assistant links book pages into; without it, it links no pages.
-Nothing reads either yet.
 
 Its admin-client flags: xref:usage/jam/operators.adoc[].
 

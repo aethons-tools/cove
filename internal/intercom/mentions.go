@@ -3,6 +3,7 @@ package intercom
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
 )
@@ -56,3 +57,57 @@ const ByAssistant = "assistant"
 // to a message (session-assistant-links.adoc): {"links": [{"start", "end",
 // "kind", "key", "url"}]}, offsets into the agent's original text.
 const LinksPartType = "application/vnd.jam.links+json"
+
+// Link is one link the session assistant added: the byte range [Start, End)
+// of Key in the agent's original text, its kind, and the URL Jam wrapped it
+// in.
+type Link struct {
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+	Kind  string `json:"kind"`
+	Key   string `json:"key"`
+	URL   string `json:"url"`
+}
+
+type linksData struct {
+	Links []Link `json:"links"`
+}
+
+// LinksPart is the links part recording links.
+func LinksPart(links []Link) Part {
+	data, _ := json.Marshal(linksData{Links: links}) // a plain struct: never fails
+	return Part{Type: LinksPartType, Data: data}
+}
+
+// Links are the links m's links part records (nil: none).
+func Links(m Squawk) []Link {
+	for _, p := range m.Parts {
+		if p.Type == LinksPartType && p.Ref == "" {
+			var d linksData
+			if json.Unmarshal(p.Data, &d) == nil {
+				return d.Links
+			}
+		}
+	}
+	return nil
+}
+
+func validateLinks(p Part) error {
+	var d linksData
+	if err := json.Unmarshal(p.Data, &d); err != nil {
+		return fmt.Errorf("%w: links part: %v", ErrInvalid, err)
+	}
+	return nil
+}
+
+// Unlinked is m's body without the links its links part records: the text
+// as its author wrote it.
+func Unlinked(m Squawk) string {
+	body := m.Body
+	for _, l := range Links(m) {
+		for _, text := range []string{l.Key, "`" + l.Key + "`"} {
+			body = strings.Replace(body, "["+text+"]("+l.URL+")", text, 1)
+		}
+	}
+	return body
+}

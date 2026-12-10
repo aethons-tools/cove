@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -214,7 +215,7 @@ func TestParticipantSendContentType(t *testing.T) {
 func TestParticipantSendReplyToAsk(t *testing.T) {
 	f := newICFixture(t)
 	home := f.defaultGroup(f.standing, f.bob.ID)
-	a, _, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "Merge?", Options: askYesNo}, f.now)
+	a, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "Merge?", Options: askYesNo}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
