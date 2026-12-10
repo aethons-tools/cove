@@ -9,7 +9,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 import { bookOf } from './config.js'
@@ -17,7 +16,6 @@ import { diagrams, render } from './render.js'
 import * as topics from './topics.js'
 import * as ui from './ui.js'
 
-const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client')
 const IMAGE = /\.(png|jpe?g|gif|svg|webp)$/
 // A dropped image over this is a mistake: the books are in git.
 const MAX_IMAGE = 16 << 20
@@ -81,7 +79,8 @@ export function mount (app) {
 
   // Diagrams: diagrams.js with the books' mmdc (manual/node_modules) and
   // cache (manual/build/diagrams), warmed in a worker; relative paths are
-  // from the playbook's folder.
+  // from the playbook's folder. options.preview.worker starts another worker
+  // with the config (bin/specboard's, from the executable).
   const diagramConfig = { playbookDir: dirname(join(app.root, app.config.playbook)), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc }
   let ext = null
   let worker = null
@@ -89,7 +88,7 @@ export function mount (app) {
   let seq = 0
   function warm (wt, path, text) {
     if (!worker) {
-      worker = new Worker(new URL('./diagram-worker.js', import.meta.url), { workerData: diagramConfig })
+      worker = app.options.preview?.worker?.(diagramConfig) ?? new Worker(new URL('./diagram-worker.js', import.meta.url), { workerData: diagramConfig })
       worker.unref()
       worker.on('message', ({ id, error }) => { waiting.get(id)?.(error); waiting.delete(id) })
       worker.on('error', (err) => {
@@ -151,7 +150,7 @@ export function mount (app) {
   })
 
   // The frame the Page tab renders into, and the site's styles.
-  app.route('GET', '/preview.html', async () => ({ type: 'text/html; charset=utf-8', body: await readFile(join(CLIENT, 'preview.html')) }))
+  app.route('GET', '/preview.html', async () => ({ type: 'text/html; charset=utf-8', body: await app.client('preview.html') }))
   let styles = null
   app.route('GET', '/ui/(.+)', async ({ params }) => {
     styles ??= ui.load(app.root, app.log)

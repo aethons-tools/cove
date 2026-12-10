@@ -11,8 +11,16 @@ just specboard seen <topic> [<n>]                       # mark comments seen up 
 just specboard reply <topic> <id> <text>                # reply to a comment as the session
 just specboard resolve <topic> <id>
 just specboard tidy <topic> [--done | --abort]          # pause checkpoints to squash; push the result
+just specboard build <playbook> [<antora option>...]    # the books' build: Antora's generate, in manual/
+just specboard --version                                # its version, Antora's and mermaid-cli's
 just specboard-check                                    # the tests (node --test)
+just specboard-dist                                     # dist/: bin/specboard, one executable, and the lib/ it loads
 ```
+
+`just specboard-dist` builds the whiteboard as the `spec-board` skill ships it
+([`specboard-skill.adoc`](../../docs/modules/ROOT/pages/specboard-skill.adoc)),
+with Node 22, the major `sea/build.js` pins.
+`test/dist.test.js` tests what it built; without `dist/` it skips.
 
 It uses no HTTP framework (`node:http` and a small router in `src/server.js`).
 Its packages are pinned in its own `package.json`,
@@ -22,7 +30,10 @@ so the books' build never installs them.
 
 | Module | What it owns |
 |--------|--------------|
-| `bin/specboard.js` | The command line `just specboard` runs. |
+| `bin/cli.js` | The commands, for both entries; `build` runs Antora's command as the main module. |
+| `bin/specboard.js` | The command line `just specboard` runs, from source. |
+| `sea/main.js` | `dist/bin/specboard`'s main: runs a `.js` file as `node` would, or the commands, with the client, the diagram worker and the packages from the executable and `lib/`. |
+| `sea/build.js` | `just specboard-dist`: installs `lib/`, bundles `sea/main.js`, the client and the diagram worker with esbuild, and makes the executable (postject). |
 | `src/server.js` | The HTTP server: the screen, the topic and page routes, and the seam each module below mounts on (`mount(app)`: `app.route`, `app.events`, `app.page(topic, file)` (`{file, abs}`), `app.viewer(req)`). |
 | `src/topics.js` | Topics: their worktrees under `.specboard/worktrees/`, their branches, reopening, *Close*. |
 | `src/books.js` | Both books' page trees in nav order, *New page* and *Remove*. |

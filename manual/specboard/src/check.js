@@ -12,7 +12,10 @@
 // The build reads branches, not files: the worktree as it is on disk,
 // uncommitted edits included, is committed to a temporary branch first
 // (with a temporary index, so the topic's own index and branch stay as
-// they are). The parsers are pure, for the tests.
+// they are). The parsers are pure, for the tests. The build runs
+// manual/node_modules' antora, or options.check.antora: a command, as
+// [file, ...args], that takes Antora's options and a playbook
+// (bin/specboard's is `specboard build`).
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -302,7 +305,7 @@ async function changedPages (wt, base, exec, cfg) {
 
 // check runs every tool in the topic's worktree and returns its findings,
 // the ones with a file and line first, by file and line.
-export async function check ({ root, topic, exec = run, mmdc = null, log = () => {} }) {
+export async function check ({ root, topic, exec = run, antora: antoraCmd = null, mmdc = null, log = () => {} }) {
   const wt = topics.worktree(root, topic)
   const cfg = await topics.configOf(root, topic)
   const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
@@ -327,7 +330,7 @@ export async function check ({ root, topic, exec = run, mmdc = null, log = () =>
     made.push(ref('topic'))
     await mkdir(work, { recursive: true })
     const pbText = await readFile(join(wt, cfg.playbook), 'utf8')
-    const antora = join(root, 'manual', 'node_modules', '.bin', 'antora')
+    const [antora, ...pre] = antoraCmd ?? [join(root, 'manual', 'node_modules', '.bin', 'antora')]
     const build = async (against, base) => {
       if (!base) return failed('antora', `no merge base with origin/${branchOf[against]}`)
       await exec('git', ['branch', '-f', ref(against), base], { cwd: root })
@@ -336,7 +339,7 @@ export async function check ({ root, topic, exec = run, mmdc = null, log = () =>
       const file = `${out}.yml`
       try {
         await writeFile(file, playbook(pbText, { wt, root, topic: ref('topic'), base: ref(against), out, mmdc, path: cfg.playbook }))
-        const r = await exec(antora, ['--log-format', 'json', '--log-level', 'warn', file], { cwd: join(root, 'manual') })
+        const r = await exec(antora, [...pre, '--log-format', 'json', '--log-level', 'warn', file], { cwd: join(root, 'manual') })
         const got = parseAntora(r.stdout, { ref: ref('topic') })
         if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('antora', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
         for (const f of got) {
@@ -420,7 +423,7 @@ export function mount (app) {
     if (!running.has(topic)) {
       const p = (async () => {
         await app.cosync?.flush(topic)
-        const findings = await check({ root: app.root, topic, exec, mmdc: app.mmdc, log: app.log })
+        const findings = await check({ root: app.root, topic, exec, antora: app.options.check?.antora, mmdc: app.mmdc, log: app.log })
         results.set(topic, { at: Date.now(), findings })
       })().finally(() => running.delete(topic))
       running.set(topic, p)

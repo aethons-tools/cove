@@ -34,12 +34,14 @@ class HTTPError extends Error {
 
 // createApp builds the server's routes for the repository at root; listen
 // starts it. `to` is the conversation topics post to by default; session
-// is the name an edit on disk is credited to; `mmdc` is another mmdc for
+// is the name an edit on disk is credited to; `bundle` returns the screen's
+// script and `client(name)` another file of client/ (bin/specboard's are
+// in the executable); `mmdc` is another mmdc for
 // the preview's diagrams (the tests' fake); checkpoints overrides the
 // checkpoints module's timing (tests); `options` holds other modules' own,
 // by module name (cosync: {delay, idle}). app.config is the root's
 // specboard.yml (config.js); a topic's own is topics.configOf.
-export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, mmdc = null, checkpoints: checkpointTiming = {}, options = {} }) {
+export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, client = readClient, mmdc = null, checkpoints: checkpointTiming = {}, options = {} }) {
   const routes = []
   const app = {
     root,
@@ -47,6 +49,7 @@ export async function createApp ({ root, to, session = 'session', log = console.
     to,
     session,
     log,
+    client,
     mmdc,
     checkpoints: checkpointTiming,
     options,
@@ -86,8 +89,8 @@ export async function createApp ({ root, to, session = 'session', log = console.
     }
   }
 
-  app.route('GET', '/', async () => ({ type: TYPES['.html'], body: await readFile(join(CLIENT, 'index.html')) }))
-  app.route('GET', '/style.css', async () => ({ type: TYPES['.css'], body: await readFile(join(CLIENT, 'style.css')) }))
+  app.route('GET', '/', async () => ({ type: TYPES['.html'], body: await client('index.html') }))
+  app.route('GET', '/style.css', async () => ({ type: TYPES['.css'], body: await client('style.css') }))
   app.route('GET', '/app.js', async () => ({ type: TYPES['.js'], body: clientJS }))
   app.route('GET', '/api/me', async ({ req }) => ({ name: viewer(req) }))
   app.route('GET', '/api/topics', async () => ({ topics: await topics.list(root) }))
@@ -214,6 +217,10 @@ export async function createApp ({ root, to, session = 'session', log = console.
     return server
   }
   return app
+}
+
+function readClient (name) {
+  return readFile(join(CLIENT, name))
 }
 
 // bundleClient bundles client/app.js and its CodeMirror packages for the
