@@ -4,6 +4,7 @@
 
 .Concepts
 * xref:concepts/project.adoc[Projects]
+* xref:concepts/ids.adoc[Names and short ids]
 * xref:concepts/agent.adoc[Roles, agents, and sessions]
 * xref:concepts/intercom.adoc[Intercom: conversations, messages, and asks]
 * xref:concepts/work.adoc[Units of work]

@@ -15,7 +15,8 @@ The actions here work on any branch of the config repo.
 
 image::agents-list.png[The Agents tab,800]
 
-Each row shows the agent's name and id
+[change=COV-555]
+Each row shows the agent's name and short id
 (and its ticket, for a ticket agent),
 its kind,
 which project and role it has
@@ -52,7 +53,8 @@ Jam does not show it again.
 
 image::agent-page.png[A personal agent's page,800]
 
-The header shows the agent's id,
+[change=COV-555]
+The header shows the agent's short id, with *Copy id* for its full id,
 its status,
 its kind (with its owner, for a personal agent, and its name),
 its project, role, and ticket.

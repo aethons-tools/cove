@@ -1,0 +1,23 @@
+= Changes
+:summary: The goal's changes to this book: one section per change, each with links to the places where the goal differs from the Next version (changes.js).
+:read_when: You want to know what a change on the goal branch changes in this book, or you are adding, marking or retiring a change.
+:owns: the list of the goal's open changes to this book. Does NOT own how the marks work (standards/README.md, changes.js) or the goal branch model (manual.adoc).
+:prereqs: manual.adoc for the goal branch
+:tier: leaf
+:updated: 2026-12-10
+
+This version of the book is the goal:
+how Jam works once the changes on this page are built.
+Each section is one change, with a link to each place where it differs from the Next version.
+
+[#COV-555]
+== Short ids, and names in place of ids
+
+Things without a unique name, such as conversations, attachments, boards, and sessions,
+get a short id such as `blb_aa1032`, which Jam assigns in creation order
+and accepts anywhere it accepts an id.
+Wherever a thing has a unique name, Jam shows the name instead of an id,
+including in the reply target that sessions see.
+Full ids don't change, and Jam still stores, logs, and exports them.
+
+Build: https://linear.app/aethons-tools/issue/COV-555[COV-555].

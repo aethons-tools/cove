@@ -1,0 +1,133 @@
+= Ids and short ids
+:page-change: COV-555
+:summary: Jam's ids (`internal/ident`): the kinds and their format; short ids (`blb_aa1032`) for the kinds without a unique name, how Jam assigns them and where they are accepted; and which of name, short id or full id Jam shows where, including the reply line sessions see.
+:read_when: You are adding a kind of id, showing an id or a name to a person or a session, taking an id as input in a route, tool or command, or a short id doesn't resolve.
+:owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and the resolver every id input goes through. Does NOT own the target space (comms-addressing.adoc), the inbox entry's header line (structured-turn-end.adoc), or each kind's own routes (attachments.adoc, whiteboards.adoc, app-tokens.adoc).
+:prereqs: comms-addressing.adoc for targets; serve-store.adoc for the store
+:tier: leaf
+:updated: 2026-12-10
+
+Every thing Jam stores has an *id*:
+its kind's prefix, `_`, and 26 characters of lowercase Crockford base32,
+such as `usr_01m4bc9ffp1qfb6n7etm099k4k`.
+`internal/ident` mints it from the time and random bits,
+so ids sort by creation time.
+An id is never derived from a name and never reused;
+its kind is the only thing code may read from it.
+
+People and sessions rarely need to read or type a full id.
+A thing with a unique name is shown and typed by its name.
+A thing without one also has a *short id*, such as `blb_aa1032`,
+that Jam assigns in creation order.
+The full id stays the one reference that Jam stores, logs, and exports.
+
+== Kinds
+
+[%header,cols="1,2,3"]
+|===
+|Prefix |Names |What people use
+
+|`prj` |a project |its name
+|`usr` |a user |their name
+|`con` |a connection |its name
+|`chn` |a channel |a room's key; a `dm` or `group` has no name, so its short id
+|`ses` |a session |its label, with its short id: two sessions can share a label
+|`acc` |an account |its short id: its handle belongs to the service, and two services can share one
+|`blb` |an attachment |its short id
+|`brd` |a whiteboard |its short id: two boards can share a title
+|`apt` |an app token |its short id: two tokens can share a label
+|===
+
+A new kind is added to `internal/ident` and to this table.
+A kind whose things have no unique name gets short ids.
+
+== Short ids
+
+A short id is the kind's prefix, `_`, two letters and four digits:
+`chn_aa0001`, `chn_aa0002`, and so on to `chn_aa9999`, then `chn_ab0001`.
+The letters are Crockford base32's 22 letters,
+`abcdefghjkmnpqrstvwxyz` (no `i`, `l`, `o` or `u`),
+and the digits run from `0001` to `9999`,
+so two letters give 4,839,516 short ids of a kind.
+After `zz9999` comes `aaa0001`: three letters, then four, as needed.
+Short ids of the same length sort by creation order as text;
+a longer one is newer.
+
+The *n*th thing of a kind, counting from 1, gets letters for (*n* − 1) / 9999 and digits (*n* − 1) mod 9999 + 1.
+`internal/ident` turns a number into its short id and back (`FormatShort`, `ParseShort`).
+
+Jam's store assigns a short id when it inserts the thing,
+from one counter for each kind,
+in the same transaction as the insert.
+A short id is never reused, even after its thing is deleted.
+The migration that adds short ids assigns them to the things already stored,
+in the order of their ids, which is their creation order.
+
+Jam shows a short id in lowercase.
+It reads one in any case, and reads `0` for `o` and `1` for `i` or `l` in its digits,
+as Crockford base32 does.
+
+A short id is not a secret, and doesn't grant anything.
+Anyone can guess the next one,
+and the numbers show roughly how many things of a kind exist.
+Every lookup checks permission as it does for a full id:
+a thing you may not see is `404`, the same as one that doesn't exist.
+So no id, full or short, may ever serve as a capability, such as a share link.
+
+== Where a short id works
+
+Jam takes a short id anywhere it takes a full id:
+
+* a target, such as `+session:ses_aa1032+` (xref:usage/jam/comms-addressing.adoc[comms-addressing]);
+* an id or ref in a route, such as `+GET /squawks/blobs/{ref}+` or `+/app/user/c/{id}+`;
+* a tool's argument, such as ``fetch``'s `ref` or ``board_read``'s `board_id`;
+* an alarm's `on` entry, such as `intercom:chn_aa0042` (xref:usage/jam/alarms.adoc[alarms]);
+* an argument or flag of `jam` that takes an id;
+* the console's filters, such as the dashboard's *Participant*.
+
+Every one of these goes through one resolver, `Store.ResolveID`,
+which takes a full id or a short id and returns the full id,
+or `404` when there is none.
+Jam then works with the full id only:
+it stores, logs, and compares full ids.
+
+A full id still works everywhere, so links and references made before short ids keep working.
+A policy glob, such as `+session:ses_*+` in `scope.addressing`, matches the full id only:
+write a name, or the full id, in a policy file.
+
+== What Jam shows
+
+Wherever Jam shows a thing to a person or a session, it shows, in this order of preference:
+
+. its name, when the thing has a unique name (the *What people use* column in <<_kinds,Kinds>>);
+. otherwise its short id;
+. for a session, its label and its short id together, such as `j.reviewer (ses_aa1032)`.
+
+It shows a full id only where the reader needs the stable reference:
+in logs, in exports, and behind the console's *Copy id*.
+
+So:
+
+* The reply target on an inbox entry (`reply_to`) names people and sessions by name:
+`+chat:user:alice+`, `+chat:user:alice,session:j.reviewer+`.
+A session whose label another live session shares is `+session:ses_aa1032+`.
+The header line that carries it is in xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wake[structured-turn-end].
+* An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
+and so are the file names they lead to: `+~/attachments/<ref>-<name>+`, `+~/boards/<board_id>-<seq>.png+`.
+* The Jam app's links use short ids: `/app/user/c/chn_aa0042`, `/app/user/boards/brd_aa0007`.
+* A route's JSON keeps each `id` (and `ref`) as the full id, and adds `short_id` (and `short_ref`) beside it.
+* `jam`'s tables show names and short ids;
+`--full-ids` shows full ids instead.
+
+== Interfaces for the build
+
+The build's first issue lands these, and changes nothing that Jam shows:
+
+* `internal/ident`: `FormatShort(Kind, n uint64) string`, `ParseShort(string) (Kind, uint64, error)`, and `IsShort(string) bool`.
+* The store: a `short_id` column, `NOT NULL` and unique, on each table of a kind with short ids,
+a `short_id_seq (kind, next)` table,
+and a migration that fills both for the things already stored.
+* `Store.ResolveID(ctx, s string) (ident.ID, error)`: a full id or a short id, of any kind, to the full id.
+* `Store.ShortID(ctx, id ident.ID) (string, error)`: the other way.
+
+Later issues move each input to `ResolveID`, and each display to the rule in <<_what_jam_shows,What Jam shows>>.

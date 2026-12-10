@@ -42,6 +42,7 @@ merge, 64 KB per element, 8 MB per request.
 
 == Agents
 
+[change=COV-555]
 * *``+board_create(title, to?)+``*—a board in `to`, else where the turn's last `send` went (a turn's first post needs a `to`; xref:usage/jam/intercom.adoc#default-conversation[the default conversation]).
 * *``boards()``*—the boards it can reach.
 * *``+board_read(board_id)+``*—compact elements: ``+{id, type, x, y, w, h, text, from, to, color, frame}+``; a shape's label is its `text`, an arrow's ends are
@@ -52,7 +53,7 @@ follows them when they move), `update` (move, resize, relabel, recolour),
 `delete` (with its label and connected arrows). All or nothing: a bad op
 fails the batch with the reason (a batch is at most 500 changed elements),
 and an apply never interleaves with another edit of the board.
-* *``+board_snapshot(board_id)+``*—writes `+~/boards/<id>-<seq>.png+` and returns
+* *``+board_snapshot(board_id)+``*—writes `+~/boards/<id>-<seq>.png+`, with the board's short id as `<id>` (xref:usage/jam/ids.adoc[ids]), and returns
 the path, to look at (freehand included).
 
 == The renderer

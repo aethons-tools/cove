@@ -1,0 +1,20 @@
+= Changes
+:page-area: ROOT
+:page-id: ROOT/changes
+:page-conventions: sentence-case
+
+This version of the manual is the goal:
+how Jam works once the changes on this page are built.
+Each section is one change, with a link to each place where it differs from the Next version.
+
+[#COV-555]
+== Names and short ids
+
+Jam shows each thing by its name when it has one.
+A conversation, an attachment, a whiteboard, an account, or an app token
+shows a short id instead, such as `chn_aa0042`,
+and an agent shows its short id beside its name.
+You can type a short id wherever Jam takes an id,
+and *Copy id* copies a thing's full id.
+
+Build: https://linear.app/aethons-tools/issue/COV-555[COV-555].

@@ -33,11 +33,12 @@ A message's attachments are its `parts` with a ``ref``: `+{type, ref, name, size
 
 == Agents
 
+[change=COV-555]
 * *``+send(…, attach: ["/path/in/studio", …])+``* uploads each file and sends
 them with the message. The bytes leave the studio only through Jam—no
 extra egress.
 * *``fetch(ref, path?)``* downloads an attachment into the studio—by default
-`+~/attachments/<ref>-<name>+`—and returns the path; it never overwrites a
+`+~/attachments/<ref>-<name>+`, with the short id as `<ref>` (xref:usage/jam/ids.adoc[ids])—and returns the path; it never overwrites a
 file.
 
 == Safety

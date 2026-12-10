@@ -43,7 +43,9 @@ On a branch, *New user* takes:
 
 image::user-page.png[A user's page, on a branch,800]
 
-The heading shows the user's name and id.
+[change=COV-555]
+The heading shows the user's name.
+*Copy id* copies their full id (xref:concepts/ids.adoc[]).
 On a branch, *Remove user* removes them, after you confirm
 (<<removing-a-user,Removing a user>>).
 *Operator notes* hold notes for operators only.
@@ -76,6 +78,7 @@ Jam refuses one that another user already has.
 [#accounts]
 === Accounts
 
+[change=COV-555]
 *Accounts* are this person on the services that Jam is connected to:
 their handle on the tracker,
 or their Discord user id.
@@ -84,7 +87,7 @@ and to @-mention the person.
 Each row shows the *Connection*,
 the service's *User id*,
 the *Handle*,
-and Jam's id for the account.
+and the account's short id, such as `acc_aa0042`.
 
 * *Add account* takes a *Connection*,
 the service's *User id* (such as a Discord user id)

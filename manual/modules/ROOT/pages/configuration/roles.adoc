@@ -23,9 +23,10 @@ its TTL,
 and its kit (*default* when it names none).
 Click a role to open its page.
 
+[change=COV-555]
 *Agents* lists every agent that runs in the project or holds a grant into it,
 one row each:
-its name and id (and its ticket, for a ticket agent),
+its name and short id (and its ticket, for a ticket agent),
 its kind,
 its roles here,
 its status,
