@@ -65,7 +65,10 @@ The screen follows the prototype on `goal` (`docs/modules/ROOT/attachments/specb
 
 * *Pages*, on the left: both books' trees in nav order, under the headings in `nav.adoc`,
 then the pages no nav lists,
-with each new, changed or removed page flagged (<<marks,Change marks>>).
+each page indented by its nav depth and labelled as the book's nav shows it:
+the nav entry's text, else the page's title, else its file name;
+with its `module:path` as the tooltip.
+Each new, changed or removed page is flagged (<<marks,Change marks>>).
 *New page* asks the book, module, path and title,
 creates the page with its header
 (the manual's `page-area` and `page-id`, or the architecture book's metadata),

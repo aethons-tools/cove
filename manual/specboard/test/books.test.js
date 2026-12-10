@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import * as books from '../src/books.js'
 import * as topics from '../src/topics.js'
-import { fixture } from './fixture.js'
+import { FILES, fixture } from './fixture.js'
 
 async function topic (t) {
   const { root } = fixture(t)
@@ -28,6 +28,15 @@ test('the tree lists both books in nav order, then pages no nav lists', async (t
   assert.deepEqual(manual.modules, ['ROOT', 'projects'])
   assert.equal(docs.title, 'Architecture')
   assert.deepEqual(names(docs), ['*ROOT:INDEX.adoc', '**ROOT:manual.adoc', '**ROOT:changes.adoc'])
+})
+
+test('the tree labels each page with its nav text, else its title, else its file name', async (t) => {
+  const { root } = fixture(t, { files: { ...FILES, 'manual/modules/ROOT/pages/untitled.adoc': 'No title here.\n' } })
+  await topics.open(root, { topic: 'x', title: 'X' }, { log: () => {} })
+  const [manual, docs] = await books.tree(topics.worktree(root, 'x'))
+  const labels = (book) => book.items.filter((it) => !it.heading).map((it) => it.label)
+  assert.deepEqual(labels(manual), ['About', 'Channels', 'Threads', 'Boards', 'Context', 'Orphan', 'untitled'])
+  assert.deepEqual(labels(docs), ['Index', 'Manual', 'Changes'])
 })
 
 test('New page writes the header and lists the page after its directory in the nav', async (t) => {
