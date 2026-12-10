@@ -93,7 +93,8 @@ try {
       } else {
         const out = await checkpoints.call(root, `/api/topics/${topic}/tidy`)
         console.log(`specboard: committed what was pending; checkpoints of ${args[0]} are paused.
-Squash its commits, changing no text and keeping who edited, e.g.:
+Squash its commits with git reset --soft and git commit only (a checkout shows in the open editors),
+changing no text and keeping who edited:
   cd ${quote(out.worktree)} && git reset --soft ${out.base.slice(0, 12)} && git commit -m '<title>'${out.editedBy.map((n) => ` --trailer ${quote(`Edited-by: ${n}`)}`).join('')}
 then run: just specboard tidy ${args[0]} --done   (or --abort to put back ${out.head.slice(0, 7)})`)
       }
