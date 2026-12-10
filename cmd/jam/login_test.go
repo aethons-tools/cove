@@ -280,3 +280,57 @@ func TestLoginParticipantRefusals(t *testing.T) {
 		})
 	}
 }
+
+// writeCachedToken caches a token for sub at path, expiring at expiry.
+func writeCachedToken(t *testing.T, path, sub string, expiry time.Time) {
+	t.Helper()
+	if err := saveTokenAt(path, cachedToken{IDToken: "x", Sub: sub, Expiry: expiry}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWhoamiShowsCachedSignins(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	past := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	cases := []struct {
+		name             string
+		operator, member *time.Time
+		wantCode         int
+		want, notWant    []string
+	}{
+		{name: "operator only", operator: &future, want: []string{"operator: auth0|op (expires " + future.Format(time.RFC3339) + ")"}, notWant: []string{"member"}},
+		{name: "member only", member: &future, want: []string{"member: auth0|mem (expires " + future.Format(time.RFC3339) + ")"}, notWant: []string{"operator"}},
+		{name: "both", operator: &future, member: &future, want: []string{"operator: auth0|op (expires", "member: auth0|mem (expires"}},
+		{name: "one expired", operator: &past, member: &future, want: []string{"operator: auth0|op (expired " + past.Format(time.RFC3339) + ")", "member: auth0|mem (expires"}},
+		{name: "neither", wantCode: 1, notWant: []string{"operator", "member"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			if tc.operator != nil {
+				writeCachedToken(t, tokenPath("default"), "auth0|op", *tc.operator)
+			}
+			if tc.member != nil {
+				writeCachedToken(t, participantTokenPath("default"), "auth0|mem", *tc.member)
+			}
+			var out, errb bytes.Buffer
+			code := run([]string{"whoami"}, func(string) string { return "" }, &out, &errb)
+			if code != tc.wantCode {
+				t.Fatalf("whoami exit = %d, want %d; stdout=%q stderr=%q", code, tc.wantCode, out.String(), errb.String())
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(out.String(), w) {
+					t.Errorf("whoami output %q missing %q", out.String(), w)
+				}
+			}
+			for _, w := range tc.notWant {
+				if strings.Contains(out.String(), w) {
+					t.Errorf("whoami output %q has %q", out.String(), w)
+				}
+			}
+			if tc.wantCode != 0 && !strings.Contains(errb.String(), "not signed in") {
+				t.Errorf("whoami stderr = %q, want not signed in", errb.String())
+			}
+		})
+	}
+}

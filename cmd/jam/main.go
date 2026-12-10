@@ -163,7 +163,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "ssh", Brief: "SSH into a studio: renew its certificate if needed, then exec ssh jam-<studio> with any extra ssh args", Run: cmdSSH},
 			{Name: "login", Brief: "sign in via OIDC device flow and cache the operator token", Run: cmdLogin},
 			{Name: "logout", Brief: "clear the cached operator token", Run: cmdLogout},
-			{Name: "whoami", Brief: "show the cached operator identity", Run: cmdWhoami},
+			{Name: "whoami", Brief: "show the cached operator and member sign-ins", Run: cmdWhoami},
 			{Name: "mint", Brief: "mint a short-lived token (github | anthropic) — what Jam runs for a minter credential", Run: func(a []string, g cli.Globals, out, errw io.Writer) int {
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
@@ -314,14 +314,34 @@ func cmdWhoami(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam whoami:", err)
 		return 2
 	}
-	if t, ok := loadToken(*app); ok {
-		fmt.Fprintf(stdout, "%s @ %s (expires %s)\n", t.Sub, t.AdminURL, t.Expiry.Format(time.RFC3339))
-		return 0
+	signins := []struct{ kind, path string }{
+		{"operator", tokenPath(*app)},
+		{"member", participantTokenPath(*app)},
 	}
-	if _, err := os.Stat(tokenPath(*app)); err == nil {
-		fmt.Fprintln(stdout, "session expired; run `jam login`")
-	} else {
-		fmt.Fprintln(stdout, "not logged in")
+	found := false
+	for _, s := range signins {
+		t, ok := readCachedToken(s.path)
+		if !ok {
+			continue
+		}
+		found = true
+		line := s.kind + ": " + t.Sub
+		if t.AdminURL != "" {
+			line += " @ " + t.AdminURL
+		}
+		switch {
+		case t.Expiry.IsZero():
+			line += " (no expiry)"
+		case time.Now().After(t.Expiry):
+			line += " (expired " + t.Expiry.Format(time.RFC3339) + ")"
+		default:
+			line += " (expires " + t.Expiry.Format(time.RFC3339) + ")"
+		}
+		fmt.Fprintln(stdout, line)
+	}
+	if !found {
+		fmt.Fprintf(stderr, "jam whoami: profile %q is not signed in; run `jam login`\n", *app)
+		return 1
 	}
 	return 0
 }

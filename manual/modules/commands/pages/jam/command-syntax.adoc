@@ -191,7 +191,7 @@ jam whoami [--app <profile>]
 
 |`login` |Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it.
 |`logout` |Forget the profile's sign-in.
-|`whoami` |Show who the profile's operator sign-in is.
+|`whoami` |Show who the profile is signed in as: its operator sign-in, its member sign-in, or both, each with when it expires.
 |===
 
 Without `--participant`, `login` and `logout` work on your operator sign-in.
