@@ -371,15 +371,32 @@ test('the server starts when origin is out of reach', async (t) => {
   const { root, tmp } = fixture(t)
   await topics.open(root, { topic: 'board', title: 'Board', to: 'user:ana' }, quiet)
   git(root, 'remote', 'set-url', 'origin', join(tmp, 'gone.git'))
-  const port = String(20000 + Math.floor(Math.random() * 20000))
-  const server = spawn(process.execPath, [fileURLToPath(new URL('../bin/specboard.js', import.meta.url)), '--root', root, '--to', 'user:ana', '--port', port])
-  t.after(() => server.kill())
+  const server = spawn(process.execPath, [fileURLToPath(new URL('../bin/specboard.js', import.meta.url)), '--root', root, '--to', 'user:ana', '--port', '0'])
   let out = ''
   server.stdout.on('data', (d) => { out += d })
   server.stderr.on('data', (d) => { out += d })
+  // Whichever comes first, serving, exiting or a minute passing, ends the
+  // wait, so a failure fails rather than hangs.
+  let done = false
   const exited = once(server, 'exit').then(([code]) => `exited ${code}`)
-  const serving = (async () => { while (!/serving/.test(out)) await new Promise((resolve) => setTimeout(resolve, 50)) })()
-  assert.equal(await Promise.race([exited, serving]), undefined, out)
+  const serving = (async () => {
+    for (const end = Date.now() + 60_000; !done && Date.now() < end;) {
+      if (/serving/.test(out)) return undefined
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    return 'no "serving" within a minute'
+  })()
+  let result
+  try {
+    result = await Promise.race([exited, serving])
+  } finally {
+    // Stop the server before the fixture's cleanup removes its repository:
+    // after hooks run in the order they were added, the fixture's first.
+    done = true
+    server.kill()
+    await exited
+  }
+  assert.equal(result, undefined, out)
   assert.match(out, /restoring board's comments/)
   assert.match(out, /serving 1 open topics/)
 })

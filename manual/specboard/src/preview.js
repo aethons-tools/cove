@@ -194,8 +194,9 @@ export function mount (app) {
       }
     }
     const file = `${m[1]}/modules/${m[2]}/images/${name}`
-    await sync({ topic: params.topic })
+    // The event first: the image is the person's even if the sync fails.
     app.events.emit('image-added', { topic: params.topic, file, by: app.viewer(req) })
+    await sync({ topic: params.topic })
     return { file, name }
   }, { raw: true, maxBody: MAX_IMAGE })
 }

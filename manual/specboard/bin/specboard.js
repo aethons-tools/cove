@@ -49,15 +49,16 @@ try {
     case undefined: {
       if (!values.to) fail(usage)
       const port = Number(values.port)
-      if (!Number.isInteger(port) || port <= 0) fail(`--port ${values.port}: not a port`)
+      if (!Number.isInteger(port) || port < 0) fail(`--port ${values.port}: not a port`)
       await topics.reopenAll(root)
       // Without origin the server still starts; comments come back later.
       for (const { topic } of await topics.list(root)) {
         await checkpoints.restore(root, topic).catch((err) => console.warn(`specboard: restoring ${topic}'s comments: ${err.message}`))
       }
       const app = await createApp({ root, to: values.to, session: values.session })
-      await app.listen(port)
-      console.log(`specboard: serving ${(await topics.list(root)).length} open topics on http://127.0.0.1:${port}/ (posting to ${values.to})`)
+      // --port 0 takes any free port (the tests).
+      const server = await app.listen(port)
+      console.log(`specboard: serving ${(await topics.list(root)).length} open topics on http://127.0.0.1:${server.address().port}/ (posting to ${values.to})`)
       break
     }
     case 'new': {
