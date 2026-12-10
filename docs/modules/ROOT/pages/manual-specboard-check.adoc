@@ -27,6 +27,7 @@ The list under the preview has them all, by file and line; click one to open its
 A finding with no line goes on the list only.
 A tool that fails to run is a finding too.
 
+[change=COV-556]
 Check takes about 10 s: the two builds and the other tools run at once.
 A second Check of a topic while one runs waits for it;
 the last result shows to everyone who opens the topic.

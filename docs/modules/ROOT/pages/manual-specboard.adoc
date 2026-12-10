@@ -101,6 +101,7 @@ The server updates the catalog when a page, image or attachment is added, remove
 by *New page*, *Remove*, a dropped image, or on disk,
 so an xref to a new page resolves at once.
 
+[change=COV-556]
 On each edit, anyone's, the screen sends the page's text, and the server renders it with Antora's AsciiDoc loader
 and the books' extensions from `standards/extensions/` (`internal-blocks.js`, `diagrams.js`),
 in about 20 ms for a typical page.
