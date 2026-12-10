@@ -86,8 +86,8 @@ func apiSession(api *http.ServeMux, store sessionevents.Store, hub *sessionevent
 			out.Streams = append(out.Streams, StreamRow{StreamID: s.StreamID, Started: s.FirstAt.Format("2006-01-02 15:04:05"), LastEvent: s.LastAt.Format("Jan 2 15:04:05"), Events: s.Events})
 		}
 		out.Stream = r.URL.Query().Get("stream")
-		if !sessionevents.ValidStreamID(out.Stream) && len(streams) > 0 {
-			out.Stream = streams[0].StreamID
+		if cove := sessionevents.CoveStreams(id, streams); !sessionevents.ValidStreamID(out.Stream) && len(cove) > 0 {
+			out.Stream = cove[0].StreamID // the newest; never the Jam stream
 		}
 		if t, err := totals.Of(id); err == nil {
 			out.Totals = sessionTotalsOf(t)

@@ -56,8 +56,9 @@ type Request struct {
 	MaxTokens   int // 0 = defaultMaxTokens
 }
 
-// defaultMaxTokens bounds an answer: a duty's answer is short.
-const defaultMaxTokens = 1024
+// defaultMaxTokens bounds an answer: a duty's answer is short, but a model
+// that thinks spends its thinking from the same budget.
+const defaultMaxTokens = 4096
 
 // Usage is a call's tokens, as the provider reports them.
 type Usage struct {

@@ -48,6 +48,7 @@ func ExportHandler(store Store) http.Handler {
 				http.Error(w, "listing streams failed", http.StatusInternalServerError)
 				return
 			}
+			streams = CoveStreams(actor, streams) // the newest; never the Jam stream
 			if len(streams) == 0 {
 				http.Error(w, "no session events for this actor", http.StatusNotFound)
 				return

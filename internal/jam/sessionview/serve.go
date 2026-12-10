@@ -203,10 +203,10 @@ func Serve(w http.ResponseWriter, r *http.Request, src Source) {
 			if asides, err = src.Store.List(sessionevents.Filter{ActorID: src.ActorID, StreamID: jamStream, Newest: true, Limit: src.Tail}); err != nil {
 				return false
 			}
-			if len(evs) > 0 { // only beside what is sent
+			// Only beside what is sent; a resuming client may have missed any
+			// of them, and drops the ones it holds.
+			if len(evs) > 0 && resumeAfter == 0 {
 				asides = slices.DeleteFunc(asides, func(a sessionevents.Event) bool { return a.ObservedAt.Before(evs[0].ObservedAt) })
-			} else if resumeAfter > 0 { // the client holds the rest
-				asides = nil
 			}
 		}
 		if len(evs) == 0 {

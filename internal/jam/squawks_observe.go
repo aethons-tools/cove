@@ -323,9 +323,10 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	var info sessionevents.StreamInfo
+	cove := sessionevents.CoveStreams(id, streams)
 	switch i := slices.IndexFunc(streams, func(s sessionevents.StreamInfo) bool { return s.StreamID == stream }); {
-	case stream == "" && len(streams) > 0:
-		info = streams[0] // newest
+	case stream == "" && len(cove) > 0:
+		info = cove[0] // the newest; never the Jam stream
 	case stream != "" && i >= 0:
 		info = streams[i]
 	default:

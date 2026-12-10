@@ -101,7 +101,10 @@ func (t *Totals) Add(ev Event) {
 	if ev.ObservedAt.After(t.LastAt) {
 		t.LastAt = ev.ObservedAt
 	}
-	if ev.Index.IsAssistant() { // a Jam-stream event: its own spend, in no episode or turn
+	if IsJamStream(ev.ActorID, ev.StreamID) { // Jam's own spend, in no episode or turn
+		if !ev.Index.IsAssistant() {
+			return
+		}
 		t.CostUSD += ev.Index.CostUSD
 		t.InputTokens += ev.Index.InputTokens
 		t.OutputTokens += ev.Index.OutputTokens
@@ -272,7 +275,7 @@ func (c *TotalsCache) Window(actorID string, since, until time.Time) (Totals, er
 			case ev.Kind != KindEvent:
 			case ev.Index.Type == "result":
 				cost += a.tot.TurnCost(ev)
-			case ev.Index.IsAssistant():
+			case ev.Index.IsAssistant() && IsJamStream(ev.ActorID, ev.StreamID):
 				cost += ev.Index.CostUSD
 			}
 		}

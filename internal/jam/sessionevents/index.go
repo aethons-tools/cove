@@ -11,10 +11,14 @@ type rawEnvelope struct {
 	DurationMS   int64       `json:"duration_ms"`
 	IsError      bool        `json:"is_error"`
 	Usage        *rawUsage   `json:"usage"`
-	// A Jam assistant event's (IsAssistant).
-	AssistantCost float64 `json:"cost_usd"`
-	AssistantMS   int64   `json:"ms"`
-	Error         string  `json:"error"`
+}
+
+// rawAssistant is the rest of a Jam assistant event (IsAssistant), decoded
+// only for one: other lines may use these keys with other shapes.
+type rawAssistant struct {
+	CostUSD float64 `json:"cost_usd"`
+	MS      int64   `json:"ms"`
+	Error   string  `json:"error"`
 }
 
 type rawMessage struct {
@@ -63,8 +67,9 @@ func DeriveIndex(raw []byte) Index {
 			}
 		}
 	}
-	if ix.IsAssistant() {
-		ix.CostUSD, ix.DurationMS, ix.IsError = env.AssistantCost, env.AssistantMS, env.Error != ""
+	var as rawAssistant
+	if ix.IsAssistant() && json.Unmarshal(raw, &as) == nil {
+		ix.CostUSD, ix.DurationMS, ix.IsError = as.CostUSD, as.MS, as.Error != ""
 		if u := env.Usage; u != nil {
 			ix.InputTokens = u.InputTokens + u.CacheCreation + u.CacheRead
 			ix.OutputTokens = u.OutputTokens

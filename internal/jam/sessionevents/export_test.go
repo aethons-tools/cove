@@ -25,6 +25,8 @@ func TestExportNDJSONLatestStreamByDefault(t *testing.T) {
 	for i := uint64(1); i <= 3; i++ {
 		st.Append(sessionevents.Event{ActorID: "w1", StreamID: newer, Seq: i, Kind: "event", ReceivedAt: t0.Add(time.Hour), Raw: []byte(`{"n":1}`)})
 	}
+	// The Jam stream, newer still, is never the default.
+	st.Append(sessionevents.Event{ActorID: "w1", StreamID: sessionevents.JamStreamID("w1"), Seq: 1, Kind: "event", ReceivedAt: t0.Add(2 * time.Hour), Raw: []byte(`{"n":2}`)})
 	rec := httptest.NewRecorder()
 	exportServer(t, st).ServeHTTP(rec, httptest.NewRequest("GET", "/admin/sessions/w1/events?after_seq=1&limit=1", nil))
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/x-ndjson" {

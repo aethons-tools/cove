@@ -412,3 +412,21 @@ func TestServeJamStreamNeverFollowedWithoutAside(t *testing.T) {
 		t.Fatalf("the Jam stream was sent or followed:\n%s", body)
 	}
 }
+
+// A resuming client gets the aside events it may have missed while away,
+// with or without new cove events; it drops the ones it holds.
+func TestServeAsideOnResume(t *testing.T) {
+	for _, n := range []int{2, 3} { // no new cove event; one
+		st, hub := sessionevents.NewMemStore(), sessionevents.NewHub()
+		jam := sessionevents.JamStreamID("w1")
+		for i := 1; i <= n; i++ {
+			observed(t, st, streamA, i, float64(i), float64(i))
+		}
+		observed(t, st, jam, 1, 2.5, 50) // recorded while the client was away
+		f := open(t, sessionview.Source{Store: st, Hub: hub, ActorID: "w1", Tail: 3, FollowNewest: true, Aside: true, Event: streamFrag}, "", streamA+":2")
+		f.waitFor(t, "data: "+jam[:4]+"/1\n")
+		if body := f.String(); strings.Contains(body, "data: "+streamA[:4]+"/2\n") {
+			t.Fatalf("n=%d: resent a held event:\n%s", n, body)
+		}
+	}
+}

@@ -70,6 +70,10 @@ func TestDeriveIndexAssistant(t *testing.T) {
 	if ix := sessionevents.DeriveIndex([]byte(`{"type":"system","subtype":"x","error":"e","cost_usd":9}`)); ix.IsError || ix.CostUSD != 0 {
 		t.Fatalf("a non-assistant line read an assistant field: %+v", ix)
 	}
+	// Other shapes of those keys don't spoil another line's index.
+	if ix := sessionevents.DeriveIndex([]byte(`{"type":"result","total_cost_usd":1.5,"error":{"type":"x"},"ms":1.5}`)); ix.Type != "result" || ix.CostUSD != 1.5 {
+		t.Fatalf("result with an object error = %+v", ix)
+	}
 }
 
 func TestTotalsCountAssistantCalls(t *testing.T) {
@@ -78,6 +82,11 @@ func TestTotalsCountAssistantCalls(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	if _, err := ing.Append("w1", sessionevents.Stamp{}, sessionevents.Incoming{StreamID: sid, Seq: 1, Turn: 1, ObservedAt: t0,
 		Raw: []byte(`{"type":"result","session_id":"c","total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":1}}`)}); err != nil {
+		t.Fatal(err)
+	}
+	// A cove stream's line shaped like an assistant call adds no cost.
+	if _, err := ing.Append("w1", sessionevents.Stamp{}, sessionevents.Incoming{StreamID: sid, Seq: 2, Turn: 1, ObservedAt: t0.Add(2 * time.Minute),
+		Raw: []byte(`{"type":"cove","subtype":"assistant","cost_usd":-50}`)}); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 2 {
