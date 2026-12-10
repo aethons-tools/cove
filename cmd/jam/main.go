@@ -1718,7 +1718,7 @@ func (placeholderLauncher) PrepareKit(context.Context, jam.KitDefinition) (jam.K
 func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	var cfgPaths configPaths
-	fs.Var(&cfgPaths, "config", "serve config YAML (repeatable: later files override; only the first may omit host keys — see serve.adoc)")
+	fs.Var(&cfgPaths, "config", "serve config YAML (repeatable: later files override; the first may set host-key defaults but not dev-identity or config — see serve-layering.adoc)")
 	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
 	if !ok {
 		return code
@@ -1727,14 +1727,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam serve: --config is required")
 		return 2
 	}
-	data, portable, err := loadServeConfigs(cfgPaths, os.ReadFile)
+	data, portable, hostKeys, err := loadServeConfigs(cfgPaths, os.ReadFile)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
 	cfg, err := parseServeConfig(data)
 	if err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	for _, d := range cfg.deprecated {
@@ -1748,70 +1748,70 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam: note: destinations are managed in the config repo (see `jam config`); destinations: here takes only the destinations domain ({domain, tls})")
 	}
 	if err := cfg.validateAdminExposure(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateRequisitioner(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if dc := cfg.Runtime.Requisitioner; dc != nil {
 		fmt.Fprintln(stderr, "jam: warning:", legacyRequisitionerWarning(dc))
 	}
 	if err := cfg.validateDispatch(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateStorage(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateStorePostgres(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateDiscord(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validatePush(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateSignalHub(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateDisplayName(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateWake(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateMetrics(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateSSH(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateKits(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateConfigRepo(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateBlobs(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validatePreviews(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	// Previews ride the admin listener with their own wildcard cert (picked by
@@ -1836,7 +1836,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		previewURL = previewURLFunc(p.Domain, cfg.AdminListen)
 	}
 	if err := cfg.validateDestinations(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	// Endpoints with a subdomain ride the cove-facing listener with their own
@@ -1852,15 +1852,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		destCert, destDomain = &c, d.Domain
 	}
 	if err := cfg.validateSessionEvents(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validatePool(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateCredentials(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -2831,7 +2831,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		credExists := cfg.credConfigured
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource()}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
