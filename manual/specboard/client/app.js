@@ -23,7 +23,7 @@ const MESSAGE_SAVED = 101
 const CLOSE_REMOVED = 4404
 const CLOSE_CLOSED = 4410
 
-const state = { topic: null, me: 'unknown', books: [], file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null, comments: [], active: null, commentTimer: null, check: { running: false, at: null, findings: [] }, goto: null }
+const state = { topic: null, me: 'unknown', books: [], changes: null, changesTimer: null, file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null, comments: [], active: null, commentTimer: null, check: { running: false, at: null, findings: [] }, goto: null }
 
 async function api (method, path, body) {
   const raw = body instanceof ArrayBuffer
@@ -212,6 +212,9 @@ function edited (local) {
   preview()
   clearTimeout(state.commentTimer)
   state.commentTimer = setTimeout(paintComments, 300)
+  // The server marks the change 1 s after the last edit.
+  clearTimeout(state.changesTimer)
+  state.changesTimer = setTimeout(loadChanges, 1500)
 }
 
 // openPage opens file in the editor, at its top or at line; hash names a
@@ -244,6 +247,9 @@ async function openPage (file, { hash = null, line = null } = {}) {
 
 // --- the page tree
 
+// A page's change flag: new, changed or removed in the topic (src/marks.js).
+const FLAGS = { new: { glyph: '+', title: 'new' }, changed: { glyph: '\u25cf', title: 'changed' }, removed: { glyph: '\u2212', title: 'removed' } }
+
 function paintTree () {
   const tree = $('tree')
   if (!state.topic) {
@@ -256,8 +262,11 @@ function paintTree () {
     for (const it of b.items) {
       if (it.heading) { out.push(el('h5', { textContent: it.heading })); continue }
       const name = (it.module === 'ROOT' ? '' : `${it.module}:`) + it.path
-      const a = el('a', { className: it.file === state.file ? 'on' : '', title: it.label || name, onclick: () => openPage(it.file).catch((e) => toast(e.message)) },
-        name, el('span', { className: 'f', textContent: it.flag || '' }))
+      const flag = FLAGS[it.flag] || { glyph: '', title: '' }
+      const a = it.removed
+        ? el('a', { className: 'gone', title: `${name}: removed in this topic` }, name, el('span', { className: 'f', textContent: flag.glyph }))
+        : el('a', { className: it.file === state.file ? 'on' : '', title: (it.label || name) + (flag.title ? ` (${flag.title})` : ''), onclick: () => openPage(it.file).catch((e) => toast(e.message)) },
+          name, el('span', { className: 'f', textContent: flag.glyph }))
       a.style.paddingLeft = `${14 + 8 * it.depth}px`
       out.push(a)
     }
@@ -270,7 +279,34 @@ async function loadTree () {
   state.books = state.topic ? (await api('GET', topicPath('/tree'))).books : []
   paintTree()
   paintTabs()
+  loadChanges()
 }
+
+// loadChanges reads the topic's changes: the tree's flags, the removed
+// pages, and the change sites the Changes tab lists.
+async function loadChanges () {
+  const topic = state.topic
+  if (!topic) {
+    state.changes = null
+    return paintTabs()
+  }
+  const c = await api('GET', topicPath('/changes')).catch(() => null)
+  if (!c || state.topic !== topic) return
+  state.changes = c
+  let removedChanged = false
+  for (const b of state.books) {
+    const gone = c.removed.filter((f) => f.startsWith(b.book + '/'))
+    const had = b.items.filter((it) => it.removed).map((it) => it.file)
+    if (gone.join() !== had.join()) removedChanged = true
+    for (const it of b.items) if (it.file && !it.removed) it.flag = c.pages[it.file] ?? null
+  }
+  // A page removed or back: the tree lists it under Removed, or not.
+  if (removedChanged) return loadTree()
+  paintTree()
+  paintTabs()
+  if (state.tab === 'changes') paintPreview()
+}
+setInterval(loadChanges, 5000)
 
 function newPage () {
   const books = state.books.map((b) => b.book)
@@ -314,7 +350,8 @@ const frameReady = new Promise((resolve) => {
 })
 
 function tabs () {
-  const out = [{ id: 'page', label: 'Page' }, { id: 'changes', label: 'Changes' }]
+  const n = state.changes ? state.changes.sites.length + state.changes.removed.length : 0
+  const out = [{ id: 'page', label: 'Page' }, { id: 'changes', label: n ? `Changes (${n})` : 'Changes' }]
   const [book, , module] = (state.file || '').split('/')
   const files = state.books.find((b) => b.book === book)?.attachments[module] || []
   for (const f of files) out.push({ id: `${book}/modules/${module}/attachments/${f}`, label: f })
@@ -336,9 +373,40 @@ function paintPreview () {
   if (state.tab === 'page') {
     if (!state.file) paintPage(null)
   } else if (state.tab === 'changes') {
-    other.replaceChildren(state.topic ? 'This topic\'s changes show here.' : '')
+    other.replaceChildren(...paintChanges())
   } else {
     other.replaceChildren(el('iframe', { src: `/files/${encodeURIComponent(state.topic)}/${state.tab}`, title: state.tab }))
+  }
+}
+
+// paintChanges lists the topic's change sites, in nav order, and its
+// removed pages; a site opens its page at the site.
+function paintChanges () {
+  const c = state.changes
+  if (!state.topic) return []
+  if (!c || (!c.sites.length && !c.removed.length)) return [el('p', { textContent: 'No changes from goal yet.' })]
+  const label = (file) => file.replace(/^(manual|docs)\/modules\/ROOT\/pages\//, '$1: ').replace(/^(manual|docs)\/modules\/([^/]+)\/pages\//, '$1: $2:')
+  const out = [el('p', { className: 'sum', textContent: `${c.sites.length} change site${c.sites.length === 1 ? '' : 's'}${c.removed.length ? `, ${c.removed.length} removed page${c.removed.length === 1 ? '' : 's'}` : ''}` })]
+  if (c.sites.length) {
+    out.push(el('ol', { className: 'sites' }, ...c.sites.map((s) => el('li', {},
+      el('a', { textContent: `${s.title || label(s.file)} #${s.n ?? ''}`, title: `${s.file}#${s.anchor}`, onclick: () => showSite(s) }),
+      el('span', { className: 'what', textContent: ` ${label(s.file)}${s.change && s.change !== state.topic ? ` \u00b7 ${s.change === 'unmarked' ? 'not marked yet' : s.change}` : ''}` })))))
+  }
+  if (c.removed.length) {
+    out.push(el('p', { className: 'sum', textContent: 'Removed pages' }), el('ul', {}, ...c.removed.map((f) => el('li', { textContent: label(f) }))))
+  }
+  return out
+}
+
+// showSite shows a change site in the Page tab.
+async function showSite (s) {
+  state.tab = 'page'
+  if (s.file !== state.file) return openPage(s.file, { hash: s.anchor }).catch((err) => toast(err.message))
+  paintPreview()
+  const target = frame.contentDocument?.getElementById(s.anchor)
+  if (target) {
+    state.hash = s.anchor
+    target.scrollIntoView({ block: 'center' })
   }
 }
 

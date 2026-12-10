@@ -29,12 +29,13 @@ so the books' build never installs them.
 | `src/jam.js` | `post(to, text)`: a message to a conversation through Jam's `/squawks`. |
 | `src/git.js` | Running `git`. |
 | `src/cosync.js` | Co-editing ([`manual-specboard-coediting.adoc`](../../docs/modules/ROOT/pages/manual-specboard-coediting.adoc)): each open page's Yjs document, the `/sync` WebSocket (the y-websocket protocol), the debounced write, and the watcher that merges the session's edits from disk. It sets `app.cosync` (`flush(topic)`, `drop(topic, abs)`, `pageAt(at)`, `close()`). |
-| `src/preview.js` | The preview: the render, frame, site-file and dropped-image routes, each topic's catalog, the diagram worker; `app.preview.compare` is the seam for the change comparison. |
+| `src/preview.js` | The preview: the render, frame, site-file and dropped-image routes, each topic's catalog (`app.preview.catalog(topic)`), the diagram worker; a page that differs from goal renders through `app.preview.compare`, which `marks.js` sets. |
 | `src/catalog.js` | Both books' Antora content catalog for a worktree, kept in step with its files. |
-| `src/render.js` | A page to HTML with Antora's AsciiDoc loader and `standards/extensions/` (`internal-blocks.js`, `diagrams.js`). |
+| `src/render.js` | A page to HTML with Antora's AsciiDoc loader and `standards/extensions/` (`internal-blocks.js`, `diagrams.js`); `extensions()` is the list a page renders with. |
 | `src/diagram-worker.js` | Runs `diagrams.js` (and so `mmdc`) off the main thread, warming its cache. |
 | `src/ui.js` | The team site's styles for the preview, from the UI bundle (`manual/build/ui-spring.zip`) and `standards/ui/`. |
-| `src/marks.js` | The change marks and the tree's flags. Not built yet. |
+| `src/compare.js` | Runs `standards/extensions/changes.js` over a topic's changed pages, as Antora would, and reads what it found on each page ([`manual-specboard-marks.adoc`](../../docs/modules/ROOT/pages/manual-specboard-marks.adoc)). |
+| `src/marks.js` | The change marks: brings each topic's marks in step with its difference from goal as an edit of the server's own, the preview's change sites (`app.preview.compare`), the tree's flags (`app.flags`) and `GET /api/topics/<topic>/changes`. |
 | `src/check.js` | *Check* ([`manual-specboard-check.adoc`](../../docs/modules/ROOT/pages/manual-specboard-check.adoc)): the books' build with `changes.js` (twice, against goal and against main), `scripts/vale.sh` and the docs audit in the topic's worktree, their output parsed into findings by file and line (the parsers are exported for the tests), and the check routes. Its tools run through `app.options.check.exec` when set (the tests'). |
 | `src/comments.js` | Comments (`.specboard/comments/`): anchoring to each page's Yjs document, the comment, reply and resolve routes, their posts, and `pending` and `seen` (`.specboard/seen/`). It sets `app.comments`. |
 | `src/checkpoints.js` | Checkpoints (`.specboard/checkpoints/`), the comments' branch `specboard/<topic>`, *Propose* (`.specboard/proposals/`, listed by `pending`), and `tidy`. |
@@ -50,4 +51,5 @@ and `server` with the `http.Server` before it listens.
 A request from the session's commands (`checkpoints.call`) has `x-specboard-by: session` and no `X-Jam-User`.
 A route can take its body raw: `app.route(method, pattern, handler, { raw: true, maxBody })`.
 The checkpoints module emits `checkpoint` (`topic`, `sha`).
+The marks module emits `marked` (`topic`, `files`) when it marks open pages; a checkpoint credits that edit to nobody.
 An edit the server finds on disk with no event to explain it is credited to `--session`.
