@@ -4,7 +4,7 @@
 :owns: the operator-auth.oidc server block, the login/logout/whoami device flow, the admin-token resolution (flag → env → cached login), and the settings.yml app-profile model
 :prereqs: serve.adoc for where operator-auth.oidc sits in the serve config; INDEX.adoc for the admin-verb client story
 :tier: leaf
-:updated: 2026-10-23
+:updated: 2026-12-10
 
 Every `jam` admin verb (`destination`, `role`, `grant`, `ungrant`, `actors`, `user`, `account`,
 `enroll`, `revoke`, `kit`, `studio`) is a client of a running Jam's admin API. This doc
@@ -51,17 +51,27 @@ Machine-to-Machine app (an M2M app returns `403` on device authorization).
 
 == `login` / `logout` / `whoami`
 
+[change=COV-536]
 ----
 jam login   --admin-url https://jam.example.com   # device-flow sign-in
-jam whoami                                            # show the cached identity + expiry
+jam whoami                                            # show the cached sign-ins + expiry
 jam logout                                            # clear the cached token
 ----
 
+[change=COV-536]
 `login` self-configures from Jam's auth-exempt `GET /admin/login-config`
 (`+{issuer, audience, client_id, scope}+`), runs the device flow (prints a URL +
 user code to approve in a browser), and caches the resulting operator token at
-`+~/.config/jam/{app}-admin-token.json+` (mode `0600`). `whoami` prints the
-`sub` and expiry; an expired cache triggers a fresh `login` on the next verb.
+`+~/.config/jam/{app}-admin-token.json+` (mode `0600`).
+An expired cache triggers a fresh `login` on the next verb.
+
+[change=COV-536]
+`whoami` reads the profile's cached sign-ins, without calling Jam,
+and prints one line for each it has: `operator` from `+{app}-admin-token.json+`
+and `member` from `+{app}-participant-token.json+`
+(xref:usage/jam/collaboration.adoc[collaboration]), each with its `sub` and expiry,
+and `expired` for one past it.
+With neither, it says the profile isn't signed in and exits non-zero.
 
 `login` against a Jam with no `operator-auth.oidc` exits cleanly (the
 login-config endpoint returns 404 → "not OIDC-gated; no login required").
