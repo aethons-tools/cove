@@ -18,6 +18,7 @@ Against `goal`, a section of the Changes page with no change site counts only wh
 * The `vale` check on the pages the topic changed or added since `goal`.
 * The docs audit (the docs-audit skill's `docs_audit.py`, the checker the gate tests) on the folder and with the flags of the `audit` check.
 
+[change=COV-556]
 Each finding has its tool, its level, and its file and line where there is one.
 The build's messages come with their line (the playbook turns on the AsciiDoc source map, `sourcemap`);
 for a difference with no mark, `changes.js` quotes the text, and Check finds the line that starts it.
