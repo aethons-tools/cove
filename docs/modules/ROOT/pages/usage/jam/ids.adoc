@@ -47,7 +47,7 @@ A kind whose things have no unique name gets short ids.
 
 A short id is the kind's prefix, `_`, two letters and four digits:
 `chn_aa0001`, `chn_aa0002`, and so on to `chn_aa9999`, then `chn_ab0001`.
-The letters are base32's 22 letters,
+The letters are the 22 that full ids use,
 `abcdefghjkmnpqrstvwxyz` (no `i`, `l`, `o` or `u`),
 and the digits run from `0001` to `9999`,
 so two letters give 4,839,516 short ids of a kind.
@@ -70,8 +70,7 @@ The migration that adds short ids assigns them to the things already stored,
 in the order of their ids, which is their creation order.
 
 Jam shows a short id in lowercase.
-It reads one in any case, and reads `0` for `o` and `1` for `i` or `l` in its digits,
-as base32 decoders do.
+It reads one in any case, and reads `0` for `o` and `1` for `i` or `l` in its digits.
 
 A short id is not a secret, and doesn't grant anything.
 Anyone can guess the next one,
@@ -96,6 +95,8 @@ which takes a full id or a short id and returns the full id,
 or `404` when there is none.
 Jam then works with the full id only:
 it stores, logs, and compares full ids.
+The dashboard's *Participant* filter also takes a person's name or a session's label,
+and resolves it as a target does (xref:usage/jam/comms-addressing.adoc[comms-addressing]).
 
 A full id still works everywhere, so links and references made before short ids keep working.
 A policy glob, such as `+session:ses_*+` in `scope.addressing`, matches the full id only:
@@ -119,7 +120,8 @@ So:
 A session whose label another live session shares is `+session:ses_aa1032+`.
 The header line that carries it is in xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wake[structured-turn-end].
 * An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
-and a `read` entry's `from` shows its author as the inbox header does, with a person's name or a session's label and short id.
+and a `read` entry's `from` shows its author as the inbox header does:
+a person's name, a session's label and short id, or an account's short id.
 The file names they lead to use them too: `+~/attachments/<ref>-<name>+`, `+~/boards/<board_id>-<seq>.png+`.
 * The Jam app's links use short ids: `/app/user/c/chn_aa0042`, `/app/user/boards/brd_aa0007`.
 * A route's JSON keeps each `id` (and `ref`) as the full id, and adds `short_id` (and `short_ref`) beside it.
