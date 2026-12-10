@@ -30,6 +30,7 @@ export JAM_BROWSER
 
 # The team playbook with both books on the two branches, and changes.js set to
 # fail. It is written to build/, so its relative paths are made absolute first.
+# js-yaml is not in manual/package.json: it comes in as a dependency of Antora.
 playbook=build/changes-playbook.yml
 mkdir -p build
 node -e '

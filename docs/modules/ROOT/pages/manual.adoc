@@ -38,11 +38,7 @@ and prototype attachment), so nothing of it is left in the diff.
 
 == Marking goal's changes
 
-Each book on `goal` lists its changes on its Changes page (`changes.adoc`)
-and marks each place where it differs from `main`: `:page-change:` on a page,
-`[change=…]` on a block or section, `change::…[]` where text was removed.
-The gate on `goal` fails on a difference with no mark (`just manual-changes`).
-How to write them: the "Goal's changes" section of xref:manual-books.adoc[].
+Each book on `goal` lists its changes on a Changes page and marks each place where it differs from `main`: the "Goal's changes" section of xref:manual-books.adoc[].
 
 == Pages
 
