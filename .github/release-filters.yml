@@ -1,10 +1,17 @@
 base:
   - 'images/jam-studio-base/**'
   # the spec whiteboard's build stage (`just specboard-dist`) reads these
-  - 'manual/specboard/**'
+  - 'manual/specboard/bin/**'
+  - 'manual/specboard/client/**'
+  - 'manual/specboard/sea/**'
+  - 'manual/specboard/src/**'
+  - 'manual/specboard/package.json'
+  - 'manual/specboard/package-lock.json'
   - 'manual/package.json'
   - 'manual/package-lock.json'
-  - 'standards/**'
+  - 'standards/extensions/**'
+  - 'standards/ui/spring.pin'
+  - 'standards/scripts/ui.sh'
   - 'scripts/manual-ui.sh'
   - 'scripts/npm-ci.sh'
 studio_image:

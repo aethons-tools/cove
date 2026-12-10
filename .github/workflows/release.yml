@@ -157,8 +157,15 @@ jobs:
             done
             test -x "$seed/skills/docs-audit/scripts/docs_audit.py"
             test "$(stat -c %U "$seed/CLAUDE.md")" = agent
-            # The spec-board skill and its executable, with no node or npm.
-            test -f "$seed/skills/spec-board/SKILL.md"
+          '
+
+      # The base built in this run (a pulled base predates whatever it adds):
+      # the spec-board skill and its executable, and no node or npm.
+      - name: Smoke-test jam-studio-base
+        if: needs.changes.outputs.base == 'true'
+        run: |
+          docker run --rm jam-studio-base:ci bash -euo pipefail -c '
+            test -f /home/agent/.init-agent-data/skills/spec-board/SKILL.md
             /opt/spec-board/bin/specboard --version
             for c in node npm; do
               if command -v "$c"; then echo "$c is in the image" >&2; exit 1; fi
