@@ -41,8 +41,13 @@ const isString = (v) => typeof v === 'string' && v !== ''
 // checks, where a file that sets checks runs only the checks it names.
 // Unknown keys and values of the wrong kind are errors, named by `from`.
 export function parseConfig (text, from = FILE) {
-  const doc = text == null ? null : parse(text)
   const bad = (what) => new Error(`${from}: ${what}`)
+  let doc = null
+  try {
+    if (text != null) doc = parse(text)
+  } catch (err) {
+    throw bad(`not YAML: ${err.message}`)
+  }
   if (doc == null) return structuredClone(DEFAULTS)
   if (typeof doc !== 'object' || Array.isArray(doc)) throw bad('not a mapping of keys to values')
   for (const k of Object.keys(doc)) if (!KEYS.includes(k)) throw bad(`unknown key ${k} (the keys are ${KEYS.join(', ')})`)

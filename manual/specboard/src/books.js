@@ -174,6 +174,7 @@ export async function newPage (wt, { book, module, path, title }, { today = new 
 // up a level. It returns the files it changed.
 export async function removePage (wt, file, books = BOOKS) {
   const abs = pageFile(wt, file, books)
+  file = relative(wt, abs).split(sep).join('/')
   const book = books.find((b) => file.startsWith(b + '/'))
   const [, module, kind, ...rest] = file.slice(book.length + 1).split('/')
   if (kind !== 'pages') throw new Error(`not a page: ${file}`)

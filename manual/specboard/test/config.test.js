@@ -75,6 +75,7 @@ test('specboard.yml refuses unknown keys and values of the wrong kind', () => {
     assert.throws(() => parseConfig(text), err, text)
   }
   assert.throws(() => parseConfig('nope: 1\n', 'specboard.yml on goal'), /^Error: specboard\.yml on goal: unknown key nope/)
+  assert.throws(() => parseConfig('books: [a\n', 'specboard.yml on goal'), /^Error: specboard\.yml on goal: not YAML: /)
 })
 
 test('pagePattern and command follow the config', () => {
@@ -172,7 +173,8 @@ test('the books, the pages and the catalog are the config\'s', async (t) => {
   await assert.rejects(books.newPage(wt, { book: 'docs', module: 'ROOT', path: 'n.adoc', title: 'N' }, { books: cfg.books }), /no book docs/)
   const made = await books.newPage(wt, { book: 'site/guide', module: 'ROOT', path: 'new.adoc', title: 'New' }, { books: cfg.books })
   assert.deepEqual(made, { file: 'site/guide/modules/ROOT/pages/new.adoc', touched: ['site/guide/modules/ROOT/pages/new.adoc', 'site/guide/modules/ROOT/nav.adoc'] })
-  assert.deepEqual(await books.removePage(wt, made.file, cfg.books), [made.file, 'site/guide/modules/ROOT/nav.adoc'])
+  // A path that names the page by a detour is the page.
+  assert.deepEqual(await books.removePage(wt, `x/../${made.file}`, cfg.books), [made.file, 'site/guide/modules/ROOT/nav.adoc'])
 
   const catalog = await new Catalog(wt, cfg).load()
   t.after(() => catalog.close())
@@ -198,6 +200,15 @@ test('the server serves the config\'s books, and the marks compare with its goal
   assert.deepEqual((await call('GET', '/api/topics/board/tree')).body.books.map((b) => b.book), ['site/guide'])
   assert.equal((await call('POST', '/api/topics/board/pages', { book: 'manual', module: 'ROOT', path: 'n.adoc', title: 'N' })).status, 400)
   assert.equal((await call('POST', '/api/topics/board/pages', { book: 'site/guide', module: 'ROOT', path: 'n.adoc', title: 'N' })).status, 200)
+  // A dropped image saves under its page's book's module.
+  const put = async (page) => {
+    const res = await fetch(`${base}/api/topics/board/image?page=${page}&name=shot.png`, { method: 'PUT', body: Buffer.from('img') })
+    return { status: res.status, body: await res.json() }
+  }
+  assert.deepEqual((await put('site/guide/modules/ROOT/pages/n.adoc')).body, { file: 'site/guide/modules/ROOT/images/shot.png', name: 'shot.png' })
+  assert.equal(readFileSync(join(topics.worktree(root, 'board'), 'site/guide/modules/ROOT/images/shot.png'), 'utf8'), 'img')
+  assert.equal((await put('manual/modules/ROOT/pages/index.adoc')).status, 400)
+  assert.equal((await put('site/modules/ROOT/pages/n.adoc')).status, 400)
   // The marks pass a second after the new page.
   let changes
   for (const end = Date.now() + 5000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 50))) {

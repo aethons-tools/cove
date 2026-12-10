@@ -12,6 +12,7 @@ import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
+import { bookOf } from './config.js'
 import { diagrams, render } from './render.js'
 import * as topics from './topics.js'
 import * as ui from './ui.js'
@@ -178,7 +179,8 @@ export function mount (app) {
   app.route('PUT', '/api/topics/:topic/image', async ({ req, params, query, body }) => {
     const wt = await app.worktree(params.topic)
     const page = query.get('page') || ''
-    const m = /^(manual|docs)\/modules\/([A-Za-z0-9_-]+)\/pages\//.exec(page)
+    const book = bookOf(await topics.configOf(app.root, params.topic), page)
+    const m = book && /^modules\/([A-Za-z0-9_-]+)\/pages\//.exec(page.slice(book.length + 1))
     if (!m || page.split('/').includes('..')) throw new app.HTTPError(400, `${JSON.stringify(page)} is not a page`)
     let name
     try {
@@ -187,7 +189,7 @@ export function mount (app) {
       throw new app.HTTPError(400, err.message)
     }
     if (!body.length) throw new app.HTTPError(400, 'the image is empty')
-    const dir = join(wt, m[1], 'modules', m[2], 'images')
+    const dir = join(wt, book, 'modules', m[1], 'images')
     const ext = extname(name)
     const stem = name.slice(0, -ext.length)
     await mkdir(dir, { recursive: true })
@@ -201,7 +203,7 @@ export function mount (app) {
         name = `${stem}-${n}${ext}`
       }
     }
-    const file = `${m[1]}/modules/${m[2]}/images/${name}`
+    const file = `${book}/modules/${m[1]}/images/${name}`
     // The event first: the image is the person's even if the sync fails.
     app.events.emit('image-added', { topic: params.topic, file, by: app.viewer(req) })
     await sync({ topic: params.topic })
