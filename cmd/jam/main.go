@@ -171,6 +171,9 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
 	}
+	for i, c := range app.Commands {
+		app.Commands[i] = withGlobals(c, getenv)
+	}
 	return app.Run(argv, stdout, stderr)
 }
 
@@ -398,7 +401,7 @@ func cmdEnroll(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func cmdRevoke(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdRevoke(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("revoke", flag.ContinueOnError)
 	app := fs.String("app", defaultApp, "settings/token profile")
 	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL (overrides the app's settings)")
@@ -417,7 +420,11 @@ func cmdRevoke(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 2
 	}
 	adminURL := firstNonEmpty(*adminURLFlag, loadSettings(*app).AdminURL, defaultAdminURL)
-	if err := adminclient.New(adminURL, resolveToken(*app, *token, stderr)).Revoke(*id); err != nil {
+	c := adminclient.New(adminURL, resolveToken(*app, *token, stderr))
+	if g.DryRun {
+		return revokeDryRun(c, *id, stdout, stderr)
+	}
+	if err := c.Revoke(*id); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
@@ -1051,7 +1058,7 @@ func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 
 // cmdStudio manages studios (managed coves — the entity the UI and CLI call a
 // Studio; ids, routes and the admin API still say "cove").
-func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "jam studio: expected raise|list|status|upgrade|teardown|inspect|share|unshare|access")
 		return 2
@@ -1157,6 +1164,9 @@ func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if name == "" {
 			fmt.Fprintln(stderr, "jam studio teardown: --id (or a positional id) is required")
 			return 2
+		}
+		if g.DryRun {
+			return teardownDryRun(c, name, stdout, stderr)
 		}
 		if err := c.TeardownCove(name); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
@@ -1863,7 +1873,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := slog.Default() // the global log flags' logger (withGlobals)
 	specs, err := planCredentials(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
