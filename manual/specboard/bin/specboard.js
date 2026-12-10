@@ -32,6 +32,10 @@ const { values, positionals } = parseArgs({
   },
 })
 const root = resolve(values.root)
+// standards/extensions/internal-blocks.js finds @asciidoctor/core from the
+// current directory: run in this package, so it finds the one the preview's
+// Antora loader uses, whatever directory the command started in.
+process.chdir(resolve(dirname(fileURLToPath(import.meta.url)), '..'))
 const [cmd, ...args] = positionals
 
 try {

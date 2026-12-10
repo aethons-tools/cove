@@ -173,10 +173,13 @@ manual-check:
 # the spec whiteboard (manual/specboard/, docs/modules/ROOT/pages/manual-specboard.adoc):
 # `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
-# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error)
+# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error).
+# Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:
-    @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } && NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA bin/specboard.js "$@"
+    @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } \
+      && { { ../../scripts/manual-ui.sh && (cd .. && ../scripts/npm-ci.sh); } >&2 || echo "specboard: no UI bundle or mmdc; the preview lacks the site's styles or diagrams" >&2; } \
+      && JAM_BROWSER="$(../../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA bin/specboard.js "$@"
 
 # test the spec whiteboard (node --test)
 specboard-check:
