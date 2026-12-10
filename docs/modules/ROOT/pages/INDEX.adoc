@@ -25,6 +25,7 @@ open only that doc, and stop when you have enough.
 |xref:manual-specboard-check.adoc[] |Check on a whiteboard topic lists a finding at the wrong line, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings.
 |xref:manual-specboard-comments.adoc[] |A whiteboard comment is in the wrong place, posts twice or never, the `specboard` alarm wakes you with comments, you are answering them, or you are changing manual/specboard/src/comments.js or the screen's comments.
 |xref:manual-specboard-marks.adoc[] |A whiteboard topic's marks are missing, wrong or keep changing, its preview shows Not marked, its change sites, flags or Changes tab look wrong, or you are changing manual/specboard/src/marks.js or src/compare.js.
+|xref:specboard-skill.adoc[] |You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches or a check.
 |xref:manual-vale.adoc[] |Vale fails the gate or reports on a page you changed, you are adding a term to the word list or changing a Jam rule, or you are bumping the Vale or Google pin.
 |xref:docs-asciidoc.adoc[] |You are converting a doc in docs/ to AsciiDoc, adding or moving a page of this book (the architecture book), auditing a docs tree that mixes .md and .adoc, or changing the converter or the checker's AsciiDoc handling.
 |xref:usage/INDEX.adoc[] |You are running one of the executables this repo ships and need the section that covers it.

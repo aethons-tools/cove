@@ -1,0 +1,104 @@
+= The spec board skill
+:page-change: COV-556
+:summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/, the `specboard.yml` file that tells it a repository's books, branches and checks, and what it does without Chrome or Vale.
+:read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches or a check.
+:owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.adoc and its pages), the seed and its `.refresh` list (OVERVIEW.adoc), or the marks' meaning (standards/README.md, changes.js).
+:prereqs: manual-specboard.adoc for what the whiteboard does; OVERVIEW.adoc for jam-studio-base and the seed
+:tier: leaf
+:updated: 2026-12-10
+
+The spec whiteboard (xref:manual-specboard.adoc[]) is a skill that every studio built on jam-studio-base has,
+so the editor of any Jam installation can open one on its own docs.
+Its source stays in `manual/specboard/`,
+and cove's editor still runs it from source with `just specboard`.
+The first issue of COV-556 lands `specboard.yml` and its defaults,
+with defaults that describe cove, so nothing changes for cove.
+
+== The skill's files
+
+jam-studio-base seeds the skill with the other generic skills,
+under `.init-agent-data/skills/spec-board/`.
+`skills` is on the `.refresh` list (xref:OVERVIEW.adoc[]),
+so a rebuilt image reaches every studio on its next boot.
+
+`SKILL.md`::
+Tells an agent when to use the whiteboard:
+a person asks to write or change a docs page with it,
+or asks for a spec board.
+It holds the procedure in xref:manual-specboard.adoc#_running_it[Running it]:
+start the server with `keep_start`,
+expose port 4410,
+post the link,
+and keep the `specboard` alarm while the server runs.
+`bin/specboard`::
+One executable, built with Node's single-executable support,
+with the server, the client bundle, the Antora and Asciidoctor packages,
+and `standards/extensions/` (`changes.js` with the other extensions) inside it.
+No Node, npm or `node_modules` is installed on the studio,
+so jam-studio-base still ships no language toolchain.
+Its commands are those of `bin/specboard.js`:
+`specboard --to <target>`, `specboard pending`, `specboard new`, and `specboard tidy`.
+`ui-bundle.zip`::
+The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
+for a repository whose playbook names none.
+
+The image build runs `just specboard-dist`,
+which builds `bin/specboard` from `manual/specboard/` with its pinned packages
+and checks it with `specboard --version`.
+
+== specboard.yml
+
+The whiteboard reads `specboard.yml` at the root of the repository it runs in.
+It is the interface between the whiteboard and a docs repository:
+every value has a default,
+and with no file the defaults are cove's layout,
+so cove needs no file.
+
+[source,yaml]
+----
+books: [manual, docs]          # folders that hold an antora.yml; each can have a Changes page
+playbook: manual/antora-playbook.yml
+goal: goal                     # the branch a topic starts from and proposes into
+main: main                     # the as-built branch Check compares against
+topic_branch: manual/goal-{topic}
+checks:
+  vale: scripts/vale.sh        # run on the topic's changed pages; omit to skip
+  audit: docs                  # the docs-audit skill on this folder; omit to skip
+----
+
+`books`::
+Each book's folder.
+The page tree shows these books,
+and *New topic* adds a section to each book's Changes page,
+`<book>/modules/ROOT/pages/changes.adoc`.
+`playbook`::
+The Antora playbook the preview reads site attributes from,
+and Check builds with.
+Check adds `changes.js` to it when the playbook doesn't name it.
+`goal`, `main`, `topic_branch`::
+The branch model in xref:manual.adoc[].
+`{topic}` is the topic's name.
+The comments branch stays `specboard/<topic>`.
+`checks`::
+What Check runs besides the books' build.
+`vale` is a command that takes page paths and prints Vale's JSON.
+`audit` runs the base image's `docs-audit` skill,
+with the repository's `origin` URL as its link base.
+
+The whiteboard reads the file from `goal` when a topic opens,
+so a topic that changes `specboard.yml` changes it for later topics only.
+
+== When a tool is missing
+
+Chrome::
+The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
+or `/opt/chrome-headless-shell`.
+With neither, it shows the block's source with a note,
+and Check reports nothing about diagrams.
+Vale::
+When the `vale` command isn't there, Check says so in its findings
+and runs the rest.
+Git::
+The repository needs an `origin` the studio can push to,
+with the `goal` and `main` branches.
+Without `goal`, `specboard --to` stops and says to create it from `main`.

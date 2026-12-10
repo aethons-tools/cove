@@ -1,0 +1,22 @@
+= Changes
+:summary: The goal's changes to this book: one section per change, each with links to the places where the goal differs from the Next version (changes.js).
+:read_when: You want to know what a change on the goal branch changes in this book, or you are adding, marking or retiring a change.
+:owns: the list of the goal's open changes to this book. Does NOT own how the marks work (standards/README.md, changes.js) or the goal branch model (manual.adoc).
+:prereqs: manual.adoc for the goal branch
+:tier: leaf
+:updated: 2026-12-10
+
+This version of the book is the goal:
+how Jam works once the changes on this page are built.
+Each section is one change, with a link to each place where it differs from the Next version.
+
+[#COV-556]
+== The spec board as a skill
+
+jam-studio-base ships the spec whiteboard as the `spec-board` skill:
+one `specboard` executable and a `SKILL.md`.
+A docs repository describes its books, branches and checks in `specboard.yml`,
+whose defaults are cove's layout.
+
+Proposal: https://github.com/aethons-tools/cove/pull/862[cove#862].
+Build: https://linear.app/aethons-tools/issue/COV-556[COV-556].
