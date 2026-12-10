@@ -1,10 +1,10 @@
 = Usage reference
-:summary: Section index for the usage and reference docs of the executables this repo ships—one section per executable (`jam`, `jam-studio-agent`, `jam-colima`, `jam-hub`) and one for the build tools—plus the forwarding pages left where moved pages used to be.
+:summary: Section index for the usage and reference docs of the executables this repo ships—one section per executable (`jam`, `jam-studio-agent`, `jam-colima`, `jam-hub`) and one for the build tools.
 :read_when: You need how one of the executables works: its configuration, its I/O contract, or its implementation.
-:owns: the map of the per-executable sections and the list of forwarding pages
+:owns: the map of the per-executable sections
 :prereqs: none—see OVERVIEW for what the project is
 :tier: section
-:updated: 2026-12-04
+:updated: 2026-12-10
 
 Each executable has a section about how it works.
 The command syntax of each executable is in the manual's *Command-line tools* part (`manual/modules/commands/`).
@@ -21,22 +21,3 @@ For _why_ it is built this way, see xref:OVERVIEW.adoc[].
 |xref:usage/build-tools/INDEX.adoc[build-tools/] |`adopt-base`, `gen-blessed`, and `gen-icons`. |You are building or releasing Jam.
 |===
 
-== Forwarding pages
-
-These pages moved.
-Each old path keeps a page that links to the new one, until every link to the old path is updated.
-
-[%header]
-|===
-|Old path |New path
-
-|xref:usage/jam-mint.adoc[] |xref:usage/jam/mint.adoc[]
-|xref:usage/jam/studio-agent.adoc[] |xref:usage/jam-studio-agent/attach.adoc[]
-|xref:usage/jam/open-episode.adoc[] |xref:usage/jam-studio-agent/open-episode.adoc[]
-|xref:usage/jam-colima.adoc[] |xref:usage/jam-colima/host.adoc[]
-|xref:usage/docker-in-sandbox.adoc[] |xref:usage/jam-colima/docker-in-sandbox.adoc[]
-|xref:usage/jam/studio-manager-live-test.adoc[] |xref:usage/jam-colima/live-test.adoc[]
-|xref:usage/jam/signal-hub-gcp.adoc[] |xref:usage/jam-hub/gcp.adoc[]
-|===
-
-The `jam-hub` receiver also moved out of a page: xref:usage/jam/signal-format.adoc#receiver[the old receiver section] links to xref:usage/jam-hub/receiver.adoc[].

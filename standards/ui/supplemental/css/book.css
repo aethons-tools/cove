@@ -20,3 +20,15 @@ html.dark-theme{--book-acc:#e07aa5}
 .footer .book-ui-notice a{color:inherit}
 /* Version names are lower case (released, next, goal); show them capitalized. */
 .nav-versions .version a,.nav-menu .context .version{text-transform:capitalize}
+/* Goal books: change sites and new text (standards/extensions/changes.js). */
+.doc .change-site{border:1px solid var(--book-acc);border-radius:6px;margin:16px 0 8px;font-size:.95em}
+.doc .change-site .change-nav{display:flex;gap:12px;align-items:baseline;padding:4px 10px;background:color-mix(in srgb,var(--book-acc) 12%,transparent);font-size:13px}
+.doc .change-site .change-name{font-weight:600}
+.doc .change-site .change-prev{margin-left:auto}
+.doc .change-old{padding:2px 10px 6px}
+.doc .change-old:not(.change-none)>:not(.change-label){text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);opacity:.75}
+.doc .change-none>p,.doc .change-gone{font-style:italic}
+.doc .change-gone{padding:0 10px 6px;margin:0}
+.doc .change-label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--book-acc)}
+.doc .change-new:not(.sect1):not(.sect2):not(.sect3):not(.sect4),.doc .change-new>h2,.doc .change-new>h3,.doc .change-new>h4,.doc .change-new>h5{border-left:4px solid #2e8540;padding-left:10px;background:color-mix(in srgb,#2e8540 8%,transparent)}
+.doc .sect1.change>h2::before{content:"Change";display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--book-acc)}

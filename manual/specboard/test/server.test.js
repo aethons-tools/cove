@@ -28,18 +28,12 @@ test('the server listens on loopback and names the viewer from X-Jam-User', asyn
   assert.deepEqual((await call('GET', '/api/me')).body, { name: 'unknown' })
 })
 
-test('a topic opens, and a page loads, saves to the worktree, and is created and removed', async (t) => {
+test('a topic opens, and a page is created and removed', async (t) => {
   const { root, call } = await serve(t)
   const created = await call('POST', '/api/topics', { topic: 'board', title: 'Board' })
   assert.equal(created.status, 200)
   assert.deepEqual((await call('GET', '/api/topics')).body.topics.map((r) => r.topic), ['board'])
   const wt = topics.worktree(root, 'board')
-
-  const file = 'manual/modules/ROOT/pages/inbox/boards.adoc'
-  const q = `?file=${encodeURIComponent(file)}`
-  assert.deepEqual((await call('GET', `/api/topics/board/page${q}`)).body, { file, text: '= Boards\n' })
-  assert.equal((await call('PUT', `/api/topics/board/page${q}`, { text: '= Boards\n\nEdited.\n' })).status, 200)
-  assert.equal(readFileSync(join(wt, file), 'utf8'), '= Boards\n\nEdited.\n')
 
   const added = await call('POST', '/api/topics/board/pages', { book: 'manual', module: 'ROOT', path: 'inbox/new.adoc', title: 'New' })
   assert.deepEqual(added.body, { file: 'manual/modules/ROOT/pages/inbox/new.adoc' })
@@ -58,8 +52,8 @@ test('a topic opens, and a page loads, saves to the worktree, and is created and
 test('the page routes refuse files outside the books and unknown topics', async (t) => {
   const { server, call } = await serve(t)
   await call('POST', '/api/topics', { topic: 'board', title: 'Board' })
-  assert.equal((await call('GET', `/api/topics/board/page?file=${encodeURIComponent('../../../etc/passwd')}`)).status, 400)
-  assert.equal((await call('PUT', `/api/topics/board/page?file=justfile`, { text: 'x' })).status, 400)
+  assert.equal((await call('DELETE', `/api/topics/board/page?file=${encodeURIComponent('../../../etc/passwd')}`)).status, 400)
+  assert.equal((await call('DELETE', '/api/topics/board/page?file=justfile')).status, 400)
   assert.equal((await call('GET', '/api/topics/nope/tree')).status, 404)
   assert.equal((await call('GET', '/api/topics/..%2F..%2Fetc/tree')).status, 404)
   assert.equal((await call('POST', '/api/topics', { topic: 'Bad Name', title: 'x' })).status, 400)

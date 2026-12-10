@@ -1,7 +1,7 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session co-edit goal pages in AsciiDoc beside a live preview: topics and their branches, the screen, live co-editing (Yjs) merged with the session's file edits, the change marks it keeps for changes.js, the fast preview and Check, line comments that wake the session, checkpoints and Propose.
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session co-edit goal pages in AsciiDoc beside a live preview: topics and their branches, the screen, live co-editing (its own page), the change marks it keeps for changes.js, the fast preview and Check, line comments that wake the session, checkpoints and Propose.
 :read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, the marks, preview, comments or checkpoints of a whiteboard misbehave, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's co-editing and file sync, how it keeps change marks, its preview and Check, its comments (.specboard/comments/, the specboard/<topic> branches) and the specboard alarm, checkpoints and Propose. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, how it keeps change marks, its preview and Check, its comments (.specboard/comments/, the specboard/<topic> branches) and the specboard alarm, checkpoints and Propose. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), previews (usage/jam/previews.adoc), or co-editing and file sync (manual-specboard-coediting.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-09
@@ -71,17 +71,9 @@ and inserts an `image::` line.
 
 == Co-editing
 
-Each open page is a Yjs document on the server,
-synced to each editor over a WebSocket (`/sync/<topic>/<path>`; y-websocket).
-Edits merge character by character, so two people never overwrite each other.
-The server writes the merged text to the file 500 ms after the last edit.
-
-The session edits the same files with its own tools.
-The server watches the worktree:
-when a file changes on disk and its text differs from what the server last wrote,
-the server diffs the two and applies the difference to the page's document as the session's edit,
-so it shows in every editor and merges with typing in flight.
-A page that no one has open is read from disk when someone opens it.
+Each open page is a Yjs document that everyone's editor and the session's file edits merge into,
+written to the file 500 ms after the last edit:
+xref:manual-specboard-coediting.adoc[].
 
 == Change marks
 

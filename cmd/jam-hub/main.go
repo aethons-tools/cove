@@ -1,7 +1,7 @@
 // Command jam-hub is the signal hub's webhook receiver
-// (signal-format.adoc#receiver): it checks a GitHub, Linear or GitLab webhook,
+// (usage/jam-hub/receiver.adoc): it checks a GitHub, Linear or GitLab webhook,
 // reduces it to one signal, and publishes it to the hub's topic. It has no
-// store and no state, and runs on Cloud Run (signal-hub-gcp.adoc). Its
+// store and no state, and runs on Cloud Run (usage/jam-hub/gcp.adoc). Its
 // config is the environment: JAM_HUB_TOPIC, JAM_HUB_SOURCES, one
 // JAM_HUB_SECRET_<NAME> per source, and PORT.
 package main
@@ -33,7 +33,7 @@ func main() {
 			fmt.Println(version)
 			return
 		default:
-			fmt.Fprintln(os.Stderr, "usage: jam-hub [version] (config is the environment; see signal-format.adoc#receiver)")
+			fmt.Fprintln(os.Stderr, "usage: jam-hub [version] (config is the environment; see usage/jam-hub/receiver.adoc)")
 			os.Exit(2)
 		}
 	}

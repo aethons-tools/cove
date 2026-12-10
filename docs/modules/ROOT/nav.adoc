@@ -7,6 +7,7 @@
 ** xref:manual-books.adoc[]
 ** xref:manual-diagrams.adoc[]
 ** xref:manual-specboard.adoc[]
+*** xref:manual-specboard-coediting.adoc[]
 ** xref:manual-vale.adoc[]
 ** xref:docs-asciidoc.adoc[]
 ** xref:TODO.adoc[]

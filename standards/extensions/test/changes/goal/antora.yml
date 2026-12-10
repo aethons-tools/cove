@@ -1,0 +1,6 @@
+# A version of the component the changes tests build (extensions/test/changes.test.js).
+name: book
+version: goal
+title: Book
+nav:
+- modules/ROOT/nav.adoc

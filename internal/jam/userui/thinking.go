@@ -79,7 +79,8 @@ func (h *handler) thinkingJSON(v sessionview.EventView) string {
 }
 
 // thinkingEvents is the session's live Thinking feed (sessionview.Serve,
-// following its newest stream), at most maxThinkingStreams per viewer; it
+// following its newest stream, with its Jam stream's events, such as its
+// assistant's calls, beside it), at most maxThinkingStreams per viewer; it
 // ends once the viewer loses access to the session. Each event is
 // ThinkingEvent JSON.
 func (h *handler) thinkingEvents(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +114,7 @@ func (h *handler) thinkingEvents(w http.ResponseWriter, r *http.Request) {
 		return ok && again.ActorID == inst.ActorID
 	}
 	sessionview.Serve(w, r, sessionview.Source{Store: h.d.Events, Hub: h.d.Hub, ActorID: inst.ActorID,
-		Tail: thinkingTail, FollowNewest: true, Event: h.thinkingJSON, Allowed: allowed})
+		Tail: thinkingTail, FollowNewest: true, Aside: true, Event: h.thinkingJSON, Allowed: allowed})
 }
 
 // thinkingPageOf is the thinkingPageSize events of actor's stream between

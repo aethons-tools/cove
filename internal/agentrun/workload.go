@@ -213,7 +213,7 @@ type Workload struct {
 	// could not go where turn_end asked). Run's goroutine only.
 	note string
 	// idle is the latest IdleTimeout pushed by Jam and the idle deadline in
-	// effect (open-episode.adoc).
+	// effect (usage/jam-studio-agent/open-episode.adoc).
 	idle *idlePush
 	// parkedExit: the last episode exited parked (Waiting already reported).
 	// Run's goroutine only.
@@ -776,7 +776,7 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 	}
 	defer stopHold()
 	// parked: the agent is idle between turns and stdin is kept open until
-	// the idle deadline (an open episode, open-episode.adoc); Waiting was
+	// the idle deadline (an open episode, usage/jam-studio-agent/open-episode.adoc); Waiting was
 	// reported. ended: the current turn's end armed the deadline; the next
 	// turn to start drops it. idleT fires at the deadline (idleAt).
 	parked, ended := false, false
@@ -1102,7 +1102,7 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 }
 
 // newEpisodeWhy is why a wake reaching an open episode needs a new episode
-// (open-episode.adoc#wakes), "" when it is written in: the deadline passed
+// (usage/jam-studio-agent/open-episode.adoc#wakes), "" when it is written in: the deadline passed
 // (an idle wake, or the deadline is past, e.g. after a pause), or the
 // connector or its model spec changed since the episode started. A failed
 // connector fetch keeps the open episode.

@@ -70,7 +70,7 @@ export function feedReducer(max: number) {
         let over = evCount(items) - max;
         if (over > 0) {
           items = items.filter((i) => i.t !== "ev" || over-- <= 0);
-          const first = items.find((i) => i.t === "ev");
+          const first = items.find((i) => i.t === "ev" && (!s.stream || i.ev.stream === s.stream)); // not an aside
           if (first?.t === "ev") more = first.ev.seq;
         }
         return { ...s, items, more, unseen: a.following ? s.unseen : s.unseen + 1 };

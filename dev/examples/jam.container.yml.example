@@ -64,7 +64,7 @@ credentials:
   jam-db: {}
   blobs-key: {}
   blobs-secret: {}
-  # The Studio Manager live test (docs/modules/ROOT/pages/usage/jam/studio-manager-live-test.adoc)
+  # The Studio Manager live test (docs/modules/ROOT/pages/usage/jam-colima/live-test.adoc)
   # needs these destinations' secrets too; uncomment, fill in the matching
   # entries in the credentials file, and restart Jam.
   # anthropic-key: {}

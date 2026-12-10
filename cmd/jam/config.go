@@ -1258,7 +1258,7 @@ func (c serveConfig) runtimeDurations() (ttl, reconcile time.Duration, err error
 
 // errRuntimeLauncherRemoved refuses a config that still has runtime.launcher:
 // Studio Managers run studios now, so the block has no meaning left.
-var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (docs/modules/ROOT/pages/usage/jam-colima.adoc) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (docs/modules/ROOT/pages/usage/jam/studio-managers.adoc#retiring-the-in-process-launcher)")
+var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (docs/modules/ROOT/pages/usage/jam-colima/host.adoc) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (docs/modules/ROOT/pages/usage/jam/studio-managers.adoc#retiring-the-in-process-launcher)")
 
 // parseServeConfig parses the serve config YAML, folding deprecated key
 // aliases into their new names (recorded in c.deprecated for serve to warn

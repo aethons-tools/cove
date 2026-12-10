@@ -238,7 +238,12 @@ func TestObserveEvents(t *testing.T) {
 		}
 		return out
 	}
-	// The newest stream by default.
+	// The newest stream by default, never the Jam stream (newer still).
+	jam := sessionevents.JamStreamID(f.ticket.ActorID)
+	if err := f.events.Append(sessionevents.Event{ActorID: f.ticket.ActorID, StreamID: jam, Seq: 1, Kind: sessionevents.KindEvent,
+		ObservedAt: f.t0.Add(90 * time.Minute), ReceivedAt: f.t0.Add(90 * time.Minute), Raw: []byte(`{"type":"cove","subtype":"assistant"}`)}); err != nil {
+		t.Fatal(err)
+	}
 	if out := seqs(""); out.StreamID != obsStreamNew || len(out.Events) != 2 || out.More {
 		t.Fatalf("default = %+v", out)
 	}

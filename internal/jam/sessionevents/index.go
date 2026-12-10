@@ -13,6 +13,14 @@ type rawEnvelope struct {
 	Usage        *rawUsage   `json:"usage"`
 }
 
+// rawAssistant is the rest of a Jam assistant event (IsAssistant), decoded
+// only for one: other lines may use these keys with other shapes.
+type rawAssistant struct {
+	CostUSD float64 `json:"cost_usd"`
+	MS      int64   `json:"ms"`
+	Error   string  `json:"error"`
+}
+
 type rawMessage struct {
 	// Content is a block array for assistant/tool messages but a plain string
 	// for a user prompt — decode lazily so neither shape fails the envelope.
@@ -59,6 +67,14 @@ func DeriveIndex(raw []byte) Index {
 			}
 		}
 	}
+	var as rawAssistant
+	if ix.IsAssistant() && json.Unmarshal(raw, &as) == nil {
+		ix.CostUSD, ix.DurationMS, ix.IsError = as.CostUSD, as.MS, as.Error != ""
+		if u := env.Usage; u != nil {
+			ix.InputTokens = u.InputTokens + u.CacheCreation + u.CacheRead
+			ix.OutputTokens = u.OutputTokens
+		}
+	}
 	if env.Type == "result" {
 		ix.CostUSD, ix.DurationMS, ix.IsError = env.TotalCostUSD, env.DurationMS, env.IsError
 		if u := env.Usage; u != nil {
@@ -68,6 +84,12 @@ func DeriveIndex(raw []byte) Index {
 	}
 	return ix
 }
+
+// IsAssistant reports whether the event is a session assistant's call, which
+// Jam records in the session's Jam stream: {"type":"cove","subtype":"assistant",
+// "duty":…,"result":…,"usage":{…},"cost_usd":…,"ms":…[,"error":…]}. Its
+// cost and tokens are in the Index as a result's are.
+func (ix Index) IsAssistant() bool { return ix.Type == "cove" && ix.Subtype == "assistant" }
 
 // Turn is a result's turn: its own cost (Totals.TurnCost) and the tokens
 // its usage reports, the input split into uncached, cache reads, and cache

@@ -4,7 +4,7 @@
 :owns: who may open a session view, the session view page (`/app/user/s/<id>`) and its layout, the session header (`GET /app/user/api/sessions/\{id}`) and its actions (`POST /app/user/api/sessions/\{id}/release|restart|upgrade`), the session controls (Interrupt, Compact, Clear), the session pane (`GET /app/user/api/sessions/\{id}/pane/\{tab}`) and its tabs, a preview's View here (`POST /app/user/api/sessions/\{id}/frame`), the Thinking tab (`GET /app/user/session/\{id}/thinking/events`, `GET /app/user/api/sessions/\{id}/thinking[/raw]`) and its options, the pane layout and its localStorage memory, and the cost/count aggregates (`sessionevents.Totals`) the header shows
 :prereqs: intercom-ui.adoc for the user area this extends; session-events.adoc for the events the aggregates come from; previews.adoc for exposed ports; collaboration.adoc for who may SSH or open a preview; previews.adoc#framing-the-jam-pane for the frame tickets and cookie
 :tier: leaf
-:updated: 2026-12-02
+:updated: 2026-12-10
 
 A session's view is its own page in the xref:usage/jam/intercom-ui.adoc[Jam app], `/app/user/s/<id>`
 (`web/app/src/session/SessionPage.tsx`): the session's header, its activity
@@ -190,6 +190,7 @@ of that episode (or, with none loaded before it, the episode's total so far), an
 following and shows `↓ N new`. *Load earlier* fetches the previous page.
 * *Streams:* the picker offers Current and past streams. A new stream (the studio
 restarted) starts with a "session restarted" divider.
+* *Assistant calls:* Current also shows each xref:usage/jam/session-assistant.adoc#cost[assistant call] as a → line in time order, such as `+Assistant · triage → quiet · $0.0002 · 640ms+`.
 * *Memory:* filters, tool and format are saved per browser in
 `+localStorage['jam-thinking']+`. The search isn't saved.
 

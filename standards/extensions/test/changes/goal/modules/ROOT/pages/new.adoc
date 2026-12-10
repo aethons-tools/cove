@@ -1,0 +1,4 @@
+= New page
+:page-change: cov-2
+
+A page goal adds.
