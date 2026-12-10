@@ -46,6 +46,18 @@ async function pagesOf (dir, prefix = '') {
   return out.sort()
 }
 
+// title is a page's document title (its `= ` line), or ''.
+async function title (abs) {
+  const text = await readFile(abs, 'utf8').catch(() => '')
+  return /^= +(\S.*?)\s*$/m.exec(text)?.[1] ?? ''
+}
+
+// label is what the book's nav shows for a page: the nav entry's text, else
+// the page's title, else its file name without .adoc.
+async function label (wt, file, text = '') {
+  return text || await title(join(wt, file)) || file.split('/').pop().replace(/\.adoc$/, '')
+}
+
 // tree is the books' pages in nav order. Each item is a nav heading
 // ({heading}) or a page ({module, path, file, label, depth}); pages no nav
 // lists follow, under "Not in nav". `flag` is the page's change flag (the
@@ -72,7 +84,7 @@ export async function tree (wt, names = BOOKS) {
           const file = `${book}/modules/${page.module}/pages/${page.path}`
           if (seen.has(file) || !existsSync(join(wt, file))) continue
           seen.add(file)
-          items.push({ ...page, file, label: m[4], depth: m[1].length, flag: null })
+          items.push({ ...page, file, label: await label(wt, file, m[4]), depth: m[1].length, flag: null })
         } else if (/^\.[^.\s]/.test(line)) {
           items.push({ heading: line.slice(1).trim() })
         }
@@ -83,7 +95,7 @@ export async function tree (wt, names = BOOKS) {
     for (const module of modules.sort()) {
       for (const path of await pagesOf(join(wt, book, 'modules', module, 'pages'))) {
         const file = `${book}/modules/${module}/pages/${path}`
-        if (!seen.has(file)) rest.push({ module, path, file, label: '', depth: 1, flag: null })
+        if (!seen.has(file)) rest.push({ module, path, file, label: await label(wt, file), depth: 1, flag: null })
       }
     }
     if (rest.length) items.push({ heading: 'Not in nav' }, ...rest)

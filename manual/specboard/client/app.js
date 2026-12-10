@@ -250,6 +250,13 @@ async function openPage (file, { hash = null, line = null } = {}) {
 // A page's change flag: new, changed or removed in the topic (src/marks.js).
 const FLAGS = { new: { glyph: '+', title: 'new' }, changed: { glyph: '\u25cf', title: 'changed' }, removed: { glyph: '\u2212', title: 'removed' } }
 
+// treeLink is a page's text and tooltip in the tree: its label as the book's
+// nav shows it (src/books.js), or its file name for a removed page, and its
+// module:path. It stands alone: test/tree.test.js runs it outside the browser.
+function treeLink (it) {
+  return { text: it.label || it.path.split('/').pop().replace(/\.adoc$/, ''), name: `${it.module}:${it.path}` }
+}
+
 function paintTree () {
   const tree = $('tree')
   if (!state.topic) {
@@ -261,12 +268,12 @@ function paintTree () {
     out.push(el('h4', { textContent: b.title }))
     for (const it of b.items) {
       if (it.heading) { out.push(el('h5', { textContent: it.heading })); continue }
-      const name = (it.module === 'ROOT' ? '' : `${it.module}:`) + it.path
+      const { text, name } = treeLink(it)
       const flag = FLAGS[it.flag] || { glyph: '', title: '' }
       const a = it.removed
-        ? el('a', { className: 'gone', title: `${name}: removed in this topic` }, name, el('span', { className: 'f', textContent: flag.glyph }))
-        : el('a', { className: it.file === state.file ? 'on' : '', title: (it.label || name) + (flag.title ? ` (${flag.title})` : ''), onclick: () => openPage(it.file).catch((e) => toast(e.message)) },
-          name, el('span', { className: 'f', textContent: flag.glyph }))
+        ? el('a', { className: 'gone', title: `${name}: removed in this topic` }, text, el('span', { className: 'f', textContent: flag.glyph }))
+        : el('a', { className: it.file === state.file ? 'on' : '', title: name + (flag.title ? ` (${flag.title})` : ''), onclick: () => openPage(it.file).catch((e) => toast(e.message)) },
+          text, el('span', { className: 'f', textContent: flag.glyph }))
       a.style.paddingLeft = `${14 + 8 * it.depth}px`
       out.push(a)
     }
