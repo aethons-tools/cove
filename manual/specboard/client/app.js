@@ -23,7 +23,7 @@ const MESSAGE_SAVED = 101
 const CLOSE_REMOVED = 4404
 const CLOSE_CLOSED = 4410
 
-const state = { topic: null, me: 'unknown', books: [], file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null, comments: [], active: null, commentTimer: null }
+const state = { topic: null, me: 'unknown', books: [], file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null, comments: [], active: null, commentTimer: null, check: { running: false, at: null, findings: [] }, goto: null }
 
 async function api (method, path, body) {
   const raw = body instanceof ArrayBuffer
@@ -174,6 +174,7 @@ function connect (topic, file, at = 0) {
         }),
         EditorView.domEventHandlers({ drop: dropImages, paste: dropImages }),
         commentMarks,
+        checkMarks,
       ],
     }))
     s.synced = true
@@ -181,6 +182,9 @@ function connect (topic, file, at = 0) {
     loadComments()
     // setState keeps the last page's scroll.
     if (!at) view.scrollDOM.scrollTop = 0
+    paintFindings()
+    if (state.goto) goLine(state.goto)
+    state.goto = null
     preview()
   })
 }
@@ -210,11 +214,12 @@ function edited (local) {
   state.commentTimer = setTimeout(paintComments, 300)
 }
 
-// openPage opens file in the editor, at its top; hash names a place on the
-// page for the preview to show (a link's fragment).
-async function openPage (file, { hash = null } = {}) {
+// openPage opens file in the editor, at its top or at line; hash names a
+// place on the page for the preview to show (a link's fragment).
+async function openPage (file, { hash = null, line = null } = {}) {
   state.file = file
   state.hash = null
+  state.goto = line
   state.comments = []
   state.active = null
   paintComments()
@@ -234,6 +239,7 @@ async function openPage (file, { hash = null } = {}) {
   }
   paintTree()
   paintPreview()
+  paintFindings()
 }
 
 // --- the page tree
@@ -673,6 +679,138 @@ async function resolve (c) {
   }
 }
 
+// --- Check: the books' build, Vale and the docs audit on the topic
+// (src/check.js). Each finding shows in the list under the preview, and one
+// on the open page in the editor's gutter at its line; edits move them until
+// the next Check.
+
+const setFindings = StateEffect.define()
+class FindingMarker extends GutterMarker {
+  constructor (fs) {
+    super()
+    this.fs = fs
+  }
+
+  eq (other) { return other.fs === this.fs }
+  toDOM () {
+    const level = this.fs.some((f) => f.level === 'error') ? 'error' : 'warning'
+    return el('span', { className: level, textContent: '\u25b2', title: this.fs.map(describe).join('\n') })
+  }
+}
+const checkMarks = [
+  StateField.define({
+    create: () => RangeSet.empty,
+    update (v, tr) {
+      for (const e of tr.effects) if (e.is(setFindings)) return e.value
+      return tr.docChanged ? v.map(tr.changes) : v
+    },
+  }),
+]
+checkMarks.push(gutter({
+  class: 'cm-check-gutter',
+  markers: (v) => v.state.field(checkMarks[0]),
+  domEventHandlers: {
+    mousedown (v, block) {
+      let shown = false
+      v.state.field(checkMarks[0]).between(block.from, block.from, (from, to, m) => {
+        showFindings(m.fs)
+        shown = true
+      })
+      return shown
+    },
+  },
+}))
+
+const describe = (f) => `${f.tool}${f.against ? ` (against ${f.against})` : ''}: ${f.message}`
+
+// goLine selects line n of the open page and scrolls to it.
+function goLine (n) {
+  const doc = view.state.doc
+  const line = doc.line(Math.min(Math.max(1, n), doc.lines))
+  view.dispatch({ selection: { anchor: line.from, head: line.to }, scrollIntoView: true })
+  view.focus()
+}
+
+// paintFindings lists the last Check's findings and marks the open page's.
+function paintFindings () {
+  const { running, at, findings } = state.check
+  if (session?.synced && view.state.field(checkMarks[0], false)) {
+    const doc = view.state.doc
+    const byLine = new Map()
+    for (const f of findings) {
+      if (f.file !== state.file || !f.line || f.line > doc.lines) continue
+      if (!byLine.has(f.line)) byLine.set(f.line, [])
+      byLine.get(f.line).push(f)
+    }
+    const markers = [...byLine].sort((a, b) => a[0] - b[0]).map(([n, fs]) => new FindingMarker(fs).range(doc.line(n).from))
+    view.dispatch({ effects: setFindings.of(RangeSet.of(markers, true)) })
+  }
+  $('check').textContent = running ? 'Checking\u2026' : 'Check'
+  $('check').disabled = !state.topic || running
+  if (!at) return $('find').replaceChildren()
+  const errors = findings.filter((f) => f.level === 'error').length
+  const head = el('div', { className: 'head', textContent: findings.length
+    ? `Check at ${new Date(at).toLocaleTimeString()}: ${errors} error${errors === 1 ? '' : 's'}, ${findings.length - errors} warning${findings.length - errors === 1 ? '' : 's'}`
+    : `Check at ${new Date(at).toLocaleTimeString()}: no findings` })
+  $('find').replaceChildren(head, ...findings.map((f) => {
+    const where = f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : ''
+    const row = el('div', { className: 'f' + (f.file ? '' : ' nofile'), onclick: () => goFinding(f) },
+      el('span', { className: `lv ${f.level}`, textContent: f.level }),
+      ...(where ? [el('span', { className: 'at', textContent: where })] : []),
+      describe(f))
+    row.finding = f
+    return row
+  }))
+}
+
+// showFindings highlights fs in the list.
+function showFindings (fs) {
+  let first = null
+  for (const row of $('find').querySelectorAll('.f')) {
+    const on = fs.includes(row.finding)
+    row.classList.toggle('on', on)
+    if (on && !first) first = row
+  }
+  first?.scrollIntoView({ block: 'nearest' })
+}
+
+// goFinding opens finding f's page at its line.
+function goFinding (f) {
+  if (!f.file || !/\/pages\/.+\.adoc$/.test(f.file)) return
+  showFindings([f])
+  if (f.file === state.file && session?.synced) {
+    if (f.line) goLine(f.line)
+    return
+  }
+  openPage(f.file, { line: f.line }).catch((err) => toast(err.message))
+}
+
+async function loadCheck () {
+  const topic = state.topic
+  const out = topic ? await api('GET', topicPath('/check')).catch(() => null) : { running: false, at: null, findings: [] }
+  if (!out || state.topic !== topic) return
+  state.check = out
+  paintFindings()
+}
+// Someone else's Check shows too; this screen's own run shows when it ends.
+setInterval(() => { if (!state.check.mine) loadCheck() }, 15000)
+
+$('check').onclick = async () => {
+  const topic = state.topic
+  if (!topic) return
+  state.check = { ...state.check, running: true, mine: true }
+  paintFindings()
+  try {
+    const out = await api('POST', `/api/topics/${encodeURIComponent(topic)}/check`, {})
+    if (state.topic === topic) state.check = out
+  } catch (err) {
+    toast(`Check failed: ${err.message}`)
+    if (state.topic === topic) state.check = { ...state.check, running: false }
+  }
+  delete state.check.mine
+  paintFindings()
+}
+
 // --- checkpoints and Propose
 
 // loadCheckpoint shows the topic's last commit, or when its next
@@ -718,7 +856,9 @@ async function loadTopics (select) {
   )
   $('close').disabled = !state.topic
   $('propose').disabled = !state.topic
+  state.check = { running: false, at: null, findings: [] }
   loadCheckpoint()
+  loadCheck()
   state.file = null
   await loadTree()
   await openPage(null)

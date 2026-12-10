@@ -56,6 +56,16 @@ select, input { padding:3px 6px; border:1px solid var(--line); border-radius:6px
 .cm-commented { background:#fff9db; }
 .pv .issues { padding:4px 10px; font-size:12px; color:var(--oldtxt); border-top:1px solid var(--line); }
 .pv .issues:empty { display:none; }
+.cm-check-gutter .cm-gutterElement { cursor:pointer; font-size:11px; font-weight:700; }
+.cm-check-gutter .error { color:var(--oldtxt); } .cm-check-gutter .warning { color:#e67700; }
+.find { border-top:1px solid var(--line); max-height:160px; overflow:auto; font-size:12px; }
+.find:empty { display:none; }
+.find .head { padding:4px 12px; color:var(--muted); background:#f8f9fa; position:sticky; top:0; }
+.find .f { padding:4px 12px; border-bottom:1px solid var(--chip); cursor:pointer; }
+.find .f:hover, .find .f.on { background:#e7f5ff; }
+.find .f.nofile { cursor:default; }
+.find .lv { font-weight:600; margin-right:6px; } .find .lv.error { color:var(--oldtxt); } .find .lv.warning { color:#e67700; }
+.find .at { color:var(--muted); margin-right:6px; }
 .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#212529; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; display:none; max-width:70%; }
 .modal { position:fixed; inset:0; background:rgba(0,0,0,.25); display:none; align-items:center; justify-content:center; }
 .modal.on { display:flex; }
