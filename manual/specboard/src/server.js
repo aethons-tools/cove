@@ -32,15 +32,19 @@ class HTTPError extends Error {
 }
 
 // createApp builds the server's routes for the repository at root; listen
-// starts it. `to` is the conversation topics post to by default; `mmdc` is
-// another mmdc for the preview's diagrams (the tests' fake).
-export async function createApp ({ root, to, log = console.warn, bundle = bundleClient, mmdc = null }) {
+// starts it. `to` is the conversation topics post to by default; session
+// is the name an edit on disk is credited to; `mmdc` is another mmdc for
+// the preview's diagrams (the tests' fake); checkpoints overrides the
+// checkpoints module's timing (tests).
+export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, mmdc = null, checkpoints: checkpointTiming = {} }) {
   const routes = []
   const app = {
     root,
     to,
+    session,
     log,
     mmdc,
+    checkpoints: checkpointTiming,
     events: new EventEmitter(),
     post,
     viewer,
@@ -75,14 +79,15 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
   app.route('GET', '/app.js', async () => ({ type: TYPES['.js'], body: clientJS }))
   app.route('GET', '/api/me', async ({ req }) => ({ name: viewer(req) }))
   app.route('GET', '/api/topics', async () => ({ topics: await topics.list(root) }))
-  app.route('POST', '/api/topics', async ({ body }) => {
+  app.route('POST', '/api/topics', async ({ req, body }) => {
+    let out
     try {
-      const out = await topics.open(root, { topic: body.topic, title: body.title }, { log })
-      app.events.emit('topic-opened', { topic: out.topic })
-      return out
+      out = await topics.open(root, { topic: body.topic, title: body.title }, { log })
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
+    app.events.emit('topic-opened', { topic: out.topic, reopened: out.reopened, by: viewer(req) })
+    return out
   })
   app.route('POST', '/api/topics/:topic/close', async ({ params, body }) => {
     await wt(params.topic)
@@ -105,7 +110,7 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
     if (typeof body.text !== 'string') throw new HTTPError(400, 'the body needs a text')
     await mkdir(dirname(abs), { recursive: true })
     await writeFile(abs, body.text)
-    app.events.emit('page-saved', { topic: params.topic, file: query.get('file'), by: viewer(req) })
+    app.events.emit('page-saved', { topic: params.topic, files: [query.get('file')], by: viewer(req) })
     return {}
   })
   app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {
@@ -115,17 +120,18 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
     } catch (err) {
       throw err instanceof HTTPError ? err : new HTTPError(400, err.message)
     }
-    app.events.emit('page-added', { topic: params.topic, file: out.file, by: viewer(req) })
-    return out
+    app.events.emit('page-added', { topic: params.topic, files: out.touched, by: viewer(req) })
+    return { file: out.file }
   })
   app.route('DELETE', '/api/topics/:topic/page', async ({ req, params, query }) => {
     const dir = await wt(params.topic)
+    let files
     try {
-      await books.removePage(dir, query.get('file') || '')
+      files = await books.removePage(dir, query.get('file') || '')
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
-    app.events.emit('page-removed', { topic: params.topic, file: query.get('file'), by: viewer(req) })
+    app.events.emit('page-removed', { topic: params.topic, files, by: viewer(req) })
     return {}
   })
   // A module's attachments (its prototypes), served as is.
@@ -194,10 +200,11 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
 
   app.listen = async (port) => {
     await mkdir(topics.stateDir(root), { recursive: true })
-    await writeFile(join(topics.stateDir(root), 'server.json'), JSON.stringify({ to, port }, null, 2) + '\n')
     const server = createServer((req, res) => app.handle(req, res))
     app.events.emit('server', server)
     await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve))
+    // The port it got (port 0 picks one), for `just specboard tidy`.
+    await writeFile(join(topics.stateDir(root), 'server.json'), JSON.stringify({ to, port: server.address().port }, null, 2) + '\n')
     return server
   }
   return app
