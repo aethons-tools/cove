@@ -91,8 +91,8 @@ it stands in for a stale one. Your right is re-checked every time.
 
 Every preview response carries `+Content-Security-Policy: frame-ancestors+`
 listing only `+'self'+` and the xref:usage/jam/serve.adoc[`ui-origins`], beside any CSP
-of the app's. So a preview page can frame its own pages, opened directly or in
-the pane, but a frame nested under another preview is blocked; the login host
+of the app's. So a preview page can frame its own pages, whether you open it
+directly or in the pane. A frame nested under another preview is blocked; the login host
 may be framed by nothing (`+'none'+`). The app's
 `X-Frame-Options` is dropped only on a pane request (with `+Vary: Cookie+`). Jam's
 error pages tell the pane their status (`postMessage` to the *first*
