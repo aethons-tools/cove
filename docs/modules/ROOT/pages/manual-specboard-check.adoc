@@ -8,14 +8,14 @@
 
 *Check*, in the top bar, runs what the gate on `goal` runs, in the topic's worktree, on its files as they are, edits not committed yet included:
 
-* The books' build (Antora, with the team playbook from the worktree's `manual/antora-playbook.yml`) with `changes.js` set to `+unmarked: error+`, twice:
+* The books' build (Antora, with the playbook that `specboard.yml` names: xref:specboard-skill.adoc[]) with `changes.js` set to `+unmarked: error+`, twice:
 once against the topic's merge base with `origin/goal`, so it checks this topic's marks,
-and once against its merge base with `origin/main`, as the gate on `goal` does (`just manual-changes`).
+and once against its merge base with the `main` branch, as the gate on `goal` does (`just manual-changes`).
 The build reads branches, so Check first commits the worktree to a temporary branch (with an index of its own: the topic's branch and index stay as they are),
 and deletes the branch after.
 Against `goal`, a section of the Changes page with no change site counts only when it is this topic's.
-* `just vale` (`scripts/vale.sh`) on the pages the topic changed or added since `goal`.
-* The docs audit (the docs-audit skill's `docs_audit.py`, the checker the gate tests) on `docs/`, with the flags `AGENTS.md` gives it.
+* The `vale` check on the pages the topic changed or added since `goal`.
+* The docs audit (the docs-audit skill's `docs_audit.py`, the checker the gate tests) on the folder and with the flags of the `audit` check.
 
 Each finding has its tool, its level, and its file and line where there is one.
 The build's messages come with their line (the playbook turns on the AsciiDoc source map, `sourcemap`);

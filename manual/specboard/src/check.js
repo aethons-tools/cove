@@ -1,11 +1,14 @@
 // Check: runs, in a topic's worktree, what the gate on goal runs, and turns
 // its output into findings with a path and a line where there is one:
-//   - the books' build (Antora) with changes.js set to `unmarked: error`,
-//     twice: against the topic's merge base with origin/goal (this topic's
-//     marks) and against its merge base with origin/main (as
-//     scripts/manual-changes.sh does on goal);
-//   - `just vale` (scripts/vale.sh) on the topic's changed pages;
-//   - the docs audit (the docs-audit skill's docs_audit.py) on docs/.
+//   - the books' build (Antora, with specboard.yml's playbook) with
+//     changes.js set to `unmarked: error`, twice: against the topic's merge
+//     base with origin's goal (this topic's marks) and against its merge base
+//     with origin's main (as scripts/manual-changes.sh does on goal);
+//   - checks.vale (`just vale`'s scripts/vale.sh by default) on the topic's
+//     changed pages;
+//   - the docs audit (the docs-audit skill's docs_audit.py) on checks.audit's
+//     path (docs/ by default).
+// The names are the topic's config (config.js); the defaults are cove's.
 // The build reads branches, not files: the worktree as it is on disk,
 // uncommitted edits included, is committed to a temporary branch first
 // (with a temporary index, so the topic's own index and branch stay as
@@ -13,16 +16,16 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, posix } from 'node:path'
+import { dirname, isAbsolute, join, posix } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
+import { DEFAULTS, pagePattern } from './config.js'
 import * as topics from './topics.js'
 
 const AUDIT = 'images/jam-studio-base/image-files/home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py'
-// The flags AGENTS.md gives the audit for this repo.
-const AUDIT_FLAGS = ['--exclude', 'superpowers/*', '--exclude', 'modules/ROOT/pages/changes.adoc', '--repo-url', 'https://github.com/aethons-tools/cove/blob/main']
-const PAGE = /^(manual|docs)\/modules\/.*\.adoc$/
-const BOOKS = ['manual', 'docs']
+// The changes.js Check adds to a playbook that names none: cove's copy.
+const CHANGES_JS = fileURLToPath(new URL('../../../standards/extensions/changes.js', import.meta.url))
 const TIMEOUT = 10 * 60 * 1000
 
 // run runs a command and resolves with its exit code and output; it never
@@ -132,10 +135,10 @@ export function parseChanges (text) {
 // line: the book whose page holds the text it quotes, else the one the
 // topic changed, else the one that has the page. read(file) is the page's
 // text or null.
-export async function resolve (f, { read, changed = [] }) {
+export async function resolve (f, { read, changed = [], books = DEFAULTS.books }) {
   if (!f.page) return f
   const cands = []
-  for (const book of BOOKS) {
+  for (const book of books) {
     const file = `${book}/${f.page}`
     const text = await read(file)
     if (text != null) cands.push({ file, text })
@@ -159,38 +162,41 @@ export async function resolve (f, { read, changed = [] }) {
   return { ...rest, file: pick?.file ?? null, line }
 }
 
-// playbook is the team playbook (the worktree's manual/antora-playbook.yml)
-// made to build both books from two branches of root, as Goal (topic)
-// against Next (base), with changes.js failing on an unmarked difference,
-// each page's source lines in the log, no search index, and its site in out.
-// Its paths are absolute, so it runs from anywhere; the UI bundle and
-// diagram cache are root's (`just specboard` fetches them).
-export function playbook (text, { wt, root, topic, base, out, mmdc = null }) {
+// playbook is the team playbook (the worktree's copy of specboard.yml's
+// playbook, at path) made to build the books from two branches of root, as
+// Goal (topic) against Next (base), with changes.js failing on an unmarked
+// difference (added when the playbook names none), each page's source lines
+// in the log, no search index, and its site in out. Its paths are absolute,
+// so it runs from anywhere; the UI bundle and diagram cache are root's
+// (`just specboard` fetches them).
+export function playbook (text, { wt, root, topic, base, out, mmdc = null, path = DEFAULTS.playbook }) {
   const pb = YAML.parse(text)
-  const dir = join(wt, 'manual')
+  const dir = dirname(join(wt, path))
   const abs = (p) => (typeof p === 'string' && p.startsWith('.') ? join(dir, p) : p)
   const branches = [base, topic]
   const version = { [base]: 'next', [topic]: 'goal' }
-  pb.site.start_page = 'goal@jam:ROOT:index.adoc'
+  // The site's start page, in Goal.
+  if (pb.site?.start_page) pb.site.start_page = `goal@${pb.site.start_page.replace(/^[^@:]*@/, '')}`
   for (const s of pb.content.sources) Object.assign(s, { url: root, branches, version })
-  pb.antora.extensions = pb.antora.extensions.filter((e) => !String(e.require ?? e).includes('lunr-extension'))
-  let changes = false
+  pb.antora = { ...pb.antora }
+  pb.antora.extensions = (pb.antora.extensions ?? [])
+    .filter((e) => !String(e.require ?? e).includes('lunr-extension'))
+    .map((e) => (typeof e === 'string' ? { require: e } : e))
+  if (!pb.antora.extensions.some((e) => e.require.endsWith('/changes.js'))) {
+    pb.antora.extensions.push({ require: CHANGES_JS, versions: { goal: 'next' } })
+  }
   for (const e of pb.antora.extensions) {
     e.require = abs(e.require)
     for (const b of e.books ?? []) Object.assign(b, { dir: root, branches, version })
-    if (e.require.endsWith('/changes.js')) {
-      e.unmarked = 'error'
-      changes = true
-    }
+    if (e.require.endsWith('/changes.js')) e.unmarked = 'error'
     if (e.require.endsWith('/diagrams.js')) {
       e.cache_dir = join(root, 'manual', 'build', 'diagrams')
       if (mmdc) e.mmdc = mmdc
     }
   }
-  if (!changes) throw new Error('manual/antora-playbook.yml loads no changes.js')
   pb.asciidoc = { ...pb.asciidoc, sourcemap: true }
   if (pb.asciidoc.extensions) pb.asciidoc.extensions = pb.asciidoc.extensions.map(abs)
-  pb.ui.bundle.url = join(root, 'manual', 'build', 'ui-spring.zip')
+  pb.ui = { ...pb.ui, bundle: { ...pb.ui?.bundle, url: join(root, 'manual', 'build', 'ui-spring.zip') } }
   if (pb.ui.supplemental_files) pb.ui.supplemental_files = abs(pb.ui.supplemental_files)
   pb.output = { ...pb.output, dir: out }
   pb.runtime = { ...pb.runtime, fetch: false }
@@ -200,8 +206,9 @@ export function playbook (text, { wt, root, topic, base, out, mmdc = null }) {
 // --- Vale and the docs audit
 
 // parseVale reads Vale's output (its CLI format, as scripts/vale.sh prints
-// it): a line with the file, then one per alert. Errors and warnings fail
-// `just vale`, so they are findings; suggestions are not.
+// it, and checks.vale must): a line with the file, then one per alert.
+// Errors and warnings fail `just vale`, so they are findings; suggestions
+// are not.
 export function parseVale (stdout) {
   const out = []
   let file = null
@@ -218,10 +225,10 @@ export function parseVale (stdout) {
   return out
 }
 
-// parseAudit reads docs_audit.py's report on docs/: ERROR and WARN lines,
-// "<path in docs/>: <what>". A dangling link is placed at the line that
-// holds it, missing metadata at line 1; read(file) is a page's text.
-export async function parseAudit (stdout, { read = async () => null } = {}) {
+// parseAudit reads docs_audit.py's report on path (docs/ by default): ERROR
+// and WARN lines, "<path in path>: <what>". A dangling link is placed at the
+// line that holds it, missing metadata at line 1; read(file) is a page's text.
+export async function parseAudit (stdout, { read = async () => null, path = 'docs' } = {}) {
   const out = []
   const lines = stdout.split('\n')
   for (let i = 0; i < lines.length; i++) {
@@ -233,7 +240,7 @@ export async function parseAudit (stdout, { read = async () => null } = {}) {
     const f = { tool: 'docs audit', level: m[1] === 'ERROR' ? 'error' : 'warning', file: null, line: null, message: text }
     const p = /^([^\s:][^:]*\.(?:adoc|md)): (.*)$/.exec(text)
     if (p) {
-      f.file = posix.join('docs', p[1])
+      f.file = posix.join(path, p[1])
       f.message = p[2]
       const link = /^(?:dangling link|link to missing anchor) -> (.*)$/.exec(p[2])
       if (link) {
@@ -272,8 +279,22 @@ async function snapshot (wt, exec) {
   }
 }
 
+// auditArgs are docs_audit.py's arguments for checks.audit: its path, an
+// --exclude for each pattern, and --repo-url.
+export function auditArgs ({ path, exclude = [], repo_url: repoUrl = null }) {
+  return [path, ...exclude.flatMap((x) => ['--exclude', x]), ...(repoUrl ? ['--repo-url', repoUrl] : [])]
+}
+
+// command is checks.vale as a program and its arguments, split on spaces:
+// a program named by a relative path is in the worktree.
+export function command (wt, text) {
+  const [cmd, ...args] = text.trim().split(/\s+/)
+  return [cmd.includes('/') && !isAbsolute(cmd) ? join(wt, cmd) : cmd, args]
+}
+
 // changedPages is the books' pages the topic changed since base, on disk.
-async function changedPages (wt, base, exec) {
+async function changedPages (wt, base, exec, cfg) {
+  const PAGE = pagePattern(cfg, 'module')
   const diff = await exec('git', ['diff', '--name-only', '--diff-filter=d', base, '--'], { cwd: wt })
   const others = await exec('git', ['ls-files', '--others', '--exclude-standard'], { cwd: wt })
   return [...new Set((diff.stdout + '\n' + others.stdout).split('\n').filter((f) => PAGE.test(f) && existsSync(join(wt, f))))].sort()
@@ -283,12 +304,15 @@ async function changedPages (wt, base, exec) {
 // the ones with a file and line first, by file and line.
 export async function check ({ root, topic, exec = run, mmdc = null, log = () => {} }) {
   const wt = topics.worktree(root, topic)
+  const cfg = await topics.configOf(root, topic)
   const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
-  await exec('git', ['fetch', '--quiet', 'origin', 'goal', 'main'], { cwd: wt })
-  const goalBase = await git('merge-base', 'HEAD', 'origin/goal')
-  const mainBase = await git('merge-base', 'HEAD', 'origin/main')
-  const changed = goalBase ? await changedPages(wt, goalBase, exec) : []
+  await exec('git', ['fetch', '--quiet', 'origin', cfg.goal, cfg.main], { cwd: wt })
+  // A finding says goal or main, whatever the branches are named.
+  const branchOf = { goal: cfg.goal, main: cfg.main }
+  const goalBase = await git('merge-base', 'HEAD', `origin/${cfg.goal}`)
+  const mainBase = await git('merge-base', 'HEAD', `origin/${cfg.main}`)
+  const changed = goalBase ? await changedPages(wt, goalBase, exec, cfg) : []
   const findings = []
   const failed = (tool, message) => findings.push({ tool, level: 'error', file: null, line: null, message })
 
@@ -302,23 +326,23 @@ export async function check ({ root, topic, exec = run, mmdc = null, log = () =>
     await exec('git', ['branch', '-f', ref('topic'), head], { cwd: root })
     made.push(ref('topic'))
     await mkdir(work, { recursive: true })
-    const pbText = await readFile(join(wt, 'manual', 'antora-playbook.yml'), 'utf8')
+    const pbText = await readFile(join(wt, cfg.playbook), 'utf8')
     const antora = join(root, 'manual', 'node_modules', '.bin', 'antora')
     const build = async (against, base) => {
-      if (!base) return failed('antora', `no merge base with origin/${against}`)
+      if (!base) return failed('antora', `no merge base with origin/${branchOf[against]}`)
       await exec('git', ['branch', '-f', ref(against), base], { cwd: root })
       made.push(ref(against))
       const out = join(work, `${id}-${against}`)
       const file = `${out}.yml`
       try {
-        await writeFile(file, playbook(pbText, { wt, root, topic: ref('topic'), base: ref(against), out, mmdc }))
+        await writeFile(file, playbook(pbText, { wt, root, topic: ref('topic'), base: ref(against), out, mmdc, path: cfg.playbook }))
         const r = await exec(antora, ['--log-format', 'json', '--log-level', 'warn', file], { cwd: join(root, 'manual') })
         const got = parseAntora(r.stdout, { ref: ref('topic') })
         if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('antora', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
         for (const f of got) {
           // Against goal, only this topic's sections must have a site.
           if (against === 'goal' && f.section && f.section !== topic) continue
-          findings.push({ ...(await resolve(f, { read, changed })), ...(f.tool === 'changes.js' && { against }) })
+          findings.push({ ...(await resolve(f, { read, changed, books: cfg.books })), ...(f.tool === 'changes.js' && { against }) })
         }
       } finally {
         await rm(out, { recursive: true, force: true })
@@ -326,15 +350,17 @@ export async function check ({ root, topic, exec = run, mmdc = null, log = () =>
       }
     }
     const vale = async () => {
-      if (!changed.length) return
-      const r = await exec(join(wt, 'scripts', 'vale.sh'), changed, { cwd: wt })
+      if (!cfg.checks.vale || !changed.length) return
+      const [cmd, args] = command(wt, cfg.checks.vale)
+      const r = await exec(cmd, [...args, ...changed], { cwd: wt })
       const got = parseVale(r.stdout)
       if (r.code !== 0 && !got.length) failed('vale', `just vale failed: ${tail(r.stderr || r.stdout)}`)
       findings.push(...got)
     }
     const audit = async () => {
-      const r = await exec('python3', [join(wt, AUDIT), 'docs', ...AUDIT_FLAGS], { cwd: wt })
-      const got = await parseAudit(r.stdout, { read })
+      if (!cfg.checks.audit) return
+      const r = await exec('python3', [join(wt, AUDIT), ...auditArgs(cfg.checks.audit)], { cwd: wt })
+      const got = await parseAudit(r.stdout, { read, path: cfg.checks.audit.path })
       if (r.code > 1 || (r.code !== 0 && !got.some((f) => f.level === 'error'))) failed('docs audit', `the audit failed: ${tail(r.stderr || r.stdout)}`)
       // Its warnings are advisory: only those on the topic's pages show.
       findings.push(...got.filter((f) => f.level === 'error' || changed.includes(f.file)))

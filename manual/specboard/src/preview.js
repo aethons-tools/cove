@@ -50,7 +50,7 @@ export function mount (app) {
 
   function catalogOf (topic) {
     if (!catalogs.has(topic)) {
-      const loading = new Catalog(topics.worktree(app.root, topic)).load().then((c) => {
+      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg).load()).then((c) => {
         c.watch()
         return c
       })
@@ -79,8 +79,9 @@ export function mount (app) {
   for (const e of ['page-added', 'page-removed']) app.events.on(e, (ev) => sync(ev).catch(() => {}))
 
   // Diagrams: diagrams.js with the books' mmdc (manual/node_modules) and
-  // cache (manual/build/diagrams), warmed in a worker.
-  const diagramConfig = { playbookDir: join(app.root, 'manual'), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc }
+  // cache (manual/build/diagrams), warmed in a worker; relative paths are
+  // from the playbook's folder.
+  const diagramConfig = { playbookDir: dirname(join(app.root, app.config.playbook)), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc }
   let ext = null
   let worker = null
   const waiting = new Map()
@@ -117,7 +118,7 @@ export function mount (app) {
     const catalog = await catalogOf(params.topic)
     await catalog.settled()
     if (!catalog.page(body.file)) await catalog.sync()
-    if (!catalog.page(body.file)) throw new app.HTTPError(404, `${body.file} is not a page of either book`)
+    if (!catalog.page(body.file)) throw new app.HTTPError(404, `${body.file} is not a page of a book`)
     let state = 'draft'
     if (body.diagrams && /^\[mermaid\b/m.test(body.text)) {
       const error = await warm(wt, body.file, body.text)

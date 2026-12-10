@@ -1,5 +1,5 @@
 // Change marks: keeps each topic's marks in step with its difference from
-// goal (the topic's merge base with origin/goal), 1 s after the last edit,
+// goal (the topic's merge base with origin's goal), 1 s after the last edit,
 // as an edit of the server's own; serves the preview's comparison
 // (app.preview.compare), the page tree's flags and the Changes tab.
 //
@@ -17,8 +17,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import diff from 'fast-diff'
-import { BOOKS, changesPage, tree } from './books.js'
+import { changesPage, tree } from './books.js'
 import { compare } from './compare.js'
+import { pagePattern } from './config.js'
 import { git } from './git.js'
 import * as topics from './topics.js'
 
@@ -28,8 +29,6 @@ export const DELAY = 1000
 export const SWEEP = 15_000
 // The origin of the server's mark edits in a page's Yjs document.
 export const MARKS = Symbol('marks')
-const PAGE = /^(manual|docs)\/modules\/[^/]+\/pages\/.+\.adoc$/
-const CHANGES = /^(manual|docs)\/modules\/ROOT\/pages\/changes\.adoc$/
 
 const run = promisify(execFile)
 
@@ -185,8 +184,8 @@ export function removedMarks (text, topic, removed) {
 // removedName is how a removed page's mark names it: its path in ROOT's
 // pages, else module:path.
 export function removedName (file) {
-  const [, , module, , ...rest] = file.split('/')
-  return module === 'ROOT' ? rest.join('/') : `${module}:${rest.join('/')}`
+  const [, module, path] = /(?:^|\/)modules\/([^/]+)\/pages\/(.+)$/.exec(file)
+  return module === 'ROOT' ? path : `${module}:${path}`
 }
 
 // applyText turns ytext into text with the fewest changes, so the cursors
@@ -229,12 +228,15 @@ export function mount (app) {
     return bases.get(k)
   }
 
-  // collect is what a comparison of topic needs: its worktree, catalog and
-  // nav order, and, for each changed page and each book's Changes page, its
-  // text on goal and a function that reads its text now.
+  // collect is what a comparison of topic needs: its worktree, config,
+  // catalog and nav order, and, for each changed page and each book's Changes
+  // page, its text on goal and a function that reads its text now.
   async function collect (topic, extra = []) {
     const wt = topics.worktree(app.root, topic)
-    const sha = await git(wt, 'merge-base', 'HEAD', 'origin/goal')
+    const cfg = await topics.configOf(app.root, topic)
+    const PAGE = pagePattern(cfg)
+    const changes = pagePattern(cfg, 'changes')
+    const sha = await git(wt, 'merge-base', 'HEAD', `origin/${cfg.goal}`)
     const z = (out) => out.split('\0').filter(Boolean)
     const names = new Set([
       ...z(await git(wt, 'diff', '--name-only', '--no-renames', '-z', sha)),
@@ -242,7 +244,7 @@ export function mount (app) {
       ...extra,
     ].filter((f) => PAGE.test(f)))
     for (const p of loaded.values()) if (p.topic === topic && !p.closed) names.add(p.file)
-    for (const book of BOOKS) {
+    for (const book of cfg.books) {
       const c = changesPage(wt, book)
       if (c) names.add(relative(wt, c))
     }
@@ -256,14 +258,14 @@ export function mount (app) {
     const catalog = await app.preview.catalog(topic)
     await catalog.settled()
     if (pages.some((p) => p.disk != null && !catalog.page(p.file))) await catalog.sync()
-    const nav = (await tree(wt)).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
-    return { wt, sha, pages, catalog, nav }
+    const nav = (await tree(wt, cfg.books)).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
+    return { wt, cfg, changes, sha, pages, catalog, nav }
   }
 
   // inputs are the compared pages: each changed one, and each Changes page.
-  const inputs = (pages, texts) => pages
+  const inputs = (c, texts) => c.pages
     .map((p) => ({ file: p.file, base: p.base, text: texts.get(p.file) }))
-    .filter((p) => p.text !== p.base || CHANGES.test(p.file))
+    .filter((p) => p.text !== p.base || c.changes.test(p.file))
     .filter((p) => p.text != null || p.base != null)
 
   // pass brings the topic's marks in step and keeps what it found for the
@@ -274,20 +276,20 @@ export function mount (app) {
     // From here to the edits, nothing waits: no edit lands between reading a
     // page and marking it.
     const texts = new Map(c.pages.map((p) => [p.file, p.read()]))
-    const pages = inputs(c.pages, texts)
+    const pages = inputs(c, texts)
     const key = createHash('sha256').update(JSON.stringify([c.sha, c.nav, pages])).digest('hex')
     if (key === s.key) return s.result
     const found = compare(c.catalog, { pages, nav: c.nav })
     const edits = []
     for (const p of pages) {
-      if (p.text == null || CHANGES.test(p.file)) continue
+      if (p.text == null || c.changes.test(p.file)) continue
       const f = found.get(p.file)
       if (!f) continue
       const next = remark(p.text, f, topic, { isNew: p.base == null })
       if (next !== p.text) edits.push({ file: p.file, text: next })
     }
-    for (const book of BOOKS) {
-      const cp = pages.find((p) => p.file.startsWith(book + '/') && CHANGES.test(p.file))
+    for (const book of c.cfg.books) {
+      const cp = pages.find((p) => p.file.startsWith(book + '/') && c.changes.test(p.file))
       if (!cp?.text) continue
       const removed = pages.filter((p) => p.text == null && p.file.startsWith(book + '/')).map((p) => removedName(p.file))
       const next = removedMarks(cp.text, topic, removed)
@@ -407,11 +409,11 @@ export function mount (app) {
     const c = await collect(topic, [file])
     const texts = new Map(c.pages.map((p) => [p.file, p.read()]))
     texts.set(file, text)
-    const pages = inputs(c.pages, texts)
+    const pages = inputs(c, texts)
     if (!pages.some((p) => p.file === file)) return null
     // Only the open page and the Changes pages (for the change's name) are
     // converted: a render waits on no other page's conversion.
-    const convert = pages.filter((p) => p.file === file || CHANGES.test(p.file)).map((p) => p.file)
+    const convert = pages.filter((p) => p.file === file || c.changes.test(p.file)).map((p) => p.file)
     const out = compare(c.catalog, { pages, nav: c.nav, diagrams, convert }).get(file)
     return out && { title: out.title, html: out.html }
   }
@@ -425,7 +427,7 @@ export function mount (app) {
       const gone = r.removed.filter((f) => f.startsWith(b.book + '/'))
       if (gone.length) {
         b.items.push({ heading: 'Removed' }, ...gone.map((f) => {
-          const [, , module, , ...rest] = f.split('/')
+          const [module, , ...rest] = f.slice(b.book.length + 1).split('/').slice(1)
           return { module, path: rest.join('/'), file: f, label: '', depth: 1, flag: 'removed', removed: true }
         }))
       }

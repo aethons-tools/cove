@@ -1,12 +1,13 @@
-// Books: the two Antora books in a worktree (manual/ and docs/), their pages
-// in nav order, and the page operations New page and Remove, which change
+// Books: the Antora books in a worktree (specboard.yml's books; manual/ and
+// docs/ by default), their pages in nav order, and the page operations New page and Remove, which change
 // the page and its module's nav.adoc together.
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parse } from 'yaml'
+import { DEFAULTS } from './config.js'
 
-export const BOOKS = ['manual', 'docs']
+export const BOOKS = DEFAULTS.books
 
 const PAGE = /^[a-z0-9][a-z0-9_./-]*\.adoc$/
 const MODULE = /^[A-Za-z0-9_-]+$/
@@ -45,13 +46,13 @@ async function pagesOf (dir, prefix = '') {
   return out.sort()
 }
 
-// tree is both books' pages in nav order. Each item is a nav heading
+// tree is the books' pages in nav order. Each item is a nav heading
 // ({heading}) or a page ({module, path, file, label, depth}); pages no nav
 // lists follow, under "Not in nav". `flag` is the page's change flag (the
 // marks module fills it in).
-export async function tree (wt) {
+export async function tree (wt, names = BOOKS) {
   const books = []
-  for (const book of BOOKS) {
+  for (const book of names) {
     const d = await descriptor(wt, book)
     if (!d) continue
     const items = []
@@ -99,10 +100,12 @@ export async function tree (wt) {
 
 // pageFile is the absolute path of a book file named by its worktree-relative
 // path, refusing anything outside the books' modules.
-export function pageFile (wt, file) {
+export function pageFile (wt, file, books = BOOKS) {
   const abs = resolve(wt, file)
   const rel = relative(wt, abs).split(sep)
-  if (!BOOKS.includes(rel[0]) || rel[1] !== 'modules' || rel.length < 4 || rel.includes('..')) {
+  const book = books.find((b) => rel.slice(0, b.split('/').length).join('/') === b)
+  const rest = book ? rel.slice(book.split('/').length) : []
+  if (!book || rest[0] !== 'modules' || rest.length < 3 || rel.includes('..')) {
     throw new Error(`not a book file: ${file}`)
   }
   return abs
@@ -126,8 +129,8 @@ function navOf (d, module) {
 
 // newPage creates the page with its header and lists it in its module's nav:
 // after the last entry in the same directory, at its depth, or at the end.
-export async function newPage (wt, { book, module, path, title }, { today = new Date().toISOString().slice(0, 10) } = {}) {
-  if (!BOOKS.includes(book)) throw new Error(`no book ${book}`)
+export async function newPage (wt, { book, module, path, title }, { today = new Date().toISOString().slice(0, 10), books = BOOKS } = {}) {
+  if (!books.includes(book)) throw new Error(`no book ${book}`)
   if (!MODULE.test(module || '')) throw new Error(`module ${JSON.stringify(module)}: not a module name`)
   if (!PAGE.test(path || '') || path.split('/').includes('..')) throw new Error(`path ${JSON.stringify(path)}: a page path like dir/name.adoc`)
   if (!title) throw new Error('a new page needs a title')
@@ -169,9 +172,10 @@ export async function newPage (wt, { book, module, path, title }, { today = new 
 
 // removePage deletes the page and its nav entries; an entry's children move
 // up a level. It returns the files it changed.
-export async function removePage (wt, file) {
-  const abs = pageFile(wt, file)
-  const [book, , module, kind, ...rest] = file.split('/')
+export async function removePage (wt, file, books = BOOKS) {
+  const abs = pageFile(wt, file, books)
+  const book = books.find((b) => file.startsWith(b + '/'))
+  const [, module, kind, ...rest] = file.slice(book.length + 1).split('/')
   if (kind !== 'pages') throw new Error(`not a page: ${file}`)
   const path = rest.join('/')
   if (!existsSync(abs)) throw new Error(`${file} does not exist`)

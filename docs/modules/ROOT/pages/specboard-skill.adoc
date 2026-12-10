@@ -1,0 +1,52 @@
+= The spec board skill
+:summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale.
+:read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
+:owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.adoc and its pages), the seed and its `.refresh` list (OVERVIEW.adoc), or the marks' meaning (standards/README.md, changes.js).
+:prereqs: manual-specboard.adoc for what the whiteboard does; OVERVIEW.adoc for jam-studio-base and the seed
+:tier: leaf
+:updated: 2026-12-10
+
+== specboard.yml
+
+The whiteboard reads `specboard.yml` at the root of the repository it runs in.
+It is the interface between the whiteboard and a docs repository:
+every value has a default,
+and with no file the defaults are cove's layout,
+so cove needs no file.
+
+[source,yaml]
+----
+books: [manual, docs]          # folders that hold an antora.yml; each can have a Changes page
+playbook: manual/antora-playbook.yml
+goal: goal                     # the branch a topic starts from and proposes into
+main: main                     # the as-built branch Check compares against
+topic_branch: manual/goal-{topic}
+checks:
+  vale: scripts/vale.sh        # run on the topic's changed pages; omit to skip
+  audit:                       # the docs-audit skill; omit to skip
+    path: docs
+    exclude: [superpowers/*, modules/ROOT/pages/changes.adoc]
+    repo_url: https://github.com/aethons-tools/cove/blob/main
+----
+
+`books`::
+Each book's folder.
+The page tree shows these books,
+and *New topic* adds a section to each book's Changes page,
+`<book>/modules/ROOT/pages/changes.adoc`.
+`playbook`::
+The Antora playbook the preview reads site attributes from,
+and Check builds with.
+Check adds `changes.js` to it when the playbook doesn't name it.
+`goal`, `main`, `topic_branch`::
+The branch model in xref:manual.adoc[].
+`+{topic}+` is the topic's name.
+The comments branch stays `specboard/<topic>`.
+`checks`::
+What Check runs besides the books' build (xref:manual-specboard-check.adoc[]).
+`vale` is a command that takes page paths and prints Vale's default output, not its JSON, as `scripts/vale.sh` does.
+`audit` runs the base image's `docs-audit` skill on `path`,
+with an `--exclude` for each of `exclude` and `repo_url` as its `--repo-url`.
+
+The whiteboard reads the file from `goal` when a topic opens,
+so a topic that changes `specboard.yml` changes it for later topics only.
