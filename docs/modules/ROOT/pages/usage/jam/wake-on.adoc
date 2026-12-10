@@ -1,4 +1,5 @@
 = Waiting for a reply (wake-on)
+:page-change: COV-508
 :summary: The wake-on engine — how a studio waits after its turn, is paused after `warm-timeout`, and is woken when a squawk reaches it; the `WaitSeq` reply trigger, who wakes in each kind of conversation, mentions, the agent-to-agent limit and its Resume, and the `runtime.wake` and `runtime.agent-wakes` serve config.
 :read_when: You need to know why a waiting studio did or did not wake on a reply, or which sessions a room's or work log's message wakes, or when a waiting studio is paused; you are tuning `runtime.wake` (poll-interval, warm-timeout) or `runtime.agent-wakes`; or sessions stopped waking each other.
 :owns: wake-on—waiting, pausing at `warm-timeout` and waking on a reply, the `WaitSeq` trigger, who wakes per conversation kind and mentions, the agent-to-agent limit and Resume, and the `runtime.wake` and `runtime.agent-wakes` config

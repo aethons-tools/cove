@@ -1,4 +1,5 @@
 = Session assistants
+:page-change: COV-508
 :page-area: ROOT
 :page-id: ROOT/concepts/session-assistant
 :page-conventions: sentence-case
@@ -14,6 +15,8 @@ xref:concepts/model-spec.adoc[model spec] names an *assistant spec*.
 
 To set one up,
 see xref:configuration/assistant-specs.adoc[].
+
+change::COV-508[]
 
 == What the assistant does
 
