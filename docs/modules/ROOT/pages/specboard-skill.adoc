@@ -11,8 +11,9 @@ The spec whiteboard (xref:manual-specboard.adoc[]) is a skill that every studio 
 so the editor of any Jam installation can open one on its own docs.
 Its source stays in `manual/specboard/`,
 and cove's editor still runs it from source with `just specboard`.
-The first issue of COV-556 lands `specboard.yml` and its defaults,
-with defaults that describe cove, so nothing changes for cove.
+COV-556's build starts with two parts that run at once:
+the `diagrams.js` change in jam-config (<<_the_change_to_diagrams_js,The change to diagrams.js>>),
+and `specboard.yml` with defaults that describe cove, so nothing changes for cove.
 
 == The skill's files
 
@@ -128,8 +129,11 @@ and there is no `node_modules`.
 So the first part of COV-556's build is a pull request to aethons-tools/jam-config
 that changes `diagrams.js` in two ways, with tests:
 
-* An option, `renderer: library`, makes it render with mermaid-cli's exported `run` function in its own process,
+* An option, `renderer: library`, makes it render with mermaid-cli's exported `run` function
 instead of running the `mmdc` command.
+The block processor stays synchronous:
+it hands each block to a worker thread that imports mermaid-cli and calls `run`,
+and waits on a `SharedArrayBuffer` with `Atomics.wait` until the worker writes the SVG to the cache.
 The default stays `command`, so books built with `npm` keep today's behavior.
 * An option, `missing_browser: note`, makes a block with no headless Chrome
 render as its source with a note, instead of failing the build.
@@ -137,3 +141,13 @@ The default stays `error`, so the gate on cove still fails without Chrome.
 `bin/specboard` sets `renderer: library` and `missing_browser: note`.
 
 `bin/specboard` takes `diagrams.js` from cove's copy of `standards/` once the sync brings the change in.
+Its preview and its Check both use that copy:
+Check replaces the playbook's `require` of `diagrams.js` with the copy's path,
+so a repository whose `standards/` predates the change still gets the options.
+
+mermaid-cli reads files from its package at run time,
+such as Mermaid's browser bundle.
+`bin/specboard` carries `@mermaid-js/mermaid-cli`'s package folder as a single-executable asset,
+and on start writes it once to `~/.cache/specboard/<version>/node_modules/`,
+where the worker imports it.
+The cache is per version, so an upgraded skill writes a new one.

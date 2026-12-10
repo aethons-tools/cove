@@ -30,4 +30,4 @@ A tool that fails to run is a finding too.
 Check takes about 10 s: the two builds and the other tools run at once.
 A second Check of a topic while one runs waits for it;
 the last result shows to everyone who opens the topic.
-It needs `manual/`'s packages and the UI bundle, which `just specboard` installs.
+Run from source, it needs `manual/`'s packages and the UI bundle, which `just specboard` installs; the `spec-board` skill carries them (xref:specboard-skill.adoc[]).

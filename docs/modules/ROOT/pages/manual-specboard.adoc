@@ -108,7 +108,7 @@ The screen shows it in the team site's UI styles:
 the UI bundle that `scripts/manual-ui.sh` fetches, and `standards/ui/`'s `book.css`.
 An xref that names no page shows red, and the line under the preview counts them.
 A Mermaid block shows its source until typing pauses for 2 s;
-then `diagrams.js` renders it with the books' `mmdc` (`manual/node_modules`) and headless Chrome,
+then `diagrams.js` renders it with headless Chrome and, run from source, the books' `mmdc` (`manual/node_modules`; the skill: xref:specboard-skill.adoc[]),
 in a worker thread, caching in `manual/build/diagrams/` as the books' build does.
 A link in the preview to another page opens that page in the editor, and one to a place on the page scrolls there.
 
