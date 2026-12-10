@@ -1,0 +1,18 @@
+= Changes
+:page-area: ROOT
+:page-id: ROOT/changes
+:page-conventions: sentence-case
+
+This version of the manual is the goal:
+how Jam works once the changes on this page are built.
+Each section is one change, with a link to each place where it differs from the Next version.
+
+[#COV-556]
+== The spec board for every installation
+
+The spec board, where you and an agent write a change to your docs together,
+comes with Jam as a skill,
+so any installation can use it.
+
+Proposal: https://github.com/aethons-tools/cove/pull/862[cove#862].
+Build: https://linear.app/aethons-tools/issue/COV-556[COV-556].
