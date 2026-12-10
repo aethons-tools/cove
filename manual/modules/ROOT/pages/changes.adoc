@@ -24,8 +24,9 @@ Build: https://linear.app/aethons-tools/issue/COV-535[COV-535].
 
 The log flags work:
 `--log-mode` and `--log-level` set how `jam` logs,
-and `--no-log-file` stops it from writing its debug log file.
-Every command that the manual says supports `--dry-run` supports it,
+and `--no-log-file` stops it from writing its debug log file,
+`~/.cache/jam/<profile>.log`.
+`config sync`, `studio teardown`, and `revoke` support `--dry-run`, as `update` does,
 and every command lists its flags with `-h`.
 
 Build: https://linear.app/aethons-tools/issue/COV-544[COV-544].
