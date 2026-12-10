@@ -116,7 +116,10 @@ async function save () {
   }
 }
 
-async function openPage (file) {
+// openPage opens file in the editor, at its top; hash names a place on the
+// page for the preview to show (a link's fragment).
+async function openPage (file, { hash = null } = {}) {
+  state.hash = null
   await save()
   if (!file) {
     state.file = null
@@ -133,6 +136,9 @@ async function openPage (file) {
   state.file = file
   state.saved = page.text
   view.setState(editorState(page.text))
+  // setState keeps the last page's scroll.
+  view.scrollDOM.scrollTop = 0
+  state.hash = hash
   $('path').textContent = file
   $('remove').disabled = false
   status('saved')
@@ -157,7 +163,7 @@ function paintTree () {
     for (const it of b.items) {
       if (it.heading) { out.push(el('h5', { textContent: it.heading })); continue }
       const name = (it.module === 'ROOT' ? '' : `${it.module}:`) + it.path
-      const a = el('a', { className: it.file === state.file ? 'on' : '', title: it.label || name, onclick: () => { state.hash = null; openPage(it.file).catch((e) => toast(e.message)) } },
+      const a = el('a', { className: it.file === state.file ? 'on' : '', title: it.label || name, onclick: () => openPage(it.file).catch((e) => toast(e.message)) },
         name, el('span', { className: 'f', textContent: it.flag || '' }))
       a.style.paddingLeft = `${14 + 8 * it.depth}px`
       out.push(a)
@@ -350,11 +356,16 @@ function followEditor () {
   const y = b && b.line > a.line ? a.y + (b.y - a.y) * (line - a.line) / (b.line - a.line) : a.y
   win.scrollTo(0, Math.max(0, y - 8))
 }
-view.scrollDOM.addEventListener('scroll', () => {
-  if (state.hash && view.scrollDOM.scrollTop === 0) return
-  state.hash = null
-  requestAnimationFrame(followEditor)
-})
+// The preview follows the editor's scroll, except while it shows a link's
+// fragment: scrolling the editor by hand ends that.
+view.scrollDOM.addEventListener('scroll', () => { if (!state.hash) requestAnimationFrame(followEditor) })
+for (const e of ['wheel', 'pointerdown', 'keydown', 'touchmove']) {
+  view.dom.addEventListener(e, () => {
+    if (!state.hash) return
+    state.hash = null
+    requestAnimationFrame(followEditor)
+  }, { passive: true })
+}
 
 // A link in the preview to a place on the page scrolls to it; one to another
 // page opens that page in the editor; one to another site opens in a new tab.
@@ -369,14 +380,17 @@ frameReady.then(() => frame.contentDocument.addEventListener('click', async (e) 
   if (!url.pathname.startsWith(site + '/')) return
   const path = url.pathname.slice(site.length)
   if (path === state.shown?.url) {
-    if (hash) frame.contentDocument.getElementById(hash)?.scrollIntoView()
+    const target = hash && frame.contentDocument.getElementById(hash)
+    if (target) {
+      state.hash = hash
+      target.scrollIntoView()
+    }
     return
   }
   try {
     const { file } = await api('GET', topicPath(`/page-at?url=${encodeURIComponent(path)}`))
     if (!file) return window.open(url.href, '_blank', 'noopener')
-    state.hash = hash
-    await openPage(file)
+    await openPage(file, { hash })
   } catch (err) {
     toast(err.message)
   }
