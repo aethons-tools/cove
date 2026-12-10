@@ -4,7 +4,7 @@
 :owns: wake-on—waiting, pausing at `warm-timeout` and waking on a reply, the `WaitSeq` trigger, who wakes per conversation kind and mentions, the agent-to-agent limit and Resume, and the `runtime.wake` and `runtime.agent-wakes` config
 :prereqs: intercom.adoc for the tools, the channel log and the relays; turn-end.adoc for how a turn ends
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-10
 
 A raised studio is not one-shot. When its agent's turn ends (typically after asking
 a question via `send`), the studio *suspends*—it reports Activity `waiting` and
@@ -89,6 +89,13 @@ plus those whose membership's wake mode is `all`.
 only the unit's current worker (`Channel.Worker`),
 unless it's the author.
 A session called into the log doesn't wake for its messages.
+
+A session with a xref:usage/jam/session-assistant.adoc#triage[session assistant]
+has one more step:
+the assistant can keep a message that needs nothing from the session,
+such as thanks, from waking it.
+Such a message stays in the inbox and doesn't advance `WaitSeq`.
+A reply the assistant posts wakes no session and doesn't count toward the agent-to-agent limit.
 
 A call-in notice always wakes the session it calls in.
 A message in a conversation Jam doesn't know,

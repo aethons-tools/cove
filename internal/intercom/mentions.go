@@ -53,6 +53,39 @@ const ByPartType = "application/vnd.jam.by+json"
 // assistant.
 const ByAssistant = "assistant"
 
+type byData struct {
+	By string `json:"by"`
+}
+
+// ByPart is the by part naming by as the message's writer.
+func ByPart(by string) Part {
+	data, _ := json.Marshal(byData{By: by}) // a plain struct: never fails
+	return Part{Type: ByPartType, Data: data}
+}
+
+// By is the value of m's by part: ByAssistant when the sending session's
+// assistant wrote it; "" for none or an unknown value.
+func By(m Squawk) string {
+	for _, p := range m.Parts {
+		if p.Type != ByPartType || p.Ref != "" {
+			continue
+		}
+		var d byData
+		if json.Unmarshal(p.Data, &d) == nil && d.By == ByAssistant {
+			return d.By
+		}
+	}
+	return ""
+}
+
+func validateBy(p Part) error {
+	var d byData
+	if err := json.Unmarshal(p.Data, &d); err != nil || d.By != ByAssistant {
+		return fmt.Errorf("%w: by part", ErrInvalid)
+	}
+	return nil
+}
+
 // LinksPartType is the part recording the links the session assistant added
 // to a message (session-assistant-links.adoc): {"links": [{"start", "end",
 // "kind", "key", "url"}]}, offsets into the agent's original text.

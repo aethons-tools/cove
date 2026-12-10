@@ -15,9 +15,6 @@ xref:concepts/model-spec.adoc[model spec] names an *assistant spec*.
 To set one up,
 see xref:configuration/assistant-specs.adoc[].
 
-NOTE: Jam runs the focus and links duties so far:
-until it runs triage, every message wakes the session as if it had no assistant.
-
 == What the assistant does
 
 An assistant spec turns on one or more of three duties.

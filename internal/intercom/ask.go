@@ -179,9 +179,9 @@ func withAsk(m Squawk, ev AskEvent) Squawk {
 
 // validateParts checks m's parts: inline only (no attachments yet), known
 // types, at most one ask whose data decodes, at most one turn-end mark, at
-// most one mentions list, at most one links list.
+// most one mentions list, at most one links list, at most one by mark.
 func validateParts(parts []Part) error {
-	asks, refs, boards, turnEnds, mentions, links := 0, 0, 0, 0, 0, 0
+	asks, refs, boards, turnEnds, mentions, links, bys := 0, 0, 0, 0, 0, 0, 0
 	for _, p := range parts {
 		if p.Ref != "" {
 			if err := validateRef(p); err != nil {
@@ -218,6 +218,15 @@ func validateParts(parts []Part) error {
 				return fmt.Errorf("%w: more than one links part", ErrInvalid)
 			}
 			if err := validateLinks(p); err != nil {
+				return err
+			}
+			continue
+		}
+		if p.Type == ByPartType {
+			if bys++; bys > 1 {
+				return fmt.Errorf("%w: more than one by part", ErrInvalid)
+			}
+			if err := validateBy(p); err != nil {
 				return err
 			}
 			continue

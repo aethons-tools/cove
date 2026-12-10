@@ -44,6 +44,9 @@ describe("the Thinking feed", () => {
     expect(seqs(f)).toEqual([1, 2, 3, 4]);
     expect(f.unseen).toBe(3);
     expect(feedReducer(4)(f, { type: "seen" }).unseen).toBe(3); // seen doesn't clear a pause's count
+    // A resent aside it already holds isn't counted again.
+    f = feedReducer(4)(f, live(3));
+    expect(f.unseen).toBe(3);
   });
 
   it("marks a reconnect's hole, and fills it from below: shrinking, then gone", () => {

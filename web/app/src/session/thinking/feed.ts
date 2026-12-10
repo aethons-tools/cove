@@ -62,9 +62,9 @@ export function feedReducer(max: number) {
       case "skipped":
         return { ...s, items: [...s.items, { t: "skip", key: marker("skip"), stream: s.stream, from: a.from, to: a.to }] };
       case "live": {
-        if (s.paused) return { ...s, unseen: s.unseen + 1 };
         const k = evKey(a.ev);
-        if (s.items.some((i) => itemKey(i) === k)) return s;
+        if (s.items.some((i) => itemKey(i) === k)) return s; // a resent aside it holds
+        if (s.paused) return { ...s, unseen: s.unseen + 1 };
         let items: Item[] = [...s.items, { t: "ev", ev: a.ev }];
         let more = s.more;
         let over = evCount(items) - max;

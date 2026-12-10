@@ -61,7 +61,8 @@ func renderBatch(es []InboxEntry, more bool) (text, upTo string) {
 	return b.String(), upTo
 }
 
-// renderEntry is one entry: a header line, its body, and a line per part.
+// renderEntry is one entry: a header line, its body, a quiet entry's line,
+// and a line per part.
 func renderEntry(e InboxEntry) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "From %s in %s (%s) at %s — id %s", e.Author, e.Channel.Label, e.Channel.Kind, e.At, e.ID)
@@ -71,6 +72,13 @@ func renderEntry(e InboxEntry) string {
 	b.WriteString("\n")
 	b.WriteString(e.Body)
 	b.WriteString("\n")
+	if q := e.Quiet; q != nil {
+		if q.Reply != "" {
+			fmt.Fprintf(&b, "[your assistant didn't wake you for this; it replied: %q]\n", q.Reply)
+		} else {
+			b.WriteString("[your assistant didn't wake you for this]\n")
+		}
+	}
 	for _, p := range e.Parts {
 		if p.Ref != "" {
 			fmt.Fprintf(&b, "[attachment %s ref %s]\n", p.Name, p.Ref)

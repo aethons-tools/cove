@@ -2,7 +2,6 @@ package userui
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,25 +47,8 @@ func messageRow(from string, m intercom.Squawk, mine bool) MessageRow {
 		Time:  m.At,
 		Mine:  mine,
 		Seq:   m.Seq,
-		By:    byOf(m),
+		By:    intercom.By(m),
 	}
-}
-
-// byOf is the value of m's by part (intercom.ByPartType): "assistant" when
-// the sending session's assistant wrote it; "" for none or an unknown value.
-func byOf(m intercom.Squawk) string {
-	for _, p := range m.Parts {
-		if p.Type != intercom.ByPartType || p.Ref != "" {
-			continue
-		}
-		var d struct {
-			By string `json:"by"`
-		}
-		if json.Unmarshal(p.Data, &d) == nil && d.By == intercom.ByAssistant {
-			return d.By
-		}
-	}
-	return ""
 }
 
 // shownRow is m as viewer p sees it: its sender's color (colors caches
