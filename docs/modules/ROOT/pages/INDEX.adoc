@@ -23,8 +23,12 @@ open only that doc, and stop when you have enough.
 |xref:manual-specboard.adoc[] |You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics or page tree misbehave, or you are changing manual/specboard/.
 |xref:manual-vale.adoc[] |Vale fails the gate or reports on a page you changed, you are adding a term to the word list or changing a Jam rule, or you are bumping the Vale or Google pin.
 |xref:docs-asciidoc.adoc[] |You are converting a doc in docs/ to AsciiDoc, adding or moving a page of this book (the architecture book), auditing a docs tree that mixes .md and .adoc, or changing the converter or the checker's AsciiDoc handling.
-|xref:usage/INDEX.adoc[] |You are running one of the binaries (`jam`, `jam-colima`) and need its flags, config, or I/O contract.
-|xref:usage/jam/INDEX.adoc[usage/jam/] |You are running or administering a Jam (`jam serve`, operators, the roster, kits, studios, the intercom).
+|xref:usage/INDEX.adoc[] |You are running one of the executables this repo ships and need the section that covers it.
+|xref:usage/jam/INDEX.adoc[usage/jam/] |You are running or administering a Jam (`jam serve`, the `jam` command line, operators, the roster, kits, studios, the intercom).
+|xref:usage/jam-studio-agent/INDEX.adoc[usage/jam-studio-agent/] |You are configuring or debugging the process in a studio that holds its Attach stream and runs its agent.
+|xref:usage/jam-colima/INDEX.adoc[usage/jam-colima/] |You are setting up, running, or debugging a Studio Manager host.
+|xref:usage/jam-hub/INDEX.adoc[usage/jam-hub/] |You are deploying, configuring, or debugging the signal hub's webhook receiver.
+|xref:usage/build-tools/INDEX.adoc[usage/build-tools/] |You are running `adopt-base`, `gen-blessed`, or `gen-icons` while building or releasing Jam.
 |xref:decisions/INDEX.adoc[decisions/] |You are about to reopen a design choice, or want to know why Jam doesn't do something that seems obvious (the decision records).
 |https://github.com/aethons-tools/cove/blob/main/docs/superpowers[superpowers/] |You need the design history (dated specs in `specs/` and implementation plans in `plans/`) behind a structural decision.
 |xref:TODO.adoc[] |You want the loose backlog of known follow-ups not yet filed as tickets.

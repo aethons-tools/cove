@@ -1,7 +1,7 @@
 = Keeping the prompt cache warm
 :summary: A role's cache profile (`cache: {ttl, keep-warm, threshold}`): the role file field, its validation, where `role list`, the API, and the role page show it, the prompt-cache lifetime Jam sets in the role's sessions, the `keep-warm` wakes that refresh the cache while a session waits, and the `compact-due` wake that asks it to compact before the cache goes cold.
 :read_when: You are building, configuring, or tuning a role's `cache` profile, checking why a session's cache writes are 5-minute or 1-hour writes, or why a waiting session was woken with `keep-warm` or `compact-due`, or compacted, before its cache went cold.
-:owns: the role file's `cache` field, its validation, where it shows, how Jam applies `cache.ttl` to a session, the keep-warm schedule, the `keep-warm` and `compact-due` wake reasons and their prompts, and what a session's context size is for the threshold. Does NOT own the role file as a whole (roster.adoc), the rest of the per-run settings file (model-specs.adoc), the compaction itself (studio-agent.adoc, structured-turn-end.adoc), or the idle timeout (turn-end.adoc).
+:owns: the role file's `cache` field, its validation, where it shows, how Jam applies `cache.ttl` to a session, the keep-warm schedule, the `keep-warm` and `compact-due` wake reasons and their prompts, and what a session's context size is for the threshold. Does NOT own the role file as a whole (roster.adoc), the rest of the per-run settings file (model-specs.adoc), the compaction itself (jam-studio-agent/attach.adoc, structured-turn-end.adoc), or the idle timeout (turn-end.adoc).
 :prereqs: roster.adoc for the role file; model-specs.adoc for the per-run settings file; turn-end.adoc for wakes and the idle timeout; structured-turn-end.adoc for `turn_end next: compact`; session-events.adoc for the token fields
 :tier: leaf
 :updated: 2026-11-17
@@ -135,7 +135,7 @@ Jam MUST NOT post or return its text, and doesn't commit any messages for it.
 |`+Compact due: the cache expires soon. Put what you need next in compact_instructions or resume, and end with turn_end next: compact.+`
 If that turn ends without compacting,
 Jam compacts the session itself, as the session view's *Compact* does
-(xref:usage/jam/studio-agent.adoc#session-controls-interrupt-compact-clear[session controls]),
+(xref:usage/jam-studio-agent/attach.adoc#session-controls-interrupt-compact-clear[session controls]),
 once the turn's events have had 15 seconds to arrive.
 |===
 

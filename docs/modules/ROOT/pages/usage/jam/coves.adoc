@@ -1,5 +1,5 @@
 = Managed studios (the supervisor)
-:summary: The managed-cove supervisor operator guide — Jam's runtime registry of raised studios (Phase/Activity, leases), recovery, managers and placement, the `jam studio raise|list|status|teardown` verbs and the `runtime:` serve-config block. The real raise is in coves-raise.adoc; the Attach stream and `jam-studio-agent` are in studio-agent.adoc.
+:summary: The managed-cove supervisor operator guide — Jam's runtime registry of raised studios (Phase/Activity, leases), recovery, managers and placement, the `jam studio raise|list|status|teardown` verbs and the `runtime:` serve-config block. The real raise is in coves-raise.adoc; the Attach stream and `jam-studio-agent` are in jam-studio-agent/attach.adoc.
 :read_when: You are raising or tearing down a managed studio through Jam, inspecting the runtime registry, need to know how a session whose studio died is recovered, choosing which manager a studio runs on, or tuning the supervisor's lease/reconcile timing.
 :owns: the operator-facing managed-cove runtime story—the Instance registry (Phase vs Activity, leases), recovery, managers and placement, the `studio` verbs (formerly `cove`) and their `connector`/`image` columns, and the `runtime:` serve-config block
 :prereqs: INDEX.adoc for the service overview; operators.adoc for the admin-client flags; roster.adoc for the role a studio is raised for
@@ -104,7 +104,7 @@ A xref:usage/jam/standing-sessions.adoc#state-across-restarts[standing session] 
 the manager holding its state and is only ever raised there. A
 xref:usage/jam/standing-sessions.adoc#reset[reset] clears the pin, so the next raise places it
 afresh; so does a pin to a manager that is no longer configured (container names:
-xref:usage/jam-colima.adoc#names-and-moving-between-managers[jam-colima]).
+xref:usage/jam-colima/host.adoc#names-and-moving-between-managers[jam-colima]).
 Standing raises come from the reconciler, which names no managers today; when a caller does supply
 a `managers` list that excludes the pinned manager, the raise is refused with
 `+standing session is pinned to a manager the request excludes+`.
@@ -168,5 +168,5 @@ Design rationale (the identity/runtime split, the lease/steal model, the
 reconciler) lives in
 https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-12-harbor-cove-supervisor.md[`../../superpowers/specs/2026-09-12-harbor-cove-supervisor.md`].
 
-Each managed studio holds one stream to Jam, and `jam-studio-agent` in the studio runs its agent: xref:usage/jam/studio-agent.adoc[studio-agent].
+Each managed studio holds one stream to Jam, and `jam-studio-agent` in the studio runs its agent: xref:usage/jam-studio-agent/attach.adoc[jam-studio-agent/attach].
 

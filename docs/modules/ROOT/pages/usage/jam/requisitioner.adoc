@@ -203,7 +203,7 @@ The poll is still the one path that reads and claims tickets,
 so Jam trusts nothing in the signal beyond "something changed."
 
 * *Through the hub.* Point the tracker's webhook at the receiver's `+/hooks/<connection>+`
-(xref:usage/jam/signal-hub-gcp.adoc#webhooks[signal-hub-gcp]).
+(xref:usage/jam-hub/gcp.adoc#webhooks[jam-hub/gcp]).
 Jam needs no inbound route.
 * *Jam's own route.* `+POST /hooks/tracker/<connection>+` (the connection's name),
 on the listener that serves the Admin API;
