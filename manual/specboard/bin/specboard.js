@@ -4,6 +4,9 @@
 //   specboard --to <target> [--port 4410] [--session <name>]  serve every open topic
 //   specboard new <topic> --title <title> [--to <target>]      open a topic
 //   specboard pending                          print what waits; exit 1 if nothing, 2 on error
+//   specboard seen <topic> [<n>]               mark the topic's comments up to n seen
+//   specboard reply <topic> <id> <text>        reply to a comment as the session
+//   specboard resolve <topic> <id>             resolve a comment
 //   specboard tidy <topic> [--done | --abort]  pause checkpoints to squash; push the result
 //
 // --root names the repository (default: the one this file is in).
@@ -18,6 +21,9 @@ import * as topics from '../src/topics.js'
 const usage = `usage: just specboard --to <target> [--port 4410] [--session <name>]
        just specboard new <topic> --title <title> [--to <target>]
        just specboard pending
+       just specboard seen <topic> [<n>]
+       just specboard reply <topic> <id> <text>
+       just specboard resolve <topic> <id>
        just specboard tidy <topic> [--done | --abort]`
 
 function fail (msg) {
@@ -79,6 +85,25 @@ try {
       const lines = [...await comments.pending(root), ...await checkpoints.pending(root)]
       if (!lines.length) process.exit(1)
       console.log(lines.join('\n'))
+      break
+    }
+    case 'seen': {
+      if (args.length < 1 || args.length > 2 || (args[1] !== undefined && !/^\d+$/.test(args[1]))) fail(usage)
+      const out = await comments.seen(root, args[0], args[1] === undefined ? undefined : Number(args[1]))
+      console.log(`specboard: ${args[0]}'s comments up to ${out.n} are seen, at ${out.commit.slice(0, 12)}`)
+      break
+    }
+    case 'reply': {
+      if (args.length < 3) fail(usage)
+      const [topic, id, ...words] = args
+      await checkpoints.call(root, `/api/topics/${encodeURIComponent(topic)}/comments/${encodeURIComponent(id)}/replies`, { body: { text: words.join(' ') } })
+      console.log(`specboard: replied to ${topic} ${id}`)
+      break
+    }
+    case 'resolve': {
+      if (args.length !== 2) fail(usage)
+      await checkpoints.call(root, `/api/topics/${encodeURIComponent(args[0])}/comments/${encodeURIComponent(args[1])}/resolve`)
+      console.log(`specboard: resolved ${args[0]} ${args[1]}`)
       break
     }
     case 'tidy': {

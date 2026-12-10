@@ -8,6 +8,7 @@
 ** xref:manual-diagrams.adoc[]
 ** xref:manual-specboard.adoc[]
 *** xref:manual-specboard-coediting.adoc[]
+*** xref:manual-specboard-comments.adoc[]
 ** xref:manual-vale.adoc[]
 ** xref:docs-asciidoc.adoc[]
 ** xref:TODO.adoc[]
