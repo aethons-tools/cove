@@ -1,5 +1,4 @@
 = `jam` command syntax
-:page-change: COV-528
 :page-area: commands
 :page-id: commands/jam/command-syntax
 :page-conventions:
@@ -9,6 +8,7 @@
 jam [global flags] <command> [<subcommand>] [flags] [args]
 ----
 
+[change=COV-544]
 Global flags go before the command.
 A command's own flags and arguments go after it, in any order.
 A flag takes one dash or two: `-app` and `--app` are the same flag.
@@ -17,7 +17,7 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 
 == Global flags
 
-[cols="1,3"]
+[cols="1,3",change=COV-544]
 |===
 |Flag |Effect
 
@@ -190,7 +190,6 @@ jam logout [--app <profile>] [--participant]
 jam whoami [--app <profile>]
 ----
 
-[change=COV-536]
 [cols="1,3"]
 |===
 |Command |What it does
