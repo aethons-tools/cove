@@ -8,6 +8,48 @@
 # (COV-42/COV-44), so the base is pure tools with no Go build dependency.
 # See docs/superpowers/specs/2026-07-16-shared-base-image-design.md and, for the
 # Docker engine, docs/superpowers/specs/2026-08-08-sysbox-docker-in-sandbox-design.md.
+
+# Build stage: the spec whiteboard (the `spec-board` skill's executable;
+# docs/modules/ROOT/pages/specboard-skill.adoc). `just specboard-dist` builds
+# bin/specboard, one Node single executable, and the lib/ it loads into
+# manual/specboard/dist/; the final image copies only that to /opt/spec-board/,
+# so it has no node or npm command. Its sources come from the repository root,
+# the named build context `cove` (docker build --build-context cove=.). Node
+# stays on 22: sea/build.js pins the major bin/specboard is built with.
+FROM node:22.23.4-bookworm AS specboard
+
+# just: from upstream releases (the noble archive is stuck on 1.21, too old for
+# current justfiles). Static musl builds, so the libc version doesn't matter.
+# Renovate bumps JUST_VERSION; update both SHA-256s with it (from the release's
+# SHA256SUMS; the build fails on a mismatch).
+ARG JUST_VERSION=1.59.0
+ARG JUST_SHA256_AMD64=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
+ARG JUST_SHA256_ARM64=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
+RUN set -eux; arch="$(dpkg --print-architecture)"; \
+    case "$arch" in amd64) t=x86_64; sum="$JUST_SHA256_AMD64";; arm64) t=aarch64; sum="$JUST_SHA256_ARM64";; *) echo "unsupported $arch"; exit 1;; esac; \
+    curl -fsSL -o /tmp/just.tgz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${t}-unknown-linux-musl.tar.gz"; \
+    printf "%s  /tmp/just.tgz\n" "$sum" > /tmp/just.sha256; sha256sum -c /tmp/just.sha256; rm -f /tmp/just.sha256; \
+    tar -xzf /tmp/just.tgz -C /usr/local/bin just; rm -f /tmp/just.tgz; \
+    just --version
+
+# `cove` is the named build context, not a stage (hadolint can't tell).
+WORKDIR /src
+# hadolint ignore=DL3022
+COPY --from=cove justfile ./
+# hadolint ignore=DL3022
+COPY --from=cove scripts/manual-ui.sh scripts/npm-ci.sh scripts/
+# hadolint ignore=DL3022
+COPY --from=cove standards/ standards/
+# hadolint ignore=DL3022
+COPY --from=cove manual/package.json manual/package-lock.json manual/
+# hadolint ignore=DL3022
+COPY --from=cove manual/specboard/ manual/specboard/
+# A clean install whatever the context held; standards/scripts/ui.sh needs a
+# git work tree.
+RUN rm -rf manual/specboard/node_modules manual/specboard/dist \
+ && git init -q \
+ && just specboard-dist
+
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 LABEL org.opencontainers.image.source="https://github.com/aethons-tools/cove"
 LABEL org.opencontainers.image.description="jam studio base image: OS + git/gh/sshd + egress stack + Docker engine (pure tools)"
@@ -21,17 +63,17 @@ LABEL org.opencontainers.image.description="jam studio base image: OS + git/gh/s
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       openssh-server=1:9.6p1-3ubuntu13.20 \
-      ca-certificates=20260816ubuntu0.24.04.2 \
+      ca-certificates=20261130ubuntu0.24.04.1 \
       curl=8.5.0-2ubuntu10.16 \
-      git=1:2.43.0-1ubuntu7.4 \
+      git=1:2.43.0-1ubuntu7.5 \
       gh=2.45.0-1ubuntu0.3 \
-      nftables=1.0.9-1ubuntu0.1 \
+      nftables=1.0.9-1ubuntu0.2 \
       squid=6.14-0ubuntu0.24.04.5 \
       sudo=1.9.15p5-3ubuntu5.24.04.4 \
-      systemd=255.4-1ubuntu8.18 \
-      systemd-sysv=255.4-1ubuntu8.18 \
-      jq=1.7.1-3ubuntu0.24.04.2 \
-      gnupg=2.4.4-2ubuntu17.6 \
+      systemd=255.4-1ubuntu8.19 \
+      systemd-sysv=255.4-1ubuntu8.19 \
+      jq=1.7.1-3ubuntu0.24.04.3 \
+      gnupg=2.4.4-2ubuntu17.7 \
       xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
       unzip=6.0-28ubuntu4.1 \
       python3=3.12.3-0ubuntu2.1  \
@@ -59,19 +101,9 @@ RUN install -m 0755 -d /etc/apt/keyrings \
       docker-compose-plugin=5.6.1-1~ubuntu.24.04~noble \
  && rm -rf /var/lib/apt/lists/*
 
-# just: from upstream releases (the noble archive is stuck on 1.21, too old for
-# current justfiles). Static musl builds, so the libc version doesn't matter.
-# Renovate bumps JUST_VERSION; update both SHA-256s with it (from the release's
-# SHA256SUMS; the build fails on a mismatch).
-ARG JUST_VERSION=1.59.0
-ARG JUST_SHA256_AMD64=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
-ARG JUST_SHA256_ARM64=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
-RUN set -eux; arch="$(dpkg --print-architecture)"; \
-    case "$arch" in amd64) t=x86_64; sum="$JUST_SHA256_AMD64";; arm64) t=aarch64; sum="$JUST_SHA256_ARM64";; *) echo "unsupported $arch"; exit 1;; esac; \
-    curl -fsSL -o /tmp/just.tgz "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${t}-unknown-linux-musl.tar.gz"; \
-    printf "%s  /tmp/just.tgz\n" "$sum" > /tmp/just.sha256; sha256sum -c /tmp/just.sha256; rm -f /tmp/just.sha256; \
-    tar -xzf /tmp/just.tgz -C /usr/local/bin just; rm -f /tmp/just.tgz; \
-    just --version
+# just: the one the build stage above fetched and verified.
+COPY --from=specboard /usr/local/bin/just /usr/local/bin/just
+RUN just --version
 
 # sshd: key-only auth, no root login, listen on 2222 (the host may use port 22).
 RUN mkdir -p /run/sshd \
@@ -96,6 +128,10 @@ RUN useradd -m -s /bin/bash agent \
 # They live here, not in the sealed hardening layer, so a kit overrides them by
 # COPY; hardening owns only the seeding mechanism.
 COPY image-files/. /.
+
+# The spec whiteboard: bin/specboard and the lib/ it loads, root-owned, so the
+# agent can't write to it.
+COPY --from=specboard /src/manual/specboard/dist/ /opt/spec-board/
 
 RUN chown -R agent:agent /home/agent \
  && chmod 0755 /home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py

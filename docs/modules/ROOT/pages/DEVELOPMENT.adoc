@@ -189,7 +189,7 @@ git/gh/sshd + the egress stack (nftables/squid) + the Docker engine & systemd
 (for the opt-in docker-in-sandbox capability, present-but-inert) + core utilities.
 *Pure tools*: no language toolchains, chrome, or java—and *no
 ``jam-studio-agent``*: the Studio Manager injects the version-locked `jam-studio-agent` into its
-sealed hardening layer, so the base has no Go build and rebuilds only when `images/` changes (COV-44).
+sealed hardening layer, so the base has no Go build and rebuilds only when it or the sources of the spec whiteboard change (`.github/release-filters.yml`; COV-44).
 * *``images/jam-studio/Dockerfile``*—`FROM jam-studio-base` + the full
 build/test/run toolchain (go, just, shellcheck, hadolint, node, chrome, java).
 Base for both CI and the sandboxes. It also clones the pinned
