@@ -393,15 +393,25 @@ func saveTokenAt(path string, t cachedToken) error {
 func loadToken(app string) (cachedToken, bool) { return loadTokenAt(tokenPath(app)) }
 
 func loadTokenAt(path string) (cachedToken, bool) {
+	t, ok := readCachedToken(path)
+	if !ok {
+		return cachedToken{}, false
+	}
+	if !t.Expiry.IsZero() && time.Now().After(t.Expiry) {
+		return cachedToken{}, false
+	}
+	return t, true
+}
+
+// readCachedToken reads the token cached at path, expired or not; ok=false
+// when the file is missing or doesn't parse.
+func readCachedToken(path string) (cachedToken, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return cachedToken{}, false
 	}
 	var t cachedToken
 	if err := json.Unmarshal(data, &t); err != nil {
-		return cachedToken{}, false
-	}
-	if !t.Expiry.IsZero() && time.Now().After(t.Expiry) {
 		return cachedToken{}, false
 	}
 	return t, true

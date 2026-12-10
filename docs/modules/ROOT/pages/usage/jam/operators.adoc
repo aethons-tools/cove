@@ -51,21 +51,18 @@ Machine-to-Machine app (an M2M app returns `403` on device authorization).
 
 == `login` / `logout` / `whoami`
 
-[change=COV-536]
 ----
 jam login   --admin-url https://jam.example.com   # device-flow sign-in
 jam whoami                                            # show the cached sign-ins + expiry
 jam logout                                            # clear the cached token
 ----
 
-[change=COV-536]
 `login` self-configures from Jam's auth-exempt `GET /admin/login-config`
 (`+{issuer, audience, client_id, scope}+`), runs the device flow (prints a URL +
 user code to approve in a browser), and caches the resulting operator token at
 `+~/.config/jam/{app}-admin-token.json+` (mode `0600`).
 An expired cache triggers a fresh `login` on the next verb.
 
-[change=COV-536]
 `whoami` reads the profile's cached sign-ins, without calling Jam,
 and prints one line for each it has: `operator` from `+{app}-admin-token.json+`
 and `member` from `+{app}-participant-token.json+`
