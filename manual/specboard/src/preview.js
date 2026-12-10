@@ -79,9 +79,11 @@ export function mount (app) {
 
   // Diagrams: diagrams.js with the books' mmdc (manual/node_modules) and
   // cache (manual/build/diagrams), warmed in a worker; relative paths are
-  // from the playbook's folder. options.preview.worker starts another worker
-  // with the config (bin/specboard's, from the executable).
-  const diagramConfig = { playbookDir: dirname(join(app.root, app.config.playbook)), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc }
+  // from the playbook's folder. With no headless Chrome, a diagram shows its
+  // source with a note (missing_browser: note). options.preview.worker starts
+  // another worker with the config (bin/specboard's, from the executable);
+  // options.preview.diagrams adds to the config (the tests' missing Chrome).
+  const diagramConfig = { playbookDir: dirname(join(app.root, app.config.playbook)), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc, missingBrowser: 'note', ...app.options.preview?.diagrams }
   let ext = null
   let worker = null
   const waiting = new Map()

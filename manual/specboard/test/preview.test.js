@@ -100,6 +100,22 @@ test('Mermaid renders with diagrams.js when asked for, and old renders leave the
   assert.ok(catalog.byUrl(new URL(src, `http://x${out.url}`).pathname))
 })
 
+test('with no headless Chrome, a diagram shows its source with a note, and still needs alt', async (t) => {
+  const { root } = await topic(t)
+  // No JAM_BROWSER and no kit Chrome.
+  const diagrams = { env: {}, kitBrowser: join(root, 'no-chrome') }
+  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', mmdc: FAKE_MMDC, options: { preview: { diagrams } } })
+  const server = await app.listen(0)
+  t.after(() => server.close())
+  const call = async (text) => (await fetch(`http://127.0.0.1:${server.address().port}/api/topics/x/render`, { method: 'POST', body: JSON.stringify({ file: INDEX, text, diagrams: true }) })).json()
+  const out = await call('= About\n\n[mermaid,alt="A flow"]\n----\ngraph LR\n----\n')
+  assert.equal(out.diagrams, 'rendered')
+  assert.match(out.html, /Diagram not drawn: no headless Chrome[\s\S]*graph LR/)
+  assert.doesNotMatch(out.html, /<img/)
+  const noAlt = await call('= About\n\n[mermaid]\n----\ngraph LR\n----\n')
+  assert.match(noAlt.diagrams, /line 4: a mermaid block needs alt=/)
+})
+
 test('the catalog follows pages added, removed and renamed on disk', async (t) => {
   const { wt, catalog } = await topic(t)
   catalog.watch()
