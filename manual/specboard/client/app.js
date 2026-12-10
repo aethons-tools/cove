@@ -91,6 +91,7 @@ function edited () {
   clearTimeout(state.timer)
   state.timer = setTimeout(save, 500)
   state.edits++
+  state.hash = null
   preview()
 }
 
@@ -156,7 +157,7 @@ function paintTree () {
     for (const it of b.items) {
       if (it.heading) { out.push(el('h5', { textContent: it.heading })); continue }
       const name = (it.module === 'ROOT' ? '' : `${it.module}:`) + it.path
-      const a = el('a', { className: it.file === state.file ? 'on' : '', title: it.label || name, onclick: () => openPage(it.file).catch((e) => toast(e.message)) },
+      const a = el('a', { className: it.file === state.file ? 'on' : '', title: it.label || name, onclick: () => { state.hash = null; openPage(it.file).catch((e) => toast(e.message)) } },
         name, el('span', { className: 'f', textContent: it.flag || '' }))
       a.style.paddingLeft = `${14 + 8 * it.depth}px`
       out.push(a)
@@ -322,9 +323,9 @@ async function paintPage (out, edits) {
   if (out.diagrams !== 'draft' && out.diagrams !== 'rendered') issues.push(`The diagrams did not render: ${out.diagrams}`)
   $('issues').textContent = issues.join(' ')
   if (state.hash) {
-    // A link from another page named a place on this one.
+    // A link from another page named a place on this one: the preview stays
+    // there, through the diagrams' paint too, until an edit or the editor scrolls.
     doc.getElementById(state.hash)?.scrollIntoView()
-    state.hash = null
   } else {
     followEditor()
   }
@@ -349,7 +350,11 @@ function followEditor () {
   const y = b && b.line > a.line ? a.y + (b.y - a.y) * (line - a.line) / (b.line - a.line) : a.y
   win.scrollTo(0, Math.max(0, y - 8))
 }
-view.scrollDOM.addEventListener('scroll', () => requestAnimationFrame(followEditor))
+view.scrollDOM.addEventListener('scroll', () => {
+  if (state.hash && view.scrollDOM.scrollTop === 0) return
+  state.hash = null
+  requestAnimationFrame(followEditor)
+})
 
 // A link in the preview to a place on the page scrolls to it; one to another
 // page opens that page in the editor; one to another site opens in a new tab.
