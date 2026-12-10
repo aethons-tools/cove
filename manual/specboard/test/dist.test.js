@@ -64,22 +64,42 @@ test('it runs with the proxy from the environment and the system\'s CAs, as just
   assert.equal(seen, 'specboard.invalid:80')
 })
 
+test('a signal to its process group stops the server cleanly, as keep_stop and Ctrl-C send it', { skip, timeout: 120_000 }, async (t) => {
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    const { root, tmp } = fixture(t)
+    const { server, exited, output } = await serve(t, root, tmp)
+    process.kill(-server.pid, sig)
+    const [code, signal] = await exited
+    assert.deepEqual([code, signal], [0, null], `${sig}: ${output()}`)
+  }
+})
+
+test('the server stops when bin/specboard is killed', { skip, timeout: 120_000 }, async (t) => {
+  const { root, tmp } = fixture(t)
+  const { server, base, output } = await serve(t, root, tmp)
+  server.kill('SIGKILL')
+  const up = () => fetch(base + '/api/topics').then(() => true, () => false)
+  for (const end = Date.now() + 10_000; Date.now() < end && await up();) await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(await up(), false, output())
+})
+
 // serve starts bin/specboard on root, from another folder, and returns its
 // URL; the server stops when the test ends.
 async function serve (t, root, cwd) {
-  const server = spawn(BIN, ['--root', root, '--to', 'user:x', '--port', '0'], { cwd, env: { ...process.env, ...(browser && { JAM_BROWSER: browser }) } })
+  // In its own process group, as keep_start starts it.
+  const server = spawn(BIN, ['--root', root, '--to', 'user:x', '--port', '0'], { cwd, detached: true, env: { ...process.env, ...(browser && { JAM_BROWSER: browser }) } })
   let out = ''
   server.stdout.on('data', (d) => { out += d })
   server.stderr.on('data', (d) => { out += d })
   const exited = once(server, 'exit')
   // After hooks run in the order they were added: the fixture's first.
   t.after(async () => {
-    server.kill()
+    try { process.kill(-server.pid, 'SIGTERM') } catch {}
     await exited
   })
   for (const end = Date.now() + 60_000; Date.now() < end && server.exitCode === null;) {
     const port = /serving .* on http:\/\/127\.0\.0\.1:(\d+)\//.exec(out)?.[1]
-    if (port) return { base: `http://127.0.0.1:${port}`, output: () => out }
+    if (port) return { base: `http://127.0.0.1:${port}`, output: () => out, server, exited }
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   assert.fail(`bin/specboard is not serving:\n${out}`)

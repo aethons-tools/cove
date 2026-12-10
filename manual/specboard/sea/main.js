@@ -24,13 +24,20 @@ const options = (process.env.NODE_OPTIONS ?? '').split(/\s+/)
 if (process.env.NODE_USE_ENV_PROXY !== '1' || NODE_OPTIONS.some((o) => !options.includes(o))) {
   const child = spawn(process.execPath, process.argv.slice(2), {
     stdio: 'inherit',
-    env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_OPTIONS: [...options, ...NODE_OPTIONS.filter((o) => !options.includes(o))].join(' ').trim() },
+    env: { ...process.env, SPECBOARD_PARENT: String(process.pid), NODE_USE_ENV_PROXY: '1', NODE_OPTIONS: [...options, ...NODE_OPTIONS.filter((o) => !options.includes(o))].join(' ').trim() },
   })
   // The child gets a signal sent to this process too, and stops on its own
   // terms (the server writes what the editors typed).
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig))
   child.on('exit', (code, sig) => process.exit(code ?? 128 + constants.signals[sig]))
 } else {
+  // Started so by bin/specboard: stop as on SIGTERM when it is gone (killed
+  // with SIGKILL, which it can't pass on), not serve on.
+  const parent = process.env.SPECBOARD_PARENT
+  delete process.env.SPECBOARD_PARENT
+  if (parent === String(process.ppid)) {
+    setInterval(() => { if (String(process.ppid) !== parent) process.kill(process.pid, 'SIGTERM') }, 1000).unref()
+  }
   main()
 }
 

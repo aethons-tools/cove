@@ -95,8 +95,13 @@ export async function run (argv, { name, root: defaultRoot, home, books, version
         // --port 0 takes any free port (the tests).
         const server = await app.listen(port)
         // Write what the editors typed in the last moments before stopping.
+        // A signal can come twice (bin/specboard passes on one sent to its
+        // process group, which got it too): the repeat waits for the first.
+        let stopping = false
         for (const sig of ['SIGINT', 'SIGTERM']) {
-          process.once(sig, () => {
+          process.on(sig, () => {
+            if (stopping) return
+            stopping = true
             server.close()
             app.cosync.close().finally(() => process.exit(0))
           })
