@@ -1,0 +1,13 @@
+= Changes
+
+[#cov-1]
+== COV-1: Say it better
+
+Rewords page A.
+
+[#cov-2]
+== COV-2: Restructure
+
+Adds a section and a page; removes a paragraph and a page.
+
+change::cov-2[removed=gone.adoc]
