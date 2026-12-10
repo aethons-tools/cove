@@ -41,7 +41,7 @@ The image puts it under `/opt/spec-board/`, not in the skill's folder,
 so the seed doesn't copy it on every boot.
 `/opt/spec-board/lib/node_modules/`::
 The books' build packages from `manual/package.json` and their whole dependency tree,
-as `npm ci --omit=dev` installs them from `manual/package-lock.json`:
+as `npm ci` installs them from `manual/package-lock.json`, where they are devDependencies:
 Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`, `mermaid`, and the rest.
 They are files on disk, read-only in the image,
 so nothing unpacks them and no two processes race to write them.
@@ -52,7 +52,7 @@ so jam-studio-base still ships no language toolchain.
 For diagrams, this needs the `diagrams.js` change in <<_the_change_to_diagrams_js,The change to diagrams.js>>.
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
-`specboard --to <target>`, `pending`, `new`, `tidy`,
+`specboard --to <target>`, `pending`, `new`, `tidy`, `build` (new: runs Antora on a playbook, for Check),
 and `seen`, `reply`, and `resolve`, which answer comments (xref:manual-specboard-comments.adoc[]).
 `ui-bundle.zip`::
 The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
@@ -150,6 +150,8 @@ and waits on a `SharedArrayBuffer` with `Atomics.wait`, for at most 60 s,
 until the worker writes the SVG to the cache and calls `Atomics.notify`.
 When the worker fails or the wait times out,
 the block renders as its source with a note, and the build logs a warning that names the block.
+`diagrams.js` caches that result under the block's key too,
+so a second render of the block, such as the preview's on the server's main thread, reads the cache and doesn't wait.
 Its cache key takes mermaid-cli's version from the `package.json` of the package it loads, in place of `mmdc --version`.
 The default stays `command`, so books built with `npm` keep today's behavior.
 * An option, `modules`, names the `node_modules` folder that the worker imports mermaid-cli from.
