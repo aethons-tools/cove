@@ -6,12 +6,11 @@
 :tier: leaf
 :updated: 2026-12-10
 
+[change=COV-556]
 A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
 It shows both books' pages from a `goal` branch,
 an AsciiDoc editor that both of them type in at once,
 and a preview of the page as the book renders it, with every change from `goal` marked.
-
-[change=COV-556]
 It is a Node server in `manual/specboard/`, the `spec-board` skill in every studio (xref:specboard-skill.adoc[]), opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
 

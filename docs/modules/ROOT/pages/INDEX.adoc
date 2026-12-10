@@ -9,7 +9,7 @@
 This is a *map, not a manual*. Find the row whose "Read when" matches your task,
 open only that doc, and stop when you have enough.
 
-[%header]
+[%header,change=COV-556]
 |===
 |Doc |Read when
 
