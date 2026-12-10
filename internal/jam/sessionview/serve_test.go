@@ -352,3 +352,81 @@ func TestServeAllowedRevoked(t *testing.T) {
 	mu.Unlock()
 	f.waitEOF(t)
 }
+
+// observed stores seq of stream for w1, observed at t0+at and received at
+// t0+recv seconds.
+func observed(t *testing.T, st sessionevents.Store, stream string, seq int, at, recv float64) {
+	t.Helper()
+	t0 := time.Unix(1000, 0)
+	ev := sessionevents.Event{ActorID: "w1", StreamID: stream, Seq: uint64(seq), Kind: sessionevents.KindEvent, Raw: []byte(`{}`),
+		ObservedAt: t0.Add(time.Duration(at * float64(time.Second))), ReceivedAt: t0.Add(time.Duration(recv * float64(time.Second)))}
+	if err := st.Append(ev); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func streamFrag(v sessionview.EventView) string { return fmt.Sprintf("%s/%d", v.StreamID[:4], v.Seq) }
+
+func TestServeAsideMergesTheJamStream(t *testing.T) {
+	st, hub := sessionevents.NewMemStore(), sessionevents.NewHub()
+	jam := sessionevents.JamStreamID("w1")
+	for i := 1; i <= 3; i++ {
+		observed(t, st, streamA, i, float64(i), float64(i))
+	}
+	// Received after streamA began, so it would be the newest were it a
+	// cove's; the first is before the tail and isn't sent.
+	observed(t, st, jam, 1, 0, 50)
+	observed(t, st, jam, 2, 2.5, 51)
+	observed(t, st, jam, 3, 10, 52)
+	f := open(t, sessionview.Source{Store: st, Hub: hub, ActorID: "w1", Tail: 2, FollowNewest: true, Aside: true, Event: streamFrag}, "", "")
+	f.waitFor(t, "event: stream\ndata: "+streamA+"\n")
+	f.barrier(t, hub, streamA, 4)
+	hub.Publish(sessionevents.Event{ActorID: "w1", StreamID: jam, Seq: 4, Kind: sessionevents.KindEvent})
+	hub.Publish(sessionevents.Event{ActorID: "w1", StreamID: jam, Seq: 3, Kind: sessionevents.KindEvent}) // already sent
+	f.barrier(t, hub, streamA, 5)
+	body := f.String()
+	a, j := streamA[:4], jam[:4]
+	prev := -1
+	for _, frag := range []string{a + "/2", j + "/2", a + "/3", j + "/3", j + "/4"} { // observation order
+		i := strings.Index(body, "data: "+frag+"\n")
+		if i <= prev || strings.Count(body, "data: "+frag+"\n") != 1 {
+			t.Fatalf("%s missing, out of order, or sent twice:\n%s", frag, body)
+		}
+		prev = i
+	}
+	if strings.Contains(body, "data: "+j+"/1\n") || strings.Contains(body, "id: "+jam) || strings.Contains(body, "newstream") {
+		t.Fatalf("an aside event before the tail, an aside id, or a newstream sent:\n%s", body)
+	}
+}
+
+func TestServeJamStreamNeverFollowedWithoutAside(t *testing.T) {
+	st, hub := sessionevents.NewMemStore(), sessionevents.NewHub()
+	jam := sessionevents.JamStreamID("w1")
+	observed(t, st, streamA, 1, 1, 1)
+	observed(t, st, jam, 1, 2, 2)
+	f := open(t, sessionview.Source{Store: st, Hub: hub, ActorID: "w1", Tail: 3, FollowNewest: true, Event: streamFrag}, "", "")
+	f.waitFor(t, "event: stream\ndata: "+streamA+"\n")
+	hub.Publish(sessionevents.Event{ActorID: "w1", StreamID: jam, Seq: 2, Kind: sessionevents.KindEvent})
+	f.barrier(t, hub, streamA, 2)
+	if body := f.String(); strings.Contains(body, jam[:4]+"/") || strings.Contains(body, "newstream") {
+		t.Fatalf("the Jam stream was sent or followed:\n%s", body)
+	}
+}
+
+// A resuming client gets the aside events it may have missed while away,
+// with or without new cove events; it drops the ones it holds.
+func TestServeAsideOnResume(t *testing.T) {
+	for _, n := range []int{2, 3} { // no new cove event; one
+		st, hub := sessionevents.NewMemStore(), sessionevents.NewHub()
+		jam := sessionevents.JamStreamID("w1")
+		for i := 1; i <= n; i++ {
+			observed(t, st, streamA, i, float64(i), float64(i))
+		}
+		observed(t, st, jam, 1, 2.5, 50) // recorded while the client was away
+		f := open(t, sessionview.Source{Store: st, Hub: hub, ActorID: "w1", Tail: 3, FollowNewest: true, Aside: true, Event: streamFrag}, "", streamA+":2")
+		f.waitFor(t, "data: "+jam[:4]+"/1\n")
+		if body := f.String(); strings.Contains(body, "data: "+streamA[:4]+"/2\n") {
+			t.Fatalf("n=%d: resent a held event:\n%s", n, body)
+		}
+	}
+}

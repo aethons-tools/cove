@@ -35,9 +35,13 @@ func TestSessionAPI(t *testing.T) {
 	for i := uint64(1); i <= 3; i++ {
 		ing.Append("w1", sessionevents.Stamp{}, sessIn(i, `{"type":"assistant","message":{"content":[{"type":"text","text":"line"}]}}`))
 	}
+	// The Jam stream, newer than the cove's, is never the default.
+	if _, err := ing.Record("w1", sessionevents.Stamp{}, time.Now().Add(time.Hour), []byte(`{"type":"cove","subtype":"assistant","duty":"triage"}`)); err != nil {
+		t.Fatal(err)
+	}
 	var info adminui.SessionInfo
 	apiDo(t, h, "GET", "/app/admin/api/agents/w1/session", nil, &info)
-	if !info.Enabled || len(info.Streams) != 1 || info.Stream != sessSID {
+	if !info.Enabled || len(info.Streams) != 2 || info.Stream != sessSID {
 		t.Fatalf("info = %+v", info)
 	}
 	var page adminui.SessionPage

@@ -117,3 +117,30 @@ func TestViewPromptAndOther(t *testing.T) {
 		t.Fatalf("empty thinking = %+v", th)
 	}
 }
+
+func TestViewAssistantCall(t *testing.T) {
+	mk := func(raw string) EventView {
+		return View(sessionevents.Event{Kind: sessionevents.KindEvent, Raw: []byte(raw), Index: sessionevents.DeriveIndex([]byte(raw))})
+	}
+	for _, c := range []struct{ name, raw, want string }{
+		{"string result", `{"type":"cove","subtype":"assistant","duty":"triage","result":"quiet","usage":{"input_tokens":9},"cost_usd":0.0002,"ms":640}`,
+			"Assistant · triage → quiet · $0.0002 · 640ms"},
+		{"object result", `{"type":"cove","subtype":"assistant","duty":"links","result":{"marks":1},"cost_usd":0,"ms":1200}`,
+			`Assistant · links → {"marks":1} · 1.2s`},
+		{"failed", `{"type":"cove","subtype":"assistant","duty":"focus","error":"timeout after 10s","ms":10000}`,
+			"Assistant · focus — failed: timeout after 10s · 10s"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := mk(c.raw)
+			if v.Kind != KindPrompt || v.Label != "assistant" || v.Narrative != c.want || v.Summary != c.want {
+				t.Fatalf("View = %+v, want narrative %q", v, c.want)
+			}
+			if v.IsError != (c.name == "failed") {
+				t.Fatalf("IsError = %v", v.IsError)
+			}
+		})
+	}
+	if v := mk(`{"type":"result","subtype":"success","result":"all done"}`); v.Detail != "all done" {
+		t.Fatalf("a result's detail = %q", v.Detail)
+	}
+}
