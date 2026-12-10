@@ -58,6 +58,9 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     return s
   }
 
+  // branchOf is the topic's branch, as its record names it.
+  const branchOf = async (topic) => (await topics.read(root, topic))?.branch ?? topics.branch(topic)
+
   // load reads what a server before a restart left: the editors not yet in
   // a commit, and a tidy in progress.
   const load = async (topic) => {
@@ -137,7 +140,7 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     if (push) {
       try {
         await integrate(topic, wt)
-        await git(wt, 'push', '--quiet', 'origin', `HEAD:refs/heads/${topics.branch(topic)}`)
+        await git(wt, 'push', '--quiet', 'origin', `HEAD:refs/heads/${await branchOf(topic)}`)
         s.pushed = await git(wt, 'rev-parse', 'HEAD')
         await pushComments(topic)
       } catch (err) {
@@ -155,14 +158,14 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
   // integrate merges what origin's branch has that the topic lacks (someone
   // else's push, or one a failed tidy left), and returns origin's commit.
   const integrate = async (topic, wt) => {
-    const br = topics.branch(topic)
+    const br = await branchOf(topic)
     const remote = await remoteHead(root, br)
     if (!remote) return ''
     await git(root, 'fetch', '--quiet', 'origin', `+refs/heads/${br}:refs/remotes/origin/${br}`)
     if (await ok(wt, 'merge-base', '--is-ancestor', remote, 'HEAD')) return remote
     // The push may merge goal: fetch it, so the topic's change marks compare
     // with the goal it now contains (marks.js).
-    await ok(root, 'fetch', '--quiet', 'origin', 'goal')
+    await ok(root, 'fetch', '--quiet', 'origin', (await topics.configOf(root, topic)).goal)
     const before = await git(wt, 'rev-parse', 'HEAD')
     // Co-editing applies the merge to the open pages, credited to no one.
     events?.emit('merging', { topic })
@@ -219,7 +222,7 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
       // The first look, at start: pick up what a server before a restart
       // left uncommitted or unpushed.
       const head = await git(wt, 'rev-parse', 'HEAD^{tree}')
-      const pushed = await remoteHead(root, topics.branch(topic)).catch(() => null)
+      const pushed = await remoteHead(root, await branchOf(topic)).catch(() => null)
       s.pushed = pushed
       if (s.editors.size || fp !== head || pushed !== await git(wt, 'rev-parse', 'HEAD')) {
         if (!s.editors.size && fp !== head) s.editors.set(session, ++s.seq)
@@ -262,8 +265,9 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
       lease,
     }
     await save(topic)
-    await git(root, 'fetch', '--quiet', 'origin', 'goal')
-    const base = await git(wt, 'merge-base', 'HEAD', 'origin/goal')
+    const { goal } = await topics.configOf(root, topic)
+    await git(root, 'fetch', '--quiet', 'origin', goal)
+    const base = await git(wt, 'merge-base', 'HEAD', `origin/${goal}`)
     const trailers = await git(wt, 'log', '--format=%(trailers:key=Edited-by,valueonly)', `${base}..HEAD`)
     const editedBy = [...new Set(trailers.split('\n').map((l) => l.trim()).filter(Boolean))]
     return { worktree: wt, head: s.tidy.head, base, editedBy }
@@ -284,7 +288,7 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
       await resume(topic)
       throw fail(409, `refused: the tidied tree ${now.slice(0, 7)} differs from ${tree.slice(0, 7)}; a tidy changes history, never text. ${topic} is back at ${head.slice(0, 7)}`)
     }
-    const br = topics.branch(topic)
+    const br = await branchOf(topic)
     try {
       await git(wt, 'push', '--quiet', `--force-with-lease=refs/heads/${br}:${lease}`, 'origin', `HEAD:refs/heads/${br}`)
     } catch (err) {

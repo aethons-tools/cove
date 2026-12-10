@@ -1,4 +1,4 @@
-// Catalog: both books' Antora content catalog for a topic's worktree (pages,
+// Catalog: the books' Antora content catalog for a topic's worktree (pages,
 // nav, images, attachments, partials and examples, and each book's AsciiDoc
 // attributes), built with Antora's own ContentCatalog so xrefs, images and
 // includes resolve as the books' build resolves them. sync() brings it in
@@ -8,16 +8,17 @@ import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { extname, join } from 'node:path'
 import { parse } from 'yaml'
-import { BOOKS } from './books.js'
+import { DEFAULTS } from './config.js'
 
 const require = createRequire(import.meta.url)
 const ContentCatalog = require('@antora/content-classifier/content-catalog')
 const collateAsciiDocAttributes = require('@antora/asciidoc-loader/config/collate-asciidoc-attributes')
 const asciidoctor = require('@asciidoctor/core')()
 
-// The version a topic's pages publish under: a topic is a change to goal
-// (manual/antora-playbook.yml maps the goal branch to it).
-export const VERSION = 'goal'
+// The version a topic's pages publish under by default: a topic is a change
+// to goal (manual/antora-playbook.yml maps the goal branch to it). A catalog
+// uses specboard.yml's goal.
+export const VERSION = DEFAULTS.goal
 const FAMILIES = { pages: 'page', images: 'image', attachments: 'attachment', partials: 'partial', examples: 'example' }
 const TITLE = /^=[ \t]+(\S.*)$/m
 
@@ -38,10 +39,10 @@ async function pathsOf (dir, prefix = '') {
 }
 
 // siteAttributes are the team site's AsciiDoc attributes, from the
-// worktree's manual/antora-playbook.yml (the team site's playbook).
-async function siteAttributes (wt) {
+// worktree's playbook (specboard.yml's playbook).
+async function siteAttributes (wt, path) {
   try {
-    const playbook = parse(await readFile(join(wt, 'manual', 'antora-playbook.yml'), 'utf8')) || {}
+    const playbook = parse(await readFile(join(wt, path), 'utf8')) || {}
     return { ...playbook.asciidoc?.attributes }
   } catch {
     return {}
@@ -57,10 +58,10 @@ function doctitle (text) {
 
 // bookFile is the catalog entry for a book file: src.file is its
 // worktree-relative path, as the screen names a page.
-function bookFile (wt, path, book, { component, module, family, relative }) {
+function bookFile (wt, path, book, version, { component, module, family, relative }) {
   return {
     path: `modules/${module}/${family === 'nav' ? '' : `${family}s/`}${relative}`,
-    src: { component, version: VERSION, module, family, relative, abspath: join(wt, path), file: path },
+    src: { component, version, module, family, relative, abspath: join(wt, path), file: path },
     // A file under a directory or with a name starting with _ is private, as Antora has it.
     ...(('/' + relative).includes('/_') && { private: true }),
     book,
@@ -93,10 +94,13 @@ function lazy (file) {
 }
 
 // Catalog is one worktree's catalog: `catalog` is the ContentCatalog, rebuilt
-// in place by sync().
+// in place by sync(). cfg is the topic's config: its books, playbook and goal
+// (the version its pages are under).
 export class Catalog {
-  constructor (wt) {
+  constructor (wt, cfg = DEFAULTS) {
     this.wt = wt
+    this.cfg = cfg
+    this.version = cfg.goal
     this.catalog = null
     this.books = {} // book dir → { name, title, asciidoc }
     this.files = new Map() // worktree-relative path → catalog file
@@ -105,11 +109,11 @@ export class Catalog {
     this.pending = null
   }
 
-  // load registers both books and adds their files.
+  // load registers the books and adds their files.
   async load () {
     this.catalog = new ContentCatalog({ urls: { htmlExtensionStyle: 'default' } })
-    const attributes = await siteAttributes(this.wt)
-    for (const book of BOOKS) {
+    const attributes = await siteAttributes(this.wt, this.cfg.playbook)
+    for (const book of this.cfg.books) {
       let d
       try {
         d = parse(await readFile(join(this.wt, book, 'antora.yml'), 'utf8')) || {}
@@ -121,12 +125,12 @@ export class Catalog {
           ? collateAsciiDocAttributes(d.asciidoc.attributes, { initial: { ...attributes }, merge: true })
           : attributes,
       }
-      this.catalog.registerComponentVersion(d.name, VERSION, { title: d.title, asciidoc })
+      this.catalog.registerComponentVersion(d.name, this.version, { title: d.title, asciidoc })
       this.books[book] = { name: d.name, title: d.title, nav: d.nav || [], startPage: d.start_page, asciidoc }
     }
     await this.sync()
     for (const d of Object.values(this.books)) {
-      this.catalog.registerComponentVersionStartPage(d.name, VERSION, d.startPage)
+      this.catalog.registerComponentVersionStartPage(d.name, this.version, d.startPage)
     }
     return this
   }
@@ -171,7 +175,7 @@ export class Catalog {
     }
     for (const [path, { book, src }] of want) {
       if (this.files.has(path)) continue
-      const file = lazy(this.catalog.addFile(bookFile(this.wt, path, book, src)))
+      const file = lazy(this.catalog.addFile(bookFile(this.wt, path, book, this.version, src)))
       this.files.set(path, file)
       added++
     }
@@ -189,8 +193,8 @@ export class Catalog {
     return this.catalog.getFiles((f) => f.pub?.url === url && f.out)[0] || null
   }
 
-  // watch runs sync when a file is added, removed or renamed under either
-  // book's modules, then calls onChange with what changed.
+  // watch runs sync when a file is added, removed or renamed under a book's
+  // modules, then calls onChange with what changed.
   watch (onChange = () => {}) {
     for (const book of Object.keys(this.books)) {
       const dir = join(this.wt, book, 'modules')

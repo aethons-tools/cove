@@ -8,6 +8,7 @@ import { createServer } from 'node:http'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as books from './books.js'
+import * as config from './config.js'
 import * as topics from './topics.js'
 import { post } from './jam.js'
 import * as cosync from './cosync.js'
@@ -36,11 +37,13 @@ class HTTPError extends Error {
 // is the name an edit on disk is credited to; `mmdc` is another mmdc for
 // the preview's diagrams (the tests' fake); checkpoints overrides the
 // checkpoints module's timing (tests); `options` holds other modules' own,
-// by module name (cosync: {delay, idle}).
+// by module name (cosync: {delay, idle}). app.config is the root's
+// specboard.yml (config.js); a topic's own is topics.configOf.
 export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, mmdc = null, checkpoints: checkpointTiming = {}, options = {} }) {
   const routes = []
   const app = {
     root,
+    config: await config.load(root),
     to,
     session,
     log,
@@ -55,7 +58,7 @@ export async function createApp ({ root, to, session = 'session', log = console.
     // and its absolute path; or an HTTPError.
     page: async (topic, file) => {
       const dir = await wt(topic)
-      const abs = fileOf(dir, file)
+      const abs = fileOf(dir, file, await topics.configOf(root, topic))
       return { file: relative(dir, abs).split(sep).join('/'), abs }
     },
     // route adds a handler. A route with raw gets its body as a Buffer of up
@@ -75,9 +78,9 @@ export async function createApp ({ root, to, session = 'session', log = console.
     return dir
   }
   app.worktree = wt
-  const fileOf = (dir, file) => {
+  const fileOf = (dir, file, cfg) => {
     try {
-      return books.pageFile(dir, file || '')
+      return books.pageFile(dir, file || '', cfg.books)
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
@@ -111,13 +114,13 @@ export async function createApp ({ root, to, session = 'session', log = console.
     return {}
   })
   app.route('GET', '/api/topics/:topic/tree', async ({ params }) => {
-    const out = await books.tree(await wt(params.topic))
+    const out = await books.tree(await wt(params.topic), (await topics.configOf(root, params.topic)).books)
     return { books: app.flags ? await app.flags(params.topic, out) : out }
   })
   app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {
     let out
     try {
-      out = await books.newPage(await wt(params.topic), body)
+      out = await books.newPage(await wt(params.topic), body, { books: (await topics.configOf(root, params.topic)).books })
     } catch (err) {
       throw err instanceof HTTPError ? err : new HTTPError(400, err.message)
     }
@@ -126,19 +129,20 @@ export async function createApp ({ root, to, session = 'session', log = console.
   })
   app.route('DELETE', '/api/topics/:topic/page', async ({ req, params, query }) => {
     const dir = await wt(params.topic)
+    const cfg = await topics.configOf(root, params.topic)
     let files
     try {
-      files = await books.removePage(dir, query.get('file') || '')
+      files = await books.removePage(dir, query.get('file') || '', cfg.books)
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
-    await app.cosync.drop(params.topic, fileOf(dir, query.get('file')))
+    await app.cosync.drop(params.topic, fileOf(dir, query.get('file'), cfg))
     app.events.emit('page-removed', { topic: params.topic, files, by: viewer(req) })
     return {}
   })
   // A module's attachments (its prototypes), served as is.
   app.route('GET', '/files/:topic/(.+/attachments/[^/]+)', async ({ params }) => {
-    const abs = fileOf(await wt(params.topic), params[0])
+    const abs = fileOf(await wt(params.topic), params[0], await topics.configOf(root, params.topic))
     if (!existsSync(abs)) throw new HTTPError(404, 'no such attachment')
     // A prototype runs its scripts in an origin of its own, not the API's.
     return {

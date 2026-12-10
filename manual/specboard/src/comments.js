@@ -289,7 +289,8 @@ export async function pending (root) {
       out.push(`${topic} ${it.id}${reply}: ${it.by} on ${it.c.file}:${lines(it.c)}: ${it.text.replace(/\s+/g, ' ')}`)
     }
     const wt = topics.worktree(root, topic)
-    const commit = seen.commit || await git(wt, 'merge-base', 'HEAD', 'origin/goal').catch(() => null)
+    const { goal } = await topics.configOf(root, topic)
+    const commit = seen.commit || await git(wt, 'merge-base', 'HEAD', `origin/${goal}`).catch(() => null)
     const last = items.at(-1).n
     out.push(`${topic}: the session last saw ${commit ? commit.slice(0, 12) : 'nothing'}` +
       (commit ? ` (what changed since: git -C ${wt} diff ${commit.slice(0, 12)})` : '') +

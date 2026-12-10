@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 import { check, dedupe, locate, parseAntora, parseAudit, parseChanges, parseVale, playbook, resolve, run } from '../src/check.js'
 import { createApp } from '../src/server.js'
@@ -179,7 +180,9 @@ test('playbook builds the topic as Goal against a base, failing on an unmarked d
   assert.deepEqual(pb.asciidoc, { extensions: ['/r/.specboard/worktrees/x/standards/extensions/internal-blocks.js'], sourcemap: true })
   assert.deepEqual(pb.ui, { bundle: { url: '/r/manual/build/ui-spring.zip' }, supplemental_files: '/r/.specboard/worktrees/x/standards/ui/supplemental' })
   assert.deepEqual(pb.output, { dir: '/r/out' })
-  assert.throws(() => playbook(PLAYBOOK.replace(/changes\.js/, 'other.js'), { wt: '/w', root: '/r', topic: 'a', base: 'b', out: '/o' }), /no changes\.js/)
+  // A playbook that names no changes.js gets cove's.
+  const added = YAML.parse(playbook(PLAYBOOK.replace(/changes\.js/, 'other.js'), { wt: '/w', root: '/r', topic: 'a', base: 'b', out: '/o' }))
+  assert.deepEqual(added.antora.extensions.at(-1), { require: fileURLToPath(new URL('../../../standards/extensions/changes.js', import.meta.url)), versions: { goal: 'next' }, unmarked: 'error' })
 })
 
 // A topic with a changed page, and the tools faked: git runs for real.
