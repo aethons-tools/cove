@@ -93,8 +93,12 @@ type ConfigEnv struct {
 	// (destinations: in the serve config): only then may an endpoint have a
 	// subdomain (ValidateDestination).
 	SubdomainsConfigured bool
-	Serve                map[string]any     // the running serve's portable config; nil = unknown
-	Conditions           *condition.Tracker // the import raises kit.migrate on it; nil = none
+	Serve                map[string]any // the running serve's portable config; nil = unknown
+	// ServeHostKeys are the host keys the running serve doesn't take from
+	// jam.yml (LayeredHostKeys), left out of the jam.yml diff; nil = every
+	// host key (one --config file).
+	ServeHostKeys []string
+	Conditions    *condition.Tracker // the import raises kit.migrate on it; nil = none
 	// Followed is the config repo the Jam follows (config.github in the serve
 	// config); zero = none. Syncs apply it, and its applies are recorded.
 	Followed gitsource.Source
@@ -277,7 +281,13 @@ func (p *planner) planServe() {
 	case tree.Serve == nil:
 		p.plan.ServeConfig = ServeConfigDiff{State: "absent"}
 	default:
-		if keys := DiffServeConfig(PortableServeConfig(tree.Serve), p.in.Env.Serve); len(keys) > 0 {
+		// A host-key default in jam.yml counts when the serve uses it: no
+		// later file on this host overrides it.
+		hostKeys := p.in.Env.ServeHostKeys
+		if hostKeys == nil {
+			hostKeys = ServeHostKeys
+		}
+		if keys := DiffServeConfig(ServeConfigWithout(tree.Serve, hostKeys), p.in.Env.Serve); len(keys) > 0 {
 			p.plan.ServeConfig = ServeConfigDiff{State: "differs", Keys: keys}
 		} else {
 			p.plan.ServeConfig = ServeConfigDiff{State: "same"}

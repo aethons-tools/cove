@@ -28,14 +28,30 @@ func TestHostKeysAndPortable(t *testing.T) {
 	if got := ServeHostKeysIn(doc); !slices.Equal(got, []string{"listen", "pool.store", "previews.tls", "config"}) {
 		t.Fatalf("host keys %v", got)
 	}
-	if r := HostKeyRefusals("jam.yml", doc); r[0] != "jam.yml: listen is a host key; put it in jam.local.yml" {
+	doc["dev-identity"] = map[string]any{"user": "u"}
+	if r := HostKeyRefusals("jam.yml", doc); !slices.Equal(r, []string{
+		"jam.yml: dev-identity is a host key that only a later file may set",
+		"jam.yml: config is a host key that only a later file may set"}) {
 		t.Fatalf("refusal %v", r)
 	}
+	delete(doc, "dev-identity")
 	p := PortableServeConfig(doc)
 	want := map[string]any{"display-name": "A", "runtime": map[string]any{"listen": ":2"}, "pool": map[string]any{"cred-name": "c"},
 		"previews": map[string]any{"domain": "d.example"}}
 	if !reflect.DeepEqual(p, want) {
 		t.Fatalf("portable %v", p)
+	}
+}
+
+func TestLayeredHostKeys(t *testing.T) {
+	repo := map[string]any{"listen": ":1", "ui-origins": []any{"https://jam.example"}, "pool": map[string]any{"cred-name": "c"}}
+	local := map[string]any{"listen": ":2", "pool": map[string]any{"store": "/p"}}
+	if got := LayeredHostKeys(repo, local); !slices.Equal(got, []string{"listen", "dev-identity", "pool.store", "config"}) {
+		t.Fatalf("host keys %v", got)
+	}
+	if got := ServeConfigWithout(MergeServeConfigs(repo, local), LayeredHostKeys(repo, local)); !reflect.DeepEqual(got,
+		map[string]any{"ui-origins": []any{"https://jam.example"}, "pool": map[string]any{"cred-name": "c"}}) {
+		t.Fatalf("running %v", got)
 	}
 }
 

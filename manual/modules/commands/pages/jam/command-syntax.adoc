@@ -99,7 +99,9 @@ jam serve --config <file> [--config <file>]...
 Run the Jam service until you stop it.
 `--config` names a serve configuration file.
 To layer files, repeat the flag: each file overrides the ones before it.
-When you layer files, the first file can't set host settings: put them in a later file, such as `jam.local.yml`.
+The first file can leave out the host settings, or set defaults for them that a later file, such as `jam.local.yml`, overrides.
+The exceptions are `dev-identity` and `config`, which only a later file can set.
+If a required setting is missing from every file, `serve` doesn't start, and its error names every file it read.
 
 == `update`
 
