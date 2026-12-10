@@ -8,8 +8,8 @@
 // `written` is applied to a fork of `base` and merged into the document, so
 // it lands where the session meant it even with typing in flight.
 import { watch } from 'node:fs'
-import { access, readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname } from 'node:path'
+import { access, readFile, rename, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import diff from 'fast-diff'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
@@ -41,6 +41,9 @@ export function mount (app) {
 // idle, how long a page with no editor stays in memory.
 export function createSync ({ events, session = 'session', log = console.warn, delay = 500, idle = 60_000, settle = 50 }) {
   const pages = new Map()
+  // merging counts the merges in progress in each topic's worktree.
+  const merging = new Map()
+  let writes = 0
   const dirs = new Map()
   const wss = new WebSocketServer({ noServer: true })
 
@@ -165,7 +168,8 @@ export function createSync ({ events, session = 'session', log = console.warn, d
     page.written = disk
     page.base = Y.encodeStateAsUpdate(fork)
     fork.destroy()
-    events.emit('page-saved', { topic: page.topic, files: [page.file], by: session })
+    // A merge the checkpoints made is no one's edit.
+    if (!merging.has(page.topic)) events.emit('page-saved', { topic: page.topic, files: [page.file], by: session })
   }
 
   // write saves the document's text when it differs from the file.
@@ -177,7 +181,11 @@ export function createSync ({ events, session = 'session', log = console.warn, d
     const text = page.text.toString()
     if (text === page.written) return
     const base = Y.encodeStateAsUpdate(page.doc)
-    await writeFile(page.abs, text)
+    // In one step, so no reader (git, the catalog, the session) sees an
+    // empty or half-written page.
+    const tmp = join(dirname(page.abs), `.${basename(page.abs)}.${process.pid}.${++writes}.specboard`)
+    await writeFile(tmp, text)
+    await rename(tmp, page.abs)
     page.written = text
     page.base = base
     const names = [...page.by]
@@ -220,6 +228,25 @@ export function createSync ({ events, session = 'session', log = console.warn, d
 
   // flush writes what is pending now.
   const flush = (page) => page.run(() => write(page))
+
+  // The checkpoints merge origin's commits into a worktree between
+  // 'merging' and 'merged': what that changes on disk is applied to the
+  // open pages but credited to no one.
+  events.on('merging', ({ topic }) => merging.set(topic, (merging.get(topic) || 0) + 1))
+  events.on('merged', ({ topic }) => {
+    setTimeout(async () => {
+      for (const p of [...pages.values()]) {
+        const page = await p.catch(() => null)
+        if (page?.topic === topic) {
+          await new Promise((resolve) => setTimeout(resolve, settle))
+          await page.queue
+        }
+      }
+      const n = merging.get(topic) - 1
+      if (n > 0) merging.set(topic, n)
+      else merging.delete(topic)
+    }, settle)
+  })
 
   const sync = {
     // loaded is how many pages are in memory.

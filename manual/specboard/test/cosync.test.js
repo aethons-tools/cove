@@ -15,7 +15,7 @@ import { fixture, git } from './fixture.js'
 const FILE = 'manual/modules/ROOT/pages/inbox/boards.adoc'
 
 async function serve (t, options) {
-  const { root } = fixture(t)
+  const { root, tmp, origin } = fixture(t)
   await topics.open(root, { topic: 'board', title: 'Board' }, { log: () => {} })
   const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => 'bundle', options })
   const server = await app.listen(0)
@@ -44,7 +44,7 @@ async function serve (t, options) {
     await until(() => provider.synced)
     return { doc, text: doc.getText('text'), provider, epochs }
   }
-  return { app, server, file: join(topics.worktree(root, 'board'), FILE), editor, saved, base }
+  return { app, server, tmp, origin, file: join(topics.worktree(root, 'board'), FILE), editor, saved, base }
 }
 
 async function until (ok, ms = 5000) {
@@ -73,7 +73,8 @@ test('two editors converge, and the server writes the merged text 500 ms after t
   assert.equal(readFileSync(file, 'utf8'), '= Boards\n')
   await until(() => readFileSync(file, 'utf8') !== '= Boards\n')
   assert.equal(readFileSync(file, 'utf8'), '// Bo\n= Boards\n\nAna writes.\nMore.\n')
-  // One event for each editor since the last write.
+  // One event for each editor since the last write, right after it.
+  await until(() => saved.length === 2)
   assert.deepEqual(saved.map((e) => [e.topic, e.files, e.by]).sort(), [['board', [FILE], 'ana'], ['board', [FILE], 'bo']])
 
   // The server's own write does not come back as an edit.
@@ -234,4 +235,27 @@ test('a checkpoint credits each co-editor and the session', async (t) => {
   await app.checkpointer.checkpoint('board', { push: false })
   const message = git(join(file, '..'), 'log', '-1', '--format=%B')
   for (const name of ['ana', 'bo', 'session']) assert.match(message, new RegExp(`^Edited-by: ${name}$`, 'm'))
+})
+
+test('a merge from origin shows in the editors and is credited to no one', async (t) => {
+  const { app, tmp, origin, file, editor } = await serve(t)
+  const ana = await editor('ana')
+  ana.text.insert(ana.text.length, 'Ana.\n')
+  await until(() => readFileSync(file, 'utf8').includes('Ana.'))
+  await app.checkpointer.checkpoint('board')
+  // Someone else pushes to the topic's branch.
+  const other = join(tmp, 'other')
+  git(tmp, 'clone', '--quiet', '-b', topics.branch('board'), origin, other)
+  writeFileSync(join(other, FILE), '// From origin\n' + readFileSync(join(other, FILE), 'utf8'))
+  git(other, 'commit', '--quiet', '-am', 'elsewhere')
+  git(other, 'push', '--quiet', 'origin', 'HEAD')
+  ana.text.insert(ana.text.length, 'More.\n')
+  await until(() => readFileSync(file, 'utf8').includes('More.'))
+  await app.checkpointer.checkpoint('board')
+  await until(() => ana.text.toString().startsWith('// From origin\n'))
+  ana.text.insert(ana.text.length, 'Last.\n')
+  await until(() => readFileSync(file, 'utf8').includes('Last.'))
+  await sleep(200)
+  await app.checkpointer.checkpoint('board', { push: false })
+  assert.equal(git(join(file, '..'), 'log', '-1', '--format=%(trailers:key=Edited-by,valueonly)'), 'ana')
 })

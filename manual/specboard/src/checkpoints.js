@@ -161,9 +161,15 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     await git(root, 'fetch', '--quiet', 'origin', `+refs/heads/${br}:refs/remotes/origin/${br}`)
     if (await ok(wt, 'merge-base', '--is-ancestor', remote, 'HEAD')) return remote
     const before = await git(wt, 'rev-parse', 'HEAD')
-    if (!(await ok(wt, 'merge', '--quiet', '--no-verify', '--no-edit', '-m', `${topic}: merge ${br} from origin`, remote))) {
-      await ok(wt, 'merge', '--abort')
-      throw new Error(`origin's ${br} has commits that don't merge with ${topic}'s; merge ${remote.slice(0, 7)} by hand in ${wt}`)
+    // Co-editing applies the merge to the open pages, credited to no one.
+    events?.emit('merging', { topic })
+    try {
+      if (!(await ok(wt, 'merge', '--quiet', '--no-verify', '--no-edit', '-m', `${topic}: merge ${br} from origin`, remote))) {
+        await ok(wt, 'merge', '--abort')
+        throw new Error(`origin's ${br} has commits that don't merge with ${topic}'s; merge ${remote.slice(0, 7)} by hand in ${wt}`)
+      }
+    } finally {
+      events?.emit('merged', { topic })
     }
     explain(state(topic), (await git(wt, 'diff', '--name-only', '-z', before, 'HEAD')).split('\0').filter(Boolean))
     return remote

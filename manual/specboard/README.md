@@ -25,7 +25,7 @@ so the books' build never installs them.
 | `src/books.js` | Both books' page trees in nav order, *New page* and *Remove*. |
 | `src/jam.js` | `post(to, text)`: a message to a conversation through Jam's `/squawks`. |
 | `src/git.js` | Running `git`. |
-| `src/cosync.js` | Co-editing: each open page's Yjs document, the `/sync` WebSocket (the y-websocket protocol), the debounced write, and the watcher that merges the session's edits from disk. It sets `app.cosync` (`flush(topic)`, `drop(topic, abs)`, `close()`). |
+| `src/cosync.js` | Co-editing ([`manual-specboard-coediting.adoc`](../../docs/modules/ROOT/pages/manual-specboard-coediting.adoc)): each open page's Yjs document, the `/sync` WebSocket (the y-websocket protocol), the debounced write, and the watcher that merges the session's edits from disk. It sets `app.cosync` (`flush(topic)`, `drop(topic, abs)`, `close()`). |
 | `src/preview.js` | The preview: the render, frame, site-file and dropped-image routes, each topic's catalog, the diagram worker; `app.preview.compare` is the seam for the change comparison. |
 | `src/catalog.js` | Both books' Antora content catalog for a worktree, kept in step with its files. |
 | `src/render.js` | A page to HTML with Antora's AsciiDoc loader and `standards/extensions/` (`internal-blocks.js`, `diagrams.js`). |
@@ -39,7 +39,7 @@ so the books' build never installs them.
 
 The server emits `page-added` and `page-removed` on `app.events`
 (each with `topic`, `files`, the files it changed, and `by`, the viewer),
-`page-saved` when co-editing changes a page's file (`topic`, `files`, and `by`: one event per editor since the last write, or the `--session` name for an edit from disk),
+`page-saved` when co-editing changes a page's file (`topic`, `files`, and `by`: one event per editor since the last write, or the `--session` name for an edit from disk; none for a checkpoint's merge, which the checkpoints bracket with `merging` and `merged`, each with `topic`),
 `image-added` (`topic`, `file` and `by`),
 `topic-opened` (`topic`, `reopened`, `by`) and `topic-closed` (`topic`),
 and `server` with the `http.Server` before it listens.

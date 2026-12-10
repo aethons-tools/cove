@@ -1,7 +1,7 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), live co-editing (Yjs) merged with the session's file edits, checkpoints, Propose and `just specboard tidy`.
-:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview, co-editing or checkpoints misbehave, you are tidying a topic, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, its co-editing and file sync, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), checkpoints, Propose and `just specboard tidy`; co-editing has a page of its own.
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or checkpoints misbehave, you are tidying a topic, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-10
@@ -73,7 +73,7 @@ and adds it to the module's `nav.adoc`,
 after the last entry in the same directory, at its depth.
 *Remove* removes the open page and its nav entry; the entry's children move up a level.
 * *Editor*, in the middle: CodeMirror with AsciiDoc highlighting,
-and everyone's cursor and selection under their name (<<co-editing,Co-editing>>).
+and everyone's cursor and selection under their name (xref:manual-specboard-coediting.adoc[Co-editing]).
 The top bar shows who else has the page open.
 * *Preview*, on the right: the rendered page (<<preview,Preview>>);
 it follows the editor's scroll.
@@ -115,28 +115,11 @@ A link in the preview to another page opens that page in the editor, and one to 
 without them, the preview lacks the site's styles or its diagrams, and says so.
 The change comparison (`changes.js`) plugs in with the change marks.
 
-[#co-editing]
 == Co-editing
 
-Each open page is a Yjs document on the server,
-synced to each editor over a WebSocket (`/sync/<topic>/<path>`; y-websocket).
-Edits merge character by character, so two people never overwrite each other.
-The server writes the merged text to the file 500 ms after the last edit.
-
-The session edits the same files with its own tools.
-The server watches the directory of each open page:
-when a file changes on disk and its text differs from what the server last wrote,
-the server diffs the two and applies the difference to the page's document as the session's edit,
-so it shows in every editor and merges with typing in flight.
-A page that no one has had open for a minute leaves the server's memory,
-and is read from disk when someone opens it again.
-An editor that reconnects to a server that restarted, or let its page go, loads the page again
-rather than merging its old copy back in;
-while it is offline, it is read-only, so no typing is lost that way.
-A page whose file is gone from disk (removed or renamed by the session) is not written until the file comes back.
-*Close* writes the topic's pending edits first, and closes the topic in every editor;
-*Remove* closes the page in every editor.
-The server refuses a WebSocket whose `Origin` is not its own host.
+Each open page is a Yjs document that everyone's editor and the session's file edits merge into,
+written to the file 500 ms after the last edit:
+xref:manual-specboard-coediting.adoc[].
 
 [#checkpoints]
 == Checkpoints and Propose
@@ -144,7 +127,7 @@ The server refuses a WebSocket whose `Origin` is not its own host.
 Two minutes after a topic's last edit, the server commits the topic (`<topic>: checkpoint`)
 and pushes its branch,
 with an `Edited-by:` trailer for each person and the session that edited since the last checkpoint.
-A person's edit is typing the server writes (<<co-editing,Co-editing>>), *New page*, *Remove*, a dropped image, or opening the topic (its Changes section).
+A person's edit is typing the server writes (xref:manual-specboard-coediting.adoc[Co-editing]), *New page*, *Remove*, a dropped image, or opening the topic (its Changes section).
 Every 15 s the server also compares each worktree with what it last saw,
 and credits the session (`--session`) with a change to any file no edit explains
 by the next comparison or checkpoint.
@@ -167,7 +150,8 @@ The session then tidies the topic's commits, while the server is running:
 . `just specboard tidy <topic>` commits what is pending, pauses the topic's checkpoints,
 and prints the worktree, the merge base with `origin/goal`, and a `git reset --soft` and `git commit` that squash the commits
 and keep their `Edited-by:` trailers.
-. The session squashes the commits in the worktree as it likes.
+. The session squashes the commits in the worktree with `git reset --soft` and `git commit` only:
+a command that checks out older files, such as `git rebase -i`, shows them in the open editors (xref:manual-specboard-coediting.adoc[Co-editing]).
 Edits made meanwhile stay in the worktree for the next checkpoint.
 . `just specboard tidy <topic> --done` checks the result:
 if its tree differs from the one the tidy started from, it refuses (a tidy changes history, never text),
@@ -189,10 +173,6 @@ When it merges, the session closes the topic.
 == Limits
 
 * One server per studio; every topic shares it.
-* The server reads the file just before it writes it;
-a session edit that lands between the two is lost.
-* An editor on a page whose file is gone shows no sign of it;
-what it types is lost if the file does not come back before the page leaves the server's memory.
 * The preview renders the open page only.
 Nav and the site's search show in the books' build.
 * The server trusts `X-Jam-User` for names only;
