@@ -1,7 +1,7 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), and the preview (the books' catalog, the render, Mermaid, dropped images).
-:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree or preview misbehave, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), checkpoints, Propose and `just specboard tidy`.
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or checkpoints misbehave, you are tidying a topic, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-10
@@ -15,25 +15,26 @@ that runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
 
 This page describes what is built.
-Co-editing, change marks, *Check*, comments, and checkpoints are designed on the `goal` branch
+Co-editing, change marks, *Check*, and comments are designed on the `goal` branch
 (https://github.com/aethons-tools/cove/blob/goal/docs/modules/ROOT/pages/manual-specboard.adoc[manual-specboard.adoc on goal])
 and land one at a time.
 `manual/specboard/README.md` names the module each one goes in.
 
 == Running it
 
-`just specboard --to <target> [--port 4410]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
+`just specboard --to <target> [--port 4410] [--session <name>]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
 and serves every open topic on `127.0.0.1:4410`.
 `--to` is the conversation a topic posts to (a `send` target: xref:usage/jam/comms-addressing.adoc[comms-addressing]),
 usually where the person asked for the whiteboard.
 The session runs it with `keep_start` and calls `expose(4410, "specboard")` (xref:usage/jam/previews.adoc[previews]),
 so whoever has the `preview` right on the studio can open it.
+`--session` is the session's name, which the whiteboard credits with the edits it finds on disk (default `session`).
 The proxy's `X-Jam-User` header names the viewer, and the whiteboard shows it at the top;
 with no header, the viewer is `unknown`.
 The server listens on loopback only, so outside the studio it is reached only through the preview.
 
 `just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails.
-For now nothing does: comments fill it in.
+For now that is each *Propose* not listed before (<<checkpoints,Checkpoints and Propose>>); comments add theirs when they land.
 `just specboard-check` runs its tests.
 
 == Topics
@@ -55,7 +56,8 @@ A topic whose branch exists reopens from it:
 the local branch, caught up with `origin` when it is only behind, or else the branch on `origin`.
 *Close* removes the worktree but keeps the branch;
 it asks first when the worktree has edits not committed yet.
-When the server starts, it adds back the worktree of each open topic that lost it.
+When the server starts, it adds back the worktree of each open topic that lost it,
+and the topic's comments file from its `specboard/<topic>` branch when the file is gone.
 
 == The screen
 
@@ -79,6 +81,10 @@ and one tab for each prototype (an `.html` file) under the open page's module's 
 Dropping or pasting an image on the editor saves it under the module's `images/`
 (a lower-case name, with `-2` added when the name is taken)
 and inserts an `image::` line after the line it landed on.
+* The top bar shows the topic's last checkpoint, or when the next one is due
+and whether the topic has changes not committed or commits not pushed,
+and *Propose*.
+When a checkpoint fails, it says so; hover for why, such as a merge to do by hand.
 
 [#preview]
 == Preview
@@ -106,6 +112,54 @@ A link in the preview to another page opens that page in the editor, and one to 
 `just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
 without them, the preview lacks the site's styles or its diagrams, and says so.
 The change comparison (`changes.js`) plugs in with the change marks.
+
+[#checkpoints]
+== Checkpoints and Propose
+
+Two minutes after a topic's last edit, the server commits the topic (`<topic>: checkpoint`)
+and pushes its branch,
+with an `Edited-by:` trailer for each person and the session that edited since the last checkpoint.
+A person's edit is a save, *New page*, *Remove*, a dropped image, or opening the topic (its Changes section).
+Every 15 s the server also compares each worktree with what it last saw,
+and credits the session (`--session`) with a change to any file no edit explains
+by the next comparison or checkpoint.
+Before it pushes, a checkpoint merges commits that `origin` has on the branch and the topic lacks;
+if they conflict, the checkpoint fails, logs the commit to merge by hand, and tries again two minutes later.
+The editors not yet in a commit are kept in `.specboard/checkpoints/<topic>.json`,
+so a restart loses none:
+when the server starts, a topic with edits not committed, or commits not pushed, checkpoints two minutes later.
+After a restart the session runs `just specboard` again, and the topics reopen from their branches.
+
+Each checkpoint also pushes the topic's comments file, `.specboard/comments/<topic>.json`, when it exists and has changed,
+as the only file (`<topic>.json`) of a commit on the branch `specboard/<topic>`,
+so comments survive a restart and never enter the topic's branch.
+
+*Propose*, in the top bar, asks for nothing and posts `<name> proposes <topic>` to the topic's conversation.
+`just specboard pending` lists it once, as `<name> proposes <topic>: run just specboard tidy <topic>`.
+
+The session then tidies the topic's commits, while the server is running:
+
+. `just specboard tidy <topic>` commits what is pending, pauses the topic's checkpoints,
+and prints the worktree, the merge base with `origin/goal`, and a `git reset --soft` and `git commit` that squash the commits
+and keep their `Edited-by:` trailers.
+. The session squashes the commits in the worktree as it likes.
+Edits made meanwhile stay in the worktree for the next checkpoint.
+. `just specboard tidy <topic> --done` checks the result:
+if its tree differs from the one the tidy started from, it refuses (a tidy changes history, never text),
+puts the branch back at the commit the tidy started from (`git reset --soft`, so the files stay as they are),
+and exits 2.
+Otherwise it pushes the branch with `--force-with-lease` against what `origin` had when the tidy started.
+If that push fails, usually because someone else pushed meanwhile,
+it puts the branch back the same way and exits 2;
+the next checkpoint, due at once, merges their commits, and the session runs `just specboard tidy <topic>` again.
+Either way checkpoints resume.
+`just specboard tidy <topic> --abort` puts the branch back and resumes checkpoints without pushing;
+the next checkpoint pushes what the tidy committed.
+
+The session then opens the pull request into `goal` (xref:manual.adoc[the goal branch])
+and requests the review.
+Checkpoints after that add commits on top and update the pull request.
+When it merges, the session closes the topic.
 
 == Limits
 

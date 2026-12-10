@@ -173,7 +173,8 @@ manual-check:
 # the spec whiteboard (manual/specboard/, docs/modules/ROOT/pages/manual-specboard.adoc):
 # `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
-# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error).
+# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
+# `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash.
 # Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:

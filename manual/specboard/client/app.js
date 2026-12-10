@@ -107,7 +107,7 @@ async function save () {
     await (state.saving = api('PUT', `/api/topics/${encodeURIComponent(topic)}/page?file=${encodeURIComponent(file)}`, { text }))
     if (state.file === file) state.saved = text
     status('saved')
-    $('saved').textContent = `Saved ${new Date().toLocaleTimeString()}`
+    loadCheckpoint()
   } catch (err) {
     status('not saved')
     toast(`Saving ${file}: ${err.message}`)
@@ -422,6 +422,40 @@ function dropImages (e, v) {
   return true
 }
 
+// --- checkpoints and Propose
+
+// loadCheckpoint shows the topic's last commit, or when its next
+// checkpoint is due.
+async function loadCheckpoint () {
+  if (!state.topic) { $('saved').textContent = ''; return }
+  const c = await api('GET', topicPath('/checkpoint')).catch(() => null)
+  if (!c) return
+  const mins = Math.round((Date.now() - c.at) / 60000)
+  const next = c.due && new Date(c.due).toLocaleTimeString()
+  $('saved').textContent = c.tidying
+    ? 'Tidying · checkpoints paused'
+    : c.error
+      ? `Checkpoint failed${next ? ` · retry ${next}` : ''}`
+      : c.due && (c.uncommitted || c.unpushed)
+        ? `${c.uncommitted ? 'Uncommitted changes' : 'Not pushed'} · checkpoint ${next}`
+        : `Checkpoint ${c.sha} · ${mins < 1 ? 'just now' : `${mins} min ago`}`
+  // The reason, such as a merge to do by hand, shows on hover.
+  $('saved').title = (!c.tidying && c.error) || ''
+}
+setInterval(loadCheckpoint, 15000)
+
+$('propose').onclick = async () => {
+  const topic = state.topic
+  if (!topic) return
+  await save()
+  try {
+    const out = await api('POST', `/api/topics/${encodeURIComponent(topic)}/propose`, {})
+    toast(`Posted “${out.text}” to ${out.to}: the session tidies the commits and opens the pull request into goal`)
+  } catch (err) {
+    toast(err.message)
+  }
+}
+
 // --- topics
 
 async function loadTopics (select) {
@@ -433,6 +467,8 @@ async function loadTopics (select) {
     el('option', { value: NEW_TOPIC, textContent: '+ New topic…' }),
   )
   $('close').disabled = !state.topic
+  $('propose').disabled = !state.topic
+  loadCheckpoint()
   state.file = null
   await loadTree()
   await openPage(null)
