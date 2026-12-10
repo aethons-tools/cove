@@ -14,10 +14,11 @@ after Jam has found that the message would wake the session
 xref:usage/jam/wake-on.adoc#agent-limit[agent-to-agent limit] doesn't hold it,
 and before the message counts as a reply past `WaitSeq`.
 The model call runs on its own worker, so a check for other sessions doesn't wait for it;
-the message's own wake waits at most `timeouts.triage`.
+the message's own wake waits at most `timeouts.triage`,
+and a call that hasn't returned 2 seconds past it wakes the session anyway.
 
 The assistant gets the message,
-the conversation's last 10 messages,
+the conversation's last 10 messages before it,
 the session's mission and focus,
 and answers with one *triage result*:
 
@@ -37,12 +38,17 @@ and the message is from a person or an account.
 even when that answer closed the session's last open ask.
 * The message is a call-in notice, or has an attachment.
 * The message is in a room and mentions the session.
+* The message is a personal session's owner's `keep` or `release` answer to a nag,
+which Jam acts on (xref:usage/jam/wake-on.adoc[wake-on]).
+
+Nor does it ask for a session whose messages are muted.
 
 Results are cached by session and message `seq`,
 so a later check doesn't call the model again.
 A *quiet* message never advances `WaitSeq`:
 the session wakes for the next message that needs it, or for any other wake reason.
-For a running or holding session, a quiet message isn't coalesced into the resume prompt.
+A running or holding session isn't woken for a quiet message,
+so it isn't coalesced into the resume prompt.
 
 [#bypass]
 == Bypassing the assistant: `!!`
@@ -62,7 +68,9 @@ A plain-text message is stripped the same way.
 A reply is posted only in a `dm` or a `group`,
 never in a room or a work log,
 which can be mirrored to a tracker or to Discord.
-Jam posts it as the session, with `+content_type: text/plain+`,
+Jam posts it as the session, with `+content_type: text/plain+` and the `by` part
+(xref:usage/jam/session-assistant.adoc#marks[session-assistant]),
+at most once per message,
 and drops it, keeping the result quiet, when it is over 280 characters,
 or holds a URL, an `@`, or a line break.
 Jam resolves no mentions in it, and it never wakes another session
@@ -76,3 +84,5 @@ so the next xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wak
 with one more line after the body:
 `+[your assistant didn't wake you for this; it replied: "…"]+`,
 or `+[your assistant didn't wake you for this]+`.
+`read` marks it with `+"quiet": {"reply": "…"}+`.
+Jam keeps results in memory, so after a Jam restart a quiet message is triaged again.
