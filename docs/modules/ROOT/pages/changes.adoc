@@ -30,6 +30,18 @@ co-editing, change marks, the preview and Check, line comments, checkpoints, and
 Proposal: https://github.com/aethons-tools/cove/pull/829[cove#829].
 Build: https://linear.app/aethons-tools/issue/COV-516[COV-516].
 
+[#COV-535]
+== Host settings in layered serve configs
+
+When you layer serve configuration files,
+the first file can set defaults for the host settings, except `dev-identity` and `config`,
+and `config diff` reports a changed default that a host uses.
+When a required setting is missing from every file,
+the error names every file that `serve` read.
+
+Proposal: https://github.com/aethons-tools/cove/pull/844[cove#844].
+Build: https://linear.app/aethons-tools/issue/COV-535[COV-535].
+
 [#COV-536]
 == `jam whoami` shows every sign-in
 
