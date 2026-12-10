@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import * as decoding from 'lib0/decoding'
@@ -76,6 +76,9 @@ test('two editors converge, and the server writes the merged text 500 ms after t
   // One event for each editor since the last write, right after it.
   await until(() => saved.length === 2)
   assert.deepEqual(saved.map((e) => [e.topic, e.files, e.by]).sort(), [['board', [FILE], 'ana'], ['board', [FILE], 'bo']])
+
+  // The write leaves nothing else in the worktree.
+  assert.deepEqual(readdirSync(dirname(file)).sort(), ['boards.adoc', 'channels.adoc', 'threads.adoc'])
 
   // The server's own write does not come back as an edit.
   await sleep(200)

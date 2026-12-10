@@ -8,7 +8,7 @@
 // `written` is applied to a fork of `base` and merged into the document, so
 // it lands where the session meant it even with typing in flight.
 import { watch } from 'node:fs'
-import { access, readFile, rename, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import diff from 'fast-diff'
 import * as decoding from 'lib0/decoding'
@@ -17,6 +17,7 @@ import { WebSocketServer } from 'ws'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
+import { stateDir } from './topics.js'
 
 // The y-websocket protocol's message types, and two of the server's own: the
 // document's epoch, so an editor that outlived the server's copy of it starts
@@ -29,7 +30,7 @@ export const CLOSED = 4410
 const DISK = Symbol('disk')
 
 export function mount (app) {
-  const sync = createSync({ events: app.events, log: app.log, session: app.session, ...app.options.cosync })
+  const sync = createSync({ events: app.events, tmpDir: join(stateDir(app.root), 'tmp'), log: app.log, session: app.session, ...app.options.cosync })
   app.cosync = sync
   app.events.on('server', (server) => {
     server.on('upgrade', (req, socket, head) => sync.upgrade(req, socket, head, app))
@@ -37,9 +38,10 @@ export function mount (app) {
   })
 }
 
-// createSync holds the open pages. delay is the quiet time before a write;
+// createSync holds the open pages. tmpDir is where a write starts, on the
+// worktrees' file system. delay is the quiet time before a write;
 // idle, how long a page with no editor stays in memory.
-export function createSync ({ events, session = 'session', log = console.warn, delay = 500, idle = 60_000, settle = 50 }) {
+export function createSync ({ events, tmpDir, session = 'session', log = console.warn, delay = 500, idle = 60_000, settle = 50 }) {
   const pages = new Map()
   // merging counts the merges in progress in each topic's worktree.
   const merging = new Map()
@@ -182,10 +184,17 @@ export function createSync ({ events, session = 'session', log = console.warn, d
     if (text === page.written) return
     const base = Y.encodeStateAsUpdate(page.doc)
     // In one step, so no reader (git, the catalog, the session) sees an
-    // empty or half-written page.
-    const tmp = join(dirname(page.abs), `.${basename(page.abs)}.${process.pid}.${++writes}.specboard`)
-    await writeFile(tmp, text)
-    await rename(tmp, page.abs)
+    // empty or half-written page; the temporary file is outside the
+    // worktree, so no checkpoint commits it.
+    const tmp = join(tmpDir, `${process.pid}.${++writes}.adoc.tmp`)
+    try {
+      await mkdir(tmpDir, { recursive: true })
+      await writeFile(tmp, text)
+      await rename(tmp, page.abs)
+    } catch (err) {
+      await rm(tmp, { force: true })
+      throw err
+    }
     page.written = text
     page.base = base
     const names = [...page.by]
