@@ -2,8 +2,8 @@
 // the preview column. Co-editing, marks, Check, comments and checkpoints
 // build on it (see the server's modules).
 import { basicSetup } from 'codemirror'
-import { Compartment, EditorState } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state'
+import { Decoration, EditorView, GutterMarker, gutter } from '@codemirror/view'
 import * as decoding from 'lib0/decoding'
 import { yCollab, ySyncAnnotation } from 'y-codemirror.next'
 import { WebsocketProvider } from 'y-websocket'
@@ -23,7 +23,7 @@ const MESSAGE_SAVED = 101
 const CLOSE_REMOVED = 4404
 const CLOSE_CLOSED = 4410
 
-const state = { topic: null, me: 'unknown', books: [], file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null }
+const state = { topic: null, me: 'unknown', books: [], file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null, comments: [], active: null, commentTimer: null }
 
 async function api (method, path, body) {
   const raw = body instanceof ArrayBuffer
@@ -56,7 +56,9 @@ function form (title, ok, fields, submit) {
   box.replaceChildren(...fields.map((f) => {
     const input = f.options
       ? el('select', { name: f.name }, ...f.options.map((o) => el('option', { value: o, textContent: o })))
-      : el('input', { name: f.name, placeholder: f.placeholder || '', required: true, ...(f.pattern && { pattern: f.pattern }) })
+      : f.multiline
+        ? el('textarea', { name: f.name, placeholder: f.placeholder || '', required: true })
+        : el('input', { name: f.name, placeholder: f.placeholder || '', required: true, ...(f.pattern && { pattern: f.pattern }) })
     if (f.onchange) input.addEventListener('change', () => f.onchange(input.value, box))
     return el('label', { textContent: f.label }, input)
   }))
@@ -92,6 +94,7 @@ function status (text) { $('status').textContent = text }
 let session = null
 
 function closeSession () {
+  $('comment').disabled = true
   if (!session) return
   // Nothing typed from now on would reach the server.
   if (session.synced) view.dispatch({ effects: session.lock() })
@@ -170,9 +173,12 @@ function connect (topic, file, at = 0) {
           if (u.docChanged) edited(u.transactions.some((tr) => tr.docChanged && !tr.annotation(ySyncAnnotation)))
         }),
         EditorView.domEventHandlers({ drop: dropImages, paste: dropImages }),
+        commentMarks,
       ],
     }))
     s.synced = true
+    $('comment').disabled = false
+    loadComments()
     // setState keeps the last page's scroll.
     if (!at) view.scrollDOM.scrollTop = 0
     preview()
@@ -200,6 +206,8 @@ function edited (local) {
   state.edits++
   if (local) state.hash = null
   preview()
+  clearTimeout(state.commentTimer)
+  state.commentTimer = setTimeout(paintComments, 300)
 }
 
 // openPage opens file in the editor, at its top; hash names a place on the
@@ -207,6 +215,9 @@ function edited (local) {
 async function openPage (file, { hash = null } = {}) {
   state.file = file
   state.hash = null
+  state.comments = []
+  state.active = null
+  paintComments()
   if (!file) {
     closeSession()
     view.setState(EditorState.create({ doc: '' }))
@@ -509,6 +520,157 @@ function dropImages (e, v) {
     toast(`Saved ${lines.length === 1 ? lines[0].slice(7, -2) : `${lines.length} images`} under images/`)
   })().catch((err) => toast(`The image was not saved: ${err.message}`))
   return true
+}
+
+// --- comments: anchored to the page's text with Yjs relative positions
+// (src/comments.js), marked in the editor's margin and listed beside the
+// preview.
+
+const setComments = StateEffect.define()
+class CommentMarker extends GutterMarker {
+  constructor (c) {
+    super()
+    this.c = c
+  }
+
+  eq (other) { return other.c === this.c }
+  toDOM () { return el('span', { textContent: '\u{1F4AC}', title: `${this.c.by}: ${this.c.text}` }) }
+}
+const commented = Decoration.line({ class: 'cm-commented' })
+// commentMarks shows each open comment in the editor: a marker in the margin
+// on its first line, and its lines tinted. Edits move them until the next
+// paint places them from their anchors again.
+const commentMarks = [
+  StateField.define({
+    create: () => ({ markers: RangeSet.empty, lines: Decoration.none }),
+    update (v, tr) {
+      for (const e of tr.effects) if (e.is(setComments)) return e.value
+      return tr.docChanged ? { markers: v.markers.map(tr.changes), lines: v.lines.map(tr.changes) } : v
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.lines),
+  }),
+]
+commentMarks.push(gutter({
+  class: 'cm-comment-gutter',
+  markers: (v) => v.state.field(commentMarks[0]).markers,
+  domEventHandlers: {
+    mousedown (v, block) {
+      const line = v.state.doc.lineAt(block.from).number
+      const c = state.comments.find((c) => !c.resolved && linesOf(c).from === line)
+      if (c) showComment(c, { select: false })
+      return !!c
+    },
+  },
+}))
+
+// linesOf is where comment c is in the editor now: from its anchors in the
+// open document, or, anchored in another copy of it, the lines the server
+// last saw it at.
+function linesOf (c) {
+  const doc = view.state.doc
+  const s = session
+  if (s?.synced && c.epoch === s.epoch) {
+    const at = (json) => Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(json), s.doc)
+    const start = at(c.start)
+    const end = at(c.end)
+    if (start && end && s.doc.getText('text').length === doc.length) {
+      const from = doc.lineAt(start.index).number
+      return { from, to: Math.max(from, doc.lineAt(end.index).number) }
+    }
+  }
+  const from = Math.min(Math.max(1, c.from), doc.lines)
+  return { from, to: Math.min(Math.max(from, c.to), doc.lines) }
+}
+
+async function loadComments () {
+  const { topic, file } = state
+  if (!topic || !file) return
+  const out = await api('GET', topicPath(`/comments?file=${encodeURIComponent(file)}`)).catch(() => null)
+  if (!out || state.topic !== topic || state.file !== file) return
+  state.comments = out.comments
+  paintComments()
+}
+setInterval(loadComments, 5000)
+
+// paintComments places the open comments in the editor and lists them beside
+// the preview, in the order of their lines.
+function paintComments () {
+  const open = state.comments.filter((c) => !c.resolved)
+  const live = session?.synced && view.state.field(commentMarks[0], false)
+  const placed = open.map((c) => ({ c, ...(live ? linesOf(c) : { from: c.from, to: c.to }) })).sort((a, b) => a.from - b.from)
+  if (live) {
+    const doc = view.state.doc
+    const markers = []
+    const lines = []
+    for (const p of placed) {
+      markers.push(new CommentMarker(p.c).range(doc.line(p.from).from))
+      for (let n = p.from; n <= p.to; n++) lines.push(commented.range(doc.line(n).from))
+    }
+    view.dispatch({ effects: setComments.of({ markers: RangeSet.of(markers, true), lines: Decoration.set(lines, true) }) })
+  }
+  $('comments').replaceChildren(...placed.map(({ c, from, to }) => {
+    const card = el('div', { className: 'cmt' + (c.id === state.active ? ' on' : ''), onclick: () => showComment(c) },
+      el('div', { className: 'h', textContent: `${c.by} \u00b7 ${from === to ? `line ${from}` : `lines ${from}\u2013${to}`}` }), c.text,
+      ...c.replies.map((r) => el('div', { className: 'r' }, el('div', { className: 'h', textContent: r.by }), r.text)),
+      el('div', { className: 'acts' },
+        el('a', { textContent: 'Reply', onclick: (e) => { e.stopPropagation(); replyTo(c) } }),
+        el('a', { textContent: 'Resolve', onclick: (e) => { e.stopPropagation(); resolve(c) } })))
+    card.dataset.id = c.id
+    return card
+  }))
+}
+
+// showComment brings comment c's card into view and, unless select is
+// false, selects its lines in the editor.
+function showComment (c, { select = true } = {}) {
+  state.active = c.id
+  if (select && session?.synced) {
+    const { from, to } = linesOf(c)
+    const doc = view.state.doc
+    view.dispatch({ selection: { anchor: doc.line(from).from, head: doc.line(to).to }, scrollIntoView: true })
+  }
+  paintComments()
+  $('comments').querySelector(`[data-id="${c.id}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
+// posted says where a comment or reply went.
+function posted (out) {
+  toast(out.error ? `Saved, but not posted to the conversation: ${out.error}` : 'Posted to the topic\'s conversation')
+  return loadComments()
+}
+
+$('comment').onclick = () => {
+  const s = session
+  if (!s?.synced || view.state.readOnly) return toast('Offline: comment once the page is live')
+  const doc = view.state.doc
+  const sel = view.state.selection.main
+  const first = doc.lineAt(sel.from)
+  // A selection that ends at the start of a line ends on the line before.
+  const last = doc.lineAt(sel.to > sel.from && doc.lineAt(sel.to).from === sel.to ? sel.to - 1 : sel.to)
+  // Anchored now, so the lines follow edits while the comment is written.
+  const text = s.doc.getText('text')
+  const start = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(text, first.from))
+  const end = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(text, last.to, -1))
+  const lines = first.number === last.number ? `line ${first.number}` : `lines ${first.number}\u2013${last.number}`
+  form(`Comment on ${lines}`, 'Comment', [{ name: 'text', label: 'Comment', multiline: true }], async (v) => {
+    if (session !== s) throw new Error('The page reloaded: select the lines again')
+    posted(await api('POST', topicPath('/comments'), { file: s.file, epoch: s.epoch, start, end, text: v.text }))
+  })
+}
+
+function replyTo (c) {
+  form(`Reply to ${c.by}`, 'Reply', [{ name: 'text', label: 'Reply', multiline: true }], async (v) => {
+    posted(await api('POST', topicPath(`/comments/${encodeURIComponent(c.id)}/replies`), { text: v.text }))
+  })
+}
+
+async function resolve (c) {
+  try {
+    await api('POST', topicPath(`/comments/${encodeURIComponent(c.id)}/resolve`), {})
+    await loadComments()
+  } catch (err) {
+    toast(err.message)
+  }
 }
 
 // --- checkpoints and Propose

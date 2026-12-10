@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -30,7 +31,7 @@ func askFixture(t *testing.T, addressing ...string) (*icFixture, *[]int) {
 
 func TestIntercomAskAndAnswer(t *testing.T) {
 	f, counts := askFixture(t)
-	a, ch, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "Merge PR #12?", Options: askYesNo}, f.now)
+	a, ch, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "Merge PR #12?", Options: askYesNo}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +66,13 @@ func TestIntercomAskAndAnswer(t *testing.T) {
 
 func TestIntercomAskRules(t *testing.T) {
 	f, _ := askFixture(t)
-	if _, _, err := f.ic.Ask(f.poster(f.standing), "user:bob", AskInput{Question: "q", Options: askYesNo}, f.now); !errors.Is(err, ErrSendDenied) {
+	if _, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "user:bob", AskInput{Question: "q", Options: askYesNo}, f.now); !errors.Is(err, ErrSendDenied) {
 		t.Fatalf("ask beyond addressing: %v", err)
 	}
-	if _, _, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo, Of: []string{"user:nobody"}}, f.now); !errors.Is(err, ErrSendUnresolved) {
+	if _, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo, Of: []string{"user:nobody"}}, f.now); !errors.Is(err, ErrSendUnresolved) {
 		t.Fatalf("of an unknown person: %v", err)
 	}
-	a, _, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo, Of: []string{"user:alice"}}, f.now)
+	a, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo, Of: []string{"user:alice"}}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestIntercomAskRules(t *testing.T) {
 // longer counts as asking.
 func TestIntercomEndedWithdrawsAsks(t *testing.T) {
 	f, counts := askFixture(t)
-	a, _, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo}, f.now)
+	a, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func TestIntercomReconcileAsksClosesArchived(t *testing.T) {
 	if err := f.store.JoinChannel(f.room.ID, ident.ID(f.standing.ActorID), 0); err != nil {
 		t.Fatal(err)
 	}
-	inRoom, _, err := f.ic.Ask(f.poster(f.standing), "channel:"+f.room.Label, AskInput{Question: "q", Options: askYesNo}, f.now)
+	inRoom, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "channel:"+f.room.Label, AskInput{Question: "q", Options: askYesNo}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func TestIntercomReconcileAsksClosesArchived(t *testing.T) {
 		t.Fatalf("counts %v, want ending at 0", *counts)
 	}
 	// An asker that is gone has its asks closed too.
-	home, _, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "q2", Options: askYesNo}, f.now)
+	home, _, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "q2", Options: askYesNo}, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +181,7 @@ func TestAskInTicketChannelAnswerableByProjectMember(t *testing.T) {
 	if err := f.ic.SetUp(f.ticket); err != nil {
 		t.Fatal(err)
 	}
-	a, ch, err := f.ic.Ask(f.poster(f.ticket), "ticket:ACME-7", AskInput{Question: "Merge?", Options: askYesNo}, f.now)
+	a, ch, err := f.ic.Ask(context.Background(), f.poster(f.ticket), "ticket:ACME-7", AskInput{Question: "Merge?", Options: askYesNo}, f.now)
 	if err != nil || ch.Kind != SourceWork {
 		t.Fatalf("ask = %+v in %+v, %v", a, ch, err)
 	}

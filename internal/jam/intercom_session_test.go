@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -427,14 +428,14 @@ func TestIntercomAskAndBoardNeedATo(t *testing.T) {
 	dm := f.defaultGroup(f.standing, f.alice.ID)
 	rule := f.standing
 	rule.TurnProtocol = sessionctx.TurnProtocolTurnRule
-	if _, _, err := f.ic.Ask(f.poster(rule), "", AskInput{Question: "q", Options: askYesNo}, f.now); !errors.Is(err, ErrSendNeedsTo) {
+	if _, _, err := f.ic.Ask(context.Background(), f.poster(rule), "", AskInput{Question: "q", Options: askYesNo}, f.now); !errors.Is(err, ErrSendNeedsTo) {
 		t.Fatalf("ask with no to on the turn-end rule: %v, want ErrSendNeedsTo", err)
 	}
 	bs := NewBoards(f.log, f.ic)
 	if _, err := bs.Create(f.poster(rule), "", "Plan", f.now); !errors.Is(err, ErrSendNeedsTo) {
 		t.Fatalf("board with no to on the turn-end rule: %v, want ErrSendNeedsTo", err)
 	}
-	if _, ch, err := f.ic.Ask(f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo}, f.now); err != nil || ch.ID != dm.ID {
+	if _, ch, err := f.ic.Ask(context.Background(), f.poster(f.standing), "", AskInput{Question: "q", Options: askYesNo}, f.now); err != nil || ch.ID != dm.ID {
 		t.Fatalf("an older studio's ask = %+v, %v; want its default conversation", ch, err)
 	}
 	if _, err := bs.Create(f.poster(f.standing), "", "Plan", f.now); err != nil {

@@ -84,7 +84,7 @@ func (h *SquawksHandler) handleAsk(w http.ResponseWriter, r *http.Request, p Pos
 	if !decodeAsk(w, r, &req) {
 		return
 	}
-	a, ch, err := h.ic.Ask(p, req.To, AskInput{Question: req.Question, Options: req.Options, Of: req.Of}, h.now())
+	a, ch, err := h.ic.Ask(r.Context(), p, req.To, AskInput{Question: req.Question, Options: req.Options, Of: req.Of}, h.now())
 	if !h.askError(w, p, err) {
 		return
 	}

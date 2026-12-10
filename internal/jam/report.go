@@ -104,8 +104,10 @@ func ReportBody(r TicketReport) string {
 	return body
 }
 
-// postSummary posts r to the work log of inst's unit, as the session.
-func (h *ReportHandler) postSummary(inst Instance, actor Actor, r TicketReport) error {
+// postSummary posts r to the work log of inst's unit, as the session, its
+// summary marked up by the links duty (the links part's offsets are into
+// the summary).
+func (h *ReportHandler) postSummary(ctx context.Context, inst Instance, actor Actor, r TicketReport) error {
 	if h.ic == nil {
 		return nil
 	}
@@ -114,7 +116,9 @@ func (h *ReportHandler) postSummary(inst Instance, actor Actor, r TicketReport) 
 	if err != nil {
 		return err
 	}
-	_, err = h.ic.Post(pl, intercom.Squawk{From: p.ID, Body: ReportBody(r)})
+	var linked []intercom.Part
+	r.Summary, linked = h.ic.linkOutbound(ctx, p.ID, intercom.ContentMarkdown, r.Summary)
+	_, err = h.ic.Post(pl, intercom.Squawk{From: p.ID, Body: ReportBody(r), Parts: linked})
 	return err
 }
 
@@ -167,7 +171,7 @@ func (h *ReportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tracker update failed; retry", http.StatusBadGateway)
 		return
 	}
-	if err := h.postSummary(inst, actor, rep); err != nil {
+	if err := h.postSummary(r.Context(), inst, actor, rep); err != nil {
 		h.log.Warn("report: work log post failed", "actor", actor.ID, "ticket", inst.Unit, "state", rep.State, "error", err.Error())
 		http.Error(w, "work log post failed; retry", http.StatusBadGateway)
 		return

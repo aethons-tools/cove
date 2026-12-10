@@ -17,12 +17,12 @@
 <div class="cols">
   <nav class="tree" id="tree"></nav>
   <section class="ed">
-    <div class="edbar"><code id="path">No page open</code><span id="status"></span><button class="btn" id="remove" type="button" disabled>Remove</button></div>
+    <div class="edbar"><code id="path">No page open</code><span id="status"></span><button class="btn" id="comment" type="button" disabled>Comment</button><button class="btn" id="remove" type="button" disabled>Remove</button></div>
     <div class="edwrap" id="editor"></div>
   </section>
   <section class="pv">
     <div class="tabs" id="tabs"></div>
-    <div class="pane" id="pane"><iframe id="frame" src="preview.html" title="Preview" sandbox="allow-same-origin"></iframe><div id="other"></div></div>
+    <div class="pvbody"><div class="pane" id="pane"><iframe id="frame" src="preview.html" title="Preview" sandbox="allow-same-origin"></iframe><div id="other"></div></div><aside class="cmts" id="comments" aria-label="Comments"></aside></div>
     <div class="issues" id="issues"></div>
   </section>
 </div>
