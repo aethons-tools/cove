@@ -1,0 +1,13 @@
+= Page A
+
+Kept first.
+
+The old second paragraph.
+
+Kept third.
+
+A paragraph goal removes.
+
+== Kept section
+
+Kept fourth.

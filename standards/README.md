@@ -22,7 +22,7 @@ which fails on any change. Change jam-config instead (see "Changing it").
 | `vale/test/` | Pages the style test lints |
 | `ui/spring.pin` | The Spring UI bundle (antora-ui-spring) version, URL and sha256 |
 | `ui/supplemental/` | Our layer on the Spring UI: CSS, partials, a helper |
-| `extensions/` | Antora extensions: `internal.js` with `internal-blocks.js`, `diagrams.js`, `prerelease.js`; their tests in `extensions/test/` |
+| `extensions/` | Antora extensions: `internal.js` with `internal-blocks.js`, `diagrams.js`, `prerelease.js`, `changes.js`; their tests in `extensions/test/` |
 | `scripts/vale.sh` | Runs Vale on the pages it is given |
 | `scripts/ui.sh` | Fetches and verifies the Spring bundle |
 | `scripts/browser.sh` | Prints a headless Chrome for diagrams |
@@ -76,6 +76,9 @@ antora:
   - require: ./standards/extensions/diagrams.js
   - require: ./standards/extensions/prerelease.js
     versions: [goal]           # opens the site on the other version
+  - require: ./standards/extensions/changes.js
+    versions: {goal: current}  # shows goal's changes against current
+    unmarked: error            # or show: list unmarked differences, don't fail
 asciidoc:
   attributes:
     internal: ''               # the team build; leave it unset for a public one
@@ -102,6 +105,17 @@ has the details.
 file, rendered by `mmdc` with headless Chrome. Before the build:
 `export JAM_BROWSER="$(standards/scripts/browser.sh)"`.
 
+#### Goal's changes
+
+When the site builds both versions, `changes.js` compares each goal page
+with its page in the other version, block by block. The author lists each
+change as a section of `changes.adoc` (in ROOT) and marks the text it
+changes (`[change=<id>]`, `:page-change: <id>`, `change::<id>[]`). Each
+change site gets the old text, an anchor, and links to the change and to its
+previous and next site; the Changes page tops the nav and lists every site.
+An unmarked difference fails the build unless `unmarked: show`. The header
+comment of `changes.js` has the details; the styles are in `ui/supplemental/css/book.css`.
+
 ## Changing it
 
 1. Open a pull request to aethons-tools/jam-config that changes `standards/`.
@@ -112,4 +126,6 @@ file, rendered by `mmdc` with headless Chrome. Before the build:
    book repo, writes `standards/PIN` with `scripts/pin.sh`, and opens a pull
    request there from branch `standards-sync`, or updates the open one. The
    book repo's gate checks the copy with `scripts/check.sh`, and the pull
-   request waits for a review like any other: the sync never merges.
+   request waits for a review like any other. Once a review approves it, the
+   same workflow (`scripts/standards-enqueue.sh`, every 30 minutes) adds it to
+   the merge queue, which merges it if the gate is green.

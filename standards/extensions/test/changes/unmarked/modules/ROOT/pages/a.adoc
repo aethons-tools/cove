@@ -1,0 +1,12 @@
+= Page A
+
+Kept first.
+
+The new second paragraph.
+
+Kept third.
+
+[change=cov-9]
+== Kept section
+
+Kept fourth.

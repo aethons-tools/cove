@@ -1,0 +1,22 @@
+= Page A
+
+Kept first.
+
+[change=cov-1]
+The new second paragraph.
+
+Kept third.
+
+change::cov-2[]
+
+[change=cov-2]
+== New section
+
+A new paragraph in the new section.
+
+== Kept section
+
+Kept fourth.
+
+[change=cov-1]
+A paragraph added at the end.
