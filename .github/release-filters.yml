@@ -1,5 +1,12 @@
 base:
   - 'images/jam-studio-base/**'
+  # the spec whiteboard's build stage (`just specboard-dist`) reads these
+  - 'manual/specboard/**'
+  - 'manual/package.json'
+  - 'manual/package-lock.json'
+  - 'standards/**'
+  - 'scripts/manual-ui.sh'
+  - 'scripts/npm-ci.sh'
 studio_image:
   - 'images/jam-studio/**'
 go:

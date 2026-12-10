@@ -59,7 +59,7 @@ if [ "${LOCAL_SKIP_IMAGES:-0}" = 1 ]; then
   studio="$(docker image ls --format '{{.Repository}}:{{.Tag}}' jam-studio | grep ':dev-' | head -1 || true)"
 else
   echo "local: building jam-studio-base"
-  base="$(build_image jam-studio-base images/jam-studio-base)"
+  base="$(build_image jam-studio-base images/jam-studio-base --build-context cove=.)"
   echo "local: building jam-studio FROM $base"
   studio="$(build_image jam-studio images/jam-studio --build-arg "BASE_TAG=${base#jam-studio-base:}")"
   printf '# written by scripts/local.sh (just local); just local-clean removes it\n%s\n' "$base" > "$local_file"

@@ -113,14 +113,14 @@ jobs:
           if [ "${{ needs.changes.outputs.base }}" = 'true' ]; then
             # On failure, surface the build's tail as annotations: they are
             # readable through the checks API where the raw log may not be.
-            if ! docker build --progress=plain --tag jam-studio-base:ci images/jam-studio-base > /tmp/base-build.log 2>&1; then
+            if ! docker build --progress=plain --build-context cove=. --tag jam-studio-base:ci images/jam-studio-base > /tmp/base-build.log 2>&1; then
               # (GitHub keeps 10 error annotations per step: one for the tail.)
               echo "::error title=base image build::$(grep -E 'E: |ERROR' /tmp/base-build.log | tail -n 15 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
               # A pinned apt version gone from the archive is the usual cause:
               # list each missing package's current candidate.
               pkgs=$(grep -o "for '[^']*' was not found" /tmp/base-build.log | cut -d"'" -f2 | sort -u | tr '\n' ' ')
               if [ -n "$pkgs" ]; then
-                from=$(sed -n 's/^FROM //p' images/jam-studio-base/Dockerfile | head -1)
+                from=$(sed -n 's/^FROM \(ubuntu:[^ ]*\).*/\1/p' images/jam-studio-base/Dockerfile | head -1)
                 out=$(docker run --rm "$from" sh -c "apt-get update -qq >/dev/null 2>&1; apt-cache policy $pkgs" 2>&1 || true)
                 echo "::error title=apt candidates::$(printf '%s\n' "$out" | grep -E '^[^ ].*:$|Candidate:' | sed 's/^ *//' | paste - - | sed ':a;N;$!ba;s/\n/%0A/g')"
               fi
@@ -154,6 +154,12 @@ jobs:
             done
             test -x "$seed/skills/docs-audit/scripts/docs_audit.py"
             test "$(stat -c %U "$seed/CLAUDE.md")" = agent
+            # The spec-board skill and its executable, with no node or npm.
+            test -f "$seed/skills/spec-board/SKILL.md"
+            /opt/spec-board/bin/specboard --version
+            for c in node npm; do
+              if command -v "$c"; then echo "$c is in the image" >&2; exit 1; fi
+            done
           '
 
       # release only: push this arch's smoke-tested image(s) under an intermediate
