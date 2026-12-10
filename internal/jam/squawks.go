@@ -280,7 +280,8 @@ func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, acto
 		}
 		parts = append(parts, intercom.Part{Type: intercom.TurnEndPartType})
 	}
-	m, err := h.ic.Post(pl, intercom.Squawk{From: ident.ID(actor.ID), Body: req.Body, ContentType: req.ContentType, Parts: parts})
+	body, linked := h.ic.linkOutbound(r.Context(), ident.ID(actor.ID), req.ContentType, req.Body)
+	m, err := h.ic.Post(pl, intercom.Squawk{From: ident.ID(actor.ID), Body: body, ContentType: req.ContentType, Parts: append(parts, linked...)})
 	if errors.Is(err, intercom.ErrInvalid) {
 		http.Error(w, "invalid attachments: "+err.Error(), http.StatusBadRequest)
 		return
@@ -340,7 +341,7 @@ func (h *SquawksHandler) repeats(ch, from ident.ID, body string) bool {
 		if intercom.IsTurnEnd(m) || m.At.Before(since) {
 			return false
 		}
-		if strings.TrimSpace(m.Body) == body {
+		if strings.TrimSpace(intercom.Unlinked(m)) == body {
 			return true
 		}
 	}
