@@ -26,3 +26,13 @@ The Next version describes some shipped details that the goal's pages leave out.
 Until the goal carries them, each one shows here as a difference from Next.
 
 Issue: https://linear.app/aethons-tools/issue/COV-528[COV-528].
+
+[#COV-535]
+== Host settings in layered serve configs
+
+When you layer serve configuration files,
+the first file can set defaults for the host settings,
+and `serve` checks the settings only after it has layered every file.
+
+Proposal: PROPOSAL.
+Build: https://linear.app/aethons-tools/issue/COV-535[COV-535].
