@@ -32,19 +32,25 @@ class HTTPError extends Error {
 }
 
 // createApp builds the server's routes for the repository at root; listen
-// starts it. `to` is the conversation topics post to by default.
-export async function createApp ({ root, to, log = console.warn, bundle = bundleClient }) {
+// starts it. `to` is the conversation topics post to by default; `mmdc` is
+// another mmdc for the preview's diagrams (the tests' fake).
+export async function createApp ({ root, to, log = console.warn, bundle = bundleClient, mmdc = null }) {
   const routes = []
   const app = {
     root,
     to,
     log,
+    mmdc,
     events: new EventEmitter(),
     post,
-    route (method, pattern, handler) {
+    viewer,
+    HTTPError,
+    // route adds a handler. A route with raw gets its body as a Buffer of up
+    // to maxBody bytes, not as JSON.
+    route (method, pattern, handler, { raw = false, maxBody = MAX_BODY } = {}) {
       const keys = []
       const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)' }) + '$')
-      routes.push({ method, re, keys, handler })
+      routes.push({ method, re, keys, handler, raw, maxBody })
     },
   }
   const clientJS = await bundle()
@@ -55,6 +61,7 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
     if (!existsSync(dir)) throw new HTTPError(404, `no open topic ${topic}`)
     return dir
   }
+  app.worktree = wt
   const fileOf = (dir, file) => {
     try {
       return books.pageFile(dir, file || '')
@@ -70,7 +77,9 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
   app.route('GET', '/api/topics', async () => ({ topics: await topics.list(root) }))
   app.route('POST', '/api/topics', async ({ body }) => {
     try {
-      return await topics.open(root, { topic: body.topic, title: body.title }, { log })
+      const out = await topics.open(root, { topic: body.topic, title: body.title }, { log })
+      app.events.emit('topic-opened', { topic: out.topic })
+      return out
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
@@ -82,6 +91,7 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
     } catch (err) {
       throw new HTTPError(err.code === 'DIRTY' ? 409 : 400, err.message)
     }
+    app.events.emit('topic-closed', { topic: params.topic })
     return {}
   })
   app.route('GET', '/api/topics/:topic/tree', async ({ params }) => ({ books: await books.tree(await wt(params.topic)) }))
@@ -152,15 +162,19 @@ export async function createApp ({ root, to, log = console.warn, bundle = bundle
         let size = 0
         for await (const c of req) {
           size += c.length
-          if (size > MAX_BODY) throw new HTTPError(413, `the body is over ${MAX_BODY} bytes`)
+          if (size > r.maxBody) throw new HTTPError(413, `the body is over ${r.maxBody} bytes`)
           chunks.push(c)
         }
-        try {
-          body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}
-        } catch {
-          throw new HTTPError(400, 'the body is not JSON')
+        if (r.raw) {
+          body = Buffer.concat(chunks)
+        } else {
+          try {
+            body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}
+          } catch {
+            throw new HTTPError(400, 'the body is not JSON')
+          }
+          if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HTTPError(400, 'the body is not a JSON object')
         }
-        if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HTTPError(400, 'the body is not a JSON object')
       }
       const out = await r.handler({ req, params, query: url.searchParams, body })
       if (out && out.type) {

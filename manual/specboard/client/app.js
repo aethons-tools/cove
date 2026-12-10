@@ -1,6 +1,6 @@
 // The screen: the topic picker, the page tree of both books, the editor, and
-// the preview column. Co-editing, marks, preview, Check, comments and
-// checkpoints build on it (see the server's modules).
+// the preview column. Co-editing, marks, Check, comments and checkpoints
+// build on it (see the server's modules).
 import { basicSetup } from 'codemirror'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
@@ -14,13 +14,14 @@ function el (tag, props = {}, ...kids) {
 }
 const NEW_TOPIC = '\u0000new'
 
-const state = { topic: null, books: [], file: null, saved: '', saving: null, timer: null, tab: 'page' }
+const state = { topic: null, books: [], file: null, saved: '', saving: null, timer: null, tab: 'page', rendering: null, again: null, diagramTimer: null, diagrams: [] }
 
 async function api (method, path, body) {
+  const raw = body instanceof ArrayBuffer
   const res = await fetch(path, {
     method,
-    headers: body ? { 'content-type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
+    headers: body && !raw ? { 'content-type': 'application/json' } : {},
+    body: raw ? body : body ? JSON.stringify(body) : undefined,
   })
   const out = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(new Error(out.error || res.statusText), { status: res.status })
@@ -78,6 +79,7 @@ function editorState (text) {
       EditorView.lineWrapping,
       keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { save(); return true } }]),
       EditorView.updateListener.of((u) => { if (u.docChanged) edited() }),
+      EditorView.domEventHandlers({ drop: dropImages, paste: dropImages }),
     ],
   })
 }
@@ -88,6 +90,7 @@ function edited () {
   status('editing…')
   clearTimeout(state.timer)
   state.timer = setTimeout(save, 500)
+  preview()
 }
 
 // save writes the open page when it differs from what was last saved.
@@ -131,8 +134,10 @@ async function openPage (file) {
   $('path').textContent = file
   $('remove').disabled = false
   status('saved')
+  state.diagrams = []
   paintTree()
   paintPreview()
+  preview()
 }
 
 // --- the page tree
@@ -197,8 +202,14 @@ $('remove').onclick = async () => {
   }
 }
 
-// --- the preview column: Page, Changes, and the open page's module's
-// prototypes. The preview module fills in Page and Changes.
+// --- the preview column: Page (the open page rendered in the team site's
+// styles, in the frame), Changes, and the open page's module's prototypes.
+
+const frame = $('frame')
+const frameReady = new Promise((resolve) => {
+  if (frame.contentDocument?.getElementById('doc')) resolve()
+  else frame.addEventListener('load', resolve, { once: true })
+})
 
 function tabs () {
   const out = [{ id: 'page', label: 'Page' }, { id: 'changes', label: 'Changes' }]
@@ -217,10 +228,148 @@ function paintTabs () {
 function paintPreview () {
   paintTabs()
   const pane = $('pane')
+  const other = $('other')
+  pane.classList.toggle('page', state.tab === 'page')
   pane.classList.toggle('frame', state.tab !== 'page' && state.tab !== 'changes')
-  if (state.tab === 'page') pane.replaceChildren(state.file ? 'The page\'s preview shows here.' : '')
-  else if (state.tab === 'changes') pane.replaceChildren(state.topic ? 'This topic\'s changes show here.' : '')
-  else pane.replaceChildren(el('iframe', { src: `/files/${encodeURIComponent(state.topic)}/${state.tab}`, title: state.tab }))
+  if (state.tab === 'page') {
+    if (!state.file) paintPage(null)
+  } else if (state.tab === 'changes') {
+    other.replaceChildren(state.topic ? 'This topic\'s changes show here.' : '')
+  } else {
+    other.replaceChildren(el('iframe', { src: `/files/${encodeURIComponent(state.topic)}/${state.tab}`, title: state.tab }))
+  }
+}
+
+// preview renders the open page as it is in the editor. One render runs at a
+// time; edits during it render once it returns. A page with a Mermaid block
+// renders its diagrams after 2 s with no edit.
+function preview (diagrams = false) {
+  if (!state.file) return
+  if (state.rendering) {
+    state.again = diagrams || state.again || 'fast'
+    return
+  }
+  const { topic, file } = state
+  const text = view.state.doc.toString()
+  clearTimeout(state.diagramTimer)
+  if (!diagrams && /^\[mermaid\b/m.test(text)) state.diagramTimer = setTimeout(() => preview(true), 2000)
+  state.rendering = api('POST', `/api/topics/${encodeURIComponent(topic)}/render`, { file, text, diagrams })
+    .then((out) => { if (state.topic === topic && state.file === file) return paintPage(out) })
+    .catch((err) => { if (state.topic === topic && state.file === file) $('issues').textContent = `The preview failed: ${err.message}` })
+    .finally(() => {
+      state.rendering = null
+      const again = state.again
+      state.again = null
+      if (again) preview(again === true)
+    })
+}
+
+// paintPage puts a render into the frame: its base is the page's URL, so its
+// links and images resolve; each block's source line becomes data-line, for
+// scrolling with the editor. A diagram still a draft shows as it last
+// rendered, until it renders again.
+async function paintPage (out) {
+  await frameReady
+  const doc = frame.contentDocument
+  const article = doc.getElementById('doc')
+  if (!out) {
+    article.replaceChildren()
+    $('issues').textContent = ''
+    return
+  }
+  doc.getElementById('base').href = `/site/${encodeURIComponent(state.topic)}${out.url}`
+  article.innerHTML = (out.title ? `<h1 id="page-title" class="page specboard-line-1">${out.title}</h1>` : '') + out.html
+  for (const node of article.querySelectorAll('[class*="specboard-line-"]')) {
+    const m = /\bspecboard-line-(\d+)\b/.exec(node.className)
+    node.dataset.line = m[1]
+    node.classList.remove(m[0])
+  }
+  const drafts = [...article.querySelectorAll('.specboard-diagram')]
+  if (out.diagrams === 'rendered') {
+    state.diagrams = [...article.querySelectorAll('.imageblock img[src*="/_diagrams/"]')].map((img) => img.closest('.imageblock').outerHTML)
+  } else {
+    drafts.forEach((d, i) => {
+      if (!state.diagrams[i]) return
+      const t = doc.createElement('template')
+      t.innerHTML = state.diagrams[i]
+      const last = t.content.firstElementChild
+      last.dataset.line = d.dataset.line
+      last.style.opacity = '.6'
+      d.replaceWith(last)
+    })
+  }
+  const issues = []
+  if (out.unresolved) issues.push(`${out.unresolved} xref${out.unresolved > 1 ? 's name' : ' names'} no page (in red).`)
+  if (out.diagrams !== 'draft' && out.diagrams !== 'rendered') issues.push(`The diagrams did not render: ${out.diagrams}`)
+  $('issues').textContent = issues.join(' ')
+  followEditor()
+}
+
+// followEditor scrolls the preview to the block at the top of the editor,
+// between it and the next block in proportion to the lines.
+function followEditor () {
+  const win = frame.contentWindow
+  const doc = frame.contentDocument
+  if (!win || !doc || !state.file) return
+  const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop)
+  const line = view.state.doc.lineAt(top.from).number
+  if (line <= 1) return win.scrollTo(0, 0)
+  const marks = [...doc.querySelectorAll('[data-line]')].map((n) => ({ line: +n.dataset.line, y: n.getBoundingClientRect().top + win.scrollY }))
+  marks.sort((a, b) => a.line - b.line)
+  let at = -1
+  while (at + 1 < marks.length && marks[at + 1].line <= line) at++
+  if (at < 0) return win.scrollTo(0, 0)
+  const a = marks[at]
+  const b = marks[at + 1]
+  const y = b && b.line > a.line ? a.y + (b.y - a.y) * (line - a.line) / (b.line - a.line) : a.y
+  win.scrollTo(0, Math.max(0, y - 8))
+}
+view.scrollDOM.addEventListener('scroll', () => requestAnimationFrame(followEditor))
+
+// A link in the preview opens its page in the editor, or another site in a
+// new tab.
+frameReady.then(() => frame.contentDocument.addEventListener('click', async (e) => {
+  const a = e.target.closest?.('a[href]')
+  if (!a) return
+  e.preventDefault()
+  const url = new URL(a.href)
+  const site = `/site/${encodeURIComponent(state.topic)}`
+  if (url.origin !== location.origin) return window.open(url.href, '_blank', 'noopener')
+  if (!url.pathname.startsWith(site + '/')) {
+    if (url.hash) frame.contentDocument.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
+    return
+  }
+  try {
+    const { file } = await api('GET', topicPath(`/page-at?url=${encodeURIComponent(url.pathname.slice(site.length))}`))
+    if (file) await openPage(file)
+    else window.open(url.href, '_blank', 'noopener')
+  } catch (err) {
+    toast(err.message)
+  }
+}))
+
+// dropImages saves the images dropped (or pasted) on the editor under the
+// open page's module's images/ and adds an image:: line for each after the
+// line they landed on.
+function dropImages (e, v) {
+  const files = [...((e.dataTransfer || e.clipboardData)?.files || [])].filter((f) => f.type.startsWith('image/'))
+  if (!files.length || !state.file) return false
+  e.preventDefault()
+  const pos = (e.clientX !== undefined && v.posAtCoords({ x: e.clientX, y: e.clientY })) ?? v.state.selection.main.head
+  const { topic, file } = state
+  ;(async () => {
+    const lines = []
+    for (const f of files) {
+      const out = await api('PUT', `/api/topics/${encodeURIComponent(topic)}/image?page=${encodeURIComponent(file)}&name=${encodeURIComponent(f.name || 'image.png')}`, await f.arrayBuffer())
+      lines.push(`image::${out.name}[]`)
+    }
+    if (state.topic !== topic || state.file !== file) return
+    const line = view.state.doc.lineAt(Math.min(pos, view.state.doc.length))
+    const insert = (line.text.trim() ? '\n\n' : '') + lines.join('\n\n') + '\n'
+    view.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length } })
+    toast(`Saved ${lines.length === 1 ? lines[0].slice(7, -2) : `${lines.length} images`} under images/`)
+  })().catch((err) => toast(`The image was not saved: ${err.message}`))
+  return true
 }
 
 // --- topics

@@ -7,6 +7,9 @@
     "node": ">=22.15"
   },
   "dependencies": {
+    "@antora/asciidoc-loader": "3.2.2",
+    "@antora/content-classifier": "3.2.2",
+    "@asciidoctor/core": "2.2.9",
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",

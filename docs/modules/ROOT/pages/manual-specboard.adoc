@@ -1,20 +1,21 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, and the screen (the page tree, New page and Remove, the editor, the preview column).
-:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics or page tree misbehave, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), and the preview (the books' catalog, the render, Mermaid, dropped images).
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree or preview misbehave, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
-It shows both books' pages from a `goal` branch
-and an AsciiDoc editor that saves to the topic's worktree.
+It shows both books' pages from a `goal` branch,
+an AsciiDoc editor that saves to the topic's worktree,
+and a preview of the page as the book renders it.
 It is a Node server in `manual/specboard/`
 that runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
 
 This page describes what is built.
-Co-editing, change marks, the preview and *Check*, comments, and checkpoints are designed on the `goal` branch
+Co-editing, change marks, *Check*, comments, and checkpoints are designed on the `goal` branch
 (https://github.com/aethons-tools/cove/blob/goal/docs/modules/ROOT/pages/manual-specboard.adoc[manual-specboard.adoc on goal])
 and land one at a time.
 `manual/specboard/README.md` names the module each one goes in.
@@ -70,13 +71,47 @@ after the last entry in the same directory, at its depth.
 *Remove* removes the open page and its nav entry; the entry's children move up a level.
 * *Editor*, in the middle: CodeMirror with AsciiDoc highlighting.
 It saves the page to the topic's worktree 500 ms after the last edit, or on kbd:[Ctrl+S].
-* *Preview*, on the right: its tabs are *Page*, *Changes*,
+* *Preview*, on the right: the rendered page (<<preview,Preview>>);
+it follows the editor's scroll.
+Its tabs are *Page*, *Changes*,
 and one tab for each prototype (an `.html` file) under the open page's module's `attachments/`, served as is.
-*Page* and *Changes* are empty until the preview lands.
+*Changes* is empty until the change marks land.
+Dropping or pasting an image on the editor saves it under the module's `images/`
+(a lower-case name, with `-2` added when the name is taken)
+and inserts an `image::` line after the line it landed on.
+
+[#preview]
+== Preview
+
+At start, the server loads each open topic's Antora catalog of both books:
+pages, nav, images, attachments, partials and examples,
+and each book's AsciiDoc attributes with the team site's (`manual/antora-playbook.yml`).
+It is Antora's own catalog, so xrefs, images and includes resolve as the books' build resolves them,
+under the version `goal`.
+The server updates the catalog when a page, image or attachment is added, removed or renamed,
+by *New page*, *Remove*, a dropped image, or on disk,
+so an xref to a new page resolves at once.
+
+On each edit, the screen sends the page's text, and the server renders it with Antora's AsciiDoc loader
+and the books' extensions from `standards/extensions/` (`internal-blocks.js`, `diagrams.js`),
+in about 20 ms for a typical page.
+The screen shows it in the team site's UI styles:
+the UI bundle that `scripts/manual-ui.sh` fetches, and `standards/ui/`'s `book.css`.
+An xref that names no page shows red, and the line under the preview counts them.
+A Mermaid block shows its source until typing pauses for 2 s;
+then `diagrams.js` renders it with the books' `mmdc` (`manual/node_modules`) and headless Chrome,
+in a worker thread, caching in `manual/build/diagrams/` as the books' build does.
+A link in the preview opens its page in the editor.
+
+`just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
+without them, the preview lacks the site's styles or its diagrams, and says so.
+The change comparison (`changes.js`) plugs in with the change marks.
 
 == Limits
 
 * One server per studio; every topic shares it.
 * One person edits a page at a time until co-editing lands: the last save wins.
+* The preview renders the open page only.
+Nav and the site's search show in the books' build.
 * The server trusts `X-Jam-User` for names only;
 who may open the whiteboard is the preview's `preview` right.
