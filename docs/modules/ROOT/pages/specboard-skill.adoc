@@ -118,8 +118,8 @@ so a topic that changes `specboard.yml` changes it for later topics only.
 Chrome::
 The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
 or `/opt/chrome-headless-shell`.
-With neither, it shows the block's source with a note,
-and Check reports nothing about diagrams.
+With neither, it shows the block's source with a note.
+That note logs no warning, so Check reports nothing about diagrams.
 Both need the `diagrams.js` change in the next section.
 Vale::
 When the `vale` command isn't there, Check says so in its findings
@@ -140,7 +140,7 @@ Inside `bin/specboard`, `process.execPath` is `bin/specboard` itself,
 and there is no `node_modules`.
 
 So one of the two parts that start COV-556's build is a pull request to aethons-tools/jam-config
-that changes `diagrams.js` in three ways, with tests:
+that changes `diagrams.js` in four ways, with tests:
 
 * An option, `renderer: library`, makes it render with mermaid-cli's exported `run` function
 instead of running the `mmdc` command.
@@ -150,15 +150,15 @@ and waits on a `SharedArrayBuffer` with `Atomics.wait`, for at most 60 s,
 until the worker writes the SVG to the cache and calls `Atomics.notify`.
 When the worker fails or the wait times out,
 the block renders as its source with a note, and the build logs a warning that names the block.
-`diagrams.js` keeps that failure in memory, in the process that rendered the block,
-under the block's key, for that process's life.
-A second render of the block in the same process, such as the preview's on the server's main thread after its worker's pre-render,
-reads that entry, shows the source with the note again without waiting, and logs no second warning.
-Nothing about a failure is written to the cache folder,
-so each of Check's builds, a new child process, tries the block again,
-and the server tries it again when it restarts or when the block's text changes.
+Nothing about a failure is stored, so the next render of the block tries again, as today.
 Its cache key takes mermaid-cli's version from the `package.json` of the package it loads, in place of `mmdc --version`.
 The default stays `command`, so books built with `npm` keep today's behavior.
+* An option, `renderer: cache`, makes it render a block only from the cache:
+a block with no SVG in the cache shows its source with a note.
+It doesn't wait, and it logs no warning.
+The preview's main-thread render uses it, after its worker's pre-render with `renderer: library`,
+so the server's main thread never waits on Chrome,
+and a block the worker failed shows as a note until the next edit's pre-render tries it again.
 * An option, `modules`, names the `node_modules` folder that the worker imports mermaid-cli from.
 * An option, `missing_browser: note`, makes a block with no headless Chrome
 render as its source with a note, instead of failing the build.
