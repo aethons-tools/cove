@@ -255,3 +255,14 @@ test('the check route runs Check and keeps its last result', async (t) => {
   assert.deepEqual(await call('GET', '/api/topics/x/check'), a)
   assert.equal((await fetch(base + '/api/topics/nope/check')).status, 404)
 })
+
+test('the books\' build runs options.check.antora when set (bin/specboard build)', async (t) => {
+  const { root, exec, calls } = await checked(t)
+  const sea = join(root, 'specboard')
+  writeFileSync(sea, '')
+  const findings = await check({ root, topic: 'x', exec: (cmd, args, opts) => exec(cmd === sea ? '/antora' : cmd, args, opts), antora: [sea, 'build'] })
+  assert.ok(findings.some((f) => f.tool === 'antora' && f.message === 'target of xref not found: x.adoc'), JSON.stringify(findings))
+  const builds = calls.filter((c) => c.cmd === '/antora')
+  assert.equal(builds.length, 2)
+  for (const b of builds) assert.deepEqual(b.args.slice(0, 5), ['build', '--log-format', 'json', '--log-level', 'warn'])
+})
