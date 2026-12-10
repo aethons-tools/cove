@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,10 +21,12 @@ const (
 // Source.Allowed (a var: tests shorten it).
 var KeepAlive = 25 * time.Second
 
-// isNewest reports whether stream is the actor's newest (by first event).
-// Ingest persists before it publishes, so a live event's stream is listed.
+// isNewest reports whether stream is the actor's newest cove stream (by
+// first event; its Jam stream never is). Ingest persists before it
+// publishes, so a live event's stream is listed.
 func isNewest(src Source, stream string) bool {
 	streams, err := src.Store.Streams(src.ActorID)
+	streams = sessionevents.CoveStreams(src.ActorID, streams)
 	return err == nil && len(streams) > 0 && streams[0].StreamID == stream
 }
 
@@ -65,10 +68,17 @@ type Source struct {
 	// before any backfill and returns. Likewise, when a live event arrives
 	// from another stream that is now the newest, send `newstream` and
 	// return. Events from other, older streams are ignored. A stream pinned
-	// by ?stream= never triggers newstream.
+	// by ?stream= never triggers newstream. The actor's Jam stream
+	// (sessionevents.JamStreamID) is never the newest.
 	FollowNewest bool
-	Event        func(EventView) string            // the `ev` fragment
-	Totals       func(sessionevents.Totals) string // the `totals` fragment; nil = none sent
+	// Aside, with Tail, also sends the actor's Jam stream beside the
+	// followed one (unless that is the Jam stream): on backfill, its events
+	// observed no earlier than the first event sent, merged in by
+	// observation time; then each live one. An aside event's `ev` has no
+	// id, so a resume continues the followed stream.
+	Aside  bool
+	Event  func(EventView) string            // the `ev` fragment
+	Totals func(sessionevents.Totals) string // the `totals` fragment; nil = none sent
 	// Allowed, re-checked on each keep-alive tick, ends the feed once it
 	// reports false (the viewer lost access); nil = always allowed.
 	Allowed func() bool
@@ -108,10 +118,13 @@ func Serve(w http.ResponseWriter, r *http.Request, src Source) {
 	defer sub.Close()
 	var newest string // the actor's newest stream, when following it
 	if src.FollowNewest && !pinned {
-		if streams, err := src.Store.Streams(src.ActorID); err == nil && len(streams) > 0 {
-			newest = streams[0].StreamID // newest first
+		if streams, err := src.Store.Streams(src.ActorID); err == nil {
+			if streams = sessionevents.CoveStreams(src.ActorID, streams); len(streams) > 0 {
+				newest = streams[0].StreamID // newest first
+			}
 		}
 	}
+	jamStream := sessionevents.JamStreamID(src.ActorID)
 	if stream == "" {
 		stream = newest
 	}
@@ -138,6 +151,14 @@ func Serve(w http.ResponseWriter, r *http.Request, src Source) {
 		count(ev)
 		if ev.Seq > resumeAfter {
 			WriteSSE(w, "ev", fmt.Sprintf("%s:%d", ev.StreamID, ev.Seq), src.Event(View(ev)))
+		}
+	}
+	var asideLast uint64 // highest aside seq sent
+	aside := func() bool { return src.Aside && src.Tail > 0 && stream != jamStream }
+	emitAside := func(ev sessionevents.Event) {
+		if ev.Seq > asideLast {
+			asideLast = ev.Seq
+			WriteSSE(w, "ev", "", src.Event(View(ev)))
 		}
 	}
 	sendTotals := func() {
@@ -177,14 +198,35 @@ func Serve(w http.ResponseWriter, r *http.Request, src Source) {
 		if src.Totals != nil && !replay(bound, count) { // the whole stream, for totals
 			return false
 		}
+		var asides []sessionevents.Event
+		if aside() {
+			if asides, err = src.Store.List(sessionevents.Filter{ActorID: src.ActorID, StreamID: jamStream, Newest: true, Limit: src.Tail}); err != nil {
+				return false
+			}
+			if len(evs) > 0 { // only beside what is sent
+				asides = slices.DeleteFunc(asides, func(a sessionevents.Event) bool { return a.ObservedAt.Before(evs[0].ObservedAt) })
+			} else if resumeAfter > 0 { // the client holds the rest
+				asides = nil
+			}
+		}
 		if len(evs) == 0 {
+			for _, a := range asides {
+				emitAside(a)
+			}
 			return true
 		}
 		if first := evs[0].Seq; resumeAfter > 0 && first > resumeAfter+1 {
 			WriteSSE(w, "skipped", "", fmt.Sprintf("%d-%d", resumeAfter+1, first-1))
 		}
 		for _, ev := range evs {
+			for len(asides) > 0 && asides[0].ObservedAt.Before(ev.ObservedAt) {
+				emitAside(asides[0])
+				asides = asides[1:]
+			}
 			emit(ev)
+		}
+		for _, a := range asides {
+			emitAside(a)
 		}
 		if first := evs[0].Seq; resumeAfter == 0 && first > 1 {
 			WriteSSE(w, "more", "", strconv.FormatUint(first, 10))
@@ -215,6 +257,13 @@ func Serve(w http.ResponseWriter, r *http.Request, src Source) {
 		case ev, ok := <-sub.C:
 			if !ok {
 				return // dropped as a slow subscriber; EventSource reconnects with Last-Event-ID
+			}
+			if ev.StreamID == jamStream && !pinned {
+				if aside() {
+					emitAside(ev)
+					fl.Flush()
+				}
+				continue // never followed
 			}
 			if stream == "" { // no stream yet: follow the first one that appears
 				stream = ev.StreamID

@@ -171,12 +171,14 @@ func build(ev sessionevents.Event) EventView {
 		Message struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
-		Result  string   `json:"result"`
-		Command string   `json:"command"`
-		By      string   `json:"by"`
-		Ignored string   `json:"ignored"`
-		Outcome string   `json:"outcome"`
-		Reasons []string `json:"reasons"`
+		Result  json.RawMessage `json:"result"` // a string, except an assistant call's
+		Duty    string          `json:"duty"`
+		Error   string          `json:"error"`
+		Command string          `json:"command"`
+		By      string          `json:"by"`
+		Ignored string          `json:"ignored"`
+		Outcome string          `json:"outcome"`
+		Reasons []string        `json:"reasons"`
 	}
 	if json.Unmarshal(ev.Raw, &env) != nil {
 		v.Label, v.Detail = "unparsed", string(ev.Raw)
@@ -230,7 +232,7 @@ func build(ev sessionevents.Event) EventView {
 		v.Summary = fmt.Sprintf("$%s session total · in %s / out %s tokens · %s", numfmt.Float(ev.Index.CostUSD, 4), numfmt.Int(ev.Index.InputTokens),
 			numfmt.Int(ev.Index.OutputTokens), time.Duration(ev.Index.DurationMS)*time.Millisecond)
 		v.Narrative = fmt.Sprintf("$%s · %s", numfmt.Float(ev.Index.CostUSD, 4), time.Duration(ev.Index.DurationMS)*time.Millisecond)
-		v.Detail = env.Result
+		_ = json.Unmarshal(env.Result, &v.Detail)
 	case "cove":
 		if env.Subtype == "command" && env.Command != "" {
 			// A session-control press (Interrupt/Compact/Clear) by a member.
@@ -256,6 +258,11 @@ func build(ev sessionevents.Event) EventView {
 			}
 			v.Kind, v.Label = KindPrompt, "control"
 			v.Summary, v.Narrative = text, text
+		} else if env.Subtype == "assistant" {
+			// A session assistant's call, from the session's Jam stream.
+			v.Kind, v.Label = KindPrompt, "assistant"
+			v.Summary = assistantSummary(env.Duty, env.Result, env.Error, ev.Index)
+			v.Narrative, v.Detail = v.Summary, pretty(env.Result)
 		} else {
 			v.Label = env.Type
 		}
@@ -266,6 +273,25 @@ func build(ev sessionevents.Event) EventView {
 		v.Narrative = v.Label // the member view shows only the type of what it doesn't render
 	}
 	return v
+}
+
+// assistantSummary is an assistant call's one line: its duty, its result
+// (or its error), its cost and how long it took.
+func assistantSummary(duty string, result json.RawMessage, errText string, ix sessionevents.Index) string {
+	text := "Assistant · " + duty
+	if errText != "" {
+		text += " — failed: " + errText
+	} else {
+		var s string
+		if json.Unmarshal(result, &s) != nil {
+			s = string(result)
+		}
+		text += " → " + Clip(s, 80)
+	}
+	if ix.CostUSD > 0 {
+		text += " · " + numfmt.USD(ix.CostUSD)
+	}
+	return text + " · " + (time.Duration(ix.DurationMS) * time.Millisecond).String()
 }
 
 // promptText is a user message's text — a string content, or its text

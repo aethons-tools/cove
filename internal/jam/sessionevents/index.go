@@ -11,6 +11,10 @@ type rawEnvelope struct {
 	DurationMS   int64       `json:"duration_ms"`
 	IsError      bool        `json:"is_error"`
 	Usage        *rawUsage   `json:"usage"`
+	// A Jam assistant event's (IsAssistant).
+	AssistantCost float64 `json:"cost_usd"`
+	AssistantMS   int64   `json:"ms"`
+	Error         string  `json:"error"`
 }
 
 type rawMessage struct {
@@ -59,6 +63,13 @@ func DeriveIndex(raw []byte) Index {
 			}
 		}
 	}
+	if ix.IsAssistant() {
+		ix.CostUSD, ix.DurationMS, ix.IsError = env.AssistantCost, env.AssistantMS, env.Error != ""
+		if u := env.Usage; u != nil {
+			ix.InputTokens = u.InputTokens + u.CacheCreation + u.CacheRead
+			ix.OutputTokens = u.OutputTokens
+		}
+	}
 	if env.Type == "result" {
 		ix.CostUSD, ix.DurationMS, ix.IsError = env.TotalCostUSD, env.DurationMS, env.IsError
 		if u := env.Usage; u != nil {
@@ -68,6 +79,12 @@ func DeriveIndex(raw []byte) Index {
 	}
 	return ix
 }
+
+// IsAssistant reports whether the event is a session assistant's call, which
+// Jam records in the session's Jam stream: {"type":"cove","subtype":"assistant",
+// "duty":…,"result":…,"usage":{…},"cost_usd":…,"ms":…[,"error":…]}. Its
+// cost and tokens are in the Index as a result's are.
+func (ix Index) IsAssistant() bool { return ix.Type == "cove" && ix.Subtype == "assistant" }
 
 // Turn is a result's turn: its own cost (Totals.TurnCost) and the tokens
 // its usage reports, the input split into uncached, cache reads, and cache
