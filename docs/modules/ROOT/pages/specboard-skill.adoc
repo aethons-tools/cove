@@ -150,12 +150,19 @@ and waits on a `SharedArrayBuffer` with `Atomics.wait`, for at most 60 s,
 until the worker writes the SVG to the cache and calls `Atomics.notify`.
 When the worker fails or the wait times out,
 the block renders as its source with a note, and the build logs a warning that names the block.
+When the wait times out, the worker is ended (`worker.terminate()`), which stops its render and the Chrome it started,
+and each render writes its temporary SVG under a name unique to that render, so a stopped render never reaches the cache.
 Nothing about a failure is stored, so the next render of the block tries again, as today.
-Its cache key takes mermaid-cli's version from the `package.json` of the package it loads, in place of `mmdc --version`.
+On a failure, the worker writes its reason, such as Mermaid's parse error, to the `SharedArrayBuffer` before it calls `Atomics.notify`,
+and the block's note and the warning give it.
+Its cache key takes mermaid-cli's version from the `package.json` of the package that `modules` names, in place of `mmdc --version`.
 The default stays `command`, so books built with `npm` keep today's behavior.
 * An option, `renderer: cache`, makes it render a block only from the cache:
 a block with no SVG in the cache shows its source with a note.
 It doesn't wait, and it logs no warning.
+It reads the same cache key as `library`, with the version from the same `package.json` that `modules` names.
+`diagrams.js` takes `cache` only from an extension's config set in code, not from a playbook,
+so a book's build always draws its diagrams.
 The preview's main-thread render uses it, after its worker's pre-render with `renderer: library`,
 so the server's main thread never waits on Chrome,
 and a block the worker failed shows as a note until the next edit's pre-render tries it again.
@@ -163,7 +170,13 @@ and a block the worker failed shows as a note until the next edit's pre-render t
 * An option, `missing_browser: note`, makes a block with no headless Chrome
 render as its source with a note, instead of failing the build.
 The default stays `error`, so the gate on cove still fails without Chrome.
-`bin/specboard` sets `renderer: library`, `modules: /opt/spec-board/lib/node_modules`, and `missing_browser: note`.
+`bin/specboard` sets `modules: /opt/spec-board/lib/node_modules` and `missing_browser: note` in two configurations:
+Check's builds and the preview's worker use `renderer: library`,
+and the preview's main thread uses `renderer: cache`.
+The worker posts each failure's reason with its result, as it does today,
+so the page shows "The diagrams did not render" with that reason.
+Run from source with `just specboard`, the preview's worker uses `renderer: command` with the books' `mmdc`,
+and its main thread uses `renderer: cache`.
 
 `bin/specboard` takes `diagrams.js` from cove's copy of `standards/` once the sync brings the change in.
 Its preview and its Check both use that copy:
