@@ -2,7 +2,7 @@
 :page-change: COV-508
 :summary: The session assistant—a small model Jam runs beside a session, acting with it as one, and its client (`internal/jam/assistant`): it triages the session's inbound messages (wake or stay quiet, with an optional plain-text reply), keeps its focus line current, and marks up references in its outbound messages as links (detail in session-assistant-links.adoc); what each duty reads and writes, its context, the marks it leaves, its cost record, and how it fails open.
 :read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, or you are changing triage, focus, or the assistant's context.
-:owns: the session assistant's client (`internal/jam/assistant`, `jam.AssistantSpecFor`), the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc; nor the Jam stream that holds the event—see session-events.adoc.
+:owns: the session assistant's client (`internal/jam/assistant`, `jam.AssistantSpecFor`), the assistant's three duties at run time (triage in the wake-on check, focus from session events (`jam.FocusDuty`), outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc; nor the Jam stream that holds the event—see session-events.adoc.
 :prereqs: wake-on.adoc for who wakes; intercom.adoc for the tools and the squawk path; assistant-specs.adoc for the spec; session-events.adoc for session events
 :tier: leaf
 :updated: 2026-12-10
@@ -154,6 +154,25 @@ the assistant's lines for that turn, including the one at its end, are dropped.
 The session's context doesn't ask it to set its focus
 (xref:usage/jam/session-context.adoc[session-context]).
 The mission is always the session's own.
+
+`jam.FocusDuty` (`internal/jam/assistant_focus.go`) watches every session event as Jam stores it.
+A `result` event ends a turn, and the session's next event starts the next one.
+An event's turn number counts the agent's processes, not its turns:
+a parked process runs many turns under one number,
+so a new stream or turn number also starts a turn.
+From the main thread's `assistant` events it keeps each text block and `[tool: <name>]` for each tool call,
+the latest 16 KiB of them, in memory;
+thinking, prompts, tool results, and subagents' events are never read.
+The input is the session's current focus line, then those lines, oldest first, 16 KiB in all.
+A call starts at the first new line a minute after the last call, or at the turn's end;
+there is one call at a time.
+The session set its own focus when its `PUT /focus` arrives or its events show the `focus` tool's call,
+whichever comes first;
+a `PUT /focus` between turns counts for the next one.
+For a session without the duty, Jam finds that out at the first call of a turn and keeps no lines for the rest of it.
+Jam keeps the turn's lines in memory only, and drops a session's state once its turn has ended,
+so a Jam restart loses the lines of a running turn.
+A restarted session whose assistant has the focus duty is asked to set only its mission again.
 
 [#links]
 == Links
