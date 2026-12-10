@@ -133,8 +133,7 @@ and is read from disk when someone opens it again.
 An editor that reconnects to a server that restarted, or let its page go, loads the page again
 rather than merging its old copy back in;
 while it is offline, it is read-only, so no typing is lost that way.
-A page whose file is gone from disk (removed or renamed by the session) is not written
-until the file comes back.
+A page whose file is gone from disk (removed or renamed by the session) is not written until the file comes back.
 *Close* writes the topic's pending edits first, and closes the topic in every editor;
 *Remove* closes the page in every editor.
 The server refuses a WebSocket whose `Origin` is not its own host.
