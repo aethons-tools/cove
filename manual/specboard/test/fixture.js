@@ -13,6 +13,7 @@ process.env.GIT_CONFIG_GLOBAL = '/dev/null'
 export const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
 export const FILES = {
+  'manual/antora-playbook.yml': "asciidoc:\n  attributes:\n    internal: ''\n",
   'manual/antora.yml': 'name: jam\ntitle: Jam manual\nnav:\n- modules/ROOT/nav.adoc\n- modules/projects/nav.adoc\n',
   'manual/modules/ROOT/nav.adoc': '* xref:index.adoc[About]\n\n.Inbox\n* xref:inbox/channels.adoc[Channels]\n** xref:inbox/threads.adoc[Threads]\n* xref:inbox/boards.adoc[Boards]\n',
   'manual/modules/ROOT/pages/index.adoc': '= About\n',
@@ -21,6 +22,7 @@ export const FILES = {
   'manual/modules/ROOT/pages/inbox/boards.adoc': '= Boards\n',
   'manual/modules/ROOT/pages/orphan.adoc': '= Orphan\n',
   'manual/modules/ROOT/attachments/proto.html': '<p>proto</p>\n',
+  'manual/modules/ROOT/images/shot.png': 'png\n',
   'manual/modules/projects/nav.adoc': '.Projects\n* xref:agent-context.adoc[Context]\n',
   'manual/modules/projects/pages/agent-context.adoc': '= Context\n',
   'docs/antora.yml': 'name: architecture\ntitle: Architecture\nstart_page: INDEX.adoc\nnav:\n- modules/ROOT/nav.adoc\n',
