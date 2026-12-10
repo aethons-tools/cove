@@ -65,14 +65,14 @@ RUN apt-get update \
       openssh-server=1:9.6p1-3ubuntu13.20 \
       ca-certificates=20261130ubuntu0.24.04.1 \
       curl=8.5.0-2ubuntu10.16 \
-      git=1:2.43.0-1ubuntu7.4 \
+      git=1:2.43.0-1ubuntu7.5 \
       gh=2.45.0-1ubuntu0.3 \
-      nftables=1.0.9-1ubuntu0.1 \
+      nftables=1.0.9-1ubuntu0.2 \
       squid=6.14-0ubuntu0.24.04.5 \
       sudo=1.9.15p5-3ubuntu5.24.04.4 \
       systemd=255.4-1ubuntu8.18 \
       systemd-sysv=255.4-1ubuntu8.18 \
-      jq=1.7.1-3ubuntu0.24.04.2 \
+      jq=1.7.1-3ubuntu0.24.04.3 \
       gnupg=2.4.4-2ubuntu17.6 \
       xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
       unzip=6.0-28ubuntu4.1 \
