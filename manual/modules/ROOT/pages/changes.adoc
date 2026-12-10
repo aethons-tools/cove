@@ -14,5 +14,5 @@ The spec board, where you and an agent write a change to your docs together,
 comes with Jam as a skill,
 so any installation can use it.
 
-Proposal: https://github.com/aethons-tools/cove/pull/0[cove#0].
+Proposal: https://github.com/aethons-tools/cove/pull/862[cove#862].
 Build: https://linear.app/aethons-tools/issue/COV-556[COV-556].
