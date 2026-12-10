@@ -1,11 +1,10 @@
 = Projects
-:page-change: COV-508
 :summary: The Project lifecycle on a Jam — a project as `projects/<name>/project.yml` in the config repo, `jam project list`, the rule that roles, grants, members, escalation and chat service may only name an existing project, the `default` exception, removal and tombstones, and how pre-existing data is backfilled.
 :read_when: You are starting a new project on a Jam, a grant or a config plan failed with "project not found", you want to delete or rename a project, or you upgraded a Jam whose projects used to exist only as names.
 :owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill
 :prereqs: roster.adoc for what Roles and Grants are; operators.adoc for the admin-client flags
 :tier: leaf
-:updated: 2026-11-30
+:updated: 2026-12-10
 
 A *Project* is a first-class record on a Jam: you create it before anything
 can live in it, and you can remove it only once nothing references it. It is
@@ -37,7 +36,8 @@ a xref:usage/jam/session-assistant-links.adoc#link-map[session assistant] links 
 checking each link with the connection's credential,
 and a bare `#813` resolves as xref:usage/jam/session-assistant-links.adoc#bare-numbers[bare numbers] says.
 It is optional; the plan refuses an entry whose `repo` isn't `owner/name`
-or whose `connection` isn't a `github` connection.
+or whose `connection` isn't a `github` connection,
+and a connection a repo names can't be deleted.
 `docs-site:` is the optional base URL of the project's book site,
 which the assistant links book pages into; without it, it links no pages.
 

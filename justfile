@@ -147,6 +147,11 @@ manual:
 manual-site:
     scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml
 
+# the gate's check on goal: build the committed HEAD as Goal against its merge base with origin/main
+# as Next; a difference with no change mark fails it (docs/modules/ROOT/pages/manual-books.adoc)
+manual-changes:
+    ./scripts/manual-changes.sh
+
 # screenshot a view of the Jam app on mock data into the manual, e.g.
 # `just manual-shot admin/config/projects/acme --selector main --out manual/modules/projects/images/x.png`
 # (web/app/src/shots/mocks.ts; flags and refreshing: docs/modules/ROOT/pages/manual.adoc)

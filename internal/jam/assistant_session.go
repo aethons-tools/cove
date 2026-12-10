@@ -18,8 +18,14 @@ func AssistantSpecFor(store Store, actorID string) (*AssistantSpec, error) {
 	if !ok {
 		return nil, fmt.Errorf("session %q does not exist", actorID)
 	}
+	return assistantSpecOf(store, inst.Project, inst.Role)
+}
+
+// assistantSpecOf resolves the assistant spec of a session of role in
+// project, as AssistantSpecFor does.
+func assistantSpecOf(store Store, project, role string) (*AssistantSpec, error) {
 	name := DefaultModelSpec
-	if r, ok := store.GetRole(inst.Project, inst.Role); ok {
+	if r, ok := store.GetRole(project, role); ok {
 		name = r.ModelSpecName()
 	}
 	m, ok := store.GetModelSpec(name)

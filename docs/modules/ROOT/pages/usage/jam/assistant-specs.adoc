@@ -5,7 +5,7 @@
 :owns: the assistant-spec entity—its schema, validation rules, the model-spec's `assistant` field, its `assistant-specs/<name>.yml` file, the `jam assistant-spec` verb and the `/admin/assistant-specs` admin API. Does NOT own what the assistant does at run time—see session-assistant.adoc.
 :prereqs: model-specs.adoc for the model-spec it hangs off; serve.adoc for serve-config `credentials:`
 :tier: leaf
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 An *assistant spec* is a named, stored description of a xref:usage/jam/session-assistant.adoc[session assistant]:
 which model Jam calls for it,
@@ -61,7 +61,7 @@ a refusal names the field, and nothing is stored.
 
 |`name` |Required; in the config repo, the filename. It is the key.
 |`model.id` |Required; a non-empty model id. Jam doesn't check it against the provider's list at write; a model the provider refuses makes every call fail, which fails open (xref:usage/jam/session-assistant.adoc#failing-open[session-assistant]).
-|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. Neither `pool` nor the pool's `cred-name` is accepted: the pool holds Claude Code subscriptions, not API keys.
+|`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. Neither `pool` nor the pool's `cred-name` is accepted (a snapshot import checks only `pool`): the pool holds Claude Code subscriptions, not API keys.
 |`provider` |Required; `anthropic`, `vertex` or `bedrock`.
 |`provider-env` |The same rules as a model-spec's `claude.provider-env` (xref:usage/jam/model-specs.adoc#validation[model-specs]).
 |`duties` |At least one duty is `true`; an assistant with none is refused.
@@ -108,9 +108,9 @@ Jam refuses a spec file with an unknown key.
 
 == In the admin UI
 
-[change=COV-528]
 The xref:usage/jam/ui-console.adoc[admin console] lists assistant specs at `/app/admin/config/assistant-specs`
-and, on a branch, creates, edits and deletes them through the same validation.
+and, on a branch, creates, edits and deletes them through the same validation
+(its JSON API, `/app/admin/api/assistant-specs`, is a branch path).
 The model-spec form gains an *Assistant* select listing them, with *None* first.
 
 == Admin API

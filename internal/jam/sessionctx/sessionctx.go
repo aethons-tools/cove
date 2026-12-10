@@ -79,6 +79,9 @@ type SessionFacts struct {
 	Previews bool   // studio previews are enabled on this Jam (expose/unexpose/exposures)
 	Observe  bool   // the role has scope.observe (the observe_* tools)
 	CacheTTL string // the role's cache.ttl ("5m" | "1h"); "" = the harness's default
+	// AssistantFocus is set when the session's assistant keeps its focus
+	// (duties.focus): the Status line then names only mission.
+	AssistantFocus bool
 	// TurnProtocol is the turn end the cove speaks: 0 = legacy (the agent
 	// `send`s and `commit`s), 2 = structured (messages arrive in the prompt,
 	// the final text is posted and what was shown committed for it), 3 = the
@@ -120,6 +123,9 @@ type Bundle struct {
 	// Observe is SessionFacts.Observe: the cove offers the observe_* tools
 	// only when it is set.
 	Observe bool `json:"observe,omitempty"`
+	// AssistantFocus is SessionFacts.AssistantFocus: a restarted session is
+	// asked to set only its mission.
+	AssistantFocus bool `json:"assistant_focus,omitempty"`
 	// CacheTTL is SessionFacts.CacheTTL: the prompt-cache lifetime the cove's
 	// harness sets in every episode. Read from the raise-time bundle only, so a
 	// change applies to sessions raised after it. Not part of the fingerprint.
@@ -155,7 +161,7 @@ func Compile(in Inputs) Bundle {
 		{LayerRole, titled("Role", in.Session.Role), in.Role, BudgetRole},
 		{LayerJam, "Jam", in.Jam, BudgetJam},
 	}
-	b := Bundle{Files: map[string]string{}, Layers: map[string]string{}, Budgets: map[string]LayerBudget{}, TurnProtocol: in.Session.TurnProtocol, Observe: in.Session.Observe, CacheTTL: in.Session.CacheTTL}
+	b := Bundle{Files: map[string]string{}, Layers: map[string]string{}, Budgets: map[string]LayerBudget{}, TurnProtocol: in.Session.TurnProtocol, Observe: in.Session.Observe, AssistantFocus: in.Session.AssistantFocus, CacheTTL: in.Session.CacheTTL}
 	var core strings.Builder
 	fmt.Fprintf(&core, "# Session context\n\n%s\n\nDetail lives in %s/ — open a file only when its \"read when\" matches your task. Map: %s/INDEX.md\n", Precedence, Dir, Dir)
 	type row struct{ path, when string }
