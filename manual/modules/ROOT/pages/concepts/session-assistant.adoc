@@ -101,7 +101,8 @@ ifdef::internal[]
 == Notes for the team
 
 * The assistant runs in Jam, not in the studio, so it doesn't unpause a paused studio.
-* Architecture pages: `docs/modules/ROOT/pages/usage/jam/session-assistant.adoc` (the duties, the context, failing open),
+* Architecture pages: `docs/modules/ROOT/pages/usage/jam/session-assistant.adoc` (the client, the context, focus, failing open),
+`session-assistant-triage.adoc` (triage, `!!` and the reply),
 `session-assistant-links.adoc` (the link map),
 and `assistant-specs.adoc` (the spec).
 * Prototype: xref:attachment$session-assistant-prototype.html[].
