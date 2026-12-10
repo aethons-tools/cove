@@ -4,7 +4,7 @@
 :owns: routing for all docs
 :prereqs: none
 :tier: index
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 This is a *map, not a manual*. Find the row whose "Read when" matches your task,
 open only that doc, and stop when you have enough.
