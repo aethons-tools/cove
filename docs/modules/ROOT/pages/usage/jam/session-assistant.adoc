@@ -1,11 +1,11 @@
 = The session assistant
 :page-change: COV-508
-:summary: The session assistant—a small model Jam runs beside a session, acting with it as one: it triages the session's inbound messages (wake or stay quiet, with an optional plain-text reply), keeps its focus line current, and marks up references in its outbound messages as links (detail in session-assistant-links.adoc); what each duty reads and writes, its context, the marks it leaves, its cost record, and how it fails open.
+:summary: The session assistant—a small model Jam runs beside a session, acting with it as one, and its client (`internal/jam/assistant`): it triages the session's inbound messages (wake or stay quiet, with an optional plain-text reply), keeps its focus line current, and marks up references in its outbound messages as links (detail in session-assistant-links.adoc); what each duty reads and writes, its context, the marks it leaves, its cost record, and how it fails open.
 :read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, or you are changing triage, focus, or the assistant's context.
-:owns: the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc.
-:prereqs: wake-on.adoc for who wakes; intercom.adoc for the tools and the squawk path; assistant-specs.adoc for the spec
+:owns: the session assistant's client (`internal/jam/assistant`, `jam.AssistantSpecFor`), the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc; nor the Jam stream that holds the event—see session-events.adoc.
+:prereqs: wake-on.adoc for who wakes; intercom.adoc for the tools and the squawk path; assistant-specs.adoc for the spec; session-events.adoc for session events
 :tier: leaf
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 A session whose model-spec names an xref:usage/jam/assistant-specs.adoc[assistant spec] has a *session assistant*:
 a small model that Jam calls for routine intercom work,
@@ -24,7 +24,27 @@ Jam calls the spec's model directly on its provider's API, with the spec's crede
 That provider and credential can differ from the model-spec's,
 so a session's messages and events then also go to a second provider or account.
 
-change::COV-528[]
+[#client]
+== The client
+
+`internal/jam/assistant` makes each call.
+At each call it resolves the session's assistant spec through its role's model-spec
+(`jam.AssistantSpecFor`), so an edit to either spec applies to the next call.
+Jam makes no call and records no event for a session without one, or whose spec turns the duty off.
+
+It calls the spec's `model.id` on the spec's `provider`,
+with the value of the spec's `principal.credential` from Jam's
+xref:usage/jam/serve.adoc#the-serve-config[`credentials:`],
+and stops waiting after the duty's `timeouts` entry.
+
+[%header]
+|===
+|Provider |Request |Credential |`provider-env`
+
+|`anthropic` |`+POST https://api.anthropic.com/v1/messages+` |An API key (`x-api-key`), or an OAuth token (`sk-ant-oat…`, as a bearer token) |None
+|`vertex` |`+…/publishers/anthropic/models/{model}:rawPredict+` on Vertex AI |A GCP access token (a `gcp-exchange` credential) |`CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID`
+|`bedrock` |`+POST https://bedrock-runtime.{region}.amazonaws.com/model/{model}/invoke+` |A Bedrock API key |`AWS_REGION`
+|===
 
 [#context]
 == The assistant's context
@@ -160,6 +180,13 @@ Each call is a session event of the session,
 so it shows in the Thinking tab,
 and its `+cost_usd+` adds to the session's total
 (xref:usage/jam/session-view.adoc[session-view]).
+Jam records it in the session's Jam stream
+(xref:usage/jam/session-events.adoc#jam-stream[session-events]).
+
+`usage` is the provider's token counts.
+`+cost_usd+` prices them at the Claude API's list prices (`internal/jam/assistant/cost.go`);
+Vertex and Bedrock bill at their own rates, and a model the table doesn't list costs 0.
+`result` is the duty's reading of the answer.
 
 [#failing-open]
 == Failing open
@@ -170,5 +197,10 @@ Every failure leaves the session as it would be without an assistant:
 * A focus call that fails or times out leaves the focus line as it was.
 * A links call that fails or times out sends the message unchanged.
 
+The client returns an error, never a guess,
+on a timeout, a transport error, a provider error, a refused or cut-off answer,
+or an answer the duty can't parse.
 Each failure is logged at WARN with the session and the duty,
-and recorded as an assistant event with an `error`.
+and recorded as an assistant event with an `error` and no `result`.
+Neither the log nor the event holds a credential or a message body:
+a provider error names only its HTTP status and error type.
