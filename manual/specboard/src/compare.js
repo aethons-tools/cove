@@ -12,7 +12,6 @@
 // sections it marked new (the role change-new), with their source lines, and
 // where it put a site for removed text with nothing in its place.
 import { createRequire } from 'node:module'
-import { VERSION } from './catalog.js'
 import { extensions as renderExtensions, draftDiagrams, standard } from './render.js'
 
 const require = createRequire(import.meta.url)
@@ -184,8 +183,9 @@ export function compare (catalog, { pages, nav = [], diagrams = null, unmarked =
 // pageOf is what a page's catalog entry would be, for a page gone from the
 // catalog (removed in the topic): its book, paths and src.
 function pageOf (catalog, file) {
-  const m = /^(manual|docs)\/modules\/([^/]+)\/pages\/(.+)$/.exec(file)
-  const book = m && catalog.books[m[1]]
-  if (!book) return null
-  return { book: m[1], path: `modules/${m[2]}/pages/${m[3]}`, dirname: `modules/${m[2]}/pages`, src: { component: book.name, version: VERSION, module: m[2], family: 'page', relative: m[3] }, pub: null, out: null }
+  const dir = Object.keys(catalog.books).find((b) => file.startsWith(b + '/'))
+  const m = dir && /^modules\/([^/]+)\/pages\/(.+)$/.exec(file.slice(dir.length + 1))
+  if (!m) return null
+  const book = catalog.books[dir]
+  return { book: dir, path: `modules/${m[1]}/pages/${m[2]}`, dirname: `modules/${m[1]}/pages`, src: { component: book.name, version: catalog.version, module: m[1], family: 'page', relative: m[2] }, pub: null, out: null }
 }

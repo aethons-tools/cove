@@ -1,7 +1,7 @@
 = The spec whiteboard
 :summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing, comments, change marks and Check have pages of their own.
 :read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview, Check or checkpoints misbehave, the specboard alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the `spec-board` skill and `specboard.yml` (specboard-skill.adoc), the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-10
@@ -65,7 +65,10 @@ The screen follows the prototype on `goal` (`docs/modules/ROOT/attachments/specb
 
 * *Pages*, on the left: both books' trees in nav order, under the headings in `nav.adoc`,
 then the pages no nav lists,
-with each new, changed or removed page flagged (<<marks,Change marks>>).
+each page indented by its nav depth and labelled as the book's nav shows it:
+the nav entry's text, else the page's title, else its filename;
+with its `module:path` as the tooltip.
+Each new, changed, or removed page is flagged (<<marks,Change marks>>).
 *New page* asks the book, module, path and title,
 creates the page with its header
 (the manual's `page-area` and `page-id`, or the architecture book's metadata),

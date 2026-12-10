@@ -653,7 +653,14 @@ func TestPreviewSweepRevokes(t *testing.T) {
 			line = l
 		}
 	}
-	if !strings.Contains(line, "right=preview") || !strings.Contains(line, `reason="grant expired"`) || strings.Contains(line, "ssh") {
+	// Check the right as a field: ids and other values may contain "ssh".
+	var rights []string
+	for f := range strings.FieldsSeq(line) {
+		if r, ok := strings.CutPrefix(f, "right="); ok {
+			rights = append(rights, r)
+		}
+	}
+	if len(rights) != 1 || rights[0] != "preview" || !strings.Contains(line, `reason="grant expired"`) {
 		t.Fatalf("revoke line %q", line)
 	}
 }
@@ -934,47 +941,57 @@ func cspApp(t *testing.T) *httptest.Server {
 }
 
 func TestFrameAncestorsValue(t *testing.T) {
-	if got := frameAncestors([]string{"https://jam.example", "http://localhost:8090"}); got != "frame-ancestors https://jam.example http://localhost:8090" {
+	if got := frameAncestors([]string{"https://jam.example", "http://localhost:8090"}); got != "frame-ancestors 'self' https://jam.example http://localhost:8090" {
 		t.Errorf("two origins: %q", got)
 	}
-	if got := frameAncestors(nil); got != "frame-ancestors 'none'" {
+	if got := frameAncestors(nil); got != "frame-ancestors 'self'" {
 		t.Errorf("none: %q", got)
 	}
 }
 
-// Every proxied response may be framed only by the UI origins — never by
-// another preview host, so a nested frame whose ancestors include a sibling
-// studio is blocked — and the app's own CSP stays beside Jam's.
+// Every proxied response may be framed only by its own origin ('self', so a
+// preview page can frame its own pages) and the UI origins — never by another
+// preview host, so a nested frame whose ancestors include a sibling studio is
+// blocked — and the app's own CSP stays beside Jam's. The login host may be
+// framed by nothing.
 func TestPreviewFrameAncestors(t *testing.T) {
 	ph := newPreviewHarness(t, cspApp(t))
+	wantCSP := "frame-ancestors 'self' " + uiOrigin
 	rec := ph.get("/", ph.login(t, "alice"))
 	if rec.Code != 200 {
 		t.Fatalf("%d %q", rec.Code, rec.Body)
 	}
 	csp := rec.Header().Values("Content-Security-Policy")
-	if len(csp) != 2 || !slices.Contains(csp, "frame-ancestors "+uiOrigin) || !slices.Contains(csp, "default-src 'self'") {
+	if len(csp) != 2 || !slices.Contains(csp, wantCSP) || !slices.Contains(csp, "default-src 'self'") {
 		t.Fatalf("CSP %q", csp)
 	}
 	for _, v := range csp {
-		if strings.Contains(v, testDomain) || strings.Contains(v, "*") || strings.Contains(v, "'self'") && strings.HasPrefix(v, "frame-ancestors") {
-			t.Errorf("frame-ancestors admits a preview host: %q", v)
+		if strings.Contains(v, testDomain) || strings.Contains(v, "*") {
+			t.Errorf("frame-ancestors admits another preview host: %q", v)
 		}
 	}
 	// Jam's own pages carry it too.
-	if rec := ph.get("/__jam/nope", nil); rec.Header().Get("Content-Security-Policy") != "frame-ancestors "+uiOrigin {
+	if rec := ph.get("/__jam/nope", nil); rec.Header().Get("Content-Security-Policy") != wantCSP {
 		t.Errorf("reserved 404 CSP %q", rec.Header().Values("Content-Security-Policy"))
 	}
 	req := httptest.NewRequest("GET", "https://api--"+label26+"."+testDomain+"/", nil)
 	nrec := httptest.NewRecorder()
 	ph.h.ServeHTTP(nrec, req)
-	if nrec.Code != 404 || nrec.Header().Get("Content-Security-Policy") != "frame-ancestors "+uiOrigin {
+	if nrec.Code != 404 || nrec.Header().Get("Content-Security-Policy") != wantCSP {
 		t.Errorf("not exposed: %d CSP %q", nrec.Code, nrec.Header().Values("Content-Security-Policy"))
 	}
-	// No UI origins: nothing may frame a preview.
+	// The login host stays unframeable.
+	lreq := httptest.NewRequest("GET", "https://"+loginHost+"/__jam/nope", nil)
+	lrec := httptest.NewRecorder()
+	ph.h.ServeHTTP(lrec, lreq)
+	if csp := lrec.Header().Values("Content-Security-Policy"); !slices.Equal(csp, []string{"frame-ancestors 'none'"}) {
+		t.Errorf("login host CSP %q", csp)
+	}
+	// No UI origins: only the preview's own origin may frame it.
 	ph.auth.o.FrameAncestors = nil
 	ph.h = Preview(ph.d, ph.auth.PreviewAuth, testDomain)
 	rec = ph.get("/", ph.login(t, "alice"))
-	if csp := rec.Header().Values("Content-Security-Policy"); !slices.Contains(csp, "frame-ancestors 'none'") || len(csp) != 2 {
+	if csp := rec.Header().Values("Content-Security-Policy"); !slices.Contains(csp, "frame-ancestors 'self'") || len(csp) != 2 {
 		t.Fatalf("no origins: CSP %q", csp)
 	}
 }
@@ -1010,7 +1027,7 @@ func TestPreviewXFrameOptionsStrippedOnlyWhenFramed(t *testing.T) {
 	if v := strings.Join(rec.Header().Values("Vary"), ","); !strings.Contains(v, "Cookie") {
 		t.Fatalf("framed Vary %q", v)
 	}
-	if csp := rec.Header().Values("Content-Security-Policy"); !slices.Contains(csp, "frame-ancestors "+uiOrigin) {
+	if csp := rec.Header().Values("Content-Security-Policy"); !slices.Contains(csp, "frame-ancestors 'self' "+uiOrigin) {
 		t.Fatalf("framed CSP %q", csp)
 	}
 }
@@ -1088,7 +1105,7 @@ func TestPreviewEarlyHintsKeepFrameAncestors(t *testing.T) {
 	if resp.StatusCode != 200 || string(body) != "hello from the app" {
 		t.Fatalf("%d %q", resp.StatusCode, body)
 	}
-	if csp := resp.Header.Values("Content-Security-Policy"); !slices.Equal(csp, []string{"frame-ancestors " + uiOrigin}) {
+	if csp := resp.Header.Values("Content-Security-Policy"); !slices.Equal(csp, []string{"frame-ancestors 'self' " + uiOrigin}) {
 		t.Fatalf("CSP after 103: %q", csp)
 	}
 }

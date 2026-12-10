@@ -1,5 +1,7 @@
 // fixture makes a repository like cove's: a bare origin whose goal branch
 // holds two small books, and a clone of it, the root the whiteboard runs in.
+// Options name other branches, other files on goal, and a specboard.yml on
+// both branches.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,25 +34,26 @@ export const FILES = {
   'docs/modules/ROOT/pages/changes.adoc': '= Changes\n\n[#older]\n== An older change\n\nIt changed.\n',
 }
 
-export function fixture (t) {
+export function fixture (t, { goal = 'goal', main = 'main', files = FILES, yml = null } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'specboard-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
   const origin = join(tmp, 'origin.git')
   const seed = join(tmp, 'seed')
-  git(tmp, 'init', '--quiet', '--bare', '-b', 'main', origin)
-  git(tmp, 'init', '--quiet', '-b', 'main', seed)
+  git(tmp, 'init', '--quiet', '--bare', '-b', main, origin)
+  git(tmp, 'init', '--quiet', '-b', main, seed)
   writeFileSync(join(seed, 'README'), 'cove\n')
+  if (yml != null) writeFileSync(join(seed, 'specboard.yml'), yml)
   git(seed, 'add', '-A')
   git(seed, 'commit', '--quiet', '-m', 'main')
-  git(seed, 'checkout', '--quiet', '-b', 'goal')
-  for (const [file, text] of Object.entries(FILES)) {
+  git(seed, 'checkout', '--quiet', '-b', goal)
+  for (const [file, text] of Object.entries(files)) {
     mkdirSync(dirname(join(seed, file)), { recursive: true })
     writeFileSync(join(seed, file), text)
   }
   git(seed, 'add', '-A')
   git(seed, 'commit', '--quiet', '-m', 'goal')
   git(seed, 'remote', 'add', 'origin', origin)
-  git(seed, 'push', '--quiet', 'origin', 'main', 'goal')
+  git(seed, 'push', '--quiet', 'origin', main, goal)
   const root = join(tmp, 'cove')
   git(tmp, 'clone', '--quiet', origin, root)
   return { tmp, origin, seed, root }

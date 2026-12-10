@@ -67,15 +67,14 @@ var errPreviewAccessEnded = errors.New("preview access ended")
 // unshare, the revocation sweep or Live.CloseUnexposed closes them.
 //
 // Framing (the Jam pane): every response carries Content-Security-Policy
-// frame-ancestors naming only auth's FrameAncestors (the UI origins; 'none'
-// without them, and always on the login host); a frame-authenticated
-// response loses the app's X-Frame-Options; and Jam's error pages inside an
-// iframe tell the pane their status (errorPage).
+// frame-ancestors naming only 'self' and auth's FrameAncestors (the UI
+// origins; 'none' on the login host and when previews are off); a
+// frame-authenticated response loses the app's X-Frame-Options; and Jam's
+// error pages inside an iframe tell the pane their status (errorPage).
 func Preview(d Deps, auth *PreviewAuth, domain string) *PreviewHandler {
 	if d.PreviewURL == nil || d.Exposures == nil || auth == nil {
-		none := frameAncestors(nil)
 		return &PreviewHandler{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Add("Content-Security-Policy", none)
+			w.Header().Add("Content-Security-Policy", noFrameAncestors)
 			notExposed(w, r)
 		})}
 	}
@@ -104,14 +103,13 @@ func Preview(d Deps, auth *PreviewAuth, domain string) *PreviewHandler {
 	}
 	login := auth.LoginHostHandler()
 	routes := auth.PreviewHostRoutes(http.HandlerFunc(p.serve))
-	none := frameAncestors(nil)
 	return &PreviewHandler{p: p, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Every response may be framed only by the UI origins (the login
-		// host by nothing). A proxied response gets it from modifyResponse
+		// Every response may be framed only by its own origin and the UI
+		// origins (the login host by nothing). A proxied response gets it from modifyResponse
 		// instead (serve), beside any CSP of the app's: browsers enforce
 		// every policy.
 		if auth.isLoginHost(r.Host) {
-			w.Header().Add("Content-Security-Policy", none)
+			w.Header().Add("Content-Security-Policy", noFrameAncestors)
 		} else {
 			w.Header().Add("Content-Security-Policy", p.csp)
 		}
@@ -163,14 +161,18 @@ func notExposed(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, notExposedMsg, http.StatusNotFound)
 }
 
-// frameAncestors is the Content-Security-Policy that lets only origins (the
-// Jam UI's) frame a page, or nothing when there are none. It never lists a
-// preview host: a frame nested under another studio's preview is refused.
+// noFrameAncestors is the Content-Security-Policy that lets nothing frame a
+// page (the login host, and every host when previews are off).
+const noFrameAncestors = "frame-ancestors 'none'"
+
+// frameAncestors is the Content-Security-Policy that lets only the page's own
+// origin ('self', so a preview page can frame its own pages) and origins (the
+// Jam UI's) frame a page. Every ancestor must match, so a preview page framed
+// in the Jam pane may frame itself too. It never lists another preview host:
+// 'self' matches only the response's own origin, so a frame nested under
+// another studio's preview is refused.
 func frameAncestors(origins []string) string {
-	if len(origins) == 0 {
-		return "frame-ancestors 'none'"
-	}
-	return "frame-ancestors " + strings.Join(origins, " ")
+	return strings.Join(append([]string{"frame-ancestors 'self'"}, origins...), " ")
 }
 
 // errorPage answers code with msg: as plain text, or — when framed, with a UI

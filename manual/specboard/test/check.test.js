@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 import { check, dedupe, locate, parseAntora, parseAudit, parseChanges, parseVale, playbook, resolve, run } from '../src/check.js'
 import { createApp } from '../src/server.js'
@@ -179,7 +180,9 @@ test('playbook builds the topic as Goal against a base, failing on an unmarked d
   assert.deepEqual(pb.asciidoc, { extensions: ['/r/.specboard/worktrees/x/standards/extensions/internal-blocks.js'], sourcemap: true })
   assert.deepEqual(pb.ui, { bundle: { url: '/r/manual/build/ui-spring.zip' }, supplemental_files: '/r/.specboard/worktrees/x/standards/ui/supplemental' })
   assert.deepEqual(pb.output, { dir: '/r/out' })
-  assert.throws(() => playbook(PLAYBOOK.replace(/changes\.js/, 'other.js'), { wt: '/w', root: '/r', topic: 'a', base: 'b', out: '/o' }), /no changes\.js/)
+  // A playbook that names no changes.js gets cove's.
+  const added = YAML.parse(playbook(PLAYBOOK.replace(/changes\.js/, 'other.js'), { wt: '/w', root: '/r', topic: 'a', base: 'b', out: '/o' }))
+  assert.deepEqual(added.antora.extensions.at(-1), { require: fileURLToPath(new URL('../../../standards/extensions/changes.js', import.meta.url)), versions: { goal: 'next' }, unmarked: 'error' })
 })
 
 // A topic with a changed page, and the tools faked: git runs for real.
@@ -251,4 +254,15 @@ test('the check route runs Check and keeps its last result', async (t) => {
   assert.deepEqual(a, b)
   assert.deepEqual(await call('GET', '/api/topics/x/check'), a)
   assert.equal((await fetch(base + '/api/topics/nope/check')).status, 404)
+})
+
+test('the books\' build runs options.check.antora when set (bin/specboard build)', async (t) => {
+  const { root, exec, calls } = await checked(t)
+  const sea = join(root, 'specboard')
+  writeFileSync(sea, '')
+  const findings = await check({ root, topic: 'x', exec: (cmd, args, opts) => exec(cmd === sea ? '/antora' : cmd, args, opts), antora: [sea, 'build'] })
+  assert.ok(findings.some((f) => f.tool === 'antora' && f.message === 'target of xref not found: x.adoc'), JSON.stringify(findings))
+  const builds = calls.filter((c) => c.cmd === '/antora')
+  assert.equal(builds.length, 2)
+  for (const b of builds) assert.deepEqual(b.args.slice(0, 5), ['build', '--log-format', 'json', '--log-level', 'warn'])
 })

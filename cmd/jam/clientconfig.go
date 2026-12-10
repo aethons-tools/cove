@@ -87,23 +87,13 @@ func renamedDirs() []dirMove {
 }
 
 // migrateDirs carries the pre-rename directories across once, at every jam
-// invocation before any command runs. It copies each file missing from
+// command, before it runs. It copies each file missing from
 // the new directory (modes kept, so keys and tokens stay 0600; a file already
 // there is never overwritten), each through a temp file renamed into place,
 // then writes the move's marker last. A move whose marker exists is done; one
 // without (a run cut short or failed) is finished by the next run. The old
 // directories are left in place. It logs the two paths — never file contents.
-func migrateDirs(stderr io.Writer) {
-	var lg *logging.Logger
-	logger := func() *logging.Logger {
-		if lg == nil {
-			var err error
-			if lg, err = logging.New(logging.Options{Mode: logging.ModeFrom(os.Getenv("JAM_LOG_MODE")), Stderr: stderr, Level: slog.LevelInfo}); err != nil {
-				lg = &logging.Logger{Logger: slog.New(slog.DiscardHandler)} // unreachable without a FilePath
-			}
-		}
-		return lg
-	}
+func migrateDirs(lg *slog.Logger) {
 	for _, m := range renamedDirs() {
 		if fi, err := os.Stat(m.from); err != nil || !fi.IsDir() {
 			continue
@@ -113,12 +103,12 @@ func migrateDirs(stderr io.Writer) {
 		}
 		copied, err := m.copy()
 		if err != nil {
-			logger().Warn("could not copy a pre-rename directory; it is retried on the next run",
+			lg.Warn("could not copy a pre-rename directory; it is retried on the next run",
 				slog.String("from", m.from), slog.String("to", m.to), slog.String("err", err.Error()), slog.String("see", logging.RenamedFromAtDoc))
 			continue
 		}
 		if copied > 0 {
-			logger().Info("copied a pre-rename directory (the old one is left in place)",
+			lg.Info("copied a pre-rename directory (the old one is left in place)",
 				slog.String("from", m.from), slog.String("to", m.to), slog.Int("files", copied), slog.String("see", logging.RenamedFromAtDoc))
 		}
 	}

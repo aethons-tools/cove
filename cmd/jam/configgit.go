@@ -25,7 +25,7 @@ var configStdin io.Reader = os.Stdin
 // cmdConfig keeps a Jam's configuration in git: `config write <dir> [--all]`,
 // `config diff [--dir <path> | --git <src>]` (neither: the followed repo, planned
 // only), `config sync`, `config status`.
-func cmdConfig(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdConfig(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	const usage = "jam config: expected write <dir> [--all] [--force] | diff [--dir <path> | --git <src>] | sync [--yes] | status"
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
@@ -132,14 +132,18 @@ func cmdConfig(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 0
 	}
 	n := jam.ConfigChanges(res.Plan)
+	word := "changes"
+	if n == 1 {
+		word = "change"
+	}
+	if g.DryRun {
+		fmt.Fprintf(stdout, "dry run: would apply %d %s\n", n, word)
+		return 0
+	}
 	// A plan with nothing to change still applies, without a prompt: the
 	// server's metadata-only write refreshes stale marks (after a config
 	// write, say) and, from git, the tracked commits.
 	if n > 0 && !*yes {
-		word := "changes"
-		if n == 1 {
-			word = "change"
-		}
 		fmt.Fprintf(stdout, "Apply %d %s? [y/N] ", n, word)
 		line, _ := bufio.NewReader(configStdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {

@@ -72,7 +72,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/jam/vscodeext"
-	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/mint"
 	"github.com/aethons-tools/cove/internal/mintcmd"
 	"github.com/aethons-tools/cove/internal/relay"
@@ -118,6 +117,12 @@ func commandName(argv []string) string {
 }
 
 func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	return runWith(argv, getenv, stdout, stderr, nil)
+}
+
+// runWith is run with onStart called with the run's logger before the
+// command runs (withGlobals).
+func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer, onStart func(*slog.Logger)) int {
 	if commandName(argv) == "colima" {
 		fmt.Fprintln(stderr, `jam: colima moved to jam-colima: run "jam-colima colima setup-docker|check-docker"`)
 		return 2
@@ -170,6 +175,9 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "update", Brief: "update the Jam installation (jam, jam-colima) to the latest release", Run: cmdUpdate(getenv)},
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
+	}
+	for i, c := range app.Commands {
+		app.Commands[i] = withGlobals(c, getenv, onStart)
 	}
 	return app.Run(argv, stdout, stderr)
 }
@@ -398,7 +406,7 @@ func cmdEnroll(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func cmdRevoke(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdRevoke(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("revoke", flag.ContinueOnError)
 	app := fs.String("app", defaultApp, "settings/token profile")
 	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL (overrides the app's settings)")
@@ -417,7 +425,11 @@ func cmdRevoke(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 2
 	}
 	adminURL := firstNonEmpty(*adminURLFlag, loadSettings(*app).AdminURL, defaultAdminURL)
-	if err := adminclient.New(adminURL, resolveToken(*app, *token, stderr)).Revoke(*id); err != nil {
+	c := adminclient.New(adminURL, resolveToken(*app, *token, stderr))
+	if g.DryRun {
+		return revokeDryRun(c, *id, stdout, stderr)
+	}
+	if err := c.Revoke(*id); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
@@ -1045,13 +1057,13 @@ func readConfig(path string) ([]byte, error) {
 // cmdCove is the deprecated `jam cove …` verb: it warns once and runs
 // `jam studio …` (docs/modules/ROOT/pages/usage/jam/renamed-from-harbor.adoc).
 func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
-	logging.Deprecated(stderr, "jam cove", "jam studio")
+	deprecated("jam cove", "jam studio")
 	return cmdStudio(args, g, stdout, stderr)
 }
 
 // cmdStudio manages studios (managed coves — the entity the UI and CLI call a
 // Studio; ids, routes and the admin API still say "cove").
-func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "jam studio: expected raise|list|status|upgrade|teardown|inspect|share|unshare|access")
 		return 2
@@ -1157,6 +1169,9 @@ func cmdStudio(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if name == "" {
 			fmt.Fprintln(stderr, "jam studio teardown: --id (or a positional id) is required")
 			return 2
+		}
+		if g.DryRun {
+			return teardownDryRun(c, name, stdout, stderr)
 		}
 		if err := c.TeardownCove(name); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
@@ -1738,7 +1753,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	for _, d := range cfg.deprecated {
-		logging.Deprecated(stderr, d[0], d[1])
+		deprecated(d[0], d[1])
 	}
 	if unknown := unknownServeKeys(data); len(unknown) > 0 {
 		fmt.Fprintf(stderr, "jam: warning: ignoring unknown jam.yml key(s): %s\n", strings.Join(unknown, ", "))
@@ -1863,7 +1878,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := slog.Default() // the global log flags' logger (withGlobals)
 	specs, err := planCredentials(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
@@ -3165,10 +3180,10 @@ func main() {
 
 // runAs is the process entry: invokedAs is the basename the binary was run
 // under. Before any command runs it copies the pre-rename directories across
-// once (migrateDirs). See docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc.
+// once (migrateDirs), logging through the run's logger. See
+// docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc.
 func runAs(invokedAs string, argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	migrateDirs(stderr)
-	return run(argv, getenv, stdout, stderr)
+	return runWith(argv, getenv, stdout, stderr, migrateDirs)
 }
 
 // parseClaudeAiOauth extracts a PoolAccount from a claude .credentials.json (or a

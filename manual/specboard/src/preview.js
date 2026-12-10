@@ -9,14 +9,13 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
+import { bookOf } from './config.js'
 import { diagrams, render } from './render.js'
 import * as topics from './topics.js'
 import * as ui from './ui.js'
 
-const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client')
 const IMAGE = /\.(png|jpe?g|gif|svg|webp)$/
 // A dropped image over this is a mistake: the books are in git.
 const MAX_IMAGE = 16 << 20
@@ -50,7 +49,7 @@ export function mount (app) {
 
   function catalogOf (topic) {
     if (!catalogs.has(topic)) {
-      const loading = new Catalog(topics.worktree(app.root, topic)).load().then((c) => {
+      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg).load()).then((c) => {
         c.watch()
         return c
       })
@@ -79,15 +78,17 @@ export function mount (app) {
   for (const e of ['page-added', 'page-removed']) app.events.on(e, (ev) => sync(ev).catch(() => {}))
 
   // Diagrams: diagrams.js with the books' mmdc (manual/node_modules) and
-  // cache (manual/build/diagrams), warmed in a worker.
-  const diagramConfig = { playbookDir: join(app.root, 'manual'), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc }
+  // cache (manual/build/diagrams), warmed in a worker; relative paths are
+  // from the playbook's folder. options.preview.worker starts another worker
+  // with the config (bin/specboard's, from the executable).
+  const diagramConfig = { playbookDir: dirname(join(app.root, app.config.playbook)), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc }
   let ext = null
   let worker = null
   const waiting = new Map()
   let seq = 0
   function warm (wt, path, text) {
     if (!worker) {
-      worker = new Worker(new URL('./diagram-worker.js', import.meta.url), { workerData: diagramConfig })
+      worker = app.options.preview?.worker?.(diagramConfig) ?? new Worker(new URL('./diagram-worker.js', import.meta.url), { workerData: diagramConfig })
       worker.unref()
       worker.on('message', ({ id, error }) => { waiting.get(id)?.(error); waiting.delete(id) })
       worker.on('error', (err) => {
@@ -117,7 +118,7 @@ export function mount (app) {
     const catalog = await catalogOf(params.topic)
     await catalog.settled()
     if (!catalog.page(body.file)) await catalog.sync()
-    if (!catalog.page(body.file)) throw new app.HTTPError(404, `${body.file} is not a page of either book`)
+    if (!catalog.page(body.file)) throw new app.HTTPError(404, `${body.file} is not a page of a book`)
     let state = 'draft'
     if (body.diagrams && /^\[mermaid\b/m.test(body.text)) {
       const error = await warm(wt, body.file, body.text)
@@ -149,7 +150,7 @@ export function mount (app) {
   })
 
   // The frame the Page tab renders into, and the site's styles.
-  app.route('GET', '/preview.html', async () => ({ type: 'text/html; charset=utf-8', body: await readFile(join(CLIENT, 'preview.html')) }))
+  app.route('GET', '/preview.html', async () => ({ type: 'text/html; charset=utf-8', body: await app.client('preview.html') }))
   let styles = null
   app.route('GET', '/ui/(.+)', async ({ params }) => {
     styles ??= ui.load(app.root, app.log)
@@ -177,7 +178,8 @@ export function mount (app) {
   app.route('PUT', '/api/topics/:topic/image', async ({ req, params, query, body }) => {
     const wt = await app.worktree(params.topic)
     const page = query.get('page') || ''
-    const m = /^(manual|docs)\/modules\/([A-Za-z0-9_-]+)\/pages\//.exec(page)
+    const book = bookOf(await topics.configOf(app.root, params.topic), page)
+    const m = book && /^modules\/([A-Za-z0-9_-]+)\/pages\//.exec(page.slice(book.length + 1))
     if (!m || page.split('/').includes('..')) throw new app.HTTPError(400, `${JSON.stringify(page)} is not a page`)
     let name
     try {
@@ -186,7 +188,7 @@ export function mount (app) {
       throw new app.HTTPError(400, err.message)
     }
     if (!body.length) throw new app.HTTPError(400, 'the image is empty')
-    const dir = join(wt, m[1], 'modules', m[2], 'images')
+    const dir = join(wt, book, 'modules', m[1], 'images')
     const ext = extname(name)
     const stem = name.slice(0, -ext.length)
     await mkdir(dir, { recursive: true })
@@ -200,7 +202,7 @@ export function mount (app) {
         name = `${stem}-${n}${ext}`
       }
     }
-    const file = `${m[1]}/modules/${m[2]}/images/${name}`
+    const file = `${book}/modules/${m[1]}/images/${name}`
     // The event first: the image is the person's even if the sync fails.
     app.events.emit('image-added', { topic: params.topic, file, by: app.viewer(req) })
     await sync({ topic: params.topic })

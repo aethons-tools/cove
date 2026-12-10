@@ -11,7 +11,7 @@ jam [global flags] <command> [<subcommand>] [flags] [args]
 Global flags go before the command.
 A command's own flags and arguments go after it, in any order.
 A flag takes one dash or two: `-app` and `--app` are the same flag.
-`jam help` lists the commands, and for most commands `jam <command> [<subcommand>] -h` lists its flags.
+`jam help` lists the commands, and `jam <command> [<subcommand>] -h` lists a command's flags.
 `jam version` prints the version, and so does `jam --version`.
 
 == Global flags
@@ -20,10 +20,10 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 |===
 |Flag |Effect
 
-|`--dry-run` |Show what a command would do, without doing it. Only `update` supports it.
-|`--log-mode attended\|unattended` |Accepted, but `jam` ignores it.
-|`--log-level debug\|info\|warn\|error` |Accepted, but `jam` ignores it.
-|`--no-log-file` |Accepted, but `jam` ignores it. `jam` writes no log file.
+|`--dry-run` |Show what a command would do, without doing it. `update`, `config sync`, `studio teardown`, and `revoke` support it.
+|`--log-mode attended\|unattended` |Choose how `jam` logs. By default, it works this out itself.
+|`--log-level debug\|info\|warn\|error` |Set the lowest level of message that `jam` prints. The default is `info`.
+|`--no-log-file` |Don't write the debug log file. By default, `jam` writes it to `~/.cache/jam/<profile>.log`, where `<profile>` is the profile that the command uses.
 |===
 
 == Choose a Jam
