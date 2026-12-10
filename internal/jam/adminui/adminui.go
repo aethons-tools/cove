@@ -170,7 +170,7 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 		cfgFetcher = o.kitFetcher
 	}
 	registerApp(mux, src, msgs, roleAPI{sup: sup, alloc: alloc, credExists: credExists, setup: o.setup, managers: o.setupManagers},
-		specUI{store: store, credExists: credExists, credNames: o.credNames, pool: o.poolConfigured, subdomains: cfgEnv.SubdomainsConfigured},
+		specUI{store: store, credExists: credExists, credNames: o.credNames, pool: o.poolConfigured, poolCred: cfgEnv.PoolCredName, subdomains: cfgEnv.SubdomainsConfigured},
 		agentAPI{sup: sup, alloc: alloc, msgs: msgs, sess: o.sessStore, hub: o.sessHub, acc: accessDeps{o.live, o.exposures, o.previewURL}, setup: o.setup, credExists: credExists},
 		dashAPI{managers: o.managers, sup: sup, amURL: o.alertmanagerURL},
 		dispatchAPI{status: o.reqStatus, jamWideMax: o.jamWideMax, credExists: credExists}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, log)

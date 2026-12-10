@@ -55,6 +55,9 @@ function Specs({ d }: { d: SpecsResponse }) {
         { key: "m", label: "Model", render: (s) => s.modelId ? <Group gap={4}>{mono(s.modelId)}{s.effort && <Badge size="sm" variant="light" color="gray">{s.effort}</Badge>}</Group> : <Text size="sm" c="dimmed">default</Text> },
         { key: "o", label: "Policy", render: (s) => mono(s.mode, "default") },
         { key: "r", label: "Provider", render: (s) => mono(s.provider) },
+        { key: "a", label: "Assistant", render: (s) => s.assistant
+          ? <Anchor component={Link} to={nodeHref("config/assistant-specs/" + enc(s.assistant))} size="sm" ff="monospace">{s.assistant}</Anchor>
+          : <Text size="sm" c="dimmed">none</Text> },
         { key: "u", label: "Used by", render: (s) => s.usedBy || <Text span c="dimmed">0</Text> },
         { key: "d", label: "", render: (s) => <ConfirmAction label="Delete" confirm={`Delete model-spec ${s.name}?`} onConfirm={() => remove.mutateAsync(s.name)} /> },
       ]} />

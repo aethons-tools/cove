@@ -24,6 +24,8 @@ func objectPath(store jam.Store, kind, name string) string {
 		return "config/destinations/" + esc(name)
 	case jam.ConfigKindModelSpec:
 		return "config/model-specs/" + esc(name)
+	case jam.ConfigKindAssistantSpec:
+		return "config/assistant-specs/" + esc(name)
 	case jam.ConfigKindUser:
 		if id, err := jam.ResolveRegistryRef(store, ident.User, name); err == nil {
 			name = string(id)

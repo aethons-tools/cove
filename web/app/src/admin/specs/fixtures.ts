@@ -18,11 +18,11 @@ export const dest = (d: Partial<DestDetail> = {}): DestDetail => ({
 
 export const specFields = (f: Partial<SpecFields> = {}): SpecFields => ({
   type: "claude", version: "2.1.3", versionConstraint: "", principal: "anthropic", modelId: "", effort: "", mode: "", provider: "anthropic",
-  headers: "", allow: "", deny: "", providerEnv: "", plugins: "", settings: "", note: "", ...f,
+  headers: "", allow: "", deny: "", providerEnv: "", plugins: "", settings: "", note: "", assistant: "", ...f,
 });
 
 export const spec = (s: Partial<SpecDetail> = {}): SpecDetail => ({
-  name: "fast", fields: specFields(), choices: { types: ["claude"], principals: ["anthropic", "other"], modes: ["default", "plan"], providers: ["anthropic", "vertex"] },
+  name: "fast", fields: specFields(), choices: { types: ["claude"], principals: ["anthropic", "other"], modes: ["default", "plan"], providers: ["anthropic", "vertex"], assistants: ["haiku-assistant"] },
   headerRules: [], allow: [], deny: [], hasClaude: true, providerEnvKeys: [], plugins: [], settingsKeys: [],
   uses: [{ project: "acme", role: "coder", implicit: false }, { project: "acme", role: "rev", implicit: true }], notes: { markdown: "", html: "" }, ...s,
 });

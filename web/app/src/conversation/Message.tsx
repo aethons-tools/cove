@@ -6,6 +6,7 @@ import { APP } from "../paths";
 import type { AskCard, MessageRow } from "../api/types";
 import { AskCardView } from "../asks/AskCard";
 import { BoardCard } from "../boards/BoardCard";
+import { AssistantMark } from "./AssistantMark";
 import { MessageBody } from "./MessageBody";
 import { copyText } from "./copy";
 import { timeOf } from "./days";
@@ -31,12 +32,18 @@ export function Message({ m, channel, onDiscuss }: { m: MessageRow; channel: str
     );
   }
   const textOf = () => (bodyRef.current?.querySelector(".jam-body") as HTMLElement | null)?.innerText.replace(/\n+$/, "") ?? "";
+  // A message the sending session's assistant wrote shows in a lighter shade
+  // of the session's color, with a ✻ after its time.
+  const byAssistant = m.by === "assistant";
+  const edge = m.color && (byAssistant ? `color-mix(in srgb, ${m.color} 45%, transparent)` : m.color);
   const copy = (text: string, as: string) => void copyText(text).then((ok) =>
     notifications.show({ message: ok ? `Copied the message as ${as}` : "Couldn't copy the message", color: ok ? undefined : "red" }));
   return (
-    <Paper className="jam-msg" data-seq={m.seq} p="xs" my={4} maw="80%" ml={m.mine ? "auto" : 0} bg={m.mine ? "var(--mantine-primary-color-light)" : "var(--mantine-color-default-hover)"}
+    <Paper className="jam-msg" data-seq={m.seq} data-by={m.by || undefined} p="xs" my={4} maw="80%" ml={m.mine ? "auto" : 0}
+      bg={m.mine ? "var(--mantine-primary-color-light)" : byAssistant && m.color ? `color-mix(in srgb, ${m.color} 6%, var(--mantine-color-body))` : "var(--mantine-color-default-hover)"}
+      c={byAssistant ? "dimmed" : undefined}
       // A session's bubble carries its color (docs/modules/ROOT/pages/usage/jam/session-colors.adoc).
-      style={m.color ? { borderLeft: `3px solid ${m.color}` } : undefined}>
+      style={edge ? { borderLeft: `3px solid ${edge}` } : undefined}>
       <Group justify="space-between" gap="xs" wrap="nowrap">
         <Text size="xs" fw={600}>{m.mine ? "you" : m.from}</Text>
         <Group gap={6} wrap="nowrap">
@@ -44,7 +51,7 @@ export function Message({ m, channel, onDiscuss }: { m: MessageRow; channel: str
             <UnstyledButton fz="xs" c="dimmed" title="Copy the message as text" onClick={() => copy(textOf(), "text")}>Text</UnstyledButton>
             <UnstyledButton fz="xs" c="dimmed" title="Copy the message as markdown, exactly as sent" onClick={() => copy(m.raw, "markdown")}>Markdown</UnstyledButton>
           </Group>
-          <Text size="xs" c="dimmed">{timeOf(m.time)}</Text>
+          <Text size="xs" c="dimmed">{timeOf(m.time)}{byAssistant && <AssistantMark tip={`Sent by ${m.from}'s assistant`} color={m.color} />}</Text>
         </Group>
       </Group>
       {m.reAsk && <Anchor size="xs" component={Link} to={`${APP}c/${encodeURIComponent(channel)}#ask-${m.reAsk.id}`}>re: {m.reAsk.question}</Anchor>}

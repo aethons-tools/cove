@@ -41,6 +41,15 @@ describe("SessionCard", () => {
     expect(container.querySelector(".sc-mission + .sc-focus")).toHaveTextContent("Writing its tests");
   });
 
+  it("marks a focus line the session's assistant set with a ✻", () => {
+    const { container, unmount } = show(card({ name: "j.editor", focus: "Reviewing PR 824", focus_by: "assistant" }));
+    expect(container.querySelector(".sc-focus")).toHaveTextContent("Reviewing PR 824✻");
+    expect(screen.getByRole("img", { name: "Set by j.editor's assistant" })).toHaveAttribute("title", "Set by j.editor's assistant");
+    unmount();
+    show(card({ name: "j.editor", focus: "Reviewing PR 824" }));
+    expect(screen.queryByRole("img", { name: /assistant/ })).toBeNull();
+  });
+
   it("shows only the counts above 0, each named in its title", () => {
     show(card({ counts: { asks: 1, alarms: 0, previews: 2, processes: 0, subagents: 3 } }));
     expect(screen.getByTitle("1 open ask")).toHaveTextContent("1");

@@ -10,7 +10,7 @@ import { setBranch } from "../branch/branch";
 
 const base = () => server.use(http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })));
 const at = ADMIN + "config/model-specs/fast";
-const row = { name: "fast", type: "claude", version: "2.1.3", versionConstraint: "2.x", principal: "anthropic", modelId: "claude-opus-5-5", effort: "high", mode: "", provider: "anthropic", usedBy: 1 };
+const row = { name: "fast", type: "claude", version: "2.1.3", versionConstraint: "2.x", principal: "anthropic", modelId: "claude-opus-5-5", effort: "high", mode: "", provider: "anthropic", assistant: "", usedBy: 1 };
 const list = (specs = [row]) => ({ specs, new: specFields({ version: "", principal: "" }), choices: spec().choices });
 
 // The config edits show on a branch.
@@ -37,6 +37,29 @@ describe("model specs", () => {
     await user.click(screen.getByRole("button", { name: "Create model-spec" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(ADMIN + "config/model-specs/slow"));
     expect(sent).toMatchObject({ name: "slow", type: "claude", version: "2.1.3", principal: "anthropic", provider: "anthropic" });
+  });
+
+  it("picks an assistant spec, None first, and shows it on the list and the page", async () => {
+    base();
+    let sent: Record<string, unknown> = {};
+    server.use(
+      http.get("/app/admin/api/model-specs", () => HttpResponse.json(list([{ ...row, assistant: "haiku-assistant" }]))),
+      http.get("/app/admin/api/model-specs/fast", () => HttpResponse.json(spec())),
+      http.post("/app/admin/api/model-specs/fast", async ({ request }) => { sent = await request.json() as Record<string, unknown>; return HttpResponse.json(spec({ fields: specFields({ assistant: "haiku-assistant" }) })); }),
+    );
+    const user = userEvent.setup();
+    const { unmount } = renderAdmin(adminBoot, ADMIN + "config/model-specs");
+    expect(await screen.findByRole("link", { name: "haiku-assistant" })).toHaveAttribute("href", ADMIN + "config/assistant-specs/haiku-assistant");
+    unmount();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByText("Edit model-spec", { selector: "summary" }));
+    const pick = screen.getByLabelText(/^Assistant/) as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.text)).toEqual(["None", "haiku-assistant"]);
+    expect(pick.value).toBe("");
+    await user.selectOptions(pick, "haiku-assistant");
+    await user.click(screen.getByRole("button", { name: "Save model-spec" }));
+    await waitFor(() => expect(sent).toMatchObject({ assistant: "haiku-assistant" }));
+    expect(await screen.findByRole("link", { name: "haiku-assistant" })).toHaveAttribute("href", ADMIN + "config/assistant-specs/haiku-assistant");
   });
 
   it("keeps a stale principal selected", async () => {

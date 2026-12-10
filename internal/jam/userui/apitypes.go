@@ -279,6 +279,9 @@ type MessageRow struct {
 	// Color is the sending session's color, its bubble's border ("" = a
 	// person, or a session with none).
 	Color string `json:"color,omitempty"`
+	// By is who wrote the message for its sender: "assistant" (the sending
+	// session's assistant, from its by part) or "" (the sender itself).
+	By string `json:"by,omitempty"`
 	// Ask is the card of an ask's own squawk; System marks an ask's later
 	// event (a one-line note, not a bubble); ReAsk a reply about an ask.
 	Ask     *AskCard `json:"ask,omitempty"` // the ask's card (Card == "ask")

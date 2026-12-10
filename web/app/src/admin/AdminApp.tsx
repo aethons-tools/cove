@@ -18,6 +18,8 @@ import { DestinationsPage } from "./specs/DestinationsPage";
 import { DestinationPage } from "./specs/DestinationPage";
 import { ModelSpecsPage } from "./specs/ModelSpecsPage";
 import { ModelSpecPage } from "./specs/ModelSpecPage";
+import { AssistantSpecsPage } from "./assistants/AssistantSpecsPage";
+import { AssistantSpecPage } from "./assistants/AssistantSpecPage";
 import { KitsPage } from "./kits/KitsPage";
 import { KitPage } from "./kits/KitPage";
 import { AgentsPage as AgentsTab } from "./agents/AgentsPage";
@@ -52,6 +54,8 @@ export function adminRoutes(boot: Bootstrap): RouteObject[] {
       { path: "config/destinations/:name", element: <DestinationPage /> },
       { path: "config/model-specs", element: <ModelSpecsPage /> },
       { path: "config/model-specs/:name", element: <ModelSpecPage /> },
+      { path: "config/assistant-specs", element: <AssistantSpecsPage /> },
+      { path: "config/assistant-specs/:name", element: <AssistantSpecPage /> },
       { path: "config/kits", element: <KitsPage /> },
       { path: "config/kits/:kit", element: <KitPage /> },
       { path: "config/users", element: <UsersPage /> },
