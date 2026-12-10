@@ -17,12 +17,19 @@
 // source and mmdc's version. A block without alt, or one mmdc fails to
 // render, fails the build with its page and line.
 //
+// With no headless Chrome, a diagram not in the cache fails the build too,
+// unless `missing_browser: note`: then every diagram shows its source with the
+// note "Diagram not drawn: no headless Chrome" (alt is still required), and
+// the build logs one warning through Antora's logger.
+//
 // Playbook (every one, the customer one included):
 //   antora:
 //     extensions:
 //     - require: ./standards/extensions/diagrams.js   # relative to the playbook
 //       cache_dir: build/diagrams   # optional
+//       missing_browser: error      # optional; or note: show sources, don't fail
 //       mmdc: <path>                # optional, another mmdc (the tests' fake)
+//       kit_browser: <path>         # optional, another kit Chrome (the tests' missing one)
 'use strict'
 
 const { execFileSync } = require('node:child_process')
@@ -32,12 +39,22 @@ const os = require('node:os')
 const path = require('node:path')
 
 const KIT_BROWSER = '/opt/chrome-headless-shell/chrome-headless-shell'
+const MISSING_BROWSER = ['error', 'note']
+const NOT_DRAWN = 'Diagram not drawn: no headless Chrome'
 const MMDC = path.join('@mermaid-js', 'mermaid-cli', 'src', 'cli.js')
 
 function register ({ config, playbook }) {
   const cacheDir = path.resolve(playbook.dir, config.cacheDir ?? 'build/diagrams')
   let mmdc = config.mmdc && path.resolve(playbook.dir, config.mmdc)
   const env = playbook.env ?? process.env
+  const kitBrowser = config.kitBrowser ? path.resolve(playbook.dir, config.kitBrowser) : KIT_BROWSER
+  const missingBrowser = config.missingBrowser ?? 'error'
+  if (!MISSING_BROWSER.includes(missingBrowser)) {
+    throw new Error(`diagrams.js: missing_browser is ${missingBrowser}, not one of ${MISSING_BROWSER.join(', ')}`)
+  }
+  const logger = this.getLogger('diagrams')
+  let noBrowser // with missing_browser: note, whether there is no headless Chrome
+  let warned = false
   let version
   let puppeteerConfig
 
@@ -48,7 +65,7 @@ function register ({ config, playbook }) {
     const key = sha256(`${version}\0${source}`)
     const cached = path.join(cacheDir, `${key}.svg`)
     if (fs.existsSync(cached)) return fs.readFileSync(cached, 'utf8')
-    puppeteerConfig ??= writePuppeteerConfig(browser(env))
+    puppeteerConfig ??= writePuppeteerConfig(browser(env, kitBrowser))
     fs.mkdirSync(cacheDir, { recursive: true })
     const input = path.join(cacheDir, `${key}.${process.pid}.mmd`)
     const output = path.join(cacheDir, `${key}.${process.pid}.tmp.svg`)
@@ -80,6 +97,10 @@ function register ({ config, playbook }) {
             }
             const { alt } = attrs
             if (!alt) fail('a mermaid block needs alt="…", the image\'s alt text and the SVG\'s title')
+            if (missingBrowser === 'note') {
+              noBrowser ??= !browser(env, kitBrowser, false)
+              if (noBrowser) return notDrawn(this, parent, reader.getLines(), attrs)
+            }
             let svg
             try {
               svg = withTitle(render(reader.getLines().join('\n') + '\n'), alt)
@@ -106,6 +127,23 @@ function register ({ config, playbook }) {
       },
     })
   })
+
+  // notDrawn returns the block that stands in for a diagram with no headless
+  // Chrome to draw it: the note and the source, with the block's id, role and
+  // title. The first one logs the build's warning.
+  function notDrawn (processor, parent, lines, attrs) {
+    if (!warned) logger.warn('no headless Chrome: diagrams not drawn or checked')
+    warned = true
+    const block = processor.createBlock(parent, 'open', [], pick(attrs, 'id', 'role'))
+    block.append(processor.createBlock(block, 'admonition', NOT_DRAWN, { name: 'note', textlabel: 'Note' }))
+    block.append(processor.createBlock(block, 'listing', lines, {}, { subs: ['specialcharacters'] }))
+    if (attrs.title) block.setTitle(attrs.title)
+    return block
+  }
+}
+
+function pick (attrs, ...names) {
+  return Object.fromEntries(names.filter((name) => attrs[name]).map((name) => [name, attrs[name]]))
 }
 
 // findMmdc returns the path of mmdc's cli.js in the first node_modules that
@@ -124,12 +162,14 @@ function findMmdc (playbookDir) {
   throw new Error(`no mmdc to render diagrams: add @mermaid-js/mermaid-cli to the book repo's package.json (no node_modules/${MMDC})`)
 }
 
-// browser returns the headless Chrome mmdc runs: $JAM_BROWSER, else the kit's.
-function browser (env) {
+// browser returns the headless Chrome mmdc runs: $JAM_BROWSER, else the
+// kit's. With neither, it throws, or returns undefined when required is false.
+function browser (env, kitBrowser, required = true) {
   if (env.JAM_BROWSER) return env.JAM_BROWSER
-  if (fs.existsSync(KIT_BROWSER)) return KIT_BROWSER
+  if (fs.existsSync(kitBrowser)) return kitBrowser
+  if (!required) return undefined
   throw new Error(
-    `no headless Chrome to render diagrams: set JAM_BROWSER, or run standards/scripts/browser.sh (no ${KIT_BROWSER})`
+    `no headless Chrome to render diagrams: set JAM_BROWSER, or run standards/scripts/browser.sh (no ${kitBrowser})`
   )
 }
 
