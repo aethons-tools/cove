@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// specboard: the spec whiteboard's command line (just specboard).
+//
+//   specboard --to <target> [--port 4410]              serve every open topic
+//   specboard new <topic> --title <title> [--to <target>]  open a topic
+//   specboard pending                                  print what waits; exit 1 if nothing, 2 on error
+//
+// --root names the repository (default: the one this file is in).
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import * as comments from '../src/comments.js'
+import { createApp } from '../src/server.js'
+import * as topics from '../src/topics.js'
+
+const usage = `usage: just specboard --to <target> [--port 4410]
+       just specboard new <topic> --title <title> [--to <target>]
+       just specboard pending`
+
+function fail (msg) {
+  console.error(msg)
+  process.exit(2)
+}
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    to: { type: 'string' },
+    port: { type: 'string', default: '4410' },
+    title: { type: 'string' },
+    root: { type: 'string', default: resolve(dirname(fileURLToPath(import.meta.url)), '../../..') },
+  },
+})
+const root = resolve(values.root)
+const [cmd, ...args] = positionals
+
+try {
+  switch (cmd) {
+    case undefined: {
+      if (!values.to) fail(usage)
+      const port = Number(values.port)
+      if (!Number.isInteger(port) || port <= 0) fail(`--port ${values.port}: not a port`)
+      await topics.reopenAll(root)
+      const app = await createApp({ root, to: values.to })
+      await app.listen(port)
+      console.log(`specboard: serving ${(await topics.list(root)).length} open topics on http://127.0.0.1:${port}/ (posting to ${values.to})`)
+      break
+    }
+    case 'new': {
+      if (args.length !== 1 || !values.title) fail(usage)
+      const t = await topics.open(root, { topic: args[0], title: values.title, to: values.to ?? null })
+      console.log(`specboard: ${t.reopened ? 'reopened' : 'opened'} ${t.topic} on ${t.branch} in ${topics.worktree(root, t.topic)}`)
+      break
+    }
+    case 'pending': {
+      const lines = await comments.pending(root)
+      if (!lines.length) process.exit(1)
+      console.log(lines.join('\n'))
+      break
+    }
+    default:
+      fail(usage)
+  }
+} catch (err) {
+  console.error(`specboard: ${err.message}`)
+  process.exit(2)
+}
