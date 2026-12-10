@@ -391,7 +391,11 @@ export function mount (app) {
   })
   app.route('GET', '/api/topics/:topic/checkpoint', ({ params }) => cp.status(params.topic))
   app.route('POST', '/api/topics/:topic/propose', ({ req, params }) => cp.propose(params.topic, by(req)))
-  app.route('POST', '/api/topics/:topic/tidy', ({ params }) => cp.tidy(params.topic))
+  // A tidy commits what is pending, the co-editors' last edits too.
+  app.route('POST', '/api/topics/:topic/tidy', async ({ params }) => {
+    await app.cosync?.flush(params.topic)
+    return cp.tidy(params.topic)
+  })
   app.route('POST', '/api/topics/:topic/tidy/done', ({ params }) => cp.tidyDone(params.topic))
   app.route('POST', '/api/topics/:topic/tidy/abort', ({ params }) => cp.tidyAbort(params.topic))
 }

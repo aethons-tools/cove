@@ -2,8 +2,12 @@
 // the preview column. Co-editing, marks, Check, comments and checkpoints
 // build on it (see the server's modules).
 import { basicSetup } from 'codemirror'
-import { EditorState } from '@codemirror/state'
-import { EditorView, keymap } from '@codemirror/view'
+import { Compartment, EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import * as decoding from 'lib0/decoding'
+import { yCollab } from 'y-codemirror.next'
+import { WebsocketProvider } from 'y-websocket'
+import * as Y from 'yjs'
 import { asciidoc } from './asciidoc.js'
 
 const $ = (id) => document.getElementById(id)
@@ -13,8 +17,13 @@ function el (tag, props = {}, ...kids) {
   return node
 }
 const NEW_TOPIC = '\u0000new'
+// The server's own sync messages and close code (src/cosync.js).
+const MESSAGE_EPOCH = 100
+const MESSAGE_SAVED = 101
+const CLOSE_REMOVED = 4404
+const CLOSE_CLOSED = 4410
 
-const state = { topic: null, books: [], file: null, saved: '', saving: null, timer: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null }
+const state = { topic: null, me: 'unknown', books: [], file: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null }
 
 async function api (method, path, body) {
   const raw = body instanceof ArrayBuffer
@@ -66,87 +75,149 @@ function form (title, ok, fields, submit) {
 }
 $('mcancel').onclick = () => $('modal').classList.remove('on')
 
-// --- the editor
+// --- the editor: the open page's Yjs document, synced with the server
+// (src/cosync.js) and bound to CodeMirror with everyone's cursor.
 
 const view = new EditorView({ parent: $('editor') })
-
-function editorState (text) {
-  return EditorState.create({
-    doc: text,
-    extensions: [
-      basicSetup,
-      asciidoc(),
-      EditorView.lineWrapping,
-      keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { save(); return true } }]),
-      EditorView.updateListener.of((u) => { if (u.docChanged) edited() }),
-      EditorView.domEventHandlers({ drop: dropImages, paste: dropImages }),
-    ],
-  })
+const COLORS = ['#e8590c', '#2f9e44', '#9c36b5', '#1971c2', '#c2255c', '#0c8599', '#f08c00', '#5f3dc4']
+function colorOf (name) {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.codePointAt(0)) >>> 0
+  return COLORS[h % COLORS.length]
 }
 
 function status (text) { $('status').textContent = text }
 
+// session is the open page's connection: its document and provider.
+let session = null
+
+function closeSession () {
+  if (!session) return
+  session.provider.destroy()
+  session.doc.destroy()
+  session = null
+  paintPeople()
+}
+
+// connect opens the page's document and shows it in the editor once synced,
+// with the cursor at `at`.
+function connect (topic, file, at = 0) {
+  closeSession()
+  const doc = new Y.Doc()
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const room = [topic, ...file.split('/')].map(encodeURIComponent).join('/')
+  const provider = new WebsocketProvider(`${proto}//${location.host}/sync`, room, doc, { disableBc: true })
+  // Offline, the editor is read-only: typing the server never saw could be
+  // lost when the page loads again.
+  const writable = new Compartment()
+  const online = (on) => EditorState.readOnly.of(!on)
+  const s = { topic, file, doc, provider, epoch: null }
+  session = s
+  // A server that restarted, or let the page go, has a new copy of it:
+  // start over from that rather than merge this one back in.
+  provider.messageHandlers[MESSAGE_EPOCH] = (_, decoder) => {
+    const epoch = decoding.readVarString(decoder)
+    if (s.epoch && s.epoch !== epoch && session === s) {
+      // Close at once, before the next message syncs the old copy.
+      const head = view.state.selection.main.head
+      closeSession()
+      toast(`${file} reloaded from the server`)
+      setTimeout(() => { if (!session && state.file === file) connect(topic, file, head) })
+    }
+    s.epoch = epoch
+  }
+  // The server wrote the page: the checkpoint line shows what is pending.
+  provider.messageHandlers[MESSAGE_SAVED] = (_, decoder) => {
+    decoding.readVarString(decoder)
+    if (session === s) loadCheckpoint()
+  }
+  provider.on('status', ({ status: st }) => {
+    if (session !== s) return
+    status(st === 'connected' ? 'live' : 'offline')
+    if (s.synced) view.dispatch({ effects: writable.reconfigure(online(st === 'connected')) })
+  })
+  provider.on('connection-close', (e) => {
+    if (session !== s) return
+    if (e?.code === CLOSE_REMOVED) {
+      toast(`${file} was removed`)
+      loadTree().then(() => openPage(null)).catch((err) => toast(err.message))
+    } else if (e?.code === CLOSE_CLOSED) {
+      toast(`${topic} was closed`)
+      loadTopics(null).catch((err) => toast(err.message))
+    }
+  })
+  const user = { name: state.me, color: colorOf(state.me), colorLight: colorOf(state.me) + '33' }
+  provider.awareness.setLocalStateField('user', user)
+  provider.awareness.on('change', () => { if (session === s) paintPeople() })
+  status('connecting…')
+  view.setState(EditorState.create({ doc: '', extensions: [EditorState.readOnly.of(true)] }))
+  const text = doc.getText('text')
+  provider.on('sync', function synced (ok) {
+    if (!ok || session !== s) return
+    provider.off('sync', synced)
+    view.setState(EditorState.create({
+      doc: text.toString(),
+      selection: { anchor: Math.min(at, text.length) },
+      extensions: [
+        basicSetup,
+        asciidoc(),
+        EditorView.lineWrapping,
+        yCollab(text, provider.awareness),
+        writable.of(online(provider.wsconnected)),
+        EditorView.updateListener.of((u) => { if (u.docChanged) edited() }),
+        EditorView.domEventHandlers({ drop: dropImages, paste: dropImages }),
+      ],
+    }))
+    s.synced = true
+    // setState keeps the last page's scroll.
+    if (!at) view.scrollDOM.scrollTop = 0
+    preview()
+  })
+}
+
+// paintPeople shows who else has the page open.
+function paintPeople () {
+  const others = []
+  if (session) {
+    for (const [id, st] of session.provider.awareness.getStates()) {
+      if (id !== session.doc.clientID && st.user) others.push(st.user)
+    }
+  }
+  $('people').replaceChildren(...others.map((u) => {
+    const chip = el('span', { className: 'chip', textContent: u.name })
+    chip.style.background = u.color
+    return chip
+  }))
+}
+
+// edited follows an edit, anyone's: the preview renders it.
 function edited () {
-  status('editing…')
-  clearTimeout(state.timer)
-  state.timer = setTimeout(save, 500)
   state.edits++
   state.hash = null
   preview()
 }
 
-// save writes the open page when it differs from what was last saved.
-async function save () {
-  clearTimeout(state.timer)
-  if (!state.file) return
-  const text = view.state.doc.toString()
-  if (text === state.saved) return
-  const { file, topic } = state
-  status('saving…')
-  try {
-    await (state.saving = api('PUT', `/api/topics/${encodeURIComponent(topic)}/page?file=${encodeURIComponent(file)}`, { text }))
-    if (state.file === file) state.saved = text
-    status('saved')
-    loadCheckpoint()
-  } catch (err) {
-    status('not saved')
-    toast(`Saving ${file}: ${err.message}`)
-  } finally {
-    state.saving = null
-  }
-}
-
 // openPage opens file in the editor, at its top; hash names a place on the
 // page for the preview to show (a link's fragment).
 async function openPage (file, { hash = null } = {}) {
+  state.file = file
   state.hash = null
-  await save()
   if (!file) {
-    state.file = null
-    state.saved = ''
-    view.setState(editorState(''))
+    closeSession()
+    view.setState(EditorState.create({ doc: '' }))
     $('path').textContent = 'No page open'
     $('remove').disabled = true
     status('')
-    paintTree()
-    paintPreview()
-    return
+  } else {
+    connect(state.topic, file)
+    state.hash = hash
+    $('path').textContent = file
+    $('remove').disabled = false
+    state.diagrams = []
+    state.shown = null
   }
-  const page = await api('GET', topicPath(`/page?file=${encodeURIComponent(file)}`))
-  state.file = file
-  state.saved = page.text
-  view.setState(editorState(page.text))
-  // setState keeps the last page's scroll.
-  view.scrollDOM.scrollTop = 0
-  state.hash = hash
-  $('path').textContent = file
-  $('remove').disabled = false
-  status('saved')
-  state.diagrams = []
-  state.shown = null
   paintTree()
   paintPreview()
-  preview()
 }
 
 // --- the page tree
@@ -188,7 +259,6 @@ function newPage () {
     { name: 'path', label: 'Path in the module\'s pages/', placeholder: 'dir/name.adoc', pattern: '[a-z0-9][a-z0-9_./\\-]*\\.adoc' },
     { name: 'title', label: 'Title', placeholder: 'The page\'s title' },
   ], async (v) => {
-    await save()
     const out = await api('POST', topicPath('/pages'), v)
     await loadTree()
     await openPage(out.file)
@@ -199,8 +269,8 @@ function newPage () {
 $('remove').onclick = async () => {
   const file = state.file
   if (!file || !confirm(`Remove ${file} and its nav entry?`)) return
+  closeSession()
   try {
-    await save()
     await api('DELETE', topicPath(`/page?file=${encodeURIComponent(file)}`))
     state.file = null
     await loadTree()
@@ -208,6 +278,7 @@ $('remove').onclick = async () => {
     toast(`Removed ${file}`)
   } catch (err) {
     toast(err.message)
+    if (state.file === file) connect(state.topic, file)
   }
 }
 
@@ -450,7 +521,6 @@ setInterval(loadCheckpoint, 15000)
 $('propose').onclick = async () => {
   const topic = state.topic
   if (!topic) return
-  await save()
   try {
     const out = await api('POST', `/api/topics/${encodeURIComponent(topic)}/propose`, {})
     toast(`Posted “${out.text}” to ${out.to}: the session tidies the commits and opens the pull request into goal`)
@@ -480,7 +550,6 @@ async function loadTopics (select) {
 $('topic').onchange = async () => {
   const v = $('topic').value
   if (v !== NEW_TOPIC) {
-    await save()
     await loadTopics(v)
     return
   }
@@ -489,7 +558,6 @@ $('topic').onchange = async () => {
     { name: 'topic', label: 'Name (its change id)', placeholder: 'a-name', pattern: '[a-z0-9\\-]+' },
     { name: 'title', label: 'Title', placeholder: 'What it changes' },
   ], async (v) => {
-    await save()
     const t = await api('POST', '/api/topics', v)
     await loadTopics(t.topic)
     toast(`${t.reopened ? 'Reopened' : 'Started'} ${t.topic} on ${t.branch}`)
@@ -499,20 +567,26 @@ $('topic').onchange = async () => {
 $('close').onclick = async () => {
   const topic = state.topic
   if (!topic || !confirm(`Close ${topic}? Its worktree goes; its branch stays.`)) return
-  await save()
+  const file = state.file
+  closeSession()
   try {
     await api('POST', `/api/topics/${encodeURIComponent(topic)}/close`, {})
   } catch (err) {
-    if (err.status !== 409 || !confirm(`${err.message}. Close anyway and lose them?`)) return toast(err.message)
+    if (err.status !== 409 || !confirm(`${err.message}. Close anyway and lose them?`)) {
+      if (file && state.file === file) connect(topic, file)
+      return toast(err.message)
+    }
     await api('POST', `/api/topics/${encodeURIComponent(topic)}/close`, { force: true })
   }
   await loadTopics(null)
   toast(`Closed ${topic}`)
 }
 
-window.addEventListener('beforeunload', (e) => {
-  if (state.file && view.state.doc.toString() !== state.saved) { save(); e.preventDefault() }
-})
-
-api('GET', '/api/me').then((me) => { $('me').textContent = me.name })
-loadTopics().catch((err) => toast(err.message))
+api('GET', '/api/me')
+  .then((me) => {
+    state.me = me.name
+    $('me').textContent = me.name
+    $('me').style.background = colorOf(me.name)
+  })
+  .then(() => loadTopics())
+  .catch((err) => toast(err.message))

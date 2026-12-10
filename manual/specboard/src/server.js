@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { dirname, extname, join } from 'node:path'
+import { dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as books from './books.js'
 import * as topics from './topics.js'
@@ -35,8 +35,9 @@ class HTTPError extends Error {
 // starts it. `to` is the conversation topics post to by default; session
 // is the name an edit on disk is credited to; `mmdc` is another mmdc for
 // the preview's diagrams (the tests' fake); checkpoints overrides the
-// checkpoints module's timing (tests).
-export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, mmdc = null, checkpoints: checkpointTiming = {} }) {
+// checkpoints module's timing (tests); `options` holds other modules' own,
+// by module name (cosync: {delay, idle}).
+export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, mmdc = null, checkpoints: checkpointTiming = {}, options = {} }) {
   const routes = []
   const app = {
     root,
@@ -45,10 +46,18 @@ export async function createApp ({ root, to, session = 'session', log = console.
     log,
     mmdc,
     checkpoints: checkpointTiming,
+    options,
     events: new EventEmitter(),
     post,
     viewer,
     HTTPError,
+    // page is a page in an open topic: its file in the worktree, normalized,
+    // and its absolute path; or an HTTPError.
+    page: async (topic, file) => {
+      const dir = await wt(topic)
+      const abs = fileOf(dir, file)
+      return { file: relative(dir, abs).split(sep).join('/'), abs }
+    },
     // route adds a handler. A route with raw gets its body as a Buffer of up
     // to maxBody bytes, not as JSON.
     route (method, pattern, handler, { raw = false, maxBody = MAX_BODY } = {}) {
@@ -91,28 +100,17 @@ export async function createApp ({ root, to, session = 'session', log = console.
   })
   app.route('POST', '/api/topics/:topic/close', async ({ params, body }) => {
     await wt(params.topic)
+    await app.cosync.flush(params.topic)
     try {
       await topics.close(root, params.topic, { force: !!body.force })
     } catch (err) {
       throw new HTTPError(err.code === 'DIRTY' ? 409 : 400, err.message)
     }
+    await app.cosync.drop(params.topic)
     app.events.emit('topic-closed', { topic: params.topic })
     return {}
   })
   app.route('GET', '/api/topics/:topic/tree', async ({ params }) => ({ books: await books.tree(await wt(params.topic)) }))
-  app.route('GET', '/api/topics/:topic/page', async ({ params, query }) => {
-    const abs = fileOf(await wt(params.topic), query.get('file'))
-    if (!existsSync(abs)) throw new HTTPError(404, `no page ${query.get('file')}`)
-    return { file: query.get('file'), text: await readFile(abs, 'utf8') }
-  })
-  app.route('PUT', '/api/topics/:topic/page', async ({ req, params, query, body }) => {
-    const abs = fileOf(await wt(params.topic), query.get('file'))
-    if (typeof body.text !== 'string') throw new HTTPError(400, 'the body needs a text')
-    await mkdir(dirname(abs), { recursive: true })
-    await writeFile(abs, body.text)
-    app.events.emit('page-saved', { topic: params.topic, files: [query.get('file')], by: viewer(req) })
-    return {}
-  })
   app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {
     let out
     try {
@@ -131,6 +129,7 @@ export async function createApp ({ root, to, session = 'session', log = console.
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
+    await app.cosync.drop(params.topic, fileOf(dir, query.get('file')))
     app.events.emit('page-removed', { topic: params.topic, files, by: viewer(req) })
     return {}
   })

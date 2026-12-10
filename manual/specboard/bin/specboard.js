@@ -58,6 +58,13 @@ try {
       const app = await createApp({ root, to: values.to, session: values.session })
       // --port 0 takes any free port (the tests).
       const server = await app.listen(port)
+      // Write what the editors typed in the last moments before stopping.
+      for (const sig of ['SIGINT', 'SIGTERM']) {
+        process.once(sig, () => {
+          server.close()
+          app.cosync.close().finally(() => process.exit(0))
+        })
+      }
       console.log(`specboard: serving ${(await topics.list(root)).length} open topics on http://127.0.0.1:${server.address().port}/ (posting to ${values.to})`)
       break
     }
