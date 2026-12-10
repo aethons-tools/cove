@@ -4,9 +4,10 @@ A Node server where a person and the editor session write a change to a book's g
 What it does and how to run it: [`manual-specboard.adoc`](../../docs/modules/ROOT/pages/manual-specboard.adoc).
 
 ```sh
-just specboard --to <target> [--port 4410]              # serve every open topic on 127.0.0.1
+just specboard --to <target> [--port 4410] [--session <name>]  # serve every open topic on 127.0.0.1
 just specboard new <topic> --title <title> [--to <target>]
 just specboard pending                                  # exit 1 when nothing waits, 2 on error
+just specboard tidy <topic> [--done | --abort]          # pause checkpoints to squash; push the result
 just specboard-check                                    # the tests (node --test)
 ```
 
@@ -33,11 +34,14 @@ so the books' build never installs them.
 | `src/marks.js` | The change marks and the tree's flags. Not built yet. |
 | `src/check.js` | *Check*. Not built yet. |
 | `src/comments.js` | Comments and `pending`. Not built yet. |
-| `src/checkpoints.js` | Checkpoints and *Propose*. Not built yet. |
+| `src/checkpoints.js` | Checkpoints (`.specboard/checkpoints/`), the comments' branch `specboard/<topic>`, *Propose* (`.specboard/proposals/`, listed by `pending`), and `tidy`. |
 | `client/` | The screen: the topic picker, the page tree, the CodeMirror editor (`asciidoc.js` highlights AsciiDoc), and the preview column (`preview.html` is the Page tab's frame). The server bundles it with esbuild at start. |
 
-The server emits `page-saved`, `page-added`, `page-removed` and `image-added` on `app.events`
-(each with `topic`, `file` and `by`, the viewer),
-`topic-opened` and `topic-closed` (with `topic`),
+The server emits `page-saved`, `page-added` and `page-removed` on `app.events`
+(each with `topic`, `files`, the files it changed, and `by`, the viewer),
+`image-added` (`topic`, `file` and `by`),
+`topic-opened` (`topic`, `reopened`, `by`) and `topic-closed` (`topic`),
 and `server` with the `http.Server` before it listens.
 A route can take its body raw: `app.route(method, pattern, handler, { raw: true, maxBody })`.
+The checkpoints module emits `checkpoint` (`topic`, `sha`).
+An edit the server finds on disk with no event to explain it is credited to `--session`.

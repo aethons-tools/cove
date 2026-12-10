@@ -164,11 +164,11 @@ export async function newPage (wt, { book, module, path, title }, { today = new 
     lines.splice(i, 0, entry)
   }
   await writeFile(navFile, lines.join('\n') + '\n')
-  return { file }
+  return { file, touched: [file, `${book}/${navOf(d, module)}`] }
 }
 
 // removePage deletes the page and its nav entries; an entry's children move
-// up a level.
+// up a level. It returns the files it changed.
 export async function removePage (wt, file) {
   const abs = pageFile(wt, file)
   const [book, , module, kind, ...rest] = file.split('/')
@@ -176,6 +176,7 @@ export async function removePage (wt, file) {
   const path = rest.join('/')
   if (!existsSync(abs)) throw new Error(`${file} does not exist`)
   await unlink(abs)
+  const touched = [file]
   const d = await descriptor(wt, book)
   for (const nav of d?.nav || []) {
     const navFile = join(wt, book, nav)
@@ -202,6 +203,10 @@ export async function removePage (wt, file) {
       parent = 0
       out.push(line)
     }
-    if (out.length !== lines.length || out.some((l, i) => l !== lines[i])) await writeFile(navFile, out.join('\n'))
+    if (out.length !== lines.length || out.some((l, i) => l !== lines[i])) {
+      await writeFile(navFile, out.join('\n'))
+      touched.push(`${book}/${nav}`)
+    }
   }
+  return touched
 }
