@@ -5,7 +5,7 @@ import { basicSetup } from 'codemirror'
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import * as decoding from 'lib0/decoding'
-import { yCollab } from 'y-codemirror.next'
+import { yCollab, ySyncAnnotation } from 'y-codemirror.next'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 import { asciidoc } from './asciidoc.js'
@@ -93,6 +93,8 @@ let session = null
 
 function closeSession () {
   if (!session) return
+  // Nothing typed from now on would reach the server.
+  if (session.synced) view.dispatch({ effects: session.lock() })
   session.provider.destroy()
   session.doc.destroy()
   session = null
@@ -111,7 +113,7 @@ function connect (topic, file, at = 0) {
   // lost when the page loads again.
   const writable = new Compartment()
   const online = (on) => EditorState.readOnly.of(!on)
-  const s = { topic, file, doc, provider, epoch: null }
+  const s = { topic, file, doc, provider, epoch: null, lock: () => writable.reconfigure(online(false)) }
   session = s
   // A server that restarted, or let the page go, has a new copy of it:
   // start over from that rather than merge this one back in.
@@ -164,7 +166,9 @@ function connect (topic, file, at = 0) {
         EditorView.lineWrapping,
         yCollab(text, provider.awareness),
         writable.of(online(provider.wsconnected)),
-        EditorView.updateListener.of((u) => { if (u.docChanged) edited() }),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged) edited(u.transactions.some((tr) => tr.docChanged && !tr.annotation(ySyncAnnotation)))
+        }),
         EditorView.domEventHandlers({ drop: dropImages, paste: dropImages }),
       ],
     }))
@@ -190,10 +194,11 @@ function paintPeople () {
   }))
 }
 
-// edited follows an edit, anyone's: the preview renders it.
-function edited () {
+// edited follows an edit, anyone's: the preview renders it. Only one typed
+// here lets go of a link's place on the page.
+function edited (local) {
   state.edits++
-  state.hash = null
+  if (local) state.hash = null
   preview()
 }
 
@@ -400,7 +405,8 @@ async function paintPage (out, edits) {
   if (out.diagrams !== 'draft' && out.diagrams !== 'rendered') issues.push(`The diagrams did not render: ${out.diagrams}`)
   $('issues').textContent = issues.join(' ')
   // A link from another page named a place on this one: the preview stays
-  // there, through the diagrams' paint too, until any input to the editor.
+  // there, through the diagrams' paint too, until any input to the editor
+  // here (a co-editor's typing does not move it).
   // A place the page lacks is dropped, and the preview follows the editor.
   const target = state.hash && doc.getElementById(state.hash)
   if (target) {
@@ -477,6 +483,12 @@ function dropImages (e, v) {
   const files = [...((e.dataTransfer || e.clipboardData)?.files || [])].filter((f) => f.type.startsWith('image/'))
   if (!files.length || !state.file) return false
   e.preventDefault()
+  // Offline, the line would never reach the server.
+  if (v.state.readOnly || !session?.synced) {
+    toast('Offline: the image was not added')
+    return true
+  }
+  const s = session
   // A drop lands where the pointer is; a paste, at the cursor.
   const at = e.type === 'drop' ? v.posAtCoords({ x: e.clientX, y: e.clientY }) : null
   const pos = at ?? v.state.selection.main.head
@@ -487,7 +499,10 @@ function dropImages (e, v) {
       const out = await api('PUT', `/api/topics/${encodeURIComponent(topic)}/image?page=${encodeURIComponent(file)}&name=${encodeURIComponent(f.name || 'image.png')}`, await f.arrayBuffer())
       lines.push(`image::${out.name}[]`)
     }
-    if (state.topic !== topic || state.file !== file) return
+    if (session !== s || view.state.readOnly) {
+      toast(`Saved ${lines.join(', ')} under images/, but the editor went offline: add the line again`)
+      return
+    }
     const line = view.state.doc.lineAt(Math.min(pos, view.state.doc.length))
     const insert = (line.text.trim() ? '\n\n' : '') + lines.join('\n\n') + '\n'
     view.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length } })
