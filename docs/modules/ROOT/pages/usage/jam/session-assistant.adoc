@@ -1,4 +1,5 @@
 = The session assistant
+:page-change: COV-508
 :summary: The session assistant—a small model Jam runs beside a session, acting with it as one: it triages the session's inbound messages (wake or stay quiet, with an optional plain-text reply), keeps its focus line current, and marks up references in its outbound messages as links (detail in session-assistant-links.adoc); what each duty reads and writes, its context, the marks it leaves, its cost record, and how it fails open.
 :read_when: A message didn't wake a session and you want to know why, a reply or focus line came from a session's assistant, or you are changing triage, focus, or the assistant's context.
 :owns: the assistant's three duties at run time (triage in the wake-on check, focus from session events, outbound linking in the squawk path, whose detail is session-assistant-links.adoc), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc.
@@ -14,12 +15,16 @@ it speaks with the session's identity,
 and everything it does reaches the session's next prompt.
 Each duty is on only when the spec turns it on.
 
+change::COV-508[]
+
 The assistant runs in Jam.
 A paused studio stays paused while its assistant works,
 and the studio and `jam-studio-agent` don't take part.
 Jam calls the spec's model directly on its provider's API, with the spec's credential.
 That provider and credential can differ from the model-spec's,
 so a session's messages and events then also go to a second provider or account.
+
+change::COV-528[]
 
 [#context]
 == The assistant's context

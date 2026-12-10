@@ -1,4 +1,5 @@
 = Session assistant links
+:page-change: COV-508
 :summary: The session assistant's links duty—how Jam marks up references in a session's outbound posts as links: what it scans, what the model returns, the four checks, the `links` message part, the link map (tickets, pull requests, code, book pages, sessions), and which commit a code link points at.
 :read_when: A reference in a session's message was or wasn't linked, a link went to the wrong place or commit, or you are changing the links duty or the link map.
 :owns: the links duty, the link map and its sources, the commit choice for code links, and the `links` message part. Does NOT own the other duties or the assistant's context—see session-assistant.adoc.

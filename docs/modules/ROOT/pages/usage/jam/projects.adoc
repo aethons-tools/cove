@@ -1,4 +1,5 @@
 = Projects
+:page-change: COV-508
 :summary: The Project lifecycle on a Jam — a project as `projects/<name>/project.yml` in the config repo, `jam project list`, the rule that roles, grants, members, escalation and chat service may only name an existing project, the `default` exception, removal and tombstones, and how pre-existing data is backfilled.
 :read_when: You are starting a new project on a Jam, a grant or a config plan failed with "project not found", you want to delete or rename a project, or you upgraded a Jam whose projects used to exist only as names.
 :owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill

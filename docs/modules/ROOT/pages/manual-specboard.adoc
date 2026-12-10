@@ -1,4 +1,5 @@
 = The spec whiteboard
+:page-change: COV-516
 :summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session co-edit goal pages in AsciiDoc beside a live preview: topics and their branches, the screen, live co-editing (its own page), the change marks it keeps for changes.js, the fast preview and Check, line comments that wake the session, checkpoints and Propose.
 :read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, the marks, preview, comments or checkpoints of a whiteboard misbehave, or you are changing manual/specboard/.
 :owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, how it keeps change marks, its preview and Check, its comments (.specboard/comments/, the specboard/<topic> branches) and the specboard alarm, checkpoints and Propose. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), previews (usage/jam/previews.adoc), or co-editing and file sync (manual-specboard-coediting.adoc).
@@ -137,6 +138,7 @@ The session reads the diff since it last looked (`just specboard pending` prints
 answers in the thread or in the conversation, edits, and resolves.
 Plain edits wake nobody.
 
+[#checkpoints]
 == Checkpoints and Propose
 
 Two minutes after the last edit, the server commits the topic and pushes its branch,

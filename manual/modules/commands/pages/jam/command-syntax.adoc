@@ -1,4 +1,5 @@
 = `jam` command syntax
+:page-change: COV-528
 :page-area: commands
 :page-id: commands/jam/command-syntax
 :page-conventions:
@@ -317,6 +318,8 @@ jam model-spec show <model spec>
 
 List the model specs, or show one: its harness, version, principal, model, and policy.
 
+change::COV-528[]
+
 == `context`
 
 [source,text]
@@ -413,6 +416,8 @@ jam role images <project>/<role>
 |`role inspect` |Show everything that a studio of the role gets.
 |`role images` |Show the image that the role's studios run on each Studio Manager.
 |===
+
+change::COV-528[]
 
 `role inspect` takes these flags:
 
