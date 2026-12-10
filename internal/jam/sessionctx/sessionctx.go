@@ -79,6 +79,9 @@ type SessionFacts struct {
 	Previews bool   // studio previews are enabled on this Jam (expose/unexpose/exposures)
 	Observe  bool   // the role has scope.observe (the observe_* tools)
 	CacheTTL string // the role's cache.ttl ("5m" | "1h"); "" = the harness's default
+	// AssistantFocus is set when the session's assistant keeps its focus
+	// (duties.focus): the Status line then names only mission.
+	AssistantFocus bool
 	// TurnProtocol is the turn end the cove speaks: 0 = legacy (the agent
 	// `send`s and `commit`s), 2 = structured (messages arrive in the prompt,
 	// the final text is posted and what was shown committed for it), 3 = the

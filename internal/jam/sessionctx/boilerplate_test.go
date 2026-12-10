@@ -184,6 +184,24 @@ func TestBoilerplateStatusLine(t *testing.T) {
 	}
 }
 
+// A session whose assistant keeps its focus is asked to set only its mission.
+func TestBoilerplateStatusLineWithAssistantFocus(t *testing.T) {
+	const line = "- Status: when you get a task, set `mission` to its end goal. It shows on your status card."
+	for _, f := range []SessionFacts{
+		{Kind: KindStanding, Name: "bot", Project: "acme", Role: "reviewer", AssistantFocus: true},
+		{Kind: KindPersonal, Owner: "alice", Project: "acme", Role: "pair", AssistantFocus: true},
+		{Kind: "", Project: "acme", Role: "worker", Unit: "AET-9", AssistantFocus: true, TurnProtocol: 3},
+	} {
+		core := Boilerplate(f).Core
+		if !strings.Contains(core, line) {
+			t.Errorf("%s: missing the mission-only status line in\n%s", f.Kind, core)
+		}
+		if strings.Contains(core, "`focus`") {
+			t.Errorf("%s: the context asks the agent to set its focus:\n%s", f.Kind, core)
+		}
+	}
+}
+
 // A cove that speaks the turn-end rule (TurnProtocol 3) is told its text is
 // thinking unless it sends it, how to say no message is needed, that a turn
 // that sent nothing comes back, and that send names its conversation.

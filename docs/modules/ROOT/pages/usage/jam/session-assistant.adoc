@@ -1,7 +1,7 @@
 = The session assistant
-:summary: The session assistant—a small model Jam runs beside a session, acting with it as one; its client (`internal/jam/assistant`): the assistant's context (one stateless request per call), its `cove` session event and cost record, and how it fails open.
-:read_when: A session's cost or Thinking tab shows an assistant call and you want to know what it was, or you are changing the assistant's client, its context, its event, or how a call fails.
-:owns: the session assistant's client (`internal/jam/assistant`, `jam.AssistantSpecFor`), the assistant's context, the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc; nor the Jam stream that holds the event—see session-events.adoc.
+:summary: The session assistant—a small model Jam runs beside a session, acting with it as one; its client (`internal/jam/assistant`): the assistant's context (one stateless request per call), the focus duty, its `cove` session event and cost record, and how it fails open.
+:read_when: A session's cost or Thinking tab shows an assistant call and you want to know what it was, a focus line came from a session's assistant, or you are changing the assistant's client, its context, the focus duty, its event, or how a call fails.
+:owns: the session assistant's client (`internal/jam/assistant`, `jam.AssistantSpecFor`), the assistant's context, the focus duty at run time (`jam.FocusDuty`), the assistant's `cove` session event, and failing open. Does NOT own the assistant spec—see assistant-specs.adoc; nor the Jam stream that holds the event—see session-events.adoc.
 :prereqs: assistant-specs.adoc for the spec; session-events.adoc for session events
 :tier: leaf
 :updated: 2026-12-10
@@ -14,7 +14,7 @@ it speaks with the session's identity,
 and everything it does reaches the session's next prompt.
 Each duty is on only when the spec turns it on.
 
-NOTE: Of the duties, only links calls the assistant yet.
+NOTE: Of the duties, Jam runs focus and links so far: a spec's triage duty does nothing yet.
 
 The assistant runs in Jam.
 A paused studio stays paused while its assistant works,
@@ -62,6 +62,38 @@ which Jam reads from the channel log, the session record, and the session events
 The assistant's own earlier replies and focus lines are in that input
 (the conversation's messages, the session's focus),
 so it sees what it said before.
+
+[#focus]
+== Focus
+
+The assistant keeps the session's xref:usage/jam/intercom.adoc#what-the-tools-do[focus] line current.
+While the session runs,
+Jam sends it the turn's latest xref:usage/jam/session-events.adoc[session events],
+at most once a minute and once at the end of each turn.
+It sends only the agent's own text and the names of the tools it called,
+never a tool's input or output, at most 16 KiB.
+The assistant answers with one line within `timeouts.focus`,
+and Jam sets it as with `PUT /focus`, with the same normalization.
+
+A focus the session set itself during a turn stays until the session's next turn starts:
+the assistant's lines for that turn, including the one at its end, are dropped.
+The session's context doesn't ask it to set its focus
+(xref:usage/jam/session-context.adoc[session-context]).
+The mission is always the session's own.
+
+`jam.FocusDuty` (`internal/jam/assistant_focus.go`) watches every session event as Jam stores it.
+A turn is the events of one stream with one turn number; a `result` event ends it.
+From the main thread's `assistant` events it keeps each text block and `[tool: <name>]` for each tool call,
+the latest 16 KiB of them, in memory;
+thinking, prompts, tool results, and subagents' events are never read.
+The input is the session's current focus line, then those lines, oldest first, 16 KiB in all.
+A call starts at the first new line a minute after the last call, or at the turn's end;
+there is one call at a time.
+The session set its own focus when its `PUT /focus` arrives or its events show the `focus` tool's call,
+whichever comes first.
+For a session without the duty, Jam finds that out at the first call of a turn and keeps no lines for the rest of it.
+Jam keeps the turn's lines in memory only,
+so a Jam restart loses the lines of a running turn.
 
 [#links]
 == Links
