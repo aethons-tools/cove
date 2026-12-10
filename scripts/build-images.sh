@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.."  # repo root
 
 echo "Building jam-studio-base"
 docker build --progress plain \
+  --build-context cove=. \
   --tag jam-studio-base:latest \
   images/jam-studio-base
 
