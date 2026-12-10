@@ -15,7 +15,7 @@ Each section is one change, with a link to each place where it differs from the 
 
 jam-studio-base ships the spec whiteboard as the `spec-board` skill:
 one `specboard` executable and a `SKILL.md`.
-A docs repository describes its books, branches and checks in `specboard.yml`,
+A docs repository describes its books, branches, and checks in `specboard.yml`,
 whose defaults are cove's layout.
 
 Proposal: https://github.com/aethons-tools/cove/pull/862[cove#862].

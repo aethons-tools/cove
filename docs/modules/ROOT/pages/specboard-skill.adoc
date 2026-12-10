@@ -1,7 +1,7 @@
 = The spec board skill
 :page-change: COV-556
-:summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/, the `specboard.yml` file that tells it a repository's books, branches and checks, and what it does without Chrome or Vale.
-:read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches or a check.
+:summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale.
+:read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
 :owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.adoc and its pages), the seed and its `.refresh` list (OVERVIEW.adoc), or the marks' meaning (standards/README.md, changes.js).
 :prereqs: manual-specboard.adoc for what the whiteboard does; OVERVIEW.adoc for jam-studio-base and the seed
 :tier: leaf
