@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,7 @@ func TestMigrateDirsCopiesConfigAndState(t *testing.T) {
 	writeFile(t, filepath.Join(oldState, "relay.cursor"), "42", 0o600)
 
 	var log bytes.Buffer
-	migrateDirs(&log)
+	migrateDirs(slog.New(slog.NewTextHandler(&log, nil)))
 
 	jam := filepath.Join(cfg, "jam")
 	if got := mustRead(t, filepath.Join(jam, "settings.yml"), 0o600); got != "token: SECRET-VALUE\n" {
@@ -76,7 +77,7 @@ func TestMigrateDirsCopiesConfigAndState(t *testing.T) {
 
 	writeFile(t, filepath.Join(oldCfg, "settings.yml"), "token: CHANGED\n", 0o600)
 	log.Reset()
-	migrateDirs(&log)
+	migrateDirs(slog.New(slog.NewTextHandler(&log, nil)))
 	if got := mustRead(t, filepath.Join(jam, "settings.yml"), 0o600); got != "token: SECRET-VALUE\n" || log.Len() != 0 {
 		t.Fatalf("second run copied again: settings %q, log %q", got, log.String())
 	}
@@ -90,7 +91,7 @@ func TestMigrateDirsNeverOverwritesANewFile(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	writeFile(t, filepath.Join(cfg, legacynames.ConfigDir, "settings.yml"), "old: 1\n", 0o600)
 	writeFile(t, filepath.Join(cfg, "jam", "settings.yml"), "new: 1\n", 0o600)
-	migrateDirs(&bytes.Buffer{})
+	migrateDirs(slog.New(slog.DiscardHandler))
 	if got := mustRead(t, filepath.Join(cfg, "jam", "settings.yml"), 0o600); got != "new: 1\n" {
 		t.Fatalf("settings = %q", got)
 	}
@@ -116,7 +117,7 @@ func TestMigrateDirsRecopiesAPartialTarget(t *testing.T) {
 	}
 
 	var log bytes.Buffer
-	migrateDirs(&log)
+	migrateDirs(slog.New(slog.NewTextHandler(&log, nil)))
 	if got := mustRead(t, filepath.Join(jam, "default-admin-token.json"), 0o600); got != "{}" {
 		t.Fatalf("token = %q", got)
 	}
@@ -127,7 +128,7 @@ func TestMigrateDirsRecopiesAPartialTarget(t *testing.T) {
 		t.Fatalf("log = %q", log.String())
 	}
 	log.Reset()
-	migrateDirs(&log)
+	migrateDirs(slog.New(slog.NewTextHandler(&log, nil)))
 	if log.Len() != 0 {
 		t.Fatalf("a completed target was copied again: %q", log.String())
 	}
@@ -144,7 +145,7 @@ func TestMigrateDirsFailedCopyRetries(t *testing.T) {
 	bad := filepath.Join(cfg, legacynames.ConfigDir, "unreadable")
 	writeFile(t, bad, "x", 0o000)
 	var log bytes.Buffer
-	migrateDirs(&log)
+	migrateDirs(slog.New(slog.NewTextHandler(&log, nil)))
 	if !strings.Contains(log.String(), "could not copy a pre-rename directory") {
 		t.Fatalf("log = %q", log.String())
 	}
@@ -152,7 +153,7 @@ func TestMigrateDirsFailedCopyRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	log.Reset()
-	migrateDirs(&log)
+	migrateDirs(slog.New(slog.NewTextHandler(&log, nil)))
 	if got := mustRead(t, filepath.Join(cfg, "jam", "unreadable"), 0o600); got != "x" || !strings.Contains(log.String(), "copied a pre-rename directory") {
 		t.Fatalf("retry: file %q, log %q", got, log.String())
 	}
@@ -194,7 +195,7 @@ func TestMigrateDirsRecreatesSymlinks(t *testing.T) {
 	jam := filepath.Join(cfg, "jam")
 	writeFile(t, filepath.Join(jam, "ssh", "kept-new-entry"), "new", 0o600)
 
-	migrateDirs(&bytes.Buffer{})
+	migrateDirs(slog.New(slog.DiscardHandler))
 
 	for p, target := range links {
 		if p == "ssh/kept-new-entry" {
@@ -228,7 +229,7 @@ func TestMigrateDirsKeepsDirectoryModes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	migrateDirs(&bytes.Buffer{})
+	migrateDirs(slog.New(slog.DiscardHandler))
 	jam := filepath.Join(cfg, "jam")
 	for _, d := range []string{jam, filepath.Join(jam, "ssh"), filepath.Join(jam, "ssh", "deep")} {
 		fi, err := os.Stat(d)
