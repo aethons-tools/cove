@@ -115,10 +115,13 @@ jobs:
             # readable through the checks API where the raw log may not be.
             if ! docker build --progress=plain --build-context cove=. --tag jam-studio-base:ci images/jam-studio-base > /tmp/base-build.log 2>&1; then
               # (GitHub keeps 10 error annotations per step: one for the tail.)
-              echo "::error title=base image build::$(grep -E 'E: |ERROR' /tmp/base-build.log | tail -n 15 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+              echo "::error title=base image build::$(grep -E 'E: |ERROR|Depends:|Breaks:' /tmp/base-build.log | tail -n 25 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
               # A pinned apt version gone from the archive is the usual cause:
-              # list each missing package's current candidate.
-              pkgs=$(grep -o "for '[^']*' was not found" /tmp/base-build.log | cut -d"'" -f2 | sort -u | tr '\n' ' ')
+              # list each missing package's current candidate. A pin whose
+              # dependencies moved ("held broken packages") prints Depends
+              # lines instead: list the candidates of the packages they name.
+              pkgs=$( { grep -o "for '[^']*' was not found" /tmp/base-build.log | cut -d"'" -f2 || true
+                        grep -oE '[a-z0-9.+-]+ : Depends: [a-z0-9.+-]+' /tmp/base-build.log | awk '{print $1; print $4}' || true; } | sort -u | tr '\n' ' ')
               if [ -n "$pkgs" ]; then
                 from=$(sed -n 's/^FROM \(ubuntu:[^ ]*\).*/\1/p' images/jam-studio-base/Dockerfile | head -1)
                 out=$(docker run --rm "$from" sh -c "apt-get update -qq >/dev/null 2>&1; apt-cache policy $pkgs" 2>&1 || true)
