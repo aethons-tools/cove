@@ -2,7 +2,8 @@
 // its .js dispatch, and the server it starts, with only lib/ beside it.
 // Skipped when there is no dist/.
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,6 +33,35 @@ test('a .js file runs as under node: process.argv is the executable, the file an
   // As diagrams.js runs mmdc.
   const mmdc = join(DIST, 'lib', 'books', 'node_modules', '@mermaid-js', 'mermaid-cli', 'src', 'cli.js')
   assert.equal(execFileSync(BIN, [mmdc, '--version'], { encoding: 'utf8' }).trim(), version('@mermaid-js/mermaid-cli'))
+})
+
+test('a .js file that throws exits 1, as under node', { skip }, (t) => {
+  const { tmp } = fixture(t)
+  const file = join(tmp, 'throws.js')
+  writeFileSync(file, 'throw new Error("boom")\n')
+  const r = spawnSync(BIN, [file], { encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /Error: boom/)
+})
+
+test('it runs with the proxy from the environment and the system\'s CAs, as just specboard does', { skip }, async (t) => {
+  const { tmp } = fixture(t)
+  // The fetch tunnels through the proxy; this one only notes where to.
+  let seen = null
+  const proxy = createServer()
+  proxy.on('connect', (req, socket) => {
+    seen = req.url
+    socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+  })
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  t.after(() => proxy.close())
+  const file = join(tmp, 'fetch.js')
+  writeFileSync(file, 'console.log(process.env.NODE_OPTIONS)\nawait fetch("http://specboard.invalid/x").catch(() => {})\n')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(https?_proxy|no_proxy|node_use_env_proxy|node_options)$/i.test(k)))
+  env.HTTP_PROXY = `http://127.0.0.1:${proxy.address().port}`
+  const out = await new Promise((resolve, reject) => execFile(BIN, [file], { env, encoding: 'utf8' }, (err, stdout) => err ? reject(err) : resolve(stdout)))
+  assert.equal(out.trim(), '--use-system-ca --disable-warning=UNDICI-EHPA')
+  assert.equal(seen, 'specboard.invalid:80')
 })
 
 // serve starts bin/specboard on root, from another folder, and returns its

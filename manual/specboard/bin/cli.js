@@ -13,7 +13,7 @@
 //   specboard --version                        its version, Antora's and mermaid-cli's
 //
 // --root names the repository (default: the entry's root).
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import Module from 'node:module'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -43,8 +43,12 @@ export async function run (argv, { name, root: defaultRoot, home, books, version
        ${name} build <playbook> [<antora option>...]
        ${name} --version`
 
+  const installed = () => {
+    if (!existsSync(join(books, 'node_modules'))) fail(`specboard: no ${join(books, 'node_modules')}: the books' build is not installed`)
+  }
   // build's options are Antora's: they pass through unparsed.
   if (argv[0] === 'build') {
+    installed()
     if (argv.length < 2) fail(usage)
     return build(books, argv.slice(1))
   }
@@ -63,6 +67,7 @@ export async function run (argv, { name, root: defaultRoot, home, books, version
     },
   })
   if (values.version) {
+    installed()
     // mermaid-cli exports only its main module: its package.json is read by path.
     const pkg = (p) => JSON.parse(readFileSync(join(books, 'node_modules', p, 'package.json'), 'utf8')).version
     console.log(`specboard ${version}\nantora ${pkg('antora')}\n@mermaid-js/mermaid-cli ${pkg('@mermaid-js/mermaid-cli')}`)

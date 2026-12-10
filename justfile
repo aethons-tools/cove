@@ -180,13 +180,14 @@ manual-check:
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
 # `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
 # `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash, and
-# `just specboard build <playbook> [<antora option>...]` runs the books' build (Antora's generate).
+# `just specboard build <playbook> [<antora option>...]` runs the books' build (Antora's generate) in manual/,
+# as `just manual` does: `just specboard build antora-playbook.local.yml`.
 # Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:
     @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } \
       && { { ../../scripts/manual-ui.sh && (cd .. && ../scripts/npm-ci.sh); } >&2 || echo "specboard: no UI bundle or mmdc; the preview lacks the site's styles or diagrams" >&2; } \
-      && JAM_BROWSER="$(../../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA bin/specboard.js "$@"
+      && cd .. && JAM_BROWSER="$(../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA specboard/bin/specboard.js "$@"
 
 # the spec whiteboard as one executable (docs/modules/ROOT/pages/specboard-skill.adoc): needs Node 22,
 # and ends with `dist/bin/specboard --version`.
