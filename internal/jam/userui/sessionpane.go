@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/collab"
+	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 	"github.com/aethons-tools/cove/internal/numfmt"
 )
 
@@ -34,7 +35,7 @@ func (h *handler) buildPane(r *http.Request, p jam.Participant, inst jam.Instanc
 			pane.EventsOff = true
 		} else {
 			streams, _ := h.d.Events.Streams(inst.ActorID)
-			for _, s := range streams {
+			for _, s := range sessionevents.CoveStreams(inst.ActorID, streams) { // the Jam stream shows beside each
 				pane.ThinkingStreams = append(pane.ThinkingStreams, ThinkingStream{ID: s.StreamID, FirstAt: s.FirstAt, Events: s.Events})
 			}
 		}

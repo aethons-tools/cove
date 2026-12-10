@@ -77,6 +77,9 @@ type messaging struct {
 	boards *jam.Boards      // nil: whiteboards off
 	// events is the session-event store the observe routes read; nil: off.
 	events sessionevents.Store
+	// quiet marks the deliveries a session's assistant kept from waking it
+	// (the wake-on engine); nil: none.
+	quiet jam.QuietNotes
 }
 
 func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg *messaging, requisitioner bool, tickets jam.TicketReporter, previewURL func(actorID, name string) (string, error), log *slog.Logger) http.Handler {
@@ -106,6 +109,9 @@ func coveHTTPHandler(broker http.Handler, st jam.Store, sup *jam.Supervisor, msg
 		squawksH = jam.NewSquawksHandler(st, msg.ic, msg.log, msg.legacy, log)
 		squawksH.SetAttachments(msg.att)
 		squawksH.SetBoards(msg.boards)
+		if msg.quiet != nil {
+			squawksH.SetQuietNotes(msg.quiet)
+		}
 		if msg.events != nil {
 			squawksH.SetObserve(msg.events)
 		}

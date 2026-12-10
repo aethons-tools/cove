@@ -273,9 +273,35 @@ func TestPlanPinsRefused(t *testing.T) {
 }
 
 func TestPlanHostKeyInRepoJamYML(t *testing.T) {
-	p := planOn(t, NewMemStore(), treeOf(t, map[string]string{"jam.yml": "listen: \":443\"\n"}))
-	if !slices.Contains(p.Refusals, "jam.yml: listen is a host key; put it in jam.local.yml") {
+	p := planOn(t, NewMemStore(), treeOf(t, map[string]string{"jam.yml": "listen: \":443\"\n" +
+		"dev-identity:\n  user: u\nconfig:\n  github:\n    url: https://github.com/a/b\n"}))
+	if !slices.Equal(p.Refusals, []string{"jam.yml: config is a host key that only a later file may set",
+		"jam.yml: dev-identity is a host key that only a later file may set"}) {
 		t.Fatal(p.Refusals)
+	}
+}
+
+// A host-key default in jam.yml counts in the diff when the running serve
+// uses it, and not when a later file on that host overrides it.
+func TestPlanServeConfigDiffHostKeyDefaults(t *testing.T) {
+	running := map[string]any{"display-name": "A", "listen": "127.0.0.1:8080"}
+	cases := []struct {
+		name  string
+		local map[string]any
+		want  string
+	}{
+		{"uses the default", map[string]any{"admin-listen": "127.0.0.1:8081"}, "differs"},
+		{"sets its own", map[string]any{"listen": ":443"}, "same"},
+	}
+	for _, c := range cases {
+		hostKeys := LayeredHostKeys(running, c.local)
+		in := ConfigPlanInput{Tree: treeOf(t, map[string]string{"jam.yml": "display-name: A\nlisten: 127.0.0.1:9090\n"}),
+			Env: ConfigEnv{CredExists: allCreds.CredExists, Serve: ServeConfigWithout(MergeServeConfigs(running, c.local), hostKeys),
+				ServeHostKeys: hostKeys}, Commit: ConfigDirCommit, Now: time.Now()}
+		sc := PlanConfig(in).ServeConfig
+		if sc.State != c.want || (c.want == "differs" && !slices.Equal(sc.Keys, []string{"listen"})) {
+			t.Errorf("%s: %+v", c.name, sc)
+		}
 	}
 }
 

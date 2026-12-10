@@ -21,6 +21,7 @@ export function SpecFields({ value, onChange, choices }: { value: SpecValues; on
       <TextInput label="Model id" description="empty = harness default" placeholder="claude-opus-5-5" spellCheck={false} value={value.modelId} onChange={text("modelId")} />
       <TextInput label="Effort" description="empty = harness default" spellCheck={false} value={value.effort} onChange={text("effort")} />
       <NativeSelect label="Policy mode" description="Claude permission mode" value={value.mode} onChange={text("mode")} data={[{ value: "", label: "unset = bypassPermissions (legacy)" }, ...choices.modes]} />
+      <NativeSelect label="Assistant" description="the session assistant this spec's roles get" value={value.assistant} onChange={text("assistant")} data={[{ value: "", label: "None" }, ...choices.assistants]} />
       <NativeSelect label="Claude provider" required value={value.provider} onChange={text("provider")} data={choices.providers} />
       {area("headers", "Principal header rules", "sent to the provider destination after the credential, one per line: NAME += ITEM ensures ITEM is in a comma-list header, NAME = VALUE sets it; not secrets", "anthropic-beta += oauth-2025-04-20")}
       {area("allow", "Allow", "permission rules, one per line", "Bash(go test:*)")}

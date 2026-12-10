@@ -18,7 +18,7 @@ type Totals struct {
 	ToolCalls                 int
 	Errors                    int // results that were errors
 	InputTokens, OutputTokens int64
-	CostUSD                   float64   // total, across episodes
+	CostUSD                   float64   // total, across episodes and the session assistant's calls
 	TurnCostUSD               float64   // the latest turn's cost (its result's delta)
 	LastAt                    time.Time // the last event observed
 	// Context is the main thread's context size after its latest model call;
@@ -100,6 +100,15 @@ func (t *Totals) Add(ev Event) {
 	}
 	if ev.ObservedAt.After(t.LastAt) {
 		t.LastAt = ev.ObservedAt
+	}
+	if IsJamStream(ev.ActorID, ev.StreamID) { // Jam's own spend, in no episode or turn
+		if !ev.Index.IsAssistant() {
+			return
+		}
+		t.CostUSD += ev.Index.CostUSD
+		t.InputTokens += ev.Index.InputTokens
+		t.OutputTokens += ev.Index.OutputTokens
+		return
 	}
 	ep := episode{ev.StreamID, ev.Turn}
 	if !t.episodes[ep] {
@@ -233,7 +242,7 @@ func (c *TotalsCache) TurnCosts(actorID string, evs []Event) ([]float64, error) 
 // observed in [since, until]; its other fields are the window's alone and
 // mean little. Each turn in it costs its TurnCost, against its totals brought up
 // to date, so a turn whose previous result is before since costs only its
-// own growth and none is counted twice.
+// own growth and none is counted twice; each assistant call costs its own.
 func (c *TotalsCache) Window(actorID string, since, until time.Time) (Totals, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -262,8 +271,12 @@ func (c *TotalsCache) Window(actorID string, since, until time.Time) (Totals, er
 				continue
 			}
 			w.Add(ev)
-			if ev.Kind == KindEvent && ev.Index.Type == "result" {
+			switch {
+			case ev.Kind != KindEvent:
+			case ev.Index.Type == "result":
 				cost += a.tot.TurnCost(ev)
+			case ev.Index.IsAssistant() && IsJamStream(ev.ActorID, ev.StreamID):
+				cost += ev.Index.CostUSD
 			}
 		}
 	}

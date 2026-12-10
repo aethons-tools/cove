@@ -341,6 +341,27 @@ func (fs *MemStore) RemoveModelSpec(name string) error {
 	return nil
 }
 
+func (fs *MemStore) PutAssistantSpec(a AssistantSpec) error {
+	c, err := prepareAssistantSpec(a)
+	if err != nil {
+		return err
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	fs.applyPutAssistantSpec(c)
+	return nil
+}
+
+func (fs *MemStore) RemoveAssistantSpec(name string) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if err := fs.checkRemoveAssistantSpec(name); err != nil {
+		return err
+	}
+	fs.applyRemoveAssistantSpec(name)
+	return nil
+}
+
 func (fs *MemStore) SetEscalationPolicy(project, category string, tiers []EscalationTier) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()

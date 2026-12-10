@@ -10,7 +10,7 @@
 Colima studio from the configured image, injects the agent connector—the client environment
 and git routing declared by the role's destinations (xref:usage/jam/connector.adoc[connector])—plus the jam-studio-agent environment, your prompt and the compiled xref:usage/jam/session-context.adoc[session context] over SSH, and starts
 `jam-studio-agent`, which runs `claude -p` on the prompt. The studio reports
-`running` → `waiting` over the xref:usage/jam/studio-agent.adoc#the-attach-stream[Attach stream] after each turn,
+`running` → `waiting` over the xref:usage/jam-studio-agent/attach.adoc#the-attach-stream[Attach stream] after each turn,
 and the supervisor tears it down when Jam ends the session (xref:usage/jam/turn-end.adoc[turn-end.adoc]). The *role must grant the `anthropic` and `git`
 destinations* for the agent to reach them. This validates the managed-cove
 lifecycle; automated result-handling (commit/push/PR after the agent) comes with the

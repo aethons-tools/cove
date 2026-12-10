@@ -48,6 +48,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/adminui"
 	"github.com/aethons-tools/cove/internal/jam/apptoken"
 	"github.com/aethons-tools/cove/internal/jam/appui"
+	"github.com/aethons-tools/cove/internal/jam/assistant"
 	"github.com/aethons-tools/cove/internal/jam/attach"
 	"github.com/aethons-tools/cove/internal/jam/attach/attachpb"
 	"github.com/aethons-tools/cove/internal/jam/browserauth"
@@ -59,6 +60,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/deviceflow"
 	"github.com/aethons-tools/cove/internal/jam/fleet"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
+	"github.com/aethons-tools/cove/internal/jam/links"
 	"github.com/aethons-tools/cove/internal/jam/managers"
 	"github.com/aethons-tools/cove/internal/jam/managers/managerpb"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
@@ -134,6 +136,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "attention", Brief: "list operator-attention conditions (list [--all]) via the admin API", Run: cmdAttention},
 			{Name: "manager", Brief: "manage Studio Managers (add|list|rotate|revoke) via the admin API", Run: cmdManager},
 			{Name: "model-spec", Brief: "show model-specs — how a cove runs its agent: harness, version, principal, model, policy (list|show) via the admin API", Run: cmdModelSpec},
+			{Name: "assistant-spec", Brief: "show assistant specs — the session assistant a model-spec names: model, provider, duties (list|show) via the admin API", Run: cmdAssistantSpec},
 			{Name: "role", Brief: "list and inspect roles (list|inspect|images) via the admin API", Run: cmdRole},
 			{Name: "project", Brief: "list projects (list), or show a project's members (member list), escalation policy (escalation list), or chat service (chat-service show) via the admin API", Run: cmdProject},
 			{Name: "user", Brief: "manage users — the people agents talk to (list|show|oidc) via the admin API", Run: cmdUser},
@@ -160,7 +163,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 			{Name: "ssh", Brief: "SSH into a studio: renew its certificate if needed, then exec ssh jam-<studio> with any extra ssh args", Run: cmdSSH},
 			{Name: "login", Brief: "sign in via OIDC device flow and cache the operator token", Run: cmdLogin},
 			{Name: "logout", Brief: "clear the cached operator token", Run: cmdLogout},
-			{Name: "whoami", Brief: "show the cached operator identity", Run: cmdWhoami},
+			{Name: "whoami", Brief: "show the cached operator and member sign-ins", Run: cmdWhoami},
 			{Name: "mint", Brief: "mint a short-lived token (github | anthropic) — what Jam runs for a minter credential", Run: func(a []string, g cli.Globals, out, errw io.Writer) int {
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
@@ -311,14 +314,34 @@ func cmdWhoami(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam whoami:", err)
 		return 2
 	}
-	if t, ok := loadToken(*app); ok {
-		fmt.Fprintf(stdout, "%s @ %s (expires %s)\n", t.Sub, t.AdminURL, t.Expiry.Format(time.RFC3339))
-		return 0
+	signins := []struct{ kind, path string }{
+		{"operator", tokenPath(*app)},
+		{"member", participantTokenPath(*app)},
 	}
-	if _, err := os.Stat(tokenPath(*app)); err == nil {
-		fmt.Fprintln(stdout, "session expired; run `jam login`")
-	} else {
-		fmt.Fprintln(stdout, "not logged in")
+	found := false
+	for _, s := range signins {
+		t, ok := readCachedToken(s.path)
+		if !ok {
+			continue
+		}
+		found = true
+		line := s.kind + ": " + t.Sub
+		if t.AdminURL != "" {
+			line += " @ " + t.AdminURL
+		}
+		switch {
+		case t.Expiry.IsZero():
+			line += " (no expiry)"
+		case time.Now().After(t.Expiry):
+			line += " (expired " + t.Expiry.Format(time.RFC3339) + ")"
+		default:
+			line += " (expires " + t.Expiry.Format(time.RFC3339) + ")"
+		}
+		fmt.Fprintln(stdout, line)
+	}
+	if !found {
+		fmt.Fprintf(stderr, "jam whoami: profile %q is not signed in; run `jam login`\n", *app)
+		return 1
 	}
 	return 0
 }
@@ -1695,7 +1718,7 @@ func (placeholderLauncher) PrepareKit(context.Context, jam.KitDefinition) (jam.K
 func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	var cfgPaths configPaths
-	fs.Var(&cfgPaths, "config", "serve config YAML (repeatable: later files override; only the first may omit host keys — see serve.adoc)")
+	fs.Var(&cfgPaths, "config", "serve config YAML (repeatable: later files override; the first may set host-key defaults but not dev-identity or config — see serve-layering.adoc)")
 	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
 	if !ok {
 		return code
@@ -1704,14 +1727,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam serve: --config is required")
 		return 2
 	}
-	data, portable, err := loadServeConfigs(cfgPaths, os.ReadFile)
+	data, portable, hostKeys, err := loadServeConfigs(cfgPaths, os.ReadFile)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
 	cfg, err := parseServeConfig(data)
 	if err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	for _, d := range cfg.deprecated {
@@ -1725,70 +1748,70 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam: note: destinations are managed in the config repo (see `jam config`); destinations: here takes only the destinations domain ({domain, tls})")
 	}
 	if err := cfg.validateAdminExposure(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateRequisitioner(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if dc := cfg.Runtime.Requisitioner; dc != nil {
 		fmt.Fprintln(stderr, "jam: warning:", legacyRequisitionerWarning(dc))
 	}
 	if err := cfg.validateDispatch(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateStorage(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateStorePostgres(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateDiscord(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validatePush(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateSignalHub(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateDisplayName(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateWake(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateMetrics(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateSSH(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateKits(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateConfigRepo(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateBlobs(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validatePreviews(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	// Previews ride the admin listener with their own wildcard cert (picked by
@@ -1813,7 +1836,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		previewURL = previewURLFunc(p.Domain, cfg.AdminListen)
 	}
 	if err := cfg.validateDestinations(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	// Endpoints with a subdomain ride the cove-facing listener with their own
@@ -1829,15 +1852,15 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		destCert, destDomain = &c, d.Domain
 	}
 	if err := cfg.validateSessionEvents(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validatePool(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	if err := cfg.validateCredentials(); err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -2206,7 +2229,27 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Derived per-session status for the Inbox's presence strip, fed by every event.
 	sessPresence := sessionevents.NewPresence(nil)
 	sessHub.Observe(sessPresence.Observe)
-	rsrv.SetSessionEvents(sessionevents.NewIngest(sessStore, sessHub, nil))
+	ingest := sessionevents.NewIngest(sessStore, sessHub, nil)
+	rsrv.SetSessionEvents(ingest)
+	// The session assistant (session-assistant.adoc): one client, which
+	// records each call in the session's Jam stream, for every duty.
+	assistantClient := &assistant.Client{
+		Specs:  func(actorID string) (*jam.AssistantSpec, error) { return jam.AssistantSpecFor(st, actorID) },
+		Creds:  creds,
+		Record: jam.AssistantRecorder(st, ingest),
+		Log:    log,
+	}
+	// The links duty marks up sessions' outbound posts (session-assistant-links.adoc).
+	ic.SetLinks(&jam.OutboundLinks{
+		Client:   assistantClient,
+		Resolver: &links.Resolver{Creds: creds},
+		Log:      log,
+	})
+	// The focus duty keeps sessions' focus lines current, fed by every event.
+	focusDuty := &jam.FocusDuty{Ask: jam.FocusAsker(assistantClient), Set: sup.SetAssistantFocus, Log: log,
+		Focus: func(actorID string) string { inst, _ := st.GetInstance(actorID); return inst.Focus }}
+	sessHub.Observe(focusDuty.Observe)
+	sup.OnAgentFocus(focusDuty.AgentFocus)
 	if keep, _ := sessionevents.ParseRetention(cfg.SessionEventsRetention); keep > 0 {
 		go sessionevents.RunRetention(context.Background(), sessStore, keep, 24*time.Hour, nil, log)
 	}
@@ -2322,7 +2365,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// unfinished teardown) on its project's tracker.
 	tickets := &ticketHolder{lookup: trackers, store: st}
 	sup.SetTicketBlocker(tickets) // every teardown blocks an unfinished ticket
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore}, dc != nil, tickets, previewURL, log)
+	// Wake-on engine: watches Waiting instances and Wakes them over the live
+	// Attach stream (rsrv, the ControlSink) when an external-origin reply lands
+	// in the message Log addressed to them, pauses them past the warm-timeout,
+	// tears down non-personal ones past wait-max, and runs the personal-session
+	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
+	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
+	// Built here so reads mark what its triage kept quiet; set up below.
+	wcfg := cfg.wakeSettings()
+	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cfg.Metrics.TokenCred]})
 		if err != nil {
@@ -2339,14 +2391,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Info("Jam metrics: mounted", "path", "/metrics") // never the token
 	}
 
-	// Wake-on engine: watches Waiting instances and Wakes them over the live
-	// Attach stream (rsrv, the ControlSink) when an external-origin reply lands
-	// in the message Log addressed to them, pauses them past the warm-timeout,
-	// tears down non-personal ones past wait-max, and runs the personal-session
-	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
-	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
-	wcfg := cfg.wakeSettings()
-	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
 	// Personal-session idle ladder: nag the owner past the role's idle-after
 	// (squawks sent as the cove, delivered by the relay), optionally reclaim
 	// past reclaim-after.
@@ -2364,6 +2408,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Who wakes per conversation kind: a room's named sessions, a work log's
 	// worker (conversations.adoc#wake).
 	eng.SetConversations(st)
+	// The session assistant's triage keeps a message that needs nothing from
+	// the session from waking it (session-assistant.adoc#triage).
+	eng.SetTriage(&jam.InboundTriage{Client: assistantClient, Intercom: ic, Log: chlog})
 
 	// Wake Running coves on a reply too: an agent holding its episode open for
 	// a background task is Running, and its owner's reply must reach it then.
@@ -2482,9 +2529,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		if dc.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
-			jam.SetTrackerRepo(tconn.ID, strings.TrimSpace(dc.GitHub.Repo))
-		}
+		setTrackerRepo(tconn.ID, dc.GitHub, dc.GitLab)
 		jam.SetProjectTracker(ident.ID(reqProject), tconn.ID) // its sessions' tickets are on it
 		tokEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tcred]})
 		if err != nil {
@@ -2616,9 +2661,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			eng.Run(ctx)
 			trackers.removePoller(pt.project, eng)
 		}
-		if kind == tracker.KindGitHub {
-			// GitHub retries a failed Viewer (in the background: dispatch and
-			// reports run meanwhile) and starts the relay once it succeeds.
+		if retriesViewer(kind) {
+			// GitHub and GitLab retry a failed Viewer (in the background:
+			// dispatch and reports run meanwhile) and start the relay once it
+			// succeeds.
 			wg.Go(func() {
 				if self, ok := trackerSelf(ctx, kind, pt.tracker.Viewer, log, sleepCtx); ok {
 					runRelay(self)
@@ -2640,7 +2686,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			wg.Go(func() { w.Run(ctx) })
 			log.Info("Jam relay (pull requests): resident", "project", pt.project)
 		} else {
-			log.Info("Jam relay (pull requests): off (a Linear tracker without pull-requests)", "project", pt.project)
+			log.Info("Jam relay (pull requests): off (a Linear or GitLab tracker without pull-requests)", "project", pt.project)
 		}
 		return func() { cancel(); wg.Wait() }, nil
 	}
@@ -2785,7 +2831,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		credExists := cfg.credConfigured
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, SubdomainsConfigured: destDomain != "", Serve: portable, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource()}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
@@ -3014,6 +3060,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			jam.WithAdminRoute("/admin/vscode/jam.vsix", vscodeext.Routes("/admin", vscodeext.Embedded(), nil)),
 			jam.WithAdminRoute("/admin/studios/", collabhttp.Routes("/admin", collabDeps(operatorPrincipal(st)))),
 			jam.WithModelSpecs(st),
+			jam.WithAssistantSpecs(st),
 			jam.WithKitFetcher(st, kitFetcher, log),
 			jam.WithConfig(st, configFetcher, cfgEnv, log),
 			jam.WithSetupInspect(setupDeps, log),

@@ -652,3 +652,57 @@ func TestSquawksReadWorkLogHistory(t *testing.T) {
 		}
 	}
 }
+
+// A leading !! is stripped from what a session reads (the wake batch is fetched
+// the same way), never from the stored message.
+func TestSquawksReadStripsBypass(t *testing.T) {
+	f := newSqFixture(t)
+	ch := f.dmWith(f.personal, f.alice.ID)
+	bodies := []struct{ stored, ct, want string }{
+		{"!! look now", "", "look now"},
+		{" \n\t!! indented", "", " \n\tindented"},
+		{"!! plain *text*", intercom.ContentPlain, "plain *text*"},
+		{"!!", "", ""},
+		{"no !! bypass", "", "no !! bypass"},
+	}
+	var ids []string
+	for _, b := range bodies {
+		m, err := f.ic.PostTrusted(ch, intercom.Squawk{From: f.alice.ID, Body: b.stored, ContentType: b.ct})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, m.ID)
+	}
+	want := make([]string, len(bodies))
+	for i, b := range bodies {
+		want[i] = b.want
+	}
+	for _, c := range []struct {
+		name, q string
+		want    []string
+	}{
+		{"batch", "limit=21", want}, // as a wake fetches its batch
+		{"read", "", want},
+		{"read start", "anchor=start", want},
+		{"read from id", "anchor=id&id=" + ids[1], want[2:]},
+		{"read backward", "anchor=id&id=" + ids[2] + "&dir=backward", want[:2]},
+	} {
+		r := f.read(f.personal, c.q)
+		if got := bodiesOf(r.Squawks); len(got) != len(c.want) || strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%s: bodies = %q, want %q", c.name, got, c.want)
+		}
+	}
+	if r := f.read(f.personal, "anchor=id&id="+ids[1]); r.Squawks[0].ContentType != intercom.ContentPlain {
+		t.Errorf("plain entry content type = %q", r.Squawks[0].ContentType)
+	}
+	// The stored messages keep the !!, as typed.
+	stored := f.log.ChannelSince(ch.ID, 0, 10)
+	if len(stored) != len(bodies) {
+		t.Fatalf("stored %d messages, want %d", len(stored), len(bodies))
+	}
+	for i, m := range stored {
+		if m.Body != bodies[i].stored {
+			t.Errorf("stored body %d = %q, want %q", i, m.Body, bodies[i].stored)
+		}
+	}
+}

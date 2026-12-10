@@ -147,6 +147,11 @@ manual:
 manual-site:
     scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml
 
+# the gate's check on goal: build the committed HEAD as Goal against its merge base with origin/main
+# as Next; a difference with no change mark fails it (docs/modules/ROOT/pages/manual-books.adoc)
+manual-changes:
+    ./scripts/manual-changes.sh
+
 # screenshot a view of the Jam app on mock data into the manual, e.g.
 # `just manual-shot admin/config/projects/acme --selector main --out manual/modules/projects/images/x.png`
 # (web/app/src/shots/mocks.ts; flags and refreshing: docs/modules/ROOT/pages/manual.adoc)
@@ -169,6 +174,22 @@ test-vale:
 # customer fixture's leak tests on the shared standards/extensions/
 manual-check:
     cd manual && ../scripts/npm-ci.sh && npm test
+
+# the spec whiteboard (manual/specboard/, docs/modules/ROOT/pages/manual-specboard.adoc):
+# `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
+# `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
+# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
+# `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash.
+# Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
+[positional-arguments]
+specboard *ARGS:
+    @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } \
+      && { { ../../scripts/manual-ui.sh && (cd .. && ../scripts/npm-ci.sh); } >&2 || echo "specboard: no UI bundle or mmdc; the preview lacks the site's styles or diagrams" >&2; } \
+      && JAM_BROWSER="$(../../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA bin/specboard.js "$@"
+
+# test the spec whiteboard (node --test)
+specboard-check:
+    cd manual/specboard && ../../scripts/npm-ci.sh && npm test
 
 # check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
 standards-check:

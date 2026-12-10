@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/aethons-tools/cove/internal/ident"
-	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
 // Status is a registry entity's lifecycle state. Removal is a tombstone: a
@@ -50,20 +49,20 @@ type Connection struct {
 }
 
 // ConnectionKinds are the services a connection may be.
-var ConnectionKinds = []string{"linear", "discord", "github"}
+var ConnectionKinds = []string{"linear", "discord", "github", "gitlab"}
 
 // TrackerKinds are the connection kinds a Requisitioner's tracker may be.
-var TrackerKinds = []string{"linear", "github"}
+var TrackerKinds = []string{"linear", "github", "gitlab"}
 
 // TrackerConnection is the tracker connection ticket bindings, room refs
-// and @-handles default to: the github tracker serve resolved (recorded by
-// SetTrackerRepo) when it is a live connection of store, else the linear
-// one, else the github one.
+// and @-handles default to: the github or gitlab tracker serve resolved
+// (recorded by SetTrackerRepo) when it is a live connection of store, else
+// the linear one, else the github one, else the gitlab one.
 func TrackerConnection(store Store) (Connection, bool) {
 	var resolved Connection
 	trackerRepos.Range(func(k, _ any) bool {
 		c, ok := store.GetConnection(k.(ident.ID))
-		if ok && c.Status == StatusLive && c.Kind == "github" {
+		if ok && c.Status == StatusLive && keyedKind(c.Kind) {
 			resolved = c
 			return false
 		}
@@ -125,14 +124,16 @@ func ProjectTracker(store Store, project ident.ID) (Connection, bool) {
 	return c, true
 }
 
-// trackerRepos holds the repo each github tracker connection serve
-// resolved is on (runtime.requisitioner.github.repo), by connection id.
+// trackerRepos holds the repo (github) or project (gitlab) each keyed
+// tracker connection serve resolved is on (requisitioner.github.repo,
+// requisitioner.gitlab.project), by connection id.
 var trackerRepos sync.Map // ident.ID → string
 
-// SetTrackerRepo records that github tracker connection conn is on repo
-// ("owner/name"; "" forgets it). Serve sets it once it resolves the
-// Requisitioner's connection: only that repo's issues are deliverable, so
-// a binding to, or a ticket on, any other is refused (ticketkey.ErrOtherRepo).
+// SetTrackerRepo records that github or gitlab tracker connection conn is on
+// repo ("owner/name", or a GitLab project's full path "group/sub/name"; ""
+// forgets it). Serve sets it once it resolves the Requisitioner's
+// connection: only that repo's or project's issues are deliverable, so a
+// binding to, or a ticket on, any other is refused (ticketkey.ErrOtherRepo).
 func SetTrackerRepo(conn ident.ID, repo string) {
 	if repo == "" {
 		trackerRepos.Delete(conn)
@@ -141,15 +142,16 @@ func SetTrackerRepo(conn ident.ID, repo string) {
 	trackerRepos.Store(conn, strings.ToLower(repo))
 }
 
-// onTrackerRepo reports whether canonical github key is on conn's repo (true
-// when no repo is recorded for conn: nothing to scope by).
+// onTrackerRepo reports whether canonical github or gitlab key
+// ("path#<n>") is on conn's repo or project (true when none is recorded for
+// conn: nothing to scope by).
 func onTrackerRepo(conn ident.ID, key string) bool {
 	repo, ok := trackerRepos.Load(conn)
 	if !ok {
 		return true
 	}
-	r, _, err := ticketkey.ParseGitHub(key)
-	return err == nil && r == repo.(string)
+	path, _, found := strings.Cut(key, "#")
+	return found && path == repo.(string)
 }
 
 // Account is an identity on a connection's service. ServiceUID is the

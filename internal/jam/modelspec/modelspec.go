@@ -47,6 +47,10 @@ type Spec struct {
 	Policy            Policy    `json:"policy,omitzero"     yaml:"policy,omitempty"`
 	Note              string    `json:"note,omitempty"      yaml:"note,omitempty"`
 	Claude            *Claude   `json:"claude,omitempty"    yaml:"claude,omitempty"`
+	// Assistant names the assistant spec (internal/jam/assistantspec) the
+	// sessions of the spec's roles get; "" = none. Jam checks it exists and
+	// strips it from the spec it delivers to a cove: the assistant runs in Jam.
+	Assistant string `json:"assistant,omitempty" yaml:"assistant,omitempty"`
 	// OperatorNotes is free markdown for operators only. Jam strips it from
 	// the spec it delivers to a cove (jam.ModelSpecFor).
 	OperatorNotes string `json:"operator_notes,omitempty" yaml:"operator-notes,omitempty"`

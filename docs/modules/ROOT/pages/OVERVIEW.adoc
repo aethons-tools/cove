@@ -4,7 +4,7 @@
 :owns: the project overview: studio image assembly, security model, package map
 :prereqs: none
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 This repo builds Jam and the *hardened Claude Code studios* it runs: a Studio
 Manager assembles each studio image (a kit base, the harness layer, then the
@@ -90,6 +90,7 @@ After it,
 the assembler writes the managed public key into the context's `+authorized_keys+`—an explicit assembly step,
 keeping overlay precedence pure.
 
+[#the-base-image-and-the-provenance-gate]
 === The base image and the provenance gate
 
 The assembled `Dockerfile` starts `+FROM ${BASE}+` (the harness stage; hardening then builds `FROM harness`)—a build argument the backend
@@ -204,7 +205,7 @@ cleared; that mode takes no domains)—see xref:usage/jam/coves-raise.adoc#egres
 *Nested-container egress is contained too.* The `nftables` `output` chain locks the
 agent's _direct_ egress (only the `proxy` user reaches the network); a `forward` chain
 extends the same lock to _forwarded_ traffic. This matters for the opt-in
-xref:usage/docker-in-sandbox.adoc[`docker`] capability (nested containers run via Sysbox): a
+xref:usage/jam-colima/docker-in-sandbox.adoc[`docker`] capability (nested containers run via Sysbox): a
 nested container's traffic is masqueraded and forwarded out the uplink, so without the
 `forward` drop it would sidestep the `output`-chain lock. The chain default-drops
 forwarded packets and accepts only established/related, so a nested container reaches
@@ -225,8 +226,8 @@ How the running pieces connect:
 |Piece |Runs |Links
 
 |Jam (`jam serve`) |anywhere, including xref:usage/jam/container.adoc[a container] |xref:usage/jam/serve.adoc[]
-|Studio Managers (`jam-colima`) |bare-metal next to their substrate (Colima), dialing Jam |xref:usage/jam-colima.adoc[], xref:usage/jam/studio-managers.adoc[]
-|Studios (`jam-studio-agent`) |on a manager's host, dialing Jam's Attach stream |xref:usage/jam/studio-agent.adoc#jam-studio-agent-the-in-cove-client[studio-agent]
+|Studio Managers (`jam-colima`) |bare-metal next to their substrate (Colima), dialing Jam |xref:usage/jam-colima/host.adoc[], xref:usage/jam/studio-managers.adoc[]
+|Studios (`jam-studio-agent`) |on a manager's host, dialing Jam's Attach stream |xref:usage/jam-studio-agent/attach.adoc#jam-studio-agent-the-in-cove-client[jam-studio-agent/attach]
 |===
 
 A pure *plan* (what to do) is separated from *execution* (doing it),
@@ -244,7 +245,7 @@ cmd/jam-hub/                   the signal hub's webhook receiver: verifies, redu
 cmd/{adopt-base,gen-blessed,gen-icons}/  dev tools: raise the blessed watermark, snapshot blessed bases, regenerate app icons
 internal/jam/                  broker + control plane (store, roster, intercom, admin API/UI); internal/jam/launcher is the code a Studio Manager raises studios with
 internal/dispatcher/           the Requisitioner's poll → claim → raise loop
-internal/dispatch/{linear,githubissues}/  Jam's trackers (Linear GraphQL, GitHub Issues REST) behind internal/tracker.Tracker
+internal/dispatch/{linear,githubissues,gitlabissues}/  Jam's trackers (Linear GraphQL, GitHub Issues REST, GitLab Issues REST v4) behind internal/tracker.Tracker
 internal/dispatch/scheduler/   tracker vocabulary: Role, Issue, Comment, ClassifyLabels, AssembleBrief
 internal/assemble/             the studio build context: harness stage + embedded sealed hardening layer + egress lists + key
 internal/harnessinstall/       the harness layer: a model-spec's CLI install (exact version) + plugin seed
@@ -267,7 +268,7 @@ internal/studioagent/          jam-studio-agent's Attach-stream client: activity
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
 internal/tracker/              the one tracker contract (Tracker) the trackers implement
 internal/signal/               the signal hub's format (Signal), bus (Bus; Hub: mem://, plus gcppubsub:// with a hub), coalescing and connection health
-internal/signal/webhook/       verifies a GitHub or Linear webhook and reduces it to one signal
+internal/signal/webhook/       verifies a GitHub, Linear or GitLab webhook and reduces it to one signal
 internal/signal/filter/        an alarm's on filter: parses its entries, checks their limits, and matches a signal (Match)
 internal/ticketkey/            validated, canonical GitHub ticket keys (owner/repo#n)
 internal/allocator/            Jam's capacity authority: admits sessions per (project, role) against a budget
@@ -345,7 +346,7 @@ drives a copy of this same `install.sh` *embedded* in the binary (so it needs no
 repo checkout and never re-fetches the script over the network), reusing its
 resolve → download → verify → replace flow—including the `checksums.txt`
 verification—untouched. It reads the same `+JAM_VERSION+`/`BINDIR`/`+JAM_SYSTEM+`/`+JAM_REPO+`
-knobs, no-ops when already current (unless a half-finished xref:usage/jam-colima.adoc[upgrade] left the old manager binary beside `jam` without ``jam-colima``: then it reinstalls the current release), and takes `+--version TAG+` (pin) and `+--dry-run+`.
+knobs, no-ops when already current (unless a half-finished xref:usage/jam-colima/host.adoc[upgrade] left the old manager binary beside `jam` without ``jam-colima``: then it reinstalls the current release), and takes `+--version TAG+` (pin) and `+--dry-run+`.
 
 *``jam version``* (and `+jam --version+`) prints the bare release version—`<N>-<MMDD>`, or `dev` for an unstamped build—and nothing else on stdout,
 so it can go straight into an image tag: `+…/jam:$(jam version)+` (the tags in xref:usage/jam/container.adoc[container]).

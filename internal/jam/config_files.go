@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam/assistantspec"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/kit"
@@ -30,15 +32,16 @@ const ConfigFileVersion = 1
 // The config object kinds: the `kind:` of each file, and the kind of an
 // ownership mark.
 const (
-	ConfigKindDestination = "destination"
-	ConfigKindModelSpec   = "model-spec"
-	ConfigKindUser        = "user"
-	ConfigKindConnection  = "connection"
-	ConfigKindKit         = "kit"
-	ConfigKindProject     = "project"
-	ConfigKindRole        = "role"
-	ConfigKindJamContext  = "jam-context"
-	ConfigKindJamNotes    = "jam-notes" // jam.yml's operator-notes
+	ConfigKindDestination   = "destination"
+	ConfigKindModelSpec     = "model-spec"
+	ConfigKindAssistantSpec = "assistant-spec"
+	ConfigKindUser          = "user"
+	ConfigKindConnection    = "connection"
+	ConfigKindKit           = "kit"
+	ConfigKindProject       = "project"
+	ConfigKindRole          = "role"
+	ConfigKindJamContext    = "jam-context"
+	ConfigKindJamNotes      = "jam-notes" // jam.yml's operator-notes
 )
 
 // ConfigKey names one config object.
@@ -57,6 +60,8 @@ func (k ConfigKey) Path() string {
 		return "destinations/" + k.Name + ".yml"
 	case ConfigKindModelSpec:
 		return "model-specs/" + k.Name + ".yml"
+	case ConfigKindAssistantSpec:
+		return "assistant-specs/" + k.Name + ".yml"
 	case ConfigKindUser:
 		return "users/" + k.Name + ".yml"
 	case ConfigKindConnection:
@@ -445,6 +450,7 @@ type ModelSpecFile struct {
 	Policy            ModelPolicy    `yaml:"policy,omitempty"`
 	Note              string         `yaml:"note,omitempty"`
 	Claude            *ClaudeSpec    `yaml:"claude,omitempty"`
+	Assistant         string         `yaml:"assistant,omitempty"`
 	OperatorNotes     string         `yaml:"operator-notes,omitempty"`
 }
 
@@ -460,7 +466,7 @@ func (f ModelSpecFile) spec() ModelSpec {
 	return ModelSpec{
 		Name: f.Name, Type: f.Type, Version: f.HarnessVersion, VersionConstraint: f.VersionConstraint,
 		Principal: f.Principal, Model: f.Model, Policy: f.Policy, Note: f.Note, Claude: f.Claude,
-		OperatorNotes: f.OperatorNotes,
+		Assistant: f.Assistant, OperatorNotes: f.OperatorNotes,
 	}
 }
 
@@ -469,7 +475,7 @@ func modelSpecFileOf(ms ModelSpec) ModelSpecFile {
 		Kind: ConfigKindModelSpec, Version: ConfigFileVersion, Name: ms.Name, Type: ms.Type,
 		HarnessVersion: ms.Version, VersionConstraint: ms.VersionConstraint,
 		Principal: ms.Principal, Model: ms.Model, Policy: ms.Policy, Note: ms.Note, Claude: ms.Claude,
-		OperatorNotes: ms.OperatorNotes,
+		Assistant: ms.Assistant, OperatorNotes: ms.OperatorNotes,
 	}
 }
 
@@ -480,6 +486,58 @@ func ParseModelSpecFile(path, name string, data []byte) (ModelSpecFile, error) {
 		return f, err
 	}
 	err := checkHeader(path, ConfigKindModelSpec, f.Kind, f.Version, name, &f.Name)
+	return f, err
+}
+
+// ---- assistant spec ----
+
+// AssistantSpecFile is assistant-specs/<name>.yml: the spec's schema with
+// the file header on top; the file name is its name.
+type AssistantSpecFile struct {
+	Kind          string                 `yaml:"kind"`
+	Version       int                    `yaml:"version"`
+	Name          string                 `yaml:"name,omitempty"`
+	Model         assistantspec.Model    `yaml:"model"`
+	Principal     AssistantPrincipal     `yaml:"principal"`
+	Provider      string                 `yaml:"provider"`
+	ProviderEnv   map[string]string      `yaml:"provider-env,omitempty"`
+	Duties        assistantspec.Duties   `yaml:"duties"`
+	Timeouts      assistantspec.Timeouts `yaml:"timeouts,omitempty"`
+	Note          string                 `yaml:"note,omitempty"`
+	OperatorNotes string                 `yaml:"operator-notes,omitempty"`
+}
+
+func (f AssistantSpecFile) configKey() ConfigKey { return ConfigKey{ConfigKindAssistantSpec, f.Name} }
+
+func (f AssistantSpecFile) configFiles() map[string][]byte {
+	out := f
+	out.Name = ""
+	return map[string][]byte{f.configKey().Path(): renderYAML(out)}
+}
+
+func (f AssistantSpecFile) spec() AssistantSpec {
+	return AssistantSpec{
+		Name: f.Name, Model: f.Model, Principal: f.Principal, Provider: f.Provider, ProviderEnv: maps.Clone(f.ProviderEnv),
+		Duties: f.Duties, Timeouts: f.Timeouts, Note: f.Note, OperatorNotes: f.OperatorNotes,
+	}
+}
+
+func assistantSpecFileOf(a AssistantSpec) AssistantSpecFile {
+	return AssistantSpecFile{
+		Kind: ConfigKindAssistantSpec, Version: ConfigFileVersion, Name: a.Name,
+		Model: a.Model, Principal: a.Principal, Provider: a.Provider, ProviderEnv: maps.Clone(a.ProviderEnv),
+		Duties: a.Duties, Timeouts: a.Timeouts, Note: a.Note, OperatorNotes: a.OperatorNotes,
+	}
+}
+
+// ParseAssistantSpecFile parses assistant-specs/<name>.yml, strictly: an
+// unknown key is refused.
+func ParseAssistantSpecFile(path, name string, data []byte) (AssistantSpecFile, error) {
+	var f AssistantSpecFile
+	if err := decodeStrict(path, data, &f); err != nil {
+		return f, err
+	}
+	err := checkHeader(path, ConfigKindAssistantSpec, f.Kind, f.Version, name, &f.Name)
 	return f, err
 }
 
@@ -593,13 +651,57 @@ type ProjectFile struct {
 	Members              []MemberFile                    `yaml:"members,omitempty"`
 	Rooms                []RoomFile                      `yaml:"rooms,omitempty"`
 	Requisitioner        *RequisitionerFile              `yaml:"requisitioner,omitempty"`
+	Repos                []RepoFile                      `yaml:"repos,omitempty"`
+	DocsSite             string                          `yaml:"docs-site,omitempty"`
 	OperatorNotes        string                          `yaml:"operator-notes,omitempty"`
 	Context              sessionctx.Layer                `yaml:"-"`
 }
 
+// RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
+// and its github connection by name.
+type RepoFile struct {
+	Repo       string `yaml:"repo"`
+	Connection string `yaml:"connection"`
+}
+
+// normalizeRepos checks repos: each repo owner/name (trimmed) and listed
+// once, each with a connection. The connection's kind is the plan's check.
+func normalizeRepos(repos []RepoFile) error {
+	seen := map[string]bool{}
+	for i := range repos {
+		r := &repos[i]
+		r.Repo, r.Connection = strings.TrimSpace(r.Repo), strings.TrimSpace(r.Connection)
+		if err := ticketkey.ValidRepo(r.Repo); err != nil {
+			return fmt.Errorf("repos[%d].repo: %w", i, err)
+		}
+		if r.Connection == "" {
+			return fmt.Errorf("repos[%d].connection is required", i)
+		}
+		k := strings.ToLower(r.Repo)
+		if seen[k] {
+			return fmt.Errorf("repos lists %s twice", r.Repo)
+		}
+		seen[k] = true
+	}
+	return nil
+}
+
+// checkDocsSite refuses a docs-site that is not an absolute http(s) URL with
+// a host and no query or fragment.
+func checkDocsSite(s string) error {
+	if s == "" {
+		return nil
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return errors.New("docs-site must be an http(s) base URL, such as https://docs.example.com/")
+	}
+	return nil
+}
+
 // RequisitionerFile is project.yml's requisitioner block
 // (requisitioner-config.adoc): the project's Requisitioner, its connections
-// by name. Exactly one of Linear and GitHub is set.
+// by name. Exactly one of Linear, GitHub and GitLab is set.
 type RequisitionerFile struct {
 	Role          string             `yaml:"role"`
 	MaxConcurrent int                `yaml:"max-concurrent"`
@@ -608,11 +710,12 @@ type RequisitionerFile struct {
 	PullRequests  string             `yaml:"pull-requests,omitempty"`
 	Linear        *kit.LinearTracker `yaml:"linear,omitempty"`
 	GitHub        *kit.GitHubTracker `yaml:"github,omitempty"`
+	GitLab        *kit.GitLabTracker `yaml:"gitlab,omitempty"`
 }
 
 // normalize checks the block's own rules (the cross-object ones are the
 // config plan's) and puts it in canonical form: the poll interval
-// canonical, a GitHub repo trimmed.
+// canonical, a GitHub repo and a GitLab project and url trimmed.
 func (r *RequisitionerFile) normalize() error {
 	if r.Role == "" {
 		return errors.New("requisitioner.role is required")
@@ -633,8 +736,8 @@ func (r *RequisitionerFile) normalize() error {
 	if r.Connection == "" {
 		return errors.New("requisitioner.connection is required")
 	}
-	if (r.Linear == nil) == (r.GitHub == nil) {
-		return errors.New("requisitioner: set exactly one of linear or github")
+	if n := btoi(r.Linear != nil) + btoi(r.GitHub != nil) + btoi(r.GitLab != nil); n != 1 {
+		return errors.New("requisitioner: set exactly one of linear, github or gitlab")
 	}
 	if l := r.Linear; l != nil {
 		l.Team = strings.TrimSpace(l.Team)
@@ -668,7 +771,20 @@ func (r *RequisitionerFile) normalize() error {
 			return errors.New("requisitioner.github.secrets is not read; remove it (the token is the connection's cred)")
 		}
 	}
+	if g := r.GitLab; g != nil {
+		g.URL, g.Project = strings.TrimSpace(g.URL), strings.TrimSpace(g.Project)
+		if err := g.Check("requisitioner.gitlab"); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func (f ProjectFile) configKey() ConfigKey { return ConfigKey{ConfigKindProject, f.Name} }
@@ -720,6 +836,13 @@ func (f *ProjectFile) normalize() error {
 		if err := normalizeTiers("escalation-by-category."+c, f.EscalationByCategory[c]); err != nil {
 			return err
 		}
+	}
+	if err := normalizeRepos(f.Repos); err != nil {
+		return err
+	}
+	f.DocsSite = strings.TrimSpace(f.DocsSite)
+	if err := checkDocsSite(f.DocsSite); err != nil {
+		return err
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()

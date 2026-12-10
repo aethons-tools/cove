@@ -10,6 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 )
 
 // The session view's activity (conversations-sessions.adoc#session-view):
@@ -152,7 +153,7 @@ func (h *handler) turnFolds(actor string, from, until time.Time) []TurnFold {
 		h.lg.Error("session activity: listing streams failed", "session", actor, "error", err.Error())
 		return out
 	}
-	for _, s := range streams {
+	for _, s := range sessionevents.CoveStreams(actor, streams) { // the Jam stream has no turns
 		turns, err := h.d.Events.Turns(actor, s.StreamID)
 		if err != nil {
 			h.lg.Error("session activity: listing turns failed", "session", actor, "error", err.Error())

@@ -147,7 +147,9 @@ func ModelSpecFor(store Store, a Actor) (*ModelSpec, error) {
 		}
 		return nil, missingModelSpecErr(n, by)
 	}
-	m.OperatorNotes = ""
+	// Neither reaches a cove: the notes are for operators, and the assistant
+	// runs in Jam, so a spec naming one delivers as one that names none.
+	m.OperatorNotes, m.Assistant = "", ""
 	return &m, nil
 }
 

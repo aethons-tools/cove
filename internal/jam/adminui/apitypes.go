@@ -696,7 +696,8 @@ type SpecListRow struct {
 	ModelID           string `json:"modelId"`
 	Effort            string `json:"effort"`
 	Mode              string `json:"mode"`
-	Provider          string `json:"provider"` // "" = no claude body
+	Provider          string `json:"provider"`  // "" = no claude body
+	Assistant         string `json:"assistant"` // the assistant spec; "" = none
 	UsedBy            int    `json:"usedBy"`
 }
 
@@ -707,6 +708,7 @@ type SpecChoices struct {
 	Principals []string `json:"principals"`
 	Modes      []string `json:"modes"`
 	Providers  []string `json:"providers"`
+	Assistants []string `json:"assistants"` // the assistant specs ("" = none is the form's own)
 }
 
 // SpecFields are a model-spec's form values.
@@ -726,6 +728,7 @@ type SpecFields struct {
 	Plugins           string `json:"plugins"`
 	Settings          string `json:"settings"` // a JSON object
 	Note              string `json:"note"`
+	Assistant         string `json:"assistant"` // the assistant spec; "" = none
 }
 
 // SpecUse is a role that runs the model-spec; Implicit: it names none (the default).
@@ -763,6 +766,57 @@ type SpecsResponse struct {
 	Specs   []SpecListRow `json:"specs"`
 	New     SpecFields    `json:"new"`
 	Choices SpecChoices   `json:"choices"`
+}
+
+// AssistantSpecRow is one assistant spec in Config › Assistant Specs.
+type AssistantSpecRow struct {
+	Name     string   `json:"name"`
+	ModelID  string   `json:"modelId"`
+	Provider string   `json:"provider"`
+	Duties   []string `json:"duties"` // the duties on: triage, focus, links
+	UsedBy   []string `json:"usedBy"` // the model-specs that name it, sorted
+}
+
+// AssistantSpecFields are an assistant spec's form values; Name is read on
+// create only.
+type AssistantSpecFields struct {
+	Name          string `json:"name,omitempty"`
+	ModelID       string `json:"modelId"`
+	Principal     string `json:"principal"`
+	Provider      string `json:"provider"`
+	ProviderEnv   string `json:"providerEnv"` // KEY=VALUE lines (non-secret by rule)
+	Triage        bool   `json:"triage"`
+	Focus         bool   `json:"focus"`
+	Links         bool   `json:"links"`
+	TriageTimeout string `json:"triageTimeout"` // a duration; "" = the duty's default
+	FocusTimeout  string `json:"focusTimeout"`
+	LinksTimeout  string `json:"linksTimeout"`
+	Note          string `json:"note"`
+}
+
+// AssistantSpecChoices are the assistant-spec form's select options;
+// principals are credential names only, never the subscription pool's.
+type AssistantSpecChoices struct {
+	Principals []string `json:"principals"`
+	Providers  []string `json:"providers"`
+}
+
+// AssistantSpecsResponse is GET /app/admin/api/assistant-specs; New seeds
+// the create form.
+type AssistantSpecsResponse struct {
+	Specs   []AssistantSpecRow   `json:"specs"`
+	New     AssistantSpecFields  `json:"new"`
+	Choices AssistantSpecChoices `json:"choices"`
+}
+
+// AssistantSpecDetail is an assistant spec's page.
+type AssistantSpecDetail struct {
+	Name            string               `json:"name"`
+	Fields          AssistantSpecFields  `json:"fields"`
+	Choices         AssistantSpecChoices `json:"choices"`
+	Duties          []string             `json:"duties"`
+	ProviderEnvKeys []string             `json:"providerEnvKeys"`
+	UsedBy          []string             `json:"usedBy"`
 }
 
 // KitRow is one kit in the list.
@@ -1411,7 +1465,7 @@ type ProjectDispatch struct {
 // page: Team for a Linear tracker, Repo for a GitHub one.
 type DispatchConfig struct {
 	Connection     string         `json:"connection"`
-	ConnectionKind string         `json:"connectionKind"` // linear or github
+	ConnectionKind string         `json:"connectionKind"` // linear, github or gitlab
 	Team           string         `json:"team"`
 	Repo           string         `json:"repo"`
 	Role           string         `json:"role"`

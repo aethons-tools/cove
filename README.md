@@ -37,7 +37,7 @@ at [`docs/modules/ROOT/pages/usage/jam/INDEX.adoc`](docs/modules/ROOT/pages/usag
 ## Requirements
 
 - Go (to build) and [`just`](https://github.com/casey/just) (optional task runner — logic lives in `scripts/`).
-- A [Colima](https://github.com/abiosoft/colima) host running `jam-colima`, which runs the studios (see [jam-colima](docs/modules/ROOT/pages/usage/jam-colima.adoc)).
+- A [Colima](https://github.com/abiosoft/colima) host running `jam-colima`, which runs the studios (see [jam-colima](docs/modules/ROOT/pages/usage/jam-colima/host.adoc)).
 - An `ssh` client.
 
 ## Documentation

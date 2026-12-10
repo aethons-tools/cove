@@ -28,7 +28,7 @@ const ConfigSnapshotVersion = 5
 
 // ConfigSnapshot is a backup of the jam control-plane CONFIG aggregates only:
 // actors (with their token hashes and grants), roles, kits (all versions + the
-// pin), destinations, model-specs, projects (roster, escalation, chat service, session context) and the
+// pin), destinations, model-specs, assistant specs, projects (roster, escalation, chat service, session context) and the
 // Jam-wide session context. It never
 // carries runtime/studio state (instances) or the intercom's read cursors and channel memberships — those
 // aggregates simply have no field here.
@@ -44,7 +44,9 @@ type ConfigSnapshot struct {
 	// ModelSpecs is omitted when empty, so pre-model-spec backups and readers
 	// are unaffected (no version bump).
 	ModelSpecs []ModelSpec `json:"model_specs,omitempty"`
-	Projects   []Project   `json:"projects"`
+	// AssistantSpecs is omitted when empty, as ModelSpecs.
+	AssistantSpecs []AssistantSpec `json:"assistant_specs,omitempty"`
+	Projects       []Project       `json:"projects"`
 	// JamContext is the Jam-wide authored session-context layer; nil = none.
 	JamContext *sessionctx.Layer `json:"jam_context,omitempty"`
 	// JamNotes is the Jam's operator notes; "" = none.
@@ -143,6 +145,11 @@ func (m *memState) exportConfig(shareBlobs bool) ConfigSnapshot {
 		snap.ModelSpecs = append(snap.ModelSpecs, ms)
 	}
 	sort.Slice(snap.ModelSpecs, func(i, j int) bool { return snap.ModelSpecs[i].Name < snap.ModelSpecs[j].Name })
+
+	for _, a := range m.aspecs {
+		snap.AssistantSpecs = append(snap.AssistantSpecs, a)
+	}
+	sort.Slice(snap.AssistantSpecs, func(i, j int) bool { return snap.AssistantSpecs[i].Name < snap.AssistantSpecs[j].Name })
 
 	for name, p := range m.projects {
 		p = copyProject(p) // the stored doc: people travel in the registry, not roster humans
@@ -348,6 +355,18 @@ func validateSnapshotContext(s ConfigSnapshot) error {
 		if err := ValidateModelSpec(ms, func(string) bool { return true }, true); err != nil {
 			return bad("model-spec "+ms.Name, err)
 		}
+		if err := checkModelSpecAssistant(ms, func(n string) bool {
+			return slices.ContainsFunc(s.AssistantSpecs, func(a AssistantSpec) bool { return a.Name == n })
+		}); err != nil {
+			return bad("model-spec "+ms.Name, err)
+		}
+	}
+	for _, a := range s.AssistantSpecs {
+		// As a model-spec's: the credential's name is checked against the
+		// pool keyword only (the pool's cred-name is serve config).
+		if err := ValidateAssistantSpec(a, func(string) bool { return true }, ""); err != nil {
+			return bad("assistant spec "+a.Name, err)
+		}
 	}
 	return nil
 }
@@ -374,6 +393,9 @@ func nonEmptyConfigAggregates(m *memState) []string {
 	}
 	if len(m.specs) > 0 {
 		names = append(names, "model_specs")
+	}
+	if len(m.aspecs) > 0 {
+		names = append(names, "assistant_specs")
 	}
 	if len(m.projects)+len(m.removedProjects) > 0 {
 		names = append(names, "projects")
@@ -509,6 +531,10 @@ func applyImport(m *memState, s ConfigSnapshot) {
 	m.specs = map[string]ModelSpec{}
 	for _, ms := range s.ModelSpecs {
 		m.specs[ms.Name] = ms
+	}
+	m.aspecs = map[string]AssistantSpec{}
+	for _, a := range s.AssistantSpecs {
+		m.aspecs[a.Name] = a
 	}
 	m.projects = map[string]Project{}
 	m.removedProjects = map[ident.ID]Project{}

@@ -1,0 +1,7 @@
+{
+  "object_kind": "issue",
+  "event_type": "issue",
+  "project": {"id": 77, "name": "Tracker", "path_with_namespace": "Acme/Platform/Ops/Tracker"},
+  "object_attributes": {"id": 901, "iid": 5, "state": "opened", "action": "open", "updated_at": "2026-12-03T21:28:00Z"},
+  "changes": {}
+}

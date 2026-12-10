@@ -163,8 +163,8 @@ func (s *trackerSurface) Deliver(ctx context.Context, d relay.Delivery, m interc
 		return "", fmt.Errorf("%s deliver: rate limited until %s", s.Service(), until.UTC().Format(time.RFC3339))
 	}
 	issueID, err := s.poster.IssueByIdentifier(ctx, d.Address)
-	if errors.Is(err, ticketkey.ErrOtherRepo) || errors.Is(err, ticketkey.ErrGitHub) {
-		// Never deliverable (another repo's ticket, or no ticket key): the
+	if errors.Is(err, ticketkey.ErrOtherRepo) || errors.Is(err, ticketkey.ErrGitHub) || errors.Is(err, ticketkey.ErrGitLab) {
+		// Never deliverable (another repo's or project's ticket, or no ticket key): the
 		// engine skips it rather than holding egress behind it forever.
 		return "", fmt.Errorf("%s deliver: resolve %q: %w: %w", s.Service(), d.Address, relay.ErrPermanent, err)
 	}

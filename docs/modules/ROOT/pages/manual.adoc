@@ -1,10 +1,10 @@
 = The Jam manual (`manual/`)
-:summary: The Jam manual in manual/: the user-facing manual in AsciiDoc built with Antora, taking its screenshots (`just manual-shot`), its released, next and goal versions (from the release, main and goal branches), the page shape and conventions attributes, the in-repo UI, marking content internal (team-only pages, areas and passages the customer build drops), and `just manual` / `manual-site` / `manual-check`.
-:read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing a change on the goal branch, or building the manual.
+:summary: The Jam manual in manual/: the user-facing manual in AsciiDoc built with Antora, taking its screenshots (`just manual-shot`), its released, next and goal versions (from the release, main and goal branches), the page shape and conventions attributes, the in-repo UI, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking goal's changes, and `just manual` / `manual-site` / `manual-check`.
+:read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing or marking a change on the goal branch, or building the manual.
 :owns: the manual/ tree, its screenshots (just manual-shot, web/app/src/shots), its build (antora playbooks, manual/ui, just manual and manual-site), the branch-to-version model, the page attributes (page-area, page-id, page-conventions), and marking content internal (with the shared standards/extensions, just manual-check)
 :prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 :tier: leaf
-:updated: 2026-12-02
+:updated: 2026-12-10
 
 `manual/` is the *user-facing* manual: what each part of the Jam app does,
 for the person using it. `docs/` stays the developer documentation.
@@ -27,6 +27,7 @@ describes. A page that no longer matches the app is a bug.
 product the team is steering toward. A feature is proposed as a PR *into
 ``goal``*, from a branch named `manual/goal-<topic>` (git can't nest
 branches under `goal/`); merging it means "agreed."
+To write one together with the editor session, use the spec whiteboard (xref:manual-specboard.adoc[]).
 * *The work to do* is ``+git diff origin/release origin/goal -- manual/+``;
 `+git diff origin/release origin/main -- manual/+` is what the next release
 ships. When a feature ships, its page catches up and drops out of the diff.
@@ -34,6 +35,10 @@ ships. When a feature ships, its page catches up and drops out of the diff.
 real gaps. When that merge conflicts on a page that has shipped, `goal`
 takes ``main``'s page and deletes the page's goal-only files (its mockups
 and prototype attachment), so nothing of it is left in the diff.
+
+== Marking goal's changes
+
+Each book on `goal` lists its changes on a Changes page and marks each place where it differs from `main`: the "Goal's changes" section of xref:manual-books.adoc[].
 
 == Pages
 

@@ -22,6 +22,12 @@ describe("the Thinking feed", () => {
     expect(f.more).toBe(3);
   });
 
+  it("offers Load earlier below the followed stream's first event, not an aside's", () => {
+    const aside: FeedAction = { type: "live", ev: tev(1, { stream: "jam" }), following: true };
+    const f = run(3, { type: "stream", stream: "s1" }, live(1), aside, live(2), live(3));
+    expect(f.more).toBe(2);
+  });
+
   it("inserts a Load earlier page above, then trims the newest past max and pauses", () => {
     let f = run(4, live(5), live(6), { type: "more", before: 5 });
     f = feedReducer(4)(f, { type: "page", events: [tev(3), tev(4)], at: null, from: 0, before: 3 });
@@ -38,6 +44,9 @@ describe("the Thinking feed", () => {
     expect(seqs(f)).toEqual([1, 2, 3, 4]);
     expect(f.unseen).toBe(3);
     expect(feedReducer(4)(f, { type: "seen" }).unseen).toBe(3); // seen doesn't clear a pause's count
+    // A resent aside it already holds isn't counted again.
+    f = feedReducer(4)(f, live(3));
+    expect(f.unseen).toBe(3);
   });
 
   it("marks a reconnect's hole, and fills it from below: shrinking, then gone", () => {

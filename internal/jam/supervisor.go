@@ -17,6 +17,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/harnessinstall"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/jam/snippet"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -260,6 +261,8 @@ type Supervisor struct {
 	// resetter is the standing reconciler (SetStandingResetter); nil → a
 	// standing reset is unavailable (503).
 	resetter StandingResetter
+	// agentFocus hears each focus the agent sets (OnAgentFocus); nil = none.
+	agentFocus func(actorID string)
 	// standingUp is the standing reconciler's part in an upgrade
 	// (SetStandingUpgrades); nil → a standing upgrade is unavailable (503).
 	standingUp StandingUpgrades
@@ -1698,10 +1701,32 @@ func (s *Supervisor) SetMission(actorID, mission string) error {
 }
 
 // SetFocus stamps the agent-declared focus — what it is on right now
-// (normalised; "" clears it) — on its instance. Errors if the actor has no
-// instance.
+// (normalised; "" clears it) — on its instance, set by the agent (FocusBy
+// ""). Errors if the actor has no instance.
 func (s *Supervisor) SetFocus(actorID, focus string) error {
-	return s.setStatusLine(actorID, func(inst *Instance) { inst.Focus = NormalizeStatusLine(focus) })
+	return s.setStatusLine(actorID, func(inst *Instance) {
+		inst.Focus, inst.FocusBy = NormalizeStatusLine(focus), ""
+		if s.agentFocus != nil {
+			s.agentFocus(actorID)
+		}
+	})
+}
+
+// OnAgentFocus registers fn to hear, under the instance lock, each focus the
+// agent sets (the focus duty's own-focus rule). Register it before serving.
+func (s *Supervisor) OnAgentFocus(fn func(actorID string)) { s.agentFocus = fn }
+
+// SetAssistantFocus sets actorID's focus to the session assistant's line
+// (normalised, FocusBy intercom.ByAssistant) when allow, asked under the
+// instance lock, still lets it; it reports whether it did.
+func (s *Supervisor) SetAssistantFocus(actorID, focus string, allow func() bool) (bool, error) {
+	set := false
+	err := s.setStatusLine(actorID, func(inst *Instance) {
+		if set = allow(); set {
+			inst.Focus, inst.FocusBy = NormalizeStatusLine(focus), intercom.ByAssistant
+		}
+	})
+	return set, err
 }
 
 // setStatusLine applies set to actorID's instance under the instance lock.
@@ -2319,6 +2344,9 @@ func (s *Supervisor) compileContext(spec RaiseSpec, actor Actor, promptKit KitRe
 		in.Role = role.Context
 		in.Session.Observe = role.Scope.Observes()
 		in.Session.CacheTTL = formatConfigDuration(role.Cache.TTL)
+	}
+	if a, err := assistantSpecOf(s.store, spec.Project, spec.Role); err == nil && a != nil {
+		in.Session.AssistantFocus = a.Duties.Focus
 	}
 	if p, ok := s.store.GetProject(orDefaultProject(spec.Project)); ok {
 		in.Project = sessionctx.ProjectLayer(p.Context, p.Resources)

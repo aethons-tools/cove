@@ -139,7 +139,8 @@ export function useThinkingFeed(src: ThinkingSource, opts: { max?: number; backo
     pinned,
     connect: (stream) => { conn.current.tries = 0; open(conn.current, stream, true); },
     earlier: () => {
-      const f = feedNow.current, first = f.items.find((i) => i.t === "ev");
+      // The first event of the followed stream: the Jam stream's (aside) don't page.
+      const f = feedNow.current, first = f.items.find((i) => i.t === "ev" && (!f.stream || i.ev.stream === f.stream));
       return page(f.more, null, 0, first?.t === "ev" ? first.ev.stream : f.stream);
     },
     fill: (key) => {

@@ -78,7 +78,7 @@ func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
 	if b.Ref, err = bindingRef(conn.Kind, b.Ref); err != nil {
 		return RoomView{}, false, fmt.Errorf("room %q: %w", b.Name, err)
 	}
-	if conn.Kind == "github" && !onTrackerRepo(conn.ID, b.Ref) {
+	if keyedKind(conn.Kind) && !onTrackerRepo(conn.ID, b.Ref) {
 		return RoomView{}, false, fmt.Errorf("room %q: %w", b.Name, ticketkey.ErrOtherRepo) // never delivered: refused
 	}
 	bind := Binding{ConnectionID: conn.ID, Ref: b.Ref, Mode: BindBoth}
@@ -104,13 +104,14 @@ func PutRoom(store Store, project string, b RoomBody) (RoomView, bool, error) {
 }
 
 // bindingRef is ref as a binding on a connection of kind: on github a ticket
-// key (owner/repo#<n>), in its canonical spelling; refused when it is none.
-// Other services' refs are kept as given.
+// key (owner/repo#<n>), on gitlab one (group/project#<iid>), in its
+// canonical spelling; refused when it is none. Other services' refs are
+// kept as given.
 func bindingRef(kind, ref string) (string, error) {
-	if kind != "github" {
+	if !keyedKind(kind) {
 		return ref, nil
 	}
-	return ticketkey.Canonical(ref)
+	return canonicalKey(kind, ref)
 }
 
 // roomConnection resolves a room's connection: a kind (in any case; its

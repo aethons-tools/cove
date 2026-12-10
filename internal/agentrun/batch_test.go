@@ -39,6 +39,25 @@ func TestRenderBatchReplyTo(t *testing.T) {
 	}
 }
 
+// A message the session's assistant kept from waking it says so after its
+// body, with the reply it posted, if any (session-assistant.adoc#what-the-session-sees).
+func TestRenderBatchQuietLine(t *testing.T) {
+	plain, replied, woke := entry("m1", "thanks!"), entry("m2", "cheers"), entry("m3", "please rebase")
+	plain.Quiet, replied.Quiet = &InboxQuiet{}, &InboxQuiet{Reply: "You're welcome!"}
+	text, _ := renderBatch([]InboxEntry{plain, replied, woke}, false)
+	for _, want := range []string{
+		"thanks!\n[your assistant didn't wake you for this]\n",
+		"cheers\n[your assistant didn't wake you for this; it replied: \"You're welcome!\"]\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("batch missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "your assistant") != 2 {
+		t.Fatalf("only quiet entries get the line:\n%s", text)
+	}
+}
+
 func TestRenderBatchMore(t *testing.T) {
 	text, upTo := renderBatch([]InboxEntry{entry("m1", "a"), entry("m2", "b")}, true)
 	if !strings.Contains(text, batchMore) || strings.Contains(text, batchClosing) || upTo != "m2" {

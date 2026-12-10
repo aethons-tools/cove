@@ -1,6 +1,7 @@
-// Package trackertest holds hermetic httptest fakes of the GitHub REST and
-// Linear GraphQL APIs. They cover enough of each for Jam's tracker.Tracker,
-// plus Both, which seeds one Case per tracker for shared-interface tests.
+// Package trackertest holds hermetic httptest fakes of the GitHub REST,
+// GitLab REST v4 and Linear GraphQL APIs. They cover enough of each for
+// Jam's tracker.Tracker, plus Both, which seeds one Case per tracker for
+// shared-interface tests.
 // Tests only.
 package trackertest
 
@@ -17,7 +18,7 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// Token is the credential both fakes accept.
+// Token is the credential every fake accepts.
 const Token = "trackertest-token"
 
 // api is the GitHub API root the client is hardwired to.
@@ -48,10 +49,10 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 // Case is one tracker under a shared-interface test.
 type Case struct {
-	Kind    string          // tracker.KindLinear | tracker.KindGitHub
+	Kind    string          // tracker.KindLinear | tracker.KindGitHub | tracker.KindGitLab
 	Tracker tracker.Tracker // the real client, against the fake
 	Key     string          // ticket key of the seeded dispatch-labeled ready issue
-	Self    string          // what Viewer returns (Linear: the user id; GitHub: the login)
+	Self    string          // what Viewer returns (Linear: the user id; GitHub: the login; GitLab: the username)
 	// SelfName is the author name Jam's own comments carry (Comment's author).
 	SelfName string
 	State    func() string   // the seeded issue's role: "ready", "in-progress", …, "done"
@@ -59,11 +60,13 @@ type Case struct {
 	// Comment adds a person's comment on the seeded issue, created at at.
 	Comment func(author, body string, at time.Time)
 	GitHub  *GitHub // set for the github case
+	GitLab  *GitLab // set for the gitlab case
 	Linear  *Linear // set for the linear case
 }
 
-// Both seeds and returns a Linear case (team ACME, viewer "Jam") and a
-// GitHub case (repo acme/board, login "jam-bot"). Each holds:
+// Both seeds and returns a Linear case (team ACME, viewer "Jam"), a GitHub
+// case (repo acme/board, login "jam-bot") and a GitLab case (project
+// acme/sub/board, username "jam-bot"). Each holds:
 //   - a ready issue tagged dispatch:go and class:impl, "Fix the build" (Key)
 //   - a ready issue with no dispatch label, "Someday"
 //   - on GitHub only, a pull request #3 labelled like the first, which must
@@ -77,6 +80,9 @@ func Both(t testing.TB) []Case {
 	gh.AddIssue(GHIssue{Number: 1, Title: "Fix the build", Body: "It is red.", Labels: []string{"status:ready", "dispatch:go", "class:impl"}})
 	gh.AddIssue(GHIssue{Number: 2, Title: "Someday", Labels: []string{"status:ready"}})
 	gh.AddIssue(GHIssue{Number: 3, Title: "A pull request", Labels: []string{"status:ready", "dispatch:go"}, PullRequest: true})
+	gl := NewGitLab(t, "acme/sub/board", "jam-bot")
+	gl.AddIssue(GLIssue{IID: 1, Title: "Fix the build", Description: "It is red.", Labels: []string{"status:ready", "dispatch:go", "class:impl"}})
+	gl.AddIssue(GLIssue{IID: 2, Title: "Someday", Labels: []string{"status:ready"}})
 	linRole := map[string]string{"Ready": "ready", "In Progress": "in-progress", "In Review": "in-review", "Done": "done", "Needs Input": "needs-input", "Blocked": "blocked"}
 	return []Case{{
 		Kind: tracker.KindLinear, Tracker: lin.Client(t), Key: "ACME-1", Self: "u-Jam", SelfName: "Jam", Linear: lin,
@@ -107,6 +113,21 @@ func Both(t testing.TB) []Case {
 		},
 		Comment: func(author, body string, at time.Time) {
 			gh.AddComment(GHComment{Issue: 1, Body: body, Login: author, UserID: int64(crc32.ChecksumIEEE([]byte(author))), CreatedAt: at})
+		},
+	}, {
+		Kind: tracker.KindGitLab, Tracker: gl.Client(t), Key: "acme/sub/board#1", Self: "jam-bot", SelfName: "jam-bot", GitLab: gl,
+		State: func() string { return gl.State(1) },
+		Posted: func() []string {
+			var out []string
+			for _, n := range gl.NotesOn(1) {
+				if n.Username == gl.Username {
+					out = append(out, n.Body)
+				}
+			}
+			return out
+		},
+		Comment: func(author, body string, at time.Time) {
+			gl.AddNote(GLNote{Issue: 1, Body: body, Username: author, CreatedAt: at})
 		},
 	}}
 }

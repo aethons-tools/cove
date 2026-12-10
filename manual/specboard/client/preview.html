@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The Page tab's frame: the team site's styles (the UI bundle and
+     standards/ui), and the article the screen renders the open page into.
+     The screen points base at the page's URL under /site/<topic>/, so its
+     relative links and images resolve. -->
+<base id="base" href="/">
+<link rel="stylesheet" href="/ui/css/site.css">
+<link rel="stylesheet" href="/ui/css/book.css">
+<style>
+  body { margin:0; }
+  main.article { padding:0 8px 40px; }
+  main.article > .content { display:block; }
+  article.doc { max-width:none; margin:0; }
+  article.doc > h1.page { margin-top:.75rem; }
+  /* An xref that names no page. */
+  .doc a.unresolved { color:#c92a2a; text-decoration:underline wavy #c92a2a; }
+  /* A Mermaid block until it renders, after a pause. */
+  .doc .specboard-diagram pre { opacity:.6; }
+  .doc .specboard-diagram::after { content:"The diagram renders after a pause in typing."; display:block; font-size:12px; color:#868e96; }
+</style>
+</head>
+<body>
+<main class="article"><div class="content"><article class="doc" id="doc"></article></div></main>
+</body>
+</html>

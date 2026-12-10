@@ -45,7 +45,7 @@ func NewIngest(store Store, hub *Hub, now func() time.Time) *Ingest {
 
 // Append returns the stream's durable high-water — the value to ack.
 func (in *Ingest) Append(actorID string, stamp Stamp, ev Incoming) (uint64, error) {
-	if !ValidStreamID(ev.StreamID) {
+	if !ValidStreamID(ev.StreamID) || IsJamStream(actorID, ev.StreamID) {
 		return 0, ErrBadStreamID
 	}
 	if ev.Seq == 0 || ev.Seq > math.MaxInt64 { // Postgres stores seq as bigint

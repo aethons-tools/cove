@@ -47,6 +47,7 @@ func messageRow(from string, m intercom.Squawk, mine bool) MessageRow {
 		Time:  m.At,
 		Mine:  mine,
 		Seq:   m.Seq,
+		By:    intercom.By(m),
 	}
 }
 

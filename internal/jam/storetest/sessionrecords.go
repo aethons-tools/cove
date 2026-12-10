@@ -11,7 +11,7 @@ import (
 // runSessionRecordConformance exercises the SessionRecordStore contract.
 func runSessionRecordConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 	rec := jam.SessionRecord{
-		CommitSeq: 42, CommitCursor: "m42", Focus: "fixing tests", EscalationCategory: "infra",
+		CommitSeq: 42, CommitCursor: "m42", Focus: "fixing tests", FocusBy: "assistant", EscalationCategory: "infra",
 		Report: &jam.TicketReport{State: jam.ReportInReview, PR: "https://x/pr/1"},
 		Alarms: []jam.Alarm{{Name: "check", Schedule: "*/5 * * * *", Note: "look", NextAt: time.Unix(2000, 0).UTC()}},
 	}

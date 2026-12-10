@@ -52,18 +52,24 @@ func treeStore(t *testing.T) (jam.Store, jam.User) {
 	if err := st.PutModelSpec(jam.ModelSpec{Name: "m1"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.PutAssistantSpec(jam.AssistantSpec{Name: "a1"}); err != nil {
+		t.Fatal(err)
+	}
 	return st, alice
 }
 
 func TestTreeShape(t *testing.T) {
 	st, alice := treeStore(t)
 	nodes := buildTree(st, attention(st, nil))
-	if got := labels(nodes); got != "Tracking,Projects,Users,Kits,Destinations,Model Specs" {
+	if got := labels(nodes); got != "Tracking,Projects,Users,Kits,Destinations,Model Specs,Assistant Specs" {
 		t.Fatalf("top level = %s", got)
 	}
 	acme, ok := find(nodes, "config/projects/acme")
 	if !ok || !acme.Group || labels(acme.Children) != "Members,Agents,Intercom,Escalation,Dispatch" {
 		t.Fatalf("acme = %+v", acme)
+	}
+	if a, ok := find(nodes, "config/assistant-specs/a1"); !ok || a.Label != "a1" {
+		t.Errorf("assistant spec = %+v", a)
 	}
 	m, ok := find(nodes, "config/projects/acme/members/"+string(alice.ID))
 	if !ok || m.Label != "alice" || m.Group {

@@ -3,10 +3,11 @@
 // "METHOD /path" (with its query, or without to match any), each value the
 // JSON answer, built from the tests' fixtures. A request with no entry
 // answers 404, is logged and fails the shot, naming what it still needs.
-import type { ConfigBranches, Plan, SpecListRow, SpecsResponse, Tracking, TreeNode, TreeResponse } from "../admin/api/types";
+import type { AssistantSpecRow, AssistantSpecsResponse, ConfigBranches, Plan, SpecListRow, SpecsResponse, Tracking, TreeNode, TreeResponse } from "../admin/api/types";
 import { adminBoot } from "../admin/fixtures";
 import { dispatchOn, filledContext, project } from "../admin/projects/fixtures";
 import { dest, destFields, endpoint, spec, specFields } from "../admin/specs/fixtures";
+import { assistant, assistantFields } from "../admin/assistants/fixtures";
 import type { AgentDetail, AgentListRow, AgentsResponse, CoveRow } from "../admin/api/types";
 import { agents as projectAgents, role } from "../admin/roles/fixtures";
 import { emptyContext } from "../admin/projects/fixtures";
@@ -45,6 +46,7 @@ const tree: TreeResponse = {
     group("config/kits", "Kits", ...["default", "go-tools", "review-kit", "web-dev"].map((k) => leaf("config/kits/" + k, k))),
     group("config/destinations", "Destinations", leaf("config/destinations/github", "github")),
     group("config/model-specs", "Model Specs", leaf("config/model-specs/claude-default", "claude-default"), leaf("config/model-specs/review-opus", "review-opus")),
+    group("config/assistant-specs", "Assistant Specs", leaf("config/assistant-specs/haiku-assistant", "haiku-assistant")),
   ],
 };
 
@@ -176,7 +178,7 @@ const coder01: AgentDetail = {
 // roles run, and review-opus, a spec with a pinned model, a policy and a
 // header rule that no role runs yet.
 const specChoices = { types: ["claude"], principals: ["anthropic-key", "solo-sub"], modes: ["default", "acceptEdits", "bypassPermissions", "dontAsk"],
-  providers: ["anthropic", "vertex", "bedrock"] };
+  providers: ["anthropic", "vertex", "bedrock"], assistants: ["haiku-assistant"] };
 const defaultSettings = ["agentPushNotifEnabled", "alwaysThinkingEnabled", "disableAgentView", "inputNeededNotifEnabled", "prefersReducedMotion",
   "showThinkingSummaries", "showTurnDuration", "spinnerTipsEnabled", "theme"];
 const claudeDefault = spec({
@@ -191,13 +193,22 @@ const reviewOpus = spec({
   name: "review-opus", choices: specChoices,
   fields: specFields({ version: "2.1.322", versionConstraint: "2.x", principal: "solo-sub", modelId: "claude-opus-5-5", effort: "high", mode: "dontAsk",
     headers: "anthropic-beta += oauth-2025-04-20", allow: "Bash(gh pr *)\nBash(go test *)\nRead", deny: "WebFetch",
-    plugins: "superpowers@claude-plugins-official", note: "For reviewers: Opus at high effort, read-only tools." }),
+    plugins: "superpowers@claude-plugins-official", note: "For reviewers: Opus at high effort, read-only tools.", assistant: "haiku-assistant" }),
   headerRules: [{ name: "anthropic-beta", op: "+=", value: "oauth-2025-04-20" }],
   allow: ["Bash(gh pr *)", "Bash(go test *)", "Read"], deny: ["WebFetch"], plugins: ["superpowers@claude-plugins-official"], uses: [],
 });
 const specRow = (s: typeof claudeDefault): SpecListRow => ({ name: s.name, type: s.fields.type, version: s.fields.version, versionConstraint: s.fields.versionConstraint,
-  principal: s.fields.principal, modelId: s.fields.modelId, effort: s.fields.effort, mode: s.fields.mode, provider: s.fields.provider, usedBy: s.uses.length });
+  principal: s.fields.principal, modelId: s.fields.modelId, effort: s.fields.effort, mode: s.fields.mode, provider: s.fields.provider,
+  assistant: s.fields.assistant, usedBy: s.uses.length });
 const specList: SpecsResponse = { specs: [claudeDefault, reviewOpus].map(specRow), new: specFields({ version: "", principal: "" }), choices: specChoices };
+
+// The manual's assistant spec (ROOT/configuration/assistant-specs):
+// haiku-assistant, with every duty on, which review-opus names.
+const assistantChoices = { principals: ["anthropic-key", "vertex-sa"], providers: ["anthropic", "vertex", "bedrock"] };
+const haikuAssistant = assistant({ choices: assistantChoices, fields: assistantFields({ principal: "anthropic-key" }), usedBy: ["review-opus"] });
+const assistantRow = (a: typeof haikuAssistant): AssistantSpecRow => ({ name: a.name, modelId: a.fields.modelId, provider: a.fields.provider, duties: a.duties, usedBy: a.usedBy });
+const assistantList: AssistantSpecsResponse = { specs: [assistantRow(haikuAssistant)],
+  new: assistantFields({ modelId: "", principal: "", note: "" }), choices: assistantChoices };
 
 // The Inbox (ROOT/inbox/channels, ROOT/inbox/composer): alice's rail in acme,
 // with the ops room open, and whom she may start a conversation with.
@@ -563,6 +574,22 @@ const bobCoder: Conversation = {
     msg({ seq: 80, from: "alice", mine: true, time: "2026-11-12T11:31:00Z", body: "<p>Looks right. I added a note on the board.</p>", raw: "Looks right. I added a note on the board." }),
   ],
 };
+// A DM with coder (ROOT/inbox/channels): its message with the links its
+// assistant added, alice's thanks, and the assistant's reply in its name.
+const coderDM: Conversation = {
+  ...ops, channelId: "chn_coderdm", label: "coder", kind: "dm", sendTo: "chn_coderdm", lastSeq: 94,
+  canJoin: false, canLeave: false, callIn: [], sessions: [{ label: "coder", text: "is waiting", tool: "", class: "" }],
+  messages: [
+    msg({ seq: 92, from: "coder", color: "#2f9e44", time: "2026-11-12T15:12:00Z",
+      body: "<p>The fix is up as <a href=\"https://github.com/acme/app/pull/63\">#63</a>. It closes <a href=\"https://linear.app/acme/issue/ACME-42\">ACME-42</a>; the retry sits in "
+        + "<a href=\"https://github.com/acme/app/blob/main/internal/login/retry.go#L88\"><code>internal/login/retry.go:88</code></a>. "
+        + "<a href=\"/app/user/c/chn_reviewerdm\">reviewer</a> has the history.</p>",
+      raw: "The fix is up as #63. It closes ACME-42; the retry sits in `internal/login/retry.go:88`. reviewer has the history." }),
+    msg({ seq: 93, from: "alice", mine: true, time: "2026-11-12T15:14:00Z", body: "<p>Thanks, I'll look tonight.</p>", raw: "Thanks, I'll look tonight." }),
+    msg({ seq: 94, from: "coder", color: "#2f9e44", by: "assistant", time: "2026-11-12T15:14:00Z", plain: true,
+      body: "Thanks! It'll be here when you're ready.", raw: "Thanks! It'll be here when you're ready." }),
+  ],
+};
 
 // Your account (ROOT/inbox/account): the apps alice signed in to Jam, with
 // times relative to now so the dialog reads the same on every shot.
@@ -651,6 +678,8 @@ export const mocks: Record<string, unknown> = {
   "GET /app/admin/api/model-specs": specList,
   "GET /app/admin/api/model-specs/claude-default": claudeDefault,
   "GET /app/admin/api/model-specs/review-opus": reviewOpus,
+  "GET /app/admin/api/assistant-specs": assistantList,
+  "GET /app/admin/api/assistant-specs/haiku-assistant": haikuAssistant,
   "GET /app/user/api/bootstrap": userBoot,
   "GET /app/user/api/rail": rail,
   "GET /app/user/api/recipients": recipients,
@@ -698,6 +727,9 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/conversations/chn_acme42": acme42,
   "GET /app/user/api/conversations/chn_acme42/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_acme42/read": {},
+  "GET /app/user/api/conversations/chn_coderdm": coderDM,
+  "GET /app/user/api/conversations/chn_coderdm/presence": { sessions: coderDM.sessions },
+  "POST /app/user/api/conversations/chn_coderdm/read": {},
   "GET /app/user/api/conversations/chn_bobcoder": bobCoder,
   "GET /app/user/api/conversations/chn_bobcoder/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_bobcoder/read": {},

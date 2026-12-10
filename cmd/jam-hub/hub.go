@@ -28,7 +28,7 @@ type source struct {
 }
 
 // config is the receiver's config, from the environment
-// (signal-format.adoc#receiver).
+// (usage/jam-hub/receiver.adoc).
 type config struct {
 	Topic   string
 	Sources map[string]source
@@ -44,8 +44,8 @@ func secretVar(name string) string {
 }
 
 // loadConfig reads the config from the environment, and refuses a source
-// with no secret or a kind other than github or linear. Its errors never
-// hold a secret.
+// with no secret or a kind other than github, linear or gitlab. Its errors
+// never hold a secret.
 func loadConfig(getenv func(string) string) (config, error) {
 	cfg := config{Topic: strings.TrimSpace(getenv("JAM_HUB_TOPIC")), Sources: map[string]source{}}
 	if cfg.Topic == "" {
@@ -65,8 +65,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source name %q: use letters, digits, - and _", name)
 		}
 		k := signal.Source(kind)
-		if k != signal.SourceGitHub && k != signal.SourceLinear {
-			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source %q has unknown kind %q (want github or linear)", name, kind)
+		if k != signal.SourceGitHub && k != signal.SourceLinear && k != signal.SourceGitLab {
+			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source %q has unknown kind %q (want github, linear or gitlab)", name, kind)
 		}
 		if _, dup := cfg.Sources[name]; dup {
 			return config{}, fmt.Errorf("JAM_HUB_SOURCES: source %q is named twice", name)

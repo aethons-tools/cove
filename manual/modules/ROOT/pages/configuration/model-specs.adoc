@@ -18,6 +18,7 @@ its principal,
 its model,
 its policy mode,
 its provider,
+its assistant spec,
 and how many roles use it.
 A grey tag under the version is its version constraint.
 A grey tag under the model is its effort.
@@ -44,6 +45,7 @@ the version constraint (*exactly the version* when there is none),
 the principal's credential name,
 its header rules,
 the model and effort (*harness default* when unset),
+the assistant spec (*none* when unset),
 and the note.
 Policy::
 The mode,
@@ -97,6 +99,10 @@ Optional; empty leaves the choice to Claude Code.
 Policy mode::
 One of the permission modes,
 or empty for `bypassPermissions`.
+Assistant::
+Optional.
+The xref:configuration/assistant-specs.adoc[assistant spec] that the sessions of this spec's roles get,
+or *None*.
 Claude provider::
 `anthropic`, `vertex` or `bedrock`.
 Principal header rules::

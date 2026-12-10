@@ -49,9 +49,9 @@ const (
 )
 
 // defaultStates is a new tracker's state map, by tracker kind: Linear's
-// stock workflow, and GitHub's status labels.
+// stock workflow, and GitHub's (and GitLab's) status labels.
 func defaultStates(kind string) kit.StateMap {
-	if kind == "github" {
+	if kind == "github" || kind == "gitlab" {
 		return kit.StateMap{Ready: "status:ready", InProgress: "status:in-progress", InReview: "status:in-review",
 			NeedsInput: "status:needs-input", Blocked: "status:blocked"}
 	}
@@ -59,7 +59,7 @@ func defaultStates(kind string) kit.StateMap {
 		NeedsInput: "Needs Input", Blocked: "Blocked", Done: "Done"}
 }
 
-// trackerFields are the parts of a tracker block both kinds share.
+// trackerFields are the parts of a tracker block every kind shares.
 type trackerFields struct {
 	dispatch, class string
 	states          kit.StateMap
@@ -72,6 +72,8 @@ func trackerFieldsOf(r *jam.ProjectRequisitioner) (trackerFields, bool) {
 		return trackerFields{r.Linear.DispatchLabelPrefix, r.Linear.ClassLabelPrefix, r.Linear.States}, true
 	case r.GitHub != nil:
 		return trackerFields{r.GitHub.DispatchLabelPrefix, r.GitHub.ClassLabelPrefix, r.GitHub.States}, true
+	case r.GitLab != nil:
+		return trackerFields{r.GitLab.DispatchLabelPrefix, r.GitLab.ClassLabelPrefix, r.GitLab.States}, true
 	}
 	return trackerFields{}, false
 }
@@ -90,11 +92,13 @@ func liveConnectionNamed(store jam.Store, name string) (jam.Connection, bool) {
 // setting dispatch up) with s's fields over it. A field s leaves out keeps
 // its saved value, or its default. The tracker's kind is its connection's;
 // changing kind keeps the labels, and starts the new kind's states from its
-// defaults.
+// defaults. A GitLab block's url and project are kept as saved (the page
+// does not edit them yet).
 func dispatchFile(store jam.Store, saved *jam.ProjectRequisitioner, s DispatchSave) jam.RequisitionerFile {
 	var f jam.RequisitionerFile
 	team, repo := "", ""
 	oldKind := ""
+	var gl kit.GitLabTracker
 	if saved != nil {
 		f = jam.RequisitionerFileOf(store, *saved)
 		oldKind = saved.TrackerKind()
@@ -104,7 +108,10 @@ func dispatchFile(store jam.Store, saved *jam.ProjectRequisitioner, s DispatchSa
 		if saved.GitHub != nil {
 			repo = saved.GitHub.Repo
 		}
-		f.Linear, f.GitHub = nil, nil
+		if saved.GitLab != nil {
+			gl.URL, gl.Project = saved.GitLab.URL, saved.GitLab.Project
+		}
+		f.Linear, f.GitHub, f.GitLab = nil, nil, nil
 	}
 	set := func(dst *string, v *string) {
 		if v != nil {
@@ -143,10 +150,15 @@ func dispatchFile(store jam.Store, saved *jam.ProjectRequisitioner, s DispatchSa
 		set(&tf.states.Blocked, st.Blocked)
 		set(&tf.states.Done, st.Done)
 	}
-	if kind == "github" {
+	switch kind {
+	case "github":
 		tf.states.Done = "" // done closes the issue
 		f.GitHub = &kit.GitHubTracker{Repo: repo, DispatchLabelPrefix: tf.dispatch, ClassLabelPrefix: tf.class, States: tf.states}
-	} else {
+	case "gitlab":
+		tf.states.Done = "" // done closes the issue
+		gl.DispatchLabelPrefix, gl.ClassLabelPrefix, gl.States = tf.dispatch, tf.class, tf.states
+		f.GitLab = &gl
+	default:
 		f.Linear = &kit.LinearTracker{Team: team, DispatchLabelPrefix: tf.dispatch, ClassLabelPrefix: tf.class, States: tf.states}
 	}
 	return f

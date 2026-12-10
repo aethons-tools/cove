@@ -4,7 +4,7 @@
 :owns: the architecture book's layout (docs/antora.yml, the ROOT module, nav.adoc), manual/tools/docs-to-adoc.js (what it converts, its layout options, its warnings), how docs-audit is run on a mixed tree (--exclude, --repo-url), and their tests (just test-docs-audit, the manual's npm test)
 :prereqs: manual-books.adoc for the team site's books; the docs-audit skill (studio-image payload) for the checker itself
 :tier: leaf
-:updated: 2026-11-11
+:updated: 2026-12-10
 
 `docs/` is the _architecture_ book on the team site
 (xref:manual-books.adoc[]): an Antora component in AsciiDoc,
@@ -16,9 +16,9 @@ reads both formats. `docs/superpowers/` stays Markdown and outside the book.
 
 `docs/antora.yml` makes `docs/` the component `architecture`, with one
 `ROOT` module whose pages keep their old paths: `docs/OVERVIEW.md` is
-`docs/modules/ROOT/pages/OVERVIEW.adoc`, `docs/usage/jam-colima.md` is
-`docs/modules/ROOT/pages/usage/jam-colima.adoc`. So xrefs carry no module
-(`xref:usage/jam-colima.adoc[]`, the same from every page), and a doc's
+`docs/modules/ROOT/pages/OVERVIEW.adoc`, `docs/usage/jam/serve.md` is
+`docs/modules/ROOT/pages/usage/jam/serve.adoc`. So xrefs carry no module
+(`xref:usage/jam/serve.adoc[]`, the same from every page), and a doc's
 place in the book is its place in the tree. The map is `INDEX.adoc`
 (`start_page`); every page is in `modules/ROOT/nav.adoc`. A converted doc's
 `.md` is removed in the same change, and every link into it is fixed:
@@ -64,7 +64,7 @@ explicit `+[#id]+`, so inbound links keep working.
 
 The *layout is a parameter*: by default one `ROOT` module holding the tree's
 paths; `+--module usage=usage+` sends `+docs/usage/**+` to module `usage` (prefix
-dropped), and xrefs between modules carry it (`+xref:usage:jam-colima.adoc[]+`);
+dropped), and xrefs between modules carry it (`+xref:usage:jam/serve.adoc[]+`);
 `+--plain+` targets a plain AsciiDoc tree (relative xrefs). `+--keep-md GLOB+`
 names docs that stay Markdown (`+superpowers/**+`, and docs not converted yet),
 which get GitHub links. `+--docs-root+` and `+--repo-root+` default to `docs` and `.`.
@@ -86,11 +86,16 @@ as the map. For this repo mid-conversion:
 [source,bash]
 ----
 python3 <skill>/scripts/docs_audit.py docs --exclude 'superpowers/*' \
+  --exclude 'modules/ROOT/pages/changes.adoc' \
   --repo-url https://github.com/aethons-tools/cove/blob/main
 ----
 
 `+--repo-url+` makes a page's GitHub link to a not-yet-converted `.md` doc count
 as a link, so those docs stay reachable from the new map.
+
+On `goal`, `changes.adoc` is the book's Changes page: `changes.js` puts it at
+the top of the nav, so it is in neither `nav.adoc` nor the map, and the
+checker would call it an orphan (xref:manual-books.adoc[], "Goal's changes").
 
 == Tests
 

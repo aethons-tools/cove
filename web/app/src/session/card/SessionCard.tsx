@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { CardState, SessionCard as Card } from "../../api/types";
+import { AssistantMark } from "../../conversation/AssistantMark";
 import { useNow, useStateHistory, WINDOW_MS, type Point } from "./history";
 import "./card.css";
 
@@ -54,7 +55,12 @@ export function SessionCard({ card, compact = false, onName }: { card: Card; com
         </div>
       </div>
       {card.mission && <div className="sc-mission" title={card.mission}>{card.mission}</div>}
-      {card.focus && <div className="sc-focus" title={card.focus}>{card.focus}</div>}
+      {card.focus && (
+        <div className="sc-focus" title={card.focus}>
+          <span className="sc-focus-text">{card.focus}</span>
+          {card.focus_by === "assistant" && <AssistantMark tip={`Set by ${card.name}'s assistant`} />}
+        </div>
+      )}
       <Sparkline points={points} now={Math.max(now, points.at(-1)!.at)} />
     </div>
   );

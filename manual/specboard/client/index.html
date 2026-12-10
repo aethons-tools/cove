@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spec whiteboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <b class="brand">Spec whiteboard</b>
+  <select id="topic" aria-label="Topic"></select>
+  <button class="btn" id="close" type="button">Close</button>
+  <div class="who"><span class="chip me" id="me"></span><span class="who" id="people"></span></div>
+  <span class="saved" id="saved"></span>
+  <button class="btn" id="check" type="button" disabled>Check</button>
+  <button class="btn p" id="propose" type="button" disabled>Propose</button>
+</header>
+<div class="cols">
+  <nav class="tree" id="tree"></nav>
+  <section class="ed">
+    <div class="edbar"><code id="path">No page open</code><span id="status"></span><button class="btn" id="comment" type="button" disabled>Comment</button><button class="btn" id="remove" type="button" disabled>Remove</button></div>
+    <div class="edwrap" id="editor"></div>
+  </section>
+  <section class="pv">
+    <div class="tabs" id="tabs"></div>
+    <div class="pvbody"><div class="pane" id="pane"><iframe id="frame" src="preview.html" title="Preview" sandbox="allow-same-origin"></iframe><div id="other"></div></div><aside class="cmts" id="comments" aria-label="Comments"></aside></div>
+    <div class="issues" id="issues"></div>
+    <div class="find" id="find" aria-label="Check findings"></div>
+  </section>
+</div>
+<div class="modal" id="modal"><form class="box" id="mform"><b id="mtitle"></b><div id="mfields"></div><p class="err" id="merr"></p><div class="b"><button class="btn" type="button" id="mcancel">Cancel</button><button class="btn p" id="mok"></button></div></form></div>
+<div class="toast" id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

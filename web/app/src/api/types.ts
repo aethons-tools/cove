@@ -283,6 +283,7 @@ export interface SessionCard {
   tool: string; // the tool in progress while working; "" otherwise
   mission: string; // the end goal or standing order; "" = none
   focus: string; // what the session is on right now; "" = none
+  focus_by?: string; // who set the focus: "assistant" (the session assistant) or "" (the session)
   counts: CardCounts;
   context: CardContext;
   /**
@@ -333,6 +334,11 @@ export interface MessageRow {
    * person, or a session with none).
    */
   color?: string;
+  /**
+   * By is who wrote the message for its sender: "assistant" (the sending
+   * session's assistant, from its by part) or "" (the sender itself).
+   */
+  by?: string;
   /**
    * Ask is the card of an ask's own squawk; System marks an ask's later
    * event (a one-line note, not a bubble); ReAsk a reply about an ask.

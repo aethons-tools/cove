@@ -116,7 +116,7 @@ Use `+value:+`, `+mint:+`, or a command over a mounted file, such as `+["cat", "
 == Pointing Studio Managers at it
 
 A manager on the same host reaches the container at the host's published 443.
-In dev, both its `jam-addr` and `colima.runtime-addr` are `+jam.local.aethons.tools:443+`, and `colima.jam-host` is `jam.local.aethons.tools` (xref:usage/jam-colima.adoc#config[manager config]).
+In dev, both its `jam-addr` and `colima.runtime-addr` are `+jam.local.aethons.tools:443+`, and `colima.jam-host` is `jam.local.aethons.tools` (xref:usage/jam-colima/host.adoc#config[manager config]).
 Studios still reach the same address through the `+--add-host <jam-host>:host-gateway+` mapping.
 Register each manager with `manager add` (xref:usage/jam/studio-managers.adoc[studio-managers.adoc]).
 
@@ -127,4 +127,4 @@ Jam refuses a manager whose version differs from its own (xref:usage/jam/studio-
 The image tag is the release version, so run `+ghcr.io/aethons-tools/jam:<N>-<MMDD>+` with managers on that same release.
 Locally, `just jam-image` and `just build` stamp the same `git describe` version when run from the same checkout.
 
-A live run of this setup, end to end, is xref:usage/jam/studio-manager-live-test.adoc[studio-manager-live-test.adoc].
+A live run of this setup, end to end, is xref:usage/jam-colima/live-test.adoc[jam-colima/live-test.adoc].

@@ -4,7 +4,7 @@
 :owns: dev-sandbox toolchain settings (GOPROXY/GOSUMDB/GOPATH), build/test workarounds, and CI (the merge gate, the store integration job, the release pipeline)
 :prereqs: OVERVIEW.adoc
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-10
 
 Operational notes for building and testing this repo,
 including the workarounds needed inside the egress-locked dev sandbox this repo is developed in.
@@ -122,7 +122,7 @@ but the in-container `nftables`/Squid egress lockdown under rootless is the part
 == CI: the merge gate
 
 https://github.com/aethons-tools/cove/blob/main/.github/workflows/gate.yml[`.github/workflows/gate.yml`] runs on every PR
-to `main` or `release`, and on those branches themselves. Two legs run in parallel and the `gate` job joins them:
+to `main`, `release` or `goal`, and on those branches themselves. Two legs run in parallel and the `gate` job joins them:
 
 * *``go``:* the app bundle (so the tests serve the real app), `+go test ./...+`, the installer and image-script tests, and
 https://github.com/aethons-tools/cove/blob/main/scripts/lint.sh[`scripts/lint.sh`]. These are the same scripts that `just test` and `just lint` run, so CI and the local
@@ -131,7 +131,7 @@ loop cannot drift.
 https://github.com/aethons-tools/cove/blob/main/scripts/npm-ci.sh[`scripts/npm-ci.sh`] installs `web/app` once per job, though three steps use it: it skips `npm ci` when
 `+node_modules+` was installed from the same lockfile by the same Node.
 * The joining job is named *``gate``*, and that name is what branch protection lists as
-the required check. It passes only when both legs passed. Renaming it silently un-gates ``main``: protection goes
+the required check. It passes only when both legs passed and the `changes` job passed or was skipped. That job runs for `goal` only and fails on a difference from `main` with no change mark (xref:manual-books.adoc[], "Goal's changes"). Renaming it silently un-gates ``main``: protection goes
 on waiting for a check that never reports. Rename only alongside the setting.
 * CI runs lint as `STRICT=1 scripts/lint.sh`. Outside CI a missing `shellcheck`
 or `hadolint` is skipped with a note, so a fresh clone can lint before
@@ -249,7 +249,7 @@ base); `+cmd/**+` · `+internal/**+` · `+go.*+` · `.goreleaser.yaml` · `insta
 embeds; the filters file is the full list) → re-cut the host binaries (blessed list
 recomputed from the registry head). So a manual edit re-cuts the binaries. On `main`
 and PRs a `docs/`-only change builds nothing; *a merge into `release` always re-cuts the
-binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64, xref:usage/jam/signal-format.adoc#receiver[the receiver]) and cuts a GitHub release* (``scripts/release/legs.sh``'s
+binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64, xref:usage/jam-hub/receiver.adoc[the receiver]) and cuts a GitHub release* (``scripts/release/legs.sh``'s
 `RELEASE`), because
 every approved release is one and `jam update` / `install.sh` need its archives. The
 images still rebuild only when their paths change.
@@ -302,6 +302,7 @@ tree. To have a local `jam` build studios FROM those images, use `just local`
 minter is always version-matched), falling back to `jam` on PATH when it can't
 resolve its own path.
 
+[#adopting-a-new-base]
 === Adopting a new base
 
 Publishing is automatic (see earlier), and so is adopting a routine base: the release's

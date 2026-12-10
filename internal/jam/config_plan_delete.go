@@ -11,14 +11,15 @@ import (
 )
 
 // configKindOrder is the creates' kind order (spec §3: users, connections →
-// destinations, model specs → kits → projects → roles → Jam context).
-var configKindOrder = []string{ConfigKindUser, ConfigKindConnection, ConfigKindDestination, ConfigKindModelSpec,
+// destinations, assistant specs, model specs → kits → projects → roles → Jam
+// context).
+var configKindOrder = []string{ConfigKindUser, ConfigKindConnection, ConfigKindDestination, ConfigKindAssistantSpec, ConfigKindModelSpec,
 	ConfigKindKit, ConfigKindProject, ConfigKindRole, ConfigKindJamContext, ConfigKindJamNotes}
 
 // configDeleteOrder is the creates' order reversed, except the Jam context,
 // which nothing references, goes last.
 var configDeleteOrder = []string{ConfigKindRole, ConfigKindProject, ConfigKindKit, ConfigKindModelSpec,
-	ConfigKindDestination, ConfigKindConnection, ConfigKindUser, ConfigKindJamContext, ConfigKindJamNotes}
+	ConfigKindAssistantSpec, ConfigKindDestination, ConfigKindConnection, ConfigKindUser, ConfigKindJamContext, ConfigKindJamNotes}
 
 // planDeletes plans the delete of every managed object the repo no longer
 // holds, in configDeleteOrder, each behind its guard (deleteObject), whatever
@@ -112,6 +113,12 @@ func (p *planner) deleteObject(key ConfigKey) error {
 		}
 		p.w.RemoveModelSpecs = append(p.w.RemoveModelSpecs, name)
 		m.applyRemoveModelSpec(name)
+	case ConfigKindAssistantSpec:
+		if err := m.checkRemoveAssistantSpec(name); err != nil {
+			return err
+		}
+		p.w.RemoveAssistantSpecs = append(p.w.RemoveAssistantSpecs, name)
+		m.applyRemoveAssistantSpec(name)
 	case ConfigKindDestination:
 		p.w.RemoveDestinations = append(p.w.RemoveDestinations, name)
 		m.applyRemoveDestination(name)

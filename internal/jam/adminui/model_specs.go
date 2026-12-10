@@ -32,6 +32,7 @@ type specChoices struct {
 	Principals []string
 	Modes      []string
 	Providers  []string
+	Assistants []string // the assistant specs, plus the current one if it is gone
 }
 
 // specDetail is the model-spec page (and form) payload.
@@ -52,12 +53,13 @@ type specUI struct {
 	credExists func(string) bool
 	credNames  []string
 	pool       bool
-	subdomains bool // the serve has a destinations domain (ConfigEnv.SubdomainsConfigured)
+	poolCred   string // the pool's cred-name ("" = no pool): never an assistant's principal
+	subdomains bool   // the serve has a destinations domain (ConfigEnv.SubdomainsConfigured)
 }
 
 // choices builds the select options; current (the stored principal) is kept
 // even if no longer configured, so an edit never silently switches it.
-func (u specUI) choices(current string) specChoices {
+func (u specUI) choices(current, assistant string) specChoices {
 	p := slices.Clone(u.credNames)
 	if u.pool {
 		p = append(p, jam.PoolPrincipal)
@@ -65,16 +67,24 @@ func (u specUI) choices(current string) specChoices {
 	if current != "" && !slices.Contains(p, current) {
 		p = append(p, current)
 	}
+	var a []string
+	for _, s := range u.store.ListAssistantSpecs() {
+		a = append(a, s.Name)
+	}
+	if assistant != "" && !slices.Contains(a, assistant) {
+		a = append(a, assistant)
+	}
 	return specChoices{
 		Types:      []jam.HarnessType{jam.HarnessClaude},
 		Principals: p,
 		Modes:      jam.ClaudePermissionModes(),
 		Providers:  jam.ClaudeProviders(),
+		Assistants: a,
 	}
 }
 
 func (u specUI) detail(m jam.ModelSpec) specDetail {
-	d := specDetail{Title: "Model-specs", Spec: m, Choices: u.choices(m.Principal.Credential), Uses: specUses(u.store, m.Name)}
+	d := specDetail{Title: "Model-specs", Spec: m, Choices: u.choices(m.Principal.Credential, m.Assistant), Uses: specUses(u.store, m.Name)}
 	d.Form.Allow = strings.Join(m.Policy.Allow, "\n")
 	d.Form.Deny = strings.Join(m.Policy.Deny, "\n")
 	d.Form.Headers = formatHeaderRules(m.Principal.Headers)
@@ -254,7 +264,8 @@ func specFromFields(get func(string) string, name string) (jam.ModelSpec, error)
 			Allow: formLines(get("allow")),
 			Deny:  formLines(get("deny")),
 		},
-		Note: strings.TrimSpace(get("note")),
+		Note:      strings.TrimSpace(get("note")),
+		Assistant: strings.TrimSpace(get("assistant")),
 	}
 	if m.Type == jam.HarnessClaude {
 		m.Claude = &jam.ClaudeSpec{

@@ -1,6 +1,6 @@
 // Package tracker is Jam's one tracker contract: the methods the
 // Requisitioner, ticket reports, wake-on close and the comment relay use.
-// Both *linear.Client and *githubissues.Client implement it; serve builds
+// *linear.Client, *githubissues.Client and *gitlabissues.Client implement it; serve builds
 // one from runtime.requisitioner and hands the same value to all four.
 package tracker
 
@@ -16,11 +16,12 @@ import (
 const (
 	KindLinear = "linear"
 	KindGitHub = "github"
+	KindGitLab = "gitlab"
 )
 
 // Tracker is what Jam needs from an issue tracker. Ids are the tracker's
-// own (a Linear uuid, a GitHub issue number); identifiers are ticket keys
-// ("AET-42", "owner/repo#12").
+// own (a Linear uuid, a GitHub issue number, a GitLab iid); identifiers are
+// ticket keys ("AET-42", "owner/repo#12", "group/project#12").
 type Tracker interface {
 	// ListReady returns READY issues whose blockers are all done (or that
 	// have none). Blocked-ness lives in the issue's relations, not its
@@ -31,12 +32,12 @@ type Tracker interface {
 	Transition(ctx context.Context, issueID string, role scheduler.Role) error
 	IssueByIdentifier(ctx context.Context, identifier string) (string, error)
 	PostComment(ctx context.Context, issueID, body string) error
-	// CommentFeed lists comments created after since (GitHub: at or after),
+	// CommentFeed lists comments created after since (GitHub, GitLab: at or after),
 	// oldest first, at most limit — the relay's ingress.
 	CommentFeed(ctx context.Context, since time.Time, limit int) ([]FeedComment, error)
 	// Viewer is the identity the token posts as, in the form the relay's
 	// self-filter compares: Linear's user id (a comment's AuthorID), GitHub's
-	// login (a comment's Author).
+	// login or GitLab's username (a comment's Author).
 	Viewer(ctx context.Context) (string, error)
 }
 
@@ -45,7 +46,7 @@ type Tracker interface {
 // skips (pull request conversations, edited old ones) and stops at a page
 // cap, so only the client knows how far it read. next is where the
 // following poll starts; it never moves before since. The relay uses it when
-// the tracker implements it (GitHub) and otherwise derives its cursor from
+// the tracker implements it (GitHub, GitLab) and otherwise derives its cursor from
 // the comments CommentFeed returns (Linear).
 type CursorFeed interface {
 	CommentFeedCursor(ctx context.Context, since time.Time, limit int) (out []FeedComment, next time.Time, err error)
@@ -56,9 +57,9 @@ type FeedComment struct {
 	ID              string
 	Body            string
 	CreatedAt       time.Time
-	Author          string // display name (Linear) or login (GitHub)
+	Author          string // display name (Linear), login (GitHub) or username (GitLab)
 	AuthorID        string // the service's immutable user id
-	AuthorBot       bool   // a bot account (GitHub user type "Bot"); never a person
+	AuthorBot       bool   // a bot account (GitHub user type "Bot", a GitLab bot user); never a person
 	IssueIdentifier string // the ticket key
 	ParentID        string // the comment replied to ("" = top level; GitHub has none)
 }

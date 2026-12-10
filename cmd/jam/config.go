@@ -359,7 +359,7 @@ func (c serveConfig) validateMetrics() error {
 		return nil
 	}
 	if m.TokenCred == "" {
-		return fmt.Errorf("metrics.token-cred is required")
+		return requiredKeyError{key: "metrics.token-cred"}
 	}
 	if _, ok := c.Credentials[m.TokenCred]; !ok {
 		return fmt.Errorf("metrics.token-cred %q is not a demanded credential", m.TokenCred)
@@ -390,7 +390,7 @@ func (c serveConfig) validateSSH() error {
 		return nil
 	}
 	if s.CACred == "" {
-		return fmt.Errorf("ssh.ca-cred is required")
+		return requiredKeyError{key: "ssh.ca-cred"}
 	}
 	if _, ok := c.Credentials[s.CACred]; !ok {
 		return fmt.Errorf("ssh.ca-cred %q is not a demanded credential", s.CACred)
@@ -460,7 +460,7 @@ func (c serveConfig) validateBlobs() error {
 		return fmt.Errorf("blobs.endpoint must be http(s)://host[:port]")
 	}
 	if b.Bucket == "" {
-		return fmt.Errorf("blobs.bucket is required")
+		return requiredKeyError{key: "blobs.bucket"}
 	}
 	n, err := parseByteSize(b.MaxSize)
 	if err != nil {
@@ -472,7 +472,7 @@ func (c serveConfig) validateBlobs() error {
 	for key, cred := range map[string]string{"access-key-cred": b.AccessKeyCred, "secret-key-cred": b.SecretKeyCred} {
 		switch {
 		case cred == "":
-			return fmt.Errorf("blobs.%s is required", key)
+			return requiredKeyError{key: "blobs." + key}
 		case !c.demands(cred):
 			return fmt.Errorf("blobs.%s %q is not a demanded credential", key, cred)
 		case slices.Contains(c.gcpCredentials(), cred) || (c.Pool != nil && cred == c.Pool.CredName):
@@ -512,7 +512,7 @@ func (c serveConfig) validateKits() error {
 	seen := map[string]bool{}
 	for i, g := range c.Kits.Git {
 		if g.URL == "" {
-			return fmt.Errorf("kits.git[%d].url is required", i)
+			return requiredKeyError{key: fmt.Sprintf("kits.git[%d].url", i)}
 		}
 		if err := gitsource.ValidatePrefix(g.URL); err != nil {
 			return fmt.Errorf("kits.git[%d].url: %w", i, err)
@@ -526,7 +526,7 @@ func (c serveConfig) validateKits() error {
 		}
 		seen[key] = true
 		if g.Cred == "" {
-			return fmt.Errorf("kits.git[%d].cred is required", i)
+			return requiredKeyError{key: fmt.Sprintf("kits.git[%d].cred", i)}
 		}
 		if _, ok := c.Credentials[g.Cred]; !ok {
 			return fmt.Errorf("kits.git[%d].cred %q is not a demanded credential", i, g.Cred)
@@ -628,7 +628,7 @@ func (c serveConfig) validateConfigRepo() error {
 	}
 	key := "config." + g.kind
 	if g.URL == "" {
-		return fmt.Errorf("%s.url is required", key)
+		return requiredKeyError{key: key + ".url"}
 	}
 	needCred := true
 	if g.kind == "git" {
@@ -637,7 +637,7 @@ func (c serveConfig) validateConfigRepo() error {
 			return err
 		}
 		if g.Branch == "" {
-			return errors.New("config.git.branch is required")
+			return requiredKeyError{key: "config.git.branch"}
 		}
 		// Branch and dir rules are gitsource's; check them on a stand-in repo.
 		if _, err := gitsource.Parse(gitsource.Source{Repo: "https://example.invalid/r", Dir: g.Dir, Ref: g.Branch}.String()); err != nil {
@@ -645,10 +645,10 @@ func (c serveConfig) validateConfigRepo() error {
 		}
 		if ssh {
 			if g.Cred == "" {
-				return errors.New("config.git.cred is required for ssh")
+				return requiredKeyError{key: "config.git.cred", cond: " for ssh"}
 			}
 			if g.HostKeys == "" {
-				return errors.New("config.git.host-keys is required for ssh")
+				return requiredKeyError{key: "config.git.host-keys", cond: " for ssh"}
 			}
 		} else {
 			if g.Cred != "" {
@@ -664,7 +664,7 @@ func (c serveConfig) validateConfigRepo() error {
 			return fmt.Errorf("%s: %w", key, err)
 		}
 		if g.Cred == "" {
-			return fmt.Errorf("%s.cred is required", key)
+			return requiredKeyError{key: key + ".cred"}
 		}
 	}
 	if !needCred {
@@ -798,14 +798,14 @@ type requisitionerConfig struct {
 	MaxConcurrent int    `yaml:"max-concurrent"`
 	PollInterval  string `yaml:"poll-interval"` // optional; empty/invalid ⇒ the Requisitioner's 30s default
 	// Connection names the tracker connection the Requisitioner, escalation
-	// and the tracker relay use: kind linear or github, matching the block
+	// and the tracker relay use: kind linear, github or gitlab, matching the block
 	// set below. Exclusive with the deprecated TrackerTokenCred (Linear only),
 	// which binds the implicit connection named "linear".
 	Connection       string `yaml:"connection"`
 	TrackerTokenCred string `yaml:"tracker-token-cred"`
 	// PullRequests names the github connection the PR watcher reads units'
 	// pull requests with (relay_prs.go). Unset: a github tracker's own
-	// connection; with a Linear tracker, no PR watcher.
+	// connection; with a Linear or GitLab tracker, no PR watcher.
 	PullRequests string `yaml:"pull-requests"`
 	// DeprecatedTrackerToken detects the removed inline form (see discordConfig).
 	DeprecatedTrackerToken *credSpec          `yaml:"tracker-token"`
@@ -813,6 +813,9 @@ type requisitionerConfig struct {
 	// GitHub dispatches from one repo's Issues instead (exactly one of
 	// linear or github): status labels for states, done = closed.
 	GitHub *kit.GitHubTracker `yaml:"github"`
+	// GitLab dispatches from one GitLab project's Issues: status labels for
+	// states, done = closed.
+	GitLab *kit.GitLabTracker `yaml:"gitlab"`
 
 	// WakePollInterval, WaitMax, and WarmTimeout configure the resident wake-on
 	// engine (internal/wakeon), which watches Waiting instances' tickets and
@@ -882,6 +885,9 @@ func (d *requisitionerConfig) trackerKind() string {
 	if d.GitHub != nil {
 		return tracker.KindGitHub
 	}
+	if d.GitLab != nil {
+		return tracker.KindGitLab
+	}
 	return tracker.KindLinear
 }
 
@@ -911,7 +917,7 @@ func (c serveConfig) validateStorage() error {
 		}
 	}
 	if c.StorePostgres == nil {
-		return fmt.Errorf("store-postgres is required (Jam is Postgres-only; see docs/modules/ROOT/pages/usage/jam/serve.adoc)")
+		return requiredKeyError{key: "store-postgres", hint: " (Jam is Postgres-only; see docs/modules/ROOT/pages/usage/jam/serve.adoc)"}
 	}
 	return nil
 }
@@ -972,7 +978,7 @@ func (c serveConfig) validateStorePostgres() error {
 	}
 	for name, v := range map[string]string{"host": p.Host, "database": p.Database, "user": p.User, "sslmode": p.SSLMode, "password-cred": p.PasswordCred} {
 		if v == "" {
-			return fmt.Errorf("store-postgres.%s is required", name)
+			return requiredKeyError{key: "store-postgres." + name}
 		}
 	}
 	if _, ok := c.Credentials[p.PasswordCred]; !ok {
@@ -982,7 +988,7 @@ func (c serveConfig) validateStorePostgres() error {
 }
 
 // validateRequisitioner checks runtime.requisitioner when present (required fields:
-// role, max-concurrent > 0, exactly one of linear or github). A no-op when runtime.requisitioner is unset —
+// role, max-concurrent > 0, exactly one of linear, github or gitlab). A no-op when runtime.requisitioner is unset —
 // the Requisitioner stays disabled, unchanged from before this block existed.
 func (c serveConfig) validateRequisitioner() error {
 	d := c.Runtime.Requisitioner
@@ -990,13 +996,13 @@ func (c serveConfig) validateRequisitioner() error {
 		return nil
 	}
 	if d.Role == "" {
-		return fmt.Errorf("runtime.requisitioner.role is required")
+		return requiredKeyError{key: "runtime.requisitioner.role"}
 	}
 	if d.MaxConcurrent <= 0 {
 		return fmt.Errorf("runtime.requisitioner.max-concurrent must be > 0")
 	}
-	if (d.Linear == nil) == (d.GitHub == nil) {
-		return errors.New("runtime.requisitioner: set exactly one of linear or github")
+	if n := btoi(d.Linear != nil) + btoi(d.GitHub != nil) + btoi(d.GitLab != nil); n != 1 {
+		return errors.New("runtime.requisitioner: set exactly one of linear, github or gitlab")
 	}
 	if d.DeprecatedTrackerToken != nil {
 		return fmt.Errorf("runtime.requisitioner.tracker-token is no longer inline — set runtime.requisitioner.tracker-token-cred: <name> and %s", credentialsFileHint)
@@ -1010,14 +1016,29 @@ func (c serveConfig) validateRequisitioner() error {
 			{"needs-input", g.States.NeedsInput}, {"blocked", g.States.Blocked},
 		} { // done = the issue is closed: no label
 			if strings.TrimSpace(s.label) == "" {
-				return fmt.Errorf("runtime.requisitioner.github.states.%s is required", s.name)
+				return requiredKeyError{key: "runtime.requisitioner.github.states." + s.name}
 			}
 		}
 		if d.TrackerTokenCred != "" {
 			return fmt.Errorf("runtime.requisitioner.tracker-token-cred is Linear-only; set runtime.requisitioner.connection to a github connection")
 		}
 	}
+	if g := d.GitLab; g != nil {
+		if err := g.Check("runtime.requisitioner.gitlab"); err != nil {
+			return err
+		}
+		if d.TrackerTokenCred != "" {
+			return fmt.Errorf("runtime.requisitioner.tracker-token-cred is Linear-only; set runtime.requisitioner.connection to a gitlab connection")
+		}
+	}
 	return checkConnectionOrCred(c, "runtime.requisitioner", d.Connection, "tracker-token-cred", d.TrackerTokenCred)
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // checkConnectionOrCred checks a block's exactly-one-of `connection` / its
@@ -1027,7 +1048,7 @@ func checkConnectionOrCred(c serveConfig, field, conn, credKey, cred string) err
 	case conn != "" && cred != "":
 		return fmt.Errorf("%s: both connection and %s are set; %s is deprecated — keep only connection", field, credKey, credKey)
 	case conn == "" && cred == "":
-		return fmt.Errorf("%s.connection is required", field)
+		return requiredKeyError{key: field + ".connection"}
 	case cred != "":
 		if _, ok := c.Credentials[cred]; !ok {
 			return fmt.Errorf("%s.%s %q is not a demanded credential", field, credKey, cred)
@@ -1237,7 +1258,7 @@ func (c serveConfig) runtimeDurations() (ttl, reconcile time.Duration, err error
 
 // errRuntimeLauncherRemoved refuses a config that still has runtime.launcher:
 // Studio Managers run studios now, so the block has no meaning left.
-var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (docs/modules/ROOT/pages/usage/jam-colima.adoc) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (docs/modules/ROOT/pages/usage/jam/studio-managers.adoc#retiring-the-in-process-launcher)")
+var errRuntimeLauncherRemoved = errors.New("runtime.launcher was removed: Jam no longer runs studios itself. Run jam-colima next to Colima (docs/modules/ROOT/pages/usage/jam-colima/host.adoc) and set runtime.studio-managers: true. Studios the old launcher raised are dropped on startup and their standing sessions start fresh (docs/modules/ROOT/pages/usage/jam/studio-managers.adoc#retiring-the-in-process-launcher)")
 
 // parseServeConfig parses the serve config YAML, folding deprecated key
 // aliases into their new names (recorded in c.deprecated for serve to warn
@@ -1319,6 +1340,14 @@ func (c serveConfig) credConfigured(n string) bool {
 		return true
 	}
 	return c.Pool != nil && n == c.Pool.CredName
+}
+
+// poolCredName is the pool's cred-name; "" when no pool is enabled.
+func (c serveConfig) poolCredName() string {
+	if c.Pool == nil {
+		return ""
+	}
+	return c.Pool.CredName
 }
 
 // credentialsFileHint is the shared tail for every "an inline secret is no longer

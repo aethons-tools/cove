@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -15,6 +16,12 @@ var ServeHostKeys = []string{"listen", "admin-listen", "ui-hosts", "ui-origins",
 	"destinations.tls",
 	// The followed config repo can't live in the repo it names.
 	"config"}
+
+// LaterFileHostKeys are the host keys the first of two or more serve configs
+// (a Jam's jam.yml) may not set even as a default: a dev-identity default
+// would skip sign-in on every host that doesn't override it, and the config
+// repo can't name itself.
+var LaterFileHostKeys = []string{"dev-identity", "config"}
 
 // ServeConfigDiff is the result of comparing a repo's portable serve config
 // with the running serve's.
@@ -92,11 +99,15 @@ func ServeHostKeysIn(doc map[string]any) []string {
 	return out
 }
 
-// HostKeyRefusals returns one refusal per host key set in doc.
+// HostKeyRefusals returns one refusal per LaterFileHostKeys key set in doc,
+// the first of two or more serve configs. Any other host key there is a
+// default a later file may override.
 func HostKeyRefusals(file string, doc map[string]any) []string {
 	var out []string
-	for _, k := range ServeHostKeysIn(doc) {
-		out = append(out, fmt.Sprintf("%s: %s is a host key; put it in jam.local.yml", file, k))
+	for _, k := range LaterFileHostKeys {
+		if lookupPath(doc, k) {
+			out = append(out, fmt.Sprintf("%s: %s is a host key that only a later file may set", file, k))
+		}
 	}
 	return out
 }
@@ -104,9 +115,29 @@ func HostKeyRefusals(file string, doc map[string]any) []string {
 // PortableServeConfig deep-copies doc minus the host keys. A map emptied by
 // the removal is dropped.
 func PortableServeConfig(doc map[string]any) map[string]any {
+	return ServeConfigWithout(doc, ServeHostKeys)
+}
+
+// ServeConfigWithout deep-copies doc minus the dotted paths keys. A map
+// emptied by the removal is dropped.
+func ServeConfigWithout(doc map[string]any, keys []string) map[string]any {
 	out := deepCopyAny(doc).(map[string]any)
-	for _, k := range ServeHostKeys {
+	for _, k := range keys {
 		deletePath(out, strings.Split(k, "."))
+	}
+	return out
+}
+
+// LayeredHostKeys are the host keys a serve reading docs in order doesn't
+// take from the first: those a later doc sets, and LaterFileHostKeys. The
+// rest, when the first doc sets them, are defaults the serve uses.
+func LayeredHostKeys(docs ...map[string]any) []string {
+	later := MergeServeConfigs(docs[min(1, len(docs)):]...)
+	out := []string{}
+	for _, k := range ServeHostKeys {
+		if lookupPath(later, k) || slices.Contains(LaterFileHostKeys, k) {
+			out = append(out, k)
+		}
 	}
 	return out
 }

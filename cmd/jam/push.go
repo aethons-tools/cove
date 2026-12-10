@@ -38,13 +38,13 @@ func (c serveConfig) validatePush() error {
 		return nil
 	}
 	if p.VAPIDPrivateKeyCred == "" {
-		return fmt.Errorf("runtime.push.vapid-private-key-cred is required")
+		return requiredKeyError{key: "runtime.push.vapid-private-key-cred"}
 	}
 	if _, ok := c.Credentials[p.VAPIDPrivateKeyCred]; !ok {
 		return fmt.Errorf("runtime.push.vapid-private-key-cred %q is not a demanded credential", p.VAPIDPrivateKeyCred)
 	}
 	if p.Subject == "" {
-		return fmt.Errorf("runtime.push.subject is required (mailto: or https:)")
+		return requiredKeyError{key: "runtime.push.subject", hint: " (mailto: or https:)"}
 	}
 	switch {
 	case strings.HasPrefix(p.Subject, "mailto:"):

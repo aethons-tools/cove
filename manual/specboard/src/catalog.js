@@ -1,0 +1,216 @@
+// Catalog: both books' Antora content catalog for a topic's worktree (pages,
+// nav, images, attachments, partials and examples, and each book's AsciiDoc
+// attributes), built with Antora's own ContentCatalog so xrefs, images and
+// includes resolve as the books' build resolves them. sync() brings it in
+// step with the worktree's files; watch() runs sync when files come and go.
+import { existsSync, readFileSync, statSync, watch as fsWatch } from 'node:fs'
+import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { extname, join } from 'node:path'
+import { parse } from 'yaml'
+import { BOOKS } from './books.js'
+
+const require = createRequire(import.meta.url)
+const ContentCatalog = require('@antora/content-classifier/content-catalog')
+const collateAsciiDocAttributes = require('@antora/asciidoc-loader/config/collate-asciidoc-attributes')
+const asciidoctor = require('@asciidoctor/core')()
+
+// The version a topic's pages publish under: a topic is a change to goal
+// (manual/antora-playbook.yml maps the goal branch to it).
+export const VERSION = 'goal'
+const FAMILIES = { pages: 'page', images: 'image', attachments: 'attachment', partials: 'partial', examples: 'example' }
+const TITLE = /^=[ \t]+(\S.*)$/m
+
+// pathsOf lists the files under dir, recursively, as paths relative to it.
+async function pathsOf (dir, prefix = '') {
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const out = []
+  for (const e of entries) {
+    if (e.isDirectory()) out.push(...await pathsOf(join(dir, e.name), prefix + e.name + '/'))
+    else if (e.isFile()) out.push(prefix + e.name)
+  }
+  return out
+}
+
+// siteAttributes are the team site's AsciiDoc attributes, from the
+// worktree's manual/antora-playbook.yml (the team site's playbook).
+async function siteAttributes (wt) {
+  try {
+    const playbook = parse(await readFile(join(wt, 'manual', 'antora-playbook.yml'), 'utf8')) || {}
+    return { ...playbook.asciidoc?.attributes }
+  } catch {
+    return {}
+  }
+}
+
+// doctitle is a page's title as HTML, as the build gives it to an xref with
+// no text.
+function doctitle (text) {
+  const line = TITLE.exec(text)?.[1]
+  return line ? asciidoctor.load(`= ${line}`, { parse_header_only: true }).getDocumentTitle() : null
+}
+
+// bookFile is the catalog entry for a book file: src.file is its
+// worktree-relative path, as the screen names a page.
+function bookFile (wt, path, book, { component, module, family, relative }) {
+  return {
+    path: `modules/${module}/${family === 'nav' ? '' : `${family}s/`}${relative}`,
+    src: { component, version: VERSION, module, family, relative, abspath: join(wt, path), file: path },
+    // A file under a directory or with a name starting with _ is private, as Antora has it.
+    ...(('/' + relative).includes('/_') && { private: true }),
+    book,
+  }
+}
+
+// lazy makes a catalog file read its contents, and a page its title (the
+// text of an xref with none), from disk when asked for, so the catalog has
+// what is on disk without reading every page up front.
+function lazy (file) {
+  const abs = file.src.abspath
+  let cache = null
+  const read = () => {
+    const mtime = statSync(abs, { throwIfNoEntry: false })?.mtimeMs
+    if (!cache || cache.mtime !== mtime) cache = { mtime, contents: mtime === undefined ? Buffer.alloc(0) : readFileSync(abs) }
+    return cache
+  }
+  Object.defineProperty(file, 'contents', { configurable: true, get: () => read().contents, set () {} })
+  if (file.src.family === 'page') {
+    Object.defineProperty(file, 'asciidoc', {
+      configurable: true,
+      get () {
+        const c = read()
+        if (c.title === undefined) c.title = doctitle(c.contents.toString())
+        return c.title ? { doctitle: c.title, xreftext: c.title, navtitle: c.title } : undefined
+      },
+    })
+  }
+  return file
+}
+
+// Catalog is one worktree's catalog: `catalog` is the ContentCatalog, rebuilt
+// in place by sync().
+export class Catalog {
+  constructor (wt) {
+    this.wt = wt
+    this.catalog = null
+    this.books = {} // book dir → { name, title, asciidoc }
+    this.files = new Map() // worktree-relative path → catalog file
+    this.watchers = []
+    this.timer = null
+    this.pending = null
+  }
+
+  // load registers both books and adds their files.
+  async load () {
+    this.catalog = new ContentCatalog({ urls: { htmlExtensionStyle: 'default' } })
+    const attributes = await siteAttributes(this.wt)
+    for (const book of BOOKS) {
+      let d
+      try {
+        d = parse(await readFile(join(this.wt, book, 'antora.yml'), 'utf8')) || {}
+      } catch {
+        continue
+      }
+      const asciidoc = {
+        attributes: d.asciidoc?.attributes
+          ? collateAsciiDocAttributes(d.asciidoc.attributes, { initial: { ...attributes }, merge: true })
+          : attributes,
+      }
+      this.catalog.registerComponentVersion(d.name, VERSION, { title: d.title, asciidoc })
+      this.books[book] = { name: d.name, title: d.title, nav: d.nav || [], startPage: d.start_page, asciidoc }
+    }
+    await this.sync()
+    for (const d of Object.values(this.books)) {
+      this.catalog.registerComponentVersionStartPage(d.name, VERSION, d.startPage)
+    }
+    return this
+  }
+
+  // sync adds the files on disk the catalog lacks and removes the ones gone
+  // from disk; it returns how many it added and removed. Syncs run one at a
+  // time; settled() waits for the last one.
+  sync () {
+    this.pending = (this.pending || Promise.resolve()).catch(() => {}).then(() => this.#sync())
+    return this.pending
+  }
+
+  async settled () {
+    await this.pending?.catch(() => {})
+  }
+
+  async #sync () {
+    const want = new Map()
+    for (const [book, d] of Object.entries(this.books)) {
+      for (const rel of await pathsOf(join(this.wt, book, 'modules'))) {
+        const [module, familyDir, ...rest] = rel.split('/')
+        let family = FAMILIES[familyDir]
+        let relative = rest.join('/')
+        if (rel.endsWith('/nav.adoc') && d.nav.includes(`modules/${rel}`)) {
+          family = 'nav'
+          relative = rel.slice(module.length + 1)
+        } else if (!family || !rest.length || (family === 'page' && extname(relative) !== '.adoc')) {
+          continue
+        } else if (family === 'image' && !extname(relative)) {
+          continue
+        }
+        want.set(`${book}/modules/${rel}`, { book, src: { component: d.name, module, family, relative } })
+      }
+    }
+    let added = 0
+    let removed = 0
+    for (const [path, file] of this.files) {
+      if (want.has(path)) continue
+      this.catalog.removeFile(file)
+      this.files.delete(path)
+      removed++
+    }
+    for (const [path, { book, src }] of want) {
+      if (this.files.has(path)) continue
+      const file = lazy(this.catalog.addFile(bookFile(this.wt, path, book, src)))
+      this.files.set(path, file)
+      added++
+    }
+    return { added, removed }
+  }
+
+  // page is the catalog file of a page by its worktree-relative path.
+  page (path) {
+    const file = this.files.get(path)
+    return file?.src.family === 'page' ? file : null
+  }
+
+  // byUrl is the published file (a page, an image, an attachment) at a site URL.
+  byUrl (url) {
+    return this.catalog.getFiles((f) => f.pub?.url === url && f.out)[0] || null
+  }
+
+  // watch runs sync when a file is added, removed or renamed under either
+  // book's modules, then calls onChange with what changed.
+  watch (onChange = () => {}) {
+    for (const book of Object.keys(this.books)) {
+      const dir = join(this.wt, book, 'modules')
+      if (!existsSync(dir)) continue
+      const w = fsWatch(dir, { recursive: true }, (event) => {
+        if (event !== 'rename') return
+        clearTimeout(this.timer)
+        this.timer = setTimeout(() => {
+          if (!existsSync(this.wt)) return
+          this.sync().then((out) => { if (out.added || out.removed) onChange(out) }, () => {})
+        }, 50)
+      })
+      w.on('error', () => {})
+      this.watchers.push(w)
+    }
+  }
+
+  close () {
+    clearTimeout(this.timer)
+    for (const w of this.watchers) w.close()
+    this.watchers = []
+  }
+}

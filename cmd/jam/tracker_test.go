@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/dispatch/linear"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/relay"
+	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
@@ -34,6 +36,23 @@ func TestOpenTrackerPicksTheBlock(t *testing.T) {
 		t.Fatalf("linear block → %T, %v", trk, err)
 	}
 	if trk, err := openTracker(&requisitionerConfig{GitHub: &kit.GitHubTracker{Repo: "bad"}}, "tok", nil); err == nil || trk != nil {
+		t.Fatalf("a failed open = %v (%T); want a nil interface and an error", err, trk)
+	}
+}
+
+// A gitlab block opens Jam's GitLab client.
+func TestOpenTrackerOpensGitLab(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/sub/board", "jam-bot")
+	b := glBlock()
+	b.URL, b.Project = gl.URL(), "acme/sub/board"
+	trk, err := openTracker(&requisitionerConfig{GitLab: b}, trackertest.Token, nil)
+	if _, ok := trk.(*gitlabissues.Client); err != nil || !ok {
+		t.Fatalf("gitlab block → %T, %v", trk, err)
+	}
+	if self, err := trk.Viewer(context.Background()); err != nil || self != "jam-bot" {
+		t.Fatalf("Viewer = %q, %v; want jam-bot from the fake", self, err)
+	}
+	if trk, err := openTracker(&requisitionerConfig{GitLab: glBlock()}, "", nil); err == nil || trk != nil {
 		t.Fatalf("a failed open = %v (%T); want a nil interface and an error", err, trk)
 	}
 }
@@ -486,5 +505,53 @@ func TestSurfacesChatFallbackOnTheTrackersTickets(t *testing.T) {
 	}
 	if got := k.trk.Surfaces("github", send("other/repo#3")); len(got) != 0 {
 		t.Fatalf("fallback onto another repo's ticket = %v; want none", addresses(got))
+	}
+}
+
+// A project's gitlab block opens the GitLab tracker on its connection, and
+// scopes the connection's keys to its project.
+func TestServeTrackerOpenerOpensGitLab(t *testing.T) {
+	st := jam.NewMemStore()
+	mustCreateProject(t, st, "acme")
+	conn, err := st.CreateConnection(jam.Connection{Kind: "gitlab", Name: "gl-acme", CredName: "gl-bot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { jam.SetTrackerRepo(conn.ID, "") })
+	demanded := map[string]credSpec{"gl-bot": {Value: "tok"}}
+	specs := map[string]secret.Spec{"gl-bot": {Name: "gl-bot", Value: "tok", Literal: true}}
+	b := glBlock()
+	b.Project = "Acme/Sub/Board"
+	got, trk, err := serveTrackerOpener(st, nil, demanded, specs)("acme", jam.ProjectRequisitioner{Connection: conn.ID, GitLab: b})
+	if _, ok := trk.(*gitlabissues.Client); err != nil || !ok || got.ID != conn.ID {
+		t.Fatalf("open(gitlab) = %+v, %T, %v; want the GitLab client on gl-acme", got, trk, err)
+	}
+	if _, ok := jam.TicketUnit(st, conn.ID, "acme/other#1"); ok {
+		t.Fatal("another project's key is a ticket on the gitlab tracker")
+	}
+	if unit, ok := jam.TicketUnit(st, conn.ID, "acme/sub/board#1"); !ok || unit != "acme/sub/board#1" {
+		t.Fatalf("TicketUnit(acme/sub/board#1) = %q, %v", unit, ok)
+	}
+}
+
+// On GitLab, as on GitHub, a failed Viewer is retried until it succeeds,
+// and the relay drops Jam's own notes by username and any bot's.
+func TestTrackerSelfGitLabRetriesAndRouteDropsSelfAndBots(t *testing.T) {
+	ctx := context.Background()
+	var slept []time.Duration
+	sleep := func(_ context.Context, d time.Duration) bool { slept = append(slept, d); return true }
+	v := &scriptedViewer{errs: []error{errors.New("gitlabissues: GET /user: http 502")}, self: "jam-bot"}
+	self, ok := trackerSelf(ctx, tracker.KindGitLab, v.Viewer, slog.New(slog.DiscardHandler), sleep)
+	if !ok || self != "jam-bot" || v.calls != 2 || !slices.Equal(slept, []time.Duration{viewerRetryMin}) {
+		t.Fatalf("trackerSelf(gitlab) = %q %v after %d calls, slept %v; want jam-bot after one retry", self, ok, v.calls, slept)
+	}
+	dir := &trackerRelay{directory: &directory{}, kind: tracker.KindGitLab, selfIdentity: self}
+	for name, e := range map[string]relay.Event{
+		"own":   {ForeignID: "1", Surface: "acme/board#1", Author: "jam-bot", AuthorID: "7"},
+		"a bot": {ForeignID: "2", Surface: "acme/board#1", Author: "renovate", AuthorID: "8", AuthorBot: true},
+	} {
+		if _, ok := dir.Route(tracker.KindGitLab, "acme", e); ok {
+			t.Errorf("%s note routed", name)
+		}
 	}
 }

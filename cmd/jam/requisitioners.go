@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -338,7 +339,7 @@ func onProject(r interface {
 // sameTracker reports whether blocks a and b read the same tracker with the
 // same client: same connection, same tracker block.
 func sameTracker(a, b jam.ProjectRequisitioner) bool {
-	return a.Connection == b.Connection && reflect.DeepEqual(a.Linear, b.Linear) && reflect.DeepEqual(a.GitHub, b.GitHub)
+	return a.Connection == b.Connection && reflect.DeepEqual(a.Linear, b.Linear) && reflect.DeepEqual(a.GitHub, b.GitHub) && reflect.DeepEqual(a.GitLab, b.GitLab)
 }
 
 // serveTrackerOpener is serve's trackerOpener: it resolves the block's
@@ -369,13 +370,23 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string
 				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)
 			}
 		}
-		if r.GitHub != nil { // only the tracker repo's issues are deliverable: other repos' are refused
-			jam.SetTrackerRepo(conn.ID, strings.TrimSpace(r.GitHub.Repo))
-		}
-		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub}, tok[cred], nil)
+		setTrackerRepo(conn.ID, r.GitHub, r.GitLab)
+		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub, GitLab: r.GitLab}, tok[cred], nil)
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}
 		return conn, trk, nil
+	}
+}
+
+// setTrackerRepo records the repo (github) or project (gitlab) tracker
+// connection conn is on: only its issues are deliverable, so other repos'
+// and projects' keys are refused. A linear tracker records nothing.
+func setTrackerRepo(conn ident.ID, gh *kit.GitHubTracker, gl *kit.GitLabTracker) {
+	switch {
+	case gh != nil:
+		jam.SetTrackerRepo(conn, strings.TrimSpace(gh.Repo))
+	case gl != nil:
+		jam.SetTrackerRepo(conn, strings.Trim(strings.TrimSpace(gl.Project), "/"))
 	}
 }

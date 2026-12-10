@@ -6,7 +6,7 @@ import (
 )
 
 // idlePush holds the idle timeout Jam last pushed and the deadline in effect
-// (usage/jam/open-episode.adoc): the episode loop arms the deadline when a turn
+// (usage/jam-studio-agent/open-episode.adoc): the episode loop arms the deadline when a turn
 // ends (its end plus the timeout) and drops it when one starts; Jam's
 // IdleDeadline push replaces it and signals the loop. Control's goroutine
 // pushes, Run's goroutine arms and reads.
