@@ -264,6 +264,13 @@ type Engine struct {
 	// delivery wakes.
 	convs Conversations
 
+	// The session assistant's triage (SetTriage); off while triager is nil.
+	// triaged caches each result by session and seq, and marks a triage
+	// still running.
+	triager  Triager
+	triageMu sync.Mutex
+	triaged  map[triageKey]triaged
+
 	// The keep-warm schedule (SetKeepWarm); off while warm is nil.
 	sizes     ContextSizes
 	warm      WarmState
@@ -914,11 +921,17 @@ func (e *Engine) replies(inst jam.Instance) []intercom.Squawk {
 		if isSession(m.From) && intercom.IsTurnEnd(m) {
 			continue // another session's auto-posted turn end: a `send` wakes, a reply doesn't
 		}
+		if isSession(m.From) && intercom.By(m) == intercom.ByAssistant {
+			continue // another session's assistant's reply wakes no session
+		}
 		if isSession(m.From) && (e.history == nil || jam.IsNotice(m.ID) && !jam.IsCallInNotice(m.ID) || e.loopTripped(m)) {
 			continue // a session's notice (a nag, an old breaker's) is for people
 		}
 		if !e.wakes(inst, m) {
 			continue // not named in a room, or not the work log's worker: it waits in the inbox
+		}
+		if e.holdForTriage(inst, m) {
+			continue // quiet, or still being triaged: it waits in the inbox
 		}
 		out = append(out, m)
 	}
@@ -994,7 +1007,7 @@ const trippedCacheMax = 10000
 // before it are all session-authored, all after the last Resume, and all
 // within the window of at.
 func (e *Engine) limitReached(ch ident.ID, beforeSeq int64, at, resumed time.Time) bool {
-	prior := e.history.ChannelBefore(ch, beforeSeq, e.limit.Count)
+	prior := e.counted(ch, beforeSeq, e.limit.Count)
 	if len(prior) < e.limit.Count {
 		return false
 	}
@@ -1004,6 +1017,25 @@ func (e *Engine) limitReached(ch ident.ID, beforeSeq int64, at, resumed time.Tim
 		}
 	}
 	return true
+}
+
+// counted is up to n of ch's messages before seq (0: after the tail), newest
+// first, that count toward the limit: an assistant's reply doesn't.
+func (e *Engine) counted(ch ident.ID, beforeSeq int64, n int) []intercom.Squawk {
+	var out []intercom.Squawk
+	for len(out) < n {
+		page := e.history.ChannelBefore(ch, beforeSeq, n)
+		for _, w := range slices.Backward(page) {
+			if len(out) < n && intercom.By(w) != intercom.ByAssistant {
+				out = append(out, w)
+			}
+		}
+		if len(page) < n || page[0].Seq <= 0 {
+			break
+		}
+		beforeSeq = page[0].Seq
+	}
+	return out
 }
 
 // resumedAt is ch's last Resume (zero: none).

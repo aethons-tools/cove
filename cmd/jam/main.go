@@ -2345,7 +2345,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// unfinished teardown) on its project's tracker.
 	tickets := &ticketHolder{lookup: trackers, store: st}
 	sup.SetTicketBlocker(tickets) // every teardown blocks an unfinished ticket
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore}, dc != nil, tickets, previewURL, log)
+	// Wake-on engine: watches Waiting instances and Wakes them over the live
+	// Attach stream (rsrv, the ControlSink) when an external-origin reply lands
+	// in the message Log addressed to them, pauses them past the warm-timeout,
+	// tears down non-personal ones past wait-max, and runs the personal-session
+	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
+	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
+	// Built here so reads mark what its triage kept quiet; set up below.
+	wcfg := cfg.wakeSettings()
+	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cfg.Metrics.TokenCred]})
 		if err != nil {
@@ -2362,14 +2371,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Info("Jam metrics: mounted", "path", "/metrics") // never the token
 	}
 
-	// Wake-on engine: watches Waiting instances and Wakes them over the live
-	// Attach stream (rsrv, the ControlSink) when an external-origin reply lands
-	// in the message Log addressed to them, pauses them past the warm-timeout,
-	// tears down non-personal ones past wait-max, and runs the personal-session
-	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
-	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
-	wcfg := cfg.wakeSettings()
-	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
 	// Personal-session idle ladder: nag the owner past the role's idle-after
 	// (squawks sent as the cove, delivered by the relay), optionally reclaim
 	// past reclaim-after.
@@ -2387,6 +2388,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Who wakes per conversation kind: a room's named sessions, a work log's
 	// worker (conversations.adoc#wake).
 	eng.SetConversations(st)
+	// The session assistant's triage keeps a message that needs nothing from
+	// the session from waking it (session-assistant.adoc#triage).
+	eng.SetTriage(&jam.InboundTriage{Client: assistantClient, Intercom: ic, Log: chlog})
 
 	// Wake Running coves on a reply too: an agent holding its episode open for
 	// a background task is Running, and its owner's reply must reach it then.
