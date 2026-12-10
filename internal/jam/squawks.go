@@ -38,6 +38,21 @@ type Squawk struct {
 	// Parts are the squawk's typed parts (an ask event: its data is the
 	// intercom.AskEvent).
 	Parts []intercom.Part `json:"parts,omitempty"`
+	// Quiet is set on a delivery the session's assistant kept from waking it
+	// (session-assistant.adoc#what-the-session-sees).
+	Quiet *QuietNote `json:"quiet,omitempty"`
+}
+
+// QuietNote is a quiet delivery's note: the reply the session's assistant
+// posted to it ("" for none).
+type QuietNote struct {
+	Reply string `json:"reply,omitempty"`
+}
+
+// QuietNotes says which of a session's deliveries its assistant's triage
+// kept from waking it, and its reply (wakeon.Engine).
+type QuietNotes interface {
+	Quiet(actorID string, seq int64) (reply string, quiet bool)
 }
 
 // SquawksHandler is Jam's brokered messaging endpoint for sessions. Every
@@ -55,6 +70,7 @@ type SquawksHandler struct {
 	now   func() time.Time
 	att   *Attachments // nil: attachments off
 	brd   *Boards      // nil: whiteboards off
+	quiet QuietNotes   // nil: no triage notes
 	// events and totals serve the observe routes (SetObserve); nil: off.
 	events sessionevents.Store
 	totals *sessionevents.TotalsCache
@@ -62,6 +78,10 @@ type SquawksHandler struct {
 
 // SetBoards turns on the board routes.
 func (h *SquawksHandler) SetBoards(b *Boards) { h.brd = b }
+
+// SetQuietNotes marks the deliveries a session's assistant kept from
+// waking it in reads.
+func (h *SquawksHandler) SetQuietNotes(q QuietNotes) { h.quiet = q }
 
 // SetAttachments turns on uploads, attachment sends and downloads.
 func (h *SquawksHandler) SetAttachments(a *Attachments) { h.att = a }
@@ -505,6 +525,11 @@ func (h *SquawksHandler) handleGet(w http.ResponseWriter, r *http.Request, actor
 			ch := h.ic.ChannelParty(m.Channel)
 			sq.Channel = &ch
 			sq.ReplyTo = h.ic.ReplyTo(inst, m.Channel)
+		}
+		if h.quiet != nil {
+			if reply, ok := h.quiet.Quiet(actor.ID, m.Seq); ok {
+				sq.Quiet = &QuietNote{Reply: reply}
+			}
 		}
 		out = append(out, sq)
 	}

@@ -4,7 +4,7 @@
 :owns: the per-project escalation policy (ordered human tiers + per-tier timeout, category-keyed via `EscalationByCategory`), when an escalation opens (needs-input or `escalate`), tiers as a dm or group, and the escalation notice with its work-log copy (immediate tier 0, advance-on-timeout, advance-on-empty-tier), the brokered `escalate(category)` tool, the `runtime.escalation-poll-interval` config, and where it is set (`escalation:` / `escalation-by-category:` in project.yml; `jam project escalation list`).
 :prereqs: intercom.adoc for the wake-on engine, the Waiting/suspend model, the dms, groups, and work logs escalation posts in, and the other brokered studio tools `escalate` sits alongside; comms-addressing.adoc for the Project members tiers resolve against
 :tier: leaf
-:updated: 2026-11-14
+:updated: 2026-12-10
 
 While a session is *Waiting* and has asked for a person, a separate resident
 *escalation engine* can actively bring people in instead of leaving it to wait
@@ -58,6 +58,7 @@ denial or a `401`, without the studio calling `escalate`) is not implemented yet
 see <<not-yet-deferred,Not yet>>.
 
 [#when-it-opens-waiting-and-asking-for-a-person]
+[#asking-for-a-person]
 == When it opens: Waiting and asking for a person
 
 Every turn ends in Waiting, so an escalation opens only when the waiting session
