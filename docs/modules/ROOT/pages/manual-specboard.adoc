@@ -1,7 +1,7 @@
 = The spec whiteboard
 :summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing, comments, change marks and Check have pages of their own.
 :read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview, Check or checkpoints misbehave, the specboard alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the `spec-board` skill and `specboard.yml` (specboard-skill.adoc), the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-10
@@ -11,7 +11,7 @@ A *spec whiteboard* is where a person and the editor session write a change to a
 It shows both books' pages from a `goal` branch,
 an AsciiDoc editor that both of them type in at once,
 and a preview of the page as the book renders it, with every change from `goal` marked.
-It is a Node server in `manual/specboard/`, the `spec-board` skill in every studio (xref:specboard-skill.adoc[]), opened as a studio preview.
+It is a Node server, built from `manual/specboard/` into the `spec-board` skill that every studio has (xref:specboard-skill.adoc[]); it runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
 
 == Running it

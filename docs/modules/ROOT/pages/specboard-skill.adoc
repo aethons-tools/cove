@@ -30,10 +30,16 @@ start the server with `keep_start`,
 expose port 4410,
 post the link,
 and keep the `specboard` alarm while the server runs.
+The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
+`specboard --to <target>` starts the server, and the alarm's gate is `specboard pending`.
 `bin/specboard`::
 One executable, built with Node's single-executable support,
 with the server, the client bundle, the Antora and Asciidoctor packages,
 and `standards/extensions/` (`changes.js` with the other extensions) inside it.
+It also holds the books' build packages from `manual/package.json`:
+Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer-core`.
+Check and the preview call them as libraries in its own process,
+not as the `antora` and `mmdc` commands in `manual/node_modules/.bin/`.
 No Node, npm or `node_modules` is installed on the studio,
 so jam-studio-base still ships no language toolchain.
 Its commands are those of `bin/specboard.js`:
@@ -43,7 +49,7 @@ The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
 for a repository whose playbook names none.
 
 The image build runs `just specboard-dist`,
-which builds `bin/specboard` from `manual/specboard/` with its pinned packages
+which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json` and `manual/package.json`,
 and checks it with `specboard --version`.
 
 == specboard.yml
@@ -63,7 +69,10 @@ main: main                     # the as-built branch Check compares against
 topic_branch: manual/goal-{topic}
 checks:
   vale: scripts/vale.sh        # run on the topic's changed pages; omit to skip
-  audit: docs                  # the docs-audit skill on this folder; omit to skip
+  audit:                       # the docs-audit skill; omit to skip
+    path: docs
+    exclude: [superpowers/*, modules/ROOT/pages/changes.adoc]
+    repo_url: https://github.com/aethons-tools/cove/blob/main
 ----
 
 `books`::
@@ -77,13 +86,13 @@ and Check builds with.
 Check adds `changes.js` to it when the playbook doesn't name it.
 `goal`, `main`, `topic_branch`::
 The branch model in xref:manual.adoc[].
-`{topic}` is the topic's name.
+`+{topic}+` is the topic's name.
 The comments branch stays `specboard/<topic>`.
 `checks`::
-What Check runs besides the books' build.
-`vale` is a command that takes page paths and prints Vale's JSON.
-`audit` runs the base image's `docs-audit` skill,
-with the repository's `origin` URL as its link base.
+What Check runs besides the books' build (xref:manual-specboard-check.adoc[]).
+`vale` is a command that takes page paths and prints Vale's default output, not its JSON, as `scripts/vale.sh` does.
+`audit` runs the base image's `docs-audit` skill on `path`,
+with an `--exclude` for each of `exclude` and `repo_url` as its `--repo-url`.
 
 The whiteboard reads the file from `goal` when a topic opens,
 so a topic that changes `specboard.yml` changes it for later topics only.
