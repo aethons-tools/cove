@@ -37,13 +37,15 @@ One executable, built with Node's single-executable support,
 with the server, the client bundle, the Antora and Asciidoctor packages,
 and `standards/extensions/` (`changes.js` with the other extensions) inside it.
 It also holds the books' build packages from `manual/package.json`:
-Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer-core`.
+Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`.
 Check and the preview call them as libraries in its own process,
 not as the `antora` and `mmdc` commands in `manual/node_modules/.bin/`.
+For diagrams, this needs the `diagrams.js` change in <<_the_change_to_diagrams_js,The change to diagrams.js>>.
 No Node, npm or `node_modules` is installed on the studio,
 so jam-studio-base still ships no language toolchain.
 Its commands are those of `bin/specboard.js`:
-`specboard --to <target>`, `specboard pending`, `specboard new`, and `specboard tidy`.
+`specboard --to <target>`, `pending`, `new`, `tidy`,
+and `seen`, `reply`, and `resolve`, which answer comments (xref:manual-specboard-comments.adoc[]).
 `ui-bundle.zip`::
 The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
 for a repository whose playbook names none.
@@ -104,6 +106,7 @@ The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
 or `/opt/chrome-headless-shell`.
 With neither, it shows the block's source with a note,
 and Check reports nothing about diagrams.
+Both need the `diagrams.js` change in the next section.
 Vale::
 When the `vale` command isn't there, Check says so in its findings
 and runs the rest.
@@ -111,3 +114,26 @@ Git::
 The repository needs an `origin` the studio can push to,
 with the `goal` and `main` branches.
 Without `goal`, `specboard --to` stops and says to create it from `main`.
+
+== The change to diagrams.js
+
+`standards/extensions/diagrams.js` is a pinned copy that jam-config owns (`standards/README.md`),
+and the gate fails on an edit to it in cove.
+As pinned, it runs `mmdc` as a command,
+`process.execPath` with the `cli.js` it finds in a `node_modules` on disk,
+and it fails the build when it finds no headless Chrome.
+Inside `bin/specboard`, `process.execPath` is `bin/specboard` itself,
+and there is no `node_modules`.
+
+So the first part of COV-556's build is a pull request to aethons-tools/jam-config
+that changes `diagrams.js` in two ways, with tests:
+
+* An option, `renderer: library`, makes it render with mermaid-cli's exported `run` function in its own process,
+instead of running the `mmdc` command.
+The default stays `command`, so books built with `npm` keep today's behavior.
+* An option, `missing_browser: note`, makes a block with no headless Chrome
+render as its source with a note, instead of failing the build.
+The default stays `error`, so the gate on cove still fails without Chrome.
+`bin/specboard` sets `renderer: library` and `missing_browser: note`.
+
+`bin/specboard` takes `diagrams.js` from cove's copy of `standards/` once the sync brings the change in.
