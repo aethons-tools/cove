@@ -70,10 +70,10 @@ RUN apt-get update \
       nftables=1.0.9-1ubuntu0.2 \
       squid=6.14-0ubuntu0.24.04.5 \
       sudo=1.9.15p5-3ubuntu5.24.04.4 \
-      systemd=255.4-1ubuntu8.18 \
-      systemd-sysv=255.4-1ubuntu8.18 \
+      systemd=255.4-1ubuntu8.19 \
+      systemd-sysv=255.4-1ubuntu8.19 \
       jq=1.7.1-3ubuntu0.24.04.3 \
-      gnupg=2.4.4-2ubuntu17.6 \
+      gnupg=2.4.4-2ubuntu17.7 \
       xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
       unzip=6.0-28ubuntu4.1 \
       python3=3.12.3-0ubuntu2.1  \
