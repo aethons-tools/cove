@@ -1,12 +1,12 @@
 = Assistant specs
 :summary: Assistant specs—named descriptions of a session assistant (the small model Jam runs beside a session): the YAML schema, validation, how a model-spec names one, its file in the config repo, the `jam assistant-spec` verb and the admin API.
 :read_when: You are authoring, listing, changing or deleting an assistant spec, naming one from a model-spec, or an assistant-spec write or delete was refused.
-:owns: the assistant-spec entity—its schema, validation rules, the model-spec's `assistant` field, its `assistant-specs/<name>.yml` file, the `jam assistant-spec` verb and the `/admin/assistant-specs` admin API. Does NOT own what the assistant does at run time.
+:owns: the assistant-spec entity—its schema, validation rules, the model-spec's `assistant` field, its `assistant-specs/<name>.yml` file, the `jam assistant-spec` verb and the `/admin/assistant-specs` admin API. Does NOT own what the assistant does at run time—see session-assistant.adoc.
 :prereqs: model-specs.adoc for the model-spec it hangs off; serve.adoc for serve-config `credentials:`
 :tier: leaf
 :updated: 2026-12-10
 
-An *assistant spec* is a named, stored description of a *session assistant*, the small model Jam runs beside a session:
+An *assistant spec* is a named, stored description of a xref:usage/jam/session-assistant.adoc[session assistant]:
 which model Jam calls for it,
 which credential and provider Jam calls it with,
 and which of its duties are on.
@@ -14,10 +14,6 @@ A xref:usage/jam/model-specs.adoc[model-spec] names at most one,
 and every session whose role resolves to that model-spec gets the assistant.
 A model-spec that names none gives its sessions no assistant,
 and they behave exactly as before assistants existed.
-
-NOTE: Of the duties, Jam runs focus and links so far
-(xref:usage/jam/session-assistant.adoc[session-assistant]):
-`triage` does nothing yet.
 
 The assistant runs in Jam, never in the studio,
 so an assistant spec builds nothing into the studio image
@@ -63,7 +59,7 @@ a refusal names the field, and nothing is stored.
 |Field |Rule
 
 |`name` |Required; in the config repo, the filename. It is the key.
-|`model.id` |Required; a non-empty model id. Jam doesn't check it against the provider's list at write.
+|`model.id` |Required; a non-empty model id. Jam doesn't check it against the provider's list at write; a model the provider refuses makes every call fail, which fails open (xref:usage/jam/session-assistant.adoc#failing-open[session-assistant]).
 |`principal.credential` |Required; a xref:usage/jam/serve.adoc#the-serve-config[`+credentials:+`] name. Neither `pool` nor the pool's `cred-name` is accepted (a snapshot import checks only `pool`): the pool holds Claude Code subscriptions, not API keys.
 |`provider` |Required; `anthropic`, `vertex` or `bedrock`.
 |`provider-env` |The same rules as a model-spec's `claude.provider-env` (xref:usage/jam/model-specs.adoc#validation[model-specs]).
@@ -78,6 +74,20 @@ the refusal names the model-spec.
 
 The credential appears by name only, never as a secret,
 and a refusal doesn't echo an environment value.
+
+[#when-it-takes-effect]
+== When a change takes effect
+
+Jam reads a session's assistant spec each time it calls the assistant,
+so an edit, or a model-spec that names a different spec,
+applies to the next message the session gets or sends.
+No studio restarts and no image rebuilds.
+
+Turning `focus` on or off also changes the session's
+xref:usage/jam/session-context.adoc[session context]:
+a session with the focus duty isn't told to set its own focus
+(xref:usage/jam/session-assistant.adoc#focus[session-assistant]),
+so that change reaches the agent at its next context refresh.
 
 == The `jam assistant-spec` verb
 

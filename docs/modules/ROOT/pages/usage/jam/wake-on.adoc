@@ -90,7 +90,7 @@ only the unit's current worker (`Channel.Worker`),
 unless it's the author.
 A session called into the log doesn't wake for its messages.
 
-A session with a xref:usage/jam/session-assistant.adoc#triage[session assistant]
+A session with a xref:usage/jam/session-assistant-triage.adoc[session assistant]
 has one more step:
 the assistant can keep a message that needs nothing from the session,
 such as thanks, from waking it.
