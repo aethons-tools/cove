@@ -270,11 +270,52 @@ func TestFocusDutyAgentFocusWins(t *testing.T) {
 	}
 }
 
+// A parked process runs many turns under one Event.Turn: a result ends a
+// turn, the agent's own focus holds only until the next one starts, and a
+// focus it sets between turns is the next turn's.
+func TestFocusDutyTurnsInOneProcess(t *testing.T) {
+	k := newFocusKit(t)
+	k.event(t, 1, says("turn A"))
+	must(t, k.sup.SetFocus("w1", "agent focus"))
+	k.event(t, 1, says("more of A"))
+	k.event(t, 1, turnResult)
+	if n := len(k.calls()); n != 1 {
+		t.Fatalf("turn A: %d calls, want 1", n)
+	}
+	k.clk = k.clk.Add(2 * time.Minute)
+	k.event(t, 1, `{"type":"user","message":{"content":"a new message"}}`)
+	k.event(t, 1, says("turn B"))
+	if f, by := k.focus(t); len(k.calls()) != 2 || f != "writing the focus duty" || by != intercom.ByAssistant {
+		t.Fatalf("turn B: %d calls, focus %q by %q", len(k.calls()), f, by)
+	}
+	k.event(t, 1, turnResult)
+	if got := k.calls(); len(got) != 3 || strings.Contains(got[2], "turn A") {
+		t.Fatalf("turn B's end: %q", got)
+	}
+	if _, ok := k.duty.sessions["w1"]; ok {
+		t.Fatal("the duty keeps a finished turn's state")
+	}
+
+	// A focus the agent sets before the next turn's events is that turn's.
+	k.clk = k.clk.Add(2 * time.Minute)
+	must(t, k.sup.SetFocus("w1", "set first"))
+	k.event(t, 1, says("turn C"))
+	k.event(t, 1, turnResult)
+	if f, by := k.focus(t); len(k.calls()) != 3 || f != "set first" || by != "" {
+		t.Fatalf("turn C: %d calls, focus %q by %q", len(k.calls()), f, by)
+	}
+	k.clk = k.clk.Add(2 * time.Minute)
+	k.event(t, 1, says("turn D"))
+	if n := len(k.calls()); n != 4 {
+		t.Fatalf("turn D: %d calls, want 4", n)
+	}
+}
+
 // A failed call leaves the focus as it was; a session without the duty is
 // asked once a turn at most.
 func TestFocusDutyFailsOpen(t *testing.T) {
 	k := newFocusKit(t)
-	must(t, k.sup.SetFocus("w1", "before"))
+	must(t, k.store.PutInstance(Instance{ActorID: "w1", Project: DefaultProject, Role: "coder", Focus: "before"}))
 	n := 0
 	k.duty.Ask = func(context.Context, string, string) (string, error) { n++; return "", assistant.ErrNoAssistant }
 	k.event(t, 1, says("a"))

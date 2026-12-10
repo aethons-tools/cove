@@ -82,7 +82,10 @@ The session's context doesn't ask it to set its focus
 The mission is always the session's own.
 
 `jam.FocusDuty` (`internal/jam/assistant_focus.go`) watches every session event as Jam stores it.
-A turn is the events of one stream with one turn number; a `result` event ends it.
+A `result` event ends a turn, and the session's next event starts the next one.
+An event's turn number counts the agent's processes, not its turns:
+a parked process runs many turns under one number,
+so a new stream or turn number also starts a turn.
 From the main thread's `assistant` events it keeps each text block and `[tool: <name>]` for each tool call,
 the latest 16 KiB of them, in memory;
 thinking, prompts, tool results, and subagents' events are never read.
@@ -90,10 +93,12 @@ The input is the session's current focus line, then those lines, oldest first, 1
 A call starts at the first new line a minute after the last call, or at the turn's end;
 there is one call at a time.
 The session set its own focus when its `PUT /focus` arrives or its events show the `focus` tool's call,
-whichever comes first.
+whichever comes first;
+a `PUT /focus` between turns counts for the next one.
 For a session without the duty, Jam finds that out at the first call of a turn and keeps no lines for the rest of it.
-Jam keeps the turn's lines in memory only,
+Jam keeps the turn's lines in memory only, and drops a session's state once its turn has ended,
 so a Jam restart loses the lines of a running turn.
+A restarted session whose assistant has the focus duty is asked to set only its mission again.
 
 [#links]
 == Links

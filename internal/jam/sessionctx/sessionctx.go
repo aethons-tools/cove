@@ -123,6 +123,9 @@ type Bundle struct {
 	// Observe is SessionFacts.Observe: the cove offers the observe_* tools
 	// only when it is set.
 	Observe bool `json:"observe,omitempty"`
+	// AssistantFocus is SessionFacts.AssistantFocus: a restarted session is
+	// asked to set only its mission.
+	AssistantFocus bool `json:"assistant_focus,omitempty"`
 	// CacheTTL is SessionFacts.CacheTTL: the prompt-cache lifetime the cove's
 	// harness sets in every episode. Read from the raise-time bundle only, so a
 	// change applies to sessions raised after it. Not part of the fingerprint.
@@ -158,7 +161,7 @@ func Compile(in Inputs) Bundle {
 		{LayerRole, titled("Role", in.Session.Role), in.Role, BudgetRole},
 		{LayerJam, "Jam", in.Jam, BudgetJam},
 	}
-	b := Bundle{Files: map[string]string{}, Layers: map[string]string{}, Budgets: map[string]LayerBudget{}, TurnProtocol: in.Session.TurnProtocol, Observe: in.Session.Observe, CacheTTL: in.Session.CacheTTL}
+	b := Bundle{Files: map[string]string{}, Layers: map[string]string{}, Budgets: map[string]LayerBudget{}, TurnProtocol: in.Session.TurnProtocol, Observe: in.Session.Observe, AssistantFocus: in.Session.AssistantFocus, CacheTTL: in.Session.CacheTTL}
 	var core strings.Builder
 	fmt.Fprintf(&core, "# Session context\n\n%s\n\nDetail lives in %s/ — open a file only when its \"read when\" matches your task. Map: %s/INDEX.md\n", Precedence, Dir, Dir)
 	type row struct{ path, when string }

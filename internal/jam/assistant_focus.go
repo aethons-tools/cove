@@ -62,12 +62,13 @@ type focusSession struct {
 	size   int
 	fresh  bool      // events since the last call
 	ended  bool      // the turn ended; its end call is due
+	done   bool      // a result ended the turn: the next other event starts one
 	off    bool      // the session has no focus duty this turn
 	last   time.Time // the last call's start
 	busy   bool      // a call is in flight
 	timer  bool      // a timer is set for the next call
 	own    bool      // the agent set its focus …
-	ownAt  uint64    // … in this epoch
+	ownAt  uint64    // … in this epoch (or the next, set between turns)
 }
 
 // FocusAsker is FocusDuty.Ask over the assistant client: one focus call.
@@ -104,32 +105,56 @@ func (d *FocusDuty) Observe(ev sessionevents.Event) {
 		s = &focusSession{}
 		d.sessions[ev.ActorID] = s
 	}
-	if s.epoch == 0 || s.stream != ev.StreamID || s.turn != ev.Turn {
+	result := ev.Index.Type == "result"
+	// Event.Turn counts the agent's processes, and a parked process runs
+	// many turns: a result ends one, and the next event starts the next.
+	if s.epoch == 0 || s.stream != ev.StreamID || s.turn != ev.Turn || (s.done && !result) {
 		s.stream, s.turn, s.epoch = ev.StreamID, ev.Turn, s.epoch+1
-		s.text, s.size, s.fresh, s.ended, s.off = nil, 0, false, false, false
+		s.text, s.size, s.fresh, s.ended, s.done, s.off = nil, 0, false, false, false, false
 	}
-	if s.off {
-		return
-	}
-	if ev.Index.Type == "result" {
-		s.ended = true
-	} else if lines, own := focusLines(ev.Raw); len(lines) > 0 {
-		s.add(lines)
-		s.fresh = true
-		if own { // the PUT /focus may reach Jam before this turn's events
-			s.own, s.ownAt = true, s.epoch
+	switch {
+	case s.done: // a second result for the turn
+	case result:
+		s.done = true
+		s.ended = !s.off && !s.ownLocked(s.epoch)
+	case s.off || s.ownLocked(s.epoch): // nothing will be asked this turn
+	default:
+		if lines, own := focusLines(ev.Raw); own { // the PUT /focus may reach Jam before this turn's events
+			s.own, s.ownAt, s.text, s.size = true, s.epoch, nil, 0
+		} else if len(lines) > 0 {
+			s.add(lines)
+			s.fresh = true
 		}
 	}
 	d.kickLocked(ev.ActorID, s)
+	d.retireLocked(ev.ActorID, s)
+}
+
+// retireLocked drops a session's state once its turn is over and nothing is
+// left to do for it, so the duty holds state only for running turns.
+func (d *FocusDuty) retireLocked(actorID string, s *focusSession) {
+	if s.done && !s.busy && !s.ended && !(s.own && s.ownAt > s.epoch) && d.sessions[actorID] == s {
+		delete(d.sessions, actorID)
+	}
 }
 
 // AgentFocus records that the agent set its own focus (Supervisor.OnAgentFocus):
-// the assistant's lines for this turn are dropped.
+// the assistant's lines for this turn are dropped. Between turns (or before
+// the duty has seen the session) it is the next turn's.
 func (d *FocusDuty) AgentFocus(actorID string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if s := d.sessions[actorID]; s != nil {
-		s.own, s.ownAt = true, s.epoch
+	if d.sessions == nil {
+		d.sessions = map[string]*focusSession{}
+	}
+	s := d.sessions[actorID]
+	if s == nil {
+		s = &focusSession{done: true}
+		d.sessions[actorID] = s
+	}
+	s.own, s.ownAt, s.text, s.size = true, s.epoch, nil, 0
+	if s.done {
+		s.ownAt++
 	}
 }
 
@@ -208,9 +233,10 @@ func (d *FocusDuty) call(actorID string, s *focusSession, epoch uint64, events s
 	case errors.Is(err, assistant.ErrNoAssistant):
 		d.mu.Lock()
 		if s.epoch == epoch {
-			s.off, s.text, s.size = true, nil, 0
+			s.off, s.text, s.size, s.ended = true, nil, 0, false
 		}
 		s.busy = false
+		d.retireLocked(actorID, s)
 		d.mu.Unlock()
 		return
 	case err == nil:
@@ -227,6 +253,7 @@ func (d *FocusDuty) call(actorID string, s *focusSession, epoch uint64, events s
 	defer d.mu.Unlock()
 	s.busy = false
 	d.kickLocked(actorID, s)
+	d.retireLocked(actorID, s)
 }
 
 func (d *FocusDuty) now() time.Time {

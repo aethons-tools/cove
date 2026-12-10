@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/studioagent"
 )
 
@@ -37,6 +39,26 @@ func TestStandingFirstEpisodeResumesWithMarker(t *testing.T) {
 	}
 	if got := f.calls[0].in.next(t); got != restartPrompt {
 		t.Fatalf("first prompt = %q; want restartPrompt", got)
+	}
+}
+
+// A restarted session whose assistant keeps its focus is asked to set only
+// its mission.
+func TestRestartPromptWithAssistantFocus(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, ".cove-conversation")
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &scriptedSpawner{dir: dir}
+	w := conversationWL(t, dir, "standing", marker, f)
+	w.cfg.Context = &sessionctx.Bundle{AssistantFocus: true}
+	if err := runEpisodes(w, &recordHandle{}, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := f.calls[0].in.next(t)
+	if !strings.HasSuffix(got, restartMission) || strings.Contains(got, "`focus`") {
+		t.Fatalf("first prompt = %q", got)
 	}
 }
 
