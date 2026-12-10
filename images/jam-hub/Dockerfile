@@ -1,4 +1,4 @@
-# The jam-hub receiver's image (signal-format.adoc#receiver): built FROM the
+# The jam-hub receiver's image (usage/jam-hub/receiver.adoc): built FROM the
 # already-built release binary (scripts/jam-image.sh --image jam-hub stages it
 # into bin/linux-<arch>/), not compiled here. Runs on Cloud Run, which sets
 # PORT; never runs as root; holds no state.

@@ -28,7 +28,7 @@ type source struct {
 }
 
 // config is the receiver's config, from the environment
-// (signal-format.adoc#receiver).
+// (usage/jam-hub/receiver.adoc).
 type config struct {
 	Topic   string
 	Sources map[string]source

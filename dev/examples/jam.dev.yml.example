@@ -120,5 +120,5 @@ operator-auth:
 
 runtime:
   # Studios run on Studio Managers (jam-colima next to Colima) that
-  # connect to this Jam: see docs/modules/ROOT/pages/usage/jam-colima.adoc.
+  # connect to this Jam: see docs/modules/ROOT/pages/usage/jam-colima/host.adoc.
   studio-managers: true
