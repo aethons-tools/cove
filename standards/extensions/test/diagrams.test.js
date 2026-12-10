@@ -1,6 +1,7 @@
 // Builds the diagram fixture (diagrams/content) with Antora and checks what
 // extensions/diagrams.js publishes for its Mermaid blocks. Hermetic: mmdc is
-// diagrams/fake-mmdc.js, which needs no browser; the content is read from
+// diagrams/fake-mmdc.js, which needs no browser (and a build with no headless
+// Chrome points kit_browser at a missing file); the content is read from
 // this repo's working tree and the UI from test/ui. The last test renders
 // with the real mmdc (the repo's) and skips without a headless Chrome. See
 // standards/README.md ("Diagrams").
@@ -20,10 +21,21 @@ const fakeMmdc = path.join(here, 'fake-mmdc.js')
 const kitBrowser = '/opt/chrome-headless-shell/chrome-headless-shell'
 
 // build builds the fixture as the team (or, with customer, as the customer)
-// into a fresh temp dir and returns that dir. diagrams.js caches in cacheDir
-// and runs mmdc (fake-mmdc.js unless null); env is the build's environment.
-async function build ({ customer = false, cacheDir = tmp(), mmdc = fakeMmdc, env = {}, attributes = {} } = {}) {
-  const out = tmp()
+// into out (default a fresh temp dir) and returns its site dir. diagrams.js
+// caches in cacheDir and runs mmdc (fake-mmdc.js unless null); env is the
+// build's environment; missingBrowser is diagrams.js's missing_browser;
+// noBrowser leaves the build no headless Chrome. The build's JSON log goes to
+// out/build.log.
+async function build ({
+  customer = false,
+  cacheDir = tmp(),
+  mmdc = fakeMmdc,
+  env = {},
+  attributes = {},
+  missingBrowser,
+  noBrowser = false,
+  out = tmp(),
+} = {}) {
   const playbook = {
     site: { title: 'Diagrams', start_page: 'diagrams::index.adoc' },
     content: {
@@ -32,7 +44,13 @@ async function build ({ customer = false, cacheDir = tmp(), mmdc = fakeMmdc, env
     antora: {
       extensions: [
         { require: path.join(extensions, 'internal.js') },
-        { require: path.join(extensions, 'diagrams.js'), cache_dir: cacheDir, ...(mmdc && { mmdc }) },
+        {
+          require: path.join(extensions, 'diagrams.js'),
+          cache_dir: cacheDir,
+          ...(mmdc && { mmdc }),
+          ...(missingBrowser && { missing_browser: missingBrowser }),
+          ...(noBrowser && { kit_browser: path.join(out, 'no-chrome') }),
+        },
       ],
     },
     asciidoc: {
@@ -40,15 +58,28 @@ async function build ({ customer = false, cacheDir = tmp(), mmdc = fakeMmdc, env
       extensions: [path.join(extensions, 'internal-blocks.js')],
     },
     ui: { bundle: { url: path.join(__dirname, 'ui'), snapshot: true } },
-    runtime: { fetch: false },
+    runtime: { fetch: false, log: { format: 'json', destination: { file: path.join(out, 'build.log') } } },
   }
   const file = path.join(out, 'antora-playbook.json')
   fs.writeFileSync(file, JSON.stringify(playbook))
   await generateSite(
     ['--playbook', file, '--to-dir', path.join(out, 'site'), '--cache-dir', path.join(out, '.cache'), '--quiet'],
-    { JAM_BROWSER: '/fake/chrome', ...env }
+    { JAM_BROWSER: noBrowser ? '' : '/fake/chrome', ...env }
   )
   return path.join(out, 'site')
+}
+
+// warnings returns the messages of the warnings in the build's log (out/build.log).
+function warnings (out) {
+  const log = path.join(out, 'build.log')
+  if (!fs.existsSync(log)) return []
+  return fs
+    .readFileSync(log, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter(({ level }) => level === 'warn')
+    .map(({ msg }) => msg)
 }
 
 function tmp () {
@@ -170,4 +201,52 @@ test('mmdc renders a diagram with headless Chrome', { skip: !browser && 'no head
   const svg = files[path.join('diagrams', src)]
   assert.match(svg, /^<svg [^>]*><title>Start &lt;then&gt; done<\/title>/)
   assert.match(svg, /PUBLIC-DIAGRAM/)
+})
+
+test('with missing_browser: note and no headless Chrome, each diagram shows its source and a note', async () => {
+  const out = tmp()
+  let files
+  const rendered = await renders(async () => {
+    files = site(await build({ missingBrowser: 'note', noBrowser: true, out }))
+  })
+  assert.equal(rendered.length, 0, 'mmdc does not run')
+  assert.equal(svgs(files).length, 0, 'no SVG is published')
+  const index = files['diagrams/index.html']
+  assert.match(
+    index,
+    /<div id="flow" class="openblock wide">\s*<div class="title">The flow<\/div>\s*<div class="content">\s*<div class="admonitionblock note">[\s\S]*?Diagram not drawn: no headless Chrome[\s\S]*?<\/div>\s*<div class="listingblock">\s*<div class="content">\s*<pre>graph LR\n  PUBLIC-DIAGRAM --&gt; B<\/pre>/,
+    'the block becomes the note and its source, with its id, role and title'
+  )
+  assert.match(index, /<div class="openblock internal">/, 'an internal diagram keeps its role')
+  assert.match(files['diagrams/again.html'], /Diagram not drawn: no headless Chrome/)
+  assert.deepEqual(warnings(out), ['no headless Chrome: diagrams not drawn or checked'], 'one warning per build')
+})
+
+test('with missing_browser: note and no headless Chrome, the customer build drops internal diagrams', async () => {
+  const all = Object.values(site(await build({ customer: true, missingBrowser: 'note', noBrowser: true }))).join('\n')
+  assert.ok(all.includes('PUBLIC-DIAGRAM'))
+  for (const secret of ['SECRET-DIAGRAM', 'TEAM-DIAGRAM']) assert.ok(!all.includes(secret), `${secret} is dropped`)
+})
+
+test('with missing_browser: note and no headless Chrome, a diagram without alt still fails the build', async () => {
+  await assert.rejects(
+    build({ missingBrowser: 'note', noBrowser: true, attributes: { noalt: '' } }),
+    new RegExp(`diagrams:ROOT:index\\.adoc, line ${lineOf('index.adoc', '----', '[mermaid]')}: a mermaid block needs alt=`)
+  )
+})
+
+test('with missing_browser: note and a headless Chrome, diagrams are drawn and nothing is logged', async () => {
+  const out = tmp()
+  const files = site(await build({ missingBrowser: 'note', out }))
+  assert.equal(svgs(files).length, 4)
+  assert.doesNotMatch(files['diagrams/index.html'], /Diagram not drawn/)
+  assert.deepEqual(warnings(out), [])
+})
+
+test('by default, no headless Chrome fails the build', async () => {
+  await assert.rejects(build({ noBrowser: true }), /, line \d+: no headless Chrome to render diagrams: set JAM_BROWSER/)
+})
+
+test('missing_browser other than error or note fails the build', async () => {
+  await assert.rejects(build({ missingBrowser: 'skip' }), /missing_browser is skip, not one of error, note/)
 })

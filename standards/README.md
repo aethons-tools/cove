@@ -104,6 +104,10 @@ has the details.
 `diagrams.js` turns a `[mermaid,alt="…"]` listing block into an SVG image
 file, rendered by `mmdc` with headless Chrome. Before the build:
 `export JAM_BROWSER="$(standards/scripts/browser.sh)"`.
+Without headless Chrome, the build fails, unless the extension has
+`missing_browser: note`: then each diagram shows its source with the note
+"Diagram not drawn: no headless Chrome", and the build logs one warning.
+A block still needs `alt`.
 
 #### Goal's changes
 
