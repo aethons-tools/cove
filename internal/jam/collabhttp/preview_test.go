@@ -653,7 +653,14 @@ func TestPreviewSweepRevokes(t *testing.T) {
 			line = l
 		}
 	}
-	if !strings.Contains(line, "right=preview") || !strings.Contains(line, `reason="grant expired"`) || strings.Contains(line, "ssh") {
+	// Check the right as a field: ids and other values may contain "ssh".
+	var rights []string
+	for f := range strings.FieldsSeq(line) {
+		if r, ok := strings.CutPrefix(f, "right="); ok {
+			rights = append(rights, r)
+		}
+	}
+	if len(rights) != 1 || rights[0] != "preview" || !strings.Contains(line, `reason="grant expired"`) {
 		t.Fatalf("revoke line %q", line)
 	}
 }
