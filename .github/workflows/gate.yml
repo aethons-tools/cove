@@ -1,7 +1,8 @@
 name: gate
 
-# The merge gate for main and release: every PR must pass this before it can be
-# merged, and the post-merge commit on either branch is verified too. Branch protection (configured
+# The merge gate for main, release and goal: every PR must pass this before it can be
+# merged, and the post-merge commit on each branch is verified too. On goal it
+# also checks goal's change marks (the `changes` job). Branch protection (configured
 # in repo settings, not here) is what makes it blocking; this workflow only
 # reports. It also runs on the merge queue's branches (gh-readonly-queue/main/...),
 # where the queue waits for `gate`; no step reads pull-request-only context.
@@ -11,12 +12,12 @@ name: gate
 
 on:
   pull_request:
-    branches: [main, release]
+    branches: [main, release, goal]
   push:
-    branches: [main, release]
+    branches: [main, release, goal]
   merge_group:
 
-# Supersede in-flight runs for the same PR, but never skip a commit on main or release
+# Supersede in-flight runs for the same PR, but never skip a commit on main, release or goal
 # or a merge-queue run (its ref is unique per queue branch): each one must be verified on its own.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -168,21 +169,45 @@ jobs:
           name: jam-vscode
           path: web/vscode/dist/jam.vsix
 
+  # Goal only (a push to goal, a pull request into it, or goal's merge queue): mirrors `just
+  # manual-changes`. Builds the books of the commit under test as Goal against
+  # its merge base with origin/main as Next; a difference from main with no
+  # change mark fails it (standards/extensions/changes.js, `unmarked: error`).
+  # fetch-depth 0 for origin/main and the merge base.
+  changes:
+    if: github.base_ref == 'goal' || github.ref == 'refs/heads/goal' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/goal/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: manual/package-lock.json
+      - name: goal's change marks
+        run: ./scripts/manual-changes.sh
+
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
   # on waiting for a check that no longer reports — so only rename it together
-  # with the branch-protection setting. It passes only when both legs passed
-  # (always() so a failed leg still reports a failed gate, not a skipped one).
+  # with the branch-protection setting. It passes only when both legs passed,
+  # and `changes` passed or was skipped (off goal) (always() so a failed leg
+  # still reports a failed gate, not a skipped one).
   gate:
-    needs: [go, web]
+    needs: [go, web, changes]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: both legs passed
+      - name: the legs passed
         env:
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
+          CHANGES: ${{ needs.changes.result }}
         run: |
-          echo "go: $GO_LEG, web: $WEB_LEG"
+          echo "go: $GO_LEG, web: $WEB_LEG, changes: $CHANGES"
           test "$GO_LEG" = success && test "$WEB_LEG" = success
+          test "$CHANGES" = success || test "$CHANGES" = skipped

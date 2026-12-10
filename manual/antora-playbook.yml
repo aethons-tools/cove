@@ -50,6 +50,14 @@ antora:
   # extensions are the shared ones in standards/extensions/. See
   # docs/modules/ROOT/pages/manual-diagrams.adoc.
   - require: ../standards/extensions/diagrams.js
+  # Goal's changes: each goal page against its page in Next, block by block,
+  # with the Changes page at the top of goal's nav. `unmarked: show` lists a
+  # difference goal has not marked (goal behind main until the next sync) as
+  # "Not marked" instead of failing the site; the gate on goal fails it
+  # (scripts/manual-changes.sh). See docs/modules/ROOT/pages/manual-books.adoc ("Goal's changes").
+  - require: ../standards/extensions/changes.js
+    versions: {goal: next}
+    unmarked: show
 asciidoc:
   attributes:
     # The team manual: keep (and mark) internal content. The customer build omits it.
