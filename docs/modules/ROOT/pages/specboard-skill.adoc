@@ -6,6 +6,14 @@
 :tier: leaf
 :updated: 2026-12-10
 
+The spec whiteboard (xref:manual-specboard.adoc[]) is a skill that every studio built on jam-studio-base has,
+so the editor of any Jam installation can open one on its own docs.
+Its source stays in `manual/specboard/`,
+and cove's editor still runs it from source with `just specboard`.
+COV-556's build starts with two parts that run at once:
+the `diagrams.js` change in jam-config (<<_the_change_to_diagrams_js,The change to diagrams.js>>),
+and `specboard.yml` with defaults that describe cove, so nothing changes for cove.
+
 == The skill's files
 
 jam-studio-base seeds the skill with the other generic skills,
