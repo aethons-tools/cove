@@ -328,11 +328,14 @@ async function paintPage (out, edits) {
   if (out.unresolved) issues.push(`${out.unresolved} xref${out.unresolved > 1 ? 's name' : ' names'} no page (in red).`)
   if (out.diagrams !== 'draft' && out.diagrams !== 'rendered') issues.push(`The diagrams did not render: ${out.diagrams}`)
   $('issues').textContent = issues.join(' ')
-  if (state.hash) {
-    // A link from another page named a place on this one: the preview stays
-    // there, through the diagrams' paint too, until an edit or the editor scrolls.
-    doc.getElementById(state.hash)?.scrollIntoView()
+  // A link from another page named a place on this one: the preview stays
+  // there, through the diagrams' paint too, until any input to the editor.
+  // A place the page lacks is dropped, and the preview follows the editor.
+  const target = state.hash && doc.getElementById(state.hash)
+  if (target) {
+    target.scrollIntoView()
   } else {
+    state.hash = null
     followEditor()
   }
 }
@@ -357,7 +360,7 @@ function followEditor () {
   win.scrollTo(0, Math.max(0, y - 8))
 }
 // The preview follows the editor's scroll, except while it shows a link's
-// fragment: scrolling the editor by hand ends that.
+// fragment: any input to the editor (wheel, pointer, key, touch) ends that.
 view.scrollDOM.addEventListener('scroll', () => { if (!state.hash) requestAnimationFrame(followEditor) })
 for (const e of ['wheel', 'pointerdown', 'keydown', 'touchmove']) {
   view.dom.addEventListener(e, () => {
