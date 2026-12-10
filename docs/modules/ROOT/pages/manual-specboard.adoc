@@ -103,8 +103,7 @@ so an xref to a new page resolves at once.
 
 [change=COV-556]
 On each edit, anyone's, the screen sends the page's text, and the server renders it with Antora's AsciiDoc loader
-and the books' extensions from `standards/extensions/` (`internal-blocks.js`, `diagrams.js`),
-in about 20 ms for a typical page.
+and the books' extensions from `standards/extensions/` (`internal-blocks.js`, `diagrams.js`), in about 20 ms for a typical page.
 The screen shows it in the team site's UI styles:
 the UI bundle that `scripts/manual-ui.sh` fetches, and `standards/ui/`'s `book.css`.
 An xref that names no page shows red, and the line under the preview counts them.
