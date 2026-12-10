@@ -160,6 +160,9 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     if (!remote) return ''
     await git(root, 'fetch', '--quiet', 'origin', `+refs/heads/${br}:refs/remotes/origin/${br}`)
     if (await ok(wt, 'merge-base', '--is-ancestor', remote, 'HEAD')) return remote
+    // The push may merge goal: fetch it, so the topic's change marks compare
+    // with the goal it now contains (marks.js).
+    await ok(root, 'fetch', '--quiet', 'origin', 'goal')
     const before = await git(wt, 'rev-parse', 'HEAD')
     // Co-editing applies the merge to the open pages, credited to no one.
     events?.emit('merging', { topic })
@@ -375,10 +378,18 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
   }
 
   // marked records the server's own edit to files (the change marks):
-  // explained, so not the session's, and no one's.
-  const marked = async (topic, files) => {
+  // explained, so not the session's, and no one's. disk are the files it
+  // wrote on disk, [{file, was}], was the text it marked: one that changed
+  // since the last look stays unexplained, for the session's edit in it.
+  const marked = async (topic, files, disk = []) => {
     const s = await load(topic)
     explain(s, files)
+    const wt = topics.worktree(root, topic)
+    for (const { file, was } of disk) {
+      if (s.fp === null || s.suspect.has(file)) continue
+      const then = await exec('git', ['cat-file', 'blob', `${s.fp}:${file}`], { cwd: wt, maxBuffer: 64 << 20 }).then((r) => r.stdout, () => null)
+      if (then === was) explain(s, [file])
+    }
     await save(topic)
   }
 
@@ -393,7 +404,7 @@ export function mount (app) {
   for (const ev of ['page-saved', 'page-added', 'page-removed', 'image-added']) {
     app.events.on(ev, ({ topic, files, file, by }) => cp.edited(topic, by, { files: files || (file && [file]) }).catch((err) => app.log(`specboard: ${topic}: ${err.message}`)))
   }
-  app.events.on('marked', ({ topic, files }) => cp.marked(topic, files).catch((err) => app.log(`specboard: ${topic}: ${err.message}`)))
+  app.events.on('marked', ({ topic, files, disk }) => cp.marked(topic, files, disk).catch((err) => app.log(`specboard: ${topic}: ${err.message}`)))
   // A new topic's first edit is its Changes section; a reopened one may
   // have its comments to bring back.
   app.events.on('topic-opened', ({ topic, reopened, by }) => {

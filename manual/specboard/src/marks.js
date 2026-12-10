@@ -91,6 +91,7 @@ export function remark (text, found, topic, { isNew = false } = {}) {
       else if (id !== topic) rep.set(at, `:page-change: ${topic}`)
     } else if (found.titleChanged) {
       if (at < 0) put(title, `:page-change: ${topic}`)
+      else if (id !== topic) rep.set(at, `:page-change: ${topic}`)
     } else if (id === topic) {
       rep.set(at, null)
     }
@@ -303,8 +304,9 @@ export function mount (app) {
         disk.push({ ...e, was: p.disk, abs: p.abs })
       }
     }
-    if (marked.length) app.events.emit('marked', { topic, files: marked })
-    for (const e of disk) await writeDisk(e)
+    const written = []
+    for (const e of disk) if (await writeDisk(e)) written.push({ file: e.file, was: e.was })
+    if (marked.length || written.length) app.events.emit('marked', { topic, files: marked, disk: written })
     s.result = {
       pages: Object.fromEntries(pages.filter((p) => p.text != null).map((p) => [p.file, p.base == null ? 'new' : 'changed'])),
       removed: pages.filter((p) => p.text == null).map((p) => p.file),
@@ -323,9 +325,10 @@ export function mount (app) {
     return s.result
   }
 
-  // writeDisk marks a page nobody has open, unless it changed meanwhile.
+  // writeDisk marks a page nobody has open, unless it changed meanwhile, and
+  // returns whether it did.
   async function writeDisk ({ abs, text, was }) {
-    if (await readFile(abs, 'utf8').catch(() => null) !== was) return
+    if (await readFile(abs, 'utf8').catch(() => null) !== was) return false
     const dir = join(topics.stateDir(app.root), 'tmp')
     const tmp = join(dir, `${process.pid}.marks.${++tmpN}.tmp`)
     await mkdir(dir, { recursive: true })
@@ -336,6 +339,7 @@ export function mount (app) {
       await rm(tmp, { force: true })
       throw err
     }
+    return true
   }
 
   // run runs a pass of topic now, or after the one running.
@@ -405,7 +409,10 @@ export function mount (app) {
     texts.set(file, text)
     const pages = inputs(c.pages, texts)
     if (!pages.some((p) => p.file === file)) return null
-    const out = compare(c.catalog, { pages, nav: c.nav, diagrams }).get(file)
+    // Only the open page and the Changes pages (for the change's name) are
+    // converted: a render waits on no other page's conversion.
+    const convert = pages.filter((p) => p.file === file || CHANGES.test(p.file)).map((p) => p.file)
+    const out = compare(c.catalog, { pages, nav: c.nav, diagrams, convert }).get(file)
     return out && { title: out.title, html: out.html }
   }
 

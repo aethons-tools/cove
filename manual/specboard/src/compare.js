@@ -107,8 +107,10 @@ function reader (found) {
 // change sites, and what changes.js found on it (see reader):
 // {html, title, units, gone, titleChanged, sites}, for each page with text.
 // diagrams is as for render; unmarked is changes.js's (error throws on a
-// difference with no mark, as the books' build fails).
-export function compare (catalog, { pages, nav = [], diagrams = null, unmarked = 'show' }) {
+// difference with no mark, as the books' build fails). convert, when given,
+// are the files to convert: the others are only loaded, which anchors their
+// sites for the links between sites, and have no html.
+export function compare (catalog, { pages, nav = [], diagrams = null, unmarked = 'show', convert = null }) {
   const out = new Map()
   const components = []
   const files = []
@@ -159,8 +161,8 @@ export function compare (catalog, { pages, nav = [], diagrams = null, unmarked =
       ...book,
       extensions: [...renderExtensions({ diagrams }), changes, reader(found)],
     })
-    const html = doc.convert()
-    f.page.contents = Buffer.from(html)
+    if (!convert || convert.includes(f.file)) f.page.contents = Buffer.from(doc.convert())
+    else f.page.contents = Buffer.from('')
     f.page.asciidoc = { doctitle: doc.getDocumentTitle() ?? undefined }
     out.set(f.file, { ...found, docTitle: doc.getDocumentTitle() ?? null, page: f.page })
   }

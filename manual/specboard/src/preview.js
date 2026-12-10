@@ -129,8 +129,12 @@ export function mount (app) {
       }
     }
     const drawn = state === 'rendered' ? ext : null
-    // A page that differs from goal renders with its change sites.
-    const compared = app.preview.compare && await app.preview.compare({ topic: params.topic, file: body.file, text: body.text, diagrams: drawn })
+    // A page that differs from goal renders with its change sites; without
+    // them when the comparison fails (no origin/goal, say).
+    const compared = app.preview.compare && await app.preview.compare({ topic: params.topic, file: body.file, text: body.text, diagrams: drawn }).catch((err) => {
+      app.log(`specboard: ${params.topic}: comparing ${body.file} with goal: ${err.message}`)
+      return null
+    })
     const out = compared ? { ...compared, url: catalog.page(body.file).pub.url } : render(catalog, body.file, body.text, { diagrams: drawn })
     if (state === 'rendered') prune(catalog, out.html)
     const html = out.html

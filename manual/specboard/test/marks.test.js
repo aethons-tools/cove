@@ -122,10 +122,14 @@ test('a block marked by another change that this topic edits takes this topic\'s
   assert.equal(mark(catalog, gone, { base: before }), gone.replace('change::cov-1[]', 'change::board[]\n\nchange::cov-1[]'))
 })
 
-test('a mark typed by hand is kept when it names this topic', async (t) => {
+test('a mark typed by hand on a changed block is kept when it names this topic, and replaced when not', async (t) => {
   const { catalog } = await topic(t)
   const typed = GOAL.replace('The board is live.', '[change=board]\nThe board is live, really.')
   assert.equal(mark(catalog, typed), typed)
+  assert.equal(mark(catalog, typed.replace('change=board', 'change=bogus')), typed)
+  // On a block the topic did not change, only a mark naming the topic goes.
+  const unchanged = GOAL.replace('The board is live.', '[change=board]\nThe board is live.')
+  assert.equal(mark(catalog, unchanged), GOAL)
 })
 
 test('a new page gets :page-change:, and so does a page whose title changed', async (t) => {
@@ -135,6 +139,10 @@ test('a new page gets :page-change:, and so does a page whose title changed', as
   const retitled = GOAL.replace('= Whiteboards', '= Boards')
   assert.equal(mark(catalog, retitled), retitled.replace('= Boards\n', '= Boards\n:page-change: board\n'))
   assert.equal(mark(catalog, mark(catalog, retitled).replace('= Boards', '= Whiteboards')), GOAL)
+  // A page another change marked takes this topic's mark when its title changes.
+  const base = GOAL.replace('= Whiteboards\n', '= Whiteboards\n:page-change: cov-1\n')
+  const other = base.replace('= Whiteboards', '= Boards')
+  assert.equal(mark(catalog, other, { base }), other.replace('cov-1', 'board'))
 })
 
 test('a removed page is listed on its book\'s Changes page, in the topic\'s section', () => {
@@ -199,6 +207,11 @@ test('the server marks an open page in its Yjs document, and a page on disk, and
   // An unchanged page renders as before.
   const plain = await call('POST', '/api/topics/board/render', { file: 'manual/modules/ROOT/pages/index.adoc', text: '= About\n' })
   assert.doesNotMatch(plain.html, /change-site/)
+  // With no goal to compare with, a page still renders, without its sites.
+  git(root, 'update-ref', '-d', 'refs/remotes/origin/goal')
+  const bare = await call('POST', '/api/topics/board/render', { file: index, text: '= Index\n\nNew text.\n' })
+  assert.match(bare.html, /New text\./)
+  assert.doesNotMatch(bare.html, /change-site/)
 })
 
 test('a page the catalog lacks yet is left for the next pass', async (t) => {

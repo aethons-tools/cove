@@ -18,7 +18,8 @@ The server uses the marks that `changes.js` reads (xref:manual-books.adoc[Goal's
 and a section whose blocks all differ gets one mark, on its heading, that its blocks inherit.
 A block that differs only by its mark is not a difference.
 * A new page gets `:page-change: <topic>` in its header, under its title.
-So does a page whose title changed, since a title takes no mark of its own.
+So does a page whose title changed, since a title takes no mark of its own;
+another change's `:page-change:` on it becomes this topic's.
 * Removed text with no new text in its place gets `change::<topic>[]` where it was,
 and a removed page gets `change::<topic>[removed=<page>.adoc]` (`<module>:<page>.adoc` outside `ROOT`)
 at the end of the topic's section of its book's Changes page.
@@ -29,7 +30,8 @@ a block has one change.
 Where this topic removes text at another change's `change::` mark, its own mark goes first.
 If the other change has no site left, `changes.js` fails on its section of the Changes page,
 and the person and the session decide what that section says.
-A mark typed by hand is kept if it names this topic and is replaced if not.
+On a block this topic changed, a mark typed by hand is kept if it names this topic and is replaced if not.
+On a block it didn't change, the server removes a mark that names this topic and leaves any other.
 
 == When and as whose edit
 
@@ -41,8 +43,10 @@ It compares only the pages that differ from the merge base, and skips a topic wh
 On an open page, the marks are an edit of the server's own to the page's Yjs document,
 so they show in every editor at once and move nobody's cursor or comment
 (xref:manual-specboard-coediting.adoc[Co-editing]).
-A checkpoint credits them to nobody: the edit that caused them is already credited.
 A page nobody has open is written on disk, unless it changed since the server read it.
+A checkpoint credits the marks to nobody: the edit that caused them is already credited.
+The exception is a page on disk that the session changed since the server last looked (every 15 s):
+its marks go with the session's edit, credited to the session.
 
 == Running changes.js per topic
 
@@ -57,6 +61,9 @@ A tree processor of the server's own reads what `changes.js` did to each page:
 the blocks and sections it marked new, with their lines, and where it put a site for removed text.
 `src/marks.js` turns that into the marks (<<_the_marks,The marks>>).
 A run costs about 30 ms for each changed page.
+A preview converts only the open page and the Changes pages, and loads the rest, which is enough for the links between sites.
+It still waits while `changes.js` reads every changed page and its `goal` text,
+about two-thirds of a full run.
 
 == In the screen
 
@@ -75,4 +82,8 @@ A site opens its page at the site.
 
 * A block that comes from an `include::` is compared but never marked: its lines are another file's.
 * A mark goes on its own line just before its block's first line, after the block's title and attribute lines.
-* The `goal` the topic is compared with is the one it last merged, not the newest.
+* The `goal` the topic is compared with is the newest the server has fetched:
+when it opens the topic, when it merges origin's topic branch into it, and at Propose.
+After the session merges a `goal` the server hasn't fetched, the marks treat that `goal`'s changes as the topic's
+until the next of these.
+* With no `origin/goal` to compare with, the preview renders the page without its change sites.
