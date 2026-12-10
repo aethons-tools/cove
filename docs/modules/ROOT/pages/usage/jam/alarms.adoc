@@ -4,7 +4,7 @@
 :owns: the `alarm_*` tools and their `/alarms` endpoints, the alarm limits and firing rules, gates (`RunGate`/`GateResult`), and alarm signal filters (`on`). Does NOT own what happens at turn end (turn-end.adoc) or the signal format (signal-format.adoc).
 :prereqs: turn-end.adoc for how a turn ends and what wakes a session; signal-format.adoc for what a signal names
 :tier: leaf
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 An agent sets named alarms that wake it after its turn ends
 (xref:usage/jam/turn-end.adoc[turn-end])—for example, a custodian

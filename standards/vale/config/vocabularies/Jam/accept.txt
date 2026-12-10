@@ -4,7 +4,6 @@ Asciidoctor
 buildx
 chromedp
 COV
-Crockford
 Esc
 ETag
 Excalidraw

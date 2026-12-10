@@ -4,7 +4,7 @@
 :owns: the `/app/admin/` console's navigation (tabs, the Config tree and filter, the page URL table) and its Dashboard, Agents list and Health pages (tiles, filters, fixed table order); console search; the Channel log page (`/app/admin/health/intercom`); the `/app/admin/agents/\{id}/session` timeline
 :prereqs: ui.adoc for the routes, the login and the title bar these pages sit under; ui-attention.adoc for the badges; ui-editing.adoc for what can be changed
 :tier: leaf
-:updated: 2026-12-09
+:updated: 2026-12-10
 
 The admin console is the Jam app's admin area: four title-bar tabs —
 *Dashboard · Config · Agents · Health*—and a search box. Every page is its
@@ -107,13 +107,14 @@ across a poll or an edit, and the JSON admin API and command-line tool lists mat
 [#channel-log]
 == Channel log
 
+[change=COV-555]
 The Channel log page (`/app/admin/health/intercom`, linked from *Health*) is
 a read-only view of Jam's xref:usage/jam/intercom.adoc#enabling-it[channel log] (always
 available; it lives in Postgres—see
 xref:usage/jam/serve-store.adoc[Postgres store (`store-postgres`)]). It shows a filterable,
 newest-first table of squawks with each one's sender and channel
 (`+<label> · <kind>+`, linking to that channel's squawks): filter by project,
-participant (an id—a user, session, account or channel), a body substring
+participant (a person's or session's name, or an id or short id—a user, session, account or channel), a body substring
 (`q`), and a date window (the `since`/`until` bounds are interpreted as UTC
 day boundaries; a malformed date is ignored, with a notice, rather than
 silently applied). *Filter* puts the filters in the URL, so a filtered view

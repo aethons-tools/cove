@@ -48,7 +48,7 @@ such as a link to a conversation or a whiteboard.
 You can type a short id wherever Jam takes an id:
 in the admin console's filters,
 in a `jam` command,
-and in a message an agent reads.
+and in a message to an agent, which can look it up.
 Case doesn't matter.
 
 A short id isn't secret, and doesn't give anyone access:

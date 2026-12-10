@@ -4,7 +4,7 @@
 :owns: the attachment flow (upload → reference → download), who may read a file, the upload/blob routes, the agent `attach`/`fetch` tools, the 24h sweep of unsent uploads, download safety headers, and setting up the bucket (Garage). Does NOT own the `blobs:` config keys—see serve.md; nor the `/app/user` composer and rendering—see intercom-ui.md.
 :prereqs: intercom.adoc for channels and read; serve.adoc for the `blobs:` block and credentials
 :tier: leaf
-:updated: 2026-10-24
+:updated: 2026-12-10
 
 A file is *uploaded first*, then a message *references* it. Jam streams
 the bytes into an S3-compatible bucket and serves them back only to someone who
