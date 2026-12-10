@@ -88,15 +88,17 @@ Jam takes a short id anywhere it takes a full id:
 * a tool's argument, such as ``fetch``'s `ref` or ``board_read``'s `board_id`;
 * an alarm's `on` entry, such as `intercom:chn_aa0042` (xref:usage/jam/alarms.adoc[alarms]);
 * an argument or flag of `jam` that takes an id;
-* the console's filters, such as the dashboard's *Participant*.
+* the console's filters, such as the Channel log's *Participant* (xref:usage/jam/ui-console.adoc#channel-log[ui-console]).
 
 Every one of these goes through one resolver, `Store.ResolveID`,
 which takes a full id or a short id and returns the full id,
 or `404` when there is none.
 Jam then works with the full id only:
 it stores, logs, and compares full ids.
-The dashboard's *Participant* filter also takes a person's name or a session's label,
-and resolves it as a target does (xref:usage/jam/comms-addressing.adoc[comms-addressing]).
+The Channel log's *Participant* filter also takes a bare name, with no kind prefix.
+Because it searches past messages, it doesn't resolve the name as a target does:
+it matches messages from the person with that name
+and from every session, live or ended, that had that label.
 
 A full id still works everywhere, so links and references made before short ids keep working.
 A policy glob, such as `+session:ses_*+` in `scope.addressing`, matches the full id only:
@@ -120,8 +122,9 @@ So:
 A session whose label another live session shares is `+session:ses_aa1032+`.
 The header line that carries it is in xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wake[structured-turn-end].
 * An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
-and a `read` entry's `from` shows its author as the inbox header does:
-a person's name, a session's label and short id, or an account's short id.
+and so is a `read` entry's `from.id`.
+Its `from.label` is the author's name:
+a person's name, a session's label, or, for an account, its short id.
 The file names they lead to use them too: `+~/attachments/<ref>-<name>+`, `+~/boards/<board_id>-<seq>.png+`.
 * The Jam app's links use short ids: `/app/user/c/chn_aa0042`, `/app/user/boards/brd_aa0007`.
 * A route's JSON keeps each `id` (and `ref`) as the full id, and adds `short_id` (and `short_ref`) beside it.

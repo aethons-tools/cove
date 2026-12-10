@@ -233,7 +233,7 @@ fill in any of the filters and click *Filter*:
 
 [change=COV-555]
 * *Project*.
-* *Participant*: the name of a person or an agent, or the short id of an agent, an account, or a conversation (xref:concepts/ids.adoc[]).
+* *Participant*: the name of a person or of an agent, including one that has ended, or the short id of an agent, an account, or a conversation (xref:concepts/ids.adoc[]).
 * *Body contains*: text in the message.
 * *Since* and *Until*: dates, taken as whole days in UTC.
 A date Jam cannot read is left out,
