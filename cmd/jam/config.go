@@ -359,7 +359,7 @@ func (c serveConfig) validateMetrics() error {
 		return nil
 	}
 	if m.TokenCred == "" {
-		return fmt.Errorf("metrics.token-cred is required")
+		return requiredKeyError{key: "metrics.token-cred"}
 	}
 	if _, ok := c.Credentials[m.TokenCred]; !ok {
 		return fmt.Errorf("metrics.token-cred %q is not a demanded credential", m.TokenCred)
@@ -390,7 +390,7 @@ func (c serveConfig) validateSSH() error {
 		return nil
 	}
 	if s.CACred == "" {
-		return fmt.Errorf("ssh.ca-cred is required")
+		return requiredKeyError{key: "ssh.ca-cred"}
 	}
 	if _, ok := c.Credentials[s.CACred]; !ok {
 		return fmt.Errorf("ssh.ca-cred %q is not a demanded credential", s.CACred)
@@ -460,7 +460,7 @@ func (c serveConfig) validateBlobs() error {
 		return fmt.Errorf("blobs.endpoint must be http(s)://host[:port]")
 	}
 	if b.Bucket == "" {
-		return fmt.Errorf("blobs.bucket is required")
+		return requiredKeyError{key: "blobs.bucket"}
 	}
 	n, err := parseByteSize(b.MaxSize)
 	if err != nil {
@@ -472,7 +472,7 @@ func (c serveConfig) validateBlobs() error {
 	for key, cred := range map[string]string{"access-key-cred": b.AccessKeyCred, "secret-key-cred": b.SecretKeyCred} {
 		switch {
 		case cred == "":
-			return fmt.Errorf("blobs.%s is required", key)
+			return requiredKeyError{key: "blobs." + key}
 		case !c.demands(cred):
 			return fmt.Errorf("blobs.%s %q is not a demanded credential", key, cred)
 		case slices.Contains(c.gcpCredentials(), cred) || (c.Pool != nil && cred == c.Pool.CredName):
@@ -512,7 +512,7 @@ func (c serveConfig) validateKits() error {
 	seen := map[string]bool{}
 	for i, g := range c.Kits.Git {
 		if g.URL == "" {
-			return fmt.Errorf("kits.git[%d].url is required", i)
+			return requiredKeyError{key: fmt.Sprintf("kits.git[%d].url", i)}
 		}
 		if err := gitsource.ValidatePrefix(g.URL); err != nil {
 			return fmt.Errorf("kits.git[%d].url: %w", i, err)
@@ -526,7 +526,7 @@ func (c serveConfig) validateKits() error {
 		}
 		seen[key] = true
 		if g.Cred == "" {
-			return fmt.Errorf("kits.git[%d].cred is required", i)
+			return requiredKeyError{key: fmt.Sprintf("kits.git[%d].cred", i)}
 		}
 		if _, ok := c.Credentials[g.Cred]; !ok {
 			return fmt.Errorf("kits.git[%d].cred %q is not a demanded credential", i, g.Cred)
@@ -628,7 +628,7 @@ func (c serveConfig) validateConfigRepo() error {
 	}
 	key := "config." + g.kind
 	if g.URL == "" {
-		return fmt.Errorf("%s.url is required", key)
+		return requiredKeyError{key: key + ".url"}
 	}
 	needCred := true
 	if g.kind == "git" {
@@ -637,7 +637,7 @@ func (c serveConfig) validateConfigRepo() error {
 			return err
 		}
 		if g.Branch == "" {
-			return errors.New("config.git.branch is required")
+			return requiredKeyError{key: "config.git.branch"}
 		}
 		// Branch and dir rules are gitsource's; check them on a stand-in repo.
 		if _, err := gitsource.Parse(gitsource.Source{Repo: "https://example.invalid/r", Dir: g.Dir, Ref: g.Branch}.String()); err != nil {
@@ -645,10 +645,10 @@ func (c serveConfig) validateConfigRepo() error {
 		}
 		if ssh {
 			if g.Cred == "" {
-				return errors.New("config.git.cred is required for ssh")
+				return requiredKeyError{key: "config.git.cred", cond: " for ssh"}
 			}
 			if g.HostKeys == "" {
-				return errors.New("config.git.host-keys is required for ssh")
+				return requiredKeyError{key: "config.git.host-keys", cond: " for ssh"}
 			}
 		} else {
 			if g.Cred != "" {
@@ -664,7 +664,7 @@ func (c serveConfig) validateConfigRepo() error {
 			return fmt.Errorf("%s: %w", key, err)
 		}
 		if g.Cred == "" {
-			return fmt.Errorf("%s.cred is required", key)
+			return requiredKeyError{key: key + ".cred"}
 		}
 	}
 	if !needCred {
@@ -917,7 +917,7 @@ func (c serveConfig) validateStorage() error {
 		}
 	}
 	if c.StorePostgres == nil {
-		return fmt.Errorf("store-postgres is required (Jam is Postgres-only; see docs/modules/ROOT/pages/usage/jam/serve.adoc)")
+		return requiredKeyError{key: "store-postgres", hint: " (Jam is Postgres-only; see docs/modules/ROOT/pages/usage/jam/serve.adoc)"}
 	}
 	return nil
 }
@@ -978,7 +978,7 @@ func (c serveConfig) validateStorePostgres() error {
 	}
 	for name, v := range map[string]string{"host": p.Host, "database": p.Database, "user": p.User, "sslmode": p.SSLMode, "password-cred": p.PasswordCred} {
 		if v == "" {
-			return fmt.Errorf("store-postgres.%s is required", name)
+			return requiredKeyError{key: "store-postgres." + name}
 		}
 	}
 	if _, ok := c.Credentials[p.PasswordCred]; !ok {
@@ -996,7 +996,7 @@ func (c serveConfig) validateRequisitioner() error {
 		return nil
 	}
 	if d.Role == "" {
-		return fmt.Errorf("runtime.requisitioner.role is required")
+		return requiredKeyError{key: "runtime.requisitioner.role"}
 	}
 	if d.MaxConcurrent <= 0 {
 		return fmt.Errorf("runtime.requisitioner.max-concurrent must be > 0")
@@ -1016,7 +1016,7 @@ func (c serveConfig) validateRequisitioner() error {
 			{"needs-input", g.States.NeedsInput}, {"blocked", g.States.Blocked},
 		} { // done = the issue is closed: no label
 			if strings.TrimSpace(s.label) == "" {
-				return fmt.Errorf("runtime.requisitioner.github.states.%s is required", s.name)
+				return requiredKeyError{key: "runtime.requisitioner.github.states." + s.name}
 			}
 		}
 		if d.TrackerTokenCred != "" {
@@ -1048,7 +1048,7 @@ func checkConnectionOrCred(c serveConfig, field, conn, credKey, cred string) err
 	case conn != "" && cred != "":
 		return fmt.Errorf("%s: both connection and %s are set; %s is deprecated — keep only connection", field, credKey, credKey)
 	case conn == "" && cred == "":
-		return fmt.Errorf("%s.connection is required", field)
+		return requiredKeyError{key: field + ".connection"}
 	case cred != "":
 		if _, ok := c.Credentials[cred]; !ok {
 			return fmt.Errorf("%s.%s %q is not a demanded credential", field, credKey, cred)
