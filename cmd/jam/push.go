@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ecdh"
 	"encoding/base64"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 )
@@ -89,6 +91,10 @@ func cmdPush(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "keygen":
+		fs := flag.NewFlagSet("push keygen", flag.ContinueOnError)
+		if _, code, ok := cli.ParseFlags(fs, args[1:], stdout, stderr); !ok {
+			return code
+		}
 		priv, pub, err := webpush.GenerateVAPIDKeys()
 		if err != nil {
 			fmt.Fprintln(stderr, "jam push keygen:", err)
