@@ -1,8 +1,8 @@
-= Spec whiteboard: change marks and Check
+= Spec whiteboard: change marks
 :page-change: COV-516
-:summary: How the spec whiteboard keeps a topic's change marks in step with its difference from `goal` (the marks `changes.js` reads, a block another change marked, hand-typed marks), and what *Check* runs and where its findings show.
-:read_when: A whiteboard topic's marks are wrong or missing, Check reports a finding you don't understand, or you are changing how manual/specboard/ marks changes or runs Check.
-:owns: the whiteboard's change marks and Check. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the rest of the whiteboard (manual-specboard.adoc), or the comments (manual-specboard-comments.adoc).
+:summary: How the spec whiteboard keeps a topic's change marks in step with its difference from `goal`: the marks `changes.js` reads, a block another change marked, and hand-typed marks.
+:read_when: A whiteboard topic's marks are wrong or missing, or you are changing how manual/specboard/ marks changes.
+:owns: the whiteboard's change marks. Does NOT own Check (manual-specboard-check.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the rest of the whiteboard (manual-specboard.adoc), or the comments (manual-specboard-comments.adoc).
 :prereqs: manual-specboard.adoc; manual-books.adoc for the Changes page and change marks
 :tier: leaf
 :updated: 2026-12-10
@@ -28,13 +28,3 @@ a block has one change.
 If the other change has no site left, Check says so,
 and the person and the session decide what its section on the Changes page says.
 Nobody types a mark; one typed by hand is kept if it names this topic and is replaced if not.
-
-== Check
-
-*Check* runs, in the worktree:
-the books' build with `changes.js` and `+unmarked: error+` twice,
-once comparing the topic with `goal` (this topic's marks)
-and once with its merge base with `origin/main` (as the gate on `goal` does),
-`just vale` on the topic's pages, and the docs audit on `docs/`.
-Each finding shows in the gutter at its line and in a list under the preview;
-a finding with no line goes on the list only.
