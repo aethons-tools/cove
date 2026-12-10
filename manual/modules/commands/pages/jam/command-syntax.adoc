@@ -29,15 +29,16 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 
 == Choose a Jam
 
-Every command except `serve`, `update`, `pool`, `push`, and `mint` talks to a Jam.
-By default, a command uses the Jam that you signed in to with `jam login`.
+Every command except `serve`, `update`, `pool`, `push`, `mint`, `logout`, and `whoami` talks to a Jam.
+By default, a command uses the `default` profile, and the Jam address that `jam login --admin-url` saved for it.
+Without a saved address, it uses `\http://127.0.0.1:8081`.
 These flags change which Jam it uses and how it signs in:
 
 [cols="1,3"]
 |===
 |Flag |Effect
 
-|`--app <profile>` |Use a saved sign-in from `~/.config/jam/settings.yml`. The default profile is `default`.
+|`--app <profile>` |Use a saved profile: its Jam address from `~/.config/jam/settings.yml`, and its sign-in. The default profile is `default`.
 |`--admin-url <url>` |Use the Jam at this address, instead of the one that the profile names.
 |`--token <token>` |Use an operator token instead of your sign-in. The `JAM_ADMIN_TOKEN` environment variable does the same.
 |`--participant` |Use your member sign-in, from `jam login --participant`. Only the commands that reach a studio take this flag.
@@ -46,6 +47,7 @@ These flags change which Jam it uses and how it signs in:
 
 The commands that reach a studio are `ssh`, `ssh-config`, `ssh-proxy`, `vscode install`, and `studio share`, `unshare`, and `access`.
 They take `--app` and `--admin-url`, and choose a sign-in with `--participant` or `--operator`, not `--token`.
+Without either flag, they use the VS Code extension's sign-in or your member sign-in when you have one, and your operator sign-in otherwise.
 `login`, `logout`, and `whoami` take only the flags in their own section.
 
 Most other commands take `--app`, `--admin-url`, and `--token`.
@@ -70,6 +72,7 @@ The following sections list only the flags that a command adds to these.
 |<<_kit,`kit`>> |List, show, and compare kits, and bring kits in from git.
 |<<_destination,`destination`>> |List destinations.
 |<<_model_spec,`model-spec`>> |List and show model specs.
+|<<_assistant_spec,`assistant-spec`>> |List and show assistant specs.
 |<<_context,`context`>> |Show the agent context of a role, a project, or the Jam.
 |<<_egress,`egress`>> |Show the outside domains that a role's studios can reach.
 |<<_project,`project`>> |List projects, and show a project's members, escalation policy, and chat service.
@@ -108,6 +111,7 @@ jam update [--version <tag>]
 
 Install the latest release of `jam` and `jam-colima` over the ones that you have.
 To install a particular release, pass `--version <tag>`, or set the `JAM_VERSION` environment variable.
+To see what it would install without installing it, run `jam --dry-run update`.
 
 == `push`
 
@@ -150,7 +154,7 @@ jam mint anthropic --auth0-tenant <domain> --auth0-client-id <id> --auth0-audien
 Mint one short-lived token and print it.
 Jam runs `jam mint` itself, for a credential whose kind is `mint`.
 Flags carry only values that aren't secret.
-Each subcommand reads its one secret from the environment.
+Each subcommand reads its one secret from the environment, except that `mint github` can read its key from the file that `--app-key-file` names.
 
 [cols="1,3"]
 |===
@@ -211,9 +215,12 @@ jam ssh-proxy [--participant|--operator] <studio>
 
 |`ssh` |Open an SSH session in a studio. It renews the studio's SSH certificate if it needs to, then runs `ssh jam-<studio>` with any arguments that you add.
 |`ssh-config` |Print the `Host jam-<studio>` block that lets `ssh` and your editor reach a studio. With `--write`, it adds the block to `~/.ssh/config` instead, in place of any earlier block for that studio.
-|`ssh-config --prune` |Remove the blocks, certificates, and saved host keys of studios that their Jam no longer has. With `--dry-run`, it only lists what it would remove.
+|`ssh-config --prune` |Remove the blocks, certificates, and saved host keys of studios that their Jam no longer has. It also removes any blocks written before the rename. With `--dry-run`, it only lists what it would remove.
 |`ssh-proxy` |Connect `ssh` to a studio through Jam. The block that `ssh-config` writes runs it for you. It renews the studio's certificate when less than one hour is left, and the renewal applies from the next connection.
 |===
+
+`jam ssh` takes its own flags only before `<studio>`: everything after `<studio>` goes to `ssh`.
+`ssh-config` has its own `--dry-run` flag, which goes after the command.
 
 == `vscode`
 
@@ -261,7 +268,8 @@ jam export [--format json|yaml] [<file>]
 jam import [--format json|yaml] [<file>]
 ----
 
-`export` writes the Jam's configuration (its actors, roles, kits, destinations, model specs, and projects) to `<file>`, or to standard output without one.
+`export` writes the Jam's configuration (its actors, roles, kits, destinations, model specs, assistant specs, projects, users and their accounts, connections, rooms, and standing sessions) to `<file>`, or to standard output without one.
+Only you can read the file that it writes.
 The default format is JSON.
 
 `import` reads a file that `export` wrote, from `<file>` or from standard input, into a Jam that has no configuration.
@@ -319,7 +327,17 @@ jam model-spec show <model spec>
 
 List the model specs, or show one: its harness, version, principal, model, and policy.
 
-change::COV-528[]
+== `assistant-spec`
+
+[source,text]
+----
+jam assistant-spec list
+jam assistant-spec show <assistant spec>
+----
+
+List the assistant specs, or show one as YAML.
+An assistant spec is the session assistant that a model spec names.
+`list` shows each one's name, model, provider, duties, and the model specs that use it.
 
 == `context`
 
@@ -405,8 +423,8 @@ jam connection list
 [source,text]
 ----
 jam role list [--project <project>]
-jam role inspect <project>/<role> [--manager <manager>] [--json] [--section <section>]...
-jam role images <project>/<role>
+jam role inspect [<project>/]<role> [--manager <manager>] [--json] [--section <section>]...
+jam role images [<project>/]<role>
 ----
 
 [cols="1,3"]
@@ -418,7 +436,7 @@ jam role images <project>/<role>
 |`role images` |Show the image that the role's studios run on each Studio Manager.
 |===
 
-change::COV-528[]
+For `role inspect` and `role images`, a `<role>` without a project is in the `default` project.
 
 `role inspect` takes these flags:
 
@@ -440,8 +458,9 @@ jam revoke --id <id>
 ----
 
 `enroll` enrolls an identity, then prints a shell snippet with its token.
-`--role` defaults to `guest`.
-`--base-url` is the Jam address that the snippet uses, if it differs from the profile's.
+`--role` defaults to `guest`, and `--project` to the `default` project.
+`--base-url` is the Jam address that the snippet uses.
+It defaults to the profile's `base-url` setting, and `enroll` needs one unless you pass `--json`.
 `--json` prints the ID and token as JSON instead.
 
 `revoke` removes an identity.
@@ -510,7 +529,7 @@ jam studio access <studio>
 |Command |What it does
 
 |`studio raise` |Raise a studio for a role.
-|`studio list` |List the studios, with each one's role, unit of work, phase, activity, image, and Studio Manager.
+|`studio list` |List the studios, with each one's name, role, unit of work, phase, activity, holder, connector, image, Studio Manager, and any pending upgrade.
 |`studio status` |Report a studio's activity: `running`, `holding`, `waiting`, `blocked`, or `done`.
 |`studio upgrade` |Restart a studio on its role's current image, once the studio isn't busy.
 |`studio teardown` |Tear down a studio. `--id <studio>` works too.
@@ -583,7 +602,7 @@ With `--force`, it doesn't wait for the session to be idle.
 ----
 jam session request --role <role> [--project <project>] [--prompt-file <file>]
     [--manager <manager>]... [--placement-timeout <duration>]
-jam session list
+jam session list [--project <project>]
 jam session release <session>
 ----
 
@@ -592,7 +611,7 @@ jam session release <session>
 |Command |What it does
 
 |`session request` |Request a personal session of a role. It takes the same `--project`, `--prompt-file`, `--manager`, and `--placement-timeout` flags as <<_studio,`studio raise`>>.
-|`session list` |List your personal sessions.
+|`session list` |List your personal sessions in a project. `--project` defaults to the `default` project.
 |`session release` |Release a personal session.
 |===
 

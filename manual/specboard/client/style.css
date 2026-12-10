@@ -28,7 +28,8 @@ select, input { padding:3px 6px; border:1px solid var(--line); border-radius:6px
 .ed { display:flex; flex-direction:column; border-right:1px solid var(--line); min-width:0; min-height:0; }
 .edbar { display:flex; gap:8px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
 .edbar code { color:#212529; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.edbar .btn { margin-left:auto; padding:2px 10px; font-size:12px; }
+.edbar .btn { padding:2px 10px; font-size:12px; }
+.edbar #comment { margin-left:auto; }
 .edwrap { flex:1; min-height:0; overflow:hidden; }
 .edwrap .cm-editor { height:100%; font-size:12.5px; }
 .edwrap .cm-scroller { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -42,6 +43,17 @@ select, input { padding:3px 6px; border:1px solid var(--line); border-radius:6px
 .pane.page { padding:0; overflow:hidden; }
 .pane.page #other, .pane:not(.page) #frame { display:none; }
 .pane.frame #other { height:100%; }
+.pvbody { flex:1; display:flex; min-height:0; }
+.pvbody .pane { min-width:0; }
+.cmts { width:240px; flex:none; overflow:auto; padding:8px; border-left:1px solid var(--line); background:#f8f9fa; font-size:12px; }
+.cmts:empty { display:none; }
+.cmt { background:#fff; border:1px solid var(--line); border-left:3px solid var(--acc); border-radius:6px; padding:6px 8px; margin-bottom:6px; box-shadow:0 1px 3px rgba(0,0,0,.06); cursor:pointer; white-space:pre-wrap; }
+.cmt.on { border-color:var(--acc); }
+.cmt .h { color:var(--muted); font-size:11px; margin-bottom:2px; white-space:normal; }
+.cmt .r { border-top:1px solid var(--chip); margin-top:5px; padding-top:5px; }
+.cmt .acts { margin-top:5px; display:flex; gap:8px; } .cmt .acts a { color:var(--acc); cursor:pointer; font-size:11px; }
+.cm-comment-gutter .cm-gutterElement { cursor:pointer; color:var(--acc); font-size:11px; }
+.cm-commented { background:#fff9db; }
 .pv .issues { padding:4px 10px; font-size:12px; color:var(--oldtxt); border-top:1px solid var(--line); }
 .pv .issues:empty { display:none; }
 .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#212529; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; display:none; max-width:70%; }
@@ -49,6 +61,7 @@ select, input { padding:3px 6px; border:1px solid var(--line); border-radius:6px
 .modal.on { display:flex; }
 .modal .box { background:#fff; border-radius:10px; padding:16px 18px; width:380px; }
 .modal label { display:block; margin-top:10px; font-size:12px; color:var(--muted); }
+.modal label textarea { display:block; width:100%; min-height:80px; margin-top:3px; font:inherit; font-size:13px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; }
 .modal label input, .modal label select { display:block; width:100%; margin-top:3px; color:#212529; }
 .modal .err { color:var(--oldtxt); font-size:12px; min-height:1em; margin:8px 0 0; }
 .modal .b { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }

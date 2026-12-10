@@ -60,6 +60,7 @@ type Intercom struct {
 	log     *slog.Logger
 	sources map[SourceKind]Source
 	onAsks  func(session ident.ID) // SetOnAsksChanged
+	links   *OutboundLinks         // SetLinks; nil: the links duty is off
 	now     func() time.Time       // when worker swaps are recorded (work_units.go)
 }
 

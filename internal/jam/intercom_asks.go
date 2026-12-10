@@ -1,6 +1,8 @@
 package jam
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -44,7 +46,7 @@ func (ic *Intercom) OpenAskCount(session ident.ID) int {
 // ErrSendNeedsTo on the turn-end rule (the studio fills in the turn's last
 // `to`), else its default conversation; ErrSendDenied, ErrSendUnresolved
 // and ErrRemoved as for Plan; intercom ErrInvalid for a malformed ask.
-func (ic *Intercom) Ask(p Poster, to string, in AskInput, now time.Time) (intercom.Ask, Channel, error) {
+func (ic *Intercom) Ask(ctx context.Context, p Poster, to string, in AskInput, now time.Time) (intercom.Ask, Channel, error) {
 	pl, err := ic.PlanSend(p, to, now)
 	if err != nil {
 		return intercom.Ask{}, Channel{}, err
@@ -54,7 +56,20 @@ func (ic *Intercom) Ask(p Poster, to string, in AskInput, now time.Time) (interc
 		return intercom.Ask{}, Channel{}, err
 	}
 	ev := intercom.AskEvent{Event: intercom.AskEventAsk, Question: in.Question, Options: in.Options, Of: of}
-	m, err := ic.Post(pl, intercom.Squawk{From: p.ID, Body: intercom.AskBody(ev, intercom.Ask{}, ""), ContentType: intercom.ContentPlain, Parts: []intercom.Part{intercom.AskPart(ev)}})
+	post := func(ev intercom.AskEvent, linked []intercom.Part) (intercom.Squawk, error) {
+		return ic.Post(pl, intercom.Squawk{From: p.ID, Body: intercom.AskBody(ev, intercom.Ask{}, ""), ContentType: intercom.ContentPlain, Parts: append([]intercom.Part{intercom.AskPart(ev)}, linked...)})
+	}
+	// The question is markdown: the links duty marks it up. One its links
+	// make too long goes out as asked.
+	linkedEv := ev
+	var linked []intercom.Part
+	if in.Question != "" && len(in.Options) > 0 {
+		linkedEv.Question, linked = ic.linkOutbound(ctx, p.ID, intercom.ContentMarkdown, in.Question)
+	}
+	m, err := post(linkedEv, linked)
+	if errors.Is(err, intercom.ErrInvalid) && linked != nil {
+		m, err = post(ev, nil)
+	}
 	if err != nil {
 		return intercom.Ask{}, Channel{}, err
 	}

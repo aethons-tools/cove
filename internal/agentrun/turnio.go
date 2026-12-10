@@ -54,6 +54,12 @@ type InboxEntry struct {
 	From        InboxParty  `json:"from"`
 	ReplyTo     string      `json:"reply_to"` // the send address that replies in Channel ("" from an older Jam)
 	Parts       []InboxPart `json:"parts"`
+	Quiet       *InboxQuiet `json:"quiet"` // the session's assistant kept it from waking the session
+}
+
+// InboxQuiet is a quiet entry's note: its assistant's reply ("" for none).
+type InboxQuiet struct {
+	Reply string `json:"reply"`
 }
 
 // InboxParty is a channel or author of an InboxEntry.

@@ -48,6 +48,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/adminui"
 	"github.com/aethons-tools/cove/internal/jam/apptoken"
 	"github.com/aethons-tools/cove/internal/jam/appui"
+	"github.com/aethons-tools/cove/internal/jam/assistant"
 	"github.com/aethons-tools/cove/internal/jam/attach"
 	"github.com/aethons-tools/cove/internal/jam/attach/attachpb"
 	"github.com/aethons-tools/cove/internal/jam/browserauth"
@@ -59,6 +60,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/deviceflow"
 	"github.com/aethons-tools/cove/internal/jam/fleet"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
+	"github.com/aethons-tools/cove/internal/jam/links"
 	"github.com/aethons-tools/cove/internal/jam/managers"
 	"github.com/aethons-tools/cove/internal/jam/managers/managerpb"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
@@ -2207,7 +2209,27 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Derived per-session status for the Inbox's presence strip, fed by every event.
 	sessPresence := sessionevents.NewPresence(nil)
 	sessHub.Observe(sessPresence.Observe)
-	rsrv.SetSessionEvents(sessionevents.NewIngest(sessStore, sessHub, nil))
+	ingest := sessionevents.NewIngest(sessStore, sessHub, nil)
+	rsrv.SetSessionEvents(ingest)
+	// The session assistant (session-assistant.adoc): one client, which
+	// records each call in the session's Jam stream, for every duty.
+	assistantClient := &assistant.Client{
+		Specs:  func(actorID string) (*jam.AssistantSpec, error) { return jam.AssistantSpecFor(st, actorID) },
+		Creds:  creds,
+		Record: jam.AssistantRecorder(st, ingest),
+		Log:    log,
+	}
+	// The links duty marks up sessions' outbound posts (session-assistant-links.adoc).
+	ic.SetLinks(&jam.OutboundLinks{
+		Client:   assistantClient,
+		Resolver: &links.Resolver{Creds: creds},
+		Log:      log,
+	})
+	// The focus duty keeps sessions' focus lines current, fed by every event.
+	focusDuty := &jam.FocusDuty{Ask: jam.FocusAsker(assistantClient), Set: sup.SetAssistantFocus, Log: log,
+		Focus: func(actorID string) string { inst, _ := st.GetInstance(actorID); return inst.Focus }}
+	sessHub.Observe(focusDuty.Observe)
+	sup.OnAgentFocus(focusDuty.AgentFocus)
 	if keep, _ := sessionevents.ParseRetention(cfg.SessionEventsRetention); keep > 0 {
 		go sessionevents.RunRetention(context.Background(), sessStore, keep, 24*time.Hour, nil, log)
 	}
@@ -2323,7 +2345,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// unfinished teardown) on its project's tracker.
 	tickets := &ticketHolder{lookup: trackers, store: st}
 	sup.SetTicketBlocker(tickets) // every teardown blocks an unfinished ticket
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore}, dc != nil, tickets, previewURL, log)
+	// Wake-on engine: watches Waiting instances and Wakes them over the live
+	// Attach stream (rsrv, the ControlSink) when an external-origin reply lands
+	// in the message Log addressed to them, pauses them past the warm-timeout,
+	// tears down non-personal ones past wait-max, and runs the personal-session
+	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
+	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
+	// Built here so reads mark what its triage kept quiet; set up below.
+	wcfg := cfg.wakeSettings()
+	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cfg.Metrics.TokenCred]})
 		if err != nil {
@@ -2340,14 +2371,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Info("Jam metrics: mounted", "path", "/metrics") // never the token
 	}
 
-	// Wake-on engine: watches Waiting instances and Wakes them over the live
-	// Attach stream (rsrv, the ControlSink) when an external-origin reply lands
-	// in the message Log addressed to them, pauses them past the warm-timeout,
-	// tears down non-personal ones past wait-max, and runs the personal-session
-	// idle ladder (nag the owner, optionally reclaim). Resident for the lifetime
-	// of the process. Settings: runtime.wake > runtime.requisitioner > defaults.
-	wcfg := cfg.wakeSettings()
-	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
 	// Personal-session idle ladder: nag the owner past the role's idle-after
 	// (squawks sent as the cove, delivered by the relay), optionally reclaim
 	// past reclaim-after.
@@ -2365,6 +2388,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Who wakes per conversation kind: a room's named sessions, a work log's
 	// worker (conversations.adoc#wake).
 	eng.SetConversations(st)
+	// The session assistant's triage keeps a message that needs nothing from
+	// the session from waking it (session-assistant.adoc#triage).
+	eng.SetTriage(&jam.InboundTriage{Client: assistantClient, Intercom: ic, Log: chlog})
 
 	// Wake Running coves on a reply too: an agent holding its episode open for
 	// a background task is Running, and its owner's reply must reach it then.

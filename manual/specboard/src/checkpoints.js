@@ -440,8 +440,9 @@ export async function pending (root) {
 }
 
 // call asks the running server (its port is in .specboard/server.json) to
-// run a step, for `just specboard tidy`.
-export async function call (root, path, { fetch = globalThis.fetch } = {}) {
+// run a step, for `just specboard tidy` and the session's replies; it
+// comes from the session (x-specboard-by).
+export async function call (root, path, { body = {}, fetch = globalThis.fetch } = {}) {
   let port
   try {
     port = JSON.parse(await readFile(join(topics.stateDir(root), 'server.json'), 'utf8')).port
@@ -450,7 +451,7 @@ export async function call (root, path, { fetch = globalThis.fetch } = {}) {
   }
   let res
   try {
-    res = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    res = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-specboard-by': 'session' }, body: JSON.stringify(body) })
   } catch (err) {
     throw new Error(`no server on port ${port}: ${err.cause?.message || err.message}`)
   }

@@ -62,12 +62,16 @@ func Boilerplate(f SessionFacts) Layer {
 			turns += "\n- " + ticketLine
 		}
 	}
+	status := "- Status: when you get a task, set `mission` to its end goal; set `focus` to what you are on now whenever that changes. Both show on your status card."
+	if f.AssistantFocus {
+		status = "- Status: when you get a task, set `mission` to its end goal. It shows on your status card."
+	}
 	lines := []string{
 		"You are " + who + ", running in a Jam studio.",
 		"- Sandbox: isolated filesystem; network egress is allow-listed through an in-cove proxy (`http(s)_proxy=http://127.0.0.1:3128`) and nftables drops the rest. A connection or proxy error to a host means it is not allowed — not a transient fault: don't retry or hunt for mirrors. Only /home/agent/workspace and /agent-data (your `CLAUDE_CONFIG_DIR`: settings, history, login) persist; installed packages and env tweaks reset when the cove is rebuilt.",
 		turns,
 		"- Intercom: `send` messages people, `read` fetches your inbox, `commit` marks messages handled. " + comms,
-		"- Status: when you get a task, set `mission` to its end goal; set `focus` to what you are on now whenever that changes. Both show on your status card.",
+		status,
 		"- Changing the sandbox (a domain, a tool) is human-gated: you cannot rebuild your own cove and must never weaken the hardening. How: boilerplate/changing-the-kit.md; what no one can change from inside: boilerplate/hardening-limits.md.",
 	}
 	if f.Previews {
