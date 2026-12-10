@@ -23,7 +23,7 @@ func loadContainerExample(t *testing.T, mutate func(string) string) (serveConfig
 	if err := os.WriteFile(p, []byte(mutate(string(raw))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data, _, err := loadServeConfigs([]string{p}, os.ReadFile)
+	data, _, _, err := loadServeConfigs([]string{p}, os.ReadFile)
 	if err != nil {
 		return serveConfig{}, err
 	}

@@ -1,12 +1,11 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing, comments, the change marks and Check have pages of their own.
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing, comments, change marks and Check have pages of their own.
 :read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview, Check or checkpoints misbehave, the specboard alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the comments (manual-specboard-comments.adoc), the whiteboard's change marks (manual-specboard-marks.adoc), Check (manual-specboard-check.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-10
 
-[change=COV-516]
 A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
 It shows both books' pages from a `goal` branch,
 an AsciiDoc editor that both of them type in at once,
@@ -14,10 +13,6 @@ and a preview of the page as the book renders it, with every change from `goal` 
 It is a Node server in `manual/specboard/`
 that runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
-The prototype is xref:attachment$specboard-prototype.html[specboard-prototype.html].
-
-[change=COV-516]
-image::specboard.png["A spec whiteboard: the page tree, the editor with a comment, and the preview with a marked change",800]
 
 == Running it
 
@@ -68,23 +63,23 @@ and the topic's comments file from its `specboard/<topic>` branch when the file 
 
 The screen follows the prototype on `goal` (`docs/modules/ROOT/attachments/specboard-prototype.html`).
 
-[change=COV-516]
 * *Pages*, on the left: both books' trees in nav order, under the headings in `nav.adoc`,
-then the pages no nav lists, with each changed, new, or removed page flagged.
+then the pages no nav lists,
+with each new, changed or removed page flagged (<<marks,Change marks>>).
 *New page* asks the book, module, path and title,
 creates the page with its header
 (the manual's `page-area` and `page-id`, or the architecture book's metadata),
 and adds it to the module's `nav.adoc`,
-after the last entry in the same directory, at its depth, and marks it new.
-*Remove* removes the open page and its nav entry, and marks the removal; the entry's children move up a level.
+after the last entry in the same directory, at its depth.
+*Remove* removes the open page and its nav entry; the entry's children move up a level.
 * *Editor*, in the middle: CodeMirror with AsciiDoc highlighting,
 everyone's cursor and selection under their name (xref:manual-specboard-coediting.adoc[Co-editing]), and <<check,Check>>'s findings in the gutter.
 The top bar shows who else has the page open; the editor's own bar has *Comment*.
 A comment shows in the margin on its first line, with its lines tinted (<<comments,Comments>>).
-* *Preview*, on the right: the rendered page with its change sites marked (<<preview,Preview>>),
+* *Preview*, on the right: the rendered page with its change sites (<<preview,Preview>>),
 with the open page's comments beside it and Check's findings under it;
 it follows the editor's scroll.
-Its tabs are *Page*, *Changes* (every site of this topic, in nav order),
+Its tabs are *Page*, *Changes* (every change site of the topic, in nav order),
 and one tab for each prototype (an `.html` file) under the open page's module's `attachments/`, served as is.
 Dropping or pasting an image on the editor saves it under the module's `images/`
 (a lower-case name, with `-2` added when the name is taken)
@@ -117,10 +112,15 @@ then `diagrams.js` renders it with the books' `mmdc` (`manual/node_modules`) and
 in a worker thread, caching in `manual/build/diagrams/` as the books' build does.
 A link in the preview to another page opens that page in the editor, and one to a place on the page scrolls there.
 
-[change=COV-516]
 `just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
 without them, the preview lacks the site's styles or its diagrams, and says so.
-The preview marks each change site with the comparison `changes.js` makes against the page on `goal`; the server keeps the topic's change marks: xref:manual-specboard-marks.adoc[].
+A page that differs from `goal` renders through `changes.js` instead, with its change sites (<<marks,Change marks>>).
+
+[#marks]
+== Change marks
+
+1 s after the last edit, the server brings the topic's change marks in step with its difference from `goal`,
+as an edit of its own that shows in every editor, so nobody types a mark: xref:manual-specboard-marks.adoc[].
 
 [#check]
 == Check

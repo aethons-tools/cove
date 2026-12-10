@@ -97,7 +97,6 @@ The following sections list only the flags that a command adds to these.
 jam serve --config <file> [--config <file>]...
 ----
 
-[change=COV-535]
 Run the Jam service until you stop it.
 `--config` names a serve configuration file.
 To layer files, repeat the flag: each file overrides the ones before it.
