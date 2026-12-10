@@ -10,6 +10,7 @@
 *** xref:manual-specboard-coediting.adoc[]
 *** xref:manual-specboard-comments.adoc[]
 *** xref:manual-specboard-marks.adoc[]
+*** xref:manual-specboard-check.adoc[]
 ** xref:manual-vale.adoc[]
 ** xref:docs-asciidoc.adoc[]
 ** xref:TODO.adoc[]
