@@ -1,6 +1,6 @@
 = The spec board skill
 :page-change: COV-556
-:summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale.
+:summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale.
 :read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
 :owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.adoc and its pages), the seed and its `.refresh` list (OVERVIEW.adoc), or the marks' meaning (standards/README.md, changes.js).
 :prereqs: manual-specboard.adoc for what the whiteboard does; OVERVIEW.adoc for jam-studio-base and the seed
@@ -33,18 +33,25 @@ post the link,
 and keep the `specboard` alarm while the server runs.
 The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
 `specboard --to <target>` starts the server, and the alarm's gate is `specboard pending`.
-`bin/specboard`::
+`/opt/spec-board/bin/specboard`::
 One executable, built with Node's single-executable support,
 with the server, the client bundle, the Antora and Asciidoctor packages,
 and `standards/extensions/` (`changes.js` with the other extensions) inside it.
-It also holds the books' build packages from `manual/package.json`:
-Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`.
-Check and the preview call them as libraries in its own process,
-not as the `antora` and `mmdc` commands in `manual/node_modules/.bin/`.
-For diagrams, this needs the `diagrams.js` change in <<_the_change_to_diagrams_js,The change to diagrams.js>>.
-No Node, npm or `node_modules` is installed on the studio,
+The image puts it under `/opt/spec-board/`, not in the skill's folder,
+so the seed doesn't copy it on every boot.
+`/opt/spec-board/lib/node_modules/`::
+The books' build packages from `manual/package.json` and their whole dependency tree,
+as `npm ci --omit=dev` installs them from `manual/package-lock.json`:
+Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`, `mermaid`, and the rest.
+They are files on disk, read-only in the image,
+so nothing unpacks them and no two processes race to write them.
+`bin/specboard` loads them as libraries from there,
+not as the `antora` and `mmdc` commands,
+and no `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
-Its commands are those of `bin/specboard.js`:
+For diagrams, this needs the `diagrams.js` change in <<_the_change_to_diagrams_js,The change to diagrams.js>>.
+
+`bin/specboard`'s commands are those of `bin/specboard.js`:
 `specboard --to <target>`, `pending`, `new`, `tidy`,
 and `seen`, `reply`, and `resolve`, which answer comments (xref:manual-specboard-comments.adoc[]).
 `ui-bundle.zip`::
@@ -52,8 +59,14 @@ The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
 for a repository whose playbook names none.
 
 The image build runs `just specboard-dist`,
-which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json` and `manual/package.json`,
-and checks it with `specboard --version`.
+which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json`,
+installs `lib/node_modules/` from `manual/package-lock.json`,
+and checks both with `specboard --version`, which prints the versions of Antora and mermaid-cli it loads.
+
+Check's two builds run in child processes, as `check.js` runs them today:
+`bin/specboard build <playbook>` runs Antora,
+so the builds run at once and a diagram that waits on Chrome never blocks the server.
+The preview renders a page in a worker thread (xref:manual-specboard.adoc#preview[Preview]).
 
 == specboard.yml
 
@@ -126,28 +139,26 @@ and it fails the build when it finds no headless Chrome.
 Inside `bin/specboard`, `process.execPath` is `bin/specboard` itself,
 and there is no `node_modules`.
 
-So the first part of COV-556's build is a pull request to aethons-tools/jam-config
-that changes `diagrams.js` in two ways, with tests:
+So one of the two parts that start COV-556's build is a pull request to aethons-tools/jam-config
+that changes `diagrams.js` in three ways, with tests:
 
 * An option, `renderer: library`, makes it render with mermaid-cli's exported `run` function
 instead of running the `mmdc` command.
 The block processor stays synchronous:
 it hands each block to a worker thread that imports mermaid-cli and calls `run`,
-and waits on a `SharedArrayBuffer` with `Atomics.wait` until the worker writes the SVG to the cache.
+and waits on a `SharedArrayBuffer` with `Atomics.wait`, for at most 60 s,
+until the worker writes the SVG to the cache and calls `Atomics.notify`.
+When the worker fails or the wait times out,
+the block renders as its source with a note, and the build logs a warning that names the block.
+Its cache key takes mermaid-cli's version from the `package.json` of the package it loads, in place of `mmdc --version`.
 The default stays `command`, so books built with `npm` keep today's behavior.
+* An option, `modules`, names the `node_modules` folder that the worker imports mermaid-cli from.
 * An option, `missing_browser: note`, makes a block with no headless Chrome
 render as its source with a note, instead of failing the build.
 The default stays `error`, so the gate on cove still fails without Chrome.
-`bin/specboard` sets `renderer: library` and `missing_browser: note`.
+`bin/specboard` sets `renderer: library`, `modules: /opt/spec-board/lib/node_modules`, and `missing_browser: note`.
 
 `bin/specboard` takes `diagrams.js` from cove's copy of `standards/` once the sync brings the change in.
 Its preview and its Check both use that copy:
 Check replaces the playbook's `require` of `diagrams.js` with the copy's path,
 so a repository whose `standards/` predates the change still gets the options.
-
-mermaid-cli reads files from its package at run time,
-such as Mermaid's browser bundle.
-`bin/specboard` carries `@mermaid-js/mermaid-cli`'s package folder as a single-executable asset,
-and on start writes it once to `~/.cache/specboard/<version>/node_modules/`,
-where the worker imports it.
-The cache is per version, so an upgraded skill writes a new one.

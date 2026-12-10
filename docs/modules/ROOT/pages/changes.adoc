@@ -14,7 +14,7 @@ Each section is one change, with a link to each place where it differs from the 
 == The spec board as a skill
 
 jam-studio-base ships the spec whiteboard as the `spec-board` skill:
-one `specboard` executable and a `SKILL.md`.
+a `SKILL.md`, and a `specboard` executable with its build packages in `/opt/spec-board/`.
 A docs repository describes its books, branches, and checks in `specboard.yml`,
 whose defaults are cove's layout.
 
