@@ -153,16 +153,18 @@ asciidoc:
   - ${join(ext, 'internal-blocks.js')}
 `)
   // With Chrome, the build draws a diagram: mmdc runs as bin/specboard <cli.js>.
-  const diagram = browser ? '\n[mermaid,alt="A flow"]\n----\ngraph LR\n  a --> b\n----\n' : ''
-  writeFileSync(join(wt, INDEX), `= About\n\n[.internal]\nNew text.\n${diagram}`)
+  // Without, lib/'s diagrams.js shows its source (missing_browser: note).
+  writeFileSync(join(wt, INDEX), '= About\n\n[.internal]\nNew text.\n\n[mermaid,alt="A flow"]\n----\ngraph LR\n  a --> b\n----\n')
   const { base, output } = await serve(t, root, tmp)
   const res = await (await fetch(`${base}/api/topics/x/check`, { method: 'POST', body: '{}' })).json()
   const findings = JSON.stringify(res.findings, null, 1) + output()
   // Each build ran: against goal, changes.js finds the new text unmarked;
   // the fixture's main has no books.
-  assert.ok(!res.findings.some((f) => f.tool === 'check' || /build failed|not installed|Cannot find|mmdc|Chrome/.test(f.message)), findings)
+  assert.ok(!res.findings.some((f) => f.tool === 'check' || /build failed|not installed|Cannot find|mmdc|to render diagrams/.test(f.message)), findings)
   assert.ok(res.findings.some((f) => f.tool === 'changes.js' && f.file === INDEX && f.against === 'goal' && /no mark/.test(f.message)), findings)
   assert.ok(res.findings.some((f) => f.tool === 'antora' && /start path 'manual' does not exist .*main/.test(f.message)), findings)
-  if (!browser) return t.skip('no headless Chrome: set JAM_BROWSER')
+  const noChrome = res.findings.filter((f) => f.tool === 'antora' && /no headless Chrome/.test(f.message))
+  if (!browser) return assert.deepEqual(noChrome, [{ tool: 'antora', level: 'warning', file: null, line: null, message: 'no headless Chrome: diagrams not drawn or checked' }], findings)
+  assert.deepEqual(noChrome, [], findings)
   assert.ok(readdirSync(join(root, 'manual', 'build', 'diagrams')).some((f) => f.endsWith('.svg')), findings)
 })

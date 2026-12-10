@@ -54,8 +54,11 @@ export const sourceLines = {
 // extension, so this runs its register and beforeProcess as Antora would.
 // playbookDir is where it looks for mmdc (the books' node_modules) and
 // resolves cacheDir from. What it logs through Antora's logger goes to the
-// console, prefixed with the logger's name.
-export function diagrams ({ playbookDir, cacheDir, mmdc, env = process.env }) {
+// console, prefixed with the logger's name. missingBrowser is its
+// missing_browser: with note, a block with no headless Chrome to draw it shows
+// its source with a note; kitBrowser stands in for the kit's Chrome (the
+// tests' missing one).
+export function diagrams ({ playbookDir, cacheDir, mmdc, missingBrowser, kitBrowser, env = process.env }) {
   const on = {}
   const context = {
     once: (event, fn) => { on[event] = fn },
@@ -63,7 +66,7 @@ export function diagrams ({ playbookDir, cacheDir, mmdc, env = process.env }) {
       .map((level) => [level, (...args) => console[level](`${name}:`, ...args)])),
   }
   standard('diagrams.js').register.call(context, {
-    config: { cacheDir, ...(mmdc && { mmdc }) },
+    config: { cacheDir, ...(mmdc && { mmdc }), ...(missingBrowser && { missingBrowser }), ...(kitBrowser && { kitBrowser }) },
     playbook: { dir: playbookDir, env },
   })
   const siteAsciiDocConfig = {}
