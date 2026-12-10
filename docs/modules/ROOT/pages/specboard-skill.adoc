@@ -38,16 +38,19 @@ One executable, built with Node's single-executable support,
 that holds the server and the client bundle.
 It loads every other package, and `standards/extensions/`, from `/opt/spec-board/lib/`
 with `module.createRequire`.
-Given a path to a `.js` file as its first argument,
-`bin/specboard` runs that file as `node <file>` does,
-so code that starts a script with `process.execPath`, such as `diagrams.js` starting `mmdc`, runs unchanged.
+When its first argument is a path to a `.js` file,
+its main sets `process.argv` to `[execPath, file, ...args]` and loads the file with `import()`,
+so the file runs as it does under `node <file>`.
+Code that starts a script with `process.execPath`, such as `diagrams.js` starting `mmdc`, then runs unchanged.
 The image puts it under `/opt/spec-board/`, not in the skill's folder,
 so the seed doesn't copy it on every boot.
 `/opt/spec-board/lib/`::
-`node_modules/`: the packages pinned in `manual/specboard/package.json`,
-and the books' build packages with their whole dependency tree,
-as `npm ci` installs them from `manual/package-lock.json`, where they are `devDependencies`:
-Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`, `mermaid`, and the rest.
+Two package trees, because the two lockfiles pin different versions of some shared packages, such as `ws`:
+`specboard/node_modules/`, as `npm ci` installs it from `manual/specboard/package-lock.json`,
+which the server loads;
+and `books/node_modules/`, as `npm ci` installs it from `manual/package-lock.json`, where the packages are `devDependencies`:
+Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`, `mermaid`, and the rest,
+which the books' build and `mmdc` load.
 `standards/extensions/`: cove's copy of the books' extensions.
 They are files on disk, read-only in the image,
 so nothing unpacks them and no two processes race to write them.
@@ -55,7 +58,7 @@ No `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
-`specboard --to <target>`, `pending`, `new`, `tidy`, `build` (new: runs Antora on a playbook, for Check),
+`specboard --to <target>`, `pending`, `new`, `tidy`, `build <playbook>` (new: runs Antora's `generate <playbook>`, for Check),
 and `seen`, `reply`, and `resolve`, which answer comments (xref:manual-specboard-comments.adoc[]).
 `ui-bundle.zip`::
 The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
@@ -63,15 +66,16 @@ for a repository whose playbook names none.
 
 The image build runs `just specboard-dist`,
 which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json`,
-installs `lib/node_modules/` from `manual/package-lock.json`,
-and checks both with `specboard --version`, which prints the versions of Antora and mermaid-cli it loads.
+installs the two package trees in `lib/`,
+and checks them with `specboard --version`, which prints the versions of Antora and mermaid-cli in `lib/books/node_modules/`.
+It reads mermaid-cli's version from its `package.json` by path, because the package exports only its main module.
 
 Check's two builds run in child processes, as `check.js` runs them today:
-`bin/specboard build <playbook>` runs Antora's command from `lib/node_modules/`.
+`bin/specboard build <playbook>` runs Antora's command from `lib/books/node_modules/`.
 `diagrams.js` runs `mmdc` as it does today:
-`process.execPath`, which is `bin/specboard`, with mermaid-cli's `cli.js` from `lib/node_modules/`,
+`process.execPath`, which is `bin/specboard`, with mermaid-cli's `cli.js` from `lib/books/node_modules/`,
 which `bin/specboard` passes as the `mmdc` option.
-So diagrams render, time out, report their errors, and key their cache as they do today.
+So diagrams render, report their errors, and key their cache as they do today.
 
 == specboard.yml
 
@@ -124,7 +128,7 @@ Chrome::
 The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
 or `/opt/chrome-headless-shell`.
 With neither, it shows the block's source with a note.
-That note logs no warning, so Check reports nothing about diagrams.
+Check shows one finding that says diagrams were neither drawn nor checked.
 This needs the `diagrams.js` change in the next section.
 Vale::
 When the `vale` command isn't there, Check says so in its findings
@@ -144,7 +148,11 @@ jam-studio-base has no Chrome.
 So one of the two parts that start COV-556's build is a pull request to aethons-tools/jam-config
 that adds one option to `diagrams.js`, with tests:
 `missing_browser: note` makes a block with no headless Chrome
-render as its source with a note, and log nothing, instead of failing the build.
+render as its source with the note `Diagram not drawn: no headless Chrome` instead of failing the build.
+It still requires the block's `alt` attribute.
+The build logs one warning, `no headless Chrome: diagrams not drawn or checked`,
+and Check shows it as one finding,
+because the gate on `goal` has Chrome and can still fail on a block's Mermaid.
 The default stays `error`, so the gate on cove still fails without Chrome.
 `bin/specboard` sets `note` for its preview and its Check.
 
