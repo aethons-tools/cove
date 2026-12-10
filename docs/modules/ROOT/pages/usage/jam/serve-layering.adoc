@@ -14,11 +14,12 @@ later file overrides an earlier one. One `+--config+` behaves as before.
 The first file is the portable, repo-owned one (a Jam's `jam.yml`); per-host settings belong in a later file.
 The first file may leave a *host key* out, or set it as a default that a later file overrides
 (for example, `+listen: 127.0.0.1:8080+`, for the hosts whose `jam.local.yml` doesn't set one).
-Two host keys stay refused in `jam.yml`, at serve start, `config diff` and a config-repo apply:
+Two host keys stay refused in the first file:
 `dev-identity`, because a default would turn sign-in without a login on for every host that doesn't override it,
 and `config`, because the repo it names can't also carry it.
-`ui-origins` may have a default: the origins it adds are the Jam's own UI addresses,
-which the repo's owner already controls, and a host that is reached another way overrides the list.
+Serve refuses them at start when it reads two or more files, and `config diff` and a config-repo apply refuse them in `jam.yml`.
+`ui-origins` may have a default, such as the Jam's production UI origin;
+a host that is reached at another origin sets its own list.
 The refusal names the file and the key:
 `+jam.yml: dev-identity is a host key that only a later file may set+`.
 
@@ -48,8 +49,8 @@ A required key that no file sets refuses the start with an error that names the 
 The config diff compares the repo's `jam.yml` with the merged
 config of the running serve, minus host keys: `same`, `differs (restart to apply)` with dotted key
 paths, `absent` (no `jam.yml`) or `unknown` (no running serve config).
+The `config` verbs and the repo layout are in xref:usage/jam/config-git.adoc[config-git].
 
 [change=COV-535]
 A host-key default in `jam.yml` counts when the running serve uses it, that is, when no later file on that host overrides the key:
 changing a `listen` default reports `differs (restart to apply)` on a host that uses the default and `same` on one that sets its own `listen`.
-The `config` verbs and the repo layout are in xref:usage/jam/config-git.adoc[config-git].
