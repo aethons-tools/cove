@@ -15,11 +15,11 @@ require(createRequire(require.resolve('@antora/asciidoc-loader')).resolve('@anto
 export const STANDARDS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'standards', 'extensions')
 // Required when first used, after bin/specboard.js has set the current
 // directory internal-blocks.js finds @asciidoctor/core from.
-const standard = (name) => require(join(STANDARDS, name))
+export const standard = (name) => require(join(STANDARDS, name))
 
 // draftDiagrams stands in for diagrams.js while someone types: a Mermaid
 // block shows as its source, marked to render after a pause.
-const draftDiagrams = {
+export const draftDiagrams = {
   register (registry) {
     registry.block('mermaid', function () {
       this.onContext('listing')
@@ -37,7 +37,7 @@ const draftDiagrams = {
 
 // sourceLines gives each block with a source line the role specboard-line-<n>,
 // which the screen turns into data-line to scroll the preview with the editor.
-const sourceLines = {
+export const sourceLines = {
   register (registry) {
     registry.treeProcessor(function () {
       this.process((doc) => {
@@ -65,11 +65,16 @@ export function diagrams ({ playbookDir, cacheDir, mmdc, env = process.env }) {
   return siteAsciiDocConfig.extensions[0]
 }
 
+// extensions are the AsciiDoc extensions a page renders with: diagrams (an
+// extension from diagrams()) or, without, Mermaid blocks as drafts.
+export function extensions ({ diagrams = null } = {}) {
+  return [standard('internal-blocks.js'), diagrams || draftDiagrams, sourceLines]
+}
+
 // render renders the page at path (worktree-relative) of catalog with text
 // as its source. With diagrams (an extension from diagrams()), Mermaid blocks
 // render; without, they show as drafts. It returns the page's title and
-// contents as HTML, its site URL (the base of its relative links), and the
-// loaded document, for a comparison to read.
+// contents as HTML, and its site URL (the base of its relative links).
 export function render (catalog, path, text, { diagrams = null } = {}) {
   const page = catalog.page(path)
   if (!page) throw Object.assign(new Error(`${path} is not a page of either book`), { code: 'NOPAGE' })
@@ -78,8 +83,8 @@ export function render (catalog, path, text, { diagrams = null } = {}) {
   const doc = loadAsciiDoc(file, catalog.catalog, {
     ...asciidoc,
     attributes: { ...asciidoc.attributes },
-    extensions: [standard('internal-blocks.js'), diagrams || draftDiagrams, sourceLines],
+    extensions: extensions({ diagrams }),
     sourcemap: true,
   })
-  return { title: doc.getDocumentTitle() ?? null, html: doc.convert(), url: page.pub.url, doc }
+  return { title: doc.getDocumentTitle() ?? null, html: doc.convert(), url: page.pub.url }
 }

@@ -374,7 +374,15 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     for (const s of all.values()) clearTimeout(s.timer)
   }
 
-  return { edited, checkpoint: (topic, opts) => locked(topic, () => checkpoint(topic, opts)), look: (topic) => locked(topic, () => look(topic)), tidy, tidyDone, tidyAbort, propose, status, start, stop }
+  // marked records the server's own edit to files (the change marks):
+  // explained, so not the session's, and no one's.
+  const marked = async (topic, files) => {
+    const s = await load(topic)
+    explain(s, files)
+    await save(topic)
+  }
+
+  return { edited, marked, checkpoint: (topic, opts) => locked(topic, () => checkpoint(topic, opts)), look: (topic) => locked(topic, () => look(topic)), tidy, tidyDone, tidyAbort, propose, status, start, stop }
 }
 
 export function mount (app) {
@@ -385,6 +393,7 @@ export function mount (app) {
   for (const ev of ['page-saved', 'page-added', 'page-removed', 'image-added']) {
     app.events.on(ev, ({ topic, files, file, by }) => cp.edited(topic, by, { files: files || (file && [file]) }).catch((err) => app.log(`specboard: ${topic}: ${err.message}`)))
   }
+  app.events.on('marked', ({ topic, files }) => cp.marked(topic, files).catch((err) => app.log(`specboard: ${topic}: ${err.message}`)))
   // A new topic's first edit is its Changes section; a reopened one may
   // have its comments to bring back.
   app.events.on('topic-opened', ({ topic, reopened, by }) => {

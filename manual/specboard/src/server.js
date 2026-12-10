@@ -110,7 +110,10 @@ export async function createApp ({ root, to, session = 'session', log = console.
     app.events.emit('topic-closed', { topic: params.topic })
     return {}
   })
-  app.route('GET', '/api/topics/:topic/tree', async ({ params }) => ({ books: await books.tree(await wt(params.topic)) }))
+  app.route('GET', '/api/topics/:topic/tree', async ({ params }) => {
+    const out = await books.tree(await wt(params.topic))
+    return { books: app.flags ? await app.flags(params.topic, out) : out }
+  })
   app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {
     let out
     try {

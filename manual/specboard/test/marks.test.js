@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { Catalog } from '../src/catalog.js'
+import { compare } from '../src/compare.js'
+import { remark, removedMarks, removedName } from '../src/marks.js'
+import { createApp } from '../src/server.js'
+import * as topics from '../src/topics.js'
+import { fixture, git } from './fixture.js'
+
+const PAGE = 'docs/modules/ROOT/pages/manual.adoc'
+const CHANGES = 'docs/modules/ROOT/pages/changes.adoc'
+// The prototype's page (specboard-prototype.html on goal), cut down.
+const GOAL = `= Whiteboards
+:page-area: ROOT
+
+A whiteboard is a shared drawing in one channel.
+
+== Starting a board
+
+In a channel you can post in,
+click New whiteboard in the header.
+
+Type a title and click Start.
+
+== Working live with sessions
+
+The board is live.
+
+Changes to a board do not post a message.
+`
+
+async function topic (t) {
+  const { root } = fixture(t)
+  await topics.open(root, { topic: 'board', title: 'Board' }, { log: () => {} })
+  const wt = topics.worktree(root, 'board')
+  const catalog = await new Catalog(wt).load()
+  t.after(() => catalog.close())
+  return { root, wt, catalog }
+}
+
+// mark marks text as a change of the topic board to a page whose goal text
+// is base, as the server does, and checks the result as the books' build
+// does: changes.js with unmarked: error, every site this topic's.
+function mark (catalog, text, { base = GOAL, file = PAGE } = {}) {
+  const pages = [{ file, text, base }]
+  const found = compare(catalog, { pages }).get(file)
+  const out = remark(text, found, 'board', { isNew: base == null })
+  // Back to goal: no site, and so no section on the Changes page.
+  if (out === base) return out
+  const ids = new Set([...out.matchAll(/change(?:=|::|: )([a-z0-9-]+)/g)].map((m) => m[1]))
+  const changes = '= Changes\n' + [...ids].map((id) => `\n[#${id}]\n== ${id}\n\nIt changes.\n`).join('')
+  let checked
+  try {
+    checked = compare(catalog, { pages: [{ file, text: out, base }, { file: CHANGES, text: changes, base: null }], unmarked: 'error' })
+  } catch (err) {
+    // Another change whose site this topic took is for Check to report.
+    const left = err.message.split('\n').slice(1).filter((l) => !/: (?!board )[a-z0-9-]+ has no change site/.test(l))
+    if (left.length) throw err
+    return out
+  }
+  for (const anchor of checked.get(file).sites) assert.match(anchor, /^change-board-\d+$/)
+  return out
+}
+
+test('an edited block gets the topic\'s mark, and loses it when it goes back', async (t) => {
+  const { catalog } = await topic(t)
+  const edited = GOAL.replace('The board is live.', 'The board is live for everyone.')
+  const marked = mark(catalog, edited)
+  assert.equal(marked, edited.replace('The board is live for', '[change=board]\nThe board is live for'))
+  // Marking again changes nothing.
+  assert.equal(mark(catalog, marked), marked)
+  // Back to its goal text: the mark goes.
+  assert.equal(mark(catalog, marked.replace(' for everyone', '')), GOAL)
+})
+
+test('a new section all of whose blocks are new gets one mark, on its heading', async (t) => {
+  const { catalog } = await topic(t)
+  const added = GOAL + '\n== Images on a board\n\nPaste or drop an image.\n\n* One\n* Two\n'
+  assert.equal(mark(catalog, added), GOAL + '\n[change=board]\n== Images on a board\n\nPaste or drop an image.\n\n* One\n* Two\n')
+  // Its blocks' own marks, the topic's or another change's, go.
+  const typed = GOAL + '\n== Images on a board\n\n[change=board]\nPaste or drop an image.\n\n[change=other]\n* One\n* Two\n'
+  assert.equal(mark(catalog, typed), GOAL + '\n[change=board]\n== Images on a board\n\nPaste or drop an image.\n\n* One\n* Two\n')
+})
+
+test('a section with some new blocks marks those blocks', async (t) => {
+  const { catalog } = await topic(t)
+  const edited = GOAL.replace('Type a title and click Start.', 'Type a title and click Start.\n\n.Note\n[#tip]\nThe title can change later.')
+  assert.equal(mark(catalog, edited), GOAL.replace('Type a title and click Start.', 'Type a title and click Start.\n\n.Note\n[#tip]\n[change=board]\nThe title can change later.'))
+})
+
+test('removed text with nothing in its place gets change::<topic>[], which goes when the text comes back', async (t) => {
+  const { catalog } = await topic(t)
+  const removed = GOAL.replace('Type a title and click Start.\n\n', '')
+  const marked = mark(catalog, removed)
+  assert.equal(marked, GOAL.replace('Type a title and click Start.\n\n', 'change::board[]\n\n'))
+  assert.equal(mark(catalog, marked), marked)
+  assert.equal(mark(catalog, marked.replace('change::board[]\n\n', 'Type a title and click Start.\n\n')), GOAL)
+  // At the end of the page.
+  const end = GOAL.replace('\nChanges to a board do not post a message.\n', '')
+  assert.equal(mark(catalog, end), end + '\nchange::board[]\n')
+  // Removed in one place and edited in another: each has its mark.
+  assert.equal(mark(catalog, removed.replace('The board is live.', 'The board is live now.')), marked.replace('The board is live.', '[change=board]\nThe board is live now.'))
+  // Removed and replaced in place: the new text carries the change, no macro.
+  const replaced = removed.replace('click New whiteboard in the header.', 'click New whiteboard.')
+  assert.equal(mark(catalog, replaced), replaced.replace('In a channel', '[change=board]\nIn a channel'))
+})
+
+test('a block marked by another change that this topic edits takes this topic\'s mark', async (t) => {
+  const { catalog } = await topic(t)
+  const base = GOAL.replace('The board is live.', '[#live,change=cov-1]\nThe board is live.')
+  const edited = base.replace('The board is live.', 'The board is very live.')
+  assert.equal(mark(catalog, edited, { base }), edited.replace('change=cov-1', 'change=board'))
+  // One the topic does not edit keeps its mark.
+  const other = base.replace('In a channel', 'In any channel')
+  assert.equal(mark(catalog, other, { base }), other.replace('In any channel', '[change=board]\nIn any channel'))
+  // Text removed where another change marked a removal: this topic's mark
+  // goes first, so the removed text is this topic's.
+  const before = GOAL.replace('Type a title', 'change::cov-1[]\n\nType a title')
+  const gone = before.replace('Type a title and click Start.\n\n', '')
+  assert.equal(mark(catalog, gone, { base: before }), gone.replace('change::cov-1[]', 'change::board[]\n\nchange::cov-1[]'))
+})
+
+test('a mark typed by hand is kept when it names this topic', async (t) => {
+  const { catalog } = await topic(t)
+  const typed = GOAL.replace('The board is live.', '[change=board]\nThe board is live, really.')
+  assert.equal(mark(catalog, typed), typed)
+})
+
+test('a new page gets :page-change:, and so does a page whose title changed', async (t) => {
+  const { catalog } = await topic(t)
+  const added = '= Board images\n:page-area: ROOT\n\nSizes.\n\n[change=board]\nMore.\n'
+  assert.equal(mark(catalog, added, { base: null }), '= Board images\n:page-change: board\n:page-area: ROOT\n\nSizes.\n\nMore.\n')
+  const retitled = GOAL.replace('= Whiteboards', '= Boards')
+  assert.equal(mark(catalog, retitled), retitled.replace('= Boards\n', '= Boards\n:page-change: board\n'))
+  assert.equal(mark(catalog, mark(catalog, retitled).replace('= Boards', '= Whiteboards')), GOAL)
+})
+
+test('a removed page is listed on its book\'s Changes page, in the topic\'s section', () => {
+  const page = '= Changes\n\n[#older]\n== Older\n\nIt changed.\n\n[#board]\n== Board\n\nWhat it does.\n\n[#later]\n== Later\n\nX.\n'
+  const listed = removedMarks(page, 'board', [removedName('docs/modules/ROOT/pages/inbox/old.adoc'), removedName('docs/modules/ops/pages/x.adoc')])
+  assert.equal(listed, page.replace('What it does.\n', 'What it does.\n\nchange::board[removed=inbox/old.adoc]\nchange::board[removed=ops:x.adoc]\n'))
+  assert.equal(removedMarks(listed, 'board', ['inbox/old.adoc']), page.replace('What it does.\n', 'What it does.\n\nchange::board[removed=inbox/old.adoc]\n'))
+  assert.equal(removedMarks(listed, 'board', []), page)
+})
+
+// until polls fn until it returns true.
+async function until (fn, ms = 5000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 20))) {
+    if (await fn()) return
+  }
+  assert.fail('timed out')
+}
+
+test('the server marks an open page in its Yjs document, and a page on disk, and lists the topic\'s changes', async (t) => {
+  const { root, seed, origin } = fixture(t)
+  // A page with text on goal.
+  writeFileSync(join(seed, PAGE), GOAL)
+  git(seed, 'commit', '--quiet', '-am', 'page')
+  git(seed, 'push', '--quiet', origin, 'goal')
+  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options: { marks: { delay: 20 }, cosync: { delay: 20 } } })
+  const server = await app.listen(0)
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  const call = async (method, path, body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json()
+  await call('POST', '/api/topics', { topic: 'board', title: 'Board' })
+  const wt = topics.worktree(root, 'board')
+
+  // An open page: an edit, marked in the document a moment later.
+  const page = await app.cosync.open('board', await app.page('board', PAGE))
+  page.text.insert(page.text.toString().indexOf('live.'), 'very ')
+  await until(() => page.text.toString().includes('[change=board]\nThe board is very live.'))
+  await until(() => readFileSync(join(wt, PAGE), 'utf8').includes('[change=board]'))
+
+  // A page nobody has open, edited on disk and then a new page and a
+  // removed one.
+  const index = 'docs/modules/ROOT/pages/INDEX.adoc'
+  writeFileSync(join(wt, index), '= Index\n\nNew text.\n')
+  const added = await call('POST', '/api/topics/board/pages', { book: 'docs', module: 'ROOT', path: 'fresh.adoc', title: 'Fresh' })
+  await call('DELETE', `/api/topics/board/page?file=${encodeURIComponent('docs/modules/ROOT/pages/manual.adoc')}`)
+  await until(() => readFileSync(join(wt, index), 'utf8') === '= Index\n\n[change=board]\nNew text.\n')
+  await until(() => /^:page-change: board$/m.test(readFileSync(join(wt, added.file), 'utf8')))
+  await until(() => readFileSync(join(wt, CHANGES), 'utf8').includes('change::board[removed=manual.adoc]'))
+
+  const changes = await call('GET', '/api/topics/board/changes')
+  assert.deepEqual(changes.pages, { [CHANGES]: 'changed', [index]: 'changed', [added.file]: 'new' })
+  assert.deepEqual(changes.removed, [PAGE])
+  assert.deepEqual(changes.sites.map((s) => [s.file, s.anchor]), [[index, 'change-board-1'], [added.file, 'change-board-1']])
+  const tree = (await call('GET', '/api/topics/board/tree')).books.find((b) => b.book === 'docs').items
+  assert.equal(tree.find((it) => it.file === added.file).flag, 'new')
+  assert.equal(tree.find((it) => it.file === index).flag, 'changed')
+  assert.deepEqual(tree.slice(-2), [{ heading: 'Removed' }, { module: 'ROOT', path: 'manual.adoc', file: PAGE, label: '', depth: 1, flag: 'removed', removed: true }])
+
+  // The preview shows the change site, as changes.js does.
+  const out = await call('POST', '/api/topics/board/render', { file: index, text: '= Index\n\n[change=board]\nNew text.\n' })
+  assert.match(out.html, /<div class="change-site" id="change-board-1"><div class="change-nav"><a class="change-name" href="changes.html#board">Board<\/a><span class="change-count">1 of 2<\/span><span class="change-prev"><\/span><a class="change-next" href="fresh.html#change-board-1">Next ›<\/a>/)
+  assert.match(out.html, /class="paragraph specboard-line-4 change-new"/)
+  // An unchanged page renders as before.
+  const plain = await call('POST', '/api/topics/board/render', { file: 'manual/modules/ROOT/pages/index.adoc', text: '= About\n' })
+  assert.doesNotMatch(plain.html, /change-site/)
+})
+
+test('a page the catalog lacks yet is left for the next pass', async (t) => {
+  const { catalog } = await topic(t)
+  // A new page not yet in the catalog is skipped, not an error.
+  const file = 'docs/modules/ROOT/pages/later.adoc'
+  const out = compare(catalog, { pages: [{ file, text: '= Later\n', base: null }] })
+  assert.equal(out.size, 0)
+})
