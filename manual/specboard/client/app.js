@@ -14,7 +14,7 @@ function el (tag, props = {}, ...kids) {
 }
 const NEW_TOPIC = '\u0000new'
 
-const state = { topic: null, books: [], file: null, saved: '', saving: null, timer: null, tab: 'page', rendering: null, again: null, diagramTimer: null, diagrams: [] }
+const state = { topic: null, books: [], file: null, saved: '', saving: null, timer: null, tab: 'page', rendering: null, again: false, diagramTimer: null, diagrams: [], edits: 0, shown: null, hash: null }
 
 async function api (method, path, body) {
   const raw = body instanceof ArrayBuffer
@@ -90,6 +90,7 @@ function edited () {
   status('editing…')
   clearTimeout(state.timer)
   state.timer = setTimeout(save, 500)
+  state.edits++
   preview()
 }
 
@@ -135,6 +136,7 @@ async function openPage (file) {
   $('remove').disabled = false
   status('saved')
   state.diagrams = []
+  state.shown = null
   paintTree()
   paintPreview()
   preview()
@@ -242,33 +244,49 @@ function paintPreview () {
 
 // preview renders the open page as it is in the editor. One render runs at a
 // time; edits during it render once it returns. A page with a Mermaid block
-// renders its diagrams after 2 s with no edit.
-function preview (diagrams = false) {
+// renders its diagrams after 2 s with no edit, in a request of its own, so
+// typing never waits for mmdc.
+function preview () {
   if (!state.file) return
   if (state.rendering) {
-    state.again = diagrams || state.again || 'fast'
+    state.again = true
     return
   }
-  const { topic, file } = state
+  const { topic, file, edits } = state
   const text = view.state.doc.toString()
   clearTimeout(state.diagramTimer)
-  if (!diagrams && /^\[mermaid\b/m.test(text)) state.diagramTimer = setTimeout(() => preview(true), 2000)
-  state.rendering = api('POST', `/api/topics/${encodeURIComponent(topic)}/render`, { file, text, diagrams })
-    .then((out) => { if (state.topic === topic && state.file === file) return paintPage(out) })
+  if (/^\[mermaid\b/m.test(text)) state.diagramTimer = setTimeout(previewDiagrams, 2000)
+  state.rendering = api('POST', `/api/topics/${encodeURIComponent(topic)}/render`, { file, text })
+    .then((out) => {
+      // Not over a render of the same text with its diagrams.
+      if (state.topic !== topic || state.file !== file || (state.shown && state.shown.edits >= edits && state.shown.diagrams)) return
+      return paintPage(out, edits)
+    })
     .catch((err) => { if (state.topic === topic && state.file === file) $('issues').textContent = `The preview failed: ${err.message}` })
     .finally(() => {
       state.rendering = null
-      const again = state.again
-      state.again = null
-      if (again) preview(again === true)
+      if (state.again) {
+        state.again = false
+        preview()
+      }
     })
+}
+
+// previewDiagrams renders the open page with its diagrams, and shows it only
+// if nobody edited the page meanwhile.
+function previewDiagrams () {
+  const { topic, file, edits } = state
+  if (!file) return
+  api('POST', `/api/topics/${encodeURIComponent(topic)}/render`, { file, text: view.state.doc.toString(), diagrams: true })
+    .then((out) => { if (state.topic === topic && state.file === file && state.edits === edits) return paintPage(out, edits) })
+    .catch((err) => { if (state.topic === topic && state.file === file && state.edits === edits) $('issues').textContent = `The diagrams did not render: ${err.message}` })
 }
 
 // paintPage puts a render into the frame: its base is the page's URL, so its
 // links and images resolve; each block's source line becomes data-line, for
 // scrolling with the editor. A diagram still a draft shows as it last
 // rendered, until it renders again.
-async function paintPage (out) {
+async function paintPage (out, edits) {
   await frameReady
   const doc = frame.contentDocument
   const article = doc.getElementById('doc')
@@ -277,6 +295,7 @@ async function paintPage (out) {
     $('issues').textContent = ''
     return
   }
+  state.shown = { edits, diagrams: out.diagrams === 'rendered', url: out.url }
   doc.getElementById('base').href = `/site/${encodeURIComponent(state.topic)}${out.url}`
   article.innerHTML = (out.title ? `<h1 id="page-title" class="page specboard-line-1">${out.title}</h1>` : '') + out.html
   for (const node of article.querySelectorAll('[class*="specboard-line-"]')) {
@@ -302,7 +321,13 @@ async function paintPage (out) {
   if (out.unresolved) issues.push(`${out.unresolved} xref${out.unresolved > 1 ? 's name' : ' names'} no page (in red).`)
   if (out.diagrams !== 'draft' && out.diagrams !== 'rendered') issues.push(`The diagrams did not render: ${out.diagrams}`)
   $('issues').textContent = issues.join(' ')
-  followEditor()
+  if (state.hash) {
+    // A link from another page named a place on this one.
+    doc.getElementById(state.hash)?.scrollIntoView()
+    state.hash = null
+  } else {
+    followEditor()
+  }
 }
 
 // followEditor scrolls the preview to the block at the top of the editor,
@@ -326,8 +351,8 @@ function followEditor () {
 }
 view.scrollDOM.addEventListener('scroll', () => requestAnimationFrame(followEditor))
 
-// A link in the preview opens its page in the editor, or another site in a
-// new tab.
+// A link in the preview to a place on the page scrolls to it; one to another
+// page opens that page in the editor; one to another site opens in a new tab.
 frameReady.then(() => frame.contentDocument.addEventListener('click', async (e) => {
   const a = e.target.closest?.('a[href]')
   if (!a) return
@@ -335,14 +360,18 @@ frameReady.then(() => frame.contentDocument.addEventListener('click', async (e) 
   const url = new URL(a.href)
   const site = `/site/${encodeURIComponent(state.topic)}`
   if (url.origin !== location.origin) return window.open(url.href, '_blank', 'noopener')
-  if (!url.pathname.startsWith(site + '/')) {
-    if (url.hash) frame.contentDocument.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView()
+  const hash = url.hash ? decodeURIComponent(url.hash.slice(1)) : null
+  if (!url.pathname.startsWith(site + '/')) return
+  const path = url.pathname.slice(site.length)
+  if (path === state.shown?.url) {
+    if (hash) frame.contentDocument.getElementById(hash)?.scrollIntoView()
     return
   }
   try {
-    const { file } = await api('GET', topicPath(`/page-at?url=${encodeURIComponent(url.pathname.slice(site.length))}`))
-    if (file) await openPage(file)
-    else window.open(url.href, '_blank', 'noopener')
+    const { file } = await api('GET', topicPath(`/page-at?url=${encodeURIComponent(path)}`))
+    if (!file) return window.open(url.href, '_blank', 'noopener')
+    state.hash = hash
+    await openPage(file)
   } catch (err) {
     toast(err.message)
   }
@@ -355,7 +384,9 @@ function dropImages (e, v) {
   const files = [...((e.dataTransfer || e.clipboardData)?.files || [])].filter((f) => f.type.startsWith('image/'))
   if (!files.length || !state.file) return false
   e.preventDefault()
-  const pos = (e.clientX !== undefined && v.posAtCoords({ x: e.clientX, y: e.clientY })) ?? v.state.selection.main.head
+  // A drop lands where the pointer is; a paste, at the cursor.
+  const at = e.type === 'drop' ? v.posAtCoords({ x: e.clientX, y: e.clientY }) : null
+  const pos = at ?? v.state.selection.main.head
   const { topic, file } = state
   ;(async () => {
     const lines = []

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { Catalog } from '../src/catalog.js'
-import { imageName } from '../src/preview.js'
+import { imageName, prune } from '../src/preview.js'
 import { render, STANDARDS } from '../src/render.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
@@ -67,7 +67,11 @@ test('the books\' extensions run: internal blocks are kept and marked, Mermaid w
   assert.match(out.html, /class="listingblock specboard-diagram specboard-line-7"[\s\S]*graph LR/)
 })
 
-test('Mermaid renders with diagrams.js when asked for', async (t) => {
+test('Mermaid renders with diagrams.js when asked for, and old renders leave the catalog', async (t) => {
+  // diagrams.js wants a browser for mmdc; the fake mmdc never runs it.
+  const browser = process.env.JAM_BROWSER
+  process.env.JAM_BROWSER = '/fake/chrome'
+  t.after(() => { if (browser === undefined) delete process.env.JAM_BROWSER; else process.env.JAM_BROWSER = browser })
   const { root } = await topic(t)
   const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', mmdc: FAKE_MMDC })
   const server = await app.listen(0)
@@ -82,6 +86,18 @@ test('Mermaid renders with diagrams.js when asked for', async (t) => {
   const svg = await fetch(new URL(src, `${base}/site/x${out.url}`))
   assert.equal(svg.headers.get('content-type'), 'image/svg+xml')
   assert.match(await svg.text(), /<title>A flow<\/title>/)
+
+  const catalog = await app.preview.catalog('x')
+  const diagramFiles = () => catalog.catalog.getFiles((f) => f.src.relative.startsWith('_diagrams/')).length
+  for (const n of [1, 2, 3]) {
+    const edit = text.replace('graph LR', `graph LR\n  a${n} --> b`)
+    await fetch(`${base}/api/topics/x/render`, { method: 'POST', body: JSON.stringify({ file: INDEX, text: edit, diagrams: true }) })
+  }
+  assert.equal(diagramFiles(), 4)
+  prune(catalog, out.html, 2)
+  // The two newest stay, and so does the oldest, which the html shows.
+  assert.equal(diagramFiles(), 3)
+  assert.ok(catalog.byUrl(new URL(src, `http://x${out.url}`).pathname))
 })
 
 test('the catalog follows pages added, removed and renamed on disk', async (t) => {
@@ -134,6 +150,8 @@ test('the render route: a new page resolves at once, and a dropped image saves a
   assert.match(out.html, /<img src="_images\/my-shot\.png"/)
   assert.equal(await (await fetch(`${base}/site/x/jam/goal/_images/my-shot.png`)).text(), 'img')
 
+  const both = await Promise.all([1, 2].map(() => call('PUT', `/api/topics/x/image?page=${page}&name=same.png`, Buffer.from('s'))))
+  assert.deepEqual(both.map((r) => r.body.name).sort(), ['same-2.png', 'same.png'])
   assert.equal((await call('PUT', `/api/topics/x/image?page=${page}&name=notes.txt`, Buffer.from('x'))).status, 400)
   assert.equal((await call('PUT', `/api/topics/x/image?page=justfile&name=a.png`, Buffer.from('x'))).status, 400)
   assert.equal((await call('POST', '/api/topics/x/render', { file: 'justfile', text: '' })).status, 404)

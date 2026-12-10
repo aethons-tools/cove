@@ -101,7 +101,7 @@ An xref that names no page shows red, and the line under the preview counts them
 A Mermaid block shows its source until typing pauses for 2 s;
 then `diagrams.js` renders it with the books' `mmdc` (`manual/node_modules`) and headless Chrome,
 in a worker thread, caching in `manual/build/diagrams/` as the books' build does.
-A link in the preview opens its page in the editor.
+A link in the preview to another page opens that page in the editor, and one to a place on the page scrolls there.
 
 `just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
 without them, the preview lacks the site's styles or its diagrams, and says so.

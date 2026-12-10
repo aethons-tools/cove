@@ -20,6 +20,9 @@ const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client')
 const IMAGE = /\.(png|jpe?g|gif|svg|webp)$/
 // A dropped image over this is a mistake: the books are in git.
 const MAX_IMAGE = 16 << 20
+// The rendered diagrams a topic's catalog keeps: each edit of a diagram
+// adds one, so the oldest go.
+const KEEP_DIAGRAMS = 200
 const UI_TYPES = { '.css': 'text/css; charset=utf-8', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.png': 'image/png' }
 
 // imageName makes a dropped file's name safe for the module's images/.
@@ -27,6 +30,15 @@ export function imageName (name) {
   const base = String(name || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+/, '')
   if (!IMAGE.test(base)) throw new Error(`${JSON.stringify(name)} is not an image (${IMAGE.source})`)
   return base
+}
+
+// prune drops the oldest rendered diagrams from catalog beyond keep, except
+// those html shows.
+export function prune (catalog, html, keep = KEEP_DIAGRAMS) {
+  const all = catalog.catalog.getFiles((f) => f.src.family === 'image' && !f.src.file && f.src.relative.startsWith('_diagrams/'))
+  for (const f of all.slice(0, Math.max(0, all.length - keep))) {
+    if (!html.includes(f.src.relative)) catalog.catalog.removeFile(f)
+  }
 }
 
 export function mount (app) {
@@ -116,6 +128,7 @@ export function mount (app) {
       }
     }
     const out = render(catalog, body.file, body.text, { diagrams: state === 'rendered' ? ext : null })
+    if (state === 'rendered') prune(catalog, out.html)
     let html = out.html
     if (app.preview.compare) html = await app.preview.compare({ topic: params.topic, worktree: wt, file: body.file, text: body.text, doc: out.doc, html })
     return { title: out.title, html, url: out.url, unresolved: (html.match(/class="xref unresolved/g) || []).length, diagrams: state }
@@ -169,9 +182,17 @@ export function mount (app) {
     const dir = join(wt, m[1], 'modules', m[2], 'images')
     const ext = extname(name)
     const stem = name.slice(0, -ext.length)
-    for (let n = 2; existsSync(join(dir, name)); n++) name = `${stem}-${n}${ext}`
     await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, name), body)
+    // wx: an upload never replaces an image, not even one saved at the same moment.
+    for (let n = 2; ; n++) {
+      try {
+        await writeFile(join(dir, name), body, { flag: 'wx' })
+        break
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err
+        name = `${stem}-${n}${ext}`
+      }
+    }
     const file = `${m[1]}/modules/${m[2]}/images/${name}`
     await sync({ topic: params.topic })
     app.events.emit('image-added', { topic: params.topic, file, by: app.viewer(req) })
