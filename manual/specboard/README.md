@@ -35,7 +35,7 @@ so the books' build never installs them.
 | `src/diagram-worker.js` | Runs `diagrams.js` (and so `mmdc`) off the main thread, warming its cache. |
 | `src/ui.js` | The team site's styles for the preview, from the UI bundle (`manual/build/ui-spring.zip`) and `standards/ui/`. |
 | `src/marks.js` | The change marks and the tree's flags. Not built yet. |
-| `src/check.js` | *Check*. Not built yet. |
+| `src/check.js` | *Check* ([`manual-specboard-check.adoc`](../../docs/modules/ROOT/pages/manual-specboard-check.adoc)): the books' build with `changes.js` (twice, against goal and against main), `scripts/vale.sh` and the docs audit in the topic's worktree, their output parsed into findings by file and line (the parsers are exported for the tests), and the check routes. Its tools run through `app.options.check.exec` when set (the tests'). |
 | `src/comments.js` | Comments (`.specboard/comments/`): anchoring to each page's Yjs document, the comment, reply and resolve routes, their posts, and `pending` and `seen` (`.specboard/seen/`). It sets `app.comments`. |
 | `src/checkpoints.js` | Checkpoints (`.specboard/checkpoints/`), the comments' branch `specboard/<topic>`, *Propose* (`.specboard/proposals/`, listed by `pending`), and `tidy`. |
 | `client/` | The screen: the topic picker, the page tree, the CodeMirror editor bound to the page's Yjs document (`asciidoc.js` highlights AsciiDoc), and the preview column (`preview.html` is the Page tab's frame). The server bundles it with esbuild at start. |
