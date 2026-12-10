@@ -29,3 +29,11 @@ co-editing, change marks, the preview and Check, line comments, checkpoints, and
 
 Proposal: https://github.com/aethons-tools/cove/pull/829[cove#829].
 Build: https://linear.app/aethons-tools/issue/COV-516[COV-516].
+
+[#COV-536]
+== `jam whoami` shows every sign-in
+
+`jam whoami` shows the profile's member sign-in as well as its operator sign-in.
+
+Proposal: https://github.com/aethons-tools/cove/pull/845[cove#845].
+Build: https://linear.app/aethons-tools/issue/COV-536[COV-536].

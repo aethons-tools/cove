@@ -186,13 +186,14 @@ jam logout [--app <profile>] [--participant]
 jam whoami [--app <profile>]
 ----
 
+[change=COV-536]
 [cols="1,3"]
 |===
 |Command |What it does
 
 |`login` |Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it.
 |`logout` |Forget the profile's sign-in.
-|`whoami` |Show who the profile is signed in as.
+|`whoami` |Show who the profile is signed in as: its operator sign-in, its member sign-in, or both, each with when it expires.
 |===
 
 Without `--participant`, `login` and `logout` work on your operator sign-in.

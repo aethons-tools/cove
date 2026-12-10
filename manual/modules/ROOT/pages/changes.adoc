@@ -26,3 +26,11 @@ The Next version describes some shipped details that the goal's pages leave out.
 Until the goal carries them, each one shows here as a difference from Next.
 
 Issue: https://linear.app/aethons-tools/issue/COV-528[COV-528].
+
+[#COV-536]
+== `jam whoami` shows every sign-in
+
+`jam whoami` shows the profile's member sign-in as well as its operator sign-in.
+
+Proposal: https://github.com/aethons-tools/cove/pull/845[cove#845].
+Build: https://linear.app/aethons-tools/issue/COV-536[COV-536].
