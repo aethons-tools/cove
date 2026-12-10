@@ -1,4 +1,42 @@
+= Changes
+:summary: The goal's changes to this book: one section per change, each with links to the places where the goal differs from the Next version (changes.js).
+:read_when: You want to know what a change on the goal branch changes in this book, or you are adding, marking or retiring a change.
+:owns: the list of the goal's open changes to this book. Does NOT own how the marks work (standards/README.md, changes.js) or the goal branch model (manual.adoc).
+:prereqs: manual.adoc for the goal branch
+:tier: leaf
+:updated: 2026-12-10
 
+This version of the book is the goal:
+how Jam works once the changes on this page are built.
+Each section is one change, with a link to each place where it differs from the Next version.
+
+[#COV-508]
+== Session assistants
+
+A model-spec can name an assistant spec,
+and Jam then runs a session assistant beside each session of the spec's roles:
+triage of inbound messages, the focus line, and links in outbound messages.
+
+Proposal: https://github.com/aethons-tools/cove/pull/826[cove#826].
+Build: https://linear.app/aethons-tools/issue/COV-508[COV-508].
+
+[#COV-516]
+== The spec whiteboard
+
+A server that the editor session runs and exposes as a preview,
+where a person and the session write a change to a book's goal together:
+co-editing, change marks, the preview and Check, line comments, checkpoints, and Propose.
+
+Proposal: https://github.com/aethons-tools/cove/pull/829[cove#829].
+Build: https://linear.app/aethons-tools/issue/COV-516[COV-516].
+
+[#COV-528]
+== Shipped details that the goal doesn't carry yet
+
+The Next version describes some shipped details that the goal's pages leave out.
+Until the goal carries them, each one shows here as a difference from Next.
+
+Issue: https://linear.app/aethons-tools/issue/COV-528[COV-528].
 
 [#COV-536]
 == `jam whoami` shows every sign-in
