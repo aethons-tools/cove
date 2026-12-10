@@ -1,5 +1,4 @@
 = `jam` command syntax
-:page-change: COV-528
 :page-area: commands
 :page-id: commands/jam/command-syntax
 :page-conventions:
@@ -9,6 +8,7 @@
 jam [global flags] <command> [<subcommand>] [flags] [args]
 ----
 
+[change=COV-544]
 Global flags go before the command.
 A command's own flags and arguments go after it, in any order.
 A flag takes one dash or two: `-app` and `--app` are the same flag.
@@ -17,14 +17,14 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 
 == Global flags
 
-[cols="1,3"]
+[cols="1,3",change=COV-544]
 |===
 |Flag |Effect
 
-|`--dry-run` |Show what a command would do, without doing it, in the commands that support it.
+|`--dry-run` |Show what a command would do, without doing it. `update`, `config sync`, `studio teardown`, and `revoke` support it.
 |`--log-mode attended\|unattended` |Choose how `jam` logs. By default, it works this out itself.
 |`--log-level debug\|info\|warn\|error` |Set the lowest level of message that `jam` prints. The default is `info`.
-|`--no-log-file` |Don't write the debug log file.
+|`--no-log-file` |Don't write the debug log file. By default, `jam` writes it to `~/.cache/jam/<profile>.log`, where `<profile>` is the profile that the command uses.
 |===
 
 == Choose a Jam
@@ -97,10 +97,9 @@ The following sections list only the flags that a command adds to these.
 jam serve --config <file> [--config <file>]...
 ----
 
+[change=COV-535]
 Run the Jam service until you stop it.
 `--config` names a serve configuration file.
-
-[change=COV-535]
 To layer files, repeat the flag: each file overrides the ones before it.
 The first file can leave out the host settings, or set defaults for them that a later file, such as `jam.local.yml`, overrides.
 The exceptions are `dev-identity` and `config`, which only a later file can set.
@@ -190,7 +189,6 @@ jam logout [--app <profile>] [--participant]
 jam whoami [--app <profile>]
 ----
 
-[change=COV-536]
 [cols="1,3"]
 |===
 |Command |What it does
