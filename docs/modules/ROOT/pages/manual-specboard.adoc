@@ -14,12 +14,10 @@ and a preview of the page as the book renders it, with every change from `goal` 
 It is a Node server in `manual/specboard/`
 that runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
+The prototype is xref:attachment$specboard-prototype.html[specboard-prototype.html].
 
 [change=COV-516]
 image::specboard.png["A spec whiteboard: the page tree, the editor with a comment, and the preview with a marked change",800]
-
-[change=COV-516]
-The prototype is xref:attachment$specboard-prototype.html[specboard-prototype.html].
 
 == Running it
 
@@ -72,8 +70,7 @@ The screen follows the prototype on `goal` (`docs/modules/ROOT/attachments/specb
 
 [change=COV-516]
 * *Pages*, on the left: both books' trees in nav order, under the headings in `nav.adoc`,
-then the pages no nav lists,
-with each changed, new or removed page flagged.
+then the pages no nav lists, with each changed, new or removed page flagged.
 *New page* asks the book, module, path and title,
 creates the page with its header
 (the manual's `page-area` and `page-id`, or the architecture book's metadata),
@@ -81,12 +78,11 @@ and adds it to the module's `nav.adoc`,
 after the last entry in the same directory, at its depth, and marks it new.
 *Remove* removes the open page and its nav entry, and marks the removal; the entry's children move up a level.
 * *Editor*, in the middle: CodeMirror with AsciiDoc highlighting,
-everyone's cursor and selection under their name (xref:manual-specboard-coediting.adoc[Co-editing]),
-and <<check,Check>>'s findings in the gutter.
+everyone's cursor and selection under their name (xref:manual-specboard-coediting.adoc[Co-editing]), and <<check,Check>>'s findings in the gutter.
 The top bar shows who else has the page open; the editor's own bar has *Comment*.
 A comment shows in the margin on its first line, with its lines tinted (<<comments,Comments>>).
 * *Preview*, on the right: the rendered page with its change sites marked (<<preview,Preview>>),
-with the open page's comments beside it;
+with the open page's comments beside it and Check's findings under it;
 it follows the editor's scroll.
 Its tabs are *Page*, *Changes* (every site of this topic, in nav order),
 and one tab for each prototype (an `.html` file) under the open page's module's `attachments/`, served as is.
@@ -95,7 +91,7 @@ Dropping or pasting an image on the editor saves it under the module's `images/`
 and inserts an `image::` line after the line it landed on.
 * The top bar shows the topic's last checkpoint, or when the next one is due
 and whether the topic has changes not committed or commits not pushed,
-and *Propose*.
+*Check*, and *Propose*.
 When a checkpoint fails, it says so; hover for why, such as a merge to do by hand.
 
 [#preview]
@@ -124,8 +120,7 @@ A link in the preview to another page opens that page in the editor, and one to 
 [change=COV-516]
 `just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
 without them, the preview lacks the site's styles or its diagrams, and says so.
-The preview marks each change site with the comparison `changes.js` makes against the page on `goal`;
-the server keeps the topic's change marks: xref:manual-specboard-marks.adoc[].
+The preview marks each change site with the comparison `changes.js` makes against the page on `goal`; the server keeps the topic's change marks: xref:manual-specboard-marks.adoc[].
 
 [#check]
 == Check
@@ -197,9 +192,8 @@ When it merges, the session closes the topic.
 
 == Limits
 
-[change=COV-516]
 * One server per studio; every topic shares it.
 * The preview renders the open page only.
-Nav, the Changes page's links and the site's search show after Check.
+Nav and the site's search show in the books' build.
 * The server trusts `X-Jam-User` for names only;
 who may open the whiteboard is the preview's `preview` right.
