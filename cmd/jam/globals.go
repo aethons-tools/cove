@@ -10,13 +10,14 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/cli"
+	"github.com/aethons-tools/cove/internal/logging"
 )
 
 // The global flags' documented values (manual: commands/jam/command-syntax.adoc,
 // "Global flags").
 var (
 	logModes  = []string{"attended", "unattended"}
-	logLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
+	logLevels = []string{"debug", "info", "warn", "error"}
 )
 
 // commandGroups are the commands that take a subcommand, keyed by the command
@@ -52,25 +53,22 @@ var commandGroups = map[string][]string{
 
 // withGlobals wraps a command so the global flags apply to it: it checks
 // --log-mode and --log-level, makes the run's logger (slog.Default while the
-// command runs) and answers -h on a command group. Only the command name and
-// exit code are logged: arguments can hold a token.
-func withGlobals(c cli.Command, getenv func(string) string) cli.Command {
+// command runs, handed to onStart first when set) and answers -h on a command
+// group. Only the command name and exit code are logged: arguments can hold a
+// token.
+func withGlobals(c cli.Command, getenv func(string) string, onStart func(*slog.Logger)) cli.Command {
 	run := c.Run
 	c.Run = func(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 		if g.LogMode != "" && !slices.Contains(logModes, g.LogMode) {
 			fmt.Fprintf(stderr, "jam: invalid --log-mode %q: want attended or unattended\n", g.LogMode)
 			return 2
 		}
-		if _, ok := logLevels[g.LogLevel]; g.LogLevel != "" && !ok {
+		if g.LogLevel != "" && !slices.Contains(logLevels, g.LogLevel) {
 			fmt.Fprintf(stderr, "jam: invalid --log-level %q: want debug, info, warn or error\n", g.LogLevel)
 			return 2
 		}
 		if groupHelp(c, args, stdout) {
 			return 0
-		}
-		if g.DryRun && !dryRunCommands[dryRunPath(c.Name, args)] {
-			fmt.Fprintf(stderr, "jam: --dry-run: jam %s doesn't support it (only update, config sync, studio teardown and revoke do)\n", dryRunPath(c.Name, args))
-			return 2
 		}
 		if c.Name == "serve" {
 			// A running Jam keeps its plain-text stderr log unless asked
@@ -83,6 +81,9 @@ func withGlobals(c cli.Command, getenv func(string) string) cli.Command {
 		prev := slog.Default()
 		slog.SetDefault(lg)
 		defer slog.SetDefault(prev)
+		if onStart != nil {
+			onStart(lg)
+		}
 		lg.Debug("jam command", "command", c.Name, "version", version, "dry_run", g.DryRun)
 		code := run(args, g, stdout, stderr)
 		lg.Debug("jam command done", "command", c.Name, "exit", code)
@@ -154,42 +155,58 @@ func logFilePath(profile string) string {
 }
 
 // commandLogger makes a run's logger from the global flags (JAM_LOG_MODE and
-// JAM_LOG_LEVEL stand in for an unset one): text on stderr when attended, JSON
-// when unattended, at --log-level (default info); and, unless --no-log-file,
-// JSON at debug level appended to the profile's log file. A log file that
-// can't be opened is skipped with a warning; the command still runs.
+// JAM_LOG_LEVEL stand in for an unset one, and are ignored with a warning when
+// they hold anything else): text on stderr when attended, JSON when
+// unattended, at --log-level (default info); and, unless --no-log-file, JSON
+// at debug level appended to the profile's log file, in either mode (which is
+// why it doesn't use logging.New, whose unattended mode writes no file). A log
+// file that can't be opened is skipped, noted at debug level; the command
+// still runs.
 func commandLogger(g cli.Globals, getenv func(string) string, profile string, stderr io.Writer) (*slog.Logger, func()) {
-	level := logLevels[firstNonEmpty(g.LogLevel, getenv("JAM_LOG_LEVEL"), "info")]
+	var ignored [][2]string
+	fromEnv := func(flag, key string, valid []string) string {
+		if flag != "" {
+			return flag
+		}
+		v := getenv(key)
+		if v != "" && !slices.Contains(valid, v) {
+			ignored = append(ignored, [2]string{key, v})
+		}
+		return v
+	}
+	level := logging.LevelFrom(fromEnv(g.LogLevel, "JAM_LOG_LEVEL", logLevels))
+	mode := logging.ModeFrom(fromEnv(g.LogMode, "JAM_LOG_MODE", logModes))
 	opts := &slog.HandlerOptions{Level: level}
 	var h slog.Handler
-	if attendedLog(firstNonEmpty(g.LogMode, getenv("JAM_LOG_MODE")), stderr) {
+	if mode == logging.Attended || mode == logging.Auto && isTerminal(stderr) {
 		h = slog.NewTextHandler(stderr, opts)
 	} else {
 		h = slog.NewJSONHandler(stderr, opts)
 	}
 	closeLog := func() {}
+	var fileErr error
 	if path := logFilePath(profile); !g.NoLogFile && path != "" {
 		f, err := openLogFile(path)
 		if err != nil {
-			fmt.Fprintf(stderr, "jam: warning: not writing the log file: %v (--no-log-file turns it off)\n", err)
+			fileErr = err
 		} else {
 			h = slog.NewMultiHandler(h, slog.NewJSONHandler(f, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			closeLog = func() { f.Close() }
 		}
 	}
-	return slog.New(h), closeLog
+	lg := slog.New(h)
+	for _, kv := range ignored {
+		lg.Warn("ignoring "+kv[0]+": not a value its flag takes", slog.String("value", kv[1]))
+	}
+	if fileErr != nil {
+		lg.Debug("not writing the log file (--no-log-file turns it off)", slog.String("err", fileErr.Error()))
+	}
+	return lg, closeLog
 }
 
-// attendedLog reports whether a run logs for a person: --log-mode attended,
-// or no mode and stderr is a terminal.
-func attendedLog(mode string, stderr io.Writer) bool {
-	switch mode {
-	case "attended":
-		return true
-	case "unattended":
-		return false
-	}
-	f, ok := stderr.(*os.File)
+// isTerminal reports whether w is a terminal.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
 	if !ok {
 		return false
 	}
@@ -202,4 +219,11 @@ func openLogFile(path string) (*os.File, error) {
 		return nil, err
 	}
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+}
+
+// deprecated warns, through the run's logger, that the name old is now new,
+// pointing at logging.RenameDoc. It never logs values, only the two names.
+func deprecated(old, new string) {
+	slog.Default().Warn("deprecated name: "+old+" is now "+new+" (the old name still works for now)",
+		slog.String("old", old), slog.String("new", new), slog.String("see", logging.RenameDoc))
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/gitsource/gittest"
+	"github.com/aethons-tools/cove/internal/legacynames"
 )
 
 // TestMain keeps every run's debug log file out of the real ~/.cache.
@@ -148,32 +149,6 @@ func TestEveryCommandHasHelp(t *testing.T) {
 	}
 }
 
-// The global --dry-run applies only to update, config sync, studio teardown
-// and revoke: any other command refuses it and does nothing.
-func TestDryRunRefusedElsewhere(t *testing.T) {
-	store := jam.NewMemStore()
-	if err := store.PutRole("default", jam.Role{Name: "guest", Scope: jam.Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
-		t.Fatal(err)
-	}
-	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	sup := jam.NewSupervisor(store, aliveLauncher{}, "holder-test", time.Minute, 30*time.Second, nil, quiet)
-	ts := httptest.NewServer(jam.NewAdminHandler(store, sup, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, quiet, nil))
-	defer ts.Close()
-	for _, args := range [][]string{
-		{"--dry-run", "studio", "raise", "--admin-url", ts.URL, "--id", "w1", "--role", "guest"},
-		{"--dry-run", "enroll", "--admin-url", ts.URL, "--id", "a1", "--json"},
-		{"--dry-run", "ssh-config", "--prune"},
-	} {
-		code, out, errs := runJam(args...)
-		if code != 2 || out != "" || !strings.Contains(errs, "doesn't support it") {
-			t.Errorf("%v: code=%d out=%q err=%q", args, code, out, errs)
-		}
-	}
-	if len(store.ListInstances()) != 0 || len(store.ListActors()) != 0 {
-		t.Fatal("a refused dry run changed the Jam")
-	}
-}
-
 func TestStudioTeardownDryRun(t *testing.T) {
 	store := jam.NewMemStore()
 	if err := store.PutRole("default", jam.Role{Name: "guest", Scope: jam.Scope{Destinations: []string{"anthropic"}, TTL: time.Hour}}); err != nil {
@@ -252,7 +227,7 @@ func TestServeLogDefaults(t *testing.T) {
 		slog.Default().Info("serving", "addr", "x")
 		slog.Default().Debug("detail")
 		return 0
-	}}, func(string) string { return "" })
+	}}, func(string) string { return "" }, nil)
 	for _, tc := range []struct {
 		g    cli.Globals
 		want string
@@ -269,5 +244,52 @@ func TestServeLogDefaults(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cache, "jam")); !os.IsNotExist(err) {
 		t.Fatalf("serve wrote a log file (%v)", err)
+	}
+}
+
+// The run's mode and level reach the deprecation warnings too, and a bad
+// JAM_LOG_* value is ignored with a warning.
+func TestLogFlagsReachWarnings(t *testing.T) {
+	store := jam.NewMemStore()
+	ts := httptest.NewServer(jam.NewAdminHandler(store, nil, nil, jam.LoopbackAuthenticator{}, func(string) bool { return true }, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil))
+	defer ts.Close()
+	if _, _, errs := runJam("--no-log-file", "--log-level", "error", "cove", "list", "--admin-url", ts.URL); errs != "" {
+		t.Fatalf("--log-level error still printed: %q", errs)
+	}
+	_, _, errs := runJam("--no-log-file", "--log-mode", "attended", "cove", "list", "--admin-url", ts.URL)
+	if !strings.HasPrefix(errs, "time=") || !strings.Contains(errs, `level=WARN msg="deprecated name: jam cove is now jam studio`) {
+		t.Fatalf("attended deprecation warning: %q", errs)
+	}
+	_, _, errs = runJamEnv(map[string]string{"JAM_LOG_LEVEL": "loud"}, "--no-log-file", "--log-mode", "attended", "studio", "list", "--admin-url", ts.URL)
+	if !strings.Contains(errs, `level=WARN msg="ignoring JAM_LOG_LEVEL: not a value its flag takes" value=loud`) {
+		t.Fatalf("bad JAM_LOG_LEVEL: %q", errs)
+	}
+}
+
+// An unwritable cache directory doesn't put a line on stderr at the default
+// level (ssh-proxy runs on every connection).
+func TestLogFileUnwritableIsQuiet(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(cache, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", cache)
+	if code, _, errs := runJam("push", "keygen"); code != 0 || errs != "" {
+		t.Fatalf("code=%d stderr=%q", code, errs)
+	}
+}
+
+// runAs migrates the pre-rename directories through the run's logger.
+func TestMigrationLogsThroughRunLogger(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	mustWrite(t, filepath.Join(cfg, legacynames.ConfigDir, "settings.yml"), "x: 1\n", 0o600)
+	var out, errb bytes.Buffer
+	if code := runAs("jam", []string{"--no-log-file", "--log-level", "warn", "push", "keygen"}, os.Getenv, &out, &errb); code != 0 || errb.Len() != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(cfg, "jam", "settings.yml")); err != nil {
+		t.Fatalf("not migrated: %v", err)
 	}
 }

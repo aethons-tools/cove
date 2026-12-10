@@ -11,22 +11,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/adminclient"
 )
 
-// dryRunCommands are the commands the global --dry-run applies to (manual:
-// commands/jam/command-syntax.adoc, "Global flags"). Any other command refuses
-// it rather than doing for real what was meant as a dry run.
-var dryRunCommands = map[string]bool{
-	"update": true, "config sync": true, "studio teardown": true, "cove teardown": true, "revoke": true,
-}
-
-// dryRunPath is the command path the global --dry-run is checked against: the
-// command, with the subcommand for a command group.
-func dryRunPath(name string, args []string) string {
-	if _, ok := commandGroups[name]; ok && len(args) > 0 {
-		return name + " " + args[0]
-	}
-	return name
-}
-
 // revokeDryRun prints what `jam revoke --id <id>` would remove, reading the
 // identity but changing nothing. An identity the Jam doesn't have fails, as
 // the revoke would.

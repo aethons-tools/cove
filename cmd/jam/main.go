@@ -72,7 +72,6 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/jam/vscodeext"
-	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/mint"
 	"github.com/aethons-tools/cove/internal/mintcmd"
 	"github.com/aethons-tools/cove/internal/relay"
@@ -118,6 +117,12 @@ func commandName(argv []string) string {
 }
 
 func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	return runWith(argv, getenv, stdout, stderr, nil)
+}
+
+// runWith is run with onStart called with the run's logger before the
+// command runs (withGlobals).
+func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer, onStart func(*slog.Logger)) int {
 	if commandName(argv) == "colima" {
 		fmt.Fprintln(stderr, `jam: colima moved to jam-colima: run "jam-colima colima setup-docker|check-docker"`)
 		return 2
@@ -172,7 +177,7 @@ func run(argv []string, getenv func(string) string, stdout, stderr io.Writer) in
 		},
 	}
 	for i, c := range app.Commands {
-		app.Commands[i] = withGlobals(c, getenv)
+		app.Commands[i] = withGlobals(c, getenv, onStart)
 	}
 	return app.Run(argv, stdout, stderr)
 }
@@ -1052,7 +1057,7 @@ func readConfig(path string) ([]byte, error) {
 // cmdCove is the deprecated `jam cove …` verb: it warns once and runs
 // `jam studio …` (docs/modules/ROOT/pages/usage/jam/renamed-from-harbor.adoc).
 func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
-	logging.Deprecated(stderr, "jam cove", "jam studio")
+	deprecated("jam cove", "jam studio")
 	return cmdStudio(args, g, stdout, stderr)
 }
 
@@ -1748,7 +1753,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		return 1
 	}
 	for _, d := range cfg.deprecated {
-		logging.Deprecated(stderr, d[0], d[1])
+		deprecated(d[0], d[1])
 	}
 	if unknown := unknownServeKeys(data); len(unknown) > 0 {
 		fmt.Fprintf(stderr, "jam: warning: ignoring unknown jam.yml key(s): %s\n", strings.Join(unknown, ", "))
@@ -3175,10 +3180,10 @@ func main() {
 
 // runAs is the process entry: invokedAs is the basename the binary was run
 // under. Before any command runs it copies the pre-rename directories across
-// once (migrateDirs). See docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc.
+// once (migrateDirs), logging through the run's logger. See
+// docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc.
 func runAs(invokedAs string, argv []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	migrateDirs(stderr)
-	return run(argv, getenv, stdout, stderr)
+	return runWith(argv, getenv, stdout, stderr, migrateDirs)
 }
 
 // parseClaudeAiOauth extracts a PoolAccount from a claude .credentials.json (or a
