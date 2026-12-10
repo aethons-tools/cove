@@ -53,10 +53,16 @@ export const sourceLines = {
 // block with mmdc into an SVG it adds to the catalog. It is an Antora
 // extension, so this runs its register and beforeProcess as Antora would.
 // playbookDir is where it looks for mmdc (the books' node_modules) and
-// resolves cacheDir from.
+// resolves cacheDir from. What it logs through Antora's logger goes to the
+// console, prefixed with the logger's name.
 export function diagrams ({ playbookDir, cacheDir, mmdc, env = process.env }) {
   const on = {}
-  standard('diagrams.js').register.call({ once: (event, fn) => { on[event] = fn } }, {
+  const context = {
+    once: (event, fn) => { on[event] = fn },
+    getLogger: (name) => Object.fromEntries(['error', 'warn', 'info', 'debug']
+      .map((level) => [level, (...args) => console[level](`${name}:`, ...args)])),
+  }
+  standard('diagrams.js').register.call(context, {
     config: { cacheDir, ...(mmdc && { mmdc }) },
     playbook: { dir: playbookDir, env },
   })
