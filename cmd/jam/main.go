@@ -2211,19 +2211,25 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	sessHub.Observe(sessPresence.Observe)
 	ingest := sessionevents.NewIngest(sessStore, sessHub, nil)
 	rsrv.SetSessionEvents(ingest)
-	// The session assistant's links duty marks up sessions' outbound posts
-	// (session-assistant-links.adoc); the client records each call in the
-	// session's Jam stream.
+	// The session assistant (session-assistant.adoc): one client, which
+	// records each call in the session's Jam stream, for every duty.
+	assistantClient := &assistant.Client{
+		Specs:  func(actorID string) (*jam.AssistantSpec, error) { return jam.AssistantSpecFor(st, actorID) },
+		Creds:  creds,
+		Record: jam.AssistantRecorder(st, ingest),
+		Log:    log,
+	}
+	// The links duty marks up sessions' outbound posts (session-assistant-links.adoc).
 	ic.SetLinks(&jam.OutboundLinks{
-		Client: &assistant.Client{
-			Specs:  func(actorID string) (*jam.AssistantSpec, error) { return jam.AssistantSpecFor(st, actorID) },
-			Creds:  creds,
-			Record: jam.AssistantRecorder(st, ingest),
-			Log:    log,
-		},
+		Client:   assistantClient,
 		Resolver: &links.Resolver{Creds: creds},
 		Log:      log,
 	})
+	// The focus duty keeps sessions' focus lines current, fed by every event.
+	focusDuty := &jam.FocusDuty{Ask: jam.FocusAsker(assistantClient), Set: sup.SetAssistantFocus, Log: log,
+		Focus: func(actorID string) string { inst, _ := st.GetInstance(actorID); return inst.Focus }}
+	sessHub.Observe(focusDuty.Observe)
+	sup.OnAgentFocus(focusDuty.AgentFocus)
 	if keep, _ := sessionevents.ParseRetention(cfg.SessionEventsRetention); keep > 0 {
 		go sessionevents.RunRetention(context.Background(), sessStore, keep, 24*time.Hour, nil, log)
 	}

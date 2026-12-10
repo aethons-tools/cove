@@ -28,7 +28,7 @@ const interruptPendingStructured = "These messages arrived meanwhile. Don't act 
 // restartStructured is restartPrompt for a structured turn end.
 const restartStructured = "Your session was restarted (for example, Jam was upgraded or your studio was re-raised); " +
 	"your conversation and workspace are intact. Continue where you left off; any messages that arrived meanwhile are below. " +
-	"Set your `mission` and `focus` again once you know them."
+	restartStatus
 
 // turnMeta is what Run knows about the prompt in flight: its generation (the
 // idle tracker tags the turn answering it, so a result is never credited with
@@ -158,10 +158,15 @@ func (w *Workload) ackText(ctx context.Context, by string, rs []studioagent.Wake
 func (w *Workload) restartText(ctx context.Context) string {
 	text, upTo, ok := w.batch(ctx)
 	w.newTurn(turnMeta{upTo: upTo, structured: ok})
-	if !ok {
-		return restartPrompt
+	prompt, structured := restartPrompt, restartStructured
+	if w.assistantFocus() { // the assistant sets the focus
+		prompt = strings.TrimSuffix(prompt, restartStatus) + restartMission
+		structured = strings.TrimSuffix(structured, restartStatus) + restartMission
 	}
-	lines := append([]string{restartStructured}, w.takeNote()...)
+	if !ok {
+		return prompt
+	}
+	lines := append([]string{structured}, w.takeNote()...)
 	if text != "" {
 		lines = append(lines, "", text)
 	}

@@ -15,9 +15,8 @@ xref:concepts/model-spec.adoc[model spec] names an *assistant spec*.
 To set one up,
 see xref:configuration/assistant-specs.adoc[].
 
-NOTE: You can set up assistant specs and name them from model specs now,
-but Jam doesn't run session assistants yet:
-until it does, a session whose model spec names one works as if it had none.
+NOTE: Jam runs the focus and links duties so far:
+until it runs triage, every message wakes the session as if it had no assistant.
 
 == What the assistant does
 
@@ -34,7 +33,11 @@ It never replies in a room or a work log.
 Every other message wakes the session as usual.
 Focus::
 The assistant keeps the session's focus line up to date,
-from what the session is doing.
+from what the session writes and which tools it uses,
+at most once a minute and at the end of each turn.
+Jam never sends it what a tool read or returned.
+If the session sets its own focus during a turn,
+that focus stays until the next turn.
 The session sets its own mission.
 Links::
 Before a session's message goes out,
