@@ -1,7 +1,7 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), checkpoints, Propose and `just specboard tidy`; co-editing has a page of its own.
-:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or checkpoints misbehave, you are tidying a topic, or you are changing manual/specboard/.
-:owns: manual/specboard/ and `just specboard`, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing and comments have pages of their own.
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or checkpoints misbehave, the specboard alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
+:owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the comments (manual-specboard-comments.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
 :updated: 2026-12-10
@@ -15,7 +15,7 @@ that runs in the editor's studio and is opened as a studio preview.
 Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
 
 This page describes what is built.
-Change marks, *Check*, and comments are designed on the `goal` branch
+Change marks and *Check* are designed on the `goal` branch
 (https://github.com/aethons-tools/cove/blob/goal/docs/modules/ROOT/pages/manual-specboard.adoc[manual-specboard.adoc on goal])
 and land one at a time.
 `manual/specboard/README.md` names the module each one goes in.
@@ -34,8 +34,13 @@ the whiteboard shows it at the top and on their cursor;
 with no header, the viewer is `unknown`.
 The server listens on loopback only, so outside the studio it is reached only through the preview.
 
-`just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails.
-For now that is each *Propose* not listed before (<<checkpoints,Checkpoints and Propose>>); comments add theirs when they land.
+`just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails:
+each comment and reply that the session has not marked seen, with the commit it last saw (<<comments,Comments>>),
+and each *Propose* not listed before (<<checkpoints,Checkpoints and Propose>>).
+It needs no running server.
+While the server runs, the session keeps an alarm named `specboard`, schedule `+* * * * *+`, gate `just specboard pending`,
+so it wakes with what `pending` prints:
+the whiteboard posts as the session, and a session's own posts never wake it.
 `just specboard-check` runs its tests.
 
 == Topics
@@ -74,8 +79,10 @@ after the last entry in the same directory, at its depth.
 *Remove* removes the open page and its nav entry; the entry's children move up a level.
 * *Editor*, in the middle: CodeMirror with AsciiDoc highlighting,
 and everyone's cursor and selection under their name (xref:manual-specboard-coediting.adoc[Co-editing]).
-The top bar shows who else has the page open.
-* *Preview*, on the right: the rendered page (<<preview,Preview>>);
+The top bar shows who else has the page open; the editor's own bar has *Comment*.
+A comment shows in the margin on its first line, with its lines tinted (<<comments,Comments>>).
+* *Preview*, on the right: the rendered page (<<preview,Preview>>),
+with the open page's comments beside it;
 it follows the editor's scroll.
 Its tabs are *Page*, *Changes*,
 and one tab for each prototype (an `.html` file) under the open page's module's `attachments/`, served as is.
@@ -114,6 +121,13 @@ A link in the preview to another page opens that page in the editor, and one to 
 `just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
 without them, the preview lacks the site's styles or its diagrams, and says so.
 The change comparison (`changes.js`) plugs in with the change marks.
+
+[#comments]
+== Comments
+
+Select lines and click *Comment*; replies thread under it, and *Resolve* closes the thread.
+A person's comment or reply posts to the topic's conversation, and `pending` lists it until the session marks it seen:
+xref:manual-specboard-comments.adoc[].
 
 == Co-editing
 

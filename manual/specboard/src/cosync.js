@@ -132,6 +132,8 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
       for (const ws of page.conns.keys()) send(ws, msg)
     })
     watchDir(page)
+    // The comments anchor to the document (comments.js).
+    events.emit('page-loaded', page)
     return page
   }
 
@@ -272,6 +274,12 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
       const page = await pages.get(abs)
       clearTimeout(page.idleTimer)
       return page
+    },
+
+    // pageAt is the page at `at` ({abs}) if it is in memory, else null.
+    async pageAt (at) {
+      const page = await pages.get(at.abs)?.catch(() => null)
+      return page && !page.closed ? page : null
     },
 
     // connect serves one editor's WebSocket on a page; user names it.
