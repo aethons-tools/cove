@@ -29,7 +29,7 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 
 == Choose a Jam
 
-Every command except `serve`, `update`, `pool`, `push`, and `mint` talks to a Jam.
+Every command except `serve`, `update`, `pool`, `push`, `mint`, `logout`, and `whoami` talks to a Jam.
 By default, a command uses the `default` profile, and the Jam address that `jam login --admin-url` saved for it.
 Without a saved address, it uses `\http://127.0.0.1:8081`.
 These flags change which Jam it uses and how it signs in:
