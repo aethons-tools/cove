@@ -14,7 +14,7 @@ it speaks with the session's identity,
 and everything it does reaches the session's next prompt.
 Each duty is on only when the spec turns it on.
 
-NOTE: Jam has the assistant's client, but no duty calls it yet.
+NOTE: Of the duties, only links calls the assistant yet.
 
 The assistant runs in Jam.
 A paused studio stays paused while its assistant works,
@@ -62,6 +62,13 @@ which Jam reads from the channel log, the session record, and the session events
 The assistant's own earlier replies and focus lines are in that input
 (the conversation's messages, the session's focus),
 so it sees what it said before.
+
+[#links]
+== Links
+
+The assistant also finds the references in the session's markdown posts,
+and Jam turns them into links;
+see xref:usage/jam/session-assistant-links.adoc[].
 
 [#cost]
 == Cost and audit
