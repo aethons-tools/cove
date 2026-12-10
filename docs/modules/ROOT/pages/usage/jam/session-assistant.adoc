@@ -139,7 +139,7 @@ Jam records it in the session's Jam stream
 `usage` is the provider's token counts.
 `+cost_usd+` prices them at the Claude API's list prices (`internal/jam/assistant/cost.go`);
 Vertex and Bedrock bill at their own rates, and a model the table doesn't list costs 0.
-`result` is the duty's reading of the answer.
+`result` is the duty's reading of the answer; triage's is `"wake"` or `"quiet"`.
 
 [#failing-open]
 == Failing open
