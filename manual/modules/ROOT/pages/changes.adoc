@@ -17,4 +17,5 @@ and an agent shows its short id beside its name.
 You can type a short id wherever Jam takes an id,
 and *Copy id* copies a thing's full id.
 
+Proposal: https://github.com/aethons-tools/cove/pull/860[cove#860].
 Build: https://linear.app/aethons-tools/issue/COV-555[COV-555].

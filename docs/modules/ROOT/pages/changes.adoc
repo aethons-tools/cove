@@ -20,4 +20,5 @@ Wherever a thing has a unique name, Jam shows the name instead of an id,
 including in the reply target that sessions see.
 Full ids don't change, and Jam still stores, logs, and exports them.
 
+Proposal: https://github.com/aethons-tools/cove/pull/860[cove#860].
 Build: https://linear.app/aethons-tools/issue/COV-555[COV-555].
