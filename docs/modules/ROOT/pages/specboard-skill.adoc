@@ -35,21 +35,24 @@ The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
 `specboard --to <target>` starts the server, and the alarm's gate is `specboard pending`.
 `/opt/spec-board/bin/specboard`::
 One executable, built with Node's single-executable support,
-with the server, the client bundle, the Antora and Asciidoctor packages,
-and `standards/extensions/` (`changes.js` with the other extensions) inside it.
+that holds the server and the client bundle.
+It loads every other package, and `standards/extensions/`, from `/opt/spec-board/lib/`
+with `module.createRequire`.
+Given a path to a `.js` file as its first argument,
+`bin/specboard` runs that file as `node <file>` does,
+so code that starts a script with `process.execPath`, such as `diagrams.js` starting `mmdc`, runs unchanged.
 The image puts it under `/opt/spec-board/`, not in the skill's folder,
 so the seed doesn't copy it on every boot.
-`/opt/spec-board/lib/node_modules/`::
-The books' build packages from `manual/package.json` and their whole dependency tree,
+`/opt/spec-board/lib/`::
+`node_modules/`: the packages pinned in `manual/specboard/package.json`,
+and the books' build packages with their whole dependency tree,
 as `npm ci` installs them from `manual/package-lock.json`, where they are `devDependencies`:
 Antora's site generator, and `@mermaid-js/mermaid-cli` with `puppeteer`, `mermaid`, and the rest.
+`standards/extensions/`: cove's copy of the books' extensions.
 They are files on disk, read-only in the image,
 so nothing unpacks them and no two processes race to write them.
-`bin/specboard` loads them as libraries from there,
-not as the `antora` and `mmdc` commands,
-and no `node` or `npm` command is on the studio,
+No `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
-For diagrams, this needs the `diagrams.js` change in <<_the_change_to_diagrams_js,The change to diagrams.js>>.
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
 `specboard --to <target>`, `pending`, `new`, `tidy`, `build` (new: runs Antora on a playbook, for Check),
@@ -64,9 +67,11 @@ installs `lib/node_modules/` from `manual/package-lock.json`,
 and checks both with `specboard --version`, which prints the versions of Antora and mermaid-cli it loads.
 
 Check's two builds run in child processes, as `check.js` runs them today:
-`bin/specboard build <playbook>` runs Antora,
-so the builds run at once and a diagram that waits on Chrome never blocks the server.
-The preview pre-renders a page's diagrams in a worker thread, then renders the page on the server's main thread, where a diagram reads what the worker left (xref:manual-specboard.adoc#preview[Preview]).
+`bin/specboard build <playbook>` runs Antora's command from `lib/node_modules/`.
+`diagrams.js` runs `mmdc` as it does today:
+`process.execPath`, which is `bin/specboard`, with mermaid-cli's `cli.js` from `lib/node_modules/`,
+which `bin/specboard` passes as the `mmdc` option.
+So diagrams render, time out, report their errors, and key their cache as they do today.
 
 == specboard.yml
 
@@ -120,7 +125,7 @@ The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
 or `/opt/chrome-headless-shell`.
 With neither, it shows the block's source with a note.
 That note logs no warning, so Check reports nothing about diagrams.
-Both need the `diagrams.js` change in the next section.
+This needs the `diagrams.js` change in the next section.
 Vale::
 When the `vale` command isn't there, Check says so in its findings
 and runs the rest.
@@ -133,52 +138,16 @@ Without `goal`, `specboard --to` stops and says to create it from `main`.
 
 `standards/extensions/diagrams.js` is a pinned copy that jam-config owns (`standards/README.md`),
 and the gate fails on an edit to it in cove.
-As pinned, it runs `mmdc` as a command,
-`process.execPath` with the `cli.js` it finds in a `node_modules` on disk,
-and it fails the build when it finds no headless Chrome.
-Inside `bin/specboard`, `process.execPath` is `bin/specboard` itself,
-and there is no `node_modules`.
+As pinned, it fails the build when it finds no headless Chrome.
+jam-studio-base has no Chrome.
 
 So one of the two parts that start COV-556's build is a pull request to aethons-tools/jam-config
-that changes `diagrams.js` in four ways, with tests:
-
-* An option, `renderer: library`, makes it render with mermaid-cli's exported `run` function
-instead of running the `mmdc` command.
-The block processor stays synchronous:
-it hands each block to a worker thread that imports mermaid-cli and calls `run`,
-and waits on a `SharedArrayBuffer` with `Atomics.wait`, for at most 60 s,
-until the worker writes the SVG to the cache and calls `Atomics.notify`.
-When the worker fails or the wait times out,
-the block renders as its source with a note, and the build logs a warning that names the block.
-When the wait times out, the worker is ended (`worker.terminate()`), which stops its render and the Chrome it started,
-and each render writes its temporary SVG under a name unique to that render, so a stopped render never reaches the cache.
-Nothing about a failure is stored, so the next render of the block tries again, as today.
-On a failure, the worker writes its reason, such as Mermaid's parse error, to the `SharedArrayBuffer` before it calls `Atomics.notify`,
-and the block's note and the warning give it.
-Its cache key takes mermaid-cli's version from the `package.json` of the package that `modules` names, in place of `mmdc --version`.
-The default stays `command`, so books built with `npm` keep today's behavior.
-* An option, `renderer: cache`, makes it render a block only from the cache:
-a block with no SVG in the cache shows its source with a note.
-It doesn't wait, and it logs no warning.
-It reads the same cache key as `library`, with the version from the same `package.json` that `modules` names.
-`diagrams.js` takes `cache` only from an extension's config set in code, not from a playbook,
-so a book's build always draws its diagrams.
-The preview's main-thread render uses it, after its worker's pre-render with `renderer: library`,
-so the server's main thread never waits on Chrome,
-and a block the worker failed shows as a note until the next edit's pre-render tries it again.
-* An option, `modules`, names the `node_modules` folder that the worker imports mermaid-cli from.
-* An option, `missing_browser: note`, makes a block with no headless Chrome
-render as its source with a note, instead of failing the build.
+that adds one option to `diagrams.js`, with tests:
+`missing_browser: note` makes a block with no headless Chrome
+render as its source with a note, and log nothing, instead of failing the build.
 The default stays `error`, so the gate on cove still fails without Chrome.
-`bin/specboard` sets `modules: /opt/spec-board/lib/node_modules` and `missing_browser: note` in two configurations:
-Check's builds and the preview's worker use `renderer: library`,
-and the preview's main thread uses `renderer: cache`.
-The worker posts each failure's reason with its result, as it does today,
-so the page shows "The diagrams did not render" with that reason.
-Run from source with `just specboard`, the preview's worker uses `renderer: command` with the books' `mmdc`,
-and its main thread uses `renderer: cache`.
+`bin/specboard` sets `note` for its preview and its Check.
 
-`bin/specboard` takes `diagrams.js` from cove's copy of `standards/` once the sync brings the change in.
-Its preview and its Check both use that copy:
-Check replaces the playbook's `require` of `diagrams.js` with the copy's path,
-so a repository whose `standards/` predates the change still gets the options.
+`bin/specboard` takes `diagrams.js` from cove's copy of `standards/` in `lib/standards/extensions/`, once the sync brings the change in.
+Check replaces the playbook's `require` of `diagrams.js` with that copy's path,
+so a repository whose `standards/` predates the change still gets the option.
