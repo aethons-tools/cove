@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -80,6 +80,19 @@ describe("the conversation view", () => {
     expect(bubble(1).style.borderLeft).toBe("3px solid rgb(170, 63, 78)");
     expect(bubble(2).getAttribute("style") ?? "").not.toContain("border-left");
     expect((screen.getByRole("textbox", { name: /^Message / }).closest("[data-composer]") as HTMLElement).style.borderLeft).toBe("3px solid rgb(170, 63, 78)");
+  });
+
+  it("shows a message the session's assistant sent lighter, with a ✻ after its time", async () => {
+    serve(conv({ session: "ses_1", color: "#aa3f4e", messages: [msg(1, { color: "#aa3f4e", from: "j.editor" }), msg(2, { color: "#aa3f4e", from: "j.editor", by: "assistant" })] }));
+    const { container } = renderApp(boot, "/app/user/c/chn_a");
+    await screen.findByText("m2");
+    const bubble = (seq: number) => container.querySelector(`[data-seq="${seq}"]`) as HTMLElement;
+    expect(bubble(1).style.borderLeft).toBe("3px solid rgb(170, 63, 78)");
+    expect(bubble(2).style.borderLeft).toBe("3px solid color-mix(in srgb, rgb(170, 63, 78) 45%, transparent 55%)");
+    expect(within(bubble(1)).queryByRole("img", { name: /assistant/ })).toBeNull();
+    const mark = within(bubble(2)).getByRole("img", { name: "Sent by j.editor's assistant" });
+    expect(mark).toHaveTextContent("✻");
+    expect(mark).toHaveAttribute("title", "Sent by j.editor's assistant");
   });
 
   it("no session color: no borders", async () => {

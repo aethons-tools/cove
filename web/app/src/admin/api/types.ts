@@ -768,6 +768,7 @@ export interface SpecListRow {
   effort: string;
   mode: string;
   provider: string; // "" = no claude body
+  assistant: string; // the assistant spec; "" = none
   usedBy: number /* int */;
 }
 /**
@@ -779,6 +780,7 @@ export interface SpecChoices {
   principals: string[];
   modes: string[];
   providers: string[];
+  assistants: string[]; // the assistant specs ("" = none is the form's own)
 }
 /**
  * SpecFields are a model-spec's form values.
@@ -799,6 +801,7 @@ export interface SpecFields {
   plugins: string;
   settings: string; // a JSON object
   note: string;
+  assistant: string; // the assistant spec; "" = none
 }
 /**
  * SpecUse is a role that runs the model-spec; Implicit: it names none (the default).
@@ -840,6 +843,62 @@ export interface SpecsResponse {
   specs: SpecListRow[];
   new: SpecFields;
   choices: SpecChoices;
+}
+/**
+ * AssistantSpecRow is one assistant spec in Config › Assistant Specs.
+ */
+export interface AssistantSpecRow {
+  name: string;
+  modelId: string;
+  provider: string;
+  duties: string[]; // the duties on: triage, focus, links
+  usedBy: string[]; // the model-specs that name it, sorted
+}
+/**
+ * AssistantSpecFields are an assistant spec's form values; Name is read on
+ * create only.
+ */
+export interface AssistantSpecFields {
+  name?: string;
+  modelId: string;
+  principal: string;
+  provider: string;
+  providerEnv: string; // KEY=VALUE lines (non-secret by rule)
+  triage: boolean;
+  focus: boolean;
+  links: boolean;
+  triageTimeout: string; // a duration; "" = the duty's default
+  focusTimeout: string;
+  linksTimeout: string;
+  note: string;
+}
+/**
+ * AssistantSpecChoices are the assistant-spec form's select options;
+ * principals are credential names only, never the subscription pool's.
+ */
+export interface AssistantSpecChoices {
+  principals: string[];
+  providers: string[];
+}
+/**
+ * AssistantSpecsResponse is GET /app/admin/api/assistant-specs; New seeds
+ * the create form.
+ */
+export interface AssistantSpecsResponse {
+  specs: AssistantSpecRow[];
+  new: AssistantSpecFields;
+  choices: AssistantSpecChoices;
+}
+/**
+ * AssistantSpecDetail is an assistant spec's page.
+ */
+export interface AssistantSpecDetail {
+  name: string;
+  fields: AssistantSpecFields;
+  choices: AssistantSpecChoices;
+  duties: string[];
+  providerEnvKeys: string[];
+  usedBy: string[];
 }
 /**
  * KitRow is one kit in the list.

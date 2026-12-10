@@ -4,7 +4,7 @@
 :owns: what the `/app/user` user area shows and does—the rail's place in it (its sections are rail-api.adoc), the conversation view, New message, New session, asks in a conversation, copy controls, membership controls, unread and mark-read, the live refresh and fallback poll, its URLs and old-link redirects, and the session status strip and how it maps session state to a status
 :prereqs: web-app.md for how the app is built and served; session-events.adoc for the event stream the status strip derives from; ui.adoc for the `/app` login and who counts as a user; intercom.adoc for the squawk Log + wake-on; coves.adoc for the session phases and activity the "Needs you" treatment reflects; escalation.adoc for asking for a person
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-09
 
 A *project member* reads and replies to their intercom channels in the *Jam
 app*, a single-page web app served under `/app/user`, rather than through the
@@ -52,7 +52,7 @@ day dividers and *Load earlier* for older pages, a *"Needs you"* chip
 when a session in it asked for a person or is blocked, the *Open asks*
 panel, the session status strip, and a composer. Each message renders per
 its xref:usage/jam/intercom.adoc#content-type-markdown-or-plain-text[media type]: markdown
-as sanitized HTML, plain text as-is with its whitespace. A wide code block
+as sanitized HTML, plain text as-is with its whitespace. A message with a `by: assistant` part (`application/vnd.jam.by+json`, `+{"by": "assistant"}+`; the conversation API returns it as the message row's `by`) shows in a lighter shade of the session's color, with `✻` after its time and the tooltip *Sent by <session>'s assistant*; a focus line the assistant set (the card's `focus_by`, xref:usage/jam/session-card.adoc[session-card]) shows the same `✻` on the status card (xref:usage/jam/assistant-specs.adoc[assistant-specs]). A wide code block
 scrolls sideways inside its bubble. It opens at the latest message; a new
 message scrolls into view only if you were already at the bottom, and Send
 always scrolls there.

@@ -92,7 +92,7 @@ func buildTree(store jam.Store, items []attnItem) []TreeNode {
 		}
 		return group(path, label, ch...)
 	}
-	var kits, dests, specs []string
+	var kits, dests, specs, assistants []string
 	for _, k := range store.ListKits() {
 		kits = append(kits, k.Name)
 	}
@@ -102,6 +102,9 @@ func buildTree(store jam.Store, items []attnItem) []TreeNode {
 	for _, m := range store.ListModelSpecs() {
 		specs = append(specs, m.Name)
 	}
+	for _, a := range store.ListAssistantSpecs() {
+		assistants = append(assistants, a.Name)
+	}
 	nodes := []TreeNode{
 		leaf("config/tracking", "Tracking"),
 		group("config/projects", "Projects", projects...),
@@ -109,6 +112,7 @@ func buildTree(store jam.Store, items []attnItem) []TreeNode {
 		named("config/kits", "Kits", kits),
 		named("config/destinations", "Destinations", dests),
 		named("config/model-specs", "Model Specs", specs),
+		named("config/assistant-specs", "Assistant Specs", assistants),
 	}
 	var paths []string
 	var onTree []attnItem

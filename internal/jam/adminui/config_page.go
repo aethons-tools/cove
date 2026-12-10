@@ -45,6 +45,8 @@ func configObjectHref(kind, name string) string {
 		return destURL(name)
 	case jam.ConfigKindModelSpec:
 		return specURL(name)
+	case jam.ConfigKindAssistantSpec:
+		return "/app/admin/config/assistant-specs/" + url.PathEscape(name)
 	case jam.ConfigKindUser:
 		return "/app/admin/users/" + url.PathEscape(name)
 	case jam.ConfigKindKit:
