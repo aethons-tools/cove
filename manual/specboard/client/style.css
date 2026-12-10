@@ -23,6 +23,7 @@ select, input { padding:3px 6px; border:1px solid var(--line); border-radius:6px
 .tree a:hover { background:var(--chip); }
 .tree a.on { background:#e7f5ff; color:var(--acc); }
 .tree a .f { font-size:11px; color:var(--addbar); }
+.tree a.gone { color:var(--muted); text-decoration:line-through; cursor:default; }
 .tree .new { color:var(--acc); padding:6px 14px 3px 22px; display:block; cursor:pointer; }
 .tree .empty { color:var(--muted); padding:10px 14px; }
 .ed { display:flex; flex-direction:column; border-right:1px solid var(--line); min-width:0; min-height:0; }
@@ -75,3 +76,8 @@ select, input { padding:3px 6px; border:1px solid var(--line); border-radius:6px
 .modal label input, .modal label select { display:block; width:100%; margin-top:3px; color:#212529; }
 .modal .err { color:var(--oldtxt); font-size:12px; min-height:1em; margin:8px 0 0; }
 .modal .b { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; }
+.pane .sum { margin:0 0 8px; font-size:13px; }
+.pane ol.sites { padding-left:20px; font-size:13px; }
+.pane ol.sites li { margin-bottom:6px; }
+.pane ol.sites a { color:var(--acc); cursor:pointer; }
+.pane ol.sites .what { color:var(--muted); }

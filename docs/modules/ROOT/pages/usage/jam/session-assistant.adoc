@@ -1,5 +1,4 @@
 = The session assistant
-:page-change: COV-508
 :summary: The session assistant—a small model Jam runs beside a session, acting with it as one, and its client (`internal/jam/assistant`): it triages the session's inbound messages (detail in session-assistant-triage.adoc), keeps its focus line current, and marks up references in its outbound messages as links (detail in session-assistant-links.adoc); the client, the assistant's context, the focus duty, the marks it leaves, its `cove` session event and cost record, and how it fails open.
 :read_when: A session's cost or Thinking tab shows an assistant call and you want to know what it was, a focus line came from a session's assistant, or you are changing the assistant's client, its context, the focus duty, its event, or how a call fails.
 :owns: the session assistant's client (`internal/jam/assistant`, `jam.AssistantSpecFor`), the focus duty at run time (`jam.FocusDuty`), the assistant's context, the `by` message part, the assistant's `cove` session event, and failing open. Does NOT own triage—see session-assistant-triage.adoc; nor outbound linking—see session-assistant-links.adoc; nor the assistant spec—see assistant-specs.adoc; nor the Jam stream that holds the event—see session-events.adoc.
@@ -15,7 +14,6 @@ it speaks with the session's identity,
 and everything it does reaches the session's next prompt.
 Each duty is on only when the spec turns it on.
 
-change::COV-508[]
 
 The assistant runs in Jam.
 A paused studio stays paused while its assistant works,

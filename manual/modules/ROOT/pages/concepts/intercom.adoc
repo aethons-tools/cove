@@ -1,5 +1,4 @@
 = Intercom: conversations, messages, and asks
-:page-change: COV-508
 :page-area: ROOT
 :page-id: ROOT/concepts/intercom
 :page-conventions: sentence-case

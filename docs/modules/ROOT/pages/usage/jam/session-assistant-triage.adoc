@@ -1,5 +1,4 @@
 = Session assistant triage
-:page-change: COV-508
 :summary: The session assistant's triage duty—whether an inbound message wakes the session: where it runs in the wake-on check, what the assistant gets and answers (wake or quiet, with an optional reply), the cases Jam never asks about, the `!!` bypass, the reply's rules, and what the session sees of a quiet message.
 :read_when: A message didn't wake a session and you want to know why, a reply came from a session's assistant, a message starting with `!!` behaved unexpectedly, or you are changing triage.
 :owns: the triage duty in the wake-on check, the triage result and its cache, the `!!` bypass and its stripping, the assistant's reply, and the line a quiet message adds to a wake batch. Does NOT own the client, the context, the cost record or failing open—see session-assistant.adoc; nor who wakes—see wake-on.adoc.
@@ -38,13 +37,16 @@ and the message is from a person or an account.
 even when that answer closed the session's last open ask.
 * The message is a call-in notice, or has an attachment.
 * The message is in a room and mentions the session.
-* The message is a personal session's owner's `keep` or `release` answer to a nag,
-which Jam acts on (xref:usage/jam/wake-on.adoc[wake-on]).
 
-Nor does it ask for a session whose messages are muted.
+Nor does it ask for a session whose messages are muted,
+or about a `keep` or `release` reply to one of a personal session's nags.
+From the session's owner, Jam acts on that reply and doesn't wake the session;
+from anyone else, it wakes the session as an ordinary reply
+(xref:usage/jam/wake-on.adoc[wake-on]).
 
-Results are cached by session and message `seq`,
+Jam caches results in memory, by session and message `seq`,
 so a later check doesn't call the model again.
+After a Jam restart, a message is triaged again.
 A *quiet* message never advances `WaitSeq`:
 the session wakes for the next message that needs it, or for any other wake reason.
 A running or holding session isn't woken for a quiet message,
@@ -84,5 +86,5 @@ so the next xref:usage/jam/structured-turn-end.adoc#delivery-messages-in-the-wak
 with one more line after the body:
 `+[your assistant didn't wake you for this; it replied: "…"]+`,
 or `+[your assistant didn't wake you for this]+`.
-`read` marks it with `+"quiet": {"reply": "…"}+`.
-Jam keeps results in memory, so after a Jam restart a quiet message is triaged again.
+`read` marks it with `+"quiet": {}+`,
+or with `+"quiet": {"reply": "…"}+` when the assistant replied.

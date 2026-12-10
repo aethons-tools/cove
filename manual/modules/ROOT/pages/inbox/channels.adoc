@@ -1,5 +1,4 @@
 = Reading and replying
-:page-change: COV-508
 :page-area: ROOT
 :page-id: ROOT/inbox/channels
 :page-conventions: sentence-case

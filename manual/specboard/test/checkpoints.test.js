@@ -141,6 +141,57 @@ test("an edit on disk that no event explains is the session's", async (t) => {
   assert.equal(message(), 'board: checkpoint\n\nEdited-by: ana')
 })
 
+test('change marks the server writes on disk are no one\'s, unless the session changed the page too', async (t) => {
+  const { cp, edit, message, wt } = await setup(t)
+  const CHANGES = 'docs/modules/ROOT/pages/changes.adoc'
+  const read = (file) => readFileSync(join(wt, file), 'utf8')
+  // The topic's new Changes section, not yet committed, is the session's.
+  await cp.look('board')
+  await cp.checkpoint('board')
+  // ana removes a page; the server marks the Changes page nobody has open.
+  await cp.look('board')
+  edit('= Manual\n\nBy ana.\n')
+  await cp.edited('board', 'ana', { files: [PAGE] })
+  const was = read(CHANGES)
+  edit(was + '\nchange::board[removed=x.adoc]\n', CHANGES)
+  await cp.marked('board', [], [{ file: CHANGES, was }])
+  await cp.look('board')
+  await cp.checkpoint('board')
+  assert.equal(message(), 'board: checkpoint\n\nEdited-by: ana')
+
+  // The session edits a page on disk and the server marks it before a look:
+  // the edit, marks and all, is the session's.
+  await cp.look('board')
+  const edited = '= Index\n\nBy the session.\n'
+  edit(edited, 'docs/modules/ROOT/pages/INDEX.adoc')
+  edit('= Index\n\n[change=board]\nBy the session.\n', 'docs/modules/ROOT/pages/INDEX.adoc')
+  await cp.marked('board', [], [{ file: 'docs/modules/ROOT/pages/INDEX.adoc', was: edited }])
+  await cp.look('board')
+  await cp.checkpoint('board')
+  assert.equal(message(), 'board: checkpoint\n\nEdited-by: j.editor')
+})
+
+test('merging origin\'s topic branch fetches goal, which the change marks compare with', async (t) => {
+  const { cp, edit, root, seed, origin } = await setup(t)
+  edit('= Manual\n\nOne.\n')
+  await cp.edited('board', 'ana')
+  await cp.checkpoint('board')
+  // goal moves on, and origin's topic branch merges it.
+  writeFileSync(join(seed, 'docs/modules/ROOT/pages/INDEX.adoc'), '= Index\n\n[change=cov-9]\nNew on goal.\n')
+  git(seed, 'commit', '--quiet', '-am', 'cov-9')
+  git(seed, 'push', '--quiet', 'origin', 'goal')
+  git(seed, 'fetch', '--quiet', 'origin', 'manual/goal-board')
+  git(seed, 'checkout', '--quiet', '-b', 'board', 'origin/manual/goal-board')
+  git(seed, 'merge', '--quiet', '--no-edit', 'goal')
+  git(seed, 'push', '--quiet', 'origin', 'HEAD:manual/goal-board')
+  edit('= Manual\n\nTwo.\n')
+  await cp.edited('board', 'ana')
+  await cp.checkpoint('board')
+  assert.equal(git(root, 'rev-parse', 'origin/goal'), git(origin, 'rev-parse', 'goal'))
+  const wt = topics.worktree(root, 'board')
+  assert.equal(git(wt, 'merge-base', 'HEAD', 'origin/goal'), git(origin, 'rev-parse', 'goal'))
+})
+
 test('status tells changes not committed from commits not pushed and a failed checkpoint', async (t) => {
   const { cp, edit, wt, origin, tmp } = await setup(t)
   edit('= Manual\n\nOne.\n')

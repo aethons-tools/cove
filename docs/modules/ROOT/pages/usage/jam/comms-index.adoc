@@ -1,11 +1,10 @@
 = Sessions and people talking—section index
-:page-change: COV-508
 :summary: Section index for the comms docs — the intercom tools and channel log, wake-on, turn end and alarms, the Jam app (`/app/user`), addressing, project members and rooms, push, Discord, whiteboards, attachments, asks and escalation.
 :read_when: You are working on how sessions and people talk through Jam — an agent's intercom tools, waking and ending turns, the Jam app, who may address whom, notifications, Discord, whiteboards, files, asks or escalation — and need to know which doc to open.
 :owns: the map of the comms docs
 :prereqs: INDEX.adoc for the rest of the jam operator docs
 :tier: section
-:updated: 2026-12-04
+:updated: 2026-12-10
 
 Sessions and people talk in *channels* of Jam's channel log. An agent uses the xref:usage/jam/intercom.adoc[intercom] tools; a person uses the xref:usage/jam/intercom-ui.adoc[Jam app], Discord, or the tracker. Open the doc for your task.
 

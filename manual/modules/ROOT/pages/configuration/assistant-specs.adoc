@@ -1,5 +1,4 @@
 = Configuring an assistant spec
-:page-change: COV-508
 :page-area: ROOT
 :page-id: ROOT/configuration/assistant-specs
 :page-conventions: sentence-case

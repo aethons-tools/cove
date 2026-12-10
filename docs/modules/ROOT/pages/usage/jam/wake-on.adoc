@@ -1,11 +1,10 @@
 = Waiting for a reply (wake-on)
-:page-change: COV-508
 :summary: The wake-on engine — how a studio waits after its turn, is paused after `warm-timeout`, and is woken when a squawk reaches it; the `WaitSeq` reply trigger, who wakes in each kind of conversation, mentions, the agent-to-agent limit and its Resume, and the `runtime.wake` and `runtime.agent-wakes` serve config.
 :read_when: You need to know why a waiting studio did or did not wake on a reply, or which sessions a room's or work log's message wakes, or when a waiting studio is paused; you are tuning `runtime.wake` (poll-interval, warm-timeout) or `runtime.agent-wakes`; or sessions stopped waking each other.
 :owns: wake-on—waiting, pausing at `warm-timeout` and waking on a reply, the `WaitSeq` trigger, who wakes per conversation kind and mentions, the agent-to-agent limit and Resume, and the `runtime.wake` and `runtime.agent-wakes` config
 :prereqs: intercom.adoc for the tools, the channel log and the relays; turn-end.adoc for how a turn ends
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-10
 
 A raised studio is not one-shot. When its agent's turn ends (typically after asking
 a question via `send`), the studio *suspends*—it reports Activity `waiting` and
@@ -96,6 +95,7 @@ has one more step:
 the assistant can keep a message that needs nothing from the session,
 such as thanks, from waking it.
 Such a message stays in the inbox and doesn't advance `WaitSeq`.
+A reply the assistant posts wakes no session and doesn't count toward the agent-to-agent limit.
 
 A call-in notice always wakes the session it calls in.
 A message in a conversation Jam doesn't know,

@@ -1,15 +1,14 @@
 = Model-specs
-:page-change: COV-508
 :summary: Model-specs—named, harness-typed descriptions of how a cove runs its agent (harness family + exact CLI version pin + runtime version-constraint, principal credential by name, model, permission policy, per-harness body incl. build-time plugins); the YAML schema and version-constraint syntax, validation, the version-split migration, what a spec builds into the image (harness layer), binding a role to one, the seeded claude-default, how a spec reaches the cove and what the claude harness applies, its file in the config repo, the `jam model-spec` verb and the admin API.
 :read_when: You are authoring, listing, changing or deleting a model-spec, binding a role to one, a model-spec write or delete was refused, a cove failed its claude version check, you are bumping the harness CLI version or plugins, or you need to know which spec fields a cove actually applies and when an edit takes effect.
 :owns: the model-spec entity—its schema, the version / version-constraint split and its migration, version-constraint syntax, validation rules, the spec's harness-layer build inputs, role binding and the claude-default seed, delivery to the cove and the claude harness's use of it, its `model-specs/<name>.yml` file, the `jam model-spec` verb and the `/admin/model-specs` admin API
 :prereqs: serve.adoc for serve-config `credentials:` and `pool:`; operators.adoc for `--app`/`--token`
 :tier: leaf
-:updated: 2026-11-17
+:updated: 2026-12-09
 
 A *model-spec* is a named, stored description of _how a cove runs its agent_:
 which harness (and command-line tool version), which principal it authenticates as, which model,
-which permission policy, and which xref:usage/jam/session-assistant.adoc[session assistant], if any. Every *role* resolves to one (unbound = `claude-default`);
+which permission policy, and which xref:usage/jam/assistant-specs.adoc[session assistant], if any. Every *role* resolves to one (unbound = `claude-default`);
 Jam delivers the resolved spec to each of the role's coves, which apply it at their
 next episode—except its harness command-line tool `version` and `claude.plugins`, which are
 xref:usage/jam/model-spec-harness.adoc[built into the image]. The permission
@@ -135,7 +134,8 @@ The resolved spec rides in the role's xref:usage/jam/connector.adoc[connector] (
 `GET /connector`), which jam-studio-agent re-fetches before every episode
 (xref:usage/jam-studio-agent/attach.adoc#jam-studio-agent-the-in-cove-client[jam-studio-agent/attach])—so an edit or a re-binding
 takes effect at each cove's *next episode*, and the cove's `connector` status
-shows `stale` until then. The spec carries names only, never a secret value.
+shows `stale` until then. The spec carries names only, never a secret value,
+and never `assistant`: the assistant runs in Jam, so a spec naming one reaches the cove as one naming none.
 An actor whose roles resolve to different specs, or a binding to a missing spec,
 is a connector conflict (409; a raise fails closed).
 

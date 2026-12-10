@@ -1,5 +1,4 @@
 = Model specs
-:page-change: COV-508
 :page-area: ROOT
 :page-id: ROOT/concepts/model-spec
 :page-conventions: sentence-case

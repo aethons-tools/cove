@@ -1,5 +1,4 @@
 = Session assistants
-:page-change: COV-508
 :page-area: ROOT
 :page-id: ROOT/concepts/session-assistant
 :page-conventions: sentence-case
@@ -16,8 +15,6 @@ xref:concepts/model-spec.adoc[model spec] names an *assistant spec*.
 To set one up,
 see xref:configuration/assistant-specs.adoc[].
 
-change::COV-508[]
-
 == What the assistant does
 
 An assistant spec turns on one or more of three duties.
@@ -33,7 +30,11 @@ It never replies in a room or a work log.
 Every other message wakes the session as usual.
 Focus::
 The assistant keeps the session's focus line up to date,
-from what the session is doing.
+from what the session writes and which tools it uses,
+at most once a minute and at the end of each turn.
+Jam never sends it what a tool read or returned.
+If the session sets its own focus during a turn,
+that focus stays until the next turn.
 The session sets its own mission.
 Links::
 Before a session's message goes out,
@@ -101,9 +102,7 @@ ifdef::internal[]
 == Notes for the team
 
 * The assistant runs in Jam, not in the studio, so it doesn't unpause a paused studio.
-* Architecture pages: `docs/modules/ROOT/pages/usage/jam/session-assistant.adoc` (the client, the context, focus, failing open),
-`session-assistant-triage.adoc` (triage, `!!` and the reply),
+* Architecture pages: `docs/modules/ROOT/pages/usage/jam/session-assistant.adoc` (the duties, the context, failing open),
 `session-assistant-links.adoc` (the link map),
 and `assistant-specs.adoc` (the spec).
-* Prototype: xref:attachment$session-assistant-prototype.html[].
 endif::[]

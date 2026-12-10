@@ -1,5 +1,4 @@
 = Assistant specs
-:page-change: COV-508
 :summary: Assistant specs—named descriptions of a session assistant (the small model Jam runs beside a session): the YAML schema, validation, how a model-spec names one, its file in the config repo, the `jam assistant-spec` verb and the admin API.
 :read_when: You are authoring, listing, changing or deleting an assistant spec, naming one from a model-spec, or an assistant-spec write or delete was refused.
 :owns: the assistant-spec entity—its schema, validation rules, the model-spec's `assistant` field, its `assistant-specs/<name>.yml` file, the `jam assistant-spec` verb and the `/admin/assistant-specs` admin API. Does NOT own what the assistant does at run time—see session-assistant.adoc.

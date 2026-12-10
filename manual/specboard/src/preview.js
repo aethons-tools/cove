@@ -5,7 +5,7 @@
 // request (the screen asks after a pause), in a worker. Dropping an image on
 // the editor saves it under the module's images/.
 //
-// The change comparison (marks.js) plugs in as app.preview.compare.
+// The comparison with goal (marks.js) plugs in as app.preview.compare.
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
@@ -44,7 +44,8 @@ export function prune (catalog, html, keep = KEEP_DIAGRAMS) {
 export function mount (app) {
   const catalogs = new Map() // topic → Promise<Catalog>
   // The comparison with the page on goal (the marks module fills it in):
-  // async ({ topic, worktree, file, text, doc, html }) → html.
+  // async ({ topic, file, text, diagrams }) → {title, html} with the page's
+  // change sites, or null for a page with no difference.
   app.preview = { compare: null, catalog: (topic) => catalogOf(topic) }
 
   function catalogOf (topic) {
@@ -127,10 +128,16 @@ export function mount (app) {
         state = 'rendered'
       }
     }
-    const out = render(catalog, body.file, body.text, { diagrams: state === 'rendered' ? ext : null })
+    const drawn = state === 'rendered' ? ext : null
+    // A page that differs from goal renders with its change sites; without
+    // them when the comparison fails (no origin/goal, say).
+    const compared = app.preview.compare && await app.preview.compare({ topic: params.topic, file: body.file, text: body.text, diagrams: drawn }).catch((err) => {
+      app.log(`specboard: ${params.topic}: comparing ${body.file} with goal: ${err.message}`)
+      return null
+    })
+    const out = compared ? { ...compared, url: catalog.page(body.file).pub.url } : render(catalog, body.file, body.text, { diagrams: drawn })
     if (state === 'rendered') prune(catalog, out.html)
-    let html = out.html
-    if (app.preview.compare) html = await app.preview.compare({ topic: params.topic, worktree: wt, file: body.file, text: body.text, doc: out.doc, html })
+    const html = out.html
     return { title: out.title, html, url: out.url, unresolved: (html.match(/class="xref unresolved/g) || []).length, diagrams: state }
   })
 
