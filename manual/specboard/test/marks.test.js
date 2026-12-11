@@ -3,11 +3,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Catalog } from '../src/catalog.js'
-import { compare } from '../src/compare.js'
-import { remark, removedMarks, removedName } from '../src/marks.js'
+import { compare, compareMarkdown, markdown } from '../src/compare.js'
+import { remark, remarkMarkdown, removedMarks, removedMarksMarkdown, removedName } from '../src/marks.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
-import { fixture, git } from './fixture.js'
+import { MIXED, fixture, git } from './fixture.js'
 
 const PAGE = 'docs/modules/ROOT/pages/manual.adoc'
 const CHANGES = 'docs/modules/ROOT/pages/changes.adoc'
@@ -259,4 +259,171 @@ test('a topic reopened from a branch whose marks name another change keeps them'
   assert.equal(readFileSync(join(wt, PAGE), 'utf8'), marked)
   assert.equal(readFileSync(join(wt, fresh), 'utf8'), '= Fresh\n:page-change: COV-123\n\nNew.\n')
   assert.doesNotMatch(readFileSync(join(wt, CHANGES), 'utf8'), /foo/)
+})
+
+// --- Markdown books
+
+const MD_PAGE = 'docs/manual.md'
+const MD_CHANGES = 'docs/changes.md'
+const MD_GOAL = `---
+summary: The manual.
+---
+# Whiteboards
+
+A whiteboard is a shared drawing in one channel.
+
+## Starting a board
+
+In a channel you can post in,
+click New whiteboard in the header.
+
+Type a title and click Start.
+
+## Working live with sessions
+
+The board is live.
+
+Changes to a board do not post a message.
+`
+
+async function mdTopic (t) {
+  const { root } = fixture(t, { files: { ...MIXED, [MD_PAGE]: MD_GOAL } })
+  await topics.open(root, { topic: 'board', title: 'Board', change: 'COV-9' }, { log: () => {} })
+  const wt = topics.worktree(root, 'board')
+  const catalog = await new Catalog(wt, await topics.configOf(root, 'board')).load()
+  t.after(() => catalog.close())
+  return { root, wt, catalog, mod: await markdown() }
+}
+
+// mdMark marks text as a change COV-9 to a Markdown page whose goal text is
+// base, as the server does, and checks the result as the book build does:
+// its comparison with unmarked: error, every site COV-9's but where another
+// change's section lost its sites.
+function mdMark ({ catalog, mod }, text, { base = MD_GOAL, file = MD_PAGE } = {}) {
+  const { found } = compareMarkdown(catalog, { pages: [{ file, text, base }], mod })
+  const out = remarkMarkdown(text, found.get(file), 'COV-9')
+  if (out === base) return out
+  const ids = new Set([...out.matchAll(/(?:id=|change: )(COV-\d+)/g)].map((m) => m[1]))
+  const changes = '---\n---\n# Changes\n' + [...ids].map((id) => `\n## ${id}: It\n\nIt changes.\n`).join('')
+  const { books } = compareMarkdown(catalog, { pages: [{ file, text: out, base }, { file: MD_CHANGES, text: changes, base: null }], mod, unmarked: 'error' })
+  const book = books.get('docs')
+  const page = book.pages.get(file.slice('docs/'.length))
+  assert.deepEqual([...(page?.messages ?? []), ...book.messages.filter((m) => !/^COV-(?!9\b)\d+ has no change site/.test(m.message))], [])
+  for (const s of page?.sites ?? []) assert.match(s.anchor, /^change-cov-9-\d+$/)
+  return out
+}
+
+test('Markdown: a run of changed blocks goes in one container, which goes when they go back', async (t) => {
+  const c = await mdTopic(t)
+  const edited = MD_GOAL.replace('The board is live.', 'The board is live for everyone.')
+  const marked = mdMark(c, edited)
+  assert.equal(marked, edited.replace('The board is live for everyone.\n', ':::change{id=COV-9}\n\nThe board is live for everyone.\n\n:::\n'))
+  assert.equal(mdMark(c, marked), marked)
+  assert.equal(mdMark(c, marked.replace(' for everyone', '')), MD_GOAL)
+  // Two blocks in a row, one container; a new section, one container with
+  // its heading.
+  const two = MD_GOAL.replace('The board is live.\n\nChanges to a board', 'The board is live now.\n\nEdits to a board')
+  assert.equal(mdMark(c, two), two.replace('The board is live now.', ':::change{id=COV-9}\n\nThe board is live now.').replace('a message.\n', 'a message.\n\n:::\n'))
+  const added = MD_GOAL + '\n## Images\n\nPaste an image.\n\n- One\n- Two\n'
+  assert.equal(mdMark(c, added), MD_GOAL + '\n:::change{id=COV-9}\n\n## Images\n\nPaste an image.\n\n- One\n- Two\n\n:::\n')
+})
+
+test('Markdown: removed text gets a ::change line, which goes when the text comes back', async (t) => {
+  const c = await mdTopic(t)
+  const removed = MD_GOAL.replace('Type a title and click Start.\n\n', '')
+  const marked = mdMark(c, removed)
+  assert.equal(marked, MD_GOAL.replace('Type a title and click Start.\n\n', '::change{id=COV-9}\n\n'))
+  assert.equal(mdMark(c, marked), marked)
+  assert.equal(mdMark(c, marked.replace('::change{id=COV-9}\n\n', 'Type a title and click Start.\n\n')), MD_GOAL)
+  // At the end of the page.
+  const end = MD_GOAL.replace('\nChanges to a board do not post a message.\n', '')
+  assert.equal(mdMark(c, end), end + '\n::change{id=COV-9}\n')
+  // Removed and replaced in place: the new text carries the change.
+  const replaced = removed.replace('click New whiteboard in the header.', 'click New whiteboard.')
+  assert.equal(mdMark(c, replaced), replaced.replace('In a channel you can post in,\nclick New whiteboard.\n', ':::change{id=COV-9}\n\nIn a channel you can post in,\nclick New whiteboard.\n\n:::\n'))
+})
+
+test('Markdown: a new page and a changed title get change: in the front matter', async (t) => {
+  const c = await mdTopic(t)
+  const fresh = '---\nsummary: New.\n---\n# Board images\n\nSizes.\n\n:::change{id=COV-1}\n\nMore.\n\n:::\n'
+  assert.equal(mdMark(c, fresh, { base: null, file: 'docs/fresh.md' }), '---\nsummary: New.\nchange: COV-9\n---\n# Board images\n\nSizes.\n\nMore.\n')
+  const retitled = MD_GOAL.replace('# Whiteboards', '# Boards')
+  const marked = mdMark(c, retitled)
+  assert.equal(marked, retitled.replace('summary: The manual.\n', 'summary: The manual.\nchange: COV-9\n'))
+  assert.equal(mdMark(c, marked.replace('# Boards', '# Whiteboards')), MD_GOAL)
+  // Another change's change: becomes this topic's when the title changes.
+  const base = MD_GOAL.replace('summary: The manual.\n', 'summary: The manual.\nchange: COV-1\n')
+  assert.equal(mdMark(c, base.replace('# Whiteboards', '# Boards'), { base }), base.replace('# Whiteboards', '# Boards').replace('COV-1', 'COV-9'))
+})
+
+test('Markdown: another change\'s mark on an edited block becomes this topic\'s; on the others it stays', async (t) => {
+  const c = await mdTopic(t)
+  const base = MD_GOAL.replace('The board is live.\n\nChanges to a board do not post a message.\n', ':::change{id=COV-1}\n\nThe board is live.\n\nChanges to a board do not post a message.\n\n:::\n')
+  // The container splits: the edited block is this topic's.
+  const edited = base.replace('The board is live.', 'The board is very live.')
+  assert.equal(mdMark(c, edited, { base }), edited.replace('The board is very live.\n\n', 'The board is very live.\n\n:::\n\n:::change{id=COV-1}\n\n').replace(':::change{id=COV-1}\n\nThe board', ':::change{id=COV-9}\n\nThe board'))
+  // A block the topic does not edit keeps its mark.
+  const other = base.replace('In a channel', 'In any channel')
+  assert.equal(mdMark(c, other, { base }), other.replace('In any channel you can post in,\nclick New whiteboard in the header.\n', ':::change{id=COV-9}\n\nIn any channel you can post in,\nclick New whiteboard in the header.\n\n:::\n'))
+  // Text removed at another change's ::change line: this topic's goes first.
+  const at = MD_GOAL.replace('Type a title', '::change{id=COV-1}\n\nType a title')
+  const gone = at.replace('Type a title and click Start.\n\n', '')
+  assert.equal(mdMark(c, gone, { base: at }), gone.replace('::change{id=COV-1}', '::change{id=COV-9}\n\n::change{id=COV-1}'))
+})
+
+test('Markdown: a mark typed by hand is kept when it names this topic, and replaced when not', async (t) => {
+  const c = await mdTopic(t)
+  const fenced = MD_GOAL.replace('The board is live.', ':::change{id=COV-9}\n\nThe board is live, really.\n\n:::')
+  assert.equal(mdMark(c, fenced), fenced)
+  assert.equal(mdMark(c, fenced.replace('id=COV-9', 'id=COV-77')), fenced)
+  // On a block the topic did not change, only a mark naming the topic goes.
+  const unchanged = MD_GOAL.replace('The board is live.', ':::change{id=COV-9}\n\nThe board is live.\n\n:::')
+  assert.equal(mdMark(c, unchanged), MD_GOAL)
+})
+
+test('Markdown: a removed page is listed on its book\'s changes.md, in the topic\'s section', () => {
+  const page = '---\n---\n# Changes\n\n## COV-1: Older\n\nIt changed.\n\n## COV-9: Board\n\nWhat it does.\n\n## COV-12: Later\n\nX.\n'
+  const listed = removedMarksMarkdown(page, 'COV-9', ['usage/old.md', 'gone.md'])
+  assert.equal(listed, page.replace('What it does.\n', 'What it does.\n\n::change{id=COV-9 removed=gone.md}\n::change{id=COV-9 removed=usage/old.md}\n'))
+  assert.equal(removedMarksMarkdown(listed, 'COV-9', ['gone.md']), page.replace('What it does.\n', 'What it does.\n\n::change{id=COV-9 removed=gone.md}\n'))
+  assert.equal(removedMarksMarkdown(listed, 'COV-9', []), page)
+  // No section: at the end of the page.
+  assert.equal(removedMarksMarkdown('# Changes\n', 'COV-9', ['a.md']), '# Changes\n\n::change{id=COV-9 removed=a.md}\n')
+})
+
+test('Markdown: the server marks an open page and a page on disk, lists the changes, and the preview shows the sites', async (t) => {
+  const { root } = fixture(t, { files: { ...MIXED, [MD_PAGE]: MD_GOAL } })
+  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options: { marks: { delay: 20 }, cosync: { delay: 20 } } })
+  const server = await app.listen(0)
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  const call = async (method, path, body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json()
+  await call('POST', '/api/topics', { topic: 'board', title: 'Board', change: 'COV-9' })
+  const wt = topics.worktree(root, 'board')
+
+  const page = await app.cosync.open('board', await app.page('board', MD_PAGE))
+  page.text.insert(page.text.toString().indexOf('live.'), 'very ')
+  await until(() => page.text.toString().includes(':::change{id=COV-9}\n\nThe board is very live.\n\n:::\n'))
+  await until(() => readFileSync(join(wt, MD_PAGE), 'utf8').includes(':::change{id=COV-9}'))
+
+  // A page nobody has open, edited on disk, and a removed page.
+  const serve = 'docs/usage/serve.md'
+  writeFileSync(join(wt, serve), '---\n---\n# Serve `jam`\n\nNew text.\n')
+  await call('DELETE', `/api/topics/board/page?file=${encodeURIComponent('docs/decisions/0001.md')}`)
+  await until(() => readFileSync(join(wt, serve), 'utf8') === '---\n---\n# Serve `jam`\n\n:::change{id=COV-9}\n\nNew text.\n\n:::\n')
+  await until(() => readFileSync(join(wt, MD_CHANGES), 'utf8').includes('::change{id=COV-9 removed=decisions/0001.md}'))
+
+  const changes = await call('GET', '/api/topics/board/changes')
+  assert.deepEqual(changes.pages, { [MD_CHANGES]: 'changed', [MD_PAGE]: 'changed', [serve]: 'changed' })
+  assert.deepEqual(changes.removed, ['docs/decisions/0001.md'])
+  assert.deepEqual(changes.sites.map((s) => [s.file, s.anchor, s.change, s.n]), [[MD_PAGE, 'change-cov-9-1', 'COV-9', 1], [serve, 'change-cov-9-1', 'COV-9', 2]])
+
+  // The preview: the change site, as the book build draws it.
+  const out = await call('POST', '/api/topics/board/render', { file: serve, text: readFileSync(join(wt, serve), 'utf8') })
+  assert.match(out.html, /<div class="change-site" id="change-cov-9-1"><div class="change-nav"><a class="change-name" href="\.\.\/changes\.html#cov-9-board">COV-9: Board<\/a><span class="change-count">2 of 2<\/span>/)
+  // Not marked yet: the change Not marked.
+  const typing = await call('POST', '/api/topics/board/render', { file: 'docs/INDEX.md', text: readFileSync(join(wt, 'docs/INDEX.md'), 'utf8') + '\nMore.\n' })
+  assert.match(typing.html, /class="change-name" href="changes\.html#not-marked">Not marked</)
+  const plain = await call('POST', '/api/topics/board/render', { file: 'docs/INDEX.md', text: readFileSync(join(wt, 'docs/INDEX.md'), 'utf8') })
+  assert.doesNotMatch(plain.html, /change-site/)
 })
