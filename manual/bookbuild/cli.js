@@ -6,7 +6,7 @@
 // workflow.
 //
 //   node bookbuild/cli.js --out <dir> [--customer] [--base <path>] [--strict]
-//     [--unmarked show] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...
+//     [--unmarked show] [--requests <id,…|all>] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...
 //
 // Each <book> is a folder in the repository at --root (default: the git
 // repository of the current directory). --tree builds the working tree as
@@ -15,7 +15,9 @@
 // the commit it names (HEAD, say); one that is none is skipped, with a warning.
 // --customer is the customer build (default: team); --base the site's path on
 // its host, for 404.html; --unmarked show lists a Goal difference from Next
-// with no change mark as Not marked instead of failing (changes.js). It prints each message as
+// with no change mark as Not marked instead of failing (changes.js);
+// --requests builds the working tree with those requests applied and marked,
+// or all of them (requests/overlay.js). It prints each message as
 // `level: book/version: file:line: message` and exits 1 when one is an error,
 // or, with --strict, a warning; 2 when it can't run.
 import { execFileSync } from 'node:child_process'
@@ -23,7 +25,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { site } from './site.js'
 
-const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--unmarked show] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...'
+const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--unmarked show] [--requests <id,…|all>] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...'
 
 function fail (message) {
   console.error(`bookbuild: ${message}`)
@@ -40,6 +42,7 @@ try {
       base: { type: 'string' },
       strict: { type: 'boolean' },
       unmarked: { type: 'string' },
+      requests: { type: 'string' },
       root: { type: 'string' },
       tree: { type: 'string' },
       branch: { type: 'string', multiple: true }
@@ -49,6 +52,8 @@ try {
   fail(`${err.message}\n${usage}`)
 }
 if (values.unmarked && !['show', 'error'].includes(values.unmarked)) fail(`--unmarked ${values.unmarked}: show or error`)
+const requests = values.requests === 'all' ? 'all' : values.requests?.split(',').map((id) => id.trim()).filter(Boolean)
+if (values.requests !== undefined && !requests?.length) fail(`--requests ${values.requests}: request ids, or all`)
 if (!values.out || !positionals.length || !values.tree === !values.branch) fail(usage)
 
 const git = (root, ...args) => {
@@ -82,7 +87,8 @@ const r = await site({
   build,
   out,
   ...(values.base && { base: values.base }),
-  ...(values.unmarked && { unmarked: values.unmarked })
+  ...(values.unmarked && { unmarked: values.unmarked }),
+  ...(requests && { requests })
 })
 for (const m of r.messages) {
   const where = [m.book, m.version].filter(Boolean).join('/')

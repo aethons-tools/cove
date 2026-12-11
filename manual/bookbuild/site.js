@@ -5,8 +5,11 @@
 // only, Pagefind's search index in pagefind/. The customer build drops
 // team-only pages, areas, nav headings left empty, and the files only they
 // use, and fails on a leak (manual.md, "Marking content internal"). Both
-// builds fail on inline script or style in a page they write.
+// builds fail on inline script or style in a page they write. With requests,
+// the working tree's versions are built with the requests applied
+// (requests/overlay.js), their changes marked.
 import fs from 'node:fs'
+import os from 'node:os'
 import path, { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { catalog } from './catalog.js'
@@ -17,6 +20,8 @@ import { external, resolve } from './plugins/links.js'
 import * as teamLayout from './layouts/team.js'
 import * as customerLayout from './layouts/customer.js'
 import { redirect } from './layouts/common.js'
+import { overlay } from './requests/overlay.js'
+import { BOOKS, REQUESTS } from './requests/model.js'
 
 const UI = fileURLToPath(new URL('ui/', import.meta.url))
 const CHANGES = 'changes.md'
@@ -42,7 +47,19 @@ const TITLES = { team: 'Jam books', customer: 'Jam manual' }
 //   pagefind: async (out) => messages, which indexes the team site (default:
 //     Pagefind's own)
 //   layouts: {team, customer}, each {page(ctx), notFound(ctx)} (default: layouts/)
+//   requests: [id] or 'all': builds each branch with no ref with those
+//     requests applied, and marked (overlay()); each book's dir must then be
+//     <repository>/metafore/books/<book>. A request left out is a warning.
 export async function site (options) {
+  const temps = [] // the overlaid books' folders
+  try {
+    return await writeSite(options, temps)
+  } finally {
+    for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function writeSite (options, temps) {
   const build = options.build ?? 'team'
   if (build !== 'team' && build !== 'customer') throw new Error(`site: build must be team or customer, not ${build}`)
   const out = options.out
@@ -52,7 +69,9 @@ export async function site (options) {
   const messages = []
   const written = new Map() // site path: HTML
 
-  const books = readBooks(options.books, messages)
+  const overlays = options.requests && { ids: options.requests, temps, done: new Map() }
+  const books = readBooks(options.books, messages, overlays)
+  if (overlays && !overlays.done.size) messages.push({ level: 'warning', file: REQUESTS, line: 1, message: 'no version is the working tree: no requests applied' })
   const names = new Set()
   for (const b of books) {
     if (names.has(b.name)) messages.push({ level: 'error', file: 'book.yml', line: 1, book: b.name, message: `two books named ${b.name}` })
@@ -65,7 +84,7 @@ export async function site (options) {
     for (const v of b.versions) {
       const next = b.versions.find((x) => x.name === 'next')
       for (const p of v.published) {
-        const opts = { build, diagrams: options.diagrams }
+        const opts = { build, diagrams: options.diagrams, ...(v.overlay && { overlay: v.overlay }) }
         // Goal's changes: each Goal page against its Next page (changes.js).
         if (v.name === 'goal' && next) opts.compare = { text: next.catalog.pages.get(p)?.text ?? '', ...(options.unmarked && { unmarked: options.unmarked }) }
         const r = await render(v.catalog, p, opts)
@@ -115,25 +134,69 @@ export async function site (options) {
 }
 
 // readBooks reads each book's catalog on each of its branches, skipping, with
-// a warning, a branch the book (or the branch) is missing from.
-function readBooks (list, messages) {
+// a warning, a branch the book (or the branch) is missing from. With
+// overlays, a branch with no ref is the book with the requests applied.
+function readBooks (list, messages, overlays) {
   const books = []
   for (const { dir, branches } of list) {
     const versions = []
     for (const { ref, version, prerelease } of branches) {
-      let c
+      let c, o
       try {
-        c = catalog(dir, { ref })
+        if (overlays && !ref) o = overlaid(dir, overlays, messages)
+        c = catalog(o?.dir ?? dir, { ref })
       } catch (e) {
-        messages.push({ level: 'warning', file: dir, line: 1, version, message: `skipped: ${e.message.split('\n')[0]}` })
+        // A book that can't take the requests is an error; one that isn't there, a warning.
+        messages.push({ level: e.overlay ? 'error' : 'warning', file: dir, line: 1, version, message: `skipped: ${e.message.split('\n')[0]}` })
         continue
       }
+      // The catalog reads the text applied; the pages render the text marked.
+      for (const [p, page] of o ? c.pages : []) page.text = o.marked.get(p) ?? page.text
       messages.push(...c.messages.map((m) => ({ ...m, book: c.book.name, version })))
-      versions.push({ name: version, label: LABELS[version] ?? version, prerelease: prerelease ?? version !== 'released', catalog: c })
+      versions.push({ name: version, label: LABELS[version] ?? version, prerelease: prerelease ?? version !== 'released', catalog: c, ...(o && { overlay: { titles: o.titles } }) })
     }
     if (versions.length) books.push({ name: versions[0].catalog.book.name, title: versions[0].catalog.book.title, versions })
   }
   return books
+}
+
+// overlaid writes the book in dir with overlays.ids applied (overlay(), once
+// for each repository) into a temporary folder, and returns {dir: that folder,
+// marked: Map<page, marked text>, titles: Map<id, title>}.
+function overlaid (dir, overlays, messages) {
+  const book = path.resolve(dir)
+  const root = path.resolve(book, '..', '..', '..')
+  if (path.relative(root, path.dirname(book)).split(path.sep).join('/') !== BOOKS) {
+    throw Object.assign(new Error(`requests need a book in ${BOOKS}/, not ${dir}`), { overlay: true })
+  }
+  let o = overlays.done.get(root)
+  if (!o) {
+    o = overlay(root, overlays.ids)
+    overlays.done.set(root, o)
+    messages.push(...o.left.map((l) => ({ level: 'warning', file: `${REQUESTS}/${l.req}`, line: 1, message: `left out of the requests applied: ${LEFT[l.reason](l.with)}` })))
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bookbuild-requests-'))
+  overlays.temps.push(tmp)
+  fs.cpSync(book, tmp, { recursive: true, filter: (src) => !src.endsWith('.md') || fs.statSync(src).isDirectory() })
+  const prefix = `${path.basename(book)}/`
+  const marked = new Map()
+  for (const [p, text] of o.pages) {
+    if (!p.startsWith(prefix)) continue
+    write(tmp, p.slice(prefix.length), text)
+    marked.set(p.slice(prefix.length), o.marked.get(p))
+  }
+  for (const [p, file] of o.files) if (p.startsWith(prefix)) write(tmp, p.slice(prefix.length), fs.readFileSync(file))
+  return { dir: tmp, marked, titles: new Map(o.applied.map((id) => [id, o.requests.get(id).title])) }
+}
+
+// Why overlay() left a request out.
+const LEFT = {
+  unknown: () => 'there is no such request',
+  broken: () => 'its request.yml can\'t be read',
+  errors: () => 'it has format errors',
+  conflict: (ids) => `it is in conflict with ${ids.join(', ')}`,
+  after: (ids) => `it is after ${ids.join(', ')}, left out`,
+  cycle: () => 'its after goes round'
 }
 
 // plan works out what a version of a book publishes in a build: its pages,
