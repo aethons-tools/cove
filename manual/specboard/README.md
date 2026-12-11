@@ -11,8 +11,11 @@ just specboard seen <topic> [<n>]                       # mark comments seen up 
 just specboard reply <topic> <id> <text>                # reply to a comment as the session
 just specboard resolve <topic> <id>
 just specboard tidy <topic> [--done | --abort]          # pause checkpoints to squash; push the result
-just specboard build <playbook> [<antora option>...]    # the books' build: Antora's generate, in manual/
-just specboard --version                                # its version, Antora's and mermaid-cli's
+just specboard build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
+                                                        # the book build of the Markdown books, for Check
+just specboard build <playbook> [<antora option>...]    # an AsciiDoc book's build: Antora's generate, in manual/
+just specboard site [--customer] --out <dir>            # the Markdown books' site from release, main and goal
+just specboard --version                                # its version, unified's, Antora's and mermaid-cli's
 just specboard-check                                    # the tests (node --test)
 just specboard-dist                                     # dist/: bin/specboard, one executable, and the lib/ it loads
 ```
