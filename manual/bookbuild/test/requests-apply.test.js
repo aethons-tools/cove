@@ -64,6 +64,27 @@ function refused (dir, fn, ...res) {
   assert.deepEqual(snapshot(dir), before)
 }
 
+// applied returns page after Apply of request R, whose slots ({id: text})
+// are anchored in it; a null text is a delete's.
+function applied (page, slots) {
+  const { anchors } = findAnchors(page)
+  let y = 'title: R\nchangelog: R\nslots:\n'
+  for (const [id, text] of Object.entries(slots)) {
+    const a = anchors.find((x) => x.id === id)
+    y += `  ${id}:\n` + (a.inner ? `    anchored: ${enclosedHash(page, anchors, a)}\n` : '') + (text !== null ? `    text: ${JSON.stringify(text)}\n` : '')
+  }
+  const dir = repo({ 'metafore/books/a.md': page, [yml('R')]: y })
+  apply(dir, 'R')
+  return read(dir, 'metafore/books/a.md')
+}
+
+// removed returns page after Remove of request R, whose anchors are in it.
+function removed (page) {
+  const dir = repo({ 'metafore/books/a.md': page, [yml('R')]: 'title: R\nchangelog: R\n' })
+  remove(dir, 'R')
+  return read(dir, 'metafore/books/a.md')
+}
+
 // The fixture's page, and its parts that the requests' anchors are.
 const run = fs.readFileSync(path.join(FIXTURE, RUN), 'utf8')
 const CHANGE_2 = ':::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::'
@@ -78,7 +99,8 @@ describe('apply', () => {
     assert.equal(read(dir, RUN), replace(run,
       [':mf-change[the old check]{req=COV-2000 id=1}', 'the new check'],
       [CHANGE_2, 'Install the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.'],
-      ['::mf-insert{req=COV-2000 id=3}', 'A paragraph inserted.'],
+      // A blank line keeps it from joining the paragraph above.
+      ['  \n::mf-insert{req=COV-2000 id=3}', '  \n\nA paragraph inserted.'],
       [DELETE_4, ''],
       [':mf-insert{req=COV-2000 id=5}', ', inserted,']))
     // The anchor in code isn't one, and stays.
@@ -160,6 +182,34 @@ describe('apply', () => {
     assert.equal(read(dir, 'metafore/books/a.md'), '* Item two\n\n  New,\n  on two lines.\n* Next\n')
   })
 
+  test('block text goes in as blocks, apart from the paragraphs next to it', () => {
+    assert.equal(applied('Para one.\n::mf-insert{req=R id=1}\nPara two.\n', { 1: 'Inserted.' }), 'Para one.\n\nInserted.\n\nPara two.\n')
+    assert.equal(applied(':::mf-change{req=R id=1}\nOld.\n:::\nNext para.\n', { 1: 'New.' }), 'New.\n\nNext para.\n')
+    assert.equal(applied('One.\n:::mf-delete{req=R id=1}\nTwo.\n:::\nThree.\n', { 1: null }), 'One.\n\nThree.\n')
+    // A list stays tight.
+    assert.equal(applied('* a\n::mf-insert{req=R id=1}\n* b\n', { 1: '* new' }), '* a\n* new\n* b\n')
+  })
+
+  test('a page with CRLF line endings keeps them', () => {
+    assert.equal(applied('Para one.\r\n\r\n::mf-insert{req=R id=1}\r\n\r\nPara two.\r\n', { 1: 'A,\nB.' }), 'Para one.\r\n\r\nA,\r\nB.\r\n\r\nPara two.\r\n')
+    assert.equal(applied('One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n', { 1: null }), 'One.\r\n\r\nThree.\r\n')
+  })
+
+  test('a delete in a block quote takes its lines, markers and all', () => {
+    assert.equal(applied('> Quoted.\n> :::mf-delete{req=R id=1}\n> Gone.\n> :::\n> More.\n', { 1: null }), '> Quoted.\n>\n> More.\n')
+    assert.equal(applied('Text.\n\n> :::mf-delete{req=R id=1}\n> Gone.\n> :::\n\nEnd.\n', { 1: null }), 'Text.\n\n\nEnd.\n')
+  })
+
+  test('a page it both edits and removes is only removed', () => {
+    const page = 'Text :mf-change[x]{req=R id=1}.\n'
+    const { anchors } = findAnchors(page)
+    const dir = repo({
+      'metafore/books/a.md': page,
+      [yml('R')]: `title: R\nchangelog: R\nremoves:\n  a.md: ${pageHash(page)}\nslots:\n  1:\n    anchored: ${enclosedHash(page, anchors, anchors[0])}\n    text: y\n`
+    })
+    assert.deepEqual(apply(dir, 'R'), { written: [], deleted: ['metafore/books/a.md', 'metafore/requests/R'] })
+  })
+
   describe('refuses, and changes nothing', () => {
     test('a request in conflict', () => {
       const dir = repo()
@@ -212,6 +262,15 @@ describe('apply', () => {
       refused(dir, () => apply(dir, 'R'), /^its new file a\.md is already in the books$/)
     })
 
+    test('a new page that needs a folder where the books have a file', () => {
+      const dir = repo({
+        'metafore/books/guide': 'A file.\n',
+        [yml('R')]: 'title: R\nchangelog: R\n',
+        'metafore/requests/R/guide/new.md': 'New.\n'
+      })
+      refused(dir, () => apply(dir, 'R'), /^its new file guide\/new\.md needs a folder where the books have a file, guide$/)
+    })
+
     test('a request that isn\'t there, or can\'t be read', () => {
       const dir = repo({ 'metafore/books/a.md': 'Text.\n', [yml('R')]: 'title: [R\n' })
       refused(dir, () => apply(dir, 'COV-9'), /^there's no request COV-9 in metafore\/requests$/)
@@ -244,6 +303,24 @@ describe('remove', () => {
     assert.equal(read(dir, yml('COV-2000')), replace(before, [':mf-change[twice]{req=COV-2001 id=1}', 'twice']))
     assert.equal(read(dir, RUN), run)
     assert.deepEqual(out, { written: [yml('COV-2000')], deleted: ['metafore/requests/COV-2001'] })
+  })
+
+  test('strips a block anchor from a literal block with its line, indentation and all', () => {
+    const dir = repo({
+      'metafore/books/a.md': '::mf-insert{req=A id=1}\n',
+      [yml('A')]: 'title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      Before.\n      ::mf-insert{req=B id=1}\n\n      After.\n',
+      [yml('B')]: 'title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n'
+    })
+    remove(dir, 'B')
+    assert.equal(read(dir, yml('A')), 'title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      Before.\n\n      After.\n')
+  })
+
+  test('block anchors leave the paragraphs next to them apart, and a list tight', () => {
+    assert.equal(removed('Para one.\n::mf-insert{req=R id=1}\nPara two.\n'), 'Para one.\n\nPara two.\n')
+    assert.equal(removed('One.\n:::mf-delete{req=R id=1}\nTwo.\n:::\nThree.\n'), 'One.\n\nTwo.\n\nThree.\n')
+    assert.equal(removed('* a\n::mf-insert{req=R id=1}\n* b\n'), '* a\n* b\n')
+    assert.equal(removed('> A.\n>\n> ::mf-insert{req=R id=1}\n'), '> A.\n>\n')
+    assert.equal(removed('One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n'), 'One.\r\n\r\nTwo.\r\n\r\nThree.\r\n')
   })
 
   test('strips anchors in slot text that isn\'t a literal block', () => {

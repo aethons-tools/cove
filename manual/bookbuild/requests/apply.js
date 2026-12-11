@@ -26,7 +26,9 @@ export class Refusal extends Error {
 // refuses a request that isn't ready (in conflict, stale, after an open
 // request, with a slot with no anchor, not after a request whose slot text
 // holds its anchors, or with format errors), or whose new file is already in
-// the books. It returns the paths, relative to root, it wrote and deleted.
+// the books or needs a folder where the books hold a file, so that it fails
+// before it writes. It returns the paths, relative to root, it wrote and
+// deleted.
 export function apply (root, id) {
   const m = model(root)
   const r = m.requests.get(id)
@@ -34,10 +36,15 @@ export function apply (root, id) {
   const reasons = notReady(m, id)
   for (const p of r.files) {
     if (fs.existsSync(path.join(root, BOOKS, p)) && !r.removes.has(p)) reasons.push(`its new file ${p} is already in the books`)
+    for (let d = path.posix.dirname(p); d !== '.'; d = path.posix.dirname(d)) {
+      const full = path.join(root, BOOKS, d)
+      if (fs.existsSync(full) && !fs.statSync(full).isDirectory() && !r.removes.has(d)) reasons.push(`its new file ${p} needs a folder where the books have a file, ${d}`)
+    }
   }
   if (reasons.length) throw new Refusal('apply', id, reasons)
 
-  const own = m.anchors.filter((a) => a.req === id && a.place.req !== id)
+  // A page it removes isn't edited first.
+  const own = m.anchors.filter((a) => a.req === id && a.place.req !== id && !r.removes.has(a.place.page))
   const edits = editsByPlace(own, (a) => {
     if (a.place.req) return stripEdits(placeText(m, a.place), a)
     return putEdits(m.pages.get(a.place.page), a, r.slots.get(a.id))
@@ -136,38 +143,80 @@ function editsByPlace (anchors, fn) {
 
 // stripEdits returns the edits that strip anchor a from text: a change or
 // delete loses its markup and keeps what it encloses, and an insert goes.
-// An anchor alone on its lines goes with its lines.
+// A block anchor's markup goes with its lines.
 function stripEdits (text, a) {
-  if (!a.inner) return [blockCut(text, a)]
-  return [[a.start, a.inner.start, ''], [a.inner.end, a.end, '']]
+  if (!a.inner) return [blockEdit(text, a.start, a.end, '')]
+  if (a.form === 'inline') return [[a.start, a.inner.start, ''], [a.inner.end, a.end, '']]
+  // A container's opening is its first line, and its closing fence its last.
+  const open = lineEnd(text, a.start)
+  const close = lineStart(text, a.end) + lineText(text, lineStart(text, a.end)).match(/^[ \t>]*/)[0].length
+  return [
+    open < a.inner.start ? blockEdit(text, a.start, open, '') : [a.start, a.inner.start, ''],
+    close > a.inner.end && /^:+$/.test(text.slice(close, a.end)) ? blockEdit(text, close, a.end, '') : [a.inner.end, a.end, '']
+  ]
 }
 
 // putEdits returns the edit that puts slot's text in place of anchor a in
 // text: a change's or an insert's text replaces the anchor, and a delete goes
-// with what it encloses. Block text keeps the indentation and block quote
-// markers of the anchor's line.
+// with what it encloses. Text put on several lines keeps the indentation and
+// block quote markers of the anchor's line.
 function putEdits (text, a, slot) {
-  if (a.kind === 'delete') return [blockCut(text, a)]
+  if (a.kind === 'delete') return [blockEdit(text, a.start, a.end, '')]
   const put = slot.text.replace(/\n+$/, '')
-  if (a.form === 'inline') return [[a.start, a.end, indent(put, text.slice(lineStart(text, a.start), a.start).match(/^[ \t>]*/)[0])]]
-  if (!put) return [blockCut(text, a)]
-  return [[a.start, a.end, indent(put, text.slice(lineStart(text, a.start), a.start).replace(/[^\s>]/g, ' '))]]
+  if (a.form === 'inline') return [[a.start, a.end, indent(put, text.slice(lineStart(text, a.start), a.start).match(/^[ \t>]*/)[0], eolOf(text))]]
+  return [blockEdit(text, a.start, a.end, put)]
 }
 
-// blockCut returns the edit that takes anchor a out of text: its lines too,
-// when nothing but indentation shares them, else just its span.
-function blockCut (text, a) {
-  const from = lineStart(text, a.start)
-  const alone = a.form !== 'inline' && /^[ \t]*$/.test(text.slice(from, a.start)) &&
-    (a.end === text.length || text[a.end] === '\n')
-  return alone ? [from, Math.min(a.end + 1, text.length), ''] : [a.start, a.end, '']
+// blockEdit returns the edit that puts blocks, put, in place of the span
+// start..end of text, or cuts the span when put is empty. When nothing but
+// indentation and block quote markers shares the span's lines, the lines go
+// with it, and a blank line goes in wherever the lines on either side would
+// otherwise run together into one paragraph.
+function blockEdit (text, start, end, put) {
+  const from = lineStart(text, start)
+  const to = lineEnd(text, end)
+  const lead = text.slice(from, start)
+  const pad = lead.replace(/[^\s>]/g, ' ')
+  const eol = eolOf(text)
+  if (!/^[ \t>]*$/.test(lead) || !/^[ \t]*\r?$/.test(text.slice(end, to))) return [start, end, indent(put, pad, eol)]
+  const blank = pad.trimEnd() + eol
+  const above = from > 0 ? lineText(text, lineStart(text, from - 1)) : null
+  const below = to < text.length ? lineText(text, to + 1) : null
+  const next = to < text.length ? to + 1 : to
+  if (!put) return [from, next, above !== null && below !== null && runTogether(above, below) ? blank : '']
+  const lines = put.split('\n')
+  return [from, next,
+    (above !== null && runTogether(above, lines[0]) ? blank : '') +
+    lead + indent(put, pad, eol) + (next > to ? eol : '') +
+    (below !== null && runTogether(lines.at(-1), below) ? blank : '')]
+}
+
+// runTogether says whether line below, put right after line above, would
+// join it in one paragraph: both hold text, and below doesn't start a list
+// item, which a blank line between would make loose.
+const runTogether = (above, below) => {
+  const [x, y] = [above, below].map((l) => l.replace(/^[ \t>]*/, ''))
+  return x !== '' && y !== '' && !/^([-*+]|\d{1,9}[.)])([ \t]|$)/.test(y)
 }
 
 const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1
 
+// lineEnd returns the offset of the newline that ends at's line, or text's
+// length on its last line.
+const lineEnd = (text, at) => {
+  const i = text.indexOf('\n', at)
+  return i === -1 ? text.length : i
+}
+
+// lineText returns the line that starts at from, without its line ending.
+const lineText = (text, from) => text.slice(from, lineEnd(text, from)).replace(/\r$/, '')
+
+// eolOf returns text's line ending, which the text put in it takes.
+const eolOf = (text) => text.includes('\r\n') ? '\r\n' : '\n'
+
 // indent puts prefix before each of text's lines but the first, trimmed on
-// a blank line.
-const indent = (text, prefix) => text.split('\n').map((l, i) => i === 0 ? l : l ? prefix + l : prefix.trimEnd()).join('\n')
+// a blank line, and ends each line with eol.
+const indent = (text, prefix, eol = '\n') => text.split('\n').map((l, i) => i === 0 ? l : l ? prefix + l : prefix.trimEnd()).join(eol)
 
 // splice makes edits to text. Cuts (edits with no text) may overlap, as when
 // an anchor is nested in another of its request; edits that put text may not.
@@ -206,8 +255,9 @@ function writeEdits (root, m, edits, out) {
 }
 
 // editSlots makes edits to slots' texts in a request.yml's source, src, and
-// returns the new source. A block scalar is edited in place, its edits mapped
-// to the source; any other scalar is written anew, as a double-quoted string.
+// returns the new source. A literal block, or a scalar its source spells
+// verbatim, is edited in place, its edits mapped to the source; any other
+// scalar is written anew, as a double-quoted string.
 function editSlots (src, request, slots) {
   const doc = YAML.parseDocument(src)
   const nodes = new Map()
@@ -217,8 +267,16 @@ function editSlots (src, request, slots) {
     const node = nodes.get(slot)
     const value = request.slots.get(slot).text
     const offsets = sourceOffsets(src, node, value)
-    if (offsets) for (const [from, to, put] of e) edits.push([offsets[from], offsets[to], put])
-    else edits.push([node.range[0], node.range[1], JSON.stringify(splice(value, e)) + src.slice(node.range[0], node.range[1]).match(/\n*$/)[0]])
+    if (offsets) {
+      for (const [from, to, put] of e) {
+        // A literal block's edit of whole lines takes their indentation with
+        // them, and indents the lines it puts.
+        if (node.type === 'BLOCK_LITERAL' && lineStart(value, from) === from && lineStart(value, to) === to) {
+          const width = offsets[from] - lineStart(src, offsets[from])
+          edits.push([lineStart(src, offsets[from]), lineStart(src, offsets[to]), put.replace(/^(?=[^\n])/gm, ' '.repeat(width))])
+        } else edits.push([offsets[from], offsets[to], put])
+      }
+    } else edits.push([node.range[0], node.range[1], JSON.stringify(splice(value, e)) + src.slice(node.range[0], node.range[1]).match(/\n*$/)[0]])
   }
   return splice(src, edits)
 }
@@ -256,7 +314,8 @@ function sourceOffsets (src, node, value) {
 }
 
 // emptyFields writes each of fields that a request.yml's source, src, holds
-// anew as an empty mapping, leaving the rest of it as it was.
+// anew as an empty mapping, with the comments in it, leaving the rest of the
+// source as it was.
 function emptyFields (src, fields) {
   const doc = YAML.parseDocument(src)
   const edits = []
@@ -264,6 +323,8 @@ function emptyFields (src, fields) {
     if (!fields.includes(pair.key.value) || !pair.value) continue
     let end = pair.value.range[1]
     if (src[end - 1] !== '\n') end = src.indexOf('\n', end) === -1 ? src.length : src.indexOf('\n', end) + 1
+    // Comments indented under the field are the field's, and go with it.
+    for (let c; (c = src.slice(end).match(/^(?:[ \t]*\r?\n)*[ \t]+#[^\n]*(?:\n|$)/));) end += c[0].length
     edits.push([pair.key.range[0], end, `${pair.key.value}: {}\n`])
   }
   return splice(src, edits)
