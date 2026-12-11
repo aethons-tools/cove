@@ -10,7 +10,8 @@ import (
 )
 
 // manualHandler serves the customer manual (a static Antora site) under
-// /app/manual/. The site carries no script, so the CSP forbids it. A directory
+// /app/manual/. The CSP lets the site load script files from Jam's origin, never
+// inline script or style. A directory
 // path answers its index.html; a file is served as asked (no index.html
 // redirect, so the page's own URL works).
 func manualHandler(m fs.FS) http.Handler {
@@ -37,7 +38,7 @@ func manualHandler(m fs.FS) http.Handler {
 			return
 		}
 		defer f.Close()
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'none'; object-src 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; object-src 'none'")
 		if rs, ok := f.(io.ReadSeeker); ok {
 			http.ServeContent(w, r, name, time.Time{}, rs)
 			return

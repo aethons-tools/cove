@@ -22,7 +22,7 @@ func TestManualCSP(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("code = %d", rec.Code)
 	}
-	want := "default-src 'self'; script-src 'none'; object-src 'none'"
+	want := "default-src 'self'; script-src 'self'; object-src 'none'"
 	if got := rec.Header().Get("Content-Security-Policy"); got != want {
 		t.Errorf("CSP = %q, want %q", got, want)
 	}
