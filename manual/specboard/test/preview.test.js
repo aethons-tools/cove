@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -9,8 +11,8 @@ import { imageName, prune } from '../src/preview.js'
 import { render, STANDARDS } from '../src/render.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
-import { unzip } from '../src/ui.js'
-import { fixture } from './fixture.js'
+import { load as loadUI, unzip } from '../src/ui.js'
+import { MIXED, fixture } from './fixture.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const FAKE_MMDC = join(STANDARDS, 'test', 'diagrams', 'fake-mmdc.js')
@@ -230,4 +232,147 @@ test('a typical page renders in about 100 ms', async (t) => {
   }
   times.sort((a, b) => a - b)
   assert.ok(times[2] < 100, `the median render took ${times[2]} ms`)
+})
+
+// --- Markdown books
+
+// mixedServer serves a repository with an AsciiDoc manual and a Markdown
+// architecture book (MIXED), with topic x open.
+async function mixedServer (t, options = {}) {
+  const { root } = fixture(t, { files: MIXED })
+  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options })
+  const server = await app.listen(0)
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  const call = async (method, path, body) => {
+    const res = await fetch(base + path, { method, body: body && (Buffer.isBuffer(body) ? body : JSON.stringify(body)) })
+    return { status: res.status, body: await res.json().catch(() => null) }
+  }
+  await call('POST', '/api/topics', { topic: 'x', title: 'X' })
+  return { root, app, base, call, wt: topics.worktree(root, 'x') }
+}
+
+const MD_INDEX = 'docs/INDEX.md'
+
+test('a Markdown page renders through the book build: links in red and counted, source lines, its URL', async (t) => {
+  const { base, call, wt } = await mixedServer(t)
+  const text = readFileSync(join(wt, MD_INDEX), 'utf8')
+  const out = (await call('POST', '/api/topics/x/render', { file: MD_INDEX, text })).body
+  assert.equal(out.kind, 'markdown')
+  assert.equal(out.title, 'Index')
+  assert.equal(out.url, '/architecture/goal/INDEX.html')
+  assert.equal(out.diagrams, 'draft')
+  assert.match(out.html, /<h1 id="index">/)
+  assert.match(out.html, /<a href="manual\.html">Manual<\/a>/)
+  assert.match(out.html, /<a href="manual\.html#steps">/)
+  // A link that names no page, or no section, shows red, and is counted.
+  assert.match(out.html, /<a href="gone\.md" class="unresolved">/)
+  assert.match(out.html, /<a href="manual\.html#nowhere" class="unresolved">/)
+  assert.equal(out.unresolved, 2)
+  assert.deepEqual(out.messages.map((m) => [m.level, m.line]), [['error', 6], ['error', 6]])
+  // Each text keeps its source offset and line, for the editor's scroll.
+  assert.match(out.html, /<span data-o="\d+" data-line="4">Index<\/span>/)
+  assert.match(out.html, /<img src="images\/pic\.png" alt="A picture">/)
+  // The page's links and images resolve under its URL.
+  assert.deepEqual((await call('GET', '/api/topics/x/page-at?url=%2Farchitecture%2Fgoal%2Fusage%2Fserve.html')).body, { file: 'docs/usage/serve.md' })
+  assert.deepEqual((await call('GET', '/api/topics/x/page-at?url=%2Farchitecture%2Fgoal%2Fnope.html')).body, { file: null })
+  const img = await fetch(`${base}/site/x/architecture/goal/images/pic.png`)
+  assert.equal(img.headers.get('content-type'), 'image/png')
+  assert.equal(await img.text(), 'png\n')
+  assert.equal(await (await fetch(`${base}/site/x/architecture/goal/attachments/proto.html`)).text(), '<p>proto</p>\n')
+  assert.equal((await fetch(`${base}/site/x/architecture/goal/INDEX.html`)).status, 404)
+  // A prototype beside a page opens in its own tab, served as is.
+  assert.equal(await (await fetch(`${base}/files/x/docs/usage/attachments/serve.html`)).text(), '<p>serve</p>\n')
+  // The tree route lists the Markdown book beside the AsciiDoc one.
+  assert.deepEqual((await call('GET', '/api/topics/x/tree')).body.books.map((b) => [b.book, b.kind]), [['manual', 'asciidoc'], ['docs', 'markdown']])
+  // The AsciiDoc book beside it renders as before.
+  const adoc = (await call('POST', '/api/topics/x/render', { file: INDEX, text: '= About\n\nxref:inbox/gone.adoc[]\n' })).body
+  assert.deepEqual([adoc.kind, adoc.title, adoc.unresolved, adoc.url], ['asciidoc', 'About', 1, '/jam/goal/index.html'])
+})
+
+test('a Markdown page\'s links follow New page, Remove, and sections added on disk', async (t) => {
+  const { call, wt } = await mixedServer(t)
+  const text = '---\n---\n# Index\n\n[](brand-new.md) and [](manual.md#more)\n'
+  const render = async () => (await call('POST', '/api/topics/x/render', { file: MD_INDEX, text })).body
+  assert.equal((await render()).unresolved, 2)
+  const created = await call('POST', '/api/topics/x/pages', { book: 'docs', area: '', path: 'brand-new.md', title: 'Brand new' })
+  assert.deepEqual(created.body, { file: 'docs/brand-new.md' })
+  // Another page's section resolves as soon as it is on disk.
+  writeFileSync(join(wt, 'docs/manual.md'), '---\n---\n# Manual\n\n## More\n')
+  let out = await render()
+  assert.equal(out.unresolved, 0)
+  assert.match(out.html, /<a href="brand-new\.html">Brand new<\/a>/)
+  // The new page renders too.
+  assert.equal((await call('POST', '/api/topics/x/render', { file: 'docs/brand-new.md', text: '---\n---\n# Brand new\n' })).body.title, 'Brand new')
+  assert.equal((await call('DELETE', `/api/topics/x/page?file=${encodeURIComponent('docs/brand-new.md')}`)).status, 200)
+  out = await render()
+  assert.equal(out.unresolved, 1)
+  assert.equal((await call('POST', '/api/topics/x/render', { file: 'docs/brand-new.md', text: '' })).status, 404)
+})
+
+test('an image dropped on a Markdown page saves in the images/ folder beside it and resolves', async (t) => {
+  const { base, call, wt } = await mixedServer(t)
+  const put = (page, name, data) => call('PUT', `/api/topics/x/image?page=${encodeURIComponent(page)}&name=${name}`, Buffer.from(data))
+  assert.deepEqual((await put(MD_INDEX, 'My%20Shot.PNG', 'img')).body, { file: 'docs/images/my-shot.png', name: 'my-shot.png' })
+  assert.deepEqual((await put(MD_INDEX, 'pic.png', 'img2')).body, { file: 'docs/images/pic-2.png', name: 'pic-2.png' })
+  assert.deepEqual((await put('docs/usage/serve.md', 'flow.svg', '<svg/>')).body, { file: 'docs/usage/images/flow.svg', name: 'flow.svg' })
+  assert.equal(readFileSync(join(wt, 'docs/usage/images/flow.svg'), 'utf8'), '<svg/>')
+  const out = (await call('POST', '/api/topics/x/render', { file: 'docs/usage/serve.md', text: '---\n---\n# Serve\n\n![A flow](images/flow.svg)\n' })).body
+  assert.match(out.html, /<img src="images\/flow\.svg" alt="A flow">/)
+  assert.doesNotMatch(out.html, /unresolved/)
+  const svg = await fetch(new URL('images/flow.svg', `${base}/site/x${out.url}`))
+  assert.equal(svg.headers.get('content-type'), 'image/svg+xml')
+  assert.equal((await put('docs/nav.mdx', 'a.png', 'x')).status, 400)
+  assert.equal((await put('docs/../README', 'a.png', 'x')).status, 400)
+})
+
+test('a Markdown page\'s mermaid fence is a draft until asked for, then renders after the worker warms it', async (t) => {
+  const jobs = []
+  const worker = () => {
+    const w = new EventEmitter()
+    w.unref = () => {}
+    w.terminate = () => {}
+    w.postMessage = (job) => {
+      jobs.push(job)
+      setImmediate(() => w.emit('message', { id: job.id }))
+    }
+    return w
+  }
+  const { call, wt } = await mixedServer(t, { preview: { worker } })
+  const file = 'docs/manual-diagrams.md'
+  const text = readFileSync(join(wt, file), 'utf8')
+  const draft = (await call('POST', '/api/topics/x/render', { file, text })).body
+  assert.equal(draft.diagrams, 'draft')
+  assert.match(draft.html, /<code class="language-diagram">graph LR; A--&#x3E;B\n<\/code>|<code class="language-diagram">graph LR; A-->B\n<\/code>/)
+  assert.equal(jobs.length, 0)
+  const drawn = (await call('POST', '/api/topics/x/render', { file, text, diagrams: true })).body
+  assert.equal(drawn.diagrams, 'rendered')
+  assert.deepEqual(jobs.map(({ kind, dir, path, text }) => ({ kind, dir, path, text })), [{ kind: 'markdown', dir: join(wt, 'docs'), path: 'manual-diagrams.md', text }])
+  assert.doesNotMatch(drawn.html, /language-diagram/)
+  // A page with no fence asks the worker for nothing.
+  await call('POST', '/api/topics/x/render', { file: MD_INDEX, text: '---\n---\n# Index\n', diagrams: true })
+  assert.equal(jobs.length, 1)
+})
+
+test('the diagram worker renders a Markdown page with the book build', async (t) => {
+  const { root } = fixture(t, { files: MIXED })
+  await topics.open(root, { topic: 'x', title: 'X' }, { log: () => {} })
+  const { Worker } = await import('node:worker_threads')
+  const w = new Worker(new URL('../src/diagram-worker.js', import.meta.url), { workerData: {} })
+  t.after(() => w.terminate())
+  const ask = (job) => new Promise((resolve) => { w.once('message', resolve); w.postMessage(job) })
+  const dir = join(topics.worktree(root, 'x'), 'docs')
+  assert.deepEqual(await ask({ id: 1, kind: 'markdown', dir, path: 'manual-diagrams.md', text: '---\n---\n# D\n' }), { id: 1 })
+  assert.match((await ask({ id: 2, kind: 'markdown', dir, path: 'nope.md', text: '' })).error, /not a page/)
+})
+
+test('the preview\'s styles include the book build\'s ui/ files, for Markdown pages', (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'specboard-ui-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const logs = []
+  assert.equal(loadUI(tmp, (m) => logs.push(m), join(tmp, 'none')).has('markdown/book.css'), false)
+  assert.ok(logs.some((m) => /a Markdown page's preview lacks the books' styles/.test(m)))
+  mkdirSync(join(tmp, 'ui'))
+  writeFileSync(join(tmp, 'ui', 'book.css'), 'main{}')
+  assert.equal(loadUI(tmp, () => {}, join(tmp, 'ui')).get('markdown/book.css').toString(), 'main{}')
 })

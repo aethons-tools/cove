@@ -1,14 +1,18 @@
-// Catalog: the books' Antora content catalog for a topic's worktree (pages,
-// nav, images, attachments, partials and examples, and each book's AsciiDoc
-// attributes), built with Antora's own ContentCatalog so xrefs, images and
-// includes resolve as the books' build resolves them. sync() brings it in
-// step with the worktree's files; watch() runs sync when files come and go.
+// Catalog: the books' catalogs for a topic's worktree. An AsciiDoc book's
+// are in one Antora content catalog (pages, nav, images, attachments,
+// partials and examples, and each book's AsciiDoc attributes), built with
+// Antora's own ContentCatalog so xrefs, images and includes resolve as the
+// books' build resolves them. A Markdown book's is the book build's catalog()
+// (book-build.adoc, "The catalog"): its pages, nav, images and attachments.
+// sync() brings both in step with the worktree's files; watch() runs sync
+// when files come and go.
 import { existsSync, readFileSync, statSync, watch as fsWatch } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { extname, join } from 'node:path'
 import { parse } from 'yaml'
 import { DEFAULTS } from './config.js'
+import { bookbuild, markdownUrl } from './render.js'
 
 const require = createRequire(import.meta.url)
 const ContentCatalog = require('@antora/content-classifier/content-catalog')
@@ -102,7 +106,10 @@ export class Catalog {
     this.cfg = cfg
     this.version = cfg.goal
     this.catalog = null
-    this.books = {} // book dir → { name, title, asciidoc }
+    this.books = {} // AsciiDoc book dir → { name, title, asciidoc }
+    this.markdown = new Map() // Markdown book dir → its book build catalog (null until loaded)
+    this.texts = new Map() // a Markdown page's absolute path → {mtime, text}
+    this.listed = new Map() // Markdown book dir → its files when last read
     this.files = new Map() // worktree-relative path → catalog file
     this.watchers = []
     this.timer = null
@@ -114,6 +121,10 @@ export class Catalog {
     this.catalog = new ContentCatalog({ urls: { htmlExtensionStyle: 'default' } })
     const attributes = await siteAttributes(this.wt, this.cfg.playbook)
     for (const book of this.cfg.books) {
+      if (existsSync(join(this.wt, book, 'book.yml'))) {
+        this.markdown.set(book, null)
+        continue
+      }
       let d
       try {
         d = parse(await readFile(join(this.wt, book, 'antora.yml'), 'utf8')) || {}
@@ -148,6 +159,7 @@ export class Catalog {
   }
 
   async #sync () {
+    const md = await this.#syncMarkdown()
     const want = new Map()
     for (const [book, d] of Object.entries(this.books)) {
       for (const rel of await pathsOf(join(this.wt, book, 'modules'))) {
@@ -179,7 +191,100 @@ export class Catalog {
       this.files.set(path, file)
       added++
     }
+    return { added: added + md.added, removed: removed + md.removed }
+  }
+
+  // #syncMarkdown reads each Markdown book's catalog again when a file came
+  // or went since it last did (a page saved in place changes nothing),
+  // keeping the diagrams a render added to its files. It counts the pages
+  // and files added and removed.
+  async #syncMarkdown () {
+    let added = 0
+    let removed = 0
+    if (!this.markdown.size) return { added, removed }
+    const { catalog } = await bookbuild()
+    for (const [book, was] of this.markdown) {
+      const listed = (await pathsOf(join(this.wt, book))).sort().join('\0')
+      if (was && this.listed.get(book) === listed) continue
+      this.listed.set(book, listed)
+      let now
+      try {
+        now = catalog(join(this.wt, book))
+      } catch {
+        now = null
+      }
+      const keys = (c) => new Set(c ? [...c.pages.keys(), ...c.files.keys()] : [])
+      const before = keys(was)
+      const after = keys(now)
+      for (const k of after) if (!before.has(k)) added++
+      for (const k of before) if (!after.has(k) && !/(^|\/)_diagrams\//.test(k)) removed++
+      if (now && was) for (const [k, f] of was.files) if (/(^|\/)_diagrams\//.test(k) && !now.files.has(k)) now.files.set(k, f)
+      this.markdown.set(book, now)
+    }
     return { added, removed }
+  }
+
+  // markdownBook is the Markdown book a worktree-relative file is in:
+  // {book, path (in the book), catalog}, or null.
+  markdownBook (file) {
+    for (const [book, catalog] of this.markdown) {
+      if (catalog && file.startsWith(book + '/')) return { book, path: file.slice(book.length + 1), catalog }
+    }
+    return null
+  }
+
+  // markdownPage is a Markdown book's page, by its worktree-relative path:
+  // {book, path, catalog, url}, or null.
+  markdownPage (file) {
+    const b = this.markdownBook(file)
+    if (!b?.catalog.pages.has(b.path)) return null
+    return { ...b, url: markdownUrl(b.catalog.book.name, this.version, b.path) }
+  }
+
+  // markdownView is the catalog a Markdown page renders against: the
+  // book's, with the page's text as text and every other page's text read
+  // from disk when a link asks for it, so a section added on another page
+  // resolves at once. (Its title and front matter stay as the last sync read
+  // them.)
+  markdownView (file, text) {
+    const { book, path, catalog } = this.markdownBook(file)
+    const pages = new Map()
+    for (const [p, page] of catalog.pages) {
+      if (p === path) {
+        pages.set(p, { ...page, text })
+        continue
+      }
+      const abs = join(this.wt, book, p)
+      const entry = { ...page }
+      Object.defineProperty(entry, 'text', { enumerable: true, get: () => this.#textOf(abs, page.text) })
+      pages.set(p, entry)
+    }
+    return { ...catalog, pages }
+  }
+
+  #textOf (abs, fallback) {
+    const mtime = statSync(abs, { throwIfNoEntry: false })?.mtimeMs
+    if (mtime === undefined) return fallback
+    let c = this.texts.get(abs)
+    if (!c || c.mtime !== mtime) this.texts.set(abs, (c = { mtime, text: readFileSync(abs, 'utf8') }))
+    return c.text
+  }
+
+  // markdownAt is what a site URL names in a Markdown book: {page} (its
+  // worktree-relative path) or {file, path} (a catalog file and its
+  // worktree-relative path), or null.
+  markdownAt (url) {
+    for (const [book, catalog] of this.markdown) {
+      if (!catalog) continue
+      const prefix = `/${catalog.book.name}/${this.version}/`
+      if (!url.startsWith(prefix)) continue
+      let rest = url.slice(prefix.length)
+      try { rest = decodeURI(rest) } catch {}
+      const page = rest.replace(/\.html$/, '.md')
+      if (rest.endsWith('.html') && catalog.pages.has(page)) return { page: `${book}/${page}` }
+      if (catalog.files.has(rest)) return { file: catalog.files.get(rest), path: `${book}/${rest}` }
+    }
+    return null
   }
 
   // page is the catalog file of a page by its worktree-relative path.
@@ -193,11 +298,13 @@ export class Catalog {
     return this.catalog.getFiles((f) => f.pub?.url === url && f.out)[0] || null
   }
 
-  // watch runs sync when a file is added, removed or renamed under a book's
-  // modules, then calls onChange with what changed.
+  // watch runs sync when a file is added, removed or renamed under an
+  // AsciiDoc book's modules or in a Markdown book, then calls onChange with
+  // what changed.
   watch (onChange = () => {}) {
-    for (const book of Object.keys(this.books)) {
-      const dir = join(this.wt, book, 'modules')
+    const dirs = [...Object.keys(this.books).map((b) => join(b, 'modules')), ...this.markdown.keys()]
+    for (const rel of dirs) {
+      const dir = join(this.wt, rel)
       if (!existsSync(dir)) continue
       const w = fsWatch(dir, { recursive: true }, (event) => {
         if (event !== 'rename') return

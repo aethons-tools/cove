@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { git, ok } from './git.js'
-import { changesPage } from './books.js'
+import { changesPage, markdownChangesPage } from './books.js'
 import * as config from './config.js'
 
 export const TOPIC = /^[a-z0-9][a-z0-9-]*$/
@@ -87,17 +87,25 @@ async function addedSections (wt, cfg) {
   const base = await git(wt, 'merge-base', 'HEAD', `origin/${cfg.goal}`)
   const ids = new Set()
   for (const book of cfg.books) {
-    const page = changesPage(wt, book)
+    const md = markdownChangesPage(wt, book)
+    const page = md ?? changesPage(wt, book)
     if (!page) continue
+    const sections = md ? markdownSectionIds : sectionIds
     const rel = relative(wt, page).split(sep).join('/')
-    const was = (await ok(wt, 'cat-file', '-e', `${base}:${rel}`)) ? sectionIds(await git(wt, 'show', `${base}:${rel}`)) : new Set()
-    for (const id of sectionIds(await readFile(page, 'utf8'))) if (!was.has(id)) ids.add(id)
+    const was = (await ok(wt, 'cat-file', '-e', `${base}:${rel}`)) ? sections(await git(wt, 'show', `${base}:${rel}`)) : new Set()
+    for (const id of sections(await readFile(page, 'utf8'))) if (!was.has(id)) ids.add(id)
   }
   return [...ids].sort()
 }
 
-// sectionIds is the ids of a Changes page's level-1 sections, from the
-// [#id] or [[id]] line above each heading.
+// markdownSectionIds is the ids of a Markdown Changes page's sections, each
+// a `## <id>: <title>` heading.
+function markdownSectionIds (text) {
+  return new Set([...text.matchAll(/^##[ \t]+([A-Za-z0-9][A-Za-z0-9_-]*):[ \t]/gm)].map((m) => m[1]))
+}
+
+// sectionIds is the ids of an AsciiDoc Changes page's level-1 sections, from
+// the [#id] or [[id]] line above each heading.
 function sectionIds (text) {
   const lines = text.split('\n')
   const ids = new Set()
@@ -109,9 +117,20 @@ function sectionIds (text) {
 }
 
 // addChangesSections adds the topic's section to each book's Changes page:
-// its change id, its title, and an empty description to write.
+// its change id, its title, and an empty description to write. A Markdown
+// book's section is a `## <id>: <title>` heading in changes.md.
 async function addChangesSections (wt, { topic, change, title, config: cfg }, log) {
   for (const book of cfg.books) {
+    if (existsSync(join(wt, book, 'book.yml'))) {
+      const page = markdownChangesPage(wt, book)
+      if (!page) {
+        log(`specboard: ${book} has no changes.md; skipping the Changes section for ${topic}`)
+        continue
+      }
+      const text = await readFile(page, 'utf8')
+      await writeFile(page, text.replace(/\n*$/, '\n\n') + `## ${change}: ${title}\n\n`)
+      continue
+    }
     if (!existsSync(join(wt, book, 'antora.yml'))) continue
     const page = changesPage(wt, book)
     if (!page) {

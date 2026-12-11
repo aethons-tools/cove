@@ -195,9 +195,10 @@ specboard *ARGS:
 specboard-dist:
     scripts/manual-ui.sh && cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
 
-# test the spec whiteboard (node --test); test/dist.test.js tests dist/ when `just specboard-dist` has built it
+# test the spec whiteboard (node --test), with manual/'s packages, which the book build it renders Markdown pages with uses;
+# test/dist.test.js tests dist/ when `just specboard-dist` has built it
 specboard-check:
-    cd manual/specboard && ../../scripts/npm-ci.sh && npm test
+    cd manual && ../scripts/npm-ci.sh && cd specboard && ../../scripts/npm-ci.sh && npm test
 
 # check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
 standards-check:

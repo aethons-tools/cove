@@ -1,11 +1,14 @@
-// Render: a page's AsciiDoc to the HTML of its article, as the team site
-// renders it: Antora's asciidoc-loader against the worktree's catalog (so
-// xrefs, images and includes resolve as in the build, and an xref that names
-// no page gets the class `unresolved`), with the books' extensions from
-// standards/extensions/ and the team site's attributes.
+// Render: a page to the HTML of its article, as the team site renders it.
+// An AsciiDoc page: Antora's asciidoc-loader against the worktree's catalog
+// (so xrefs, images and includes resolve as in the build, and an xref that
+// names no page gets the class `unresolved`), with the books' extensions from
+// standards/extensions/ and the team site's attributes. A Markdown page: the
+// book build's render() (manual/bookbuild/, book-build.adoc), the function
+// and plugins the site uses.
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const loadAsciiDoc = require('@antora/asciidoc-loader')
@@ -96,4 +99,109 @@ export function render (catalog, path, text, { diagrams = null } = {}) {
     sourcemap: true,
   })
   return { title: doc.getDocumentTitle() ?? null, html: doc.convert(), url: page.pub.url }
+}
+
+// --- Markdown pages
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+// BOOKBUILD is the book build's folder: manual/bookbuild/ in the repository,
+// lib/bookbuild/ beside lib/specboard/ in the spec-board skill. Its packages
+// are the books' (manual/node_modules), not the server's.
+export const BOOKBUILD = [join(HERE, '..', '..', 'bookbuild'), join(HERE, '..', '..', '..', 'bookbuild')]
+  .find((d) => existsSync(join(d, 'index.js'))) ?? join(HERE, '..', '..', 'bookbuild')
+let bookbuildModule = null
+// bookbuild is the book build's module interface: {catalog, render}.
+export const bookbuild = () => (bookbuildModule ??= import(pathToFileURL(join(BOOKBUILD, 'index.js')).href))
+
+// A `mermaid` fence's opening line, and MERMAID whether a page has one.
+const MERMAID_FENCE = /^( {0,3})(`{3,}|~{3,})([ \t]*)mermaid(?=\s|$)/gm
+export const MERMAID = /^ {0,3}(`{3,}|~{3,})[ \t]*mermaid(\s|$)/m
+
+// draftMermaid stands in for the diagrams plugin while someone types: each
+// `mermaid` fence becomes a `diagram` fence, of the same length so every
+// offset stays, which renders as its source (class language-diagram).
+export const draftMermaid = (text) => text.replace(MERMAID_FENCE, '$1$2$3diagram')
+
+// The book build's messages for a link that names no page or section.
+const BROKEN = /^link to a (page|section) that isn't there: (.+)$/
+
+// brokenHref says whether an href, as the book build wrote it, is one of the
+// links its messages report: a link to a missing page keeps its .md path; one
+// to a missing section has its page's .html path and the #slug.
+function brokenHref (messages) {
+  const hrefs = new Set()
+  const pages = []
+  for (const m of messages) {
+    const b = BROKEN.exec(m.message)
+    if (!b) continue
+    if (b[1] === 'page') {
+      pages.push(b[2])
+    } else {
+      const at = b[2].indexOf('#')
+      hrefs.add(b[2].slice(0, at).replace(/\.md$/, '.html') + b[2].slice(at))
+    }
+  }
+  return (href) => hrefs.has(href) || pages.some((p) => href === p || href.startsWith(p + '#'))
+}
+
+const unescapeAttr = (v) => v.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+
+// markBroken adds the class `unresolved` to each link in html that messages
+// report, and counts them.
+export function markBroken (html, messages) {
+  const broken = brokenHref(messages)
+  let count = 0
+  const out = html.replace(/<a ([^>]*)>/g, (tag, attrs) => {
+    const href = /(?:^|\s)href="([^"]*)"/.exec(attrs)?.[1]
+    if (href === undefined || !broken(unescapeAttr(href))) return tag
+    count++
+    return /(?:^|\s)class="/.test(attrs)
+      ? `<a ${attrs.replace(/((?:^|\s)class=")/, '$1unresolved ')}>`
+      : `<a ${attrs} class="unresolved">`
+  })
+  return { html: out, count }
+}
+
+// lineNumbers adds to each element with a source offset (data-o, the book
+// build's offsets) the line of text it is on, as data-line, for scrolling
+// the preview with the editor.
+export function lineNumbers (html, text) {
+  const starts = [0]
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1)
+  const lineAt = (o) => {
+    let lo = 0
+    let hi = starts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid] <= o) lo = mid
+      else hi = mid - 1
+    }
+    return lo + 1
+  }
+  return html.replace(/ data-o="(\d+)"/g, (attr, o) => `${attr} data-line="${lineAt(Number(o))}"`)
+}
+
+// markdownUrl is a Markdown page's URL in the preview's site: under its
+// book's name and the version, as the site build publishes it.
+export const markdownUrl = (name, version, path) => `/${name}/${version}/${path.replace(/\.md$/, '.html')}`
+
+// renderMarkdown renders the page at path (its path in the book) of a book
+// build catalog, whose pages hold the text to render. With diagrams, its
+// `mermaid` fences render through the diagrams plugin, a missing headless
+// Chrome showing the source with a note; without, they show as drafts. It
+// returns the page's title, its HTML (with its links that name no page or
+// section marked `unresolved`, and source lines), how many such links
+// (unresolved) and the book build's messages.
+export async function renderMarkdown (catalog, path, { diagrams = false } = {}) {
+  const page = catalog.pages.get(path)
+  if (!page) throw Object.assign(new Error(`${path} is not a page of the book`), { code: 'NOPAGE' })
+  const text = page.text
+  const shown = diagrams ? catalog : { ...catalog, pages: new Map(catalog.pages).set(path, { ...page, text: draftMermaid(text) }) }
+  const out = await (await bookbuild()).render(shown, path, {
+    build: 'team',
+    offsets: true,
+    ...(diagrams && { diagrams: { missing_browser: 'note' } }),
+  })
+  const { html, count } = markBroken(lineNumbers(out.html, text), out.messages)
+  return { title: out.title ?? null, html, unresolved: count, messages: out.messages }
 }
