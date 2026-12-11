@@ -1,7 +1,7 @@
 # The book as the project's home — design
 
 **Status:** approved by the user 2026-12-11, from a design conversation between the user and `j.editor`. Decisions the user made are marked *(user)*. Everything else is a proposal, marked *(proposal)*, that the user can correct.
-**Context:** the spec whiteboard ([manual-specboard](../../modules/ROOT/pages/manual-specboard.adoc)) is a side tool that the editor opens for one proposal. A change to a book's goal goes through several hand-offs, and its facts are spread across Linear, pull requests, the books, and code. The user wants the spec board to become the center of each project: the place where people and agents talk, edit, approve, and watch work land, with the project's description in front of everyone.
+**Context:** the spec whiteboard ([manual-specboard](../../../metafore/books/architecture/manual-specboard.md)) is a side tool that the editor opens for one proposal. A change to a book's goal goes through several hand-offs, and its facts are spread across Linear, pull requests, the books, and code. The user wants the spec board to become the center of each project: the place where people and agents talk, edit, approve, and watch work land, with the project's description in front of everyone.
 
 ## Intent
 
@@ -86,7 +86,7 @@ Both books (`manual/`, `docs/`) move from AsciiDoc on Antora to Markdown. *(user
 | Antora's site, versions (Released, Next, Goal), and the team site's UI | A Markdown site builder with versions. The candidates are Astro Starlight and VitePress. Picking one is left to part 0's proposal. |
 | Vale, the docs audit, the gate's change-mark check | Vale reads Markdown as is; the audit already handles `.md`; the mark check becomes metafore's Check (§6) |
 
-The conversion is by tool (downdoc for most of the text, fixed up by script for definition lists, directives, and links), then reviewed page by page in the rendered site. *(proposal)* The architecture book was converted from Markdown to AsciiDoc in 2026 (`docs-asciidoc.adoc`); this reverses that, and that page's tooling is retired.
+The conversion is by tool (downdoc for most of the text, fixed up by script for definition lists, directives, and links), then reviewed page by page in the rendered site. *(proposal)* The architecture book was converted from Markdown to AsciiDoc in 2026 (`markdown-books.md`); this reverses that, and that page's tooling is retired.
 
 **What the Markdown spike showed** (`/tmp/mdspike`, 2026-12-11): downdoc converted the Dashboard page in one pass, but it turned the definition list into bullets with hard breaks, and it left links pointing at `.adoc` pages. A definition list needs a blank line between entries, or the plugin folds the next term into the previous definition. The team-only notes worked as a `:::internal` directive.
 

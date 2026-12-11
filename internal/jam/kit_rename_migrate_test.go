@@ -223,7 +223,7 @@ func TestConfigPlanRefusesPreRenameKitNames(t *testing.T) {
 	st := NewMemStore()
 	tr := treeOf(t, map[string]string{"kits/web/kit.yml": parentYML, "kits/web/Dockerfile": oldDockerfile})
 	p := gitPlanOn(t, st, tr, cfgSrc, "c1")
-	want := "kit web: Dockerfile uses " + legacynames.KitRenames[2].Old + ", renamed JAM_STUDIO_BASE_IMAGE (docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc)"
+	want := "kit web: Dockerfile uses " + legacynames.KitRenames[2].Old + ", renamed JAM_STUDIO_BASE_IMAGE (metafore/books/architecture/usage/jam/renamed-from-at.md)"
 	if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, want) }) {
 		t.Fatalf("refusals = %v, want one containing %q", p.Refusals, want)
 	}

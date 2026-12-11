@@ -1,4 +1,4 @@
-// internal.js: team-only content (markdown-books.adoc, "Team-only content").
+// internal.js: team-only content (markdown-books.md, "Team-only content").
 // The customer build drops each `:::internal` container and `:internal[…]`
 // phrase, and a paragraph, list item or list left empty; the team build marks them with the class
 // `internal`, which book.css draws as a dashed "Team" box around a container

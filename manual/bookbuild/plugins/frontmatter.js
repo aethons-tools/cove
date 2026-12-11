@@ -1,4 +1,4 @@
-// frontmatter.js: checks a page's front matter (markdown-books.adoc, "Front
+// frontmatter.js: checks a page's front matter (markdown-books.md, "Front
 // matter"): there is one, it is a YAML mapping, and each field is one the
 // books know, of its type. A `conventions` entry must be a section of the
 // Conventions area's page, when the book has one. Sets file.data.front.

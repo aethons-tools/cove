@@ -45,17 +45,17 @@ var renamedAllow = []struct {
 	only   []string
 }{
 	{"docs/superpowers/", nil},
-	{"docs/modules/ROOT/pages/usage/jam/renamed-from-harbor.adoc", nil},
-	{"docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc", nil},
-	{"docs/modules/ROOT/pages/usage/jam/INDEX.adoc", []string{`at-jam`, `at-mint`, `at-studio-manager`, `harbor\.cove`}}, // the routing row to renamed-from-at.adoc names what it renames
-	{"docs/modules/ROOT/pages/usage/jam-studio-agent/attach.adoc", []string{`cove-master`}},                              // its link to the 2026-09-13-cove-master-client.md design spec (history keeps its name)
+	{"metafore/books/architecture/usage/jam/renamed-from-harbor.md", nil},
+	{"metafore/books/architecture/usage/jam/renamed-from-at.md", nil},
+	{"metafore/books/architecture/usage/jam/INDEX.md", []string{`at-jam`, `at-mint`, `at-studio-manager`, `harbor\.cove`}}, // the routing row to renamed-from-at.adoc names what it renames
+	{"metafore/books/architecture/usage/jam-studio-agent/attach.md", []string{`cove-master`}},                              // its link to the 2026-09-13-cove-master-client.md design spec (history keeps its name)
 	{"internal/legacynames/", nil},
 	{"renamed_test.go", nil},
 	{"deleted_test.go", nil},
 	{"testdata/install-legacy", nil}, // the frozen pre-rename installers
 	{"install.test.sh", nil},         // drives the frozen pre-rename installers
 	{"install.sh", []string{`at-jam`, `at-mint`, `\bat-cove`, `at-studio-manager`, `jam-studio-manager`}}, // the stale-binary notices
-	{"docs/modules/ROOT/pages/usage/jam-colima/host.adoc", []string{`jam-studio-manager`}},                // its "Upgrading from jam-studio-manager" section
+	{"metafore/books/architecture/usage/jam-colima/host.md", []string{`jam-studio-manager`}},                // its "Upgrading from jam-studio-manager" section
 	{".gitignore", []string{`at-jam`, `at-mint`, `cove-master`, `covemaster`, `covemasterbin`}},           // keeps stale local builds out of git
 	{".github/workflows/release.yml", []string{`\bcove-base\b`}},                                          // the one-time re-cut copies the blessed bases out of the pre-rename repo
 	// The VS Code extension's port of the CLI's legacy-block strip, and its test.

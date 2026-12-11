@@ -1,6 +1,6 @@
 // changes.js: when options.compare has the page's text in the version it is
 // compared with ({text}, text null for a page that is new), marks the change
-// sites of goal's changes (manual-books.adoc, "Goal's changes") and returns
+// sites of goal's changes (manual-books.md, "Goal's changes") and returns
 // them as render()'s `sites`: [{change, anchor, line, offset}]. The comparison
 // is changes/compare.js's. Each site is a <div class="change-site"> with its
 // anchor as its id, holding the links to its change and to its previous and

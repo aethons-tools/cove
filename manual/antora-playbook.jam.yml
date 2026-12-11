@@ -2,7 +2,7 @@
 # only, with internal content removed (no `internal` attribute, so the
 # extensions drop it and fail the build on a leak). Built from the working
 # tree's HEAD. No site.url: the leak check assumes relative links.
-# See docs/modules/ROOT/pages/manual.adoc.
+# See metafore/books/architecture/manual.md.
 site:
   title: Jam manual
   start_page: jam:ROOT:index.adoc
@@ -19,7 +19,7 @@ antora:
   # Mermaid diagrams (`[mermaid,alt="…"]` blocks) as SVG image files, rendered
   # by mmdc with headless Chrome and cached in build/diagrams/. The three
   # extensions are the shared ones in standards/extensions/. See
-  # docs/modules/ROOT/pages/manual-diagrams.adoc.
+  # metafore/books/architecture/manual-diagrams.md.
   - require: ../standards/extensions/diagrams.js
 asciidoc:
   extensions:

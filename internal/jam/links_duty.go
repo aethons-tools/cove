@@ -13,7 +13,7 @@ import (
 )
 
 // OutboundLinks is the session assistant's links duty in the squawk path
-// (session-assistant-links.adoc): before Jam appends a session's markdown
+// (session-assistant-links.md): before Jam appends a session's markdown
 // post, the assistant finds its references, and Jam checks and links them.
 // Every failure, and running past the duty's timeout, sends the text as it
 // was.

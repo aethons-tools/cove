@@ -9,7 +9,7 @@ import (
 )
 
 // A unit of work's record, read by its issue key
-// (docs/modules/ROOT/pages/usage/jam/work-units.adoc#api).
+// (metafore/books/architecture/usage/jam/work-units.md#api).
 
 func (h *handler) workRoutes(mux *http.ServeMux) {
 	// {key...}: a github key, owner/repo#<n>, has a slash.

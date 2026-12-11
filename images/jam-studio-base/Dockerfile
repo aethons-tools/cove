@@ -10,7 +10,7 @@
 # Docker engine, docs/superpowers/specs/2026-08-08-sysbox-docker-in-sandbox-design.md.
 
 # Build stage: the spec whiteboard (the `spec-board` skill's executable;
-# docs/modules/ROOT/pages/specboard-skill.adoc). `just specboard-dist` builds
+# metafore/books/architecture/specboard-skill.md). `just specboard-dist` builds
 # bin/specboard, one Node single executable, and the lib/ it loads into
 # manual/specboard/dist/; the final image copies only that to /opt/spec-board/,
 # so it has no node or npm command. Its sources come from the repository root,

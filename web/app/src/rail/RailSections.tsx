@@ -8,7 +8,7 @@ import { useRailOrder } from "./useRail";
 import "./rail.css";
 
 // RailSections is the rail's Me, Work, and Agents sections and the History
-// below them (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#clients),
+// below them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it),
 // shared by the web app (router links) and the VS Code rail (click
 // handlers). The caller makes each item open something: rowProps a Me or
 // History row, workProps a work row (its unit's page, or its log),

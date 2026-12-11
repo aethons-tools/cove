@@ -8,10 +8,10 @@ import (
 )
 
 // TestCredentialsDocExampleLoads guards against doc drift: every [source,yaml]
-// block in docs/modules/ROOT/pages/usage/jam/credentials.adoc that is a credentials.yml example (it has
+// block in metafore/books/architecture/usage/jam/credentials.md that is a credentials.yml example (it has
 // both minters: and credentials:) must parse through LoadFlat.
 func TestCredentialsDocExampleLoads(t *testing.T) {
-	data, err := os.ReadFile("../../docs/modules/ROOT/pages/usage/jam/credentials.adoc")
+	data, err := os.ReadFile("../../metafore/books/architecture/usage/jam/credentials.md")
 	if err != nil {
 		t.Fatal(err)
 	}

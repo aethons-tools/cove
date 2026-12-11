@@ -1,5 +1,5 @@
 // The rail's saved order of Me and Agents
-// (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#order).
+// (metafore/books/architecture/usage/jam/rail-api.md#the-saved-order).
 
 // RailSection is a section with a saved order.
 export type RailSection = "me" | "agents";

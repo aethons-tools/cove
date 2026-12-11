@@ -100,7 +100,7 @@ export interface WorkRow {
 }
 /**
  * WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
- * (docs/modules/ROOT/pages/usage/jam/work-units.adoc).
+ * (metafore/books/architecture/usage/jam/work-units.md).
  */
 export interface WorkUnit {
   key: string; // the issue key
@@ -178,7 +178,7 @@ export interface RailOrderRequest {
 /**
  * LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
  * and ended sessions the viewer may read that match q, each newest first and
- * at most 50 (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup).
+ * at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).
  */
 export interface LookupResponse {
   conversations: LookupConversation[];

@@ -326,7 +326,7 @@ jobs:
           echo "$out"
           test "$out" = "$VERSION"
 
-      # The jam-hub receiver's image (usage/jam-hub/receiver.adoc), from the
+      # The jam-hub receiver's image (usage/jam-hub/receiver.md), from the
       # jam-hub binary goreleaser built: linux/amd64 only, for Cloud Run.
       - name: Build jam-hub image (PR — load, no push)
         if: github.ref != 'refs/heads/release'

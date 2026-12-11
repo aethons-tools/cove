@@ -5,7 +5,7 @@
 # scripts/manual.sh, scripts/manual-changes.sh, the gate and the team site's
 # workflow call it when the tree has metafore/books/, and build with Antora
 # otherwise. Sites go under the tree's manual/build/. Needs Node/npm. See
-# docs/modules/ROOT/pages/book-build.adoc ("Cove's builds of metafore/books/").
+# metafore/books/architecture/book-build.md ("Cove's builds of metafore/books/").
 #
 #   scripts/manual-books.sh has            # exit 0 when the tree has metafore/books/help/book.yml
 #   scripts/manual-books.sh local          # `just manual`: the working tree, as the version its branch is

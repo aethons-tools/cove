@@ -1,5 +1,5 @@
 // render(catalog, path, options): one page of a catalog to HTML
-// (book-build.adoc, "Rendering a page").
+// (book-build.md, "Rendering a page").
 import remarkRehype from 'remark-rehype'
 import { defListHastHandlers } from 'remark-definition-list'
 import rehypeSlug from 'rehype-slug'

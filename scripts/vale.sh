@@ -8,7 +8,7 @@
 # styles into build/vale/ and fetches the pinned Vale, Google package and
 # Asciidoctor.js (sha256-verified) into .vale/ (both git-ignored). Errors and
 # warnings fail the run; suggestions are only reported.
-# See docs/modules/ROOT/pages/manual-vale.adoc.
+# See metafore/books/architecture/manual-vale.md.
 #
 #   scripts/vale.sh                    # every page
 #   scripts/vale.sh docs manual/x.adoc # the pages among these paths

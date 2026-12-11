@@ -1,4 +1,4 @@
--- Studio collaboration share grants (docs/modules/ROOT/pages/usage/jam/collaboration.adoc): ad-hoc
+-- Studio collaboration share grants (metafore/books/architecture/usage/jam/collaboration.md): ad-hoc
 -- access to one session for one user, time-boxed. Keyed by session id; removed
 -- when the session ends.
 CREATE TABLE share_grants (

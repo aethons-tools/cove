@@ -1,4 +1,4 @@
-// blocks.js: reports what the books don't use (markdown-books.adoc), and gives
+// blocks.js: reports what the books don't use (markdown-books.md), and gives
 // the books' blocks their HTML:
 //   - raw HTML other than a comment or a table: reported and dropped. A
 //     comment is dropped. A table is kept, and Markdown between its lines (a

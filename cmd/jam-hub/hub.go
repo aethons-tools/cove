@@ -28,7 +28,7 @@ type source struct {
 }
 
 // config is the receiver's config, from the environment
-// (usage/jam-hub/receiver.adoc).
+// (usage/jam-hub/receiver.md).
 type config struct {
 	Topic   string
 	Sources map[string]source
@@ -117,7 +117,7 @@ func (h *hub) healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 // hook checks, reduces, and publishes one webhook
-// (signal-format.adoc#reduction). It logs the source, the signal id, and
+// (signal-format.md#from-a-webhook-to-a-signal). It logs the source, the signal id, and
 // the answer; never a secret or the payload.
 func (h *hub) hook(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("source")

@@ -2,8 +2,8 @@
 # manual.sh — build the customer manual (manual/, Released version only,
 # internal content removed) that jam embeds, into internal/jam/uiassets/manual/
 # (git-ignored). Needs Node and npm with access to the npm registry. Without
-# it jam still builds: /app/manual/ answers "not built". See docs/modules/ROOT/pages/web-app.adoc
-# and docs/modules/ROOT/pages/manual.adoc.
+# it jam still builds: /app/manual/ answers "not built". See metafore/books/architecture/web-app.md
+# and metafore/books/architecture/manual.md.
 #
 #   scripts/manual.sh                  # build (npm ci + antora)
 #   APP_OPTIONAL=1 scripts/manual.sh   # skip, with a warning, when npm is missing

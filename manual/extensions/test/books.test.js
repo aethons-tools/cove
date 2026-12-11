@@ -23,13 +23,13 @@ function git (dir, ...args) {
 }
 
 // repo makes a clone at <tmp>/book with `main` checked out holding
-// docs/antora.yml (when withBook), and returns <tmp>.
+// metafore/books/architecture/book.yml (when withBook), and returns <tmp>.
 function repo (withBook = true) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-books-'))
   const dir = path.join(tmp, 'book')
   fs.mkdirSync(path.join(dir, 'docs'), { recursive: true })
   git(dir, 'init', '-q', '-b', 'main')
-  fs.writeFileSync(path.join(dir, withBook ? 'docs/antora.yml' : 'README'), 'name: architecture\n')
+  fs.writeFileSync(path.join(dir, withBook ? 'metafore/books/architecture/book.yml' : 'README'), 'name: architecture\n')
   git(dir, 'add', '-A')
   git(dir, 'commit', '-q', '-m', 'init')
   return tmp

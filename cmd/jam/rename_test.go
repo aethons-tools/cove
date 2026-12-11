@@ -17,7 +17,7 @@ import (
 )
 
 // Harbor → Jam deprecation aliases for the jam binary itself. See
-// docs/modules/ROOT/pages/usage/jam/renamed-from-harbor.adoc.
+// metafore/books/architecture/usage/jam/renamed-from-harbor.md.
 
 func TestInvokedAsJamDoesNotWarn(t *testing.T) {
 	logging.ResetDeprecations()

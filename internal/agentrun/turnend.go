@@ -184,7 +184,7 @@ const returnedText = "Your last turn ended with text but sent no message: final 
 const postFailedText = "Your last reply could not be posted to %s (%v); the messages it answered are shown again below. If it was too long, reply more briefly or `send` it in parts."
 
 // finishTurn is the structured turn end for the turn that ended with r
-// (docs/modules/ROOT/pages/usage/jam/structured-turn-end.adoc#the-turn-end-rule):
+// (metafore/books/architecture/usage/jam/structured-turn-end.md#the-turn-end-rule):
 // its final text is thinking unless turn_end names a `to`, which it is
 // posted to. A turn that ends with text, no destination and no `send`,
 // `ask` or `report` during it (and doesn't say no_reply) is returned once:

@@ -1,7 +1,7 @@
 // Package sessionevents is Jam's store and live fan-out for managed-cove
 // session events — each line of a cove agent's claude stream-json stdout,
 // delivered over the Attach stream. It is grpc-free and never imports
-// internal/jam. See docs/modules/ROOT/pages/usage/jam/session-events.adoc.
+// internal/jam. See metafore/books/architecture/usage/jam/session-events.md.
 package sessionevents
 
 import (
@@ -148,7 +148,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 }
 
 // Slim is an event's wire form without raw and raw_text, and with Turn, a
-// result's turn, under "turn" (session-observe.adoc, slim=true) in place of
+// result's turn, under "turn" (session-observe.md, slim=true) in place of
 // the turn number.
 type Slim struct {
 	Event Event

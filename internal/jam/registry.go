@@ -41,7 +41,7 @@ type Connection struct {
 	Name     string   `json:"name"`
 	CredName string   `json:"cred_name,omitempty"`
 	// WebhookCred names the credential holding the tracker webhooks'
-	// signing secret (requisitioner.adoc#webhooks); "" = no webhooks.
+	// signing secret (requisitioner.md#webhooks-and-the-backstop-poll); "" = no webhooks.
 	WebhookCred string `json:"webhook_cred,omitempty"`
 	Status      Status `json:"status"`
 	// OperatorNotes is free markdown for operators only.

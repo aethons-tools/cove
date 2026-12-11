@@ -5,7 +5,7 @@
 // and Jam's part: checking each reference against the text, building its
 // URL from the map, checking the target exists with the map's credential,
 // and wrapping the text in a markdown link. The posted words never change.
-// See docs/modules/ROOT/pages/usage/jam/session-assistant-links.adoc.
+// See metafore/books/architecture/usage/jam/session-assistant-links.md.
 package links
 
 import (

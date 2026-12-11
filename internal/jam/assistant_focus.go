@@ -15,7 +15,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 )
 
-// The focus duty's bounds (session-assistant.adoc#focus): at most one call a
+// The focus duty's bounds (session-assistant.md): at most one call a
 // minute while a turn runs, plus one at its end, each with at most
 // focusInputMax bytes of the turn's latest events.
 const (

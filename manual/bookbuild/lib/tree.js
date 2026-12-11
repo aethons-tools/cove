@@ -9,7 +9,7 @@ import remarkDirective from 'remark-directive'
 import { remarkDefinitionList } from 'remark-definition-list'
 import { dropInternal } from '../plugins/internal.js'
 
-// parser parses a page as book-build.adoc's first step does.
+// parser parses a page as book-build.md's first step does.
 export function parser () {
   return unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml'])
     .use(remarkDirective).use(remarkDefinitionList)

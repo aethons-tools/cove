@@ -10,7 +10,7 @@ import (
 )
 
 // ServeHostKeys are the dotted serve-config paths that belong to one host.
-// This is the one table; the docs (serve.adoc) mirror it.
+// This is the one table; the docs (serve.md) mirror it.
 var ServeHostKeys = []string{"listen", "admin-listen", "ui-hosts", "ui-origins", "dev-identity", "tls",
 	"admin-tls", "store-postgres", "state-dir", "credentials-file", "pool.store", "previews.tls",
 	"destinations.tls",

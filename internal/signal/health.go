@@ -6,7 +6,7 @@ import (
 )
 
 // Health tracks when a signal last arrived on each connection: a connection
-// is healthy while that is within an interval (signal-hub.adoc#health). The
+// is healthy while that is within an interval (signal-hub.md#health). The
 // Requisitioner and the PR watcher poll at their backstop interval while
 // their connection is healthy, and no connection is healthy while the bus
 // is down (WatchBus). It is safe for concurrent use.

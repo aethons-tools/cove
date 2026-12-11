@@ -1,4 +1,4 @@
-// links.js: resolves each link to a page of the book (markdown-books.adoc, "The
+// links.js: resolves each link to a page of the book (markdown-books.md, "The
 // Markdown"). A relative link to a `.md` file must name a page in the catalog,
 // and its `#slug` a section of that page in this build; `#slug` alone, a
 // section of this page. The link then points at the page's HTML, and a link

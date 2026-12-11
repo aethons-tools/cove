@@ -13,7 +13,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/preview"
 )
 
-// Destination endpoints with a subdomain (docs/modules/ROOT/pages/usage/jam/serve.adoc,
+// Destination endpoints with a subdomain (metafore/books/architecture/usage/jam/serve.md,
 // "Destinations domain") ride the cove-facing listener: its TLS config
 // carries the destinations' wildcard cert beside the Jam cert (picked by
 // SNI), and destHostRouter sends every name under the domain to the broker,

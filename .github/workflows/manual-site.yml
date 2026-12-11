@@ -6,7 +6,7 @@ name: manual-site
 # shown) and deploys it to Cloudflare Pages. The deployed site INCLUDES INTERNAL CONTENT and is safe only because Cloudflare Access gates it:
 # never remove the Access policy (it must cover the production host
 # aethons-tools-jam.pages.dev, not just preview deployments), and never deploy
-# the customer playbook here. See docs/modules/ROOT/pages/manual.adoc. Secret CLOUDFLARE_API_TOKEN and
+# the customer playbook here. See metafore/books/architecture/manual.md. Secret CLOUDFLARE_API_TOKEN and
 # repository variable CLOUDFLARE_ACCOUNT_ID are required. The process book is
 # not here: it is its own site, built by aethons-tools/jam-config.
 
@@ -55,7 +55,7 @@ jobs:
       # (scripts/manual-books.sh site: each branch's metafore/books/, a branch
       # without it skipped); else Antora, with the UI bundle (antora-ui-spring),
       # pinned and sha256-verified before Antora reads it
-      # (docs/modules/ROOT/pages/manual-books.adoc). Both with the pinned
+      # (metafore/books/architecture/manual-books.md). Both with the pinned
       # headless Chrome the diagrams render with (scripts/manual-browser.sh).
       - name: Build the team manual
         working-directory: manual

@@ -1,5 +1,5 @@
-// changes/compare.js: goal's changes (manual-books.adoc, "Goal's changes";
-// the marks: markdown-books.adoc, "Goal's change marks"). comparePage compares
+// changes/compare.js: goal's changes (manual-books.md, "Goal's changes";
+// the marks: markdown-books.md, "Goal's change marks"). comparePage compares
 // a page with its text in the compared version, block by block, and finds its
 // change sites; compareBook does it for every page of a book and checks the
 // marks against the Changes page. plugins/changes.js draws the sites in

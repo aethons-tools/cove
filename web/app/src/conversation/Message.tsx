@@ -42,7 +42,7 @@ export function Message({ m, channel, onDiscuss }: { m: MessageRow; channel: str
     <Paper className="jam-msg" data-seq={m.seq} data-by={m.by || undefined} p="xs" my={4} maw="80%" ml={m.mine ? "auto" : 0}
       bg={m.mine ? "var(--mantine-primary-color-light)" : byAssistant && m.color ? `color-mix(in srgb, ${m.color} 6%, var(--mantine-color-body))` : "var(--mantine-color-default-hover)"}
       c={byAssistant ? "dimmed" : undefined}
-      // A session's bubble carries its color (docs/modules/ROOT/pages/usage/jam/session-colors.adoc).
+      // A session's bubble carries its color (metafore/books/architecture/usage/jam/session-colors.md).
       style={edge ? { borderLeft: `3px solid ${edge}` } : undefined}>
       <Group justify="space-between" gap="xs" wrap="nowrap">
         <Text size="xs" fw={600}>{m.mine ? "you" : m.from}</Text>

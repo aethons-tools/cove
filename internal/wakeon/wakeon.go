@@ -309,7 +309,7 @@ func (e *Engine) Kick() {
 }
 
 // KickOn kicks the engine on every `intercom` and `studio` signal on bus
-// (signal-hub.adoc#consumers) until ctx ends. It subscribes before it
+// (signal-hub.md#what-consumes-a-signal) until ctx ends. It subscribes before it
 // returns.
 func (e *Engine) KickOn(ctx context.Context, bus signal.Bus) {
 	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio}})
@@ -371,7 +371,7 @@ func (e *Engine) SetRunningWake(cursor Cursor) { e.cursor = cursor }
 // run with no result within GateTimeout+GateGrace fails. Call before Run.
 func (e *Engine) SetGates(state GateState, runner GateRunner) { e.gates, e.gateRunner = state, runner }
 
-// SetSignals turns on alarm signals (alarms.adoc#alarm-signals): Run
+// SetSignals turns on alarm signals (alarms.md#alarm-signals-on): Run
 // subscribes to bus, and each signal brings due the alarms whose on list it
 // matches (alarms), then kicks a tick, so a due gate runs as soon as the
 // session's turn is over. Call before Run.
@@ -418,7 +418,7 @@ func (e *Engine) blockUnfinished(ctx context.Context, inst jam.Instance, reason 
 }
 
 // SetKeepWarm turns on the keep-warm schedule the supervisor arms at a
-// turn's end (prompt-cache.adoc#keeping-it-warm): while a session waits and
+// turn's end (prompt-cache.md#keeping-it-warm): while a session waits and
 // its context (sizes) is at least its role's threshold, a keep-warm wake every
 // ttl less a minute, then compact-due a minute before keep-warm runs out; a
 // compact-due turn that didn't compact is compacted by compactor. Any other

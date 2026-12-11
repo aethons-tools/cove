@@ -35,7 +35,7 @@ type linKey struct {
 }
 
 // reduceLinear reduces a Linear webhook to its linear block
-// (signal-format.adoc#blocks).
+// (signal-format.md#the-blocks).
 func reduceLinear(h http.Header, body []byte) (signal.Signal, bool, error) {
 	var p linPayload
 	if err := json.Unmarshal(body, &p); err != nil {

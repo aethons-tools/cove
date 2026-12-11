@@ -1,0 +1,163 @@
+---
+id: ROOT/start/signing-in
+conventions: [labels-are-in-sentence-case]
+---
+# Signing in and finding your way
+
+The Jam app is one web app with two areas.
+You sign in once,
+and Jam decides which areas you may use.
+
+## Signing in
+
+Open your Jam's address in a browser.
+If you are not signed in,
+Jam sends you to your company's sign-in page (single sign-on, OIDC).
+After you sign in,
+Jam sends you back to the app.
+
+Jam then looks at who you are:
+
+* If you are a member of at least one [project](../concepts/project.md),
+you are a **member**:
+you may use the Inbox.
+* If your sign-in gives you operator rights,
+you are an **admin**:
+you may use the admin console.
+* You can be both.
+
+A member lands on the Inbox,
+and an admin who is not a member lands on the admin console.
+If you are neither,
+Jam shows a **Not authorized** page instead.
+
+The **Not authorized** page says why.
+It also shows when your sign-in has partly expired,
+for example when an admin who is also a member opens the console
+after their operator rights lapsed.
+Click **Sign in again** to start a new sign-in.
+
+### Signing in on the Jam's own machine
+
+A browser on the machine that runs Jam
+(or one that reaches it through an SSH tunnel)
+is always an admin.
+It needs no sign-in for the admin console;
+the account menu then reads **Local admin**.
+The Inbox still needs you to sign in,
+because it must know which person you are:
+it shows **Sign in to use the Inbox**.
+If you sign in there,
+you keep your own name and are an admin too.
+
+## The two areas
+
+The Inbox
+: At `/app/user`.
+Your channels, messages and asks, across all your projects
+([Reading and replying](../inbox/channels.md)).
+
+The admin console
+: At `/app/admin`.
+Where admins configure the Jam and watch its agents
+([The dashboard, search and health](../configuration/dashboard.md)).
+
+Every page has its own address,
+so you can bookmark it or send a link to it.
+
+## The title bar
+
+Every page starts with the same title bar.
+
+![The title bar in the admin console](../images/title-bar-admin.png)
+
+From left to right it shows:
+
+* The Jam's name, such as **Acme Jam**.
+* The tabs you may use:
+**Inbox** if you are a member,
+and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
+The tab you are on is highlighted.
+An admin's tabs can carry a red or amber count of things that need attention
+([Attention badges](../configuration/dashboard.md#attention-badges)).
+* In the admin console, the search box
+([Search](../configuration/dashboard.md#search)).
+* The theme button.
+Each click moves to the next theme:
+light, then your device's setting, then dark.
+* Your account menu, behind the round button with your initial.
+It shows your name and whether you are a member, an admin, or both.
+In the Inbox it also holds this device's **Notifications**, **Sounds…** and **Connected apps…**
+([Your account, app tokens and notifications](../inbox/account.md)).
+**Sign out** is there too,
+except for a local admin who did not sign in.
+
+On a narrow screen,
+the **Config** pages put their tree behind the ☰ button.
+
+## Installing the app
+
+You can install the Jam app like a native app,
+so it opens in its own window.
+Use your browser's own command:
+**Install** in Chrome and Edge,
+**Add to Dock** in Safari on macOS,
+or **Add to Home Screen** on a phone.
+The app has no install button of its own.
+
+The installed app is named after your Jam.
+It is always online and always current:
+it keeps nothing for offline use.
+Installing works only when the Jam is served over HTTPS
+(or on `localhost`).
+On iPhone and iPad,
+only the installed app can show notifications and a badge.
+
+## Opening Jam from VS Code
+
+The Jam extension for VS Code (and VSCodium)
+puts your conversations in the editor
+and opens a session's studio over SSH in one click.
+
+1. Install it with `jam vscode install`.
+Your Jam serves the extension that matches it.
+2. Run the **Jam: Sign In** command in VS Code.
+Your browser opens a page that asks **Connect VS Code on …?**.
+It names the person you act as.
+Click **Allow**.
+VS Code then has an app token for you,
+which you can revoke later under **Connected apps…**.
+3. The **Conversations** view in the Jam side bar
+lists your conversations in three sections.
+**`Me`** has the conversations you take part in,
+with a dot on the ones that need you;
+**All** and **Unread** at its top choose which show.
+**Work** has the units of work an agent is working on now.
+**Agents** has the status cards of the sessions you can watch.
+Click a conversation to open it as a tab in the **Jam hub**,
+a VS Code window just for conversations.
+Click an agent's card, or a work row's agent, to open that agent's conversation.
+Double-click a conversation or a card of a session to open its studio window.
+Drag conversations and cards to put them in the order you want;
+Jam saves your order for you.
+
+To open a session's studio from the web app instead,
+use **Open in VS Code** in the session's header
+([Watching a session](../inbox/session.md)).
+
+:::internal
+
+## Notes for the team
+
+* Routes and the login: `metafore/books/architecture/usage/jam/ui.md` (the `/app` gate, its cookies, loopback trust, the 403 page, old `/ui` and `/me` redirects).
+The gate is `internal/jam/appui/gate.go`; the title bar is `internal/jam/appui/titlebar.go` and `web/app/src/shell/TitleBar.tsx`.
+* Admin means the login's access token carries `operator-auth.oidc.require-scope`.
+With `require-scope` empty, every signed-in user is an admin.
+Off loopback, browser login needs `operator-auth.oidc.browser-client-id` and TLS.
+* `/` and `/app/` send a member to `/app/user/` and an admin who is not one to `/app/admin/` (`landing` in `internal/jam/appui/mux.go`).
+* The consent page is `internal/jam/apptoken/consent.html`.
+App tokens: `metafore/books/architecture/usage/jam/app-tokens.md`.
+The extension: `metafore/books/architecture/usage/jam/vscode.md` and `vscode-hub.md`.
+* The customer manual is served at `/app/manual/` to anyone signed in, but nothing in the app links to it yet.
+
+:::

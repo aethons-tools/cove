@@ -4,7 +4,7 @@
 # extensions/books.js). The process book is its own site, built by
 # aethons-tools/jam-config. Antora takes your local
 # branch of each name, else origin's; the branch you have checked out is read
-# from the working tree. See docs/modules/ROOT/pages/manual.adoc.
+# from the working tree. See metafore/books/architecture/manual.md.
 site:
   title: Jam books
   start_page: released@jam:ROOT:index.adoc
@@ -27,7 +27,7 @@ antora:
   - require: ./extensions/books.js
     books:
     # The architecture book, docs/ of this repo. Here rather than a content
-    # source because a branch without docs/antora.yml (release, until it is
+    # source because a branch without metafore/books/architecture/book.yml (release, until it is
     # released; goal, until main is merged in) would fail the build: books.js
     # skips it with a warning.
     - name: architecture
@@ -40,7 +40,7 @@ antora:
         goal: goal
   # Drops internal pages, modules, phrases and their files when `internal` is
   # unset; badges internal pages in the nav when it is set. Whole internal
-  # modules are listed in antora.yml. See docs/modules/ROOT/pages/manual.adoc ("Marking content internal").
+  # modules are listed in antora.yml. See metafore/books/architecture/manual.md ("Marking content internal").
   - require: ../standards/extensions/internal.js
   # Full-text search (team builds only: the customer build is embedded in Jam,
   # whose CSP allows no scripts). Index includes internal content, like the site.
@@ -48,13 +48,13 @@ antora:
   # Mermaid diagrams (`[mermaid,alt="…"]` blocks) as SVG image files, rendered
   # by mmdc with headless Chrome and cached in build/diagrams/. The three
   # extensions are the shared ones in standards/extensions/. See
-  # docs/modules/ROOT/pages/manual-diagrams.adoc.
+  # metafore/books/architecture/manual-diagrams.md.
   - require: ../standards/extensions/diagrams.js
   # Goal's changes: each goal page against its page in Next, block by block,
   # with the Changes page at the top of goal's nav. `unmarked: show` lists a
   # difference goal has not marked (goal behind main until the next sync) as
   # "Not marked" instead of failing the site; the gate on goal fails it
-  # (scripts/manual-changes.sh). See docs/modules/ROOT/pages/manual-books.adoc ("Goal's changes").
+  # (scripts/manual-changes.sh). See metafore/books/architecture/manual-books.md ("Goal's changes").
   - require: ../standards/extensions/changes.js
     versions: {goal: next}
     unmarked: show
@@ -69,7 +69,7 @@ asciidoc:
 # scripts/manual-ui.sh (Antora can't verify a bundle it fetches), plus the
 # shared supplemental files (standards/ui/supplemental). The customer manual
 # keeps ./ui. See
-# docs/modules/ROOT/pages/manual-books.adoc ("The team site's UI").
+# metafore/books/architecture/manual-books.md ("The team site's UI").
 ui:
   bundle:
     url: ./build/ui-spring.zip
