@@ -112,7 +112,7 @@ The prototype was built and tried on 2026-12-11 (`/tmp/spike`, a throwaway: one 
 - Scrolling a long page jumps while rendered heights are estimated. The build needs height estimates for rendered units, or a measure-once cache.
 - Links in rendered units don't navigate. In the real editor, a click edits and a modifier-click follows the link. *(proposal)*
 
-**Source that renders as nothing:** front matter, HTML comments, block attributes such as `{change=…}`, and content hidden in this build. Each shows as a small inline chip at its place in the page. Clicking the chip opens its source, and ↑ and ↓ stop on it. The whole-file source view stays as an escape hatch. *(proposal)*
+**Source that renders as nothing:** front matter, HTML comments, request anchors (`mf-*`, §6), and content hidden in this build. Each shows as a small inline chip at its place in the page. Clicking the chip opens its source, and ↑ and ↓ stop on it. The whole-file source view stays as an escape hatch. *(proposal)*
 
 **Where it lives:** the spec whiteboard's editor pane. It replaces the current source editor and preview column for a page, and keeps co-editing (Yjs), comments, change marks, and Check. *(proposal)* Until part B, an edit saves to the open topic's branch, as the spec board does today. A standing *Fixes* topic collects corrections (§3). The live preview renders each unit with the same remark plugins that the site build uses, so it matches the book.
 
@@ -163,7 +163,7 @@ metafore/
       <new files, at their paths relative to metafore/books/>
 ```
 
-**Anchors in a page.** A page holds only the as-is text, plus anchors. Each anchor names its request (`req`) and a slot (`id`) that's unique within the request. *(user)* A delete's slot has a hash and no text. *(proposal)* An anchor never nests inside an anchor of its own request. *(proposal)*
+**Anchors in a page.** A page holds only the as-is text, plus anchors. Each anchor names its request (`req`) and a slot (`id`) that's unique within the request. *(user)* A delete's slot has a hash and no text. *(proposal)* An anchor never nests inside an anchor of its own request. *(proposal)* The tooling that writes a request's anchors never encloses another request's anchor, so a new request can't put an existing one in conflict; it's written `after` it instead. *(proposal)*
 
 | Anchor | Form | Meaning |
 |---|---|---|
@@ -186,11 +186,12 @@ to measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=
 :::
 ```
 
-**A request** is a directory, so that it can hold new files at their places. *(user)* Its `request.yml` holds the title, a `changelog` line for the Changes pages, and each slot's replacement text as Markdown in a YAML block scalar *(user)*, with a hash of the as-is text that the slot's anchor encloses *(user)*. The hash is over that text with other requests' anchors stripped and trailing spaces trimmed; an insert has none, since it encloses nothing. *(proposal)* A page in `removes` carries a hash of the whole page. `after` lists the requests this one is written against. *(proposal)*
+**A request** is a directory, so that it can hold new files at their places. *(user)* Its `request.yml` holds the title, a `changelog` line for the Changes pages, and each slot's replacement text as Markdown in a YAML block scalar *(user)*, with a hash of the as-is text that the slot's anchor encloses *(user)*. The hash is over that text with other requests' anchors stripped and each run of whitespace collapsed to one space, so stripping an inline anchor leaves the text as it was; an insert has none, since it encloses nothing. *(proposal)* A page in `removes` carries a hash of the whole page, taken the same way. `standing: true` marks a request that Apply empties but keeps, such as *Fixes*. `after` lists the requests this one is written against. *(proposal)*
 
 ```yaml
 title: Improve ADR 0001
 changelog: Updated the prerequisites for ADR 0001
+standing: false
 after: []
 removes:
   architecture/decisions/0002-old.md: sha256:9b1c…
@@ -211,10 +212,10 @@ A new page is a file in the request's directory, at its path under `metafore/boo
 
 **Tooling** is plain text edits, with no agent turn; the agent reviews the result for correctness and fit. *(user)*
 
-- **Apply** puts each slot's text in place, deletes what `mf-delete` encloses, copies the new pages, removes the listed pages, strips the request's anchors, and deletes the request's directory. It refuses a request in conflict, a request whose anchored text no longer matches its hash, and a request whose `after` requests are still open. *(user)*
-- **Remove** strips the request's anchors, keeps the as-is text, and deletes the request's directory. *(user)*
-- **Check** fails on an anchor with no request, a slot with no anchor, a duplicate slot id, an anchor nested in its own request's anchor, a request in conflict, and a stale hash. It reports, rather than fixes. *(user)*
-- **Overlay** renders a page with the chosen requests applied in memory, for the view's checklist. *(user)* It applies them in `after` order, so a later request finds its anchors in the earlier one's text. A request in conflict can't be checked: the checklist shows it as in conflict, and **All requests** leaves it out. *(proposal)*
+- **Apply** puts each slot's text in place, deletes what `mf-delete` encloses, copies the new pages, removes the listed pages, strips the request's anchors, and deletes the request's directory. It refuses a request in conflict, and a request whose anchored text no longer matches its hash. *(user)* It also refuses a request whose `after` requests are still open, and it keeps a standing request's directory, with no slots left. *(proposal)*
+- **Remove** strips the request's anchors, keeps the as-is text, and deletes the request's directory. *(user)* It refuses a request that another request lists in `after`, whose anchors sit in its slot text. *(proposal)*
+- **Check** reports an anchor with no request, a slot with no anchor, a request in conflict, and a stale hash. It reports, rather than fixes. *(user)* It looks for anchors in the pages and in other requests' slot text, and it also reports a duplicate slot id and an anchor nested in its own request's anchor. *(proposal)* In the gate, Check fails a pull request only on what makes the format unreadable: an anchor with no request, a duplicate slot id, or an anchor nested in its own request's anchor. A conflict, a lost anchor, and a stale hash are decisions, not breakage: Check lists them in the view and tells the editor, and Apply refuses the request until they're settled, so an overlap never breaks the build. *(proposal)*
+- **Overlay** renders a page with the chosen requests applied in memory, for the view's checklist. *(user)* It applies them in `after` order, so a later request finds its anchors in the earlier one's text. A request in conflict can't be checked: the checklist shows it as in conflict, and **All requests** leaves it out. *(proposal)* Checking a request also checks the requests in its `after`. *(proposal)*
 
 **What this changes elsewhere** *(user)*: part 0's conversion writes the books into `metafore/books/`; the `goal` branch, its sync, and the spec whiteboard's topics on `goal` retire, and `goal`'s open changes become request directories. Tooling that names `manual/` or `docs/` moves with the books: the `just` recipes and `scripts/` (`vale.sh` among them), the doc map and docs-audit flags in `AGENTS.md`, the book build, and the gate. `docs/superpowers/` isn't a book, so it stays where it is. *(proposal)*
 
