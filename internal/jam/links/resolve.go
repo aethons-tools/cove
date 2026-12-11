@@ -20,7 +20,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
-// CacheTTL is how long a ticket check or a book site's search index is
+// CacheTTL is how long a ticket check or a book site's page index is
 // reused.
 const CacheTTL = 10 * time.Minute
 
@@ -31,7 +31,7 @@ const (
 	DefaultLinearAPI = "https://api.linear.app/graphql"
 )
 
-// maxBody bounds a response body read (a book's search index is the
+// maxBody bounds a response body read (a book site's page index is the
 // largest, about 50 KB today).
 const maxBody = 16 << 20
 
@@ -42,7 +42,7 @@ type CredResolver interface {
 
 // Resolver is Jam's part of the duty: it checks references, builds their
 // URLs from a link map and checks their targets. Its ticket checks and
-// search indexes are cached for CacheTTL. Creds is required.
+// page indexes are cached for CacheTTL. Creds is required.
 type Resolver struct {
 	Creds CredResolver
 	HTTP  *http.Client     // nil = http.DefaultClient
@@ -430,38 +430,138 @@ func (r *Resolver) commitOf(ctx context.Context, repo Repo, ref string) (string,
 // ---- pages ----
 
 // page resolves a book page's path on the project's book site: the page in
-// the one book whose search index has it ("" in none or in two).
+// the one book whose index has it ("" in none or in two).
 func (msg *message) page(ctx context.Context, key string) (string, error) {
 	site := strings.TrimRight(msg.m.DocsSite, "/")
-	stem, ok := strings.CutSuffix(key, ".adoc")
-	if site == "" || !ok || !cleanPath(key) {
+	stem, ext := pageStem(key)
+	if site == "" || ext == "" || !cleanPath(key) {
 		return "", errNotFound
 	}
-	idx, err := cachedCall(msg.r, "page:"+site, func() (searchIndex, error) { return msg.r.searchIndex(ctx, site) })
+	idx, err := cachedCall(msg.r, "page:"+site, func() (pageIndex, error) { return msg.r.pageIndex(ctx, site) })
 	if err != nil {
 		return "", err
 	}
-	var found *indexDoc
-	for _, id := range slices.Sorted(maps.Keys(idx.Store.Documents)) {
-		d := idx.Store.Documents[id]
-		if d.path() != stem+".html" {
+	if idx.antora && ext != ".adoc" {
+		return "", errNotFound // a search index has only AsciiDoc pages
+	}
+	var found *indexPage
+	for _, p := range idx.pages {
+		if p.stem != stem {
 			continue
 		}
-		if found != nil && found.Component != d.Component {
+		if found != nil && found.book != p.book {
 			return "", errNotFound // a path in two books
 		}
 		// Of a book's versions, the first that isn't a prerelease.
-		if found == nil || idx.prerelease(*found) && !idx.prerelease(d) {
-			found = &d
+		if found == nil || found.prerelease && !p.prerelease {
+			found = &p
 		}
 	}
 	if found == nil {
 		return "", errNotFound
 	}
-	return site + found.URL, nil
+	return site + found.url, nil
 }
 
-// searchIndex is the part of a book site's search index (the
+// pageStem is path without its .md or .adoc extension, and that extension
+// ("": neither).
+func pageStem(path string) (stem, ext string) {
+	for _, ext := range []string{".md", ".adoc"} {
+		if s, ok := strings.CutSuffix(path, ext); ok {
+			return s, ext
+		}
+	}
+	return path, ""
+}
+
+// pageIndex is a book site's pages, in each book's version order: from its
+// catalog.json, or (antora) an Antora site's search index.
+type pageIndex struct {
+	pages  []indexPage
+	antora bool
+}
+
+type indexPage struct {
+	book, stem, url string // stem: the page's source path in its book, without its extension
+	prerelease      bool
+}
+
+// pageIndex fetches site's catalog, or its search index when the site has
+// none: catalog.json answers 404 or with something else (a host can answer
+// a missing file with a page and 200).
+func (r *Resolver) pageIndex(ctx context.Context, site string) (pageIndex, error) {
+	cat, err := r.catalog(ctx, site)
+	if errors.Is(err, errNotFound) {
+		return r.searchIndex(ctx, site)
+	}
+	return cat, err
+}
+
+// catalog is the part of a book site's catalog.json a page link reads.
+type catalog struct {
+	Books []struct {
+		Name     string `json:"name"`
+		Versions []struct {
+			Name       string `json:"name"`
+			Prerelease bool   `json:"prerelease"`
+		} `json:"versions"`
+	} `json:"books"`
+	Pages []struct {
+		Book    string `json:"book"`
+		Version string `json:"version"`
+		Path    string `json:"path"`
+		URL     string `json:"url"`
+	} `json:"pages"`
+}
+
+// catalog fetches site's catalog.json; errNotFound: the site has none.
+func (r *Resolver) catalog(ctx context.Context, site string) (pageIndex, error) {
+	raw, status, err := r.get(ctx, site+"/catalog.json")
+	if err != nil {
+		return pageIndex{}, err
+	}
+	switch {
+	case status == http.StatusNotFound:
+		return pageIndex{}, errNotFound
+	case status != http.StatusOK:
+		return pageIndex{}, fmt.Errorf("links: catalog answered HTTP %d", status)
+	}
+	var cat catalog
+	if json.Unmarshal(raw, &cat) != nil || cat.Books == nil || cat.Pages == nil {
+		return pageIndex{}, errNotFound // not a catalog
+	}
+	type version struct {
+		order      int
+		prerelease bool
+	}
+	versions := map[[2]string]version{}
+	for _, b := range cat.Books {
+		for i, v := range b.Versions {
+			versions[[2]string{b.Name, v.Name}] = version{i, v.Prerelease}
+		}
+	}
+	type ordered struct {
+		indexPage
+		order int
+	}
+	var pages []ordered
+	for _, p := range cat.Pages {
+		v, ok := versions[[2]string{p.Book, p.Version}]
+		if !ok {
+			v.order = len(versions) // a version its book doesn't list comes last
+		}
+		stem, _ := pageStem(p.Path)
+		pages = append(pages, ordered{indexPage{book: p.Book, stem: stem, url: p.URL, prerelease: v.prerelease}, v.order})
+	}
+	slices.SortStableFunc(pages, func(a, b ordered) int { return a.order - b.order })
+	var idx pageIndex
+	for _, p := range pages {
+		idx.pages = append(idx.pages, p.indexPage)
+	}
+	return idx, nil
+}
+
+// searchIndex is the part of an Antora site's search index (the
 // @antora/lunr-extension's search-index.js) a page link reads.
 type searchIndex struct {
 	Store struct {
@@ -494,30 +594,48 @@ func (idx searchIndex) prerelease(d indexDoc) bool {
 }
 
 // searchIndex fetches site's search index.
-func (r *Resolver) searchIndex(ctx context.Context, site string) (searchIndex, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, site+"/search-index.js", nil)
+func (r *Resolver) searchIndex(ctx context.Context, site string) (pageIndex, error) {
+	raw, status, err := r.get(ctx, site+"/search-index.js")
 	if err != nil {
-		return searchIndex{}, errNotFound
+		return pageIndex{}, err
+	}
+	if status != http.StatusOK {
+		return pageIndex{}, fmt.Errorf("links: search index answered HTTP %d", status)
+	}
+	// antoraSearch.initSearch(lunr, {…})
+	i, j := bytes.IndexByte(raw, '{'), bytes.LastIndexByte(raw, '}')
+	var si searchIndex
+	if i < 0 || j < i || json.Unmarshal(raw[i:j+1], &si) != nil {
+		return pageIndex{}, errors.New("links: unreadable search index")
+	}
+	idx := pageIndex{antora: true}
+	for _, id := range slices.Sorted(maps.Keys(si.Store.Documents)) {
+		d := si.Store.Documents[id]
+		stem, ok := strings.CutSuffix(d.path(), ".html")
+		if !ok {
+			continue
+		}
+		idx.pages = append(idx.pages, indexPage{book: d.Component, stem: stem, url: d.URL, prerelease: si.prerelease(d)})
+	}
+	return idx, nil
+}
+
+// get GETs u without credentials: its body and status.
+func (r *Resolver) get(ctx context.Context, u string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, 0, errNotFound
 	}
 	resp, err := r.http().Do(req)
 	if err != nil {
-		return searchIndex{}, err
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return searchIndex{}, err
+		return nil, 0, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return searchIndex{}, fmt.Errorf("links: search index answered HTTP %d", resp.StatusCode)
-	}
-	// antoraSearch.initSearch(lunr, {…})
-	i, j := bytes.IndexByte(raw, '{'), bytes.LastIndexByte(raw, '}')
-	var idx searchIndex
-	if i < 0 || j < i || json.Unmarshal(raw[i:j+1], &idx) != nil {
-		return searchIndex{}, errors.New("links: unreadable search index")
-	}
-	return idx, nil
+	return raw, resp.StatusCode, nil
 }
 
 // ---- sessions ----

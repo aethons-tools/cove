@@ -4,7 +4,7 @@
 :owns: the links duty, the link map and its sources, the commit choice for code links, and the `links` message part. Does NOT own the other duties or the assistant's context—see session-assistant.adoc.
 :prereqs: session-assistant.adoc for the assistant; projects.adoc for `repos:` and `docs-site:`
 :tier: leaf
-:updated: 2026-12-10
+:updated: 2026-12-11
 
 With the links duty on,
 Jam marks up the references in the session's markdown posts:
@@ -64,9 +64,23 @@ A connection that isn't live gives nothing.
 |`ticket` |`COV-485` (Linear); `group/project#12` (GitLab); in a GitHub-tracked project, `#12` too (<<bare-numbers>>) |the issue in the project's tracker |the tracker's connection (cached for 10 minutes)
 |`pr` |`owner/name#813` for a repo in `repos:`, or a bare `#813` (<<bare-numbers>>) |the pull request |the repo's connection
 |`code` |`path`, `path:line`, `path:start-end`, any of them with `@<commit or branch>` |the file in the first repo, at the commit the message refers to (<<code-commit>>) |the repo's connection
-|`page` |a book page's path, such as `usage/jam/wake-on.adoc` |the page on the project's book site, `docs-site:` (xref:usage/jam/projects.adoc[projects]), in the book whose search index (`search-index.js`) has the path, at the book's first version that isn't a prerelease; a path in two books stays plain text |the site's search index (cached for 10 minutes)
+|`page` |a book page's path, such as `usage/jam/wake-on.md` or, on an Antora site, `usage/jam/wake-on.adoc` |the page on the project's book site, `docs-site:` (xref:usage/jam/projects.adoc[projects]), in the book whose index has the path, at the book's first version that isn't a prerelease; a path in two books stays plain text (<<page-index>>) |the site's index (cached for 10 minutes)
 |`session` |a session's label, such as `j.editor` |its xref:usage/jam/session-view.adoc[session view], `/app/user/s/<id>` |Jam's own records: the project's sessions that haven't ended, one per label
 |===
+
+[#page-index]
+A book site's index is the `catalog.json` that a book build writes at the site's root:
+each page's source path, its book and version, and whether the version is a prerelease.
+A source path is relative to its book's folder, such as `usage/jam/wake-on.md`.
+Jam strips `.md` or `.adoc` from the key and from each source path, and compares what is left,
+so both find a page that moved to Markdown.
+When `catalog.json` answers 404, or its body isn't a catalog
+(a host such as Cloudflare Pages can answer a missing file with a page and 200),
+the site is an Antora site,
+and Jam reads its search index, `search-index.js`, as before:
+only `.adoc` keys resolve, and a version is a prerelease when the index says so.
+Any other failure, such as a 5xx or a timeout, leaves the reference plain and isn't cached.
+The assistant's hint for this kind (`internal/jam/links/links.go`) gives a `.md` path as its example.
 
 [#bare-numbers]
 A bare `#N` names a number in one GitHub repo:
