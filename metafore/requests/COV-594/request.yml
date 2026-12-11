@@ -85,7 +85,7 @@ slots:
       It runs `mmdc` (`@mermaid-js/mermaid-cli`, pinned with `puppeteer` in `manual/package.json`)
       and adds the SVG beside the page as the image `_diagrams/<hash>.svg`.
       With no headless Chrome and the option `missing_browser: note`, as the spec board sets it,
-      each diagram shows its source with the note "Diagram not drawn: no headless Chrome",
+      each diagram shows its source with the note `Diagram not drawn: no headless Chrome`,
       and the build logs one warning.
   13:
     anchored: sha256:5913122828be5c149dd11064944ea3a8882f3a086729bc9220d10a4c2eb456cf
