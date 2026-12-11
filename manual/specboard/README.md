@@ -36,21 +36,21 @@ so the books' build never installs them.
 | `sea/build.js` | `just specboard-dist`: installs `lib/`, bundles `sea/main.js`, the client and the diagram worker with esbuild, and makes the executable (postject). |
 | `src/server.js` | The HTTP server: the screen, the topic and page routes, and the seam each module below mounts on (`mount(app)`: `app.route`, `app.events`, `app.page(topic, file)` (`{file, abs}`), `app.viewer(req)`). |
 | `src/topics.js` | Topics: their worktrees under `.specboard/worktrees/`, their branches, reopening, *Close*. |
-| `src/books.js` | Both books' page trees in nav order, *New page* and *Remove*. |
+| `src/books.js` | The books' page trees in nav order, *New page* and *Remove*: an AsciiDoc book's from its `nav.adoc` files, a Markdown book's (a `book.yml`) from its `nav.md` files. |
 | `src/jam.js` | `post(to, text)`: a message to a conversation through Jam's `/squawks`. |
 | `src/git.js` | Running `git`. |
 | `src/cosync.js` | Co-editing ([`manual-specboard-coediting.adoc`](../../docs/modules/ROOT/pages/manual-specboard-coediting.adoc)): each open page's Yjs document, the `/sync` WebSocket (the y-websocket protocol), the debounced write, and the watcher that merges the session's edits from disk. It sets `app.cosync` (`flush(topic)`, `drop(topic, abs)`, `pageAt(at)`, `close()`). |
 | `src/preview.js` | The preview: the render, frame, site-file and dropped-image routes, each topic's catalog (`app.preview.catalog(topic)`), the diagram worker; a page that differs from goal renders through `app.preview.compare`, which `marks.js` sets. |
-| `src/catalog.js` | Both books' Antora content catalog for a worktree, kept in step with its files. |
-| `src/render.js` | A page to HTML with Antora's AsciiDoc loader and `standards/extensions/` (`internal-blocks.js`, `diagrams.js`); `extensions()` is the list a page renders with. |
-| `src/diagram-worker.js` | Runs `diagrams.js` (and so `mmdc`) off the main thread, warming its cache. |
-| `src/ui.js` | The team site's styles for the preview, from the UI bundle (`manual/build/ui-spring.zip`) and `standards/ui/`. |
+| `src/catalog.js` | The books' catalogs for a worktree, kept in step with its files: the AsciiDoc books' Antora content catalog, and each Markdown book's book build `catalog()` (`markdownPage`, `markdownView`, `markdownAt`). |
+| `src/render.js` | A page to HTML: an AsciiDoc page with Antora's AsciiDoc loader and `standards/extensions/` (`internal-blocks.js`, `diagrams.js`), `extensions()` being the list it renders with; a Markdown page with the book build's `render()` (`renderMarkdown`; `bookbuild()` loads `manual/bookbuild/`, whose packages are `manual/`'s). |
+| `src/diagram-worker.js` | Runs `diagrams.js` (an AsciiDoc page's) or the book build's render with its diagrams plugin (a Markdown page's), and so `mmdc`, off the main thread, warming its cache. |
+| `src/ui.js` | The styles for the preview: the team site's, from the UI bundle (`manual/build/ui-spring.zip`) and `standards/ui/`, for AsciiDoc pages; the book build's `ui/` (`book.css`), under `/ui/markdown/`, for Markdown pages. |
 | `src/compare.js` | Runs `standards/extensions/changes.js` over a topic's changed pages, as Antora would, and reads what it found on each page ([`manual-specboard-marks.adoc`](../../docs/modules/ROOT/pages/manual-specboard-marks.adoc)). |
 | `src/marks.js` | The change marks: brings each topic's marks in step with its difference from goal as an edit of the server's own, the preview's change sites (`app.preview.compare`), the tree's flags (`app.flags`) and `GET /api/topics/<topic>/changes`. |
 | `src/check.js` | *Check* ([`manual-specboard-check.adoc`](../../docs/modules/ROOT/pages/manual-specboard-check.adoc)): the books' build with `changes.js` (twice, against goal and against main), `scripts/vale.sh` and the docs audit in the topic's worktree, their output parsed into findings by file and line (the parsers are exported for the tests), and the check routes. Its tools run through `app.options.check.exec` when set (the tests'). |
 | `src/comments.js` | Comments (`.specboard/comments/`): anchoring to each page's Yjs document, the comment, reply and resolve routes, their posts, and `pending` and `seen` (`.specboard/seen/`). It sets `app.comments`. |
 | `src/checkpoints.js` | Checkpoints (`.specboard/checkpoints/`), the comments' branch `specboard/<topic>`, *Propose* (`.specboard/proposals/`, listed by `pending`), and `tidy`. |
-| `client/` | The screen: the topic picker, the page tree, the CodeMirror editor bound to the page's Yjs document (`asciidoc.js` highlights AsciiDoc), and the preview column (`preview.html` is the Page tab's frame). The server bundles it with esbuild at start. |
+| `client/` | The screen: the topic picker, the page tree, the CodeMirror editor bound to the page's Yjs document (`asciidoc.js` highlights AsciiDoc, `markdown.js` Markdown), and the preview column (`preview.html` is the Page tab's frame). The server bundles it with esbuild at start. |
 
 The server emits `page-added` and `page-removed` on `app.events`
 (each with `topic`, `files`, the files it changed, and `by`, the viewer),

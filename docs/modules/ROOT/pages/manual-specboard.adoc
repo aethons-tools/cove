@@ -1,10 +1,10 @@
 = The spec whiteboard
-:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing, comments, change marks and Check have pages of their own.
+:summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), Markdown books, `just specboard pending`, checkpoints, Propose and `just specboard tidy`; co-editing, comments, change marks and Check have pages of their own.
 :read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview, Check or checkpoints misbehave, the specboard alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
 :owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, checkpoints, the specboard/<topic> branches, Propose and tidy. Does NOT own the `spec-board` skill and `specboard.yml` (specboard-skill.adoc), the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (standards/README.md, changes.js), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
-:updated: 2026-12-10
+:updated: 2026-12-11
 
 A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
 It shows both books' pages from a `goal` branch,
@@ -120,6 +120,38 @@ A link in the preview to another page opens that page in the editor, and one to 
 `just specboard` fetches the UI bundle and installs `manual/`'s packages when they are missing;
 without them, the preview lacks the site's styles or its diagrams, and says so.
 A page that differs from `goal` renders through `changes.js` instead, with its change sites (<<marks,Change marks>>).
+
+[#markdown-books]
+== Markdown books
+
+A book folder with a `book.yml` instead of an `antora.yml` is a Markdown book, which the book build in `manual/bookbuild/` reads,
+and the whiteboard works on it beside the AsciiDoc books:
+
+* *Pages*: its tree comes from its `nav.md` files, in the order `book.yml` lists them,
+its Changes page (`changes.md`) first;
+a plain-text nav item is a heading, and a page's depth counts only the pages over it in the nav.
+A page's tooltip is its path in the book.
+* *New page* asks for an area (the book's top folder, or a folder with its own `nav.md`) instead of a module,
+writes the page's front matter (the manual's `id` and `conventions`, or the architecture book's metadata) and its `#` title,
+and adds a `- [](<path>)` entry to the area's `nav.md`, after the last entry in the same folder, at its indent.
+*Remove* removes the page and its entries; their children move up a level.
+* *Preview*: the server keeps the book build's `catalog()` of each Markdown book beside the Antora catalog,
+and renders a page with the book build's `render()`, the site's function and plugins,
+under `/<book name>/goal/<path>.html`.
+The screen shows it in the book build's style sheet, `manual/bookbuild/ui/book.css`.
+A link that names no page or section shows red, and the line under the preview counts them.
+A `mermaid` fence shows its source until typing pauses for 2 s;
+then the book build's diagrams plugin renders it, warmed in the worker thread,
+with a note in place of the diagram when there's no headless Chrome.
+* A dropped image saves in the `images/` folder beside the page and inserts a `![](images/<name>)` line.
+* A new topic adds a `## <id>: <title>` section to the book's `changes.md`,
+and a reopened topic finds its change id from the section its branch adds.
+* The editor highlights a `.md` page as Markdown.
+
+The book build's packages are `manual/`'s, so `just specboard-check` installs them too.
+When the book build doesn't load, the server logs why, a Markdown page's preview answers 503, and the AsciiDoc books render as before.
+Check doesn't cover Markdown pages yet,
+and change marks flag a Markdown page only while someone has it open.
 
 [#marks]
 == Change marks
