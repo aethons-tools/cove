@@ -221,3 +221,42 @@ test('a page the catalog lacks yet is left for the next pass', async (t) => {
   const out = compare(catalog, { pages: [{ file, text: '= Later\n', base: null }] })
   assert.equal(out.size, 0)
 })
+
+test('a topic reopened from a branch whose marks name another change keeps them', async (t) => {
+  const { root, seed, origin } = fixture(t)
+  writeFileSync(join(seed, PAGE), GOAL)
+  git(seed, 'commit', '--quiet', '-am', 'page')
+  git(seed, 'push', '--quiet', origin, 'goal')
+  // The branch of COV-123, marked by hand: an edited block, a new page and
+  // its Changes section.
+  const fresh = 'docs/modules/ROOT/pages/fresh.adoc'
+  const marked = GOAL.replace('The board is live.', '[change=COV-123]\nThe board is very live.')
+  git(seed, 'checkout', '--quiet', '-b', 'manual/goal-foo')
+  writeFileSync(join(seed, PAGE), marked)
+  writeFileSync(join(seed, fresh), '= Fresh\n:page-change: COV-123\n\nNew.\n')
+  writeFileSync(join(seed, CHANGES), readFileSync(join(seed, CHANGES), 'utf8') + '\n[#COV-123]\n== Short ids\n\nShorter.\n')
+  git(seed, 'add', '-A')
+  git(seed, 'commit', '--quiet', '-m', 'COV-123')
+  git(seed, 'push', '--quiet', origin, 'manual/goal-foo')
+
+  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options: { marks: { delay: 20 }, cosync: { delay: 20 } } })
+  const server = await app.listen(0)
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  const call = async (method, path, body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json()
+  const out = await call('POST', '/api/topics', { topic: 'foo', title: 'Foo' })
+  assert.equal(out.reopened, true)
+  assert.equal(out.change, 'COV-123')
+  const wt = topics.worktree(root, 'foo')
+
+  // An edit on disk takes the topic's change id, and a pass leaves the others.
+  const index = 'docs/modules/ROOT/pages/INDEX.adoc'
+  writeFileSync(join(wt, index), '= Index\n\nNew text.\n')
+  await call('GET', '/api/topics/foo/changes')
+  await until(() => readFileSync(join(wt, index), 'utf8') === '= Index\n\n[change=COV-123]\nNew text.\n')
+  const changes = await call('GET', '/api/topics/foo/changes')
+  assert.deepEqual(changes.sites.map((s) => [s.file, s.anchor]), [[index, 'change-COV-123-1'], [PAGE, 'change-COV-123-1'], [fresh, 'change-COV-123-1']])
+  assert.equal(readFileSync(join(wt, PAGE), 'utf8'), marked)
+  assert.equal(readFileSync(join(wt, fresh), 'utf8'), '= Fresh\n:page-change: COV-123\n\nNew.\n')
+  assert.doesNotMatch(readFileSync(join(wt, CHANGES), 'utf8'), /foo/)
+})

@@ -12,16 +12,17 @@ The difference is the topic's against its merge base with `origin/goal`.
 
 == The marks
 
-The server uses the marks that `changes.js` reads (xref:manual-books.adoc[Goal's changes]):
+The server uses the marks that `changes.js` reads (xref:manual-books.adoc[Goal's changes]),
+each naming the topic's change id, `<id>` (xref:manual-specboard.adoc#topics[Topics]):
 
-* A block whose text differs gets `[change=<topic>]`,
+* A block whose text differs gets `[change=<id>]`,
 and a section whose blocks all differ gets one mark, on its heading, that its blocks inherit.
 A block that differs only by its mark is not a difference.
-* A new page gets `:page-change: <topic>` in its header, under its title.
+* A new page gets `:page-change: <id>` in its header, under its title.
 So does a page whose title changed, since a title takes no mark of its own;
 another change's `:page-change:` on it becomes this topic's.
-* Removed text with no new text in its place gets `change::<topic>[]` where it was,
-and a removed page gets `change::<topic>[removed=<page>.adoc]` (`<module>:<page>.adoc` outside `ROOT`)
+* Removed text with no new text in its place gets `change::<id>[]` where it was,
+and a removed page gets `change::<id>[removed=<page>.adoc]` (`<module>:<page>.adoc` outside `ROOT`)
 at the end of the topic's section of its book's Changes page.
 * A block that goes back to its `goal` text loses its mark, and so does a removed text or page that comes back.
 
@@ -30,8 +31,8 @@ a block has one change.
 Where this topic removes text at another change's `change::` mark, its own mark goes first.
 If the other change has no site left, `changes.js` fails on its section of the Changes page,
 and the person and the session decide what that section says.
-On a block this topic changed, a mark typed by hand is kept if it names this topic and is replaced if not.
-On a block it didn't change, the server removes a mark that names this topic and leaves any other.
+On a block this topic changed, a mark typed by hand is kept if it names this topic's change id and is replaced if not.
+On a block it didn't change, the server removes a mark that names this topic's change id and leaves any other.
 
 == When and as whose edit
 
