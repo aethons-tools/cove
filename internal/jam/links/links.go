@@ -94,7 +94,7 @@ func (m Map) Kinds() map[string]string {
 		k[KindCode] = "a file path in " + m.Repos[0].Name + ": path, path:line, path:start-end, any with @<commit or branch>"
 	}
 	if m.DocsSite != "" {
-		k[KindPage] = "a book page's path, such as usage/jam/wake-on.adoc"
+		k[KindPage] = "a book page's path, such as usage/jam/wake-on.md"
 	}
 	if m.Session != nil {
 		k[KindSession] = "a session's label, such as j.editor"
