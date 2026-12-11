@@ -19,7 +19,7 @@ It has no other framework.
 
 == Rendering a page
 
-`render(catalog, page, options)` turns one page into its HTML, its title, and its messages,
+`render(catalog, path, options)` turns the page at `path` into its HTML, its title, and its messages,
 each message with the page and the line it is about.
 The site build calls it for every page, and the spec board's preview for the open page,
 so both render a page the same way.
