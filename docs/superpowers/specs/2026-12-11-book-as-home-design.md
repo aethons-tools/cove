@@ -140,7 +140,7 @@ The prototype was built and tried on 2026-12-11 (`/tmp/spike`, a throwaway: one 
 
 ## 5. The project home (part D)
 
-- The default screen of a project is its book: the as-is book with open requests dimmed (§3). *(user)*
+- A project opens on its status view ([design](2026-12-11-metafore-status-view-design.md)), with its book one click away: the as-is book with open requests dimmed (§3). *(user, 2026-12-11, replacing "the default screen of a project is its book")*
 - This is *metafore*, a layer above Jam. It's built as a view of its own, and Jam's intercom view stays as it is. *(user)*
 - The standing agents (the editor, the PM, the reviewer, and others) are chat windows over the book. Each conversation can point at a passage. *(user: "the standing agents as chat windows over it")*
 - Dispatch runs in the background, as Jam's Requisitioner does today. The book shows each request's state where its changes are. *(user)*
