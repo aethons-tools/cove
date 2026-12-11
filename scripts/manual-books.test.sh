@@ -82,20 +82,32 @@ printf 'name: architecture\ntitle: Architecture\n' >"$arch/book.yml"
 printf '* [](index.md)\n' >"$arch/nav.md"
 printf -- '---\nsummary: The architecture.\n---\n# Architecture\n\nHow it is built.\n' >"$arch/index.md"
 commit main
-# goal: a request's anchor and a paragraph main doesn't have, with no change
-# mark (goal lags main), then back on main.
-git -C "$repo" checkout -q -b goal
-printf '\n::mf-insert{req=COV-1 id=1}\n\nOnly on goal.\n' >>"$help/guide.md"
-commit goal
-git -C "$repo" checkout -q main
+# A request on main, COV-1, which inserts a paragraph into the guide: Goal is
+# main with it applied.
+printf '\n::mf-insert{req=COV-1 id=1}\n' >>"$help/guide.md"
+mkdir -p "$repo/metafore/requests/COV-1"
+cat >"$repo/metafore/requests/COV-1/request.yml" <<'EOF'
+title: A paragraph for Goal
+changelog: Added a paragraph to the guide
+slots:
+  1:
+    text: |
+      Only in Goal.
+EOF
+commit request
 
 export MANUAL_TREE="$repo"
 site="$repo/manual/build/site"
 
-# --- `just manual-site`: release, main and goal ---
+# --- `just manual-site`: release and main, and main with its requests as Goal ---
+echo 'An edit not yet committed.' >>"$help/guide.md"
 check "just manual-site builds the Markdown site" just -f "$root/justfile" manual-site
-check "  goal's unmarked difference from main is listed, not a failure" has "$site/jam/goal/guide.html" 'Only on goal'
-check "  and its anchor is dropped" lacks "$site/jam/goal/guide.html" 'mf-|COV-1'
+check "  Goal is main with its request applied" has "$site/jam/goal/guide.html" 'Only in Goal'
+check "  and marked" has "$site/jam/goal/guide.html" 'data-req="COV-1"'
+check "  Next is main, as is" lacks "$site/jam/next/guide.html" 'Only in Goal|mf-|COV-1'
+check "  Goal is the committed main, not the working tree" lacks "$site/jam/goal/guide.html" 'not yet committed'
+check "  and leaves no worktree behind" test "$(git -C "$repo" worktree list | wc -l)" -eq 1
+git -C "$repo" checkout -q -- metafore
 check "  Released has help/" has "$site/jam/released/index.html" '<h1 id="welcome">Welcome</h1>'
 check "  Next has the architecture book" has "$site/architecture/next/index.html" 'How it is built'
 refute "  Released has no architecture book" test -e "$site/architecture/released"
@@ -111,6 +123,12 @@ echo 'An edit not yet committed.' >>"$help/guide.md"
 check "just manual builds the working tree" just -f "$root/justfile" manual
 check "  as Next, on main" has "$site/jam/next/guide.html" 'An edit not yet committed'
 refute "  and only Next" test -e "$site/jam/released"
+check "  with no request applied" lacks "$site/jam/next/guide.html" 'Only in Goal'
+check "just manual --requests builds it with those requests" just -f "$root/justfile" manual --requests COV-1
+check "  applied" has "$site/jam/next/guide.html" 'Only in Goal'
+check "  and marked" has "$site/jam/next/guide.html" 'data-req="COV-1"'
+check "  from the working tree" has "$site/jam/next/guide.html" 'An edit not yet committed'
+refute "manual-books.sh local refuses a stray argument" "$root/scripts/manual-books.sh" local --nope
 
 # --- the customer manual (scripts/manual.sh), from the working tree ---
 uiassets="$repo/internal/jam/uiassets/manual"
@@ -145,6 +163,12 @@ plain="$tmp/plain"
 mkdir -p "$plain"
 check "manual-books.sh has: yes, with metafore/books/" "$root/scripts/manual-books.sh" has
 refute "manual-books.sh has: no, without" env MANUAL_TREE="$plain" "$root/scripts/manual-books.sh" has
+
+# --- `just request`: metafore's request commands, which the gate runs ---
+# The fixture's COV-1000 and COV-1001 have anchors but no directory: errors.
+refute "request check fails on an anchor with no request" node "$root/manual/bookbuild/requests/cli.js" check --root "$repo"
+check "  and says where" sh -c "node '$root/manual/bookbuild/requests/cli.js' check --root '$repo' | grep -q '^error: metafore/books/help/index.md:6: no-request: '"
+check "the gate runs just request check" grep -Eq 'run: just request check' "$root/.github/workflows/gate.yml"
 
 # --- the wiring: each build goes through manual-books.sh when the tree has metafore/books/ ---
 for f in justfile scripts/manual.sh scripts/manual-changes.sh .github/workflows/gate.yml .github/workflows/manual-site.yml; do

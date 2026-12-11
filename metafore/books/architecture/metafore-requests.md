@@ -1,6 +1,6 @@
 ---
 summary: "The interface of metafore's requests, which every request command builds on: the layout under metafore/requests/, the anchors in a page, the request.yml fields, the hash rule, conflicts and after, the API of manual/bookbuild/requests/model.js, and the command lines of apply, remove, check and overlay."
-read_when: You are writing or reviewing a request, writing a request command (apply, remove, check, overlay) or the view's checklist, calling requests/model.js, or a request is reported in conflict, stale, after-blocked or with a slot with no anchor.
+read_when: You are writing or reviewing a request, running `just request` (apply, remove, check, overlay), writing a request command (apply, remove, check, overlay) or the view's checklist, calling requests/model.js, or a request is reported in conflict, stale, after-blocked or with a slot with no anchor.
 owns: the request format (metafore/requests/<id>/, request.yml, the anchors' attributes and slots), the hash rule, the rules for conflicts and after, the findings and their levels, requests/model.js's API, and the commands' command lines. Does NOT own why requests replace goal (the book-as-home design, §3 and §6), how the build renders anchors (book-build.md), or the Markdown of a page (markdown-books.md).
 prereqs: the book-as-home design's §6, docs/superpowers/specs/2026-12-11-book-as-home-design.md; markdown-books.md
 tier: leaf
@@ -166,13 +166,13 @@ its count of format errors, and whether Apply may take it (all of them empty, an
 
 ## The commands
 
-The commands aren't written yet; this is the command line they're written to.
-Each is `node manual/bookbuild/requests/cli.js <command> [--root <dir>] …`,
-run from a repository's root by default, and exits 1 when it refuses or fails, saying why.
+Each is `node manual/bookbuild/requests/cli.js <command> [--root <dir>] …`, or `just request <command> …` in cove,
+run from a repository's root by default, and exits 1 when it refuses or fails, saying why, and 2 on a bad command line.
+The gate's `requests check` step runs `just request check`.
 
 | Command line | What it does |
 |---|---|
 | `apply <id>` | Puts each slot's text in place, deletes what `mf-delete` encloses, copies the new pages, removes the listed pages, strips the request's anchors wherever they are, and deletes its directory (a standing request's directory stays, with no slots). It refuses a request that isn't `ready`. |
 | `remove <id>` | Strips the request's anchors wherever they are, keeps the as-is text, and deletes its directory. It refuses a request that another request lists in `after`. |
-| `check [--json]` | Lists the findings. It exits 1 only on an `error`. `--json` prints `{problems, states}` for the view and the editor agent. |
-| `overlay <page> (<id>… \| --all)` | Prints the page with the requests applied in memory, in `after` order, for the view to render. Naming a request also names those in its `after`. A request in conflict can't be named; `--all` leaves it out, and any request whose `after` names one it leaves out. |
+| `check [--json]` | Lists the findings, one a line: `level: file:line: code: message`, then a count of each level. It exits 1 only on an `error`. `--json` prints `{problems, states}` for the view and the editor agent. |
+| `overlay <page> (<id>… \| --all)` | Prints the page (its path under `metafore/books/`) with the requests applied in memory, in `after` order, and marked, for the view to render. Naming a request also names those in its `after`. A request in conflict can't be named; `--all` leaves it out, and any request whose `after` names one it leaves out. |
