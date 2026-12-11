@@ -18,7 +18,7 @@ It has no other framework.
 
 == Rendering a page
 
-`render(catalog, page, options)` turns one page into its HTML, its title, and its messages,
+`render(catalog, path, options)` turns the page at `path` into its HTML, its title, and its messages,
 each message with the page and the line it is about.
 The site build calls it for every page, and the spec board's preview for the open page,
 so both render a page the same way.
@@ -69,7 +69,7 @@ A layout loads its scripts as files from the site, never inline:
 both load `book.js`, for the light and dark theme switch and collapsible sections in the nav.
 * *The start page* of each book is its first nav entry, and the site opens on Released.
 Every site has a `404.html`.
-* *Search* is Pagefind, on the team site only (xref:manual-books.adoc[]).
+* *Search* is Pagefind, on the team site only.
 Pagefind runs WebAssembly, which the customer manual's policy doesn't allow.
 * *`catalog.json`*, at the site's root, lists each book,
 its versions with whether each is a prerelease (Next and Goal are),

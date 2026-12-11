@@ -1,6 +1,6 @@
 = The spec whiteboard
 :summary: The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, and AsciiDoc books; checkpoints and Propose, co-editing, comments, change marks and Check have pages of their own.
-:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview, Check or checkpoints misbehave, the specboard alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
+:read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or Check misbehave, the specboard alarm wakes you, or you are changing manual/specboard/.
 :owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, and how it treats AsciiDoc books. Does NOT own checkpoints, Propose and tidy (manual-specboard-checkpoints.adoc), the `spec-board` skill and `specboard.yml` (specboard-skill.adoc), the comments (manual-specboard-comments.adoc), Check (manual-specboard-check.adoc), how it keeps change marks, its change sites and flags (manual-specboard-marks.adoc), the marks' meaning or the Changes page (manual-books.adoc), the book build (book-build.adoc), the goal branch model (manual.adoc), or previews (usage/jam/previews.adoc).
 :prereqs: manual.adoc for the goal branch and the books' build; usage/jam/previews.adoc for exposing a port
 :tier: leaf
@@ -128,7 +128,9 @@ A book folder with an `antora.yml` instead of a `book.yml` is an AsciiDoc book o
 For it, the whiteboard works as it did before Markdown books:
 its nav is `nav.adoc`, its Changes page `changes.adoc`, and a dropped image inserts an `image::` line;
 the preview loads the book's Antora catalog with the site attributes of the playbook that `specboard.yml` names,
-and renders a page with Antora's AsciiDoc loader and the extensions in the repository's `standards/extensions/`;
+and renders a page with Antora's AsciiDoc loader and the extensions in the repository's `standards/extensions/`,
+in the team site's UI styles: the UI bundle that `scripts/manual-ui.sh` fetches, and `standards/ui/`'s `book.css`;
+`just specboard` fetches the UI bundle when it is missing, and without it the preview lacks the site's styles and says so;
 the marks are AsciiDoc's (xref:manual-specboard-marks.adoc[]), and Check builds with Antora (xref:manual-specboard-check.adoc[]).
 New editing features, such as editing in place, come to Markdown books only (xref:decisions/0003-markdown-books.adoc[]).
 

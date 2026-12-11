@@ -55,6 +55,9 @@ They are files on disk, read-only in the image,
 so nothing unpacks them and no two processes race to write them.
 No `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
+`ui-bundle.zip`::
+The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
+for an AsciiDoc book whose playbook names none.
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
 `specboard --to <target>`, `pending`, `new`, `tidy`,
