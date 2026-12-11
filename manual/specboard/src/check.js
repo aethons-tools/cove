@@ -316,6 +316,7 @@ async function changedPages (wt, base, exec, cfg) {
 export async function check ({ root, topic, exec = run, antora: antoraCmd = null, mmdc = null, log = () => {} }) {
   const wt = topics.worktree(root, topic)
   const cfg = await topics.configOf(root, topic)
+  const change = await topics.changeOf(root, topic)
   const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
   await exec('git', ['fetch', '--quiet', 'origin', cfg.goal, cfg.main], { cwd: wt })
@@ -352,7 +353,7 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
         if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('antora', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
         for (const f of got) {
           // Against goal, only this topic's sections must have a site.
-          if (against === 'goal' && f.section && f.section !== topic) continue
+          if (against === 'goal' && f.section && f.section !== change) continue
           findings.push({ ...(await resolve(f, { read, changed, books: cfg.books })), ...(f.tool === 'changes.js' && { against }) })
         }
       } finally {

@@ -102,3 +102,41 @@ test("a topic posts to its own conversation, else the server's", async (t) => {
   assert.equal(await topics.conversation(root, 'own'), 'user:ana')
   assert.equal(await topics.conversation(root, 'shared'), 'channel:specs')
 })
+
+test('--change sets a new topic\'s change id, which names its Changes section', async (t) => {
+  const { root } = fixture(t)
+  await assert.rejects(topics.open(root, { topic: 'x', title: 'X', change: 'no good' }, quiet), /change "no good"/)
+  const out = await topics.open(root, { topic: 'short-ids', title: 'Short ids', change: 'COV-123' }, quiet)
+  assert.equal(out.change, 'COV-123')
+  assert.equal(out.branch, 'manual/goal-short-ids')
+  assert.match(readFileSync(join(topics.worktree(root, 'short-ids'), 'docs/modules/ROOT/pages/changes.adoc'), 'utf8'), /\n\[#COV-123\]\n== Short ids\n\n$/)
+  assert.equal(await topics.changeOf(root, 'short-ids'), 'COV-123')
+  // Without one, the change id is the name.
+  assert.equal((await topics.open(root, { topic: 'plain', title: 'Plain' }, quiet)).change, 'plain')
+})
+
+test('a reopened topic\'s change id is the Changes section its branch adds', async (t) => {
+  const { tmp, origin, root } = fixture(t)
+  const other = join(tmp, 'other')
+  git(tmp, 'clone', '--quiet', origin, other)
+  const push = (br, sections) => {
+    git(other, 'checkout', '--quiet', '-b', br, 'origin/goal')
+    const page = join(other, 'docs/modules/ROOT/pages/changes.adoc')
+    writeFileSync(page, readFileSync(page, 'utf8') + sections.map((id) => `\n[#${id}]\n== ${id}\n`).join(''))
+    git(other, 'commit', '--quiet', '-am', 'sections')
+    git(other, 'push', '--quiet', 'origin', br)
+  }
+  push('manual/goal-foo', ['COV-123'])
+  const out = await topics.open(root, { topic: 'foo', title: 'Foo' }, quiet)
+  assert.equal(out.reopened, true)
+  assert.equal(out.change, 'COV-123')
+  // Closed and reopened, it keeps it.
+  await topics.close(root, 'foo')
+  assert.equal((await topics.open(root, { topic: 'foo', title: 'Foo' }, quiet)).change, 'COV-123')
+
+  // Two sections: the server asks which, and opens nothing until told.
+  push('manual/goal-two', ['COV-1', 'COV-2'])
+  await assert.rejects(topics.open(root, { topic: 'two', title: 'Two' }, quiet), /adds the Changes sections COV-1, COV-2: .*--change/)
+  assert.ok(!existsSync(topics.worktree(root, 'two')))
+  assert.equal((await topics.open(root, { topic: 'two', title: 'Two', change: 'COV-2' }, quiet)).change, 'COV-2')
+})

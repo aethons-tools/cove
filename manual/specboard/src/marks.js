@@ -4,11 +4,12 @@
 // (app.preview.compare), the page tree's flags and the Changes tab.
 //
 // The difference is changes.js's own, through compare.js. From what it found
-// on a page, remark rewrites the page's marks (standards/README.md):
-// [change=<topic>] on a new block, one on a section's heading when the
-// section is all new, :page-change: on a new page (or a changed page title),
-// change::<topic>[] where text went with nothing in its place, and, on the
-// book's Changes page, change::<topic>[removed=<page>] for a removed page.
+// on a page, remark rewrites the page's marks (standards/README.md), each
+// naming the topic's change id (topics.js): [change=<id>] on a new block, one
+// on a section's heading when the section is all new, :page-change: on a new
+// page (or a changed page title), change::<id>[] where text went with nothing
+// in its place, and, on the book's Changes page, change::<id>[removed=<page>]
+// for a removed page.
 // A block that is no longer new loses this topic's mark; a new block marked
 // with another change takes this topic's.
 import { createHash } from 'node:crypto'
@@ -229,11 +230,12 @@ export function mount (app) {
   }
 
   // collect is what a comparison of topic needs: its worktree, config,
-  // catalog and nav order, and, for each changed page and each book's Changes
+  // change id, catalog and nav order, and, for each changed page and each book's Changes
   // page, its text on goal and a function that reads its text now.
   async function collect (topic, extra = []) {
     const wt = topics.worktree(app.root, topic)
     const cfg = await topics.configOf(app.root, topic)
+    const change = await topics.changeOf(app.root, topic)
     const PAGE = pagePattern(cfg)
     const changes = pagePattern(cfg, 'changes')
     const sha = await git(wt, 'merge-base', 'HEAD', `origin/${cfg.goal}`)
@@ -259,7 +261,7 @@ export function mount (app) {
     await catalog.settled()
     if (pages.some((p) => p.disk != null && !catalog.page(p.file))) await catalog.sync()
     const nav = (await tree(wt, cfg.books)).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
-    return { wt, cfg, changes, sha, pages, catalog, nav }
+    return { wt, cfg, change, changes, sha, pages, catalog, nav }
   }
 
   // inputs are the compared pages: each changed one, and each Changes page.
@@ -285,14 +287,14 @@ export function mount (app) {
       if (p.text == null || c.changes.test(p.file)) continue
       const f = found.get(p.file)
       if (!f) continue
-      const next = remark(p.text, f, topic, { isNew: p.base == null })
+      const next = remark(p.text, f, c.change, { isNew: p.base == null })
       if (next !== p.text) edits.push({ file: p.file, text: next })
     }
     for (const book of c.cfg.books) {
       const cp = pages.find((p) => p.file.startsWith(book + '/') && c.changes.test(p.file))
       if (!cp?.text) continue
       const removed = pages.filter((p) => p.text == null && p.file.startsWith(book + '/')).map((p) => removedName(p.file))
-      const next = removedMarks(cp.text, topic, removed)
+      const next = removedMarks(cp.text, c.change, removed)
       if (next !== cp.text) edits.push({ file: cp.file, text: next })
     }
     const marked = []
