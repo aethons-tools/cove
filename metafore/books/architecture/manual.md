@@ -1,37 +1,39 @@
 ---
-summary: "The Jam manual in manual/: the user-facing manual in AsciiDoc built with Antora, taking its screenshots (`just manual-shot`), its released, next and goal versions (from the release, main and goal branches), the page shape and conventions attributes, the in-repo UI, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking goal's changes, and `just manual` / `manual-site` / `manual-check`."
+summary: "The Jam manual in metafore/books/help/: the user-facing manual in Markdown built by the book build, taking its screenshots (`just manual-shot`), its released, next and goal versions (from the release, main and goal branches), the page shape, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking goal's changes, and `just manual` / `manual-site` / `manual-check`, with the Antora build of a branch still in AsciiDoc."
 read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing or marking a change on the goal branch, or building the manual.
-owns: the manual/ tree, its screenshots (just manual-shot, web/app/src/shots), its build (antora playbooks, manual/ui, just manual and manual-site), the branch-to-version model, the page attributes (page-area, page-id, page-conventions), and marking content internal (with the shared standards/extensions, just manual-check)
+owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh, and their Antora path for a branch still in AsciiDoc), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (markdown-books.md) or the book build's code (book-build.md)
 prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 tier: leaf
 updated: 2026-12-11
 ---
-# The Jam manual (`manual/`)
+# The Jam manual (`metafore/books/help/`)
 
-`manual/` is the **user-facing** manual: what each part of the Jam app does,
-for the person using it. `docs/` stays the developer documentation.
-It is AsciiDoc, built into a static site with [Antora](https://antora.org).
+`metafore/books/help/` is the **user-facing** manual: what each part of the Jam app does,
+for the person using it. `metafore/books/architecture/` is the developer documentation.
+It is Markdown ([](markdown-books.md)),
+built into a static site by the book build ([](book-build.md)).
+A branch that still has the AsciiDoc manual in `manual/`, such as `release` until the next release, builds it with Antora.
 
 ## Three versions, one diff
 
 The version comes from the **branch**, not the files: `metafore/books/help/book.yml` has
-no `version`, and the playbooks map branch to version on the content source
+no version, and the build maps branch to version
 (`release` is `released`, `main` is `next`, `goal` is `goal`; any other
 branch builds under its own name). Manual files are identical on every
 branch, so merges never change version names.
 
-* **Released**: `manual/` on `release`. What the latest release does.
+* **Released**: The manual on `release`. What the latest release does.
 The default version; no banner.
-* **Next**: `manual/` on `main`. Merged, not released yet. It describes the
+* **Next**: The manual on `main`. Merged, not released yet. It describes the
 product as it works today and changes **in the same PR** as the code it
 describes. A page that no longer matches the app is a bug.
-* **Goal**: `manual/` on the long-lived **`goal`** branch. It describes the
+* **Goal**: The manual on the long-lived **`goal`** branch. It describes the
 product the team is steering toward. A feature is proposed as a PR *into
 `goal`*, from a branch named `manual/goal-<topic>` (git can't nest
 branches under `goal/`); merging it means "agreed."
 To write one together with the editor session, use the spec whiteboard ([](manual-specboard.md)).
-* **The work to do** is `git diff origin/release origin/goal -- manual/`;
-`git diff origin/release origin/main -- manual/` is what the next release
+* **The work to do** is `git diff origin/release origin/goal -- metafore/books/help/`;
+`git diff origin/release origin/main -- metafore/books/help/` is what the next release
 ships. When a feature ships, its page catches up and drops out of the diff.
 * After merges to `main`, `main` is merged into `goal` so the diff only shows
 real gaps. When that merge conflicts on a page that has shipped, `goal`
@@ -44,22 +46,8 @@ Each book on `goal` lists its changes on a Changes page and marks each place whe
 
 ## Pages
 
-Pages live in `manual/modules/<area>/pages/`, images in
-`manual/modules/<area>/images/`, clickable mockups (HTML) in
-`manual/modules/<area>/attachments/`. Each area has a `nav.adoc`, listed in
-`antora.yml`. Every page sets:
-
-```asciidoc
-= Telling a project's agents what they need to know
-:page-area: projects
-:page-id: projects/agent-context
-:page-conventions: sentence-case
-```
-
-`page-id` is what Linear tickets carry as a `page:<id>` label;
-`page-conventions` names the anchors in the Conventions area
-(`modules/conventions/pages/index.adoc`) the page follows.
-Write one clause per line (semantic line breaks) so diffs read clause by clause.
+The manual is the Markdown book in `metafore/books/help/`:
+its layout, its pages' front matter and ids, and how to write them are in [](markdown-books.md).
 Content for the team only is marked internal (below).
 On `main`, images are real screenshots; on `goal`, mockups.
 
@@ -104,51 +92,35 @@ command in the PR.
 
 ## Marking content internal
 
-One site attribute, `internal`, decides: the team playbooks set it (the team
-manual shows internal content, marked); the customer build leaves it unset and
-drops internal content. The customer build hard-unsets it, so a component's
-`antora.yml` or a page header setting `internal` changes nothing. Any granularity:
+The build decides: the team build shows internal content, marked;
+the customer build drops it.
+A page can't change which build it is in.
+How to mark each size of content, from a phrase to a whole area, is in [Team-only content](markdown-books.md#team-only-content).
 
-| What | How | Customer build |
-| --- | --- | --- |
-| A block or section | `[.internal]` on it | removed |
-| A phrase | `[.internal]#phrase#` (or `*…*`, `_…_`, with an id too), titles included | removed |
-| A nav entry | `* [.internal]#entry#` as the whole entry in a `nav.adoc` | removed |
-| A passage | `ifdef::internal[]` … `endif::[]` | removed |
-| A sentence or phrase | single-line `ifdef::internal[text]` | removed |
-| A whole page | `:page-internal:` in the page header | page, its nav entry, and aliases dropped |
-| A whole area | the module under `ext.internal.modules` in `metafore/books/help/book.yml` (the one list; every playbook reads it) | every page in the module, and its nav menu, dropped |
-| An image or attachment | used only from internal content | not published (unreferenced files are dropped) |
-| A diagram | a `[mermaid]` block in internal content | its SVG file is not published, as any image ([](manual-diagrams.md)) |
+| What | Customer build |
+| --- | --- |
+| A `:::internal` container, or an `:internal[phrase]` | removed |
+| A page with `internal: true` | the page and its nav entry dropped |
+| An area in `book.yml`'s `internal_areas` | every page in it, and its nav, dropped |
+| A nav heading whose entries are all dropped | dropped |
+| An image or attachment used only from internal content | not published |
+| A diagram in internal content | its SVG file not published, as any image ([](manual-diagrams.md)) |
 
-* **Prefer `[.internal]`**, because it is marked: the team build shows it in a
-dashed "Team" box, or with a dotted underline inline. `ifdef::internal[]`
-content shows unmarked. Internal pages, modules, and nav entries get a
-"Team only" badge in the nav.
-* **Leaks fail the customer build**, each an error naming the page: a kept page
-that links to a dropped page, or to an id on itself that no element has (an
-`<<id>>` to a dropped section or block, whose title the link text would
-carry); an internal site or component start page; a kept section with
-`[.internal]#…#` in its title and no explicit id (its generated id is a slug
-of the whole title: give it one, `[#some-id]`); and, as a backstop, any
-published page still carrying the class `internal` (for example
-`[.internal]#…#` inside a nav entry's text: mark the whole entry).
-* **How**: `standards/extensions/internal.js` (Antora extension: pages, modules,
-phrases, nav, files, the leak check) and `standards/extensions/internal-blocks.js`
-(Asciidoctor tree processor: `[.internal]` blocks), shared from
-`aethons-tools/jam-config` and never edited here (`standards/README.md`). Every playbook registers both:
-`antora.extensions: [{require: ../standards/extensions/internal.js}]` and
-`asciidoc.extensions: [../standards/extensions/internal-blocks.js]`; `internal.js` fails
-the build if the second is missing, or if the playbook lists `modules:` itself.
-* **Tests**: `just manual-check` runs the shared leak tests
-(`standards/extensions/test/internal.test.js`), which build the customer fixture
-(`standards/extensions/test/fixture/`) as customer and as team, with this repo's pinned Antora.
+* **The team build marks it**: a dashed "Team" box around a container, a dotted underline under a phrase,
+and a "Team only" badge on internal pages and areas in the nav.
+* **Leaks fail the customer build**, each an error naming the page and line:
+a kept page that links to a dropped page or to a section the build dropped;
+a book whose start page is internal;
+and, as a backstop, any published page still carrying the class `internal`.
+* **How**: the book build's `internal.js` plugin drops the content, and its site step drops the pages, areas, nav entries, and files
+([](book-build.md)).
+* **Tests**: `just manual-check` builds the fixture book as customer and as team, and checks each leak ([Tests](book-build.md#tests)).
 
 ## Building
 
 * `just manual` builds your working tree (uncommitted edits included) into
 `manual/build/site/`: one version, the one checked out (named from the
-branch, so `main` builds as _Next_), with the architecture book (`docs/`)
+branch, so `main` builds as _Next_), with the architecture book (`metafore/books/architecture/`)
 of the same tree.
 * `just manual-site` builds the **team site**: `release`, `main` and `goal`
 together, with a _Released_ / _Next_ / _Goal_ switcher, opening on Released:
@@ -162,34 +134,29 @@ https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
 `goal`. It needs the secret `CLOUDFLARE_API_TOKEN` and the repository
 variable `CLOUDFLARE_ACCOUNT_ID`; the deploy runs `wrangler`, pinned in the
 workflow (not in `manual/package.json`, so manual builds never install it).
-The build always uses `main`'s playbook, UI and extensions, whichever branch
+The build always uses `main`'s book build, whichever branch
 pushed. A branch that does not exist yet is skipped.
-It builds with `--url https://aethons-tools-jam.pages.dev`, so Antora writes
-`404.html`: without it, Pages answers a missing path with the root start-page
-redirect, which is relative, so the redirect loops.
+Every site has a `404.html`, so Pages answers a missing path with it.
 *The deployed site includes internal content and is safe only because
 Cloudflare Access gates it.* Never remove the Access policy (it must cover
 the production host `aethons-tools-jam.pages.dev`, not just preview
-deployments), and never deploy the customer playbook there.
-* The **customer manual** (Released only, without `internal`) is built by
-`scripts/manual.sh` from `manual/antora-playbook.jam.yml` into
+deployments), and never deploy the customer build there.
+* The **customer manual** (Released only, without internal content) is built by
+`scripts/manual.sh` with the customer layout into
 `internal/jam/uiassets/manual/` (git-ignored), which `jam` embeds and serves
-at `/app/manual/` ([](web-app.md)). The playbook sets no `internal`
-attribute, so the extensions drop internal content and fail the build on a
-leak, and warnings fail it too (`failure_level: warn`). `just build` and the
+at `/app/manual/` ([](web-app.md)). The build drops internal content and
+fails on a leak, on a warning, and on inline script or style
+([The site](book-build.md#the-site)).
+It has no search. `just build` and the
 release run it; it reads your working tree's `HEAD` but names the version
 `released`.
 
-Both need Node/npm (Antora is pinned in `manual/package.json`),
-and a headless Chrome for diagrams ([](manual-diagrams.md)). The customer
-manual's look is `manual/ui/` (layouts, two helpers, and a style sheet; no
-scripts), not Antora's default UI, which would be downloaded from gitlab.com
-at build time. The team site and `just manual` use a pinned, verified
-third-party UI instead ([](manual-books.md)).
+Both need Node/npm (the book build's packages are pinned in `manual/package.json`),
+and a headless Chrome for diagrams ([](manual-diagrams.md)).
 
 The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: [](manual-books.md).
 
-A tree with `metafore/books/`, the Markdown books, builds them with the book build instead, by the same commands:
+A branch still in AsciiDoc (`manual/`, `docs/`) builds with Antora, by the same commands:
 [Cove's builds of metafore/books/](book-build.md#coves-builds-of-metaforebooks).
 
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: [](manual-vale.md).

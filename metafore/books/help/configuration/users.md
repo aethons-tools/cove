@@ -50,7 +50,7 @@ On a branch, **Remove user** removes them, after you confirm
 **Operator notes** hold notes for operators only.
 
 Name
-: On a branch, type a new name and click **Rename**.
+: On a branch, type a new name, and click **Rename**.
 Jam refuses while the user owns a running personal agent.
 Escalation tiers that name the user by name do not change with it:
 update them after a rename
@@ -123,12 +123,12 @@ The name is free for a new user.
 * Pages: `web/app/src/admin/users/` (`UsersPage`, `UserPage`, `AppTokens`);
 API under `/app/admin/api/users[/<user>[/…]]` (`internal/jam/adminui/api_users.go`).
 * A user is `users/<name>.yml` (`logins`, `oidc`).
-OIDC identities, accounts and app tokens are not in the repo:
+OIDC identities, accounts, and app tokens are not in the repo:
 the console writes them live, also on a branch (`branchLive` in `internal/jam/adminui/branches.go`).
 * Rename and remove are refused while the user owns a live personal session (`users_admin.go`).
 Applying a user's removal from the config repo is also refused while a project's escalation names them,
 or a project lists them as a member (`config_plan_delete.go`, `deleteUser`).
-* CLI: `jam user list | show`, `jam user oidc`, `jam account add | list | link | unlink`.
+* Command line: `jam user list | show`, `jam user oidc`, `jam account add | list | link | unlink`.
 * Depth: `metafore/books/architecture/usage/jam/ui-pages.md` (#user-pages),
 `comms-addressing.md` (#project-members-and-rooms), `app-tokens.md`.
 

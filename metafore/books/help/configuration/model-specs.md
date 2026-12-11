@@ -171,7 +171,7 @@ API `GET`/`POST /app/admin/api/model-specs` and `GET`/`POST`/`DELETE +/app/admin
 (`internal/jam/adminui/api_specs.go`), checked by `jam.ValidateModelSpec`.
 * The list's title is **Model-specs**; the nav group is **Model Specs**.
 * **Delete**, the edit form and editing **Operator notes** show only on a branch; notes that exist show everywhere.
-* The page lists provider env and settings by key only; the form shows the values.
+* The page lists provider environment variables and settings by key only; the form shows the values.
 * `jam model-spec list` and `jam model-spec show <name>` read specs from the command line.
 * Depth: `metafore/books/architecture/usage/jam/ui-pages.md` (Model-spec pages)
 and `metafore/books/architecture/usage/jam/model-specs.md` (Validation).

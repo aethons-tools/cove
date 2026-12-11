@@ -118,7 +118,7 @@ the tier called in last, when, and on which chain
 ## Notes for the team
 
 * The engine is `internal/escalate` (`escalate.go`).
-It polls every `runtime.escalation-poll-interval` (default 30s).
+It polls every `runtime.escalation-poll-interval` (default `30s`).
 "Asked for a person" is `jam.AskedForPerson`:
 `EscalationAsked` (the `escalate` tool, cleared on the next wake),
 open asks, or a `needs-input` report.

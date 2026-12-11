@@ -1,6 +1,6 @@
 ---
-summary: "The source format of a Markdown book, the format Jam's book build reads: where a book's pages, images and attachments live (book.yml, areas, nav.md), the front matter each page carries, and the Markdown they are written in (CommonMark, GitHub tables, definition lists, links to .md pages, heading slugs, mermaid fences, and the :::internal, :::note and change directives)."
-read_when: You are writing or converting a page of a Markdown book, setting up a repository's Markdown book, adding a page, an area or an image to a book, marking content team-only or a goal change, or changing what the book build accepts.
+summary: "The source format of a Markdown book, the format Jam's book build reads: where a book's pages, images and attachments live (book.yml, areas, nav.md), the front matter each page carries, and the Markdown they are written in (CommonMark, GitHub tables, definition lists, links to .md pages, heading slugs, mermaid fences, and the :::internal, :::note and change directives). It also gives the docs-audit flags for cove's architecture book."
+read_when: You are writing or converting a page of a Markdown book, setting up a repository's Markdown book, adding a page, an area or an image to a book, marking content team-only or a goal change, or changing what the book build accepts. Or you are running the docs-audit checker on the architecture book.
 owns: the books' layout on disk (book.yml, areas, nav.md, images/, attachments/), the page front matter, and the Markdown syntax the books use. Does NOT own how they are built (book-build.md), the versions and the team-only build (manual.md), what the change marks mean and the Changes page (manual-books.md), or diagrams' rendering (manual-diagrams.md).
 prereqs: decisions/0003-markdown-books.md for why Markdown
 tier: leaf
@@ -122,3 +122,21 @@ On `goal` only:
 | A whole page | `change: COV-508` in its front matter |
 
 What the marks mean, and the Changes page: [Goal's changes](manual-books.md#goals-changes).
+
+## Auditing the architecture book
+
+The docs-audit checker (`docs_audit.py`, in the studio image's `docs-audit` skill; its SKILL.md has the flags)
+reads cove's architecture book as any Markdown docs tree:
+front matter as metadata, relative links as links, and `metafore/books/architecture/INDEX.md` as the map.
+These are the flags:
+
+```bash
+python3 <skill>/scripts/docs_audit.py metafore/books/architecture --exclude nav.md \
+  --exclude changes.md --repo-url https://github.com/aethons-tools/cove/blob/main
+```
+
+* `nav.md` is the nav, not a page, so it has no front matter.
+* `changes.md` is a book's Changes page on `goal`:
+the build puts it at the top of the nav, so it is in neither `nav.md` nor the map
+([Goal's changes](manual-books.md#goals-changes)).
+* `--repo-url` makes a link to a file outside the book, such as a design in `docs/superpowers/`, count as a link.

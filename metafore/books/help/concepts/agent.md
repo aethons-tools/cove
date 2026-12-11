@@ -168,7 +168,7 @@ and an actor with no studio as `enrolled`
 (`internal/jam/adminui/agents.go`, `agentKind`).
 * Status is `jam.StatusOf` (`internal/jam/agentstatus.go`).
 A `recovering` phase shows as `recovering`, whatever the agent's last activity.
-* The pause is the wake-on engine's `warm-timeout` (default 60s, `runtime.wake`).
+* The pause is the wake-on engine's `warm-timeout` (default `60s`, `runtime.wake`).
 Reminders are the idle ladder (`idle-after`, `nag-every`, `reclaim-after`);
 the nags are posted in the owner's DM with the session through the intercom (`intercomNagger`, `Intercom.Notify`).
 * Depth: `metafore/books/architecture/usage/jam/roster.md`,

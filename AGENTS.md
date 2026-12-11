@@ -5,11 +5,11 @@
 **Start here:** [`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md) —
 what this repo builds, the studio image's security model, the package map, and how to build/test/run.
 For anything else, route from the docs map, [`metafore/books/architecture/INDEX.md`](metafore/books/architecture/INDEX.md)
-(`docs/` is an Antora book in AsciiDoc: `xref:x.adoc[]` is the file `docs/modules/ROOT/pages/x.adoc`).
+(the architecture book, in Markdown: a link is a relative path to the page's `.md` file).
 The human view of the same docs is the architecture book on the team site, with search
 ([`manual-books.md`](metafore/books/architecture/manual-books.md)); agents read the files.
-Run the docs-audit checker with this repo's flags (`--exclude 'superpowers/*' --exclude nav.md --exclude changes.md --repo-url …`),
-as [`docs-asciidoc.md`](metafore/books/architecture/docs-asciidoc.md) ("Auditing the architecture book") gives them.
+Run the docs-audit checker with this repo's flags (`--exclude nav.md --exclude changes.md --repo-url …`),
+as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-the-architecture-book) ("Auditing the architecture book") gives them.
 
 ## Quick orientation
 

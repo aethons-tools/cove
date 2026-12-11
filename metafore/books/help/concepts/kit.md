@@ -245,7 +245,7 @@ The admin console shows the digest under `claude-default`'s harness.
 * Git credentials for private kit repos are `kits.git` in the serve config.
 Fetch limits: 50 MiB transferred, 64 MiB checked out, 60 s.
 * Test builds: `POST /app/admin/api/kits/<kit>/draft/build` and friends (`internal/jam/adminui/api_kit_draft_build.go`), used by the **Build Kit Draft** command in `web/vscode`.
-* CLI: `jam kit list|show|versions|diff|import|track|sync|untrack`.
+* Command line: `jam kit list|show|versions|diff|import|track|sync|untrack`.
 * Depth: `metafore/books/architecture/usage/jam/kits.md`, `kits-inheritance.md`, `kits-path-parents.md`,
 `kits-git.md`, `kits-directory.md` and `kits-drafts.md`.
 

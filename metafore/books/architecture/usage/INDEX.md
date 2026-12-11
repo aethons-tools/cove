@@ -9,7 +9,7 @@ updated: 2026-12-10
 # Usage reference
 
 Each executable has a section about how it works.
-The command syntax of each executable is in the manual's **Command-line tools** part (`manual/modules/commands/`).
+The command syntax of each executable is in the manual's **Command-line tools** part (`metafore/books/help/commands/`).
 For _why_ it is built this way, see [](../OVERVIEW.md).
 
 | Section | What it covers | Read when |

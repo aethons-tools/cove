@@ -268,7 +268,7 @@ but the escalation engine calls in people only (`internal/escalate`, `resolveMem
 a `channel:` target is skipped.
 * A delivery line with a Discord user id (`discord:<channel>:<user id>`) is refused:
 the user id is an account, added on the user's page.
-* **Delete** is off while `projectRef` finds a member, standing agent, role, session not yet gone or grant.
+* **Delete** is off while `projectRef` finds a member, standing agent, role, session not yet gone, or grant.
 * Depth: `metafore/books/architecture/usage/jam/ui-projects.md`, `projects.md`, `comms-addressing.md`, `escalation.md`, `requisitioner.md`.
 
 :::

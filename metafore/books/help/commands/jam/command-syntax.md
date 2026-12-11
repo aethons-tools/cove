@@ -139,14 +139,20 @@ Jam runs `jam mint` itself, for a credential whose kind is `mint`.
 Flags carry only values that aren't secret.
 Each subcommand reads its one secret from the environment, except that `mint github` can read its key from the file that `--app-key-file` names.
 
-| Flag or variable | What it is 2+ |
+`mint github` takes these:
+
+| Flag or variable | What it is |
 | --- | --- |
-| **`mint github`** | `--app-id` |
-| The GitHub App's ID. | `--install-id` |
-| The App's installation ID. | `--repo` |
-| The repository, as `owner/name`, that the token is for. | `--app-key-file` |
-| The file that holds the App's private key. | `JAM_MINT_GITHUB_APP_KEY` |
-| The App's private key itself, instead of `--app-key-file`. 2+ | **`mint anthropic`** |
+| `--app-id` | The GitHub App's ID. |
+| `--install-id` | The App's installation ID. |
+| `--repo` | The repository, as `owner/name`, that the token is for. |
+| `--app-key-file` | The file that holds the App's private key. |
+| `JAM_MINT_GITHUB_APP_KEY` | The App's private key itself, instead of `--app-key-file`. |
+
+`mint anthropic` takes these:
+
+| Flag or variable | What it is |
+| --- | --- |
 | `--auth0-tenant` | The Auth0 tenant's domain, for example `tenant.us.auth0.com`. |
 | `--auth0-client-id` | The Auth0 machine-to-machine client's ID. |
 | `--auth0-audience` | The Auth0 API identifier, which becomes the token's audience. |

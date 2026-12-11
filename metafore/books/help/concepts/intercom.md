@@ -205,7 +205,7 @@ Attachments show only in Jam.
 A role's addressing is `scope.addressing` in its role file,
 and the rooms its sessions join are `scope.rooms` (`[{name, wake}]`, `wake` is `named` or `all`).
 * Attachments are off unless serve has a `blobs:` block; `blobs.max-size` sets the limit.
-* The agent-to-agent limit is serve's `runtime.agent-wakes`:
+* The agent-to-agent limit is the serve config's `runtime.agent-wakes`:
 8 messages in 10 minutes unless the operator changes it.
 * Only people join conversations with **Join** or by posting.
 * The conversation kinds are `dm`, `group`, `room`, and `work`.

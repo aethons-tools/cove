@@ -118,7 +118,7 @@ exactly one is set.
 * The follower is `ConfigFollowEvery` (one minute) in `internal/jam/config_follow.go`;
 its states are `awaiting-confirm`, `in-sync`, `failed` and `off`.
 * Managed marks live in the Jam's store, not the repo, and are not in `jam export`.
-* CLI: `jam config write|diff|sync|status`. No admin API or CLI verb writes config live.
+* Command line: `jam config write|diff|sync|status`. No admin API or `jam` command writes config live.
 * Depth: `metafore/books/architecture/usage/jam/config-git.md`,
 `config-git-sources.md`, `config-branches.md`, `backup.md`.
 

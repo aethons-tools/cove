@@ -179,7 +179,7 @@ Live state under them (a user's accounts and app tokens, a project's agents, a r
 (`internal/jam/adminui/branches.go`).
 * A save's commit is authored `<operator> <operator>@jam`, with the message `jam: <METHOD> <api path>`;
 a merge commit's message is `jam: merge <branch>`.
-* A save that leaves the branch unloadable is 409 `not saved: the branch would no longer load: …`;
+* A save after which the branch would no longer load is 409 `not saved: the branch would no longer load: …`;
 a stale save is 409 `the branch moved since it was read; reload it`;
 a merge conflict is `merge conflict in: <files>`.
 * A local `config.git` repo refuses a save or merge onto a branch that is checked out there.
