@@ -30,6 +30,10 @@ import { REQUESTS, findAnchors, model } from './model.js'
 //     its anchors, not in its after: Overlay can't order the two), 'after'
 //     (with the left-out requests in its after), or 'cycle' (its after goes
 //     round);
+//   changes: Map<id, {changed: [page], added: [page], removed: [{page,
+//     text}]}>, for each request applied, the pages (and nav files) whose
+//     text it changed, the new pages it put in, and the pages it removed,
+//     with their marked text when it removed them;
 //   requests: model()'s requests, for their titles.
 // Naming a request names the requests in its after too.
 export function overlay (root, ids) {
@@ -81,18 +85,37 @@ export function overlay (root, ids) {
 
   const marked = new Map(m.pages)
   const files = new Map()
+  const changes = new Map()
   for (const id of order.sorted) {
     const r = m.requests.get(id)
-    for (const [page, text] of marked) if (text.includes(id)) marked.set(page, place(text, r))
+    const changed = new Set()
+    const added = new Set()
+    const removed = []
+    for (const [page, text] of marked) {
+      if (!text.includes(id)) continue
+      const placed = place(text, r)
+      if (placed !== text) changed.add(page)
+      marked.set(page, placed)
+    }
     for (const p of r.files) {
       const file = path.join(root, REQUESTS, id, ...p.split('/'))
-      if (p.endsWith('.md')) marked.set(p, fs.readFileSync(file, 'utf8'))
-      else files.set(p, file)
+      if (!p.endsWith('.md')) files.set(p, file)
+      else {
+        ;(marked.has(p) ? changed : added).add(p)
+        marked.set(p, fs.readFileSync(file, 'utf8'))
+      }
     }
-    for (const p of r.removes.keys()) marked.delete(p)
+    for (const p of r.removes.keys()) {
+      if (!marked.has(p)) continue
+      removed.push({ page: p, text: marked.get(p) })
+      marked.delete(p)
+      changed.delete(p)
+      added.delete(p)
+    }
+    changes.set(id, { changed: [...changed].sort(), added: [...added].sort(), removed: removed.sort((x, y) => x.page < y.page ? -1 : 1) })
   }
   const pages = new Map([...marked].map(([p, text]) => [p, unmark(text)]))
-  return { pages, marked, files, applied: order.sorted, left, requests: m.requests }
+  return { pages, marked, files, applied: order.sorted, left, changes, requests: m.requests }
 }
 
 // sort returns ids in an order where each comes after the ones before(id)

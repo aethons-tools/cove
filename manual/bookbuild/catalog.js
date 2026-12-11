@@ -78,7 +78,7 @@ const hidden = (p) => p.split('/').some((s) => s.startsWith('.'))
 
 // readPage returns a page's front matter ({} when it has none or it isn't a
 // valid mapping: frontmatter.js reports that) and its title.
-function readPage (text) {
+export function readPage (text) {
   const tree = parsePage(text)
   let front = {}
   if (tree.children[0]?.type === 'yaml') {

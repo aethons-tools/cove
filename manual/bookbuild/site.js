@@ -7,12 +7,13 @@
 // use, and fails on a leak (manual.md, "Marking content internal"). Both
 // builds fail on inline script or style in a page they write. With requests,
 // the working tree's versions are built with the requests applied
-// (requests/overlay.js), their changes marked.
+// (requests/overlay.js), their changes marked, and a Requests page that links
+// each request's pages.
 import fs from 'node:fs'
 import os from 'node:os'
 import path, { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { catalog } from './catalog.js'
+import { catalog, readPage } from './catalog.js'
 import { render } from './render.js'
 import { isInternal, parsePage, walk } from './lib/tree.js'
 import { dropInternal } from './plugins/internal.js'
@@ -25,6 +26,7 @@ import { BOOKS, REQUESTS } from './requests/model.js'
 
 const UI = fileURLToPath(new URL('ui/', import.meta.url))
 const CHANGES = 'changes.md'
+const REQUESTS_PAGE = 'requests.md'
 const LABELS = { released: 'Released', next: 'Next', goal: 'Goal' }
 const TITLES = { team: 'Jam books', customer: 'Jam manual' }
 
@@ -49,8 +51,9 @@ const TITLES = { team: 'Jam books', customer: 'Jam manual' }
 //     Pagefind's own)
 //   layouts: {team, customer}, each {page(ctx), notFound(ctx)} (default: layouts/)
 //   requests: [id] or 'all': builds each branch with no ref with those
-//     requests applied, and marked (overlay()); each book's dir must then be
-//     <repository>/metafore/books/<book>. A request left out is a warning.
+//     requests applied, and marked (overlay()), and a Requests page; each
+//     book's dir must then be <repository>/metafore/books/<book>. A request
+//     left out is a warning.
 export async function site (options) {
   const temps = [] // the overlaid books' folders
   try {
@@ -155,7 +158,7 @@ function readBooks (list, messages, overlays) {
       // The catalog reads the text applied; the pages render the text marked.
       for (const [p, page] of o ? c.pages : []) page.text = o.marked.get(p) ?? page.text
       messages.push(...c.messages.map((m) => ({ ...m, book: c.book.name, version })))
-      versions.push({ name: version, label: LABELS[version] ?? version, prerelease: prerelease ?? version !== 'released', catalog: c, ...(o && { overlay: { titles: o.titles } }) })
+      versions.push({ name: version, label: LABELS[version] ?? version, prerelease: prerelease ?? version !== 'released', catalog: c, ...(o && { overlay: { titles: o.titles }, requests: o.requests }) })
     }
     if (versions.length) books.push({ name: versions[0].catalog.book.name, title: versions[0].catalog.book.title, versions })
   }
@@ -164,7 +167,9 @@ function readBooks (list, messages, overlays) {
 
 // overlaid writes the book in dir with overlays.ids applied (overlay(), once
 // for each repository) into a temporary folder, and returns {dir: that folder,
-// marked: Map<page, marked text>, titles: Map<id, title>}.
+// marked: Map<page, marked text>, titles: Map<id, title>, requests: [{id,
+// title, changelog, changed, added, removed}]}: the requests applied, in
+// order, each with overlay()'s changes in this book, by their paths in it.
 function overlaid (dir, overlays, messages) {
   const book = path.resolve(dir)
   const root = path.resolve(book, '..', '..', '..')
@@ -188,7 +193,20 @@ function overlaid (dir, overlays, messages) {
     marked.set(p.slice(prefix.length), o.marked.get(p))
   }
   for (const [p, file] of o.files) if (p.startsWith(prefix)) write(tmp, p.slice(prefix.length), fs.readFileSync(file))
-  return { dir: tmp, marked, titles: new Map(o.applied.map((id) => [id, o.requests.get(id).title])) }
+  const inBook = (list) => list.filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length))
+  const requests = o.applied.map((id) => {
+    const { title, changelog } = o.requests.get(id)
+    const { changed, added, removed } = o.changes.get(id)
+    return {
+      id,
+      title,
+      changelog,
+      changed: inBook(changed),
+      added: inBook(added),
+      removed: removed.filter((r) => r.page.startsWith(prefix)).map((r) => ({ ...r, page: r.page.slice(prefix.length) }))
+    }
+  })
+  return { dir: tmp, marked, titles: new Map(o.applied.map((id) => [id, o.requests.get(id).title])), requests }
 }
 
 // Why overlay() left a request out.
@@ -205,7 +223,8 @@ const LEFT = {
 // plan works out what a version of a book publishes in a build: its pages,
 // its nav and its start page (the first nav entry). The customer build drops
 // team-only pages and areas, the nav headings they leave empty, and the
-// Changes page; a team-only start page is a leak.
+// Changes page; a team-only start page is a leak. A version built with
+// requests applied gets the Requests page (requestsPage).
 function plan (book, v, build, messages) {
   const c = v.catalog
   v.published = new Set([...c.pages.keys()].filter((p) => build === 'team' || (!isInternal(c, p) && p !== CHANGES)))
@@ -233,8 +252,46 @@ function plan (book, v, build, messages) {
   if (build === 'team' && c.pages.has(CHANGES)) {
     v.nav.unshift({ items: [{ title: c.pages.get(CHANGES).title ?? 'Changes', path: CHANGES, items: [] }] })
   }
+  if (v.requests && requestsPage(book, v, build, messages)) {
+    v.nav.unshift({ items: [{ title: 'Requests', path: REQUESTS_PAGE, items: [] }] })
+  }
   v.start = start && v.published.has(start) ? start : first(v.nav.flatMap((group) => group.items))
 }
+
+// requestsPage puts the Requests page in a version built with requests applied
+// (book-build.md, "Applying requests"): under each request applied, its
+// changelog line, a link to each page of the version it changes or adds,
+// and the name of each page it removes. The customer build leaves out the
+// team-only pages. It returns false, with an error, when the book has a page
+// of its own at the Requests page's path.
+function requestsPage (book, v, build, messages) {
+  const c = v.catalog
+  if (c.pages.has(REQUESTS_PAGE)) {
+    messages.push({ level: 'error', file: REQUESTS_PAGE, line: 1, book: book.name, version: v.name, message: 'the Requests page goes here, in a build with requests applied: rename this page' })
+    return false
+  }
+  const summary = 'The requests applied to this version, and the pages each one changes.'
+  const lines = ['---', `summary: ${summary}`, '---', '# Requests', '', 'The requests applied to this version, in the order applied. Each link opens the page with the request\'s changes marked.']
+  for (const r of v.requests) {
+    const items = [
+      ...r.changed.filter((p) => v.published.has(p)).map((p) => [p, `[](<${p}>)`]),
+      ...r.added.filter((p) => v.published.has(p)).map((p) => [p, `[](<${p}>) (new)`]),
+      ...r.removed.flatMap(({ page, text }) => {
+        const { front, title } = readPage(text)
+        if (build === 'customer' && isInternal({ book: c.book, pages: new Map([[page, { front }]]) }, page)) return []
+        return [[page, `${md(title ?? page)} (removed)`]]
+      })
+    ].sort((x, y) => (x[0] < y[0] ? -1 : 1))
+    lines.push('', `## ${md(r.id)}: ${md(r.title)}`, '', md(r.changelog), '')
+    lines.push(...(items.length ? items.map(([, item]) => `* ${item}`) : ['It changes no page in this book.']))
+  }
+  c.pages.set(REQUESTS_PAGE, { text: lines.join('\n') + '\n', front: { summary }, id: 'requests', title: 'Requests' })
+  v.published.add(REQUESTS_PAGE)
+  return true
+}
+
+// md escapes text for Markdown, so a title shows as it is.
+const md = (s) => String(s).replace(/[\\`*_{}[\]()#+\-.!<>|:~&]/g, '\\$&')
 
 // changesLinks reports a link from a page the customer build keeps to the
 // Changes page, which it leaves out (links.js reports the team-only pages).

@@ -46,6 +46,18 @@ describe('overlay(): the pages with the chosen requests applied', () => {
     assert.doesNotMatch([...o.pages.values()].join('\n'), /overlay|mf-(change|insert|delete)\{req=(?!COV-9)/)
   })
 
+  test('each request applied has the pages it changes, adds and removes', () => {
+    const o = overlay(ROOT, 'all')
+    const changes = Object.fromEntries([...o.changes].map(([id, c]) => [id, { ...c, removed: c.removed.map((r) => r.page) }]))
+    assert.deepEqual(changes, {
+      'COV-1000': { changed: ['architecture/nav.md', 'architecture/plan.md'], added: [], removed: ['architecture/old.md'] },
+      'COV-1002': { changed: ['architecture/plan.md'], added: [], removed: [] },
+      'COV-1003': { changed: ['architecture/guide.md', 'architecture/nav.md'], added: ['architecture/new-page.md'], removed: [] },
+      fixes: { changed: ['architecture/plan.md'], added: [], removed: [] }
+    })
+    assert.match(o.changes.get('COV-1000').removed[0].text, /^# Old$/m)
+  })
+
   test('choosing a request chooses the requests in its after, applied first', () => {
     const o = overlay(ROOT, ['COV-1002'])
     assert.deepEqual(o.applied, ['COV-1000', 'COV-1002'])
@@ -207,6 +219,36 @@ describe('plugins/overlay.js: the markers in the render', () => {
       assert.doesNotMatch(plan, /href="old.html"/)
     })
   }
+
+  test('cli.js --requests all writes a Requests page that links each request\'s pages', () => {
+    const out = tmp()
+    execFileSync(process.execPath, [CLI, '--out', out, '--root', ROOT, '--branch', 'HEAD=next', '--tree', 'goal', '--requests', 'all', 'metafore/books/architecture'])
+    const requests = fs.readFileSync(path.join(out, 'architecture/goal/requests.html'), 'utf8')
+    const section = (id) => requests.slice(requests.indexOf(`<h2 id="${id.toLowerCase()}`), requests.indexOf('</ul>', requests.indexOf(`<h2 id="${id.toLowerCase()}`)))
+    assert.match(section('COV-1000'), /<h2[^>]*>COV-1000: Improve ADR 0001<\/h2>\n<p>Updated the prerequisites for ADR 0001<\/p>/)
+    assert.match(section('COV-1000'), /<li>Old \(removed\)<\/li>/)
+    assert.doesNotMatch(section('COV-1000'), /old\.html|nav\.html/)
+    assert.match(section('COV-1000'), /<li><a href="plan.html">Plan<\/a><\/li>/)
+    assert.match(section('COV-1002'), /<li><a href="plan.html">Plan<\/a><\/li>/)
+    assert.match(section('COV-1003'), /<li><a href="guide.html">Guide<\/a><\/li>\n<li><a href="new-page.html">New page<\/a> \(new\)<\/li>/)
+    assert.match(section('fixes'), /<h2[^>]*>fixes: Fixes<\/h2>\n<p>Fixed typos and wording<\/p>\n<ul>\n<li><a href="plan.html">Plan<\/a><\/li>/)
+    assert.doesNotMatch(requests, /COV-1001|COV-1004/)
+    // The Goal pages link the Requests page from their nav; Next, built without requests, has none.
+    assert.match(fs.readFileSync(path.join(out, 'architecture/goal/plan.html'), 'utf8'), /<a href="requests.html">Requests<\/a>/)
+    assert.equal(fs.existsSync(path.join(out, 'architecture/next/requests.html')), false)
+    assert.doesNotMatch(fs.readFileSync(path.join(out, 'architecture/next/plan.html'), 'utf8'), /requests\.html/)
+  })
+
+  test('a book with a page of its own where the Requests page goes is an error', async () => {
+    const root = tmp()
+    const dir = path.join(root, 'metafore/books/b')
+    fs.mkdirSync(dir, { recursive: true })
+    for (const [p, text] of Object.entries({ 'book.yml': 'name: b\ntitle: B\n', 'nav.md': '* [](requests.md)\n', 'requests.md': page('Mine.') })) fs.writeFileSync(path.join(dir, p), text)
+    const r = await site({ books: [{ dir, branches: [{ version: 'goal' }] }], out: tmp(), requests: 'all', pagefind: async () => [] })
+    assert.deepEqual(r.messages.filter((m) => m.level === 'error').map((m) => [m.file, m.message]), [
+      ['requests.md', 'the Requests page goes here, in a build with requests applied: rename this page']
+    ])
+  })
 
   test('without the overlay option, a marker is an unknown directive', async () => {
     const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': page('::overlay{req=A kind=new}\nNew.\n::overlay-end\n\nA :overlay[word]{req=A}.') }))
