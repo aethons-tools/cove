@@ -11,8 +11,18 @@
 // changes.js found on each page, for the marks (marks.js): the blocks and
 // sections it marked new (the role change-new), with their source lines, and
 // where it put a site for removed text with nothing in its place.
+//
+// A Markdown book's pages go through the book build's own comparison
+// instead (manual/bookbuild/changes/compare.js, the module of its changes
+// plugin): compareMarkdown runs its compareBook over the topic's changed
+// pages and the book's Changes page, and its comparePage on each page, for
+// the blocks it found new or changed and where text went; renderCompared
+// renders a page with its change sites, as the book build's render() does.
 import { createRequire } from 'node:module'
-import { extensions as renderExtensions, draftDiagrams, standard } from './render.js'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import YAML from 'yaml'
+import { BOOKBUILD, bookbuild, draftMermaid, extensions as renderExtensions, draftDiagrams, lineNumbers, markBroken, standard } from './render.js'
 
 const require = createRequire(import.meta.url)
 const loadAsciiDoc = require('@antora/asciidoc-loader')
@@ -188,4 +198,157 @@ function pageOf (catalog, file) {
   if (!m) return null
   const book = catalog.books[dir]
   return { book: dir, path: `modules/${m[1]}/pages/${m[2]}`, dirname: `modules/${m[1]}/pages`, src: { component: book.name, version: catalog.version, module: m[1], family: 'page', relative: m[2] }, pub: null, out: null }
+}
+
+// --- Markdown books
+
+let markdownModule = null
+// markdown is what compareMarkdown and renderCompared need of the book
+// build: its changes module (comparePage, compareBook, CHANGES), its parser
+// (parsePage, headings) and render(). A failed import is not kept.
+export const markdown = () => (markdownModule ??= Promise.all([
+  import(pathToFileURL(join(BOOKBUILD, 'changes', 'compare.js')).href),
+  import(pathToFileURL(join(BOOKBUILD, 'lib', 'tree.js')).href),
+  bookbuild(),
+]).then(([changes, tree, { render }]) => ({ ...changes, parsePage: tree.parsePage, headings: tree.headings, render }))
+  .catch((err) => {
+    markdownModule = null
+    throw err
+  }))
+
+const isChange = (node, type) => node.type === type && node.name === 'change'
+const COMMENTS = /<!--[\s\S]*?-->/g
+
+// layout reads a Markdown page's marks and units as the book build's
+// comparison reads them (changes/compare.js, read): front, its front matter
+// ({line, end, change}: lines 1-based) or null; units, its top-level blocks,
+// a change container standing for the blocks in it ({line, end, start,
+// heading (a heading's depth), container: the innermost change container
+// it is in, or null}); containers, the change containers around them
+// ({line, close (its closing fence's line, or null), id, parent, units:
+// [unit index], nested: whether a change container is in it}); and leaves,
+// the `::change` lines among them ({line, id, removed, at: the number of
+// units before it}).
+export function layout (mod, text) {
+  const tree = mod.parsePage(text)
+  const lines = text.split('\n')
+  const out = { front: null, units: [], containers: [], leaves: [] }
+  const visit = (children, container) => {
+    for (const node of children) {
+      const { start, end } = node.position
+      if (node.type === 'yaml') {
+        let change = null
+        try { change = YAML.parse(node.value)?.change } catch {}
+        out.front = { line: start.line, end: end.line, change: typeof change === 'string' ? change : null }
+      } else if (node.type === 'html' && node.value.replace(COMMENTS, '').trim() === '') {
+        continue
+      } else if (isChange(node, 'containerDirective')) {
+        // Its closing fence: a line of at least its opening's colons after
+        // its last child (without one, it runs to the end of the page).
+        const open = /^\s*(:*)/.exec(lines[start.line - 1])[1].length
+        const fence = /^\s{0,3}(:{3,})\s*$/.exec(lines[end.line - 1] ?? '')
+        const last = node.children.at(-1)?.position.end.line ?? start.line
+        const close = fence && fence[1].length >= open && end.line > last ? end.line : null
+        const c = { line: start.line, close, id: node.attributes?.id || null, parent: container, units: [], nested: false }
+        if (container) container.nested = true
+        out.containers.push(c)
+        visit(node.children, c)
+      } else if (isChange(node, 'leafDirective')) {
+        out.leaves.push({ line: start.line, id: node.attributes?.id || null, removed: node.attributes?.removed ?? null, at: out.units.length })
+      } else {
+        for (let c = container; c; c = c.parent) c.units.push(out.units.length)
+        out.units.push({ line: start.line, end: end.line, start: start.offset, heading: node.type === 'heading' ? node.depth : null, container })
+      }
+    }
+  }
+  visit(tree.children, null)
+  return out
+}
+
+// compareMarkdown runs the book build's comparison over pages, the topic's
+// changed pages in catalog's Markdown books and each book's Changes page:
+// [{file, text, base}] as for compare. mod is markdown()'s. It returns
+//   found: Map<file, {status, isNew, layout, changed: [unit index],
+//     removed: [unit index], titleChanged, title, sites: [anchor]}>, for
+//     each page with text but the Changes pages: what the comparison found
+//     on it (changed, the units it found new or changed; removed, where
+//     text went with nothing in its place, before the unit at that index);
+//   sites: [{file, anchor, change, n, title}], the change sites, in each
+//     book's nav order;
+//   books: Map<book dir, compareBook's result>.
+// unmarked is the comparison's (show: a difference with no mark is the
+// change Not marked).
+export function compareMarkdown (catalog, { pages, mod, unmarked = 'show' }) {
+  const found = new Map()
+  const sites = []
+  const books = new Map()
+  const byBook = new Map()
+  for (const p of pages) {
+    const dir = catalog.markdownDir(p.file)
+    const cat = dir && catalog.markdown.get(dir)
+    if (!cat) continue
+    // Only the book's pages: not a nav, nor a file book.yml excludes.
+    const path = p.file.slice(dir.length + 1)
+    if (cat.book.nav.includes(path) || path.endsWith('/nav.md') || cat.book.exclude.some((x) => path.startsWith(x + '/'))) continue
+    if (!byBook.has(dir)) byBook.set(dir, [])
+    byBook.get(dir).push({ ...p, path })
+  }
+  for (const [dir, list] of byBook) {
+    const cat = catalog.markdown.get(dir)
+    const goal = { book: cat.book, pages: new Map(), nav: cat.nav }
+    const base = { book: cat.book, pages: new Map(), nav: cat.nav }
+    const trees = new Map()
+    for (const p of list) {
+      if (p.text != null) {
+        const tree = mod.parsePage(p.text)
+        trees.set(p.path, tree)
+        goal.pages.set(p.path, { text: p.text, title: mod.headings(tree).title ?? cat.pages.get(p.path)?.title })
+      }
+      if (p.base != null) base.pages.set(p.path, { text: p.base })
+    }
+    const book = mod.compareBook(goal, base, { unmarked })
+    books.set(dir, book)
+    for (const s of book.sites) sites.push({ file: `${dir}/${s.file}`, anchor: s.anchor, change: s.change, n: s.n, title: s.title })
+    for (const p of list) {
+      if (p.text == null || p.path === mod.CHANGES) continue
+      const r = mod.comparePage(p.text, p.base ?? null, { unmarked })
+      const l = layout(mod, p.text)
+      const index = new Map(l.units.map((u, i) => [u.start, i]))
+      const changed = r.blocks.map((b) => index.get(b.start)).filter((i) => i != null)
+      const title = l.units.findIndex((u) => u.heading === 1)
+      found.set(p.file, {
+        status: r.status ?? null,
+        isNew: p.base == null,
+        layout: l,
+        changed,
+        removed: r.removed.map((x) => l.units.filter((u) => u.start < x.offset).length),
+        titleChanged: title >= 0 && changed.includes(title),
+        title: goal.pages.get(p.path).title ?? null,
+        sites: r.sites.map((s) => s.anchor),
+      })
+    }
+  }
+  return { found, sites, books }
+}
+
+// renderCompared renders the Markdown page file of catalog, with text as its
+// source, compared with base (null for a new page), as the preview shows it:
+// with its change sites, as renderMarkdown would render it otherwise
+// (render.js). pages are the compared pages, for the book's comparison (the
+// change sites' numbers and the Changes page's sections). It returns {title,
+// html}.
+export async function renderCompared (catalog, { file, text, base, pages, diagrams = false }) {
+  const mod = await markdown()
+  const { book, path } = catalog.markdownBook(file)
+  // A draft's `mermaid` fences are `diagram` fences, in both versions.
+  const draft = (t) => (diagrams || t == null ? t : draftMermaid(t))
+  const { books } = compareMarkdown(catalog, { pages: pages.map((p) => ({ ...p, text: draft(p.text), base: draft(p.base) })), mod })
+  const view = catalog.markdownView(file, draft(text))
+  const out = await mod.render(view, path, {
+    build: 'team',
+    offsets: true,
+    ...(diagrams && { diagrams: { missing_browser: 'note' } }),
+    compare: { text: draft(base), book: books.get(book) },
+  })
+  return { title: out.title ?? null, html: markBroken(lineNumbers(out.html, text), out.messages).html }
 }

@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
-import { check, dedupe, locate, parseAntora, parseAudit, parseChanges, parseVale, playbook, resolve, run } from '../src/check.js'
+import { check, dedupe, locate, parseAntora, parseBuild, parseAudit, parseChanges, parseVale, playbook, resolve, run } from '../src/check.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
-import { fixture, git } from './fixture.js'
+import { MIXED, fixture, git } from './fixture.js'
 
 const require = createRequire(import.meta.url)
 const DIAGRAMS_JS = fileURLToPath(new URL('../../../standards/extensions/diagrams.js', import.meta.url))
@@ -312,4 +312,75 @@ test('with no headless Chrome, diagrams show their source and Check has one find
   assert.equal(pages.length, 2)
   for (const html of pages) assert.equal(html.match(/Diagram not drawn: no headless Chrome/g)?.length, 2, html)
   assert.deepEqual(findings, [{ tool: 'antora', level: 'warning', file: null, line: null, message: 'no headless Chrome: diagrams not drawn or checked' }])
+})
+
+test('parseBuild: the book build\'s errors and warnings, those on the marks the tool changes\'', () => {
+  const out = [
+    'not JSON',
+    JSON.stringify({ level: 'error', file: 'docs/INDEX.md', line: 7, message: 'link to a page that isn\'t there: gone.md' }),
+    JSON.stringify({ level: 'error', file: 'docs/manual.md', line: 9, message: 'changed text with no mark: "One."' }),
+    JSON.stringify({ level: 'error', file: 'docs/changes.md', line: 5, message: 'COV-1 has no change site: if it shipped, drop its section' }),
+    JSON.stringify({ level: 'info', file: 'docs/x.md', line: 1, message: 'fine' }),
+  ].join('\n')
+  assert.deepEqual(parseBuild(out), [
+    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 7, message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'changes', level: 'error', file: 'docs/manual.md', line: 9, message: 'changed text with no mark: "One."' },
+    { tool: 'changes', level: 'error', file: 'docs/changes.md', line: 5, message: 'COV-1 has no change site: if it shipped, drop its section', section: 'COV-1' },
+  ])
+})
+
+// A topic on a repository whose one book is a Markdown book, on goal and
+// on main, with no playbook.
+const MD_FILES = Object.fromEntries(Object.entries(MIXED).filter(([f]) => f.startsWith('docs/')))
+async function markdownTopic (t) {
+  const { root, seed, origin } = fixture(t, { files: MD_FILES, yml: 'books: [docs]\nplaybook:\nchecks:\n  vale: scripts/vale.sh\n' })
+  // main has the book too, and an older change's section that shipped.
+  git(seed, 'checkout', '--quiet', 'main')
+  git(seed, 'merge', '--quiet', 'goal')
+  git(seed, 'push', '--quiet', origin, 'main')
+  git(seed, 'checkout', '--quiet', 'goal')
+  await topics.open(root, { topic: 'x', title: 'X', change: 'COV-9' }, { log: () => {} })
+  return { root, wt: topics.worktree(root, 'x') }
+}
+
+test('Check on a Markdown book: the book build twice, its findings at their lines, and no Antora', async (t) => {
+  const { root, wt } = await markdownTopic(t)
+  const page = 'docs/manual.md'
+  writeFileSync(join(wt, page), '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nOne.\n\nNew text, not marked.\n')
+  writeFileSync(join(wt, 'docs/usage/serve.md'), '---\n---\n# Serve `jam`\n\n:::change{id=COV-9}\n\nMarked.\n\n```sh\njam serve\n\n:::\n')
+  const calls = []
+  const exec = async (cmd, args, opts) => {
+    if (cmd !== 'git') calls.push({ cmd, args })
+    if (cmd.endsWith('/vale.sh')) return { code: 0, stdout: ` ${page}\n 9:1  warning  Avoid using 'will'.  Google.Will\n`, stderr: '' }
+    return run(cmd, args, opts)
+  }
+  const findings = await check({ root, topic: 'x', exec })
+  const builds = calls.filter((c) => c.args.includes('build'))
+  assert.equal(builds.length, 2)
+  assert.ok(!calls.some((c) => c.cmd.endsWith('/antora')))
+  assert.deepEqual(findings, [
+    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 6, message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 6, message: 'link to a section that isn\'t there: manual.md#nowhere' },
+    { tool: 'vale', level: 'warning', file: page, line: 9, column: 1, message: 'Google.Will: Avoid using \'will\'.' },
+    { tool: 'changes', level: 'error', file: page, line: 10, message: 'changed text with no mark: "New text, not marked."', against: 'goal and main' },
+    { tool: 'book build', level: 'warning', file: 'docs/orphan.md', line: 1, message: 'no nav.md lists this page' },
+    { tool: 'book build', level: 'error', file: 'docs/orphan.md', line: 1, message: 'the page has no level-1 heading for its title' },
+    { tool: 'changes', level: 'warning', file: 'docs/usage/serve.md', line: 9, message: 'the code block here is open to the end of the page, so the board does not mark the page\'s changes until it is closed' },
+  ])
+  assert.deepEqual(calls.find((c) => c.cmd.endsWith('/vale.sh')).args, ['docs/changes.md', page, 'docs/usage/serve.md'])
+  assert.equal(git(root, 'branch', '--list', 'specboardcheck/*'), '')
+})
+
+test('Check with AsciiDoc books and no playbook says so, and still builds the Markdown book', async (t) => {
+  const { root } = fixture(t, { files: MIXED, yml: 'playbook:\nchecks:\n' })
+  await topics.open(root, { topic: 'x', title: 'X', change: 'COV-9' }, { log: () => {} })
+  const calls = []
+  const exec = async (cmd, args, opts) => {
+    if (cmd !== 'git') calls.push({ cmd, args })
+    return cmd === 'git' ? run(cmd, args, opts) : { code: 0, stdout: '', stderr: '' }
+  }
+  const findings = await check({ root, topic: 'x', exec })
+  assert.ok(findings.some((f) => f.tool === 'antora' && f.message === 'manual: AsciiDoc books, and specboard.yml names no playbook to build them with'), JSON.stringify(findings))
+  assert.ok(!findings.some((f) => /path argument/.test(f.message)), JSON.stringify(findings))
+  assert.deepEqual(calls.map((c) => c.args.slice(c.args.indexOf('--book'))), [['--book', 'docs', '--json'], ['--book', 'docs', '--json']])
 })
