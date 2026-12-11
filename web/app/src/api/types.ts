@@ -52,7 +52,7 @@ export interface NavTab {
 }
 /**
  * RailResponse is GET /app/user/api/rail: its sections
- * (docs/modules/ROOT/pages/usage/jam/inbox-rail.adoc#api).
+ * (metafore/books/architecture/usage/jam/rail-api.md#sections).
  */
 export interface RailResponse {
   /**

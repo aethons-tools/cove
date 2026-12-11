@@ -54,7 +54,7 @@ type NavTab struct {
 }
 
 // RailResponse is GET /app/user/api/rail: its sections
-// (docs/modules/ROOT/pages/usage/jam/inbox-rail.adoc#api).
+// (metafore/books/architecture/usage/jam/rail-api.md#sections).
 type RailResponse struct {
 	// Me is the live conversations the viewer is a member of, in their saved
 	// order, then newest message first.

@@ -15,7 +15,7 @@ import (
 // owned by the intercom as a row — id, project, kind, key, status, bindings,
 // members — whose meaning its source (the kind) supplies. Rooms (kind "room")
 // are what roster channels became. The kinds are the conversation model's
-// (docs/modules/ROOT/pages/usage/jam/conversations.adoc#kinds): a dm or a
+// (metafore/books/architecture/usage/jam/intercom.md#enabling-it): a dm or a
 // group (what chats became, by member count), a room, and a unit of work's
 // log. A session's own channel, which an older Jam made, is archived at
 // serve start (Intercom.Reconcile) and never made again. See

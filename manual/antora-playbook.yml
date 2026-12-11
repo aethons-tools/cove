@@ -27,7 +27,7 @@ antora:
   - require: ./extensions/books.js
     books:
     # The architecture book, docs/ of this repo. Here rather than a content
-    # source because a branch without metafore/books/architecture/book.yml (release, until it is
+    # source because a branch without docs/antora.yml (release, until it is
     # released; goal, until main is merged in) would fail the build: books.js
     # skips it with a warning.
     - name: architecture
