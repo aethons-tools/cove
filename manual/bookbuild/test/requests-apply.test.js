@@ -191,10 +191,14 @@ describe('apply', () => {
     // An ordered item not at 1, or an empty item, doesn't interrupt a paragraph.
     assert.equal(applied('Para.\n::mf-insert{req=R id=1}\n', { 1: '2. two' }), 'Para.\n\n2. two\n')
     assert.equal(applied('Para.\n::mf-insert{req=R id=1}\n', { 1: '*' }), 'Para.\n\n*\n')
+    // An item follows the one above, its continuation line and all.
+    assert.equal(applied('1. a\n   cont.\n::mf-insert{req=R id=1}\n', { 1: '2. b' }), '1. a\n   cont.\n2. b\n')
   })
 
   test('a delete that is all a list item holds takes the item', () => {
     assert.equal(applied('* a\n* :::mf-delete{req=R id=1}\n  Gone.\n  :::\n* b\n', { 1: null }), '* a\n* b\n')
+    // An item that holds more keeps its marker.
+    assert.equal(applied('* a\n* :::mf-delete{req=R id=1}\n  Gone.\n  :::\n\n  More.\n* b\n', { 1: null }), '* a\n* \n\n  More.\n* b\n')
   })
 
   test('a page with CRLF line endings keeps them', () => {
@@ -329,6 +333,8 @@ describe('remove', () => {
     assert.equal(removed('1. a\n::mf-insert{req=R id=1}\n2. b\n'), '1. a\n2. b\n')
     assert.equal(removed('* a\n* ::mf-insert{req=R id=1}\n* b\n'), '* a\n* b\n')
     assert.equal(removed('* :::mf-change{req=R id=1}\n  Old.\n  :::\n* b\n'), '* Old.\n* b\n')
+    assert.equal(removed('1. a\n   cont.\n::mf-insert{req=R id=1}\n2. b\n'), '1. a\n   cont.\n2. b\n')
+    assert.equal(removed('* a\n* ::mf-insert{req=R id=1}\n\n  More.\n* b\n'), '* a\n* \n\n  More.\n* b\n')
     assert.equal(removed('> A.\n>\n> ::mf-insert{req=R id=1}\n'), '> A.\n>\n')
     assert.equal(removed('One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n'), 'One.\r\n\r\nTwo.\r\n\r\nThree.\r\n')
   })
@@ -336,6 +342,19 @@ describe('remove', () => {
   test('an inline insert alone on its line goes with its line, and leaves its paragraph whole', () => {
     assert.equal(removed('First line of a paragraph\n:mf-insert{req=R id=1}\nsecond line of it.\n'), 'First line of a paragraph\nsecond line of it.\n')
     assert.equal(removed('* item\n  :mf-insert{req=R id=1}\n  cont.\n'), '* item\n  cont.\n')
+  })
+
+  test('an inline anchor at the end of a list item\'s line keeps the item\'s text', () => {
+    assert.equal(removed('- foo :mf-insert{req=R id=1}\n- bar\n'), '- foo \n- bar\n')
+    assert.equal(removed('1. Run the tool :mf-insert{req=R id=1}\n2. Done.\n'), '1. Run the tool \n2. Done.\n')
+    assert.equal(removed('- foo :mf-change[]{req=R id=1}\n- bar\n'), '- foo \n- bar\n')
+    const dir = repo({
+      'metafore/books/a.md': '::mf-insert{req=A id=1}\n',
+      [yml('A')]: 'title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      - keep me :mf-insert{req=B id=1}\n      - other\n',
+      [yml('B')]: 'title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n'
+    })
+    remove(dir, 'B')
+    assert.equal(read(dir, yml('A')), 'title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      - keep me \n      - other\n')
   })
 
   test('in a block quote inside another request\'s change, leaves that request ready', () => {
@@ -359,6 +378,14 @@ describe('remove', () => {
     })
     remove(dir, 'B')
     assert.equal(read(dir, yml('A')), 'title: A\nchangelog: A\nslots:\n  1:\n    text: |-\n      Before.\n')
+    // Written anew, as from a CRLF request.yml, the value keeps no final newline.
+    const crlf = repo({
+      'metafore/books/a.md': '::mf-insert{req=A id=1}\n',
+      [yml('A')]: 'title: A\r\nchangelog: A\r\nslots:\r\n  1:\r\n    text: |-\r\n      Before.\r\n      ::mf-insert{req=B id=1}\r\n',
+      [yml('B')]: 'title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n'
+    })
+    remove(crlf, 'B')
+    assert.equal(model(crlf).requests.get('A').slots.get('1').text, 'Before.')
   })
 
   test('strips anchors in slot text that isn\'t a literal block', () => {

@@ -193,21 +193,43 @@ function blockEdit (text, start, end, put, apart = true) {
   const above = from > 0 ? lineText(text, lineStart(text, from - 1)) : null
   const below = to < text.length ? lineText(text, to + 1) : null
   const next = to < text.length ? to + 1 : to
-  if (!put) return [from, next, apart && above !== null && below !== null && runTogether(above, below) ? blank : '']
+  const listed = itemAbove(text, from)
+  if (!put) return [from, next, apart && above !== null && below !== null && runTogether(above, below, listed) ? blank : '']
   const lines = put.split('\n')
+  const withPut = text.slice(0, from) + put + '\n'
   return [from, next,
-    (above !== null && runTogether(above, lines[0]) ? blank : '') +
+    (above !== null && runTogether(above, lines[0], listed) ? blank : '') +
     lead + indent(put, pad, eol) + (next > to ? eol : '') +
-    (below !== null && runTogether(lines.at(-1), below) ? blank : '')]
+    (below !== null && runTogether(lines.at(-1), below, itemAbove(withPut, withPut.length)) ? blank : '')]
 }
 
 // alone says whether nothing but indentation and block quote markers shares
 // the lines of text's span start..end; with item, a list item's marker may
-// too, as when what the span cuts is all the item holds.
+// too, when what the span cuts is all the item holds: no line below is
+// indented into the item.
 function alone (text, start, end, item = false) {
   const lead = text.slice(lineStart(text, start), start)
-  return (/^[ \t>]*$/.test(lead) || (item && LIST_ITEM.test(lead.replace(/^[ \t>]*/, '')) && /[ \t]$/.test(lead))) &&
-    /^[ \t]*\r?$/.test(text.slice(end, lineEnd(text, end)))
+  if (!/^[ \t]*\r?$/.test(text.slice(end, lineEnd(text, end)))) return false
+  if (/^[ \t>]*$/.test(lead)) return true
+  if (!item || !/^([-*+]|\d{1,9}[.)])[ \t]+$/.test(lead.replace(/^[ \t>]*/, ''))) return false
+  for (let s = lineEnd(text, end) + 1; s < text.length; s = lineEnd(text, s) + 1) {
+    const l = lineText(text, s)
+    if (l.replace(/^[ \t>]*/, '') === '') continue
+    return l.match(lead.includes('>') ? /^[ \t>]*/ : /^[ \t]*/)[0].length < lead.length
+  }
+  return true
+}
+
+// itemAbove says whether the paragraph that ends just before offset at in
+// text is in a list item: one of its lines starts one.
+function itemAbove (text, at) {
+  for (let s = at; s > 0;) {
+    s = lineStart(text, s - 1)
+    const l = lineText(text, s).replace(/^[ \t>]*/, '')
+    if (l === '') return false
+    if (LIST_ITEM.test(l)) return true
+  }
+  return false
 }
 
 // LIST_ITEM matches a line that starts a list item.
@@ -217,11 +239,11 @@ const LIST_ITEM = /^([-*+]|\d{1,9}[.)])([ \t]|$)/
 // join it in one paragraph: both hold text, and below doesn't start a list
 // item, which a blank line between would make loose. A list item interrupts
 // a paragraph only when it isn't empty and, if it's ordered, starts at 1; any
-// item follows another.
-const runTogether = (above, below) => {
+// item follows a paragraph in another (listed).
+const runTogether = (above, below, listed) => {
   const [x, y] = [above, below].map((l) => l.replace(/^[ \t>]*/, ''))
   if (x === '' || y === '') return false
-  if (LIST_ITEM.test(x) && LIST_ITEM.test(y)) return false
+  if (listed && LIST_ITEM.test(y)) return false
   return !/^([-*+]|1[.)])[ \t]+\S/.test(y)
 }
 
@@ -308,7 +330,11 @@ function editSlots (src, request, slots) {
           edits.push([lineStart(src, offsets[from]) - 1, offsets[to], ''])
         } else edits.push([offsets[from], offsets[to], put])
       }
-    } else edits.push([node.range[0], node.range[1], JSON.stringify(splice(value, e)) + src.slice(node.range[0], node.range[1]).match(/\n*$/)[0]])
+    } else {
+      // A value with no final newline keeps none.
+      const v = splice(value, e)
+      edits.push([node.range[0], node.range[1], JSON.stringify(value.endsWith('\n') ? v : v.replace(/\n+$/, '')) + src.slice(node.range[0], node.range[1]).match(/\n*$/)[0]])
+    }
   }
   return splice(src, edits)
 }
