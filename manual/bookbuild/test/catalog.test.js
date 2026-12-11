@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { catalog } from '../index.js'
+import { book, FIXTURE, page } from './helpers.js'
+
+test('catalog reads the fixture book', () => {
+  const c = catalog(FIXTURE)
+  assert.deepEqual(c.book, {
+    name: 'fixture',
+    title: 'Fixture book',
+    nav: ['nav.md', 'team/nav.md'],
+    internal_areas: ['team'],
+    exclude: ['notes']
+  })
+  assert.deepEqual([...c.pages.keys()], ['conventions/index.md', 'guide.md', 'index.md', 'secret.md', 'team/runbook.md'])
+  assert.deepEqual([...c.files.keys()], ['attachments/mock.html', 'images/pic.png'])
+  const index = c.pages.get('index.md')
+  assert.equal(index.id, 'ROOT/index')
+  assert.equal(index.title, 'Fixture book')
+  assert.deepEqual(index.front.conventions, ['sentence-case'])
+  assert.equal(c.pages.get('guide.md').id, 'guide')
+  assert.equal(c.pages.get('guide.md').front.updated, '2026-12-11')
+  assert.deepEqual(c.files.get('images/pic.png').read(), fs.readFileSync(path.join(FIXTURE, 'images/pic.png')))
+  assert.deepEqual(c.nav, [
+    {
+      file: 'nav.md',
+      area: '',
+      items: [
+        { title: 'Fixture book', path: 'index.md', items: [] },
+        {
+          title: 'Guides',
+          items: [
+            { title: 'The guide', path: 'guide.md', items: [] },
+            { title: 'The secret page', path: 'secret.md', items: [] }
+          ]
+        },
+        { title: 'Conventions', path: 'conventions/index.md', items: [] }
+      ]
+    },
+    { file: 'team/nav.md', area: 'team', items: [{ title: 'The runbook', path: 'team/runbook.md', items: [] }] }
+  ])
+  assert.deepEqual(c.messages, [])
+})
+
+test('catalog warns of a page no nav.md lists, but not of changes.md', () => {
+  const c = catalog(book({
+    'nav.md': '* [](a.md)\n* [Gone](gone.md)\n',
+    'a.md': page('A.'),
+    'b.md': page('B.'),
+    'changes.md': page('Changes.')
+  }))
+  assert.deepEqual(c.messages, [
+    { level: 'error', file: 'nav.md', line: 2, message: "nav entry for a page that isn't there: gone.md" },
+    { level: 'warning', file: 'b.md', line: 1, message: 'no nav.md lists this page' }
+  ])
+})
+
+test('catalog reads a git ref without checking it out', () => {
+  const dir = book({ 'nav.md': '* [](a.md)\n', 'a.md': page('Committed.'), 'images/x.png': 'png' })
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })
+  git('init', '-q')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'book')
+  fs.writeFileSync(path.join(dir, 'a.md'), page('Changed.'))
+  fs.writeFileSync(path.join(dir, 'b.md'), page('New.'))
+  const c = catalog(dir, { ref: 'HEAD' })
+  assert.deepEqual([...c.pages.keys()], ['a.md'])
+  assert.match(c.pages.get('a.md').text, /Committed\./)
+  assert.equal(c.files.get('images/x.png').read().toString(), 'png')
+  assert.deepEqual(c.nav[0].items, [{ title: 'A page', path: 'a.md', items: [] }])
+  assert.match(catalog(dir).pages.get('a.md').text, /Changed\./)
+})
+
+test('catalog needs a book.yml', () => {
+  const dir = book({})
+  fs.rmSync(path.join(dir, 'book.yml'))
+  assert.throws(() => catalog(dir), /no book\.yml/)
+})

@@ -1,0 +1,156 @@
+// catalog(dir, {ref}): reads a Markdown book (markdown-books.adoc, "The
+// layout") from the working tree, or from git ref without checking it out
+// (book-build.adoc, "The catalog").
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import { posix } from 'node:path'
+import path from 'node:path'
+import YAML from 'yaml'
+import { headings, parsePage, text, walk } from './lib/tree.js'
+
+// A file of the book that the site publishes is in a folder of one of these names.
+const FILE_FOLDERS = /(^|\/)(images|attachments)\//
+// The Changes page, which the site step places (book-build.adoc, "The catalog").
+const CHANGES = 'changes.md'
+
+// catalog returns
+//   {book: {name, title, nav, internal_areas, exclude},
+//    pages: Map<path, {text, front, id, title}>,
+//    files: Map<path, {read(): Buffer}>,
+//    nav: [{file, area, items: [{title, path?, url?, items}]}],
+//    messages: [{level, file, line, message}]}
+// with paths relative to dir, `/`-separated. It throws when dir has no book.yml.
+export function catalog (dir, { ref } = {}) {
+  const source = ref ? gitSource(dir, ref) : treeSource(dir)
+  const messages = []
+  if (!source.has('book.yml')) throw new Error(`${dir}${ref ? ` at ${ref}` : ''}: no book.yml`)
+  const yml = YAML.parse(source.text('book.yml')) ?? {}
+  const book = {
+    name: yml.name,
+    title: yml.title,
+    nav: yml.nav ?? ['nav.md'],
+    internal_areas: yml.internal_areas ?? [],
+    exclude: (yml.exclude ?? []).map((ex) => ex.replace(/\/+$/, ''))
+  }
+  for (const field of ['name', 'title']) {
+    if (typeof book[field] !== 'string') messages.push({ level: 'error', file: 'book.yml', line: 1, message: `book.yml has no ${field}` })
+  }
+  const navFiles = new Set(book.nav)
+  const excluded = (p) => book.exclude.some((ex) => p.startsWith(`${ex}/`))
+
+  const pages = new Map()
+  const files = new Map()
+  for (const p of source.paths) {
+    if (excluded(p)) continue
+    if (p.endsWith('.md') && !navFiles.has(p) && posix.basename(p) !== 'nav.md') {
+      const text = source.text(p)
+      const { front, title } = readPage(text)
+      pages.set(p, { text, front, id: typeof front.id === 'string' ? front.id : p.replace(/\.md$/, ''), title })
+    } else if (FILE_FOLDERS.test(p)) {
+      files.set(p, { read: () => source.read(p) })
+    }
+  }
+
+  const nav = []
+  const listed = new Set()
+  for (const file of book.nav) {
+    if (!source.has(file)) {
+      messages.push({ level: 'error', file: 'book.yml', line: 1, message: `nav file that isn't there: ${file}` })
+      continue
+    }
+    const area = posix.dirname(file) === '.' ? '' : posix.dirname(file)
+    nav.push({ file, area, items: readNav(source.text(file), file, pages, listed, messages) })
+  }
+  for (const p of pages.keys()) {
+    if (!listed.has(p) && p !== CHANGES) {
+      messages.push({ level: 'warning', file: p, line: 1, message: 'no nav.md lists this page' })
+    }
+  }
+  return { book, pages, files, nav, messages }
+}
+
+// readPage returns a page's front matter ({} when it has none or it isn't a
+// valid mapping: frontmatter.js reports that) and its title.
+function readPage (text) {
+  const tree = parsePage(text)
+  let front = {}
+  if (tree.children[0]?.type === 'yaml') {
+    try {
+      const v = YAML.parse(tree.children[0].value)
+      if (v && typeof v === 'object' && !Array.isArray(v)) front = v
+    } catch {}
+  }
+  return { front, title: headings(tree).title }
+}
+
+// readNav reads a nav.md: a nested bullet list whose items are each a link to
+// a page or plain text heading the items under it.
+function readNav (source, file, pages, listed, messages) {
+  const tree = parsePage(source)
+  const items = (list) => list.children.map((li) => {
+    const head = li.children.find((c) => c.type === 'paragraph')
+    const sub = li.children.find((c) => c.type === 'list')
+    const item = { title: head ? text(head).trim() : '', items: sub ? items(sub) : [] }
+    let link
+    if (head) walk(head, (n) => { link ??= n.type === 'link' ? n : undefined })
+    if (link && /^([a-z][a-z0-9+.-]*:|\/)/i.test(link.url)) {
+      item.url = link.url
+    } else if (link) {
+      const target = posix.normalize(posix.join(posix.dirname(file), link.url.split('#')[0]))
+      if (pages.has(target)) {
+        item.path = target
+        listed.add(target)
+        if (!item.title) item.title = pages.get(target).title ?? target
+      } else {
+        messages.push({ level: 'error', file, line: link.position.start.line, message: `nav entry for a page that isn't there: ${link.url}` })
+      }
+    }
+    return item
+  })
+  const list = tree.children.find((c) => c.type === 'list')
+  return list ? items(list) : []
+}
+
+// treeSource reads the book from the working tree, skipping dot folders.
+function treeSource (dir) {
+  const paths = []
+  const scan = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      if (e.name.startsWith('.')) continue
+      const p = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) scan(p)
+      else if (e.isFile()) paths.push(p)
+    }
+  }
+  scan('')
+  paths.sort()
+  const set = new Set(paths)
+  const read = (p) => fs.readFileSync(path.join(dir, p))
+  return { paths, has: (p) => set.has(p), read, text: (p) => read(p).toString('utf8') }
+}
+
+// gitSource reads the book from git ref (`git ls-tree` and `git cat-file`), in
+// one cat-file call for the book's text files and one for each other file read.
+function gitSource (dir, ref) {
+  const git = (args, input) => execFileSync('git', args, { cwd: dir, input, maxBuffer: 1 << 30 })
+  const blobs = new Map()
+  for (const line of git(['ls-tree', '-r', '-z', ref, '--', '.']).toString('utf8').split('\0')) {
+    const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line)
+    if (m) blobs.set(m[2], m[1])
+  }
+  const paths = [...blobs.keys()].sort()
+  const texts = new Map()
+  const wanted = paths.filter((p) => p.endsWith('.md') || p === 'book.yml')
+  if (wanted.length) {
+    const out = git(['cat-file', '--batch'], wanted.map((p) => blobs.get(p)).join('\n') + '\n')
+    let at = 0
+    for (const p of wanted) {
+      const nl = out.indexOf(10, at)
+      const size = Number(out.subarray(at, nl).toString().split(' ')[2])
+      texts.set(p, out.subarray(nl + 1, nl + 1 + size).toString('utf8'))
+      at = nl + 1 + size + 1
+    }
+  }
+  const read = (p) => texts.has(p) ? Buffer.from(texts.get(p), 'utf8') : git(['cat-file', 'blob', blobs.get(p)])
+  return { paths, has: (p) => blobs.has(p), read, text: (p) => texts.get(p) ?? read(p).toString('utf8') }
+}

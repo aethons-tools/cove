@@ -1,0 +1,6 @@
+{
+  "name": "jam-bookbuild",
+  "private": true,
+  "description": "Jam's book build: Markdown books to HTML; see docs/modules/ROOT/pages/book-build.adoc. Its packages are in ../package.json.",
+  "type": "module"
+}
