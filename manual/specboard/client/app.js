@@ -58,7 +58,7 @@ function form (title, ok, fields, submit) {
       ? el('select', { name: f.name }, ...f.options.map((o) => el('option', { value: o, textContent: o })))
       : f.multiline
         ? el('textarea', { name: f.name, placeholder: f.placeholder || '', required: true })
-        : el('input', { name: f.name, placeholder: f.placeholder || '', required: true, ...(f.pattern && { pattern: f.pattern }) })
+        : el('input', { name: f.name, placeholder: f.placeholder || '', required: !f.optional, ...(f.pattern && { pattern: f.pattern }) })
     if (f.onchange) input.addEventListener('change', () => f.onchange(input.value, box))
     return el('label', { textContent: f.label }, input)
   }))
@@ -947,8 +947,9 @@ $('topic').onchange = async () => {
   }
   $('topic').value = state.topic ?? ''
   form('New topic', 'Start', [
-    { name: 'topic', label: 'Name (its change id)', placeholder: 'a-name', pattern: '[a-z0-9\\-]+' },
+    { name: 'topic', label: 'Name', placeholder: 'a-name', pattern: '[a-z0-9\\-]+' },
     { name: 'title', label: 'Title', placeholder: 'What it changes' },
+    { name: 'change', label: 'Change id (optional)', placeholder: 'its name, or COV-123', pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]*', optional: true },
   ], async (v) => {
     const t = await api('POST', '/api/topics', v)
     await loadTopics(t.topic)

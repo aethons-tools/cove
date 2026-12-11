@@ -6,6 +6,14 @@
 :tier: leaf
 :updated: 2026-12-10
 
+The spec whiteboard (xref:manual-specboard.adoc[]) is a skill that every studio built on jam-studio-base has,
+so the editor of any Jam installation can open one on its own docs.
+Its source stays in `manual/specboard/`,
+and cove's editor still runs it from source with `just specboard`.
+COV-556's build starts with two parts that run at once:
+the `diagrams.js` change in jam-config (<<_the_change_to_diagrams_js,The change to diagrams.js>>),
+and `specboard.yml` with defaults that describe cove, so nothing changes for cove.
+
 == The skill's files
 
 jam-studio-base seeds the skill with the other generic skills,
@@ -112,3 +120,42 @@ with an `--exclude` for each of `exclude` and `repo_url` as its `--repo-url`.
 
 The whiteboard reads the file from `goal` when a topic opens,
 so a topic that changes `specboard.yml` changes it for later topics only.
+
+== When a tool is missing
+
+Chrome::
+The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
+or `/opt/chrome-headless-shell`.
+With neither, it shows the block's source with a note.
+Check shows one finding that says diagrams were neither drawn nor checked:
+their Mermaid isn't, but a block without `alt` still fails in both the preview and Check.
+This needs the `diagrams.js` change in the next section.
+Vale::
+When the `vale` command isn't there, Check says so in its findings
+and runs the rest.
+Git::
+The repository needs an `origin` the studio can push to,
+with the `goal` and `main` branches.
+Without `goal`, `specboard --to` stops and says to create it from `main`.
+
+== The change to diagrams.js
+
+`standards/extensions/diagrams.js` is a pinned copy that jam-config owns (`standards/README.md`),
+and the gate fails on an edit to it in cove.
+As pinned, it fails the build when it finds no headless Chrome.
+jam-studio-base has no Chrome.
+
+So one of the two parts that start COV-556's build is a pull request to aethons-tools/jam-config
+that adds one option to `diagrams.js`, with tests:
+`missing_browser: note` makes a block with no headless Chrome
+render as its source with the note `Diagram not drawn: no headless Chrome` instead of failing the build.
+It still requires the block's `alt` attribute.
+The build logs one warning, `no headless Chrome: diagrams not drawn or checked`,
+and Check shows it as one finding,
+because the gate on `goal` has Chrome and can still fail on a block's Mermaid.
+The default stays `error`, so the gate on cove still fails without Chrome.
+`bin/specboard` sets `note` for its preview and its Check.
+
+`bin/specboard` takes `diagrams.js` from cove's copy of `standards/` in `lib/standards/extensions/`, once the sync brings the change in.
+Check replaces the playbook's `require` of `diagrams.js` with that copy's path,
+so a repository whose `standards/` predates the change still gets the option.

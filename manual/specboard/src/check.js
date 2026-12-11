@@ -29,6 +29,9 @@ import * as topics from './topics.js'
 const AUDIT = 'images/jam-studio-base/image-files/home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py'
 // The changes.js Check adds to a playbook that names none: cove's copy.
 const CHANGES_JS = fileURLToPath(new URL('../../../standards/extensions/changes.js', import.meta.url))
+// The diagrams.js Check builds with in place of the playbook's: cove's copy,
+// which has missing_browser (packaged, lib/standards/extensions/).
+const DIAGRAMS_JS = fileURLToPath(new URL('../../../standards/extensions/diagrams.js', import.meta.url))
 const TIMEOUT = 10 * 60 * 1000
 
 // run runs a command and resolves with its exit code and output; it never
@@ -169,9 +172,12 @@ export async function resolve (f, { read, changed = [], books = DEFAULTS.books }
 // playbook, at path) made to build the books from two branches of root, as
 // Goal (topic) against Next (base), with changes.js failing on an unmarked
 // difference (added when the playbook names none), each page's source lines
-// in the log, no search index, and its site in out. Its paths are absolute,
-// so it runs from anywhere; the UI bundle and diagram cache are root's
-// (`just specboard` fetches them).
+// in the log, no search index, and its site in out. Its diagrams.js is cove's
+// copy, with `missing_browser: note`, so a repository whose standards/
+// predates the option still builds without headless Chrome: each diagram
+// shows its source, and the build's one warning is one finding. Its paths are
+// absolute, so it runs from anywhere; the UI bundle and diagram cache are
+// root's (`just specboard` fetches them).
 export function playbook (text, { wt, root, topic, base, out, mmdc = null, path = DEFAULTS.playbook }) {
   const pb = YAML.parse(text)
   const dir = dirname(join(wt, path))
@@ -193,6 +199,8 @@ export function playbook (text, { wt, root, topic, base, out, mmdc = null, path 
     for (const b of e.books ?? []) Object.assign(b, { dir: root, branches, version })
     if (e.require.endsWith('/changes.js')) e.unmarked = 'error'
     if (e.require.endsWith('/diagrams.js')) {
+      e.require = DIAGRAMS_JS
+      e.missing_browser = 'note'
       e.cache_dir = join(root, 'manual', 'build', 'diagrams')
       if (mmdc) e.mmdc = mmdc
     }
@@ -308,6 +316,7 @@ async function changedPages (wt, base, exec, cfg) {
 export async function check ({ root, topic, exec = run, antora: antoraCmd = null, mmdc = null, log = () => {} }) {
   const wt = topics.worktree(root, topic)
   const cfg = await topics.configOf(root, topic)
+  const change = await topics.changeOf(root, topic)
   const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
   await exec('git', ['fetch', '--quiet', 'origin', cfg.goal, cfg.main], { cwd: wt })
@@ -344,7 +353,7 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
         if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('antora', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
         for (const f of got) {
           // Against goal, only this topic's sections must have a site.
-          if (against === 'goal' && f.section && f.section !== topic) continue
+          if (against === 'goal' && f.section && f.section !== change) continue
           findings.push({ ...(await resolve(f, { read, changed, books: cfg.books })), ...(f.tool === 'changes.js' && { against }) })
         }
       } finally {

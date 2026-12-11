@@ -10,6 +10,7 @@
 * xref:concepts/escalation.adoc[Escalation]
 * xref:concepts/destination.adoc[Destinations]
 * xref:concepts/kit.adoc[Kits and studios]
+* xref:concepts/spec-board.adoc[The spec board]
 * xref:concepts/model-spec.adoc[Model specs]
 * xref:concepts/session-assistant.adoc[Session assistants]
 * xref:concepts/config-repo.adoc[The config repo and its branches]

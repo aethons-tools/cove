@@ -28,6 +28,12 @@
       "allowedVersions": "<23"
     },
     {
+      "description": "The jam-studio-base build stage's node image stays on 22: manual/specboard/sea/build.js builds bin/specboard with that major only. Move it deliberately, with build.js's NODE_MAJOR.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["node"],
+      "allowedVersions": "<23"
+    },
+    {
       "description": "Stay on Ubuntu 24.04 LTS: never jump the distro version (Renovate offered 26.04) — a major/minor bump is a deliberate manual change.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ubuntu"],

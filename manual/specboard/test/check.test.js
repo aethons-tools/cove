@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +10,8 @@ import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 import { fixture, git } from './fixture.js'
 
+const require = createRequire(import.meta.url)
+const DIAGRAMS_JS = fileURLToPath(new URL('../../../standards/extensions/diagrams.js', import.meta.url))
 const REF = 'specboardcheck/ab12/topic'
 const SOURCE = { url: 'https://github.com/aethons-tools/cove.git', local: '/cove/.git', worktree: false, reftype: 'branch', startPath: 'docs' }
 const log = (e) => JSON.stringify({ time: 1, name: 'asciidoctor', ...e })
@@ -174,7 +177,8 @@ test('playbook builds the topic as Goal against a base, failing on an unmarked d
   assert.deepEqual(pb.content.sources, [{ url: '/r', start_path: 'manual', branches, version }])
   assert.deepEqual(pb.antora.extensions, [
     { require: '/r/.specboard/worktrees/x/manual/extensions/books.js', books: [{ name: 'architecture', dir: '/r', start_path: 'docs', branches, version }] },
-    { require: '/r/.specboard/worktrees/x/standards/extensions/diagrams.js', cache_dir: '/r/manual/build/diagrams' },
+    // cove's diagrams.js, not the worktree's, which may predate missing_browser.
+    { require: DIAGRAMS_JS, missing_browser: 'note', cache_dir: '/r/manual/build/diagrams' },
     { require: '/r/.specboard/worktrees/x/standards/extensions/changes.js', versions: { goal: 'next' }, unmarked: 'error' },
   ])
   assert.deepEqual(pb.asciidoc, { extensions: ['/r/.specboard/worktrees/x/standards/extensions/internal-blocks.js'], sourcemap: true })
@@ -265,4 +269,47 @@ test('the books\' build runs options.check.antora when set (bin/specboard build)
   const builds = calls.filter((c) => c.cmd === '/antora')
   assert.equal(builds.length, 2)
   for (const b of builds) assert.deepEqual(b.args.slice(0, 5), ['build', '--log-format', 'json', '--log-level', 'warn'])
+})
+
+// renderDiagrams does what Antora does with the playbook's diagrams.js (at
+// file, a playbook Check wrote) on a page with a Mermaid block, in a studio
+// with no headless Chrome: the page's HTML and the build's JSON log.
+function renderDiagrams (file, page) {
+  const e = YAML.parse(readFileSync(file, 'utf8')).antora.extensions.find((x) => x.require.endsWith('/diagrams.js'))
+  const config = Object.fromEntries(Object.entries(e).map(([k, v]) => [k.replace(/_(.)/g, (_, c) => c.toUpperCase()), v]))
+  const logged = []
+  const on = {}
+  const getLogger = (name) => ({ warn: (msg) => logged.push(log({ level: 'warn', name, msg })) })
+  require(e.require).register.call({ once: (event, fn) => { on[event] = fn }, getLogger }, {
+    config: { ...config, kitBrowser: join(file, '..', 'no-chrome') },
+    playbook: { dir: join(file, '..'), env: {} },
+  })
+  const siteAsciiDocConfig = {}
+  on.beforeProcess({ siteAsciiDocConfig })
+  const asciidoctor = require('@asciidoctor/core')()
+  const registry = asciidoctor.Extensions.create()
+  siteAsciiDocConfig.extensions[0].register(registry, { file: { src: { component: 'jam', version: 'goal', module: 'ROOT', relative: 'index.adoc' } }, contentCatalog: null })
+  const html = asciidoctor.convert(page, { extension_registry: registry })
+  return { html, stdout: logged.join('\n') }
+}
+
+test('with no headless Chrome, diagrams show their source and Check has one finding, though standards/ predates missing_browser', async (t) => {
+  const { root, wt } = await checked(t)
+  // The repository's own diagrams.js, from before the option, fails without Chrome.
+  mkdirSync(join(wt, 'standards/extensions'), { recursive: true })
+  writeFileSync(join(wt, 'standards/extensions/diagrams.js'), "module.exports = { register () { throw new Error('no headless Chrome to render diagrams') } }\n")
+  const pages = []
+  const exec = async (cmd, args, opts) => {
+    if (cmd === 'git') return run(cmd, args, opts)
+    if (cmd.endsWith('/antora')) {
+      const { html, stdout } = renderDiagrams(args.at(-1), '= About\n\n[mermaid,alt="A flow"]\n----\ngraph LR\n----\n\n[mermaid,alt="Another"]\n----\ngraph TD\n----\n')
+      pages.push(html)
+      return { code: 0, stdout, stderr: '' }
+    }
+    return { code: 0, stdout: '', stderr: '' }
+  }
+  const findings = await check({ root, topic: 'x', exec })
+  assert.equal(pages.length, 2)
+  for (const html of pages) assert.equal(html.match(/Diagram not drawn: no headless Chrome/g)?.length, 2, html)
+  assert.deepEqual(findings, [{ tool: 'antora', level: 'warning', file: null, line: null, message: 'no headless Chrome: diagrams not drawn or checked' }])
 })
