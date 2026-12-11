@@ -11,13 +11,14 @@ synced to each editor over a WebSocket (`/sync/<topic>/<path>`; y-websocket).
 Edits merge character by character, so two people never overwrite each other.
 The server writes the merged text to the file 500 ms after the last edit.
 
+[change=COV-572]
 The session edits the same files with its own tools.
 The server watches the directory of each open page:
 when a file changes on disk and its text differs from what the server last wrote,
 the server diffs the two and applies the difference to the page's document as the session's edit,
 so it shows in every editor and merges with typing in flight.
 The server writes a page by renaming a whole new file over it, so no reader sees it half written.
-What a checkpoint merges from `origin` (xref:manual-specboard.adoc#checkpoints[Checkpoints]) shows in the editors too,
+What a checkpoint merges from `origin` (xref:manual-specboard-checkpoints.adoc[Checkpoints]) shows in the editors too,
 credited to no one.
 A page that no one has had open for a minute leaves the server's memory,
 and is read from disk when someone opens it again.
