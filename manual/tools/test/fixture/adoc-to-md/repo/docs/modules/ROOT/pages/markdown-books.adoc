@@ -1,0 +1,11 @@
+= The books' Markdown
+:summary: The format; replaces docs-asciidoc.adoc.
+:read_when: You write a page.
+:owns: the format
+:prereqs: guide.adoc for the constructs
+:tier: leaf
+:updated: 2026-12-11
+
+== Auditing the architecture book
+
+Run the checker.

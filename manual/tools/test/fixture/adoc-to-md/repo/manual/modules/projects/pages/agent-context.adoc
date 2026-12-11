@@ -1,0 +1,10 @@
+= Telling a project's agents what they need to know
+:page-area: projects
+:page-id: projects/agent-context
+:page-conventions: sentence-case
+
+== What it holds
+
+The context, as xref:ROOT:index.adoc[the start page] says.
+
+image::shot.png[A shot]

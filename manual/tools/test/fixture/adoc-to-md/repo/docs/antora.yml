@@ -1,0 +1,6 @@
+# The architecture book. See docs/modules/ROOT/pages/INDEX.adoc.
+name: architecture
+title: Architecture
+start_page: INDEX.adoc
+nav:
+- modules/ROOT/nav.adoc

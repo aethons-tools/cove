@@ -1,0 +1,3 @@
+# the manual's start page (manual/book/index.md), its images in manual/book/images/
+manual:
+    ls manual/book/images/pic.png manual/book/book.yml docs/book.yml
