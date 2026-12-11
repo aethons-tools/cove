@@ -1,0 +1,94 @@
+= The guide
+:summary: Every construct the converter knows, in one page (guide.adoc).
+:read_when: You test the converter.
+:owns: the constructs
+:prereqs: markdown-books.adoc for the format
+:tier: leaf
+:updated: 2026-12-11
+:toc: left
+
+// A line comment, which neither build publishes.
+This page's sections: <<packages>>, <<_the_model,the model>>, and <<_the_model>>.
+The format is xref:docs-asciidoc.adoc#_auditing_a_mixed_tree[the old format page],
+and serving is xref:usage/serve.adoc#_flags[].
+A literal `+xref:guide.adoc[]+` stays as code, and so does `it's`.
+The passthrough +<b>bold</b>+ stays as text, and *bold* and _italic_ convert.
+Its [[spot]]inline anchor is on no heading.
+
+////
+A block comment
+over two lines.
+////
+
+[#packages]
+== The packages
+
+NOTE: A note, with a xref:markdown-books.adoc[link].
+
+[NOTE]
+====
+A delimited note.
+====
+
+TIP: A tip stays as text.
+
+== The model
+
+Released:: What the latest release does.
+Next::
+What `main` does,
+over two lines.
+
+[source,asciidoc]
+----
+ifdef::internal[]
+// not a comment: it's code
+endif::[]
+----
+
+[mermaid,alt="A request passes the gate"]
+....
+flowchart LR
+  A --> B
+....
+
+[#a-block]
+A paragraph with an id but no heading.
+
+== Tables
+
+[%header,cols="1,2"]
+|===
+|Name |What
+
+|`a` |The first.
+|`b` |The second, with xref:usage/serve.adoc[serving].
+|===
+
+[%header,cols="1,1a"]
+|===
+|Name |What
+
+|list
+|
+* one
+* two
+|===
+
+[change=COV-572]
+== A changed section
+
+The whole section is goal's change.
+
+=== Its subsection
+
+Still in the change.
+
+== After the change
+
+[change=COV-572]
+A changed paragraph.
+
+change::COV-572[]
+
+Unknown {nope} attribute.
