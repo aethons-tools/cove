@@ -1,17 +1,31 @@
-// Jam.NormativeKeyword: on a page whose header (the lines before the first
-// blank line) sets :page-normative:, report each list item (*, ., or -, over
-// as many lines as it runs) with no RFC 2119 keyword outside `code`. Items in
-// listing, literal, passthrough and comment blocks don't count; this skips
-// them as normative-vague.tengo does.
+// Jam.NormativeKeyword: on a normative page, report each list item (over as
+// many lines as it runs) with no RFC 2119 keyword outside `code`. An AsciiDoc
+// page is normative when its header (the lines before the first blank line)
+// sets :page-normative:; its items start with *, . or -, and items in listing,
+// literal, passthrough and comment blocks don't count. A Markdown page is
+// normative when its YAML front matter (the --- block at the top) sets
+// normative: true; its items start with -, *, + or 1. (or 1)), and items in
+// the front matter and in fenced code blocks don't count. This skips them as
+// normative-vague.tengo does.
 text := import("text")
 
 matches := []
 
-keyword := func(item) {
-  return text.re_match(`\b(MUST|SHOULD|MAY)\b`, text.re_replace("`[^`]+`", item, ""))
+front := text.re_find(`\A---[ \t]*\n((?:[^\n]*\n)*?)---[ \t]*(?:\n|\z)`, scope)
+md := front != undefined && text.re_match(`(?m)^normative:[ \t]*true[ \t]*$`, front[0][1].text)
+
+code := "`[^`]+`"
+bullet := `^\s*(\*+|\.+|-)\s+`
+if md {
+  code = "``[^\n]*?``|`[^`\n]+`"
+  bullet = `^\s*([-*+]|\d+[.)])\s+`
 }
 
-if text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
+keyword := func(item) {
+  return text.re_match(`\b(MUST|SHOULD|MAY)\b`, text.re_replace(code, item, ""))
+}
+
+if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
   open := ""
   offset := 0
   // The item being read: where its first line begins and ends, and its text.
@@ -24,18 +38,30 @@ if text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
   }
   for line in text.split(scope, "\n") {
     end := offset + len(line)
-    if open != "" {
-      if line == open { open = "" }
-    } else if text.re_match(`^(-{4,}|\.{4,}|\+{4,}|/{4,})\s*$`, line) {
+    fence := undefined
+    if md { fence = text.re_find("^\\s*(`{3,}|~{3,})", line) }
+    if md && offset < front[0][0].end {
+      // the front matter
+    } else if open != "" {
+      if md {
+        t := text.trim_space(line)
+        if text.re_match("^(`+|~+)$", t) && t[0] == open[0] && len(t) >= len(open) { open = "" }
+      } else if line == open {
+        open = ""
+      }
+    } else if fence != undefined {
+      done()
+      open = fence[0][1].text
+    } else if !md && text.re_match(`^(-{4,}|\.{4,}|\+{4,}|/{4,})\s*$`, line) {
       done()
       open = text.trim_space(line)
-    } else if text.re_match(`^\s*(\*+|\.+|-)\s+\S`, line) {
+    } else if text.re_match(bullet + `\S`, line) {
       done()
-      start := offset + len(text.re_find(`^\s*(\*+|\.+|-)\s+`, line)[0][0].text)
+      start := offset + len(text.re_find(bullet, line)[0][0].text)
       item = {begin: start, end: end, text: line}
-    } else if text.trim_space(line) == "" || text.trim_space(line) == "+" {
+    } else if text.trim_space(line) == "" || (!md && text.trim_space(line) == "+") {
       done()
-    } else if item != undefined && !text.has_prefix(line, "//") {
+    } else if item != undefined && (md || !text.has_prefix(line, "//")) {
       item.text += " " + line
     }
     offset = end + 1
