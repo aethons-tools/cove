@@ -364,7 +364,9 @@ export function remarkMarkdown (text, found, topic) {
 // nested container or a code block's `:::` line typed into a `:::change`
 // no longer closes it early. It reads the page as typed: a code block's
 // lines are its text, and a bare fence closes the innermost container it
-// is long enough for.
+// is long enough for. While a code block or a container is still open at
+// the end of the page (an author typing one), it returns null: the page is
+// left as it is until they close it.
 export function refenceMarkdown (text) {
   const lines = text.split('\n')
   const stack = [] // open colon containers: {n, line, change, max}
@@ -373,16 +375,18 @@ export function refenceMarkdown (text) {
   const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/\r$/, '')
-    const colons = /^\s*(:{3,})(.*)$/.exec(line)
+    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
     if (code) {
       const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
       if (m && m[1][0] === code.char && m[1].length >= code.len) code = null
-      else if (colons) seen(colons[1].length)
+      else if (/^\s*:{3,}/.test(line)) seen(/:+/.exec(line)[0].length)
       continue
     }
-    const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+    // A backtick fence's info string has no backtick.
+    const fence = /^\s{0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line)
     if (fence) {
-      code = { char: fence[1][0], len: fence[1].length }
+      const f = fence[1] ?? fence[2]
+      code = { char: f[0], len: f.length }
       continue
     }
     if (!colons) continue
@@ -393,12 +397,17 @@ export function refenceMarkdown (text) {
       if (k < 0) continue
       const [f] = stack.splice(k)
       seen(len)
-      if (f.change && f.max >= f.n) fix.push({ line: f.line, close: i, max: f.max })
+      if (f.change && f.max >= f.n) {
+        fix.push({ line: f.line, close: i, max: f.max })
+        // A container around it is measured with its new fence.
+        seen(f.max + 1)
+      }
     } else if (/^[A-Za-z]/.test(colons[2])) {
       seen(len)
       stack.push({ n: len, line: i, change: /^change(?![\w-])/.test(colons[2]), max: 0 })
     }
   }
+  if (code || stack.length) return null
   if (!fix.length) return text
   for (const { line, close, max } of fix) {
     for (const i of [line, close]) lines[i] = lines[i].replace(/:{3,}/, ':'.repeat(max + 1))
@@ -551,13 +560,20 @@ export function mount (app) {
     const found = compare(c.catalog, { pages: pages.filter((p) => !isMd(p.file)), nav: c.nav })
     // A Markdown page is read with its change containers' fences long
     // enough for what was typed in them.
-    const mdPages = pages.filter((p) => isMd(p.file)).map((p) => p.text == null || c.changes.test(p.file) ? p : { ...p, text: refenceMarkdown(p.text) })
+    // A page with a code block or container still open is not marked.
+    const typing = new Set()
+    const mdPages = pages.filter((p) => isMd(p.file)).map((p) => {
+      if (p.text == null || c.changes.test(p.file)) return p
+      const text = refenceMarkdown(p.text)
+      if (text == null) typing.add(p.file)
+      return { ...p, text: text ?? p.text }
+    })
     const md = c.mod ? compareMarkdown(c.catalog, { pages: mdPages, mod: c.mod }) : null
     const edits = []
     for (const p of pages) {
       if (p.text == null || c.changes.test(p.file)) continue
       const f = isMd(p.file) ? md?.found.get(p.file) : found.get(p.file)
-      if (!f) continue
+      if (!f || typing.has(p.file)) continue
       const next = isMd(p.file) ? remarkMarkdown(mdPages.find((x) => x.file === p.file).text, f, c.change) : remark(p.text, f, c.change, { isNew: p.base == null })
       if (next !== p.text) edits.push({ file: p.file, text: next })
     }

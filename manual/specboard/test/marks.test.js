@@ -300,7 +300,10 @@ async function mdTopic (t) {
 // its comparison with unmarked: error, every site COV-9's but where another
 // change's section lost its sites.
 function mdMark ({ catalog, mod }, text, { base = MD_GOAL, file = MD_PAGE } = {}) {
-  text = refenceMarkdown(text)
+  // A page with a code block or container still open stays as it is.
+  const fenced = refenceMarkdown(text)
+  if (fenced == null) return text
+  text = fenced
   const { found } = compareMarkdown(catalog, { pages: [{ file, text, base }], mod })
   const out = remarkMarkdown(text, found.get(file), 'COV-9')
   if (out === base) return out
@@ -418,9 +421,20 @@ test('Markdown: a note or a code block typed inside a 3-colon change leaves no s
   const cmarked = mdMark(c, code)
   assert.equal(cmarked, code.replace(':::change', '::::change').replace('```\n\n:::\n', '```\n\n::::\n'))
   assert.equal(mdMark(c, cmarked), cmarked)
+  // Typed over several passes, the same.
+  const typed = (steps) => steps.reduce((text, [at, add]) => mdMark(c, text.replace(at, at + add)), marked)
+  assert.equal(typed([['now.\n', '\n:::note\n'], [':::note\n', 'Hi\n:::\n']]), nmarked)
+  assert.equal(typed([['now.\n', '\n```md\n'], ['```md\n', ':::\n'], [':::\n', '```\n']]), cmarked)
+  assert.equal(typed([['now.\n', '\n```js\n'], ['```js\n', 'let a = 1\n'], ['= 1\n', '```\n']]), marked.replace('now.\n', 'now.\n\n```js\nlet a = 1\n```\n'))
+  // While a code block or container is open, the page is not marked.
+  assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n:::note\n')), null)
+  assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n```js\n')), null)
   // A fence that is long enough already, and a code block's colons, stay.
   assert.equal(refenceMarkdown(nmarked), nmarked)
   assert.equal(refenceMarkdown('```\n:::change{id=A-1}\n:::note\n:::\n:::\n```\n'), '```\n:::change{id=A-1}\n:::note\n:::\n:::\n```\n')
+  // Nested changes in one go; ```js``` is a line of text, not a fence.
+  assert.equal(refenceMarkdown('::::change{id=A-1}\n\n:::change{id=B-2}\n\n:::note\nhi\n:::\n\n:::\n\n::::\n'), ':::::change{id=A-1}\n\n::::change{id=B-2}\n\n:::note\nhi\n:::\n\n::::\n\n:::::\n')
+  assert.equal(refenceMarkdown(':::change{id=A-1}\n\n```js```\n\n:::note\nhi\n:::\n\n:::\n'), '::::change{id=A-1}\n\n```js```\n\n:::note\nhi\n:::\n\n::::\n')
 })
 
 test('Markdown: a CRLF page gets marks with CRLF line ends and one blank line around them', async (t) => {
