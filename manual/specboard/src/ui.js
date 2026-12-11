@@ -1,9 +1,12 @@
-// UI: the team site's styles for the preview, read from the books' UI bundle
-// (manual/build/ui-spring.zip, which scripts/manual-ui.sh fetches and
-// verifies) and the shared supplemental CSS in standards/ui/.
-import { existsSync, readFileSync } from 'node:fs'
+// UI: the team site's styles for the preview. An AsciiDoc book's, read from
+// the books' UI bundle (manual/build/ui-spring.zip, which
+// scripts/manual-ui.sh fetches and verifies) and the shared supplemental CSS
+// in standards/ui/; a Markdown book's, the book build's own style sheet
+// (manual/bookbuild/ui/book.css).
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
+import { BOOKBUILD } from './render.js'
 
 // unzip returns a zip's files as a Map of path → Buffer.
 export function unzip (buf) {
@@ -32,9 +35,10 @@ export function unzip (buf) {
 }
 
 // load returns the files the preview's frame uses, by URL path under /ui/:
-// the bundle's css/, font/ and img/, and css/book.css (standards/ui). With no
+// the bundle's css/, font/ and img/, css/book.css (standards/ui), and the
+// book build's ui/ files under markdown/ (book is that folder). With no
 // bundle yet, the preview has only book.css, and log says how to fetch it.
-export function load (root, log = console.warn) {
+export function load (root, log = console.warn, book = join(BOOKBUILD, 'ui')) {
   const files = new Map()
   const zip = join(root, 'manual', 'build', 'ui-spring.zip')
   if (existsSync(zip)) {
@@ -44,7 +48,13 @@ export function load (root, log = console.warn) {
   } else {
     log(`specboard: no ${zip}, so the preview lacks the site's styles; run scripts/manual-ui.sh`)
   }
-  const book = join(root, 'standards', 'ui', 'supplemental', 'css', 'book.css')
-  if (existsSync(book)) files.set('css/book.css', readFileSync(book))
+  const supplemental = join(root, 'standards', 'ui', 'supplemental', 'css', 'book.css')
+  if (existsSync(supplemental)) files.set('css/book.css', readFileSync(supplemental))
+  let names = []
+  try {
+    names = readdirSync(book, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)
+  } catch {}
+  for (const name of names) files.set(`markdown/${name}`, readFileSync(join(book, name)))
+  if (!names.includes('book.css')) log(`specboard: no ${join(book, 'book.css')}, so a Markdown page's preview lacks the books' styles`)
   return files
 }
