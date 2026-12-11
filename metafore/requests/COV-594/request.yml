@@ -1,0 +1,161 @@
+title: Retire the Antora book tooling
+changelog: The books are built only from Markdown; the AsciiDoc and Antora tooling is gone
+standing: false
+after: []
+removes:
+  architecture/docs-asciidoc.md: sha256:b6b92857696b7b8f3fbfa844307102e0f9e50e50ca16e53794d1680fc7887817
+slots:
+  1:
+    anchored: sha256:24158b5fb926dc786121fc1f36475034bd116f114f15a0bc0ed20e494cb625e8
+    text: |
+      the retired `docs-asciidoc.adoc`
+  2:
+    anchored: sha256:a4fec34431f766ef84c9856dd301a7eb553b173ceb9d864728a1f9223fa2af32
+    text: |
+      those in [Auditing the architecture book](markdown-books.md#auditing-the-architecture-book)
+  3:
+    anchored: sha256:82dbba6356ad7566145579d204b07359e5a3c93da9e2b5018402a9cbb6c5f040
+    text: |
+      it is removed.
+  4:
+    anchored: sha256:7f601baf279cecb99501ba5931f4e77c9e56dd4a86f4d608bc6c2308b1cb2350
+    text: |
+      ([](book-build.md)).
+  6:
+    anchored: sha256:df5619e105b38548db8eed4c783999d3eb3ec78af0a10f0a9535baef98e30f2b
+    text: |
+      * **Books.** The team site, titled _Jam books_ (the customer
+      manual stays _Jam manual_), hosts several books,
+      each a folder under `metafore/books/` with a `book.yml` ([](markdown-books.md)):
+      this manual is `jam`, in `help/`.
+      The "…" button beside the book's name in the nav opens
+      the book and version panel: every book and each of its versions.
+      To add a book, add its folder to `books` in `scripts/manual-books.sh`.
+      Its pages use the book build; `internal` applies to it as to `jam`.
+      Never add one to the customer build: the customer manual is `help/` alone
+      (`scripts/manual-books.sh customer`).
+      * **The process book** (how the team runs Jam's development) is not on this
+      site: it is its own site, built by `aethons-tools/jam-config`, at
+      https://process.aethons.tools.
+      * **The architecture book** (`architecture`, _Architecture_: how cove is
+      built) is this repo's `metafore/books/architecture/`.
+      Its versions are the manual's ([Three versions](manual.md#three-versions)).
+      A branch without `metafore/books/architecture/book.yml`, such as one from before the book existed,
+      is skipped with a warning.
+      It's never in the customer manual, which is `help/` alone.
+      * **Search** is [Pagefind](https://pagefind.app) (pinned in `manual/package.json`),
+      on the team site only ([The site](book-build.md#the-site) says why),
+      and `scripts/manual-books.sh` fails if a search index ends up in the customer manual.
+      After the team site is written, Pagefind indexes every book and version, internal content included
+      (the site is Access-gated), into `pagefind/` at the site root.
+      The team layout has the search box and an "In this book" filter, which filters on the book's name.
+      * **The look** of both sites is the book build's style sheet, `manual/bookbuild/ui/book.css`
+      ([The site](book-build.md#the-site)),
+      with Jam's accent, `#a8285a`, and `#e07aa5` in the dark theme.
+      The books don't use the shared UI layer in `standards/ui/`.
+  7:
+    anchored: sha256:7d2f2c05b1acccd4317aa41e68350a8d3477d3d5c38de2b49b1f22789777be86
+    text: |
+      [Auditing the architecture book](markdown-books.md#auditing-the-architecture-book)
+  8:
+    anchored: sha256:e2e2685eafac2062d40342b1ab9ec4f50bdccfcdf759a0b13686abf1b60f1af5
+  9:
+    anchored: sha256:b7636dafc09b655e5a908b4e9ec3638faed6250b4aa10ed3b702abecd409ff20
+    text: |
+      ````markdown
+      ```mermaid alt="A pull request passes the gate, then the review, then merges"
+      graph LR
+        PR --> gate --> review --> merge
+      ```
+      ````
+  10:
+    anchored: sha256:c13d5fb70c694d658450588c4f1a17e9ff8848bd164d6aad978553f45f6e7c33
+    text: |
+      A diagram inside a `:::internal` container is an internal diagram.
+  11:
+    anchored: sha256:3edd9a0295dac7b7a6d30d297154e73f888d8da4325907d890329f7f00fbb0e6
+    text: |
+      the fence:
+      a fence with no `alt`,
+      and a diagram that
+  12:
+    anchored: sha256:8802c5e15bf047c1ef2389beb9a0bd11e45fd94adb5f0eb846ae2aaad47e1838
+    text: |
+      the book build's `diagrams.js` plugin ([](book-build.md)), in every build, the customer one too.
+      It runs `mmdc` (`@mermaid-js/mermaid-cli`, pinned with `puppeteer` in `manual/package.json`)
+      and adds the SVG beside the page as the image `_diagrams/<hash>.svg`.
+      With no headless Chrome and the option `missing_browser: note`, as the spec board sets it,
+      each diagram shows its source with the note "Diagram not drawn: no headless Chrome",
+      and the build logs one warning.
+  13:
+    anchored: sha256:5913122828be5c149dd11064944ea3a8882f3a086729bc9220d10a4c2eb456cf
+    text: |
+      the book build's tests (`manual/bookbuild/test/diagrams.test.js`) render diagrams with a stub `mmdc`;
+      the gate's customer manual build renders the manual's diagrams with the real one.
+  14:
+    anchored: sha256:6689044aa2567ff3597ba4c9576a7d82de2d58e0a2b67f737124075d4d9dc85e
+    text: |
+      `standards/extensions/`;
+  15:
+    anchored: sha256:fc82d1f858d5a876ba99a011d227dbb379efb7835c87910131c2ee3a4f413b32
+    text: |
+      packages,
+  16:
+    anchored: sha256:ab458918dcc1fd8998a189571b80a0d521564b1e1f9957b44a97aecee6f9699f
+  17:
+    anchored: sha256:5421c325e6e2c67917de2f3f9d79388b2081c73a028dacd35e623265a69770fc
+    text: |
+      the book build;
+  18:
+    anchored: sha256:6fd534528138458d29ae8d2ae86f17c012d8bc11ac0078420f0603f0ad32d1ef
+    text: |
+      writes ([The site](book-build.md#the-site)).
+  19:
+    anchored: sha256:daa411643a69691d7d103d0bd46559b331bfa0bb086d62fa6ca1fa7c7c63d5d3
+  20:
+    anchored: sha256:98665aeccb1cf7132141ac62f0fec4397f4ff34be352ab90953c3ec495cafa24
+    text: |
+      no file.
+  22:
+    anchored: sha256:f5d9460c28ae1dd8b70d0e7c9441ac07daf39d4c4f910ad9865cde7c089f4cbd
+    text: |
+      | Doc | Read when |
+      | --- | --- |
+      | [](OVERVIEW.md) | You need what this repo builds (the studio image, its hardening and egress tiers), the package map, or how to build/test/run. |
+      | [](DEVELOPMENT.md) | You are building or testing this repo inside the egress-locked dev sandbox and `go` or `just` won't fetch or build, or you need how CI works (the merge gate, the release pipeline). |
+      | [](local-build.md) | You want a local Jam whose studios run on images you just built (`just local`), or see "local studio base" in `jam version`, or a release build refused a `local.txt`. |
+      | [](web-app.md) | You are changing the Jam app (`web/app`: the user area at `/app/user/`, the admin console at `/app/admin/`), adding an `/app/user/api` or `/app/admin/api` route it reads, or building/testing it. |
+      | [](manual.md) | You are changing anything a Jam user can see (its manual page changes in the same PR), writing a manual page, taking or refreshing its screenshots, marking content team-only, proposing a change to the manual as a request, or building the manual. |
+      | [](manual-books.md) | You are adding a book to the team site (Jam books) or changing how this one is published, looking for the process book, touching search or the book switcher, writing goal's Changes page or change marks, the gate's change-mark check on goal, how Goal shows requests, or changing the team site's look. |
+      | [](manual-diagrams.md) | You are drawing a diagram in a book, a build fails on a mermaid fence, you are bumping mmdc, puppeteer or the pinned Chrome, or a books build can't find a headless Chrome. |
+      | [](manual-specboard.md) | You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree or preview misbehave, the `specboard` alarm wakes you, or you are changing manual/specboard/. |
+      | [](manual-specboard-coediting.md) | Two editors of a whiteboard page disagree, an edit is lost or shows twice, the session's file edits don't show in the editors, or you are changing manual/specboard/src/cosync.js or the editor's sync. |
+      | [](manual-specboard-check.md) | Check on a whiteboard topic lists a finding at the wrong line, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings. |
+      | [](manual-specboard-checkpoints.md) | A whiteboard topic didn't commit or push, a checkpoint failed or credited the wrong person, someone clicked Propose, or you are tidying a topic's commits. |
+      | [](manual-specboard-comments.md) | A whiteboard comment is in the wrong place, posts twice or never, the `specboard` alarm wakes you with comments, you are answering them, or you are changing manual/specboard/src/comments.js or the screen's comments. |
+      | [](manual-specboard-marks.md) | A whiteboard topic's marks are missing, wrong or keep changing, its preview shows Not marked, its change sites, flags or Changes tab look wrong, or you are changing manual/specboard/src/marks.js or src/compare.js. |
+      | [](specboard-skill.md) | You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check. |
+      | [](manual-vale.md) | Vale fails the gate or reports on a page you changed, you are adding a term to the word list or changing a Jam rule, or you are bumping the Vale or Google pin. |
+      | [](markdown-books.md) | You are writing a page of a Markdown book, setting up a repository's Markdown book, adding a page, an area or an image to a book, marking content team-only or a goal change, running the docs-audit checker on the architecture book, or changing what the book build accepts. |
+      | [](book-build.md) | You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc. |
+      | [](metafore-requests.md) | You are writing or reviewing a request, running `just request` (apply, remove, check, overlay), changing a request command or requests/model.js, or a request is reported in conflict, stale, after-blocked or with a slot with no anchor. |
+      | [](usage/INDEX.md) | You are running one of the executables this repo ships and need the section that covers it. |
+      | [usage/jam/](usage/jam/INDEX.md) | You are running or administering a Jam (`jam serve`, the `jam` command line, operators, the roster, kits, studios, the intercom). |
+      | [usage/jam-studio-agent/](usage/jam-studio-agent/INDEX.md) | You are configuring or debugging the process in a studio that holds its Attach stream and runs its agent. |
+      | [usage/jam-colima/](usage/jam-colima/INDEX.md) | You are setting up, running, or debugging a Studio Manager host. |
+      | [usage/jam-hub/](usage/jam-hub/INDEX.md) | You are deploying, configuring, or debugging the signal hub's webhook receiver. |
+      | [usage/build-tools/](usage/build-tools/INDEX.md) | You are running `adopt-base`, `gen-blessed`, or `gen-icons` while building or releasing Jam. |
+      | [decisions/](decisions/INDEX.md) | You are about to reopen a design choice, or want to know why Jam doesn't do something that seems obvious (the decision records). |
+      | [superpowers/](https://github.com/aethons-tools/cove/blob/main/docs/superpowers) | You need the design history (dated specs in `specs/` and implementation plans in `plans/`) behind a structural decision. |
+      | [](TODO.md) | You want the loose backlog of known follow-ups not yet filed as tickets. |
+  "5":
+    anchored: sha256:ebb510c16465b20131cf8157e0985255759504a13a87aa73d67ec0ab306b9f20
+  30:
+    text: |
+      Cove builds its books, `help/` (the product manual) and `architecture/` (the architecture book),
+      with the book build.
+      Each caller runs `scripts/manual-books.sh`:
+    anchored: sha256:8dcb460de84ed9eaf59a0f5fd30e71fbf6bd6a41844eb492a41d986ebfabd034
+  31:
+    text: ""
+    anchored: sha256:7d2f2c05b1acccd4317aa41e68350a8d3477d3d5c38de2b49b1f22789777be86

@@ -51,7 +51,7 @@ follows them when they move), `update` (move, resize, relabel, recolour),
 `delete` (with its label and connected arrows). All or nothing: a bad op
 fails the batch with the reason (a batch is at most 500 changed elements),
 and an apply never interleaves with another edit of the board.
-* **`board_snapshot(board_id)`**—writes `~/boards/<id>-<seq>.png` and returns
+* **`board_snapshot(board_id)`**—writes :mf-change[`~/boards/<id>-<seq>.png`]{req=COV-555 id=11} and returns
 the path, to look at (freehand included).
 
 ## The renderer

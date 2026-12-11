@@ -16,7 +16,7 @@ The actions here work on any branch of the config repo.
 
 ![The Agents tab](../images/agents-list.png)
 
-Each row shows the agent's name and id
+Each row shows the agent's :mf-change[name and id]{req=COV-555 id=13}
 (and its ticket, for a ticket agent),
 its kind,
 which project and role it has
@@ -53,7 +53,7 @@ Jam does not show it again.
 
 ![A personal agent's page](../images/agent-page.png)
 
-The header shows the agent's id,
+The header shows the :mf-change[agent's id]{req=COV-555 id=14},
 its status,
 its kind (with its owner, for a personal agent, and its name),
 its project, role, and ticket.

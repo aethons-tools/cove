@@ -60,9 +60,11 @@ so nothing unpacks them and no two processes race to write them.
 No `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
 
+:::mf-delete{req=COV-594 id=19}
 `ui-bundle.zip`
 : The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
 for an AsciiDoc book whose playbook names none.
+:::
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
 `specboard --to <target>`, `pending`, `new`, `tidy`,
@@ -89,10 +91,10 @@ The whiteboard reads `specboard.yml` at the root of the repository it runs in.
 It is the interface between the whiteboard and a docs repository:
 every value has a default,
 and with no file the defaults are cove's layout,
-so cove needs no file.
+so cove needs :mf-change[no file.
 These are the defaults while cove's books are AsciiDoc;
 once `manual/book/book.yml` exists, `books` is `[manual/book, docs]` and `playbook` is empty,
-and once `docs/book.yml` exists, the audit's `exclude` is `[superpowers/*, nav.md, changes.md]`.
+and once `docs/book.yml` exists, the audit's `exclude` is `[superpowers/*, nav.md, changes.md]`.]{req=COV-594 id=20}
 
 ```yaml
 books: [manual, docs]          # folders that hold a book.yml or an antora.yml; each can have a Changes page

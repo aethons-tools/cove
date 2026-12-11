@@ -1,0 +1,26 @@
+title: "Vale: check Markdown book pages"
+changelog: Vale checks only the books' Markdown pages, and a run needs no Asciidoctor
+standing: false
+after: []
+slots:
+  1:
+    text: |
+      [Vale](https://vale.sh) checks the prose of the Markdown pages of the two books, under `metafore/books/`
+      (so not the book build's test fixtures).
+    anchored: sha256:68edce457ad24be1f11747a6e4dac2abd1cfbb01280c3f3bface7d6fecda8fe1
+  2:
+    text: "`Jam` to `[*.md]`."
+    anchored: sha256:5c851e7147c3e4cd56d87504f0a7d1230e8eb589e16f776479bd33def906f2a6
+  3:
+    text: |
+      Vale skips a page's front matter (`IgnoredScopes`),
+      and ignores directive syntax:
+    anchored: sha256:40873e3585ad2bc00ba7627e0433b9f30126bd265ee7510fd4ee8a5fc6dd76b3
+  4:
+    text: "front matter sets `normative: true`"
+    anchored: sha256:6ad9bde856a923d2a0505f87335eb222d486693a7ccc44f406bf059086dc1735
+  5:
+    text: |
+      Vale reads Markdown itself,
+      so a run on the books' pages needs no `asciidoctor`.
+    anchored: sha256:1473fdc1db9614546443117c3fd399e4a317d75764b213a3f0efe6b9cc6928ba

@@ -10,6 +10,7 @@ updated: 2026-12-10
 
 Sessions and people talk in **channels** of Jam's channel log. An agent uses the [intercom](intercom.md) tools; a person uses the [Jam app](intercom-ui.md), Discord, or the tracker. Open the doc for your task.
 
+:::mf-change{req=COV-555 id=8}
 | Doc | Read when |
 | --- | --- |
 | [intercom](intercom.md) | You want a raised studio's agent to read/send comments on its own ticket (the brokered intercom MCP), or you're wiring the `/squawks` endpoint + its `jam-studio-agent mcp` delivery, wake-on (`runtime.wake`), or running the intercom without a Requisitioner. |
@@ -39,3 +40,4 @@ Sessions and people talk in **channels** of Jam's channel log. An agent uses the
 | [attachments](attachments.md) | You want people or agents to share files (screenshots, logs, PDFs) in a conversation, you're setting up the attachments bucket (Garage/S3/R2), or an upload or download is refused—upload → reference → access-checked download, `attach`/`fetch`. |
 | [asks](asks.md) | You want an agent to ask people a question with answers to pick from (approve, choose A/B/C) and get the answer through `read`—the `ask`/`amend`/`withdraw`/`asks` tools, who may answer, and how open asks count as asking for a person. |
 | [escalation](escalation.md) | You want a waiting session that asked for a person to actively reach people—configuring a Project's ordered, category-keyed escalation tiers (messaged in a dm or group with the session) + per-tier timeouts, the `escalate(category)` tool, and operating the resident escalation engine. |
+:::
