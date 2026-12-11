@@ -4,16 +4,22 @@
 :owns: .vale.ini, scripts/vale.sh (which pages), scripts/vale.test.sh, a word list of this repo's own (styles/), and the gate's Vale step
 :prereqs: manual.adoc for the manual and its builds
 :tier: leaf
-:updated: 2026-12-04
+:updated: 2026-12-11
 
 https://vale.sh[Vale] checks the prose of the pages under `manual/` and `docs/`
-(the AsciiDoc in their `modules/`, so not `docs/superpowers/` or the extensions' test fixtures).
+(the AsciiDoc in their `modules/`, so not `docs/superpowers/` or the extensions' test fixtures),
+and the Markdown pages under `metafore/books/`.
 
 * *Config*: `.vale.ini` at the repository root applies the styles `Vale`, `Google`, and `Jam`.
 `Google.OxfordComma` is an error;
 `Google.Colons` and `Google.Headings` are suggestions,
 because they can't tell a proper noun from a word that should be lowercase;
 `Vale.Spelling` checks American English.
+Vale skips a Markdown page's front matter (`IgnoredScopes`), as it skips an AsciiDoc page's header attributes.
+On a Markdown page, `[*.md]` applies the same rules and ignores directive syntax:
+a line that is a container's fence or a leaf directive (`BlockIgnores`),
+and an inline directive's name and attributes (`TokenIgnores`).
+The blocks a container encloses, and a phrase's text, are linted.
 * *Shared*: the `Jam` style, its word list, and the Vale, Google, and Asciidoctor.js pins
 are in `standards/vale/`,
 an exact copy from `aethons-tools/jam-config` (`standards/README.md`, "Vale").

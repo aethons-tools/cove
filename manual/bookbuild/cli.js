@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// cli.js: the book build's site (site.js) from the command line, for cove's
+// builds of the Markdown books in metafore/books/ (book-build.adoc, "Cove's builds of
+// metafore/books/"): `just manual`, `just manual-site`, `just manual-check`,
+// `just manual-changes`, scripts/manual.sh, the gate and the team site's
+// workflow.
+//
+//   node bookbuild/cli.js --out <dir> [--customer] [--base <path>] [--strict]
+//     [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...
+//
+// Each <book> is a folder in the repository at --root (default: the git
+// repository of the current directory). --tree builds the working tree as
+// <version>. Each --branch builds <branch> as <version>: the working tree when
+// it is the branch checked out, else the local branch, else origin's, else
+// the commit it names (HEAD, say); one that is none is skipped, with a warning.
+// --customer is the customer build (default: team); --base the site's path on
+// its host, for 404.html. It prints each message as
+// `level: book/version: file:line: message` and exits 1 when one is an error,
+// or, with --strict, a warning; 2 when it can't run.
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+import { site } from './site.js'
+
+const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...'
+
+function fail (message) {
+  console.error(`bookbuild: ${message}`)
+  process.exit(2)
+}
+
+let values, positionals
+try {
+  ({ values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      out: { type: 'string' },
+      customer: { type: 'boolean' },
+      base: { type: 'string' },
+      strict: { type: 'boolean' },
+      root: { type: 'string' },
+      tree: { type: 'string' },
+      branch: { type: 'string', multiple: true }
+    }
+  }))
+} catch (err) {
+  fail(`${err.message}\n${usage}`)
+}
+if (!values.out || !positionals.length || !values.tree === !values.branch) fail(usage)
+
+const git = (root, ...args) => {
+  try {
+    return execFileSync('git', ['-C', root, ...args], { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8').trim()
+  } catch {
+    return null
+  }
+}
+const root = path.resolve(values.root ?? git(process.cwd(), 'rev-parse', '--show-toplevel') ?? fail('not in a git repository: give --root'))
+
+const branches = []
+if (values.tree) branches.push({ version: values.tree })
+const current = git(root, 'branch', '--show-current')
+for (const b of values.branch ?? []) {
+  const [name, version] = b.split('=')
+  if (!name || !version) fail(`--branch ${b}: not <branch>=<version>`)
+  if (name === current) branches.push({ version })
+  else {
+    const ref = [`refs/heads/${name}`, `refs/remotes/origin/${name}`, name].find((r) => git(root, 'rev-parse', '--verify', '--quiet', `${r}^{commit}`))
+    if (ref) branches.push({ ref, version })
+    else console.warn(`bookbuild: no branch ${name}, nor origin/${name}: the site has no ${version} version`)
+  }
+}
+if (!branches.length) fail('none of the branches is there: no site')
+
+const build = values.customer ? 'customer' : 'team'
+const out = path.resolve(values.out)
+const r = await site({
+  books: positionals.map((dir) => ({ dir: path.join(root, dir), branches })),
+  build,
+  out,
+  ...(values.base && { base: values.base })
+})
+for (const m of r.messages) {
+  const where = [m.book, m.version].filter(Boolean).join('/')
+  console.log(`${m.level}: ${where}${where ? ': ' : ''}${m.file}:${m.line}: ${m.message}`)
+}
+const failed = r.messages.filter((m) => m.level === 'error' || (values.strict && m.level === 'warning')).length
+console.log(`bookbuild: ${failed ? 'failed to write' : 'wrote'} the ${build} site of ${positionals.join(', ')} (${branches.map((b) => b.version).join(', ')}) to ${out}${failed ? `: ${failed} ${values.strict ? 'errors and warnings' : 'errors'}` : ''}`)
+process.exitCode = failed ? 1 : 0

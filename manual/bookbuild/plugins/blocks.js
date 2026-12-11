@@ -7,7 +7,7 @@
 //     `colspan` and `rowspan` (and an `href` to a page, file, or web or mail
 //     address on a link), reporting the rest;
 //   - a directive other than the books' (`:::internal` and `:internal[]`,
-//     which internal.js has handled, `:::note`, and `:::change` and
+//     which internal.js has handled, the request anchors requests.js has, `:::note`, and `:::change` and
 //     `::change`): reported, and rendered as its content. A colon followed by
 //     a word in prose (`10:30`, `key:value`) parses as a text directive with
 //     no label or attributes: it stays text;
