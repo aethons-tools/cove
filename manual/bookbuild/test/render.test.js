@@ -117,6 +117,13 @@ describe('internal.js', () => {
     assert.deepEqual(r.messages, [])
   })
 
+  test('the customer build drops a list item, or a list, left empty', async () => {
+    let r = await one('- Kept\n- :internal[secret]\n', { build: 'customer' })
+    assert.equal(r.html, '<h1 id="a-page">A page</h1>\n<ul>\n<li>Kept</li>\n</ul>')
+    r = await one('- :internal[secret]\n', { build: 'customer' })
+    assert.equal(r.html, '<h1 id="a-page">A page</h1>')
+  })
+
   test('a container inside another uses one more colon', async () => {
     const r = await one('::::internal\n:::note\nA team note.\n:::\n::::\n')
     assert.match(r.html, /<div class="internal"><div class="note"><p>A team note\.<\/p><\/div><\/div>/)
@@ -152,6 +159,7 @@ describe('links.js', () => {
   test('a reference link resolves as an inline one', async () => {
     const r = await one('[b][ref]\n\n[ref]: b.md#set-up', { files })
     assert.match(r.html, /<a href="b\.html#set-up">b<\/a>/)
+    assert.match((await one('[][ref]\n\n[ref]: b.md', { files })).html, /<a href="b\.html">Page B<\/a>/)
   })
 
   test('the customer build fails a link to a team-only page or section', async () => {
@@ -221,20 +229,39 @@ describe('blocks.js', () => {
   test('a table may have colspan and rowspan, and no other attribute', async () => {
     assert.deepEqual(errors(await one('<table><tr><td rowspan="2">x</td></tr></table>')), [])
     const r = await one('<table style="color: red"><tr><td onclick="x()">x</td></tr></table>')
-    assert.deepEqual(errors(r), ['raw HTML in a table: the attribute style on <table>'])
-    assert.doesNotMatch(r.html, /<table/)
-    assert.deepEqual(errors(await one('<table><tr><td><a href="javascript:x()">x</a></td></tr></table>')),
-      ['raw HTML in a table: a javascript: URL on <a>'])
+    assert.deepEqual(errors(r), ['raw HTML in a table: the attribute style on <table>',
+      'raw HTML in a table: the attribute onclick on <td>'])
+    assert.equal(r.html, '<h1 id="a-page">A page</h1>\n<table><tbody><tr><td>x</td></tr></tbody></table>')
+  })
+
+  test('the table check reads the HTML as a browser does', async () => {
+    // A `>` in a quoted value doesn't end the tag.
+    let r = await one('<table><tr><td><a href="x>" onclick="alert(1)">x</a></td></tr></table>')
+    assert.deepEqual(errors(r), ['raw HTML in a table: the attribute onclick on <a>'])
+    assert.doesNotMatch(r.html, /onclick/)
+    // A URL's character references are decoded first.
+    for (const url of ['javascript:x()', 'jav&#x61;script:x()', ' &#9;java\tscript:x()', 'data:text/html,x']) {
+      r = await one(`<table><tr><td><a href="${url}">x</a></td></tr></table>`)
+      assert.equal(errors(r).length, 1, url)
+      assert.match(errors(r)[0], /^raw HTML in a table: a link to /)
+      assert.match(r.html, /<td><a>x<\/a><\/td>/)
+    }
+    r = await one('<table><tr><td><a href="guide.md">a</a> <a href="https://x.test/">b</a> <a href="mailto:a@x.test">c</a></td></tr></table>')
+    assert.deepEqual(errors(r), [])
+    // Other tags in a table are dropped, with what is in them.
+    r = await one('<table><tr><td>x<script>alert(1)</script><img src=x onerror=alert(1)></td></tr></table>')
+    assert.deepEqual(errors(r), ['raw HTML in a table: <script>', 'raw HTML in a table: <img>'])
+    assert.match(r.html, /<td>x<\/td>/)
   })
 
   test('a :::note is a note', async () => {
     assert.match((await one(':::note\nMind this.\n:::')).html, /<div class="note"><p>Mind this\.<\/p><\/div>/)
   })
 
-  test('an unknown directive is an error, and a text one keeps its text', async () => {
-    const r = await one('Set key:value here.\n\n:::warning\nCareful.\n:::')
-    assert.deepEqual(errors(r), ['unknown directive: :value', 'unknown directive: :::warning'])
-    assert.match(r.html, /<p>Set key:value here\.<\/p>\n<p>Careful\.<\/p>/)
+  test('an unknown directive is an error, and a colon in prose stays text', async () => {
+    const r = await one('Set key:value at 10:12:04, a 4.5:1 ratio, :abbr[HTML].\n\n:::warning\nCareful.\n:::')
+    assert.deepEqual(errors(r), ['unknown directive: :abbr[HTML]', 'unknown directive: :::warning'])
+    assert.match(r.html, /<p>Set key:value at 10:12:04, a 4\.5:1 ratio, :abbr\[HTML\]\.<\/p>\n<p>Careful\.<\/p>/)
   })
 
   test('change marks render as their content until changes.js marks them', async () => {

@@ -11,7 +11,7 @@ import links from './plugins/links.js'
 import images from './plugins/images.js'
 import diagrams from './plugins/diagrams.js'
 import changes from './plugins/changes.js'
-import blocks from './plugins/blocks.js'
+import blocks, { tableHtml } from './plugins/blocks.js'
 import offsets from './plugins/offsets.js'
 
 const BUILDS = ['team', 'customer']
@@ -35,11 +35,13 @@ export async function render (catalog, path, options = {}) {
     .use(diagrams, context)
     .use(changes, context)
     .use(blocks, context)
-    // blocks.js has dropped all raw HTML but the books' tables.
+    // blocks.js has dropped all raw HTML but the books' tables, which
+    // tableHtml parses and checks.
     .use(remarkRehype, { handlers: defListHastHandlers, allowDangerousHtml: true })
+    .use(tableHtml)
     .use(rehypeSlug)
   if (options.offsets) processor.use(offsets)
-  processor.use(rehypeStringify, { allowDangerousHtml: true })
+  processor.use(rehypeStringify)
   const file = await processor.process({ path, value: page.text })
   const messages = file.messages.map((m) => ({
     level: m.fatal ? 'error' : 'warning',

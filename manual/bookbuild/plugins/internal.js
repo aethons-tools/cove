@@ -1,6 +1,6 @@
 // internal.js: team-only content (markdown-books.adoc, "Team-only content").
 // The customer build drops each `:::internal` container and `:internal[…]`
-// phrase, and a paragraph left empty; the team build marks them with the class
+// phrase, and a paragraph, list item or list left empty; the team build marks them with the class
 // `internal`, which book.css draws as a dashed "Team" box around a container
 // and a dotted underline under a phrase. Whole pages and areas are the site
 // step's to drop.
@@ -27,10 +27,14 @@ export function dropInternal (tree, build) {
       hProperties: { className: ['internal'] }
     }
   })
-  if (build !== 'customer') return
-  walk(tree, (node, index, parent) => {
-    if (node.type !== 'paragraph' || node.children.some((c) => c.type !== 'text' || c.value.trim())) return
-    parent.children.splice(index, 1)
-    return index
-  })
+  if (build === 'customer') prune(tree)
+}
+
+// prune drops the paragraphs, list items and lists under node that are empty
+// once their children are pruned, and says whether node is such a one.
+function prune (node) {
+  if (!node.children) return false
+  node.children = node.children.filter((c) => !prune(c))
+  if (node.type === 'paragraph') return node.children.every((c) => c.type === 'text' && !c.value.trim())
+  return (node.type === 'listItem' || node.type === 'list') && node.children.length === 0
 }

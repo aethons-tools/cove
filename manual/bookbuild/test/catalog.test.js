@@ -79,3 +79,28 @@ test('catalog needs a book.yml', () => {
   fs.rmSync(path.join(dir, 'book.yml'))
   assert.throws(() => catalog(dir), /no book\.yml/)
 })
+
+test('catalog reads a git ref of a book the working tree no longer has', () => {
+  const repo = book({})
+  const dir = path.join(repo, 'docs', 'book')
+  const files = { 'book.yml': 'name: test\ntitle: Test book\n', 'nav.md': '* [](a.md)\n', 'a.md': page('A.'), '.drafts/b.md': page('B.') }
+  for (const [p, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true })
+    fs.writeFileSync(path.join(dir, p), text)
+  }
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' })
+  git('init', '-q')
+  git('add', '.')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'book')
+  // Both sources skip dot folders.
+  assert.deepEqual([...catalog(dir).pages.keys()], ['a.md'])
+  fs.rmSync(path.join(repo, 'docs'), { recursive: true })
+  const c = catalog(dir, { ref: 'HEAD' })
+  assert.deepEqual([...c.pages.keys()], ['a.md'])
+  assert.deepEqual(c.messages, [])
+})
+
+test('catalog strips the trailing slash of book.yml folders', () => {
+  const c = catalog(book({ 'book.yml': 'name: test\ntitle: Test book\ninternal_areas: [team/]\nexclude: [notes/]\n' }))
+  assert.deepEqual([c.book.internal_areas, c.book.exclude], [['team'], ['notes']])
+})

@@ -29,8 +29,8 @@ export function catalog (dir, { ref } = {}) {
     name: yml.name,
     title: yml.title,
     nav: yml.nav ?? ['nav.md'],
-    internal_areas: yml.internal_areas ?? [],
-    exclude: (yml.exclude ?? []).map((ex) => ex.replace(/\/+$/, ''))
+    internal_areas: folders(yml.internal_areas),
+    exclude: folders(yml.exclude)
   }
   for (const field of ['name', 'title']) {
     if (typeof book[field] !== 'string') messages.push({ level: 'error', file: 'book.yml', line: 1, message: `book.yml has no ${field}` })
@@ -68,6 +68,13 @@ export function catalog (dir, { ref } = {}) {
   }
   return { book, pages, files, nav, messages }
 }
+
+// folders returns a book.yml list of folders without their trailing slashes.
+const folders = (list) => (list ?? []).map((f) => String(f).replace(/\/+$/, ''))
+
+// hidden says whether a path is in a dot folder or is a dot file, which a book
+// doesn't have.
+const hidden = (p) => p.split('/').some((s) => s.startsWith('.'))
 
 // readPage returns a page's front matter ({} when it has none or it isn't a
 // valid mapping: frontmatter.js reports that) and its title.
@@ -111,13 +118,14 @@ function readNav (source, file, pages, listed, messages) {
   return list ? items(list) : []
 }
 
-// treeSource reads the book from the working tree, skipping dot folders.
+// treeSource reads the book from the working tree, skipping dot folders and
+// files.
 function treeSource (dir) {
   const paths = []
   const scan = (rel) => {
     for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
-      if (e.name.startsWith('.')) continue
       const p = rel ? `${rel}/${e.name}` : e.name
+      if (hidden(p)) continue
       if (e.isDirectory()) scan(p)
       else if (e.isFile()) paths.push(p)
     }
@@ -130,25 +138,33 @@ function treeSource (dir) {
 }
 
 // gitSource reads the book from git ref (`git ls-tree` and `git cat-file`), in
-// one cat-file call for the book's text files and one for each other file read.
+// one cat-file call for the book's text files and one for each other file read,
+// skipping dot folders and files. dir need not exist in the working tree: git
+// runs in its nearest folder that does.
 function gitSource (dir, ref) {
-  const git = (args, input) => execFileSync('git', args, { cwd: dir, input, maxBuffer: 1 << 30 })
+  let at = path.resolve(dir)
+  while (!fs.existsSync(at)) at = path.dirname(at)
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: at }).toString('utf8').trim()
+  const book = path.relative(root, path.join(fs.realpathSync(at), path.relative(at, path.resolve(dir))))
+    .split(path.sep).join('/')
+  const prefix = book ? `${book}/` : ''
+  const git = (args, input) => execFileSync('git', args, { cwd: root, input, maxBuffer: 1 << 30 })
   const blobs = new Map()
-  for (const line of git(['ls-tree', '-r', '-z', ref, '--', '.']).toString('utf8').split('\0')) {
+  for (const line of git(['ls-tree', '-r', '-z', '--full-tree', ref, '--', prefix || '.']).toString('utf8').split('\0')) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line)
-    if (m) blobs.set(m[2], m[1])
+    if (m && m[2].startsWith(prefix) && !hidden(m[2].slice(prefix.length))) blobs.set(m[2].slice(prefix.length), m[1])
   }
   const paths = [...blobs.keys()].sort()
   const texts = new Map()
   const wanted = paths.filter((p) => p.endsWith('.md') || p === 'book.yml')
   if (wanted.length) {
     const out = git(['cat-file', '--batch'], wanted.map((p) => blobs.get(p)).join('\n') + '\n')
-    let at = 0
+    let pos = 0
     for (const p of wanted) {
-      const nl = out.indexOf(10, at)
-      const size = Number(out.subarray(at, nl).toString().split(' ')[2])
+      const nl = out.indexOf(10, pos)
+      const size = Number(out.subarray(pos, nl).toString().split(' ')[2])
       texts.set(p, out.subarray(nl + 1, nl + 1 + size).toString('utf8'))
-      at = nl + 1 + size + 1
+      pos = nl + 1 + size + 1
     }
   }
   const read = (p) => texts.has(p) ? Buffer.from(texts.get(p), 'utf8') : git(['cat-file', 'blob', blobs.get(p)])

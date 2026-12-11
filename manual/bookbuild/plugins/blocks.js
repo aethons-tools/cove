@@ -1,19 +1,24 @@
 // blocks.js: reports what the books don't use (markdown-books.adoc), and gives
 // the books' blocks their HTML:
 //   - raw HTML other than a comment or a table: reported and dropped. A
-//     comment is dropped. A table is kept when its tags are a table's and a
-//     cell's simple content, with no attributes but `colspan` and `rowspan`
-//     (and `href` on a link); Markdown between its lines (a list in a cell)
-//     renders as usual;
+//     comment is dropped. A table is kept, and Markdown between its lines (a
+//     list in a cell) renders as usual; tableHtml() below then parses it and keeps
+//     only a table's tags and a cell's simple content, with no attributes but
+//     `colspan` and `rowspan` (and an `href` to a page, file, or web or mail
+//     address on a link), reporting the rest;
 //   - a directive other than the books' (`:::internal` and `:internal[]`,
 //     which internal.js has handled, `:::note`, and `:::change` and
-//     `::change`): reported, and rendered as its content;
+//     `::change`): reported, and rendered as its content. A colon followed by
+//     a word in prose (`10:30`, `key:value`) parses as a text directive with
+//     no label or attributes: it stays text;
 //   - `:::note` becomes <div class="note">; a `:::change` container or
 //     `::change` line that changes.js has left becomes its content, or nothing;
 //   - no level-1 heading, or a second one: reported. The first's text is the
 //     page's title, file.data.title;
 //   - a definition list's description followed at once by another, which is
 //     what a term without a blank line before it becomes: a warning.
+import { randomUUID } from 'node:crypto'
+import { raw } from 'hast-util-raw'
 import { error, text, walk, warning } from '../lib/tree.js'
 
 const DIRECTIVES = {
@@ -36,18 +41,15 @@ export default function blocks () {
         case 'html': {
           const html = node.value.replace(COMMENTS, '')
           if (html.trim() === '') break
-          const opens = (html.match(/<table\b/gi) ?? []).length
           if (table > 0 || /^\s*<table\b/i.test(html)) {
-            const bad = tableProblem(html)
-            if (!bad) {
-              table = Math.max(0, table + opens - (html.match(/<\/table\s*>/gi) ?? []).length)
-              node.value = html
-              return
-            }
-            error(file, node, `raw HTML in a table: ${bad}`)
-          } else {
-            error(file, node, `raw HTML: ${html.trim().split('\n')[0].slice(0, 60)} (only a comment or a table)`)
+            // Counting tags only finds where the table ends: tableHtml() checks
+            // what is kept.
+            const count = (re) => (html.match(re) ?? []).length
+            table = Math.max(0, table + count(/<table\b/gi) - count(/<\/table\s*>/gi))
+            node.value = html
+            return
           }
+          error(file, node, `raw HTML: ${html.trim().split('\n')[0].slice(0, 60)} (only a comment or a table)`)
           break
         }
         case 'containerDirective':
@@ -56,11 +58,14 @@ export default function blocks () {
           if (node.data?.hName) return
           if (!DIRECTIVES[node.type].has(node.name)) {
             const source = file.value.slice(node.position.start.offset, node.position.end.offset)
+            if (node.type === 'textDirective') {
+              if (/[[{]/.test(source)) error(file, node, `unknown directive: ${source.slice(0, 60)}`)
+              parent.children[index] = { type: 'text', value: source, position: node.position }
+              return index + 1
+            }
             error(file, node, `unknown directive: ${source.split('\n')[0].slice(0, 60)}`)
-            // A text directive is often a colon in prose (`key:value`): keep its text.
-            if (node.type === 'textDirective') parent.children[index] = { type: 'text', value: source, position: node.position }
-            else parent.children.splice(index, 1, ...node.children)
-            return node.type === 'textDirective' ? index + 1 : index
+            parent.children.splice(index, 1, ...node.children)
+            return index
           }
           if (node.name === 'note') {
             node.data = { ...node.data, hName: 'div', hProperties: { className: ['note'] } }
@@ -96,14 +101,51 @@ export default function blocks () {
   }
 }
 
-// tableProblem returns what isn't allowed in a table's HTML, or undefined.
-function tableProblem (html) {
-  for (const [, tag, attrs] of html.matchAll(/<\/?([a-zA-Z][\w-]*)([^>]*)>/g)) {
-    const name = tag.toLowerCase()
-    if (!TABLE_TAGS.has(name)) return `<${name}>`
-    for (const [, attr, value] of attrs.matchAll(/([^\s=/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
-      if (!(ATTRIBUTES[name] ?? []).includes(attr.toLowerCase())) return `the attribute ${attr} on <${name}>`
-      if (/^["']?\s*javascript:/i.test(value ?? '')) return `a javascript: URL on <${name}>`
-    }
+// tableHtml is the rehype step after remark-rehype: it parses the raw HTML that
+// blocks() kept, the tables, into the tree, and drops (reporting it) what a
+// table's HTML may not have. Raw HTML is told from the Markdown's own elements
+// by a mark on the latter it can't guess.
+export function tableHtml () {
+  return (tree, file) => {
+    const mark = randomUUID()
+    walk(tree, (node) => {
+      if (node.type === 'element') node.properties = { ...node.properties, dataBookbuild: mark }
+    })
+    const parsed = raw(tree, { file })
+    walk(parsed, (node, index, parent) => {
+      if (node.type === 'comment') {
+        parent.children.splice(index, 1)
+        return index
+      }
+      if (node.type !== 'element') return
+      const { dataBookbuild, ...properties } = node.properties
+      node.properties = properties
+      if (dataBookbuild === mark) return
+      const at = node.position ? node : (parent.position ? parent : { line: 1, column: 1 })
+      if (!TABLE_TAGS.has(node.tagName)) {
+        error(file, at, `raw HTML in a table: <${node.tagName}>`)
+        parent.children.splice(index, 1)
+        return index
+      }
+      for (const [prop, value] of Object.entries(properties)) {
+        const attr = prop === 'className' ? 'class' : prop.toLowerCase()
+        if (!(ATTRIBUTES[node.tagName] ?? []).includes(attr)) {
+          error(file, at, `raw HTML in a table: the attribute ${attr} on <${node.tagName}>`)
+          delete node.properties[prop]
+        } else if (attr === 'href' && !safeUrl(value)) {
+          error(file, at, `raw HTML in a table: a link to ${String(value).slice(0, 60)} (only a page, file, or http, https or mailto URL)`)
+          delete node.properties[prop]
+        }
+      }
+    })
+    return parsed
   }
+}
+
+// safeUrl says whether a link's (decoded) URL is relative or http, https or
+// mailto, as a browser reads it: ignoring tabs and newlines, and leading
+// spaces and control characters.
+function safeUrl (url) {
+  const u = String(url).replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, '')
+  return !/^[^/?#]*:/.test(u) || /^(https?|mailto):/i.test(u)
 }

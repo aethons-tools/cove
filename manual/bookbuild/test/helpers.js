@@ -6,10 +6,17 @@ import { fileURLToPath } from 'node:url'
 
 export const FIXTURE = fileURLToPath(new URL('fixture', import.meta.url))
 
+// The temporary folders book() made, removed when the tests exit.
+const made = []
+process.on('exit', () => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true })
+})
+
 // book writes files ({path: text}) and a book.yml, unless files has one, into
 // a new temporary folder, and returns its path.
 export function book (files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookbuild-'))
+  made.push(dir)
   const all = { 'book.yml': 'name: test\ntitle: Test book\n', ...files }
   for (const [p, text] of Object.entries(all)) {
     fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true })

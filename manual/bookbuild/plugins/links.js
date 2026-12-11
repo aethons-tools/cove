@@ -27,6 +27,7 @@ export function resolve (catalog, page, p) {
 export default function links ({ catalog, path, build }) {
   return (tree, file) => {
     let own
+    const titles = new Map() // a definition's identifier: its page's title
     walk(tree, (node) => {
       if ((node.type !== 'link' && node.type !== 'definition') || external(node.url)) return
       const hash = node.url.indexOf('#')
@@ -47,8 +48,13 @@ export default function links ({ catalog, path, build }) {
       if (build === 'customer' && isInternal(catalog, target)) error(file, node, `link to a team-only page: ${p}`)
       else if (slug && !found.slugs.has(slug)) error(file, node, `link to a section that isn't there: ${p}#${slug}`)
       node.url = p.replace(/\.md$/, '.html') + (hash < 0 ? '' : node.url.slice(hash))
-      if (node.type === 'link' && node.children.length === 0) {
-        node.children = [{ type: 'text', value: found.title ?? target }]
+      const title = found.title ?? target
+      if (node.type === 'definition') titles.set(node.identifier, title)
+      else if (node.children.length === 0) node.children = [{ type: 'text', value: title }]
+    })
+    walk(tree, (node) => {
+      if (node.type === 'linkReference' && node.children.length === 0 && titles.has(node.identifier)) {
+        node.children = [{ type: 'text', value: titles.get(node.identifier) }]
       }
     })
   }
