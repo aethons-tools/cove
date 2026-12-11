@@ -2,8 +2,9 @@
 // executable application that build.js bundles this into
 // (docs/modules/ROOT/pages/specboard-skill.adoc). It holds the server and
 // the client; everything else is in lib/ beside bin/: the server's packages
-// in lib/specboard/node_modules/, the books' build in lib/books/node_modules/
-// and the books' extensions in lib/standards/extensions/.
+// in lib/specboard/node_modules/, the books' build packages in
+// lib/books/node_modules/, the book build in lib/bookbuild/ and the AsciiDoc
+// books' extensions in lib/standards/extensions/.
 import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -62,6 +63,7 @@ async function main () {
     root: process.cwd(),
     home: join(LIB, 'specboard'),
     books: join(LIB, 'books'),
+    bookbuild: join(LIB, 'bookbuild'),
     version,
     app: {
       bundle: async () => Buffer.from(getAsset('app.js')),

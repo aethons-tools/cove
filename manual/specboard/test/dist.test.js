@@ -5,11 +5,11 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { fixture } from './fixture.js'
+import { FILES, fixture, git } from './fixture.js'
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const BIN = join(DIST, 'bin', 'specboard')
@@ -20,9 +20,47 @@ const browser = process.env.JAM_BROWSER || ['/opt/chrome-headless-shell/chrome-h
 
 const version = (pkg) => JSON.parse(readFileSync(join(DIST, 'lib', 'books', 'node_modules', pkg, 'package.json'), 'utf8')).version
 
-test('--version prints its version, Antora\'s and mermaid-cli\'s', { skip }, () => {
+test('--version prints its version, unified\'s, Antora\'s and mermaid-cli\'s', { skip }, () => {
   const own = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
-  assert.equal(execFileSync(BIN, ['--version'], { encoding: 'utf8' }), `specboard ${own}\nantora ${version('antora')}\n@mermaid-js/mermaid-cli ${version('@mermaid-js/mermaid-cli')}\n`)
+  assert.equal(execFileSync(BIN, ['--version'], { encoding: 'utf8' }), `specboard ${own}\nunified ${version('unified')}\nantora ${version('antora')}\n@mermaid-js/mermaid-cli ${version('@mermaid-js/mermaid-cli')}\n`)
+})
+
+test('lib/bookbuild/ is the book build, without its tests, and finds its packages in lib/books/', { skip }, () => {
+  const lib = join(DIST, 'lib', 'bookbuild')
+  for (const f of ['index.js', 'site.js', 'render.js', 'catalog.js', 'package.json', 'ui/book.css']) assert.ok(existsSync(join(lib, f)), f)
+  assert.ok(!existsSync(join(lib, 'test')))
+  assert.equal(readlinkSync(join(lib, 'node_modules')), join('..', 'books', 'node_modules'))
+  assert.equal(realpathSync(join(lib, 'node_modules', 'unified')), realpathSync(join(DIST, 'lib', 'books', 'node_modules', 'unified')))
+})
+
+// A Markdown book in docs/, as test/cli.test.js has it.
+const BOOK = {
+  'docs/book.yml': 'name: architecture\ntitle: Architecture\n',
+  'docs/nav.md': '* [](INDEX.md)\n',
+  'docs/INDEX.md': '---\nsummary: The map.\n---\n# Index\n\nOne.\n',
+  'docs/changes.md': '---\n---\n# Changes\n\n## COV-1: A change\n\nIt changes.\n',
+}
+
+test('build and site run the book build from lib/bookbuild/', { skip, timeout: 120_000 }, (t) => {
+  const { root, tmp } = fixture(t, { files: { ...FILES, ...BOOK } })
+  const run = (args) => {
+    const r = spawnSync(BIN, args, { cwd: tmp, encoding: 'utf8' })
+    return { code: r.status, out: r.stdout, err: r.stderr }
+  }
+  git(root, 'checkout', '--quiet', '-b', 'topic', 'origin/goal')
+  writeFileSync(join(root, 'docs', 'INDEX.md'), '---\nsummary: The map.\n---\n# Index\n\nOne.\n\nTwo.\n')
+  const unmarked = run(['build', '--root', root, '--against', 'origin/goal', '--json'])
+  assert.equal(unmarked.code, 1, unmarked.err)
+  assert.ok(unmarked.out.includes('{"level":"error","file":"docs/INDEX.md","line":8,"message":"changed text with no mark: \\"Two.\\""}'), unmarked.out)
+  const out = join(tmp, 'site')
+  const site = run(['site', '--root', root, '--customer', '--out', out])
+  // No release branch: no site.
+  assert.equal(site.code, 2, site.err + site.out)
+  git(root, 'branch', 'release', 'origin/goal')
+  const team = run(['site', '--root', root, '--out', out])
+  assert.equal(team.code, 0, team.err + team.out)
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'catalog.json'), 'utf8')).books[0].versions.map((v) => v.name), ['released', 'goal'])
+  assert.ok(existsSync(join(out, 'pagefind')))
 })
 
 test('a .js file runs as under node: process.argv is the executable, the file and its arguments', { skip }, (t) => {
