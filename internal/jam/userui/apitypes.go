@@ -742,3 +742,78 @@ type AppTokenRow struct {
 type AppTokensResponse struct {
 	Tokens []AppTokenRow `json:"tokens"`
 }
+
+// StatusView is GET /app/user/api/projects/{project}/status: a project's
+// tickets by status, placed on its map
+// (metafore/books/architecture/usage/jam/status-view.md).
+type StatusView struct {
+	Project string `json:"project"`
+	// DocsSite is the project's docs-site, for Books; "" = none.
+	DocsSite string `json:"docsSite"`
+	// Map is the team site's map.json; absent when the project has none.
+	Map *StatusMap `json:"map,omitempty"`
+	// MapMissing says the project has no map: every ticket is on the
+	// _unplaced lot.
+	MapMissing bool           `json:"mapMissing"`
+	Tickets    []StatusTicket `json:"tickets"`
+	// Outside lists each blocker drawn on a district of its own (an outside
+	// team's), once.
+	Outside []StatusBlocker `json:"outside"`
+	Fetched time.Time       `json:"fetched"`
+}
+
+// StatusMap is map.json: the project's map of districts.
+type StatusMap struct {
+	Title     string           `json:"title"`
+	Districts []StatusDistrict `json:"districts"`
+	Links     [][]string       `json:"links"` // pairs of district ids
+}
+
+// StatusDistrict is one block of the map.
+type StatusDistrict struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	At      []float64 `json:"at"`   // grid position of the back corner
+	Size    []float64 `json:"size"` // width and depth, in grid units
+	Height  float64   `json:"height"`
+	Outside bool      `json:"outside"` // a system the project talks to
+	Teams   []string  `json:"teams"`
+	Pages   []string  `json:"pages"` // page-label globs
+}
+
+// StatusTicket is one ticket on the status view.
+type StatusTicket struct {
+	Identifier string `json:"identifier"`
+	Title      string `json:"title"`
+	URL        string `json:"url"`
+	State      string `json:"state"` // the tracker's state name
+	// Status is done, blocked, progress, ready or plan.
+	Status string `json:"status"`
+	// District is the district id it stands on, or "_unplaced".
+	District string          `json:"district"`
+	Pages    []StatusPage    `json:"pages"`
+	Labels   []string        `json:"labels"`
+	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked
+	Blockers []StatusBlocker `json:"blockers"`
+}
+
+// StatusPage is a book page a ticket names with a page: label.
+type StatusPage struct {
+	Label string `json:"label"` // arch/<path> or <module>/<path>
+	Title string `json:"title"`
+	// URL is the page on the team site; "" when its catalog.json doesn't
+	// list the page.
+	URL string `json:"url"`
+}
+
+// StatusBlocker is one ticket a ticket waits on.
+type StatusBlocker struct {
+	Identifier string `json:"identifier"`
+	Title      string `json:"title"`
+	URL        string `json:"url"`
+	State      string `json:"state"` // "unknown" when the token can't read it
+	Team       string `json:"team"`  // "" when unreadable
+	Satisfied  bool   `json:"satisfied"`
+	// District is the outside district it is drawn on; "" = not drawn on its own.
+	District string `json:"district"`
+}
