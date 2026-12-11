@@ -1,0 +1,8 @@
+title: Fixes
+changelog: Fixed typos and wording
+standing: true
+slots:
+  1:
+    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4
+    text: one fix
+# The end.
