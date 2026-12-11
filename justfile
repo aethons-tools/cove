@@ -191,7 +191,7 @@ specboard *ARGS:
 
 # the spec whiteboard as one executable (docs/modules/ROOT/pages/specboard-skill.adoc): needs Node 22,
 # and ends with `dist/bin/specboard --version`.
-# build bin/specboard and the packages, standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
+# build bin/specboard and the packages, the book build (manual/bookbuild/), standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
 specboard-dist:
     scripts/manual-ui.sh && cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
 

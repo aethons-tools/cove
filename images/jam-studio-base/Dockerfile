@@ -43,6 +43,8 @@ COPY --from=cove standards/ standards/
 # hadolint ignore=DL3022
 COPY --from=cove manual/package.json manual/package-lock.json manual/
 # hadolint ignore=DL3022
+COPY --from=cove manual/bookbuild/ manual/bookbuild/
+# hadolint ignore=DL3022
 COPY --from=cove manual/specboard/ manual/specboard/
 # A clean install whatever the context held; standards/scripts/ui.sh needs a
 # git work tree.

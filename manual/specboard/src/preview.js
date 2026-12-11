@@ -96,7 +96,7 @@ export function mount (app) {
   // source with a note (missing_browser: note). options.preview.worker starts
   // another worker with the config (bin/specboard's, from the executable);
   // options.preview.diagrams adds to the config (the tests' missing Chrome).
-  const diagramConfig = { playbookDir: dirname(join(app.root, app.config.playbook)), cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc, missingBrowser: 'note', ...app.options.preview?.diagrams }
+  const diagramConfig = { playbookDir: app.config.playbook ? dirname(join(app.root, app.config.playbook)) : app.root, cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc, missingBrowser: 'note', ...app.options.preview?.diagrams }
   let ext = null
   let worker = null
   const waiting = new Map()

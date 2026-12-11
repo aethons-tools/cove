@@ -3,15 +3,18 @@
 //
 //   bin/specboard                     main.js and the client, as a Node single executable application
 //   lib/specboard/node_modules/       the server's packages (this folder's package-lock.json)
-//   lib/books/node_modules/           the books' build: Antora, mermaid-cli (manual/package-lock.json)
+//   lib/books/node_modules/           the books' build packages: unified and the rest, Antora,
+//                                     mermaid-cli (manual/package-lock.json)
+//   lib/bookbuild/                    a copy of manual/bookbuild/ (not its tests), with
+//                                     node_modules linking to ../books/node_modules
 //   lib/standards/extensions/         a copy of standards/extensions/
 //   ui-bundle.zip                     the team site's UI bundle (scripts/manual-ui.sh fetches it)
 //
 // It runs in this folder after `npm ci` (esbuild and postject), and ends
 // by running `bin/specboard --version`.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { inject } from 'postject'
@@ -52,6 +55,11 @@ install(here, join(lib, 'specboard'), ['--omit=dev'])
 // mmdc runs the studio's headless Chrome: puppeteer downloads none
 // (manual/.puppeteerrc.cjs, which is not in lib/books/).
 install(join(repo, 'manual'), join(lib, 'books'), [], { PUPPETEER_SKIP_DOWNLOAD: 'true' })
+// The book build finds its packages, and mmdc, in the books' tree: a link,
+// relative, so it holds wherever dist/ is copied to.
+const bookbuild = join(repo, 'manual', 'bookbuild')
+cpSync(bookbuild, join(lib, 'bookbuild'), { recursive: true, filter: (f) => !['test', 'node_modules'].includes(relative(bookbuild, f).split(sep)[0]) })
+symlinkSync(join('..', 'books', 'node_modules'), join(lib, 'bookbuild', 'node_modules'))
 cpSync(join(repo, 'standards', 'extensions'), join(lib, 'standards', 'extensions'), { recursive: true })
 // The extensions are CommonJS, as in the repository, wherever dist/ is
 // (this folder's package.json says module).
