@@ -77,8 +77,11 @@ Every site has a `404.html`.
 Pagefind runs WebAssembly, which the customer manual's policy doesn't allow.
 * **`catalog.json`**, at the site's root, lists each book,
 its versions with whether each is a prerelease (Next and Goal are),
-and each page with its book, version, source path, title, and URL.
+and each page with its book, version, source path, label, title, and URL.
+A page's label is its name in the tickets' `page:` labels ([](metafore-map.md)).
 Jam's `page` links read it ([](usage/jam/session-assistant-links.md)).
+* **`map.json` and `requests.json`**, on the team site only, at its root:
+the repository's map and its requests' states, for Jam's status view ([](metafore-map.md)).
 
 **No inline script or style.**
 No HTML page that either build writes has an inline `<script>`, a `<style>` element, a `style` attribute, or an event-handler attribute,
@@ -159,6 +162,7 @@ goal's changes on two versions of the fixture,
 the request anchors (`test/requests.test.js`),
 the requests applied, on `test/fixture-requests-overlay/` (`test/requests-overlay.test.js`),
 the request commands' command line (`test/requests-cli.test.js`),
+the map, its checks, `map.json`, `requests.json` and the pages' labels (`test/map.test.js`),
 and the check for inline script and style.
 `just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository, with a request on `main`,
 and checks that the gate and the team site's workflow call `manual-books.sh`, and that the gate runs `just request check`.

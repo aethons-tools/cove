@@ -141,6 +141,7 @@ Level `error` is what makes the format unreadable, and fails the gate;
 | `unanchored` | decision | A slot with no anchor. |
 | `not-after` | decision | See [After](#after). |
 
+Check also reports the map's findings, `bad-map` and two at level `info` ([](metafore-map.md)).
 After-blocked isn't a finding: it settles itself when the earlier request lands.
 A new page's path isn't checked against the books.
 
