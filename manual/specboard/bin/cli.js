@@ -3,7 +3,7 @@
 // executable `just specboard-dist` builds).
 //
 //   specboard --to <target> [--port 4410] [--session <name>]  serve every open topic
-//   specboard new <topic> --title <title> [--to <target>]      open a topic
+//   specboard new <topic> --title <title> [--change <id>] [--to <target>]  open a topic
 //   specboard pending                          print what waits; exit 1 if nothing, 2 on error
 //   specboard seen <topic> [<n>]               mark the topic's comments up to n seen
 //   specboard reply <topic> <id> <text>        reply to a comment as the session
@@ -34,7 +34,7 @@ function fail (msg) {
 // the whiteboard's; app holds more of createApp's options.
 export async function run (argv, { name, root: defaultRoot, home, books, version, app: appOptions = {} }) {
   const usage = `usage: ${name} --to <target> [--port 4410] [--session <name>]
-       ${name} new <topic> --title <title> [--to <target>]
+       ${name} new <topic> --title <title> [--change <id>] [--to <target>]
        ${name} pending
        ${name} seen <topic> [<n>]
        ${name} reply <topic> <id> <text>
@@ -59,6 +59,7 @@ export async function run (argv, { name, root: defaultRoot, home, books, version
       to: { type: 'string' },
       port: { type: 'string', default: '4410' },
       title: { type: 'string' },
+      change: { type: 'string' },
       session: { type: 'string', default: 'session' },
       done: { type: 'boolean' },
       abort: { type: 'boolean' },
@@ -111,9 +112,9 @@ export async function run (argv, { name, root: defaultRoot, home, books, version
       }
       case 'new': {
         if (args.length !== 1 || !values.title) fail(usage)
-        const t = await topics.open(root, { topic: args[0], title: values.title, to: values.to ?? null })
+        const t = await topics.open(root, { topic: args[0], title: values.title, change: values.change ?? null, to: values.to ?? null })
         if (t.reopened) await checkpoints.restore(root, t.topic)
-        console.log(`specboard: ${t.reopened ? 'reopened' : 'opened'} ${t.topic} on ${t.branch} in ${topics.worktree(root, t.topic)}`)
+        console.log(`specboard: ${t.reopened ? 'reopened' : 'opened'} ${t.topic} (change ${t.change}) on ${t.branch} in ${topics.worktree(root, t.topic)}`)
         break
       }
       case 'pending': {
