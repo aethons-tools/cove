@@ -243,7 +243,12 @@ export function layout (mod, text) {
       } else if (node.type === 'html' && node.value.replace(COMMENTS, '').trim() === '') {
         continue
       } else if (isChange(node, 'containerDirective')) {
-        const close = /^\s{0,3}:{3,}\s*$/.test(lines[end.line - 1] ?? '') && end.line > start.line ? end.line : null
+        // Its closing fence: a line of at least its opening's colons after
+        // its last child (without one, it runs to the end of the page).
+        const open = /^\s*(:*)/.exec(lines[start.line - 1])[1].length
+        const fence = /^\s{0,3}(:{3,})\s*$/.exec(lines[end.line - 1] ?? '')
+        const last = node.children.at(-1)?.position.end.line ?? start.line
+        const close = fence && fence[1].length >= open && end.line > last ? end.line : null
         const c = { line: start.line, close, id: node.attributes?.id || null, parent: container, units: [], nested: false }
         if (container) container.nested = true
         out.containers.push(c)

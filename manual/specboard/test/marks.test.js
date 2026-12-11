@@ -381,6 +381,38 @@ test('Markdown: a mark typed by hand is kept when it names this topic, and repla
   assert.equal(mdMark(c, unchanged), MD_GOAL)
 })
 
+
+test('Markdown: a change fence is longer than any colon fence in the blocks it holds', async (t) => {
+  const c = await mdTopic(t)
+  // An edited note: ::::change around :::note.
+  const base = MD_GOAL.replace('The board is live.\n', ':::note\nA note.\n:::\n')
+  const note = base.replace('A note.', 'A longer note.')
+  const marked = mdMark(c, note, { base })
+  assert.equal(marked, note.replace(':::note\n', '::::change{id=COV-9}\n\n:::note\n').replace('note.\n:::\n', 'note.\n:::\n\n::::\n'))
+  assert.equal(mdMark(c, marked, { base }), marked)
+  assert.equal(mdMark(c, marked.replace('A longer note.', 'A note.'), { base }), base)
+  // A nested ::::internal.
+  const nbase = MD_GOAL.replace('The board is live.\n', '::::internal\n:::note\nA note.\n:::\n::::\n')
+  const nested = nbase.replace('A note.', 'A longer note.')
+  const nmarked = mdMark(c, nested, { base: nbase })
+  assert.equal(nmarked, nested.replace('::::internal\n', ':::::change{id=COV-9}\n\n::::internal\n').replace(':::\n::::\n', ':::\n::::\n\n:::::\n'))
+  assert.equal(mdMark(c, nmarked, { base: nbase }), nmarked)
+  // A new code block with a ::: line in it keeps that line.
+  const code = MD_GOAL + '\n```md\n:::\n```\n'
+  const cmarked = mdMark(c, code)
+  assert.equal(cmarked, MD_GOAL + '\n::::change{id=COV-9}\n\n```md\n:::\n```\n\n::::\n')
+  assert.equal(mdMark(c, cmarked), cmarked)
+  assert.equal(mdMark(c, cmarked.replace('::::change{id=COV-9}\n\n```md\n:::\n```\n\n::::\n', '```md\n::: and more\n```\n')), MD_GOAL + '\n::::change{id=COV-9}\n\n```md\n::: and more\n```\n\n::::\n')
+})
+
+test('Markdown: a CRLF page gets marks with CRLF line ends and one blank line around them', async (t) => {
+  const c = await mdTopic(t)
+  const base = MD_GOAL.replace(/\n/g, '\r\n')
+  const edited = base.replace('The board is live.', 'The board is live for everyone.')
+  const marked = mdMark(c, edited, { base })
+  assert.equal(marked, edited.replace('The board is live for everyone.\r\n', ':::change{id=COV-9}\r\n\r\nThe board is live for everyone.\r\n\r\n:::\r\n'))
+  assert.equal(mdMark(c, marked, { base }), marked)
+})
 test('Markdown: a removed page is listed on its book\'s changes.md, in the topic\'s section', () => {
   const page = '---\n---\n# Changes\n\n## COV-1: Older\n\nIt changed.\n\n## COV-9: Board\n\nWhat it does.\n\n## COV-12: Later\n\nX.\n'
   const listed = removedMarksMarkdown(page, 'COV-9', ['usage/old.md', 'gone.md'])

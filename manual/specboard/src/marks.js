@@ -222,7 +222,9 @@ export function remarkMarkdown (text, found, topic) {
   const { layout: l, isNew, titleChanged } = found
   const changed = new Set(found.changed)
   const nl = text.endsWith('\n')
-  const lines = text.split('\n')
+  // A CRLF page's lines are read without their \r and written with it.
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split('\n').map((x) => x.replace(/\r$/, ''))
   if (nl) lines.pop()
   const title = l.units.findIndex((u) => u.heading === 1)
   // markOf is a unit's change as the comparison reads it: its innermost
@@ -266,8 +268,13 @@ export function remarkMarkdown (text, found, topic) {
   }
   for (const r of runs) {
     if (l.containers.some((c) => kept.has(c) && c.units[0] === r.start && c.units.at(-1) === r.end)) continue
-    put(before, l.units[r.start].line - 1, `:::change{id=${r.id}}`)
-    put(after, l.units[r.end].end - 1, ':::')
+    // Its fence is longer than any colon fence in the blocks it holds
+    // (a note, a code block's `:::` line), so none of them closes it.
+    let n = 2
+    for (let i = l.units[r.start].line - 1; i < l.units[r.end].end; i++) n = Math.max(n, /^\s*(:*)/.exec(lines[i])[1].length)
+    const fence = ':'.repeat(n + 1)
+    put(before, l.units[r.start].line - 1, `${fence}change{id=${r.id}}`)
+    put(after, l.units[r.end].end - 1, fence)
   }
 
   // `::change` lines: this topic's kept where text still went, the others
@@ -349,7 +356,7 @@ export function remarkMarkdown (text, found, topic) {
   }
   for (const t of tail) add(t)
   if (touched) while (res.at(-1) === '') res.pop()
-  return res.join('\n') + (nl || res.length ? '\n' : '')
+  return res.join(eol) + (nl || res.length ? eol : '')
 }
 
 // removedMarksMarkdown returns a Markdown Changes page's text with
