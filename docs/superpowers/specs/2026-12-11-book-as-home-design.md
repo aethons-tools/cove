@@ -202,16 +202,16 @@ slots:
       * Check the API status history for the past 90 days.
 ```
 
-A new page is a file in the request's directory, at its path under `metafore/books/`. A removed page is listed under `removes`. *(proposal)*
+A new page is a file in the request's directory, at its path under `metafore/books/`. A removed page is listed under `removes`. *(user)*
 
 **Tooling** is plain text edits, with no agent turn; the agent reviews the result for correctness and fit. *(user)*
 
 - **Apply** puts each slot's text in place, deletes what `mf-delete` encloses, copies the new pages, removes the listed pages, strips the request's anchors, and deletes the request's directory. It refuses a request in conflict, and a request whose anchored text no longer matches its hash. *(user)*
 - **Remove** strips the request's anchors, keeps the as-is text, and deletes the request's directory. *(user)*
-- **Check** fails on an anchor with no request, a slot with no anchor, a request in conflict, and a stale hash. It reports, rather than fixes. *(proposal)*
-- **Overlay** renders a page with the chosen requests applied in memory, for the view's checklist. *(proposal)*
+- **Check** fails on an anchor with no request, a slot with no anchor, a request in conflict, and a stale hash. It reports, rather than fixes. *(user)*
+- **Overlay** renders a page with the chosen requests applied in memory, for the view's checklist. *(user)*
 
-**What this changes elsewhere** *(proposal)*: part 0's conversion writes the books into `metafore/books/`; the `goal` branch, its sync, and the spec whiteboard's topics on `goal` retire, and `goal`'s open changes become request directories.
+**What this changes elsewhere** *(user)*: part 0's conversion writes the books into `metafore/books/`; the `goal` branch, its sync, and the spec whiteboard's topics on `goal` retire, and `goal`'s open changes become request directories.
 
 ## Decisions from the builder check
 
