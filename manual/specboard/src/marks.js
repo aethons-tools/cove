@@ -359,6 +359,53 @@ export function remarkMarkdown (text, found, topic) {
   return res.join(eol) + (nl || res.length ? eol : '')
 }
 
+// refenceMarkdown returns a Markdown page's text with each change
+// container's fences longer than any colon fence typed in it, so a note, a
+// nested container or a code block's `:::` line typed into a `:::change`
+// no longer closes it early. It reads the page as typed: a code block's
+// lines are its text, and a bare fence closes the innermost container it
+// is long enough for.
+export function refenceMarkdown (text) {
+  const lines = text.split('\n')
+  const stack = [] // open colon containers: {n, line, change, max}
+  const fix = [] // change containers to lengthen: {line, close, max}
+  let code = null // the open code fence: {char, len}
+  const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, '')
+    const colons = /^\s*(:{3,})(.*)$/.exec(line)
+    if (code) {
+      const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
+      if (m && m[1][0] === code.char && m[1].length >= code.len) code = null
+      else if (colons) seen(colons[1].length)
+      continue
+    }
+    const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+    if (fence) {
+      code = { char: fence[1][0], len: fence[1].length }
+      continue
+    }
+    if (!colons) continue
+    const len = colons[1].length
+    if (colons[2].trim() === '') {
+      let k = stack.length - 1
+      while (k >= 0 && stack[k].n > len) k--
+      if (k < 0) continue
+      const [f] = stack.splice(k)
+      seen(len)
+      if (f.change && f.max >= f.n) fix.push({ line: f.line, close: i, max: f.max })
+    } else if (/^[A-Za-z]/.test(colons[2])) {
+      seen(len)
+      stack.push({ n: len, line: i, change: /^change(?![\w-])/.test(colons[2]), max: 0 })
+    }
+  }
+  if (!fix.length) return text
+  for (const { line, close, max } of fix) {
+    for (const i of [line, close]) lines[i] = lines[i].replace(/:{3,}/, ':'.repeat(max + 1))
+  }
+  return lines.join('\n')
+}
+
 // removedMarksMarkdown returns a Markdown Changes page's text with
 // `::change{id=<topic> removed=<path>}` for each of removed (paths in the
 // book) and no other of topic's: a new one goes at the end of topic's
@@ -502,13 +549,16 @@ export function mount (app) {
     if (key === s.key) return s.result
     const isMd = (f) => c.catalog.markdownDir(f) != null
     const found = compare(c.catalog, { pages: pages.filter((p) => !isMd(p.file)), nav: c.nav })
-    const md = c.mod ? compareMarkdown(c.catalog, { pages: pages.filter((p) => isMd(p.file)), mod: c.mod }) : null
+    // A Markdown page is read with its change containers' fences long
+    // enough for what was typed in them.
+    const mdPages = pages.filter((p) => isMd(p.file)).map((p) => p.text == null || c.changes.test(p.file) ? p : { ...p, text: refenceMarkdown(p.text) })
+    const md = c.mod ? compareMarkdown(c.catalog, { pages: mdPages, mod: c.mod }) : null
     const edits = []
     for (const p of pages) {
       if (p.text == null || c.changes.test(p.file)) continue
       const f = isMd(p.file) ? md?.found.get(p.file) : found.get(p.file)
       if (!f) continue
-      const next = isMd(p.file) ? remarkMarkdown(p.text, f, c.change) : remark(p.text, f, c.change, { isNew: p.base == null })
+      const next = isMd(p.file) ? remarkMarkdown(mdPages.find((x) => x.file === p.file).text, f, c.change) : remark(p.text, f, c.change, { isNew: p.base == null })
       if (next !== p.text) edits.push({ file: p.file, text: next })
     }
     for (const book of c.cfg.books) {

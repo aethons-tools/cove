@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Catalog } from '../src/catalog.js'
 import { compare, compareMarkdown, markdown } from '../src/compare.js'
-import { remark, remarkMarkdown, removedMarks, removedMarksMarkdown, removedName } from '../src/marks.js'
+import { refenceMarkdown, remark, remarkMarkdown, removedMarks, removedMarksMarkdown, removedName } from '../src/marks.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 import { MIXED, fixture, git } from './fixture.js'
@@ -300,6 +300,7 @@ async function mdTopic (t) {
 // its comparison with unmarked: error, every site COV-9's but where another
 // change's section lost its sites.
 function mdMark ({ catalog, mod }, text, { base = MD_GOAL, file = MD_PAGE } = {}) {
+  text = refenceMarkdown(text)
   const { found } = compareMarkdown(catalog, { pages: [{ file, text, base }], mod })
   const out = remarkMarkdown(text, found.get(file), 'COV-9')
   if (out === base) return out
@@ -403,6 +404,23 @@ test('Markdown: a change fence is longer than any colon fence in the blocks it h
   assert.equal(cmarked, MD_GOAL + '\n::::change{id=COV-9}\n\n```md\n:::\n```\n\n::::\n')
   assert.equal(mdMark(c, cmarked), cmarked)
   assert.equal(mdMark(c, cmarked.replace('::::change{id=COV-9}\n\n```md\n:::\n```\n\n::::\n', '```md\n::: and more\n```\n')), MD_GOAL + '\n::::change{id=COV-9}\n\n```md\n::: and more\n```\n\n::::\n')
+})
+
+
+test('Markdown: a note or a code block typed inside a 3-colon change leaves no stray fence', async (t) => {
+  const c = await mdTopic(t)
+  const marked = mdMark(c, MD_GOAL.replace('The board is live.', 'The board is live now.'))
+  const note = marked.replace('The board is live now.\n', 'The board is live now.\n\n:::note\nHi\n:::\n')
+  const nmarked = mdMark(c, note)
+  assert.equal(nmarked, note.replace(':::change', '::::change').replace(':::\n\n:::\n', ':::\n\n::::\n'))
+  assert.equal(mdMark(c, nmarked), nmarked)
+  const code = marked.replace('The board is live now.\n', 'The board is live now.\n\n```md\n:::\n```\n')
+  const cmarked = mdMark(c, code)
+  assert.equal(cmarked, code.replace(':::change', '::::change').replace('```\n\n:::\n', '```\n\n::::\n'))
+  assert.equal(mdMark(c, cmarked), cmarked)
+  // A fence that is long enough already, and a code block's colons, stay.
+  assert.equal(refenceMarkdown(nmarked), nmarked)
+  assert.equal(refenceMarkdown('```\n:::change{id=A-1}\n:::note\n:::\n:::\n```\n'), '```\n:::change{id=A-1}\n:::note\n:::\n:::\n```\n')
 })
 
 test('Markdown: a CRLF page gets marks with CRLF line ends and one blank line around them', async (t) => {
