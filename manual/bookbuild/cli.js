@@ -15,8 +15,9 @@
 // --branch builds <branch> as <version>: the working tree when
 // it is the branch checked out, else the local branch, else origin's, else
 // the commit it names (HEAD, say); one that is none is skipped, with a warning.
-// --customer is the customer build (default: team); --base the site's path on
-// its host, for 404.html; --unmarked show lists a Goal difference from Next
+// --customer is the customer build (default: team; the team build publishes
+// --root's metafore/map.yml and its requests' states, site.js); --base the
+// site's path on its host, for 404.html; --unmarked show lists a Goal difference from Next
 // with no change mark as Not marked instead of failing (changes.js);
 // --requests builds the working tree with those requests applied and marked,
 // or all of them (requests/overlay.js). It prints each message as
@@ -88,6 +89,7 @@ const r = await site({
   books: positionals.map((dir) => ({ dir: path.join(root, dir), branches })),
   build,
   out,
+  root,
   ...(values.base && { base: values.base }),
   ...(values.unmarked && { unmarked: values.unmarked }),
   ...(requests && { requests })

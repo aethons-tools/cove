@@ -1,11 +1,13 @@
 // requests/check.js: metafore's Check (metafore-requests.md in the
 // architecture book, after the book-as-home design's §6 "Metafore"). It lists
 // what is wrong with a repository's requests, as requests/model.js works it
-// out, with the file and line each finding is at. It reports; it fixes
-// nothing.
+// out, and with its map, metafore/map.yml (metafore/map.js), with the file
+// and line each finding is at. It reports; it fixes nothing.
 import fs from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
+import { catalog } from '../catalog.js'
+import { MAP, matches, pageLabel, readMap } from '../metafore/map.js'
 import { BOOKS, REQUESTS, REQUEST_YML, model } from './model.js'
 
 // check returns the findings for the repository at root, sorted by file and
@@ -17,7 +19,7 @@ import { BOOKS, REQUESTS, REQUEST_YML, model } from './model.js'
 // 'after-blocked': it settles itself when the earlier request lands. file is
 // the path from root; line is 1-based, at the anchor where there is one, else
 // at the request.yml entry the finding is about (null for a request directory
-// with no request.yml).
+// with no request.yml). The map's findings are mapFindings'.
 export function check (root) {
   const m = model(root)
   const ymls = new Map()
@@ -38,8 +40,46 @@ export function check (root) {
       message: `${id} is after ${state.blockedBy.join(', ')}, which ${state.blockedBy.length === 1 ? 'is' : 'are'} still open`
     })
   }
+  findings.push(...mapFindings(root))
   for (const f of findings) for (const k of ['req', 'slot']) if (f[k] === undefined) delete f[k]
   return findings.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : (x.line ?? 0) - (y.line ?? 0)))
+}
+
+// mapFindings returns the findings on root's metafore/map.yml: readMap's
+// errors (code 'bad-map'), and, at level 'info', each district whose pages
+// match no page in the books ('map-empty-district', at the district) and
+// each page that no district covers ('map-uncovered-page', at the page). A
+// repository with no map.yml has none.
+function mapFindings (root) {
+  const { map, problems, lines } = readMap(root)
+  const findings = problems.map((p) => ({ level: p.level, code: p.code, file: MAP, line: p.line, message: p.message }))
+  if (!map) return findings
+  const pages = bookPages(root)
+  map.districts.forEach((d, i) => {
+    if (!pages.some((p) => d.pages.some((g) => matches(g, p.label)))) {
+      findings.push({ level: 'info', code: 'map-empty-district', file: MAP, line: lines[i], message: `district ${d.id} covers no page` })
+    }
+  })
+  for (const p of pages) {
+    if (!map.districts.some((d) => d.pages.some((g) => matches(g, p.label)))) {
+      findings.push({ level: 'info', code: 'map-uncovered-page', file: p.file, line: 1, message: `no district covers ${p.label}` })
+    }
+  }
+  return findings
+}
+
+// bookPages returns each page of each book in root's metafore/books/ (a
+// folder with a book.yml), as {file: its path from root, label: pageLabel's}.
+function bookPages (root) {
+  const dir = path.join(root, BOOKS)
+  if (!fs.existsSync(dir)) return []
+  const pages = []
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (!e.isDirectory() || !fs.existsSync(path.join(dir, e.name, 'book.yml'))) continue
+    const c = catalog(path.join(dir, e.name))
+    for (const [p, page] of c.pages) pages.push({ file: `${BOOKS}/${e.name}/${p}`, label: pageLabel(c.book.name, page.id) })
+  }
+  return pages
 }
 
 // failed says whether findings fail the gate: whether any is an error.

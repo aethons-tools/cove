@@ -2,7 +2,8 @@
 // build and the version each branch is (book-build.md, "The site"): each
 // version of a book in <book>/<version>/, a start page per book, a 404.html,
 // book.css and book.js in _/, catalog.json at the root, and, on the team site
-// only, Pagefind's search index in pagefind/. The customer build drops
+// only, Pagefind's search index in pagefind/ and, from the repository's
+// metafore/, map.json and requests.json at the root (metafore-map.md). The customer build drops
 // team-only pages, areas, nav headings left empty, and the files only they
 // use, and fails on a leak (manual.md, "Marking content internal"). Both
 // builds fail on inline script or style in a page they write. With requests,
@@ -22,7 +23,8 @@ import * as teamLayout from './layouts/team.js'
 import * as customerLayout from './layouts/customer.js'
 import { redirect } from './layouts/common.js'
 import { overlay } from './requests/overlay.js'
-import { BOOKS, REQUESTS } from './requests/model.js'
+import { BOOKS, REQUESTS, model } from './requests/model.js'
+import { MAP, pageLabel, readMap } from './metafore/map.js'
 
 const UI = fileURLToPath(new URL('ui/', import.meta.url))
 const CHANGES = 'changes.md'
@@ -54,6 +56,10 @@ const TITLES = { team: 'Jam books', customer: 'Jam manual' }
 //     requests applied, and marked (overlay()), and a Requests page; each
 //     book's dir must then be <repository>/metafore/books/<book>. A request
 //     left out is a warning.
+//   root: the repository, whose working tree's metafore/map.yml (readMap())
+//     the team site publishes as map.json, and its requests' states
+//     (model()) as requests.json; a map error is an error. Without root,
+//     neither file.
 export async function site (options) {
   const temps = [] // the overlaid books' folders
   try {
@@ -97,7 +103,7 @@ async function writeSite (options, temps) {
         if (build === 'customer') messages.push(...changesLinks(v.catalog, p).map((m) => ({ ...m, book: b.name, version: v.name })))
         for (const f of r.files) v.files.add(f)
         v.rendered.set(p, r)
-        pages.push({ book: b.name, version: v.name, path: p, title: r.title, url: `/${b.name}/${v.name}/${html(p)}` })
+        pages.push({ book: b.name, version: v.name, path: p, label: pageLabel(b.name, v.catalog.pages.get(p).id), title: r.title, url: `/${b.name}/${v.name}/${html(p)}` })
       }
     }
   }
@@ -134,6 +140,12 @@ async function writeSite (options, temps) {
     pages
   }, null, 2) + '\n')
 
+  if (build === 'team' && options.root) {
+    const { map, problems } = readMap(options.root)
+    messages.push(...problems.map((p) => ({ level: p.level, file: MAP, line: p.line, message: p.message })))
+    if (map) write(out, 'map.json', JSON.stringify(map, null, 2) + '\n')
+    write(out, 'requests.json', JSON.stringify({ requests: Object.fromEntries(model(options.root).states) }, null, 2) + '\n')
+  }
   if (build === 'team') messages.push(...await (options.pagefind ?? pagefind)(out))
   return { messages, errors: messages.filter((m) => m.level === 'error').length }
 }

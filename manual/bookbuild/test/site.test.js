@@ -178,9 +178,9 @@ describe('the fixture book on three branches', () => {
     assert.deepEqual(pages('released'), ['conventions/index.md', 'guide.md', 'index.md', 'secret.md', 'team/runbook.md'])
     assert.deepEqual(pages('goal'), ['changes.md', 'conventions/index.md', 'guide.md', 'index.md', 'new.md', 'secret.md', 'team/runbook.md'])
     assert.deepEqual(cat.pages.find((p) => p.version === 'next' && p.path === 'conventions/index.md'),
-      { book: 'fixture', version: 'next', path: 'conventions/index.md', title: 'Conventions', url: '/fixture/next/conventions/index.html' })
+      { book: 'fixture', version: 'next', path: 'conventions/index.md', label: 'conventions/index', title: 'Conventions', url: '/fixture/next/conventions/index.html' })
     assert.deepEqual(Object.keys(cat), ['books', 'pages'])
-    for (const p of cat.pages) assert.deepEqual(Object.keys(p), ['book', 'version', 'path', 'title', 'url'])
+    for (const p of cat.pages) assert.deepEqual(Object.keys(p), ['book', 'version', 'path', 'label', 'title', 'url'])
 
     const published = JSON.parse(customer.read('catalog.json')).pages.filter((p) => p.version === 'goal').map((p) => p.path)
     assert.deepEqual(published, ['conventions/index.md', 'guide.md', 'index.md', 'new.md'])
