@@ -62,7 +62,7 @@ export function mount (app) {
 
   function catalogOf (topic) {
     if (!catalogs.has(topic)) {
-      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg).load()).then((c) => {
+      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg, { log: app.log }).load()).then((c) => {
         c.watch()
         return c
       })
@@ -137,6 +137,7 @@ export function mount (app) {
     await catalog.settled()
     if (!catalog.page(body.file) && !catalog.markdownPage(body.file)) await catalog.sync()
     if (catalog.markdownPage(body.file)) return renderMarkdownPage(params.topic, wt, catalog, body)
+    if (catalog.unavailable && catalog.markdownDir(body.file)) throw new app.HTTPError(503, `the book build did not load: ${catalog.unavailable}`)
     if (!catalog.page(body.file)) throw new app.HTTPError(404, `${body.file} is not a page of a book`)
     let state = 'draft'
     if (body.diagrams && /^\[mermaid\b/m.test(body.text)) {

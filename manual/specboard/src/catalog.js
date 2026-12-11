@@ -99,11 +99,15 @@ function lazy (file) {
 
 // Catalog is one worktree's catalog: `catalog` is the ContentCatalog, rebuilt
 // in place by sync(). cfg is the topic's config: its books, playbook and goal
-// (the version its pages are under).
+// (the version its pages are under). log takes what keeps a Markdown book
+// from loading; load loads the book build (a test's stands in for it).
 export class Catalog {
-  constructor (wt, cfg = DEFAULTS) {
+  constructor (wt, cfg = DEFAULTS, { log = () => {}, load = bookbuild } = {}) {
     this.wt = wt
     this.cfg = cfg
+    this.log = log
+    this.loadBookbuild = load
+    this.unavailable = null // why the book build did not load, or null
     this.version = cfg.goal
     this.catalog = null
     this.books = {} // AsciiDoc book dir → { name, title, asciidoc }
@@ -197,12 +201,21 @@ export class Catalog {
   // #syncMarkdown reads each Markdown book's catalog again when a file came
   // or went since it last did (a page saved in place changes nothing),
   // keeping the diagrams a render added to its files. It counts the pages
-  // and files added and removed.
+  // and files added and removed. When the book build does not load, the
+  // Markdown books stay unloaded (logged once) and the AsciiDoc books go on.
   async #syncMarkdown () {
     let added = 0
     let removed = 0
     if (!this.markdown.size) return { added, removed }
-    const { catalog } = await bookbuild()
+    let catalog
+    try {
+      ({ catalog } = await this.loadBookbuild())
+    } catch (err) {
+      if (this.unavailable !== err.message) this.log(`specboard: the book build did not load, so Markdown books don't render: ${err.message}`)
+      this.unavailable = err.message
+      return { added, removed }
+    }
+    this.unavailable = null
     for (const [book, was] of this.markdown) {
       const listed = (await pathsOf(join(this.wt, book))).sort().join('\0')
       if (was && this.listed.get(book) === listed) continue
@@ -210,7 +223,8 @@ export class Catalog {
       let now
       try {
         now = catalog(join(this.wt, book))
-      } catch {
+      } catch (err) {
+        this.log(`specboard: the Markdown book ${book}: ${err.message}`)
         now = null
       }
       const keys = (c) => new Set(c ? [...c.pages.keys(), ...c.files.keys()] : [])
@@ -222,6 +236,13 @@ export class Catalog {
       this.markdown.set(book, now)
     }
     return { added, removed }
+  }
+
+  // markdownDir is the Markdown book folder a worktree-relative file is in,
+  // loaded or not, or null.
+  markdownDir (file) {
+    for (const book of this.markdown.keys()) if (file.startsWith(book + '/')) return book
+    return null
   }
 
   // markdownBook is the Markdown book a worktree-relative file is in:

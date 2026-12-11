@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { Catalog } from '../src/catalog.js'
 import { imageName, prune } from '../src/preview.js'
-import { render, STANDARDS } from '../src/render.js'
+import { bookbuild, render, STANDARDS } from '../src/render.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 import { load as loadUI, unzip } from '../src/ui.js'
@@ -288,6 +288,38 @@ test('a Markdown page renders through the book build: links in red and counted, 
   // The AsciiDoc book beside it renders as before.
   const adoc = (await call('POST', '/api/topics/x/render', { file: INDEX, text: '= About\n\nxref:inbox/gone.adoc[]\n' })).body
   assert.deepEqual([adoc.kind, adoc.title, adoc.unresolved, adoc.url], ['asciidoc', 'About', 1, '/jam/goal/index.html'])
+})
+
+test('when the book build does not load, Markdown books wait and the AsciiDoc books render', async (t) => {
+  const { root, wt } = await mixedServer(t)
+  const cfg = await topics.configOf(root, 'x')
+  const logs = []
+  let fail = true
+  const load = () => fail ? Promise.reject(new Error("Cannot find package 'remark-rehype'")) : bookbuild()
+  const catalog = await new Catalog(wt, cfg, { log: (m) => logs.push(m), load }).load()
+  assert.ok(catalog.page(INDEX))
+  assert.equal(catalog.markdownPage(MD_INDEX), null)
+  assert.equal(catalog.markdownDir(MD_INDEX), 'docs')
+  assert.match(catalog.unavailable, /remark-rehype/)
+  await catalog.sync()
+  // Logged once, not at each sync.
+  assert.equal(logs.length, 1)
+  assert.match(logs[0], /book build did not load.*remark-rehype/)
+  // It loads at the next sync once it can.
+  fail = false
+  await catalog.sync()
+  assert.equal(catalog.unavailable, null)
+  assert.ok(catalog.markdownPage(MD_INDEX))
+})
+
+test('a Markdown book whose book.yml does not parse is logged with its name', async (t) => {
+  const { root, wt } = await mixedServer(t)
+  writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: [nav.md\n')
+  const logs = []
+  const catalog = await new Catalog(wt, await topics.configOf(root, 'x'), { log: (m) => logs.push(m) }).load()
+  assert.equal(catalog.markdownPage(MD_INDEX), null)
+  assert.equal(logs.length, 1)
+  assert.match(logs[0], /the Markdown book docs: /)
 })
 
 test('a Markdown page\'s links follow New page, Remove, and sections added on disk', async (t) => {

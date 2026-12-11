@@ -900,7 +900,7 @@ function showFindings (fs) {
 
 // goFinding opens finding f's page at its line.
 function goFinding (f) {
-  if (!f.file || !(/\/pages\/.+\.adoc$/.test(f.file) || f.file.endsWith('.md'))) return
+  if (!f.file || !/\/pages\/.+\.adoc$/.test(f.file)) return
   showFindings([f])
   if (f.file === state.file && session?.synced) {
     if (f.line) goLine(f.line)

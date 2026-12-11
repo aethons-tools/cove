@@ -110,8 +110,13 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 export const BOOKBUILD = [join(HERE, '..', '..', 'bookbuild'), join(HERE, '..', '..', '..', 'bookbuild')]
   .find((d) => existsSync(join(d, 'index.js'))) ?? join(HERE, '..', '..', 'bookbuild')
 let bookbuildModule = null
-// bookbuild is the book build's module interface: {catalog, render}.
-export const bookbuild = () => (bookbuildModule ??= import(pathToFileURL(join(BOOKBUILD, 'index.js')).href))
+// bookbuild is the book build's module interface: {catalog, render}. A
+// failed import is not kept, so the next call tries again.
+export const bookbuild = () => (bookbuildModule ??= import(pathToFileURL(join(BOOKBUILD, 'index.js')).href)
+  .catch((err) => {
+    bookbuildModule = null
+    throw err
+  }))
 
 // A `mermaid` fence's opening line, and MERMAID whether a page has one.
 const MERMAID_FENCE = /^( {0,3})(`{3,}|~{3,})([ \t]*)mermaid(?=\s|$)/gm

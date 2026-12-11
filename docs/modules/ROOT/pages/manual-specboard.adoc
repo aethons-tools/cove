@@ -149,7 +149,9 @@ and a reopened topic finds its change id from the section its branch adds.
 * The editor highlights a `.md` page as Markdown.
 
 The book build's packages are `manual/`'s, so `just specboard-check` installs them too.
-Change marks and Check don't cover Markdown pages yet.
+When the book build doesn't load, the server logs why, a Markdown page's preview answers 503, and the AsciiDoc books render as before.
+Check doesn't cover Markdown pages yet,
+and change marks flag a Markdown page only while someone has it open.
 
 [#marks]
 == Change marks
