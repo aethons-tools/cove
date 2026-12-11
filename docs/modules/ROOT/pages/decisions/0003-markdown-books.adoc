@@ -7,7 +7,7 @@
 :updated: 2026-12-11
 :page-change: COV-572
 
-*Status:* proposed, December 11, 2026 (COV-572).
+*Status:* accepted, December 11, 2026 (COV-572).
 
 == Context
 
