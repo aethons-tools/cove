@@ -83,7 +83,9 @@ A site opens its page at the site.
 
 ## Limits
 
+:::mf-delete{req=COV-594 id=16}
 * In an AsciiDoc book, a block that comes from an `include::` is compared but never marked: its lines are another file's.
+:::
 * A container's fences go on their own lines, and a blank line separates each fence from the text around it.
 * The `goal` the topic is compared with is the newest the server has fetched:
 when it opens the topic, when it merges origin's topic branch into it, and at Propose.

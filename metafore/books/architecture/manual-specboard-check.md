@@ -32,4 +32,4 @@ In a studio with no headless Chrome, diagrams are neither drawn nor checked, and
 Check takes about 10 s: the two builds and the other tools run at once.
 A second Check of a topic while one runs waits for it;
 the last result shows to everyone who opens the topic.
-Run from source, it needs `manual/`'s packages, and for an AsciiDoc book the UI bundle, which `just specboard` installs; the `spec-board` skill carries them ([](specboard-skill.md)).
+Run from source, it needs `manual/`'s :mf-change[packages, and for an AsciiDoc book the UI bundle,]{req=COV-594 id=15} which `just specboard` installs; the `spec-board` skill carries them ([](specboard-skill.md)).

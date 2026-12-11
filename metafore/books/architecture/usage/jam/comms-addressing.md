@@ -24,7 +24,7 @@ A target is **kind-prefixed**, and names a channel:
 | Target | Channel |
 | --- | --- |
 | `user:<name>` / `user:<usr_id>` | the `dm` between the session and that person |
-| `session:<label>` / `session:<ses_id>` | the `dm` between the session and that session. A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). |
+| `session:<label>` / `session:<ses_id>` | :mf-change[the `dm` between the session and that session.]{req=COV-555 id=5} A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). |
 | `chat:<member>,<member>…` | the `dm` (one member) or `group` (more) of the session and exactly those members, each a `user:` or `session:` target |
 | `channel:<name>` | the project's room of that name (post-only: the session doesn't join) |
 | `work:<key>` / `work:<connection>/<key>` | that unit of work's log (its own is always allowed; another's is post-only); `ticket:` is an alias. A GitHub key is `owner/repo#<n>` (`work:acme/board#7`, or scoped `work:<connection>/acme/board#7`), any case or leading zeros naming one ticket; a malformed one is refused with `github ticket key must be owner/repo#<n>`. |
@@ -85,7 +85,7 @@ Some sends never consult the access-graph—only the token's expiry:
 A `user:` or `session:` target names the `dm` with them once they wrote to the session there,
 so a person escalated to can be answered by name.
 Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:
-`chat:<the other members>` for a `dm` or `group`,
+:mf-change[`chat:<the other members>` for a `dm` or `group`]{req=COV-555 id=6},
 `channel:<room>`, or `work:<key>`.
 An archived session channel an older Jam made has none.
 
@@ -126,7 +126,7 @@ What the studio may always message comes first:
 its own unit's log (when it has one),
 and for a personal session the person who started it.
 Then come the people, rooms,
-other live sessions (`session:<label>`, or `<ses_id>` when the label is shared),
+other live sessions (`session:<label>`, or :mf-change[`<ses_id>`]{req=COV-555 id=7} when the label is shared),
 units of work (`work:<key>`),
 and the current workers of those that have one (`worker:<key>`)
 that its addressing allows. Handles are deliberately omitted—the agent addresses by

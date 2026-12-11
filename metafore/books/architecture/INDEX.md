@@ -11,6 +11,7 @@ updated: 2026-12-11
 This is a **map, not a manual**. Find the row whose "Read when" matches your task,
 open only that doc, and stop when you have enough.
 
+:::mf-change{req=COV-594 id=22}
 | Doc | Read when |
 | --- | --- |
 | [](OVERVIEW.md) | You need what this repo builds (the studio image, its hardening and egress tiers), the package map, or how to build/test/run. |
@@ -41,3 +42,4 @@ open only that doc, and stop when you have enough.
 | [decisions/](decisions/INDEX.md) | You are about to reopen a design choice, or want to know why Jam doesn't do something that seems obvious (the decision records). |
 | [superpowers/](https://github.com/aethons-tools/cove/blob/main/docs/superpowers) | You need the design history (dated specs in `specs/` and implementation plans in `plans/`) behind a structural decision. |
 | [](TODO.md) | You want the loose backlog of known follow-ups not yet filed as tickets. |
+:::

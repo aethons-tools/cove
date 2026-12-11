@@ -109,7 +109,7 @@ available; it lives in Postgres—see
 [Postgres store (`store-postgres`)](serve-store.md)). It shows a filterable,
 newest-first table of squawks with each one's sender and channel
 (`<label> · <kind>`, linking to that channel's squawks): filter by project,
-participant (an id—a user, session, account or channel), a body substring
+participant (:mf-change[an id]{req=COV-555 id=10}—a user, session, account or channel), a body substring
 (`q`), and a date window (the `since`/`until` bounds are interpreted as UTC
 day boundaries; a malformed date is ignored, with a notice, rather than
 silently applied). **Filter** puts the filters in the URL, so a filtered view

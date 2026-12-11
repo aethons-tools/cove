@@ -128,9 +128,9 @@ A book folder with an `antora.yml` instead of a `book.yml` is an AsciiDoc book o
 For it, the whiteboard works as it did before Markdown books:
 its nav is `nav.adoc`, its Changes page `changes.adoc`, and a dropped image inserts an `image::` line;
 the preview loads the book's Antora catalog with the site attributes of the playbook that `specboard.yml` names,
-and renders a page with Antora's AsciiDoc loader and the extensions in the repository's `standards/extensions/`,
+and renders a page with Antora's AsciiDoc loader and the extensions in the repository's :mf-change[`standards/extensions/`,
 in the team site's UI styles: the UI bundle that `scripts/manual-ui.sh` fetches, and `standards/ui/`'s `book.css`;
-`just specboard` fetches the UI bundle when it is missing, and without it the preview lacks the site's styles and says so;
+`just specboard` fetches the UI bundle when it is missing, and without it the preview lacks the site's styles and says so;]{req=COV-594 id=14}
 the marks are AsciiDoc's ([](manual-specboard-marks.md)), and Check builds with Antora ([](manual-specboard-check.md)).
 New editing features, such as editing in place, come to Markdown books only ([](decisions/0003-markdown-books.md)).
 

@@ -8,6 +8,7 @@ updated: 2026-12-11
 ---
 # Books and search on the team site
 
+:::mf-change{req=COV-594 id=6}
 * **Books.** The team site, titled _Jam books_ (`site.title`; the customer
 manual stays _Jam manual_), hosts several books, each an Antora component:
 this manual is `jam`. The "…" button beside the book's name in the nav opens
@@ -67,6 +68,7 @@ repo never edits (`standards/README.md` says what each partial does, and
 its licence). The playbooks give it the site's look: the brand in the header
 is `site.title`, and `site.keys.book_accent` and `book_accent_dark` set the
 accent, Jam's `#a8285a` and `#e07aa5`. Never edit the zip itself.
+:::
 
 ## Goal's changes
 
@@ -96,7 +98,7 @@ ID (`[#COV-508]`), a title, a description of the change, and links to its
 proposal and build issue. The extension puts the page at the top of the
 nav and ends each section with links to its change sites, so the page is
 not in `nav.adoc` or the docs map (the docs audit excludes it:
-[](docs-asciidoc.md)).
+:mf-change[[](docs-asciidoc.md)]{req=COV-594 id=7}).
 * **The marks** name a section of the Changes page:
   * `:page-change: COV-508` in a page header marks the whole page; a new page
   needs it.
@@ -124,6 +126,7 @@ A commit with `metafore/books/` has no change marks: the job only builds its boo
 and an error fails it ([Cove's builds of metafore/books/](book-build.md#coves-builds-of-metaforebooks)).
 Its requests are checked by `just request check`, in every gate run.
 
+:::mf-delete{req=COV-594 id=8}
 For a build like the gate's:
 
 * Antora camel-cases the keys of an extension's config, so a branch name
@@ -135,3 +138,4 @@ branch (`manual/goal-changes` builds as `manual-goal-changes`), and
 `changes.js` compares only the versions it names.
 * `books.js` skips `HEAD` as a branch, so a playbook that names `HEAD` builds
 no architecture book to compare.
+:::

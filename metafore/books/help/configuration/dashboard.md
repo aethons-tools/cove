@@ -234,7 +234,7 @@ To narrow the list,
 fill in any of the filters and click **Filter**:
 
 * **Project**.
-* **Participant**: the id of a user, an agent, an account, or a channel.
+* **Participant**: :mf-change[the id of a user, an agent, an account, or a channel.]{req=COV-555 id=15}
 * **Body contains**: text in the message.
 * **Since** and **Until**: dates, taken as whole days in UTC.
 A date Jam cannot read is left out,

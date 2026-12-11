@@ -14,7 +14,7 @@
     * [](manual-specboard-checkpoints.md)
     * [](specboard-skill.md)
   * [](manual-vale.md)
-  * [](docs-asciidoc.md)
+  * :mf-change[[](docs-asciidoc.md)]{req=COV-594 id=31}
   * [](markdown-books.md)
   * [](book-build.md)
   * [](metafore-requests.md)
@@ -52,6 +52,7 @@
     * [](usage/jam/dispatch-runbook.md)
     * [](usage/jam/escalation.md)
     * [](usage/jam/header-specs.md)
+    * ::mf-insert{req=COV-555 id=2}
     * [](usage/jam/inspect.md)
     * [](usage/jam/intercom-composer.md)
     * [](usage/jam/intercom-ui.md)

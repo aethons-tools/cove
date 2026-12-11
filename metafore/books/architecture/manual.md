@@ -11,8 +11,8 @@ updated: 2026-12-11
 `metafore/books/help/` is the **user-facing** manual: what each part of the Jam app does,
 for the person using it. `metafore/books/architecture/` is the developer documentation.
 It is Markdown ([](markdown-books.md)),
-built into a static site by the book build ([](book-build.md)).
-A branch that still has the AsciiDoc manual in `manual/`, such as `release` until the next release, builds it with Antora.
+built into a static site by the book build :mf-change[([](book-build.md)).
+A branch that still has the AsciiDoc manual in `manual/`, such as `release` until the next release, builds it with Antora.]{req=COV-594 id=4}
 
 ## Three versions
 
@@ -158,7 +158,9 @@ and a headless Chrome for diagrams ([](manual-diagrams.md)).
 
 The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: [](manual-books.md).
 
+:::mf-delete{req=COV-594 id=5}
 A branch still in AsciiDoc (`manual/`, `docs/`) builds with Antora, by the same commands:
 [Cove's builds of metafore/books/](book-build.md#coves-builds-of-metaforebooks).
+:::
 
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: [](manual-vale.md).
