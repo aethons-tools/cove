@@ -91,11 +91,11 @@ Blocked by COV-602, which wires the request commands into the site build.
 
 **Files:**
 - Create: `manual/bookbuild/metafore/map.js`, `manual/bookbuild/test/map.test.js`, `metafore/map.yml` (Jam's map, below), `metafore/books/architecture/metafore-map.md` (the page: the format of `map.yml` and the two checks)
-- Modify: `manual/bookbuild/site.js` (write `map.json` and `requests.json` next to `catalog.json`, only when `build === 'team'`), `manual/bookbuild/requests/check.js` (the two map findings)
+- Modify: `manual/bookbuild/site.js` (write `map.json` and `requests.json` next to `catalog.json`, only when `build === 'team'`; add `label` to each catalog page, on both builds), `manual/bookbuild/requests/check.js` (the two map findings)
 
 **Interfaces:**
 - Consumes: `model(root)` from `manual/bookbuild/requests/model.js`, whose states give `requests.json`.
-- Produces: `readMap(root) -> {map, problems}` in `map.js`; the files `map.json` and `requests.json` at the team site's root, in the shapes that Shared interfaces gives.
+- Produces: `readMap(root) -> {map, problems}` in `map.js`; the files `map.json` and `requests.json` at the team site's root, in the shapes that Shared interfaces gives; and a `label` on each page in `catalog.json` (`site.js`), the page's label in the tickets' form: `arch/<path without .md>` for the architecture book, and the front matter `id` (such as `ROOT/concepts/spec-board`) for the help book.
 
 - [ ] **Step 1: Write the failing tests** in `map.test.js`:
   - `readMap` on a fixture `map.yml` returns the districts with defaults (`height: 1`, `outside: false`, `teams: []`, `pages: []`).
@@ -103,6 +103,7 @@ Blocked by COV-602, which wires the request commands into the site build.
   - A district whose `pages` match no page in the books, and a page that no district covers, are problems at level `info`, with the codes `map-empty-district` and `map-uncovered-page`.
   - The team site build writes `map.json` and `requests.json`, and the customer site build writes neither.
   - With no `metafore/map.yml`, the build writes no `map.json` and reports no problem.
+  - `catalog.json`'s entry for `architecture/usage/jam/projects.md` has `label: "arch/usage/jam/projects"`, and the help page with front matter `id: ROOT/concepts/spec-board` has that `label`.
 - [ ] **Step 2:** Run `cd manual && node --test bookbuild/test/map.test.js`. Expected: FAIL.
 - [ ] **Step 3:** Implement `readMap`, the two findings in `check.js`, and the two writes.
 - [ ] **Step 4:** Write `metafore/map.yml` with the mockup's districts (`D` in the mockup), with their `pages` changed to globs in the page-label form, and the mockup's `EDGES` as `links`. Give `process` the setting `teams: [AET]`.
@@ -123,7 +124,8 @@ Blocked by COV-602, which wires the request commands into the site build.
   - It maps the role from `c`'s configured states by name. A state whose type is `completed` maps to `RoleDone`, and one whose type is `canceled` is dropped. Any other state maps to `RoleUnmapped`.
   - A blocker is satisfied only when its state type is `completed`, so a canceled blocker isn't satisfied.
   - Only `blocks` relations become blockers: a `related` or `duplicate` relation doesn't. Each blocker's `Team` is its team key.
-  - A relation whose issue comes back null (the token can't read it) gives a blocker with state `unknown` that isn't satisfied (Review Focus 2).
+  - A blocker id that the by-id lookup leaves out (the token can't read it) gives a blocker with state `unknown` that isn't satisfied (Review Focus 2).
+  - The by-id lookup asks for the ids in chunks of 50 with `first: 50`; a test with 120 distinct blockers resolves them all.
   - It follows `pageInfo.endCursor` until `hasNextPage` is false.
 - [ ] **Step 2:** Run `go test ./internal/dispatch/linear/ -run Board`. Expected: FAIL.
 - [ ] **Step 3:** Implement `ListBoard`.
@@ -152,14 +154,14 @@ Blocked by COV-602, which wires the request commands into the site build.
 ### Task 5: The status API
 
 **Files:**
-- Create: `internal/jam/userui/status.go`, `internal/jam/userui/status_test.go`, `internal/metafore/site/site.go` and `site_test.go` (fetch and cache the two JSON files)
+- Create: `internal/jam/userui/status.go`, `internal/jam/userui/status_test.go`, `internal/metafore/site/site.go` and `site_test.go` (fetch and cache `map.json`, `requests.json`, and `catalog.json`)
 - Modify: `internal/jam/userui/userui.go` (one `Deps` field), `internal/jam/userui/api.go` (one line calling `h.statusRoutes(mux)`)
 
 **Interfaces:**
 - Consumes: `tracker.BoardLister`, `status.Classify`, `status.Place`, `status.WaitsOn`, and `StatusView` (Task 1).
 - Produces:
   - In `Deps`: `Status StatusSource`, where `type StatusSource interface { Board(ctx context.Context, projectID string) (tracker.BoardLister, site.Site, string /*ownTeam*/, error) }`. It returns `ErrNoBoard` for a project with no requisitioner (the handler answers 404), and an error naming the connection when the team site's credential isn't demanded, can't be resolved, or has no `:`. The route takes the project's name, and the handler resolves it to the id, as `apiWork` resolves a unit's project.
-  - In `internal/metafore/site`: `type Site struct { URL, Connection string; Header http.Header }` (the Access headers, empty for a public site), `func (f *Fetcher) Map(ctx, s Site) (*status.Map, error)` `func (f *Fetcher) Requests(ctx, s Site) (map[string]status.Request, error)`, and `func (f *Fetcher) Pages(ctx, s Site) (map[string]PageRef, error)`, which reads the team site's `catalog.json` into page label → `{Title, URL}` for the Next version. A 404 gives `nil, nil`. Each answer, a failure included, is cached for 60 s, so `changed` events don't fetch the team site again.
+  - In `internal/metafore/site`: `type Site struct { URL, Connection string; Header http.Header }` (the Access headers), `func (f *Fetcher) Map(ctx, s Site) (*status.Map, error)` `func (f *Fetcher) Requests(ctx, s Site) (map[string]status.Request, error)`, and `func (f *Fetcher) Pages(ctx, s Site) (map[string]PageRef, error)`, which reads the team site's `catalog.json` into page `label` → `{Title, URL}` for the Next version, the URL being the site's URL joined with the entry's site-relative `url`, as `links` joins them (`internal/jam/links/resolve.go`); extend `links`' catalog reader rather than writing a second one, if its shape allows. A 404 gives `nil, nil`. Each answer, a failure included, is cached for 60 s, so `changed` events don't fetch the team site again.
   - The route `GET /app/user/api/projects/{project}/status`, which answers `StatusView`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -176,11 +178,11 @@ Blocked by COV-602, which wires the request commands into the site build.
 ### Task 5b: The project's `team-site` and the `cloudflare-access` connection
 
 **Files:**
-- Modify: `internal/jam/identity.go` (`Project.TeamSite`), `internal/jam/registry.go` (the connection kind), `config_files.go` (`ProjectFile`, and the connection-kind check as `repos` has it), `config_plan.go` (the plan, and refusing to delete a connection that a `team-site` names), `config_export.go` (export), `rooms.go` and `rooms_admin.go` (exclude `cloudflare-access` from room services), and their tests
+- Modify: `internal/jam/identity.go` (`Project.TeamSite`), `internal/jam/registry.go` (the connection kind), `config_files.go` (`ProjectFile`, and the connection-kind check as `repos` has it), `config_plan.go` (the plan), `registry_state.go` (`prepareRemoveConnection` returns `ErrConnectionInUse` for a connection that a `team-site` names, as for repos) and `storetest/registry.go`, `config_export.go` (export), `rooms.go` and `rooms_admin.go` (exclude `cloudflare-access` from room services), and their tests
 - Modify: `metafore/books/architecture/usage/jam/projects.md`, `metafore/books/help/configuration/projects.md` (the field), and `usage/jam/config-git.md` (the connection kinds)
 
 **Interfaces:**
-- Produces: `type TeamSite struct { URL string; Connection ident.ID }`, with the JSON tags `url` and `connection`, and `Project.TeamSite *TeamSite` (`team-site` in `project.yml`); the connection kind `cloudflare-access`.
+- Produces: `type TeamSite struct { URL string; Connection ident.ID }`, with the JSON tags `url` and `connection`, both required, and `Project.TeamSite *TeamSite` (`team-site` in `project.yml`); the connection kind `cloudflare-access`.
 
 - [ ] **Step 1: Write the failing tests:** a `project.yml` with `team-site: {url: https://…, connection: <name>}` parses, exports, and reads back the same; the plan rejects a connection that isn't of kind `cloudflare-access`, a URL that isn't `https://`, and deleting a connection that a `team-site` names; `cloudflare-access` isn't offered as a room service.
 - [ ] **Step 2:** Run the config package tests. Expected: FAIL.

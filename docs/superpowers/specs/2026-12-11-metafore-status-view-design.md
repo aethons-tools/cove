@@ -146,7 +146,7 @@ The state map has no canceled role, and for GitHub and GitLab a done ticket is a
 The view shows the whole team's tickets, not only those with a `dispatch:` label, because planning is about tickets that aren't ready yet. Canceled tickets don't show. *(proposal: builder check)*
 
 **Drill-in.** Clicking a district zooms the camera onto it and opens a window with its tickets by status and the book pages they touch, each linking into the spec board. *(user: drill-in and links to issues and book sections)* Clicking a marker opens its ticket's card: the title, the state, the district, what it waits on, its book pages, and **Open in Linear** and **Ask the editor**. Windows float, and you drag them by their title bar, as the donuts workbench does. Clicking empty ground zooms back out. *(proposal)*
-The mockup links book pages to GitHub; the view links them into the spec board, the help book's pages included. Until the spec board is part of the Jam app (part A), the view links them to the project's book site.
+The mockup links book pages to GitHub; the view links them into the spec board, the help book's pages included. Until the spec board is part of the Jam app (part A), the view links them to the project's team site.
 The view escapes all text it gets from the tracker before it shows it. *(proposal)*
 
 ## 3. Blockers
