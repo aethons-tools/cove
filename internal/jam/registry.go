@@ -49,7 +49,16 @@ type Connection struct {
 }
 
 // ConnectionKinds are the services a connection may be.
-var ConnectionKinds = []string{"linear", "discord", "github", "gitlab"}
+var ConnectionKinds = []string{"linear", "discord", "github", "gitlab", AccessKind}
+
+// RoomKinds are the connection kinds a room may bind: every kind but
+// cloudflare-access, which only reads a project's team site.
+var RoomKinds = []string{"linear", "discord", "github", "gitlab"}
+
+// AccessKind is the connection kind whose credential holds a Cloudflare
+// Access service token, <client id>:<client secret>: a project's team-site
+// connection.
+const AccessKind = "cloudflare-access"
 
 // TrackerKinds are the connection kinds a Requisitioner's tracker may be.
 var TrackerKinds = []string{"linear", "github", "gitlab"}

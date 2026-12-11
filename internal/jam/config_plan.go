@@ -675,6 +675,9 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj.DocsSite = f.DocsSite
+	if proj.TeamSite, err = p.resolveTeamSite(f.TeamSite); err != nil {
+		return err
+	}
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
 	if err := p.writeMembers(proj.ID, f.Members); err != nil {
@@ -698,6 +701,22 @@ func (p *planner) resolveRepos(repos []RepoFile) ([]ProjectRepo, error) {
 		out = append(out, ProjectRepo{Repo: r.Repo, Connection: c.ID})
 	}
 	return out, nil
+}
+
+// resolveTeamSite turns a file's team-site into the stored one, its
+// connection by id: a live cloudflare-access connection (nil: none).
+func (p *planner) resolveTeamSite(t *TeamSiteFile) (*TeamSite, error) {
+	if t == nil {
+		return nil, nil
+	}
+	c, ok := p.m.liveConnectionNamed(t.Connection)
+	if !ok {
+		return nil, fmt.Errorf("team-site: connection %s is not in the repo or Jam", t.Connection)
+	}
+	if c.Kind != AccessKind {
+		return nil, fmt.Errorf("team-site: connection %q is a %s connection; want a %s connection", c.Name, c.Kind, AccessKind)
+	}
+	return &TeamSite{URL: t.URL, Connection: c.ID}, nil
 }
 
 // reqRefs is the planned state a requisitioner block resolves and checks against.

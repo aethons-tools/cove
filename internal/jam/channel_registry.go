@@ -364,8 +364,12 @@ func (m *memState) checkBindings(bs []Binding, self ident.ID) error {
 		if b.Mode != BindBoth && b.Mode != BindEgress {
 			return fmt.Errorf("channel: unknown binding mode %q", b.Mode)
 		}
-		if _, err := m.liveConnection(b.ConnectionID); err != nil {
+		c, err := m.liveConnection(b.ConnectionID)
+		if err != nil {
 			return err
+		}
+		if !slices.Contains(RoomKinds, c.Kind) {
+			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, RoomKinds)
 		}
 		if slices.ContainsFunc(bs[:i], func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {
 			return fmt.Errorf("channel: binding %s on %s given twice", b.Ref, b.ConnectionID)

@@ -955,6 +955,10 @@ func copyProject(p Project) Project {
 	}
 	p.Requisitioner = copyRequisitioner(p.Requisitioner)
 	p.Repos = slices.Clone(p.Repos)
+	if p.TeamSite != nil {
+		ts := *p.TeamSite
+		p.TeamSite = &ts
+	}
 	return p
 }
 
