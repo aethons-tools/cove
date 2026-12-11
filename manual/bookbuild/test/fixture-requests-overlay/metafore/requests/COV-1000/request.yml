@@ -1,0 +1,19 @@
+title: Improve ADR 0001
+changelog: Updated the prerequisites for ADR 0001
+standing: false
+after: []
+removes:
+  architecture/old.md: sha256:68844a0ceb99e1fe515c9a480700112c51bc978600f0ad435b8ab5fb80896c89
+slots:
+  1:
+    anchored: sha256:377d7f00532a3200bed0faf8df67f7ffa35a5a7c1f0396fa4032474670ab52c9
+    text: |
+      * A live run on an API-key principal,
+      to measure cost per session and check prompt caching :mf-change[from several]{req=COV-1002 id=1} different strategies.
+  2:
+    text: |
+      * Check the API status history for the past 90 days.
+  3:
+    anchored: sha256:2ecf1b96f69a8b60386b362744b03828bd7d736251284cc9c056a9794215d593
+  4:
+    anchored: sha256:33ff75430c815a0c83f2956df1819b34855222e1d0a35ec1f915e5d7eebc6cda

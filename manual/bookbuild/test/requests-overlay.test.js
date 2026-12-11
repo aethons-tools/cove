@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, test } from 'node:test'
+import { overlay } from '../requests/overlay.js'
+import { catalog, render } from '../index.js'
+import { site } from '../site.js'
+import { book, page } from './helpers.js'
+
+const ROOT = fileURLToPath(new URL('fixture-requests-overlay', import.meta.url))
+const BOOK = path.join(ROOT, 'metafore/books/architecture')
+const CLI = fileURLToPath(new URL('../cli.js', import.meta.url))
+
+const outs = []
+process.on('exit', () => {
+  for (const dir of outs) fs.rmSync(dir, { recursive: true, force: true })
+})
+const tmp = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookbuild-overlay-'))
+  outs.push(dir)
+  return dir
+}
+
+// The fixture: COV-1000 changes, inserts and deletes in plan.md, removes
+// old.md, and deletes its nav entry; COV-1002 is after COV-1000, its anchor in
+// COV-1000's slot text; COV-1001 is in conflict with COV-1000, and COV-1004 is
+// after COV-1001; COV-1003 changes guide.md, inserts in a list item, and adds
+// new-page.md and its nav entry; fixes changes a phrase.
+const plan = (o) => o.pages.get('architecture/plan.md')
+
+describe('overlay(): the pages with the chosen requests applied', () => {
+  test('All requests applies the requests in after order, and leaves out one in conflict and one after it', () => {
+    const o = overlay(ROOT, 'all')
+    assert.deepEqual(o.applied, ['COV-1000', 'COV-1002', 'COV-1003', 'fixes'])
+    assert.deepEqual(o.left, [
+      { req: 'COV-1001', reason: 'conflict', with: ['COV-1000'] },
+      { req: 'COV-1004', reason: 'after', with: ['COV-1001'] }
+    ])
+    assert.equal(plan(o).replace(/\s+/g, ' '), '--- summary: The fixture\'s plan, with the design\'s example. --- # Plan ' +
+      '* A live run on an API-key principal, to measure cost per session and check prompt caching from two different strategies. ' +
+      '* Check the API status history for the past 90 days. ' +
+      'The runs report to the weekly reviews, and the plan ends there. ')
+    assert.doesNotMatch([...o.pages.values()].join('\n'), /overlay|mf-(change|insert|delete)\{req=(?!COV-9)/)
+  })
+
+  test('choosing a request chooses the requests in its after, applied first', () => {
+    const o = overlay(ROOT, ['COV-1002'])
+    assert.deepEqual(o.applied, ['COV-1000', 'COV-1002'])
+    assert.deepEqual(o.left, [])
+    assert.match(plan(o), /check prompt caching from two different strategies\./)
+    // fixes isn't chosen: its anchor stays.
+    assert.match(plan(o), /:mf-change\[weekly {3}review\]\{req=fixes id=1\}/)
+  })
+
+  test('a request in conflict is left out, and so is one after it, with its anchors kept', () => {
+    const o = overlay(ROOT, ['COV-1004'])
+    assert.deepEqual(o.applied, [])
+    assert.deepEqual(o.left, [
+      { req: 'COV-1001', reason: 'conflict', with: ['COV-1000'] },
+      { req: 'COV-1004', reason: 'after', with: ['COV-1001'] }
+    ])
+    assert.equal(plan(o), fs.readFileSync(path.join(BOOK, 'plan.md'), 'utf8'))
+  })
+
+  test('an id that is no request is left out', () => {
+    const o = overlay(ROOT, ['COV-404', 'fixes'])
+    assert.deepEqual(o.applied, ['fixes'])
+    assert.deepEqual(o.left, [{ req: 'COV-404', reason: 'unknown' }])
+  })
+
+  test('new pages and removed pages apply too', () => {
+    const all = overlay(ROOT, 'all')
+    assert.equal(all.pages.has('architecture/old.md'), false)
+    assert.equal(all.pages.get('architecture/new-page.md'), fs.readFileSync(path.join(ROOT, 'metafore/requests/COV-1003/architecture/new-page.md'), 'utf8'))
+    assert.equal(all.pages.get('architecture/nav.md').replace(/\s+/g, ' '), '* [](guide.md) * [](plan.md) * [](new-page.md) ')
+    const some = overlay(ROOT, ['COV-1003'])
+    assert.equal(some.pages.has('architecture/old.md'), true)
+    assert.equal(some.pages.has('architecture/new-page.md'), true)
+    assert.deepEqual(overlay(ROOT, ['fixes']).pages.has('architecture/new-page.md'), false)
+  })
+
+  test('the marked text marks each request\'s text and its removed blocks, in a list item too', () => {
+    const o = overlay(ROOT, 'all')
+    assert.equal(o.marked.get('architecture/plan.md').split('# Plan\n\n')[1], `::overlay{req=COV-1000 kind=new}
+* A live run on an API-key principal,
+to measure cost per session and check prompt caching :overlay[from two]{req=COV-1002} different strategies.
+
+::overlay-end
+::overlay{req=COV-1000 kind=new}
+* Check the API status history for the past 90 days.
+
+::overlay-end
+::overlay{req=COV-1000 kind=old}
+* A per-role check of the tooling gap.
+::overlay-end
+
+The runs report to the :overlay[weekly reviews]{req=fixes},
+and the
+plan ends there.
+`)
+    assert.match(o.marked.get('architecture/guide.md'), /\* Step one\.\n\n {2}::overlay\{req=COV-1003 kind=new\}\n {2}See the new page\.\n\n {2}::overlay-end\n/)
+  })
+
+  // repo writes a repository of files to a temp dir, and returns its root.
+  const repo = (files) => {
+    const root = tmp()
+    for (const [p, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true })
+      fs.writeFileSync(path.join(root, p), text)
+    }
+    return root
+  }
+  const request = (id, slots, more = '') => [`metafore/requests/${id}/request.yml`,
+    `title: ${id}\nchangelog: ${id}\n${more}slots:\n` + Object.entries(slots).map(([n, text]) => `  ${n}:\n    text: ${JSON.stringify(text)}\n`).join('')]
+
+  test('requests whose after goes round are left out, and one after them', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=A id=1} and :mf-insert{req=B id=1} and :mf-insert{req=C id=1}.')],
+      request('A', { 1: 'a' }, 'after: [B]\n'),
+      request('B', { 1: 'b' }, 'after: [A]\n'),
+      request('C', { 1: 'c' }, 'after: [A]\n')
+    ]))
+    const o = overlay(root, 'all')
+    assert.deepEqual(o.applied, [])
+    assert.deepEqual(o.left, [{ req: 'A', reason: 'cycle' }, { req: 'B', reason: 'cycle' }, { req: 'C', reason: 'after', with: ['A'] }])
+  })
+
+  test('a request left out is reported once, however often it is named', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=X id=1} and :mf-insert{req=Y id=1}.')],
+      ['metafore/requests/D/request.yml', 'title: [\n'],
+      request('X', { 1: 'x' }, 'after: [D]\n'),
+      request('Y', { 1: 'y' }, 'after: [D]\n')
+    ]))
+    assert.deepEqual(overlay(root, 'all').left.map((l) => l.req), ['D', 'X', 'Y'])
+    assert.deepEqual(overlay(root, ['Q', 'Q']).left, [{ req: 'Q', reason: 'unknown' }])
+  })
+
+  test('a request with an anchor in the slot text of one not in its after is left out', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=Z id=1}.')],
+      request('Z', { 1: 'z :mf-insert{req=W id=1}' }),
+      request('W', { 1: 'w' })
+    ]))
+    const o = overlay(root, ['W'])
+    assert.deepEqual(o.applied, [])
+    assert.deepEqual(o.left, [{ req: 'W', reason: 'not-after', with: ['Z'] }])
+  })
+
+  test('a new block of raw HTML keeps its end marker out', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('::mf-insert{req=R id=1}\n\nAfter para.')],
+      request('R', { 1: '<table>\n<tr><td colspan="2">wide</td></tr>\n</table>\n' })
+    ]))
+    const text = overlay(root, ['R']).pages.get('b/a.md')
+    assert.doesNotMatch(text, /overlay/)
+    assert.match(text, /<\/table>\n\nAfter para\./)
+  })
+
+  test('the text a request puts in a line keeps its brackets and backslashes', () => {
+    for (const [slot, want] of [['a ] b', 'a \\] b'], ['see [note', 'see \\[note'], ['x\\', 'x\\\\'], ['see [the doc](a.md)', 'see [the doc](a.md)']]) {
+      const root = repo(Object.fromEntries([
+        ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+        request('R', { 1: slot })
+      ]))
+      const o = overlay(root, ['R'])
+      assert.match(o.marked.get('b/a.md'), new RegExp(`Text :overlay\\[${want.replace(/[\\[\]().]/g, '\\$&')}\\]\\{req=R\\} end\\.`))
+      assert.match(o.pages.get('b/a.md'), new RegExp(`Text ${want.replace(/[\\[\]().]/g, '\\$&')} end\\.`))
+    }
+  })
+})
+
+describe('plugins/overlay.js: the markers in the render', () => {
+  // html builds the fixture's site with All requests, and returns a reader of
+  // its pages and its messages.
+  async function build (buildName) {
+    const out = tmp()
+    const r = await site({ books: [{ dir: BOOK, branches: [{ version: 'next' }] }], build: buildName, out, requests: 'all', pagefind: async () => [] })
+    const read = (p) => fs.readFileSync(path.join(out, 'architecture/next', p), 'utf8')
+    const has = (p) => fs.existsSync(path.join(out, 'architecture/next', p))
+    return { ...r, read, has }
+  }
+
+  for (const buildName of ['team', 'customer']) {
+    test(`a request's text and its removed blocks are marked with its name, in the ${buildName} layout`, async () => {
+      const r = await build(buildName)
+      assert.deepEqual(r.messages.filter((m) => m.level === 'error'), [])
+      assert.deepEqual(r.messages.map((m) => [m.file, m.message]), [
+        ['metafore/requests/COV-1001', 'left out of the requests applied: it is in conflict with COV-1000'],
+        ['metafore/requests/COV-1004', 'left out of the requests applied: it is after COV-1001, left out']
+      ])
+      const plan = r.read('plan.html')
+      const nav = (id, title) => `<div class="change-nav"><span class="change-name">${id}: ${title}</span></div>`
+      assert.ok(plan.includes(`<div class="overlay-new" data-req="COV-1000">${nav('COV-1000', 'Improve ADR 0001')}<ins><ul>\n<li>A live run on an API-key principal,\nto measure cost per session and check prompt caching ` +
+        '<ins class="overlay-new" data-req="COV-1002" title="COV-1002: Fewer strategies">from two</ins> different strategies.</li>\n</ul></ins></div>'), plan)
+      assert.ok(plan.includes(`<div class="overlay-old" data-req="COV-1000">${nav('COV-1000', 'Improve ADR 0001')}<del><ul>\n<li>A per-role check of the tooling gap.</li>\n</ul></del></div>`), plan)
+      assert.ok(plan.includes('<ins class="overlay-new" data-req="fixes" title="fixes: Fixes">weekly reviews</ins>'), plan)
+      assert.doesNotMatch(plan, /overlay\{|mf-|::/)
+      assert.match(r.read('guide.html'), /<li>\n<p>Step one\.<\/p>\n<div class="overlay-new" data-req="COV-1003">.*<ins>\n?<p>See the new page\.<\/p>\n?<\/ins><\/div>\n<\/li>/s)
+      // The new page is in, with its nav entry; the removed page is out.
+      assert.ok(r.has('new-page.html'))
+      assert.equal(r.has('old.html'), false)
+      assert.match(plan, /href="new-page.html"/)
+      assert.doesNotMatch(plan, /href="old.html"/)
+    })
+  }
+
+  test('without the overlay option, a marker is an unknown directive', async () => {
+    const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': page('::overlay{req=A kind=new}\nNew.\n::overlay-end\n\nA :overlay[word]{req=A}.') }))
+    const r = await render(c, 'a.md')
+    assert.deepEqual(r.messages.map((m) => m.message), [
+      'unknown directive: ::overlay{req=A kind=new}',
+      'unknown directive: ::overlay-end',
+      'unknown directive: :overlay[word]{req=A}'
+    ])
+    const marked = await render(c, 'a.md', { overlay: {} })
+    assert.deepEqual(marked.messages, [])
+    assert.match(marked.html, /<div class="overlay-new" data-req="A"><div class="change-nav"><span class="change-name">A<\/span><\/div><ins>\n?<p>New\.<\/p>\n?<\/ins><\/div>/)
+    assert.match(marked.html, /<ins class="overlay-new" data-req="A" title="A">word<\/ins>/)
+  })
+
+  test('a book outside metafore/books/ can\'t take the requests', async () => {
+    const r = await site({ books: [{ dir: book({ 'nav.md': '* [](a.md)\n', 'a.md': page('A.') }), branches: [{ version: 'next' }] }], out: tmp(), requests: 'all', pagefind: async () => [] })
+    assert.equal(r.errors, 1)
+    assert.match(r.messages[0].message, /^skipped: requests need a book in metafore\/books\//)
+  })
+
+  test('cli.js --requests builds the site with the requests applied', () => {
+    const out = tmp()
+    const stdout = execFileSync(process.execPath, [CLI, '--out', out, '--customer', '--root', ROOT, '--tree', 'next', '--requests', 'COV-1002,fixes', 'metafore/books/architecture']).toString()
+    assert.match(stdout, /wrote the customer site/)
+    const plan = fs.readFileSync(path.join(out, 'architecture/next/plan.html'), 'utf8')
+    assert.match(plan, /data-req="COV-1002"/)
+    assert.match(plan, /data-req="fixes"/)
+    assert.equal(fs.existsSync(path.join(out, 'architecture/next/new-page.html')), false)
+  })
+})

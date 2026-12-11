@@ -1,5 +1,5 @@
 ---
-summary: "Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc."
+summary: "Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text, or with requests applied and marked), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc."
 read_when: You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc.
 owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), their tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.md), the versions and the Antora builds and commands (manual.md), the team site, search's place in it and goal's changes (manual-books.md), or diagrams (manual-diagrams.md).
 prereqs: markdown-books.md for the format; decisions/0003-markdown-books.md for why Jam has its own
@@ -29,18 +29,19 @@ Its plugins, in `manual/bookbuild/plugins/`, run in this order:
 1. `remark-parse`, `remark-gfm`, `remark-frontmatter`, `remark-directive`, and `remark-definition-list` parse the page.
 2. `frontmatter.js` checks the front matter's fields ([Front matter](markdown-books.md#front-matter)).
 3. `requests.js` renders each request anchor as the as-is text it encloses ([Request anchors](#request-anchors)).
-4. `internal.js` drops team-only content in the customer build and marks it in the team build:
+4. `overlay.js`, when `options` has `overlay`, marks the text of the requests applied ([Applying requests](#applying-requests)).
+5. `internal.js` drops team-only content in the customer build and marks it in the team build:
 a dashed **Team** box around a container, a dotted underline under a phrase.
-5. `links.js` resolves each link to a page in the catalog,
+6. `links.js` resolves each link to a page in the catalog,
 fills in an empty link's text with the page's title,
 and reports a link to a page or a section that isn't there.
-6. `images.js` resolves each image and attachment and adds it to the files the site publishes.
-7. `diagrams.js` renders each `mermaid` fence to an SVG file ([](manual-diagrams.md)).
-8. `changes.js`, when `options` has the compared text, marks the change sites of goal's changes
+7. `images.js` resolves each image and attachment and adds it to the files the site publishes.
+8. `diagrams.js` renders each `mermaid` fence to an SVG file ([](manual-diagrams.md)).
+9. `changes.js`, when `options` has the compared text, marks the change sites of goal's changes
 ([Goal's changes](manual-books.md#goals-changes)).
 The spec board's marks run it on their own ([](manual-specboard-marks.md)).
-9. `blocks.js` reports what the books don't use: raw HTML other than a comment or a table, an unknown directive, a second level-1 heading.
-10. `remark-rehype`, `rehype-slug`, and `rehype-stringify` write the HTML, with the headings' GitHub slugs as their ids.
+10. `blocks.js` reports what the books don't use: raw HTML other than a comment or a table, an unknown directive, a second level-1 heading.
+11. `remark-rehype`, `rehype-slug`, and `rehype-stringify` write the HTML, with the headings' GitHub slugs as their ids.
 
 `options` says which build it is (`team` or `customer`),
 and, for goal's changes, the page's text in the version it is compared with
@@ -95,7 +96,23 @@ an `:mf-change[…]` phrase to its text,
 and an `::mf-insert` line or `:mf-insert` in a line to nothing.
 An anchor inside another request's anchor goes the same way.
 An `mf-` directive in any other form is an unknown directive.
-The overlay that puts a request's text in place, and the check of the requests, are part B's.
+The check of the requests is part B's.
+
+### Applying requests
+
+`site()`'s `requests` option, `cli.js --requests <id,…|all>`,
+builds the working tree's versions with requests applied,
+so a reviewer reads a request rendered.
+`manual/bookbuild/requests/overlay.js`'s `overlay(root, ids)` applies them in memory,
+in `after` order, by the rules of Overlay ([](metafore-requests.md)):
+it returns each page's text applied, the same text marked, the new files,
+and the requests it applied and left out, with why.
+The site reads the catalog from the text applied, renders the marked text,
+and reports each request left out as a warning.
+`overlay.js` renders the marks in both layouts, each naming its request, as a change site does:
+a request's blocks in an `<ins>`, the blocks it removes struck through in a `<del>`,
+and its text in a line in an `<ins>` with the request as its title.
+A book needs to be in `metafore/books/` to take requests.
 
 ## Cove's builds of metafore/books/
 
@@ -128,6 +145,7 @@ the customer and team builds of a fixture book (`manual/bookbuild/test/fixture/`
 the leak checks ([Marking content internal](manual.md#marking-content-internal)),
 goal's changes on two versions of the fixture,
 the request anchors (`test/requests.test.js`),
+the requests applied, on `test/fixture-requests-overlay/` (`test/requests-overlay.test.js`),
 and the check for inline script and style.
 `just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository,
 and checks that the gate and the team site's workflow call `manual-books.sh`.

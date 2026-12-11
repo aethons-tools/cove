@@ -8,7 +8,7 @@
 //     and a paragraph it leaves empty is dropped.
 // Another request's anchor inside one goes the same way. An `mf-` directive
 // in no other form is blocks.js's unknown directive. Putting a request's text
-// in place (the Goal build's overlay) is not the build's.
+// in place is requests/overlay.js's, before the render (site()'s requests).
 import { walk } from '../lib/tree.js'
 
 const ANCHORS = {

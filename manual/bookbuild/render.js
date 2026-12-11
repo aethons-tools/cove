@@ -7,6 +7,7 @@ import rehypeStringify from 'rehype-stringify'
 import { parser } from './lib/tree.js'
 import frontmatter from './plugins/frontmatter.js'
 import requests from './plugins/requests.js'
+import overlay from './plugins/overlay.js'
 import internal from './plugins/internal.js'
 import links from './plugins/links.js'
 import images from './plugins/images.js'
@@ -21,7 +22,9 @@ const BUILDS = ['team', 'customer']
 // sites?}: files is the catalog files the page uses (images.js), and sites
 // goal's change sites, when options.compare is given (changes.js).
 // options: {build: 'team'|'customer', compare?: {text}, offsets?: boolean,
-// diagrams?: {missing_browser: 'error'|'note'}}.
+// diagrams?: {missing_browser: 'error'|'note'}, overlay?: {titles?: Map<id,
+// title>}}: overlay renders the markers of a page requests/overlay.js has
+// marked (plugins/overlay.js).
 export async function render (catalog, path, options = {}) {
   const page = catalog.pages.get(path)
   if (!page) throw new Error(`render: no page ${path} in the catalog`)
@@ -31,6 +34,7 @@ export async function render (catalog, path, options = {}) {
   const processor = parser()
     .use(frontmatter, context)
     .use(requests, context)
+    .use(overlay, context)
     .use(internal, context)
     .use(links, context)
     .use(images, context)
