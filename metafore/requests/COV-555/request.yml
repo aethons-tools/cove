@@ -25,7 +25,7 @@ slots:
     anchored: sha256:0f89303117b963e3b27e15fcf061eea1126919bf86b0db4482e2b3ae8d9e641a
     text: |
       `chat:<the other members>` for a `dm` or `group`,
-      naming each member as [ids](ids.md#what-jam-shows) says
+      naming each member as [ids](ids.md#names-on-screen) says
   7:
     anchored: sha256:6cc74f713ce0f587a4e5c7250af75512c00b6fcf3cb753fd599080893f65fc84
     text: "`session:<short id>`"
@@ -64,7 +64,7 @@ slots:
       | [escalation](escalation.md) | You want a waiting session that asked for a person to actively reach people—configuring a Project's ordered, category-keyed escalation tiers (messaged in a dm or group with the session) + per-tier timeouts, the `escalate(category)` tool, and operating the resident escalation engine. |
   9:
     anchored: sha256:521f390837a17e4d0fd913277b796042fcd0541d44c74b4d5e668cf71d0dca3a
-    text: "`<channel>` names the channel as the Jam app does, and `<reply_to>` names people and sessions by name ([ids](ids.md#what-jam-shows)). Each attachment adds an `[attachment <name> ref <ref>]` line, where `<ref>` is the attachment's short id."
+    text: "`<channel>` names the channel as the Jam app does, and `<reply_to>` names people and sessions by name ([ids](ids.md#names-on-screen)). Each attachment adds an `[attachment <name> ref <ref>]` line, where `<ref>` is the attachment's short id."
   10:
     anchored: sha256:5e92a53cfa80609c9bf3bdba331150edc48829efa2cb744f0938aa9f06e71ae0
     text: a person's or session's name, or an id or short id

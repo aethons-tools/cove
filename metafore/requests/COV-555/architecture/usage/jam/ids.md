@@ -102,7 +102,7 @@ A full id still works everywhere, so links and references made before short ids 
 A policy glob, such as `session:ses_*` in `scope.addressing`, matches the full id only:
 write a name, or the full id, in a policy file.
 
-## What Jam shows
+## Names on screen
 
 Wherever Jam shows a thing to a person or a session, it shows, in this order of preference:
 
@@ -140,4 +140,4 @@ and a migration that fills both for the things already stored.
 * `Store.ResolveID(ctx, s string) (ident.ID, error)`: a full id or a short id, of any kind, to the full id.
 * `Store.ShortID(ctx, id ident.ID) (string, error)`: the other way.
 
-Later issues move each input to `ResolveID`, and each display to the rule in [What Jam shows](#what-jam-shows).
+Later issues move each input to `ResolveID`, and each display to the rule in [Names on screen](#names-on-screen).
