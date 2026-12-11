@@ -122,13 +122,13 @@ The prototype was built and tried on 2026-12-11 (`/tmp/spike`, a throwaway: one 
 - **Every change belongs to a request.** *(user)* The editor asks of each change: is it a change in the product, or a correction of the book? *(user)*
   - A **product change** is a request that is reviewed, dispatched, built, and approved (§4).
   - A **fix** (a typo, wording, or a book that doesn't match the product) goes to a standing request, *Fixes*, which collects them. *(user)* The user "requests" the batch at any time. The batch is then reviewed, committed, and merged to `main`, with no build. *(user)*
-- **Storage:** each request stores its changes on its own, against `main`. Today, `goal` is a whole second copy of the books with the marks inline. *(proposal)* Where the changes are stored (one branch per request, a file per request, or the tracker) is left to part B's proposal.
-- **Re-anchoring:** when `main` moves under a change, the change is re-attached to the same text. When that text was rewritten, the change is flagged for the editor. This replaces the editor's `goal` sync. *(proposal)*
-- **Shown in the book:** on the as-is page, any area that an open request changes is dimmed. Clicking it shows the cause: which request, its state, and its replacement text. *(user)*
+- **Storage:** each request is a directory under `metafore/requests/`, and its anchors are in `main`'s pages (§6). *(user)* Today, `goal` is a whole second copy of the books with the marks inline; it retires.
+- **Re-anchoring:** the anchors move with `main`'s text, because they are in it. When someone rewrites the text inside an anchor, the request's stored hash of that text no longer matches, and the check flags the request for review (§6). This replaces the editor's `goal` sync. *(user)*
+- **Shown in the book:** the view shows the as-is page and a checklist of the open requests; each request you check is overlaid on the page, and **All requests** checks them all (§6). *(user)* On the as-is page, any area that an open request changes is dimmed. Clicking it shows the cause: which request, its state, and its replacement text. *(user)*
 - **"After":** when you edit a dimmed area, you or the agent can mark the edit as one that goes **after** the queued request. *(user)* An "after" edit is written against the queued request's text, not today's text, so the passage shows the request's version while you edit it. The new request is then blocked by the older one. *(proposal)*
-- **Overlaps:** when two open requests touch the same text and neither is marked "after", the reviewer, the editor, and the PM work out how to proceed. They ask the user only about what they are uncertain of. *(user)* Jam shows the overlap. The three agents record their decision on the requests: an order, one combined text, or a split.
-- **The goal version and its Changes pages:** these are generated from `main` plus the open requests, in their agreed order, with each request's changes marked by its id. So `changes.js`, the Changes pages, and the gate's mark check keep working on generated text. No one writes `goal` by hand any more. *(proposal)*
-- **Where a request's text goes:** a request's changes reach `main` in its build's pull request, with the code, as as-is pages do today. Until then, `main` stays how the product is. *(proposal)*
+- **Overlaps:** a request can anchor inside another request's anchor, and that makes both requests *in conflict*. A request in conflict isn't worked, and **Apply** refuses it (§6). *(user)* When two open requests touch the same text and neither is marked "after", the reviewer, the editor, and the PM work out how to proceed. They ask the user only about what they are uncertain of. *(user)* Jam shows the overlap. The three agents record their decision on the requests: an order, one combined text, or a split.
+- **The goal version and its Changes pages:** the goal is the book with every open request overlaid (**All requests**). Each request's `changelog` line feeds the Changes pages. No one writes `goal` by hand any more. *(proposal)*
+- **Where a request's text goes:** the build's pull request applies the request and deletes its directory, with the code. The request is done when that pull request lands. Until then, `main` stays how the product is. *(user)*
 - **Tracker:** the tracker (Linear) tracks a request's dispatch and disposition only: its state, who works on it, and its pull requests. *(user)* The request and its ticket link to each other.
 
 ## 4. Approval on the rendered page (part C)
@@ -141,9 +141,77 @@ The prototype was built and tried on 2026-12-11 (`/tmp/spike`, a throwaway: one 
 ## 5. The project home (part D)
 
 - The default screen of a project is its book: the as-is book with open requests dimmed (§3). *(user)*
+- This is *metafore*, a layer above Jam. It's built as a view of its own, and Jam's intercom view stays as it is. *(user)*
 - The standing agents (the editor, the PM, the reviewer, and others) are chat windows over the book. Each conversation can point at a passage. *(user: "the standing agents as chat windows over it")*
 - Dispatch runs in the background, as Jam's Requisitioner does today. The book shows each request's state where its changes are. *(user)*
 - Other kinds of metaphor are out of scope for this design. The design keeps "book" as the only kind, and names the place where another kind would plug in: the renderer and the unit splitter. *(proposal)*
+
+## 6. Metafore: the layout and the request format
+
+*Metafore* is the name for keeping the metaphor at the center (Intent 1). *(user)*
+
+**The layout** is at the root of the repository *(user)*:
+
+```
+metafore/
+  books/
+    help/            the product manual (today's manual/)
+    architecture/    the architecture book (today's docs/)
+  requests/
+    COV-1000/
+      request.yml
+      <new files, at their paths relative to metafore/books/>
+```
+
+**Anchors in a page.** A page holds only the as-is text, plus anchors. Each anchor names its request (`req`) and, where the request supplies text, a slot (`id`) that's unique within the request. *(user)*
+
+| Anchor | Form | Meaning |
+|---|---|---|
+| `:::mf-change{req=… id=…}` … `:::` | container | Replace the enclosed blocks with the slot's text |
+| `:mf-change[…]{req=… id=…}` | inline | Replace the enclosed text with the slot's text |
+| `::mf-insert{req=… id=…}` | leaf | Insert the slot's text here, as blocks |
+| `:mf-insert{req=… id=…}` | inline | Insert the slot's text here, in the line |
+| `:::mf-delete{req=…}` … `:::` | container | Remove the enclosed blocks |
+
+```markdown
+:::mf-change{req=COV-1000 id=1}
+* A live run on an API-key principal,
+to measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.
+:::
+::mf-insert{req=COV-1000 id=2}
+:::mf-delete{req=COV-1000}
+* A per-role check of the tooling gap.
+:::
+```
+
+**A request** is a directory, so that it can hold new files at their places. *(user)* Its `request.yml` holds the title, a `changelog` line for the Changes pages, and each slot's replacement text as Markdown in a YAML block scalar *(user)*, with a hash of the as-is text that the slot's anchor encloses *(user)*:
+
+```yaml
+title: Improve ADR 0001
+changelog: Updated the prerequisites for ADR 0001
+removes:
+  - architecture/decisions/0002-old.md
+slots:
+  1:
+    anchored: sha256:3f2a…
+    text: |
+      * A live run on an API-key principal,
+      to measure cost per session and check prompt caching from several different strategies.
+  2:
+    text: |
+      * Check the API status history for the past 90 days.
+```
+
+A new page is a file in the request's directory, at its path under `metafore/books/`. A removed page is listed under `removes`. *(proposal)*
+
+**Tooling** is plain text edits, with no agent turn; the agent reviews the result for correctness and fit. *(user)*
+
+- **Apply** puts each slot's text in place, deletes what `mf-delete` encloses, copies the new pages, removes the listed pages, strips the request's anchors, and deletes the request's directory. It refuses a request in conflict, and a request whose anchored text no longer matches its hash. *(user)*
+- **Remove** strips the request's anchors, keeps the as-is text, and deletes the request's directory. *(user)*
+- **Check** fails on an anchor with no request, a slot with no anchor, a request in conflict, and a stale hash. It reports, rather than fixes. *(proposal)*
+- **Overlay** renders a page with the chosen requests applied in memory, for the view's checklist. *(proposal)*
+
+**What this changes elsewhere** *(proposal)*: part 0's conversion writes the books into `metafore/books/`; the `goal` branch, its sync, and the spec whiteboard's topics on `goal` retire, and `goal`'s open changes become request directories.
 
 ## Decisions from the builder check
 
@@ -159,5 +227,5 @@ The user answered on 2026-12-11:
 
 - Part 0: the site builder, the conversion scripts, and how versions and the two builds are produced.
 - Part A: keeping co-editing, comments, and marks working with the new editor.
-- Part B's storage format and the re-anchoring algorithm.
+- Part B's tooling: the apply, remove, and check commands for the format in §6.
 - Layout and interaction details of parts C and D, which come to the user as goal proposals with mockups.
