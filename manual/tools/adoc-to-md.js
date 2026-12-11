@@ -26,19 +26,26 @@
 // attachments/ beside them. <out> is the book's own folder when its only module
 // is ROOT (docs/), and <book>/book otherwise (manual/book/); --out sets it.
 // Last, every mention of an old path in the repository's text files becomes
-// the new one, mentions of the retired docs-asciidoc.adoc point at
-// markdown-books.adoc, and AGENTS.md's docs-audit flags become the Markdown
-// book's.
+// the new one: from the root (docs/modules/…), relative to the file
+// (../docs/modules/…), or a page's file name alone where only one page has it
+// (serve.adoc#flags), outside the books' pages. Mentions of the retired
+// docs-asciidoc.adoc point at markdown-books.adoc, and AGENTS.md's docs-audit
+// flags become the Markdown book's. Files in KEEP (and --keep) are only
+// reported. A test's mentions are its fixtures: its paths are rewritten all or
+// none, and its page names are only reported.
 //
 // What it can't do it prints, one `file:line: message` each, for a person to
 // finish by hand: tables that don't fit a GitHub table, ids with no heading,
 // AsciiDoc constructs left as text, and mentions it couldn't rewrite.
 //
-// Usage: node manual/tools/adoc-to-md.js [--out DIR] [--repo-root DIR] <book>
+// Usage: node manual/tools/adoc-to-md.js [--out DIR] [--repo-root DIR] [--keep RE]... <book>
 //   <book>            the folder with the book's antora.yml
 //   --out DIR         where the Markdown book goes (see above)
 //   --repo-root DIR   the repository whose files' mentions it rewrites
 //                     (default: the book's git top level)
+//   --keep RE         files (a regular expression on the repository path)
+//                     whose mentions it reports but doesn't rewrite, besides
+//                     KEEP below
 'use strict'
 
 const { execFileSync } = require('node:child_process')
@@ -55,9 +62,14 @@ const RETIRED = { 'docs-asciidoc.adoc': 'markdown-books.adoc' }
 // (markdown-books.adoc, "Auditing the architecture book").
 const AUDIT_FLAGS = "--exclude 'superpowers/*' --exclude nav.md --exclude changes.md --repo-url …"
 const AUDIT_SECTION = ['Auditing a mixed tree', 'Auditing the architecture book']
-// Folders whose files' mentions are reported, never rewritten: the converters
-// themselves, files shared from jam-config, and installed packages.
-const SKIP = [/(^|\/)node_modules\//, /^manual\/tools\//, /^standards\//, /^\.git\//]
+// Files whose mentions are reported, never rewritten: the converters
+// themselves, files shared from jam-config, installed packages, the studio
+// images' payload, whose docs and docs-audit tests describe any repository's
+// Antora book, not cove's, and the spec board, which reads Antora books until
+// it is ported.
+const KEEP = [/(^|\/)node_modules\//, /^manual\/tools\//, /^standards\//, /^\.git\//,
+  /^images\/[^/]+\/image-files\//, /^internal\/assemble\/[^/]+\/image-files\//, /^internal\/harnessinstall\/payload\//,
+  /^images\/jam-studio-base\/docs_audit_test\.py$/, /^manual\/specboard\//]
 
 // Header attributes → front matter fields, in the order they are written.
 const FRONT = [
@@ -85,6 +97,9 @@ const LINK = /\uE002([^\uE003]*)\uE003(\d+)\uE004/g
 const VERBATIM = /^(-{4,}|\.{4,}|\+{4,}|\/{4,})$/
 const COMPOUND = /^(={4,}|\*{4,}|_{4,}|--)$/
 const ADMONITIONS = ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']
+// A test, or a test's data, whose mentions are its fixtures.
+const TEST_FILE = /(^|\/)(test|tests|testdata)\/|[._-]test\.[\w]+$|_test\.go$/
+const LIST_ITEM = /^\s*(\*+|\.+|-|\d+\.)\s/
 const DIRECTIVE = /^\\?(ifn?def|ifeval|endif|include)::/
 // A macro still open at the end of the text: an xref or a team-only phrase.
 const UNCLOSED = /xref:[^\s[]*\[[^\]]*$|<<(?:(?!>>).)*$|\[\.internal\]#[^#]*$/s
@@ -195,6 +210,8 @@ function plainMd (md) {
 // xrefs, images, attachments, team-only phrases, inline anchors and
 // passthroughs; everywhere, it hides apostrophes from downdoc.
 function inline (line, ctx, n) {
+  // AsciiDoc's curved quotes, before their backticks read as code.
+  line = line.replace(/"`(\S|\S.*?\S)`"/g, '\u201c$1\u201d').replace(/'`(\S|\S.*?\S)`'/g, '\u2018$1\u2019')
   const s = line.replace(CODE, (m, dbl, plus, single) => {
     let code = dbl ?? plus ?? single
     if (dbl !== undefined && /^\+.*\+$/s.test(dbl)) code = dbl.slice(1, -1)
@@ -215,6 +232,7 @@ const mdText = (s) => s.replace(/[\\`*_[\]#|]/g, '\\$&').replace(/&/g, '&amp;').
 
 function inlineText (s, ctx, n) {
   if (!s) return s
+  s = s.replace(/(^| )--( |$)/g, '$1\u2014$2')
   s = s.replace(/\[\.internal\]([#*_])(\S|\S.*?\S)\1/g, (m, mark, text) =>
     T.internal + (mark === '#' ? text : `${mark}${text}${mark}`) + T.internalEnd)
   s = s.replace(/\\?xref:([^\s[]*)\[([^\]]*)\]/g, (m, target, text) => m[0] === '\\' ? m.slice(1) : ctx.link(target, text, n))
@@ -469,16 +487,21 @@ function convertPage (src, ctx) {
       out.push(inline(m[1], ctx, n))
       let j = i + 1
       let first = m[3]
+      let told = false
       if (first === undefined) {
-        if (j < lines.length && lines[j] !== '' && !/^\+$/.test(lines[j])) first = lines[j++]
+        if (j < lines.length && lines[j] !== '' && !/^\+$/.test(lines[j]) && !LIST_ITEM.test(lines[j])) first = lines[j++]
         else {
           ctx.report(n, 'a definition with block content: left for a person')
+          told = true
           first = ''
         }
       }
       out.push(T.dd + inline(first, ctx, n))
       while (j < lines.length && lines[j] !== '' && !/^(?!\/\/)(\S.*?)(:{2,4}|;;)(\s|$)/.test(lines[j])) {
-        if (/^\+$/.test(lines[j])) ctx.report(j + 1, 'a definition with block content: left for a person')
+        if ((/^\+$/.test(lines[j]) || LIST_ITEM.test(lines[j])) && !told) {
+          ctx.report(j + 1, 'a definition with block content: left for a person')
+          told = true
+        }
         out.push(inline(lines[j], ctx, j + 1))
         j++
       }
@@ -519,7 +542,12 @@ function convertPage (src, ctx) {
     // A table's lines are its cells: only their inline text converts.
     if (line === '|===') {
       const end = blockEnd(lines, i)
-      for (let k = i; k < end; k++) out.push(k === i || k === end - 1 ? lines[k] : inline(lines[k], ctx, k + 1))
+      for (let k = i; k < end; k++) {
+        if (k > i && k < end - 1 && /\\\|/.test(lines[k].replace(CODE, ''))) {
+          ctx.report(k + 1, 'an escaped | in a table cell: left for a person')
+        }
+        out.push(k === i || k === end - 1 ? lines[k] : inline(lines[k], ctx, k + 1))
+      }
       i = end - 1
       continue
     }
@@ -615,7 +643,10 @@ function convertPage (src, ctx) {
       [/<<[^>]+>>|\[\[[^\]]+\]\]/, 'an AsciiDoc reference'], [/\{[a-z][\w-]*\}/, 'an attribute reference']]) {
       const found = re.exec(prose)
       if (!found) continue
-      const at = lines.findIndex((src) => src.includes(found[0]))
+      // Find the source line by the construct, or else by the line's text.
+      const words = /[\p{L}\p{N}][\p{L}\p{N} ]{7,}/u.exec(l.replace(/<[^>]*>/g, ''))?.[0]
+      let at = lines.findIndex((src) => src.includes(found[0]))
+      if (at < 0 && words) at = lines.findIndex((src) => src.includes(words))
       ctx.report(at + 1 || 1, `${what} left as text: ${l.trim().slice(0, 60)}`)
     }
   })
@@ -983,7 +1014,20 @@ function convertBook (dir, opts = {}) {
   removeEmpty(modulesDir)
 
   // Every mention of an old path in the repository.
-  rewriteMentions(repoRoot, { B, map, dirs, report, hasSuccessor })
+  const keep = [...KEEP, ...(opts.keep ?? []).map((re) => new RegExp(re))]
+  const names = new Set([...pages.values()].map((p) => posix.basename(p.path)))
+  // A page's file name, or its path in its module, names it where only one page has it.
+  const bare = new Map()
+  const name = (k, page) => bare.set(k, [...new Set([...(bare.get(k) ?? []), page])])
+  for (const page of pages.values()) {
+    const to = (RETIRED[page.path] && pages.get(`${page.module}:${RETIRED[page.path]}`)) || page
+    name(page.path, to)
+    name(posix.basename(page.path), to)
+  }
+  for (const [old, now] of Object.entries(RETIRED)) {
+    if (!pages.has(`ROOT:${old}`) && pages.has(`ROOT:${now}`)) name(old, pages.get(`ROOT:${now}`))
+  }
+  rewriteMentions(repoRoot, { B, map, dirs, report, hasSuccessor, keep, names, bare, out: O })
 
   return report.items
 }
@@ -1051,8 +1095,12 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // rewriteMentions rewrites, in every text file of the repository, each mention
 // of an old path of the book (B) to its new one.
-function rewriteMentions (root, { B, map, dirs, report, hasSuccessor }) {
-  const mention = new RegExp(`(?<![\\w./-])${esc(B)}/(?:modules(?:/[^\\s'"\`)\\]>,;|]*)?|antora\\.yml)`, 'g')
+function rewriteMentions (root, { B, map, dirs, report, hasSuccessor, keep, names: pageNames, bare, out: O }) {
+  const chars = `[^\\s'"\`)\\]>,;|]`
+  // A mention from the repository's root (docs/modules/…), or relative to
+  // the file it is in (../../docs/modules/…).
+  const mention = new RegExp(`(?<![\\w./-])(?:${esc(B)}/(?:modules(?:/${chars}*)?|antora\\.yml)|` +
+    `(?:\\.\\.?/)+(?:[\\w.-]+/)*(?:modules(?:/${chars}*)?|antora\\.yml))`, 'g')
   const stray = /(?<![\w./-])modules\/[\w-]+\/(?:pages|images|attachments|nav\.adoc)/
   const all = repoFiles(root)
   // Other Antora books' files name their own modules: those are theirs.
@@ -1063,20 +1111,52 @@ function rewriteMentions (root, { B, map, dirs, report, hasSuccessor }) {
     const buf = fs.readFileSync(p)
     if (buf.includes(0)) continue
     const text = buf.toString('utf8')
-    const skipped = SKIP.some((re) => re.test(f))
+    const skipped = keep.some((re) => re.test(f))
     const lines = text.split('\n')
     let changed = false
-    lines.forEach((line, i) => {
+    // reportKept reports a test file's mentions, which it leaves as they are.
+    const reportKept = (line, i) => {
+      for (const [m] of line.matchAll(mention)) {
+        if (ours(m) !== null) {
+          report.add(f, i + 1, `a mention of an old path in a test file with one it couldn't rewrite: ${line.trim().slice(0, 80)}`)
+          break
+        }
+      }
+      return line
+    }
+    // ours reads a mention as a path from the root, or null when it isn't the book's.
+    const ours = (m) => {
+      if (!m.startsWith('.')) return m
+      const abs = posix.normalize(posix.join(posix.dirname(f), m))
+      return abs.startsWith(`${B}/`) ? abs : null
+    }
+    // A test file's mentions are its fixtures: it is rewritten whole or not at all.
+    const fixture = TEST_FILE.test(f)
+    let failed = false
+    const rewrite = (line, i, dry) => {
       const n = i + 1
+      const say = dry ? () => {} : report.add
       if (skipped) {
-        if (mention.test(line)) report.add(f, n, `a mention of an old path in a file the tool doesn't edit: ${line.trim().slice(0, 80)}`)
-        mention.lastIndex = 0
-        return
+        for (const [m] of line.matchAll(mention)) {
+          if (ours(m) !== null) {
+            say(f, n, `a mention of an old path in a file the tool doesn't edit: ${line.trim().slice(0, 80)}`)
+            break
+          }
+        }
+        return line
       }
       const names = []
-      let out = line.replace(mention, (m) => {
+      let out = line.replace(mention, (m, offset) => {
+        const abs = ours(m)
+        if (abs === null) return m
+        // back writes a new path from the root as the mention wrote the old one.
+        const back = (to) => {
+          if (abs === m) return to
+          const r = posix.relative(posix.dirname(f), to) + (to.endsWith('/') ? '/' : '')
+          return m.startsWith('./') && !r.startsWith('..') ? `./${r}` : r
+        }
         let tail = ''
-        let mm = m
+        let mm = abs
         while (/[.:]$/.test(mm) && (mm.includes('#') || !map.has(mm))) {
           tail = mm.slice(-1) + tail
           mm = mm.slice(0, -1)
@@ -1084,25 +1164,55 @@ function rewriteMentions (root, { B, map, dirs, report, hasSuccessor }) {
         const [pathPart, frag] = mm.split('#')
         const hit = map.get(pathPart)
         if (hit) {
-          let to = hit.to
+          let to = back(hit.to)
           if (frag !== undefined) {
             const slug = hit.page?.ids.get(frag)
             if (slug) to += `#${slug}`
-            else report.add(f, n, `a mention of ${mm}: no heading has the id ${frag}, so it goes to the page`)
+            else say(f, n, `a mention of ${m}: no heading has the id ${frag}, so it goes to the page`)
           }
           names.push([posix.basename(pathPart), posix.basename(hit.to)])
           return to + tail
         }
         const d = dirs.find(([from]) => pathPart.startsWith(from) || `${pathPart}/` === from)
-        const after = d ? line.slice(line.indexOf(m) + m.length)[0] : ''
-        if (d && !/\.adoc$/.test(pathPart) && !/[*{<]/.test(pathPart) && !/[*{<]/.test(after ?? '')) {
-          return d[1] + pathPart.slice(d[0].length) + (frag !== undefined ? `#${frag}` : '') + tail
+        const after = line[offset + m.length] ?? ''
+        if (d && !/\.adoc$/.test(pathPart) && !/[*{<]/.test(pathPart) && !/[*{<]/.test(after)) {
+          return back(d[1] + pathPart.slice(d[0].length)) + (frag !== undefined ? `#${frag}` : '') + tail
         }
-        report.add(f, n, `a mention of an old path it couldn't rewrite: ${m}`)
+        failed = true
+        say(f, n, `a mention of an old path it couldn't rewrite: ${m}`)
         return m
       })
       for (const [from, to] of names) {
         out = out.replace(new RegExp(`\`${esc(from)}\``, 'g'), `\`${to}\``)
+      }
+      // A page named by its file name alone, outside the books' own pages.
+      if (!/\.adoc$/.test(f) && !f.startsWith(`${O}/`) && !others.some((d) => f.startsWith(d))) {
+        out = out.replace(/(?<![\w./:$-])([\w-]+(?:\/[\w.-]+)*\.adoc)(#[\w-]+)?(?![\w/-])/g, (m, file, frag = '') => {
+          const hits = bare.get(file)
+          if (!hits) return m
+          // A test's page names may be fixtures of an AsciiDoc book (a version
+          // not yet converted): a person decides.
+          if (fixture) {
+            say(f, n, `a page name in a test, left as it is: ${m}`)
+            return m
+          }
+          if (hits.length > 1) {
+            failed = true
+            say(f, n, `a page name more than one page has: ${file}`)
+            return m
+          }
+          const page = hits[0]
+          let to = file.replace(/\.adoc$/, '.md')
+          if (page.path !== file && !page.path.endsWith(`/${file}`)) to = posix.join(posix.dirname(file), posix.basename(page.out))
+          if (frag) {
+            const slug = page.ids?.get(frag.slice(1))
+            if (slug) to += `#${slug}`
+            else {
+              say(f, n, `a mention of ${m}: no heading has the id ${frag.slice(1)}, so it goes to the page`)
+            }
+          }
+          return to
+        })
       }
       if (f === 'AGENTS.md' && hasSuccessor) {
         out = out.replace(/`([^`]*--exclude[^`]*)`/g, `\`${AUDIT_FLAGS}\``)
@@ -1115,12 +1225,27 @@ function rewriteMentions (root, { B, map, dirs, report, hasSuccessor }) {
       if (!others.some((d) => f.startsWith(d)) && stray.test(out.replace(mention, ''))) {
         report.add(f, n, `a mention of a module path it couldn't rewrite: ${out.trim().slice(0, 80)}`)
       }
+      return out
+    }
+    if (fixture) lines.forEach((line, i) => rewrite(line, i, true))
+    const keepWhole = skipped || (fixture && failed)
+    lines.forEach((line, i) => {
+      const out = keepWhole ? (skipped ? rewrite(line, i, false) : reportKept(line, i)) : rewrite(line, i, false)
       if (out !== line) {
         lines[i] = out
         changed = true
       }
     })
-    if (changed) fs.writeFileSync(p, lines.join('\n'))
+    if (!changed) continue
+    fs.writeFileSync(p, lines.join('\n'))
+    // A file that read the old pages, such as a test of a page's examples,
+    // may still read them as AsciiDoc.
+    if (!/\.(md|adoc)$/.test(f) && !f.startsWith(`${O}/`) && !others.some((d) => f.startsWith(d))) {
+      lines.forEach((line, i) => {
+        const named = [...line.matchAll(/(?<![\w/-])([\w.-]+\.adoc)\b/g)].some(([, name]) => pageNames.has(name))
+        if (named || /\[source,/.test(line)) report.add(f, i + 1, `AsciiDoc left in a file whose paths changed: ${line.trim().slice(0, 80)}`)
+      })
+    }
   }
 }
 
@@ -1133,6 +1258,7 @@ function main (argv) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--out') opts.out = args[++i]
     else if (args[i] === '--repo-root') opts.repoRoot = args[++i]
+    else if (args[i] === '--keep') (opts.keep ??= []).push(args[++i])
     else if (!book && !args[i].startsWith('-')) book = args[i]
     else {
       process.stderr.write(`adoc-to-md: unknown argument ${args[i]}\n`)
@@ -1140,7 +1266,7 @@ function main (argv) {
     }
   }
   if (!book) {
-    process.stderr.write('usage: node manual/tools/adoc-to-md.js [--out DIR] [--repo-root DIR] <book>\n')
+    process.stderr.write('usage: node manual/tools/adoc-to-md.js [--out DIR] [--repo-root DIR] [--keep RE]... <book>\n')
     return 1
   }
   const items = convertBook(book, opts)

@@ -1,12 +1,21 @@
 Left for a person:
 docs/modules/ROOT/pages/guide.adoc:16: the id spot is on no heading: links to it go to the page
 docs/modules/ROOT/pages/guide.adoc:33: TIP: left as text (the books have only notes)
-docs/modules/ROOT/pages/guide.adoc:56: the id a-block is on no heading: links to it go to the page
-docs/modules/ROOT/pages/guide.adoc:69: a table that doesn't fit a GitHub table (a cell with AsciiDoc content): left for a person
-docs/modules/ROOT/pages/guide.adoc:94: an attribute reference left as text: Unknown {nope} attribute.
+docs/modules/ROOT/pages/guide.adoc:42: a definition with block content: left for a person
+docs/modules/ROOT/pages/guide.adoc:60: the id a-block is on no heading: links to it go to the page
+docs/modules/ROOT/pages/guide.adoc:73: a table that doesn't fit a GitHub table (a cell with AsciiDoc content): left for a person
+docs/modules/ROOT/pages/guide.adoc:98: an attribute reference left as text: Unknown {nope} attribute — and a “quoted” word.
 docs/modules/ROOT/pages/guide.adoc:8: header attribute :toc: left out
+deploy/README.md:5: a mention of an old path it couldn't rewrite: ../docs/modules/ROOT/pages/gone.adoc
+images/jam-studio-base/image-files/DOCS.md:3: a mention of an old path in a file the tool doesn't edit: When `docs/antora.yml` exists, the map is docs/modules/ROOT/pages/INDEX.adoc.
 scripts/check.sh:5: a mention of an old path it couldn't rewrite: docs/modules/ROOT/pages/gone.adoc
+scripts/pages.test.sh:3: a mention of an old path in a test file with one it couldn't rewrite: mkdir -p docs/modules/ROOT/pages
+scripts/pages.test.sh:4: a mention of an old path in a test file with one it couldn't rewrite: echo a >docs/modules/ROOT/pages/guide.adoc
+scripts/pages.test.sh:5: a mention of an old path in a test file with one it couldn't rewrite: echo b >docs/modules/ROOT/pages/not-cove.adoc
 standards/README.md:3: a mention of an old path in a file the tool doesn't edit: Never edited here; it mentions docs/modules/ROOT/pages/guide.adoc.
+testdata/main.go:7: a page name in a test, left as it is: guide.adoc
+testdata/main.go:7: AsciiDoc left in a file whose paths changed: // Its page is guide.adoc.
 Left for a person:
 manual/modules/ROOT/pages/concepts/spec-board.adoc:10: a link to a page that isn't there: xref:runbook.adoc
 AGENTS.md:7: a mention of an old path it couldn't rewrite: manual/modules/<area
+deploy/README.md:6: a page name more than one page has: index.adoc

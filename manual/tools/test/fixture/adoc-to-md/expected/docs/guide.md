@@ -47,6 +47,11 @@ Next
 : What `main` does,
 over two lines.
 
+Goal
+: 
+* a list as the definition
+* stays for a person
+
 ```asciidoc
 ifdef::internal[]
 // not a comment: it's code
@@ -93,4 +98,4 @@ A changed paragraph.
 
 ::change{id=COV-572}
 
-Unknown {nope} attribute.
+Unknown {nope} attribute — and a “quoted” word.

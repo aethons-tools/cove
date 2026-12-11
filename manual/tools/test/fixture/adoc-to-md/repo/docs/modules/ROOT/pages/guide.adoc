@@ -39,6 +39,10 @@ Next::
 What `main` does,
 over two lines.
 
+Goal::
+* a list as the definition
+* stays for a person
+
 [source,asciidoc]
 ----
 ifdef::internal[]
@@ -91,4 +95,4 @@ A changed paragraph.
 
 change::COV-572[]
 
-Unknown {nope} attribute.
+Unknown {nope} attribute -- and a "`quoted`" word.

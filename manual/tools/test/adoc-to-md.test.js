@@ -61,7 +61,11 @@ test('the fixture repository converts to the expected Markdown books', () => {
 test('it prints what is left for a person', () => {
   assert.equal(result.stdout, fs.readFileSync(path.join(fixture, 'report.txt'), 'utf8'))
   for (const what of [/a table that doesn't fit a GitHub table/, /the id spot is on no heading/, /TIP: left as text/,
-    /an attribute reference left as text/, /a mention of an old path it couldn't rewrite: docs\/modules\/ROOT\/pages\/gone\.adoc/]) {
+    /an attribute reference left as text/, /a mention of an old path it couldn't rewrite: docs\/modules\/ROOT\/pages\/gone\.adoc/,
+    /deploy\/README\.md:5: a mention of an old path it couldn't rewrite: \.\.\/docs\/modules\/ROOT\/pages\/gone\.adoc/,
+    /image-files\/DOCS\.md:3: a mention of an old path in a file the tool doesn't edit/,
+    /scripts\/pages\.test\.sh:4: a mention of an old path in a test file with one it couldn't rewrite/,
+    /a page name more than one page has: index\.adoc/]) {
     assert.match(result.stdout, what)
   }
 })
