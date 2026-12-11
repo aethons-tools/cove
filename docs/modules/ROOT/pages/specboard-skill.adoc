@@ -1,5 +1,4 @@
 = The spec board skill
-:page-change: COV-556
 :summary: How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale.
 :read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
 :owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.adoc and its pages), the seed and its `.refresh` list (OVERVIEW.adoc), or the marks' meaning (standards/README.md, changes.js).
@@ -128,7 +127,8 @@ Chrome::
 The preview renders a Mermaid block with the Chrome that `JAM_BROWSER` names,
 or `/opt/chrome-headless-shell`.
 With neither, it shows the block's source with a note.
-Check shows one finding that says diagrams were neither drawn nor checked.
+Check shows one finding that says diagrams were neither drawn nor checked:
+their Mermaid isn't, but a block without `alt` still fails in both the preview and Check.
 This needs the `diagrams.js` change in the next section.
 Vale::
 When the `vale` command isn't there, Check says so in its findings

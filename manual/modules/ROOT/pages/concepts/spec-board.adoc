@@ -2,7 +2,6 @@
 :page-area: ROOT
 :page-id: ROOT/concepts/spec-board
 :page-conventions: sentence-case
-:page-change: COV-556
 
 The *spec board* is where you and an agent write a change to your product's docs together.
 You both type in the same page at once,

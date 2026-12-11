@@ -6,7 +6,6 @@
 :tier: leaf
 :updated: 2026-12-10
 
-[change=COV-556]
 A *spec whiteboard* is where a person and the editor session write a change to a book's goal together.
 It shows both books' pages from a `goal` branch,
 an AsciiDoc editor that both of them type in at once,
@@ -104,7 +103,6 @@ The server updates the catalog when a page, image or attachment is added, remove
 by *New page*, *Remove*, a dropped image, or on disk,
 so an xref to a new page resolves at once.
 
-[change=COV-556]
 On each edit, anyone's, the screen sends the page's text, and the server renders it with Antora's AsciiDoc loader
 and the books' extensions from `standards/extensions/` (`internal-blocks.js`, `diagrams.js`), in about 20 ms for a typical page.
 The screen shows it in the team site's UI styles:
