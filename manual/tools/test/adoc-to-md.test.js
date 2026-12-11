@@ -70,8 +70,29 @@ test('it prints what is left for a person', () => {
   }
 })
 
-test('both books render with the book build, with no errors, in both builds', async () => {
+// A stub mmdc, as the book build's diagram tests use, so the diagrams render
+// without a browser: it writes an SVG of the source.
+const MMDC = `
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+if (args[0] === '--version') { console.log('stub 1.0'); process.exit(0) }
+const arg = (f) => args[args.indexOf(f) + 1]
+fs.writeFileSync(arg('-o'), '<svg xmlns="http://www.w3.org/2000/svg"><text>' + fs.readFileSync(arg('-i'), 'utf8').trim() + '</text></svg>')
+`
+
+test('both books render with the book build, with no errors, in both builds', async (t) => {
   const { catalog, render } = await import('../../bookbuild/index.js')
+  const stub = fs.mkdtempSync(path.join(os.tmpdir(), 'adoc-to-md-mmdc-'))
+  fs.writeFileSync(path.join(stub, 'mmdc.cjs'), MMDC)
+  fs.writeFileSync(path.join(stub, 'chrome'), '')
+  const browser = process.env.JAM_BROWSER
+  process.env.JAM_BROWSER = path.join(stub, 'chrome')
+  t.after(() => {
+    if (browser === undefined) delete process.env.JAM_BROWSER
+    else process.env.JAM_BROWSER = browser
+    fs.rmSync(stub, { recursive: true, force: true })
+  })
+  const diagrams = { cache_dir: path.join(stub, 'cache'), mmdc: path.join(stub, 'mmdc.cjs'), kit_browser: path.join(stub, 'no-kit-chrome') }
   for (const book of ['docs', 'manual/book']) {
     const c = catalog(path.join(result.dir, book))
     assert.deepEqual(c.messages, [], book)
@@ -79,7 +100,7 @@ test('both books render with the book build, with no errors, in both builds', as
       for (const [p, page] of c.pages) {
         const internal = page.front.internal || c.book.internal_areas.some((a) => p.startsWith(`${a}/`))
         if (build === 'customer' && internal) continue
-        const r = await render(c, p, { build })
+        const r = await render(c, p, { build, diagrams })
         assert.deepEqual(r.messages, [], `${book}/${p}, ${build} build`)
       }
     }
