@@ -347,7 +347,7 @@ test('Check on a Markdown book: the book build twice, its findings at their line
   const { root, wt } = await markdownTopic(t)
   const page = 'docs/manual.md'
   writeFileSync(join(wt, page), '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nOne.\n\nNew text, not marked.\n')
-  writeFileSync(join(wt, 'docs/usage/serve.md'), '---\n---\n# Serve `jam`\n\n:::change{id=COV-9}\n\nMarked.\n\n:::\n')
+  writeFileSync(join(wt, 'docs/usage/serve.md'), '---\n---\n# Serve `jam`\n\n:::change{id=COV-9}\n\nMarked.\n\n```sh\njam serve\n\n:::\n')
   const calls = []
   const exec = async (cmd, args, opts) => {
     if (cmd !== 'git') calls.push({ cmd, args })
@@ -365,6 +365,7 @@ test('Check on a Markdown book: the book build twice, its findings at their line
     { tool: 'changes', level: 'error', file: page, line: 10, message: 'changed text with no mark: "New text, not marked."', against: 'goal and main' },
     { tool: 'book build', level: 'warning', file: 'docs/orphan.md', line: 1, message: 'no nav.md lists this page' },
     { tool: 'book build', level: 'error', file: 'docs/orphan.md', line: 1, message: 'the page has no level-1 heading for its title' },
+    { tool: 'changes', level: 'warning', file: 'docs/usage/serve.md', line: 9, message: 'the code block here is open to the end of the page, so the board does not mark the page\'s changes until it is closed' },
   ])
   assert.deepEqual(calls.find((c) => c.cmd.endsWith('/vale.sh')).args, ['docs/changes.md', page, 'docs/usage/serve.md'])
   assert.equal(git(root, 'branch', '--list', 'specboardcheck/*'), '')

@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 import { DEFAULTS, pagePattern } from './config.js'
 import { kindOf } from './books.js'
+import { openBlock } from './marks.js'
 import * as topics from './topics.js'
 
 const AUDIT = 'images/jam-studio-base/image-files/home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py'
@@ -366,6 +367,12 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
   const changed = goalBase ? await changedPages(wt, goalBase, exec, cfg) : []
   const findings = []
   const failed = (tool, message) => findings.push({ tool, level: 'error', file: null, line: null, message })
+  // A Markdown page with a block still open is not marked: its changes show
+  // as unmarked, and this says why.
+  for (const file of changed.filter((f) => f.endsWith('.md'))) {
+    const open = openBlock((await read(file)) ?? '')
+    if (open) findings.push({ tool: 'changes', level: 'warning', file, line: open.line, message: `the ${open.what} here is open to the end of the page, so the board does not mark the page's changes until it is closed` })
+  }
 
   const id = randomBytes(4).toString('hex')
   // No - or _ in a branch name: Antora camel-cases an extension's config keys.

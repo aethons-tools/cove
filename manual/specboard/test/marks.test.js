@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Catalog } from '../src/catalog.js'
 import { compare, compareMarkdown, markdown } from '../src/compare.js'
-import { refenceMarkdown, remark, remarkMarkdown, removedMarks, removedMarksMarkdown, removedName } from '../src/marks.js'
+import { openBlock, refenceMarkdown, remark, remarkMarkdown, removedMarks, removedMarksMarkdown, removedName } from '../src/marks.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 import { MIXED, fixture, git } from './fixture.js'
@@ -426,6 +426,16 @@ test('Markdown: a note or a code block typed inside a 3-colon change leaves no s
   assert.equal(typed([['now.\n', '\n:::note\n'], [':::note\n', 'Hi\n:::\n']]), nmarked)
   assert.equal(typed([['now.\n', '\n```md\n'], ['```md\n', ':::\n'], [':::\n', '```\n']]), cmarked)
   assert.equal(typed([['now.\n', '\n```js\n'], ['```js\n', 'let a = 1\n'], ['= 1\n', '```\n']]), marked.replace('now.\n', 'now.\n\n```js\nlet a = 1\n```\n'))
+  // A longer fence typed inside: the change's 3-colon close does not close
+  // the inner container for the author.
+  const outer = marked.replace(':::change', ':::::change').replace('now.\n\n:::\n', 'now.\n\n::::outer\nHi\n::::\n\n:::::\n')
+  assert.equal(typed([['now.\n', '\n::::outer\n'], ['::::outer\n', 'Hi\n::::\n']]), outer)
+  assert.equal(typed([['now.\n', '\n:::::tip\n'], [':::::tip\n', 'Hi\n:::::\n']]), outer.replace(':::::change', '::::::change').replace('::::outer\nHi\n::::\n\n:::::\n', ':::::tip\nHi\n:::::\n\n::::::\n'))
+  assert.deepEqual(openBlock(marked.replace('now.\n', 'now.\n\n::::outer\n')), { line: 21, what: 'container' })
+  // A :::word line in a paragraph is its text.
+  const inPara = marked.replace('now.\n', 'now, as in\n:::foo blocks.\n')
+  assert.equal(openBlock(inPara), null)
+  assert.equal(mdMark(c, inPara), inPara)
   // While a code block or container is open, the page is not marked.
   assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n:::note\n')), null)
   assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n```js\n')), null)

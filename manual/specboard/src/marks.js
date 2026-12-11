@@ -359,55 +359,82 @@ export function remarkMarkdown (text, found, topic) {
   return res.join(eol) + (nl || res.length ? eol : '')
 }
 
-// refenceMarkdown returns a Markdown page's text with each change
-// container's fences longer than any colon fence typed in it, so a note, a
-// nested container or a code block's `:::` line typed into a `:::change`
-// no longer closes it early. It reads the page as typed: a code block's
-// lines are its text, and a bare fence closes the innermost container it
-// is long enough for. While a code block or a container is still open at
-// the end of the page (an author typing one), it returns null: the page is
-// left as it is until they close it.
-export function refenceMarkdown (text) {
+// scanFences reads a Markdown page's colon containers as typed: a code
+// block's lines are its text, a container opens only where a paragraph
+// can start, and a bare fence closes the innermost container it is long
+// enough for. It returns the page's lines, the change containers with a
+// colon fence typed in them ({line, close, max}: 0-based lines, and the
+// most colons in them), and open, the block still open at the end of the
+// page ({line: 1-based, what}) or null. A fence that closes a container
+// with another one in it still open leaves that one open, as the author
+// meant to close it.
+function scanFences (text) {
   const lines = text.split('\n')
   const stack = [] // open colon containers: {n, line, change, max}
-  const fix = [] // change containers to lengthen: {line, close, max}
-  let code = null // the open code fence: {char, len}
+  const fix = []
+  let code = null // the open code fence: {char, len, line}
+  let open = null
+  let para = false // whether the line before is a paragraph's
   const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/\r$/, '')
-    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
     if (code) {
       const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
       if (m && m[1][0] === code.char && m[1].length >= code.len) code = null
       else if (/^\s*:{3,}/.test(line)) seen(/:+/.exec(line)[0].length)
+      para = false
       continue
     }
     // A backtick fence's info string has no backtick.
     const fence = /^\s{0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line)
     if (fence) {
       const f = fence[1] ?? fence[2]
-      code = { char: f[0], len: f.length }
+      code = { char: f[0], len: f.length, line: i }
       continue
     }
-    if (!colons) continue
-    const len = colons[1].length
-    if (colons[2].trim() === '') {
+    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
+    const len = colons?.[1].length
+    if (colons && colons[2].trim() === '') {
       let k = stack.length - 1
       while (k >= 0 && stack[k].n > len) k--
-      if (k < 0) continue
-      const [f] = stack.splice(k)
-      seen(len)
-      if (f.change && f.max >= f.n) {
-        fix.push({ line: f.line, close: i, max: f.max })
-        // A container around it is measured with its new fence.
-        seen(f.max + 1)
+      if (k >= 0) {
+        const closed = stack.splice(k)
+        const f = closed[0]
+        if (closed.length > 1) open ??= { line: closed[1].line + 1, what: 'container' }
+        seen(len)
+        if (f.change && f.max >= f.n) {
+          fix.push({ line: f.line, close: i, max: f.max })
+          // A container around it is measured with its new fence.
+          seen(f.max + 1)
+        }
       }
-    } else if (/^[A-Za-z]/.test(colons[2])) {
+      para = false
+    } else if (colons && !para && /^[A-Za-z]/.test(colons[2])) {
       seen(len)
       stack.push({ n: len, line: i, change: /^change(?![\w-])/.test(colons[2]), max: 0 })
+      para = false
+    } else {
+      para = line.trim() !== '' && !/^\s{0,3}(#{1,6}(\s|$)|(-{3,}|\*{3,}|_{3,})\s*$|::)/.test(line)
     }
   }
-  if (code || stack.length) return null
+  if (code) open ??= { line: code.line + 1, what: 'code block' }
+  else if (stack.length) open ??= { line: stack.at(-1).line + 1, what: 'container' }
+  return { lines, fix, open }
+}
+
+// openBlock is the code block or container a Markdown page leaves open
+// (the board does not mark the page while one is): {line, what} or null.
+export const openBlock = (text) => scanFences(text).open
+
+// refenceMarkdown returns a Markdown page's text with each change
+// container's fences longer than any colon fence typed in it, so a note, a
+// nested container or a code block's `:::` line typed into a `:::change`
+// no longer closes it early. While a block is open (openBlock: an author
+// typing one), it returns null: the page is left as it is until they
+// close it.
+export function refenceMarkdown (text) {
+  const { lines, fix, open } = scanFences(text)
+  if (open) return null
   if (!fix.length) return text
   for (const { line, close, max } of fix) {
     for (const i of [line, close]) lines[i] = lines[i].replace(/:{3,}/, ':'.repeat(max + 1))
