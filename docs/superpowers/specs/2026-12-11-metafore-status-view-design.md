@@ -163,7 +163,7 @@ The view doesn't offer to clear a blocker. *(user)*
 *(proposal)*
 
 - **Tickets and blockers:** the tracker, through the connection the Requisitioner already holds for the project. That connection lists only ready tickets today, so the view needs new queries per tracker: the team's open and recently completed tickets, and their blocking relations.
-- **The map and the requests' states:** the book build publishes `metafore/map.yml` as `map.json`, and Check's states for the open requests as `requests.json`, on the team site only, next to `catalog.json`. The team site is behind Cloudflare Access, so Jam reads them with an Access service token: the project's `team_site` names the site and a connection that holds the token. *(user, 2026-12-11: keep them team-only, behind a service token)*
+- **The map and the requests' states:** the book build publishes `metafore/map.yml` as `map.json`, and Check's states for the open requests as `requests.json`, on the team site only, next to `catalog.json`. The team site is behind Cloudflare Access, so Jam reads them with an Access service token: the project's `team-site` names the site and a connection that holds the token. *(user, 2026-12-11: keep them team-only, behind a service token)*
 - **Chats:** the project's standing sessions, through intercom, as the Jam app reads them today. Each tab is your direct conversation with one standing session, the same conversation the Inbox shows. What you're pointing at goes into the message as a line with a link to the ticket or district, so agents need no change to read it; a structured field can come later. *(proposal: builder check)*
 - **Freshness:** the view refreshes on the app's live signal stream, as the Inbox does.
 
