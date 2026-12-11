@@ -1,0 +1,28 @@
+= Changes
+:summary: The goal's changes to this book: one section per change, each with links to the places where the goal differs from the Next version (changes.js).
+:read_when: You want to know what a change on the goal branch changes in this book, or you are adding, marking or retiring a change.
+:owns: the list of the goal's open changes to this book. Does NOT own how the marks work (manual-books.adoc) or the goal branch model (manual.adoc).
+:prereqs: manual.adoc for the goal branch
+:tier: leaf
+:updated: 2026-12-11
+
+This version of the book is the goal:
+how Jam works once the changes on this page are built.
+Each section is one change, with a link to each place where it differs from the Next version.
+
+[#COV-572]
+== Markdown books
+
+Markdown books become a Jam capability:
+a format, and a book build that ships in the spec board skill,
+so any installation can preview, check, and build Markdown books,
+and Jam's `page` links read the sites it writes.
+The spec board keeps working on AsciiDoc books.
+Then cove's two books move from AsciiDoc on Antora to Markdown.
+It is part 0 of the book-as-home design
+(https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-12-11-book-as-home-design.md[the design]).
+
+Proposal: https://github.com/aethons-tools/cove/pull/877[cove#877].
+Build: https://linear.app/aethons-tools/issue/COV-572[COV-572].
+
+change::COV-572[removed=docs-asciidoc.adoc]

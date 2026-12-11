@@ -1,120 +1,80 @@
 = Books and search on the team site
-:summary: The team site's books (Antora components on "Jam books"—the Jam manual and the architecture book from docs/, pulled in by manual/extensions/books.js; the process book is its own site, built by aethons-tools/jam-config), goal's changes (the Changes page, `:page-change:`, `[change=…]` and `change::…[]` marks, upper-case change IDs, standards/extensions/changes.js) with the gate's check on goal (`just manual-changes`), its full-text search (@antora/lunr-extension) with the UI contract it needs, and its UI (spring-io/antora-ui-spring, pinned and sha256-verified, plus the shared supplemental files in standards/ui/supplemental).
-:read_when: You are adding a book to the team site, looking for the process book, touching search or the book switcher, writing goal's Changes page or change marks, the gate's change-mark check on goal, or changing or bumping the team site's UI bundle.
-:owns: the team site's books (the content sources and manual/extensions/books.js), the architecture book's branch-to-version mapping, goal's changes (the Changes page, the change marks and IDs, changes.js on the team site, and the gate's check on goal, scripts/manual-changes.sh), search (@antora/lunr-extension and the UI's side of it), and how the team site uses the shared UI (scripts/manual-ui.sh, the playbooks' ui and site.keys)
+:summary: The team site's books (the Jam manual from manual/book and the architecture book from docs/, listed in specboard.yml; the process book is its own site, built by aethons-tools/jam-config), goal's changes (the Changes page, the change directives and the `change` front-matter field, upper-case change IDs, the book build's changes.js) with the gate's check on goal (`just manual-changes`), its full-text search (Pagefind), and its look (the book build's style sheet).
+:read_when: You are adding a book to the team site, looking for the process book, touching search or the book switcher, writing goal's Changes page or change marks, the gate's change-mark check on goal, or changing the team site's look.
+:owns: the team site's books (specboard.yml's books), the architecture book's branch-to-version mapping, goal's changes (the Changes page, the change marks and IDs, the comparison, and the gate's check on goal, scripts/manual-changes.sh), and search (Pagefind)
 :prereqs: manual.adoc for the manual, its versions and its builds
 :tier: leaf
-:updated: 2026-12-10
+:updated: 2026-12-11
 
-* *Books.* The team site, titled _Jam books_ (``site.title``; the customer
-manual stays _Jam manual_), hosts several books, each an Antora component:
-this manual is `jam`. The "…" button beside the book's name in the nav opens
-the book and version panel: every component (`site.components`) and each of
-its versions. To add a book, add a content source to
-`antora-playbook.yml` (and `antora-playbook.local.yml` if it should build
-locally): a repo `url`, `+start_path+` to the dir holding its `antora.yml`
-(its own `name`, `title`, `nav`), and `branches`—or, for a book some
-branches don't have yet, an entry in the `books` list of
-`manual/extensions/books.js` (below). Its pages use this repo's UI and
-extensions; `internal` applies to it as to `jam`. Never add one to
-``antora-playbook.jam.yml``: the customer manual is `jam` alone
-(`scripts/manual.sh` and the extension tests check it).
+[change=COV-572]
+* *Books.* The team site, titled _Jam books_ (the customer
+manual stays _Jam manual_), hosts several books, each a folder with a
+`book.yml` (xref:markdown-books.adoc[]): this manual is `jam`.
+The "…" button beside the book's name in the nav opens
+the book and version panel: every book and each of its versions.
+To add a book, add its folder to `books` in `specboard.yml`
+(xref:specboard-skill.adoc[]; cove has no file, and the defaults name its two books, so adding one adds the file).
+Its pages use the book build; `internal` applies to it as to `jam`.
+Never add one to the customer build: the customer manual is `jam` alone
+(`scripts/manual.sh` and the book build's tests check it).
 * *The process book* (how the team runs Jam's development) is not on this
 site: it is its own site, built by `aethons-tools/jam-config`, at
 https://process.aethons.tools.
 * *The architecture book* (`architecture`, _Architecture_: how cove is
-built) is this repo's `docs/` (`docs/antora.yml`; its layout is in
-xref:docs-asciidoc.adoc[]). Its versions are the manual's: `release` is
-`released`, `main` is `next`, `goal` is `goal`. On the team site it is an
-entry in the `books` list (`dir: ..`, cove itself), not a content source,
-because a branch without `docs/antora.yml` would fail the build (`release`
-until the book is released; `goal` until `main` is merged in): `books.js`
-skips such a branch with a warning (tests:
-`manual/extensions/test/books.test.js`). The local playbook adds it as a content
-source from your working tree, like the manual. Never in the customer
-manual: `scripts/manual.sh` fails if an `architecture/` directory ends up in
-it, and the extension tests check the customer playbook.
-* *Search* is `@antora/lunr-extension` (pinned in `manual/package.json`),
-enabled in the team and local playbooks only: the customer manual is
-embedded in Jam, whose CSP allows no scripts, and `scripts/manual.sh` fails
-if a search index ends up in it. It writes `search-index.js` at the site
-root (all books and versions, internal content included—the site is
-Access-gated; about 50 KB today). The UI's side of the contract, in
-`standards/ui/supplemental/partials/header-content.hbs` and `search.hbs`, all under ``+{{#if env.SITE_SEARCH_PROVIDER}}+``:
-`<input id="search-input" type="text">` inside `+#search-field+` (the results
-dropdown attaches to it), an "In this book" checkbox
-(`+data-facet-filter="component:<name>"+`), and
-`+{{> search-scripts}}+` before `</body>` (the extension supplies that partial,
-`lunr.js`, `search-ui.js` and ``search.css``; the UI must not ship them). The
-indexer reads only `article.doc` and takes the title from its `h1.page`, so
-keep page content in them.
-* *The team site's UI* (team and local playbooks) is
-https://github.com/spring-io/antora-ui-spring[`spring-io/antora-ui-spring`]
-v0.4.26 (MPL-2.0); the customer manual keeps `manual/ui` (no scripts: Jam's
-CSP), and must never use it. Antora's own `ui.bundle.url` fetch can't check
-a checksum, so `scripts/manual-ui.sh` (run by `just manual`, `just
-manual-site` and `manual-site.yml`) runs the shared `standards/scripts/ui.sh`,
-which downloads the release's `ui-bundle.zip` pinned in `standards/ui/spring.pin`
-to `manual/build/ui-spring.zip` (git-ignored), checks its sha256
-(it fails, keeping nothing, on a mismatch); the playbooks read that path, and
-`runtime.fetch` stays false. *To bump it*, change the pin in jam-config
-(`standards/README.md`, "Changing it").
-* *The additions on the theme* are shared: `standards/ui/supplemental/`
-(`ui.supplemental_files`), a copy from `aethons-tools/jam-config` that this
-repo never edits (`standards/README.md` says what each partial does, and
-its licence). The playbooks give it the site's look: the brand in the header
-is `site.title`, and `site.keys.book_accent` and `book_accent_dark` set the
-accent, Jam's `#a8285a` and `#e07aa5`. Never edit the zip itself.
+built) is this repo's `docs/` (`docs/book.yml`). Its versions are the manual's: `release` is
+`released`, `main` is `next`, `goal` is `goal`.
+A branch without `docs/book.yml` (one from before the book existed)
+is skipped with a warning.
+Never in the customer manual: `scripts/manual.sh` fails if an `architecture/` directory ends up in it.
+* *Search* is https://pagefind.app[Pagefind] (pinned in `manual/package.json`),
+on the team site only (xref:book-build.adoc#_the_site[The site] says why),
+and `scripts/manual.sh` fails if a search index ends up in the customer manual.
+After the team site is written, Pagefind indexes every book and version, internal content included
+(the site is Access-gated), into `pagefind/` at the site root.
+The team layout has the search box and an "In this book" filter, which filters on the book's name.
+* *The look* of both sites is the book build's style sheet (xref:book-build.adoc#_the_site[The site]),
+with Jam's accent, `#a8285a`, and `#e07aa5` in the dark theme.
+cove's books don't use the shared UI layer in `standards/ui/`.
 
 == Goal's changes
 
+[change=COV-572]
 Each book on `goal` (the manual and the architecture book) lists what
 `goal` changes in it, and marks every place where it differs from `main`
-(the goal branch: xref:manual.adoc[]). `antora-playbook.yml` loads the
-shared `standards/extensions/changes.js` with `versions: {goal: next}`: it
-compares each Goal page with its Next page, block by block, and shows each
+(the goal branch: xref:manual.adoc[]).
+The team site's build compares each Goal page with its Next page, block by block
+(the book build's `changes.js`), and shows each
 marked place as a _change site_: the old text, the new text marked, and links
 to the change and to its previous and next site.
 
-* *The Changes page* is `changes.adoc` in each book's ROOT module, on `goal`
-only. It has one level-2 section per change: the change ID as the section
-ID (`[#COV-508]`), a title, a description of the change, and links to its
-proposal and build issue. The extension puts the page at the top of the
+[change=COV-572]
+* *The Changes page* is `changes.md` at the top of each book's folder, on `goal`
+only. It has one level-2 section per change: the change ID as the heading
+(`## COV-508: Short ids`; a mark names the section whose heading starts with its ID), a description of the change, and links to its
+proposal and build issue. The build puts the page at the top of the
 nav and ends each section with links to its change sites, so the page is
-not in `nav.adoc` or the docs map (the docs audit excludes it:
-xref:docs-asciidoc.adoc[]).
-* *The marks* name a section of the Changes page:
-** `:page-change: COV-508` in a page header marks the whole page; a new page
+not in a `nav.md` or the docs map (the docs audit excludes it:
+xref:markdown-books.adoc#_auditing_the_architecture_book[Auditing the architecture book]).
+* *The marks* name a section of the Changes page (their syntax: xref:markdown-books.adoc#_goals_change_marks[Goal's change marks]):
+** `change: COV-508` in a page's front matter marks the whole page; a new page
 needs it.
-** `[change=COV-508]` on a block marks that block; on a section, it marks
+** A `:::change{id=COV-508}` container marks the blocks inside it; around a section, it marks
 the section's blocks too.
-** `change::COV-508[]` marks where text was removed with no new text in its
-place, and `change::COV-508[removed=old-page.adoc]`, on the Changes page,
+** `::change{id=COV-508}` marks where text was removed with no new text in its
+place, and `::change{id=COV-508 removed=old-page.md}`, on the Changes page,
 a page that `goal` removed.
 * *Change IDs* are the build issue's key, in upper case (`COV-508`), not
-`cov-508`: Vale's `Terms` rule flags `cov-` in a `change::` macro.
+`cov-508`.
 * *When a change ships*, its marks have no difference left to mark: drop its
 section from the Changes page and its marks.
-* *On the site*, the playbook sets `unmarked: show`: because `goal` can lag
-`main` until the next merge, a difference with no mark is listed under the
-change _Not marked_, and the site still builds.
+* *On the site*, the build lists a difference with no mark under the
+change _Not marked_, and the site still builds, because `goal` can lag
+`main` until the next merge.
 * *The gate on `goal`* (the `changes` job in `.github/workflows/gate.yml`, on
 pushes to `goal` and pull requests into it) runs
 `scripts/manual-changes.sh`. It builds the commit under test as `goal`
-against its merge base with `origin/main` as `next`, with `unmarked: error`.
-It fails on a difference with no mark, a mark that names no section, and a
-section with no change site. It reads committed content, not your working
+against its merge base with `origin/main` as `next`, and fails on a difference with no mark,
+a mark that names no section, and a section with no change site.
+It reads committed content, not your working
 tree: commit, then run `just manual-changes` before you push to `goal` or
 open a pull request into it.
-
-For a build like the gate's:
-
-* Antora camel-cases the keys of an extension's config, so a branch name
-with `-` or `_` doesn't match its key in the `books` list's `version` map.
-The script builds from two temporary branches, `jamchanges/base` and
-`jamchanges/goal`, and maps them to `next` and `goal` in both the content
-source and `books.js`. Without the map, `books.js` names a version after its
-branch (`manual/goal-changes` builds as `manual-goal-changes`), and
-`changes.js` compares only the versions it names.
-* `books.js` skips `HEAD` as a branch, so a playbook that names `HEAD` builds
-no architecture book to compare.
