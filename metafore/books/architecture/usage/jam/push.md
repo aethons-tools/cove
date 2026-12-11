@@ -84,7 +84,7 @@ buzzed for:
 * any message in a **chat** (direct or group);
 * in a **room** or a **work log**, a message that mentions them
 (an `@<name>` in its body, recorded as its mentions:
-[wake-on](wake-on.md));
+[wake-on](wake-on.md#who-wakes-depends-on-the-conversations-kind));
 * in any channel, an **ask** whose `of` names them, a **call-in** inviting them, or
 an **escalation** reaching them.
 An ask with no `of` (anyone in the channel may answer) buzzes no one as an ask;

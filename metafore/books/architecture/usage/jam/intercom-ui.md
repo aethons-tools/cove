@@ -99,7 +99,7 @@ project's people not yet in it, and the live sessions they may reach,
 [membership](intercom.md#channel-membership)).
 A room's header also lists its current members (`Conversation.members`),
 people first, each session marked **(agent)**
-([sessions in rooms](intercom.md)).
+([sessions in rooms](intercom.md#sessions-in-rooms)).
 A `dm` and a `group` have none, because their members are fixed.
 The rules are the intercom's
 ([membership](intercom.md#channel-membership)).

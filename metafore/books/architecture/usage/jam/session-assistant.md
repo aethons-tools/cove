@@ -123,7 +123,7 @@ so it shows in the Thinking tab,
 and its `cost_usd` adds to the session's total
 ([session-view](session-view.md)).
 Jam records it in the session's Jam stream
-([session-events](session-events.md)).
+([session-events](session-events.md#the-jam-stream)).
 
 `usage` is the provider's token counts.
 `cost_usd` prices them at the Claude API's list prices (`internal/jam/assistant/cost.go`);

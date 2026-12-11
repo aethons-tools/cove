@@ -80,7 +80,7 @@ Each room must be a live room of the role's project in the planned state,
 so a project file can't drop a room a role still lists;
 a room listed twice or an unknown `wake` is refused.
 How sessions join, and why they can't leave:
-[sessions in rooms](intercom.md).
+[sessions in rooms](intercom.md#sessions-in-rooms).
 `role list` (the admin API's `rooms`) and the role page show them;
 only the config repo sets them.
 * `scope.observe: all` lets the role's sessions read every other session, read-only: [session-observe](session-observe.md).

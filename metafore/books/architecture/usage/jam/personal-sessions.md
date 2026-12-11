@@ -24,7 +24,7 @@ stays until the owner releases it. It needs `store-postgres`.
 Jam opens that `dm` when it sets the session up.
 A studio on an older turn protocol sends with no `to`,
 which goes where it was last messaged, and to that `dm` at first
-([`send` without `to`](structured-turn-end.md)).
+([`send` without `to`](structured-turn-end.md#send-without-to)).
 The `dm` reaches your Discord
 inbox channel and your [`/app/user`](intercom-ui.md) inbox.
 Its nags and notices go

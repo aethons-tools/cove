@@ -99,7 +99,8 @@ After a successful `send`, `ask`, or `report`,
 the intercom MCP server tells the agent socket (`POST /turn/sent`, with the `to` of the `send`).
 The record is cleared when the next prompt is written, and at each turn end.
 
-**`send` without `to`.**
+### `send` without `to`
+
 The MCP server asks the agent socket (`GET /turn`) where the turn's last `send` went,
 and sends there.
 A turn's first `send` needs a `to`:

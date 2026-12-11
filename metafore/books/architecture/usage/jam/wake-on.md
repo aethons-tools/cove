@@ -75,7 +75,8 @@ by the relay ingress engine ([intercom](intercom.md#enabling-it)), so a Waiting 
 has ingested it; with no relay configured, it waits until the idle timeout or an
 operator ends it (pausing at `warm-timeout` still happens).
 
-**Who wakes depends on the conversation's kind.**
+## Who wakes depends on the conversation's kind
+
 Every member gets a message in its inbox,
 but only some members wake for it
 (`wakes` in `internal/wakeon`):
@@ -118,7 +119,8 @@ so a later rename doesn't change who a message named
 Push reads the people it names
 ([push](push.md#what-notifies)).
 
-**Sessions wake sessions, up to the agent-to-agent limit.**
+## Sessions wake sessions, up to the agent-to-agent limit
+
 Another session's post wakes a waiting studio,
 in every kind of channel,
 until the limit trips.

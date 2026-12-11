@@ -52,7 +52,7 @@ A page names its conversations where the agent-to-agent limit is tripped now
 a session post there would wake no session).
 The app says so over the composer, with **Resume**,
 which posts `POST /app/user/api/conversations/{id}/resume`
-([wake-on](wake-on.md) has the limit and who may press it).
+([wake-on](wake-on.md#sessions-wake-sessions-up-to-the-agent-to-agent-limit) has the limit and who may press it).
 
 ## Composer
 

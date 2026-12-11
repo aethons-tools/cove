@@ -11,8 +11,8 @@ updated: 2026-12-10
 Triage decides whether an inbound message wakes the session.
 It runs in the [wake-on](wake-on.md) check,
 after Jam has found that the message would wake the session
-([who wakes](wake-on.md)) and that the
-[agent-to-agent limit](wake-on.md) doesn't hold it,
+([who wakes](wake-on.md#who-wakes-depends-on-the-conversations-kind)) and that the
+[agent-to-agent limit](wake-on.md#sessions-wake-sessions-up-to-the-agent-to-agent-limit) doesn't hold it,
 and before the message counts as a reply past `WaitSeq`.
 The model call runs on its own worker, so a check for other sessions doesn't wait for it;
 the message's own wake waits at most `timeouts.triage`,

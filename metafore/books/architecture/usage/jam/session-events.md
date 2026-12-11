@@ -52,7 +52,9 @@ The Attach server dedupes replays, turns a reported gap into a gap row
 per stream on a 250 ms tick, only after persistence. See
 [jam-studio-agent/attach](../jam-studio-agent/attach.md#the-attach-stream) for the stream itself.
 
-**The Jam stream.** A cove numbers the events of its own streams, so Jam records its own events about a session,
+### The Jam stream
+
+A cove numbers the events of its own streams, so Jam records its own events about a session,
 such as its [assistant's calls](session-assistant.md#cost-and-audit),
 in one more stream of the session: its **Jam stream**,
 whose id is derived from the session's actor id (`sessionevents.JamStreamID`; `Ingest.Record`).
