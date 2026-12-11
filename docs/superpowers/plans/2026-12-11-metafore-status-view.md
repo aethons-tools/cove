@@ -1,0 +1,216 @@
+# The metafore status view: implementation plan
+
+> **For agentic workers:** each task is one Linear ticket, dispatched to a ticket session that opens one pull request. Use superpowers:executing-plans for your task only. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** a page in the Jam app that shows a project's tickets by status as markers on an isometric map of the project's metaphor, with status lists, ticket cards, drill-in, and the standing agents' chats.
+
+**Architecture:** Jam's server joins three sources per project: the tracker's tickets (a new `ListBoard` on each tracker client), the map (`map.json`), and the requests' states (`requests.json`). The book build publishes both files on the team book site. Pure Go functions classify each ticket into one of five statuses and place it on a district. The React app draws the map in SVG, as the mockup does.
+
+**Tech Stack:** Go (the `jam` server, tracker clients), React 19 with Mantine 9, TanStack Query and Vitest (`web/app/`), Node (`manual/bookbuild/`).
+
+**Spec:** `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`. The mockup is `docs/superpowers/specs/assets/2026-12-11-metafore-status-view-mockup.html`; the client ports its drawing code.
+
+## Global Constraints
+
+- The five statuses, in precedence order: `done`, `blocked`, `progress`, `ready`, `plan`. A ticket takes the first that fits (spec §2).
+- Done means done in the last 48 hours; older done tickets aren't shown. Canceled tickets aren't shown.
+- A ticket is placed by its `page:` labels only, never by its title. One with no match goes to the lot with id `_unplaced`, which is always drawn, named *Not on any page*.
+- Every text that comes from the tracker is shown escaped (React's default; no `dangerouslySetInnerHTML`).
+- The view offers no action on a blocker.
+- `map.json` and `requests.json` are published on the team site only, never on the customer site.
+- Page labels keep the tickets' form: `arch/<path>` for the architecture book, `<module>/<path>` (such as `ROOT/concepts/intercom`) for the help book.
+
+## Review Focus
+
+1. **A project with no `map.json`** (404 from the book site, or no `docs_site`): the view still shows every ticket, all on the `_unplaced` lot, and says the project has no map. Test in Task 5.
+2. **A blocker the token can't read** (another team, or a deleted issue): the ticket still shows as blocked, and its blocker shows its identifier with the state `unknown`. Test in Tasks 3 and 4.
+3. **The book site or the tracker is down:** the API answers 502 with which source failed, and the page shows the error instead of an empty map. Test in Tasks 5 and 6.
+4. **A district with dozens of markers:** markers wrap to rows within the district's top face and never draw outside it. Test in Task 6.
+5. **A ticket whose request directory exists but whose request is `ready`:** the request doesn't block the ticket. Test in Task 1.
+
+---
+
+## Shared interfaces
+
+The JSON files that the book build publishes (Task 2) and Jam reads (Task 5):
+
+```json
+// map.json: metafore/map.yml as JSON, validated
+{"title":"Jam",
+ "districts":[{"id":"intercom","name":"Intercom & sessions","at":[0,0],"size":[4,3],"height":1.2,
+               "outside":false,"teams":[],"pages":["arch/usage/jam/session-*"]}],
+ "links":[["linear","dispatch"]]}
+// requests.json: Check's state for each open request, keyed by request id
+{"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[],"blockedBy":["COV-555"],
+                         "unanchored":[],"notAfter":[],"errors":[]}}}
+```
+
+---
+
+### Task 1: The board types, the classifier, and the placement
+
+**Files:**
+- Create: `internal/tracker/board.go`, `internal/metafore/status/status.go`, `internal/metafore/status/status_test.go`
+- Modify: `internal/jam/userui/apitypes.go` (add the API types), `web/app/src/api/types.ts` (regenerated with `go generate ./internal/jam/userui/`)
+- Create: `metafore/books/architecture/usage/jam/status-view.md` (the page: these interfaces and the JSON files above; don't add it to `INDEX.md` or `nav.md`, which Task 7 does)
+
+**Interfaces:**
+- Produces, in `internal/tracker`:
+  - `type BoardRole string` with the constants `RoleReady`, `RoleInProgress`, `RoleInReview`, `RoleNeedsInput`, `RoleBlocked`, `RoleDone`, `RoleCanceled`, `RoleUnmapped`.
+  - `type BoardBlocker struct { Identifier, Title, URL, State string; Satisfied bool }`, where `State` is the tracker's state name, or `"unknown"` when unreadable.
+  - `type BoardIssue struct { Identifier, Title, URL, State string; Role BoardRole; Team string; Labels []string; Updated, DoneAt time.Time; Blockers []BoardBlocker }`.
+  - `type BoardLister interface { ListBoard(ctx context.Context, doneSince time.Time) ([]BoardIssue, error) }`. It returns the open tickets, plus the tickets done since `doneSince`, and never canceled ones.
+- Produces, in `internal/metafore/status`:
+  - `type Status string` with the constants `Done`, `Blocked`, `Progress`, `Ready`, `Plan` (values `done`, `blocked`, `progress`, `ready`, `plan`).
+  - `type Request struct` mirrors one `requests.json` entry, with JSON tags as shown.
+  - `type Map struct` and `type District struct` mirror `map.json`.
+  - `func Classify(i tracker.BoardIssue, req *Request) Status`, where `req` is nil when the ticket has no request directory.
+  - `func Place(m Map, i tracker.BoardIssue) string` returns a district id or `"_unplaced"`.
+  - `func WaitsOn(i tracker.BoardIssue, req *Request) []string` returns readable reasons, such as `COV-601 (In Review)`, `an answer from its owner`, or `request: conflict`.
+- Produces, in `userui`, `StatusView{Project string; DocsSite string; Map *status.Map; MapMissing bool; Tickets []StatusTicket; Fetched time.Time}` and `StatusTicket{Identifier, Title, URL, State string; Status string; District string; Pages []string; Labels []string; WaitsOn []string; Blockers []tracker.BoardBlocker}`.
+
+- [ ] **Step 1: Write the failing tests** in `status_test.go`:
+  - `TestClassifyPrecedence`: a `RoleDone` issue → `Done`; a `RoleInProgress` issue with one blocker where `Satisfied:false` → `Blocked`; `RoleReady` with all blockers satisfied → `Ready`; `RoleInReview` → `Progress`; `RoleUnmapped` → `Plan`; `RoleUnmapped` with an unsatisfied blocker → `Blocked`.
+  - `TestClassifyStates`: `RoleNeedsInput` → `Blocked`, and `RoleBlocked` → `Blocked`.
+  - `TestClassifyRequest`: `RoleReady` with `&Request{Ready:false, Conflicts:[]string{"COV-1"}}` → `Blocked`; with `&Request{Ready:true}` → `Ready` (Review Focus 5); with `nil` → `Ready`.
+  - `TestPlace`: with districts `a` (`pages: ["arch/usage/jam/session-*"]`) and `b` (`pages: ["arch/book-build"]`), and `p` (`outside`, `teams: ["AET"]`), labels `["bug","page:arch/book-build","page:arch/usage/jam/session-card"]` → `b`, because the first matching label wins; `Team:"AET"` with no labels → `p`; no `page:` label → `_unplaced`.
+  - `TestWaitsOn`: an unsatisfied blocker `COV-601` in state `In Review` gives `COV-601 (In Review)`; `RoleNeedsInput` gives `an answer from its owner`; a request with `stale` gives `request: stale`.
+- [ ] **Step 2:** Run `go test ./internal/metafore/status/`. Expected: it fails to compile.
+- [ ] **Step 3:** Implement the types and the three functions. `Place` matches globs with `path.Match`; a ticket from another team is placed by `teams` before its labels are tried.
+- [ ] **Step 4:** Run `go test ./internal/metafore/status/` and `go generate ./internal/jam/userui/`, then `cd web/app && npm run check`. Expected: PASS, and `types.ts` gains `StatusView` and `StatusTicket`.
+- [ ] **Step 5:** Commit.
+
+### Task 2: The map file and the two JSON files in the book build
+
+Blocked by COV-602, which wires the request commands into the site build (`site.js`).
+
+**Files:**
+- Create: `manual/bookbuild/metafore/map.js`, `manual/bookbuild/test/map.test.js`, `metafore/map.yml` (Jam's map, below), `metafore/books/architecture/metafore-map.md` (the page: the format of `map.yml` and the two checks)
+- Modify: `manual/bookbuild/site.js` (write `map.json` and `requests.json` on the team site), `manual/bookbuild/requests/check.js` (the two map findings)
+
+**Interfaces:**
+- Consumes: `model(root)` from `manual/bookbuild/requests/model.js`, whose states give `requests.json`.
+- Produces: `readMap(root) -> {map, problems}` in `map.js`; the files `map.json` and `requests.json` at the team site's root, in the shapes under "Shared interfaces".
+
+- [ ] **Step 1: Write the failing tests** in `map.test.js`:
+  - `readMap` on a fixture `map.yml` returns the districts with defaults (`height: 1`, `outside: false`, `teams: []`, `pages: []`).
+  - A duplicate district id, or a link that names an unknown district, is a problem at level `error`.
+  - A district whose `pages` match no page in the books, and a page that no district covers, are problems at level `info`, with the codes `map-empty-district` and `map-uncovered-page`.
+  - The team site build writes `map.json` and `requests.json`, and the customer site build writes neither.
+  - With no `metafore/map.yml`, the build writes no `map.json` and reports no problem.
+- [ ] **Step 2:** Run `cd manual && npm test -- bookbuild`. Expected: FAIL.
+- [ ] **Step 3:** Implement `readMap`, the two findings in `check.js`, and the two writes in `site.js`.
+- [ ] **Step 4:** Write `metafore/map.yml` with the mockup's districts (`D` in the mockup), with their `pages` changed to globs in the page-label form, and the mockup's `EDGES` as `links`. Give `process` the setting `teams: [AET]`.
+- [ ] **Step 5:** Run `cd manual && npm test`, then build the team site (`just books`). Expected: PASS, and the site holds `map.json` and `requests.json`.
+- [ ] **Step 6:** Commit.
+
+### Task 3: Linear's `ListBoard`
+
+**Files:**
+- Create: `internal/dispatch/linear/board.go`, `internal/dispatch/linear/board_test.go`
+
+**Interfaces:**
+- Consumes: `tracker.BoardLister`, `tracker.BoardIssue`, and `tracker.BoardBlocker` (Task 1).
+- Produces: `func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.BoardIssue, error)`.
+
+- [ ] **Step 1: Write the failing tests** against an `httptest` server, in the style of `linear_test.go`:
+  - It sends one paged query for the team: `filter:{team:{key:{eq:$key}}, or:[{completedAt:{null:true}, canceledAt:{null:true}}, {completedAt:{gte:$since}}]}`, with `state{name type}`, `labels`, `team{key}`, `updatedAt`, `completedAt`, and `inverseRelations` with the blocking issue's `identifier title url state{name type} team{key}`.
+  - It maps the role from `c`'s configured states by name. A state whose type is `completed` maps to `RoleDone`, and one whose type is `canceled` is dropped. Any other state maps to `RoleUnmapped`.
+  - A blocker is satisfied only when its state type is `completed`, so a canceled blocker isn't satisfied.
+  - A relation whose issue comes back null (the token can't read it) gives a blocker with state `unknown` that isn't satisfied (Review Focus 2).
+  - It follows `pageInfo.endCursor` until `hasNextPage` is false.
+- [ ] **Step 2:** Run `go test ./internal/dispatch/linear/ -run Board`. Expected: FAIL.
+- [ ] **Step 3:** Implement `ListBoard`.
+- [ ] **Step 4:** Run `go test ./internal/dispatch/linear/`. Expected: PASS.
+- [ ] **Step 5:** Commit.
+
+### Task 4: GitHub's and GitLab's `ListBoard`
+
+**Files:**
+- Create: `internal/dispatch/githubissues/board.go` and `board_test.go`; `internal/dispatch/gitlabissues/board.go` and `board_test.go`
+
+**Interfaces:**
+- Consumes: Task 1's types, plus each package's existing `parseBlockers` and the issue fetch behind `closedBlockers`.
+- Produces: `ListBoard` on both clients, with the same signature as in Task 3.
+
+- [ ] **Step 1: Write the failing tests:**
+  - GitHub lists open issues and those closed since `doneSince` (`state=all&since=`). A closed issue with `state_reason: "completed"` maps to `RoleDone`, and one with `not_planned` is dropped. An open issue maps by its labels against the configured states, or to `RoleUnmapped`. A pull request in the list is dropped.
+  - GitLab maps any closed issue to `RoleDone`, and maps open issues by label, as GitHub does.
+  - On both trackers, `Blocked by #N` blockers are read with `parseBlockers`. A closed blocker is satisfied, and a 404 gives state `unknown`, not satisfied.
+  - On both trackers, `Labels` keeps every label, so that `page:` labels reach `Place`.
+- [ ] **Step 2:** Run `go test ./internal/dispatch/githubissues/ ./internal/dispatch/gitlabissues/ -run Board`. Expected: FAIL.
+- [ ] **Step 3:** Implement both.
+- [ ] **Step 4:** Run the two packages' tests. Expected: PASS.
+- [ ] **Step 5:** Commit.
+
+### Task 5: The status API
+
+**Files:**
+- Create: `internal/jam/userui/status.go`, `internal/jam/userui/status_test.go`, `internal/metafore/site/site.go` and `site_test.go` (fetch and cache the two JSON files)
+- Modify: `internal/jam/userui/userui.go` (one `Deps` field), `internal/jam/userui/api.go` (one line calling `h.statusRoutes(mux)`)
+
+**Interfaces:**
+- Consumes: `tracker.BoardLister`, `status.Classify`, `status.Place`, `status.WaitsOn`, and `StatusView` (Task 1).
+- Produces:
+  - In `Deps`: `Status StatusSource`, where `type StatusSource interface { Board(ctx context.Context, project string) (tracker.BoardLister, string /*docs site*/, bool) }`.
+  - In `internal/metafore/site`: `func (f *Fetcher) Map(ctx, docsSite string) (*status.Map, error)` and `func (f *Fetcher) Requests(ctx, docsSite string) (map[string]status.Request, error)`. A 404 gives `nil, nil`. Each answer is cached for 60 s.
+  - The route `GET /app/user/api/projects/{project}/status`, which answers `StatusView`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - A member of the project gets 200, with each ticket classified, placed, and given its `WaitsOn`, and `Pages` taken from its `page:` labels. A non-member gets 404, and an unknown project gets 404.
+  - With no map (404 from the site, or an empty docs site), `MapMissing` is true and every ticket is on `_unplaced` (Review Focus 1).
+  - When the tracker fails, the answer is 502 with the body `{"error":"tracker: …"}`, and when the site fails with a non-404 error, the answer is 502 with `{"error":"book site: …"}` (Review Focus 3).
+  - A ticket done before the 48-hour window isn't in the answer.
+- [ ] **Step 2:** Run `go test ./internal/jam/userui/ -run Status ./internal/metafore/site/`. Expected: FAIL.
+- [ ] **Step 3:** Implement the fetcher and the handler. Check membership as `apiWork` does.
+- [ ] **Step 4:** Run the same tests. Expected: PASS.
+- [ ] **Step 5:** Commit.
+
+### Task 6: The status page in the app
+
+**Files:**
+- Create: `web/app/src/status/StatusPage.tsx`, `IsoMap.tsx`, `iso.ts` (the projection and the layout of markers), `StatusLists.tsx`, `TicketCard.tsx`, `DrillWindow.tsx`, `AgentChats.tsx`, and `StatusPage.test.tsx`, `iso.test.ts`; `web/app/src/routes/Status.tsx`
+- Don't modify `App.tsx`, `paths.ts`, or `useLiveEvents.ts`; Task 7 does.
+
+**Interfaces:**
+- Consumes: `StatusView` and `StatusTicket` from `api/types.ts` (Task 1); `GET /app/user/api/projects/{project}/status` (Task 5); `POST /app/user/api/messages` with `{to: "session:<name>", body}`.
+- Produces: `export function Status()` in `routes/Status.tsx`, which reads `:project` from the route; and `statusQueryKey(project) = ["status", project]`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `iso.test.ts`: `markerSlots(district, n)` gives `n` points, all inside the district's top face, for `n` = 1, 12, and 60 (Review Focus 4).
+  - `StatusPage.test.tsx`, with msw serving a `StatusView` fixture:
+    - the five meters show their counts, and clicking a meter hides that status's markers;
+    - the lists show the tickets in the order done, progress, ready, blocked, plan;
+    - a blocked row shows its `WaitsOn`;
+    - clicking a marker opens the card, with **Open in Linear** linking to the ticket's URL;
+    - clicking a district opens its window, with its tickets and its pages;
+    - a 502 from the API shows the error text (Review Focus 3);
+    - `MapMissing` shows the note "This project has no map yet" above the map;
+    - sending in a chat tab posts `{to:"session:j.editor", body:"<text>\n\nPointing at: <identifier> <url>"}` when a ticket was the last thing clicked;
+    - a title holding `<img src=x onerror=alert(1)>` renders as text;
+    - a page `arch/book-build` links to `<DocsSite>/` plus that page's path in `catalog.json`, and **Books** links to `DocsSite`. The spec board isn't in the Jam app yet, so the book site stands in for it until part A is built.
+- [ ] **Step 2:** Run `cd web/app && npx vitest run src/status`. Expected: FAIL.
+- [ ] **Step 3:** Implement, porting the mockup's drawing: districts drawn back to front, labels on a layer above the markers, done tickets as small dots, and in-progress pins that pulse. The agent tabs are the standing sessions of the project, from the rail's `Agents` section. Their history is the DM conversation, read as the Inbox reads it.
+- [ ] **Step 4:** Run `npm run check`. Expected: PASS.
+- [ ] **Step 5:** Commit.
+
+### Task 7: Wire it up
+
+Blocked by Tasks 1 to 6.
+
+**Files:**
+- Modify:
+  - `cmd/jam/main.go`: set `userDeps.Status` with an adapter over `trackers.forProject`, which returns the tracker if it implements `tracker.BoardLister`, together with the project's `DocsSite`.
+  - `web/app/src/App.tsx`: the route `p/:project/status`, and `p/:project` redirecting to it.
+  - `web/app/src/paths.ts`: `statusPath(project)`.
+  - `web/app/src/live/useLiveEvents.ts`: invalidate `["status", …]` on `changed`.
+  - `internal/jam/appui/titlebar.go` and `web/app/src/shell/TitleBar.tsx`: a **Status** tab, shown when the member has a project.
+  - `metafore/books/architecture/INDEX.md`, `nav.md`, and `web-app.md`: the two new pages.
+  - `metafore/books/architecture/usage/jam/intercom-ui.md`: the URL table row.
+- Create: `cmd/jam/status_adapter_test.go`
+
+- [ ] **Step 1: Write the failing test:** the adapter returns `ok=false` for a project without a requisitioner, and the tracker and the docs site for a project with one.
+- [ ] **Step 2:** Run `go test ./cmd/jam/ -run StatusAdapter`. Expected: FAIL.
+- [ ] **Step 3:** Implement the wiring above.
+- [ ] **Step 4:** Run `just test` and `cd web/app && npm run check`. Then, with `just local`, open `/app/user/p/<project>/status` for a project with a Linear requisitioner. Expected: everything passes, and the page shows the project's tickets.
+- [ ] **Step 5:** Commit.
