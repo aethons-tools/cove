@@ -1,0 +1,5 @@
+name: fixture
+title: Fixture book
+nav: [nav.md, team/nav.md]
+internal_areas: [team]
+exclude: [notes]

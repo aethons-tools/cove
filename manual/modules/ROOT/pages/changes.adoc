@@ -7,6 +7,15 @@ This version of the manual is the goal:
 how Jam works once the changes on this page are built.
 Each section is one change, with a link to each place where it differs from the Next version.
 
+[#COV-572]
+== Docs in Markdown
+
+The spec board works on docs written in Markdown, as well as in AsciiDoc.
+For docs in Markdown, Jam also builds your docs site, checks each change, and links your pages in conversations.
+
+Proposal: https://github.com/aethons-tools/cove/pull/877[cove#877].
+Build: https://linear.app/aethons-tools/issue/COV-572[COV-572].
+
 [#COV-555]
 == Names and short ids
 

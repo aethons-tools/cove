@@ -1,0 +1,10 @@
+= The spec board
+:page-area: ROOT
+:page-id: ROOT/concepts/spec-board
+:page-conventions: sentence-case
+:page-internal:
+
+image::projects:shot.png[A shot of the board]
+
+Back to the xref:index.adoc#_team_notes[team notes], the xref:index.adoc[start],
+and xref:runbook.adoc[a page that isn't there].

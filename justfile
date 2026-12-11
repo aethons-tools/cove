@@ -180,8 +180,10 @@ manual-check:
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
 # `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
 # `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash, and
-# `just specboard build <playbook> [<antora option>...]` runs the books' build (Antora's generate) in manual/,
-# as `just manual` does: `just specboard build antora-playbook.local.yml`.
+# `just specboard build` runs the book build on the Markdown books (`--ref`, `--against`, `--book`, `--json`),
+# `just specboard build <playbook> [<antora option>...]` an AsciiDoc book's build (Antora's generate) in manual/,
+# as `just manual` does: `just specboard build antora-playbook.local.yml`, and
+# `just specboard site [--customer] --out <dir>` writes the Markdown books' site from release, main and goal.
 # Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:
@@ -191,13 +193,14 @@ specboard *ARGS:
 
 # the spec whiteboard as one executable (docs/modules/ROOT/pages/specboard-skill.adoc): needs Node 22,
 # and ends with `dist/bin/specboard --version`.
-# build bin/specboard and the packages, standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
+# build bin/specboard and the packages, the book build (manual/bookbuild/), standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
 specboard-dist:
     scripts/manual-ui.sh && cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
 
-# test the spec whiteboard (node --test); test/dist.test.js tests dist/ when `just specboard-dist` has built it
+# test the spec whiteboard (node --test), with manual/'s packages, which the book build it renders Markdown pages with uses;
+# test/dist.test.js tests dist/ when `just specboard-dist` has built it
 specboard-check:
-    cd manual/specboard && ../../scripts/npm-ci.sh && npm test
+    cd manual && ../scripts/npm-ci.sh && cd specboard && ../../scripts/npm-ci.sh && npm test
 
 # check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
 standards-check:

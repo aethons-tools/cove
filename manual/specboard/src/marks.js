@@ -4,21 +4,25 @@
 // (app.preview.compare), the page tree's flags and the Changes tab.
 //
 // The difference is changes.js's own, through compare.js. From what it found
-// on a page, remark rewrites the page's marks (standards/README.md):
-// [change=<topic>] on a new block, one on a section's heading when the
-// section is all new, :page-change: on a new page (or a changed page title),
-// change::<topic>[] where text went with nothing in its place, and, on the
-// book's Changes page, change::<topic>[removed=<page>] for a removed page.
+// on a page, remark rewrites the page's marks (standards/README.md), each
+// naming the topic's change id (topics.js): [change=<id>] on a new block, one
+// on a section's heading when the section is all new, :page-change: on a new
+// page (or a changed page title), change::<id>[] where text went with nothing
+// in its place, and, on the book's Changes page, change::<id>[removed=<page>]
+// for a removed page.
 // A block that is no longer new loses this topic's mark; a new block marked
 // with another change takes this topic's.
+// A Markdown book's pages go through the book build's comparison
+// (compareMarkdown), and remarkMarkdown and removedMarksMarkdown write its
+// marks (markdown-books.adoc, "Goal's change marks") by the same rules.
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import diff from 'fast-diff'
-import { changesPage, tree } from './books.js'
-import { compare } from './compare.js'
+import { changesPage, kindOf, markdownChangesPage, tree } from './books.js'
+import { compare, compareMarkdown, markdown, renderCompared } from './compare.js'
 import { pagePattern } from './config.js'
 import { git } from './git.js'
 import * as topics from './topics.js'
@@ -188,6 +192,287 @@ export function removedName (file) {
   return module === 'ROOT' ? path : `${module}:${path}`
 }
 
+// --- the marks on a Markdown page's text (markdown-books.adoc, "Goal's
+// change marks"): a `:::change{id=<id>}` container around each run of new or
+// changed blocks, `::change{id=<id>}` where text went with nothing in its
+// place, `change: <id>` in the front matter of a new page or one whose title
+// changed, and on the Changes page `::change{id=<id> removed=<path>}`.
+
+const DIRECTIVE_ATTR = /([\w-]+)=(?:"([^"]*)"|'([^']*)'|([^\s"'}]+))/g
+const LEAF_LINE = /^\s{0,3}::change\{([^}]*)\}\s*$/
+const FRONT_CHANGE = /^change:\s*(.*?)\s*$/
+
+// directiveAttrs reads a directive's {...} attributes.
+function directiveAttrs (text) {
+  const out = {}
+  for (const m of text.matchAll(DIRECTIVE_ATTR)) out[m[1]] = m[2] ?? m[3] ?? m[4]
+  return out
+}
+
+const attrValue = (v) => (/^[\w./:-]+$/.test(v) ? v : `"${v.replace(/"/g, '&quot;')}"`)
+
+// remarkMarkdown returns a Markdown page's text with topic's marks in step
+// with found, what compareMarkdown found on it. Each block it found new or
+// changed is this topic's (a mark naming another change is replaced), and
+// each run of them goes in one container; a block it did not change keeps
+// another change's mark and loses this topic's. A container the result
+// keeps as it was stays as typed; the others' fences go, and new fences go
+// on lines of their own with a blank line on each side.
+export function remarkMarkdown (text, found, topic) {
+  const { layout: l, isNew, titleChanged } = found
+  const changed = new Set(found.changed)
+  const nl = text.endsWith('\n')
+  // A CRLF page's lines are read without their \r and written with it.
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split('\n').map((x) => x.replace(/\r$/, ''))
+  if (nl) lines.pop()
+  const title = l.units.findIndex((u) => u.heading === 1)
+  // markOf is a unit's change as the comparison reads it: its innermost
+  // container's that has an id.
+  const markOf = (u) => {
+    for (let c = u.container; c; c = c.parent) if (c.id) return c.id
+    return null
+  }
+  const want = l.units.map((u, i) => {
+    if (isNew) return null
+    if (changed.has(i)) return i === title && titleChanged ? null : topic
+    const m = markOf(u)
+    return m === topic ? null : m
+  })
+
+  // The runs: consecutive units of one change; another change's stay in
+  // the containers they were in.
+  const runs = []
+  for (let i = 0; i < want.length; i++) {
+    const id = want[i]
+    if (!id) continue
+    const last = runs.at(-1)
+    if (last && last.id === id && last.end === i - 1 && (id === topic || l.units[i].container === l.units[i - 1].container)) last.end = i
+    else runs.push({ id, start: i, end: i })
+  }
+  const kept = new Set(l.containers.filter((c) => !c.nested && c.close && c.id && c.units.length &&
+    runs.some((r) => r.id === c.id && r.start === c.units[0] && r.end === c.units.at(-1) && c.units.length === r.end - r.start + 1)))
+
+  const drop = new Set() // 0-based lines to drop
+  const rep = new Map() // 0-based line → its new text
+  const raw = new Map() // 0-based line → lines to insert before it as they are
+  const before = new Map() // 0-based line → mark lines before it
+  const after = new Map() // 0-based line → mark lines after it
+  const tail = [] // mark lines at the end
+  const put = (m, i, t) => m.set(i, [...(m.get(i) ?? []), t])
+
+  for (const c of l.containers) {
+    if (kept.has(c)) continue
+    drop.add(c.line - 1)
+    if (c.close) drop.add(c.close - 1)
+  }
+  for (const r of runs) {
+    if (l.containers.some((c) => kept.has(c) && c.units[0] === r.start && c.units.at(-1) === r.end)) continue
+    // Its fence is longer than any colon fence in the blocks it holds
+    // (a note, a code block's `:::` line), so none of them closes it.
+    let n = 2
+    for (let i = l.units[r.start].line - 1; i < l.units[r.end].end; i++) n = Math.max(n, /^\s*(:*)/.exec(lines[i])[1].length)
+    const fence = ':'.repeat(n + 1)
+    put(before, l.units[r.start].line - 1, `${fence}change{id=${r.id}}`)
+    put(after, l.units[r.end].end - 1, fence)
+  }
+
+  // `::change` lines: this topic's kept where text still went, the others
+  // left; on a new page, none.
+  const gone = isNew ? [] : [...found.removed]
+  for (const leaf of l.leaves) {
+    if (isNew) {
+      drop.add(leaf.line - 1)
+      continue
+    }
+    if (leaf.id !== topic || leaf.removed != null) continue
+    const k = gone.indexOf(leaf.at)
+    if (k >= 0) gone.splice(k, 1)
+    else drop.add(leaf.line - 1)
+  }
+  const bodyStart = l.front ? l.front.end : 0
+  for (const k of gone) {
+    const mark = `::change{id=${topic}}`
+    if (k === 0) {
+      if (bodyStart < lines.length) put(before, bodyStart, mark)
+      else tail.push(mark)
+      continue
+    }
+    // After the unit before it and the containers it closes, so before
+    // another change's mark there.
+    let at = l.units[k - 1].end
+    for (const c of l.containers) if (kept.has(c) && c.units.at(-1) === k - 1) at = Math.max(at, c.close)
+    // A new closing fence goes first.
+    const list = after.get(at - 1) ?? []
+    after.set(at - 1, [...list, { leaf: mark }])
+  }
+
+  // change: in the front matter.
+  const page = isNew || titleChanged ? topic : (l.front?.change === topic ? null : l.front?.change ?? null)
+  if (l.front) {
+    let at = -1
+    for (let i = l.front.line; i < l.front.end - 1; i++) if (FRONT_CHANGE.test(lines[i])) at = i
+    if (page !== (at < 0 ? null : FRONT_CHANGE.exec(lines[at])[1])) {
+      if (page == null) rep.set(at, null)
+      else if (at >= 0) rep.set(at, `change: ${page}`)
+      else put(raw, l.front.end - 1, `change: ${page}`)
+    }
+  } else if (page) {
+    raw.set(0, ['---', `change: ${page}`, '---'])
+  }
+
+  if (!drop.size && !rep.size && !raw.size && !before.size && !after.size && !tail.length) return text
+  const res = []
+  let needBlank = false
+  let touched = false
+  const add = (t) => {
+    if (res.length && res.at(-1) !== '') res.push('')
+    res.push(t)
+    needBlank = true
+    touched = true
+  }
+  for (let i = 0; i < lines.length; i++) {
+    res.push(...(raw.get(i) ?? []))
+    for (const t of before.get(i) ?? []) add(t)
+    if (drop.has(i)) {
+      touched = true
+      continue
+    }
+    const t = rep.has(i) ? rep.get(i) : lines[i]
+    if (t === null) continue
+    if (t === '') {
+      if (needBlank) needBlank = false
+      else if (touched && (!res.length || res.at(-1) === '')) continue
+      res.push('')
+      continue
+    }
+    if (needBlank) res.push('')
+    needBlank = false
+    res.push(t)
+    touched = false
+    const next = after.get(i) ?? []
+    for (const x of next.filter((x) => typeof x === 'string')) add(x)
+    for (const x of next.filter((x) => typeof x !== 'string')) add(x.leaf)
+  }
+  for (const t of tail) add(t)
+  if (touched) while (res.at(-1) === '') res.pop()
+  return res.join(eol) + (nl || res.length ? eol : '')
+}
+
+// scanFences reads a Markdown page's colon containers as typed: a code
+// block's lines are its text, a container opens on a line of only its
+// fence, name, [label] and {attributes}, and a bare fence closes the innermost container it is long
+// enough for. It returns the page's lines, the change containers with a
+// colon fence typed in them ({line, close, max}: 0-based lines, and the
+// most colons in them), and open, the block still open at the end of the
+// page ({line: 1-based, what}) or null. A fence that closes a container
+// with another one in it still open leaves that one open, as the author
+// meant to close it.
+function scanFences (text) {
+  const lines = text.split('\n')
+  const stack = [] // open colon containers: {n, line, change, max}
+  const fix = []
+  let code = null // the open code fence: {char, len, line}
+  let open = null
+  const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, '')
+    if (code) {
+      const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
+      if (m && m[1][0] === code.char && m[1].length >= code.len) code = null
+      else if (/^\s*:{3,}/.test(line)) seen(/:+/.exec(line)[0].length)
+      continue
+    }
+    // A backtick fence's info string has no backtick.
+    const fence = /^\s{0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line)
+    if (fence) {
+      const f = fence[1] ?? fence[2]
+      code = { char: f[0], len: f.length, line: i }
+      continue
+    }
+    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
+    const len = colons?.[1].length
+    if (colons && /^\s*$/.test(colons[2])) {
+      let k = stack.length - 1
+      while (k >= 0 && stack[k].n > len) k--
+      if (k >= 0) {
+        const closed = stack.splice(k)
+        const f = closed[0]
+        if (closed.length > 1) open ??= { line: closed[1].line + 1, what: 'container' }
+        seen(len)
+        if (f.change && f.max >= f.n) {
+          fix.push({ line: f.line, close: i, max: f.max })
+          // A container around it is measured with its new fence.
+          seen(f.max + 1)
+        }
+      }
+    } else if (colons && /^[A-Za-z][\w-]*(\[[^\]]*\])?(\{[^}]*\})?\s*$/.test(colons[2])) {
+      seen(len)
+      stack.push({ n: len, line: i, change: /^change(?![\w-])/.test(colons[2]), max: 0 })
+    }
+  }
+  if (code) open ??= { line: code.line + 1, what: 'code block' }
+  else if (stack.length) open ??= { line: stack.at(-1).line + 1, what: 'container' }
+  return { lines, fix, open }
+}
+
+// openBlock is the code block or container a Markdown page leaves open
+// (the board does not mark the page while one is): {line, what} or null.
+export const openBlock = (text) => scanFences(text).open
+
+// refenceMarkdown returns a Markdown page's text with each change
+// container's fences longer than any colon fence typed in it, so a note, a
+// nested container or a code block's `:::` line typed into a `:::change`
+// no longer closes it early. While a block is open (openBlock: an author
+// typing one), it returns null: the page is left as it is until they
+// close it.
+export function refenceMarkdown (text) {
+  const { lines, fix, open } = scanFences(text)
+  if (open) return null
+  if (!fix.length) return text
+  for (const { line, close, max } of fix) {
+    for (const i of [line, close]) lines[i] = lines[i].replace(/:{3,}/, ':'.repeat(max + 1))
+  }
+  return lines.join('\n')
+}
+
+// removedMarksMarkdown returns a Markdown Changes page's text with
+// `::change{id=<topic> removed=<path>}` for each of removed (paths in the
+// book) and no other of topic's: a new one goes at the end of topic's
+// section (its `## <topic>` heading), or of the page.
+export function removedMarksMarkdown (text, topic, removed) {
+  const lines = text.split('\n')
+  const want = new Set(removed)
+  const out = []
+  let dropped = false
+  for (const line of lines) {
+    const m = LEAF_LINE.exec(line)
+    const a = m && directiveAttrs(m[1])
+    if (a && a.id === topic && a.removed != null && !want.has(a.removed)) {
+      dropped = true
+      continue
+    }
+    if (a && a.id === topic && a.removed != null) want.delete(a.removed)
+    // No two blank lines where a line went.
+    if (dropped && line === '' && (!out.length || out.at(-1) === '')) continue
+    dropped = false
+    out.push(line)
+  }
+  if (!want.size) return out.join('\n')
+  const add = [...want].sort().map((r) => `::change{id=${topic} removed=${attrValue(r)}}`)
+  const escaped = topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const start = out.findIndex((l) => new RegExp(`^##\\s+${escaped}(?![\\w-])`).test(l))
+  let end = out.length
+  if (start >= 0) {
+    const next = out.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l))
+    if (next >= 0) end = next
+  }
+  while (end > Math.max(start + 1, 0) && out[end - 1].trim() === '') end--
+  const blank = end < out.length && out[end] !== '' ? [''] : []
+  out.splice(end, 0, '', ...add, ...blank)
+  return out.join('\n').replace(/\n*$/, '\n')
+}
+
 // applyText turns ytext into text with the fewest changes, so the cursors
 // and comments on the rest stay where they are.
 function applyText (ytext, text) {
@@ -229,24 +514,34 @@ export function mount (app) {
   }
 
   // collect is what a comparison of topic needs: its worktree, config,
-  // catalog and nav order, and, for each changed page and each book's Changes
+  // change id, catalog and nav order, and, for each changed page and each book's Changes
   // page, its text on goal and a function that reads its text now.
   async function collect (topic, extra = []) {
     const wt = topics.worktree(app.root, topic)
     const cfg = await topics.configOf(app.root, topic)
+    const change = await topics.changeOf(app.root, topic)
     const PAGE = pagePattern(cfg)
-    const changes = pagePattern(cfg, 'changes')
+    const adocChanges = pagePattern(cfg, 'changes')
+    // A Markdown book's pages: its .md files but its navs and those in
+    // images/ or attachments/ (the comparison leaves out what book.yml
+    // excludes).
+    const md = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
+    const mdChanges = new Set(md.map((b) => `${b}/changes.md`))
+    const isPage = (f) => PAGE.test(f) || (md.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && basename(f) !== 'nav.md' && !/(^|\/)(images|attachments)\//.test(f))
+    const changes = { test: (f) => adocChanges.test(f) || mdChanges.has(f) }
     const sha = await git(wt, 'merge-base', 'HEAD', `origin/${cfg.goal}`)
     const z = (out) => out.split('\0').filter(Boolean)
     const names = new Set([
       ...z(await git(wt, 'diff', '--name-only', '--no-renames', '-z', sha)),
       ...z(await git(wt, 'ls-files', '--others', '--exclude-standard', '-z')),
       ...extra,
-    ].filter((f) => PAGE.test(f)))
+    ].filter(isPage))
     for (const p of loaded.values()) if (p.topic === topic && !p.closed) names.add(p.file)
     for (const book of cfg.books) {
       const c = changesPage(wt, book)
       if (c) names.add(relative(wt, c))
+      const m = markdownChangesPage(wt, book)
+      if (m) names.add(relative(wt, m))
     }
     const pages = []
     for (const file of [...names].sort()) {
@@ -259,7 +554,10 @@ export function mount (app) {
     await catalog.settled()
     if (pages.some((p) => p.disk != null && !catalog.page(p.file))) await catalog.sync()
     const nav = (await tree(wt, cfg.books)).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
-    return { wt, cfg, changes, sha, pages, catalog, nav }
+    // The book build's comparison, for the Markdown books: when it does not
+    // load, their pages go unmarked (the catalog logs why).
+    const mod = catalog.markdown.size ? await markdown().catch(() => null) : null
+    return { wt, cfg, change, changes, sha, pages, catalog, nav, mod }
   }
 
   // inputs are the compared pages: each changed one, and each Changes page.
@@ -279,20 +577,36 @@ export function mount (app) {
     const pages = inputs(c, texts)
     const key = createHash('sha256').update(JSON.stringify([c.sha, c.nav, pages])).digest('hex')
     if (key === s.key) return s.result
-    const found = compare(c.catalog, { pages, nav: c.nav })
+    const isMd = (f) => c.catalog.markdownDir(f) != null
+    const found = compare(c.catalog, { pages: pages.filter((p) => !isMd(p.file)), nav: c.nav })
+    // A Markdown page is read with its change containers' fences long
+    // enough for what was typed in them.
+    // A page with a code block or container still open is not marked.
+    const typing = new Set()
+    const mdPages = pages.filter((p) => isMd(p.file)).map((p) => {
+      if (p.text == null || c.changes.test(p.file)) return p
+      const text = refenceMarkdown(p.text)
+      if (text == null) typing.add(p.file)
+      return { ...p, text: text ?? p.text }
+    })
+    const md = c.mod ? compareMarkdown(c.catalog, { pages: mdPages, mod: c.mod }) : null
     const edits = []
     for (const p of pages) {
       if (p.text == null || c.changes.test(p.file)) continue
-      const f = found.get(p.file)
-      if (!f) continue
-      const next = remark(p.text, f, topic, { isNew: p.base == null })
+      const f = isMd(p.file) ? md?.found.get(p.file) : found.get(p.file)
+      if (!f || typing.has(p.file)) continue
+      const next = isMd(p.file) ? remarkMarkdown(mdPages.find((x) => x.file === p.file).text, f, c.change) : remark(p.text, f, c.change, { isNew: p.base == null })
       if (next !== p.text) edits.push({ file: p.file, text: next })
     }
     for (const book of c.cfg.books) {
       const cp = pages.find((p) => p.file.startsWith(book + '/') && c.changes.test(p.file))
       if (!cp?.text) continue
-      const removed = pages.filter((p) => p.text == null && p.file.startsWith(book + '/')).map((p) => removedName(p.file))
-      const next = removedMarks(cp.text, topic, removed)
+      if (isMd(cp.file) && !md) continue
+      // A Markdown book's removed pages are its comparison's (its pages, not
+      // what book.yml excludes).
+      const next = isMd(cp.file)
+        ? removedMarksMarkdown(cp.text, c.change, (md.books.get(book)?.removed ?? []).map((r) => r.path))
+        : removedMarks(cp.text, c.change, pages.filter((p) => p.text == null && p.file.startsWith(book + '/')).map((p) => removedName(p.file)))
       if (next !== cp.text) edits.push({ file: cp.file, text: next })
     }
     const marked = []
@@ -312,7 +626,7 @@ export function mount (app) {
     s.result = {
       pages: Object.fromEntries(pages.filter((p) => p.text != null).map((p) => [p.file, p.base == null ? 'new' : 'changed'])),
       removed: pages.filter((p) => p.text == null).map((p) => p.file),
-      sites: sitesOf(found, c.nav),
+      sites: sitesOf(found, c.nav, md?.sites),
     }
     if (edits.length) {
       // Read the marked pages again, so the sites name the marks; a pass
@@ -410,7 +724,13 @@ export function mount (app) {
     const texts = new Map(c.pages.map((p) => [p.file, p.read()]))
     texts.set(file, text)
     const pages = inputs(c, texts)
-    if (!pages.some((p) => p.file === file)) return null
+    const page = pages.find((p) => p.file === file)
+    if (!page) return null
+    if (c.catalog.markdownDir(file)) {
+      if (!c.mod || !c.catalog.markdownPage(file)) return null
+      const book = c.catalog.markdownDir(file)
+      return renderCompared(c.catalog, { file, text, base: page.base, pages: pages.filter((p) => p.file.startsWith(book + '/')), diagrams })
+    }
     // Only the open page and the Changes pages (for the change's name) are
     // converted: a render waits on no other page's conversion.
     const convert = pages.filter((p) => p.file === file || c.changes.test(p.file)).map((p) => p.file)
@@ -446,8 +766,9 @@ export function mount (app) {
   })
 }
 
-// sitesOf lists the change sites compare found, in nav order.
-function sitesOf (found, nav) {
+// sitesOf lists the change sites compare found, and more (compareMarkdown's),
+// in nav order.
+function sitesOf (found, nav, more = []) {
   const rank = new Map(nav.map((f, i) => [f, i]))
   const out = []
   for (const [file, f] of found) {
@@ -456,5 +777,6 @@ function sitesOf (found, nav) {
       out.push({ file, anchor, change: m?.[1] ?? null, n: m ? +m[2] : null, title: f.title })
     }
   }
+  out.push(...more)
   return out.sort((a, b) => (rank.get(a.file) ?? rank.size) - (rank.get(b.file) ?? rank.size) || a.file.localeCompare(b.file))
 }

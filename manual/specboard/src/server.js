@@ -97,7 +97,7 @@ export async function createApp ({ root, to, session = 'session', log = console.
   app.route('POST', '/api/topics', async ({ req, body }) => {
     let out
     try {
-      out = await topics.open(root, { topic: body.topic, title: body.title }, { log })
+      out = await topics.open(root, { topic: body.topic, title: body.title, change: body.change || null }, { log })
     } catch (err) {
       throw new HTTPError(400, err.message)
     }

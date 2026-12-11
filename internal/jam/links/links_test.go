@@ -464,6 +464,92 @@ func TestPages(t *testing.T) {
 	}
 }
 
+// testCatalog is a book site's catalog.json: architecture has a page in
+// three versions, one moved to Markdown, one only in prereleases, and one
+// that jam has too.
+const testCatalog = `{"books": [
+	{"name": "architecture", "title": "Architecture", "versions": [
+		{"name": "released", "prerelease": false}, {"name": "next", "prerelease": true}, {"name": "goal", "prerelease": true}]},
+	{"name": "jam", "title": "Jam", "versions": [{"name": "released", "prerelease": false}]}],
+ "pages": [
+	{"book": "architecture", "version": "goal", "path": "usage/jam/wake-on.md", "title": "Waking a session", "url": "/architecture/goal/usage/jam/wake-on.html"},
+	{"book": "architecture", "version": "next", "path": "usage/jam/wake-on.md", "title": "Waking a session", "url": "/architecture/next/usage/jam/wake-on.html"},
+	{"book": "architecture", "version": "released", "path": "usage/jam/wake-on.adoc", "title": "Waking a session", "url": "/architecture/released/usage/jam/wake-on.html"},
+	{"book": "architecture", "version": "goal", "path": "usage/new.md", "title": "New", "url": "/architecture/goal/usage/new.html"},
+	{"book": "architecture", "version": "next", "path": "usage/new.md", "title": "New", "url": "/architecture/next/usage/new.html"},
+	{"book": "architecture", "version": "released", "path": "usage/b.md", "title": "B", "url": "/architecture/released/usage/b.html"},
+	{"book": "jam", "version": "released", "path": "usage/b.md", "title": "B", "url": "/jam/released/usage/b.html"}]}`
+
+func TestCatalogPages(t *testing.T) {
+	f, srv := newFake(t, map[string]any{
+		"GET /catalog.json":    testCatalog,
+		"GET /search-index.js": `antoraSearch.initSearch(lunr, {"store":{"documents":{"1":{"url":"/architecture/released/usage/b.html","component":"architecture","version":"released"}}}})`,
+	})
+	m := Map{DocsSite: srv.URL + "/"}
+	for _, c := range []struct{ key, want string }{
+		{"usage/jam/wake-on.md", "/architecture/released/usage/jam/wake-on.html"}, // the first version that isn't a prerelease
+		{"usage/jam/wake-on.adoc", "/architecture/released/usage/jam/wake-on.html"},
+		{"usage/new.md", "/architecture/next/usage/new.html"}, // only in prereleases: the first
+		{"usage/new.adoc", "/architecture/next/usage/new.html"},
+		{"usage/b.md", ""},        // a path in two books
+		{"usage/none.md", ""},     // in no book
+		{"usage/jam/wake-on", ""}, // neither .md nor .adoc
+	} {
+		text := "see " + c.key
+		got, _ := link(t, resolver(srv), m, text, at(text, KindPage, c.key))
+		want := text
+		if c.want != "" {
+			want = "see [" + c.key + "](" + srv.URL + c.want + ")"
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", c.key, got, want)
+		}
+	}
+	if n := f.hit("GET /search-index.js"); n != 0 {
+		t.Errorf("read the search index %d times, want 0 (the site has a catalog)", n)
+	}
+}
+
+func TestCatalogFallsBackToSearchIndex(t *testing.T) {
+	index := `antoraSearch.initSearch(lunr, {"store":{"documents":{"1":{"url":"/architecture/released/usage/a.html","component":"architecture","version":"released"}}}})`
+	for name, routes := range map[string]map[string]any{
+		"404":       {"GET /search-index.js": index},
+		"200 HTML":  {"GET /catalog.json": "<!DOCTYPE html><html><body>Not found</body></html>", "GET /search-index.js": index},
+		"200 other": {"GET /catalog.json": map[string]any{"name": "not a catalog"}, "GET /search-index.js": index},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, srv := newFake(t, routes)
+			m := Map{DocsSite: srv.URL}
+			text := "usage/a.adoc and usage/a.md"
+			got, _ := link(t, resolver(srv), m, text, at(text, KindPage, "usage/a.adoc"), at(text, KindPage, "usage/a.md"))
+			if want := "[usage/a.adoc](" + srv.URL + "/architecture/released/usage/a.html) and usage/a.md"; got != want {
+				t.Fatalf("got %q, want %q (only .adoc keys resolve in a search index)", got, want)
+			}
+		})
+	}
+}
+
+func TestCatalogFailureIsNotCached(t *testing.T) {
+	f, srv := newFake(t, map[string]any{
+		"GET /catalog.json":    status(http.StatusServiceUnavailable),
+		"GET /search-index.js": `antoraSearch.initSearch(lunr, {"store":{"documents":{"1":{"url":"/b/v/p.html","component":"b","version":"v"}}}})`,
+	})
+	m := Map{DocsSite: srv.URL}
+	text := "p.adoc"
+	r := resolver(srv)
+	for range 2 {
+		if got, _ := link(t, r, m, text, at(text, KindPage, "p.adoc")); got != text {
+			t.Fatalf("got %q, want it plain", got)
+		}
+	}
+	if n := f.hit("GET /catalog.json"); n != 2 {
+		t.Errorf("asked the catalog %d times, want 2 (a 5xx isn't cached)", n)
+	}
+	if n := f.hit("GET /search-index.js"); n != 0 {
+		t.Errorf("read the search index %d times, want 0 (a 5xx isn't a missing catalog)", n)
+	}
+}
+
 func TestParse(t *testing.T) {
 	refs, err := Parse("```json\n{\"references\": [{\"start\": 0, \"end\": 5, \"kind\": \"ticket\", \"key\": \"COV-1\"}, {\"start\": 6, \"end\": 7, \"kind\": \"wiki\", \"key\": \"x\"}]}\n```")
 	if err != nil || len(refs) != 1 || refs[0] != (Ref{0, 5, KindTicket, "COV-1"}) {

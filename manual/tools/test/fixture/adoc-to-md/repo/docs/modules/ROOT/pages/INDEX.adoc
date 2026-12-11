@@ -1,0 +1,16 @@
+= Fixture docs map
+:summary: The map of the fixture's architecture book; every page is one row.
+:read_when: Always first.
+:owns: the map
+:prereqs: none
+:tier: map
+:updated: 2026-12-11
+
+[%header,cols="1,3"]
+|===
+|Page |What
+
+|xref:guide.adoc[guide.adoc] |The guide, with every construct.
+|xref:markdown-books.adoc[`markdown-books.adoc`] |The format.
+|xref:usage/serve.adoc[] |Serving.
+|===

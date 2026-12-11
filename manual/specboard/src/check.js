@@ -1,9 +1,11 @@
 // Check: runs, in a topic's worktree, what the gate on goal runs, and turns
 // its output into findings with a path and a line where there is one:
-//   - the books' build (Antora, with specboard.yml's playbook) with
-//     changes.js set to `unmarked: error`, twice: against the topic's merge
-//     base with origin's goal (this topic's marks) and against its merge base
-//     with origin's main (as scripts/manual-changes.sh does on goal);
+//   - the books' build with unmarked differences as errors, twice: against
+//     the topic's merge base with origin's goal (this topic's marks) and
+//     against its merge base with origin's main (as the gate on goal does).
+//     For the Markdown books, the book build (`specboard build --ref
+//     --against --json`); for the AsciiDoc books, Antora, with
+//     specboard.yml's playbook and changes.js set to `unmarked: error`;
 //   - checks.vale (`just vale`'s scripts/vale.sh by default) on the topic's
 //     changed pages;
 //   - the docs audit (the docs-audit skill's docs_audit.py) on checks.audit's
@@ -12,10 +14,11 @@
 // The build reads branches, not files: the worktree as it is on disk,
 // uncommitted edits included, is committed to a temporary branch first
 // (with a temporary index, so the topic's own index and branch stay as
-// they are). The parsers are pure, for the tests. The build runs
-// manual/node_modules' antora, or options.check.antora: a command, as
-// [file, ...args], that takes Antora's options and a playbook
-// (bin/specboard's is `specboard build`).
+// they are). The parsers are pure, for the tests. The builds run
+// options.check.antora when it is set: a command, as [file, ...args], that
+// takes either Antora's options and a playbook or the book build's options
+// (bin/specboard's is `specboard build`). Without it, Antora is
+// manual/node_modules' and the book build is bin/specboard.js build.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -24,6 +27,8 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 import { DEFAULTS, pagePattern } from './config.js'
+import { kindOf } from './books.js'
+import { openBlock } from './marks.js'
 import * as topics from './topics.js'
 
 const AUDIT = 'images/jam-studio-base/image-files/home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py'
@@ -32,6 +37,8 @@ const CHANGES_JS = fileURLToPath(new URL('../../../standards/extensions/changes.
 // The diagrams.js Check builds with in place of the playbook's: cove's copy,
 // which has missing_browser (packaged, lib/standards/extensions/).
 const DIAGRAMS_JS = fileURLToPath(new URL('../../../standards/extensions/diagrams.js', import.meta.url))
+// The spec whiteboard's command, whose `build` is the book build.
+const SPECBOARD_JS = fileURLToPath(new URL('../bin/specboard.js', import.meta.url))
 const TIMEOUT = 10 * 60 * 1000
 
 // run runs a command and resolves with its exit code and output; it never
@@ -214,6 +221,35 @@ export function playbook (text, { wt, root, topic, base, out, mmdc = null, path 
   return YAML.stringify(pb)
 }
 
+// The book build's messages about goal's change marks (changes/compare.js,
+// and `specboard build` when a book is not on the ref it compares with).
+const CHANGES_MESSAGE = /with no mark|names no section of|has no change site|is only in the compared version|but has no changes\.md|a change mark with no id|nothing to compare it with/
+
+// parseBuild reads the book build's output (`specboard build --json`): one
+// JSON object per line, {level, file, line, message}, file in the
+// repository. Each error and warning is a finding; one about the change
+// marks is the tool changes', and one that a Changes page section has no
+// change site has `section`, its change.
+export function parseBuild (stdout) {
+  const out = []
+  for (const raw of stdout.split('\n')) {
+    if (!raw.startsWith('{')) continue
+    let m
+    try {
+      m = JSON.parse(raw)
+    } catch {
+      continue
+    }
+    if (!['error', 'warning'].includes(m.level)) continue
+    const message = String(m.message ?? '')
+    const f = { tool: CHANGES_MESSAGE.test(message) ? 'changes' : 'book build', level: m.level, file: m.file ?? null, line: m.line ?? null, message }
+    const section = /^(\S+) has no change site/.exec(message)
+    if (section) f.section = section[1]
+    out.push(f)
+  }
+  return out
+}
+
 // --- Vale and the docs audit
 
 // parseVale reads Vale's output (its CLI format, as scripts/vale.sh prints
@@ -230,7 +266,7 @@ export function parseVale (stdout) {
       if (a[3] !== 'suggestion' && file) out.push({ tool: 'vale', level: a[3], file, line: +a[1], column: +a[2], message: `${a[5]}: ${a[4]}` })
       continue
     }
-    const f = /^\s*(\S+\.adoc)$/.exec(line)
+    const f = /^\s*(\S+\.(?:adoc|md))$/.exec(line)
     if (f) file = f[1]
   }
   return out
@@ -303,9 +339,13 @@ export function command (wt, text) {
   return [cmd.includes('/') && !isAbsolute(cmd) ? join(wt, cmd) : cmd, args]
 }
 
-// changedPages is the books' pages the topic changed since base, on disk.
+// changedPages is the books' pages the topic changed since base, on disk: an
+// AsciiDoc book's files in its modules, a Markdown book's pages (not its
+// navs, nor files in images/ or attachments/).
 async function changedPages (wt, base, exec, cfg) {
-  const PAGE = pagePattern(cfg, 'module')
+  const ADOC = pagePattern(cfg, 'module')
+  const md = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
+  const PAGE = { test: (f) => ADOC.test(f) || (md.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && posix.basename(f) !== 'nav.md' && !/(^|\/)(images|attachments)\//.test(f)) }
   const diff = await exec('git', ['diff', '--name-only', '--diff-filter=d', base, '--'], { cwd: wt })
   const others = await exec('git', ['ls-files', '--others', '--exclude-standard'], { cwd: wt })
   return [...new Set((diff.stdout + '\n' + others.stdout).split('\n').filter((f) => PAGE.test(f) && existsSync(join(wt, f))))].sort()
@@ -316,6 +356,7 @@ async function changedPages (wt, base, exec, cfg) {
 export async function check ({ root, topic, exec = run, antora: antoraCmd = null, mmdc = null, log = () => {} }) {
   const wt = topics.worktree(root, topic)
   const cfg = await topics.configOf(root, topic)
+  const change = await topics.changeOf(root, topic)
   const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
   await exec('git', ['fetch', '--quiet', 'origin', cfg.goal, cfg.main], { cwd: wt })
@@ -326,6 +367,12 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
   const changed = goalBase ? await changedPages(wt, goalBase, exec, cfg) : []
   const findings = []
   const failed = (tool, message) => findings.push({ tool, level: 'error', file: null, line: null, message })
+  // A Markdown page with a block still open is not marked: its changes show
+  // as unmarked, and this says why.
+  for (const file of changed.filter((f) => f.endsWith('.md'))) {
+    const open = openBlock((await read(file)) ?? '')
+    if (open) findings.push({ tool: 'changes', level: 'warning', file, line: open.line, message: `the ${open.what} here is open to the end of the page, so the board does not mark the page's changes until it is closed` })
+  }
 
   const id = randomBytes(4).toString('hex')
   // No - or _ in a branch name: Antora camel-cases an extension's config keys.
@@ -337,23 +384,46 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
     await exec('git', ['branch', '-f', ref('topic'), head], { cwd: root })
     made.push(ref('topic'))
     await mkdir(work, { recursive: true })
-    const pbText = await readFile(join(wt, cfg.playbook), 'utf8')
+    const markdownBooks = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
+    const asciidocBooks = cfg.books.filter((b) => kindOf(wt, b) === 'asciidoc')
     const [antora, ...pre] = antoraCmd ?? [join(root, 'manual', 'node_modules', '.bin', 'antora')]
-    const build = async (against, base) => {
-      if (!base) return failed('antora', `no merge base with origin/${branchOf[against]}`)
+    const [bookbuild, ...bpre] = antoraCmd ?? [process.execPath, SPECBOARD_JS, 'build']
+    const bases = {}
+    for (const [against, base] of [['goal', goalBase], ['main', mainBase]]) {
+      if (!base) {
+        failed('check', `no merge base with origin/${branchOf[against]}`)
+        continue
+      }
       await exec('git', ['branch', '-f', ref(against), base], { cwd: root })
       made.push(ref(against))
+      bases[against] = ref(against)
+    }
+    const add = async (f, against) => {
+      // Against goal, only this topic's sections must have a site.
+      if (against === 'goal' && f.section && f.section !== change) return
+      const { section, ...rest } = f
+      findings.push({ ...rest, ...((f.tool === 'changes.js' || f.tool === 'changes') && { against }) })
+    }
+    // The Markdown books: the book build, its messages at their files and lines.
+    const markdownBuild = async (against) => {
+      const r = await exec(bookbuild, [...bpre, '--root', root, '--ref', ref('topic'), '--against', bases[against], ...markdownBooks.flatMap((b) => ['--book', b]), '--json'], { cwd: root })
+      const got = parseBuild(r.stdout)
+      if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('book build', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
+      for (const f of got) await add(f, against)
+    }
+    // The AsciiDoc books: Antora with the playbook.
+    const pbText = asciidocBooks.length && cfg.playbook ? await readFile(join(wt, cfg.playbook), 'utf8') : null
+    const build = async (against) => {
       const out = join(work, `${id}-${against}`)
       const file = `${out}.yml`
       try {
-        await writeFile(file, playbook(pbText, { wt, root, topic: ref('topic'), base: ref(against), out, mmdc, path: cfg.playbook }))
+        await writeFile(file, playbook(pbText, { wt, root, topic: ref('topic'), base: bases[against], out, mmdc, path: cfg.playbook }))
         const r = await exec(antora, [...pre, '--log-format', 'json', '--log-level', 'warn', file], { cwd: join(root, 'manual') })
         const got = parseAntora(r.stdout, { ref: ref('topic') })
         if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('antora', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
         for (const f of got) {
-          // Against goal, only this topic's sections must have a site.
-          if (against === 'goal' && f.section && f.section !== topic) continue
-          findings.push({ ...(await resolve(f, { read, changed, books: cfg.books })), ...(f.tool === 'changes.js' && { against }) })
+          if (against === 'goal' && f.section && f.section !== change) continue
+          await add(await resolve(f, { read, changed, books: asciidocBooks }), against)
         }
       } finally {
         await rm(out, { recursive: true, force: true })
@@ -376,13 +446,14 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
       // Its warnings are advisory: only those on the topic's pages show.
       findings.push(...got.filter((f) => f.level === 'error' || changed.includes(f.file)))
     }
-    if (!existsSync(antora)) failed('antora', 'the books\' build is not installed: `just specboard` installs manual/\'s packages')
-    await Promise.all([
-      existsSync(antora) && build('goal', goalBase),
-      existsSync(antora) && build('main', mainBase),
-      vale(),
-      audit(),
-    ])
+    const builds = []
+    if (asciidocBooks.length) {
+      if (!cfg.playbook) failed('antora', `${asciidocBooks.join(', ')}: AsciiDoc books, and specboard.yml names no playbook to build them with`)
+      else if (!existsSync(antora)) failed('antora', 'the books\' build is not installed: `just specboard` installs manual/\'s packages')
+      else builds.push(...Object.keys(bases).map((a) => build(a)))
+    }
+    if (markdownBooks.length) builds.push(...Object.keys(bases).map((a) => markdownBuild(a)))
+    await Promise.all([...builds, vale(), audit()])
   } catch (err) {
     failed('check', err.message)
   } finally {
@@ -392,7 +463,7 @@ export async function check ({ root, topic, exec = run, antora: antoraCmd = null
 }
 
 // The order of findings at the same line.
-const TOOLS = ['antora', 'changes.js', 'vale', 'docs audit', 'check']
+const TOOLS = ['antora', 'changes.js', 'book build', 'changes', 'vale', 'docs audit', 'check']
 
 // dedupe drops a finding both builds report, and sorts them: by file, line
 // and tool, those with no line after the file's others and those with no file

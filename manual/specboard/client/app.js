@@ -9,6 +9,7 @@ import { yCollab, ySyncAnnotation } from 'y-codemirror.next'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 import { asciidoc } from './asciidoc.js'
+import { markdown } from './markdown.js'
 
 const $ = (id) => document.getElementById(id)
 function el (tag, props = {}, ...kids) {
@@ -58,7 +59,7 @@ function form (title, ok, fields, submit) {
       ? el('select', { name: f.name }, ...f.options.map((o) => el('option', { value: o, textContent: o })))
       : f.multiline
         ? el('textarea', { name: f.name, placeholder: f.placeholder || '', required: true })
-        : el('input', { name: f.name, placeholder: f.placeholder || '', required: true, ...(f.pattern && { pattern: f.pattern }) })
+        : el('input', { name: f.name, placeholder: f.placeholder || '', required: !f.optional, ...(f.pattern && { pattern: f.pattern }) })
     if (f.onchange) input.addEventListener('change', () => f.onchange(input.value, box))
     return el('label', { textContent: f.label }, input)
   }))
@@ -165,7 +166,7 @@ function connect (topic, file, at = 0) {
       selection: { anchor: Math.min(at, text.length) },
       extensions: [
         basicSetup,
-        asciidoc(),
+        file.endsWith('.md') ? markdown() : asciidoc(),
         EditorView.lineWrapping,
         yCollab(text, provider.awareness),
         writable.of(online(provider.wsconnected)),
@@ -252,9 +253,10 @@ const FLAGS = { new: { glyph: '+', title: 'new' }, changed: { glyph: '\u25cf', t
 
 // treeLink is a page's text and tooltip in the tree: its label as the book's
 // nav shows it (src/books.js), or its file name for a removed page, and its
-// module:path. It stands alone: test/tree.test.js runs it outside the browser.
+// module:path (an AsciiDoc page's) or its path in the book (a Markdown
+// page's). It stands alone: test/tree.test.js runs it outside the browser.
 function treeLink (it) {
-  return { text: it.label || it.path.split('/').pop().replace(/\.adoc$/, ''), name: `${it.module}:${it.path}` }
+  return { text: it.label || it.path.split('/').pop().replace(/\.(adoc|md)$/, ''), name: it.module ? `${it.module}:${it.path}` : it.path }
 }
 
 function paintTree () {
@@ -315,20 +317,40 @@ async function loadChanges () {
 }
 setInterval(loadChanges, 5000)
 
+// newPage asks for a new page's book, its module (an AsciiDoc book's) or
+// area (a Markdown book's: '' is the book's top folder), path and title.
 function newPage () {
   const books = state.books.map((b) => b.book)
-  const modulesOf = (book) => state.books.find((b) => b.book === book)?.modules || []
+  const bookOf = (book) => state.books.find((b) => b.book === book)
+  const kinds = {
+    asciidoc: { where: 'Module', path: 'Path in the module\'s pages/', placeholder: 'dir/name.adoc', pattern: '[a-z0-9][a-z0-9_./\\-]*\\.adoc' },
+    markdown: { where: 'Area', path: 'Path in the area', placeholder: 'dir/name.md', pattern: '[A-Za-z0-9][A-Za-z0-9_./\\-]*\\.md' },
+  }
+  const kindOf = (book) => kinds[bookOf(book)?.kind] ?? kinds.asciidoc
+  const places = (book) => (bookOf(book)?.kind === 'markdown' ? bookOf(book).areas : bookOf(book)?.modules || [])
+    .map((m) => el('option', { value: m, textContent: m || '(top folder)' }))
+  // fit shows the book's kind of place and path.
+  const fit = (book, box) => {
+    const k = kindOf(book)
+    const where = box.querySelector('[name=module]')
+    where.replaceChildren(...places(book))
+    where.parentElement.firstChild.textContent = k.where
+    const path = box.querySelector('[name=path]')
+    path.parentElement.firstChild.textContent = k.path
+    Object.assign(path, { placeholder: k.placeholder, pattern: k.pattern })
+  }
   form('New page', 'Create', [
-    { name: 'book', label: 'Book', options: books, onchange: (book, box) => box.querySelector('[name=module]').replaceChildren(...modulesOf(book).map((m) => el('option', { value: m, textContent: m }))) },
-    { name: 'module', label: 'Module', options: modulesOf(books[0]) },
-    { name: 'path', label: 'Path in the module\'s pages/', placeholder: 'dir/name.adoc', pattern: '[a-z0-9][a-z0-9_./\\-]*\\.adoc' },
+    { name: 'book', label: 'Book', options: books, onchange: fit },
+    { name: 'module', label: 'Module', options: [] },
+    { name: 'path', label: 'Path', placeholder: '' },
     { name: 'title', label: 'Title', placeholder: 'The page\'s title' },
   ], async (v) => {
-    const out = await api('POST', topicPath('/pages'), v)
+    const out = await api('POST', topicPath('/pages'), bookOf(v.book)?.kind === 'markdown' ? { book: v.book, area: v.module, path: v.path, title: v.title } : v)
     await loadTree()
     await openPage(out.file)
     toast(`Created ${out.file} and added it to the nav`)
   })
+  fit(books[0], $('mfields'))
 }
 
 $('remove').onclick = async () => {
@@ -356,12 +378,21 @@ const frameReady = new Promise((resolve) => {
   else frame.addEventListener('load', resolve, { once: true })
 })
 
+// tabs are the preview's tabs: Page, Changes, and the prototypes beside the
+// open page (its module's attachments/, or the attachments/ folder in a
+// Markdown page's folder).
 function tabs () {
   const n = state.changes ? state.changes.sites.length + state.changes.removed.length : 0
   const out = [{ id: 'page', label: 'Page' }, { id: 'changes', label: n ? `Changes (${n})` : 'Changes' }]
-  const [book, , module] = (state.file || '').split('/')
-  const files = state.books.find((b) => b.book === book)?.attachments[module] || []
-  for (const f of files) out.push({ id: `${book}/modules/${module}/attachments/${f}`, label: f })
+  const file = state.file || ''
+  const b = state.books.find((b) => file.startsWith(b.book + '/'))
+  if (!b) return out
+  const rest = file.slice(b.book.length + 1)
+  const dir = b.kind === 'markdown'
+    ? rest.includes('/') ? rest.slice(0, rest.lastIndexOf('/')) : ''
+    : rest.split('/')[1]
+  const folder = b.kind === 'markdown' ? [b.book, ...(dir ? [dir] : []), 'attachments'].join('/') : `${b.book}/modules/${dir}/attachments`
+  for (const f of b.attachments[dir] || []) out.push({ id: `${folder}/${f}`, label: f })
   return out
 }
 
@@ -417,6 +448,9 @@ async function showSite (s) {
   }
 }
 
+// MERMAID finds a diagram: an AsciiDoc [mermaid] block or a `mermaid` fence.
+const MERMAID = /^(\[mermaid\b| {0,3}(`{3,}|~{3,})[ \t]*mermaid(\s|$))/m
+
 // preview renders the open page as it is in the editor. One render runs at a
 // time; edits during it render once it returns. A page with a Mermaid block
 // renders its diagrams after 2 s with no edit, in a request of its own, so
@@ -430,7 +464,7 @@ function preview () {
   const { topic, file, edits } = state
   const text = view.state.doc.toString()
   clearTimeout(state.diagramTimer)
-  if (/^\[mermaid\b/m.test(text)) state.diagramTimer = setTimeout(previewDiagrams, 2000)
+  if (MERMAID.test(text)) state.diagramTimer = setTimeout(previewDiagrams, 2000)
   state.rendering = api('POST', `/api/topics/${encodeURIComponent(topic)}/render`, { file, text })
     .then((out) => {
       // Not over a render of the same text with its diagrams.
@@ -459,8 +493,10 @@ function previewDiagrams () {
 
 // paintPage puts a render into the frame: its base is the page's URL, so its
 // links and images resolve; each block's source line becomes data-line, for
-// scrolling with the editor. A diagram still a draft shows as it last
-// rendered, until it renders again.
+// scrolling with the editor (a Markdown page's text has it already). A
+// Markdown page shows in the book build's style sheet, an AsciiDoc page in
+// the team site's. A diagram still a draft shows as it last rendered, until
+// it renders again.
 async function paintPage (out, edits) {
   await frameReady
   const doc = frame.contentDocument
@@ -470,30 +506,42 @@ async function paintPage (out, edits) {
     $('issues').textContent = ''
     return
   }
+  const md = out.kind === 'markdown'
   state.shown = { edits, diagrams: out.diagrams === 'rendered', url: out.url }
+  for (const link of doc.querySelectorAll('link[data-kind]')) link.disabled = link.dataset.kind !== out.kind
+  doc.body.className = md ? 'markdown' : 'asciidoc'
   doc.getElementById('base').href = `/site/${encodeURIComponent(state.topic)}${out.url}`
-  article.innerHTML = (out.title ? `<h1 id="page-title" class="page specboard-line-1">${out.title}</h1>` : '') + out.html
+  article.innerHTML = (out.title && !md ? `<h1 id="page-title" class="page specboard-line-1">${out.title}</h1>` : '') + out.html
   for (const node of article.querySelectorAll('[class*="specboard-line-"]')) {
     const m = /\bspecboard-line-(\d+)\b/.exec(node.className)
     node.dataset.line = m[1]
     node.classList.remove(m[0])
   }
+  if (md) {
+    for (const code of article.querySelectorAll('pre > code.language-diagram')) code.parentElement.classList.add('specboard-diagram')
+  }
   const drafts = [...article.querySelectorAll('.specboard-diagram')]
   if (out.diagrams === 'rendered') {
-    state.diagrams = [...article.querySelectorAll('.imageblock img[src*="/_diagrams/"]')].map((img) => img.closest('.imageblock').outerHTML)
+    state.diagrams = md
+      ? [...article.querySelectorAll('img[src*="_diagrams/"]')].map((img) => (img.closest('p, figure') ?? img).outerHTML)
+      : [...article.querySelectorAll('.imageblock img[src*="/_diagrams/"]')].map((img) => img.closest('.imageblock').outerHTML)
   } else {
     drafts.forEach((d, i) => {
       if (!state.diagrams[i]) return
       const t = doc.createElement('template')
       t.innerHTML = state.diagrams[i]
       const last = t.content.firstElementChild
-      last.dataset.line = d.dataset.line
+      last.dataset.line = d.dataset.line ?? d.querySelector('[data-line]')?.dataset.line ?? ''
       last.style.opacity = '.6'
       d.replaceWith(last)
     })
   }
   const issues = []
-  if (out.unresolved) issues.push(`${out.unresolved} xref${out.unresolved > 1 ? 's name' : ' names'} no page (in red).`)
+  if (out.unresolved) {
+    issues.push(md
+      ? `${out.unresolved} link${out.unresolved > 1 ? 's name' : ' names'} no page or section (in red).`
+      : `${out.unresolved} xref${out.unresolved > 1 ? 's name' : ' names'} no page (in red).`)
+  }
   if (out.diagrams !== 'draft' && out.diagrams !== 'rendered') issues.push(`The diagrams did not render: ${out.diagrams}`)
   $('issues').textContent = issues.join(' ')
   // A link from another page named a place on this one: the preview stays
@@ -569,7 +617,8 @@ frameReady.then(() => frame.contentDocument.addEventListener('click', async (e) 
 }))
 
 // dropImages saves the images dropped (or pasted) on the editor under the
-// open page's module's images/ and adds an image:: line for each after the
+// open page's module's images/ (the images/ folder beside a Markdown page)
+// and adds an image:: line (a ![](images/<name>) line) for each after the
 // line they landed on.
 function dropImages (e, v) {
   const files = [...((e.dataTransfer || e.clipboardData)?.files || [])].filter((f) => f.type.startsWith('image/'))
@@ -589,7 +638,7 @@ function dropImages (e, v) {
     const lines = []
     for (const f of files) {
       const out = await api('PUT', `/api/topics/${encodeURIComponent(topic)}/image?page=${encodeURIComponent(file)}&name=${encodeURIComponent(f.name || 'image.png')}`, await f.arrayBuffer())
-      lines.push(`image::${out.name}[]`)
+      lines.push(file.endsWith('.md') ? `![](images/${out.name})` : `image::${out.name}[]`)
     }
     if (session !== s || view.state.readOnly) {
       toast(`Saved ${lines.join(', ')} under images/, but the editor went offline: add the line again`)
@@ -598,7 +647,7 @@ function dropImages (e, v) {
     const line = view.state.doc.lineAt(Math.min(pos, view.state.doc.length))
     const insert = (line.text.trim() ? '\n\n' : '') + lines.join('\n\n') + '\n'
     view.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length } })
-    toast(`Saved ${lines.length === 1 ? lines[0].slice(7, -2) : `${lines.length} images`} under images/`)
+    toast(`Saved ${lines.length === 1 ? lines[0].replace(/^image::|^!\[\]\(images\//, '').replace(/\[\]$|\)$/, '') : `${lines.length} images`} under images/`)
   })().catch((err) => toast(`The image was not saved: ${err.message}`))
   return true
 }
@@ -947,8 +996,9 @@ $('topic').onchange = async () => {
   }
   $('topic').value = state.topic ?? ''
   form('New topic', 'Start', [
-    { name: 'topic', label: 'Name (its change id)', placeholder: 'a-name', pattern: '[a-z0-9\\-]+' },
+    { name: 'topic', label: 'Name', placeholder: 'a-name', pattern: '[a-z0-9\\-]+' },
     { name: 'title', label: 'Title', placeholder: 'What it changes' },
+    { name: 'change', label: 'Change id (optional)', placeholder: 'its name, or COV-123', pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]*', optional: true },
   ], async (v) => {
     const t = await api('POST', '/api/topics', v)
     await loadTopics(t.topic)

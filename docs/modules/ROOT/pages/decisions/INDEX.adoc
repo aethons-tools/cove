@@ -13,9 +13,11 @@ When a decision changes,
 a new record replaces the old one and links back to it.
 
 [%header]
+[change=COV-572]
 |===
 |Record |Status |Read when
 
 |xref:decisions/0001-strands-harness.adoc[] |Deferred |You are considering an agent harness other than Claude Code (Strands Agents, the Agent SDK), Jam-held session state, or running a role on the subscription pool outside Claude Code.
 |xref:decisions/0002-signal-hub.adoc[] |Proposed |You are about to move the signal hub off Google Cloud Pub/Sub, replace `gocloud.dev/pubsub`, put content in a signal, or bring back a separate in-process notifier.
+|xref:decisions/0003-markdown-books.adoc[] |Proposed |You are about to bring back AsciiDoc or Antora, move the books to a site framework, add a Markdown extension to the books, or move another book to Markdown.
 |===

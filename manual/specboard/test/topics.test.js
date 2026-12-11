@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import * as topics from '../src/topics.js'
-import { fixture, git } from './fixture.js'
+import { MIXED, fixture, git } from './fixture.js'
 
 const quiet = { log: () => {} }
 
@@ -101,4 +101,72 @@ test("a topic posts to its own conversation, else the server's", async (t) => {
   writeFileSync(join(topics.stateDir(root), 'server.json'), JSON.stringify({ to: 'channel:specs' }))
   assert.equal(await topics.conversation(root, 'own'), 'user:ana')
   assert.equal(await topics.conversation(root, 'shared'), 'channel:specs')
+})
+
+test('--change sets a new topic\'s change id, which names its Changes section', async (t) => {
+  const { root } = fixture(t)
+  await assert.rejects(topics.open(root, { topic: 'x', title: 'X', change: 'no good' }, quiet), /change "no good"/)
+  const out = await topics.open(root, { topic: 'short-ids', title: 'Short ids', change: 'COV-123' }, quiet)
+  assert.equal(out.change, 'COV-123')
+  assert.equal(out.branch, 'manual/goal-short-ids')
+  assert.match(readFileSync(join(topics.worktree(root, 'short-ids'), 'docs/modules/ROOT/pages/changes.adoc'), 'utf8'), /\n\[#COV-123\]\n== Short ids\n\n$/)
+  assert.equal(await topics.changeOf(root, 'short-ids'), 'COV-123')
+  // Without one, the change id is the name.
+  assert.equal((await topics.open(root, { topic: 'plain', title: 'Plain' }, quiet)).change, 'plain')
+})
+
+test('a reopened topic\'s change id is the Changes section its branch adds', async (t) => {
+  const { tmp, origin, root } = fixture(t)
+  const other = join(tmp, 'other')
+  git(tmp, 'clone', '--quiet', origin, other)
+  const push = (br, sections) => {
+    git(other, 'checkout', '--quiet', '-b', br, 'origin/goal')
+    const page = join(other, 'docs/modules/ROOT/pages/changes.adoc')
+    writeFileSync(page, readFileSync(page, 'utf8') + sections.map((id) => `\n[#${id}]\n== ${id}\n`).join(''))
+    git(other, 'commit', '--quiet', '-am', 'sections')
+    git(other, 'push', '--quiet', 'origin', br)
+  }
+  push('manual/goal-foo', ['COV-123'])
+  const out = await topics.open(root, { topic: 'foo', title: 'Foo' }, quiet)
+  assert.equal(out.reopened, true)
+  assert.equal(out.change, 'COV-123')
+  // Closed and reopened, it keeps it.
+  await topics.close(root, 'foo')
+  assert.equal((await topics.open(root, { topic: 'foo', title: 'Foo' }, quiet)).change, 'COV-123')
+
+  // Two sections: the server asks which, and opens nothing until told.
+  push('manual/goal-two', ['COV-1', 'COV-2'])
+  await assert.rejects(topics.open(root, { topic: 'two', title: 'Two' }, quiet), /adds the Changes sections COV-1, COV-2: .*--change/)
+  assert.ok(!existsSync(topics.worktree(root, 'two')))
+  assert.equal((await topics.open(root, { topic: 'two', title: 'Two', change: 'COV-2' }, quiet)).change, 'COV-2')
+})
+
+test('a new topic adds a `## <id>: <title>` section to a Markdown book\'s changes.md', async (t) => {
+  const { root } = fixture(t, { files: MIXED })
+  await topics.open(root, { topic: 'md', title: 'Markdown books', change: 'COV-580' }, quiet)
+  assert.equal(readFileSync(join(topics.worktree(root, 'md'), 'docs/changes.md'), 'utf8'),
+    '---\n---\n# Changes\n\n## older: An older change\n\nIt changed.\n\n## COV-580: Markdown books\n\n')
+})
+
+test('a Markdown book with no changes.md is skipped, with a warning', async (t) => {
+  const files = { ...MIXED }
+  delete files['docs/changes.md']
+  const { root } = fixture(t, { files })
+  const warnings = []
+  await topics.open(root, { topic: 'md', title: 'Markdown books' }, { log: (m) => warnings.push(m) })
+  assert.ok(warnings.some((w) => /docs has no changes\.md/.test(w)), warnings.join('\n'))
+})
+
+test('a reopened topic finds its change id from the section it adds to changes.md', async (t) => {
+  const { tmp, origin, root } = fixture(t, { files: MIXED })
+  const other = join(tmp, 'other')
+  git(tmp, 'clone', '--quiet', origin, other)
+  git(other, 'checkout', '--quiet', '-b', 'manual/goal-md', 'origin/goal')
+  const page = join(other, 'docs/changes.md')
+  writeFileSync(page, readFileSync(page, 'utf8') + '\n## COV-580: Markdown books\n\nNew.\n')
+  git(other, 'commit', '--quiet', '-am', 'section')
+  git(other, 'push', '--quiet', 'origin', 'manual/goal-md')
+  const out = await topics.open(root, { topic: 'md', title: 'Markdown books' }, quiet)
+  assert.equal(out.reopened, true)
+  assert.equal(out.change, 'COV-580')
 })

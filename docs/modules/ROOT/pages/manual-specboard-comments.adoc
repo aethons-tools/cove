@@ -17,9 +17,10 @@ It shows in the editor's margin and in the list beside the preview;
 clicking it in the margin shows it in the list, and clicking it in the list selects its lines.
 Replies thread under it, and *Resolve* closes the thread and hides it.
 
+[change=COV-572]
 Comments live outside the worktree, in `.specboard/comments/<topic>.json`:
 each comment's file, lines, text and anchors, its replies, and who resolved it.
-Each checkpoint pushes the file to the branch `specboard/<topic>` (xref:manual-specboard.adoc#checkpoints[Checkpoints and Propose]).
+Each checkpoint pushes the file to the branch `specboard/<topic>` (xref:manual-specboard-checkpoints.adoc[Checkpoints and Propose]).
 
 A new comment or reply from a person posts to the topic's conversation, once,
 as `<name> on <path>:<lines>: <text>` (lines `3` or `3-5`),
