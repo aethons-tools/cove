@@ -95,6 +95,7 @@ Next
 ----
 * *Notes*: a `:::note` container, closed by `:::`.
 * *Comments*: `<!-- … -->`, which neither build publishes.
+* *Request anchors* (`mf-change`, `mf-insert`, `mf-delete`) in a page in `metafore/books/`: the build renders the as-is text and drops them (xref:book-build.adoc#_request_anchors[Request anchors]).
 * *Images*: `![The project page](images/project-page.png)`, with the alt text required.
 * *Diagrams*: a ```` ```mermaid ```` fence with its alt text after the language,
 ```` ```mermaid alt="A pull request passes the gate, then the review" ````

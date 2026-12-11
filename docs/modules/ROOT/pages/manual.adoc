@@ -167,4 +167,7 @@ and a headless Chrome for diagrams (xref:manual-diagrams.adoc[]).
 
 The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: xref:manual-books.adoc[].
 
+A tree with `metafore/books/`, the Markdown books, builds them with the book build instead, by the same commands:
+xref:book-build.adoc#_coves_builds_of_metaforebooks[Cove's builds of metafore/books/].
+
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: xref:manual-vale.adoc[].

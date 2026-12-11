@@ -1,7 +1,7 @@
 = The book build
-:summary: Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML, the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc.
+:summary: Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc.
 :read_when: You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc.
-:owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.adoc), the versions, builds and commands (manual.adoc), the team site, search's place in it and goal's changes (manual-books.adoc), or diagrams (manual-diagrams.adoc).
+:owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), their tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.adoc), the versions and the Antora builds and commands (manual.adoc), the team site, search's place in it and goal's changes (manual-books.adoc), or diagrams (manual-diagrams.adoc).
 :prereqs: markdown-books.adoc for the format; decisions/0003-markdown-books.adoc for why Jam has its own
 :tier: leaf
 :updated: 2026-12-11
@@ -27,6 +27,7 @@ Its plugins, in `manual/bookbuild/plugins/`, run in this order:
 
 . `remark-parse`, `remark-gfm`, `remark-frontmatter`, `remark-directive`, and `remark-definition-list` parse the page.
 . `frontmatter.js` checks the front matter's fields (xref:markdown-books.adoc#_front_matter[Front matter]).
+. `requests.js` renders each request anchor as the as-is text it encloses (<<_request_anchors,Request anchors>>).
 . `internal.js` drops team-only content in the customer build and marks it in the team build:
 a dashed *Team* box around a container, a dotted underline under a phrase.
 . `links.js` resolves each link to a page in the catalog,
@@ -84,6 +85,44 @@ and both builds fail on any they find in their HTML pages.
 So the customer manual fits Jam's policy for `/app/manual/`, `script-src 'self'` (xref:web-app.adoc[]).
 Images, such as a diagram's SVG with its own `<style>`, are not checked: a page loads them as images, which run no script.
 
+== Request anchors
+
+A page in `metafore/books/` holds its as-is text and the anchors of the requests that change it
+(the book-as-home design, §6, `docs/superpowers/specs/2026-12-11-book-as-home-design.md`).
+The build renders the as-is text, and `requests.js` drops each anchor:
+a `:::mf-change` or `:::mf-delete` container gives way to the blocks it encloses,
+an `:mf-change[…]` phrase to its text,
+and an `::mf-insert` line or `:mf-insert` in a line to nothing.
+An anchor inside another request's anchor goes the same way.
+An `mf-` directive in any other form is an unknown directive.
+The overlay that puts a request's text in place, and the check of the requests, are part B's.
+
+== Cove's builds of metafore/books/
+
+When a tree has `metafore/books/`,
+cove builds its books, `help/` (the product manual) and `architecture/` (the architecture book),
+with the book build instead of Antora.
+A tree without it, such as `release` until the next release, builds with Antora (xref:manual.adoc#_building[Building]).
+`scripts/manual-books.sh has` tells the two apart for each caller, by `metafore/books/help/book.yml`:
+
+[cols="1,2"]
+|===
+|Caller |With `metafore/books/`
+
+|`just manual` |`manual-books.sh local`: the working tree, as the version its branch is
+|`just manual-site`, the team site's workflow |`manual-books.sh site`: `release`, `main` and `goal` as Released, Next and Goal; a branch without the book is skipped, with a warning, and a Goal difference from Next with no mark is listed as Not marked (`--unmarked show`), as the Antora team site does
+|`scripts/manual.sh`, the gate's customer manual |`manual-books.sh customer <dir>`: `help/` from the working tree as Released, customer build; a warning fails it, and so does search
+|`just manual-check` |`manual-books.sh check`, after the tests: the working tree's team and customer builds
+|`just manual-changes`, the gate's `changes` job |`manual-books.sh changes`: the committed `HEAD`'s books; an error fails it
+|===
+
+The team site's workflow decides by `main`'s tree:
+once `main` has `metafore/books/`, the team site is the book build's,
+and a branch still in AsciiDoc has no version on it.
+Each runs `manual/bookbuild/cli.js`, which runs `site()` on the books and branches it is given,
+prints the messages, and exits 1 on an error.
+Its usage is in its header.
+
 == Tests
 
 `just manual-check` runs the book build's tests (`manual/bookbuild/test/`):
@@ -91,7 +130,10 @@ each plugin on small pages,
 the customer and team builds of a fixture book (`manual/bookbuild/test/fixture/`),
 the leak checks (xref:manual.adoc#_marking_content_internal[Marking content internal]),
 goal's changes on two versions of the fixture,
+the request anchors (`test/requests.test.js`),
 and the check for inline script and style.
+`just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository,
+and checks that the gate and the team site's workflow call `manual-books.sh`.
 
 == Converting from AsciiDoc
 

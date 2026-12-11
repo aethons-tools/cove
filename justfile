@@ -138,17 +138,22 @@ app:
 app-dev:
     cd web/app && ../../scripts/npm-ci.sh && npx vite
 
-# build the Jam manual (manual/, AsciiDoc + Antora) from your working tree into
-# manual/build/site/ (needs Node/npm; see docs/modules/ROOT/pages/manual.adoc)
+# build the Jam manual from your working tree into manual/build/site/: the Markdown
+# books in metafore/books/ with the book build when the tree has them, else manual/
+# (AsciiDoc + Antora) (needs Node/npm; see docs/modules/ROOT/pages/manual.adoc)
 manual:
-    scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml
+    if scripts/manual-books.sh has; then scripts/manual-books.sh local; else \
+      scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml; fi
 
-# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win (docs/modules/ROOT/pages/manual.adoc)
+# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win;
+# metafore/books/ with the book build when the tree has it, else Antora (docs/modules/ROOT/pages/manual.adoc)
 manual-site:
-    scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml
+    if scripts/manual-books.sh has; then scripts/manual-books.sh site; else \
+      scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml; fi
 
 # the gate's check on goal: build the committed HEAD as Goal against its merge base with origin/main
-# as Next; a difference with no change mark fails it (docs/modules/ROOT/pages/manual-books.adoc)
+# as Next; a difference with no change mark fails it (docs/modules/ROOT/pages/manual-books.adoc);
+# with metafore/books/, the book build of the committed HEAD's books
 manual-changes:
     ./scripts/manual-changes.sh
 
@@ -170,10 +175,16 @@ vale *PATHS:
 test-vale:
     bash scripts/vale.test.sh
 
-# test the manual's Antora extension (books.js), the docs converter, and the
-# customer fixture's leak tests on the shared standards/extensions/
+# test the manual's Antora extension (books.js), the docs converter, the book build, and the
+# customer fixture's leak tests on the shared standards/extensions/; with metafore/books/, then
+# build its books (team and customer) from the working tree into manual/build/check/
 manual-check:
     cd manual && ../scripts/npm-ci.sh && npm test
+    if scripts/manual-books.sh has; then scripts/manual-books.sh check; fi
+
+# test scripts/manual-books.sh: the recipes, scripts/manual.sh and the gate on a fixture metafore/books/
+test-manual-books:
+    bash scripts/manual-books.test.sh
 
 # the spec whiteboard (manual/specboard/, docs/modules/ROOT/pages/manual-specboard.adoc):
 # `just specboard --to <target> [--port 4410]` serves every open topic on loopback,

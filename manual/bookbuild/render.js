@@ -6,6 +6,7 @@ import rehypeSlug from 'rehype-slug'
 import rehypeStringify from 'rehype-stringify'
 import { parser } from './lib/tree.js'
 import frontmatter from './plugins/frontmatter.js'
+import requests from './plugins/requests.js'
 import internal from './plugins/internal.js'
 import links from './plugins/links.js'
 import images from './plugins/images.js'
@@ -29,6 +30,7 @@ export async function render (catalog, path, options = {}) {
   const context = { ...options, catalog, path, page, build }
   const processor = parser()
     .use(frontmatter, context)
+    .use(requests, context)
     .use(internal, context)
     .use(links, context)
     .use(images, context)
