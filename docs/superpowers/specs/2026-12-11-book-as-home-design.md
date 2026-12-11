@@ -15,7 +15,7 @@
 - `main` is the committed book: how the product is. *(user)*
 - A **request** is a set of changes to the book: marked ranges, each with an id and its replacement text. *(user)*
 - Requests live in `main`, under `metafore/requests/` (§6), and link to their tracker tickets. *(user)*
-- The project's home screen is the book, with the standing agents as chat windows beside it. Work is dispatched in the background, as it is today. *(user)*
+- The project's home screen is its status view, with the book one click away and the standing agents as chat windows on both ([design](2026-12-11-metafore-status-view-design.md)). Work is dispatched in the background, as it is today. *(user; the status view replaced the book as the home screen on 2026-12-11)*
 - The editor shows the page as it renders, and lets you edit it in place (§2). *(user)*
 - **The books move to Markdown.** *(user: "There is nothing magical about AsciiDoc to me, and I don't want a convoluted implementation", then, after comparing the two spikes, "The markdown is already nicer to use. I think that should be our path.")* A plain-text source stays underneath: its precision, clean diffs, and small edits without a full editor are what the user values about "docs as code". *(user)*
 
@@ -65,7 +65,7 @@ The user chose 1, starting from the as-is book with changed areas dimmed. *(user
 | A | **The editor:** live preview in place (§2) | 0 |
 | B | **Requests as changes to `main`**, shown in the book (§3) | A for editing; usable read-only without it |
 | C | **Approval on the rendered page**, before dispatch and after the build (§4) | B |
-| D | **The project home:** the book, with the standing agents beside it (§5) | A–C |
+| D | **The project home:** the status view, with the book one click away and the standing agents beside both (§5) | A–C |
 
 The order is 0, A, B, C, D. *(proposal; the user didn't object to A–D)* Part 0 comes first because the editor builds on the Markdown parser. The editor is the part the user feels every day, and it helps on today's spec board before requests change. Each part is its own goal proposal in the books, and the parts are proposed in this order.
 
@@ -142,7 +142,7 @@ The prototype was built and tried on 2026-12-11 (`/tmp/spike`, a throwaway: one 
 
 - A project opens on its status view ([design](2026-12-11-metafore-status-view-design.md)), with its book one click away: the as-is book with open requests dimmed (§3). *(user, 2026-12-11, replacing "the default screen of a project is its book")*
 - This is *metafore*, a layer above Jam. It's built as a view of its own, and Jam's intercom view stays as it is. *(user)*
-- The standing agents (the editor, the PM, the reviewer, and others) are chat windows over the book. Each conversation can point at a passage. *(user: "the standing agents as chat windows over it")*
+- The standing agents (the editor, the PM, the reviewer, and others) are chat windows over the book and the status view. Each conversation can point at a passage, or at a ticket or part of the status view's map. *(user: "the standing agents as chat windows over it"; the status view added by the user on 2026-12-11)*
 - Dispatch runs in the background, as Jam's Requisitioner does today. The book shows each request's state where its changes are. *(user)*
 - Other kinds of metaphor are out of scope for this design. The design keeps "book" as the only kind, and names the place where another kind would plug in: the renderer and the unit splitter. *(proposal)*
 

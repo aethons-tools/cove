@@ -237,7 +237,7 @@ const pageLink=p=>{
 function card(i){
   pointAt(`${i.id} · ${i.title}`);
   const pages=i.labels.filter(l=>l.startsWith('page:')).map(l=>l.slice(5));
-  const blk=i.blockedBy.length?`<div class="kv">Waits on</div>`+i.blockedBy.map(x=>`<div><span class="dot ${x.state==='In Review'?'prog':'ready'}"></span> <b>${x.id}</b> ${x.title} <span class="chip">${x.state}</span></div>`).join(''):'';
+  const blk=i.blockedBy.length?`<div class="kv">Waits on</div>`+i.blockedBy.map(x=>`<div><span class="dot ${({'In Review':'prog','In Progress':'prog','Todo':'ready','Backlog':'plan','Triage':'plan'})[x.state]||'blocked'}"></span> <b>${x.id}</b> ${x.title} <span class="chip">${x.state}</span></div>`).join(''):'';
   win('card',`<span class="dot ${ST[i.b].cls}"></span>${i.id}`,
    `<div style="font-size:15px;margin-bottom:6px">${i.title}</div>
     <span class="chip">${i.state}</span> <span class="chip">${byK[i.d].name}</span>
@@ -269,7 +269,7 @@ let raf;function animate(){const from={...cur},t0=performance.now();cancelAnimat
   const r=svg.getBoundingClientRect();cam.setAttribute('transform',`translate(${r.width/2+cur.x},${r.height/2-40+cur.y}) scale(${cur.s})`);if(k<1)raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
 const cur={x:0,y:0,s:1};
 svg.addEventListener('wheel',e=>{e.preventDefault();view.s=Math.max(.6,Math.min(3,view.s*(e.deltaY<0?1.12:.9)));Object.assign(cur,view);fit()},{passive:false});
-svg.addEventListener('click',e=>{if(e.target===svg)reset()});
+svg.addEventListener('click',e=>{if(!e.target.closest('.district,.pin'))reset()});
 addEventListener('resize',()=>{Object.assign(cur,view);fit()});fit();
 
 // ---- right HUD: agent chats ------------------------------------------------
