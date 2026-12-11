@@ -1,5 +1,5 @@
 ---
-summary: "Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text, or with requests applied and marked), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc."
+summary: "Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text, or with requests applied and marked, with a Requests page), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc."
 read_when: You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc.
 owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), their tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.md), the versions and the Antora builds and commands (manual.md), the team site, search's place in it and goal's changes (manual-books.md), or diagrams (manual-diagrams.md).
 prereqs: markdown-books.md for the format; decisions/0003-markdown-books.md for why Jam has its own
@@ -114,6 +114,16 @@ and reports each request left out as a warning.
 a request's blocks in an `<ins>`, the blocks it removes struck through in a `<del>`,
 and its text in a line in an `<ins>` with the request as its title.
 A book needs to be in `metafore/books/` to take requests.
+
+Each version built with requests applied gets a **Requests** page, `requests.md`, first in its nav;
+Released, Next and any version built without requests don't.
+`overlay()` returns, for each request applied, the pages whose text it changed, the pages it added,
+and the pages it removed, so the site doesn't look for anchors again.
+The page has a heading for each request applied, in the order applied, with its id, title and `changelog` line,
+and under it a list of the pages it changes in the book, each a link to the page with the request's marks.
+A page it adds is marked new; a page it removes is named, not linked, and marked removed.
+The customer build leaves out the team-only pages.
+A book with a page of its own at `requests.md` is an error in a build with requests applied.
 
 ## Cove's builds of metafore/books/
 
