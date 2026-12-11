@@ -443,6 +443,9 @@ func (m *memState) prepareRemoveConnection(id ident.ID) (Connection, error) {
 		if i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return r.Connection == id }); i >= 0 {
 			return Connection{}, fmt.Errorf("%w: connection %q is project %q's connection for repo %s", ErrConnectionInUse, c.Name, p.Name, p.Repos[i].Repo)
 		}
+		if p.TeamSite != nil && p.TeamSite.Connection == id {
+			return Connection{}, fmt.Errorf("%w: connection %q is project %q's team-site connection", ErrConnectionInUse, c.Name, p.Name)
+		}
 	}
 	if ch, bound := m.boundConnection(id); bound {
 		return Connection{}, fmt.Errorf("%w: connection %q binds %s %q", ErrConnectionInUse, c.Name, ch.Kind, ch.Key)

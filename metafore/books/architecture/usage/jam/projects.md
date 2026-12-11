@@ -4,7 +4,7 @@ read_when: You are starting a new project on a Jam, a grant or a config plan fai
 owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill
 prereqs: roster.md for what Roles and Grants are; operators.md for the admin-client flags
 tier: leaf
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 # Projects
 
@@ -42,6 +42,13 @@ or whose `connection` isn't a `github` connection,
 and a connection a repo names can't be deleted.
 `docs-site:` is the optional base URL of the project's book site,
 which the assistant links book pages into; without it, it links no pages.
+`team-site:` is the optional team book site,
+`{url: https://…, connection: <a cloudflare-access connection>}`:
+Jam reads it with the connection's Access service token
+([config-git](config-git.md#layout)).
+The plan refuses a `url` that isn't `https://`
+or a `connection` that isn't a `cloudflare-access` connection,
+and a connection a `team-site` names can't be deleted.
 
 Its admin-client flags: [](operators.md).
 

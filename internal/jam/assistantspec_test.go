@@ -348,6 +348,66 @@ func TestPlanProjectReposAndDocsSite(t *testing.T) {
 	}
 }
 
+const projectWithTeamSite = `kind: project
+version: 1
+team-site: {url: https://team.example.com/, connection: team-access}
+`
+
+// A project's team-site: planned with its cloudflare-access connection
+// resolved, exported back as written, and its connection can't be deleted.
+func TestPlanProjectTeamSite(t *testing.T) {
+	files := map[string]string{
+		"connections/team-access.yml": "kind: connection\nversion: 1\nservice: cloudflare-access\ncred: team-token\n",
+		"projects/app/project.yml":    projectWithTeamSite,
+	}
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	p, _ := st.GetProject("app")
+	c, _ := st.liveConnectionNamed("team-access")
+	if p.TeamSite == nil || *p.TeamSite != (TeamSite{URL: "https://team.example.com/", Connection: c.ID}) {
+		t.Fatalf("project %+v", p)
+	}
+	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := exp.Files["projects/app/project.yml"]; !strings.Contains(got, "team-site:\n  url: https://team.example.com/\n  connection: team-access\n") {
+		t.Fatalf("exported:\n%s", got)
+	}
+	if again := planOn(t, st, exportTree(t, exp)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan of the export: %+v", again)
+	}
+	del := planOn(t, st, treeOf(t, map[string]string{"projects/app/project.yml": projectWithTeamSite}))
+	if !slices.ContainsFunc(del.Refusals, func(r string) bool {
+		return strings.Contains(r, "cannot delete connection team-access") && strings.Contains(r, "team-site")
+	}) {
+		t.Fatalf("delete of the team-site's connection not refused: %v", del.Refusals)
+	}
+}
+
+func TestPlanProjectTeamSiteRefusals(t *testing.T) {
+	conns := map[string]string{
+		"connections/team-access.yml": "kind: connection\nversion: 1\nservice: cloudflare-access\ncred: team-token\n",
+		"connections/gh.yml":          "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
+	}
+	for _, tc := range []struct{ project, want string }{
+		{"team-site: {url: http://team.example.com/, connection: team-access}", "team-site.url must be an https base URL"},
+		{"team-site: {url: team.example.com, connection: team-access}", "team-site.url must be an https base URL"},
+		{"team-site: {url: 'https://team.example.com/#x', connection: team-access}", "team-site.url must be an https base URL"},
+		{"team-site: {url: https://team.example.com/}", "team-site.connection is required"},
+		{"team-site: {url: https://team.example.com/, connection: ghost}", "team-site: connection ghost is not in the repo or Jam"},
+		{"team-site: {url: https://team.example.com/, connection: gh}", `team-site: connection "gh" is a github connection; want a cloudflare-access connection`},
+		{"rooms: [{key: ops, bindings: [{connection: team-access, ref: x}]}]", "is a cloudflare-access connection"},
+	} {
+		files := maps.Clone(conns)
+		files["projects/app/project.yml"] = "kind: project\nversion: 1\n" + tc.project + "\n"
+		p := planOn(t, NewMemStore(), treeOf(t, files))
+		if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, tc.want) }) {
+			t.Errorf("%s: refusals %v, want %q", tc.project, p.Refusals, tc.want)
+		}
+	}
+}
+
 func TestPlanProjectReposRefusals(t *testing.T) {
 	conns := map[string]string{
 		"connections/gh.yml":     "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",

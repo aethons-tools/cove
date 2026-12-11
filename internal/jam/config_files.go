@@ -653,6 +653,7 @@ type ProjectFile struct {
 	Requisitioner        *RequisitionerFile              `yaml:"requisitioner,omitempty"`
 	Repos                []RepoFile                      `yaml:"repos,omitempty"`
 	DocsSite             string                          `yaml:"docs-site,omitempty"`
+	TeamSite             *TeamSiteFile                   `yaml:"team-site,omitempty"`
 	OperatorNotes        string                          `yaml:"operator-notes,omitempty"`
 	Context              sessionctx.Layer                `yaml:"-"`
 }
@@ -682,6 +683,28 @@ func normalizeRepos(repos []RepoFile) error {
 			return fmt.Errorf("repos lists %s twice", r.Repo)
 		}
 		seen[k] = true
+	}
+	return nil
+}
+
+// TeamSiteFile is project.yml's team-site: the team book site's URL and its
+// cloudflare-access connection by name.
+type TeamSiteFile struct {
+	URL        string `yaml:"url"`
+	Connection string `yaml:"connection"`
+}
+
+// normalize trims the block and checks it: an https URL with a host and no
+// query or fragment, and a connection. The connection's kind is the plan's
+// check.
+func (t *TeamSiteFile) normalize() error {
+	t.URL, t.Connection = strings.TrimSpace(t.URL), strings.TrimSpace(t.Connection)
+	u, err := url.Parse(t.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return errors.New("team-site.url must be an https base URL, such as https://team.example.com/")
+	}
+	if t.Connection == "" {
+		return errors.New("team-site.connection is required")
 	}
 	return nil
 }
@@ -843,6 +866,11 @@ func (f *ProjectFile) normalize() error {
 	f.DocsSite = strings.TrimSpace(f.DocsSite)
 	if err := checkDocsSite(f.DocsSite); err != nil {
 		return err
+	}
+	if f.TeamSite != nil {
+		if err := f.TeamSite.normalize(); err != nil {
+			return err
+		}
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()

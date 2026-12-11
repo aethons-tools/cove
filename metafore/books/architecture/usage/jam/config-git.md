@@ -50,9 +50,15 @@ logins: [bob@acme]
 # connections/acme.yml      service, not kind: (kind is the file kind)
 kind: connection
 version: 1
-service: discord
+service: discord            # linear | discord | github | gitlab | cloudflare-access
 cred: acme-bot              # a credential NAME, never a value
 ```
+
+A connection's `service:` is its kind.
+A `cloudflare-access` connection's credential holds a Cloudflare Access service token,
+`<client id>:<client secret>`;
+it only reads a project's team site (`team-site:`, [projects.md](projects.md#adding-listing-and-removing)),
+so a room can't bind it.
 
 ```yaml
 # model-specs/fast.yml      harness-version, not version: (version is the file's)

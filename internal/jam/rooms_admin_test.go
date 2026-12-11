@@ -3,6 +3,7 @@ package jam
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -150,6 +151,23 @@ func TestRoomConnectionByKind(t *testing.T) {
 	w, _, err := PutRoom(s, "acme", RoomBody{Name: "chat", Connection: " Discord ", Ref: "42"})
 	if err != nil || w.Kind != "discord" {
 		t.Fatalf("by kind = %+v, %v", w, err)
+	}
+}
+
+// cloudflare-access is not a room service: not by kind, nor by a
+// connection's name.
+func TestRoomRefusesCloudflareAccess(t *testing.T) {
+	s, _, _ := roomsFixture(t)
+	if _, err := s.CreateConnection(Connection{Kind: AccessKind, Name: "team-access"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, conn := range []string{"cloudflare-access", "team-access"} {
+		if _, _, err := PutRoom(s, "acme", RoomBody{Name: "site", Connection: conn, Ref: "x"}); err == nil {
+			t.Errorf("%s: a room on a cloudflare-access connection must be refused", conn)
+		}
+	}
+	if slices.Contains(RoomKinds, AccessKind) || !slices.Contains(ConnectionKinds, AccessKind) {
+		t.Fatalf("RoomKinds %v, ConnectionKinds %v", RoomKinds, ConnectionKinds)
 	}
 }
 

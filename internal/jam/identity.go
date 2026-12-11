@@ -407,6 +407,18 @@ type Project struct {
 	Repos []ProjectRepo `json:"repos,omitempty"`
 	// DocsSite is the base URL of the project's book site; "" = none.
 	DocsSite string `json:"docs_site,omitempty"`
+	// TeamSite is the project's team book site, read with a
+	// cloudflare-access connection's service token (project.yml's
+	// team-site:); nil = none.
+	TeamSite *TeamSite `json:"team_site,omitempty"`
+}
+
+// TeamSite is a project's team book site: its URL and the
+// cloudflare-access connection whose credential holds the Access service
+// token that reads it.
+type TeamSite struct {
+	URL        string   `json:"url"`
+	Connection ident.ID `json:"connection"`
 }
 
 // ProjectRepo is one of a project's GitHub repositories: owner/name and the

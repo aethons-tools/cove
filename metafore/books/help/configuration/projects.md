@@ -251,13 +251,33 @@ No other project may use the same team or repo.
 after you confirm.
 Ticket agents already running carry on.
 
+## The team site
+
+A project can name its team book site,
+the site only the team can open,
+behind Cloudflare Access.
+Jam reads it with a Cloudflare Access service token.
+There is no form for it in the console:
+it is `team-site:` in the project's `project.yml` in the config repo,
+with the site's `https://` URL
+and a connection of the service `cloudflare-access`,
+whose credential holds the token:
+
+```yaml
+team-site: {url: https://team.example.com/, connection: team-access}
+```
+
+While a project names a connection as its team site,
+you can't delete that connection,
+and you can't bind a room to it.
+
 :::internal
 
 ## Notes for the team
 
 * Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `team-site`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
 * Dispatch is the project's Requisitioner;
 the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
 and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.
