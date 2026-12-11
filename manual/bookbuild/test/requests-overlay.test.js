@@ -87,9 +87,11 @@ describe('overlay(): the pages with the chosen requests applied', () => {
     assert.equal(o.marked.get('architecture/plan.md').split('# Plan\n\n')[1], `::overlay{req=COV-1000 kind=new}
 * A live run on an API-key principal,
 to measure cost per session and check prompt caching :overlay[from two]{req=COV-1002} different strategies.
+
 ::overlay-end
 ::overlay{req=COV-1000 kind=new}
 * Check the API status history for the past 90 days.
+
 ::overlay-end
 ::overlay{req=COV-1000 kind=old}
 * A per-role check of the tooling gap.
@@ -99,21 +101,75 @@ The runs report to the :overlay[weekly reviews]{req=fixes},
 and the
 plan ends there.
 `)
-    assert.match(o.marked.get('architecture/guide.md'), /\* Step one\.\n\n {2}::overlay\{req=COV-1003 kind=new\}\n {2}See the new page\.\n {2}::overlay-end\n/)
+    assert.match(o.marked.get('architecture/guide.md'), /\* Step one\.\n\n {2}::overlay\{req=COV-1003 kind=new\}\n {2}See the new page\.\n\n {2}::overlay-end\n/)
   })
 
-  test('requests whose after goes round are left out', () => {
+  // repo writes a repository of files to a temp dir, and returns its root.
+  const repo = (files) => {
     const root = tmp()
-    const write = (p, text) => {
+    for (const [p, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true })
       fs.writeFileSync(path.join(root, p), text)
     }
-    write('metafore/books/b/a.md', page('Text :mf-insert{req=A id=1} and :mf-insert{req=B id=1}.'))
-    write('metafore/requests/A/request.yml', 'title: A\nchangelog: A\nafter: [B]\nslots:\n  1:\n    text: a\n')
-    write('metafore/requests/B/request.yml', 'title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: b\n')
+    return root
+  }
+  const request = (id, slots, more = '') => [`metafore/requests/${id}/request.yml`,
+    `title: ${id}\nchangelog: ${id}\n${more}slots:\n` + Object.entries(slots).map(([n, text]) => `  ${n}:\n    text: ${JSON.stringify(text)}\n`).join('')]
+
+  test('requests whose after goes round are left out, and one after them', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=A id=1} and :mf-insert{req=B id=1} and :mf-insert{req=C id=1}.')],
+      request('A', { 1: 'a' }, 'after: [B]\n'),
+      request('B', { 1: 'b' }, 'after: [A]\n'),
+      request('C', { 1: 'c' }, 'after: [A]\n')
+    ]))
     const o = overlay(root, 'all')
     assert.deepEqual(o.applied, [])
-    assert.deepEqual(o.left, [{ req: 'A', reason: 'cycle' }, { req: 'B', reason: 'cycle' }])
+    assert.deepEqual(o.left, [{ req: 'A', reason: 'cycle' }, { req: 'B', reason: 'cycle' }, { req: 'C', reason: 'after', with: ['A'] }])
+  })
+
+  test('a request left out is reported once, however often it is named', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=X id=1} and :mf-insert{req=Y id=1}.')],
+      ['metafore/requests/D/request.yml', 'title: [\n'],
+      request('X', { 1: 'x' }, 'after: [D]\n'),
+      request('Y', { 1: 'y' }, 'after: [D]\n')
+    ]))
+    assert.deepEqual(overlay(root, 'all').left.map((l) => l.req), ['D', 'X', 'Y'])
+    assert.deepEqual(overlay(root, ['Q', 'Q']).left, [{ req: 'Q', reason: 'unknown' }])
+  })
+
+  test('a request with an anchor in the slot text of one not in its after is left out', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=Z id=1}.')],
+      request('Z', { 1: 'z :mf-insert{req=W id=1}' }),
+      request('W', { 1: 'w' })
+    ]))
+    const o = overlay(root, ['W'])
+    assert.deepEqual(o.applied, [])
+    assert.deepEqual(o.left, [{ req: 'W', reason: 'not-after', with: ['Z'] }])
+  })
+
+  test('a new block of raw HTML keeps its end marker out', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('::mf-insert{req=R id=1}\n\nAfter para.')],
+      request('R', { 1: '<table>\n<tr><td colspan="2">wide</td></tr>\n</table>\n' })
+    ]))
+    const text = overlay(root, ['R']).pages.get('b/a.md')
+    assert.doesNotMatch(text, /overlay/)
+    assert.match(text, /<\/table>\n\nAfter para\./)
+  })
+
+  test('the text a request puts in a line keeps its brackets and backslashes', () => {
+    for (const [slot, want] of [['a ] b', 'a \\] b'], ['see [note', 'see \\[note'], ['x\\', 'x\\\\'], ['see [the doc](a.md)', 'see [the doc](a.md)']]) {
+      const root = repo(Object.fromEntries([
+        ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+        request('R', { 1: slot })
+      ]))
+      const o = overlay(root, ['R'])
+      assert.match(o.marked.get('b/a.md'), new RegExp(`Text :overlay\\[${want.replace(/[\\[\]().]/g, '\\$&')}\\]\\{req=R\\} end\\.`))
+      assert.match(o.pages.get('b/a.md'), new RegExp(`Text ${want.replace(/[\\[\]().]/g, '\\$&')} end\\.`))
+    }
   })
 })
 

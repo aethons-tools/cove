@@ -195,6 +195,7 @@ const LEFT = {
   broken: () => 'its request.yml can\'t be read',
   errors: () => 'it has format errors',
   conflict: (ids) => `it is in conflict with ${ids.join(', ')}`,
+  'not-after': (ids) => `it has anchors in the text of ${ids.join(', ')}, not in its after`,
   after: (ids) => `it is after ${ids.join(', ')}, left out`,
   cycle: () => 'its after goes round'
 }
