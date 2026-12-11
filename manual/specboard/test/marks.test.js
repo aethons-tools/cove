@@ -432,10 +432,23 @@ test('Markdown: a note or a code block typed inside a 3-colon change leaves no s
   assert.equal(typed([['now.\n', '\n::::outer\n'], ['::::outer\n', 'Hi\n::::\n']]), outer)
   assert.equal(typed([['now.\n', '\n:::::tip\n'], [':::::tip\n', 'Hi\n:::::\n']]), outer.replace(':::::change', '::::::change').replace('::::outer\nHi\n::::\n\n:::::\n', ':::::tip\nHi\n:::::\n\n::::::\n'))
   assert.deepEqual(openBlock(marked.replace('now.\n', 'now.\n\n::::outer\n')), { line: 21, what: 'container' })
-  // A :::word line in a paragraph is its text.
-  const inPara = marked.replace('now.\n', 'now, as in\n:::foo blocks.\n')
-  assert.equal(openBlock(inPara), null)
-  assert.equal(mdMark(c, inPara), inPara)
+  // A note right under a paragraph, a list item or a quote, in one go or
+  // two passes.
+  const under = (lead) => {
+    const start = mdMark(c, marked.replace('The board is live now.\n', lead))
+    const want = start.replace(':::change', '::::change').replace(lead + '\n:::\n', lead + ':::note\nHi\n:::\n\n::::\n')
+    assert.equal(mdMark(c, start.replace(lead, lead + ':::note\nHi\n:::\n')), want)
+    assert.equal([[lead, ':::note\n'], [':::note\n', 'Hi\n:::\n']].reduce((text, [at, add]) => mdMark(c, text.replace(at, at + add)), start), want)
+  }
+  under('The board is live now.\n')
+  under('- The board is live now.\n')
+  under('> The board is live now.\n')
+  // A :::word line with text after the name is a paragraph's.
+  for (const text of ['now.\n\n:::foo blocks.\n', 'now, as in\n:::foo blocks.\n:::bar too.\n']) {
+    const inPara = marked.replace('now.\n', text)
+    assert.equal(openBlock(inPara), null)
+    assert.equal(mdMark(c, inPara), inPara)
+  }
   // While a code block or container is open, the page is not marked.
   assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n:::note\n')), null)
   assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n```js\n')), null)

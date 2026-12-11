@@ -360,8 +360,8 @@ export function remarkMarkdown (text, found, topic) {
 }
 
 // scanFences reads a Markdown page's colon containers as typed: a code
-// block's lines are its text, a container opens only where a paragraph
-// can start, and a bare fence closes the innermost container it is long
+// block's lines are its text, a container opens on a line of only its
+// fence, name, [label] and {attributes}, and a bare fence closes the innermost container it is long
 // enough for. It returns the page's lines, the change containers with a
 // colon fence typed in them ({line, close, max}: 0-based lines, and the
 // most colons in them), and open, the block still open at the end of the
@@ -374,7 +374,6 @@ function scanFences (text) {
   const fix = []
   let code = null // the open code fence: {char, len, line}
   let open = null
-  let para = false // whether the line before is a paragraph's
   const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/\r$/, '')
@@ -382,7 +381,6 @@ function scanFences (text) {
       const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
       if (m && m[1][0] === code.char && m[1].length >= code.len) code = null
       else if (/^\s*:{3,}/.test(line)) seen(/:+/.exec(line)[0].length)
-      para = false
       continue
     }
     // A backtick fence's info string has no backtick.
@@ -394,7 +392,7 @@ function scanFences (text) {
     }
     const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
     const len = colons?.[1].length
-    if (colons && colons[2].trim() === '') {
+    if (colons && /^\s*$/.test(colons[2])) {
       let k = stack.length - 1
       while (k >= 0 && stack[k].n > len) k--
       if (k >= 0) {
@@ -408,13 +406,9 @@ function scanFences (text) {
           seen(f.max + 1)
         }
       }
-      para = false
-    } else if (colons && !para && /^[A-Za-z]/.test(colons[2])) {
+    } else if (colons && /^[A-Za-z][\w-]*(\[[^\]]*\])?(\{[^}]*\})?\s*$/.test(colons[2])) {
       seen(len)
       stack.push({ n: len, line: i, change: /^change(?![\w-])/.test(colons[2]), max: 0 })
-      para = false
-    } else {
-      para = line.trim() !== '' && !/^\s{0,3}(#{1,6}(\s|$)|(-{3,}|\*{3,}|_{3,})\s*$|::)/.test(line)
     }
   }
   if (code) open ??= { line: code.line + 1, what: 'code block' }
