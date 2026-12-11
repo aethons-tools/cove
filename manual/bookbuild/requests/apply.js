@@ -2,7 +2,8 @@
 // request in the books or drop it (metafore-requests.md in the architecture
 // book, after the book-as-home design's §6 "Metafore"). Both edit text only:
 // every byte outside the anchors they take out and the slots they put in
-// stays as it was.
+// stays as it was, but for a block anchor's lines, which go with it, and the
+// blank lines that keep blocks apart where it was.
 import fs from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
@@ -143,15 +144,24 @@ function editsByPlace (anchors, fn) {
 
 // stripEdits returns the edits that strip anchor a from text: a change or
 // delete loses its markup and keeps what it encloses, and an insert goes.
-// A block anchor's markup goes with its lines.
+// A block anchor's markup goes with its lines, and so does an inline
+// insert's, which leaves its paragraph whole.
 function stripEdits (text, a) {
-  if (!a.inner) return [blockEdit(text, a.start, a.end, '')]
+  const from = lineStart(text, a.start)
+  const lead = text.slice(from, a.start)
+  // Inside another request's anchor in a block quote, the quote's markers
+  // count in that anchor's hash: strip only the markup, as the hash does.
+  if (a.within.length && lead.includes('>')) {
+    if (!a.inner) return [[/^[ \t>]*$/.test(lead) ? from + lead.trimEnd().length : a.start, a.end, '']]
+    return [[a.start, a.inner.start, ''], [a.inner.end, a.end, '']]
+  }
+  if (!a.inner) return [blockEdit(text, a.start, a.end, '', a.form !== 'inline')]
   if (a.form === 'inline') return [[a.start, a.inner.start, ''], [a.inner.end, a.end, '']]
   // A container's opening is its first line, and its closing fence its last.
   const open = lineEnd(text, a.start)
   const close = lineStart(text, a.end) + lineText(text, lineStart(text, a.end)).match(/^[ \t>]*/)[0].length
   return [
-    open < a.inner.start ? blockEdit(text, a.start, open, '') : [a.start, a.inner.start, ''],
+    open < a.inner.start && alone(text, a.start, open) ? blockEdit(text, a.start, open, '') : [a.start, a.inner.start, ''],
     close > a.inner.end && /^:+$/.test(text.slice(close, a.end)) ? blockEdit(text, close, a.end, '') : [a.inner.end, a.end, '']
   ]
 }
@@ -168,22 +178,22 @@ function putEdits (text, a, slot) {
 }
 
 // blockEdit returns the edit that puts blocks, put, in place of the span
-// start..end of text, or cuts the span when put is empty. When nothing but
-// indentation and block quote markers shares the span's lines, the lines go
-// with it, and a blank line goes in wherever the lines on either side would
-// otherwise run together into one paragraph.
-function blockEdit (text, start, end, put) {
+// start..end of text, or cuts the span when put is empty. When the span is
+// alone on its lines, the lines go with it, and, unless apart is false, a
+// blank line goes in wherever the lines on either side would otherwise run
+// together into one paragraph.
+function blockEdit (text, start, end, put, apart = true) {
   const from = lineStart(text, start)
   const to = lineEnd(text, end)
   const lead = text.slice(from, start)
   const pad = lead.replace(/[^\s>]/g, ' ')
   const eol = eolOf(text)
-  if (!/^[ \t>]*$/.test(lead) || !/^[ \t]*\r?$/.test(text.slice(end, to))) return [start, end, indent(put, pad, eol)]
-  const blank = pad.trimEnd() + eol
+  if (!alone(text, start, end, !put)) return [start, end, indent(put, pad, eol)]
+  const blank = pad.replace(/[^>]+$/, '') + eol
   const above = from > 0 ? lineText(text, lineStart(text, from - 1)) : null
   const below = to < text.length ? lineText(text, to + 1) : null
   const next = to < text.length ? to + 1 : to
-  if (!put) return [from, next, above !== null && below !== null && runTogether(above, below) ? blank : '']
+  if (!put) return [from, next, apart && above !== null && below !== null && runTogether(above, below) ? blank : '']
   const lines = put.split('\n')
   return [from, next,
     (above !== null && runTogether(above, lines[0]) ? blank : '') +
@@ -191,12 +201,28 @@ function blockEdit (text, start, end, put) {
     (below !== null && runTogether(lines.at(-1), below) ? blank : '')]
 }
 
+// alone says whether nothing but indentation and block quote markers shares
+// the lines of text's span start..end; with item, a list item's marker may
+// too, as when what the span cuts is all the item holds.
+function alone (text, start, end, item = false) {
+  const lead = text.slice(lineStart(text, start), start)
+  return (/^[ \t>]*$/.test(lead) || (item && LIST_ITEM.test(lead.replace(/^[ \t>]*/, '')) && /[ \t]$/.test(lead))) &&
+    /^[ \t]*\r?$/.test(text.slice(end, lineEnd(text, end)))
+}
+
+// LIST_ITEM matches a line that starts a list item.
+const LIST_ITEM = /^([-*+]|\d{1,9}[.)])([ \t]|$)/
+
 // runTogether says whether line below, put right after line above, would
 // join it in one paragraph: both hold text, and below doesn't start a list
-// item, which a blank line between would make loose.
+// item, which a blank line between would make loose. A list item interrupts
+// a paragraph only when it isn't empty and, if it's ordered, starts at 1; any
+// item follows another.
 const runTogether = (above, below) => {
   const [x, y] = [above, below].map((l) => l.replace(/^[ \t>]*/, ''))
-  return x !== '' && y !== '' && !/^([-*+]|\d{1,9}[.)])([ \t]|$)/.test(y)
+  if (x === '' || y === '') return false
+  if (LIST_ITEM.test(x) && LIST_ITEM.test(y)) return false
+  return !/^([-*+]|1[.)])[ \t]+\S/.test(y)
 }
 
 const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1
@@ -218,14 +244,16 @@ const eolOf = (text) => text.includes('\r\n') ? '\r\n' : '\n'
 // a blank line, and ends each line with eol.
 const indent = (text, prefix, eol = '\n') => text.split('\n').map((l, i) => i === 0 ? l : l ? prefix + l : prefix.trimEnd()).join(eol)
 
-// splice makes edits to text. Cuts (edits with no text) may overlap, as when
-// an anchor is nested in another of its request; edits that put text may not.
+// splice makes edits to text. Cuts (edits that put no text but a blank line)
+// may overlap, as when an anchor is nested in another of its request, and an
+// overlapping cut's blank line is dropped; edits that put text may not.
 function splice (text, edits) {
   const sorted = [...edits].sort((x, y) => x[0] - y[0] || x[1] - y[1])
   let out = ''
   let at = 0
-  for (const [from, to, put] of sorted) {
-    if (from < at && put) throw new Error(`overlapping edits at offset ${from}`)
+  for (let [from, to, put] of sorted) {
+    if (from < at && /[^\s>]/.test(put)) throw new Error(`overlapping edits at offset ${from}`)
+    if (from < at) put = ''
     if (from > at) out += text.slice(at, from)
     out += put
     at = Math.max(at, to)
@@ -274,6 +302,10 @@ function editSlots (src, request, slots) {
         if (node.type === 'BLOCK_LITERAL' && lineStart(value, from) === from && lineStart(value, to) === to) {
           const width = offsets[from] - lineStart(src, offsets[from])
           edits.push([lineStart(src, offsets[from]), lineStart(src, offsets[to]), put.replace(/^(?=[^\n])/gm, ' '.repeat(width))])
+        } else if (node.type === 'BLOCK_LITERAL' && from > 0 && lineStart(value, from) === from && to === value.length && !put) {
+          // A cut of the last lines of a literal block with no final newline
+          // (|-) takes the newline before them.
+          edits.push([lineStart(src, offsets[from]) - 1, offsets[to], ''])
         } else edits.push([offsets[from], offsets[to], put])
       }
     } else edits.push([node.range[0], node.range[1], JSON.stringify(splice(value, e)) + src.slice(node.range[0], node.range[1]).match(/\n*$/)[0]])

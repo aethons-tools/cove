@@ -188,6 +188,13 @@ describe('apply', () => {
     assert.equal(applied('One.\n:::mf-delete{req=R id=1}\nTwo.\n:::\nThree.\n', { 1: null }), 'One.\n\nThree.\n')
     // A list stays tight.
     assert.equal(applied('* a\n::mf-insert{req=R id=1}\n* b\n', { 1: '* new' }), '* a\n* new\n* b\n')
+    // An ordered item not at 1, or an empty item, doesn't interrupt a paragraph.
+    assert.equal(applied('Para.\n::mf-insert{req=R id=1}\n', { 1: '2. two' }), 'Para.\n\n2. two\n')
+    assert.equal(applied('Para.\n::mf-insert{req=R id=1}\n', { 1: '*' }), 'Para.\n\n*\n')
+  })
+
+  test('a delete that is all a list item holds takes the item', () => {
+    assert.equal(applied('* a\n* :::mf-delete{req=R id=1}\n  Gone.\n  :::\n* b\n', { 1: null }), '* a\n* b\n')
   })
 
   test('a page with CRLF line endings keeps them', () => {
@@ -319,8 +326,39 @@ describe('remove', () => {
     assert.equal(removed('Para one.\n::mf-insert{req=R id=1}\nPara two.\n'), 'Para one.\n\nPara two.\n')
     assert.equal(removed('One.\n:::mf-delete{req=R id=1}\nTwo.\n:::\nThree.\n'), 'One.\n\nTwo.\n\nThree.\n')
     assert.equal(removed('* a\n::mf-insert{req=R id=1}\n* b\n'), '* a\n* b\n')
+    assert.equal(removed('1. a\n::mf-insert{req=R id=1}\n2. b\n'), '1. a\n2. b\n')
+    assert.equal(removed('* a\n* ::mf-insert{req=R id=1}\n* b\n'), '* a\n* b\n')
+    assert.equal(removed('* :::mf-change{req=R id=1}\n  Old.\n  :::\n* b\n'), '* Old.\n* b\n')
     assert.equal(removed('> A.\n>\n> ::mf-insert{req=R id=1}\n'), '> A.\n>\n')
     assert.equal(removed('One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n'), 'One.\r\n\r\nTwo.\r\n\r\nThree.\r\n')
+  })
+
+  test('an inline insert alone on its line goes with its line, and leaves its paragraph whole', () => {
+    assert.equal(removed('First line of a paragraph\n:mf-insert{req=R id=1}\nsecond line of it.\n'), 'First line of a paragraph\nsecond line of it.\n')
+    assert.equal(removed('* item\n  :mf-insert{req=R id=1}\n  cont.\n'), '* item\n  cont.\n')
+  })
+
+  test('in a block quote inside another request\'s change, leaves that request ready', () => {
+    const page = '> :::mf-change{req=X id=1}\n> Para.\n>\n> ::mf-insert{req=R id=1}\n> More.\n> :::\n'
+    const { anchors } = findAnchors(page)
+    const dir = repo({
+      'metafore/books/a.md': page,
+      [yml('X')]: `title: X\nchangelog: X\nslots:\n  1:\n    anchored: ${enclosedHash(page, anchors, anchors[0])}\n    text: New.\n`,
+      [yml('R')]: 'title: R\nchangelog: R\nslots:\n  1:\n    text: x\n'
+    })
+    remove(dir, 'R')
+    assert.equal(read(dir, 'metafore/books/a.md'), '> :::mf-change{req=X id=1}\n> Para.\n>\n>\n> More.\n> :::\n')
+    assert.equal(model(dir).states.get('X').ready, true)
+  })
+
+  test('strips an anchor on the last line of a literal block with no final newline', () => {
+    const dir = repo({
+      'metafore/books/a.md': '::mf-insert{req=A id=1}\n',
+      [yml('A')]: 'title: A\nchangelog: A\nslots:\n  1:\n    text: |-\n      Before.\n      ::mf-insert{req=B id=1}\n',
+      [yml('B')]: 'title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n'
+    })
+    remove(dir, 'B')
+    assert.equal(read(dir, yml('A')), 'title: A\nchangelog: A\nslots:\n  1:\n    text: |-\n      Before.\n')
   })
 
   test('strips anchors in slot text that isn\'t a literal block', () => {
