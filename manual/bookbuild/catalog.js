@@ -91,10 +91,12 @@ function readPage (text) {
 }
 
 // readNav reads a nav.md: a nested bullet list whose items are each a link to
-// a page or plain text heading the items under it.
+// a page or plain text heading the items under it. It leaves out an item that
+// holds only request inserts, which the as-is text drops (plugins/requests.js):
+// once a request is applied, the item holds its text.
 function readNav (source, file, pages, listed, messages) {
   const tree = parsePage(source)
-  const items = (list) => list.children.map((li) => {
+  const items = (list) => list.children.filter((li) => !insertsOnly(li)).map((li) => {
     const head = li.children.find((c) => c.type === 'paragraph')
     const sub = li.children.find((c) => c.type === 'list')
     const item = { title: head ? text(head).trim() : '', items: sub ? items(sub) : [] }
@@ -117,6 +119,12 @@ function readNav (source, file, pages, listed, messages) {
   const list = tree.children.find((c) => c.type === 'list')
   return list ? items(list) : []
 }
+
+// insertsOnly says whether a list item holds nothing but `::mf-insert` lines
+// and `:mf-insert` anchors.
+const isInsert = (n) => n.name === 'mf-insert' && (n.type === 'leafDirective' || n.type === 'textDirective')
+const insertsOnly = (li) => li.children.length > 0 && li.children.every((c) => isInsert(c) ||
+  (c.type === 'paragraph' && c.children.every((t) => isInsert(t) || (t.type === 'text' && !t.value.trim()))))
 
 // treeSource reads the book from the working tree, skipping dot folders and
 // files.

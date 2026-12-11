@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { catalog } from '../index.js'
+import { overlay } from '../requests/overlay.js'
 import { book, FIXTURE, page } from './helpers.js'
 
 test('catalog reads the fixture book', () => {
@@ -55,6 +56,28 @@ test('catalog warns of a page no nav.md lists, but not of changes.md', () => {
   assert.deepEqual(c.messages, [
     { level: 'error', file: 'nav.md', line: 2, message: "nav entry for a page that isn't there: gone.md" },
     { level: 'warning', file: 'b.md', line: 1, message: 'no nav.md lists this page' }
+  ])
+})
+
+test('catalog leaves out a nav item that holds only request inserts, which the request fills', () => {
+  const root = book({
+    'metafore/books/b/book.yml': 'name: b\ntitle: B\n',
+    'metafore/books/b/nav.md': '* [](a.md)\n* ::mf-insert{req=R id=1}\n* :mf-insert{req=R id=2}\n',
+    'metafore/books/b/a.md': page('A.', { title: 'A' }),
+    'metafore/books/b/b.md': page('B.', { title: 'B' }),
+    'metafore/requests/R/request.yml': 'title: R\nchangelog: R\nslots:\n  1:\n    text: "[](b.md)"\n  2:\n    text: "Plain"\n'
+  })
+  const asIs = catalog(path.join(root, 'metafore/books/b'))
+  assert.deepEqual(asIs.nav[0].items, [
+    { title: 'A', path: 'a.md', items: [] }
+  ])
+  const o = overlay(root, ['R'])
+  assert.deepEqual(o.applied, ['R'])
+  const goal = catalog(book({ 'nav.md': o.pages.get('b/nav.md'), 'a.md': o.pages.get('b/a.md'), 'b.md': o.pages.get('b/b.md') }))
+  assert.deepEqual(goal.nav[0].items, [
+    { title: 'A', path: 'a.md', items: [] },
+    { title: 'B', path: 'b.md', items: [] },
+    { title: 'Plain', items: [] }
   ])
 })
 
