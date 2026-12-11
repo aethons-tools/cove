@@ -92,11 +92,10 @@ function readPage (text) {
 
 // readNav reads a nav.md: a nested bullet list whose items are each a link to
 // a page or plain text heading the items under it. It leaves out an item that
-// holds only request inserts, which the as-is text drops (plugins/requests.js):
-// once a request is applied, the item holds its text.
+// shows nothing (blank).
 function readNav (source, file, pages, listed, messages) {
   const tree = parsePage(source)
-  const items = (list) => list.children.filter((li) => !insertsOnly(li)).map((li) => {
+  const items = (list) => list.children.filter((li) => !blank(li)).map((li) => {
     const head = li.children.find((c) => c.type === 'paragraph')
     const sub = li.children.find((c) => c.type === 'list')
     const item = { title: head ? text(head).trim() : '', items: sub ? items(sub) : [] }
@@ -120,10 +119,14 @@ function readNav (source, file, pages, listed, messages) {
   return list ? items(list) : []
 }
 
-// insertsOnly says whether a list item holds nothing but `::mf-insert` lines
-// and `:mf-insert` anchors.
+// blank says whether a list item shows nothing: it holds no sub-list and no
+// text or link beside `mf-insert` anchors. The as-is text drops inserts
+// (plugins/requests.js), so an item of inserts only is blank until its request
+// is applied; an applied `:mf-change` with empty slot text leaves its item
+// blank. An item whose head is inserts only but that holds a sub-list stays,
+// with an empty head, so its sub-items still show.
 const isInsert = (n) => n.name === 'mf-insert' && (n.type === 'leafDirective' || n.type === 'textDirective')
-const insertsOnly = (li) => li.children.length > 0 && li.children.every((c) => isInsert(c) ||
+const blank = (li) => li.children.every((c) => isInsert(c) ||
   (c.type === 'paragraph' && c.children.every((t) => isInsert(t) || (t.type === 'text' && !t.value.trim()))))
 
 // treeSource reads the book from the working tree, skipping dot folders and
