@@ -82,6 +82,7 @@ So diagrams render, report their errors, and key their cache as they do today.
 
 == specboard.yml
 
+[change=COV-572]
 The whiteboard reads `specboard.yml` at the root of the repository it runs in.
 It is the interface between the whiteboard and a docs repository:
 every value has a default,
