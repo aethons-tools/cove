@@ -45,7 +45,7 @@ Two roles come from the tracker itself, because the state map has none for them:
 | `done` | state type `completed` | closed, any reason but `not_planned` | closed |
 | `canceled` | state type `canceled` | closed, reason `not_planned` | never |
 
-An open ticket in none of the mapped states, such as Linear's backlog, has the role `unmapped`.
+An open ticket in none of the mapped states, such as the backlog in Linear, has the role `unmapped`.
 
 A `BoardBlocker` is one ticket the issue waits on:
 `Identifier`, `Title`, `URL`, `State`, `Team`, and `Satisfied`.
@@ -150,7 +150,7 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 | Type | Holds |
 | --- | --- |
 | `StatusView` | `project`; `docsSite`, the project's docs site for **Books**; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; and `fetched` |
-| `StatusMap`, `StatusDistrict` | `map.json`, as above |
+| `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
 | `StatusPage` | a `page:` label's `label`, `title`, and `url` on the team site; `url` is `""` when the site's `catalog.json` doesn't list the page |
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
