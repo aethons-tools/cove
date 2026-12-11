@@ -9,6 +9,8 @@ Back to the [start](index.md).
 
 ## Team notes
 
+Ask in the team's channel.
+
 :::internal
 Only the team reads this.
 :::
