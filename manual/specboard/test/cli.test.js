@@ -3,7 +3,7 @@
 // them from bin/specboard.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -86,9 +86,13 @@ test('build with a playbook is Antora\'s generate, for an AsciiDoc book', { skip
   writeFileSync(join(root, 'manual', 'antora.yml'), FILES['manual/antora.yml'] + 'version: ~\n')
   const playbook = join(root, 'manual', 'site.yml')
   writeFileSync(playbook, `site:\n  title: Books\ncontent:\n  sources:\n  - url: ${root}\n    branches: HEAD\n    start_path: manual\nui:\n  bundle:\n    url: ${join(tmp, 'ui')}\noutput:\n  dir: ${join(tmp, 'out')}\n`)
-  const r = specboard(['build', '--log-format', 'json', '--log-level', 'warn', playbook], { cwd: tmp })
-  assert.equal(r.code, 0, r.err + r.out)
-  assert.ok(existsSync(join(tmp, 'out', 'jam', 'index.html')), r.err + r.out)
+  // The playbook first, or after Antora's options, as Check gives it.
+  for (const args of [[playbook, '--log-level', 'warn'], ['--log-format', 'json', '--log-level', 'warn', playbook]]) {
+    rmSync(join(tmp, 'out'), { recursive: true, force: true })
+    const r = specboard(['build', ...args], { cwd: tmp })
+    assert.equal(r.code, 0, r.err + r.out)
+    assert.ok(existsSync(join(tmp, 'out', 'jam', 'index.html')), r.err + r.out)
+  }
 })
 
 // release adds a release branch to the fixture's origin, from goal, with

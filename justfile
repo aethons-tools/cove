@@ -180,8 +180,10 @@ manual-check:
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
 # `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
 # `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash, and
-# `just specboard build <playbook> [<antora option>...]` runs the books' build (Antora's generate) in manual/,
-# as `just manual` does: `just specboard build antora-playbook.local.yml`.
+# `just specboard build` runs the book build on the Markdown books (`--ref`, `--against`, `--book`, `--json`),
+# `just specboard build <playbook> [<antora option>...]` an AsciiDoc book's build (Antora's generate) in manual/,
+# as `just manual` does: `just specboard build antora-playbook.local.yml`, and
+# `just specboard site [--customer] --out <dir>` writes the Markdown books' site from release, main and goal.
 # Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:

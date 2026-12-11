@@ -11,7 +11,7 @@
 //   specboard tidy <topic> [--done | --abort]  pause checkpoints to squash; push the result
 //   specboard build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
 //                                              the book build of the Markdown books, for Check
-//   specboard build [<antora option>...] <playbook>  an AsciiDoc book's build: Antora's generate
+//   specboard build <playbook> [<antora option>...]  an AsciiDoc book's build: Antora's generate
 //   specboard site [--customer] --out <dir>    the Markdown books' site from release, main and goal
 //   specboard --version                        its version, unified's, Antora's and mermaid-cli's
 //
@@ -48,18 +48,19 @@ export async function run (argv, { name, root: defaultRoot, home, books, bookbui
        ${name} resolve <topic> <id>
        ${name} tidy <topic> [--done | --abort]
        ${name} build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
-       ${name} build [<antora option>...] <playbook>
+       ${name} build <playbook> [<antora option>...]
        ${name} site [--customer] --out <dir>
        ${name} --version`
 
   const installed = () => {
     if (!existsSync(join(books, 'node_modules'))) fail(`specboard: no ${join(books, 'node_modules')}: the books' build is not installed`)
   }
-  // build with a playbook, an AsciiDoc book's, takes Antora's options: they
-  // pass through unparsed. Without, it is the book build's.
+  // build with a playbook (an argument that is a .yml file, wherever it is),
+  // an AsciiDoc book's, takes Antora's options: they pass through unparsed.
+  // Without, it is the book build's.
   if (argv[0] === 'build') {
     installed()
-    if (/\.ya?ml$/.test(argv.at(-1) ?? '')) return build(books, argv.slice(1))
+    if (argv.slice(1).some((a) => !a.startsWith('-') && /\.ya?ml$/.test(a))) return build(books, argv.slice(1))
     return markdownBuild(argv.slice(1), { usage, root: defaultRoot, bookbuild, mmdc: appOptions.mmdc })
   }
   if (argv[0] === 'site') {
