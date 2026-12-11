@@ -1,0 +1,279 @@
+// site(options): writes a site from a list of books, each with the branches to
+// build and the version each branch is (book-build.adoc, "The site"): each
+// version of a book in <book>/<version>/, a start page per book, a 404.html,
+// book.css and book.js in _/, catalog.json at the root, and, on the team site
+// only, Pagefind's search index in pagefind/. The customer build drops
+// team-only pages, areas, nav headings left empty, and the files only they
+// use, and fails on a leak (manual.adoc, "Marking content internal"). Both
+// builds fail on inline script or style in a page they write.
+import fs from 'node:fs'
+import path, { posix } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { catalog } from './catalog.js'
+import { render } from './render.js'
+import { isInternal, parsePage, walk } from './lib/tree.js'
+import { dropInternal } from './plugins/internal.js'
+import { external, resolve } from './plugins/links.js'
+import * as teamLayout from './layouts/team.js'
+import * as customerLayout from './layouts/customer.js'
+import { redirect } from './layouts/common.js'
+
+const UI = fileURLToPath(new URL('ui/', import.meta.url))
+const CHANGES = 'changes.md'
+const LABELS = { released: 'Released', next: 'Next', goal: 'Goal' }
+const TITLES = { team: 'Jam books', customer: 'Jam manual' }
+
+// site writes the site into options.out and returns {messages: [{level, file,
+// line, message, book?, version?}], errors}: the site failed when errors > 0.
+// A message's file is its page's path in its book (with book and version),
+// or, for a check on the HTML written, the page's path in the site.
+// options:
+//   books: [{dir, branches: [{ref?, version, prerelease?}]}]: a branch with no
+//     ref is the working tree; a version is a prerelease unless it is
+//     `released`. A book's versions are listed in this order.
+//   build: 'team' (default) or 'customer'
+//   out: the folder to write the site into
+//   title: the site's title (default "Jam books", or "Jam manual" for customer)
+//   base: the site's path on its host, for 404.html (default '/')
+//   jam: the Jam app's path, which the customer layout links back to (default '/app/')
+//   diagrams: render()'s diagrams option
+//   pagefind: async (out) => messages, which indexes the team site (default:
+//     Pagefind's own)
+//   layouts: {team, customer}, each {page(ctx), notFound(ctx)} (default: layouts/)
+export async function site (options) {
+  const build = options.build ?? 'team'
+  if (build !== 'team' && build !== 'customer') throw new Error(`site: build must be team or customer, not ${build}`)
+  const out = options.out
+  const layout = (options.layouts ?? { team: teamLayout, customer: customerLayout })[build]
+  const siteInfo = { title: options.title ?? TITLES[build], jam: options.jam ?? '/app/' }
+  const base = options.base ?? '/'
+  const messages = []
+  const written = new Map() // site path: HTML
+
+  const books = readBooks(options.books, messages)
+  const names = new Set()
+  for (const b of books) {
+    if (names.has(b.name)) messages.push({ level: 'error', file: 'book.yml', line: 1, book: b.name, message: `two books named ${b.name}` })
+    names.add(b.name)
+    for (const v of b.versions) plan(b, v, build, messages)
+  }
+
+  const pages = []
+  for (const b of books) {
+    for (const v of b.versions) {
+      const next = b.versions.find((x) => x.name === 'next')
+      for (const p of v.published) {
+        const opts = { build, diagrams: options.diagrams }
+        // Goal's changes: each Goal page against its Next page (changes.js).
+        if (v.name === 'goal' && next) opts.compare = { text: next.catalog.pages.get(p)?.text ?? '' }
+        const r = await render(v.catalog, p, opts)
+        messages.push(...r.messages.map((m) => ({ ...m, book: b.name, version: v.name })))
+        if (build === 'customer') messages.push(...changesLinks(v.catalog, p).map((m) => ({ ...m, book: b.name, version: v.name })))
+        for (const f of r.files) v.files.add(f)
+        v.rendered.set(p, r)
+        pages.push({ book: b.name, version: v.name, path: p, title: r.title, url: `/${b.name}/${v.name}/${html(p)}` })
+      }
+    }
+  }
+
+  for (const b of books) {
+    for (const v of b.versions) {
+      const dir = `${b.name}/${v.name}`
+      for (const f of [...v.files].sort()) write(out, `${dir}/${f}`, v.catalog.files.get(f).read())
+      for (const [p, r] of v.rendered) {
+        written.set(`${dir}/${html(p)}`, layout.page(layoutContext({ site: siteInfo, books, book: b, version: v, path: p, rendered: r, build })))
+      }
+      if (!v.published.has('index.md') && v.start) {
+        written.set(`${dir}/index.html`, redirect({ href: html(v.start), title: b.title, root: '../../' }))
+      }
+    }
+    const first = defaultVersion(b)
+    if (first?.start) written.set(`${b.name}/index.html`, redirect({ href: `${first.name}/${html(first.start)}`, title: b.title, root: '../' }))
+  }
+  const home = books.map((b) => ({ b, v: defaultVersion(b) })).find(({ v }) => v?.start)
+  written.set('index.html', redirect({
+    href: home ? `${home.b.name}/${home.v.name}/${html(home.v.start)}` : '404.html',
+    title: siteInfo.title,
+    root: ''
+  }))
+  written.set('404.html', layout.notFound({ site: siteInfo, base }))
+
+  for (const [p, text] of written) {
+    messages.push(...checkHtml(text, { customer: build === 'customer' }).map((m) => ({ ...m, file: p })))
+    write(out, p, text)
+  }
+  for (const f of ['book.css', 'book.js']) write(out, `_/${f}`, fs.readFileSync(path.join(UI, f)))
+  write(out, 'catalog.json', JSON.stringify({
+    books: books.map((b) => ({ name: b.name, title: b.title, versions: b.versions.map((v) => ({ name: v.name, prerelease: v.prerelease })) })),
+    pages
+  }, null, 2) + '\n')
+
+  if (build === 'team') messages.push(...await (options.pagefind ?? pagefind)(out))
+  return { messages, errors: messages.filter((m) => m.level === 'error').length }
+}
+
+// readBooks reads each book's catalog on each of its branches, skipping, with
+// a warning, a branch the book (or the branch) is missing from.
+function readBooks (list, messages) {
+  const books = []
+  for (const { dir, branches } of list) {
+    const versions = []
+    for (const { ref, version, prerelease } of branches) {
+      let c
+      try {
+        c = catalog(dir, { ref })
+      } catch (e) {
+        messages.push({ level: 'warning', file: dir, line: 1, version, message: `skipped: ${e.message.split('\n')[0]}` })
+        continue
+      }
+      messages.push(...c.messages.map((m) => ({ ...m, book: c.book.name, version })))
+      versions.push({ name: version, label: LABELS[version] ?? version, prerelease: prerelease ?? version !== 'released', catalog: c })
+    }
+    if (versions.length) books.push({ name: versions[0].catalog.book.name, title: versions[0].catalog.book.title, versions })
+  }
+  return books
+}
+
+// plan works out what a version of a book publishes in a build: its pages,
+// its nav and its start page (the first nav entry). The customer build drops
+// team-only pages and areas, the nav headings they leave empty, and the
+// Changes page; a team-only start page is a leak.
+function plan (book, v, build, messages) {
+  const c = v.catalog
+  v.published = new Set([...c.pages.keys()].filter((p) => build === 'team' || (!isInternal(c, p) && p !== CHANGES)))
+  v.files = new Set()
+  v.rendered = new Map()
+  const first = (items) => {
+    for (const item of items) {
+      const found = item.path ?? first(item.items)
+      if (found) return found
+    }
+  }
+  const start = first(c.nav.flatMap((group) => group.items)) ?? (c.pages.has('index.md') ? 'index.md' : [...c.pages.keys()][0])
+  if (build === 'customer' && start && isInternal(c, start)) {
+    const lines = c.pages.get(start).text.split('\n')
+    const line = lines.findIndex((l) => /^internal:/.test(l)) + 1 || 1
+    messages.push({ level: 'error', file: start, line, book: book.name, version: v.name, message: 'the book\'s start page is team-only' })
+  }
+  const keep = (items) => items.flatMap((item) => {
+    if (item.path && !v.published.has(item.path)) return []
+    const sub = keep(item.items)
+    if (!item.path && !item.url && item.items.length && !sub.length) return []
+    return [{ ...item, items: sub, internal: build === 'team' && !!item.path && isInternal(c, item.path) }]
+  })
+  v.nav = c.nav.map((group) => ({ items: keep(group.items) }))
+  if (build === 'team' && c.pages.has(CHANGES)) {
+    v.nav.unshift({ items: [{ title: c.pages.get(CHANGES).title ?? 'Changes', path: CHANGES, items: [] }] })
+  }
+  v.start = start && v.published.has(start) ? start : first(v.nav.flatMap((group) => group.items))
+}
+
+// changesLinks reports a link from a page the customer build keeps to the
+// Changes page, which it leaves out (links.js reports the team-only pages).
+function changesLinks (c, p) {
+  const tree = parsePage(c.pages.get(p).text)
+  dropInternal(tree, 'customer')
+  const found = []
+  walk(tree, (node) => {
+    if ((node.type !== 'link' && node.type !== 'definition') || external(node.url)) return
+    const target = node.url.split('#')[0]
+    if (target.endsWith('.md') && resolve(c, p, target) === CHANGES) {
+      found.push({ level: 'error', file: p, line: node.position.start.line, message: `link to the Changes page, which the customer build leaves out: ${target}` })
+    }
+  })
+  return found
+}
+
+// layoutContext is what a layout turns into a whole page (layouts/team.js).
+function layoutContext ({ site, books, book, version, path: p, rendered, build }) {
+  const up = '../'.repeat(p.split('/').length - 1)
+  const root = `../../${up}`
+  const rel = (to) => posix.relative(posix.dirname(p), html(to)) || posix.basename(html(to))
+  const navItems = (items) => items.map((item) => ({
+    title: item.title,
+    href: item.path ? rel(item.path) : item.url,
+    on: item.path === p,
+    internal: item.internal,
+    items: navItems(item.items)
+  }))
+  return {
+    site,
+    root,
+    start: version.start ? rel(version.start) : `${root}index.html`,
+    book: { name: book.name, title: book.title },
+    version: { name: version.name, label: version.label, prerelease: version.prerelease },
+    versions: book.versions.map((v) => {
+      const missing = !v.published.has(p)
+      const to = missing ? v.start : p
+      return { name: v.name, label: v.label, on: v === version, missing, href: to ? `${root}${book.name}/${v.name}/${html(to)}` : `${root}${book.name}/${v.name}/index.html` }
+    }),
+    books: books.map((b) => ({
+      name: b.name,
+      title: b.title,
+      on: b === book,
+      versions: b.versions.filter((v) => v.start).map((v) => ({ label: v.label, on: v === version, href: `${root}${b.name}/${v.name}/${html(v.start)}` }))
+    })),
+    page: { path: p, title: rendered.title ?? p, html: rendered.html, internal: build === 'team' && isInternal(version.catalog, p) },
+    nav: version.nav.map((group) => ({ items: navItems(group.items) }))
+  }
+}
+
+// defaultVersion is the version a book opens on: Released, else its first.
+const defaultVersion = (book) => book.versions.find((v) => v.name === 'released' && v.start) ?? book.versions.find((v) => v.start)
+
+// html is a page's path in the site, relative to its version's folder.
+const html = (p) => p.replace(/\.md$/, '.html')
+
+function write (out, p, data) {
+  const file = path.join(out, ...p.split('/'))
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, data)
+}
+
+// A start tag, with its attributes.
+const TAG = /<([a-zA-Z][^\s/>]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/g
+const ATTR = /([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g
+
+// checkHtml returns an error, with its line, for each inline <script>, <style>
+// element, style attribute, event-handler attribute, and javascript: URL (an
+// inline script too) in a page's HTML, and
+// (customer) each element with the class `internal`, which the customer build
+// should have dropped.
+export function checkHtml (text, { customer = false } = {}) {
+  const found = []
+  // Comments hide no tags: blank them out, keeping their lines.
+  const source = text.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ' '))
+  const lineAt = (i) => source.slice(0, i).split('\n').length
+  for (const m of source.matchAll(TAG)) {
+    const tag = m[1].toLowerCase()
+    const attrs = new Map([...m[2].matchAll(ATTR)].map((a) => [a[1].toLowerCase(), (a[2] ?? '').replace(/^["']|["']$/g, '')]))
+    const error = (message) => found.push({ level: 'error', line: lineAt(m.index), message })
+    if (tag === 'script' && !attrs.has('src')) error('an inline <script>: load scripts as files')
+    if (tag === 'style') error('a <style> element: styles go in book.css')
+    for (const [name] of attrs) {
+      if (name === 'style') error(`a style attribute on <${tag}>: styles go in book.css`)
+      else if (/^on/.test(name)) error(`an event-handler attribute, ${name}, on <${tag}>: scripts go in book.js`)
+      else if (/^(href|src|action|formaction)$/.test(name) && /^[\x00-\x20]*javascript:/i.test(attrs.get(name).replace(/[\t\n\r]/g, ''))) {
+        error(`a javascript: URL in ${name} on <${tag}>: scripts go in book.js`)
+      }
+    }
+    if (customer && (attrs.get('class') ?? '').split(/\s+/).includes('internal')) {
+      error(`team-only content published: <${tag} class="${attrs.get('class')}">`)
+    }
+  }
+  return found
+}
+
+// pagefind indexes the site in out into out/pagefind/, with Pagefind
+// (manual-books.adoc, "Search"), and returns its errors as messages.
+async function pagefind (out) {
+  const pf = await import('pagefind')
+  try {
+    const { index, errors } = await pf.createIndex({})
+    const added = errors.length ? { errors: [] } : await index.addDirectory({ path: out })
+    const done = errors.length || added.errors.length ? { errors: [] } : await index.writeFiles({ outputPath: path.join(out, 'pagefind') })
+    return [...errors, ...added.errors, ...done.errors].map((e) => ({ level: 'error', file: 'pagefind/', line: 1, message: `Pagefind: ${e}` }))
+  } finally {
+    await pf.close()
+  }
+}
