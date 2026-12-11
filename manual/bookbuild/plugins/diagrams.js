@@ -1,5 +1,5 @@
 // diagrams.js: renders each ```mermaid alt="…"``` fence to an SVG image file
-// (manual-diagrams.adoc), as standards/extensions/diagrams.js does for
+// (manual-diagrams.md), as standards/extensions/diagrams.js does for
 // AsciiDoc. A strict CSP (the Jam app's, for the manual it embeds) blocks
 // inline styles, and Mermaid styles its SVG with one, so the SVG is an image
 // file, `_diagrams/<hash>.svg` beside the page, never inline. The plugin adds

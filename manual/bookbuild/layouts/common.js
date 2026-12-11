@@ -1,6 +1,6 @@
 // What the two layouts share: escaping, the page's head, the nav, and the
 // redirect and 404 pages. A layout loads its style sheet and script as files
-// from the site, never inline (book-build.adoc, "The site").
+// from the site, never inline (book-build.md, "The site").
 
 // esc escapes text for HTML text and double-quoted attribute values.
 export const esc = (s) => String(s ?? '')

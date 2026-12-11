@@ -124,7 +124,7 @@ type OperatorNotes struct {
 	HTML     string `json:"html"`
 }
 
-// AppTokenRow is one of a user's app tokens (docs/modules/ROOT/pages/usage/jam/app-tokens.adoc).
+// AppTokenRow is one of a user's app tokens (metafore/books/architecture/usage/jam/app-tokens.md).
 type AppTokenRow struct {
 	ID       string    `json:"id"`
 	Label    string    `json:"label"`

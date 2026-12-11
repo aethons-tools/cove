@@ -1,5 +1,5 @@
 // Package webhook checks a GitHub, Linear or GitLab webhook and reduces it
-// to one signal (signal-format.adoc#reduction). Jam's own tracker webhook
+// to one signal (signal-format.md#from-a-webhook-to-a-signal). Jam's own tracker webhook
 // route and the jam-hub receiver run the same code. Nothing here logs a
 // secret or a payload.
 package webhook

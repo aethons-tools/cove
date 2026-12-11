@@ -1,5 +1,5 @@
 // images.js: resolves each image, and each link to a file such as a clickable
-// mockup in attachments/, to a file of the book (markdown-books.adoc, "The
+// mockup in attachments/, to a file of the book (markdown-books.md, "The
 // layout"), and adds it to file.data.files, the files the site publishes for
 // the page. An image needs its alt text. A path out of the book (or into a
 // folder book.yml excludes) is left as it is, with a warning.

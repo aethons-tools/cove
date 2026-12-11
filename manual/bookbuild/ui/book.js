@@ -1,4 +1,4 @@
-// book.js: the books' one script (book-build.adoc, "The site"), loaded as a
+// book.js: the books' one script (book-build.md, "The site"), loaded as a
 // file by both layouts: the light and dark theme switch, collapsible sections
 // in the nav, and, on the team site, search with Pagefind.
 (function () {

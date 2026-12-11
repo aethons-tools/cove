@@ -4,7 +4,7 @@
 # (git-ignored) and verify its sha256, with the shared standards/scripts/ui.sh.
 # The team playbooks point at that path; the customer manual
 # (antora-playbook.jam.yml) uses manual/ui and never needs this.
-# See docs/modules/ROOT/pages/manual-books.adoc.
+# See metafore/books/architecture/manual-books.md.
 #
 #   scripts/manual-ui.sh    # no-op when the verified bundle is already there
 set -euo pipefail

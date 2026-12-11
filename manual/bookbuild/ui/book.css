@@ -1,4 +1,4 @@
-/* book.css: the books' one style sheet (book-build.adoc, "The site"), shared by
+/* book.css: the books' one style sheet (book-build.md, "The site"), shared by
    the team and customer layouts and the spec board's preview. Plain, and close
    to the Jam app's look, with Jam's accent; a dark theme from the system's
    setting or book.js's switch (html[data-theme]). */
@@ -60,7 +60,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .doc dt{font-weight:600}.doc dd{margin:0 0 8px 20px}
 .doc .note{border-left:3px solid var(--acc);background:var(--acc-soft);padding:6px 12px;margin:12px 0;border-radius:0 6px 6px 0}
 
-/* Team-only content (the team build only; the customer build drops it): manual.adoc, "Marking content internal". */
+/* Team-only content (the team build only; the customer build drops it): manual.md, "Marking content internal". */
 .doc div.internal{position:relative;border:1px dashed var(--acc);border-radius:6px;padding:18px 12px 4px;margin:12px 0}
 .doc div.internal::before{content:"Team";position:absolute;top:-9px;left:10px;background:var(--bg);padding:0 6px;color:var(--acc);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .doc span.internal{text-decoration:underline dotted var(--acc);text-underline-offset:3px}

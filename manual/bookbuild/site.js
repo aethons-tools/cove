@@ -1,10 +1,10 @@
 // site(options): writes a site from a list of books, each with the branches to
-// build and the version each branch is (book-build.adoc, "The site"): each
+// build and the version each branch is (book-build.md, "The site"): each
 // version of a book in <book>/<version>/, a start page per book, a 404.html,
 // book.css and book.js in _/, catalog.json at the root, and, on the team site
 // only, Pagefind's search index in pagefind/. The customer build drops
 // team-only pages, areas, nav headings left empty, and the files only they
-// use, and fails on a leak (manual.adoc, "Marking content internal"). Both
+// use, and fails on a leak (manual.md, "Marking content internal"). Both
 // builds fail on inline script or style in a page they write.
 import fs from 'node:fs'
 import path, { posix } from 'node:path'
@@ -267,7 +267,7 @@ export function checkHtml (text, { customer = false } = {}) {
 }
 
 // pagefind indexes the site in out into out/pagefind/, with Pagefind
-// (manual-books.adoc, "Search"), and returns its errors as messages.
+// (manual-books.md, "Search"), and returns its errors as messages.
 async function pagefind (out) {
   const pf = await import('pagefind')
   try {

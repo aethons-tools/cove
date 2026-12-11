@@ -1,4 +1,4 @@
-// The customer layout (book-build.adoc, "The site"): the page, its nav, and
+// The customer layout (book-build.md, "The site"): the page, its nav, and
 // links back into Jam, as manual/ui/ has. No search and no versions: the
 // customer manual is Released alone, and Jam's policy for /app/manual/ allows
 // no WebAssembly.

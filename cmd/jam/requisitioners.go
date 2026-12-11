@@ -40,7 +40,7 @@ type requisitionerStore interface {
 type trackerOpener func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error)
 
 // requisitionerSet runs one Requisitioner per project with a requisitioner
-// block (requisitioner.adoc), the deprecated runtime.requisitioner block
+// block (requisitioner.md), the deprecated runtime.requisitioner block
 // counting as its project's. reconcile keeps it in step with the store: it
 // starts a project's Requisitioner when its block appears, has it use a
 // changed block from its next poll, and stops it when the block, its project
@@ -361,7 +361,7 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string
 		if err != nil {
 			return jam.Connection{}, nil, fmt.Errorf("connection %s credential: %w", conn.Name, err)
 		}
-		if conn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.adoc#webhooks)
+		if conn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.md#webhooks-and-the-backstop-poll)
 			hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[conn.WebhookCred]})
 			if err != nil {
 				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)

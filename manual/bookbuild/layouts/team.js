@@ -1,4 +1,4 @@
-// The team layout (book-build.adoc, "The site"): the page and its nav, with the
+// The team layout (book-build.md, "The site"): the page and its nav, with the
 // book and version panel, the version switcher, the Next and Goal banners, and
 // search (Pagefind, which book.js loads), with an "In this book" filter.
 import { esc, head, nav, notFound, themeButton } from './common.js'

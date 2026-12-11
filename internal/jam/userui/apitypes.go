@@ -54,7 +54,7 @@ type NavTab struct {
 }
 
 // RailResponse is GET /app/user/api/rail: its sections
-// (docs/modules/ROOT/pages/usage/jam/inbox-rail.adoc#api).
+// (metafore/books/architecture/usage/jam/rail-api.md#sections).
 type RailResponse struct {
 	// Me is the live conversations the viewer is a member of, in their saved
 	// order, then newest message first.
@@ -86,7 +86,7 @@ type WorkRow struct {
 }
 
 // WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
-// (docs/modules/ROOT/pages/usage/jam/work-units.adoc).
+// (metafore/books/architecture/usage/jam/work-units.md).
 type WorkUnit struct {
 	Key   string `json:"key"`   // the issue key
 	Title string `json:"title"` // the issue title; "" = not known
@@ -148,7 +148,7 @@ type RailOrderRequest struct {
 
 // LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
 // and ended sessions the viewer may read that match q, each newest first and
-// at most 50 (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup).
+// at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).
 type LookupResponse struct {
 	Conversations []LookupConversation `json:"conversations"`
 	Sessions      []LookupSession      `json:"sessions"`

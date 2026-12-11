@@ -33,7 +33,7 @@ func (f Filter) Match(s Signal) bool {
 }
 
 // Bus carries signals from the writers that publish them to the consumers
-// that subscribe (signal-hub.adoc#the-bus).
+// that subscribe (signal-hub.md#the-bus).
 type Bus interface {
 	// Publish sends s to every subscriber whose filter matches it. It never
 	// blocks or fails the writer: a signal it can't send is logged and
@@ -213,7 +213,7 @@ func (b *PubSub) dispatch(s Signal) {
 // deliver hands s to every subscriber whose filter matches it, waiting up to
 // wait for one that is behind, and reports whether every one took it: a
 // signal read from a durable subscription is acknowledged only then
-// (signal-hub.adoc#delivery).
+// (signal-hub.md#delivery).
 func (b *PubSub) deliver(ctx context.Context, s Signal, wait time.Duration) bool {
 	// Wait for a subscriber that is behind outside the bus's lock, so this
 	// Jam's own signals, Subscribe and cancel never wait on it.

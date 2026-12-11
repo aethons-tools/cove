@@ -700,7 +700,7 @@ func checkDocsSite(s string) error {
 }
 
 // RequisitionerFile is project.yml's requisitioner block
-// (requisitioner-config.adoc): the project's Requisitioner, its connections
+// (requisitioner-config.md): the project's Requisitioner, its connections
 // by name. Exactly one of Linear, GitHub and GitLab is set.
 type RequisitionerFile struct {
 	Role          string             `yaml:"role"`

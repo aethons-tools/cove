@@ -67,7 +67,7 @@ func (l trackerTicketer) move(ctx context.Context, unit string, role scheduler.R
 }
 
 // ticketHolder routes a ticket session's report and wake-on's block to the
-// tracker of the session's project (requisitioner.adoc#what-each-owns): the
+// tracker of the session's project (requisitioner.md#what-each-projects-requisitioner-owns): the
 // lookup's, draining or not, so a session outlives its project's block. A
 // session in a project with no tracker has no ticket: a report answers
 // jam.ErrNoTracker and a block is a no-op.

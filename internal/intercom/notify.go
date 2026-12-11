@@ -6,7 +6,7 @@ import (
 )
 
 // Notifier wraps a Store and publishes an `intercom` signal on the bus after
-// each successful Append (signal-hub.adoc#sources), so live views (the
+// each successful Append (signal-hub.md#what-publishes-a-signal), so live views (the
 // /app/user SSE stream), the wake-on engine and the notify relay act on
 // change instead of polling. The signal names the squawk, its channel and
 // the sessions among its audience, never its content: consumers re-read what
@@ -34,7 +34,7 @@ func (n *Notifier) Append(m Squawk, audience []ident.ID) (Squawk, error) {
 }
 
 // appendSignal is the `intercom` signal for the append of m to audience
-// (signal-format.adoc#blocks); describe as for NewNotifier.
+// (signal-format.md#the-blocks); describe as for NewNotifier.
 func appendSignal(m Squawk, audience []ident.ID, describe func(ident.ID) (kind, unit string)) signal.Signal {
 	b := &signal.Intercom{Channel: string(m.Channel), Message: m.ID}
 	if describe != nil {

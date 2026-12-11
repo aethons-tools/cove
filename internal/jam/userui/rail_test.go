@@ -14,7 +14,7 @@ import (
 )
 
 // The rail's sections, Me, Work, Agents, and History, and the saved order
-// (docs/modules/ROOT/pages/usage/jam/inbox-rail.adoc).
+// (metafore/books/architecture/usage/jam/rail-api.md).
 
 // railAs is GET api/rail (with query q) as p, an operator when admin.
 func railAs(t *testing.T, c *convEnv, admin bool, q string) RailResponse {

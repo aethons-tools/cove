@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Observing sessions (docs/modules/ROOT/pages/usage/jam/session-observe.adoc):
+// Observing sessions (metafore/books/architecture/usage/jam/session-observe.md):
 // a session whose role has scope.observe reads other sessions, read-only.
 // The tools are registered only when the agent's environment says the
 // session context grants it (JAM_OBSERVE=1, agentrun.ObserveEnv); Jam

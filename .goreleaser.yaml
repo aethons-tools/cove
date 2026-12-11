@@ -69,7 +69,7 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
-  # The signal hub's webhook receiver (usage/jam-hub/receiver.adoc): not in
+  # The signal hub's webhook receiver (usage/jam-hub/receiver.md): not in
   # the archive; release.yml builds the jam-hub image from it, for Cloud Run.
   - id: jam-hub
     main: ./cmd/jam-hub

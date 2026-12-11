@@ -1,6 +1,6 @@
-// catalog(dir, {ref}): reads a Markdown book (markdown-books.adoc, "The
+// catalog(dir, {ref}): reads a Markdown book (markdown-books.md, "The
 // layout") from the working tree, or from git ref without checking it out
-// (book-build.adoc, "The catalog").
+// (book-build.md, "The catalog").
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { posix } from 'node:path'
@@ -10,7 +10,7 @@ import { headings, parsePage, text, walk } from './lib/tree.js'
 
 // A file of the book that the site publishes is in a folder of one of these names.
 const FILE_FOLDERS = /(^|\/)(images|attachments)\//
-// The Changes page, which the site step places (book-build.adoc, "The catalog").
+// The Changes page, which the site step places (book-build.md, "The catalog").
 const CHANGES = 'changes.md'
 
 // catalog returns

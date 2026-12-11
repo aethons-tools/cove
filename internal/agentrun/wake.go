@@ -170,7 +170,7 @@ func wakeLine(r studioagent.WakeReason) (line string, ok bool) {
 }
 
 // keepWarmText is the whole prompt of a turn woken only by keep-warm
-// (prompt-cache.adoc#keeping-it-warm): it only refreshes the prompt cache.
+// (prompt-cache.md#keeping-it-warm): it only refreshes the prompt cache.
 const keepWarmText = "Keep-warm: nothing to do. End the turn with no text."
 
 // keepWarmOnly reports whether every reason in rs is keep-warm.

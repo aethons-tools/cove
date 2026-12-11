@@ -36,7 +36,7 @@ type Scope struct {
 	// `scope.rooms` in the config repo.
 	Rooms []RoomMembership `json:"rooms,omitempty"`
 	// Observe is what the role's sessions may read of other sessions,
-	// read-only (session-observe.adoc): ObserveAll, or "" for nothing. Set by
+	// read-only (session-observe.md): ObserveAll, or "" for nothing. Set by
 	// the role file's `scope.observe` in the config repo.
 	Observe string `json:"observe,omitempty"`
 }
