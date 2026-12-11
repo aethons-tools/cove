@@ -4,7 +4,7 @@
 :owns: the team site's books (the content sources and manual/extensions/books.js), the architecture book's branch-to-version mapping, goal's changes (the Changes page, the change marks and IDs, changes.js on the team site, and the gate's check on goal, scripts/manual-changes.sh), search (@antora/lunr-extension and the UI's side of it), and how the team site uses the shared UI (scripts/manual-ui.sh, the playbooks' ui and site.keys)
 :prereqs: manual.adoc for the manual, its versions and its builds
 :tier: leaf
-:updated: 2026-12-10
+:updated: 2026-12-11
 
 * *Books.* The team site, titled _Jam books_ (``site.title``; the customer
 manual stays _Jam manual_), hosts several books, each an Antora component:
@@ -98,6 +98,7 @@ section from the Changes page and its marks.
 * *On the site*, the playbook sets `unmarked: show`: because `goal` can lag
 `main` until the next merge, a difference with no mark is listed under the
 change _Not marked_, and the site still builds.
+The book build's team site of `metafore/books/` does the same (`--unmarked show`).
 * *The gate on `goal`* (the `changes` job in `.github/workflows/gate.yml`, on
 pushes to `goal` and pull requests into it) runs
 `scripts/manual-changes.sh`. It builds the commit under test as `goal`
@@ -106,6 +107,9 @@ It fails on a difference with no mark, a mark that names no section, and a
 section with no change site. It reads committed content, not your working
 tree: commit, then run `just manual-changes` before you push to `goal` or
 open a pull request into it.
+A commit with `metafore/books/` has no change marks: the job only builds its books,
+and an error fails it (xref:book-build.adoc#_coves_builds_of_metaforebooks[Cove's builds of metafore/books/]).
+Checking its requests is the requests' Check, part B of the book-as-home design, still to come.
 
 For a build like the gate's:
 

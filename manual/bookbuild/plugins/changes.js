@@ -19,6 +19,7 @@ import { defListHastHandlers } from 'remark-definition-list'
 import { unified } from 'unified'
 import { error, parser, walk } from '../lib/tree.js'
 import { CHANGES, UNMARKED, changesPage, comparePage } from '../changes/compare.js'
+import requests from './requests.js'
 import internal from './internal.js'
 import links from './links.js'
 import images from './images.js'
@@ -77,7 +78,7 @@ function unmark (tree) {
 // their source offsets.
 function oldBlocks (context, text) {
   const ctx = { ...context, compare: undefined }
-  const processor = parser().use(internal, ctx).use(links, ctx).use(images, ctx).use(blocks, ctx)
+  const processor = parser().use(requests, ctx).use(internal, ctx).use(links, ctx).use(images, ctx).use(blocks, ctx)
   const file = { path: context.path, value: text }
   const tree = processor.runSync(processor.parse(file), file)
   const toHast = unified().use(remarkRehype, { handlers: defListHastHandlers, allowDangerousHtml: true }).use(tableHtml)
