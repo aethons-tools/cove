@@ -6,11 +6,13 @@
 // workflow.
 //
 //   node bookbuild/cli.js --out <dir> [--customer] [--base <path>] [--strict]
-//     [--unmarked show] [--requests <id,…|all>] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...
+//     [--unmarked show] [--requests <id,…|all>] [--root <repo>] [--tree <version>] [--branch <branch>=<version>...] <book>...
 //
 // Each <book> is a folder in the repository at --root (default: the git
 // repository of the current directory). --tree builds the working tree as
-// <version>. Each --branch builds <branch> as <version>: the working tree when
+// <version>, listed after the branches when there are some (as
+// scripts/manual-books.sh's site builds main's requests as Goal). Each
+// --branch builds <branch> as <version>: the working tree when
 // it is the branch checked out, else the local branch, else origin's, else
 // the commit it names (HEAD, say); one that is none is skipped, with a warning.
 // --customer is the customer build (default: team); --base the site's path on
@@ -25,7 +27,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { site } from './site.js'
 
-const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--unmarked show] [--requests <id,…|all>] [--root <repo>] (--tree <version> | --branch <branch>=<version>...) <book>...'
+const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--unmarked show] [--requests <id,…|all>] [--root <repo>] [--tree <version>] [--branch <branch>=<version>...] <book>...'
 
 function fail (message) {
   console.error(`bookbuild: ${message}`)
@@ -54,7 +56,7 @@ try {
 if (values.unmarked && !['show', 'error'].includes(values.unmarked)) fail(`--unmarked ${values.unmarked}: show or error`)
 const requests = values.requests === 'all' ? 'all' : values.requests?.split(',').map((id) => id.trim()).filter(Boolean)
 if (values.requests !== undefined && !requests?.length) fail(`--requests ${values.requests}: request ids, or all`)
-if (!values.out || !positionals.length || !values.tree === !values.branch) fail(usage)
+if (!values.out || !positionals.length || (!values.tree && !values.branch)) fail(usage)
 
 const git = (root, ...args) => {
   try {
@@ -66,7 +68,6 @@ const git = (root, ...args) => {
 const root = path.resolve(values.root ?? git(process.cwd(), 'rev-parse', '--show-toplevel') ?? fail('not in a git repository: give --root'))
 
 const branches = []
-if (values.tree) branches.push({ version: values.tree })
 const current = git(root, 'branch', '--show-current')
 for (const b of values.branch ?? []) {
   const [name, version] = b.split('=')
@@ -78,6 +79,7 @@ for (const b of values.branch ?? []) {
     else console.warn(`bookbuild: no branch ${name}, nor origin/${name}: the site has no ${version} version`)
   }
 }
+if (values.tree) branches.push({ version: values.tree })
 if (!branches.length) fail('none of the branches is there: no site')
 
 const build = values.customer ? 'customer' : 'team'

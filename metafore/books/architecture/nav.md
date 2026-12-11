@@ -17,6 +17,7 @@
   * [](docs-asciidoc.md)
   * [](markdown-books.md)
   * [](book-build.md)
+  * [](metafore-requests.md)
   * [](TODO.md)
 * [](decisions/INDEX.md)
   * [](decisions/0001-strands-harness.md)

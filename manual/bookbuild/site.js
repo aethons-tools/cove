@@ -43,7 +43,8 @@ const TITLES = { team: 'Jam books', customer: 'Jam manual' }
 //   jam: the Jam app's path, which the customer layout links back to (default '/app/')
 //   diagrams: render()'s diagrams option
 //   unmarked: how Goal shows a difference from Next with no change mark:
-//     'error' (default) or 'show', as Not marked (changes.js)
+//     'error' (default) or 'show', as Not marked (changes.js); a Goal built
+//     with requests isn't compared with Next
 //   pagefind: async (out) => messages, which indexes the team site (default:
 //     Pagefind's own)
 //   layouts: {team, customer}, each {page(ctx), notFound(ctx)} (default: layouts/)
@@ -86,7 +87,8 @@ async function writeSite (options, temps) {
       for (const p of v.published) {
         const opts = { build, diagrams: options.diagrams, ...(v.overlay && { overlay: v.overlay }) }
         // Goal's changes: each Goal page against its Next page (changes.js).
-        if (v.name === 'goal' && next) opts.compare = { text: next.catalog.pages.get(p)?.text ?? '', ...(options.unmarked && { unmarked: options.unmarked }) }
+        // A version with requests applied marks their changes itself.
+        if (v.name === 'goal' && next && !v.overlay) opts.compare = { text: next.catalog.pages.get(p)?.text ?? '', ...(options.unmarked && { unmarked: options.unmarked }) }
         const r = await render(v.catalog, p, opts)
         messages.push(...r.messages.map((m) => ({ ...m, book: b.name, version: v.name })))
         if (build === 'customer') messages.push(...changesLinks(v.catalog, p).map((m) => ({ ...m, book: b.name, version: v.name })))

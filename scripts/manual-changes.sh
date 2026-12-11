@@ -10,8 +10,8 @@
 # See metafore/books/architecture/manual-books.md ("Goal's changes").
 # A tree with metafore/books/ builds those books instead, from the committed
 # HEAD, with the book build (scripts/manual-books.sh changes): an error fails
-# it. Their requests' anchors render as the as-is text; checking the requests
-# is metafore's Check, still to come.
+# it. Their requests' anchors render as the as-is text; `just request check`
+# checks the requests.
 #
 #   scripts/manual-changes.sh
 set -euo pipefail

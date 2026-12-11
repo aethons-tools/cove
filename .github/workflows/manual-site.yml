@@ -2,8 +2,8 @@ name: manual-site
 
 # Builds the team site, "Jam books" (the manual and the architecture book,
 # docs/, or, once main has them, the Markdown books in metafore/books/:
-# release as Released, main as Next, goal as Goal; internal content
-# shown) and deploys it to Cloudflare Pages. The deployed site INCLUDES INTERNAL CONTENT and is safe only because Cloudflare Access gates it:
+# release as Released, main as Next, main with all its requests applied
+# as Goal; internal content shown) and deploys it to Cloudflare Pages. The deployed site INCLUDES INTERNAL CONTENT and is safe only because Cloudflare Access gates it:
 # never remove the Access policy (it must cover the production host
 # aethons-tools-jam.pages.dev, not just preview deployments), and never deploy
 # the customer playbook here. See metafore/books/architecture/manual.md. Secret CLOUDFLARE_API_TOKEN and

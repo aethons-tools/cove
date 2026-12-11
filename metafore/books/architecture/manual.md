@@ -1,6 +1,6 @@
 ---
-summary: "The Jam manual in metafore/books/help/: the user-facing manual in Markdown built by the book build, taking its screenshots (`just manual-shot`), its released, next and goal versions (from the release, main and goal branches), the page shape, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking goal's changes, and `just manual` / `manual-site` / `manual-check`, with the Antora build of a branch still in AsciiDoc."
-read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing or marking a change on the goal branch, or building the manual.
+summary: "The Jam manual in metafore/books/help/: the user-facing manual in Markdown built by the book build, taking its screenshots (`just manual-shot`), its Released, Next and Goal versions (release, main, and main with its requests applied), the page shape, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking a request's changes, and `just manual` / `manual-site` / `manual-check`, with the Antora build of a branch still in AsciiDoc."
+read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing a change to the manual as a request, or building the manual.
 owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh, and their Antora path for a branch still in AsciiDoc), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (markdown-books.md) or the book build's code (book-build.md)
 prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 tier: leaf
@@ -14,12 +14,13 @@ It is Markdown ([](markdown-books.md)),
 built into a static site by the book build ([](book-build.md)).
 A branch that still has the AsciiDoc manual in `manual/`, such as `release` until the next release, builds it with Antora.
 
-## Three versions, one diff
+## Three versions
 
 The version comes from the **branch**, not the files: `metafore/books/help/book.yml` has
 no version, and the build maps branch to version
-(`release` is `released`, `main` is `next`, `goal` is `goal`; any other
-branch builds under its own name). Manual files are identical on every
+(`release` is `released`, `main` is `next`; any other
+branch builds under its own name). Goal is `main` with its requests applied.
+Manual files are identical on every
 branch, so merges never change version names.
 
 * **Released**: The manual on `release`. What the latest release does.
@@ -27,29 +28,28 @@ The default version; no banner.
 * **Next**: The manual on `main`. Merged, not released yet. It describes the
 product as it works today and changes **in the same PR** as the code it
 describes. A page that no longer matches the app is a bug.
-* **Goal**: The manual on the long-lived **`goal`** branch. It describes the
-product the team is steering toward. A feature is proposed as a PR *into
-`goal`*, from a branch named `manual/goal-<topic>` (git can't nest
-branches under `goal/`); merging it means "agreed."
-To write one together with the editor session, use the spec whiteboard ([](manual-specboard.md)).
-* **The work to do** is `git diff origin/release origin/goal -- metafore/books/help/`;
+* **Goal**: `main` with All requests applied, each request's changes marked. It describes the
+product the team is steering toward. A feature is proposed as a **request**
+on `main`: a directory under `metafore/requests/`, with anchors in the pages
+it changes ([](metafore-requests.md)); merging it means "agreed."
+The spec whiteboard ([](manual-specboard.md)) still proposes changes on the `goal` branch,
+which retires with it (COV-586).
+* **The work to do** is the open requests: the directories in `metafore/requests/`.
 `git diff origin/release origin/main -- metafore/books/help/` is what the next release
-ships. When a feature ships, its page catches up and drops out of the diff.
-* After merges to `main`, `main` is merged into `goal` so the diff only shows
-real gaps. When that merge conflicts on a page that has shipped, `goal`
-takes `main`'s page and deletes the page's goal-only files (its mockups
-and prototype attachment), so nothing of it is left in the diff.
+ships. When a feature ships, `just request apply <id>` lands its request in the pages,
+in the same PR as the code; `just request remove <id>` drops a request that won't ship.
 
-## Marking goal's changes
+## Marking a request's changes
 
-Each book on `goal` lists its changes on a Changes page and marks each place where it differs from `main`: the "Goal's changes" section of [](manual-books.md).
+A request's anchors mark each place it changes, and Goal shows its text marked with its name:
+the "Goal's changes" section of [](manual-books.md).
 
 ## Pages
 
 The manual is the Markdown book in `metafore/books/help/`:
 its layout, its pages' front matter and ids, and how to write them are in [](markdown-books.md).
 Content for the team only is marked internal (below).
-On `main`, images are real screenshots; on `goal`, mockups.
+Images in the pages are real screenshots; a request's new images can be mockups.
 
 ## Screenshots
 
@@ -122,10 +122,12 @@ and, as a backstop, any published page still carrying the class `internal`.
 `manual/build/site/`: one version, the one checked out (named from the
 branch, so `main` builds as _Next_), with the architecture book (`metafore/books/architecture/`)
 of the same tree.
-* `just manual-site` builds the **team site**: `release`, `main` and `goal`
-together, with a _Released_ / _Next_ / _Goal_ switcher, opening on Released:
-your local branch of each name if you have one (the checked-out one from the
-working tree), else origin's. Fetch first. It adds the architecture book
+`just manual --requests <id>` builds it with that request applied and marked,
+to review one request (ids comma-separated, or `all`).
+* `just manual-site` builds the **team site**: `release` as _Released_, `main` as _Next_,
+and `main` with All requests applied as _Goal_, with a switcher, opening on Released:
+your local branch of each name if you have one, else origin's, as committed
+(Goal from a temporary worktree of `main`). Fetch first. It adds the architecture book
 from each branch that has `metafore/books/architecture/book.yml` ([](manual-books.md)); a missing book or
 branch is a warning, not a failure.
 * The **team site** is the same build, deployed to Cloudflare Pages at

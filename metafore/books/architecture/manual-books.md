@@ -1,6 +1,6 @@
 ---
 summary: The team site's books (Antora components on "Jam books"—the Jam manual and the architecture book from docs/, pulled in by manual/extensions/books.js; the process book is its own site, built by aethons-tools/jam-config), goal's changes (the Changes page, `:page-change:`, `[change=…]` and `change::…[]` marks, upper-case change IDs, standards/extensions/changes.js) with the gate's check on goal (`just manual-changes`), its full-text search (@antora/lunr-extension) with the UI contract it needs, and its UI (spring-io/antora-ui-spring, pinned and sha256-verified, plus the shared supplemental files in standards/ui/supplemental).
-read_when: You are adding a book to the team site, looking for the process book, touching search or the book switcher, writing goal's Changes page or change marks, the gate's change-mark check on goal, or changing or bumping the team site's UI bundle.
+read_when: You are adding a book to the team site, looking for the process book, touching search or the book switcher, writing goal's Changes page or change marks, the gate's change-mark check on goal, how Goal shows requests, or changing or bumping the team site's UI bundle.
 owns: the team site's books (the content sources and manual/extensions/books.js), the architecture book's branch-to-version mapping, goal's changes (the Changes page, the change marks and IDs, changes.js on the team site, and the gate's check on goal, scripts/manual-changes.sh), search (@antora/lunr-extension and the UI's side of it), and how the team site uses the shared UI (scripts/manual-ui.sh, the playbooks' ui and site.keys)
 prereqs: manual.md for the manual, its versions and its builds
 tier: leaf
@@ -70,6 +70,18 @@ accent, Jam's `#a8285a` and `#e07aa5`. Never edit the zip itself.
 
 ## Goal's changes
 
+**With `metafore/books/`**, Goal is `main` with All requests applied
+(`scripts/manual-books.sh site`, [](manual.md)): each request's text is in place,
+marked with its name and title, and what it removes is shown struck out
+([Applying requests](book-build.md#applying-requests)).
+A request in conflict is left out, with a warning.
+The requests' format, and the anchors that mark what each changes, are in [](metafore-requests.md).
+To review one request, `just manual --requests <id>` builds your working tree with it applied.
+The gate's `requests check` step runs `just request check`, the requests' Check:
+it prints every finding, and fails only on an error, a request the format can't read.
+Goal built this way isn't compared with Next, so the change marks below don't apply to it.
+The rest of this section is the `goal` branch's, which retires (COV-586).
+
 Each book on `goal` (the manual and the architecture book) lists what
 `goal` changes in it, and marks every place where it differs from `main`
 (the goal branch: [](manual.md)). `antora-playbook.yml` loads the
@@ -100,7 +112,6 @@ section from the Changes page and its marks.
 * **On the site**, the playbook sets `unmarked: show`: because `goal` can lag
 `main` until the next merge, a difference with no mark is listed under the
 change _Not marked_, and the site still builds.
-The book build's team site of `metafore/books/` does the same (`--unmarked show`).
 * **The gate on `goal`** (the `changes` job in `.github/workflows/gate.yml`, on
 pushes to `goal` and pull requests into it) runs
 `scripts/manual-changes.sh`. It builds the commit under test as `goal`
@@ -111,7 +122,7 @@ tree: commit, then run `just manual-changes` before you push to `goal` or
 open a pull request into it.
 A commit with `metafore/books/` has no change marks: the job only builds its books,
 and an error fails it ([Cove's builds of metafore/books/](book-build.md#coves-builds-of-metaforebooks)).
-Checking its requests is the requests' Check, part B of the book-as-home design, still to come.
+Its requests are checked by `just request check`, in every gate run.
 
 For a build like the gate's:
 

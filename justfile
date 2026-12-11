@@ -140,13 +140,16 @@ app-dev:
 
 # build the Jam manual from your working tree into manual/build/site/: the Markdown
 # books in metafore/books/ with the book build when the tree has them, else manual/
-# (AsciiDoc + Antora) (needs Node/npm; see metafore/books/architecture/manual.md)
-manual:
-    if scripts/manual-books.sh has; then scripts/manual-books.sh local; else \
+# (AsciiDoc + Antora) (needs Node/npm; see metafore/books/architecture/manual.md);
+# `just manual --requests COV-1000` applies and marks those requests (ids, comma-separated, or all)
+[positional-arguments]
+manual *ARGS:
+    if scripts/manual-books.sh has; then scripts/manual-books.sh local "$@"; else \
       scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml; fi
 
 # build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win;
-# metafore/books/ with the book build when the tree has it, else Antora (metafore/books/architecture/manual.md)
+# metafore/books/ with the book build when the tree has it (Goal is main with all its requests applied),
+# else Antora (metafore/books/architecture/manual.md)
 manual-site:
     if scripts/manual-books.sh has; then scripts/manual-books.sh site; else \
       scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml; fi
@@ -156,6 +159,13 @@ manual-site:
 # with metafore/books/, the book build of the committed HEAD's books
 manual-changes:
     ./scripts/manual-changes.sh
+
+# `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it;
+# the gate runs it), `just request overlay <page> (<id>... | --all)`: metafore's request commands (metafore-requests.md)
+[positional-arguments]
+request *ARGS:
+    @cd manual && ../scripts/npm-ci.sh >&2
+    @node manual/bookbuild/requests/cli.js "$@"
 
 # screenshot a view of the Jam app on mock data into the manual, e.g.
 # `just manual-shot admin/config/projects/acme --selector main --out metafore/books/help/projects/images/x.png`

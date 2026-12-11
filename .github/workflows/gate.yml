@@ -172,6 +172,11 @@ jobs:
       # The Markdown books' builds (scripts/manual-books.sh) on a fixture
       # metafore/books/: the just recipes, the customer manual and this wiring.
       - uses: extractions/setup-just@v3
+      # metafore's Check on the requests in metafore/requests/ (`just request
+      # check`, metafore-requests.md): it prints every finding; an error (the
+      # format unreadable) fails it, a decision or a note doesn't.
+      - name: requests check
+        run: just request check
       - name: Markdown books build test
         run: bash scripts/manual-books.test.sh
       - uses: actions/upload-artifact@v7

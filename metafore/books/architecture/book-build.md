@@ -96,13 +96,14 @@ an `:mf-change[…]` phrase to its text,
 and an `::mf-insert` line or `:mf-insert` in a line to nothing.
 An anchor inside another request's anchor goes the same way.
 An `mf-` directive in any other form is an unknown directive.
-The check of the requests is part B's.
+The requests themselves are checked by `just request check` ([](metafore-requests.md)), in the gate.
 
 ### Applying requests
 
 `site()`'s `requests` option, `cli.js --requests <id,…|all>`,
 builds the working tree's versions with requests applied,
 so a reviewer reads a request rendered.
+A Goal built this way isn't compared with Next: changes.js's marks are the `goal` branch's.
 `manual/bookbuild/requests/overlay.js`'s `overlay(root, ids)` applies them in memory,
 in `after` order, by the rules of Overlay ([](metafore-requests.md)):
 it returns each page's text applied, the same text marked, the new files,
@@ -124,8 +125,8 @@ A tree without it, such as `release` until the next release, builds with Antora 
 
 | Caller | With `metafore/books/` |
 | --- | --- |
-| `just manual` | `manual-books.sh local`: the working tree, as the version its branch is |
-| `just manual-site`, the team site's workflow | `manual-books.sh site`: `release`, `main` and `goal` as Released, Next and Goal; a branch without the book is skipped, with a warning, and a Goal difference from Next with no mark is listed as Not marked (`--unmarked show`), as the Antora team site does |
+| `just manual [--requests <id,…\|all>]` | `manual-books.sh local [--requests …]`: the working tree as the version its branch is; `--requests` applies those requests and marks them |
+| `just manual-site`, the team site's workflow | `manual-books.sh site`: `release` and `main` as Released and Next, and `main` with All requests applied as Goal (`--tree goal --requests all`, in a temporary worktree of `main` whose detached `HEAD` makes `release` and `main` build from their branches); a branch without the book is skipped, with a warning |
 | `scripts/manual.sh`, the gate's customer manual | `manual-books.sh customer <dir>`: `help/` from the working tree as Released, customer build; a warning fails it, and so does search |
 | `just manual-check` | `manual-books.sh check`, after the tests: the working tree's team and customer builds |
 | `just manual-changes`, the gate's `changes` job | `manual-books.sh changes`: the committed `HEAD`'s books; an error fails it |
@@ -135,7 +136,8 @@ once `main` has `metafore/books/`, the team site is the book build's,
 and a branch still in AsciiDoc has no version on it.
 Each runs `manual/bookbuild/cli.js`, which runs `site()` on the books and branches it is given,
 prints the messages, and exits 1 on an error.
-Its usage is in its header.
+Its usage is in its header: `--tree` and `--branch` can be given together, and the working tree's version comes last.
+The request commands, `just request` and the gate's `requests check`, are `manual/bookbuild/requests/cli.js` ([](metafore-requests.md)).
 
 ## Tests
 
@@ -146,9 +148,10 @@ the leak checks ([Marking content internal](manual.md#marking-content-internal))
 goal's changes on two versions of the fixture,
 the request anchors (`test/requests.test.js`),
 the requests applied, on `test/fixture-requests-overlay/` (`test/requests-overlay.test.js`),
+the request commands' command line (`test/requests-cli.test.js`),
 and the check for inline script and style.
-`just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository,
-and checks that the gate and the team site's workflow call `manual-books.sh`.
+`just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository, with a request on `main`,
+and checks that the gate and the team site's workflow call `manual-books.sh`, and that the gate runs `just request check`.
 
 ## Converting from AsciiDoc
 
