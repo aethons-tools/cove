@@ -122,7 +122,7 @@ The screen has four parts, as in the mockup:
 | Status | Rule |
 |---|---|
 | Done | done (below) in the last 48 hours |
-| Blocked | not completed, and blocked (below), whatever its tracker state |
+| Blocked | not done, and blocked (below), whatever its tracker state |
 | In progress | started or in review, and not blocked |
 | Ready | in the ready state, and not blocked |
 | Needs planning | open, in none of the mapped states (such as Linear's backlog), and not blocked |
@@ -135,18 +135,18 @@ A ticket is *blocked* when any of these holds:
 - **Its request can't be applied.** The request is the directory under `metafore/requests/` named for the ticket. Check's state for it isn't `ready`: it's in conflict, stale, or not-after, has a slot with no anchor, has a format error, or is after-blocked (a request in its `after` is still open). It waits on that request or on the editor agent's decision, and the card names the finding. Nothing copies a request's `after` into the tracker, so without this rule such a ticket would show as Ready although Apply refuses it. *(proposal: review of #900)*
 
 The view reads the tracker's states through the state map each tracker already has in Jam's config (Ready, InProgress, InReview, Done, NeedsInput, Blocked), so the rules hold for every tracker. *(proposal: review of #900)*
-The map has no done or canceled role for GitHub and GitLab, so the view reads those from the tracker itself *(proposal: review of #900)*:
+The state map has no canceled role, and for GitHub and GitLab a done ticket is a closed issue, so the view reads these from the tracker itself *(proposal: review of #900)*:
 
 | Tracker | Done | Canceled (hidden) |
 |---|---|---|
 | Linear | state type `completed` | state type `canceled` |
-| GitHub | closed, reason `completed` | closed, reason `not_planned` |
+| GitHub | closed, any reason but `not_planned` | closed, reason `not_planned` |
 | GitLab | closed | never: GitLab records no reason |
 
 The view shows the whole team's tickets, not only those with a `dispatch:` label, because planning is about tickets that aren't ready yet. Canceled tickets don't show. *(proposal: builder check)*
 
 **Drill-in.** Clicking a district zooms the camera onto it and opens a window with its tickets by status and the book pages they touch, each linking into the spec board. *(user: drill-in and links to issues and book sections)* Clicking a marker opens its ticket's card: the title, the state, the district, what it waits on, its book pages, and **Open in Linear** and **Ask the editor**. Windows float, and you drag them by their title bar, as the donuts workbench does. Clicking empty ground zooms back out. *(proposal)*
-The mockup links book pages to GitHub; the view links them into the spec board, the help book's pages included.
+The mockup links book pages to GitHub; the view links them into the spec board, the help book's pages included. Until the spec board is part of the Jam app (part A), the view links them to the project's book site.
 The view escapes all text it gets from the tracker before it shows it. *(proposal)*
 
 ## 3. Blockers
@@ -163,7 +163,7 @@ The view doesn't offer to clear a blocker. *(user)*
 *(proposal)*
 
 - **Tickets and blockers:** the tracker, through the connection the Requisitioner already holds for the project. That connection lists only ready tickets today, so the view needs new queries per tracker: the team's open and recently completed tickets, and their blocking relations.
-- **The map and the requests' states:** the book build publishes `metafore/map.yml` as `map.json`, and Check's states for the open requests as `requests.json`, on the team site, next to `catalog.json`. Jam reads them from the project's book site, as it already reads `catalog.json` for page links, so it reads no git repository. *(proposal: the build plan)*
+- **The map and the requests' states:** the book build publishes `metafore/map.yml` as `map.json`, and Check's states for the open requests as `requests.json`, on the team site only, next to `catalog.json`. The team site is behind Cloudflare Access, so Jam reads them with an Access service token: the project's `team_site` names the site and a connection that holds the token. *(user, 2026-12-11: keep them team-only, behind a service token)*
 - **Chats:** the project's standing sessions, through intercom, as the Jam app reads them today. Each tab is your direct conversation with one standing session, the same conversation the Inbox shows. What you're pointing at goes into the message as a line with a link to the ticket or district, so agents need no change to read it; a structured field can come later. *(proposal: builder check)*
 - **Freshness:** the view refreshes on the app's live signal stream, as the Inbox does.
 
