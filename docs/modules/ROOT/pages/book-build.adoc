@@ -101,14 +101,14 @@ When a tree has `metafore/books/`,
 cove builds its books, `help/` (the product manual) and `architecture/` (the architecture book),
 with the book build instead of Antora.
 A tree without it, such as `release` until the next release, builds with Antora (xref:manual.adoc#_building[Building]).
-`scripts/manual-books.sh has` tells the two apart for each caller:
+`scripts/manual-books.sh has` tells the two apart for each caller, by `metafore/books/help/book.yml`:
 
 [cols="1,2"]
 |===
 |Caller |With `metafore/books/`
 
 |`just manual` |`manual-books.sh local`: the working tree, as the version its branch is
-|`just manual-site`, the team site's workflow |`manual-books.sh site`: `release`, `main` and `goal` as Released, Next and Goal; a branch without the book is skipped, with a warning
+|`just manual-site`, the team site's workflow |`manual-books.sh site`: `release`, `main` and `goal` as Released, Next and Goal; a branch without the book is skipped, with a warning, and a Goal difference from Next with no mark is listed as Not marked (`--unmarked show`), as the Antora team site does
 |`scripts/manual.sh`, the gate's customer manual |`manual-books.sh customer <dir>`: `help/` from the working tree as Released, customer build; a warning fails it, and so does search
 |`just manual-check` |`manual-books.sh check`, after the tests: the working tree's team and customer builds
 |`just manual-changes`, the gate's `changes` job |`manual-books.sh changes`: the committed `HEAD`'s books; an error fails it

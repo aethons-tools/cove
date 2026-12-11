@@ -82,12 +82,20 @@ printf 'name: architecture\ntitle: Architecture\n' >"$arch/book.yml"
 printf '* [](index.md)\n' >"$arch/nav.md"
 printf -- '---\nsummary: The architecture.\n---\n# Architecture\n\nHow it is built.\n' >"$arch/index.md"
 commit main
+# goal: a request's anchor and a paragraph main doesn't have, with no change
+# mark (goal lags main), then back on main.
+git -C "$repo" checkout -q -b goal
+printf '\n::mf-insert{req=COV-1 id=1}\n\nOnly on goal.\n' >>"$help/guide.md"
+commit goal
+git -C "$repo" checkout -q main
 
 export MANUAL_TREE="$repo"
 site="$repo/manual/build/site"
 
-# --- `just manual-site`: release and main (goal is missing: skipped) ---
+# --- `just manual-site`: release, main and goal ---
 check "just manual-site builds the Markdown site" just -f "$root/justfile" manual-site
+check "  goal's unmarked difference from main is listed, not a failure" has "$site/jam/goal/guide.html" 'Only on goal'
+check "  and its anchor is dropped" lacks "$site/jam/goal/guide.html" 'mf-|COV-1'
 check "  Released has help/" has "$site/jam/released/index.html" '<h1 id="welcome">Welcome</h1>'
 check "  Next has the architecture book" has "$site/architecture/next/index.html" 'How it is built'
 refute "  Released has no architecture book" test -e "$site/architecture/released"

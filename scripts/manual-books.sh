@@ -7,7 +7,7 @@
 # otherwise. Sites go under the tree's manual/build/. Needs Node/npm. See
 # docs/modules/ROOT/pages/book-build.adoc ("Cove's builds of metafore/books/").
 #
-#   scripts/manual-books.sh has            # exit 0 when the tree has metafore/books/
+#   scripts/manual-books.sh has            # exit 0 when the tree has metafore/books/help/book.yml
 #   scripts/manual-books.sh local          # `just manual`: the working tree, as the version its branch is
 #   scripts/manual-books.sh site           # `just manual-site`: release, main and goal as Released, Next and Goal
 #   scripts/manual-books.sh customer DIR   # the customer manual, help/ only, into DIR; a warning fails it
@@ -29,13 +29,13 @@ bookbuild() {
   shift
   rm -rf "$out"
   (cd "$root/manual" && "$root/scripts/npm-ci.sh")
-  JAM_BROWSER="$("$root/scripts/manual-browser.sh" || true)"
+  JAM_BROWSER="${JAM_BROWSER:-$("$root/scripts/manual-browser.sh" || true)}"
   export JAM_BROWSER
   node "$root/manual/bookbuild/cli.js" --root "$tree" --out "$out" "$@"
 }
 
 case "${1:-}" in
-  has) [ -d "$tree/metafore/books" ] ;;
+  has) [ -f "$tree/metafore/books/help/book.yml" ] ;;
   local)
     # The version is named from the branch, as `just manual`'s Antora build
     # names it: any other branch builds as its own name.
@@ -50,7 +50,9 @@ case "${1:-}" in
     bookbuild "$tree/manual/build/site" --tree "$version" "${books[@]}"
     ;;
   site)
-    bookbuild "$tree/manual/build/site" --branch release=released --branch main=next --branch goal=goal "${books[@]}"
+    # Goal lags main until the next merge: a difference with no mark is
+    # listed as Not marked, as the Antora team site does, not a failure.
+    bookbuild "$tree/manual/build/site" --unmarked show --branch release=released --branch main=next --branch goal=goal "${books[@]}"
     ;;
   customer)
     out="${2:?customer needs an output folder}"

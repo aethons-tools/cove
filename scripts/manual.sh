@@ -21,7 +21,9 @@ if ! command -v npm >/dev/null 2>&1; then
   echo "manual: npm is required (install Node 22): the manual is served at /app/manual/; APP_OPTIONAL=1 skips it" >&2
   exit 1
 fi
-out="$tree/internal/jam/uiassets/manual"
+# MANUAL_TREE is for the book build's path: Antora's playbook writes into this repository.
+out="$root/internal/jam/uiassets/manual"
+"$root/scripts/manual-books.sh" has && out="$tree/internal/jam/uiassets/manual"
 # Build into a scratch directory and swap it in only on success, so a failed
 # build never leaves the embedded directory empty (go:embed needs .keep).
 rm -rf "$out.tmp" "$out.old"
