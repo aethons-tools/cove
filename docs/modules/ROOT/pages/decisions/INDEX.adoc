@@ -4,7 +4,7 @@
 :owns: the map of the decision records
 :prereqs: none
 :tier: section
-:updated: 2026-12-04
+:updated: 2026-12-11
 
 Each architecture decision record (ADR) states one decision,
 the evidence behind it,
@@ -18,4 +18,5 @@ a new record replaces the old one and links back to it.
 
 |xref:decisions/0001-strands-harness.adoc[] |Deferred |You are considering an agent harness other than Claude Code (Strands Agents, the Agent SDK), Jam-held session state, or running a role on the subscription pool outside Claude Code.
 |xref:decisions/0002-signal-hub.adoc[] |Proposed |You are about to move the signal hub off Google Cloud Pub/Sub, replace `gocloud.dev/pubsub`, put content in a signal, or bring back a separate in-process notifier.
+|xref:decisions/0003-markdown-books.adoc[] |Accepted |You are about to bring back AsciiDoc or Antora, move the books to a site framework, add a Markdown extension to the books, retire the spec board's AsciiDoc support, or move another book to Markdown.
 |===

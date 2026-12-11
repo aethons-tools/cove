@@ -31,7 +31,21 @@ Anyone who can open the agent's previews can open the link.
 
 == What it works on
 
-The spec board works on docs written in AsciiDoc and built with Antora,
+The spec board works on docs written in Markdown, or in AsciiDoc and built with Antora,
 kept in a Git repository that the agent can push to.
 Each change is a branch,
 and proposing it opens a pull request.
+
+== Docs in Markdown
+
+For docs in Markdown, Jam does more than edit them:
+
+* It builds your docs site, for you to publish,
+with a version for what's released, what's built, and what's planned,
+and a second copy for your customers without your team-only notes.
+* It checks each change before you propose it:
+broken links, team-only text that would reach customers, and unmarked changes to the plan.
+* When an agent names one of your pages in a conversation,
+the name links to the page on your docs site.
+
+New ways of working on the docs, such as editing a page where it shows, come to docs in Markdown only.

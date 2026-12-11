@@ -4,7 +4,7 @@
 :owns: routing for all docs
 :prereqs: none
 :tier: index
-:updated: 2026-12-10
+:updated: 2026-12-11
 
 This is a *map, not a manual*. Find the row whose "Read when" matches your task,
 open only that doc, and stop when you have enough.
@@ -23,11 +23,14 @@ open only that doc, and stop when you have enough.
 |xref:manual-specboard.adoc[] |You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or checkpoints misbehave, the `specboard` alarm wakes you, you are tidying a topic, or you are changing manual/specboard/.
 |xref:manual-specboard-coediting.adoc[] |Two editors of a whiteboard page disagree, an edit is lost or shows twice, the session's file edits don't show in the editors, or you are changing manual/specboard/src/cosync.js or the editor's sync.
 |xref:manual-specboard-check.adoc[] |Check on a whiteboard topic lists a finding at the wrong line, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings.
+|xref:manual-specboard-checkpoints.adoc[] |A whiteboard topic didn't commit or push, a checkpoint failed or credited the wrong person, someone clicked Propose, or you are tidying a topic's commits.
 |xref:manual-specboard-comments.adoc[] |A whiteboard comment is in the wrong place, posts twice or never, the `specboard` alarm wakes you with comments, you are answering them, or you are changing manual/specboard/src/comments.js or the screen's comments.
 |xref:manual-specboard-marks.adoc[] |A whiteboard topic's marks are missing, wrong or keep changing, its preview shows Not marked, its change sites, flags or Changes tab look wrong, or you are changing manual/specboard/src/marks.js or src/compare.js.
 |xref:specboard-skill.adoc[] |You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
 |xref:manual-vale.adoc[] |Vale fails the gate or reports on a page you changed, you are adding a term to the word list or changing a Jam rule, or you are bumping the Vale or Google pin.
 |xref:docs-asciidoc.adoc[] |You are converting a doc in docs/ to AsciiDoc, adding or moving a page of this book (the architecture book), auditing a docs tree that mixes .md and .adoc, or changing the converter or the checker's AsciiDoc handling.
+|xref:markdown-books.adoc[] |You are writing or converting a page of a Markdown book, setting up a repository's Markdown book, adding a page, an area or an image to a book, marking content team-only or a goal change, or changing what the book build accepts.
+|xref:book-build.adoc[] |You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc.
 |xref:usage/INDEX.adoc[] |You are running one of the executables this repo ships and need the section that covers it.
 |xref:usage/jam/INDEX.adoc[usage/jam/] |You are running or administering a Jam (`jam serve`, the `jam` command line, operators, the roster, kits, studios, the intercom).
 |xref:usage/jam-studio-agent/INDEX.adoc[usage/jam-studio-agent/] |You are configuring or debugging the process in a studio that holds its Attach stream and runs its agent.
