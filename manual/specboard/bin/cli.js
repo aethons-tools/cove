@@ -28,6 +28,9 @@ import { git, ok } from '../src/git.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 
+// The book build's options that take a value.
+const BUILD_OPTIONS = ['--root', '--ref', '--against', '--book']
+
 function fail (msg) {
   console.error(msg)
   process.exit(2)
@@ -55,12 +58,14 @@ export async function run (argv, { name, root: defaultRoot, home, books, bookbui
   const installed = () => {
     if (!existsSync(join(books, 'node_modules'))) fail(`specboard: no ${join(books, 'node_modules')}: the books' build is not installed`)
   }
-  // build with a playbook (an argument that is a .yml file, wherever it is),
-  // an AsciiDoc book's, takes Antora's options: they pass through unparsed.
-  // Without, it is the book build's.
+  // build with a playbook (an argument that is a .yml file, wherever it is,
+  // but not the value of one of the book build's options), an AsciiDoc
+  // book's, takes Antora's options: they pass through unparsed. Without, it
+  // is the book build's.
   if (argv[0] === 'build') {
     installed()
-    if (argv.slice(1).some((a) => !a.startsWith('-') && /\.ya?ml$/.test(a))) return build(books, argv.slice(1))
+    const args = argv.slice(1)
+    if (args.some((a, i) => !a.startsWith('-') && /\.ya?ml$/.test(a) && !BUILD_OPTIONS.includes(args[i - 1]))) return build(books, args)
     return markdownBuild(argv.slice(1), { usage, root: defaultRoot, bookbuild, mmdc: appOptions.mmdc })
   }
   if (argv[0] === 'site') {
@@ -110,11 +115,12 @@ export async function run (argv, { name, root: defaultRoot, home, books, bookbui
         const app = await createApp({ ...appOptions, root, to: values.to, session: values.session })
         // --port 0 takes any free port (the tests).
         const server = await app.listen(port)
-        // Write what the editors typed in the last moments before stopping.
-        // A signal can come twice (bin/specboard passes on one sent to its
-        // process group, which got it too): the repeat waits for the first.
+        // Write what the editors typed in the last moments before stopping,
+        // on Ctrl-C, a kill, or the terminal closing (SIGHUP). A signal can
+        // come twice (bin/specboard passes on one sent to its process group,
+        // which got it too): the repeat waits for the first.
         let stopping = false
-        for (const sig of ['SIGINT', 'SIGTERM']) {
+        for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
           process.on(sig, () => {
             if (stopping) return
             stopping = true

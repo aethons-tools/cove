@@ -17,7 +17,7 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 
 | Flag | Effect |
 | --- | --- |
-| `--dry-run` | Show what a command would do, without doing it. `update`, `config sync`, `studio teardown`, `revoke`, and `ssh-config --prune` support it. `ssh-config --prune` also takes a `--dry-run` flag of its own after the command. |
+| `--dry-run` | Show what a command would do, without doing it. `update`, `config sync`, `studio teardown`, `revoke`, and `ssh-config --prune` support it. `ssh-config --prune` also takes [a `--dry-run` flag of its own](#ssh-ssh-config-and-ssh-proxy) after the command. |
 | `--log-mode attended\|unattended` | Choose how `jam` logs. By default, it works this out itself. |
 | `--log-level debug\|info\|warn\|error` | Set the lowest level of message that `jam` prints. The default is `info`. |
 | `--no-log-file` | Don't write the debug log file. By default, `jam` writes it to `~/.cache/jam/<profile>.log`, where `<profile>` is the profile that the command uses. |

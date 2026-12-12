@@ -56,8 +56,8 @@ export const sourceLines = {
 // block with mmdc into an SVG it adds to the catalog. It is an Antora
 // extension, so this runs its register and beforeProcess as Antora would.
 // playbookDir is where it looks for mmdc (the books' node_modules) and
-// resolves cacheDir from. What it logs through Antora's logger goes to the
-// console, prefixed with the logger's name. missingBrowser is its
+// resolves cacheDir from. What it logs through Antora's logger goes through
+// logger(). missingBrowser is its
 // missing_browser: with note, a block with no headless Chrome to draw it shows
 // its source with a note; kitBrowser stands in for the kit's Chrome (the
 // tests' missing one).
@@ -65,8 +65,7 @@ export function diagrams ({ playbookDir, cacheDir, mmdc, missingBrowser, kitBrow
   const on = {}
   const context = {
     once: (event, fn) => { on[event] = fn },
-    getLogger: (name) => Object.fromEntries(['error', 'warn', 'info', 'debug']
-      .map((level) => [level, (...args) => console[level](`${name}:`, ...args)])),
+    getLogger: logger,
   }
   standard('diagrams.js').register.call(context, {
     config: { cacheDir, ...(mmdc && { mmdc }), ...(missingBrowser && { missingBrowser }), ...(kitBrowser && { kitBrowser }) },
@@ -75,6 +74,19 @@ export function diagrams ({ playbookDir, cacheDir, mmdc, missingBrowser, kitBrow
   const siteAsciiDocConfig = {}
   on.beforeProcess({ siteAsciiDocConfig })
   return siteAsciiDocConfig.extensions[0]
+}
+
+// logger is the logger an Antora extension gets for name: an error or a
+// warning goes to the console, prefixed with name; info and debug are
+// dropped, as Antora's logger drops them at its default level, warn.
+export function logger (name) {
+  const drop = () => {}
+  return {
+    error: (...args) => console.error(`${name}:`, ...args),
+    warn: (...args) => console.warn(`${name}:`, ...args),
+    info: drop,
+    debug: drop,
+  }
 }
 
 // extensions are the AsciiDoc extensions a page renders with: diagrams (an
@@ -111,12 +123,10 @@ export const BOOKBUILD = [join(HERE, '..', '..', 'bookbuild'), join(HERE, '..', 
   .find((d) => existsSync(join(d, 'index.js'))) ?? join(HERE, '..', '..', 'bookbuild')
 let bookbuildModule = null
 // bookbuild is the book build's module interface: {catalog, render}. A
-// failed import is not kept, so the next call tries again.
-export const bookbuild = () => (bookbuildModule ??= import(pathToFileURL(join(BOOKBUILD, 'index.js')).href)
-  .catch((err) => {
-    bookbuildModule = null
-    throw err
-  }))
+// failed import stays failed until the whiteboard restarts: Node keeps a
+// module that failed to load, so importing it again fails the same way even
+// once the cause is fixed (npm ci in manual/, say).
+export const bookbuild = () => (bookbuildModule ??= import(pathToFileURL(join(BOOKBUILD, 'index.js')).href))
 
 // A `mermaid` fence's opening line, and MERMAID whether a page has one.
 const MERMAID_FENCE = /^( {0,3})(`{3,}|~{3,})([ \t]*)mermaid(?=\s|$)/gm

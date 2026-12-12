@@ -4,7 +4,7 @@ read_when: A whiteboard topic's marks are missing, wrong or keep changing, its p
 owns: How the whiteboard places and removes change marks, its per-topic run of the book build's changes.js, the preview's change sites, the tree's change flags, the Changes tab and GET /api/topics/<topic>/changes. Does NOT own what the marks mean or the Changes page (manual-books.md), the marks' syntax (markdown-books.md), or the whiteboard's screen and preview (manual-specboard.md).
 prereqs: manual-specboard.md for topics, the screen and the preview; manual-books.md ("Goal's changes") for the marks changes.js reads
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # Spec whiteboard: change marks
 
@@ -18,6 +18,7 @@ The server uses the marks of [Goal's change marks](markdown-books.md#goals-chang
 each naming the topic's change id, `<id>` ([Topics](manual-specboard.md#topics)):
 
 * A block whose text differs goes inside a `:::change{id=<id>}` container,
+whose fence is longer than any colon fence in the blocks it holds (`::::change` around a `:::note`),
 and a run of such blocks, or a section whose blocks all differ, goes inside one.
 A block that differs only by its mark is not a difference.
 * A new page gets `change: <id>` in its front matter.

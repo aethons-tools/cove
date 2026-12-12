@@ -8,6 +8,7 @@ import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { parse } from 'yaml'
 import { DEFAULTS } from './config.js'
+import { Catalog } from './catalog.js'
 
 export const BOOKS = DEFAULTS.books
 
@@ -55,16 +56,27 @@ async function pagesOf (dir, prefix = '') {
   return out.sort()
 }
 
-// title is a page's document title (its `= ` line), or ''.
+// title is a page's document title (the `= ` line its header starts with,
+// past blank lines, comments and attribute entries), or ''.
 async function title (abs) {
-  const text = await readFile(abs, 'utf8').catch(() => '')
-  return /^= +(\S.*?)\s*$/m.exec(text)?.[1] ?? ''
+  const lines = (await readFile(abs, 'utf8').catch(() => '')).split('\n')
+  let comment = false
+  for (const line of lines) {
+    if (/^\/{4,}\s*$/.test(line)) comment = !comment
+    else if (comment || line.trim() === '' || /^\/\/(?!\/)/.test(line) || /^:[^:\s][^:]*:/.test(line)) continue
+    else return /^= +(\S.*?)\s*$/.exec(line)?.[1] ?? ''
+  }
+  return ''
 }
+
+// plain is AsciiDoc text without the markup the rendered nav doesn't show:
+// backticks and `+…+` passthroughs.
+const plain = (text) => text.replace(/`/g, '').replace(/\+\+(.+?)\+\+/g, '$1').replace(/\+(\S(?:[^+]*?\S)?)\+/g, '$1')
 
 // label is what the book's nav shows for a page: the nav entry's text, else
 // the page's title, else its file name without .adoc.
 async function label (wt, file, text = '') {
-  return text || await title(join(wt, file)) || file.split('/').pop().replace(/\.adoc$/, '')
+  return plain(text || await title(join(wt, file))) || file.split('/').pop().replace(/\.adoc$/, '')
 }
 
 // tree is the books' pages in nav order. Each item is a nav heading
@@ -72,13 +84,14 @@ async function label (wt, file, text = '') {
 // book, {area, path, file, label, depth} in a Markdown book, path being the
 // page's path in the book); pages no nav lists follow, under "Not in nav".
 // `flag` is the page's change flag (the marks module fills it in). Each book
-// has its kind, markdown or asciidoc.
-export async function tree (wt, names = BOOKS) {
+// has its kind, markdown or asciidoc. A Markdown book's comes from catalog,
+// the worktree's Catalog (the preview's, synced; without, a new one).
+export async function tree (wt, names = BOOKS, { catalog = null } = {}) {
   const books = []
   for (const book of names) {
     if (kindOf(wt, book) === 'markdown') {
-      const b = await markdownTree(wt, book)
-      if (b) books.push(b)
+      catalog ??= await new Catalog(wt, { ...DEFAULTS, books: names }).load()
+      books.push(markdownTree(book, catalog))
       continue
     }
     const d = await descriptor(wt, book)
@@ -277,8 +290,7 @@ async function bookYml (wt, book) {
     return null
   }
   const nav = (Array.isArray(d.nav) ? d.nav : ['nav.md']).map(String)
-  const exclude = (d.exclude || []).map((f) => String(f).replace(/\/+$/, ''))
-  return { book, name: d.name, title: d.title || d.name || book, nav, exclude, areas: nav.map(areaOf) }
+  return { book, name: d.name, title: d.title || d.name || book, nav, areas: nav.map(areaOf) }
 }
 
 const areaOf = (nav) => posix.dirname(nav) === '.' ? '' : posix.dirname(nav)
@@ -305,105 +317,67 @@ function navItems (lines, area) {
   return out
 }
 
-// markdownTitle is a Markdown page's title: its first level-1 heading, past
-// its front matter and outside fences; or ''.
-function markdownTitle (text) {
-  const lines = text.split('\n')
-  let i = 0
-  if (lines[0]?.trimEnd() === '---') {
-    for (i = 1; i < lines.length && !/^(---|\.\.\.)\s*$/.test(lines[i]); i++);
-    i++
-  }
-  let fence = null
-  for (; i < lines.length; i++) {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i])
-    if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null
-    } else if (f) {
-      fence = f[1]
-    } else {
-      const h = /^ {0,3}#[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(lines[i])
-      if (h) return h[1].replace(/`/g, '')
-    }
-  }
-  return ''
-}
+// isPage says whether a book path is a page, as the tree and the marks have
+// it: an .md file but a nav.md (the book build also leaves out book.yml's
+// excluded folders, and its nav files whatever their names).
+const isPage = (p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md'
 
-// bookFiles lists a Markdown book's files, relative to it, skipping dot
-// folders and files and the folders book.yml excludes.
-async function bookFiles (dir, exclude, prefix = '') {
-  let entries
-  try {
-    entries = await readdir(join(dir, prefix), { withFileTypes: true })
-  } catch {
-    return []
-  }
-  const out = []
-  for (const e of entries) {
-    const p = prefix + e.name
-    if (e.name.startsWith('.') || exclude.includes(p)) continue
-    if (e.isDirectory()) out.push(...await bookFiles(dir, exclude, p + '/'))
-    else if (e.isFile()) out.push(p)
-  }
-  return out.sort()
-}
-
-const isPage = (p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md' && !/(^|\/)(images|attachments)\//.test(p)
-
-// markdownTree is a Markdown book's entry in tree(): its Changes page first,
-// then its nav files' pages in nav order (a plain-text item is a heading; a
+// markdownTree is a Markdown book's entry in tree(), from the book build's
+// catalog() as catalog (a Catalog) last read it, so the tree has the book's
+// pages and nav as the site does: its Changes page first, then its nav
+// files' pages in nav order (an item that links nowhere is a heading; a
 // page's depth counts only the pages above it), then the pages no nav lists.
-async function markdownTree (wt, book) {
-  const d = await bookYml(wt, book)
-  if (!d) return null
-  const dir = join(wt, book)
-  const files = await bookFiles(dir, d.exclude)
-  const pages = new Set(files.filter(isPage))
-  const label = async (path, text = '') => text || markdownTitle(await readFile(join(dir, path), 'utf8').catch(() => '')) || posix.basename(path, '.md')
-  const page = async (path, depth, text) => ({ area: areaOfPage(d, path), path, file: `${book}/${path}`, label: await label(path, text), depth, flag: null })
+// A book that doesn't load has no items and its error.
+function markdownTree (book, catalog) {
+  const { catalog: c, error } = catalog.markdownState(book)
+  if (!c) return { book, kind: 'markdown', name: null, title: book, areas: [], items: [], attachments: {}, error }
+  const areas = c.book.nav.map(areaOf)
+  const page = (path, depth, text) => ({
+    area: areaOfPage(areas, path),
+    path,
+    file: `${book}/${path}`,
+    // catalog() titles a nav entry with no text by its page's title, else its path.
+    label: (text !== path && text) || c.pages.get(path).title || posix.basename(path, '.md'),
+    depth,
+    flag: null,
+  })
   const items = []
   const seen = new Set()
-  if (pages.has(CHANGES_MD)) {
+  if (c.pages.has(CHANGES_MD)) {
     seen.add(CHANGES_MD)
-    items.push(await page(CHANGES_MD, 1))
+    items.push(page(CHANGES_MD, 1))
   }
-  for (const nav of d.nav) {
-    let text
-    try {
-      text = await readFile(join(dir, nav), 'utf8')
-    } catch {
-      continue
-    }
-    const stack = [] // the open items above: {indent, page}
-    for (const it of navItems(text.split('\n'), areaOf(nav))) {
-      while (stack.length && stack[stack.length - 1].indent >= it.indent) stack.pop()
-      const isLink = it.target != null
-      stack.push({ indent: it.indent, page: isLink })
-      if (!isLink) {
-        if (!it.link) items.push({ heading: it.text })
+  const walk = (list, above) => {
+    for (const it of list) {
+      if (it.path) {
+        if (!seen.has(it.path)) {
+          seen.add(it.path)
+          items.push(page(it.path, above + 1, it.title))
+        }
+        walk(it.items, above + 1)
         continue
       }
-      if (seen.has(it.target) || !pages.has(it.target)) continue
-      seen.add(it.target)
-      items.push(await page(it.target, stack.filter((s) => s.page).length, it.text))
+      if (it.url == null) items.push({ heading: it.title })
+      walk(it.items, above)
     }
   }
+  for (const nav of c.nav) walk(nav.items, 0)
   const rest = []
-  for (const p of pages) if (!seen.has(p)) rest.push(await page(p, 1))
+  for (const p of c.pages.keys()) if (!seen.has(p)) rest.push(page(p, 1))
   if (rest.length) items.push({ heading: 'Not in nav' }, ...rest)
   // Prototypes: the .html files in each attachments/ folder, by the folder
   // its pages are in.
   const attachments = {}
-  for (const f of files) {
+  for (const f of c.files.keys()) {
     const m = /^(?:(.*)\/)?attachments\/([^/]+\.html)$/.exec(f)
     if (m) (attachments[m[1] ?? ''] ??= []).push(m[2])
   }
-  return { book, kind: 'markdown', name: d.name, title: d.title, areas: d.areas, items, attachments }
+  return { book, kind: 'markdown', name: c.book.name, title: c.book.title || c.book.name || book, areas, items, attachments }
 }
 
 // areaOfPage is the area a book path is in: the deepest area folder above it.
-function areaOfPage (d, path) {
-  return d.areas.filter((a) => a === '' || path.startsWith(a + '/')).sort((a, b) => b.length - a.length)[0] ?? ''
+function areaOfPage (areas, path) {
+  return areas.filter((a) => a === '' || path.startsWith(a + '/')).sort((a, b) => b.length - a.length)[0] ?? ''
 }
 
 // markdownHeader is a new Markdown page's front matter and title, by book:

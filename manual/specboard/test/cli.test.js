@@ -2,7 +2,8 @@
 // Markdown book and on an AsciiDoc book, and site. test/dist.test.js runs
 // them from bin/specboard.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -144,4 +145,27 @@ test('build fails on a folder with no book', { skip }, (t) => {
   const r = specboard(['build', '--root', root, '--book', 'docs'], { cwd: tmp })
   assert.equal(r.code, 2)
   assert.match(r.err, /no Markdown book \(a folder with a book\.yml\) among docs/)
+  // An option's value that ends in .yml is not a playbook: it is the book build's.
+  const yml = specboard(['build', '--root', root, '--book', 'docs.yml'], { cwd: tmp })
+  assert.equal(yml.code, 2, yml.err + yml.out)
+  assert.match(yml.err, /no Markdown book \(a folder with a book\.yml\) among docs\.yml/)
+})
+
+test('SIGHUP, the terminal closing, stops the server cleanly, as SIGTERM does', { timeout: 60_000 }, async (t) => {
+  const { root, tmp } = fixture(t)
+  const server = spawn(process.execPath, [BIN, '--root', root, '--to', 'user:x', '--port', '0'], { cwd: tmp })
+  let out = ''
+  server.stdout.on('data', (d) => { out += d })
+  server.stderr.on('data', (d) => { out += d })
+  const exited = once(server, 'exit')
+  // Stop it before the fixture's cleanup removes its repository: after hooks
+  // run in the order they were added, the fixture's first.
+  t.after(async () => {
+    if (server.exitCode === null && server.signalCode === null) server.kill('SIGKILL')
+    await exited
+  })
+  for (const end = Date.now() + 30_000; Date.now() < end && server.exitCode === null && !/serving/.test(out);) await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.match(out, /serving/)
+  server.kill('SIGHUP')
+  assert.deepEqual(await exited, [0, null], out)
 })

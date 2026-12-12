@@ -36,7 +36,7 @@ else
   JAM_BROWSER="$("$root/scripts/manual-browser.sh" || true)"
   export JAM_BROWSER
   npx antora antora-playbook.jam.yml
-  # Jam's CSP allows no scripts on /app/manual/: search is for the team site only.
+  # Search is for the team site only: its index holds internal content.
   if [ -e "$out.tmp/search-index.js" ]; then
     echo "manual: the customer manual must not have search (antora-playbook.jam.yml enables @antora/lunr-extension?)" >&2
     exit 1

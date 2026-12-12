@@ -22,9 +22,10 @@ It ships at `/opt/spec-board/`; its command is `/opt/spec-board/bin/specboard`
    It serves every open topic on `127.0.0.1:4410`.
 3. Call `expose(4410, "specboard")` and post the link it returns to that conversation.
 4. While the server runs, keep an alarm named `specboard`:
-   `alarm_set(name: "specboard", schedule: "* * * * *", gate: "cd <repo> && /opt/spec-board/bin/specboard pending")`.
+   `alarm_set(name: "specboard", schedule: "* * * * *", gate: "cd <repo> || { echo 'specboard alarm: <repo> is not a folder: fix the gate'; exit 0; }; /opt/spec-board/bin/specboard pending")`.
    `pending` exits 0 and prints what waits for you (new comments and replies, each new *Propose*),
    1 when nothing does (and outside a repository), and 2 when it fails, so the alarm wakes you with its output.
+   A wrong `<repo>` wakes you too, with the gate's message, rather than leaving the alarm asleep.
    The whiteboard posts as you, and your own posts never wake you: this alarm is how you hear it.
 5. When the person is done, `keep_stop("specboard")`, `unexpose("specboard")` and `alarm_clear("specboard")`.
 
@@ -52,6 +53,6 @@ The repository publishes the folder; the site has no server of its own.
 
 ## Other commands
 
-`specboard new <topic> --title <title> [--to <target>]`, `tidy <topic> [--done | --abort]`,
+`specboard new <topic> --title <title> [--change <id>] [--to <target>]`, `tidy <topic> [--done | --abort]`,
 `build` (the book build of the Markdown books, as Check runs it; `build <playbook>` for an AsciiDoc book),
 and `--version`.

@@ -4,7 +4,7 @@ read_when: You are packaging, bumping or debugging the `spec-board` skill, addin
 owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.md and its pages), the seed and its `.refresh` list (OVERVIEW.md), or the marks' meaning (manual-books.md).
 prereqs: manual-specboard.md for what the whiteboard does; OVERVIEW.md for jam-studio-base and the seed
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # The spec board skill
 
@@ -112,7 +112,7 @@ checks:
 ```
 
 `books`
-: Each book's folder.
+: Each book's folder. A book can't be in another: `[site, site/guide]` is an error.
 The page tree shows these books,
 and **New topic** adds a section to each book's Changes page,
 `<book>/changes.md`.
@@ -146,7 +146,7 @@ Chrome
 or `/opt/chrome-headless-shell`.
 With neither, it shows the block's source with a note.
 Check shows one finding that says diagrams were neither drawn nor checked:
-their Mermaid isn't, but a block without `alt` still fails in both the preview and Check.
+their Mermaid isn't checked, but a block without `alt` still fails in both the preview and Check.
 
 Vale
 : When the `vale` command isn't there, Check says so in its findings

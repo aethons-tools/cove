@@ -1,10 +1,10 @@
 ---
 summary: "The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, and AsciiDoc books; checkpoints and Propose, co-editing, comments, change marks and Check have pages of their own."
-read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree, preview or Check misbehave, the specboard alarm wakes you, or you are changing manual/specboard/.
+read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree or preview misbehave, the specboard alarm wakes you, or you are changing manual/specboard/.
 owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, and how it treats AsciiDoc books. Does NOT own checkpoints, Propose and tidy (manual-specboard-checkpoints.md), the `spec-board` skill and `specboard.yml` (specboard-skill.md), the comments (manual-specboard-comments.md), Check (manual-specboard-check.md), how it keeps change marks, its change sites and flags (manual-specboard-marks.md), the marks' meaning or the Changes page (manual-books.md), the book build (book-build.md), the goal branch model (manual.md), or previews (usage/jam/previews.md).
 prereqs: manual.md for the goal branch and the books' build; usage/jam/previews.md for exposing a port
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # The spec whiteboard
 
@@ -30,6 +30,7 @@ The proxy's `X-Jam-User` header names the viewer:
 the whiteboard shows it at the top and on their cursor;
 with no header, the viewer is `unknown`.
 The server listens on loopback only, so outside the studio it is reached only through the preview.
+On SIGINT, SIGTERM or SIGHUP (Ctrl-C, `keep_stop`, or its terminal closing), it writes what the editors typed, then exits 0.
 
 `just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails:
 each comment and reply that the session has not marked seen, with the commit it last saw ([Comments](#comments)),
@@ -70,11 +71,13 @@ and the topic's comments file from its `specboard/<topic>` branch when the file 
 
 The screen follows the prototype on `goal` (`metafore/books/architecture/attachments/specboard-prototype.html`).
 
-* **Pages**, on the left: both books' trees in nav order, under the headings in its `nav.md` files,
+* **Pages**, on the left: both books' trees in nav order, as the book build's catalog has the pages and nav ([The catalog](book-build.md#the-catalog)),
+under the headings in its `nav.md` files,
 then the pages no nav lists,
 each page indented by its nav depth and labelled as the book's nav shows it:
 the nav entry's text, else the page's title, else its filename;
 with its path in the book as the tooltip.
+A book that doesn't load shows why under its title, with no pages: a `book.yml` that doesn't parse, say.
 Each new, changed, or removed page is flagged ([Change marks](#change-marks)).
 **New page** asks the book, area, path and title,
 creates the page with its front matter
@@ -120,6 +123,10 @@ A link in the preview to another page opens that page in the editor, and one to 
 
 `just specboard` installs `manual/`'s packages when they are missing;
 without them, the preview lacks its diagrams, and says so.
+When the book build doesn't load, Markdown pages don't render, and the server logs why once.
+After fixing it, restart the whiteboard: Node keeps a module that failed to load, so the server can't load it again.
+A page of a book whose `book.yml` doesn't parse doesn't render either: the preview names `book.yml` and the error,
+and the server logs it once, and again only when it changes.
 A page that differs from `goal` renders with its change sites ([Change marks](#change-marks)).
 
 ## AsciiDoc books

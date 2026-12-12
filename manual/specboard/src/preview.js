@@ -62,7 +62,7 @@ export function mount (app) {
 
   function catalogOf (topic) {
     if (!catalogs.has(topic)) {
-      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg, { log: app.log }).load()).then((c) => {
+      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg, { log: app.log, ...(app.options.preview?.load && { load: app.options.preview.load }) }).load()).then((c) => {
         c.watch()
         return c
       })
@@ -95,7 +95,9 @@ export function mount (app) {
   // from the playbook's folder. With no headless Chrome, a diagram shows its
   // source with a note (missing_browser: note). options.preview.worker starts
   // another worker with the config (bin/specboard's, from the executable);
-  // options.preview.diagrams adds to the config (the tests' missing Chrome).
+  // options.preview.diagrams adds to the config (the tests' missing Chrome);
+  // options.preview.load loads the book build for the catalogs (the tests'
+  // counting one).
   const diagramConfig = { playbookDir: app.config.playbook ? dirname(join(app.root, app.config.playbook)) : app.root, cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc, missingBrowser: 'note', ...app.options.preview?.diagrams }
   let ext = null
   let worker = null
@@ -137,7 +139,8 @@ export function mount (app) {
     await catalog.settled()
     if (!catalog.page(body.file) && !catalog.markdownPage(body.file)) await catalog.sync()
     if (catalog.markdownPage(body.file)) return renderMarkdownPage(params.topic, wt, catalog, body)
-    if (catalog.unavailable && catalog.markdownDir(body.file)) throw new app.HTTPError(503, `the book build did not load: ${catalog.unavailable}`)
+    if (catalog.unavailable && catalog.markdownDir(body.file)) throw new app.HTTPError(503, `the book build did not load (fix it, then restart the whiteboard): ${catalog.unavailable}`)
+    if (catalog.markdownError(body.file)) throw new app.HTTPError(422, catalog.markdownError(body.file))
     if (!catalog.page(body.file)) throw new app.HTTPError(404, `${body.file} is not a page of a book`)
     let state = 'draft'
     if (body.diagrams && /^\[mermaid\b/m.test(body.text)) {
