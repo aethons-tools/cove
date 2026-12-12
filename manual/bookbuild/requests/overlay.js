@@ -10,9 +10,14 @@
 //   :overlay[…]{req=…}                         text a request put in a line
 // They are leaf and text directives, so they nest in any container a page
 // has, and a later request's anchors in an earlier one's text stay anchors.
+// With places, each marker names its slot too (slot=…), and a change keeps
+// the text it replaces, before the new, marked as the old text:
+//   ::overlay{req=… slot=… kind=was} … ::overlay-end   blocks a change replaces
+//   :overlay[…]{req=… slot=… kind=was}                text a change replaces
 import fs from 'node:fs'
 import path from 'node:path'
-import { parsePage, walk } from '../lib/tree.js'
+import { identity, sub } from '../lib/places.js'
+import { SKIP, parsePage, walk } from '../lib/tree.js'
 import { REQUESTS, findAnchors, goesRound, model } from './model.js'
 
 // overlay returns the pages of the repository at root with the requests ids
@@ -34,9 +39,11 @@ import { REQUESTS, findAnchors, goesRound, model } from './model.js'
 //     text}]}>, for each request applied, the pages (and nav files) whose
 //     text it changed, the new pages it put in, and the pages it removed,
 //     with their marked text when it removed them;
-//   requests: model()'s requests, for their titles.
+//   requests: model()'s requests, for their titles;
+//   places: with options.places, Map<page, map>, where each page's marked
+//     text comes from (lib/places.js), for render()'s places.
 // Naming a request names the requests in its after too.
-export function overlay (root, ids) {
+export function overlay (root, ids, options = {}) {
   const m = model(root)
   const left = []
   const leave = (req, reason, more) => left.push({ req, reason, ...more })
@@ -84,6 +91,7 @@ export function overlay (root, ids) {
   }
 
   const marked = new Map(m.pages)
+  const places = options.places ? new Map([...m.pages].map(([p, text]) => [p, identity(text)])) : undefined
   const files = new Map()
   const changes = new Map()
   for (const id of order.sorted) {
@@ -93,7 +101,7 @@ export function overlay (root, ids) {
     const removed = []
     for (const [page, text] of marked) {
       if (!text.includes(id)) continue
-      const placed = place(text, r)
+      const placed = place(text, r, places?.get(page))
       if (placed !== text) changed.add(page)
       marked.set(page, placed)
     }
@@ -103,19 +111,21 @@ export function overlay (root, ids) {
       else {
         ;(marked.has(p) ? changed : added).add(p)
         marked.set(p, fs.readFileSync(file, 'utf8'))
+        places?.set(p, identity(marked.get(p)))
       }
     }
     for (const p of r.removes.keys()) {
       if (!marked.has(p)) continue
       removed.push({ page: p, text: marked.get(p) })
       marked.delete(p)
+      places?.delete(p)
       changed.delete(p)
       added.delete(p)
     }
     changes.set(id, { changed: [...changed].sort(), added: [...added].sort(), removed: removed.sort((x, y) => x.page < y.page ? -1 : 1) })
   }
   const pages = new Map([...marked].map(([p, text]) => [p, unmark(text)]))
-  return { pages, marked, files, applied: order.sorted, left, changes, requests: m.requests }
+  return { pages, marked, files, applied: order.sorted, left, changes, requests: m.requests, ...(places && { places }) }
 }
 
 // sort returns ids in an order where each comes after the ones before(id)
@@ -139,8 +149,9 @@ function sort (ids, before) {
 
 // place returns text with request r's anchors replaced, marked: a change's
 // or an insert's by its slot's text, and a delete's by what it encloses,
-// marked as removed.
-export function place (text, r) {
+// marked as removed. Given map, text's places (lib/places.js), it marks
+// places' way, and updates map to the text it returns.
+export function place (text, r, map) {
   const anchors = findAnchors(text).anchors.filter((a) => a.req === r.id).sort((x, y) => y.start - x.start)
   for (const a of anchors) {
     const slot = r.slots.get(a.id)
@@ -148,40 +159,88 @@ export function place (text, r) {
     // The prefix of the anchor's container (a list item, a quote) for each
     // line after the first.
     const prefix = /^[\s>*+\-\d.)]*$/.test(lead) ? lead.replace(/[^\s>]/g, ' ') : ''
-    const lines = (s) => s.split('\n').map((l, i) => (i === 0 ? '' : l ? prefix : prefix.trimEnd()) + l).join('\n')
-    let by
-    const req = /^[\w.-]+$/.test(r.id) ? r.id : `"${r.id.replace(/"/g, '&quot;')}"`
-    if (a.form === 'inline') by = inline((slot.text ?? '').replace(/\s+$/, ''), req)
-    else if (a.kind === 'delete') {
-      // The enclosed blocks keep their place and their indentation.
-      const source = text.slice(a.start, a.end)
-      const open = source.indexOf('\n')
-      const close = /\n[ \t>]*:{3,}[ \t]*$/.exec(source)
-      const body = open < 0 ? '' : source.slice(open, close ? close.index : source.length)
-      by = `::overlay{req=${req} kind=old}${body}\n${prefix}::overlay-end`
-      // A blank line ends the slot text's last block (raw HTML runs to one)
-      // before the end marker.
-    } else by = `::overlay{req=${req} kind=new}\n${prefix}${lines((slot.text ?? '').replace(/\s+$/, ''))}\n${prefix.trimEnd()}\n${prefix}::overlay-end`
+    // by is the anchor's replacement, and runs its places: put adds markers,
+    // or, with from, the slot's text from there, and keep the text from x
+    // to y as it is.
+    const src = `s:${r.id}/${a.id}`
+    let by = ''
+    const runs = []
+    const put = (s, from, n = s.length) => {
+      by += s
+      if (map && s) runs.push({ len: s.length, src: from === undefined ? null : src, from: from ?? 0, n })
+    }
+    const keep = (x, y) => {
+      by += text.slice(x, y)
+      if (map) runs.push(...sub(map, x, y))
+    }
+    const attrs = `req=${quote(r.id)}${map ? ` slot=${quote(a.id)}` : ''}`
+    const slotText = (slot.text ?? '').replace(/\s+$/, '')
+    // With map, a change keeps what it encloses, as the old text.
+    const was = map && a.kind === 'change'
+    if (a.form === 'inline') {
+      if (was) {
+        put(':overlay[')
+        if (a.inner) keep(a.inner.start, a.inner.end)
+        put(`]{${attrs} kind=was}`)
+      }
+      inline(slotText, attrs, put)
+    } else {
+      if (a.kind === 'delete' || was) {
+        // The enclosed blocks keep their place and their indentation.
+        const source = text.slice(a.start, a.end)
+        const open = source.indexOf('\n')
+        const close = /\n[ \t>]*:{3,}[ \t]*$/.exec(source)
+        put(`::overlay{${attrs} kind=${was ? 'was' : 'old'}}`)
+        if (open >= 0) keep(a.start + open, close ? a.start + close.index : a.end)
+        put(`\n${prefix}::overlay-end`)
+        if (was) put(`\n${prefix}`)
+      }
+      if (a.kind !== 'delete') {
+        // A blank line ends the slot text's last block (raw HTML runs to one)
+        // before the end marker.
+        put(`::overlay{${attrs} kind=new}\n${prefix}`)
+        let at = 0
+        for (const [i, l] of slotText.split('\n').entries()) {
+          if (i) {
+            put('\n', at - 1)
+            put(l ? prefix : prefix.trimEnd())
+          }
+          put(l, at)
+          at += l.length + 1
+        }
+        put(`\n${prefix.trimEnd()}\n${prefix}::overlay-end`)
+      }
+    }
+    if (map) map.splice(0, map.length, ...sub(map, 0, a.start), ...runs, ...sub(map, a.end, text.length))
     text = text.slice(0, a.start) + by + text.slice(a.end)
   }
   return text
 }
 
-// inline returns text, put in a line by request req, marked: as one
-// :overlay[…]{req=…}, with label's escapes, or, when a code span's brackets
-// can't be balanced in one label, as one around each stretch between the code
-// spans that hold a bracket, which stay outside, unmarked.
-function inline (text, req) {
-  const mark = (t) => (t ? `:overlay[${label(t)}]{req=${req}}` : '')
-  if (label(text) !== undefined) return mark(text)
-  let out = ''
+// quote returns a directive's attribute value, quoted unless it needs not be.
+const quote = (v) => /^[\w.-]+$/.test(v) ? v : `"${v.replace(/"/g, '&quot;')}"`
+
+// inline puts text, put in a line by a request (attrs naming it), marked, with
+// put(s, from?, n?) as place's: as one :overlay[…]{attrs}, with label's
+// escapes, or, when a code span's brackets can't be balanced in one label, as
+// one around each stretch between the code spans that hold a bracket, which
+// stay outside, unmarked.
+function inline (text, attrs, put) {
+  const mark = (from, to) => {
+    if (from === to) return
+    put(':overlay[')
+    for (const [s, at, n] of label(text.slice(from, to))) put(s, from + at, n)
+    put(`]{${attrs}}`)
+  }
+  if (label(text) !== undefined) return mark(0, text.length)
   let at = 0
   for (const [start, end] of codeSpans(text)) {
     if (!/[[\]]/.test(text.slice(start, end))) continue
-    out += mark(text.slice(at, start)) + text.slice(start, end)
+    mark(at, start)
+    put(text.slice(start, end), start)
     at = end
   }
-  return out + mark(text.slice(at))
+  mark(at, text.length)
 }
 
 // label returns text fit for a directive's label, whose end is the first ]
@@ -189,7 +248,9 @@ function inline (text, req) {
 // escapes, in a code span too: a bracket with no partner, and a trailing
 // backslash, written as a character reference (&#91; &#93; &#92;), which
 // unmark turns back; undefined when a bracket with no partner is in a code
-// span, where an escape would show.
+// span, where an escape would show. It returns the label in pieces, [s, at,
+// n?]: s stands for the text at offset at (n characters of it, for a
+// character reference).
 function label (text) {
   const spans = codeSpans(text)
   const refs = new Set()
@@ -211,7 +272,15 @@ function label (text) {
     if (o.code) return undefined
     refs.add(o.i)
   }
-  return text.split('').map((c, i) => refs.has(i) ? `&#${c.charCodeAt(0)};` : c).join('')
+  const pieces = []
+  let at = 0
+  for (const i of [...refs].sort((x, y) => x - y)) {
+    if (i > at) pieces.push([text.slice(at, i), at])
+    pieces.push([`&#${text.charCodeAt(i)};`, i, 1])
+    at = i + 1
+  }
+  if (at < text.length) pieces.push([text.slice(at), at])
+  return pieces
 }
 
 // codeSpans returns the [start, end) of each code span in text, backticks
@@ -236,7 +305,7 @@ function codeSpans (text) {
 }
 
 // unmark returns marked text without its markers: the blocks marked removed
-// go, and the text marked new stays, with the character references label
+// and the text a change replaces go, and the text marked new stays, with the character references label
 // writes (&#91; &#93; &#92;) turned back.
 export function unmark (text) {
   if (!text.includes(':overlay')) return text
@@ -246,6 +315,10 @@ export function unmark (text) {
   walk(parsePage(text), (node) => {
     const { start, end } = node.position ?? {}
     if (node.type === 'textDirective' && node.name === 'overlay') {
+      if (node.attributes?.kind === 'was') {
+        cuts.push([start.offset, end.offset])
+        return SKIP
+      }
       const kids = node.children.filter((c) => c.position)
       if (!kids.length) cuts.push([start.offset, end.offset])
       else cuts.push([start.offset, kids[0].position.start.offset], [kids.at(-1).position.end.offset, end.offset])
@@ -255,10 +328,12 @@ export function unmark (text) {
         for (const m of text.slice(from, t.position.end.offset).matchAll(/&#(9[123]);/g)) refs.set(from + m.index, m)
       })
     } else if (node.type === 'leafDirective' && node.name === 'overlay') {
-      open.push({ start: start.offset, end: end.offset, old: node.attributes?.kind === 'old' })
+      open.push({ start: start.offset, end: end.offset, kind: node.attributes?.kind })
     } else if (node.type === 'leafDirective' && node.name === 'overlay-end') {
       const o = open.pop()
-      if (o?.old) cuts.push([o.start, end.offset])
+      if (o?.kind === 'old') cuts.push([o.start, end.offset])
+      // The line break and prefix place puts before the new text go too.
+      else if (o?.kind === 'was') cuts.push([o.start, end.offset + /^(\n[ \t>]*)?/.exec(text.slice(end.offset))[0].length])
       else {
         if (o) cuts.push([o.start, o.end])
         // The blank line place puts before the end marker goes with it.
