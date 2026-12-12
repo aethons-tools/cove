@@ -9,14 +9,16 @@ import (
 )
 
 // WithCredentialNames supplies the configured credential names the type-ahead
-// offers for credential fields. Names are references, never values.
+// offers for credential fields, without WithCredentials (with it, the
+// suggestions are the Credentials page's names). Names are references, never
+// values.
 func WithCredentialNames(names ...string) Option {
 	return func(o *options) { o.credNames = append(o.credNames, names...) }
 }
 
 // suggestKinds maps a type-ahead kind to its suggestions; project scopes the
 // kinds that live in a project (blank = default).
-func suggestKinds(store jam.Store, credNames []string) map[string]func(project string) []string {
+func suggestKinds(store jam.Store, credNames func() []string) map[string]func(project string) []string {
 	return map[string]func(string) []string{
 		"projects": func(string) []string { return projectChoices(store) },
 		"roles": func(p string) []string {
@@ -47,7 +49,7 @@ func suggestKinds(store jam.Store, credNames []string) map[string]func(project s
 			}
 			return out
 		},
-		"credentials": func(string) []string { return credNames },
+		"credentials": func(string) []string { return credNames() },
 		// targets: a project's addressable roster, plus the per-kind globs.
 		"targets": func(p string) []string {
 			out := []string{"user:*", "channel:*"}
@@ -112,7 +114,7 @@ func suggestKinds(store jam.Store, credNames []string) map[string]func(project s
 	}
 }
 
-func registerSuggest(mux *http.ServeMux, store jam.Store, credNames []string) {
+func registerSuggest(mux *http.ServeMux, store jam.Store, credNames func() []string) {
 	kinds := suggestKinds(store, credNames)
 	mux.HandleFunc("GET /app/admin/suggest", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := kinds[r.URL.Query().Get("kind")]

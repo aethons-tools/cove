@@ -1722,3 +1722,68 @@ export interface DispatchStatesSave {
   blocked?: string;
   done?: string;
 }
+/**
+ * CredentialsResponse is GET /app/admin/api/credentials
+ * (metafore/books/architecture/usage/jam/ui-credentials.md): the secret
+ * stores in the order Jam asks them, and every credential, sorted by name.
+ * It never holds a value.
+ */
+export interface CredentialsResponse {
+  stores: CredentialStoreRow[];
+  credentials: CredentialRow[];
+}
+/**
+ * CredentialStoreRow is one secret store.
+ */
+export interface CredentialStoreRow {
+  name: string;
+  kind: string; // file or gcp
+  where: string; // the file's path, or the project and the prefix
+  writable: boolean;
+  condition?: StoreCondition; // its open secret-store condition
+}
+/**
+ * StoreCondition is a store's open secret-store:<store> condition.
+ */
+export interface StoreCondition {
+  severity: string;
+  summary: string;
+  fix: string;
+}
+/**
+ * CredentialRow is one credential: demanded, or added from the page.
+ */
+export interface CredentialRow {
+  name: string;
+  store: string; // the store that supplies it; "" = none
+  status: string; // ok, missing, failing or unused
+  version: string; // the store's version; "" = none
+  updated: string; // RFC 3339; "" = unknown
+  since_start: boolean;
+  writable: boolean; // the console may save it
+  exchange: string;
+  used_by: CredentialUse[];
+}
+/**
+ * CredentialUse is one thing that names a credential: a serve-config key
+ * (kind serve-config, name the key) or a config object (destination, role
+ * as project/role, connection, model-spec, assistant-spec).
+ */
+export interface CredentialUse {
+  kind: string;
+  name: string;
+}
+/**
+ * CredentialSave is POST /app/admin/api/credentials/{name}: a new version of
+ * the credential's value for store.
+ */
+export interface CredentialSave {
+  store: string;
+  value: string;
+}
+/**
+ * CredentialSaved is a save's answer: the new version.
+ */
+export interface CredentialSaved {
+  version: string;
+}

@@ -51,7 +51,7 @@ type specDetail struct {
 type specUI struct {
 	store      jam.Store
 	credExists func(string) bool
-	credNames  []string
+	credNames  func() []string // the console's credential suggestions
 	pool       bool
 	poolCred   string // the pool's cred-name ("" = no pool): never an assistant's principal
 	subdomains bool   // the serve has a destinations domain (ConfigEnv.SubdomainsConfigured)
@@ -60,7 +60,7 @@ type specUI struct {
 // choices builds the select options; current (the stored principal) is kept
 // even if no longer configured, so an edit never silently switches it.
 func (u specUI) choices(current, assistant string) specChoices {
-	p := slices.Clone(u.credNames)
+	p := u.credNames()
 	if u.pool {
 		p = append(p, jam.PoolPrincipal)
 	}

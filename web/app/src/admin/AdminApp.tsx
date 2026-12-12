@@ -16,6 +16,7 @@ import { AgentsPage } from "./roles/AgentsPage";
 import { RolePage } from "./roles/RolePage";
 import { DestinationsPage } from "./specs/DestinationsPage";
 import { DestinationPage } from "./specs/DestinationPage";
+import { CredentialsPage } from "./credentials/CredentialsPage";
 import { ModelSpecsPage } from "./specs/ModelSpecsPage";
 import { ModelSpecPage } from "./specs/ModelSpecPage";
 import { AssistantSpecsPage } from "./assistants/AssistantSpecsPage";
@@ -52,6 +53,7 @@ export function adminRoutes(boot: Bootstrap): RouteObject[] {
       { path: "config/projects/:project/agents/:role", element: <RolePage /> },
       { path: "config/destinations", element: <DestinationsPage /> },
       { path: "config/destinations/:name", element: <DestinationPage /> },
+      { path: "config/credentials", element: <CredentialsPage /> },
       { path: "config/model-specs", element: <ModelSpecsPage /> },
       { path: "config/model-specs/:name", element: <ModelSpecPage /> },
       { path: "config/assistant-specs", element: <AssistantSpecsPage /> },

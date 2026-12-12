@@ -72,6 +72,9 @@ type memState struct {
 	// railOrders is each person's saved rail order per section
 	// (rail_orders.go).
 	railOrders map[ident.ID]map[RailSection][]string
+	// addedCreds is the credential names added from the Credentials page
+	// (added_credentials.go).
+	addedCreds map[string]bool
 	// units is the units of work's records by work log id (work_units.go).
 	units map[ident.ID]WorkUnit
 	// managers is the Studio Manager registry by name (managers_store.go).
@@ -129,6 +132,7 @@ func newMemState() *memState {
 		sessionColors:   map[string]string{},
 		ended:           map[string]Instance{},
 		railOrders:      map[ident.ID]map[RailSection][]string{},
+		addedCreds:      map[string]bool{},
 		units:           map[ident.ID]WorkUnit{},
 		managers:        map[string]ManagerRecord{},
 		setup:           map[string]map[string]SetupSnapshot{},

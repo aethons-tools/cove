@@ -31,6 +31,7 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 	runSessionRecordConformance(t, newStore)
 	runEndedSessionConformance(t, newStore)
 	runRailOrderConformance(t, newStore)
+	runAddedCredentialConformance(t, newStore)
 	runWorkUnitConformance(t, newStore)
 	runManagerConformance(t, newStore)
 	runSetupConformance(t, newStore)

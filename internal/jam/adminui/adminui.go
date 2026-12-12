@@ -57,6 +57,7 @@ type options struct {
 	sessStore       sessionevents.Store
 	sessHub         *sessionevents.Hub
 	credNames       []string
+	credentials     CredentialSource // nil: no Credentials page (WithCredentials)
 	poolConfigured  bool
 	conds           *condition.Tracker
 	alertmanagerURL string
@@ -157,9 +158,19 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 	for _, opt := range opts {
 		opt(&o)
 	}
-	src := frameSource{store: store, img: sup, conds: o.conds, appTokenRevoke: o.appTokenRevoke}
+	src := frameSource{store: store, img: sup, conds: o.conds, appTokenRevoke: o.appTokenRevoke, credentials: o.credentials != nil}
 	mux := http.NewServeMux()
-	registerSuggest(mux, store, o.credNames)
+	credNames := func() []string { return o.credNames }
+	var creds *credentialPage
+	if o.credentials != nil {
+		creds = &credentialPage{src: o.credentials, added: store, conds: o.conds}
+		credNames = func() []string {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			return creds.names(ctx)
+		}
+	}
+	registerSuggest(mux, store, credNames)
 	cfgEnv := o.configEnv
 	if cfgEnv.CredExists == nil {
 		cfgEnv.CredExists = credExists
@@ -170,9 +181,9 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 		cfgFetcher = o.kitFetcher
 	}
 	registerApp(mux, src, msgs, roleAPI{sup: sup, alloc: alloc, credExists: credExists, setup: o.setup, managers: o.setupManagers},
-		specUI{store: store, credExists: credExists, credNames: o.credNames, pool: o.poolConfigured, poolCred: cfgEnv.PoolCredName, subdomains: cfgEnv.SubdomainsConfigured},
+		specUI{store: store, credExists: credExists, credNames: credNames, pool: o.poolConfigured, poolCred: cfgEnv.PoolCredName, subdomains: cfgEnv.SubdomainsConfigured},
 		agentAPI{sup: sup, alloc: alloc, msgs: msgs, sess: o.sessStore, hub: o.sessHub, acc: accessDeps{o.live, o.exposures, o.previewURL}, setup: o.setup, credExists: credExists},
 		dashAPI{managers: o.managers, sup: sup, amURL: o.alertmanagerURL},
-		dispatchAPI{status: o.reqStatus, jamWideMax: o.jamWideMax, credExists: credExists}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, log)
+		dispatchAPI{status: o.reqStatus, jamWideMax: o.jamWideMax, credExists: credExists}, o.trustedOrigins, fetchers{kits: o.kitFetcher, config: cfgFetcher}, cfgEnv, o.branches, o.draftBuilds, creds, log)
 	return mux, o
 }

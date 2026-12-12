@@ -1562,3 +1562,61 @@ type DispatchStatesSave struct {
 	Blocked    *string `json:"blocked,omitempty"`
 	Done       *string `json:"done,omitempty"`
 }
+
+// CredentialsResponse is GET /app/admin/api/credentials
+// (metafore/books/architecture/usage/jam/ui-credentials.md): the secret
+// stores in the order Jam asks them, and every credential, sorted by name.
+// It never holds a value.
+type CredentialsResponse struct {
+	Stores      []CredentialStoreRow `json:"stores"`
+	Credentials []CredentialRow      `json:"credentials"`
+}
+
+// CredentialStoreRow is one secret store.
+type CredentialStoreRow struct {
+	Name      string          `json:"name"`
+	Kind      string          `json:"kind"`  // file or gcp
+	Where     string          `json:"where"` // the file's path, or the project and the prefix
+	Writable  bool            `json:"writable"`
+	Condition *StoreCondition `json:"condition,omitempty"` // its open secret-store condition
+}
+
+// StoreCondition is a store's open secret-store:<store> condition.
+type StoreCondition struct {
+	Severity string `json:"severity"`
+	Summary  string `json:"summary"`
+	Fix      string `json:"fix"`
+}
+
+// CredentialRow is one credential: demanded, or added from the page.
+type CredentialRow struct {
+	Name       string          `json:"name"`
+	Store      string          `json:"store"`   // the store that supplies it; "" = none
+	Status     string          `json:"status"`  // ok, missing, failing or unused
+	Version    string          `json:"version"` // the store's version; "" = none
+	Updated    string          `json:"updated"` // RFC 3339; "" = unknown
+	SinceStart bool            `json:"since_start"`
+	Writable   bool            `json:"writable"` // the console may save it
+	Exchange   string          `json:"exchange"`
+	UsedBy     []CredentialUse `json:"used_by"`
+}
+
+// CredentialUse is one thing that names a credential: a serve-config key
+// (kind serve-config, name the key) or a config object (destination, role
+// as project/role, connection, model-spec, assistant-spec).
+type CredentialUse struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// CredentialSave is POST /app/admin/api/credentials/{name}: a new version of
+// the credential's value for store.
+type CredentialSave struct {
+	Store string `json:"store"`
+	Value string `json:"value"`
+}
+
+// CredentialSaved is a save's answer: the new version.
+type CredentialSaved struct {
+	Version string `json:"version"`
+}

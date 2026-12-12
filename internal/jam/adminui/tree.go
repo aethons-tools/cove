@@ -44,8 +44,9 @@ func treePath(it attnItem) (string, bool) {
 }
 
 // buildTree lays out the Config tree with each node's badge: the config items
-// at or under it (items is every attention item).
-func buildTree(store jam.Store, items []attnItem) []TreeNode {
+// at or under it (items is every attention item). credentials shows the
+// Credentials node (WithCredentials).
+func buildTree(store jam.Store, items []attnItem, credentials bool) []TreeNode {
 	esc := url.PathEscape
 	leaf := func(path, label string) TreeNode { return TreeNode{Path: path, Label: label, Children: []TreeNode{}} }
 	group := func(path, label string, children ...TreeNode) TreeNode {
@@ -111,9 +112,14 @@ func buildTree(store jam.Store, items []attnItem) []TreeNode {
 		group("config/users", "Users", users...),
 		named("config/kits", "Kits", kits),
 		named("config/destinations", "Destinations", dests),
+	}
+	if credentials {
+		nodes = append(nodes, leaf("config/credentials", "Credentials"))
+	}
+	nodes = append(nodes,
 		named("config/model-specs", "Model Specs", specs),
 		named("config/assistant-specs", "Assistant Specs", assistants),
-	}
+	)
 	var paths []string
 	var onTree []attnItem
 	for _, it := range items {
@@ -146,6 +152,6 @@ func badgeTree(nodes []TreeNode, paths []string, items []attnItem) {
 
 func treeHandler(src frameSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, TreeResponse{Nodes: buildTree(src.store, src.items())})
+		writeJSON(w, http.StatusOK, TreeResponse{Nodes: buildTree(src.store, src.items(), src.credentials)})
 	}
 }

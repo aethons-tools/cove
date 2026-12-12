@@ -14,6 +14,8 @@ type frameSource struct {
 	conds *condition.Tracker
 	// appTokenRevoke ends a revoked app token's requests (nil: none).
 	appTokenRevoke func(ident.ID)
+	// credentials shows the Credentials page's tree node (WithCredentials).
+	credentials bool
 }
 
 // items is every attention item: Jam's open operator conditions first, then

@@ -22,7 +22,7 @@ import (
 // so an edit never silently switches it; the validator refuses a bad one).
 func (u specUI) assistantChoices(current string) AssistantSpecChoices {
 	out := AssistantSpecChoices{Principals: []string{}, Providers: assistantspec.Providers()}
-	for _, c := range u.credNames {
+	for _, c := range u.credNames() {
 		if c != u.poolCred && c != jam.PoolPrincipal {
 			out.Principals = append(out.Principals, c)
 		}

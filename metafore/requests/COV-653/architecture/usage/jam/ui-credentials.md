@@ -17,7 +17,8 @@ It never shows a value, and no route returns one.
 `GET /app/admin/api/credentials` returns one entry per demanded name,
 and one per name added from the page that nothing demands yet,
 sorted by name.
-Jam keeps the names added from the page in its Postgres store, never their values.
+Jam keeps the names added from the page in its Postgres store, never their values:
+the `added_credentials` table (`jam.AddedCredentialStore`).
 
 ```json
 {"name": "github-pat", "store": "managed", "status": "ok", "version": "4",
@@ -54,3 +55,10 @@ The console's [write rules](ui-editing.md) apply,
 and the audit log records the name, the store and the version, never the value.
 There is no route to delete a secret:
 delete it in Google Cloud.
+
+The handlers are in `internal/jam/adminui` (`api_credentials.go`),
+over an `adminui.CredentialSource`:
+the stores, a lookup of the demanded names and the added ones, and `Put`.
+Serve passes it with `adminui.WithCredentials`;
+without one, the console has no Credentials node and no `credentials` routes,
+and its credential suggestions are the serve config's `credentials:` names.
