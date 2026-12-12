@@ -72,9 +72,9 @@ and its `Team` is the repository it is in now.
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
-| Linear | 1,000 issues (40 pages of 25), each with 50 relations and 50 labels | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so it stays blocked |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so it stays blocked |
 
-Linear's page also ends when Linear gives no cursor, or the same cursor twice.
+Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
 
 ## Statuses
