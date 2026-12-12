@@ -50,8 +50,8 @@ and drops, reporting it, what a table's HTML may not have ([Tables](markdown-boo
 `options` says which build it is (`team` or `customer`),
 and, for goal's changes, the page's text in the version it is compared with
 ([Goal's changes](manual-books.md#goals-changes)).
-Every rendered text node keeps its source offset in a `data-o` attribute in the preview,
-for part A's editor; the site build leaves it out.
+:mf-change[Every rendered text node keeps its source offset in a `data-o` attribute in the preview,
+for part A's editor; the site build leaves it out.]{req=COV-661 id=18}
 
 ## The catalog
 

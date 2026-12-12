@@ -4,168 +4,149 @@
 <meta charset="utf-8">
 <title>Spec whiteboard on requests: prototype</title>
 <style>
-  :root { --ink:#1f2328; --mute:#59636e; --line:#d1d9e0; --bg:#f6f8fa; --req:#0969da; --reqbg:#ddf4ff; --other:#6e7781; --otherbg:#eaeef2; --ins:#dafbe1; --del:#ffebe9; --warn:#9a6700; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  :root { --ink:#1f2328; --mute:#59636e; --line:#d1d9e0; --bg:#f6f8fa; --req:#0969da; --reqbg:#ddf4ff; --other:#6e7781; --otherbg:#eaeef2; --ins:#dafbe1; --insb:#1a7f37; --del:#ffebe9; --delb:#cf222e; --warn:#9a6700; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui, sans-serif; color:var(--ink); height:100vh; display:flex; flex-direction:column; }
   header { display:flex; align-items:center; gap:12px; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--bg); }
   header select, header input { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:6px; }
-  header input.title { width:230px; } header input.log { flex:1; }
-  .after { color:var(--mute); font-size:12px; }
+  header input.title { width:220px; } header input.log { flex:1; }
+  .after, .status { color:var(--mute); font-size:12px; white-space:nowrap; }
   button { font:inherit; padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
   button.primary { background:#1f883d; color:#fff; border-color:#1a7f37; }
-  .status { color:var(--mute); font-size:12px; white-space:nowrap; }
-  main { flex:1; display:grid; grid-template-columns:240px 1fr 1fr; min-height:0; }
+  main { flex:1; display:grid; grid-template-columns:220px 1fr 280px; min-height:0; }
   nav { border-right:1px solid var(--line); overflow:auto; padding:8px; font-size:13px; }
   nav h4 { margin:10px 0 4px; font-size:12px; color:var(--mute); text-transform:uppercase; }
-  nav a { display:block; padding:2px 6px; border-radius:4px; color:inherit; text-decoration:none; cursor:pointer; }
-  nav a.open { background:var(--reqbg); }
-  nav a .flag { float:right; color:var(--req); }
-  nav a.removed { text-decoration:line-through; color:var(--mute); }
-  nav .d1 { padding-left:18px; }
+  nav a { display:block; padding:2px 6px; border-radius:4px; cursor:pointer; }
+  nav a.open { background:var(--reqbg); } nav a .flag { float:right; color:var(--req); }
+  nav a.removed { text-decoration:line-through; color:var(--mute); } nav .d1 { padding-left:18px; }
   nav .tools { margin-top:10px; display:flex; gap:6px; }
-  .mid { display:flex; flex-direction:column; border-right:1px solid var(--line); min-height:0; }
-  .bar { display:flex; gap:6px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); background:var(--bg); font-size:13px; }
-  .bar .who { margin-left:auto; color:var(--mute); font-size:12px; }
-  .ro { color:var(--mute); font-size:12px; }
-  pre { margin:0; padding:10px 12px; font:12.5px/1.6 ui-monospace, monospace; white-space:pre-wrap; overflow:auto; }
-  .page { flex:3; overflow:auto; background:#fff; }
-  .page pre { color:#3d444d; }
-  .chip { display:inline-block; padding:0 6px; border-radius:10px; font:11px/1.6 system-ui, sans-serif; cursor:pointer; border:1px solid transparent; }
-  .chip.mine { background:var(--reqbg); color:var(--req); border-color:#54aeff; }
-  .chip.other { background:var(--otherbg); color:var(--other); }
-  .chip.sel { outline:2px solid var(--req); }
-  .chip.stale::after { content:" Stale"; color:var(--warn); font-weight:600; }
-  .enc { background:var(--reqbg); }
-  .cursor { border-left:2px solid #bf3989; margin-left:-1px; position:relative; }
-  .cursor::before { content:"Amara"; position:absolute; top:-14px; left:-2px; font:10px system-ui; background:#bf3989; color:#fff; padding:0 3px; border-radius:3px; }
-  .slot { flex:2; border-top:3px solid var(--line); display:flex; flex-direction:column; min-height:0; }
-  .slot textarea { flex:1; border:0; padding:10px 12px; font:12.5px/1.6 ui-monospace, monospace; resize:none; outline:none; }
-  .slot textarea[readonly] { background:var(--bg); color:var(--mute); }
-  .right { display:flex; flex-direction:column; min-height:0; }
+  .mid { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); position:relative; }
+  .bar { display:flex; gap:8px; align-items:center; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg); font-size:13px; }
+  .bar .hint { color:var(--mute); font-size:12px; } .bar .who { margin-left:auto; color:var(--mute); font-size:12px; }
+  .doc { flex:1; overflow:auto; padding:18px 24px 18px 84px; outline:none; }
+  .doc h1 { font-size:24px; margin:0 0 12px; } .doc h2 { font-size:18px; margin:20px 0 8px; }
+  .blk { position:relative; margin:0 0 16px; }
+  .gut { position:absolute; left:-76px; top:2px; width:68px; text-align:right; font-size:11px; }
+  .gut span { display:inline-block; padding:0 5px; border-radius:9px; cursor:pointer; }
+  .gut .mine { background:var(--reqbg); color:var(--req); } .gut .other { background:var(--otherbg); color:var(--other); }
+  .gut .stale::after { content:" Stale"; color:var(--warn); font-weight:600; }
+  .gut .find { background:#fff8c5; color:var(--warn); }
+  ins, del { text-decoration:none; cursor:pointer; border-radius:3px; padding:0 2px; }
+  ins { background:var(--ins); box-shadow:inset 0 -2px 0 var(--insb); }
+  del { background:var(--del); text-decoration:line-through; color:#82071e; }
+  .blk.insb { background:var(--ins); border-left:3px solid var(--insb); padding:2px 8px; cursor:pointer; }
+  .blk.otherb { border-left:3px solid var(--other); padding-left:8px; }
+  .sel { background:#b6e3ff !important; }
+  .peer { box-shadow:inset 0 -2px 0 #bf3989; position:relative; }
+  .peer::before { content:"Amara"; position:absolute; top:-15px; left:0; font:10px system-ui; background:#bf3989; color:#fff; padding:0 3px; border-radius:3px; }
+  .panel { position:absolute; width:440px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(31,35,40,.18); display:none; z-index:5; }
+  .panel .ph { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); font-size:13px; }
+  .panel .ph b { flex:1; } .panel label { display:block; margin:8px 12px 2px; font-size:11px; color:var(--mute); text-transform:uppercase; }
+  .panel .orig { margin:0 12px; padding:6px 8px; background:var(--del); border-radius:6px; font:12.5px/1.5 ui-monospace, monospace; white-space:pre-wrap; }
+  .panel textarea { display:block; width:calc(100% - 24px); margin:0 12px 12px; min-height:72px; font:12.5px/1.5 ui-monospace, monospace; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
+  .panel textarea[readonly] { background:var(--bg); color:var(--mute); }
+  .panel .row { display:flex; justify-content:flex-end; gap:8px; padding:0 12px 12px; }
+  .side { overflow:auto; font-size:13px; }
   .tabs { display:flex; gap:2px; padding:6px 10px 0; border-bottom:1px solid var(--line); background:var(--bg); }
-  .tabs span { padding:4px 10px; border:1px solid transparent; border-bottom:0; border-radius:6px 6px 0 0; cursor:pointer; font-size:13px; }
+  .tabs span { padding:4px 10px; border:1px solid transparent; border-bottom:0; border-radius:6px 6px 0 0; cursor:pointer; }
   .tabs span.on { background:#fff; border-color:var(--line); }
-  .view { flex:1; overflow:auto; padding:14px 18px; }
-  .view h1 { font-size:22px; margin:0 0 10px; } .view h2 { font-size:17px; margin:16px 0 6px; }
-  ins { background:var(--ins); text-decoration:none; display:block; padding:2px 6px; border-left:3px solid #1a7f37; }
-  del { background:var(--del); display:block; padding:2px 6px; border-left:3px solid #cf222e; color:#6e4044; }
-  .findings { border-top:1px solid var(--line); padding:6px 12px; font-size:12px; color:var(--mute); }
-  .findings b { color:var(--warn); }
-  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1f2328; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; display:none; max-width:560px; }
-  dialog { border:1px solid var(--line); border-radius:10px; padding:16px 18px; width:420px; }
-  dialog label { display:block; margin:8px 0 2px; font-size:12px; color:var(--mute); }
-  dialog input { width:100%; font:inherit; padding:4px 6px; border:1px solid var(--line); border-radius:6px; }
-  dialog .row { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  .side section { padding:10px 12px; border-bottom:1px solid var(--line); }
+  .side h5 { margin:0 0 6px; font-size:12px; color:var(--mute); text-transform:uppercase; }
+  .cmt { background:var(--bg); border-radius:6px; padding:6px 8px; margin-bottom:6px; }
+  .cmt b { font-size:12px; } .finding { color:var(--warn); }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1f2328; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; display:none; max-width:600px; z-index:9; }
 </style>
 </head>
 <body>
 <header>
-  <select id="picker" title="Requests on main and their branches">
-    <option>COV-700: Ship notes for releases</option>
-    <option>COV-653: Secret stores (on main)</option>
-    <option>New request…</option>
-  </select>
+  <select title="Requests on main and their branches"><option>COV-700: Ship notes for releases</option><option>COV-653: Secret stores (on main)</option><option>New request…</option></select>
   <input class="title" value="Ship notes for releases" title="Title">
   <input class="log" value="Each release has ship notes, written from its requests' changelog lines" title="Changelog line">
-  <span class="after">after: COV-555</span>
+  <span class="after">after: none</span>
   <span class="status">Checkpoint 2 min ago · 3 edits not committed</span>
-  <button id="check">Check</button>
-  <button class="primary" id="propose">Propose</button>
+  <button data-say="Check: request check, the build with COV-700 applied, and Vale on its text.">Check</button>
+  <button class="primary" data-say="Propose merges origin/main and asks the session to tidy and open the pull request to main.">Propose</button>
 </header>
 <main>
   <nav>
     <h4>Jam manual</h4>
-    <a>Get started</a>
-    <a class="d1">Concepts</a>
+    <a>Get started</a><a class="d1">Concepts</a>
     <a class="d1 open">Releases <span class="flag">●</span></a>
     <a class="d1">Release notes <span class="flag">+</span></a>
     <a>Configuration</a>
     <h4>Architecture</h4>
-    <a>Overview</a>
-    <a class="d1">Release pipeline <span class="flag">●</span></a>
-    <h4>Removed</h4>
-    <a class="removed">Old changelog</a>
+    <a>Overview</a><a class="d1">Release pipeline <span class="flag">●</span></a>
+    <h4>Removed</h4><a class="removed">Old changelog</a>
     <div class="tools"><button data-say="New page asks the book, area, path and title, and creates the page in metafore/requests/COV-700/.">New page</button><button data-say="Remove lists this page under removes in request.yml.">Remove</button></div>
   </nav>
   <section class="mid">
     <div class="bar">
-      <button data-act="Change">Change</button>
-      <button data-act="Insert">Insert</button>
-      <button data-act="Delete">Delete</button>
-      <button data-say="Comment on the selected lines.">Comment</button>
-      <span class="ro">As-is text is read-only</span>
+      <button data-say="Comment on the selected text.">Comment</button>
+      <span class="hint">Click a change to edit it · + inserts · select and press Enter to change · Delete deletes</span>
       <span class="who">Amara, j.editor</span>
     </div>
-    <div class="page"><pre># Releases
-
-A release is a version of Jam that ships to customers.
-<span class="chip mine sel" data-slot="1">COV-700 · 1 change</span><span class="enc">Each release lists its changes on the Changes page.</span>
-
-## Cut a release
-
-1. Merge `main` into `release`.
-2. Tag the merge.
-<span class="chip mine" data-slot="2">COV-700 · 2 insert</span><span class="cursor"></span>
-
-<span class="chip other" data-slot="o4">COV-555 · 4 change</span>Jam shows a release by its tag.
-A release keeps its <span class="chip mine stale" data-slot="3">COV-700 · 3 change</span>tag for good.
-</pre></div>
-    <div class="slot">
-      <div class="bar"><b id="slotname">COV-700 · slot 1 · inline change</b><button id="drop" style="margin-left:auto">Drop</button></div>
-      <textarea id="slottext">Each release has ship notes, written from the changelog lines of the requests it builds ([](release-notes.md)).</textarea>
-    </div>
-  </section>
-  <section class="right">
-    <div class="tabs"><span class="on" data-tab="page">Page</span><span data-tab="req">Request</span><span data-tab="proto">release-notes-prototype</span></div>
-    <div class="view" id="page">
+    <div class="doc" id="doc" tabindex="0">
       <h1>Releases</h1>
-      <p>A release is a version of Jam that ships to customers.</p>
-      <del>Each release lists its changes on the Changes page.</del>
-      <ins>Each release has ship notes, written from the changelog lines of the requests it builds (<a href="#">Release notes</a>).</ins>
+      <p class="blk">A release is a version of Jam that ships to customers.</p>
+      <p class="blk"><span class="gut"><span class="mine" data-c="1">COV-700</span></span><del data-c="1">Each release lists its changes on the Changes page.</del> <ins data-c="1">Each release has ship notes, written from the changelog lines of the requests it builds (<u>Release notes</u>).</ins></p>
       <h2>Cut a release</h2>
-      <ol><li>Merge <code>main</code> into <code>release</code>.</li><li>Tag the merge.</li></ol>
-      <ins>3. Publish the ship notes.</ins>
+      <ol class="blk" style="padding-left:20px"><li>Merge <code>main</code> into <code>release</code>.</li><li>Tag the merge.</li></ol>
+      <p class="blk insb" data-c="2"><span class="gut"><span class="mine" data-c="2">COV-700</span></span>3. Publish the ship notes.</p>
+      <p class="blk otherb" data-c="o4"><span class="gut"><span class="other" data-c="o4">COV-555</span></span>Jam shows a release by its tag.</p>
+      <p class="blk"><span class="gut"><span class="mine stale" data-c="3">COV-700</span></span>A release keeps its <del data-c="3">tag</del><ins data-c="3">version tag</ins> for good.</p>
+      <p class="blk"><span class="gut"><span class="find" title="vale: Use 'that' after a noun">1</span></span>A tag that <span class="peer">is pushed</span> can't move.</p>
     </div>
-    <div class="view" id="req" hidden>
-      <h2>COV-700: Ship notes for releases</h2>
-      <p>Changes: <a href="#">Releases</a> (slots 1, 2, 3), <a href="#">Release pipeline</a> (slot 4)<br>Adds: <a href="#">Release notes</a><br>Removes: Old changelog</p>
+    <div class="panel" id="panel">
+      <div class="ph"><b id="ptitle"></b><button id="pdrop">Drop</button><button id="pclose">✕</button></div>
+      <label>Original</label><div class="orig" id="porig"></div>
+      <label id="plabel">Current text (Markdown)</label><textarea id="ptext"></textarea>
+      <div class="row" id="prow" style="display:none"><button id="pcancel">Cancel</button><button class="primary" id="psave">Save</button></div>
     </div>
-    <div class="view" id="proto" hidden><p>The prototype in <code>attachments/</code> beside the open page, served as is.</p></div>
-    <div class="findings"><b>1 warning</b> · request check: slot 3 is stale (line 12)</div>
   </section>
+  <aside class="side">
+    <div class="tabs"><span class="on">Notes</span><span data-say="Request: the pages COV-700 changes, adds and removes.">Request</span><span data-say="The prototype in attachments/ beside the open page, served as is.">release-notes-prototype</span></div>
+    <section><h5>Comments</h5><div class="cmt"><b>Amara</b> on slot 1: Link the notes page from the release checklist too?</div></section>
+    <section><h5>Check</h5><div class="finding">1 warning · request check: slot 3 is stale</div><div class="finding">1 warning · vale: line 24</div></section>
+  </aside>
 </main>
 <div id="toast"></div>
-<dialog id="newreq">
-  <b>New request</b>
-  <label>Id (the request's parent issue)</label><input value="COV-701">
-  <label>Title</label><input placeholder="Title">
-  <label>Changelog line</label><input placeholder="One line for the Changes pages">
-  <div class="row"><button onclick="this.closest('dialog').close()">Cancel</button><button class="primary" onclick="this.closest('dialog').close()">Create</button></div>
-</dialog>
 <script>
-  const say = (t) => { const e = document.getElementById('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => e.style.display = 'none', 3200) }
-  const slots = {
-    1: ['COV-700 · slot 1 · inline change', 'Each release has ship notes, written from the changelog lines of the requests it builds ([](release-notes.md)).', false],
-    2: ['COV-700 · slot 2 · leaf insert', '3. Publish the ship notes.', false],
-    3: ['COV-700 · slot 3 · inline change · Stale: the anchor now encloses "tag"', 'version tag', false],
-    o4: ['COV-555 · slot 4 · read-only: an anchor here writes COV-700 after COV-555', 'Jam shows a release by its name, and a release without one by its short id', true]
-  }
-  document.querySelectorAll('.chip').forEach((c) => c.onclick = () => {
-    document.querySelectorAll('.chip').forEach((x) => x.classList.remove('sel')); c.classList.add('sel')
-    const [name, text, ro] = slots[c.dataset.slot]
-    document.getElementById('slotname').textContent = name
-    const t = document.getElementById('slottext'); t.value = text; t.readOnly = ro
-  })
-  document.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => say(b.dataset.act + ' places an anchor of COV-700 at the selection, writes slot 5 with its hash, and opens it below.'))
+  const $ = (id) => document.getElementById(id)
+  const say = (t) => { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => $('toast').style.display = 'none', 3600) }
   document.querySelectorAll('[data-say]').forEach((b) => b.onclick = () => say(b.dataset.say))
-  document.getElementById('drop').onclick = () => say('Drop strips the anchor, keeps the as-is text, and removes the slot.')
-  document.getElementById('check').onclick = () => say('Check: request check, the build with COV-700 applied, and Vale on its text.')
-  document.getElementById('propose').onclick = () => say('Propose merges origin/main and asks the session to tidy and open the pull request to main.')
-  document.getElementById('picker').onchange = (e) => { if (e.target.value.startsWith('New')) document.getElementById('newreq').showModal(); e.target.selectedIndex = 0 }
-  document.querySelectorAll('.tabs span').forEach((s) => s.onclick = () => {
-    document.querySelectorAll('.tabs span').forEach((x) => x.classList.toggle('on', x === s))
-    for (const id of ['page', 'req', 'proto']) document.getElementById(id).hidden = id !== s.dataset.tab
+  const changes = {
+    1: ['COV-700 · slot 1 · change', 'Each release lists its changes on the Changes page.', 'Each release has ship notes, written from the changelog lines of the requests it builds ([](release-notes.md)).', false],
+    2: ['COV-700 · slot 2 · insert', '(nothing: an insert)', '3. Publish the ship notes.', false],
+    3: ['COV-700 · slot 3 · change · Stale', 'tag', 'version tag', false],
+    o4: ['COV-555 · slot 4 · read-only: Enter, + or Delete in its text writes COV-700 after COV-555', 'Jam shows a release by its tag.', 'Jam shows a release by its name, and a release without one by its short id.', true]
+  }
+  const open = (el, title, orig, text, ro, dialog) => {
+    const p = $('panel'), r = el.getBoundingClientRect(), m = document.querySelector('.mid').getBoundingClientRect()
+    p.style.display = 'block'; p.style.top = (r.bottom - m.top + 6) + 'px'; p.style.left = Math.min(r.left - m.left, m.width - 452) + 'px'
+    $('ptitle').textContent = title; $('porig').textContent = orig; $('ptext').value = text; $('ptext').readOnly = ro
+    $('prow').style.display = dialog ? 'flex' : 'none'; $('pdrop').style.display = dialog || ro ? 'none' : ''
+    $('plabel').textContent = dialog ? 'New text (Markdown)' : (ro ? 'Its text' : 'Current text (Markdown): typing edits the slot')
+  }
+  const close = () => { $('panel').style.display = 'none' }
+  document.querySelectorAll('[data-c]').forEach((el) => el.addEventListener('click', (e) => {
+    e.stopPropagation(); const [t, o, x, ro] = changes[el.dataset.c]; open(el, t, o, x, ro, false)
+  }))
+  $('pclose').onclick = close; $('pcancel').onclick = close
+  $('psave').onclick = () => { close(); say('Save places the anchor of COV-700, writes slot 5 with its text and hash, and renders the page again.') }
+  $('pdrop').onclick = () => { close(); say('Drop strips the anchor, keeps the as-is text, and removes the slot.') }
+  let caret = null
+  $('doc').addEventListener('click', (e) => { caret = e.target.closest('.blk, h1, h2') })
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.key === 'Escape') close(); return }
+    const s = window.getSelection(), text = s.toString().trim()
+    const anchorEl = s.rangeCount && s.getRangeAt(0).getBoundingClientRect().width ? s.getRangeAt(0) : null
+    const at = anchorEl || caret
+    if (e.key === 'Escape') return close()
+    if (e.key === '+' && at) { e.preventDefault(); open(at, 'Insert · COV-700 · new slot 5', '(nothing: an insert)', '', false, true) }
+    else if (e.key === 'Enter' && text) { e.preventDefault(); open(anchorEl, 'Change · COV-700 · new slot 5', text, text, false, true) }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && text) { e.preventDefault(); say('Deleted: "' + text.slice(0, 60) + '" now shows struck through; click it and Drop to bring it back.') }
   })
+  if (location.hash === '#panel') { const el = document.querySelector('ins[data-c="1"]'); const [t, o, x, ro] = changes[1]; open(el, t, o, x, ro, false) }
 </script>
 </body>
 </html>

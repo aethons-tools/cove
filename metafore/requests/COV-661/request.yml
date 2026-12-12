@@ -1,5 +1,5 @@
 title: Spec board on requests
-changelog: The spec whiteboard writes requests on `main`, with a slot editor beside the as-is page, and drops its `goal` and AsciiDoc modes
+changelog: "The spec whiteboard writes requests on `main`, edited on the page as it renders with the request applied, and drops its `goal` and AsciiDoc modes"
 slots:
   1:
     anchored: sha256:f73e97cf0a8cc05cfa484fa9cec20476d844451ce22db2ee77835c6245f28337
@@ -7,8 +7,8 @@ slots:
       A **spec whiteboard** is where a person and the editor session write a request together:
       a change to the books that hasn't landed yet ([](metafore-requests.md)).
       It shows both books' pages as they are on `main`, with the anchors of every open request,
-      an editor for a page and one for a slot's text that both of them type in at once,
-      and a preview of the page as the book renders it with the request applied and marked.
+      each page rendered as the book renders it with the request applied and its changes marked,
+      where both of them place changes and type a change's text at once.
       It works on Markdown books in `metafore/books/` ([](markdown-books.md)) and requests in `metafore/requests/`,
       so a repository without them can't use it.
       It is a Node server, built from `manual/specboard/` into the `spec-board` skill that every studio has ([](specboard-skill.md)); it runs in the editor's studio and is opened as a studio preview.
@@ -69,7 +69,7 @@ slots:
 
       The screen follows the prototype (`attachments/specboard-prototype.html`).
 
-      ![The whiteboard with a request open: the pages, the as-is page with its anchors, the open slot, and the preview with the request applied](images/specboard-request.png)
+      ![The whiteboard with a request open: the pages, the page rendered with the request applied, and a change's panel](images/specboard-request.png)
 
       * **Request**, across the top: the request picker, the open request's title and changelog line, which anyone can edit,
       and its `after` list, which the server keeps ([](manual-specboard-marks.md)).
@@ -85,62 +85,65 @@ slots:
       the nav entry's text, else the page's title, else its filename;
       with its path in the book as the tooltip.
       A book that doesn't load shows why under its title, with no pages: a `book.yml` that doesn't parse, say.
-      A page the request adds is flagged `+`, a page with the request's anchors `●`,
+      A page the request adds is flagged `+`, a page the request changes `●`,
       and the pages it removes are listed, struck through, under **Removed** at the end of their book.
       **New page** and **Remove** change the request's pages ([Pages](manual-specboard-marks.md#pages)).
-      * **Editor**, in the middle: CodeMirror with Markdown highlighting,
-      everyone's cursor and selection under their name ([Co-editing](manual-specboard-coediting.md)), and [Check](#check)'s findings in the gutter.
-      A page the request adds is text to edit.
-      A page in the books shows its as-is text, read-only, since a request never changes it,
-      with each anchor in it as a chip that names its request and slot.
-      **Change**, **Insert** and **Delete** place an anchor of the request at the selection or the cursor,
-      and clicking a chip opens its slot ([](manual-specboard-marks.md)).
-      The top bar shows who else has the page open; the editor's own bar has the anchor buttons and **Comment**.
-      A comment shows in the margin on its first line, with its lines tinted ([Comments](#comments)).
-      * **Slot**, under the editor: the open slot's text, in an editor like the page's,
-      with its request, its id, its anchor's kind, and **Drop**, which removes the anchor and the slot.
-      Another request's slot opens read-only,
-      and an anchor placed in it writes this request after that one ([Writing after a request](manual-specboard-marks.md#writing-after-a-request)).
-      * **Preview**, on the right: the rendered page with the request applied and marked ([Preview](#preview)),
-      with the open page's comments beside it and Check's findings under it;
-      it follows the editor's scroll.
-      Its tabs are **Page**, **Request** (the pages the request changes, adds and removes, each a link to its page),
-      and one tab for each prototype (an `.html` file) in the `attachments/` folder beside the open page, served as is.
+      * **Page**, in the middle: the open page rendered with the request applied ([The rendered page](#the-rendered-page)),
+      which is where the request is edited.
+      Text the request puts in is green, and text it replaces or deletes is struck through in red,
+      as the build with the request applied marks them.
+      The gutter beside each change shows its request's id:
+      this request's in its color, and another open request's in grey.
+      Clicking a change opens its panel,
+      and keys on the page place a change: `+` inserts, **Enter** changes the selection, and **Delete** or **Backspace** deletes it
+      ([Editing on the page](manual-specboard-marks.md#editing-on-the-page)).
+      Everyone's selection shows under their name ([Co-editing](manual-specboard-coediting.md)),
+      and [Check](#check)'s findings show in the gutter.
+      The page's bar shows who else has it open, and has **Comment**, for the selection, and **Source**, on a page the request adds.
+      A comment shows in the margin beside its text, with its text tinted ([Comments](#comments)).
+      * **Panel**, floating beside the change it opens from:
+      the original text, read-only, and the current text, the slot's, in a Markdown editor that everyone types in at once;
+      the change's request and slot; and **Drop**, which removes the change.
+      The page renders the slot's text as it's typed.
+      * **Side**, on the right: the open page's comments and Check's findings,
+      and tabs for **Request** (the pages the request changes, adds and removes, each a link to its page)
+      and for each prototype (an `.html` file) in the `attachments/` folder beside the open page, served as is.
 
-      Dropping or pasting an image on the editor or the slot saves it in the `images/` folder beside the page, in the request's directory
+      Dropping or pasting an image on the panel's editor saves it in the `images/` folder beside the page, in the request's directory
       (a lower-case name, with `-2` added when the name is taken),
-      and inserts a `![](images/<name>)` line after the line it landed on:
-      in the page the request adds, or in the open slot's text.
-      A page in the books takes no text of its own, so an image dropped on it goes in the open slot.
+      and inserts a `![](images/<name>)` line after the line it landed on.
 
-      ## Preview
+      ## The rendered page
 
       At start, the server loads each open request's catalog of both books with the book build ([The catalog](book-build.md#the-catalog)):
       pages, nav, images, and attachments, from the request's worktree,
       with the request and the requests in its `after` applied, as `overlay(root, [<id>])` applies them ([Applying requests](book-build.md#applying-requests)),
       so links and images, the request's new ones included, resolve as the build with the request applied resolves them.
       The server updates the catalog when a page, slot, image or attachment is added, removed or renamed,
-      by **New page**, **Remove**, an anchor, a dropped image, or on disk,
+      by **New page**, **Remove**, a change, a dropped image, or on disk,
       so a link to a new page resolves at once.
 
-      On each edit, anyone's, to the open page or to a slot on it,
-      the server renders the page with the request applied and marked,
+      The server renders the open page with the request applied and marked,
       with the book build's `render`, the function and plugins the site uses ([Rendering a page](book-build.md#rendering-a-page)),
-      so the request's text shows inserted and the text it replaces struck through, as the build with the request applied shows them.
+      with its `places` option, so each rendered block and text says where its text comes from:
+      the page's own text, or a slot's ([Rendering a page](book-build.md#rendering-a-page)).
+      That is how a click or a selection on the page becomes a place in a page or a slot.
+      Another open request's anchors on the page, of a request not in this one's `after`, render as the as-is text, with that request's id in the gutter.
+      On each edit, anyone's, to a slot on the page, the server renders the page again.
       The screen shows it in the books' own style sheet, `manual/bookbuild/ui/book.css`.
-      A link that names no page or section shows red, and the line under the preview counts them.
+      A link that names no page or section shows red, and the line under the page counts them.
       A `mermaid` fence shows its source until typing pauses for 2 s;
       then the book build's `diagrams.js` renders it with headless Chrome and, run from source, the books' `mmdc` (`manual/node_modules`; the skill: [](specboard-skill.md)),
       in a worker thread, caching in `manual/build/diagrams/` as the books' build does.
-      A link in the preview to another page opens that page in the editor, and one to a place on the page scrolls there.
+      A link on the page to another page opens that page, and one to a place on the page scrolls there.
       A request that `overlay` leaves out, because it has format errors or is in conflict, renders its pages as-is,
-      and the preview says why.
+      and the page says why before its title.
 
       `just specboard` installs `manual/`'s packages when they are missing;
-      without them, the preview lacks its diagrams, and says so.
+      without them, the page lacks its diagrams, and says so.
       When the book build doesn't load, pages don't render, and the server logs why once.
       After fixing it, restart the whiteboard: Node keeps a module that failed to load, so the server can't load it again.
-      A page of a book whose `book.yml` doesn't parse doesn't render either: the preview names `book.yml` and the error,
+      A page of a book whose `book.yml` doesn't parse doesn't render either: the page names `book.yml` and the error,
       and the server logs it once, and again only when it changes.
 
       ## Anchors and slots
@@ -156,13 +159,13 @@ slots:
 
       ## Comments
 
-      Select lines, in the page or in a slot, and click **Comment**; replies thread under it, and **Resolve** closes the thread.
+      Select text, on the page or in a change's panel, and click **Comment**; replies thread under it, and **Resolve** closes the thread.
       A person's comment or reply posts to the request's conversation, and `pending` lists it until the session marks it seen:
       [](manual-specboard-comments.md).
 
       ## Co-editing
 
-      Each open page and each open slot is a Yjs document that everyone's editor and the session's file edits merge into,
+      Each open slot, and each page the request adds, is a Yjs document that everyone's editor and the session's file edits merge into,
       written to its file 500 ms after the last edit:
       [](manual-specboard-coediting.md).
 
@@ -175,73 +178,79 @@ slots:
       ## Limits
 
       * One server per studio; every request shares it.
-      * The preview renders the open page only.
+      * The whiteboard renders the open page only.
       Nav and the site's search show in the books' build.
       * Front matter and a table row can't take an anchor, and a nav entry can't be removed with one,
-      so the whiteboard can't make those changes ([Where an anchor can't go](manual-specboard-marks.md#where-an-anchor-cant-go)).
+      so the whiteboard can't make those changes ([Where a change can't go](manual-specboard-marks.md#where-a-change-cant-go)).
       * The server trusts `X-Jam-User` for names only;
       who may open the whiteboard is the preview's `preview` right.
   2:
     anchored: sha256:38d0f49ee9ab37b64b3983e664b9c035c4f3cf302233aaf862998fa7336230de
     text: |
-      # Spec whiteboard: anchors and slots
+      # Spec whiteboard: changes, anchors, and slots
 
       The whiteboard writes a request in the format of [](metafore-requests.md):
       the anchors in the pages, the slots and their hashes in `request.yml`, and the request's new files,
       with the book build's `requests/edit.js` ([The writer](metafore-requests.md#the-writer)),
       so nobody types an anchor or a hash.
-      A page in the books is read-only on the whiteboard, but for its anchors:
-      a request never changes its as-is text.
+      A person edits on the page rendered with the request applied ([The screen](manual-specboard.md#the-screen)):
+      each change they make there is an anchor in the page and a slot in `request.yml`.
+      A page in the books keeps its as-is text: a request never changes it.
 
-      ## Placing an anchor
+      ## Editing on the page
 
-      In the editor, on a page in the books, select text, or put the cursor where text goes, and click:
+      Each rendered block and text carries its place, from the book build's `places` ([Rendering a page](book-build.md#rendering-a-page)),
+      so a click or a selection on the page is a span of the page's source, or of a slot's text.
+      A selection that cuts an inline element (a link, a code span, emphasis) widens to the whole element,
+      and a selection across blocks widens to the whole blocks it touches.
 
-      * **Change**: text within one block (a paragraph, a list item's line, a heading) takes an inline `:mf-change[…]`,
-      and a selection across blocks takes a `:::mf-change` container around the whole blocks it touches.
-      Its slot's `text` starts as the source it encloses, to edit.
-      * **Insert**: the cursor on a blank line between blocks takes a `::mf-insert` leaf,
-      and the cursor in a line takes an inline `:mf-insert`.
-      Its slot's `text` starts empty.
-      * **Delete**: a `:::mf-delete` container around the whole blocks the selection touches.
+      * **`+`**: click in the page and press `+`, and the insert dialog asks for the text, in Markdown.
+      A click between blocks, or at the start or end of a block, inserts blocks there, as a `::mf-insert` leaf;
+      a click inside a line inserts text in the line, as an inline `:mf-insert`.
+      * **Enter**: select text and press **Enter**, and the change dialog shows the selected text, in Markdown, to edit.
+      A selection within one block is an inline `:mf-change[…]`,
+      and a selection across blocks a `:::mf-change` container around them.
+      * **Delete** or **Backspace**: select text and press either, and it's deleted at once.
+      Whole blocks take a `:::mf-delete` container;
+      text within a block takes an inline `:mf-change[…]` with empty text.
+      The deleted text shows struck through, so a click opens its panel, where **Drop** brings it back.
 
-      The anchor names the request (`req=<id>`) and a new slot, one more than the request's highest slot id.
-      A container's fence is longer than any colon fence in the blocks it holds,
-      and a blank line separates each fence from the text around it.
-      The server writes the slot's `anchored` hash, taken by [The hash](metafore-requests.md#the-hash), and opens the slot.
-      On an open page, the anchor is an edit of the server's own to the page's Yjs document, credited to the person who clicked,
-      so it shows in every editor at once and moves nobody's cursor or comment
-      ([Co-editing](manual-specboard-coediting.md)).
+      In either dialog, **Save** places the anchor, naming the request (`req=<id>`) and a new slot, one more than its highest slot id,
+      writes the slot with its text and its `anchored` hash, taken by [The hash](metafore-requests.md#the-hash),
+      and the page renders again with the change.
+      **Escape** closes a dialog and places nothing.
+      The anchor is the server's edit, credited to the person who saved it ([Checkpoints](manual-specboard-checkpoints.md)).
 
-      **Drop**, in the slot's bar, strips the anchor, keeps the text it enclosed, and removes the slot.
+      Clicking a change opens its panel: the original text, read-only, and the slot's text, to edit.
+      Typing there edits the slot, co-edited as a Yjs document of its own ([Co-editing](manual-specboard-coediting.md)),
+      and the page renders the change as it's typed.
+      **Drop** strips the anchor, keeps the as-is text, and removes the slot.
+      Pressing `+`, **Enter** or **Delete** inside this request's change opens that change's panel instead of placing a new one.
 
-      ## Where an anchor can't go
+      ## Where a change can't go
 
-      The server refuses an anchor, and the screen says why, where the format doesn't allow it:
+      The server refuses a change, and the screen says why, where the format doesn't allow an anchor:
 
-      * In front matter, a table row, or code.
-      * Across part of another anchor.
-      * Inside an anchor of this request: the server opens that anchor's slot instead, to edit there.
-      * Around or inside another request's anchor in the page:
-      that would put this request in conflict with it ([Conflicts](metafore-requests.md#conflicts)).
-      The text that the other request changes is in its slot, and an anchor goes there
-      ([Writing after a request](#writing-after-a-request)).
+      * In front matter, a table, or inside code.
+      * Across part of another change.
+      * Inside or around another request's change that isn't in this request's `after`:
+      an anchor there would put this request in conflict with it ([Conflicts](metafore-requests.md#conflicts)).
+      The page says to open that change's panel and change its text there ([Writing after a request](#writing-after-a-request)).
 
       An edit that no anchor can hold, such as a new row in a table, waits for the build that applies the request:
       the person and the session write it in the request's parent issue.
 
       ## Slots
 
-      A slot's text is Markdown, edited in the slot editor and co-edited as a Yjs document of its own ([Co-editing](manual-specboard-coediting.md)).
       The server writes `request.yml` whole, with `edit.js`,
       500 ms after the last edit to any of its slots, its title, or its changelog line,
       keeping its fields in the format's order and its slots by id.
       When the session edits `request.yml` on disk, the server reads it again
-      and applies each slot's difference to the slot's document as the session's edit, as it does for a page.
+      and applies each slot's difference to the slot's document as the session's edit.
 
       A slot whose anchor encloses text that no longer matches its `anchored` hash is stale ([The findings](metafore-requests.md#the-findings)),
       which happens when a merge from `origin/main` changes the as-is text.
-      Its chip and the slot editor show **Stale**, with the text the anchor encloses now.
+      Its gutter mark and its panel show **Stale**, and the panel's original text is what the anchor encloses now.
       After the person or the session checks the slot's text against it, **Re-anchor** writes the hash of that text.
 
       ## Pages
@@ -255,6 +264,11 @@ slots:
       as a `::mf-insert` entry whose slot's text is the link.
       A new image or attachment is a file in the request's directory too.
 
+      A page the request adds is the request's text throughout, so it renders all green, and its file is what's edited:
+      clicking a block opens the panel with the block's Markdown,
+      `+`, **Enter** and **Delete** edit the file where they land,
+      and **Source** opens the whole file, front matter included, in the panel.
+
       **Remove**, on a page the request adds, deletes its file and its nav entry's slot.
       On a page in the books, it lists the page under `removes` with its hash ([request.yml](metafore-requests.md#requestyml)).
       The page's nav entry stays: a nav entry can't be removed with an anchor,
@@ -263,31 +277,30 @@ slots:
 
       ## Writing after a request
 
-      Another request's slot opens read-only in the slot editor.
-      Select text in it, or put the cursor in it, and click **Change**, **Insert** or **Delete**:
-      the server places the anchor in that request's slot text, in its `request.yml`,
-      and adds that request to this request's `after` ([After](metafore-requests.md#after)).
-      So the edit to the text another open request changes is written against that request's text, as the format says.
+      Another open request's change shows its id in the gutter, in grey.
+      Clicking it opens its panel read-only.
+      Selecting text in the panel's current text and pressing **Enter**, `+` or **Delete** places this request's anchor in that request's slot text, in its `request.yml`,
+      and adds that request to this request's `after` ([After](metafore-requests.md#after)),
+      so its changes render applied from then on.
       Dropping the last anchor of this request in another request's slot text takes that request off `after`.
-      The server never adds an `after` that leads back to this request ([After](metafore-requests.md#after)), and refuses the anchor instead.
+      The server never adds an `after` that leads back to this request, and refuses the change instead.
 
       ## In the screen
 
-      * **Pages**: `+` on each page the request adds, `●` on each page with the request's anchors,
+      * **Pages**: `+` on each page the request adds, `●` on each page it changes,
       and the removed pages, struck through, under **Removed** at the end of their book.
-      * **Editor**: each anchor's chip, in the request's color for this request's anchors and grey for another's,
-      with **Stale** on a stale slot's.
+      * **Page**: each change in green and red, with its request's id in the gutter, and **Stale** on a stale slot's.
       * **Request** tab: the pages the request changes, adds, and removes, in nav order;
-      a page opens at its first anchor of the request.
+      a page opens at its first change.
 
       `GET /api/requests/<id>/changes` returns the same:
-      `pages` (each page with the request's anchors, `changed`, or `new`), `removed`,
+      `pages` (each page the request changes, `changed`, or `new`), `removed`,
       and `slots` (`slot`, `page`, `line`, `kind`, `form`, `stale`), with a slot in another request's text placed by that request and slot.
 
       ## Limits
 
-      * A slot's text is one editor:
-      an anchor of another request inside it shows as a chip, and its text is edited in that request's slot.
+      * The keys act only on the page, not in a dialog or the panel:
+      there `+`, **Enter**, and **Delete** type as usual.
       * The hash covers the enclosed text with whitespace collapsed, so a stale slot means the words changed;
       re-wrapping the lines of a page doesn't make a slot stale.
   3:
@@ -308,9 +321,10 @@ slots:
       in a slot's text, the slot and the line there;
       anywhere else, the page's own line.
       Errors and warnings show; Vale's suggestions don't.
-      A finding on the open page shows in the editor's gutter at its line, and one in the open slot in the slot editor's,
-      and edits move it until the next Check.
-      The list under the preview has them all, by page and line; click one to open its page or slot at its line.
+      A finding on the open page shows in the page's gutter, beside the text its line renders,
+      and one in a slot also in the slot's panel, at its line;
+      edits move it until the next Check.
+      The list on the side has them all, by page and line; click one to open its page or slot at its line.
       A finding with no line goes on the list only.
       A tool that fails to run is a finding too.
       In a studio with no headless Chrome, diagrams are neither drawn nor checked, and one finding says so; a `mermaid` fence without `alt` still fails ([](specboard-skill.md)).
@@ -372,16 +386,19 @@ slots:
   5:
     anchored: sha256:0ecb73de05cea110108bf8f12c3998cda98045fc81df00f5968c4115ea54aa89
     text: |
-      Select lines, in the editor or in the slot editor, and click **Comment**.
-      A comment is anchored to its text:
+      Select text, on the page or in a change's panel, and click **Comment**.
+      A comment is on the source lines that the selection's places name ([Editing on the page](manual-specboard-marks.md#editing-on-the-page)):
+      lines of the page, or of a slot's text.
+      It is anchored to them by
       two Yjs relative positions, the start of its first line and the end of its last,
-      in the Yjs document of the page or the slot ([Co-editing](manual-specboard-coediting.md)).
+      in the Yjs document of the slot or the page the request adds ([Co-editing](manual-specboard-coediting.md)),
+      or, on a page in the books, by its lines and their text, since that text changes only when a merge from `main` changes it.
       So it moves with every edit, typed or made on disk, and text typed just outside its lines stays outside.
       A page or slot that loads again from its file (after a restart, or when nobody had it open) is a new document:
       there each comment finds its text again, the place nearest its old lines, or else keeps its old line numbers.
       A comment on a slot whose slot is dropped stays on the list, under the page, with its slot named.
-      It shows in the editor's margin and in the list beside the preview;
-      clicking it in the margin shows it in the list, and clicking it in the list selects its lines.
+      It shows in the page's margin, beside the text its lines render, and in the list on the side;
+      clicking it in the margin shows it in the list, and clicking it in the list selects its text.
       Replies thread under it, and **Resolve** closes the thread and hides it.
 
       Comments live outside the worktree, in `.specboard/comments/<id>.json`:
@@ -413,17 +430,18 @@ slots:
   6:
     anchored: sha256:092ae22b32107efa5a58b120fbbcad7e4abc25dfb4ff670d9cd3fcac5bf58a5f
     text: |
-      Each open page, and each open slot's text, is a Yjs document on the server,
-      synced to each editor over a WebSocket (`/sync/<id>/<path>` for a page, `/sync/<id>/slot/<slot>` for a slot; y-websocket),
+      Each open slot's text, in a change's panel, and each open page the request adds, is a Yjs document on the server,
+      synced to each editor over a WebSocket (`/sync/<id>/slot/<slot>` for a slot, `/sync/<id>/<path>` for a page; y-websocket),
       where `<id>` is the request's.
+      A page in the books is never typed in: it renders from its as-is text and the slots ([](manual-specboard-marks.md)).
+      Its awareness, over the same WebSocket, carries everyone's selection on the rendered page, which shows under their name.
       Edits merge character by character, so two people never overwrite each other.
       The server writes the merged text 500 ms after the last edit:
       a page to its file, and a slot to its request's `request.yml` ([Slots](manual-specboard-marks.md#slots)).
-      On a page in the books, the only edits are the anchors the server places;
-      the editor takes no typing there ([](manual-specboard-marks.md)).
+      The anchors the server places in a page in the books are written to the file at once.
 
       The session edits the same files with its own tools.
-      The server watches the directory of each open page, and each open request's directory:
+      The server watches the directory of each open page, and the request's directory:
       when a file changes on disk and its text differs from what the server last wrote,
       the server diffs the two and applies the difference to the document as the session's edit,
       so it shows in every editor and merges with typing in flight.
@@ -549,3 +567,10 @@ slots:
     anchored: sha256:189ffb7557ee3482d76f7228f5cfa5b651810533d6836f23506f8be7e2dee9f3
     text: |
       The spec whiteboard ([](manual-specboard.md)) writes a request with someone, on the request's own branch.
+  18:
+    anchored: sha256:73d1dd2fbbedb5a6899032f1a7e2b661b9e785a8cb729c5ce6bf73b9f39ed131
+    text: |
+      With `options.places`, every rendered block and text node says where its text comes from, in a `data-place` attribute:
+      `p:<start>-<end>`, offsets in the page's own source, or `s:<req>/<slot>:<start>-<end>`, offsets in a slot's text,
+      kept through `overlay.js` for the text a request puts in, so the spec board maps a click or a selection on the page to a page or a slot ([](manual-specboard-marks.md)).
+      The site build leaves it out.
