@@ -191,6 +191,45 @@ func TestListReadyDispatchesOnlyWhenBlockersDone(t *testing.T) {
 	}
 }
 
+// A READY issue with more relations than one read gives is held: a blocker
+// may be among the unread ones.
+func TestListReadyHoldsOnUnreadRelations(t *testing.T) {
+	const ready = `{"data":{"issues":{"nodes":[
+	 {"id":"m1","identifier":"AET-M1","title":"","description":"","labels":{"nodes":[]},
+	  "inverseRelations":{"nodes":[{"type":"blocks","issue":{"id":"blk1"},"relatedIssue":{"id":"m1"}}],"pageInfo":{"hasNextPage":true}}}
+	]}}}`
+	got := runReadyGated(t, ready, `{"data":{"issues":{"nodes":[{"id":"blk1","state":{"type":"completed"}}]}}}`)
+	if len(got) != 0 {
+		t.Fatalf("ListReady = %+v; want m1 held (its relations weren't all read)", got)
+	}
+}
+
+// The blocker lookup includes archived issues: Linear archives completed
+// issues on its own, and such a blocker is done, not missing.
+func TestListReadyBlockerLookupIncludesArchived(t *testing.T) {
+	calls := 0
+	var lookup string
+	c := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			return jsonResp(statesResponse), nil
+		case 2:
+			return jsonResp(`{"data":{"issues":{"nodes":[{"id":"a1","identifier":"AET-A1","labels":{"nodes":[]},
+			 "inverseRelations":{"nodes":[{"type":"blocks","issue":{"id":"blk1"},"relatedIssue":{"id":"a1"}}]}}]}}}`), nil
+		}
+		raw, _ := io.ReadAll(r.Body)
+		lookup = string(raw)
+		return jsonResp(`{"data":{"issues":{"nodes":[{"id":"blk1","state":{"type":"completed"}}]}}}`), nil
+	})
+	if _, err := c.ListReady(context.Background()); err != nil {
+		t.Fatalf("ListReady: %v", err)
+	}
+	if !strings.Contains(lookup, "includeArchived:true") {
+		t.Errorf("blocker lookup = %s; want archived issues included", lookup)
+	}
+}
+
 // A READY issue with NO blockers is dispatchable — and the blocker lookup is not
 // even needed. (No third request is made when there are no blocker ids.)
 func TestListReadyDispatchesUnblockedIssue(t *testing.T) {

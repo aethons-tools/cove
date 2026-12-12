@@ -59,8 +59,23 @@ its `State` is `unknown` and its `Team` is empty; the ticket still counts as blo
 For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
+The lookup, dispatch's included, takes archived issues too,
+so a completed blocker that Linear archived on its own still satisfies its dependents.
 GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue body,
 so they name issues in the same repository only.
+A blocker that `ListBoard` has already listed is taken from the listing; any other is read on its own.
+A GitHub blocker transferred to another repository is read through GitHub's redirect,
+and its `Team` is the repository it is in now.
+
+`ListBoard` reads a bounded board:
+
+| Tracker | Reads at most | Past the cap |
+| --- | --- | --- |
+| GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so it stays blocked |
+
+Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
+Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
 
 ## Statuses
 
@@ -83,7 +98,8 @@ A ticket is *blocked* when any of these holds:
   or nil when the ticket has no request directory under `metafore/requests/`.
   A request that is `ready` doesn't block the ticket.
 
-`status.WaitsOn(issue, req)` lists what a blocked ticket waits on, for people:
+`status.WaitsOn(issue, req)` lists what a blocked ticket waits on, for people.
+It is nil for a ticket `Classify` doesn't give `blocked`, such as a done ticket with a canceled blocker.
 
 | Cause | Reason |
 | --- | --- |
@@ -99,9 +115,11 @@ A ticket is *blocked* when any of these holds:
 
 ## Placement on the map
 
-`status.Place(m, issue)` gives the id of the district a ticket stands on:
+`status.Place(m, ownTeam, issue)` gives the id of the district a ticket stands on:
 
-1. A district whose `teams` names the ticket's `Team` (a ticket from another tracker team or repository).
+1. For a ticket from another tracker team or repository than `ownTeam` (as for `PlaceBlocker`, below),
+   a district whose `teams` names the ticket's `Team`.
+   The project's own tickets are never placed by `teams`.
 2. Otherwise, the first of the ticket's `page:` labels that a district's `pages` glob matches
    (`path.Match`), taking the first such district in the map's order.
 3. Otherwise `_unplaced` (`status.Unplaced`), the lot the view always draws, named *Not on any page*.
@@ -176,7 +194,9 @@ type StatusSource interface {
 ```
 
 It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404),
-and a `*site.ConnectionError` when the team site's credential isn't demanded, can't be resolved, or has no `:`.
+and a `*site.ConnectionError` when the team site's connection is missing, isn't live, or isn't a `cloudflare-access` connection,
+or its credential isn't demanded, can't be resolved, or has no `:`.
+The error names the connection, or gives its id when the connection is missing.
 The handler asks `ListBoard` for the tickets done in the last 48 hours,
 drops canceled tickets and older done ones,
 and joins the board with the three files that `site.Fetcher` reads from the team site:
@@ -186,10 +206,15 @@ A page that the catalog doesn't list keeps its label as its title and has no URL
 The fetcher sends `site.Site.Header` (`CF-Access-Client-Id` and `CF-Access-Client-Secret`)
 to the site's host only: a redirect to another host drops them.
 It caches each answer, a failure included, for 60 seconds (`site.CacheTTL`).
+On a cache miss, concurrent page loads share one fetch of each file,
+which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
 
 | The team site answers | Result |
 | --- | --- |
-| 404, or the project has no team site (`Site.URL` empty) | no file: `mapMissing` is true and every ticket is on `_unplaced` |
+| 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
+| 404 for `requests.json` | no request states: only blockers and roles block a ticket |
+| 404 for `catalog.json` | no page links: each page keeps its label as its title |
+| a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
 | any other failure | 502, `team site: …` |
 

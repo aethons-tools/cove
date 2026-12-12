@@ -50,10 +50,13 @@ func (b statusBoards) teamSite(project string) (site.Site, error) {
 		return site.Site{}, nil
 	}
 	c, ok := b.st.GetConnection(p.TeamSite.Connection)
-	if !ok || c.Status != jam.StatusLive {
+	if !ok { // no name to give: the id is all the project holds
 		return site.Site{}, &site.ConnectionError{Connection: string(p.TeamSite.Connection), Err: errors.New("is not in Jam")}
 	}
 	connErr := func(err error) error { return &site.ConnectionError{Connection: c.Name, Err: err} }
+	if c.Status != jam.StatusLive {
+		return site.Site{}, connErr(fmt.Errorf("is %s, not live", c.Status))
+	}
 	if c.Kind != jam.AccessKind {
 		return site.Site{}, connErr(fmt.Errorf("is a %s connection, want %s", c.Kind, jam.AccessKind))
 	}

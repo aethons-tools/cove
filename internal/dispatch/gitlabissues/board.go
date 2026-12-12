@@ -54,9 +54,9 @@ func (c *Client) boardState(n glIssue) (tracker.BoardRole, string) {
 // ListBoard returns the project's open issues, every one however old, plus
 // the issues closed at or after doneSince, for the status view. Every closed
 // issue is done: GitLab records no reason for a close. Blockers are the
-// description's same-project markers (parseBlockers), each read from the
-// issue itself: a closed one is satisfied, and one the token can't read
-// (404) has the state "unknown".
+// description's same-project markers (parseBlockers), each taken from the
+// listings when listed there, else read from the issue itself: a closed one
+// is satisfied, and one the token can't read (404) has the state "unknown".
 func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
 	open, err := c.listIssues(ctx, url.Values{"state": {"opened"}})
 	if err != nil {
@@ -80,7 +80,11 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 			union[b] = struct{}{}
 		}
 	}
-	blockers, err := c.boardBlockers(ctx, union)
+	listed := make(map[int]glIssue, len(open)+len(closed))
+	for _, n := range slices.Concat(open, closed) {
+		listed[n.IID] = n.glIssue
+	}
+	blockers, err := c.boardBlockers(ctx, union, listed)
 	if err != nil {
 		return nil, err
 	}
@@ -122,26 +126,30 @@ func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, er
 	return items, err
 }
 
-// boardBlockers reads each blocker iid, as closedBlockers does. One the
-// token can't read (404) is a blocker in the state "unknown", not satisfied.
-func (c *Client) boardBlockers(ctx context.Context, iids map[int]struct{}) (map[int]tracker.BoardBlocker, error) {
+// boardBlockers resolves each blocker iid: from listed, the issues
+// ListBoard has already listed, else by reading it as closedBlockers does.
+// One the token can't read (404) is a blocker in the state "unknown", not
+// satisfied.
+func (c *Client) boardBlockers(ctx context.Context, iids map[int]struct{}, listed map[int]glIssue) (map[int]tracker.BoardBlocker, error) {
 	out := make(map[int]tracker.BoardBlocker, len(iids))
 	for n := range iids {
 		b := tracker.BoardBlocker{Identifier: c.key(n), State: "unknown"}
-		code, raw, err := c.do(ctx, http.MethodGet, c.projectURL("/issues/"+strconv.Itoa(n)), nil)
-		if err != nil {
-			return nil, err
-		}
-		if code == http.StatusNotFound {
-			out[n] = b
-			continue
-		}
-		if code != http.StatusOK {
-			return nil, fmt.Errorf("gitlabissues: get issue #%d: http %d: %s", n, code, c.bodyText(raw))
-		}
-		var is glIssue
-		if err := json.Unmarshal(raw, &is); err != nil {
-			return nil, err
+		is, ok := listed[n]
+		if !ok {
+			code, raw, err := c.do(ctx, http.MethodGet, c.projectURL("/issues/"+strconv.Itoa(n)), nil)
+			if err != nil {
+				return nil, err
+			}
+			if code == http.StatusNotFound {
+				out[n] = b
+				continue
+			}
+			if code != http.StatusOK {
+				return nil, fmt.Errorf("gitlabissues: get issue #%d: http %d: %s", n, code, c.bodyText(raw))
+			}
+			if err := json.Unmarshal(raw, &is); err != nil {
+				return nil, err
+			}
 		}
 		_, b.State = c.boardState(is)
 		b.Title, b.URL, b.Team, b.Satisfied = is.Title, is.WebURL, c.project, is.State == "closed"

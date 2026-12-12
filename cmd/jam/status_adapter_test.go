@@ -83,3 +83,59 @@ func TestStatusAdapterCredentialWithoutColon(t *testing.T) {
 		t.Fatalf("Board(credential without ':') err = %v; want a ConnectionError without the value", err)
 	}
 }
+
+func TestStatusAdapterNoBoard(t *testing.T) {
+	for name, pt := range map[string]projectTracker{
+		"draining":     {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}, draining: true},
+		"no ListBoard": {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: tracker.Tracker(nil)},
+	} {
+		b, pid := statusAdapterFixture(t, "cf-token")
+		pt.project = string(pid)
+		b.trackers.set(pt)
+		if _, _, _, err := b.Board(context.Background(), string(pid)); !errors.Is(err, userui.ErrNoBoard) {
+			t.Errorf("%s: err = %v; want ErrNoBoard", name, err)
+		}
+	}
+}
+
+// teamSiteConnection re-applies the fixture's connection as c.
+func teamSiteConnection(t *testing.T, b statusBoards, pid ident.ID, c jam.Connection) {
+	t.Helper()
+	p, _ := b.st.GetProject(string(pid))
+	c.ID = p.TeamSite.Connection
+	if err := b.st.ApplyConfig(jam.ConfigWrite{Connections: []jam.Connection{c}, Projects: []jam.Project{p}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatusAdapterConnectionErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		c    jam.Connection
+		want string
+	}{
+		"wrong kind": {jam.Connection{Kind: "linear", Name: "team-site", CredName: "cf-token", Status: jam.StatusLive}, "is a linear connection"},
+		"not live":   {jam.Connection{Kind: jam.AccessKind, Name: "team-site", CredName: "cf-token", Status: jam.StatusRemoved}, "not live"},
+	} {
+		b, pid := statusAdapterFixture(t, "cf-token")
+		teamSiteConnection(t, b, pid, tc.c)
+		_, _, _, err := b.Board(context.Background(), string(pid))
+		var ce *site.ConnectionError
+		if !errors.As(err, &ce) || ce.Connection != "team-site" || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v; want a ConnectionError naming team-site that %s", name, err, tc.want)
+		}
+	}
+}
+
+func TestStatusAdapterConnectionMissing(t *testing.T) {
+	b, pid := statusAdapterFixture(t, "cf-token")
+	p, _ := b.st.GetProject(string(pid))
+	p.TeamSite.Connection = ident.New(ident.Connection)
+	if err := b.st.ApplyConfig(jam.ConfigWrite{Projects: []jam.Project{p}}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err := b.Board(context.Background(), string(pid))
+	var ce *site.ConnectionError
+	if !errors.As(err, &ce) || ce.Connection != string(p.TeamSite.Connection) {
+		t.Fatalf("err = %v; want a ConnectionError naming the missing connection's id", err)
+	}
+}

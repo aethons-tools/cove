@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -24,7 +26,7 @@ import (
 // the app's refetches on `changed` events don't each reach the team site.
 const CacheTTL = 60 * time.Second
 
-// maxBody bounds a file read.
+// maxBody bounds a file read: a larger file is an error.
 const maxBody = 16 << 20
 
 // ErrAccessRefused is Cloudflare Access refusing the service token: a 401,
@@ -71,8 +73,9 @@ type Fetcher struct {
 	HTTP *http.Client     // nil = http.DefaultClient
 	Now  func() time.Time // nil = time.Now
 
-	mu    sync.Mutex
-	cache map[string]entry
+	mu     sync.Mutex
+	cache  map[string]entry
+	flight singleflight.Group // by cache key
 }
 
 type entry struct {
@@ -149,44 +152,58 @@ func (f *Fetcher) Pages(ctx context.Context, s Site) (map[string]PageRef, error)
 	})
 }
 
-// fetch is file from s, decoded by parse, from f's cache when fresh.
+// fetchTimeout bounds one fetch of a file, which runs on after the viewer
+// that started it goes away, for the others waiting on it.
+const fetchTimeout = 30 * time.Second
+
+// fetch is file from s, decoded by parse, from f's cache when fresh. On a
+// miss, one fetch of the file runs at a time: concurrent callers wait for it
+// and share its answer.
 func fetch[T any](ctx context.Context, f *Fetcher, s Site, file string, parse func([]byte) (T, error)) (T, error) {
 	var zero T
 	if s.URL == "" {
 		return zero, nil
 	}
 	key := s.Connection + " " + strings.TrimRight(s.URL, "/") + "/" + file
-	now := f.now()
 	f.mu.Lock()
-	if e, ok := f.cache[key]; ok && now.Sub(e.at) < CacheTTL {
+	if e, ok := f.cache[key]; ok && f.now().Sub(e.at) < CacheTTL {
 		f.mu.Unlock()
 		v, _ := e.val.(T)
 		return v, e.err
 	}
 	f.mu.Unlock()
 
-	var v T
-	raw, err := f.get(ctx, s, file)
-	if err == nil && raw != nil {
-		if v, err = parse(raw); err != nil {
-			err = fmt.Errorf("%s: %w", file, err)
+	ch := f.flight.DoChan(key, func() (any, error) {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		defer cancel()
+		now := f.now()
+		var v T
+		raw, err := f.get(fctx, s, file)
+		if err == nil && raw != nil {
+			if v, err = parse(raw); err != nil {
+				err = fmt.Errorf("%s: %w", file, err)
+			}
 		}
-	}
-	if ctx.Err() != nil {
-		return v, err // the viewer went away: don't cache their cancellation
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.cache == nil {
-		f.cache = map[string]entry{}
-	}
-	for k, e := range f.cache { // drop what has expired
-		if now.Sub(e.at) >= CacheTTL {
-			delete(f.cache, k)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.cache == nil {
+			f.cache = map[string]entry{}
 		}
+		for k, e := range f.cache { // drop what has expired
+			if now.Sub(e.at) >= CacheTTL {
+				delete(f.cache, k)
+			}
+		}
+		f.cache[key] = entry{val: v, err: err, at: now}
+		return v, err
+	})
+	select {
+	case r := <-ch:
+		v, _ := r.Val.(T)
+		return v, r.Err
+	case <-ctx.Done():
+		return zero, ctx.Err()
 	}
-	f.cache[key] = entry{val: v, err: err, at: now}
-	return v, err
 }
 
 // get GETs file under s's URL with s's headers: its body, nil when the
@@ -218,7 +235,11 @@ func (f *Fetcher) get(ctx context.Context, s Site, file string) ([]byte, error) 
 	case !isJSON(resp.Header.Get("Content-Type")):
 		return nil, refused
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err == nil && len(raw) > maxBody {
+		return nil, fmt.Errorf("%s: larger than %d MiB", file, maxBody>>20)
+	}
+	return raw, err
 }
 
 // client is f's client, made to drop s's headers on a redirect away from
