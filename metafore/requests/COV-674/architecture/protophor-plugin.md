@@ -145,8 +145,13 @@ as adding any marketplace is.
 An operator adds the plugin to a role in the console, in the model spec's **Plugins**.
 
 The spec board's Jam features, the status page's Board and pointing,
-work when the board runs in a Jam studio, as they do today;
+work when the board runs in a Jam studio, as they do with request COV-661;
 elsewhere, the board works without them.
+Their interface stays in cove, with the status view ([](usage/jam/status-view.md)):
+the session and preview that Jam frames as the Board,
+and the `jam-point` message the board sends when you point at a page.
+Protophor's board keeps both as COV-661 sets them out,
+so a change to either is a change to cove's status view page and to protophor, released together.
 
 ## Protophor's books
 
