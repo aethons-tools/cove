@@ -16,8 +16,6 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
-	"github.com/aethons-tools/cove/internal/runner"
-	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -345,7 +343,7 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 // serveTrackerOpener is serve's trackerOpener: it resolves the block's
 // connection and credential (and its webhook-cred into the lookup), as
 // serve does for runtime.requisitioner, and opens the tracker.
-func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, specs map[string]secret.Spec) trackerOpener {
+func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, creds jam.CredResolver) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
 		c, ok := st.GetConnection(r.Connection)
@@ -357,21 +355,21 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}
-		tok, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cred]})
+		tok, err := creds.Resolve(cred)
 		if err != nil {
 			return jam.Connection{}, nil, fmt.Errorf("connection %s credential: %w", conn.Name, err)
 		}
 		if conn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.md#webhooks-and-the-backstop-poll)
-			hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[conn.WebhookCred]})
+			hook, err := creds.Resolve(conn.WebhookCred)
 			if err != nil {
 				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)
 			}
-			if err := lookup.setWebhook(conn.ID, kind, []byte(hook[conn.WebhookCred])); err != nil {
+			if err := lookup.setWebhook(conn.ID, kind, []byte(hook)); err != nil {
 				return jam.Connection{}, nil, fmt.Errorf("connection %s webhook-cred: %w", conn.Name, err)
 			}
 		}
 		setTrackerRepo(conn.ID, r.GitHub, r.GitLab)
-		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub, GitLab: r.GitLab}, tok[cred], nil)
+		trk, err := openTracker(&requisitionerConfig{Linear: r.Linear, GitHub: r.GitHub, GitLab: r.GitLab}, tok, nil)
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 )
@@ -72,12 +73,8 @@ func TestPushCredentialIsDemanded(t *testing.T) {
 	if got := cfg.demandedCredentials(); len(got) != 1 || got[0] != "jam-vapid" {
 		t.Fatalf("demanded = %v", got)
 	}
-	specs, err := planCredentials(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := specs["jam-vapid"]; !ok {
-		t.Fatalf("planCredentials missing jam-vapid: %v", specs)
+	if err := openAndCheckCredentials(t, cfg); err != nil {
+		t.Fatalf("jam-vapid not supplied: %v", err)
 	}
 }
 
@@ -128,7 +125,7 @@ func TestResolvePush(t *testing.T) {
 	priv, pub := strings.TrimPrefix(lines[0], "private: "), strings.TrimPrefix(lines[1], "public: ")
 	cfg := pushCfg(&pushConfig{VAPIDPrivateKeyCred: "jam-vapid", Subject: "mailto:ops@example.com"})
 
-	k, err := resolvePush(&runner.Fake{}, cfg, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Literal: true, Value: priv}})
+	k, err := resolvePush(cfg, jam.NewSecretResolver(&runner.Fake{}, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Literal: true, Value: priv}}))
 	if err != nil || k == nil || k.public != pub || k.private != priv {
 		var gotPub string
 		if k != nil {
@@ -138,19 +135,19 @@ func TestResolvePush(t *testing.T) {
 	}
 	// A command-sourced key resolves through the runner.
 	f := &runner.Fake{Outputs: []runner.FakeResult{{Stdout: priv + "\n"}}}
-	if k, err := resolvePush(f, cfg, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Command: []string{"pass", "jam-vapid"}}}); err != nil || k.public != pub {
+	if k, err := resolvePush(cfg, jam.NewSecretResolver(f, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Command: []string{"pass", "jam-vapid"}}})); err != nil || k.public != pub {
 		t.Fatalf("command-sourced key: err = %v", err)
 	}
-	if k, err := resolvePush(&runner.Fake{}, serveConfig{}, nil); k != nil || err != nil {
+	if k, err := resolvePush(serveConfig{}, jam.NewSecretResolver(&runner.Fake{}, nil)); k != nil || err != nil {
 		t.Fatalf("no push block: set = %v, err = %v", k != nil, err)
 	}
 	bad := "c2VjcmV0LW5vdC1hLWtleQ"
-	_, err = resolvePush(&runner.Fake{}, cfg, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Literal: true, Value: bad}})
+	_, err = resolvePush(cfg, jam.NewSecretResolver(&runner.Fake{}, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Literal: true, Value: bad}}))
 	if err == nil || strings.Contains(err.Error(), bad) || !strings.Contains(err.Error(), "jam-vapid") {
 		t.Fatalf("invalid key err = %v", err)
 	}
 	f = &runner.Fake{Outputs: []runner.FakeResult{{Err: &runner.ExitError{Code: 1}}}}
-	_, err = resolvePush(f, cfg, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Command: []string{"pass", "jam-vapid"}}})
+	_, err = resolvePush(cfg, jam.NewSecretResolver(f, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Command: []string{"pass", "jam-vapid"}}}))
 	if err == nil {
 		t.Fatal("an unresolvable credential must refuse")
 	}
@@ -163,7 +160,7 @@ func TestResolvePushNormalizesKey(t *testing.T) {
 	priv := strings.TrimPrefix(lines[0], "private: ")
 	cfg := pushCfg(&pushConfig{VAPIDPrivateKeyCred: "jam-vapid", Subject: "mailto:ops@example.com"})
 	dirty := priv + "==\r\n"
-	k, err := resolvePush(&runner.Fake{}, cfg, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Literal: true, Value: dirty}})
+	k, err := resolvePush(cfg, jam.NewSecretResolver(&runner.Fake{}, map[string]secret.Spec{"jam-vapid": {Name: "jam-vapid", Literal: true, Value: dirty}}))
 	if err != nil || k == nil || k.private != priv {
 		t.Fatalf("normalized private mismatch, err = %v", err)
 	}

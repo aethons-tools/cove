@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/gitsource/gittest"
+	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 )
 
@@ -36,7 +37,7 @@ func gitJam(t *testing.T, store jam.Store, repoURL, token string, mount func(*gi
 	if err := cfg.validateKits(); err != nil {
 		t.Fatal(err)
 	}
-	f, err := resolveKitFetcher(cfg, map[string]secret.Spec{"kit-git": {Name: "kit-git", Value: token, Literal: true}})
+	f, err := resolveKitFetcher(cfg, jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"kit-git": {Name: "kit-git", Value: token, Literal: true}}))
 	if err != nil {
 		t.Fatal(err)
 	}

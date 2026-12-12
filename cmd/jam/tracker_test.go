@@ -19,6 +19,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/relay"
+	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
@@ -522,7 +523,7 @@ func TestServeTrackerOpenerOpensGitLab(t *testing.T) {
 	specs := map[string]secret.Spec{"gl-bot": {Name: "gl-bot", Value: "tok", Literal: true}}
 	b := glBlock()
 	b.Project = "Acme/Sub/Board"
-	got, trk, err := serveTrackerOpener(st, nil, demanded, specs)("acme", jam.ProjectRequisitioner{Connection: conn.ID, GitLab: b})
+	got, trk, err := serveTrackerOpener(st, nil, demanded, jam.NewSecretResolver(runner.OS{}, specs))("acme", jam.ProjectRequisitioner{Connection: conn.ID, GitLab: b})
 	if _, ok := trk.(*gitlabissues.Client); err != nil || !ok || got.ID != conn.ID {
 		t.Fatalf("open(gitlab) = %+v, %T, %v; want the GitLab client on gl-acme", got, trk, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/condition"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
@@ -67,22 +68,22 @@ func TestParseServeConfigSignalHub(t *testing.T) {
 // The key resolves through the credential specs, in memory; no cred is
 // Application Default Credentials; an unresolvable one refuses to start.
 func TestSignalHubConfigFor(t *testing.T) {
-	hc, err := signalHubConfigFor(&runner.Fake{}, serveConfig{}, nil)
+	hc, err := signalHubConfigFor(serveConfig{}, jam.NewSecretResolver(&runner.Fake{}, nil))
 	if err != nil || hc.Topic != "" || hc.Key != nil {
 		t.Fatalf("no hub: %+v, %v", hc, err)
 	}
 	cfg := hubCfg(&signalHubConfig{Topic: hubTopic, Subscription: hubSub})
-	if hc, err := signalHubConfigFor(&runner.Fake{}, cfg, nil); err != nil || hc.Key != nil || hc.Origin() != "jam-main" {
+	if hc, err := signalHubConfigFor(cfg, jam.NewSecretResolver(&runner.Fake{}, nil)); err != nil || hc.Key != nil || hc.Origin() != "jam-main" {
 		t.Fatalf("ADC: %+v, %v", hc, err)
 	}
 	cfg.Runtime.SignalHub.Cred = "jam-hub-reader"
 	specs := map[string]secret.Spec{"jam-hub-reader": {Name: "jam-hub-reader", Literal: true, Value: `{"type":"service_account"}`}}
-	hc, err = signalHubConfigFor(&runner.Fake{}, cfg, specs)
+	hc, err = signalHubConfigFor(cfg, jam.NewSecretResolver(&runner.Fake{}, specs))
 	if err != nil || string(hc.Key) != `{"type":"service_account"}` {
 		t.Fatalf("key: err = %v", err)
 	}
 	f := &runner.Fake{Outputs: []runner.FakeResult{{Err: &runner.ExitError{Code: 1}}}}
-	_, err = signalHubConfigFor(f, cfg, map[string]secret.Spec{"jam-hub-reader": {Name: "jam-hub-reader", Command: []string{"pass", "jam-hub"}}})
+	_, err = signalHubConfigFor(cfg, jam.NewSecretResolver(f, map[string]secret.Spec{"jam-hub-reader": {Name: "jam-hub-reader", Command: []string{"pass", "jam-hub"}}}))
 	if err == nil || !strings.Contains(err.Error(), "runtime.signal-hub.cred") {
 		t.Fatalf("unresolvable cred: err = %v", err)
 	}
