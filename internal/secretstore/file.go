@@ -3,15 +3,15 @@ package secretstore
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
-	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/usersecret"
+	"gopkg.in/yaml.v3"
 )
 
 // FileCheckInterval is how often a file store checks its file's modification
@@ -24,16 +24,26 @@ func init() { Register(KindFile, newFile) }
 // the file again when its modification time or size changes, and keeps the last
 // contents that loaded when a load fails.
 type File struct {
-	name string
-	path string
-	deps Deps
+	name     string
+	path     string
+	deps     Deps
+	interval time.Duration // between checks; FileCheckInterval
 
 	mu        sync.Mutex
 	st        usersecret.Store
-	stamp     fileStamp // the file as last checked
+	loaded    time.Time // the modification time of the contents in st
+	seen      fileStamp // the file as last checked, loaded or not
 	lastCheck time.Time
-	failing   bool // the last load failed; reported to deps.Report
+	failErr   string // the failure last reported; "" when not failing
+
+	// A report waits in queued until the goroutine in reporting delivers it
+	// with mu released, so Deps.Report may call back into the store.
+	queued    bool
+	queuedErr error
+	reporting bool
 }
+
+var _ Watcher = (*File)(nil)
 
 // fileStamp is what a check compares: a change to either field means a reload.
 type fileStamp struct {
@@ -43,7 +53,7 @@ type fileStamp struct {
 }
 
 func newFile(c Config, d Deps) (Store, error) {
-	f := &File{name: c.Name, path: c.FilePath(d.Getenv), deps: d}
+	f := &File{name: c.Name, path: c.FilePath(d.Getenv), deps: d, interval: FileCheckInterval}
 	stamp, err := f.statFile()
 	if err != nil {
 		return nil, err
@@ -52,7 +62,7 @@ func newFile(c Config, d Deps) (Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.st, f.stamp, f.lastCheck = st, stamp, d.now()
+	f.st, f.loaded, f.seen, f.lastCheck = st, stamp.mod, stamp, d.now()
 	return f, nil
 }
 
@@ -66,11 +76,11 @@ func (f *File) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 		return Secret{}, false, err
 	}
 	f.mu.Lock()
-	if !f.deps.now().Before(f.lastCheck.Add(FileCheckInterval)) {
+	if !f.deps.now().Before(f.lastCheck.Add(f.interval)) {
 		f.checkLocked()
 	}
-	st, updated := f.st, f.stamp.mod
-	f.mu.Unlock()
+	st, updated := f.st, f.loaded
+	f.unlockAndReport()
 
 	var expand usersecret.MintExpander
 	if f.deps.Mint != nil {
@@ -93,14 +103,14 @@ func (f *File) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 // Check stats the file now and loads it again when it changed.
 func (f *File) Check() {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.checkLocked()
+	f.unlockAndReport()
 }
 
 // Watch checks the file every FileCheckInterval until ctx is done, so a load
 // error is reported even while nothing looks a credential up.
 func (f *File) Watch(ctx context.Context) {
-	t := time.NewTicker(FileCheckInterval)
+	t := time.NewTicker(f.interval)
 	defer t.Stop()
 	for {
 		select {
@@ -116,35 +126,61 @@ func (f *File) checkLocked() {
 	f.lastCheck = f.deps.now()
 	stamp, err := f.statFile()
 	if err != nil {
-		f.fail(err)
+		f.failLocked(err)
 		return
 	}
 	// While failing, try again at each check: a fix that leaves the stamp
 	// alone (a chmod) must still clear the failure.
-	if stamp == f.stamp && !f.failing {
+	if stamp == f.seen && f.failErr == "" {
 		return
 	}
-	f.stamp = stamp
+	f.seen = stamp
 	st, err := loadFlat(f.path)
 	if err != nil {
-		f.fail(err)
+		f.failLocked(err)
 		return
 	}
-	f.st = st
-	if f.failing {
-		f.failing = false
-		f.deps.report(f.name, nil)
+	f.st, f.loaded = st, stamp.mod
+	if f.failErr != "" {
+		f.failErr = ""
+		f.queueLocked(nil)
 	}
 }
 
-// fail keeps the last good contents and reports err when the store starts
-// failing; later failures before a good load aren't reported again.
-func (f *File) fail(err error) {
-	if f.failing {
+// failLocked keeps the last good contents and reports err unless it is the
+// failure already reported.
+func (f *File) failLocked(err error) {
+	if err.Error() == f.failErr {
 		return
 	}
-	f.failing = true
-	f.deps.report(f.name, err)
+	f.failErr = err.Error()
+	f.queueLocked(err)
+}
+
+// queueLocked queues a report; a later one replaces it, so only the latest
+// state is delivered.
+func (f *File) queueLocked(err error) {
+	f.queued, f.queuedErr = true, err
+}
+
+// unlockAndReport releases mu, first delivering any queued report with mu
+// released. A report queued meanwhile, even by the callback, is delivered by
+// the same goroutine, so reports arrive in order.
+func (f *File) unlockAndReport() {
+	if f.reporting {
+		f.mu.Unlock()
+		return
+	}
+	f.reporting = true
+	for f.queued {
+		err := f.queuedErr
+		f.queued, f.queuedErr = false, nil
+		f.mu.Unlock()
+		f.deps.report(f.name, err)
+		f.mu.Lock()
+	}
+	f.reporting = false
+	f.mu.Unlock()
 }
 
 func (f *File) statFile() (fileStamp, error) {
@@ -158,16 +194,47 @@ func (f *File) statFile() (fileStamp, error) {
 	return fileStamp{exists: true, mod: fi.ModTime(), size: fi.Size()}, nil
 }
 
-// yamlQuoted matches the `...` span in which a YAML decode error quotes the
-// node it couldn't decode, which may be part of a value.
-var yamlQuoted = regexp.MustCompile("`[^`]*`")
-
-// loadFlat is usersecret.LoadFlat with any quoted file content removed from
-// its error, so a report never carries a value.
+// loadFlat is usersecret.LoadFlat with any file content its error quotes
+// removed, so a report never carries a value.
 func loadFlat(path string) (usersecret.Store, error) {
 	st, err := usersecret.LoadFlat(path)
 	if err != nil {
-		return usersecret.Store{}, fmt.Errorf("%s", yamlQuoted.ReplaceAllString(err.Error(), "`<redacted>`"))
+		return usersecret.Store{}, redactLoadError(err)
 	}
 	return st, nil
+}
+
+// redactLoadError removes the start of a value that a YAML decode error quotes
+// as `...`. An error that quotes nothing is returned as is, keeping its chain.
+func redactLoadError(err error) error {
+	msg := err.Error()
+	if !strings.Contains(msg, "`") {
+		return err
+	}
+	var te *yaml.TypeError
+	if errors.As(err, &te) && strings.HasSuffix(msg, te.Error()) {
+		entries := make([]string, len(te.Errors))
+		for i, e := range te.Errors {
+			entries[i] = redactEntry(e)
+		}
+		prefix := strings.TrimSuffix(msg, te.Error())
+		return errors.New(prefix + "yaml: unmarshal errors:\n  " + strings.Join(entries, "\n  "))
+	}
+	// Not a shape this knows: drop everything from the first quote on.
+	return errors.New(msg[:strings.IndexByte(msg, '`')] + "<redacted>")
+}
+
+// redactEntry redacts one "line N: cannot unmarshal !!str `...` into T" entry.
+// The value may hold backticks itself, so the span runs from the first
+// backtick to the last "` into "; a type name has none.
+func redactEntry(e string) string {
+	i := strings.IndexByte(e, '`')
+	if i < 0 {
+		return e
+	}
+	out := e[:i] + "<redacted>"
+	if j := strings.LastIndex(e, "` into "); j >= i {
+		out += e[j+1:]
+	}
+	return out
 }

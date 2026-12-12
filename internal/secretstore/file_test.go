@@ -3,6 +3,7 @@ package secretstore
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,18 +169,21 @@ func TestFileKeepsLastGoodAndReports(t *testing.T) {
 	// A value where a list belongs: yaml quotes the node in its error.
 	writeFile(t, path, `credentials: {a: {command: "hunter2-secret"}}`, time.Unix(1_000_100, 0))
 	clk.advance(FileCheckInterval)
-	if v, ok := lookup(t, f, "a"); !ok || v != "v1" {
-		t.Fatalf("after a bad load: a = %q, %v; want the last good v1", v, ok)
+	sec, ok, err := f.Lookup(context.Background(), "a")
+	if err != nil || !ok || string(sec.Value) != "v1" {
+		t.Fatalf("after a bad load: a = %q, %v, %v; want the last good v1", sec.Value, ok, err)
+	}
+	if want := time.Unix(1_000_000, 0); !sec.Updated.Equal(want) {
+		t.Fatalf("Updated = %v, want the last good load's %v", sec.Updated, want)
 	}
 	if len(rep.errs) != 1 || rep.errs[0] == nil {
 		t.Fatalf("reports = %v, want one error", rep.errs)
 	}
-	if strings.Contains(rep.errs[0].Error(), "hunter2") {
+	if strings.Contains(rep.errs[0].Error(), "hunter") {
 		t.Fatalf("report carries the value: %v", rep.errs[0])
 	}
 
-	// Still broken at the next check: no second report.
-	writeFile(t, path, `credentials: [`, time.Unix(1_000_200, 0))
+	// Still broken the same way at the next check: no second report.
 	clk.advance(FileCheckInterval)
 	if v, _ := lookup(t, f, "a"); v != "v1" {
 		t.Fatalf("a = %q, want v1", v)
@@ -188,14 +192,126 @@ func TestFileKeepsLastGoodAndReports(t *testing.T) {
 		t.Fatalf("reports = %v, want still one", rep.errs)
 	}
 
+	// Broken another way: reported again.
+	writeFile(t, path, `credentials: [`, time.Unix(1_000_200, 0))
+	clk.advance(FileCheckInterval)
+	if v, _ := lookup(t, f, "a"); v != "v1" {
+		t.Fatalf("a = %q, want v1", v)
+	}
+	if len(rep.errs) != 2 || rep.errs[1] == nil || rep.errs[1].Error() == rep.errs[0].Error() {
+		t.Fatalf("reports = %v, want a second, different error", rep.errs)
+	}
+
 	// Fixed: the new contents load and the report clears.
 	writeFile(t, path, `credentials: {a: {value: "v3"}}`, time.Unix(1_000_300, 0))
 	clk.advance(FileCheckInterval)
-	if v, _ := lookup(t, f, "a"); v != "v3" {
-		t.Fatalf("a = %q, want v3", v)
+	sec, _, _ = f.Lookup(context.Background(), "a")
+	if string(sec.Value) != "v3" || !sec.Updated.Equal(time.Unix(1_000_300, 0)) {
+		t.Fatalf("a = %q updated %v, want v3 at the new mtime", sec.Value, sec.Updated)
 	}
-	if len(rep.errs) != 2 || rep.errs[1] != nil {
-		t.Fatalf("reports = %v, want an error then nil", rep.errs)
+	if len(rep.errs) != 3 || rep.errs[2] != nil {
+		t.Fatalf("reports = %v, want errors then nil", rep.errs)
+	}
+}
+
+func TestFileRedactsValueWithBacktick(t *testing.T) {
+	f, path, _, rep, _ := newTestFile(t, `credentials: {a: {value: "v1"}}`)
+	writeFile(t, path, "credentials:\n  a: {command: \"h`unter2-secret\"}\n  b: {command: \"x` into y\"}\n", time.Unix(1_000_100, 0))
+	f.Check()
+	if len(rep.errs) != 1 || rep.errs[0] == nil {
+		t.Fatalf("reports = %v, want one error", rep.errs)
+	}
+	msg := rep.errs[0].Error()
+	for _, leak := range []string{"unter", "h`", "x`", "into y"} {
+		if strings.Contains(msg, leak) {
+			t.Fatalf("report %q carries %q", msg, leak)
+		}
+	}
+	if !strings.Contains(msg, "line 2:") || !strings.Contains(msg, "into []string") {
+		t.Fatalf("report %q lost the line or the type", msg)
+	}
+}
+
+func TestRedactEntry(t *testing.T) {
+	for in, want := range map[string]string{
+		"line 2: cannot unmarshal !!str `hunter2...` into []string": "line 2: cannot unmarshal !!str <redacted> into []string",
+		"line 2: cannot unmarshal !!str `a` into x` into []string":  "line 2: cannot unmarshal !!str <redacted> into []string",
+		"line 2: cannot unmarshal !!str `a`b...` into []string":     "line 2: cannot unmarshal !!str <redacted> into []string",
+		"line 3: cannot unmarshal !!str `ab`":                       "line 3: cannot unmarshal !!str <redacted>",
+		"line 4: field x not found in type usersecret.file":         "line 4: field x not found in type usersecret.file",
+	} {
+		if got := redactEntry(in); got != want {
+			t.Errorf("redactEntry(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFileReportMayCallBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.yml")
+	writeFile(t, path, `credentials: {a: {value: "v1"}}`, time.Unix(1_000_000, 0))
+	var f *File
+	var got []error
+	report := func(_ string, err error) {
+		got = append(got, err)
+		f.Check() // would deadlock if Report ran with f.mu held
+		if _, _, err := f.Lookup(context.Background(), "a"); err != nil {
+			t.Errorf("Lookup from Report: %v", err)
+		}
+	}
+	s, err := New(Config{Name: "local", Kind: KindFile, Path: path}, Deps{Report: report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f = s.(*File)
+	writeFile(t, path, `credentials: [`, time.Unix(1_000_100, 0))
+	f.Check()
+	writeFile(t, path, `credentials: {a: {value: "v2"}}`, time.Unix(1_000_200, 0))
+	f.Check()
+	if len(got) != 2 || got[0] == nil || got[1] != nil {
+		t.Fatalf("reports = %v, want an error then nil", got)
+	}
+}
+
+func TestFileWatch(t *testing.T) {
+	f, path, _, rep, _ := newTestFile(t, `credentials: {a: {value: "v1"}}`)
+	f.interval = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { f.Watch(ctx); close(done) }()
+
+	writeFile(t, path, `credentials: [`, time.Unix(1_000_100, 0))
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.mu.Lock()
+		failing := f.failErr != ""
+		f.mu.Unlock()
+		if failing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Watch didn't check the file")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-done
+	if len(rep.errs) != 1 || rep.errs[0] == nil {
+		t.Fatalf("reports = %v, want one error", rep.errs)
+	}
+}
+
+func TestFileLoadErrorKeepsChain(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	path := filepath.Join(t.TempDir(), "credentials.yml")
+	writeFile(t, path, `credentials: {}`, time.Unix(1_000_000, 0))
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	_, err := New(Config{Name: "local", Kind: KindFile, Path: path}, Deps{})
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("New = %v, want fs.ErrPermission", err)
 	}
 }
 

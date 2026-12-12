@@ -42,6 +42,7 @@ type Writer interface {
 // Watcher is a Store that checks its source again in the background until ctx
 // is done. Serve runs it for each store that implements it.
 type Watcher interface {
+	Store
 	Watch(ctx context.Context)
 }
 
@@ -91,8 +92,12 @@ var (
 )
 
 // Register makes a kind of store available to New. Each kind registers itself
-// once, from its own file's init; registering a kind twice panics.
+// once, from its own file's init; registering a kind twice, or a nil Factory,
+// panics.
 func Register(kind string, f Factory) {
+	if f == nil {
+		panic(fmt.Sprintf("secretstore: kind %q registered with a nil Factory", kind))
+	}
 	registryMu.Lock()
 	defer registryMu.Unlock()
 	if _, dup := registry[kind]; dup {

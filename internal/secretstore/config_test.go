@@ -121,6 +121,15 @@ func TestRegisterTwicePanics(t *testing.T) {
 	Register(KindFile, newFile)
 }
 
+func TestRegisterNilPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Register(nil): want a panic")
+		}
+	}()
+	Register("nil-test", nil)
+}
+
 func TestKindsHasFile(t *testing.T) {
 	found := false
 	for _, k := range Kinds() {
