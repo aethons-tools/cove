@@ -7,9 +7,10 @@ slots:
     text: |
       * The Jam's name, such as **Acme Jam**.
       * The tabs you may use:
-      **Inbox** if you are a member,
+      **Inbox** and **Status** if you are a member,
       and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
       The tab you are on is highlighted.
+      **Status** shows your first project's tickets by status, on a map of the project.
       An admin's tabs can carry a red or amber count of things that need attention
       ([Attention badges](../configuration/dashboard.md#attention-badges)).
       * In the admin console, the search box
@@ -26,7 +27,7 @@ slots:
       ([Your account, app tokens and notifications](../inbox/account.md)).
       **Sign out** is there too,
       except for a local admin who did not sign in.
-    anchored: sha256:6d7c52687ce5814c82b424d48e2420dc2f284a6b4411903ac3b3d0e71f2b9cab
+    anchored: sha256:2afe3662004c9ba38926da9b4b80bc8e90cfae6a860ec491dca9b50db3815dc8
   2:
     text: and the title bar's **?** button links to it when `uiassets.ManualBuilt()` is true (`Titlebar.Manual`).
     anchored: sha256:cc6306087bd31e0a7d7ddeeb816aa660987c322c519c0fe47762787ead896dd0
