@@ -88,5 +88,29 @@ assert_contains "merged lists #12" "$out" "#12"
 out="$(bash "$SCRIPT" origin/release HEAD '{"base":"false","studio_image":"false","binaries":"false"}')"
 assert_contains "no legs => nothing rebuilt" "$out" "Nothing is rebuilt"
 
+# The manual moves to the Markdown book metafore/books/help/ while release
+# still has manual/: both sides of the move are listed.
+git update-ref refs/remotes/origin/release HEAD
+mkdir -p metafore/books/help/projects metafore/books/help/concepts
+git mv manual/modules/projects/pages/agent-context.adoc metafore/books/help/projects/agent-context.md
+echo n >metafore/books/help/concepts/agent.md
+echo n >metafore/books/help/nav.md
+echo n >metafore/books/help/projects/nav.md
+echo n >metafore/books/help/book.yml
+git add -A && git commit -q -m "manual: Markdown (#15)"
+out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
+assert_contains "md: moved-from Antora page removed" "$out" "- removed: projects/agent-context"
+assert_contains "md: module page link" "$out" "- new: [projects/agent-context]($SITE/jam/next/projects/agent-context.html)"
+assert_contains "md: nested page link" "$out" "- new: [concepts/agent]($SITE/jam/next/concepts/agent.html)"
+assert_lacks "md: nav files not pages" "$out" "nav.html"
+assert_lacks "md: book.yml not a page" "$out" "book.yml"
+
+# Release has the Markdown manual too: a changed page.
+git update-ref refs/remotes/origin/release HEAD
+echo b >>metafore/books/help/concepts/agent.md
+git commit -q -am "docs: agent (#16)"
+out="$(bash "$SCRIPT" origin/release HEAD "$LEGS")"
+assert_contains "md: changed page" "$out" "- changed: [concepts/agent]($SITE/jam/next/concepts/agent.html)"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

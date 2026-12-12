@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Observing sessions (docs/modules/ROOT/pages/usage/jam/session-observe.adoc):
+// Observing sessions (metafore/books/architecture/usage/jam/session-observe.md):
 // a session whose role has scope.observe reads other sessions, read-only.
 // The tools are registered only when the agent's environment says the
 // session context grants it (JAM_OBSERVE=1, agentrun.ObserveEnv); Jam
@@ -50,7 +50,7 @@ type observeEventsIn struct {
 	Until    string   `json:"until,omitempty" jsonschema:"optional RFC 3339 time: only events observed at or before it"`
 	Limit    int      `json:"limit,omitempty" jsonschema:"max events (default 500, at most 2000)"`
 	Types    []string `json:"types,omitempty" jsonschema:"only events of these types (the event's type field, e.g. result, assistant)"`
-	Slim     bool     `json:"slim,omitempty" jsonschema:"leave out each event's raw line, and give each result a turn object: its own cost and its tokens"`
+	Slim     bool     `json:"slim,omitempty" jsonschema:"leave out each event's raw line, and give each result a turn object (its own cost and its tokens) and each cove event a cove object (its own fields)"`
 }
 
 // observePath is /squawks/observe/sessions/{session}/{view}, or an error the
@@ -140,7 +140,7 @@ func addObserveTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "observe_events",
-		Description: "Read one stream's captured events (default: the newest stream), paged by after_seq (pass the answer's next_after_seq while more is true); limit defaults to 500, at most 2000. types filters by the event's type, e.g. [result] for the turn results first, then fetch the full events of the turns you want. since and until (RFC 3339) keep only the events observed in that range, so you can start at a time instead of guessing an event number; they combine with after_seq, which still pages. A filtered page reads at most 20000 events, so it can come back short with more set: keep paging. slim leaves out each event's raw line and gives each result a turn object: cost_usd (the turn's own cost, not claude's running total) and its input, output, cache-read and cache-creation (5m, 1h) tokens.",
+		Description: "Read one stream's captured events (default: the newest stream), paged by after_seq (pass the answer's next_after_seq while more is true); limit defaults to 500, at most 2000. types filters by the event's type, e.g. [result] for the turn results first, then fetch the full events of the turns you want. since and until (RFC 3339) keep only the events observed in that range, so you can start at a time instead of guessing an event number; they combine with after_seq, which still pages. A filtered page reads at most 20000 events, so it can come back short with more set: keep paging. slim leaves out each event's raw line and gives each result a turn object: cost_usd (the turn's own cost, not claude's running total) and its input, output, cache-read and cache-creation (5m, 1h) tokens; it keeps a cove event's own fields (a wake's reasons, a command's command, by and ignored, a turn's outcome, an assistant call's duty, ms and error) in a cove object.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in observeEventsIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

@@ -1,0 +1,6 @@
+{
+  "name": "jam-bookbuild",
+  "private": true,
+  "description": "Jam's book build: Markdown books to HTML; see metafore/books/architecture/book-build.md. Its packages are in ../package.json.",
+  "type": "module"
+}

@@ -50,7 +50,7 @@ type Server struct {
 	portsOwed  map[string]bool
 	owedNotify map[string]chan struct{}
 	// idle is each connected actor's IdleTimeout and IdleDeadline push
-	// (usage/jam-studio-agent/open-episode.adoc#idle-deadline), owed like the port set.
+	// (usage/jam-studio-agent/open-episode.md#the-idle-timeout-and-deadline), owed like the port set.
 	idle map[string]*idlePush
 
 	events  *sessionevents.Ingest
@@ -212,7 +212,7 @@ func (s *Server) Attach(stream attachpb.Runtime_AttachServer) error {
 				ObservedAt: time.UnixMilli(ev.GetObservedUnixMs()), Raw: ev.GetRaw(), TruncatedBytes: ev.GetTruncatedBytes(),
 			})
 			if err != nil {
-				// Never log raw content — it is agent output (see session-events.adoc).
+				// Never log raw content — it is agent output (see session-events.md).
 				s.log.Warn("session event not stored", "actor", actorID, "seq", ev.GetSeq(), "err", err.Error())
 				if errors.Is(err, sessionevents.ErrBadStreamID) || errors.Is(err, sessionevents.ErrBadSeq) {
 					continue // validation: this event can never be stored; drop it

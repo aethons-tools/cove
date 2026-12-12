@@ -20,7 +20,7 @@ type StudioDestination struct {
 
 // StudioTarget is one message target the session may `send` to.
 type StudioTarget struct {
-	Target string // "user:<name>" | "channel:<name>"
+	Target string // "user:<name>" | "channel:<name>" | "session:[<project>/]<label|id>" | …
 	Who    string // e.g. "started you", "project contact @alice", "channel", "session"
 }
 

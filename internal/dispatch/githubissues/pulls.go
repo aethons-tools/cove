@@ -13,7 +13,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
-// Pull requests, as the PR watcher reads them (docs/modules/ROOT/pages/usage/jam/work-units.adoc#pr-watcher):
+// Pull requests, as the PR watcher reads them (metafore/books/architecture/usage/jam/work-units.md#the-pr-watcher):
 // any repo the token can read, not only the tracker's.
 
 // ErrNoPullRequest is a pull request GitHub doesn't show the token: none

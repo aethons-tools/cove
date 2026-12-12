@@ -1,5 +1,5 @@
 -- 0001_conditions.sql — operator-attention condition occurrences (one row per
--- (key, since)); open rows have resolved_at NULL. See docs/modules/ROOT/pages/usage/jam/monitoring.adoc.
+-- (key, since)); open rows have resolved_at NULL. See metafore/books/architecture/usage/jam/monitoring.md.
 CREATE TABLE IF NOT EXISTS attention_conditions (
     key         text        NOT NULL,
     since       timestamptz NOT NULL,

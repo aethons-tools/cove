@@ -760,13 +760,20 @@ func TestSSHConfigPruneRemovesGoneStudios(t *testing.T) {
 	sshForgetHost = func(alias string) error { forgot = append(forgot, alias); return nil }
 	t.Cleanup(func() { sshForgetHost = old })
 
-	// --dry-run reports and changes nothing.
+	// --dry-run, its own or the global one, reports and changes nothing.
 	var out, errb bytes.Buffer
-	if code := cmdSSHConfig([]string{"--prune", "--dry-run"}, cli.Globals{}, &out, &errb); code != 0 {
-		t.Fatalf("dry run exit %d: %s", code, errb.String())
-	}
-	if got, _ := os.ReadFile(path); string(got) != cfg || len(forgot) != 0 || !strings.Contains(out.String(), "would remove jam-ses_gone") {
-		t.Fatalf("dry run changed things or did not report:\n%s\nforgot=%v out=%s", got, forgot, out.String())
+	for _, g := range []cli.Globals{{}, {DryRun: true}} {
+		args := []string{"--prune"}
+		if !g.DryRun {
+			args = append(args, "--dry-run")
+		}
+		out.Reset()
+		if code := cmdSSHConfig(args, g, &out, &errb); code != 0 {
+			t.Fatalf("dry run exit %d: %s", code, errb.String())
+		}
+		if got, _ := os.ReadFile(path); string(got) != cfg || len(forgot) != 0 || !strings.Contains(out.String(), "would remove jam-ses_gone") {
+			t.Fatalf("dry run (%+v) changed things or did not report:\n%s\nforgot=%v out=%s", g, got, forgot, out.String())
+		}
 	}
 
 	out.Reset()

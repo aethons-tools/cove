@@ -7,6 +7,7 @@ base:
   - 'manual/specboard/src/**'
   - 'manual/specboard/package.json'
   - 'manual/specboard/package-lock.json'
+  - 'manual/bookbuild/**'
   - 'manual/package.json'
   - 'manual/package-lock.json'
   - 'standards/extensions/**'

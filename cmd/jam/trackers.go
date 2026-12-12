@@ -55,7 +55,7 @@ type trackerHook struct {
 //
 // It follows the bus's github, linear and gitlab signals (follow): each nudges the
 // Requisitioners and tracker relays on its connection, and keeps that
-// connection's health (requisitioner.adoc#webhooks). A connection is healthy
+// connection's health (requisitioner.md#webhooks-and-the-backstop-poll). A connection is healthy
 // once a signal on it arrived within the last backstop, and its
 // Requisitioners then poll every backstop instead of their poll-interval.
 type trackerLookup struct {
@@ -382,5 +382,5 @@ func checkLegacyRequisitioner(st roleReader, dc *requisitionerConfig) error {
 // runtime.requisitioner block.
 func legacyRequisitionerWarning(dc *requisitionerConfig) string {
 	p := requisitionerProject(dc)
-	return fmt.Sprintf("runtime.requisitioner is deprecated: it is read as project %q's requisitioner block; move it into projects/%s/project.yml without its project field (see docs/modules/ROOT/pages/usage/jam/requisitioner-config.adoc#legacy-runtime-requisitioner)", p, p)
+	return fmt.Sprintf("runtime.requisitioner is deprecated: it is read as project %q's requisitioner block; move it into projects/%s/project.yml without its project field (see metafore/books/architecture/usage/jam/requisitioner-config.md#the-old-runtimerequisitioner-block)", p, p)
 }

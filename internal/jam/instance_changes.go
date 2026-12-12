@@ -9,7 +9,7 @@ import (
 )
 
 // InstanceChanges is a Store whose instance writes publish a `studio` signal
-// (signal-hub.adoc#sources) when they change what a session's status card
+// (signal-hub.md#what-publishes-a-signal) when they change what a session's status card
 // shows (docs/superpowers/specs/2026-10-30-session-status-card-design.md):
 // lifecycle, mission, focus, open asks, alarms, exposures, kept processes.
 // Heartbeats and cursor writes don't publish. Every other method passes
@@ -48,7 +48,7 @@ func cardOf(i Instance) card {
 }
 
 // changed lists what differs between old and c, in the studio block's terms
-// (signal-format.adoc#blocks). Needing a person counts as asks.
+// (signal-format.md#the-blocks). Needing a person counts as asks.
 func (c card) changed(old card) []string {
 	var out []string
 	add := func(diff bool, name string) {

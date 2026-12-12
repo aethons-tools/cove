@@ -1,0 +1,13 @@
+title: Install and run
+changelog: Rewrote the install steps
+slots:
+  1:
+    anchored: sha256:04b262f40c201a3ec6cc1941089ec2474f9b2401be9ec9df8cf454d5f922e0b8
+    text: |
+      Install the tool with the installer.
+  2:
+    text: Then check the version.
+  3:
+    anchored: sha256:61f3b441b46238a45b77f9503c2df5d222d754215722d2b2039b8b6ad251e87d
+  5:
+    text: Nothing anchors this slot.

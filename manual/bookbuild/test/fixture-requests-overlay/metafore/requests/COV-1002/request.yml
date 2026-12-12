@@ -1,0 +1,7 @@
+title: Fewer strategies
+changelog: Narrowed the caching strategies to two
+after: [COV-1000]
+slots:
+  1:
+    anchored: sha256:4a5a41c3d7d82fb18e79c4cf99e55e700116c40a480772e2c0d070cf39ee9ccd
+    text: from two

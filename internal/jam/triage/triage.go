@@ -2,7 +2,7 @@
 // the instruction and input the model gets, the reading of its answer (wake,
 // or quiet with an optional reply), and the rules a reply must meet to be
 // posted. Wake-on (internal/wakeon) decides when to ask and what a result
-// does. See docs/modules/ROOT/pages/usage/jam/session-assistant.adoc#triage.
+// does. See metafore/books/architecture/usage/jam/session-assistant.md#triage.
 package triage
 
 import (
@@ -28,7 +28,7 @@ type Result struct {
 }
 
 // MarshalJSON is the result as its assistant event records it: "wake" or
-// "quiet" (session-assistant.adoc#cost); the reply is in the conversation.
+// "quiet" (session-assistant.md); the reply is in the conversation.
 func (r Result) MarshalJSON() ([]byte, error) {
 	if r.Wake {
 		return []byte(`"wake"`), nil

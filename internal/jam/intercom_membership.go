@@ -140,10 +140,10 @@ func (ic *Intercom) resolveInvitee(p Poster, project Project, ch Channel, who st
 			return "", ErrSendDenied // never a back door into someone's personal session
 		}
 		if session && !(found && target.ActorID == p.Session.ActorID) {
-			allowed := found && anyAllowed([]string{"session:" + sessionLabel(target), "session:" + target.ActorID}, globs)
+			allowed := found && sessionAllowed(true, project.Name, project.ID, []string{sessionLabel(target), target.ActorID}, globs)
 			switch {
 			case allowed:
-			case anyAllowed([]string{"session:" + ref}, globs) && !found:
+			case sessionAllowed(true, project.Name, project.ID, []string{ref}, globs) && !found:
 				return "", ErrSendUnresolved
 			default:
 				return "", ErrSendDenied

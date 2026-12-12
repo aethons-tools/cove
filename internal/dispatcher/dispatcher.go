@@ -66,7 +66,7 @@ type Config struct {
 const defaultPollInterval = 30 * time.Second
 
 // turnEndProtocol tells a ticket studio how it finishes (see
-// docs/modules/ROOT/pages/usage/jam/turn-end.adoc#reporting-a-ticket): it owns its branch and PR
+// metafore/books/architecture/usage/jam/turn-end.md#reporting-a-ticket): it owns its branch and PR
 // through merge, reports the ticket's state with `report`, and ends with
 // `end` only once its work has landed; when stuck it waits for people rather
 // than exiting. The cove's agent wrapper reads no result file.
@@ -81,7 +81,7 @@ If you need a person, ` + "`call_in`" + ` them into your channel (or ` + "`send`
 
 // logHistory tells a ticket session its unit's work log holds the ticket's
 // history — an earlier session's reports, people's replies — and how to read
-// it (docs/modules/ROOT/pages/usage/jam/work-log-history.adoc). %s is the unit key.
+// it (metafore/books/architecture/usage/jam/work-log-history.md). %s is the unit key.
 const logHistory = "If this ticket was worked before, its log `work:%[1]s` holds that history (earlier sessions' reports, people's replies): read it from the start with the intercom `read` tool and `channel: work:%[1]s`."
 
 type Dispatcher struct {

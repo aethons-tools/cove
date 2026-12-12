@@ -1,5 +1,5 @@
 // Package signal is the signal hub's format and bus: the Signal record every
-// "something changed" signal carries (signal-format.adoc), its JSON encoding
+// "something changed" signal carries (signal-format.md), its JSON encoding
 // and Pub/Sub attributes, the Bus that carries it (opened by URL with
 // gocloud.dev/pubsub), a coalescing helper for consumers, and a tracker of
 // each connection's health. A signal names what changed and never carries
@@ -37,7 +37,7 @@ const (
 )
 
 // Signal is one signal: the v1 envelope and exactly the block its Source
-// names (signal-format.adoc#envelope). A field that doesn't apply is left
+// names (signal-format.md#the-envelope). A field that doesn't apply is left
 // out of the JSON.
 type Signal struct {
 	V          int       `json:"v"`
@@ -263,7 +263,7 @@ func (s Signal) Subject() (key, value string) {
 }
 
 // Attributes are s's Pub/Sub message attributes: source, v, and its subject
-// when it has one (signal-format.adoc#attributes).
+// when it has one (signal-format.md#pubsub-attributes).
 func (s Signal) Attributes() map[string]string {
 	a := map[string]string{"source": string(s.Source), "v": strconv.Itoa(s.V)}
 	if k, v := s.Subject(); k != "" && v != "" {

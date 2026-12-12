@@ -149,8 +149,8 @@ func TestAPIBootstrap(t *testing.T) {
 	if b.PushKey != "vapid-key" || b.Admin || b.Boards || b.AttachMax != 0 {
 		t.Errorf("bootstrap = %+v", b)
 	}
-	if len(b.Tabs) != 1 || b.Tabs[0].Key != "inbox" || b.Tabs[0].Href != "/app/user/" {
-		t.Errorf("tabs = %+v, want the Inbox at /app/user/", b.Tabs)
+	if len(b.Tabs) != 2 || b.Tabs[0].Key != "inbox" || b.Tabs[0].Href != "/app/user/" || b.Tabs[1].Href != "/app/user/p/proj/status" {
+		t.Errorf("tabs = %+v, want the Inbox at /app/user/ and proj's Status", b.Tabs)
 	}
 	if b.PushFocus {
 		t.Error("pushFocus without WithPushFocus")

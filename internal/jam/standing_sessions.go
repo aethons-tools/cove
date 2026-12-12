@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
 )
@@ -159,6 +160,9 @@ func (fs *MemStore) RemoveStandingSession(project ident.ID, role, name string) e
 func RaiseManual(ctx context.Context, store Store, sup *Supervisor, alloc SessionAllocator, label string, spec RaiseSpec) (Instance, string, string, string, error) {
 	if label == "" {
 		return Instance{}, "", "", "", writeErr(http.StatusBadRequest, "id (the session's label) is required")
+	}
+	if strings.Contains(label, "/") {
+		return Instance{}, "", "", "", writeErr(http.StatusBadRequest, "session label %q may not contain \"/\": a \"/\" in a session target ends its project", label)
 	}
 	if !sup.reserveLabel(store, label) {
 		return Instance{}, "", "", "", writeErr(http.StatusConflict, "a live session is already labelled %q", label)

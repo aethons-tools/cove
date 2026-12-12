@@ -1,0 +1,10 @@
+title: The notes
+changelog: Pointed at the notes
+slots:
+  1:
+    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    text: |
+      Read the release notes.
+
+      Then read :mf-change[the notes]{req=COV-4 id=1} and
+      :mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.

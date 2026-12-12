@@ -21,9 +21,10 @@ export function useProject(name: string, section = "") {
 // project) replaces the page's data.
 export function useProjectWrite(name: string, section = "") {
   const client = useQueryClient();
-  return useAdminMutation((v: { path: string; body?: unknown; del?: boolean }) => {
+  return useAdminMutation((v: { path: string; body?: unknown; del?: boolean; put?: boolean }) => {
     const url = `projects/${enc(name)}/${v.path}${section ? (v.path.includes("?") ? "&" : "?") + `section=${section}` : ""}`;
-    return v.del ? adminApi.del<ProjectDetail>(url) : adminApi.post<ProjectDetail>(url, v.body);
+    if (v.del) return adminApi.del<ProjectDetail>(url);
+    return v.put ? adminApi.put<ProjectDetail>(url, v.body) : adminApi.post<ProjectDetail>(url, v.body);
   }, {
     invalidate: [projectsKey],
     onSuccess: (d) => {

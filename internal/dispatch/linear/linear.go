@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -171,6 +173,9 @@ type issueNode struct {
 				ID string `json:"id"`
 			} `json:"relatedIssue"`
 		} `json:"nodes"`
+		PageInfo struct {
+			HasNextPage bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
 	} `json:"inverseRelations"`
 }
 
@@ -190,7 +195,9 @@ func (c *Client) toIssue(n issueNode) scheduler.Issue {
 // "blocks" blocker has reached the Done (completed) state, or the issue has no
 // blockers. Blocked-ness lives in the relationships, not the state — nothing
 // promotes BLOCKED→READY or touches the backlog (COV-65). A READY issue still waiting on a blocker is simply not returned; it
-// waits in READY until its blockers finish.
+// waits in READY until its blockers finish. An issue with more relations than
+// one read gives (nestedFirst) is held too, with a warning: its blockers
+// weren't all seen.
 //
 // A dependency is satisfied ONLY at Done — In Progress / In Review / Backlog do
 // NOT count. Blocker doneness is resolved by a SEPARATE, authoritative id→state
@@ -200,13 +207,13 @@ func (c *Client) toIssue(n issueNode) scheduler.Issue {
 // sidestepping any issue/relatedIssue ambiguity in how Linear presents an
 // inverse relation.
 func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
-	const q = `query($key:String!,$state:String!){issues(filter:{team:{key:{eq:$key}},state:{name:{eq:$state}}}){nodes{id identifier title url description labels{nodes{name}} inverseRelations{nodes{type issue{id} relatedIssue{id}}}}}}`
+	const q = `query($key:String!,$state:String!,$nested:Int!){issues(filter:{team:{key:{eq:$key}},state:{name:{eq:$state}}}){nodes{id identifier title url description labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}}}}`
 	var out struct {
 		Issues struct {
 			Nodes []issueNode `json:"nodes"`
 		} `json:"issues"`
 	}
-	if err := c.do(ctx, q, map[string]any{"key": c.team, "state": c.states.Ready}, &out); err != nil {
+	if err := c.do(ctx, q, map[string]any{"key": c.team, "state": c.states.Ready, "nested": nestedFirst}, &out); err != nil {
 		return nil, err
 	}
 
@@ -238,7 +245,11 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 
 	var issues []scheduler.Issue
 	for _, n := range out.Issues.Nodes {
-		dispatchable := true
+		dispatchable := !n.InverseRelations.PageInfo.HasNextPage
+		if !dispatchable {
+			logging.From(ctx).Warn("linear: holding an issue with more relations than one read gives",
+				slog.String("issue", n.Identifier), slog.Int("read", nestedFirst))
+		}
 		for _, b := range blockersOf[n.ID] {
 			if !done[b] {
 				dispatchable = false
@@ -253,7 +264,9 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 }
 
 // doneBlockers looks the given issue ids up directly and returns the set in a
-// completed (Done) state — the authoritative satisfied-dependency check. Ids the
+// completed (Done) state — the authoritative satisfied-dependency check. The
+// lookup includes archived issues, so a blocker Linear archived after it was
+// completed still counts as done. Ids the
 // lookup doesn't return (deleted/inaccessible) are treated as NOT done, so a
 // dependent stays blocked rather than releasing on a phantom blocker.
 func (c *Client) doneBlockers(ctx context.Context, ids map[string]struct{}) (map[string]bool, error) {
@@ -265,7 +278,7 @@ func (c *Client) doneBlockers(ctx context.Context, ids map[string]struct{}) (map
 	for id := range ids {
 		list = append(list, id)
 	}
-	const q = `query($ids:[ID!]){issues(filter:{id:{in:$ids}}){nodes{id state{type}}}}`
+	const q = `query($ids:[ID!]){issues(includeArchived:true,filter:{id:{in:$ids}}){nodes{id state{type}}}}`
 	var out struct {
 		Issues struct {
 			Nodes []struct {

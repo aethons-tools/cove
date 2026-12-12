@@ -1,0 +1,7 @@
+title: Fixes
+changelog: Fixed typos and wording
+standing: true
+slots:
+  1:
+    anchored: sha256:7e21d648bdb9738580681af505f0cc262527971d5df564f3e710312597e8684b
+    text: weekly reviews

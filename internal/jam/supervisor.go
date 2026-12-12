@@ -87,12 +87,12 @@ type RaiseSpec struct {
 	// and identity are rolled back.
 	recovering bool
 	// DraftImage, set by Supervisor.Raise for a draft studio
-	// (docs/modules/ROOT/pages/usage/jam/kits-drafts.adoc#test-build), is the test build's image
+	// (metafore/books/architecture/usage/jam/kits-drafts.md#test-build), is the test build's image
 	// the launcher runs (by id) instead of the kit inventory's. nil for every
 	// other raise.
 	DraftImage *KitDraftImage
 	// KitDraft names a kit whose draft the studio runs instead of the role's
-	// kit: an admin manual raise only (docs/modules/ROOT/pages/usage/jam/kits-drafts.adoc#test-build).
+	// kit: an admin manual raise only (metafore/books/architecture/usage/jam/kits-drafts.md#test-build).
 	// No other caller sets it.
 	KitDraft string
 	// draft is the draft tree a draft studio runs (Raise and a context
@@ -418,7 +418,7 @@ func (s *Supervisor) tailSeq() int64 {
 	return seq
 }
 
-// assignColor gives actorID a session color (docs/modules/ROOT/pages/usage/jam/session-colors.adoc)
+// assignColor gives actorID a session color (metafore/books/architecture/usage/jam/session-colors.md)
 // unless it has one: the palette color farthest from the live sessions'.
 // Best effort: a store error leaves the session without one.
 func (s *Supervisor) assignColor(actorID string) {
@@ -1304,7 +1304,7 @@ func (s *Supervisor) cacheOf(inst Instance) CachePolicy {
 }
 
 // armKeepWarm starts inst's keep-warm schedule from a turn's end when its
-// role keeps the cache warm (prompt-cache.adoc#keeping-it-warm). The wake-on
+// role keeps the cache warm (prompt-cache.md#keeping-it-warm). The wake-on
 // engine decides at each wake whether the session's context is large enough.
 func (s *Supervisor) armKeepWarm(inst *Instance, now time.Time) {
 	inst.Warm = KeepWarm{}

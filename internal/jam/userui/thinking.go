@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sessionview"
 )
 
-// The Thinking tab (docs/modules/ROOT/pages/usage/jam/session-view.adoc#thinking): a
+// The Thinking tab (metafore/books/architecture/usage/jam/session-view.md#thinking): a
 // member's live view of what a session is doing — its newest stream's events
 // over SSE, older pages on demand, and one event's raw JSON. Every route
 // re-checks that the viewer may open the session's view.

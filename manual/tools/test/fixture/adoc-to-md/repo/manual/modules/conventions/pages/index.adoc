@@ -1,0 +1,14 @@
+= How the Jam app behaves
+:page-area: conventions
+:page-id: conventions/index
+:page-conventions:
+
+[#sentence-case]
+== Labels are in sentence case
+
+Like this.
+
+[#quiet-grid]
+== Short lists are quiet grids
+
+Like that.

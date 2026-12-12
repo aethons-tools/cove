@@ -21,6 +21,7 @@ export interface Bootstrap {
   roles: string; // "member" or "member · admin"
   admin: boolean;
   signOut: boolean; // offer Sign out (/app/auth/logout)
+  manual: boolean; // the ? button: /app/manual/ serves the manual
   tabs: NavTab[]; // the title bar's links
   attachMax: number /* int64 */; // per-file cap; 0 = attachments off
   pushKey: string; // VAPID public key; "" = Web Push off
@@ -52,7 +53,7 @@ export interface NavTab {
 }
 /**
  * RailResponse is GET /app/user/api/rail: its sections
- * (docs/modules/ROOT/pages/usage/jam/inbox-rail.adoc#api).
+ * (metafore/books/architecture/usage/jam/rail-api.md#sections).
  */
 export interface RailResponse {
   /**
@@ -100,7 +101,7 @@ export interface WorkRow {
 }
 /**
  * WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
- * (docs/modules/ROOT/pages/usage/jam/work-units.adoc).
+ * (metafore/books/architecture/usage/jam/work-units.md).
  */
 export interface WorkUnit {
   key: string; // the issue key
@@ -178,7 +179,7 @@ export interface RailOrderRequest {
 /**
  * LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
  * and ended sessions the viewer may read that match q, each newest first and
- * at most 50 (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup).
+ * at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).
  */
 export interface LookupResponse {
   conversations: LookupConversation[];
@@ -887,4 +888,101 @@ export interface AppTokenRow {
  */
 export interface AppTokensResponse {
   tokens: AppTokenRow[];
+}
+/**
+ * StatusView is GET /app/user/api/projects/{project}/status: a project's
+ * tickets by status, placed on its map
+ * (metafore/books/architecture/usage/jam/status-view.md).
+ */
+export interface StatusView {
+  project: string;
+  /**
+   * DocsSite is the project's docs-site, for Books; "" = none.
+   */
+  docsSite: string;
+  /**
+   * Map is the team site's map.json; absent when the project has none.
+   */
+  map?: StatusMap;
+  /**
+   * MapMissing says the project has no map: every ticket is on the
+   * _unplaced lot.
+   */
+  mapMissing: boolean;
+  tickets: StatusTicket[];
+  /**
+   * Outside lists each blocker drawn on a district of its own (an outside
+   * team's), once.
+   */
+  outside: StatusBlocker[];
+  fetched: string;
+}
+/**
+ * StatusMap is map.json: the project's map of districts.
+ */
+export interface StatusMap {
+  title: string;
+  districts: StatusDistrict[];
+  links: string[][]; // pairs of district ids
+}
+/**
+ * StatusDistrict is one block of the map.
+ */
+export interface StatusDistrict {
+  id: string;
+  name: string;
+  at: number /* float64 */[]; // grid position of the back corner
+  size: number /* float64 */[]; // width and depth, in grid units
+  height: number /* float64 */;
+  outside: boolean; // a system the project talks to
+  teams: string[];
+  pages: string[]; // page-label globs
+}
+/**
+ * StatusTicket is one ticket on the status view.
+ */
+export interface StatusTicket {
+  identifier: string;
+  title: string;
+  url: string;
+  state: string; // the tracker's state name
+  /**
+   * Status is done, blocked, progress, ready or plan.
+   */
+  status: string;
+  /**
+   * District is the district id it stands on, or "_unplaced".
+   */
+  district: string;
+  pages: StatusPage[];
+  labels: string[];
+  waitsOn: string[]; // readable reasons; empty unless blocked
+  blockers: StatusBlocker[];
+}
+/**
+ * StatusPage is a book page a ticket names with a page: label.
+ */
+export interface StatusPage {
+  label: string; // arch/<path> or <module>/<path>
+  title: string;
+  /**
+   * URL is the page on the team site; "" when its catalog.json doesn't
+   * list the page.
+   */
+  url: string;
+}
+/**
+ * StatusBlocker is one ticket a ticket waits on.
+ */
+export interface StatusBlocker {
+  identifier: string;
+  title: string;
+  url: string;
+  state: string; // "unknown" when the token can't read it
+  team: string; // "" when unreadable
+  satisfied: boolean;
+  /**
+   * District is the outside district it is drawn on; "" = not drawn on its own.
+   */
+  district: string;
 }

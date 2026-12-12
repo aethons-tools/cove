@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -645,6 +646,7 @@ type ProjectFile struct {
 	Version              int                             `yaml:"version"`
 	Name                 string                          `yaml:"name,omitempty"`
 	ChatService          string                          `yaml:"chat-service,omitempty"`
+	AcceptSessionsFrom   []string                        `yaml:"accept-sessions-from,omitempty"`
 	Escalation           []EscalationTierFile            `yaml:"escalation,omitempty"`
 	EscalationByCategory map[string][]EscalationTierFile `yaml:"escalation-by-category,omitempty"`
 	Resources            []sessionctx.Resource           `yaml:"resources,omitempty"`
@@ -653,6 +655,7 @@ type ProjectFile struct {
 	Requisitioner        *RequisitionerFile              `yaml:"requisitioner,omitempty"`
 	Repos                []RepoFile                      `yaml:"repos,omitempty"`
 	DocsSite             string                          `yaml:"docs-site,omitempty"`
+	TeamSite             *TeamSiteFile                   `yaml:"team-site,omitempty"`
 	OperatorNotes        string                          `yaml:"operator-notes,omitempty"`
 	Context              sessionctx.Layer                `yaml:"-"`
 }
@@ -686,21 +689,61 @@ func normalizeRepos(repos []RepoFile) error {
 	return nil
 }
 
-// checkDocsSite refuses a docs-site that is not an absolute http(s) URL with
-// a host and no query or fragment.
-func checkDocsSite(s string) error {
-	if s == "" {
-		return nil
+// TeamSiteFile is project.yml's team-site: the team book site's URL and its
+// cloudflare-access connection by name.
+type TeamSiteFile struct {
+	URL        string `yaml:"url"`
+	Connection string `yaml:"connection"`
+}
+
+// normalize trims the block and checks it: an https base URL (isBaseURL),
+// and a connection. The connection's kind is the plan's check.
+func (t *TeamSiteFile) normalize() error {
+	t.URL, t.Connection = strings.TrimSpace(t.URL), strings.TrimSpace(t.Connection)
+	if !isBaseURL(t.URL, "https") {
+		return errors.New("team-site.url must be an https base URL, such as https://team.example.com/")
 	}
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+	if t.Connection == "" {
+		return errors.New("team-site.connection is required")
+	}
+	return nil
+}
+
+// checkDocsSite refuses a docs-site that is not an http(s) base URL
+// (isBaseURL).
+func checkDocsSite(s string) error {
+	if s != "" && !isBaseURL(s, "https", "http") {
 		return errors.New("docs-site must be an http(s) base URL, such as https://docs.example.com/")
 	}
 	return nil
 }
 
+// isBaseURL reports whether s is an absolute URL of one of schemes with a
+// host, a port (if any) in 1-65535, a path written escaped, and no user
+// info, query (not even a bare "?") or fragment: one that fetches as written.
+func isBaseURL(s string, schemes ...string) bool {
+	u, err := url.Parse(s)
+	if err != nil || !slices.Contains(schemes, u.Scheme) || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return false
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	// The path as written: everything after the authority.
+	_, written, _ := strings.Cut(s, "://")
+	if i := strings.IndexByte(written, '/'); i >= 0 {
+		written = written[i:]
+	} else {
+		written = ""
+	}
+	return u.EscapedPath() == written
+}
+
 // RequisitionerFile is project.yml's requisitioner block
-// (requisitioner-config.adoc): the project's Requisitioner, its connections
+// (requisitioner-config.md): the project's Requisitioner, its connections
 // by name. Exactly one of Linear, GitHub and GitLab is set.
 type RequisitionerFile struct {
 	Role          string             `yaml:"role"`
@@ -840,9 +883,19 @@ func (f *ProjectFile) normalize() error {
 	if err := normalizeRepos(f.Repos); err != nil {
 		return err
 	}
+	from, err := normalizeAcceptSessionsFrom(f.AcceptSessionsFrom)
+	if err != nil {
+		return err
+	}
+	f.AcceptSessionsFrom = from
 	f.DocsSite = strings.TrimSpace(f.DocsSite)
 	if err := checkDocsSite(f.DocsSite); err != nil {
 		return err
+	}
+	if f.TeamSite != nil {
+		if err := f.TeamSite.normalize(); err != nil {
+			return err
+		}
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()

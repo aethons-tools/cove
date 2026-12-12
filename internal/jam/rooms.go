@@ -23,8 +23,8 @@ import (
 // one plan may hold several rooms. Caller holds mu.
 func (m *memState) planRoom(plan *humanPlan, p Project, rc RosterChannel, demote bool) error {
 	service := strings.ToLower(strings.TrimSpace(cmp.Or(rc.Service, "linear")))
-	if !slices.Contains(ConnectionKinds, service) {
-		return fmt.Errorf("channel %q: unknown service %q (want one of %v)", rc.Name, rc.Service, ConnectionKinds)
+	if !slices.Contains(RoomKinds, service) {
+		return fmt.Errorf("channel %q: unknown service %q (want one of %v)", rc.Name, rc.Service, RoomKinds)
 	}
 	planned := slices.IndexFunc(plan.channels, func(c Channel) bool {
 		return c.ProjectID == p.ID && c.Kind == SourceRoom && c.Key == rc.Name

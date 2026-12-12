@@ -42,7 +42,7 @@ The manual is **AsciiDoc**, built with **Antora** (npm; Asciidoctor.js underneat
 
 As built (pilot): Antora's default UI is fetched from gitlab.com at build time, so the manual carries its own small UI in `manual/ui/` (Jam's look, an As is / Goal switcher, a banner on goal pages). How to build and author: [`docs/manual.md`](../../manual.md).
 
-Layout is Antora's: `manual/antora.yml` plus `manual/modules/<area>/pages/*.adoc`, images in `manual/modules/<area>/images/`. Page metadata is header attributes:
+Layout is Antora's: `metafore/books/help/book.yml` plus `manual/modules/<area>/pages/*.adoc`, images in `manual/modules/<area>/images/`. Page metadata is header attributes:
 
 ```asciidoc
 = Editing a project's configuration

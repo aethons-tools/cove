@@ -41,7 +41,7 @@ var claudeMessaging = struct {
 }{"jam-studio-agent", []string{"mcp"}}
 
 // Claude is the Claude Code harness: claude -p with stream-json in and out
-// (see docs/modules/ROOT/pages/usage/jam/session-events.adoc). The zero value uses the production
+// (see metafore/books/architecture/usage/jam/session-events.md). The zero value uses the production
 // paths.
 type Claude struct {
 	// MCPConfigPath is the generated --mcp-config file; empty = claudeMCPConfigPath.
@@ -184,7 +184,7 @@ func (c Claude) writeSettings(spec *modelspec.Spec, cacheTTL string) error {
 // claudeCacheTTLKey is the Claude Code setting for the prompt-cache
 // lifetime ("5m" | "1h"). Checked by hand on 2.1.287: it switches the cache
 // writes to ephemeral_1h_input_tokens (see
-// docs/modules/ROOT/pages/usage/jam/prompt-cache.adoc).
+// metafore/books/architecture/usage/jam/prompt-cache.md).
 const claudeCacheTTLKey = "promptCacheTtl"
 
 // claudeSettings is the per-run settings: specSettings, with the role's
@@ -304,7 +304,7 @@ func (c Claude) Command(ep Episode) (string, []string, map[string]string) {
 	if ep.Continued {
 		args = append(args, "--continue")
 	}
-	// stream-json stdout is the session event source (see docs/modules/ROOT/pages/usage/jam/session-events.adoc).
+	// stream-json stdout is the session event source (see metafore/books/architecture/usage/jam/session-events.md).
 	args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 	args = append(args, claudePolicy(ep.Spec)...)
 	args = append(args, "--mcp-config", c.mcpConfig(), "--strict-mcp-config")

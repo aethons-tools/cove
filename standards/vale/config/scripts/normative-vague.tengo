@@ -1,20 +1,39 @@
-// Jam.Normative: on a page whose header (the lines before the first blank
-// line) sets :page-normative:, report each vague word outside code: inline
-// `code` and +passthrough+, listing, literal, passthrough and comment blocks,
-// comment lines and attribute entries. Vale hands this script the raw page
-// (scope: raw), so it skips those itself; normative-keyword.tengo skips the same.
+// Jam.Normative: on a normative page, report each vague word outside code.
+// An AsciiDoc page is normative when its header (the lines before the first
+// blank line) sets :page-normative:; code there is inline `code` and
+// +passthrough+, listing, literal, passthrough and comment blocks, comment
+// lines and attribute entries. A Markdown page is normative when its YAML
+// front matter (the --- block at the top) sets normative: true; code there is
+// the front matter, fenced code blocks (``` or ~~~) and inline `code`. Vale
+// hands this script the raw page (scope: raw), so it skips those itself;
+// normative-keyword.tengo skips the same.
 text := import("text")
 
 matches := []
 
-if text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
+front := text.re_find(`\A---[ \t]*\n((?:[^\n]*\n)*?)---[ \t]*(?:\n|\z)`, scope)
+md := front != undefined && text.re_match(`(?m)^normative:[ \t]*true[ \t]*$`, front[0][1].text)
+
+if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
   // The byte ranges to skip, as [begin, end] pairs.
   skip := []
   open := ""
   offset := 0
   for line in text.split(scope, "\n") {
     end := offset + len(line)
-    if open != "" {
+    if md {
+      fence := text.re_find("^\\s*(`{3,}|~{3,})", line)
+      if offset < front[0][0].end {
+        skip = append(skip, [offset, end])
+      } else if open != "" {
+        skip = append(skip, [offset, end])
+        t := text.trim_space(line)
+        if text.re_match("^(`+|~+)$", t) && t[0] == open[0] && len(t) >= len(open) { open = "" }
+      } else if fence != undefined {
+        skip = append(skip, [offset, end])
+        open = fence[0][1].text
+      }
+    } else if open != "" {
       skip = append(skip, [offset, end])
       if line == open { open = "" }
     } else if text.re_match(`^(-{4,}|\.{4,}|\+{4,}|/{4,})\s*$`, line) {
@@ -25,7 +44,12 @@ if text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
     }
     offset = end + 1
   }
-  code := text.re_find("`[^`\n]+`|\\+[^+\n]+\\+", scope, -1)
+  code := undefined
+  if md {
+    code = text.re_find("``[^\n]*?``|`[^`\n]+`", scope, -1)
+  } else {
+    code = text.re_find("`[^`\n]+`|\\+[^+\n]+\\+", scope, -1)
+  }
   if code != undefined {
     for m in code { skip = append(skip, [m[0].begin, m[0].end]) }
   }

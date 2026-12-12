@@ -5,6 +5,6 @@ const tab = (key: string, label: string, href: string) => ({ key, label, href, b
 
 // adminBoot is a loopback admin's bootstrap (no user: no Inbox tab).
 export const adminBoot: Bootstrap = {
-  brand: "Acme Jam", name: "local admin", initial: "L", roles: "admin", member: false, signOut: false,
+  brand: "Acme Jam", name: "local admin", initial: "L", roles: "admin", member: false, signOut: false, manual: false,
   tabs: [tab("dashboard", "Dashboard", ADMIN), tab("config", "Config", ADMIN + "config/tracking"), tab("agents", "Agents", ADMIN + "agents"), tab("health", "Health", ADMIN + "health")],
 };

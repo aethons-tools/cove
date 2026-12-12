@@ -51,7 +51,7 @@ const (
 // registration (an unshare raced it).
 var errPreviewAccessEnded = errors.New("preview access ended")
 
-// Preview serves the previews domain (docs/modules/ROOT/pages/usage/jam/previews.adoc):
+// Preview serves the previews domain (metafore/books/architecture/usage/jam/previews.md):
 // the login host jam.<domain> gets auth.LoginHostHandler; a preview host
 // <name>--<label>.<domain> gets auth.PreviewHostRoutes over the proxy, which
 // forwards each request to the studio port the session exposes as name —
@@ -622,7 +622,8 @@ func (p *previewProxy) proxyError(w http.ResponseWriter, r *http.Request, err er
 // modifyResponse sanitises the app's response (sanitizeResponse), adds Jam's
 // frame-ancestors beside any CSP of the app's, and, for the Jam pane (a
 // frame-authenticated request), drops its X-Frame-Options — frame-ancestors
-// already limits who may frame it to the UI origins — adding Vary: Cookie,
+// already limits who may frame it to the preview's own origin ('self') and
+// the UI origins — adding Vary: Cookie,
 // since that variant shares the URL with the top-level one.
 func (p *previewProxy) modifyResponse(resp *http.Response) error {
 	sanitizeResponse(resp.Header)

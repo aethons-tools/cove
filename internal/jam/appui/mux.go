@@ -57,6 +57,7 @@ func Handler(d Deps) *http.ServeMux {
 	if manual == nil {
 		manual = uiassets.ManualFS()
 	}
+	d.Shell.Manual = manualBuilt(manual)
 	mux.Handle("GET /app/manual/", d.Gate.Wrap(RequireSignedIn(manualHandler(manual))))
 	if d.AuthRoutes != nil {
 		mux.Handle("/app/auth/", d.AuthRoutes)
@@ -78,7 +79,7 @@ func Handler(d Deps) *http.ServeMux {
 		cookie := d.Gate.Wrap(RequireAdmin(admin))
 		mux.Handle("/app/admin/", RefuseBearer(cookie))
 		// The admin API also takes an app token with admin access
-		// (docs/modules/ROOT/pages/usage/jam/app-tokens.adoc#bearer-scope).
+		// (metafore/books/architecture/usage/jam/app-tokens.md#bearer-scope).
 		mux.Handle("/app/admin/api/", withBearer(d.Bearer, d.SessionCookies, requireAdminAPI(admin), cookie))
 	}
 	mux.Handle("GET /app/{$}", d.Gate.Wrap(WithShell(http.HandlerFunc(landing), d.Shell)))

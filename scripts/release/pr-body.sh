@@ -17,22 +17,32 @@ users=0
 while IFS=$'\t' read -r status path; do
   [ -n "$path" ] || continue
   case "$path" in
-    manual/modules/*/pages/*.adoc) ;;
+    # The Markdown manual: a page's URL is its path in the book.
+    metafore/books/help/nav.md | metafore/books/help/*/nav.md) continue ;;
+    metafore/books/help/*.md)
+      page=${path#metafore/books/help/}
+      page=${page%.md}
+      url="$SITE/jam/next/$page.html"
+      name=$page
+      ;;
+    # The Antora manual, which a release branch from before the move still has.
+    manual/modules/*/pages/*.adoc)
+      rest=${path#manual/modules/}
+      module=${rest%%/*}
+      page=${rest##*/pages/}
+      page=${page%.adoc}
+      if [ "$module" = ROOT ]; then url="$SITE/jam/next/$page.html"; else url="$SITE/jam/next/$module/$page.html"; fi
+      name="$module/$page"
+      ;;
     *) continue ;;
   esac
-  rest=${path#manual/modules/}
-  module=${rest%%/*}
-  page=${rest##*/pages/}
-  page=${page%.adoc}
-  if [ "$module" = ROOT ]; then url="$SITE/jam/next/$page.html"; else url="$SITE/jam/next/$module/$page.html"; fi
-  name="$module/$page"
   users=1
   case "$status" in
     D) echo "- removed: $name" ;;
     A) echo "- new: [$name]($url)" ;;
     *) echo "- changed: [$name]($url)" ;;
   esac
-done < <(git diff --name-status --no-renames "$base" "$head" -- manual)
+done < <(git diff --name-status --no-renames "$base" "$head" -- manual metafore/books/help)
 if [ "$users" -eq 0 ]; then echo "No user-visible changes."; fi
 
 echo

@@ -13,7 +13,7 @@ import (
 )
 
 // The rail's lookup of finished conversations and ended sessions
-// (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup). Access is the
+// (metafore/books/architecture/usage/jam/rail-api.md#looking-up). Access is the
 // Inbox's, checked per item before matching: a conversation the viewer may
 // read (jam.Intercom.CanSee), a session whose view they may open (mayOpen).
 // Matching is the admin search's: a case-insensitive substring.

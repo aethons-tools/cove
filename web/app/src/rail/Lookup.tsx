@@ -11,7 +11,7 @@ import { Problem } from "../Problem";
 import { Heading, List } from "./RailSections";
 
 // The rail's lookup of finished conversations and ended sessions
-// (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup): a box at the
+// (metafore/books/architecture/usage/jam/rail-api.md#looking-up): a box at the
 // top of the rail; while it has text, LookupResults take the sections' place.
 
 // LookupBox is the rail's lookup box; clearing it brings the sections back.

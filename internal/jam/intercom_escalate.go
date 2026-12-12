@@ -10,7 +10,7 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 )
 
-// Escalation (docs/modules/ROOT/pages/usage/jam/escalation.adoc): a tier
+// Escalation (metafore/books/architecture/usage/jam/escalation.md): a tier
 // opens a dm between the waiting session and the tier's one person, or a
 // group of the session and the tier's people, and posts the escalation
 // notice there; a session on a unit also posts it to the unit's log.

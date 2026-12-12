@@ -12,7 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/kit"
 )
 
-// A project's Dispatch page (docs/modules/ROOT/pages/usage/jam/ui-projects.adoc#sections):
+// A project's Dispatch page (metafore/books/architecture/usage/jam/ui-projects.md#sections):
 // its Requisitioner, from the project's requisitioner block and serve's
 // status of it, and the block's writes, on a branch.
 

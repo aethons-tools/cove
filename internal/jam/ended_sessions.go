@@ -9,7 +9,7 @@ import (
 // EndedSessionStore is the Store's ended_sessions table: each session that
 // ended, as its instance was when Teardown removed it, with Phase gone. The
 // rail's lookup and the session view read it
-// (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup). A standing
+// (metafore/books/architecture/usage/jam/rail-api.md#looking-up). A standing
 // session re-raised under the same id keeps its record until it ends again,
 // which replaces it. Rows are never deleted.
 type EndedSessionStore interface {

@@ -1,4 +1,4 @@
--- A unit of work's record (docs/modules/ROOT/pages/usage/jam/work-units.adoc):
+-- A unit of work's record (metafore/books/architecture/usage/jam/work-units.md):
 -- its issue, its state as last reported, the sessions that have been its
 -- worker, and the pull requests reported for it. Keyed by its work log.
 CREATE TABLE work_units (

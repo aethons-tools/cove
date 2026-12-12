@@ -3,7 +3,7 @@ package jam
 import "github.com/aethons-tools/cove/internal/ident"
 
 // ChannelSignal describes a channel for its `intercom` signals
-// (signal-format.adoc#blocks): its kind and, for a work log, its unit (the
+// (signal-format.md#the-blocks): its kind and, for a work log, its unit (the
 // issue key). An unknown channel is neither.
 func ChannelSignal(cs ChannelStore) func(ident.ID) (kind, unit string) {
 	return func(id ident.ID) (string, string) {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/aethons-tools/cove/internal/jam/uiassets"
 )
 
 // echo stubs an area handler: it answers with the path it was asked for.
@@ -237,5 +239,49 @@ func TestAppTokenRoutesMounted(t *testing.T) {
 	testMux(t).ServeHTTP(rec, muxReq("GET", "/app/auth/app-token", "", ""))
 	if rec.Body.String() != "auth /app/auth/app-token" {
 		t.Errorf("unset: %q", rec.Body)
+	}
+}
+
+// The title bar's Manual follows whether /app/manual/ serves a manual.
+func TestTitlebarManualFollowsManual(t *testing.T) {
+	local := func(path string) *http.Request { // the local admin
+		r := httptest.NewRequest("GET", path, nil)
+		r.RemoteAddr, r.Host = "127.0.0.1:1234", "127.0.0.1:8443"
+		return r
+	}
+	manualOf := func(m *http.ServeMux) bool {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		m.ServeHTTP(rec, local("/app/admin/"))
+		if rec.Body.String() != "true" && rec.Body.String() != "false" {
+			t.Fatalf("/app/admin/ = %d %q", rec.Code, rec.Body)
+		}
+		return rec.Body.String() == "true"
+	}
+	probe := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, TitlebarFor(r, "").Manual) })
+	for _, tc := range []struct {
+		name   string
+		manual fstest.MapFS
+		want   bool
+	}{
+		{"built", fstest.MapFS{"index.html": {Data: []byte("manual page")}}, true},
+		{"not built", fstest.MapFS{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Handler(Deps{Gate: NewGate(GateConfig{Log: discardLog()}), Admin: probe, Manual: tc.manual})
+			rec := httptest.NewRecorder()
+			m.ServeHTTP(rec, local("/app/manual/"))
+			if served := rec.Code == http.StatusOK; served != tc.want {
+				t.Fatalf("/app/manual/ = %d, want served %v", rec.Code, tc.want)
+			}
+			if got := manualOf(m); got != tc.want {
+				t.Errorf("Manual = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	// With no injected manual, the binary's own decides.
+	m := Handler(Deps{Gate: NewGate(GateConfig{Log: discardLog()}), Admin: probe})
+	if got := manualOf(m); got != uiassets.ManualBuilt() {
+		t.Errorf("default Manual = %v, want uiassets.ManualBuilt() = %v", got, uiassets.ManualBuilt())
 	}
 }

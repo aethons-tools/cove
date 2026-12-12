@@ -58,6 +58,9 @@ type Deps struct {
 	// Images resolves a role's current kit (*jam.Supervisor), for the New
 	// session dialog's kit-build progress (nil: none shown).
 	Images ImageResolver
+	// Status gives a project's board for the status view (nil: every
+	// project's view is not found).
+	Status StatusSource
 }
 
 // AgentLimit is the agent-to-agent limit (conversations.adoc#rate-limit):

@@ -231,6 +231,7 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 	if p.ChatService != "" {
 		f.ChatService = connName(ident.ID(p.ChatService))
 	}
+	f.AcceptSessionsFrom = slices.Clone(p.AcceptSessionsFrom)
 	if len(p.EscalationByCategory) > 0 {
 		f.EscalationByCategory = map[string][]EscalationTierFile{}
 		for c, tiers := range p.EscalationByCategory {
@@ -257,6 +258,9 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		f.Repos = append(f.Repos, RepoFile{Repo: r.Repo, Connection: connName(r.Connection)})
 	}
 	f.DocsSite = p.DocsSite
+	if t := p.TeamSite; t != nil {
+		f.TeamSite = &TeamSiteFile{URL: t.URL, Connection: connName(t.Connection)}
+	}
 	if r := p.Requisitioner; r != nil {
 		rf := requisitionerFileOf(*r, func(id ident.ID) (Connection, bool) { c, ok := m.connections[id]; return c, ok })
 		f.Requisitioner = &rf

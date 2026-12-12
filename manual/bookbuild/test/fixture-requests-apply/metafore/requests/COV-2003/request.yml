@@ -1,0 +1,10 @@
+title: A new quote
+changelog: Changed the quote
+slots:
+  1:
+    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175
+    text: |
+      New quote,
+      on two lines.
+
+      And a second paragraph.

@@ -17,7 +17,7 @@ import (
 type Option func(*handler)
 
 // WithSignals enables GET /app/user/events, the live-push stream, from the
-// signal hub's bus (signal-hub.adoc#consumers): each `intercom` signal (the
+// signal hub's bus (signal-hub.md#what-consumes-a-signal): each `intercom` signal (the
 // log grew) is sent as a payload-free `changed` event, each `studio` signal
 // (what a session's status card shows changed) as `presence`, under the same
 // throttle as a status change, and each `board` signal as `board` with the

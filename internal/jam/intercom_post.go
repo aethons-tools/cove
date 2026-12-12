@@ -495,8 +495,10 @@ func connKind(store Store, id ident.ID) string {
 
 // Plan decides a session's send to addr ("" = its default conversation,
 // defaultConversation): user:<name|id> (human: alias),
-// session:<label|id>, and chat:<member>[,<member>…] (user: or session:
-// members) → the dm or group with them; channel:<name> →
+// session:<label|id> (or session:<project>/<label|id>, a session of
+// another project that accepts the sender's: sessionTarget), and
+// chat:<member>[,<member>…] (user: or session: members) → the dm or group
+// with them (sessionChat); channel:<name> →
 // a room; work:<key> (ticket:<key> an alias), or
 // with <connection>/<key> → a unit of work's log; worker:<key> → the dm with
 // the unit's current worker. ErrSendDenied when the session's addressing
@@ -504,7 +506,7 @@ func connKind(store Store, id ident.ID) string {
 // ErrSendUnresolved when it does but nothing answers to it (404), ErrNoWorker
 // when a worker: unit has no current worker (409). A reply needs no
 // addressing: a session may always send to a conversation it was delivered
-// a message in (replyChannel).
+// a message in (replyChannel), whether the address is 403 or 404 otherwise.
 func (ic *Intercom) Plan(p Poster, addr string, now time.Time) (Planned, error) {
 	if p.Session == nil || p.Actor == nil {
 		return Planned{}, fmt.Errorf("intercom: Plan needs a session poster")
@@ -525,7 +527,7 @@ func (ic *Intercom) Plan(p Poster, addr string, now time.Time) (Planned, error) 
 	}
 	kind, rest, _ := strings.Cut(addr, ":")
 	ch, err := ic.resolve(p, project, kind, rest, ic.ceiling(p, project.Name))
-	if errors.Is(err, ErrSendDenied) {
+	if errors.Is(err, ErrSendDenied) || errors.Is(err, ErrSendUnresolved) {
 		if reply, ok := ic.replyChannel(p, project, kind, rest); ok {
 			ch, err = reply, nil
 		}
@@ -601,11 +603,15 @@ func (ic *Intercom) resolve(p Poster, project Project, kind, rest string, globs 
 }
 
 // anyGlobs allow every address: resolving one regardless of addressing.
-var anyGlobs = []string{"*", "session:*"}
+var anyGlobs = []string{"*", "session:*", "session:*/*"}
 
 // replyChannel is the existing conversation the address kind:rest names,
 // when the session was delivered a message in it (ok=false otherwise, or
-// when it names none yet): a reply needs no addressing. It creates nothing.
+// when it names none yet): a reply needs no addressing, and no acceptance
+// by another project. A dm or group's members are resolved in the
+// conversation's project: the session's own, else each other one in turn
+// (a session of another project answering one it was brought into). It
+// creates nothing.
 func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (Channel, bool) {
 	var ch Channel
 	var ok bool
@@ -618,9 +624,14 @@ func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (
 				refs = []string{"user:" + rest}
 			}
 		}
-		if members, err := ic.chatMembers(p, project, refs, anyGlobs); err == nil {
-			ch, ok = ic.existingChat(project, members)
+		for _, cp := range ic.projectsFrom(project) {
+			if members, err := ic.chatMembers(p, project, cp, refs, anyGlobs, false); err == nil {
+				if ch, ok = ic.existingChat(cp, members); ok && ic.deliveredIn(p.ID, ch.ID) {
+					return ch, true
+				}
+			}
 		}
+		return Channel{}, false
 	case "channel":
 		ch, ok = ic.store.ChannelByKey(project.ID, SourceRoom, rest)
 	case "ticket", "work":
@@ -636,8 +647,10 @@ func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (
 }
 
 // ReplyTo is the send address that replies in channel chID for the session
-// self ("" when none answers to it): a dm or group chat: its other members,
-// a room channel:<name>, a work log work:<key>. An archived session channel
+// self ("" when none answers to it): a dm or group chat: its other members
+// (a session of another project than self's as session:<project>/<label>,
+// or /<ses_id> when its label is shared there), a room channel:<name>, a
+// work log work:<key>. An archived session channel
 // an older Jam made takes no replies. A reply needs no addressing
 // (replyChannel), so the session can always use it.
 func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
@@ -662,7 +675,7 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 			case participantKind(ident.ID(m)) == string(ident.User):
 				refs = append(refs, "user:"+m)
 			default:
-				refs = append(refs, "session:"+m)
+				refs = append(refs, "session:"+ic.sessionRef(self, m))
 			}
 		}
 		if len(refs) == 0 {
@@ -671,6 +684,41 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 		return "chat:" + strings.Join(refs, ",")
 	}
 	return ""
+}
+
+// sessionRef is how session self names session id in a send: its id, or
+// for a session of another project <project>/<label>, or <project>/<id>
+// when its label is shared there.
+func (ic *Intercom) sessionRef(self Instance, id string) string {
+	inst, ok := ic.store.GetInstance(id)
+	if !ok {
+		if inst, ok = ic.store.EndedSession(id); !ok {
+			return id
+		}
+	}
+	if SameProject(ic.store, inst.Project, self.Project) {
+		return id
+	}
+	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
+	if !ok {
+		return id
+	}
+	name := id
+	if inst.Phase != PhaseGone {
+		name = sessionAddressName(ic.store, inst)
+	}
+	return p.Name + "/" + name
+}
+
+// projectsFrom is project, then every other project by name.
+func (ic *Intercom) projectsFrom(project Project) []Project {
+	out := []Project{project}
+	for _, name := range ic.store.ListProjects() {
+		if q, ok := ic.store.GetProject(name); ok && !sameProject(q, project) {
+			out = append(out, q)
+		}
+	}
+	return out
 }
 
 // lookupTicket is the existing work log ref names, regardless of addressing
@@ -954,20 +1002,46 @@ func (ic *Intercom) ceiling(p Poster, project string) []string {
 	return globs
 }
 
-// resolveChat resolves member targets (user:<name|id>, session:<label|id>)
-// the session may address, then the dm or group of them and the session.
+// resolveChat resolves member targets (user:<name|id>,
+// session:[<project>/]<label|id>) the session may address, then the dm or
+// group of them and the session (sessionChat).
 func (ic *Intercom) resolveChat(p Poster, project Project, targets []string, globs []string) (Channel, error) {
-	members, err := ic.chatMembers(p, project, targets, globs)
+	members, err := ic.chatMembers(p, project, project, targets, globs, true)
 	if err != nil {
 		return Channel{}, err
 	}
-	return ic.chat(project, members)
+	return ic.sessionChat(project, members)
 }
 
-// chatMembers resolves member targets to the poster and the members of
-// project they name: people who are members, live sessions. Every member is
-// checked before any is looked up beyond its address (403 before 404).
-func (ic *Intercom) chatMembers(p Poster, project Project, targets []string, globs []string) ([]ident.ID, error) {
+// sessionChat is the dm or group of exactly members that a session of
+// project own starts with a send: the one in whichever project holds it
+// (own first, then the projects of its other sessions), so the same
+// members have one conversation however they name each other; else a new
+// one in own.
+func (ic *Intercom) sessionChat(own Project, members []ident.ID) (Channel, error) {
+	if _, ok := ic.existingChat(own, members); !ok {
+		for _, m := range members {
+			inst, ok := ic.store.GetInstance(string(m))
+			if !ok || SameProject(ic.store, inst.Project, own.Name) {
+				continue
+			}
+			if q, ok := ic.store.GetProject(orDefaultProject(inst.Project)); ok {
+				if _, ok := ic.existingChat(q, members); ok {
+					return ic.chat(q, members)
+				}
+			}
+		}
+	}
+	return ic.chat(own, members)
+}
+
+// chatMembers resolves member targets to the poster and the members they
+// name: people who are members of people (the conversation's project), and
+// live sessions — of own (the poster's project), or of the project a
+// session:<project>/ target names, which must accept own's sessions when
+// accept. Every member is checked before any is looked up beyond its
+// address (403 before 404).
+func (ic *Intercom) chatMembers(p Poster, own, people Project, targets []string, globs []string, accept bool) ([]ident.ID, error) {
 	members := []ident.ID{p.ID}
 	var missing bool
 	for _, t := range targets {
@@ -976,17 +1050,18 @@ func (ic *Intercom) chatMembers(p Poster, project Project, targets []string, glo
 			return nil, ErrSendDenied
 		}
 		var id ident.ID
-		var found, allowed bool
+		var found, allowed, formAllowed bool // formAllowed: allowed as written, when nothing answers
 		switch kind {
 		case "user":
 			var u User
-			u, found = ic.memberUser(project, ref)
+			u, found = ic.memberUser(people, ref)
 			allowed = found && ic.userAllowed(p, u, globs)
+			formAllowed = anyAllowed([]string{"user:" + ref}, globs)
 			id = u.ID
 		case "session":
 			var inst Instance
-			inst, found = ic.sessionNamed(project, ref)
-			allowed = found && (inst.ActorID == p.Session.ActorID || anyAllowed([]string{"session:" + sessionLabel(inst), "session:" + inst.ActorID}, globs))
+			inst, found, formAllowed = ic.sessionTarget(p, own, ref, globs, accept)
+			allowed = found && formAllowed
 			id = ident.ID(inst.ActorID)
 		default:
 			return nil, ErrSendDenied
@@ -994,7 +1069,7 @@ func (ic *Intercom) chatMembers(p Poster, project Project, targets []string, glo
 		switch {
 		case allowed:
 			members = append(members, id)
-		case !found && anyAllowed([]string{kind + ":" + ref}, globs):
+		case !found && formAllowed:
 			missing = true
 		default:
 			return nil, ErrSendDenied
@@ -1258,25 +1333,62 @@ func (ic *Intercom) resolveWorker(p Poster, project Project, ref string, globs [
 	return ic.chat(project, []ident.ID{p.ID, log.Worker})
 }
 
-// resolveSession finds the live session of project that ref names (its id,
-// else its unique label) and returns the dm between the poster and it. It
-// needs session:<glob>, checked before the session is looked up beyond its
+// resolveSession finds the live session that ref names (sessionTarget) and
+// returns the dm between the poster and it (sessionChat). It needs
+// session:<glob>, checked before the session is looked up beyond its
 // address (403 before 404). One's own session is no conversation
 // (ErrSendUnresolved).
 func (ic *Intercom) resolveSession(p Poster, project Project, ref string, globs []string) (Channel, error) {
-	if ref == "" {
-		return Channel{}, ErrSendDenied
-	}
-	target, found := ic.sessionNamed(project, ref)
+	target, found, allowed := ic.sessionTarget(p, project, ref, globs, true)
 	switch {
 	case found && target.ActorID == p.Session.ActorID:
 		return Channel{}, ErrSendUnresolved
-	case found && anyAllowed([]string{"session:" + sessionLabel(target), "session:" + target.ActorID}, globs):
-		return ic.chat(project, []ident.ID{p.ID, ident.ID(target.ActorID)})
-	case anyAllowed([]string{"session:" + ref}, globs):
+	case found && allowed:
+		return ic.sessionChat(project, []ident.ID{p.ID, ident.ID(target.ActorID)})
+	case allowed:
 		return Channel{}, ErrSendUnresolved
 	}
 	return Channel{}, ErrSendDenied
+}
+
+// sessionTarget resolves a session:<ref> target of poster p, whose project
+// is own: <label|id> names a live session of own, <project>/<label|id> one
+// of that project (by name or id; the first "/" ends it). found: the session
+// lives, and with accept its project accepts own's sessions
+// (acceptsSessionsFrom). allowed: some glob allows the session in one of its
+// forms (sessionAllowed; the poster itself always), or, when no session
+// answers, the target as written — so a target is 403 when its form isn't
+// allowed, and only then 404 when it doesn't exist or isn't accepted.
+func (ic *Intercom) sessionTarget(p Poster, own Project, ref string, globs []string, accept bool) (Instance, bool, bool) {
+	tp, name := own, ref
+	if pref, rest, scoped := strings.Cut(ref, "/"); scoped {
+		if pref == "" || rest == "" {
+			return Instance{}, false, false
+		}
+		name = rest
+		q, ok := ic.store.GetProject(pref)
+		if !ok {
+			var id ident.ID
+			if parsed, err := ident.Parse(pref); err == nil && parsed.Kind() == ident.Project {
+				id, pref = parsed, ""
+			}
+			return Instance{}, false, sessionAllowed(false, pref, id, []string{name}, globs)
+		}
+		tp = q
+	}
+	if name == "" {
+		return Instance{}, false, false
+	}
+	isOwn := sameProject(tp, own)
+	inst, found := ic.sessionNamed(tp, name)
+	if !found {
+		return Instance{}, false, sessionAllowed(isOwn, tp.Name, tp.ID, []string{name}, globs)
+	}
+	allowed := inst.ActorID == p.Session.ActorID || sessionAllowed(isOwn, tp.Name, tp.ID, []string{sessionLabel(inst), inst.ActorID}, globs)
+	if accept && !acceptsSessionsFrom(tp, own) {
+		return Instance{}, false, allowed
+	}
+	return inst, true, allowed
 }
 
 // sessionNamed is the live session of project with id ref, else the only

@@ -1,0 +1,33 @@
+= About this manual
+:page-area: ROOT
+:page-id: ROOT/index
+:page-conventions: sentence-case, quiet-grid
+
+image::pic.png[The project page]
+
+See xref:attachment$mock.html[the mockup], xref:projects:agent-context.adoc[],
+and xref:projects:agent-context.adoc#_what_it_holds[what the context holds].
+The customer build drops [.internal]#this phrase#.
+
+ifdef::internal[]
+== Team notes
+
+[.internal]
+NOTE: A team-only note inside a team-only section.
+
+The notes run to the endif.
+endif::[]
+
+[.internal]
+== Team section
+
+[mermaid.internal,alt="A team flow"]
+....
+flowchart LR
+  A --> B
+....
+
+== For everyone
+
+ifdef::internal[A team-only sentence.]
+Everyone reads this.

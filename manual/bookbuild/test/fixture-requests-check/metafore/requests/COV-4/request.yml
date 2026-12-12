@@ -1,0 +1,7 @@
+title: Which notes
+changelog: Named the notes
+after: [COV-3]
+slots:
+  1:
+    anchored: sha256:78e896bb405b866c60c8430bfe24597c500d8fe78a1184903a1afe15f291fa3d
+    text: the upgrade notes

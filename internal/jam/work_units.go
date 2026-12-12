@@ -11,7 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
-// A unit of work's record (docs/modules/ROOT/pages/usage/jam/work-units.adoc):
+// A unit of work's record (metafore/books/architecture/usage/jam/work-units.md):
 // the sessions that have been its worker, the pull requests reported for it,
 // and its state as last reported. It is keyed by its work log's channel id.
 // The intercom records worker swaps (ownTicketChannel, Ended), and the

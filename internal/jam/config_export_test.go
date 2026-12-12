@@ -57,6 +57,7 @@ func populatedJam(t *testing.T) (*MemStore, jamFixtureIDs) {
 	p.ChatService = string(conn.ID)
 	st.applyPutProject(p)
 	st.mu.Unlock()
+	must(t, st.SetAcceptSessionsFrom("app", []string{"executive"}))
 	must(t, st.SetEscalationPolicy("app", "", []EscalationTier{{Targets: []string{"user:" + string(bob.ID)}, Timeout: time.Hour}}))
 	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID, Delivery: []DeliveryProfile{{Service: "discord", Address: "bob#1"}}}))
 	_, err = st.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "Ops", Status: StatusLive,
@@ -106,7 +107,7 @@ func TestExportConfigTreeAll(t *testing.T) {
 		}
 	}
 	proj := exp.Files["projects/app/project.yml"]
-	for _, want := range []string{"chat-service: acme\n", "- user:bob\n", "user: bob\n", "connection: acme\n", "timeout: 1h\n"} {
+	for _, want := range []string{"chat-service: acme\n", "- user:bob\n", "user: bob\n", "connection: acme\n", "timeout: 1h\n", "- executive\n"} {
 		if !strings.Contains(proj, want) {
 			t.Errorf("project.yml lacks %q:\n%s", want, proj)
 		}

@@ -276,7 +276,7 @@ func TestValidateDestinationRefusesOAuthBeta(t *testing.T) {
 	d.Endpoints[0].Upstream = "https://api.anthropic.com"
 	d.LegacyOAuthBeta = true
 	err := ValidateDestination(d, func(string) bool { return true }, false)
-	if err == nil || !strings.Contains(err.Error(), "oauth_beta") || !strings.Contains(err.Error(), "pool.adoc") {
+	if err == nil || !strings.Contains(err.Error(), "oauth_beta") || !strings.Contains(err.Error(), "pool.md") {
 		t.Fatalf("err = %v", err)
 	}
 }

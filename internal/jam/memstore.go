@@ -410,6 +410,17 @@ func (fs *MemStore) SetJamContext(l sessionctx.Layer) error {
 	return nil
 }
 
+func (fs *MemStore) SetAcceptSessionsFrom(project string, from []string) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	p, err := fs.prepareSetAcceptSessionsFrom(project, from)
+	if err != nil {
+		return err
+	}
+	fs.applyPutProject(p)
+	return nil
+}
+
 func (fs *MemStore) SetChatService(project, ref string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()

@@ -3,6 +3,7 @@ package appui
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 )
@@ -29,12 +30,14 @@ type Titlebar struct {
 	Initial string // first letter of Name for the avatar; "?" when empty
 	Roles   string // "member", "admin" or "member · admin"
 	SignOut bool   // false for a Local admin or with no browser login
+	Manual  bool   // the ? button: /app/manual/ serves the customer manual
 }
 
 // Shell is what the gate puts on the context for the title bar.
 type Shell struct {
 	Brand       string
 	SignOut     bool                                 // browser login configured
+	Manual      bool                                 // set by Handler: /app/manual/ serves a manual
 	AdminBadges func(*http.Request) map[string]Badge // nil = none
 }
 
@@ -62,7 +65,7 @@ var adminTabs = []Tab{
 func TitlebarFor(r *http.Request, current string) Titlebar {
 	p, _ := PrincipalFrom(r)
 	sh, _ := r.Context().Value(shellKey{}).(Shell)
-	tb := Titlebar{Brand: brandOr(sh.Brand), Name: p.DisplayName(), SignOut: sh.SignOut && !p.Local}
+	tb := Titlebar{Brand: brandOr(sh.Brand), Name: p.DisplayName(), SignOut: sh.SignOut && !p.Local, Manual: sh.Manual}
 	tb.Initial = "?"
 	if c, _ := utf8.DecodeRuneInString(tb.Name); c != utf8.RuneError {
 		tb.Initial = strings.ToUpper(string(c))
@@ -71,6 +74,9 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	if p.User != nil {
 		roles = append(roles, "member")
 		tb.Tabs = append(tb.Tabs, userTabs...)
+		if len(p.User.Projects) > 0 { // the status view of the member's first project
+			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: "/app/user/p/" + url.PathEscape(p.User.Projects[0]) + "/status"})
+		}
 	}
 	if p.Admin {
 		roles = append(roles, "admin")

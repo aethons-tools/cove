@@ -35,6 +35,7 @@ export interface Bootstrap {
   roles: string; // "admin" or "member · admin"
   member: boolean; // a user too: the Inbox tab shows
   signOut: boolean; // offer Sign out (/app/auth/logout)
+  manual: boolean; // the ? button: /app/manual/ serves the manual
   tabs: NavTab[]; // the title bar's links
 }
 /**
@@ -136,7 +137,7 @@ export interface OperatorNotes {
   html: string;
 }
 /**
- * AppTokenRow is one of a user's app tokens (docs/modules/ROOT/pages/usage/jam/app-tokens.adoc).
+ * AppTokenRow is one of a user's app tokens (metafore/books/architecture/usage/jam/app-tokens.md).
  */
 export interface AppTokenRow {
   id: string;
@@ -429,6 +430,20 @@ export interface ProjectDetail {
   logConfigured: boolean;
   squawks: SquawkRow[]; // ?section=intercom: the newest in this project
   notes: OperatorNotes; // operators only
+  /**
+   * AcceptSessionsFrom is project.yml's accept-sessions-from: the projects
+   * whose sessions may message this project's, each a name or id, or "*"
+   * for any project.
+   */
+  acceptSessionsFrom: string[];
+  otherProjects: string[]; // Add project's options: the Jam's other projects, sorted
+}
+/**
+ * AcceptSessionsFromSave is PUT .../accept-sessions-from's body: the whole
+ * list, each a project of this Jam or "*".
+ */
+export interface AcceptSessionsFromSave {
+  projects: string[];
 }
 /**
  * AttnFlag is a row's attention: its worst item's kind and why.

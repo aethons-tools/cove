@@ -13,7 +13,7 @@ import (
 )
 
 // InboundTriage is the session assistant's triage duty
-// (session-assistant.adoc#triage) for the wake-on check (wakeon.Triager):
+// (session-assistant.md) for the wake-on check (wakeon.Triager):
 // it asks a session's assistant whether a message wakes the session, and
 // posts a quiet result's reply. Wake-on decides when to ask, and what a
 // result does.

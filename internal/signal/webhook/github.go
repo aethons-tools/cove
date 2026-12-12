@@ -68,7 +68,7 @@ type ghCheck struct {
 }
 
 // reduceGitHub reduces a GitHub webhook to its github block
-// (signal-format.adoc#blocks).
+// (signal-format.md#the-blocks).
 func reduceGitHub(h http.Header, body []byte) (signal.Signal, bool, error) {
 	event := strings.TrimSpace(h.Get("X-GitHub-Event"))
 	if event == "" {

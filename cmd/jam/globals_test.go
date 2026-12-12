@@ -245,6 +245,17 @@ func TestServeLogDefaults(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cache, "jam")); !os.IsNotExist(err) {
 		t.Fatalf("serve wrote a log file (%v)", err)
 	}
+	// A bad JAM_LOG_MODE is ignored with a warning and serve stays attended.
+	serve = withGlobals(cli.Command{Name: "serve", Run: func(_ []string, _ cli.Globals, _, _ io.Writer) int {
+		slog.Default().Info("serving", "addr", "x")
+		return 0
+	}}, func(k string) string { return map[string]string{"JAM_LOG_MODE": "loud"}[k] }, nil)
+	var errb bytes.Buffer
+	serve.Run(nil, cli.Globals{}, io.Discard, &errb)
+	if got := errb.String(); !strings.Contains(got, `level=WARN msg="ignoring JAM_LOG_MODE: not a value its flag takes" value=loud`) ||
+		!strings.HasSuffix(got, "level=INFO msg=serving addr=x\n") {
+		t.Fatalf("bad JAM_LOG_MODE on serve: %q", got)
+	}
 }
 
 // The run's mode and level reach the deprecation warnings too, and a bad

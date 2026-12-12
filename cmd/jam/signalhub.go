@@ -14,7 +14,7 @@ import (
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
-// signalHubConfig is runtime.signal-hub (signal-hub.adoc#config): the Google
+// signalHubConfig is runtime.signal-hub (signal-hub.md#config-runtimesignal-hub): the Google
 // Cloud Pub/Sub topic and this Jam's subscription. Unset: the in-memory bus.
 type signalHubConfig struct {
 	Topic        string `yaml:"topic"`

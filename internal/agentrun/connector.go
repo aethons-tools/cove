@@ -121,7 +121,7 @@ func (r *connectorRefresher) prepare(ctx context.Context) (env []string, fp stri
 
 // changed re-fetches the connector and reports whether it (or its model spec)
 // differs from the one the last spawn applied, so an open episode is restarted
-// on it (usage/jam-studio-agent/open-episode.adoc#wakes). Nothing is applied. A failed fetch is logged
+// on it (usage/jam-studio-agent/open-episode.md#wakes-into-an-open-episode). Nothing is applied. A failed fetch is logged
 // and reports no change: the open episode is kept.
 func (r *connectorRefresher) changed(ctx context.Context) bool {
 	cur, err := r.cfg.Source.Fetch(ctx)

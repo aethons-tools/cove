@@ -16,7 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/numfmt"
 )
 
-// The session view (docs/modules/ROOT/pages/usage/jam/session-view.adoc#header): a
+// The session view (metafore/books/architecture/usage/jam/session-view.md#header): a
 // session's conversation (its unit's log, or the viewer's dm with it) gains
 // a header — who it is, what it's doing, what it costs, quick actions — and
 // tabs for the pane beside the messages.
@@ -26,7 +26,7 @@ import (
 type SessionOps interface {
 	Teardown(ctx context.Context, actorID string) error
 	// Upgrade queues a session's upgrade to the current image, returning its
-	// state (standing-upgrade.adoc).
+	// state (standing-upgrade.md).
 	Upgrade(inst jam.Instance) (string, error)
 	// UpgradeState is a session's pending upgrade ("" none).
 	UpgradeState(inst jam.Instance) string

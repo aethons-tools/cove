@@ -24,12 +24,12 @@ import (
 )
 
 // LocalOrigin is the origin of a signal a Jam with no hub publishes
-// (signal-format.adoc#envelope).
+// (signal-format.md#the-envelope).
 const LocalOrigin = "local"
 
 // FailingFor is how long the hub fails before it is down: consumers of
 // webhook signals fall back to their backstops, and serve raises the
-// signal-hub:bus condition (signal-hub.adoc#health).
+// signal-hub:bus condition (signal-hub.md#health).
 const FailingFor = time.Minute
 
 // Hub tuning: how long one publish to Pub/Sub may take, how long a signal
@@ -50,7 +50,7 @@ var (
 	subscriptionPathRE = regexp.MustCompile(`^projects/[^/]+/subscriptions/[^/]+$`)
 )
 
-// HubConfig is runtime.signal-hub (signal-hub.adoc#config). The zero value is
+// HubConfig is runtime.signal-hub (signal-hub.md#config-runtimesignal-hub). The zero value is
 // the in-memory bus.
 type HubConfig struct {
 	// Topic and Subscription are gcppubsub:// URLs, both or neither.
@@ -113,7 +113,7 @@ const (
 	BusFailing BusState = "failing"
 )
 
-// BusStatus is the bus's health (signal-hub.adoc#health).
+// BusStatus is the bus's health (signal-hub.md#health).
 type BusStatus struct {
 	State BusState `json:"state"`
 	// Error is the last error while failing.
@@ -128,7 +128,7 @@ func (s BusStatus) Down(now time.Time) bool {
 	return s.State == BusFailing && s.Since != nil && now.Sub(*s.Since) > FailingFor
 }
 
-// Hub is the bus serve runs (signal-hub.adoc#the-bus): the in-memory bus,
+// Hub is the bus serve runs (signal-hub.md#the-bus): the in-memory bus,
 // plus, with a Google Cloud hub, a Pub/Sub topic every publish also goes to
 // and this Jam's subscription, whose signals reach the same subscribers.
 // Open it with OpenHub.

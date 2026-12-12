@@ -2,20 +2,20 @@
 
 `cove` — the Jam service (`jam`) and the hardened Claude Code studios it builds and runs.
 
-**Start here:** [`docs/modules/ROOT/pages/OVERVIEW.adoc`](docs/modules/ROOT/pages/OVERVIEW.adoc) —
+**Start here:** [`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md) —
 what this repo builds, the studio image's security model, the package map, and how to build/test/run.
-For anything else, route from the docs map, [`docs/modules/ROOT/pages/INDEX.adoc`](docs/modules/ROOT/pages/INDEX.adoc)
-(`docs/` is an Antora book in AsciiDoc: `xref:x.adoc[]` is the file `docs/modules/ROOT/pages/x.adoc`).
+For anything else, route from the docs map, [`metafore/books/architecture/INDEX.md`](metafore/books/architecture/INDEX.md)
+(the architecture book, in Markdown: a link is a relative path to the page's `.md` file).
 The human view of the same docs is the architecture book on the team site, with search
-([`manual-books.adoc`](docs/modules/ROOT/pages/manual-books.adoc)); agents read the files.
-Run the docs-audit checker with this repo's flags (`--exclude 'superpowers/*' --exclude 'modules/ROOT/pages/changes.adoc' --repo-url …`),
-as [`docs-asciidoc.adoc`](docs/modules/ROOT/pages/docs-asciidoc.adoc) ("Auditing a mixed tree") gives them.
+([`manual-books.md`](metafore/books/architecture/manual-books.md)); agents read the files.
+Run the docs-audit checker with this repo's flags (`--exclude nav.md --exclude changes.md --repo-url …`),
+as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-the-architecture-book) ("Auditing the architecture book") gives them.
 
 ## Quick orientation
 
 - **Module:** `github.com/aethons-tools/cove` · **Binaries:** `jam` (minting is `jam mint`), `jam-colima` (remote Studio Manager host process), `jam-studio-agent` (embedded in studio images), `jam-hub` (the signal hub's webhook receiver); dev tools `adopt-base`, `gen-blessed`, `gen-icons`
-- **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at [`docs/modules/ROOT/pages/usage/jam/INDEX.adoc`](docs/modules/ROOT/pages/usage/jam/INDEX.adoc)), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
-- **Packages:** see the package map in [the overview](docs/modules/ROOT/pages/OVERVIEW.adoc#architecture).
+- **Entry points:** `cmd/jam/main.go` (the Jam service and its CLI — start at [`metafore/books/architecture/usage/jam/INDEX.md`](metafore/books/architecture/usage/jam/INDEX.md)), `cmd/jam-studio-agent/main.go` (the in-studio agent supervisor), `internal/mintcmd` (`jam mint`, the token minter).
+- **Packages:** see the package map in [the overview](metafore/books/architecture/OVERVIEW.md#architecture).
 
 ## Working in this repo
 
@@ -35,10 +35,10 @@ as [`docs-asciidoc.adoc`](docs/modules/ROOT/pages/docs-asciidoc.adoc) ("Auditing
   Do not consider work done, and do not open a commit or PR,
   until the documentation describing what you changed is updated in the *same* change.
   Route the update to the doc that owns the subject
-  (start from [`docs/modules/ROOT/pages/OVERVIEW.adoc`](docs/modules/ROOT/pages/OVERVIEW.adoc)),
+  (start from [`metafore/books/architecture/OVERVIEW.md`](metafore/books/architecture/OVERVIEW.md)),
   and keep `docs/` in sync — never leave docs describing the old behavior.
   A change a Jam user can see also updates its page in the user manual, `manual/`
-  ([`docs/modules/ROOT/pages/manual.adoc`](docs/modules/ROOT/pages/manual.adoc)).
+  ([`metafore/books/architecture/manual.md`](metafore/books/architecture/manual.md)).
   Note this covers *this repo's* docs; a change to the template tree above
   updates the sandbox's docs, which is a separate concern.
 
@@ -69,7 +69,7 @@ as [`docs-asciidoc.adoc`](docs/modules/ROOT/pages/docs-asciidoc.adoc) ("Auditing
 
 - **Toolchain quirks** —
   this repo is developed in an egress-locked sandbox;
-  see [`docs/modules/ROOT/pages/DEVELOPMENT.adoc`](docs/modules/ROOT/pages/DEVELOPMENT.adoc) for the `GOPROXY`/`GOPATH` settings that make `go` work here.
+  see [`metafore/books/architecture/DEVELOPMENT.md`](metafore/books/architecture/DEVELOPMENT.md) for the `GOPROXY`/`GOPATH` settings that make `go` work here.
 
 ## Design history
 

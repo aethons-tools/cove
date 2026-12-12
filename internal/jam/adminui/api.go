@@ -85,7 +85,7 @@ func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra role
 func adminBootstrap(r *http.Request, items []attnItem) Bootstrap {
 	tb := appui.TitlebarFor(r, "")
 	p, _ := appui.PrincipalFrom(r)
-	b := Bootstrap{Brand: tb.Brand, Name: tb.Name, Initial: tb.Initial, Roles: tb.Roles, Member: p.User != nil, SignOut: tb.SignOut, Tabs: []NavTab{}}
+	b := Bootstrap{Brand: tb.Brand, Name: tb.Name, Initial: tb.Initial, Roles: tb.Roles, Member: p.User != nil, SignOut: tb.SignOut, Manual: tb.Manual, Tabs: []NavTab{}}
 	badges := appTabBadges(items) // the admin tabs' (the Inbox has none here)
 	for _, t := range tb.Tabs {
 		bd := badges[t.Key]

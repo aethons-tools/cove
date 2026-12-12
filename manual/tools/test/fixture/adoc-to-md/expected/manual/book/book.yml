@@ -1,0 +1,5 @@
+name: jam
+title: Jam manual
+nav: [nav.md, projects/nav.md, conventions/nav.md, team/nav.md]
+internal_areas: [team]
+exclude: []

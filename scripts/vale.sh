@@ -2,12 +2,13 @@
 # vale.sh — lint the books' pages with Vale, by the shared rules in
 # standards/vale/ (.vale.ini at the repo root: the Vale, Google and Jam
 # styles). This script picks the pages: the AsciiDoc files under
-# manual/modules/ and docs/modules/ (so not docs/superpowers/ or test
-# fixtures), and standards/scripts/vale.sh lints them. It assembles the
+# manual/modules/ and docs/modules/, and the Markdown under metafore/books/
+# (so not docs/superpowers/ or test fixtures), and standards/scripts/vale.sh
+# lints them. It assembles the
 # styles into build/vale/ and fetches the pinned Vale, Google package and
 # Asciidoctor.js (sha256-verified) into .vale/ (both git-ignored). Errors and
 # warnings fail the run; suggestions are only reported.
-# See docs/modules/ROOT/pages/manual-vale.adoc.
+# See metafore/books/architecture/manual-vale.md.
 #
 #   scripts/vale.sh                    # every page
 #   scripts/vale.sh docs manual/x.adoc # the pages among these paths
@@ -41,7 +42,7 @@ fi
 pages=()
 while IFS= read -r f; do
   [ -f "$f" ] && pages+=("$f")
-done < <(printf '%s\n' "$files" | grep -E '^(manual|docs)/modules/.*\.adoc$' | sort -u || true)
+done < <(printf '%s\n' "$files" | grep -E '^(manual|docs)/modules/.*\.adoc$|^metafore/books/.*\.md$' | sort -u || true)
 
 # The old scripts/vale.sh unpacked the Google package into styles/Google/
 # (marked by its .version). The shared script copies styles/ over the

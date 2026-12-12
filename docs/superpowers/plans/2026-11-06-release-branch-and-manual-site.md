@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Branch → version: `release` → `released` (default, no banner), `main` → `next` (banner "Merged, not released yet."), `goal` → `goal` (banner "How the product should work, not necessarily how it works today.").
-- `manual/antora.yml` carries **no** `version:` key on any branch.
+- `metafore/books/help/book.yml` carries **no** `version:` key on any branch.
 - Cloudflare: Pages project `aethons-tools-jam`, `https://aethons-tools-jam.pages.dev`; deploy with `wrangler pages deploy … --project-name aethons-tools-jam --branch main`; secret `CLOUDFLARE_API_TOKEN`, variable `CLOUDFLARE_ACCOUNT_ID`.
 - Customer manual served at `/app/manual/` to any signed-in principal (member **or** admin); signed-out visitors get the usual sign-in redirect.
 - Customer build leaves `internal` unset and fails on any warning (`--log-failure-level=warn`); team builds set `internal: ''`.
@@ -34,11 +34,11 @@
 ### Task 1: Versions from the branch, three-version team build
 
 **Files:**
-- Modify: `manual/antora.yml` (drop `version`, `display_version`; update the comment)
+- Modify: `metafore/books/help/book.yml` (drop `version`, `display_version`; update the comment)
 - Modify: `manual/antora-playbook.yml` (team: branches `[release, main, goal]`, version map, `start_page: released@jam:ROOT:index.adoc`)
 - Modify: `manual/antora-playbook.local.yml` (HEAD, the same version map)
 - Modify: `manual/ui/layouts/default.hbs`, `manual/ui/css/site.css` (banners per version, capitalized version names)
-- Modify: `manual/modules/ROOT/pages/index.adoc` (three versions: Released, Next, Goal)
+- Modify: `metafore/books/help/index.md` (three versions: Released, Next, Goal)
 - Modify: `docs/manual.md`, `justfile` (`manual-site` comment)
 
 **Interfaces:**
@@ -161,7 +161,7 @@
 - Consumes: `.github/release-filters.yml`.
 - Produces: the PR titled `Release <N>`, where `N = $(git rev-list --count origin/release) + $(git rev-list --count origin/release..origin/main) + 1` (the count after the merge commit).
 
-- [ ] **Step 1: Write the failing test** `pr-body.test.sh`. It builds a repo with `release` and `main` where `main` adds a commit `feat: x (#12)` that edits `manual/modules/projects/pages/agent-context.adoc` and a commit touching `internal/foo.go`. Assert the output:
+- [ ] **Step 1: Write the failing test** `pr-body.test.sh`. It builds a repo with `release` and `main` where `main` adds a commit `feat: x (#12)` that edits `metafore/books/help/projects/agent-context.md` and a commit touching `internal/foo.go`. Assert the output:
   - contains `## What changes for users`
   - contains the page link `https://aethons-tools-jam.pages.dev/jam/next/projects/agent-context.html`
   - contains `## What it rebuilds` followed by `binaries` (from legs-json `{"base":"false","studio_image":"false","binaries":"true"}`)
@@ -204,5 +204,5 @@
 
 ### After merge (operator steps, not code)
 
-- Merge `main` into `goal`, resolving `manual/antora.yml` to `main`'s version (no `version:`).
+- Merge `main` into `goal`, resolving `metafore/books/help/book.yml` to `main`'s version (no `version:`).
 - Watch the first `manual-site` run and `release-pr` run. Check the site opens behind Access at `https://aethons-tools-jam.pages.dev`, and that the release PR exists.

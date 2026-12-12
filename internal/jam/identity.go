@@ -36,7 +36,7 @@ type Scope struct {
 	// `scope.rooms` in the config repo.
 	Rooms []RoomMembership `json:"rooms,omitempty"`
 	// Observe is what the role's sessions may read of other sessions,
-	// read-only (session-observe.adoc): ObserveAll, or "" for nothing. Set by
+	// read-only (session-observe.md): ObserveAll, or "" for nothing. Set by
 	// the role file's `scope.observe` in the config repo.
 	Observe string `json:"observe,omitempty"`
 }
@@ -391,6 +391,10 @@ type Project struct {
 	// ChatService is the service backing human DMs (e.g. "discord"); ""
 	// means tracker @-mentions only.
 	ChatService string `json:"chat_service,omitempty"`
+	// AcceptSessionsFrom lists the projects whose sessions may message this
+	// project's sessions, each a project's name or id as written, or "*" for
+	// every project; nil = none (project.yml's accept-sessions-from:).
+	AcceptSessionsFrom []string `json:"accept_sessions_from,omitempty"`
 	// Context is the project's authored session-context layer (its goals) and
 	// Resources the repos/docs/trackers sessions should know; both managed by
 	// the context endpoints (`jam context … --project`).
@@ -407,6 +411,18 @@ type Project struct {
 	Repos []ProjectRepo `json:"repos,omitempty"`
 	// DocsSite is the base URL of the project's book site; "" = none.
 	DocsSite string `json:"docs_site,omitempty"`
+	// TeamSite is the project's team book site, read with a
+	// cloudflare-access connection's service token (project.yml's
+	// team-site:); nil = none.
+	TeamSite *TeamSite `json:"team_site,omitempty"`
+}
+
+// TeamSite is a project's team book site: its URL and the
+// cloudflare-access connection whose credential holds the Access service
+// token that reads it.
+type TeamSite struct {
+	URL        string   `json:"url"`
+	Connection ident.ID `json:"connection"`
 }
 
 // ProjectRepo is one of a project's GitHub repositories: owner/name and the

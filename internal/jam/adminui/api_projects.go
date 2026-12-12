@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"cmp"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -73,9 +74,16 @@ func projectDetailOf(store jam.Store, img jam.ImageResolver, msgs SquawkReader, 
 	out := ProjectDetail{Name: name, InUseBy: d.InUseBy, Renamable: name != "default",
 		ChatService: d.ChatService, ChatServices: append([]string{}, d.ChatServices...), Members: []MemberRow{}, Rooms: []RoomRow{},
 		Roles: len(d.Roles), Agents: d.Agents, LiveAgents: d.LiveCoves, Escalation: []ChainRow{}, DefaultChain: chainRowOf(d.DefaultChain),
-		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks)}
+		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks),
+		AcceptSessionsFrom: []string{}, OtherProjects: []string{}}
 	if p, ok := store.GetProject(name); ok {
 		out.Notes = operatorNotesOf(p.OperatorNotes)
+		out.AcceptSessionsFrom = append(out.AcceptSessionsFrom, p.AcceptSessionsFrom...)
+		for _, o := range slices.Sorted(slices.Values(store.ListProjects())) {
+			if q, ok := store.GetProject(o); ok && q.ID != p.ID {
+				out.OtherProjects = append(out.OtherProjects, o)
+			}
+		}
 	}
 	for _, m := range d.Members {
 		row := MemberRow{UserID: string(m.UserID), Name: m.Name, Handle: m.Handle, Delivery: []DeliveryRow{}, DeliverySpec: m.DeliverySpec}
@@ -162,11 +170,12 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		ContextSave                                                     // the context write's
 		Service, User, Delivery, Name, Connection, Ref, Category, Tiers string
 		Add                                                             bool
+		Projects                                                        []string // accept-sessions-from's
 	}
 	edit := func(what string, apply func(r *http.Request, project string, f fields) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			var f fields
-			if r.Method == http.MethodPost && !decodeJSON(w, r, &f) {
+			if (r.Method == http.MethodPost || r.Method == http.MethodPut) && !decodeJSON(w, r, &f) {
 				return
 			}
 			project := r.PathValue("project")
@@ -218,4 +227,21 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 	api.HandleFunc("DELETE "+apiPrefix+"projects/{project}/escalation", edit("escalation cleared", func(r *http.Request, project string, _ fields) error {
 		return store.SetEscalationPolicy(project, r.URL.Query().Get("category"), nil)
 	}))
+	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/accept-sessions-from", edit("accept-sessions-from set", func(_ *http.Request, project string, f fields) error {
+		return setAcceptSessionsFrom(store, project, f.Projects)
+	}))
+}
+
+// setAcceptSessionsFrom replaces project's accept-sessions-from with from:
+// each entry a project of this Jam (its name or id), or "*".
+func setAcceptSessionsFrom(store jam.Store, project string, from []string) error {
+	for _, e := range from {
+		if e = strings.TrimSpace(e); e == "*" {
+			continue
+		}
+		if _, ok := store.GetProject(e); !ok || e == "" {
+			return fmt.Errorf("%q is not a project of this Jam", e)
+		}
+	}
+	return store.SetAcceptSessionsFrom(project, from)
 }

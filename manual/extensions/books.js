@@ -1,4 +1,4 @@
-// Antora extension: books from local git clones (docs/modules/ROOT/pages/manual-books.adoc).
+// Antora extension: books from local git clones (metafore/books/architecture/manual-books.md).
 // A content source fails the build on a branch without its `start_path`, so a
 // book some branches don't have yet (the architecture book, docs/ of this
 // repo) is listed here instead of under content.sources. Its clone is `dir`

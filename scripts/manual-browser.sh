@@ -5,7 +5,7 @@
 # /opt/chrome-headless-shell, else a pinned chrome-headless-shell fetched once
 # into build/chrome/ (git-ignored). Every build that renders the books runs
 # it: scripts/manual.sh, the justfile's manual recipes, the gate and the team
-# site workflow. See docs/modules/ROOT/pages/manual-diagrams.adoc.
+# site workflow. See metafore/books/architecture/manual-diagrams.md.
 #
 #   export JAM_BROWSER="$(scripts/manual-browser.sh)"
 set -euo pipefail

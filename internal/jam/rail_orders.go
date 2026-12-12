@@ -8,7 +8,7 @@ import (
 )
 
 // RailSection is a rail section a person can order
-// (docs/modules/ROOT/pages/usage/jam/inbox-rail.adoc#order).
+// (metafore/books/architecture/usage/jam/rail-api.md#the-saved-order).
 type RailSection string
 
 const (

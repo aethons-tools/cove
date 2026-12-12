@@ -16,7 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/numfmt"
 )
 
-// The session pane (docs/modules/ROOT/pages/usage/jam/session-view.adoc#pane): the
+// The session pane (metafore/books/architecture/usage/jam/session-view.md#pane): the
 // tabbed pane beside a session's messages (GET api/sessions/{id}/pane/{tab}).
 
 // paneTabs are the tabs a session's pane has.
@@ -160,7 +160,7 @@ func linkLabel(u string) string {
 }
 
 // paneStatus is the session's aggregates: its state and runtime, never the
-// content of its events (docs/modules/ROOT/pages/usage/jam/session-events.adoc).
+// content of its events (metafore/books/architecture/usage/jam/session-events.md).
 func (h *handler) paneStatus(inst jam.Instance, pane *SessionPane) {
 	now := time.Now()
 	add := func(name, value string) {

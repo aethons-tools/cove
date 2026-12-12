@@ -1,0 +1,7 @@
+title: Remove a page
+changelog: Removed a page that is already gone
+removes:
+  guide/gone.md: sha256:0000000000000000000000000000000000000000000000000000000000000000
+slots:
+  1:
+    text: twice

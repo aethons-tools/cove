@@ -204,10 +204,10 @@ main() {
   local stale
   stale="$(stale_binaries "$bindir")"
   if [ -n "$stale" ]; then
-    info "pre-rename binaries still in $bindir: $stale — point your service and scripts at jam, then delete them (docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc)"
+    info "pre-rename binaries still in $bindir: $stale — point your service and scripts at jam, then delete them (metafore/books/architecture/usage/jam/renamed-from-at.md)"
   fi
   if [ -e "$bindir/jam-studio-manager" ]; then
-    info "jam-studio-manager is now jam-colima: point its service at jam-colima run, then delete $bindir/jam-studio-manager (docs/modules/ROOT/pages/usage/jam-colima/host.adoc#upgrading-from-jam-studio-manager)"
+    info "jam-studio-manager is now jam-colima: point its service at jam-colima run, then delete $bindir/jam-studio-manager (metafore/books/architecture/usage/jam-colima/host.md#upgrading-from-jam-studio-manager)"
   fi
   if command -v "$bindir/jam" >/dev/null 2>&1; then
     # jam version prints the bare version (older releases: "jam <version>").

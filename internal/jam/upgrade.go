@@ -21,7 +21,7 @@ const (
 	UpgradeWaitingManager = "waiting-for-manager"
 )
 
-// UpgradeResult is an upgrade request's answer (docs/modules/ROOT/pages/usage/jam/standing-upgrade.adoc#requests).
+// UpgradeResult is an upgrade request's answer (metafore/books/architecture/usage/jam/standing-upgrade.md#the-requests).
 // Pending: the upgrade is queued with the supervisor, State its current
 // pending state (watch it in the standing list). Not pending: there is
 // nothing to do (Reason), e.g. the session already runs the current image
@@ -267,7 +267,7 @@ func (s *Supervisor) AdvanceUpgrades(ctx context.Context) {
 }
 
 // advanceUpgrade takes one pending upgrade (a snapshot u) as far as it can go
-// this pass (docs/modules/ROOT/pages/usage/jam/standing-upgrade.adoc#passes).
+// this pass (metafore/books/architecture/usage/jam/standing-upgrade.md#the-passes).
 //
 //  1. Prepare first: until the image a raise would run now is ready, start (or
 //     await) an off-pass PrepareImage and stay "preparing". Nothing is torn
@@ -358,7 +358,7 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 // advanceSessionUpgrade takes the pending upgrade (a snapshot u) of inst, a
 // session that isn't standing (personal or ephemeral, a ticket worker
 // included), as far as it can go this pass
-// (docs/modules/ROOT/pages/usage/jam/standing-upgrade.adoc#passes). Its state
+// (metafore/books/architecture/usage/jam/standing-upgrade.md#the-passes). Its state
 // is on its own manager, where recovery re-raises it.
 //
 //  1. A session that ended, or asked to, drops the upgrade.

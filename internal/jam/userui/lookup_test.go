@@ -16,7 +16,7 @@ import (
 )
 
 // Looking up finished conversations and ended sessions
-// (docs/modules/ROOT/pages/usage/jam/rail-api.adoc#lookup): only what the
+// (metafore/books/architecture/usage/jam/rail-api.md#looking-up): only what the
 // viewer may read, by the Inbox's access rules.
 
 // lookupEnv is newConvEnv once the work is over: spider (standing) and

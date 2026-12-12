@@ -111,7 +111,7 @@ Native tools are matched by their Claude names (`bash` as `Bash`, `send` as `mcp
 **Question:** can the agent reach Claude through `principal.credential: pool` and the broker, and is that allowed?
 
 **Mechanically, probably yes.** A pool cove holds only its Jam identity token as `ANTHROPIC_AUTH_TOKEN`, with `ANTHROPIC_BASE_URL=<jam>/anthropic`.
-The broker swaps in a pool account's OAuth token and adds `anthropic-beta: oauth-2025-04-20` (`docs/modules/ROOT/pages/usage/jam/pool.adoc`, `internal/jam/proxy.go`).
+The broker swaps in a pool account's OAuth token and adds `anthropic-beta: oauth-2025-04-20` (`metafore/books/architecture/usage/jam/pool.md`, `internal/jam/proxy.go`).
 It doesn't check which client sent the request, and `src/model.ts` builds exactly such a client.
 
 **It isn't allowed, so I didn't send any.**
@@ -125,7 +125,7 @@ The prototype refuses it in two places: `makeModel` throws on a pool principal, 
 **The following principals work:**
 
 - **An API key (Claude Console):** this is what Anthropic tells Agent SDK builders to use. Through the broker, the agent needs no change: it sends the identity token and the broker applies the key. The cost is API pricing instead of the subscription.
-- **Vertex:** Jam already brokers Vertex (`docs/modules/ROOT/pages/usage/jam/vertex.adoc`). The agent needs the Anthropic Vertex client, passed to `AnthropicModel({client})`, pointed at the broker's Vertex base URL with client-side Google auth skipped, as `CLAUDE_CODE_SKIP_VERTEX_AUTH` does for Claude Code. I didn't build or run this.
+- **Vertex:** Jam already brokers Vertex (`metafore/books/architecture/usage/jam/vertex.md`). The agent needs the Anthropic Vertex client, passed to `AnthropicModel({client})`, pointed at the broker's Vertex base URL with client-side Google auth skipped, as `CLAUDE_CODE_SKIP_VERTEX_AUTH` does for Claude Code. I didn't build or run this.
 - **Bedrock:** Strands' default provider is `BedrockModel`, but Jam has no brokered Bedrock destination. AWS SigV4 signing is client-side, so the broker would need to sign requests (an `exchange`), or the cove would hold AWS credentials, which the no-secrets-in-studio rule forbids.
 
 I asked the project contact whether to bind an API-key or Vertex principal for a live run. At the time of writing, there's no answer, so no live-model run is in this report.

@@ -1,4 +1,4 @@
-// A hub's session tab (docs/modules/ROOT/pages/usage/jam/vscode-hub.adoc#session-tabs):
+// A hub's session tab (metafore/books/architecture/usage/jam/vscode-hub.md#session-tabs):
 // the session view without its pane, inside Pane's shell.
 import { useCallback, useMemo, type JSX } from "react";
 import { Loader } from "@mantine/core";

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -107,11 +108,40 @@ func TestLoadServeConfigsMergedCheck(t *testing.T) {
 	if err := check("jam.yml"); err == nil || err.Error() != "store-postgres.password-cred is required" {
 		t.Fatalf("one file alone: %v", err)
 	}
-	if err := check("bare.yml", "bare.local.yml"); err == nil || err.Error() != "store-postgres is required; none of bare.yml, bare.local.yml sets it" {
+	if err := check("bare.yml", "bare.local.yml"); err == nil || err.Error() != "store-postgres is required; it is unset or empty after reading bare.yml, bare.local.yml" {
 		t.Fatalf("missing from every file: %v", err)
 	}
 	if err := check("bare.yml"); err == nil || !strings.HasPrefix(err.Error(), "store-postgres is required (Jam is Postgres-only") {
 		t.Fatalf("one --config behaves as today: %v", err)
+	}
+}
+
+// The host-key blocks, the ones most often split across files, name every
+// file read when a required key is missing.
+func TestRequiredHostKeysNameFiles(t *testing.T) {
+	for _, tc := range []struct{ local, want string }{
+		{"previews: {domain: p.example}\n", "previews.tls.cert is required"},
+		{"previews: {domain: p.example, tls: {cert: c.pem}}\n", "previews.tls.key is required"},
+		{"destinations: {domain: d.example, tls: {cert: c.pem}}\n", "destinations.tls.key is required"},
+		{"pool: {cred-name: c}\n", "pool.store is required"},
+		{"pool: {store: /p}\n", "pool.cred-name is required"},
+		{"pool: {store: /p, cred-name: ''}\n", "pool.cred-name is required"},
+		{"admin-listen: 127.0.0.1:1\ndev-identity: {user: ''}\n", "dev-identity.user is required"},
+	} {
+		files := map[string]string{"jam.yml": "display-name: A\n", "jam.local.yml": tc.local}
+		paths := []string{"jam.yml", "jam.local.yml"}
+		merged, _, _, err := loadServeConfigs(paths, func(p string) ([]byte, error) { return []byte(files[p]), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := parseServeConfig(merged)
+		if err == nil {
+			err = cmp.Or(cfg.validatePreviews(), cfg.validateDestinations(), cfg.validatePool())
+		}
+		want := tc.want + "; it is unset or empty after reading jam.yml, jam.local.yml"
+		if err := requiredIn(err, paths); err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %q", tc.local, err, want)
+		}
 	}
 }
 

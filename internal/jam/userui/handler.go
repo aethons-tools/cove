@@ -11,6 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
+	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -44,7 +45,7 @@ func newHandler(d Deps, lg *slog.Logger, opts ...Option) *handler {
 	if lg == nil {
 		lg = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	h := &handler{d: d, lg: lg, streams: map[ident.ID]int{}, mints: newMintLimiter(time.Now)}
+	h := &handler{d: d, lg: lg, streams: map[ident.ID]int{}, mints: newMintLimiter(time.Now), teamSite: &site.Fetcher{}}
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -72,6 +73,8 @@ type handler struct {
 	frameSrc []string // the origins the app's pages may frame (WithFrameSrc)
 
 	appTokenRevoke func(ident.ID) // ends a revoked app token's requests (nil: none)
+
+	teamSite *site.Fetcher // reads the status view's files from team sites
 }
 
 // upload stores the viewer's file as a pending attachment (see

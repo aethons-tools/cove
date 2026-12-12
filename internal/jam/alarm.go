@@ -38,7 +38,7 @@ var alarmName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // Alarm is one of a session's named wake conditions (the alarm_* tools): a
 // one-shot RFC 3339 time or a cron schedule in the role's time zone. See
-// docs/modules/ROOT/pages/usage/jam/alarms.adoc.
+// metafore/books/architecture/usage/jam/alarms.md.
 type Alarm struct {
 	Name     string    `json:"name"`
 	Schedule string    `json:"schedule"`
@@ -53,7 +53,7 @@ type Alarm struct {
 	FireKind   string       `json:"fire_kind,omitempty"`   // WakeAlarm | WakeGateFailed, set with FiredAt
 	FireDetail string       `json:"fire_detail,omitempty"` // the gate's output, or why it failed
 	// On lists the signals that bring the alarm due at once
-	// (alarms.adoc#alarm-signals), as the agent wrote them; nil = none.
+	// (alarms.md#alarm-signals-on), as the agent wrote them; nil = none.
 	On []string `json:"on,omitempty"`
 	// LastSignal names the latest signal that matched On, by its source and
 	// subject; "" = none yet.
@@ -71,7 +71,7 @@ type Alarm struct {
 }
 
 // SignalQuiet is how long after a signal-brought run further matching
-// signals wait (alarms.adoc#alarm-signals).
+// signals wait (alarms.md#alarm-signals-on).
 const SignalQuiet = time.Minute
 
 // GateRun is a gate run in flight.
@@ -301,7 +301,7 @@ func parseCron(s string) (cron.Schedule, error) {
 }
 
 // checkAlarmOn parses inst's alarm on list and checks it names only what the
-// session may (alarms.adoc#alarm-signals): a github repo, a linear team or
+// session may (alarms.md#alarm-signals-on): a github repo, a linear team or
 // a gitlab project on its project's connections, a channel it is a member of, or a session
 // of its own project.
 func checkAlarmOn(store Store, inst Instance, on []string) error {

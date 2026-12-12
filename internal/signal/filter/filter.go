@@ -1,4 +1,4 @@
-// Package filter is an alarm's signal filter (alarms.adoc#alarm-signals): the
+// Package filter is an alarm's signal filter (alarms.md#alarm-signals-on): the
 // entries of its on list, `<source>:<subject>[ <what>,…]`, their limits, and
 // Match, which says whether a signal matches one. It is pure: who may name
 // what is the caller's check.
@@ -160,7 +160,7 @@ func Parse(s string) (Entry, error) {
 	return e, nil
 }
 
-// Match reports whether signal s matches entry e (alarms.adoc#alarm-signals),
+// Match reports whether signal s matches entry e (alarms.md#alarm-signals-on),
 // case-insensitively.
 func Match(e Entry, s signal.Signal) bool {
 	eq := strings.EqualFold

@@ -1,0 +1,14 @@
+= Changes
+:summary: The goal's changes to this book.
+:read_when: You want to know what a change changes.
+:owns: the list of changes
+:prereqs: guide.adoc
+:tier: leaf
+:updated: 2026-12-11
+
+[#COV-572]
+== Markdown books
+
+The books become Markdown: xref:usage/serve.adoc[].
+
+change::COV-572[removed=old-page.adoc]

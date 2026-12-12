@@ -31,7 +31,7 @@ export function AdminShell({ boot }: { boot: Bootstrap }) {
     <BootContext value={boot}>
       <AppShell header={{ height: 48 }} navbar={tree ? { width: 300, breakpoint: "sm", collapsed: { mobile: !opened } } : undefined} padding="md">
         <AppShell.Header>
-          <TitleBar brand={boot.brand} tabs={boot.tabs} mount={ADMIN} current={tab} name={boot.name} initial={boot.initial} roles={boot.roles}
+          <TitleBar brand={boot.brand} tabs={boot.tabs} mount={ADMIN} current={tab} name={boot.name} initial={boot.initial} roles={boot.roles} manual={boot.manual}
             search={<SearchBox />}
             start={tree ? <Burger opened={opened} onClick={drawer.toggle} hiddenFrom="sm" size="sm" aria-label="Config tree" /> : undefined}
             menu={boot.signOut ? <Menu.Item component="a" href="/app/auth/logout">Sign out</Menu.Item> : null} />

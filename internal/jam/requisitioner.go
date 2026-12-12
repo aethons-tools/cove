@@ -15,7 +15,7 @@ import (
 const DefaultRequisitionerPoll = 30 * time.Second
 
 // ProjectRequisitioner is a project's Requisitioner: the requisitioner block
-// of its project.yml (requisitioner-config.adoc), with its connections by id.
+// of its project.yml (requisitioner-config.md), with its connections by id.
 // Exactly one of Linear, GitHub and GitLab is set.
 type ProjectRequisitioner struct {
 	Role          string        `json:"role"`
@@ -108,7 +108,7 @@ func copyRequisitioner(r *ProjectRequisitioner) *ProjectRequisitioner {
 	return &c
 }
 
-// The webhook states a RequisitionerStatus reports (requisitioner.adoc#webhooks).
+// The webhook states a RequisitionerStatus reports (requisitioner.md#webhooks-and-the-backstop-poll).
 const (
 	WebhooksOff          = "off"            // no webhook-cred and no Google Cloud signal hub
 	WebhooksHealthy      = "healthy"        // a signal on the connection arrived within the backstop interval

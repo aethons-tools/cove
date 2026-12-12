@@ -13,7 +13,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/preview"
 )
 
-// Destination endpoints with a subdomain (docs/modules/ROOT/pages/usage/jam/serve.adoc,
+// Destination endpoints with a subdomain (metafore/books/architecture/usage/jam/serve.md,
 // "Destinations domain") ride the cove-facing listener: its TLS config
 // carries the destinations' wildcard cert beside the Jam cert (picked by
 // SNI), and destHostRouter sends every name under the domain to the broker,
@@ -55,8 +55,8 @@ func (c serveConfig) validateDestinations() error {
 	if !validDomain(d.Domain) {
 		return fmt.Errorf("destinations.domain %q must be a lowercase DNS name of at least two labels (e.g. jam.example.com)", d.Domain)
 	}
-	if d.TLS == nil || d.TLS.Cert == "" || d.TLS.Key == "" {
-		return fmt.Errorf("destinations.tls.cert and destinations.tls.key are required (a certificate covering *.%s)", d.Domain)
+	if key := tlsMissing(d.TLS); key != "" {
+		return requiredKeyError{key: "destinations.tls." + key, hint: " (a certificate covering *." + d.Domain + ")"}
 	}
 	if p := c.Previews; p != nil && (preview.UnderDomain(d.Domain, p.Domain) || preview.UnderDomain(p.Domain, d.Domain)) {
 		return fmt.Errorf("destinations.domain %q overlaps previews.domain %q; use domains neither of which is under the other", d.Domain, p.Domain)

@@ -612,7 +612,7 @@ func sshPrepare(cmd string, f *sshFlags, studio string, strict bool, stderr io.W
 	return t, 0
 }
 
-func cmdSSHConfig(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdSSHConfig(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ssh-config", flag.ContinueOnError)
 	f := addSSHFlags(fs)
 	write := fs.Bool("write", false, "install the block in ~/.ssh/config (replacing an earlier jam block for the studio) instead of printing it")
@@ -627,7 +627,7 @@ func cmdSSHConfig(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "usage: jam ssh-config --prune [--dry-run]")
 			return 2
 		}
-		return pruneSSHConfig(*dry, stdout, stderr)
+		return pruneSSHConfig(*dry || g.DryRun, stdout, stderr) // the global --dry-run too
 	}
 	if len(pos) != 1 || *dry {
 		fmt.Fprintln(stderr, "usage: jam ssh-config [--write] [--participant|--operator] <studio>  |  jam ssh-config --prune [--dry-run]")

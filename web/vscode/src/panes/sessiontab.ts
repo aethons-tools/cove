@@ -1,4 +1,4 @@
-// Session tabs in the hub (vscode-hub.adoc#session-tabs): one webview panel
+// Session tabs in the hub (vscode-hub.md#session-tabs): one webview panel
 // per session, running the session view without its pane, restored after a
 // window reload from the panel's {session} state. The session's activity
 // decides whether it opens: a 404 there is a gone session.

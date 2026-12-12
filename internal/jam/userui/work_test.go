@@ -11,7 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// A unit of work's record (docs/modules/ROOT/pages/usage/jam/work-units.adoc):
+// A unit of work's record (metafore/books/architecture/usage/jam/work-units.md):
 // GET api/work/{key}, and the rail's work row's state.
 
 func workAs(c *convEnv, p jam.Participant, admin bool, key string) *httptest.ResponseRecorder {

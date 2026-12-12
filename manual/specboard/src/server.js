@@ -117,7 +117,14 @@ export async function createApp ({ root, to, session = 'session', log = console.
     return {}
   })
   app.route('GET', '/api/topics/:topic/tree', async ({ params }) => {
-    const out = await books.tree(await wt(params.topic), (await topics.configOf(root, params.topic)).books)
+    const dir = await wt(params.topic)
+    // A Markdown book's tree is the preview's catalog of it, synced with its
+    // nav files: the book build reads a book in seconds, so it reads one
+    // again only when its files or its nav changed.
+    const catalog = await app.preview?.catalog(params.topic)
+    await catalog?.settled()
+    await catalog?.sync({ nav: true })
+    const out = await books.tree(dir, (await topics.configOf(root, params.topic)).books, { catalog })
     return { books: app.flags ? await app.flags(params.topic, out) : out }
   })
   app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {

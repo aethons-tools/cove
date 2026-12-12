@@ -1,0 +1,14 @@
+= Serving
+:summary: How the fixture serves.
+:read_when: You serve it.
+:owns: serving
+:prereqs: guide.adoc
+:tier: leaf
+:updated: 2026-12-11
+:page-change: COV-572
+
+== Flags
+
+Back to xref:guide.adoc[the guide],
+its xref:guide.adoc#packages[packages],
+and xref:./serve.adoc#_flags[this page's flags].

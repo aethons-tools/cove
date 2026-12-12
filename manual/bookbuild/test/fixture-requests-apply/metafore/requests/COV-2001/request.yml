@@ -1,0 +1,8 @@
+# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.
+title: Run it once
+changelog: The tool runs once
+after: [COV-2000]
+slots:
+  1:
+    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6
+    text: once
