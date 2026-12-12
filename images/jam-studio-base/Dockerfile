@@ -16,7 +16,7 @@
 # so it has no node or npm command. Its sources come from the repository root,
 # the named build context `cove` (docker build --build-context cove=.). Node
 # stays on 22: sea/build.js pins the major bin/specboard is built with.
-FROM node:22.23.4-bookworm AS specboard
+FROM node:22.24.0-bookworm AS specboard
 
 # just: from upstream releases (the noble archive is stuck on 1.21, too old for
 # current justfiles). Static musl builds, so the libc version doesn't matter.

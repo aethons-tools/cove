@@ -7,8 +7,8 @@ ARG BASE_TAG=latest
 FROM jam-studio-base:${BASE_TAG}
 ARG TARGETARCH
 # Toolchain versions — pinned for reproducibility; Renovate keeps them current.
-ARG GO_VERSION=1.27.3
-ARG HADOLINT_VERSION=v2.15.1
+ARG GO_VERSION=1.27.5
+ARG HADOLINT_VERSION=v2.16.1
 
 # hadolint (Dockerfile linter) — no apt package; fetch the release binary.
 RUN case "${TARGETARCH}" in \
