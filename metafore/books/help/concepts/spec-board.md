@@ -4,6 +4,7 @@ conventions: [labels-are-in-sentence-case]
 ---
 # The spec board
 
+:::mf-change{req=COV-674 id=1}
 The **spec board** is where you and an agent write a change to your product's docs together.
 You both type in the same page at once,
 see the page as your docs site shows it,
@@ -50,3 +51,5 @@ broken links and unmarked changes to the plan.
 the name links to the page on your docs site.
 
 New ways of working on the docs, such as editing a page where it shows, come to docs in Markdown only.
+
+:::
