@@ -60,8 +60,9 @@ slots:
       or when its project doesn't accept the sender's project,
       so a `404` never says which project exists or what it accepts.
       `accept-sessions-from` is read at send time, so removing a project from it stops new messages at once.
-      It gates only new conversations:
-      a reply into an existing `dm` or `group` needs no acceptance, as it needs no addressing.
+      It gates every send that needs addressing,
+      a new `chat:` that finds an existing `dm` or `group` included.
+      A reply, a send to a conversation's `reply_to`, needs no acceptance, as it needs no addressing.
 
       A `dm` or `group` belongs to the project of the session that created it.
       Creating one with a `chat:` can name sessions of other projects,
