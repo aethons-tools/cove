@@ -133,6 +133,27 @@ func TestProjectFileNormalize(t *testing.T) {
 	}
 }
 
+func TestProjectFileAcceptSessionsFrom(t *testing.T) {
+	parse := func(list string) (ProjectFile, error) {
+		return ParseProjectFile("projects/app/project.yml", "app", []byte("kind: project\nversion: 1\naccept-sessions-from: "+list+"\n"))
+	}
+	f, err := parse(`[" executive", "*"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.AcceptSessionsFrom, []string{"executive", "*"}) {
+		t.Fatalf("accept-sessions-from = %q", f.AcceptSessionsFrom)
+	}
+	if f, err := parse("[]"); err != nil || f.AcceptSessionsFrom != nil {
+		t.Fatalf("empty list = %q, %v; want nil", f.AcceptSessionsFrom, err)
+	}
+	for _, bad := range []string{`[""]`, "[a/b]", "[x, x]"} {
+		if _, err := parse(bad); err == nil {
+			t.Errorf("accept-sessions-from: %s parsed", bad)
+		}
+	}
+}
+
 func TestFormatConfigDuration(t *testing.T) {
 	for d, want := range map[time.Duration]string{0: "", 30 * time.Second: "30s", 90 * time.Second: "1m30s",
 		5 * time.Minute: "5m", time.Hour: "1h", 90 * time.Minute: "1h30m", time.Hour + 5*time.Second: "1h0m5s"} {

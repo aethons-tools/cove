@@ -391,6 +391,10 @@ type Project struct {
 	// ChatService is the service backing human DMs (e.g. "discord"); ""
 	// means tracker @-mentions only.
 	ChatService string `json:"chat_service,omitempty"`
+	// AcceptSessionsFrom lists the projects whose sessions may message this
+	// project's sessions, each a project's name or id as written, or "*" for
+	// every project; nil = none (project.yml's accept-sessions-from:).
+	AcceptSessionsFrom []string `json:"accept_sessions_from,omitempty"`
 	// Context is the project's authored session-context layer (its goals) and
 	// Resources the repos/docs/trackers sessions should know; both managed by
 	// the context endpoints (`jam context … --project`).

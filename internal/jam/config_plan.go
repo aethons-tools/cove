@@ -667,6 +667,7 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj = setProjectContext(proj, f.Context, f.Resources)
+	proj.AcceptSessionsFrom = slices.Clone(f.AcceptSessionsFrom)
 	proj.OperatorNotes = f.OperatorNotes
 	if proj.Requisitioner, err = p.resolveRequisitioner(f.Requisitioner); err != nil {
 		return err

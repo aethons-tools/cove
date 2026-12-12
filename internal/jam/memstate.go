@@ -955,6 +955,7 @@ func copyProject(p Project) Project {
 	}
 	p.Requisitioner = copyRequisitioner(p.Requisitioner)
 	p.Repos = slices.Clone(p.Repos)
+	p.AcceptSessionsFrom = slices.Clone(p.AcceptSessionsFrom)
 	if p.TeamSite != nil {
 		ts := *p.TeamSite
 		p.TeamSite = &ts
@@ -969,6 +970,42 @@ func actorNotFoundErr(id string) error { return fmt.Errorf("actor %q not found",
 
 // checkProjectName validates a project name: required, and no "/" (project
 // names appear in paths and project/role keys).
+// normalizeAcceptSessionsFrom checks an accept-sessions-from list: each
+// entry (trimmed) is "*", a project id or a valid project name, listed once.
+// An empty list comes back nil.
+func normalizeAcceptSessionsFrom(from []string) ([]string, error) {
+	var out []string
+	for i, e := range from {
+		e = strings.TrimSpace(e)
+		if id, err := ident.Parse(e); e != "*" && (err != nil || id.Kind() != ident.Project) {
+			if err := checkProjectName(e); err != nil {
+				return nil, fmt.Errorf("accept-sessions-from[%d]: %w", i, err)
+			}
+		}
+		if slices.Contains(out, e) {
+			return nil, fmt.Errorf("accept-sessions-from lists %s twice", e)
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// prepareSetAcceptSessionsFrom validates SetAcceptSessionsFrom: the project
+// (DefaultProject materializes) and the list. It returns the project to
+// write. Caller holds mu.
+func (m *memState) prepareSetAcceptSessionsFrom(project string, from []string) (Project, error) {
+	p, _, err := m.requireProject(project)
+	if err != nil {
+		return Project{}, err
+	}
+	if from, err = normalizeAcceptSessionsFrom(from); err != nil {
+		return Project{}, err
+	}
+	p = copyProject(p)
+	p.AcceptSessionsFrom = from
+	return p, nil
+}
+
 func checkProjectName(name string) error {
 	if name == "" {
 		return fmt.Errorf("project name is required")
