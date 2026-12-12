@@ -1,10 +1,10 @@
 ---
-summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the five statuses and how `status.Classify` picks one, what a blocked ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, and the API types `StatusView` and `StatusTicket`."
-read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`).
-owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, and the `Status*` API types. Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the five statuses and how `status.Classify` picks one, what a blocked ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, the API types `StatusView` and `StatusTicket`, and the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`)."
+read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`), or the status API's handler and how it reads the team site.
+owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, the `Status*` API types, the status API (`internal/jam/userui/status.go`), and the team-site fetcher (`internal/metafore/site`). Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # The status view
 
@@ -156,3 +156,38 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
 
 Every text from the tracker is shown escaped; the view offers no action on a blocker.
+
+## The status API
+
+`GET /app/user/api/projects/{project}/status` answers a `StatusView`
+(`internal/jam/userui/status.go`).
+`{project}` is the project's name; a viewer who isn't a member gets 404, as for an unknown project.
+`userui.Deps.Status`, a `StatusSource`, gives the project's board:
+
+```go
+type StatusSource interface {
+	Board(ctx context.Context, projectID string) (tracker.BoardLister, site.Site, string /*ownTeam*/, error)
+}
+```
+
+It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404),
+and a `*site.ConnectionError` when the team site's credential isn't demanded, can't be resolved, or has no `:`.
+The handler asks `ListBoard` for the tickets done in the last 48 hours,
+drops canceled tickets and older done ones,
+and joins the board with the three files that `site.Fetcher` reads from the team site:
+`Map`, `Requests`, and `Pages` (`catalog.json` as page `label` → title and absolute URL, the `next` version first).
+A page that the catalog doesn't list keeps its label as its title and has no URL.
+
+The fetcher sends `site.Site.Header` (`CF-Access-Client-Id` and `CF-Access-Client-Secret`)
+to the site's host only: a redirect to another host drops them.
+It caches each answer, a failure included, for 60 seconds (`site.CacheTTL`).
+
+| The team site answers | Result |
+| --- | --- |
+| 404, or the project has no team site (`Site.URL` empty) | no file: `mapMissing` is true and every ticket is on `_unplaced` |
+| 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
+| any other failure | 502, `team site: …` |
+
+A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with `team site: connection <name>: …`.
+The view never shows an empty map for a failure.
+No error or log line carries the Access headers' values.
