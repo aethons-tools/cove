@@ -99,8 +99,8 @@ function lazy (file) {
 
 // markdownError is what keeps a Markdown book from loading, for the tree and
 // the preview: its catalog() failing on the book, a book.yml that doesn't
-// parse named so.
-const markdownError = (book, err) => `${err.name === 'YAMLParseError' ? `${book}/book.yml` : book}: ${err.message}`
+// parse or whose nav is not a list named so.
+const markdownError = (book, err) => `${err.name === 'YAMLParseError' || err.bookYml ? `${book}/book.yml` : book}: ${err.message}`
 
 // Catalog is one worktree's catalog: `catalog` is the ContentCatalog, rebuilt
 // in place by sync(). cfg is the topic's config: its books, playbook and goal
@@ -158,7 +158,8 @@ export class Catalog {
 
   // sync adds the files on disk the catalog lacks and removes the ones gone
   // from disk; it returns how many it added and removed. With nav, it also
-  // reads a Markdown book again whose nav files changed (the page tree). Syncs run one at a
+  // reads a Markdown book again whose book.yml or nav files changed (the
+  // page tree). Syncs run one at a
   // time; settled() waits for the last one.
   sync (options = {}) {
     this.pending = (this.pending || Promise.resolve()).catch(() => {}).then(() => this.#sync(options))
@@ -206,8 +207,9 @@ export class Catalog {
   }
 
   // #syncMarkdown reads each Markdown book's catalog again when a file came
-  // or went since it last did, or with nav, a nav file changed (a page saved
-  // in place changes nothing: the book build takes seconds on a big book),
+  // or went since it last did, or with nav, book.yml or a nav file changed
+  // (a page saved in place changes nothing: the book build takes seconds on
+  // a big book),
   // keeping the diagrams a render added to its files; a book that did not
   // load, at each sync, its error logged when it changes. It counts the pages
   // and files added and removed. When the book build does not load, the
@@ -228,12 +230,16 @@ export class Catalog {
     this.unavailable = null
     for (const [book, was] of this.markdown) {
       const paths = (await pathsOf(join(this.wt, book))).sort().join('\0')
-      const navs = (c) => c ? c.book.nav.map((n) => statSync(join(this.wt, book, n), { throwIfNoEntry: false })?.mtimeMs ?? '').join('\0') : ''
+      // book.yml and the nav files, which the page tree shows.
+      const navs = (c) => c ? ['book.yml', ...c.book.nav].map((n) => statSync(join(this.wt, book, n), { throwIfNoEntry: false })?.mtimeMs ?? '').join('\0') : ''
       const last = this.listed.get(book)
       if (was && last?.paths === paths && (!nav || last.navs === navs(was))) continue
       let now
       try {
         now = catalog(join(this.wt, book))
+        // The book build takes a nav that is not a list as is; the tree
+        // can't.
+        if (!Array.isArray(now.book.nav)) throw Object.assign(new Error('nav: a list of nav files'), { bookYml: true })
         this.errors.delete(book)
       } catch (err) {
         const error = markdownError(book, err)

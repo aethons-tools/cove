@@ -62,7 +62,7 @@ export function mount (app) {
 
   function catalogOf (topic) {
     if (!catalogs.has(topic)) {
-      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg, { log: app.log }).load()).then((c) => {
+      const loading = topics.configOf(app.root, topic).then((cfg) => new Catalog(topics.worktree(app.root, topic), cfg, { log: app.log, ...(app.options.preview?.load && { load: app.options.preview.load }) }).load()).then((c) => {
         c.watch()
         return c
       })
@@ -95,7 +95,9 @@ export function mount (app) {
   // from the playbook's folder. With no headless Chrome, a diagram shows its
   // source with a note (missing_browser: note). options.preview.worker starts
   // another worker with the config (bin/specboard's, from the executable);
-  // options.preview.diagrams adds to the config (the tests' missing Chrome).
+  // options.preview.diagrams adds to the config (the tests' missing Chrome);
+  // options.preview.load loads the book build for the catalogs (the tests'
+  // counting one).
   const diagramConfig = { playbookDir: app.config.playbook ? dirname(join(app.root, app.config.playbook)) : app.root, cacheDir: join(app.root, 'manual', 'build', 'diagrams'), mmdc: app.mmdc, missingBrowser: 'note', ...app.options.preview?.diagrams }
   let ext = null
   let worker = null

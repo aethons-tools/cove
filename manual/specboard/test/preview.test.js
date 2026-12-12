@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { Catalog } from '../src/catalog.js'
 import { imageName, prune } from '../src/preview.js'
-import { logger, render, STANDARDS } from '../src/render.js'
+import { bookbuild, logger, render, STANDARDS } from '../src/render.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 import { load as loadUI, unzip } from '../src/ui.js'
@@ -340,6 +340,15 @@ test('a Markdown book whose book.yml does not parse is logged once with its name
   assert.equal(catalog.markdownError(MD_INDEX), null)
   assert.ok(catalog.markdownPage(MD_INDEX))
 
+  // A nav that is not a list is the book's error too, not the topic's.
+  writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\ntitle: Architecture\nnav: nav.md\n')
+  utimesSync(join(wt, 'docs/book.yml'), new Date(), new Date(Date.now() + 5000))
+  await catalog.sync({ nav: true })
+  assert.equal(catalog.markdownError(MD_INDEX), 'docs/book.yml: nav: a list of nav files')
+  assert.ok(catalog.page(INDEX))
+  const scalar = await new Catalog(wt, await topics.configOf(root, 'x'), { log: () => {} }).load()
+  assert.equal(scalar.markdownError(MD_INDEX), 'docs/book.yml: nav: a list of nav files')
+
   writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: [nav.md\n')
   const render = await call('POST', '/api/topics/x/render', { file: MD_INDEX, text: '# Index\n' })
   assert.equal(render.status, 422)
@@ -347,6 +356,21 @@ test('a Markdown book whose book.yml does not parse is logged once with its name
   const docs = (await call('GET', '/api/topics/x/tree')).body.books.find((b) => b.book === 'docs')
   assert.deepEqual(docs.items, [])
   assert.match(docs.error, /^docs\/book\.yml: /)
+})
+
+test('the tree route reads a Markdown book with the book build once, not at each request', async (t) => {
+  let reads = 0
+  const load = async () => {
+    const m = await bookbuild()
+    return { ...m, catalog: (...args) => { reads++; return m.catalog(...args) } }
+  }
+  const { call } = await mixedServer(t, { preview: { load } })
+  const tree = async () => (await call('GET', '/api/topics/x/tree')).body.books.find((b) => b.book === 'docs')
+  assert.equal((await tree()).items[1].path, 'INDEX.md')
+  const after = reads
+  assert.equal(after, 1)
+  for (let i = 0; i < 3; i++) await tree()
+  assert.equal(reads, after)
 })
 
 test('a Markdown page\'s links follow New page, Remove, and sections added on disk', async (t) => {
