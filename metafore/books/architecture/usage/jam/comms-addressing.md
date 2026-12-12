@@ -24,7 +24,7 @@ A target is **kind-prefixed**, and names a channel:
 | Target | Channel |
 | --- | --- |
 | `user:<name>` / `user:<usr_id>` | the `dm` between the session and that person |
-| `session:<label>` / `session:<ses_id>` | :mf-change[the `dm` between the session and that session.]{req=COV-555 id=5} A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). |
+| `session:<label>` / `session:<ses_id>` | :mf-change[the `dm` between the session and that session.]{req=COV-555 id=5} A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`).:mf-insert{req=COV-625 id=1} |
 | `chat:<member>,<member>…` | the `dm` (one member) or `group` (more) of the session and exactly those members, each a `user:` or `session:` target |
 | `channel:<name>` | the project's room of that name (post-only: the session doesn't join) |
 | `work:<key>` / `work:<connection>/<key>` | that unit of work's log (its own is always allowed; another's is post-only); `ticket:` is an alias. A GitHub key is `owner/repo#<n>` (`work:acme/board#7`, or scoped `work:<connection>/acme/board#7`), any case or leading zeros naming one ticket; a malformed one is refused with `github ticket key must be owner/repo#<n>`. |
@@ -42,7 +42,7 @@ with `path.Match`: `user:*` (any member), `channel:eng-*`
 what Jam itself writes, for example a personal session's grant and migrated policy) or
 by name. An id is matched only by that exact id, `user:*` or `*`—a name
 pattern like `user:a*` never matches an id—so ids never widen a name glob. Globs match only within
-their kind (`user:`, `channel:`, `ticket:`, `session:`); write each prefix you mean.
+their kind (`user:`, `channel:`, `ticket:`, `session:`); write each prefix you mean.:mf-insert{req=COV-625 id=2}
 `work:` and `worker:` have no globs of their own:
 they match a role's `ticket:` globs,
 so `ticket:ACME-*` allows `work:ACME-7` and `worker:ACME-7`.
@@ -86,7 +86,7 @@ A `user:` or `session:` target names the `dm` with them once they wrote to the s
 so a person escalated to can be answered by name.
 Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:
 :mf-change[`chat:<the other members>` for a `dm` or `group`]{req=COV-555 id=6},
-`channel:<room>`, or `work:<key>`.
+`channel:<room>`, or `work:<key>`.:mf-insert{req=COV-625 id=3}
 An archived session channel an older Jam made has none.
 
 **Authorization is checked before existence.** A target whose form no grant's addressing
@@ -94,6 +94,8 @@ allows returns **403**—the send is denied without ever asking whether the targ
 exists. A target that _is_ authorized in form but isn't in the resolving grant's
 project (for example `user:*` is allowed but no member `bob` exists) returns **404**. This
 ordering means a 403 never reveals whether a target would otherwise exist.
+
+::mf-insert{req=COV-625 id=4}
 
 ## `send(text, to=…)`—delivery and reply semantics
 
@@ -129,7 +131,7 @@ Then come the people, rooms,
 other live sessions (`session:<label>`, or :mf-change[`<ses_id>`]{req=COV-555 id=7} when the label is shared),
 units of work (`work:<key>`),
 and the current workers of those that have one (`worker:<key>`)
-that its addressing allows. Handles are deliberately omitted—the agent addresses by
+that its addressing allows.:mf-insert{req=COV-625 id=5} Handles are deliberately omitted—the agent addresses by
 `user:<name>`, not by handle. The `jam-studio-agent mcp` server exposes this as the `list_targets` tool,
 alongside `send`'s now-optional `to` argument; see
 [intercom](intercom.md#what-the-tools-do) for the tool surface. The same list,
