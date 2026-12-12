@@ -26,8 +26,9 @@ It uses no HTTP framework (`node:http` and a small router in `src/server.js`).
 Its packages are pinned in its own `package.json`,
 so the books' build never installs them.
 
-Until editing on the page lands, the screen renders the open page with the request applied, read-only:
-the session edits the request's files, and the board shows them.
+The screen renders the open page with the request applied, and the request is edited there
+([`manual-specboard-marks.md`](../../metafore/books/architecture/manual-specboard-marks.md)):
+`+`, **Enter** and **Delete** place a change, and a change's floating panel edits its slot.
 
 ## Modules
 
@@ -43,17 +44,19 @@ the session edits the request's files, and the board shows them.
 | `src/catalog.js` | A request's catalog: `overlay(root, [id])` (the request tooling's `requests/overlay.js`), each book in `metafore/books/` written applied under `.specboard/tmp/catalogs/` and read with the book build's `catalog()`, its pages' text marked; read again when a file in the worktree's `metafore/` changes. |
 | `src/books.js` | The books' page trees in nav order, with the request applied, from the request's catalog: the request's flags, and the pages it removes. |
 | `src/git.js` | Running `git`. |
-| `src/cosync.js` | Co-editing ([`manual-specboard-coediting.md`](../../metafore/books/architecture/manual-specboard-coediting.md)): each open page's Yjs document, the `/sync/<id>/<path>` WebSocket (the y-websocket protocol), the debounced write, and the watcher that merges the session's edits from disk. It sets `app.cosync` (`flush(id)`, `drop(id, abs)`, `pageAt(at)`, `close()`). The screen doesn't use it until editing on the page lands. |
-| `src/preview.js` | The rendered page: the render, frame, site-file routes, each request's catalog (`app.preview.catalog(id)`), and the diagram worker. |
+| `src/cosync.js` | Co-editing ([`manual-specboard-coediting.md`](../../metafore/books/architecture/manual-specboard-coediting.md)): the Yjs document of each open page the request adds and each open slot, the `/sync/<id>/<path>` and `/sync/<id>/slot/<slot>` WebSockets (the y-websocket protocol; a page in the books carries only awareness), the debounced write, and the watcher that merges the session's edits from disk. Every write of a `request.yml` goes through `updateRequest`, one at a time, with the book build's `requests/edit.js`. It sets `app.cosync` (`flush(id)`, `drop(id, abs)`, `dropSlot(id, slot)`, `pageAt(at)`, `updateRequest(id, fn, by, {req})`, `edit(id, at, fn, by)`, `write(abs, text)`, `notify(id, generation)`, `close()`). |
+| `src/marks.js` | Editing on the page ([`manual-specboard-marks.md`](../../metafore/books/architecture/manual-specboard-marks.md)): placing a change (`POST /place`, from a place on the rendered page, refused with 409 where the span no longer holds the text that render showed; `file` must be a `.md` page of a book), *Drop*, *Re-anchor*, writing after another request, *New page*, *Remove* and *Restore*, all through `requests/edit.js`, and `GET /changes` and `GET /slots/<req>/<slot>`. |
+| `src/preview.js` | The rendered page: the render (with each block's and text's place, the texts the places name, and the anchors of requests not applied), frame, site-file routes, each request's catalog (`app.preview.catalog(id)`, `app.preview.resync(id)`), and the diagram worker. |
 | `src/render.js` | A page to HTML with the book build's `render()` and its `overlay` option (`renderMarkdown`; `bookbuild()` loads `manual/bookbuild/` and its `requests/overlay.js`, whose packages are `manual/`'s). |
 | `src/diagram-worker.js` | Runs the book build's render with its diagrams plugin, and so `mmdc`, off the main thread, warming its cache. |
 | `src/ui.js` | The styles for the rendered page: the book build's `ui/` (`book.css`), under `/ui/markdown/`. |
 | `src/check.js` | *Check* ([`manual-specboard-check.md`](../../metafore/books/architecture/manual-specboard-check.md)): the book build, `checks.vale` and the docs audit in the request's worktree, their output parsed into findings by file and line (the parsers are exported for the tests), and the check routes. Its tools run through `app.options.check.exec` when set (the tests'), and the build through `app.options.check.build`. |
 | `src/checkpoints.js` | Checkpoints (`.specboard/checkpoints/`) and `tidy`, against `main`. |
-| `client/` | The screen: the request picker and bar, the page tree, the page rendered with the request applied in a frame (`preview.html`), and the side: Check's findings, the Request tab and the prototypes. The server bundles it with esbuild at start. `markdown.js` is the Markdown highlighting the panel's editor will use. |
+| `client/` | The screen: the request picker and bar, the page tree with *New page*, *Remove* and *Restore*, the page rendered with the request applied in a frame (`preview.html`), its changes marked, a caret, and the keys that place changes, the floating panel, and the side: Check's findings, the Request tab and the prototypes. The server bundles it with esbuild at start. `places.js` maps a point on the page to a place and back (its tests run it in Node); `markdown.js` is the panel editor's Markdown highlighting. |
 
 The server emits `request-opened` (`id`, `created`, `by`) and `request-closed` (`id`) on `app.events`,
-`page-saved` when co-editing changes a page's file (`id`, `files`, and `by`: one event per editor since the last write, or the `--session` name for an edit from disk; none for a checkpoint's merge, which the checkpoints bracket with `merging` and `merged`, each with `id`),
+`page-saved` when co-editing or a change placed on the page changes a file (`id`, `files`, and `by`: one event per editor since the last write, or the `--session` name for an edit from disk; none for a checkpoint's merge, which the checkpoints bracket with `merging` and `merged`, each with `id`),
+`page-added` and `page-removed` for *New page* and *Remove* (`id`, `files`, `by`),
 and `server` with the `http.Server` before it listens.
 A request from the session's commands (`checkpoints.call`) has `x-specboard-by: session` and no `X-Jam-User`.
 A route can take its body raw: `app.route(method, pattern, handler, { raw: true, maxBody })`.

@@ -6,10 +6,11 @@
 // diagrams render on request (the screen asks once the draft shows), in a
 // worker.
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
-import { MERMAID, renderMarkdown } from './render.js'
+import { MERMAID, bookbuild, renderMarkdown, unescapeAttr } from './render.js'
 import * as requests from './requests.js'
 import * as ui from './ui.js'
 
@@ -47,7 +48,8 @@ export function mount (app) {
     if (!catalogs.has(id)) {
       const c = new Catalog(requests.worktree(app.root, id), id, { tmp: join(requests.stateDir(app.root), 'tmp', 'catalogs'), log: app.log, ...(app.options.preview?.load && { load: app.options.preview.load }) })
       const loading = c.load().then(() => {
-        c.watch()
+        // The editors render the page again when its files change.
+        c.watch(() => app.cosync.notify(id, c.generation))
         return c
       })
       loading.catch(() => catalogs.delete(id))
@@ -59,6 +61,13 @@ export function mount (app) {
     const c = catalogs.get(id)
     catalogs.delete(id)
     c?.then((c) => c.close(), () => {})
+  }
+
+  // resync reads a request's files again now, and tells its editors.
+  app.preview.resync = async (id) => {
+    const c = await catalogOf(id)
+    await c.sync()
+    await app.cosync.notify(id, c.generation)
   }
 
   // Each open request's catalog loads at start.
@@ -104,7 +113,13 @@ export function mount (app) {
 
   // POST {file, diagrams} renders the page at file (its path under
   // metafore/books/) with the request applied and marked: {title, html, url,
-  // unresolved, messages, diagrams, mermaid, left, generation}. unresolved
+  // unresolved, messages, diagrams, mermaid, left, generation, source,
+  // sources, anchors, added}. Each block and text of html has its place
+  // (data-place); source is the page's own text's file in the worktree,
+  // sources the texts the places name (`p`, the page's own, and `s:<req>/<slot>`
+  // each slot's), anchors the anchors in the page's own text of the requests
+  // not applied ({req, slot, kind, start, end}), and added the request that
+  // adds the page, or null. unresolved
   // counts the links that name no page or section; diagrams is 'draft'
   // (Mermaid fences show as source), 'rendered', or the error that kept them
   // from rendering, and mermaid whether the page has any. left is why the
@@ -140,7 +155,18 @@ export function mount (app) {
     }
     if (state === 'rendered') prune(page.catalog.files, out.html)
     const left = catalog.left && `${params.id} renders as-is: ${(LEFT[catalog.left.reason] ?? (() => catalog.left.reason))(catalog.left.with)}`
-    return { title: out.title, html: out.html, url, unresolved: out.unresolved, messages: out.messages, diagrams: state, mermaid, left, generation: catalog.generation }
+    const source = catalog.source(body.file)
+    const own = await readFile(join(requests.worktree(app.root, params.id), ...source.split('/')), 'utf8').catch(() => '')
+    const sources = { p: own }
+    for (const m of out.html.matchAll(/data-place="s:([^/"]+)\/([^:"]+):/g)) {
+      const text = catalog.requests.get(unescapeAttr(m[1]))?.slots.get(unescapeAttr(m[2]))?.text
+      if (text !== undefined) sources[`s:${unescapeAttr(m[1])}/${unescapeAttr(m[2])}`] = text
+    }
+    const { requests: model } = await bookbuild()
+    const anchors = model.findAnchors(own).anchors
+      .filter((a) => !catalog.titles.has(a.req))
+      .map((a) => ({ req: a.req, slot: a.id, kind: a.kind, start: a.start, end: a.end }))
+    return { title: out.title, html: out.html, url, unresolved: out.unresolved, messages: out.messages, diagrams: state, mermaid, left, generation: catalog.generation, source, sources, anchors, added: catalog.added.get(body.file) ?? null }
   })
 
   // GET ?url=<site URL> names the page published there: {file}, or {file: null}.

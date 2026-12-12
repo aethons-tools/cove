@@ -14,14 +14,17 @@ export const BOOKBUILD = [join(HERE, '..', '..', 'bookbuild'), join(HERE, '..', 
   .find((d) => existsSync(join(d, 'index.js'))) ?? join(HERE, '..', '..', 'bookbuild')
 let bookbuildModule = null
 // bookbuild is the book build's module interface: {catalog, render}, and
-// the request tooling's overlay (requests/overlay.js). A failed import stays
+// the request tooling's overlay (requests/overlay.js), its writer, edit
+// (requests/edit.js), and its model, requests (requests/model.js). A failed import stays
 // failed until the whiteboard restarts: Node keeps a module that failed to
 // load, so importing it again fails the same way even once the cause is
 // fixed (npm ci in manual/, say).
 export const bookbuild = () => (bookbuildModule ??= Promise.all([
   import(pathToFileURL(join(BOOKBUILD, 'index.js')).href),
   import(pathToFileURL(join(BOOKBUILD, 'requests', 'overlay.js')).href),
-]).then(([index, { overlay }]) => ({ ...index, overlay })))
+  import(pathToFileURL(join(BOOKBUILD, 'requests', 'edit.js')).href),
+  import(pathToFileURL(join(BOOKBUILD, 'requests', 'model.js')).href),
+]).then(([index, { overlay }, edit, requests]) => ({ ...index, overlay, edit, requests })))
 
 // A `mermaid` fence's opening line, and MERMAID whether a page has one.
 const MERMAID_FENCE = /^( {0,3})(`{3,}|~{3,})([ \t]*)mermaid(?=\s|$)/gm
@@ -54,7 +57,7 @@ function brokenHref (messages) {
   return (href) => hrefs.has(href) || pages.some((p) => href === p || href.startsWith(p + '#'))
 }
 
-const unescapeAttr = (v) => v.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+export const unescapeAttr = (v) => v.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, '&').replace(/&quot;/g, '"')
 
 // markBroken adds the class `unresolved` to each link in html that messages
 // report, and counts them.
@@ -79,7 +82,9 @@ export const markdownUrl = (name, version, path) => `/${name}/${version}/${path.
 // renderMarkdown renders the page at path (its path in the book) of a book
 // build catalog, whose pages hold the text to render: with the request
 // applied and marked (catalog.js), its markers rendered with overlay
-// ({titles}, the requests' titles by id). With diagrams (the diagrams
+// ({titles}, the requests' titles by id), each block and text with its
+// place (the book build's places: page.places, else the page's own text).
+// With diagrams (the diagrams
 // plugin's options: cache_dir, mmdc), its `mermaid` fences render through the
 // plugin, a missing headless Chrome showing the source with a note; without,
 // they show as drafts. It returns the page's
@@ -92,6 +97,7 @@ export async function renderMarkdown (catalog, path, { diagrams = false, overlay
   const shown = diagrams ? catalog : { ...catalog, pages: new Map(catalog.pages).set(path, { ...page, text: draftMermaid(page.text) }) }
   const out = await (await bookbuild()).render(shown, path, {
     build: 'team',
+    places: true,
     ...(overlay && { overlay }),
     ...(diagrams && { diagrams: { ...diagrams, missing_browser: 'note' } }),
   })

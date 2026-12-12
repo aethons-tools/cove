@@ -12,6 +12,7 @@ import * as config from './config.js'
 import * as requests from './requests.js'
 import * as cosync from './cosync.js'
 import * as preview from './preview.js'
+import * as marks from './marks.js'
 import * as check from './check.js'
 import * as checkpoints from './checkpoints.js'
 
@@ -157,7 +158,7 @@ export async function createApp ({ root, session = 'session', log = console.warn
     }
   })
 
-  for (const m of [cosync, preview, check, checkpoints]) m.mount(app)
+  for (const m of [cosync, preview, marks, check, checkpoints]) m.mount(app)
 
   app.handle = async (req, res) => {
     const url = new URL(req.url, 'http://specboard')
