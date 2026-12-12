@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"time"
+	"unicode/utf8"
 )
 
 // Event kinds.
@@ -128,6 +129,7 @@ type wireEvent struct {
 	OutputTokens    int64           `json:"output_tokens"`
 	DurationMS      int64           `json:"duration_ms"`
 	IsError         bool            `json:"is_error"`
+	Cove            json.RawMessage `json:"cove,omitempty"` // Slim only
 	Raw             json.RawMessage `json:"raw,omitempty"`
 	RawText         *string         `json:"raw_text,omitempty"`
 }
@@ -147,23 +149,103 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	return json.Marshal(w)
 }
 
-// Slim is an event's wire form without raw and raw_text, and with Turn, a
+// Slim is an event's wire form without raw and raw_text, with Turn, a
 // result's turn, under "turn" (session-observe.md, slim=true) in place of
-// the turn number.
+// the turn number, and with a cove event's own fields under "cove".
 type Slim struct {
 	Event Event
 	Turn  *Turn
 }
 
+// slimMax is the size a slim cove event stays under.
+const slimMax = 1024
+
 // MarshalJSON encodes s's flat wire form.
 func (s Slim) MarshalJSON() ([]byte, error) {
-	if s.Turn == nil {
-		return json.Marshal(s.Event.wire())
+	w := s.Event.wire()
+	fields := s.Event.coveFields()
+	enc := func() ([]byte, error) {
+		if fields != nil {
+			b, err := json.Marshal(fields)
+			if err != nil {
+				return nil, err
+			}
+			w.Cove = b
+		}
+		if s.Turn == nil {
+			return json.Marshal(w)
+		}
+		return json.Marshal(struct {
+			wireEvent
+			Turn *Turn `json:"turn"` // hides wireEvent.Turn
+		}{w, s.Turn})
 	}
-	return json.Marshal(struct {
-		wireEvent
-		Turn *Turn `json:"turn"` // hides wireEvent.Turn
-	}{s.Event.wire(), s.Turn})
+	b, err := enc()
+	if err != nil || len(b) < slimMax {
+		return b, err
+	}
+	var msg string
+	if json.Unmarshal(fields["error"], &msg) != nil {
+		return b, nil
+	}
+	// The longest cut, on a rune boundary, that keeps the event under slimMax.
+	cut := func(n int) ([]byte, error) {
+		fields["error"], _ = json.Marshal(msg[:n] + "…")
+		return enc()
+	}
+	lo, hi := 0, len(msg) // msg[:lo] fits (or lo is 0); msg[:hi] doesn't
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		for mid > lo && !utf8.RuneStart(msg[mid]) {
+			mid--
+		}
+		if mid == lo {
+			break
+		}
+		if b, err = cut(mid); err != nil {
+			return nil, err
+		}
+		if len(b) < slimMax {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return cut(lo)
+}
+
+// coveFields is a cove event's own fields: its raw line's, less type and
+// subtype, and an assistant call's result, usage, and cost_usd, with each
+// reason kept once. It is nil for any other event.
+func (e Event) coveFields() map[string]json.RawMessage {
+	if e.Kind != KindEvent || e.Index.Type != "cove" {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(e.Raw, &m) != nil || m == nil {
+		return nil
+	}
+	delete(m, "type")
+	delete(m, "subtype")
+	if e.Index.IsAssistant() {
+		delete(m, "result")
+		delete(m, "usage")
+		delete(m, "cost_usd")
+	}
+	var reasons []json.RawMessage
+	if json.Unmarshal(m["reasons"], &reasons) == nil && reasons != nil {
+		seen := map[string]bool{}
+		kept := reasons[:0]
+		for _, r := range reasons {
+			var c bytes.Buffer
+			if json.Compact(&c, r) == nil && !seen[c.String()] {
+				seen[c.String()] = true
+				kept = append(kept, r)
+			}
+		}
+		m["reasons"], _ = json.Marshal(kept)
+	}
+	return m
 }
 
 // wire is e's wire form, Raw left out.

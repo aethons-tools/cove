@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestValidStreamID(t *testing.T) {
@@ -95,5 +96,88 @@ func TestSlimResultUnder1KiB(t *testing.T) {
 	// Without a turn object, the turn number stays.
 	if b, _ := json.Marshal(Slim{Event: ev}); !strings.Contains(string(b), `"turn":17,`) || strings.Contains(string(b), `"raw`) {
 		t.Errorf("slim without a turn = %s", b)
+	}
+}
+
+// slimCove is the cove object of the slim form of the cove event raw.
+func slimCove(t *testing.T, raw string) (map[string]any, []byte) {
+	t.Helper()
+	at := time.Date(2026, 11, 29, 18, 12, 20, 0, time.UTC)
+	ev := Event{ActorID: "ses_1", StreamID: strings.Repeat("ab", 16), Seq: 9, Kind: KindEvent, Turn: 3,
+		ObservedAt: at, ReceivedAt: at, Raw: []byte(raw), Index: DeriveIndex([]byte(raw))}
+	b, err := json.Marshal(Slim{Event: ev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m["raw"]; ok || m["type"] != "cove" {
+		t.Errorf("slim = %s", b)
+	}
+	c, _ := m["cove"].(map[string]any)
+	return c, b
+}
+
+// A slim cove event carries its raw line's own fields under "cove".
+func TestSlimCoveFields(t *testing.T) {
+	for _, tc := range []struct{ name, raw, want string }{
+		{"wake", `{"type":"cove","subtype":"wake","reasons":["squawk","idle"]}`, `{"reasons":["squawk","idle"]}`},
+		{"command", `{"type":"cove","subtype":"command","command":"compact","by":"Ann","ignored":"busy"}`,
+			`{"by":"Ann","command":"compact","ignored":"busy"}`},
+		{"turn", `{"type":"cove","subtype":"turn","outcome":"unaddressed"}`, `{"outcome":"unaddressed"}`},
+		{"assistant", `{"type":"cove","subtype":"assistant","duty":"links","result":{"links":[]},` +
+			`"usage":{"input_tokens":10,"output_tokens":5},"cost_usd":0.01,"ms":812,"error":"timeout"}`,
+			`{"duty":"links","error":"timeout","ms":812}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, b := slimCove(t, tc.raw)
+			if got, _ := json.Marshal(c); string(got) != tc.want {
+				t.Errorf("cove = %s, want %s (slim %s)", got, tc.want, b)
+			}
+		})
+	}
+	// A cove event without fields of its own has an empty object; other
+	// events have none.
+	if _, b := slimCove(t, `{"type":"cove"}`); !strings.Contains(string(b), `"cove":{}`) {
+		t.Errorf("no cove fields: %s", b)
+	}
+	ev := Event{Kind: KindEvent, Raw: []byte(`{"type":"assistant"}`), Index: DeriveIndex([]byte(`{"type":"assistant"}`))}
+	if b, _ := json.Marshal(Slim{Event: ev}); strings.Contains(string(b), `"cove"`) {
+		t.Errorf("assistant message has a cove object: %s", b)
+	}
+}
+
+// A slim wake keeps each reason kind once, in order of first occurrence.
+func TestSlimCoveReasonsDeduped(t *testing.T) {
+	raw := `{"type":"cove","subtype":"wake","reasons":["squawk","alarm"` + strings.Repeat(`,"squawk","alarm","idle"`, 200) + `]}`
+	c, b := slimCove(t, raw)
+	if got, _ := json.Marshal(c["reasons"]); string(got) != `["squawk","alarm","idle"]` {
+		t.Errorf("reasons = %s", got)
+	}
+	if len(b) >= 1024 {
+		t.Errorf("slim wake is %d bytes", len(b))
+	}
+}
+
+// A slim assistant call cuts an error that would take it over 1 KiB.
+func TestSlimCoveErrorCut(t *testing.T) {
+	long := strings.Repeat("upstream <failed> — é ", 200)
+	raw := `{"type":"cove","subtype":"assistant","duty":"links","ms":30000,"error":"` + long + `"}`
+	c, b := slimCove(t, raw)
+	if len(b) >= 1024 {
+		t.Errorf("slim assistant call is %d bytes, want under 1 KiB", len(b))
+	}
+	msg, _ := c["error"].(string)
+	if !strings.HasSuffix(msg, "…") || !strings.HasPrefix(long, strings.TrimSuffix(msg, "…")) || len(msg) < 300 || !utf8.ValidString(msg) {
+		t.Errorf("error = %q", msg)
+	}
+	if c["duty"] != "links" || c["ms"] != float64(30000) {
+		t.Errorf("cove = %v", c)
+	}
+	// A short error is kept whole.
+	if c, _ := slimCove(t, `{"type":"cove","subtype":"assistant","duty":"links","ms":1,"error":"boom"}`); c["error"] != "boom" {
+		t.Errorf("short error = %v", c["error"])
 	}
 }
