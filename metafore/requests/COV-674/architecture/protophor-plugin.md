@@ -1,40 +1,43 @@
 ---
-summary: "The metafore plugin: the aethons-tools/metafore repository, which is a Claude Code marketplace holding one plugin, metafore; the plugin's skills and its one command, metafore; metafore.yml, which tells the tools a repository's branches, checks, and site; book.yml's label; how a release is built and pinned; and how Jam installs it. Metafore's own books live in the same repository."
-read_when: You are changing what the metafore plugin holds, releasing it, adding metafore to a role or to a repository, writing or reading metafore.yml, or a studio has no metafore command or skill.
-owns: the aethons-tools/metafore repository's layout, the aethons-tools marketplace, the plugin's skills and the metafore command's subcommands, the metafore.yml format and its defaults, book.yml's label, and the release (the plugin branch and its tags). Does NOT own the books' format, requests, the map, the book build or the spec board (their own pages, which move into this repository with this one), or how cove uses the plugin (metafore.md).
-prereqs: metafore.md for why metafore is a plugin and what cove keeps
+summary: "The protophor plugin: the aethons-tools/protophor repository, which is a Claude Code marketplace holding one plugin, protophor; the plugin's skills and its one command, protophor; protophor.yml, which tells the tools a repository's branches, checks, and site; book.yml's label; how a release is built and pinned; and how Jam installs it. Protophor's own books live in the same repository."
+read_when: You are changing what the protophor plugin holds, releasing it, adding protophor to a role or to a repository, writing or reading protophor.yml, or a studio has no protophor command or skill.
+owns: the aethons-tools/protophor repository's layout, the aethons-tools marketplace, the plugin's skills and the protophor command's subcommands, the protophor.yml format and its defaults, book.yml's label, and the release (the plugin branch and its tags). Does NOT own the books' format, requests, the map, the book build or the spec board (their own pages, which move into this repository with this one), or how cove uses the plugin (protophor.md).
+prereqs: protophor.md for why protophor is a plugin and what cove keeps
 tier: leaf
 updated: 2026-12-12
 ---
-# The metafore plugin
+# The protophor plugin
 
-Metafore is a Claude Code plugin, `metafore`,
+Protophor is a Claude Code plugin, `protophor`,
 in the `aethons-tools` marketplace.
-Its repository, `aethons-tools/metafore`, holds the plugin, its tools' sources, and metafore's own books.
-A role has metafore when its model spec lists `metafore@aethons-tools` in its plugins
+Its repository, `aethons-tools/protophor`, holds the plugin, its tools' sources, and protophor's own books.
+A role has protophor when its model spec lists `protophor@aethons-tools` in its plugins
 ([](usage/jam/model-specs.md)).
-Cove is one repository that uses it ([](metafore.md)).
+Cove is one repository that uses it ([](protophor.md)).
 
-This page moves into the metafore repository with the pages that describe metafore,
+A repository's books and requests stay in its `metafore/` folder:
+the folder keeps the name it had before the plugin was named protophor.
+
+This page moves into the protophor repository with the pages that describe protophor,
 and becomes the first page of its architecture book.
 
 ## The repository
 
 ```text
-.claude-plugin/marketplace.json  the aethons-tools marketplace: one plugin, metafore
+.claude-plugin/marketplace.json  the aethons-tools marketplace: one plugin, protophor
 plugin/                          what the marketplace installs, as built on the plugin branch
   .claude-plugin/plugin.json     the plugin's name and version
-  skills/metafore/SKILL.md       books, requests, and the map
+  skills/protophor/SKILL.md       books, requests, and the map
   skills/spec-board/SKILL.md     the spec board
-  bin/metafore                   the command
+  bin/protophor                   the command
   lib/                           the executables and their packages
 src/
   bookbuild/                     the book build and the request tool, with package.json and its lockfile
   specboard/                     the spec board, with package.json and its lockfile
-  cli/                           the metafore command
-metafore.yml                     the tools' settings for this repository
+  cli/                           the protophor command
+protophor.yml                     the tools' settings for this repository
 metafore/
-  books/architecture/            metafore's architecture book
+  books/architecture/            protophor's architecture book
   requests/                      its open requests
 ```
 
@@ -45,40 +48,40 @@ so Claude Code installs a built plugin.
 
 ## The skills
 
-`metafore`
+`protophor`
 : Tells an agent how to read and change a repository's books:
 the layout under `metafore/`, a page's front matter, a request's anchors and `request.yml`,
-and the `metafore` commands that check, build, and apply them.
+and the `protophor` commands that check, build, and apply them.
 It holds the format, not a team's process:
 who approves a request, and when it lands, are the role's to say.
 
 `spec-board`
 : The spec board's skill, which jam-studio-base seeds today:
 when to open a board, and how to run it with `keep_start`, expose it, and post the link.
-It runs `${CLAUDE_PLUGIN_ROOT}/bin/metafore board`.
+It runs `${CLAUDE_PLUGIN_ROOT}/bin/protophor board`.
 
-## The metafore command
+## The protophor command
 
-`bin/metafore` runs the executable in `lib/` for the machine's architecture.
+`bin/protophor` runs the executable in `lib/` for the machine's architecture.
 The executable is built with Node's single-executable support, as `specboard` is today,
 so a studio needs no `node` or `npm`.
 Every subcommand runs in the repository at the current directory, or at `--root`.
 
 | Command | Does | Today |
 | --- | --- | --- |
-| `metafore build [--requests <id,…\|all>]` | Builds the books, the working tree as the version its branch is | `just manual`, `cli.js` |
-| `metafore site [--customer]` | Writes the team site, or the customer site, for the repository to publish | `just manual-site`, `specboard site` |
-| `metafore request check\|apply\|remove\|overlay` | The request commands | `just request` |
-| `metafore board serve\|new\|open\|tidy` | The spec board | `specboard` |
-| `metafore --version` | Prints the plugin's version and its packages' | `specboard --version` |
+| `protophor build [--requests <id,…\|all>]` | Builds the books, the working tree as the version its branch is | `just manual`, `cli.js` |
+| `protophor site [--customer]` | Writes the team site, or the customer site, for the repository to publish | `just manual-site`, `specboard site` |
+| `protophor request check\|apply\|remove\|overlay` | The request commands | `just request` |
+| `protophor board serve\|new\|open\|tidy` | The spec board | `specboard` |
+| `protophor --version` | Prints the plugin's version and its packages' | `specboard --version` |
 
 The arguments are the ones each tool takes today.
-`metafore build` and `metafore site` find the books themselves:
+`protophor build` and `protophor site` find the books themselves:
 every folder under `metafore/books/` that holds a `book.yml`.
 
-## metafore.yml
+## protophor.yml
 
-`metafore.yml` at the repository's root tells the tools what they can't find in `metafore/`.
+`protophor.yml` at the repository's root tells the tools what they can't find in `metafore/`.
 It replaces `specboard.yml`.
 Every key has a default, so a repository that takes the defaults needs no file,
 and an unknown key is an error.
@@ -112,14 +115,14 @@ the prefix of its pages' labels in a ticket's `page:` label.
 It's empty by default.
 Cove's architecture book sets `label: arch/`,
 which the book build gives today to any book named `architecture`.
-Metafore's own architecture book sets `label: metafore/`,
-so `page:metafore/metafore-requests` and `page:arch/metafore-requests` can't be confused.
+Protophor's own architecture book sets `label: protophor/`,
+so `page:protophor/metafore-requests` and `page:arch/metafore-requests` can't be confused.
 
 ## A release
 
-Metafore's release workflow runs when a `v<version>` tag is pushed on `main`.
+Protophor's release workflow runs when a `v<version>` tag is pushed on `main`.
 It builds `lib/` for each architecture Jam's studio images run on,
-checks it with `metafore --version`,
+checks it with `protophor --version`,
 and commits `plugin/` with `lib/` to the `plugin` branch,
 tagged `plugin-v<version>`.
 `plugin.json`'s `version` is the tag's version.
@@ -127,7 +130,7 @@ tagged `plugin-v<version>`.
 A studio gets the plugin when its image is built ([](usage/jam/model-spec-harness.md)),
 from the `plugin` branch as it is then.
 A repository's gate and site build don't run a plugin:
-they run a pinned copy of `src/` ([](metafore.md)).
+they run a pinned copy of `src/` ([](protophor.md)).
 A release that changes a format,
 such as a new key in `request.yml`,
 reaches a repository's pages in the same pull request that moves its pin.
@@ -135,7 +138,7 @@ reaches a repository's pages in the same pull request that moves its pin.
 ## In Jam
 
 Jam knows the `aethons-tools` marketplace
-as the source `aethons-tools/metafore`,
+as the source `aethons-tools/protophor`,
 beside `claude-plugins-official`.
 Adding it is a code change in `internal/jam/modelspec`,
 as adding any marketplace is.
@@ -145,23 +148,23 @@ The spec board's Jam features, the status page's Board and pointing,
 work when the board runs in a Jam studio, as they do today;
 elsewhere, the board works without them.
 
-## Metafore's books
+## Protophor's books
 
-Metafore writes its own pages as it asks other repositories to:
+Protophor writes its own pages as it asks other repositories to:
 an architecture book in `metafore/books/architecture/`, with requests in `metafore/requests/`.
-Its workflow builds them with `metafore site`
-and publishes the team site on GitHub Pages, at `https://aethons-tools.github.io/metafore/`;
+Its workflow builds them with `protophor site`
+and publishes the team site on GitHub Pages, at `https://aethons-tools.github.io/protophor/`;
 there is no customer site.
-Its tickets are in the COV team in Linear, labeled with its pages, such as `page:metafore/book-build`.
+Its tickets are in the COV team in Linear, labeled with its pages, such as `page:protophor/book-build`.
 
 ## The move
 
-These pages move from cove's architecture book into metafore's,
+These pages move from cove's architecture book into protophor's,
 with their text as it is when they move:
 `markdown-books.md`, `book-build.md`, `manual-diagrams.md`, `metafore-requests.md`, `metafore-map.md`,
 and `manual-specboard.md` with its four pages:
 `-marks`, `-check`, `-checkpoints`, and `-coediting`.
 This page takes the place of `specboard-skill.md`, which goes.
 Where those pages name `manual/bookbuild/`, `manual/specboard/`, `just`, or `specboard.yml`,
-they name `src/`, the `metafore` command, and `metafore.yml` instead,
+they name `src/`, the `protophor` command, and `protophor.yml` instead,
 and where they name a book by its name to give it a label, they name `label`.

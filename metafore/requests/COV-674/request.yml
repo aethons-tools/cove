@@ -1,5 +1,5 @@
-title: Metafore as a Jam plugin
-changelog: Metafore, the books, requests, and the spec board, is the `metafore` plugin in its own repository, which a role gets through its model spec, and cove pins a copy of its tools
+title: Protophor as a Jam plugin
+changelog: Protophor, the books, requests, and the spec board, is the `protophor` plugin in its own repository, which a role gets through its model spec, and cove pins a copy of its tools
 standing: false
 after: [COV-594, COV-661]
 slots:
@@ -16,12 +16,12 @@ slots:
 
       Any Jam installation can use the spec board,
       not only Jam's own team.
-      It comes in Jam's `metafore` plugin,
+      It comes in Jam's `protophor` plugin,
       which gives an agent the skills and the tools it needs to write your docs and the changes you plan to them.
 
       ## How an agent gets it
 
-      An agent has the spec board when its role's model spec lists the `metafore@aethons-tools` plugin
+      An agent has the spec board when its role's model spec lists the `protophor@aethons-tools` plugin
       ([](model-spec.md)).
       An operator adds it in the model spec's **Plugins**.
 
@@ -38,14 +38,14 @@ slots:
 
       The spec board works on docs written in Markdown,
       kept in a Git repository that the agent can push to,
-      in the layout the `metafore` plugin sets out.
+      in the layout the `protophor` plugin sets out.
       Each change is a request on your main branch.
       When you're happy with one, tell the agent,
       and it opens the request for review.
 
       ## What else it does
 
-      The `metafore` plugin does more than edit your docs:
+      The `protophor` plugin does more than edit your docs:
 
       * It builds your docs site, for you to publish,
       with a version for what's released, what's built, and what's planned,
@@ -58,20 +58,20 @@ slots:
     anchored: sha256:75aa6317f862c24c457eb4d8f3b55f13a1385a334aeca670342cee28f6b18f1c
     text: |
       Plugins come from the `claude-plugins-official` marketplace,
-      or from `aethons-tools`, which holds Jam's own plugin, `metafore`
+      or from `aethons-tools`, which holds Jam's own plugin, `protophor`
       ([](spec-board.md)).
   3:
     anchored: sha256:c175c22291b1993a7d1ba1e514888efdc8a1d1c776e76f76d4efa846ad7c32bf
     text: |
       One per line, as `name@marketplace`.
       The marketplace is `claude-plugins-official` or `aethons-tools`,
-      such as `superpowers@claude-plugins-official` or `metafore@aethons-tools`.
+      such as `superpowers@claude-plugins-official` or `protophor@aethons-tools`.
   4:
     text: |
-      the check that `vendor/metafore/` is the exact copy of a metafore release (`just metafore-check`; [](metafore.md)),
+      the check that `vendor/protophor/` is the exact copy of a protophor release (`just protophor-check`; [](protophor.md)),
   5:
     anchored: sha256:b6d1c52f9cf92c86fb2d071dfd10663ba56eb378877a0b59040d1b73266b277d
     text: |
       `skills/`, and the `.refresh` manifest.
       The spec board isn't in the image:
-      a role gets it with the `metafore` plugin ([](metafore.md)).
+      a role gets it with the `protophor` plugin ([](protophor.md)).
