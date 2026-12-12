@@ -236,10 +236,13 @@ export class Catalog {
       if (was && last?.paths === paths && (!nav || last.navs === navs(was))) continue
       let now
       try {
+        // The book build takes a nav that is not a list of paths as is, and
+        // fails on it later or not at all; the tree can't take it.
+        const nav = parse(await readFile(join(this.wt, book, 'book.yml'), 'utf8'))?.nav
+        if (nav != null && !(Array.isArray(nav) && nav.every((n) => typeof n === 'string'))) {
+          throw Object.assign(new Error('nav: a list of nav files'), { bookYml: true })
+        }
         now = catalog(join(this.wt, book))
-        // The book build takes a nav that is not a list as is; the tree
-        // can't.
-        if (!Array.isArray(now.book.nav)) throw Object.assign(new Error('nav: a list of nav files'), { bookYml: true })
         this.errors.delete(book)
       } catch (err) {
         const error = markdownError(book, err)

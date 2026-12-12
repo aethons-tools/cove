@@ -346,8 +346,14 @@ test('a Markdown book whose book.yml does not parse is logged once with its name
   await catalog.sync({ nav: true })
   assert.equal(catalog.markdownError(MD_INDEX), 'docs/book.yml: nav: a list of nav files')
   assert.ok(catalog.page(INDEX))
-  const scalar = await new Catalog(wt, await topics.configOf(root, 'x'), { log: () => {} }).load()
-  assert.equal(scalar.markdownError(MD_INDEX), 'docs/book.yml: nav: a list of nav files')
+  for (const nav of ['nav.md', '[1]', '[{a: b}]', '[nav.md, 7]', '{a: nav.md}']) {
+    writeFileSync(join(wt, 'docs/book.yml'), `name: architecture\ntitle: Architecture\nnav: ${nav}\n`)
+    const bad = await new Catalog(wt, await topics.configOf(root, 'x'), { log: () => {} }).load()
+    assert.equal(bad.markdownError(MD_INDEX), 'docs/book.yml: nav: a list of nav files', nav)
+    const tree = await call('GET', '/api/topics/x/tree')
+    assert.equal(tree.status, 200, nav)
+    assert.equal(tree.body.books.find((b) => b.book === 'docs').error, 'docs/book.yml: nav: a list of nav files', nav)
+  }
 
   writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: [nav.md\n')
   const render = await call('POST', '/api/topics/x/render', { file: MD_INDEX, text: '# Index\n' })
@@ -364,13 +370,17 @@ test('the tree route reads a Markdown book with the book build once, not at each
     const m = await bookbuild()
     return { ...m, catalog: (...args) => { reads++; return m.catalog(...args) } }
   }
-  const { call } = await mixedServer(t, { preview: { load } })
+  const { app, call } = await mixedServer(t, { preview: { load } })
+  // The route takes the books from the preview's Catalog, not one of its own.
+  const catalog = await app.preview.catalog('x')
+  const state = catalog.markdownState.bind(catalog)
+  let used = 0
+  catalog.markdownState = (book) => { used++; return state(book) }
   const tree = async () => (await call('GET', '/api/topics/x/tree')).body.books.find((b) => b.book === 'docs')
-  assert.equal((await tree()).items[1].path, 'INDEX.md')
-  const after = reads
-  assert.equal(after, 1)
-  for (let i = 0; i < 3; i++) await tree()
-  assert.equal(reads, after)
+  for (let i = 0; i < 4; i++) assert.equal((await tree()).items[1].path, 'INDEX.md')
+  // (The marks' comparisons read the tree from it too.)
+  assert.ok(used >= 4, `used ${used}`)
+  assert.equal(reads, 1)
 })
 
 test('a Markdown page\'s links follow New page, Remove, and sections added on disk', async (t) => {
