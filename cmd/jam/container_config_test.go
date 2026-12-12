@@ -46,7 +46,7 @@ func loadContainerExample(t *testing.T, mutate func(string) string) (serveConfig
 		}
 	}
 	cfg.CredentialsFile, _ = filepath.Abs("../../dev/examples/credentials.container.yml.example")
-	if _, err := planCredentials(cfg); err != nil {
+	if err := openAndCheckCredentials(t, cfg); err != nil {
 		return cfg, err
 	}
 	return cfg, nil

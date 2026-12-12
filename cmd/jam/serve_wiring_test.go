@@ -11,9 +11,10 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/fleet"
 	"github.com/aethons-tools/cove/internal/jam/managers"
+	"github.com/aethons-tools/cove/internal/runner"
 )
 
-func TestPlanCredentials_FailsClosedOnUnsupplied(t *testing.T) {
+func TestCheckDemandedCredentials_FailsClosedOnUnsupplied(t *testing.T) {
 	dir := t.TempDir()
 	credFile := filepath.Join(dir, "credentials.yml")
 	if err := os.WriteFile(credFile, []byte("credentials:\n  git-pat: { value: sekret-pat-value }\n"), 0o600); err != nil {
@@ -23,7 +24,7 @@ func TestPlanCredentials_FailsClosedOnUnsupplied(t *testing.T) {
 		CredentialsFile: credFile,
 		Credentials:     map[string]credSpec{"git-pat": {}, "missing": {}},
 	}
-	_, err := planCredentials(cfg)
+	err := openAndCheckCredentials(t, cfg)
 	if err == nil {
 		t.Fatal("want fail-closed error naming the unsupplied credential, got nil")
 	}
@@ -39,7 +40,7 @@ func TestPlanCredentials_FailsClosedOnUnsupplied(t *testing.T) {
 	}
 }
 
-func TestPlanCredentials_ResolvesSpecsByName(t *testing.T) {
+func TestStoreCredentials_ResolveByName(t *testing.T) {
 	dir := t.TempDir()
 	credFile := filepath.Join(dir, "credentials.yml")
 	if err := os.WriteFile(credFile, []byte("credentials:\n  jam-db: { value: pw }\n"), 0o600); err != nil {
@@ -49,12 +50,15 @@ func TestPlanCredentials_ResolvesSpecsByName(t *testing.T) {
 		CredentialsFile: credFile,
 		Credentials:     map[string]credSpec{"jam-db": {}},
 	}
-	specs, err := planCredentials(cfg)
-	if err != nil {
-		t.Fatalf("planCredentials: %v", err)
+	if err := openAndCheckCredentials(t, cfg); err != nil {
+		t.Fatalf("check: %v", err)
 	}
-	if s, ok := specs["jam-db"]; !ok || !s.Literal || s.Value != "pw" {
-		t.Fatalf("jam-db spec wrong: %+v ok=%v", specs["jam-db"], ok)
+	chain, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := jam.NewStoreResolver(chain).Resolve("jam-db"); err != nil || v != "pw" {
+		t.Fatalf("jam-db = %q, %v", v, err)
 	}
 }
 

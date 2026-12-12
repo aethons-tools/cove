@@ -75,6 +75,26 @@ func (f *File) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return Secret{}, false, err
 	}
+	spec, updated, ok, err := f.plan(name)
+	if err != nil || !ok {
+		return Secret{}, false, err
+	}
+	vals, err := secret.Resolve(f.deps.runner(), nil, []secret.Spec{spec})
+	if err != nil {
+		return Secret{}, false, err
+	}
+	return Secret{Value: []byte(vals[name]), Updated: updated}, true, nil
+}
+
+// Plan returns how name resolves, without resolving it (a command: source
+// does not run): ok false, and no error, when the file has no entry for name.
+// Serve uses it to check at startup that the file has a name.
+func (f *File) Plan(name string) (spec secret.Spec, ok bool, err error) {
+	spec, _, ok, err = f.plan(name)
+	return spec, ok, err
+}
+
+func (f *File) plan(name string) (secret.Spec, time.Time, bool, error) {
 	f.mu.Lock()
 	if !f.deps.now().Before(f.lastCheck.Add(f.interval)) {
 		f.checkLocked()
@@ -88,16 +108,12 @@ func (f *File) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 	}
 	specs, _, err := st.PlanFlat([]string{name}, expand)
 	if err != nil {
-		return Secret{}, false, err
+		return secret.Spec{}, time.Time{}, false, err
 	}
 	if len(specs) == 0 {
-		return Secret{}, false, nil
+		return secret.Spec{}, time.Time{}, false, nil
 	}
-	vals, err := secret.Resolve(f.deps.runner(), nil, specs)
-	if err != nil {
-		return Secret{}, false, err
-	}
-	return Secret{Value: []byte(vals[name]), Updated: updated}, true, nil
+	return specs[0], updated, true, nil
 }
 
 // Check stats the file now and loads it again when it changed.

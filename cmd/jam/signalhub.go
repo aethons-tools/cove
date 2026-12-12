@@ -8,9 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/condition"
-	"github.com/aethons-tools/cove/internal/runner"
-	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
@@ -53,28 +52,28 @@ func (c serveConfig) validateSignalHub() error {
 }
 
 // signalHubConfigFor resolves runtime.signal-hub into the bus's config,
-// resolving cred through the credential specs (in memory only). Errors name
-// the credential, never its value.
-func signalHubConfigFor(r runner.Runner, cfg serveConfig, specs map[string]secret.Spec) (signal.HubConfig, error) {
+// reading cred through creds once (in memory only). Errors name the
+// credential, never its value.
+func signalHubConfigFor(cfg serveConfig, creds jam.CredResolver) (signal.HubConfig, error) {
 	h := cfg.Runtime.SignalHub
 	if h == nil {
 		return signal.HubConfig{}, nil
 	}
 	hc := signal.HubConfig{Topic: h.Topic, Subscription: h.Subscription}
 	if h.Cred != "" {
-		v, err := secret.Resolve(r, nil, []secret.Spec{specs[h.Cred]})
+		v, err := creds.Resolve(h.Cred)
 		if err != nil {
 			return signal.HubConfig{}, fmt.Errorf("runtime.signal-hub.cred: %w", err)
 		}
-		hc.Key = []byte(v[h.Cred])
+		hc.Key = []byte(v)
 	}
 	return hc, nil
 }
 
 // openSignalHub opens the bus serve runs. A set hub whose credential can't be
 // resolved or used refuses to start.
-func openSignalHub(cfg serveConfig, specs map[string]secret.Spec, log *slog.Logger) (*signal.Hub, error) {
-	hc, err := signalHubConfigFor(runner.OS{}, cfg, specs)
+func openSignalHub(cfg serveConfig, creds jam.CredResolver, log *slog.Logger) (*signal.Hub, error) {
+	hc, err := signalHubConfigFor(cfg, creds)
 	if err != nil {
 		return nil, err
 	}

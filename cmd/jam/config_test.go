@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/wakeon"
 	"golang.org/x/crypto/ssh"
@@ -1140,7 +1142,7 @@ func TestResolveSSHCA(t *testing.T) {
 	// sources) — it must still parse.
 	keyPEM := strings.TrimSuffix(string(pem.EncodeToMemory(block)), "\n")
 	cfg := serveConfig{SSH: &sshConfig{CACred: "jam-ssh-ca"}}
-	ca, err := resolveSSHCA(cfg, map[string]secret.Spec{"jam-ssh-ca": {Name: "jam-ssh-ca", Literal: true, Value: keyPEM}})
+	ca, err := resolveSSHCA(cfg, jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"jam-ssh-ca": {Name: "jam-ssh-ca", Literal: true, Value: keyPEM}}))
 	if err != nil || ca == nil {
 		t.Fatalf("resolveSSHCA = %v, %v", ca, err)
 	}
@@ -1154,7 +1156,7 @@ func TestResolveSSHCA(t *testing.T) {
 	}
 
 	bad := "-----BEGIN OPENSSH PRIVATE KEY-----\nc2VjcmV0LWtleS1tYXRlcmlhbA==\n-----END OPENSSH PRIVATE KEY-----"
-	_, err = resolveSSHCA(cfg, map[string]secret.Spec{"jam-ssh-ca": {Name: "jam-ssh-ca", Literal: true, Value: bad}})
+	_, err = resolveSSHCA(cfg, jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"jam-ssh-ca": {Name: "jam-ssh-ca", Literal: true, Value: bad}}))
 	if err == nil || strings.Contains(err.Error(), "c2VjcmV0") || !strings.Contains(err.Error(), "jam-ssh-ca") {
 		t.Fatalf("err = %v; want a failure naming the cred, never the key", err)
 	}
@@ -1496,7 +1498,7 @@ func TestValidateConfigRepo(t *testing.T) {
 
 func TestResolveKitFetcherAddsConfigRepoCred(t *testing.T) {
 	cfg, _ := parseServeConfig([]byte("credentials:\n  c:\nconfig:\n  github: {url: \"https://github.com/acme/jam-config\", cred: c}\n"))
-	f, err := resolveKitFetcher(cfg, map[string]secret.Spec{"c": {Name: "c", Value: "tok", Literal: true}})
+	f, err := resolveKitFetcher(cfg, jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"c": {Name: "c", Value: "tok", Literal: true}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1529,7 +1531,7 @@ func TestValidateConfigRepoGitLab(t *testing.T) {
 	}
 	// The GitLab credential is sent as oauth2, on any host.
 	self, _ := parseServeConfig([]byte("credentials:\n  c:\nconfig:\n  gitlab: {url: \"https://git.example.com/a/b\", cred: c}\n"))
-	f, err := resolveKitFetcher(self, map[string]secret.Spec{"c": {Name: "c", Value: "tok", Literal: true}})
+	f, err := resolveKitFetcher(self, jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"c": {Name: "c", Value: "tok", Literal: true}}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,8 +13,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 
 	"github.com/aethons-tools/cove/internal/cli"
-	"github.com/aethons-tools/cove/internal/runner"
-	"github.com/aethons-tools/cove/internal/secret"
+	"github.com/aethons-tools/cove/internal/jam"
 )
 
 // pushConfig enables Web Push notifications for the Jam app. The VAPID private
@@ -125,23 +124,22 @@ func (k pushKeys) GoString() string { return k.String() }
 // LogValue implements slog.LogValuer.
 func (k pushKeys) LogValue() slog.Value { return slog.GroupValue(slog.String("public", k.public)) }
 
-// resolvePush resolves runtime.push's VAPID private key through the
-// credential specs (in memory only) and derives the public key. Absent block
-// ⇒ nil, nil (push off). r runs a command-sourced credential. Errors name the
-// credential, never its value.
-func resolvePush(r runner.Runner, cfg serveConfig, specs map[string]secret.Spec) (*pushKeys, error) {
+// resolvePush reads runtime.push's VAPID private key through creds once (in
+// memory only) and derives the public key. Absent block ⇒ nil, nil (push
+// off). Errors name the credential, never its value.
+func resolvePush(cfg serveConfig, creds jam.CredResolver) (*pushKeys, error) {
 	p := cfg.Runtime.Push
 	if p == nil {
 		return nil, nil
 	}
 	name := p.VAPIDPrivateKeyCred
-	v, err := secret.Resolve(r, nil, []secret.Spec{specs[name]})
+	v, err := creds.Resolve(name)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.push.vapid-private-key-cred: %w", err)
 	}
-	pub, err := vapidPublicKey(v[name])
+	pub, err := vapidPublicKey(v)
 	if err != nil {
 		return nil, fmt.Errorf("runtime.push.vapid-private-key-cred %q: %w", name, err)
 	}
-	return &pushKeys{public: pub, private: normalizeVAPIDKey(v[name])}, nil
+	return &pushKeys{public: pub, private: normalizeVAPIDKey(v)}, nil
 }
