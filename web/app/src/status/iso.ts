@@ -58,18 +58,22 @@ export function bounds(ds: StatusDistrict[]): Bounds {
 
 // SPACING is the grid distance between markers on an uncrowded district.
 const SPACING = 0.55;
+// MIN_SPACING is the closest markers pack.
+const MIN_SPACING = 0.01;
 
 // markerSlots is where n markers stand on district's top face, in grid
 // units: rows from the back corner, inset from the edges. A crowded district
-// packs them closer, so they never stand outside its face.
+// packs them closer, so they never stand outside its face. A district with
+// no width or depth (map.json checks only that size is finite) stacks them
+// at its corner rather than looping for ever.
 export function markerSlots(district: StatusDistrict, n: number): { x: number; y: number }[] {
   if (n <= 0) return [];
   const b = box(district);
-  const inset = Math.min(0.45, b.w / 4, b.d / 4);
-  const w = b.w - 2 * inset, d = b.d - 2 * inset;
+  const inset = Math.max(0, Math.min(0.45, b.w / 4, b.d / 4));
+  const w = Math.max(0, b.w - 2 * inset), d = Math.max(0, b.d - 2 * inset);
   let s = SPACING;
   const fits = (s: number) => (Math.floor(w / s) + 1) * (Math.floor(d / s) + 1) >= n;
-  while (!fits(s)) s *= 0.9;
+  while (!fits(s) && s > MIN_SPACING) s *= 0.9;
   const cols = Math.floor(w / s) + 1;
   return Array.from({ length: n }, (_, i) => ({ x: b.x + inset + (i % cols) * s, y: b.y + inset + Math.floor(i / cols) * s }));
 }

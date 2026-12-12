@@ -202,13 +202,14 @@ No error or log line carries the Access headers' values.
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
 and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
+When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
 | Part | File | Shows |
 | --- | --- | --- |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
 | Status lists | `StatusLists.tsx` | the tickets by status, in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
-| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor**; an outside blocker's card lists the tickets it blocks |
+| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
 | Agent chats | `AgentChats.tsx` | a tab per agent in the rail's Agents section, less the ticket sessions (the current workers of units of work); each tab is the viewer's dm with the session, read as the Inbox reads it |
 

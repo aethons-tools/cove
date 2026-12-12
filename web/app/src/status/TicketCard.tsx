@@ -7,8 +7,8 @@ const at = () => ({ x: Math.max(320, window.innerWidth - 320 - 460), y: 120 });
 
 // TicketCard is a ticket's card: its title, state, district, what it waits
 // on (each with its state), its book pages and labels, and the way to the
-// tracker and to the editor. The view offers no action on a blocker.
-export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; district: string; onAsk: (t: StatusTicket) => void; onClose: () => void }) {
+// tracker and (when there is an editor, onAsk) to the editor. The view offers no action on a blocker.
+export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void; onClose: () => void }) {
   const st = statusOf(t);
   const labels = t.labels.filter((l) => !l.startsWith("page:"));
   const open = t.blockers.filter((b) => !b.satisfied);
@@ -34,7 +34,7 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
       {labels.length > 0 ? labels.map((l) => <span key={l} className="chip">{l}</span>) : "—"}
       <div className="acts">
         {t.url && <a className="btn" href={t.url} target="_blank" rel="noreferrer">Open in {trackerName(t.url)}</a>}
-        <button type="button" onClick={() => onAsk(t)}>Ask the editor</button>
+        {onAsk && <button type="button" onClick={() => onAsk(t)}>Ask the editor</button>}
       </div>
     </FloatWindow>
   );

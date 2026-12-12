@@ -26,6 +26,11 @@ describe("markerSlots", () => {
     }
   }
 
+  it("ends for a district with no width or depth", () => {
+    expect(markerSlots(d({ size: [0, 0] }), 5)).toHaveLength(5);
+    expect(markerSlots(d({ size: [-1, 2] }), 5)).toHaveLength(5);
+  });
+
   it("gives no points for no markers", () => {
     expect(markerSlots(d(), 0)).toEqual([]);
   });

@@ -99,14 +99,14 @@ function serve(v: StatusView | { status: number; error: string } = view()) {
 function renderStatus(project = "jam") {
   const router = createMemoryRouter([{ path: "/app/user/p/:project/status", element: <Status /> }], { initialEntries: [`/app/user/p/${project}/status`] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  return Object.assign(render(
     <MantineProvider theme={theme} env="test">
       <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>
     </MantineProvider>,
-  );
+  ), { refetchStatus: () => client.refetchQueries({ queryKey: ["status", project] }) });
 }
 
-const map = () => screen.getByRole("img", { name: "Jam map" });
+const map = () => screen.getByRole("group", { name: "Jam map" });
 const marker = (id: string) => within(map()).queryByRole("button", { name: new RegExp(`^${id} `) });
 const meter = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
 
@@ -115,7 +115,7 @@ describe("the status view", () => {
     serve();
     const user = userEvent.setup();
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     expect(meter("Done")).toHaveTextContent("Done 2");
     expect(meter("In progress")).toHaveTextContent("In progress 1");
     expect(meter("Ready")).toHaveTextContent("Ready 1");
@@ -150,7 +150,7 @@ describe("the status view", () => {
     serve();
     const user = userEvent.setup();
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-2")!);
     const c = screen.getByRole("dialog", { name: "COV-2" });
     expect(within(c).getByText("Title of COV-2")).toBeInTheDocument();
@@ -166,7 +166,7 @@ describe("the status view", () => {
     serve();
     const user = userEvent.setup();
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     await user.click(within(map()).getByRole("button", { name: "Intercom & sessions" }));
     const w = screen.getByRole("dialog", { name: "Intercom & sessions" });
     for (const id of ["COV-3", "COV-4", "COV-5"]) expect(within(w).getByText(id)).toBeInTheDocument();
@@ -183,7 +183,43 @@ describe("the status view", () => {
     serve({ status: 502, error: "team site: Cloudflare Access refused connection team-access's token" });
     renderStatus();
     expect(await screen.findByText(/team site: Cloudflare Access refused connection team-access's token/)).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: /map/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /map/ })).toBeNull();
+  });
+
+  it("keeps the last answer when a refresh fails, and says so", async () => {
+    let fail = false;
+    server.use(http.get("/app/user/api/projects/:project/status", () => (fail
+      ? HttpResponse.json({ error: "tracker: Linear answered 500" }, { status: 502 })
+      : HttpResponse.json(view()))));
+    const client = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    fail = true;
+    await client.refetchStatus();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't refresh: tracker: Linear answered 500");
+    expect(screen.getByRole("group", { name: "Jam map" })).toBeInTheDocument();
+  });
+
+  it("updates an open card when a refresh changes its ticket", async () => {
+    let v = view();
+    server.use(http.get("/app/user/api/projects/:project/status", () => HttpResponse.json(v)));
+    const user = userEvent.setup();
+    const client = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-3")!);
+    v = view({ tickets: v.tickets.map((t) => (t.identifier === "COV-3" ? { ...t, state: "In Progress", status: "progress" } : t)) });
+    await client.refetchStatus();
+    expect(await within(screen.getByRole("dialog", { name: "COV-3" })).findByText("In Progress")).toBeInTheDocument();
+  });
+
+  it("offers Ask the editor only when there is an editor", async () => {
+    serve();
+    server.use(http.get("/app/user/api/rail", () => HttpResponse.json({ ...rail, agents: rail.agents.filter((a) => a.session !== "j.editor") })));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await within(screen.getByRole("complementary", { name: "Agents" })).findByRole("tab", { name: "j.pm" });
+    await user.click(marker("COV-3")!);
+    expect(within(screen.getByRole("dialog", { name: "COV-3" })).queryByRole("button", { name: "Ask the editor" })).toBeNull();
   });
 
   it("says when the project has no map, with every ticket on the lot", async () => {
@@ -192,7 +228,7 @@ describe("the status view", () => {
     const user = userEvent.setup();
     renderStatus();
     expect(await screen.findByRole("note")).toHaveTextContent("This project has no map yet");
-    await user.click(within(screen.getByRole("img", { name: "jam map" })).getByRole("button", { name: "Not on any page" }));
+    await user.click(within(screen.getByRole("group", { name: "jam map" })).getByRole("button", { name: "Not on any page" }));
     const w = screen.getByRole("dialog", { name: "Not on any page" });
     for (const id of ["COV-1", "COV-2", "COV-3", "COV-4", "COV-5", "COV-6"]) expect(within(w).getByText(id)).toBeInTheDocument();
   });
@@ -201,7 +237,7 @@ describe("the status view", () => {
     const sent = serve();
     const user = userEvent.setup();
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     // The tabs are the standing agents: no ticket session.
     const chats = screen.getByRole("complementary", { name: "Agents" });
     expect(await within(chats).findAllByRole("tab")).toHaveLength(2);
@@ -218,7 +254,7 @@ describe("the status view", () => {
     serve();
     const user = userEvent.setup();
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     const chats = screen.getByRole("complementary", { name: "Agents" });
     await user.click(await within(chats).findByRole("tab", { name: "j.pm" }));
     await user.click(marker("COV-3")!);
@@ -231,7 +267,7 @@ describe("the status view", () => {
     serve();
     const user = userEvent.setup();
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     const pin = marker("AET-66")!;
     expect(pin.closest("[data-district]")).toHaveAttribute("data-district", "process");
     await user.click(pin);
@@ -246,7 +282,7 @@ describe("the status view", () => {
     serve(v);
     const user = userEvent.setup();
     const { container } = renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-3")!);
     expect(within(screen.getByRole("dialog", { name: "COV-3" })).getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(container.querySelector("img")).toBeNull();
@@ -267,7 +303,7 @@ describe("the status view", () => {
   it("shows no Books without a docs site", async () => {
     serve(view({ docsSite: "" }));
     renderStatus();
-    await screen.findByRole("img", { name: "Jam map" });
+    await screen.findByRole("group", { name: "Jam map" });
     expect(screen.queryByRole("link", { name: "Books" })).toBeNull();
   });
 });

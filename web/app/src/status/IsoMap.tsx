@@ -73,7 +73,7 @@ export function IsoMap(p: Props) {
   const onWheel = (e: WheelEvent) => setZoom((z) => Math.max(0.6, Math.min(3, z * (e.deltaY < 0 ? 1.12 : 0.9))));
 
   return (
-    <svg className="iso" viewBox={`${left} ${top} ${right - left} ${bottom - top}`} role="img" aria-label={`${p.title} map`}
+    <svg className="iso" viewBox={`${left} ${top} ${right - left} ${bottom - top}`} role="group" aria-label={`${p.title} map`}
       onClick={() => { setZoom(1); p.onGround(); }} onWheel={onWheel}>
       <g className="camera" style={{ transform: camera }}>
         <polygon points={points([project(b.x0 - 0.8, b.y0 - 0.8), project(b.x1 + 0.8, b.y0 - 0.8), project(b.x1 + 0.8, b.y1 + 0.8), project(b.x0 - 0.8, b.y1 + 0.8)])}
