@@ -310,7 +310,8 @@ func previewAdminHosts(c *serveConfig) []string {
 
 // paneFramingOn: the Jam pane may frame previews (Studio, View here) only
 // when previews are on and ui-origins names the UI; otherwise previews send
-// frame-ancestors 'none' and the browser would block the frame unexplained.
+// frame-ancestors 'self' alone and the browser would block the pane's frame
+// unexplained.
 func paneFramingOn(c *serveConfig) bool {
 	return c.Previews != nil && len(c.UIOrigins) > 0
 }
@@ -326,7 +327,8 @@ func appFrameSrc(c *serveConfig) []string {
 }
 
 // previewUIOriginsWarning is serve's startup warning when previews are on but
-// ui-origins is empty ("" otherwise): no page may then frame a preview.
+// ui-origins is empty ("" otherwise): only a preview's own pages may then
+// frame it, never the Jam pane.
 func previewUIOriginsWarning(c *serveConfig) string {
 	if c.Previews == nil || len(c.UIOrigins) > 0 {
 		return ""

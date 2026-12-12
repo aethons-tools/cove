@@ -394,6 +394,9 @@ func TestPlanProjectTeamSiteRefusals(t *testing.T) {
 		{"team-site: {url: http://team.example.com/, connection: team-access}", "team-site.url must be an https base URL"},
 		{"team-site: {url: team.example.com, connection: team-access}", "team-site.url must be an https base URL"},
 		{"team-site: {url: 'https://team.example.com/#x', connection: team-access}", "team-site.url must be an https base URL"},
+		{"team-site: {url: 'https://team.example.com/?', connection: team-access}", "team-site.url must be an https base URL"},
+		{"team-site: {url: 'https://team.example.com/a b/', connection: team-access}", "team-site.url must be an https base URL"},
+		{"team-site: {url: 'https://team.example.com:99999/', connection: team-access}", "team-site.url must be an https base URL"},
 		{"team-site: {url: https://team.example.com/}", "team-site.connection is required"},
 		{"team-site: {url: https://team.example.com/, connection: ghost}", "team-site: connection ghost is not in the repo or Jam"},
 		{"team-site: {url: https://team.example.com/, connection: gh}", `team-site: connection "gh" is a github connection; want a cloudflare-access connection`},
@@ -422,6 +425,9 @@ func TestPlanProjectReposRefusals(t *testing.T) {
 		{"repos: [{repo: a/b, connection: gh, branch: main}]", `unknown field "branch"`},
 		{"docs-site: docs.example.com", "docs-site must be an http(s) base URL"},
 		{"docs-site: https://docs.example.com/?q=1", "docs-site must be an http(s) base URL"},
+		{"docs-site: 'https://docs.example.com/?'", "docs-site must be an http(s) base URL"},
+		{"docs-site: 'https://docs.example.com/a b/'", "docs-site must be an http(s) base URL"},
+		{"docs-site: 'https://docs.example.com:0/'", "docs-site must be an http(s) base URL"},
 	} {
 		files := maps.Clone(conns)
 		files["projects/app/project.yml"] = "kind: project\nversion: 1\n" + tc.project + "\n"

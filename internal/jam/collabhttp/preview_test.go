@@ -660,7 +660,8 @@ func TestPreviewSweepRevokes(t *testing.T) {
 			rights = append(rights, r)
 		}
 	}
-	if len(rights) != 1 || rights[0] != "preview" || !strings.Contains(line, `reason="grant expired"`) {
+	if len(rights) != 1 || rights[0] != "preview" || !strings.Contains(line, `reason="grant expired"`) ||
+		!strings.Contains(line, `msg="preview connection revoked"`) {
 		t.Fatalf("revoke line %q", line)
 	}
 }

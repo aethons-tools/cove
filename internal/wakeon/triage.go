@@ -174,7 +174,7 @@ func (e *Engine) alwaysWakes(inst jam.Instance, m intercom.Squawk) bool {
 
 // Quiet reports whether triage kept actorID's delivery seq from waking it,
 // and the reply its assistant posted ("" for none): the wake batch's line
-// (session-assistant.md).
+// (metafore/books/help/concepts/session-assistant.md#what-the-session-sees).
 func (e *Engine) Quiet(actorID string, seq int64) (reply string, quiet bool) {
 	e.triageMu.Lock()
 	defer e.triageMu.Unlock()

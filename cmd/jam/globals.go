@@ -70,13 +70,14 @@ func withGlobals(c cli.Command, getenv func(string) string, onStart func(*slog.L
 		if groupHelp(c, args, stdout) {
 			return 0
 		}
+		defaultMode := ""
 		if c.Name == "serve" {
 			// A running Jam keeps its plain-text stderr log unless asked
 			// otherwise, and no unrotated debug file grows beside it.
-			g.LogMode = firstNonEmpty(g.LogMode, getenv("JAM_LOG_MODE"), "attended")
+			defaultMode = "attended"
 			g.NoLogFile = true
 		}
-		lg, closeLog := commandLogger(g, getenv, profileOf(args), stderr)
+		lg, closeLog := commandLogger(g, defaultMode, getenv, profileOf(args), stderr)
 		defer closeLog()
 		prev := slog.Default()
 		slog.SetDefault(lg)
@@ -157,12 +158,13 @@ func logFilePath(profile string) string {
 // commandLogger makes a run's logger from the global flags (JAM_LOG_MODE and
 // JAM_LOG_LEVEL stand in for an unset one, and are ignored with a warning when
 // they hold anything else): text on stderr when attended, JSON when
-// unattended, at --log-level (default info); and, unless --no-log-file, JSON
+// unattended (defaultMode, or auto-detect, when neither sets it), at
+// --log-level (default info); and, unless --no-log-file, JSON
 // at debug level appended to the profile's log file, in either mode (which is
 // why it doesn't use logging.New, whose unattended mode writes no file). A log
 // file that can't be opened is skipped, noted at debug level; the command
 // still runs.
-func commandLogger(g cli.Globals, getenv func(string) string, profile string, stderr io.Writer) (*slog.Logger, func()) {
+func commandLogger(g cli.Globals, defaultMode string, getenv func(string) string, profile string, stderr io.Writer) (*slog.Logger, func()) {
 	var ignored [][2]string
 	fromEnv := func(flag, key string, valid []string) string {
 		if flag != "" {
@@ -171,11 +173,12 @@ func commandLogger(g cli.Globals, getenv func(string) string, profile string, st
 		v := getenv(key)
 		if v != "" && !slices.Contains(valid, v) {
 			ignored = append(ignored, [2]string{key, v})
+			return ""
 		}
 		return v
 	}
 	level := logging.LevelFrom(fromEnv(g.LogLevel, "JAM_LOG_LEVEL", logLevels))
-	mode := logging.ModeFrom(fromEnv(g.LogMode, "JAM_LOG_MODE", logModes))
+	mode := logging.ModeFrom(firstNonEmpty(fromEnv(g.LogMode, "JAM_LOG_MODE", logModes), defaultMode))
 	opts := &slog.HandlerOptions{Level: level}
 	var h slog.Handler
 	if mode == logging.Attended || mode == logging.Auto && isTerminal(stderr) {

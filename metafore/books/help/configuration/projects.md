@@ -268,8 +268,9 @@ team-site: {url: https://team.example.com/, connection: team-access}
 ```
 
 While a project names a connection as its team site,
-you can't delete that connection,
-and you can't bind a room to it.
+you can't delete that connection.
+A room can never bind a `cloudflare-access` connection,
+even one that no project names as its team site.
 
 :::internal
 

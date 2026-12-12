@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -694,13 +695,11 @@ type TeamSiteFile struct {
 	Connection string `yaml:"connection"`
 }
 
-// normalize trims the block and checks it: an https URL with a host and no
-// query or fragment, and a connection. The connection's kind is the plan's
-// check.
+// normalize trims the block and checks it: an https base URL (isBaseURL),
+// and a connection. The connection's kind is the plan's check.
 func (t *TeamSiteFile) normalize() error {
 	t.URL, t.Connection = strings.TrimSpace(t.URL), strings.TrimSpace(t.Connection)
-	u, err := url.Parse(t.URL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+	if !isBaseURL(t.URL, "https") {
 		return errors.New("team-site.url must be an https base URL, such as https://team.example.com/")
 	}
 	if t.Connection == "" {
@@ -709,17 +708,37 @@ func (t *TeamSiteFile) normalize() error {
 	return nil
 }
 
-// checkDocsSite refuses a docs-site that is not an absolute http(s) URL with
-// a host and no query or fragment.
+// checkDocsSite refuses a docs-site that is not an http(s) base URL
+// (isBaseURL).
 func checkDocsSite(s string) error {
-	if s == "" {
-		return nil
-	}
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+	if s != "" && !isBaseURL(s, "https", "http") {
 		return errors.New("docs-site must be an http(s) base URL, such as https://docs.example.com/")
 	}
 	return nil
+}
+
+// isBaseURL reports whether s is an absolute URL of one of schemes with a
+// host, a port (if any) in 1-65535, a path written escaped, and no user
+// info, query (not even a bare "?") or fragment: one that fetches as written.
+func isBaseURL(s string, schemes ...string) bool {
+	u, err := url.Parse(s)
+	if err != nil || !slices.Contains(schemes, u.Scheme) || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return false
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	// The path as written: everything after the authority.
+	_, written, _ := strings.Cut(s, "://")
+	if i := strings.IndexByte(written, '/'); i >= 0 {
+		written = written[i:]
+	} else {
+		written = ""
+	}
+	return u.EscapedPath() == written
 }
 
 // RequisitionerFile is project.yml's requisitioner block

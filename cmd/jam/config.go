@@ -698,6 +698,18 @@ type tlsFiles struct {
 	Key  string `yaml:"key"`
 }
 
+// tlsMissing names the first of cert and key that t leaves unset; "" when
+// both are set.
+func tlsMissing(t *tlsFiles) string {
+	switch {
+	case t == nil || t.Cert == "":
+		return "cert"
+	case t.Key == "":
+		return "key"
+	}
+	return ""
+}
+
 // previewsConfig enables studio previews under Domain, served with TLS's
 // certificate (which must cover *.<domain>).
 type previewsConfig struct {
@@ -719,8 +731,8 @@ func (c serveConfig) validatePreviews() error {
 	if !validDomain(p.Domain) {
 		return fmt.Errorf("previews.domain %q must be a lowercase DNS name of at least two labels (e.g. preview.jam.example)", p.Domain)
 	}
-	if p.TLS == nil || p.TLS.Cert == "" || p.TLS.Key == "" {
-		return fmt.Errorf("previews.tls.cert and previews.tls.key are required (a certificate covering *.%s)", p.Domain)
+	if key := tlsMissing(p.TLS); key != "" {
+		return requiredKeyError{key: "previews.tls." + key, hint: " (a certificate covering *." + p.Domain + ")"}
 	}
 	if c.AdminListen == "" || !c.adminUsesTLS() {
 		return fmt.Errorf("previews requires the admin listener on TLS (set admin-listen and admin-tls)")
@@ -760,10 +772,10 @@ func (c serveConfig) validatePool() error {
 		return nil
 	}
 	if c.Pool.Store == "" {
-		return fmt.Errorf("pool: store is required")
+		return requiredKeyError{key: "pool.store"}
 	}
 	if c.Pool.CredName == "" {
-		return fmt.Errorf("pool: cred-name is required")
+		return requiredKeyError{key: "pool.cred-name"}
 	}
 	if _, _, err := c.poolDurations(); err != nil {
 		return err
@@ -1307,7 +1319,7 @@ func parseServeConfig(data []byte) (serveConfig, error) {
 			}
 			c.deprecated = append(c.deprecated, [2]string{"dev-identity.project/human", "dev-identity.user"})
 		case d.User == "":
-			return serveConfig{}, fmt.Errorf("dev-identity: user is required")
+			return serveConfig{}, requiredKeyError{key: "dev-identity.user"}
 		}
 		if !isLoopbackAddr(c.AdminListen) {
 			return serveConfig{}, fmt.Errorf("dev-identity: admin-listen %q is off-loopback; dev-identity skips login and is only allowed on a loopback admin listener", c.AdminListen)

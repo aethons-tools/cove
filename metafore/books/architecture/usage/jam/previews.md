@@ -4,7 +4,7 @@ read_when: You want to open or script against a studio preview, set up previews 
 owns: studio previews — expose/unexpose behaviour and limits, preview hosts and labels, the login host and the __Host-jam_preview session, framing in the Jam pane (frame tickets, __Host-jam_frame, frame-ancestors), bearer access to previews, request/response handling by the preview proxy, the previews setup steps, the web-IDE pattern (a kit's own IDE), preview limits and troubleshooting
 prereqs: "collaboration.md (who may connect, sharing, the tunnel), serve.md (the previews: block)"
 tier: leaf
-updated: 2026-11-14
+updated: 2026-12-12
 ---
 # Studio previews
 
@@ -60,7 +60,7 @@ request (`Sec-Fetch-Site: same-origin` or `none`), on a top-level `GET`/`HEAD`
 navigation, or when `Origin` is a preview host of the same session. A
 WebSocket always needs such an `Origin`. A browser without Fetch Metadata
 needs one (or such a `Referer`) for any method but `GET`/`HEAD`/`OPTIONS`.
-Anything else—an iframe, or a fetch or form from another studio—gets
+Anything else—an iframe, fetch or form from another studio—gets
 403 "cross-site request refused" (the Jam pane uses its own cookie: see
 [Framing](#framing-the-jam-pane)). When the session ends, the next visit
 logs in again, without a prompt while your IdP session lasts. A request with
