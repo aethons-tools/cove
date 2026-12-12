@@ -65,7 +65,10 @@ A personal session can always message the person who started it,
 and any agent can answer in a conversation where it got a message.
 To post anywhere else, its role must allow it.
 The role's **addressing** lists the people, rooms, agents, and work that the role's agents can message
-([Configuring roles and raising agents](../configuration/roles.md)).:mf-insert{req=COV-625 id=6}
+([Configuring roles and raising agents](../configuration/roles.md)). An agent can also message an agent of another project in the same Jam
+when the role's addressing names that project, as in `session:jam/*`,
+and that project accepts messages from the agent's project
+([Configuring projects](../configuration/projects.md#intercom)).
 
 ## Ending a turn
 

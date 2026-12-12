@@ -479,7 +479,7 @@ const acmeChains = [acmeDefaultChain, chainRow("infra", [[["user:carol", "user:s
 const acmeProject = project({ chatService: "disc", context: filledContext, members: acmeMembers, roles: 2, agents: 5, liveAgents: 3,
   rooms: [{ name: "eng", connection: "disc", kind: "discord", ref: "1188190033", postOnly: false },
     { name: "ops", connection: "acme-linear", kind: "linear", ref: "ACME-1", postOnly: false }],
-  escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)" });
+  escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"] });
 const squawk = (at: string, from: string, fromId: string, channel: string, body: string): SquawkRow => ({ at, from, fromId,
   agentId: fromId.startsWith("ses_") ? fromId : "", channel, channelId: "chn_" + channel, project: "acme", body, plain: false, to: [] });
 const acmeSquawks = [
