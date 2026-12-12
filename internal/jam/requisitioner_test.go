@@ -204,12 +204,12 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "pull-requests kind", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  pull-requests: linear-don\n" + linear)
 		}, want: "projects/donuts/project.yml: requisitioner.pull-requests: linear-don is a linear connection, want github"},
-		{name: "connection cred not demanded", creds: []string{"gh-don-bot", "linear-don-hook"},
-			want: "projects/donuts/project.yml: requisitioner.connection: linear-don's cred \"linear-don-bot\" is not a demanded credential"},
-		{name: "pull-requests cred not demanded", creds: []string{"linear-don-bot", "linear-don-hook"},
-			want: "projects/donuts/project.yml: requisitioner.pull-requests: gh-don's cred \"gh-don-bot\" is not a demanded credential"},
-		{name: "webhook-cred not demanded", creds: []string{"linear-don-bot", "gh-don-bot"},
-			want: "connections/linear-don.yml: webhook-cred \"linear-don-hook\" is not a demanded credential"},
+		{name: "connection cred in no store", creds: []string{"gh-don-bot", "linear-don-hook"},
+			want: "connections/linear-don.yml: credential linear-don-bot: no secret store has it"},
+		{name: "pull-requests cred in no store", creds: []string{"linear-don-bot", "linear-don-hook"},
+			want: "connections/gh-don.yml: credential gh-don-bot: no secret store has it"},
+		{name: "webhook-cred in no store", creds: []string{"linear-don-bot", "gh-don-bot"},
+			want: "connections/linear-don.yml: credential linear-don-hook: no secret store has it"},
 		{name: "one tracker, one project", edit: func(f map[string]string) {
 			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: linear-don\n  linear: {team: don}\n")
 			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
@@ -255,13 +255,13 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: gl-don\n  gitlab: {url: \"https://GitLab.com/\", project: Acme/Sub/Board, states: " + glStates + "}\n")
 			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
 		}, want: "projects/zoo/project.yml: requisitioner.gitlab.project gitlab.com/Acme/Sub/Board is also project donuts's tracker; one tracker, one project"},
-		{name: "gitlab webhook-cred not demanded", creds: []string{"linear-don-bot", "linear-don-hook", "gh-don-bot", "gl-don-bot"}, edit: func(f map[string]string) {
+		{name: "gitlab webhook-cred in no store", creds: []string{"linear-don-bot", "linear-don-hook", "gh-don-bot", "gl-don-bot"}, edit: func(f map[string]string) {
 			f["connections/gl-don.yml"] = glConn
-		}, want: "connections/gl-don.yml: webhook-cred \"gl-don-hook\" is not a demanded credential"},
-		{name: "gitlab cred not demanded", creds: []string{"linear-don-bot", "linear-don-hook", "gh-don-bot", "gl-don-hook"}, edit: func(f map[string]string) {
+		}, want: "connections/gl-don.yml: credential gl-don-hook: no secret store has it"},
+		{name: "gitlab cred in no store", creds: []string{"linear-don-bot", "linear-don-hook", "gh-don-bot", "gl-don-hook"}, edit: func(f map[string]string) {
 			f["connections/gl-don.yml"] = glConn
 			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n" + gitlab)
-		}, want: "projects/donuts/project.yml: requisitioner.connection: gl-don's cred \"gl-don-bot\" is not a demanded credential"},
+		}, want: "connections/gl-don.yml: credential gl-don-bot: no secret store has it"},
 		{name: "same team, padded", edit: func(f map[string]string) {
 			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: linear-don\n  linear: {team: \" DON \"}\n")
 			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
@@ -307,6 +307,18 @@ func TestPlanRequisitionerNeedsStayPut(t *testing.T) {
 		return strings.HasPrefix(r, "cannot delete connection gh-don:") && strings.Contains(r, `project "donuts"'s requisitioner connection`)
 	}) {
 		t.Errorf("connection delete not refused: %v", p.Refusals)
+	}
+}
+
+// An unchanged block whose connection's credential has left every secret
+// store is refused, naming the credential.
+func TestPlanRequisitionerCredLeftTheStores(t *testing.T) {
+	st := NewMemStore()
+	files := reqTreeFiles()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	p := planWith(t, st, treeOf(t, files), ConfigEnv{CredExists: func(n string) bool { return n != "linear-don-bot" }})
+	if want := "projects/donuts/project.yml: requisitioner.connection: linear-don's cred: credential linear-don-bot: no secret store has it"; !slices.Contains(p.Refusals, want) {
+		t.Errorf("missing %q in %v", want, p.Refusals)
 	}
 }
 

@@ -343,7 +343,7 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 // serveTrackerOpener is serve's trackerOpener: it resolves the block's
 // connection and credential (and its webhook-cred into the lookup), as
 // serve does for runtime.requisitioner, and opens the tracker.
-func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded map[string]credSpec, creds jam.CredResolver) trackerOpener {
+func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(string) bool, creds jam.CredResolver) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
 		c, ok := st.GetConnection(r.Connection)

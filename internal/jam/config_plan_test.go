@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -913,5 +914,39 @@ func TestPlanRoleCache(t *testing.T) {
 		if p := planOn(t, st, treeOf(t, files)); len(p.Refusals) > 0 {
 			t.Errorf("%s refused: %v", cache, p.Refusals)
 		}
+	}
+}
+
+// A credential the config repo names must be in a secret store
+// (CredExists): each kind that names one refuses a name no store has, with
+// the credential's own refusal; a connection's cred is checked as its
+// webhook-cred is.
+func TestPlanRefusesCredentialNoStoreHas(t *testing.T) {
+	env := ConfigEnv{CredExists: func(n string) bool { return n == "stored" }}
+	for _, tc := range []struct{ name, path, file string }{
+		{"connection cred", "connections/acme.yml", "kind: connection\nversion: 1\nservice: discord\ncred: %s\n"},
+		{"connection webhook-cred", "connections/lin.yml", "kind: connection\nversion: 1\nservice: linear\ncred: stored\nwebhook-cred: %s\n"},
+		{"destination", "destinations/gh.yml", ghDest + "cred_name: %s\n"},
+		{"model spec", "model-specs/fast.yml", "kind: model-spec\nversion: 1\ntype: claude\nharness-version: 2.1.3\nprincipal: {credential: %s}\nclaude: {provider: anthropic}\n"},
+		{"assistant spec", "assistant-specs/haiku.yml", strings.Replace(assistantFile, "credential: anthropic", "credential: %s", 1)},
+		{"role", "projects/app/roles/ic.yml", "kind: role\nversion: 1\nscope: {destinations: [gh], credentials: {gh: %s}, ttl: 1h}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{tc.path: fmt.Sprintf(tc.file, "stored")}
+			if tc.name == "role" {
+				files["projects/app/project.yml"] = "kind: project\nversion: 1\n"
+				files["destinations/gh.yml"] = ghDest
+			}
+			st := NewMemStore()
+			if p := planWith(t, st, treeOf(t, files), env); len(p.Refusals) > 0 {
+				t.Fatalf("a stored credential is refused: %v", p.Refusals)
+			}
+			files[tc.path] = fmt.Sprintf(tc.file, "missing")
+			p := planWith(t, st, treeOf(t, files), env)
+			want := tc.path + ": credential missing: no secret store has it"
+			if !slices.Contains(p.Refusals, want) {
+				t.Fatalf("refusals = %v, want %q", p.Refusals, want)
+			}
+		})
 	}
 }

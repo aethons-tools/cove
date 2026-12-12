@@ -2336,7 +2336,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// One Requisitioner per project with a requisitioner block (started
 	// below, once the legacy block's tracker is open); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
-	reqs := newRequisitionerSet(st, trackers, sup, nil, serveTrackerOpener(st, trackers, cfg.Credentials, storeCreds), log)
+	reqs := newRequisitionerSet(st, trackers, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds), log)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {
@@ -2530,7 +2530,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	var discordReceipts *fileReceipts
 	if runDiscord {
 		_, _, receiptsPath := relayStatePaths(stateDir)
-		dconn, dcred, err := resolveServeConnection(st, "runtime.discord", "discord", cfg.Runtime.Discord.Connection, cfg.Runtime.Discord.BotTokenCred, cfg.Credentials)
+		dconn, dcred, err := resolveServeConnection(st, "runtime.discord", "discord", cfg.Runtime.Discord.Connection, cfg.Runtime.Discord.BotTokenCred, cfg.demandSet(st))
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
@@ -2553,7 +2553,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if dc != nil {
 		kind := dc.trackerKind()
 		// Resolve Jam's own tracker token (never injected into a cove, never logged).
-		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.Credentials)
+		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.demandSet(st))
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
@@ -2661,7 +2661,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			}
 		}
 		prs, prsOn, err := prReader(prName, pt.tracker, func(name string) (pullReader, error) {
-			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
+			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.demandSet(st))
 			if err != nil {
 				return nil, err
 			}
@@ -2854,10 +2854,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		} else {
 			log.Info("Jam admin auth: loopback")
 		}
-		// A destination's cred_name is valid if it's a configured `credentials:`
-		// entry OR (pool enabled) the pool cred-name, which the ChainResolver
-		// resolves from the account pool by identity rather than from `credentials:`.
-		credExists := cfg.credConfigured
+		// A credential the config names is valid if a secret store has it OR
+		// (pool enabled) it is the pool cred-name, which the ChainResolver
+		// resolves from the account pool by identity rather than from a store.
+		credExists := cfg.credSupplied(storeHas(stores, log))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
 		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
@@ -2952,8 +2952,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		sendH.SetAttachments(att)
 		userMux.Handle("/app/user/send", sendH)
 		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
-			AgentLimit: eng,                                                                                    // the session view's Resume
-			Status:     statusBoards{st: st, trackers: trackers, demanded: cfg.Credentials, creds: storeCreds}, // the status view
+			AgentLimit: eng,                                                                                      // the session view's Resume
+			Status:     statusBoards{st: st, trackers: trackers, demanded: cfg.demandSet(st), creds: storeCreds}, // the status view
 		}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so

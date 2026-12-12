@@ -1365,15 +1365,27 @@ func validateOrigin(o string) error {
 	return nil
 }
 
-// credConfigured reports whether n names a credential the broker can resolve: a
-// `credentials:` entry, or (when the pool is enabled) the pool's cred-name, which
-// the ChainResolver serves from the subscription account pool by identity rather
-// than from `credentials:`. Used to validate a destination's cred_name at add time.
-func (c serveConfig) credConfigured(n string) bool {
-	if _, ok := c.Credentials[n]; ok {
-		return true
+// credSupplied returns whether a credential the config repo names can be
+// resolved: a secret store has it (has), or (when the pool is enabled) it is
+// the pool's cred-name, which the ChainResolver serves from the subscription
+// account pool by identity rather than from a store. The config plan and the
+// admin writes check each name with it (credentials.md#demand-and-supply).
+func (c serveConfig) credSupplied(has func(string) bool) func(string) bool {
+	return func(n string) bool {
+		if c.Pool != nil && n == c.Pool.CredName {
+			return true
+		}
+		return has(n)
 	}
-	return c.Pool != nil && n == c.Pool.CredName
+}
+
+// demandSet is every credential serve demands: the names listed under
+// credentials:, and those the Jam's config, applied from the config repo,
+// names (credentials.md#demand-and-supply).
+func (c serveConfig) demandSet(st jam.Store) func(string) bool {
+	return func(n string) bool {
+		return c.demands(n) || jam.ConfigNamesCredential(st, n)
+	}
 }
 
 // poolCredName is the pool's cred-name; "" when no pool is enabled.
@@ -1433,9 +1445,8 @@ func (c serveConfig) demandedCredentials() []string {
 	return out
 }
 
-// credNames lists every configured credential name — exactly what
-// credConfigured accepts (the credentials: keys plus the pool's credential) —
-// for the admin UI's type-ahead. Names only; never values.
+// credNames lists the credentials: keys plus the pool's credential, for the
+// admin UI's type-ahead. Names only; never values.
 func (c serveConfig) credNames() []string {
 	out := c.demandedCredentials()
 	if c.Pool != nil && c.Pool.CredName != "" && !slices.Contains(out, c.Pool.CredName) {

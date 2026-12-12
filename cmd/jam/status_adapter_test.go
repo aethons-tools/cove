@@ -40,7 +40,7 @@ func statusAdapterFixture(t *testing.T, cred string) (statusBoards, ident.ID) {
 	trackers := newTrackerLookup(st, time.Minute)
 	trackers.set(projectTracker{project: string(pid), config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}})
 	return statusBoards{st: st, trackers: trackers,
-		demanded: map[string]credSpec{"cf-token": {Value: "id-1:secret-1"}},
+		demanded: func(n string) bool { return n == "cf-token" },
 		creds:    jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"cf-token": {Name: "cf-token", Value: "id-1:secret-1", Literal: true}}),
 	}, pid
 }

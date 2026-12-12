@@ -675,24 +675,52 @@ func TestParseClaudeAiOauthMissingTokens(t *testing.T) {
 	}
 }
 
-func TestCredConfiguredIncludesPoolCred(t *testing.T) {
+// A credential the config names is supplied when a store has it, whether
+// or not credentials: lists it, or when it is the pool's cred-name.
+func TestCredSuppliedAsksStores(t *testing.T) {
 	c := serveConfig{
 		Credentials: map[string]credSpec{"git-pat": {}},
 		Pool:        &poolConfig{Store: "/p.json", CredName: "anthropic-sub"},
 	}
-	if !c.credConfigured("git-pat") {
-		t.Fatal("a credentials: entry should be configured")
+	inStore := func(n string) bool { return n == "stored-only" }
+	ok := c.credSupplied(inStore)
+	if !ok("stored-only") {
+		t.Fatal("a name a store has should be supplied, though credentials: doesn't list it")
 	}
-	if !c.credConfigured("anthropic-sub") {
+	if ok("git-pat") {
+		t.Fatal("a name listed under credentials: that no store has must not be supplied")
+	}
+	if !ok("anthropic-sub") {
 		t.Fatal("the pool cred-name should be accepted (the pool resolves it)")
 	}
-	if c.credConfigured("nope") {
-		t.Fatal("an unknown name must not be configured")
+	if ok("nope") {
+		t.Fatal("an unknown name must not be supplied")
 	}
 	// No pool block ⇒ the pool cred name is not accepted.
 	c2 := serveConfig{Credentials: map[string]credSpec{"git-pat": {}}}
-	if c2.credConfigured("anthropic-sub") {
+	if c2.credSupplied(inStore)("anthropic-sub") {
 		t.Fatal("without a pool block, the pool cred must not resolve")
+	}
+}
+
+// The demand set is the credentials: keys plus every name the Jam's config
+// names.
+func TestDemandSetIncludesConfigNames(t *testing.T) {
+	st := jam.NewMemStore()
+	if _, err := st.CreateConnection(jam.Connection{Kind: "linear", Name: "lin", CredName: "lin-bot"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddDestination(jam.Destination{Name: "gh", CredName: "gh-pat"}); err != nil {
+		t.Fatal(err)
+	}
+	d := serveConfig{Credentials: map[string]credSpec{"db-pw": {}}}.demandSet(st)
+	for _, n := range []string{"db-pw", "lin-bot", "gh-pat"} {
+		if !d(n) {
+			t.Errorf("%s is not demanded", n)
+		}
+	}
+	if d("nope") {
+		t.Error("nope is demanded")
 	}
 }
 
@@ -966,18 +994,13 @@ func TestRelayStatePaths(t *testing.T) {
 	}
 }
 
-// credNames (what the UI suggests) lists exactly what credConfigured accepts.
-func TestCredNamesMatchCredConfigured(t *testing.T) {
+// credNames (what the UI suggests) lists the credentials: keys and the pool's credential.
+func TestCredNames(t *testing.T) {
 	c := serveConfig{Credentials: map[string]credSpec{"gh-pat": {}, "anth-key": {}}, Pool: &poolConfig{CredName: "pool-cred"}}
 	got := c.credNames()
 	want := []string{"anth-key", "gh-pat", "pool-cred"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("credNames = %v, want %v", got, want)
-	}
-	for _, n := range got {
-		if !c.credConfigured(n) {
-			t.Errorf("suggested %q is not configured", n)
-		}
 	}
 	// a pool reusing a listed credential isn't listed twice
 	c.Pool.CredName = "gh-pat"
