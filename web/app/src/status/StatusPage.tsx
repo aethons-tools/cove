@@ -42,15 +42,18 @@ export function StatusPage({ project }: { project: string }) {
 
 // Open is the card on screen, by identifier: it shows the live ticket.
 type Open = { kind: "ticket" | "blocker"; id: string } | null;
+// Target is what the viewer last clicked, by identifier: the chats point at
+// its live ticket or district.
+type Target = { kind: "ticket" | "blocker" | "district"; id: string } | null;
 
 function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const rail = useRail();
   const agents = standingAgents(rail.data);
   const [hidden, setHidden] = useState<Set<Status>>(new Set());
-  const [drill, setDrill] = useState<StatusDistrict | null>(null);
+  const [drillId, setDrillId] = useState("");
   const [card, setCard] = useState<Open>(null);
   const [hover, setHover] = useState("");
-  const [pointing, setPointing] = useState<Pointer | null>(null);
+  const [target, setTarget] = useState<Target>(null);
   const [tab, setTab] = useState("");
   const [draft, setDraft] = useState("");
   const districts = useMemo(() => layoutDistricts(v.map?.districts ?? []), [v.map]);
@@ -68,22 +71,22 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   });
   const openTicket = (t: StatusTicket) => {
     setCard({ kind: "ticket", id: t.identifier });
-    setPointing({ label: t.identifier, url: t.url });
+    setTarget({ kind: "ticket", id: t.identifier });
   };
   const openMarker = (m: Marker) => {
     if (m.kind === "ticket") openTicket(m.t);
     else {
       setCard({ kind: "blocker", id: m.b.identifier });
-      setPointing({ label: m.b.identifier, url: m.b.url });
+      setTarget({ kind: "blocker", id: m.b.identifier });
     }
   };
   const openDistrict = (d: StatusDistrict) => {
-    setDrill(d);
-    setPointing({ label: `the ${d.name} district`, url: "" });
+    setDrillId(d.id);
+    setTarget({ kind: "district", id: d.id });
   };
   const ground = () => {
-    setDrill(null);
-    setPointing(null);
+    setDrillId("");
+    setTarget(null);
   };
   // Ask the editor is offered only when an agent's name says it is one.
   const editor = editorOf(agents);
@@ -94,6 +97,29 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   };
   const openT = card?.kind === "ticket" ? tickets.find((t) => t.identifier === card.id) : undefined;
   const openB = card?.kind === "blocker" ? v.outside.find((b) => b.identifier === card.id) : undefined;
+  // The window shows the live district, by identifier, as the card does.
+  const drill = drillId ? districts.find((d) => d.id === drillId) : undefined;
+  const pointing = useMemo((): Pointer | null => {
+    if (target?.kind === "ticket") {
+      const t = tickets.find((t) => t.identifier === target.id);
+      return t ? { label: t.identifier, url: t.url } : null;
+    }
+    if (target?.kind === "blocker") {
+      const b = v.outside.find((b) => b.identifier === target.id);
+      return b ? { label: b.identifier, url: b.url } : null;
+    }
+    if (target?.kind === "district") {
+      const d = districts.find((d) => d.id === target.id);
+      return d ? { label: `the ${d.name} district`, url: "" } : null;
+    }
+    return null;
+  }, [target, tickets, v.outside, districts]);
+  // A refresh that drops what is open, or pointed at, closes it and stops the
+  // chats pointing at it for good: a later answer that has it again doesn't
+  // bring it back.
+  if (card && !openT && !openB) setCard(null);
+  if (drillId && !drill) setDrillId("");
+  if (target && !pointing) setTarget(null);
 
   return (
     <div className="status-view">
@@ -115,7 +141,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
         <StatusLists tickets={tickets} onTicket={openTicket} onHover={setHover} />
         <div className="stage">
           <div className="notes">
-            {stale && <div className="note err" role="alert">Couldn't refresh: {stale.message} The view shows the last answer.</div>}
+            {stale && <div className="note err" role="alert">Couldn't refresh: {stale.message} — the view shows the last answer.</div>}
             {v.mapMissing && <div className="note" role="note">This project has no map yet: every ticket is on the Not on any page lot.</div>}
           </div>
           <IsoMap title={v.map?.title || v.project} districts={districts} links={v.map?.links ?? []} tickets={tickets} outside={v.outside}
