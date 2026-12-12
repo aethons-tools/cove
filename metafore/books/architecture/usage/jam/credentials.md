@@ -8,14 +8,16 @@ updated: 2026-11-30
 ---
 # The Jam credentials file
 
+:::mf-change{req=COV-653 id=1}
 Jam's real secrets live in one **protected file**, never in the serve config:
 the serve config only **demands** credentials by name, and this file **supplies**
 them, each from one of four [sources](#sources)—optionally through a
 [minter](#minters).
+:::
 
 ## Location
 
-Set `credentials-file: <path>` in the [serve config](serve.md#the-serve-config).
+:mf-change[Set `credentials-file: <path>` in the [serve config](serve.md#the-serve-config).]{req=COV-653 id=2}
 When omitted it defaults to `${XDG_CONFIG_HOME:-~/.config}/jam/credentials.yml`.
 Keep it mode `0600` and **never commit it**. A missing file is an empty store, so
 every demand then fails closed (below).
@@ -84,7 +86,7 @@ never `argv`. Jam passes no `--repo`, which `jam mint github` requires, so a
 
 ## Demand and supply
 
-The serve config's `credentials:` is a **name-only list** (the demand):
+:mf-change[The serve config's `credentials:` is a **name-only list** (the demand):]{req=COV-653 id=3}
 
 ```yaml
 credentials:
@@ -93,8 +95,8 @@ credentials:
   discord-bot:
 ```
 
-Every place the serve config refers to a secret must name a **demanded**
-credential:
+:mf-change[Every place the serve config refers to a secret must name a **demanded**
+credential:]{req=COV-653 id=4}
 
 | Reference | Where |
 | --- | --- |
@@ -117,11 +119,13 @@ every 10 seconds), so a re-login or a rotated key needs no restart. A destinatio
 and the JSON never leaves the host. `serve` refuses an unknown `exchange`, a JSON
 of another type, or the pool's credential. See [vertex.md](vertex.md) for its use.
 
+:::mf-change{req=COV-653 id=5}
 At `serve` startup Jam loads the file, resolves each demanded name on the host in
 memory, and **fails closed**: a demanded name with no entry in the file aborts
 `serve` before the broker starts; the error names the credential and the file. Resolved
 values are never written to disk, put on a command line, or logged—errors name
 only credentials.
+:::
 
 ## Migrating an inline strategy
 

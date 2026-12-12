@@ -40,7 +40,7 @@ and you change it directly, with no branch:
 The repo names credentials,
 such as `github-pat`,
 but never holds their values.
-Jam gets the values from where it runs.
+:mf-change[Jam gets the values from where it runs.]{req=COV-653 id=14}
 
 ## Following the repo
 

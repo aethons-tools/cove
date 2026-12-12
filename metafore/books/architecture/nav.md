@@ -45,6 +45,7 @@
     * [](usage/jam/coves-raise.md)
     * [](usage/jam/coves.md)
     * [](usage/jam/credentials.md)
+    * ::mf-insert{req=COV-653 id=16}
     * [](usage/jam/destination-endpoints.md)
     * [](usage/jam/destination-api.md)
     * [](usage/jam/destination-header-logging.md)
