@@ -11,10 +11,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -204,7 +204,12 @@ func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 
 	sec, ok, err := g.read(ctx, name, id)
 	if err != nil && held {
-		return e.sec.clone(), true, nil
+		g.mu.Lock()
+		e, held = g.held[name]
+		g.mu.Unlock()
+		if held {
+			return e.sec.clone(), true, nil
+		}
 	}
 	return sec, ok, err
 }
@@ -256,9 +261,9 @@ func (g *GCP) Watch(ctx context.Context) {
 }
 
 // read accesses name's latest version and records the outcome: the value, or
-// that the secret isn't there. A failure is reported, unless ctx ended, and
-// leaves the held value alone. If a newer value was stored while the read was
-// in flight, read leaves it and returns it.
+// that the secret isn't there. A failure leaves the held value alone and is
+// reported, unless ctx was cancelled: a deadline is a stalled store. If a newer
+// value was stored while the read was in flight, read leaves it and returns it.
 func (g *GCP) read(ctx context.Context, name, id string) (Secret, bool, error) {
 	g.mu.Lock()
 	start := g.gen
@@ -294,7 +299,7 @@ func (g *GCP) read(ctx context.Context, name, id string) (Secret, bool, error) {
 	}
 	if err != nil {
 		err = fmt.Errorf("secret %q: read latest version: %w", id, err)
-		if ctx.Err() == nil {
+		if !errors.Is(ctx.Err(), context.Canceled) {
 			g.mu.Lock()
 			g.queueLocked(err)
 			g.unlockAndReport()
@@ -330,8 +335,8 @@ func (g *GCP) storeLocked(name string, sec Secret, now time.Time) {
 
 // versionOf is the version number at the end of a version's resource name.
 func versionOf(name string) (string, error) {
-	v := path.Base(name)
-	if name == "" || v == "." || v == "/" {
+	_, v, ok := strings.Cut(name, "/versions/")
+	if !ok || v == "" || strings.Contains(v, "/") {
 		return "", errors.New("response names no version")
 	}
 	return v, nil

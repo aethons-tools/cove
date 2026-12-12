@@ -670,3 +670,63 @@ func TestGCPResponseWithoutVersion(t *testing.T) {
 		t.Fatalf("reports %v", rep.errs)
 	}
 }
+
+func TestGCPTimedOutReadReported(t *testing.T) {
+	g, fake, clk, rep := newTestGCP(t, Config{})
+	fake.set("jam-pat", "v1")
+	lookup(t, g, "pat")
+	// A blackholed store: each request hangs until its context ends.
+	g.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	})
+	for range 3 {
+		clk.advance(DefaultRefresh)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		sec, ok, err := g.Lookup(ctx, "pat")
+		cancel()
+		if err != nil || !ok || string(sec.Value) != "v1" {
+			t.Fatalf("got %q, %v, %v; want the held value", sec.Value, ok, err)
+		}
+	}
+	if len(rep.errs) != 3 {
+		t.Fatalf("reports %v; want each timed-out read", rep.errs)
+	}
+}
+
+func TestGCPFailedReadReturnsNewerPut(t *testing.T) {
+	g, fake, clk, _ := newTestGCP(t, Config{Writable: true})
+	ctx := context.Background()
+	fake.set("jam-pat", "v1")
+	lookup(t, g, "pat")
+	clk.advance(DefaultRefresh)
+	arrived, release := pauseReads(g)
+	fake.setFail("jam-pat", http.StatusServiceUnavailable)
+	done := make(chan string)
+	go func() {
+		sec, _, _ := g.Lookup(ctx, "pat")
+		done <- string(sec.Value)
+	}()
+	<-arrived
+	if _, err := g.Put(ctx, "pat", []byte("v2")); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if v := <-done; v != "v2" {
+		t.Fatalf("got %q; want the value put during the failed read", v)
+	}
+}
+
+func TestGCPVersionOf(t *testing.T) {
+	for name, want := range map[string]string{
+		"projects/1/secrets/a/versions/7": "7",
+		"projects/1/secrets/a/versions/":  "",
+		"projects/1/secrets/a":            "",
+		"":                                "",
+	} {
+		got, err := versionOf(name)
+		if got != want || (want == "") != (err != nil) {
+			t.Errorf("versionOf(%q) = %q, %v; want %q", name, got, err, want)
+		}
+	}
+}
