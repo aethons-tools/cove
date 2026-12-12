@@ -4,9 +4,10 @@
 // them as render()'s `sites`: [{change, anchor, line, offset}]. The comparison
 // is changes/compare.js's. Each site is a <div class="change-site"> with its
 // anchor as its id, holding the links to its change and to its previous and
-// next site, and the old text; the new text follows it in a
-// <div class="change-new">. A difference with no mark is an error, or, with
-// compare.unmarked 'show', the change Not marked.
+// next site, and the old text, or a link to the site that holds the text it
+// replaces; the new text follows it in a <div class="change-new">. A
+// difference with no mark is an error, or, with compare.unmarked 'show', the
+// change Not marked.
 //
 // compare.book, compareBook()'s result for the whole book, gives the previous
 // and next sites, and on the Changes page, the list of sites that ends each
@@ -44,6 +45,8 @@ export default function changes (context) {
       const at = node.position?.start.offset ?? -1
       while (sites.length && at >= sites[0].offset) {
         const s = sites.shift()
+        // A box ends the new text before it: what follows is after the box.
+        wrap = undefined
         children.push(box(s, path, sections, book, old))
         if (s.inserted.length) {
           wrap = { type: 'changeNew', data: { hName: 'div', hProperties: { className: ['change-new'] } }, children: [] }
@@ -109,17 +112,26 @@ function box (site, path, sections, book, old) {
     nav.push(next ? el('a', { className: ['change-next'], href: `${href(path, next.file)}#${next.anchor}` }, [txt('Next ›')]) : el('span', { className: ['change-next'] }, []))
   }
   let k = 0
-  const oldText = site.old.flatMap((u) => old.get(u.node.position.start.offset) ?? []).map((n) => {
-    // An old heading keeps out of the page's slugs: an id of its own.
-    if (/^h[1-6]$/.test(n.tagName)) n.properties = { ...n.properties, id: `${site.anchor}-old-${++k}` }
-    return n
-  })
-  const what = site.old.length
-    ? el('div', { className: ['change-old'] }, [el('div', { className: ['change-label'] }, [txt('Old')]), ...oldText])
-    : el('div', { className: ['change-old', 'change-none'] }, [el('div', { className: ['change-label'] }, [txt('Old')]),
-        el('p', {}, [txt(site.newPage ? 'This page is new.' : 'Nothing: the text below is new.')])])
+  const oldText = site.old.flatMap((u) => old.get(u.node.position.start.offset) ?? [])
+  // An old heading, in a container too, keeps out of the page's slugs: an id
+  // of its own.
+  for (const n of oldText) {
+    walk(n, (h) => {
+      if (/^h[1-6]$/.test(h.tagName)) h.properties = { ...h.properties, id: `${site.anchor}-old-${++k}` }
+    })
+  }
+  const label = el('div', { className: ['change-label'] }, [txt('Old')])
+  let what
+  if (site.old.length) what = el('div', { className: ['change-old'] }, [label, ...oldText])
+  else if (site.oldWith) {
+    const holder = sections.find((s) => s.id === site.oldWith.change)?.title ?? (site.oldWith.change === UNMARKED ? 'Not marked' : site.oldWith.change)
+    what = el('div', { className: ['change-old', 'change-none'] }, [label, el('p', {}, [txt('The text it replaces is under '),
+      el('a', { href: `#${site.oldWith.anchor}` }, [txt(holder)]), txt('.')])])
+  } else what = el('div', { className: ['change-old', 'change-none'] }, [label, el('p', {}, [txt(site.newPage ? 'This page is new.' : 'Nothing: the text below is new.')])])
   const children = [el('div', { className: ['change-nav'] }, nav), what]
-  if (!site.inserted.length) children.push(el('p', { className: ['change-gone'] }, [txt('Removed here; nothing replaces it.')]))
+  if (!site.inserted.length && !site.newPage) {
+    children.push(el('p', { className: ['change-gone'] }, [txt(site.replaced ? 'Removed or replaced here: the new text around it is another change\'s.' : 'Removed here; nothing replaces it.')]))
+  }
   return { type: 'changeSite', data: { hName: 'div', hProperties: { className: ['change-site'], id: site.anchor }, hChildren: children } }
 }
 

@@ -4,7 +4,7 @@ read_when: You are writing or converting a page of a Markdown book, setting up a
 owns: the books' layout on disk (book.yml, areas, nav.md, images/, attachments/), the page front matter, and the Markdown syntax the books use. Does NOT own how they are built (book-build.md), the versions and the team-only build (manual.md), what the change marks mean and the Changes page (manual-books.md), or diagrams' rendering (manual-diagrams.md).
 prereqs: decisions/0003-markdown-books.md for why Markdown
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # The books' Markdown
 
@@ -89,13 +89,16 @@ and a blank line before the next term
 * **Diagrams**: a `` ``  ```mermaid ```` fence with its alt text after the language,
 `` ``  ```mermaid alt="A pull request passes the gate, then the review" ````
 ([](manual-diagrams.md)).
+An alt text with a `"` in it goes in single quotes (`alt='Say "hi"'`), and one with a `'` in double quotes:
+the build reports an alt text that holds its own quote, even escaped.
 
 ### Tables
 
 A table is a GitHub table, its first row the header.
 A cell holds one paragraph of inline text.
 A table that needs more, such as a list in a cell,
-is an HTML `<table>` with no attributes but `colspan` and `rowspan`:
+is an HTML `<table>` with no attributes but `colspan` and `rowspan` on a cell,
+and an `href` on a link (`<a>`) that is relative or an `http`, `https` or `mailto` URL:
 the one place raw HTML is allowed.
 
 ### Team-only content
@@ -121,6 +124,9 @@ On `goal` only:
 | A removed page | `::change{id=COV-508 removed=projects/old-page.md}`, in the change's section of the Changes page |
 | A whole page | `change: COV-508` in its front matter |
 
+Removed text goes with the first `::change` line among the differences around it.
+A `::change` line also ends a change site, so the new text on each side of it gets a site of its own,
+and a site whose new text replaced the removed text links to the site that shows it.
 What the marks mean, and the Changes page: [Goal's changes](manual-books.md#goals-changes).
 
 ## Auditing the architecture book

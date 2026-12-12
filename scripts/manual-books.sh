@@ -43,7 +43,13 @@ case "${1:-}" in
     requests=()
     case "${2:-}" in
       "") ;;
-      --requests) requests=(--requests "${3:?--requests needs request ids, or all}") ;;
+      --requests)
+        requests=(--requests "${3:?--requests needs request ids, or all}")
+        [ $# -eq 3 ] || {
+          echo "usage: scripts/manual-books.sh local [--requests <id,…|all>]" >&2
+          exit 2
+        }
+        ;;
       *)
         echo "usage: scripts/manual-books.sh local [--requests <id,…|all>]" >&2
         exit 2

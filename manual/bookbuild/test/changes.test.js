@@ -112,6 +112,33 @@ describe('goal\'s changes on the fixture book', () => {
     assert.match(r.html, /<h2 id="set-up-again">Set up again<\/h2>/)
   })
 
+  test('an old heading inside a container takes no slug from the page either', async () => {
+    const r = await render(goalBook({ 'guide.md': page('## Set up\n\nNew.\n', { front: 'change: COV-1\n' }) }), 'guide.md',
+      { compare: { text: page(':::internal\n## Set up\n\nOld.\n:::\n') } })
+    assert.match(r.html, /<h2 id="change-cov-1-1-old-1">Set up<\/h2>/)
+    assert.match(r.html, /<h2 id="set-up">Set up<\/h2>/)
+  })
+
+  test('a new page of front matter only is new, with nothing removed', async () => {
+    const r = await render(goalBook({ 'news.md': '---\nchange: COV-3\n---\n' }), 'news.md', { compare: { text: null } })
+    assert.match(r.html, /This page is new\./)
+    assert.doesNotMatch(r.html, /change-gone|Removed here/)
+  })
+
+  test('a ::change line between two sites of one change: each box before its own text', async () => {
+    const old = page('A.\n\nX.\n\nB.\n\nC.\n')
+    const text = page(':::change{id=COV-1}\nA2.\n:::\n\n::change{id=COV-2}\n\n:::change{id=COV-1}\nB2.\n:::\n\nC.\n')
+    const r = await render(goalBook({ 'guide.md': text }), 'guide.md', { compare: { text: old } })
+    assert.deepEqual(r.messages, [])
+    assert.deepEqual(r.sites.map((s) => s.anchor), ['change-cov-1-1', 'change-cov-2-1', 'change-cov-1-2'])
+    const order = [...r.html.matchAll(/<div class="change-site" id="([^"]+)"|<p>(A2|B2|C)\.<\/p>/g)].map((m) => m[1] ?? m[2])
+    assert.deepEqual(order, ['change-cov-1-1', 'A2', 'change-cov-2-1', 'change-cov-1-2', 'B2', 'C'])
+    // The old text goes with the ::change line; the boxes say so, not that nothing was there.
+    assert.match(r.html, /id="change-cov-2-1">.*<p>A\.<\/p><p>X\.<\/p><p>B\.<\/p><\/div><p class="change-gone">Removed or replaced here: the new text around it is another change's\.<\/p><\/div>/)
+    assert.match(r.html, /id="change-cov-1-1">.*?<div class="change-old change-none"><div class="change-label">Old<\/div><p>The text it replaces is under <a href="#change-cov-2-1">COV-2: A shorter set-up<\/a>\.<\/p><\/div><\/div>/)
+    assert.doesNotMatch(r.html, /Nothing: the text below is new|nothing replaces it/)
+  })
+
   test('without compare, the marks render as their content', async () => {
     const r = await render(goal, 'guide.md')
     assert.equal(r.sites, undefined)

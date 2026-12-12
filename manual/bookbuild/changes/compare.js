@@ -10,8 +10,9 @@
 // block that differs only by its mark is no difference), and with front
 // matter and comments left out. A unit is marked by the `:::change` container
 // around it, else by one inside it, else by the page's `change:`. Where the
-// units differ, each run of new or changed units of one change is a site, and
-// so is removed text with no new text in its place, at its `::change` line.
+// units differ, each run of new or changed units of one change is a site (a
+// `::change` line ends a run), and so is removed text with no new text of its
+// change in its place, at its `::change` line.
 import { posix } from 'node:path'
 import GithubSlugger from 'github-slugger'
 import YAML from 'yaml'
@@ -36,7 +37,7 @@ export const anchor = (change, k) => `change-${change.toLowerCase()}-${k}`
 // (base, null when the page is new) and returns
 //   {status: 'new'|'changed'|undefined (no difference),
 //    sites: [{change, anchor, offset, line, old: [unit], inserted: [unit],
-//             newPage?, mark?}],
+//             newPage?, mark?, oldWith?: {change, anchor}, replaced?}],
 //    blocks: [{start, end, line, kind: 'new'|'changed', change}],
 //    removed: [{offset, line}],
 //    marks: [{id, line, removed?}], messages: [{level, line, message}],
@@ -46,6 +47,9 @@ export const anchor = (change, k) => `change-${change.toLowerCase()}-${k}`
 // site at one). blocks are goal's new or changed units and removed where
 // text was removed with no new text in its place, with their source offsets in
 // goal's text. goal and base are the pages' units ({node, key, mark, line}).
+// Where text was removed, one of the sites there holds the old text; the
+// others there have oldWith, the site that holds it, and that site, when it
+// has no new text but the others do, has replaced.
 export function comparePage (goalText, baseText, { unmarked = 'error' } = {}) {
   if (!UNITS.includes(unmarked)) throw new Error(`changes: unmarked must be error or show, not ${unmarked}`)
   const show = unmarked === 'show'
@@ -81,7 +85,7 @@ export function comparePage (goalText, baseText, { unmarked = 'error' } = {}) {
         continue
       }
       const run = runs.at(-1)
-      if (run?.change === change && run.end === i) run.end = i + 1
+      if (run?.change === change && run.end === i && !marks.some((m) => m.at === i)) run.end = i + 1
       else runs.push({ change, start: i, end: i + 1 })
     }
     const old = b.slice(hunk.b0, hunk.b1)
@@ -89,6 +93,7 @@ export function comparePage (goalText, baseText, { unmarked = 'error' } = {}) {
       for (const run of runs) result.sites.push(site(run, []))
       continue
     }
+    const hunkSites = []
     if (hunk.g0 === hunk.g1) {
       const offset = hunk.g0 < g.length ? g[hunk.g0].start : goalText.length
       result.removed.push({ offset, line: lineAt(goalText, offset) })
@@ -103,9 +108,14 @@ export function comparePage (goalText, baseText, { unmarked = 'error' } = {}) {
     } else if (!owner) {
       const mark = marks[0]
       const at = mark ?? (hunk.g0 < g.length ? { offset: g[hunk.g0].node.position.start.offset, line: g[hunk.g0].line } : { offset: goalText.length, line: lineAt(goalText, goalText.length) })
-      result.sites.push({ change, offset: at.offset, line: at.line, old, inserted: [], ...(mark && { mark: mark.offset }) })
+      hunkSites.push({ change, offset: at.offset, line: at.line, old, inserted: [], ...(mark && { mark: mark.offset }), ...(runs.length && { replaced: true }) })
     }
-    for (const run of runs) result.sites.push(site(run, run === owner ? old : []))
+    for (const run of runs) hunkSites.push(site(run, run === owner ? old : []))
+    const holder = hunkSites.find((s) => s.old.length)
+    for (const s of hunkSites) {
+      if (holder && s !== holder) s.oldWith = holder
+      result.sites.push(s)
+    }
   }
   if (result.blocks.length || result.removed.length || result.sites.length) result.status = 'changed'
   return finish(result)
@@ -123,6 +133,9 @@ function finish (result) {
   for (const s of result.sites) {
     count.set(s.change, (count.get(s.change) ?? 0) + 1)
     s.anchor = anchor(s.change, count.get(s.change))
+  }
+  for (const s of result.sites) {
+    if (s.oldWith) s.oldWith = { change: s.oldWith.change, anchor: s.oldWith.anchor }
   }
   return result
 }

@@ -289,6 +289,13 @@ describe('offsets', () => {
     }
   })
 
+  test('offsets: true leaves the whitespace between a table\'s tags unwrapped', async () => {
+    const r = await one('<table>\n<thead>\n<tr>\n<th>A</th>\n</tr>\n</thead>\n<tr>\n<td>1</td>\n</tr>\n</table>', { offsets: true })
+    assert.deepEqual(r.messages, [])
+    assert.doesNotMatch(r.html, /<\/?(table|thead|tbody|tfoot|tr)>\s*<span data-o/, r.html)
+    assert.match(r.html, /<td><span data-o="\d+">1<\/span><\/td>/)
+  })
+
   test('without it, no data-o', async () => {
     assert.doesNotMatch((await one('Some *emphasis*.')).html, /data-o/)
   })

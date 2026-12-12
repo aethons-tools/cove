@@ -4,7 +4,7 @@ read_when: You are changing how a book page renders, adding a Markdown extension
 owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), their tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.md), the versions and the Antora builds and commands (manual.md), the team site, search's place in it and goal's changes (manual-books.md), or diagrams (manual-diagrams.md).
 prereqs: markdown-books.md for the format; decisions/0003-markdown-books.md for why Jam has its own
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # The book build
 
@@ -14,7 +14,7 @@ and it ships in the `spec-board` skill ([](specboard-skill.md)),
 so any repository's books can use it.
 Its dependencies are pinned in `manual/package.json`:
 `unified`, `remark-parse`, `remark-gfm`, `remark-frontmatter`, `remark-directive`, `remark-definition-list`,
-`remark-rehype`, `rehype-slug`, `rehype-stringify`, `yaml`, and `pagefind`,
+`remark-rehype`, `hast-util-raw`, `rehype-slug`, `rehype-stringify`, `yaml`, and `pagefind`,
 with `@mermaid-js/mermaid-cli` and `puppeteer` for diagrams.
 It has no other framework.
 
@@ -37,11 +37,15 @@ fills in an empty link's text with the page's title,
 and reports a link to a page or a section that isn't there.
 7. `images.js` resolves each image and attachment and adds it to the files the site publishes.
 8. `diagrams.js` renders each `mermaid` fence to an SVG file ([](manual-diagrams.md)).
+An `mmdc` run that takes longer than two minutes is an error, so a hung Chrome fails the page instead of the build hanging.
 9. `changes.js`, when `options` has the compared text, marks the change sites of goal's changes
 ([Goal's changes](manual-books.md#goals-changes)).
 The spec board's marks run it on their own ([](manual-specboard-marks.md)).
 10. `blocks.js` reports what the books don't use: raw HTML other than a comment or a table, an unknown directive, a second level-1 heading.
-11. `remark-rehype`, `rehype-slug`, and `rehype-stringify` write the HTML, with the headings' GitHub slugs as their ids.
+11. `remark-rehype` turns the page into HTML (hast).
+12. `tableHtml`, in `blocks.js`, parses the tables' raw HTML into the tree with `hast-util-raw`,
+and drops, reporting it, what a table's HTML may not have ([Tables](markdown-books.md#tables)).
+13. `rehype-slug` and `rehype-stringify` write the HTML, with the headings' GitHub slugs as their ids.
 
 `options` says which build it is (`team` or `customer`),
 and, for goal's changes, the page's text in the version it is compared with
@@ -64,7 +68,8 @@ and the customer build leaves it out, so neither warns.
 A repository runs it as `specboard site`, with its books and branches from `specboard.yml` ([](specboard-skill.md)).
 
 * **Versions**: each branch builds on its own into `<book>/<version>/`.
-A book missing from a branch is skipped, with a warning.
+A book missing from a branch, or a branch that isn't there, is skipped, with a warning;
+a book that is there but can't be read (a bad `book.yml`, a git error) is an error.
 * **Layouts** (`manual/bookbuild/layouts/`) are plain functions from a rendered page and its nav to a whole HTML page,
 with one style sheet, `manual/bookbuild/ui/book.css`, shared by both layouts and the spec board's preview.
 The team layout has the book switcher, the version switcher, the **Next** and **Goal** banners, and search.
@@ -124,7 +129,10 @@ Released, Next and any version built without requests don't.
 and the pages it removed, so the site doesn't look for anchors again.
 The page has a heading for each request applied, in the order applied, with its id, title and `changelog` line,
 and under it a list of the pages it changes in the book, each a link to the page with the request's marks.
-A page it adds is marked new; a page it removes is named, not linked, and marked removed.
+A page it adds is marked new; a page it removes is named, not linked, and marked removed
+(only a page of the book: not a nav file, nor a page in an `exclude` folder).
+A request that changes no page in the book says so.
+A title or `changelog` shows on one line, whatever its line breaks.
 The customer build leaves out the team-only pages.
 A book with a page of its own at `requests.md` is an error in a build with requests applied.
 
@@ -152,6 +160,8 @@ and a branch still in AsciiDoc has no version on it.
 Each runs `manual/bookbuild/cli.js`, which runs `site()` on the books and branches it is given,
 prints the messages, and exits 1 on an error.
 Its usage is in its header: `--tree` and `--branch` can be given together, and the working tree's version comes last.
+With `--tree`, a `--branch` of the branch checked out builds its commit, not the working tree,
+so only the `--tree` version has requests applied.
 The request commands, `just request` and the gate's `requests check`, are `manual/bookbuild/requests/cli.js` ([](metafore-requests.md)).
 
 ## Tests

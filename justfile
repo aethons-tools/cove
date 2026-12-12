@@ -144,7 +144,8 @@ app-dev:
 # `just manual --requests COV-1000` applies and marks those requests (ids, comma-separated, or all)
 [positional-arguments]
 manual *ARGS:
-    if scripts/manual-books.sh has; then scripts/manual-books.sh local "$@"; else \
+    if scripts/manual-books.sh has; then scripts/manual-books.sh local "$@"; \
+    elif [ $# -gt 0 ]; then echo "just manual: $*: only the Markdown books (metafore/books/) take arguments" >&2; exit 2; else \
       scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml; fi
 
 # build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win;

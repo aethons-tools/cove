@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path, { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { catalog, readPage } from './catalog.js'
+import { catalog, isPage, readPage } from './catalog.js'
 import { render } from './render.js'
 import { isInternal, parsePage, walk } from './lib/tree.js'
 import { dropInternal } from './plugins/internal.js'
@@ -78,6 +78,9 @@ async function writeSite (options, temps) {
   const base = options.base ?? '/'
   const messages = []
   const written = new Map() // site path: HTML
+  // Each site is a build of its own: diagrams.js warns of a missing Chrome
+  // once for each diagrams object.
+  const diagrams = { ...options.diagrams }
 
   const overlays = options.requests && { ids: options.requests, temps, done: new Map() }
   const books = readBooks(options.books, messages, overlays)
@@ -94,7 +97,7 @@ async function writeSite (options, temps) {
     for (const v of b.versions) {
       const next = b.versions.find((x) => x.name === 'next')
       for (const p of v.published) {
-        const opts = { build, diagrams: options.diagrams, ...(v.overlay && { overlay: v.overlay }) }
+        const opts = { build, diagrams, ...(v.overlay && { overlay: v.overlay }) }
         // Goal's changes: each Goal page against its Next page (changes.js).
         // A version with requests applied marks their changes itself.
         if (v.name === 'goal' && next && !v.overlay) opts.compare = { text: next.catalog.pages.get(p)?.text ?? '', ...(options.unmarked && { unmarked: options.unmarked }) }
@@ -151,8 +154,9 @@ async function writeSite (options, temps) {
 }
 
 // readBooks reads each book's catalog on each of its branches, skipping, with
-// a warning, a branch the book (or the branch) is missing from. With
-// overlays, a branch with no ref is the book with the requests applied.
+// a warning, a branch the book is missing from or that isn't there, and, with
+// an error, one where the book can't be read (a bad book.yml, a git error).
+// With overlays, a branch with no ref is the book with the requests applied.
 function readBooks (list, messages, overlays) {
   const books = []
   for (const { dir, branches } of list) {
@@ -163,8 +167,9 @@ function readBooks (list, messages, overlays) {
         if (overlays && !ref) o = overlaid(dir, overlays, messages)
         c = catalog(o?.dir ?? dir, { ref })
       } catch (e) {
-        // A book that can't take the requests is an error; one that isn't there, a warning.
-        messages.push({ level: e.overlay ? 'error' : 'warning', file: dir, line: 1, version, message: `skipped: ${e.message.split('\n')[0]}` })
+        // A book that isn't there is a warning; any other failure, such as a
+        // book that can't take the requests, an error.
+        messages.push({ level: e.missing ? 'warning' : 'error', file: dir, line: 1, version, message: `skipped: ${e.message.split('\n')[0]}` })
         continue
       }
       // The catalog reads the text applied; the pages render the text marked.
@@ -186,7 +191,7 @@ function overlaid (dir, overlays, messages) {
   const book = path.resolve(dir)
   const root = path.resolve(book, '..', '..', '..')
   if (path.relative(root, path.dirname(book)).split(path.sep).join('/') !== BOOKS) {
-    throw Object.assign(new Error(`requests need a book in ${BOOKS}/, not ${dir}`), { overlay: true })
+    throw new Error(`requests need a book in ${BOOKS}/, not ${dir}`)
   }
   let o = overlays.done.get(root)
   if (!o) {
@@ -273,8 +278,8 @@ function plan (book, v, build, messages) {
 // requestsPage puts the Requests page in a version built with requests applied
 // (book-build.md, "Applying requests"): under each request applied, its
 // changelog line, a link to each page of the version it changes or adds,
-// and the name of each page it removes. The customer build leaves out the
-// team-only pages. It returns false, with an error, when the book has a page
+// and the name of each page of the book it removes. The customer build leaves
+// out the team-only pages. It returns false, with an error, when the book has a page
 // of its own at the Requests page's path.
 function requestsPage (book, v, build, messages) {
   const c = v.catalog
@@ -289,6 +294,7 @@ function requestsPage (book, v, build, messages) {
       ...r.changed.filter((p) => v.published.has(p)).map((p) => [p, `[](<${p}>)`]),
       ...r.added.filter((p) => v.published.has(p)).map((p) => [p, `[](<${p}>) (new)`]),
       ...r.removed.flatMap(({ page, text }) => {
+        if (!isPage(c.book, page)) return []
         const { front, title } = readPage(text)
         if (build === 'customer' && isInternal({ book: c.book, pages: new Map([[page, { front }]]) }, page)) return []
         return [[page, `${md(title ?? page)} (removed)`]]
@@ -302,8 +308,8 @@ function requestsPage (book, v, build, messages) {
   return true
 }
 
-// md escapes text for Markdown, so a title shows as it is.
-const md = (s) => String(s).replace(/[\\`*_{}[\]()#+\-.!<>|:~&]/g, '\\$&')
+// md escapes text for Markdown, so a title shows as it is, on one line.
+const md = (s) => String(s).replace(/\s+/g, ' ').trim().replace(/[\\`*_{}[\]()#+\-.!<>|:~&]/g, '\\$&')
 
 // changesLinks reports a link from a page the customer build keeps to the
 // Changes page, which it leaves out (links.js reports the team-only pages).

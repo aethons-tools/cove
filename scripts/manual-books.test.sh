@@ -129,6 +129,7 @@ check "  applied" has "$site/jam/next/guide.html" 'Only in Goal'
 check "  and marked" has "$site/jam/next/guide.html" 'data-req="COV-1"'
 check "  from the working tree" has "$site/jam/next/guide.html" 'An edit not yet committed'
 refute "manual-books.sh local refuses a stray argument" "$root/scripts/manual-books.sh" local --nope
+refute "  and one after --requests' ids" "$root/scripts/manual-books.sh" local --requests COV-1 --nope
 
 # --- the customer manual (scripts/manual.sh), from the working tree ---
 uiassets="$repo/internal/jam/uiassets/manual"
@@ -163,6 +164,8 @@ plain="$tmp/plain"
 mkdir -p "$plain"
 check "manual-books.sh has: yes, with metafore/books/" "$root/scripts/manual-books.sh" has
 refute "manual-books.sh has: no, without" env MANUAL_TREE="$plain" "$root/scripts/manual-books.sh" has
+refute "just manual refuses --requests on the Antora path" env MANUAL_TREE="$plain" just -f "$root/justfile" manual --requests COV-1
+check "  and says so" sh -c "MANUAL_TREE='$plain' just -f '$root/justfile' manual --requests COV-1 2>&1 | grep -q 'only the Markdown books'"
 
 # --- `just request`: metafore's request commands, which the gate runs ---
 # The fixture's COV-1000 and COV-1001 have anchors but no directory: errors.
@@ -171,6 +174,7 @@ check "  and says where" sh -c "node '$root/manual/bookbuild/requests/cli.js' ch
 check "the gate runs just request check" grep -Eq 'run: just request check' "$root/.github/workflows/gate.yml"
 
 # --- the wiring: each build goes through manual-books.sh when the tree has metafore/books/ ---
+check "the team site's workflow doesn't build or fetch goal" lacks "$root/.github/workflows/manual-site.yml" '\bgoal\b'
 for f in justfile scripts/manual.sh scripts/manual-changes.sh .github/workflows/gate.yml .github/workflows/manual-site.yml; do
   check "$f asks manual-books.sh has, and keeps Antora" sh -c "grep -Eq 'manual-books\.sh\"? has' '$root/$f' && grep -Eq 'antora|manual-changes.sh' '$root/$f'"
 done

@@ -110,6 +110,14 @@ test('catalog keeps a nav item whose head is request inserts but that holds a li
   ])
 })
 
+test('catalog leaves out a nav item whose sub-list holds only request inserts', () => {
+  const c = catalog(book({ 'nav.md': '* [](a.md)\n* ::mf-insert{req=R id=1}\n  * ::mf-insert{req=R id=2}\n* Empty heading\n', 'a.md': page('A.', { title: 'A' }) }))
+  assert.deepEqual(c.nav[0].items, [
+    { title: 'A', path: 'a.md', items: [] },
+    { title: 'Empty heading', items: [] }
+  ])
+})
+
 test('catalog reads a git ref without checking it out', () => {
   const dir = book({ 'nav.md': '* [](a.md)\n', 'a.md': page('Committed.'), 'images/x.png': 'png' })
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })

@@ -12,9 +12,10 @@
 // repository of the current directory). --tree builds the working tree as
 // <version>, listed after the branches when there are some (as
 // scripts/manual-books.sh's site builds main's requests as Goal). Each
-// --branch builds <branch> as <version>: the working tree when
-// it is the branch checked out, else the local branch, else origin's, else
-// the commit it names (HEAD, say); one that is none is skipped, with a warning.
+// --branch builds <branch> as <version>: the working tree when it is the
+// branch checked out and there is no --tree, else the local branch, else
+// origin's, else the commit it names (HEAD, say); one that is none is skipped,
+// with a warning.
 // --customer is the customer build (default: team; the team build publishes
 // --root's metafore/map.yml and its requests' states, site.js); --base the
 // site's path on its host, for 404.html; --unmarked show lists a Goal difference from Next
@@ -54,7 +55,7 @@ try {
 } catch (err) {
   fail(`${err.message}\n${usage}`)
 }
-if (values.unmarked && !['show', 'error'].includes(values.unmarked)) fail(`--unmarked ${values.unmarked}: show or error`)
+if (values.unmarked !== undefined && !['show', 'error'].includes(values.unmarked)) fail(`--unmarked ${values.unmarked}: show or error`)
 const requests = values.requests === 'all' ? 'all' : values.requests?.split(',').map((id) => id.trim()).filter(Boolean)
 if (values.requests !== undefined && !requests?.length) fail(`--requests ${values.requests}: request ids, or all`)
 if (!values.out || !positionals.length || (!values.tree && !values.branch)) fail(usage)
@@ -73,7 +74,8 @@ const current = git(root, 'branch', '--show-current')
 for (const b of values.branch ?? []) {
   const [name, version] = b.split('=')
   if (!name || !version) fail(`--branch ${b}: not <branch>=<version>`)
-  if (name === current) branches.push({ version })
+  // With --tree, the working tree is that version: the branch is its commit.
+  if (name === current && !values.tree) branches.push({ version })
   else {
     const ref = [`refs/heads/${name}`, `refs/remotes/origin/${name}`, name].find((r) => git(root, 'rev-parse', '--verify', '--quiet', `${r}^{commit}`))
     if (ref) branches.push({ ref, version })

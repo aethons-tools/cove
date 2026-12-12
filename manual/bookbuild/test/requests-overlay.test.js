@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import { overlay } from '../requests/overlay.js'
+import { pageHash } from '../requests/model.js'
 import { catalog, render } from '../index.js'
 import { site } from '../site.js'
 import { book, page } from './helpers.js'
@@ -237,6 +238,53 @@ describe('plugins/overlay.js: the markers in the render', () => {
     assert.match(fs.readFileSync(path.join(out, 'architecture/goal/plan.html'), 'utf8'), /<a href="requests.html">Requests<\/a>/)
     assert.equal(fs.existsSync(path.join(out, 'architecture/next/requests.html')), false)
     assert.doesNotMatch(fs.readFileSync(path.join(out, 'architecture/next/plan.html'), 'utf8'), /requests\.html/)
+  })
+
+  // requestsRoot is a repository whose book b has a team-only page t.md, a
+  // team-only page tgone.md, gone.md, an excluded notes/n.md and a stray
+  // old/nav.md, and whose requests are: R, with a two-line title and
+  // changelog, which changes t.md and removes the rest; and S, which adds a
+  // page to another book only.
+  function requestsRoot () {
+    const root = tmp()
+    const files = {
+      'metafore/books/b/book.yml': 'name: b\ntitle: B\nexclude: [notes]\n',
+      'metafore/books/b/nav.md': '* [](a.md)\n* [](t.md)\n',
+      'metafore/books/b/a.md': page('A.', { title: 'A' }),
+      'metafore/books/b/t.md': page('T.', { front: 'internal: true\n', title: 'T' }),
+      'metafore/books/b/gone.md': page('Gone.', { title: 'Gone' }),
+      'metafore/books/b/tgone.md': page('Team gone.', { front: 'internal: true\n', title: 'Team gone' }),
+      'metafore/books/b/notes/n.md': page('Excluded.', { title: 'Excluded' }),
+      'metafore/books/b/old/nav.md': '* [](../a.md)\n',
+      'metafore/requests/R/b/t.md': page('T, changed.', { front: 'internal: true\n', title: 'T' }),
+      'metafore/requests/S/other/x.md': page('X.', { title: 'X' })
+    }
+    for (const [p, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true })
+      fs.writeFileSync(path.join(root, p), text)
+    }
+    const removes = ['gone.md', 'tgone.md', 'notes/n.md', 'old/nav.md'].map((p) => `  b/${p}: ${pageHash(files[`metafore/books/b/${p}`])}\n`).join('')
+    fs.writeFileSync(path.join(root, 'metafore/requests/R/request.yml'), `title: "Two\\nlines"\nchangelog: "Big\\n==="\nremoves:\n${removes}`)
+    fs.writeFileSync(path.join(root, 'metafore/requests/S/request.yml'), 'title: Elsewhere\nchangelog: Adds a page to another book\n')
+    return root
+  }
+
+  test('the Requests page lists only the pages the book published, and a request that changes none', async () => {
+    const root = requestsRoot()
+    for (const buildName of ['team', 'customer']) {
+      const out = tmp()
+      const r = await site({ books: [{ dir: path.join(root, 'metafore/books/b'), branches: [{ version: 'goal' }] }], build: buildName, out, requests: 'all', pagefind: async () => [] })
+      assert.deepEqual(r.messages.filter((m) => m.level === 'error'), [], buildName)
+      const requests = fs.readFileSync(path.join(out, 'b/goal/requests.html'), 'utf8')
+      const section = (id) => requests.slice(requests.indexOf(`<h2 id="${id.toLowerCase()}`)).split('<h2')[1]
+      // A multi-line title or changelog is one line.
+      assert.match(section('R'), /^ id="r-two-lines">R: Two lines<\/h2>\n<p>Big ===<\/p>/, buildName)
+      assert.equal(requests.split('<h1').length, 2, buildName)
+      assert.doesNotMatch(section('R'), /Excluded|nav/, buildName)
+      if (buildName === 'team') assert.match(section('R'), /<li>Gone \(removed\)<\/li>\n<li><a href="t.html">T<\/a><\/li>\n<li>Team gone \(removed\)<\/li>/)
+      else assert.match(section('R'), /<ul>\n<li>Gone \(removed\)<\/li>\n<\/ul>/)
+      assert.match(section('S'), /<p>Adds a page to another book<\/p>\n<p>It changes no page in this book\.<\/p>/, buildName)
+    }
   })
 
   test('a book with a page of its own where the Requests page goes is an error', async () => {
