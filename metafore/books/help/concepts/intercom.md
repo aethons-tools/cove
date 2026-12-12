@@ -65,7 +65,7 @@ A personal session can always message the person who started it,
 and any agent can answer in a conversation where it got a message.
 To post anywhere else, its role must allow it.
 The role's **addressing** lists the people, rooms, agents, and work that the role's agents can message
-([Configuring roles and raising agents](../configuration/roles.md)).
+([Configuring roles and raising agents](../configuration/roles.md)).:mf-insert{req=COV-625 id=6}
 
 ## Ending a turn
 
