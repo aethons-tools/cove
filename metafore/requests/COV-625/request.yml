@@ -1,5 +1,5 @@
 title: Message a session in another project
-changelog: An agent can message an agent of another project in the same Jam, as `session:<project>/<label>`, when its role's addressing names that project
+changelog: An agent can message an agent of another project in the same Jam, as `session:<project>/<label>`, when its role's addressing names that project and that project accepts messages from the agent's project
 standing: false
 after: []
 slots:
@@ -39,12 +39,29 @@ slots:
       Jam refuses a session label that holds a `/`, whether a standing session's name or a manual raise's label,
       so a target or glob with a `/` always names a project.
 
-      What counts is the addressing of the sender's grants in its own project, as for any target,
-      and it must name the other project:
+      Two things must allow the send:
+
+      * The addressing of the sender's grants in its own project, as for any target.
+      It must name the other project:
       `session:jam/j.editor`, `session:jam/*` or `session:*/*`
       ([the target space](#the-target-space)).
-      The receiving project grants nothing and isn't asked.
-      Once the form is allowed, a target whose project or session doesn't exist is `404`.
+      * The receiving project's `accept-sessions-from` in its `project.yml`:
+      a list of the projects whose sessions may message its sessions,
+      each a project's name or id, or `*` for every project.
+      With no list, or an empty one, the project accepts no other project's sessions.
+
+      ```yaml
+      # projects/jam/project.yml
+      accept-sessions-from: [executive]
+      ```
+
+      A target whose form the sender's addressing doesn't allow is `403`, as for any target.
+      Once the form is allowed, a target is `404` when its project or session doesn't exist,
+      or when its project doesn't accept the sender's project,
+      so a `404` never says which project exists or what it accepts.
+      `accept-sessions-from` is read at send time, so removing a project from it stops new messages at once.
+      It gates only new conversations:
+      a reply into an existing `dm` or `group` needs no acceptance, as it needs no addressing.
 
       A `dm` or `group` belongs to the project of the session that created it.
       Creating one with a `chat:` can name sessions of other projects,
@@ -61,6 +78,7 @@ slots:
 
       Its `reply_to` names each session of another project with its project,
       so the receiver answers with the reply exemption and needs no addressing of its own.
+      `list_targets` offers another project's sessions only when that project accepts the sender's project.
       In `list_targets`, a session of another project whose label another live session of that project shares
       is `session:<project>/<ses_id>`.
       The agent-to-agent limit ([wake-on](wake-on.md#sessions-wake-sessions-up-to-the-agent-to-agent-limit)) counts its messages as it does any channel's.
@@ -69,7 +87,9 @@ slots:
   6:
     text: |2-
        An agent can also message an agent of another project in the same Jam
-      when the role's addressing names that project, as in `session:jam/*`.
+      when the role's addressing names that project, as in `session:jam/*`,
+      and that project accepts messages from the agent's project
+      ([Configuring projects](../configuration/projects.md#intercom)).
   7:
     text: "`session:<glob>` matches a label or id, and a session of another project as [Sessions in other projects](#sessions-in-other-projects) says."
     anchored: sha256:d7a0f3c208542fbc1f8afd82e5ce2e4929f5d46f303b74ae2eee62c54737608a
@@ -81,3 +101,14 @@ slots:
     anchored: sha256:c2b0f293f9bb2e160d037d6e32cebab3f1a68f7ad431336e7e17d7248ba1a698
   10:
     text: " The target's project is the resolving grant's, or the project a `session:<project>/` target names."
+  11:
+    text: |
+      
+      **Accepts sessions from** lists the other projects whose agents may message this project's agents,
+      or **Any project**.
+      With none listed, no other project's agent can start a conversation with them;
+      an agent of another project can still answer a conversation that an agent here started.
+      To change it, edit `accept-sessions-from` in the project's file on a branch.
+  12:
+    text: "* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, \"Sessions in other projects\"), `escalation`, `escalation-by-category`, `team-site`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`)."
+    anchored: sha256:770a5f13aa63cd87aac5d89fc6eac25b73eb2f676e5aec4fd26c1aa5a7502931
