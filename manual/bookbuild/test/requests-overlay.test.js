@@ -300,7 +300,33 @@ plan ends there.
       assert.match(html, /<del class="overlay-was" data-req="A" data-place="s:A\/2:0-38">\n?<p data-place="p:\d+-\d+"><span data-place="p:\d+-\d+">Old para\.<\/span><\/p>\n?<\/del>/)
       assert.match(html, /<ins data-place="s:A\/2:0-38">\n?<p data-place="s:A\/2:0-38">/)
       assert.match(html, /<ins data-place="s:A\/3:0-16">\n?<p data-place="s:A\/3:0-16">/)
-      assert.match(html, /<div class="overlay-old" data-req="A">.*?<del data-place="s:A\/4:0-0">\n?<p data-place="p:\d+-\d+"><span data-place="p:\d+-\d+">Gone para\.<\/span>/s)
+      assert.match(html, /<div class="overlay-old" data-req="A" data-place="s:A\/4:0-0">.*?<del data-place="s:A\/4:0-0">\n?<p data-place="p:\d+-\d+"><span data-place="p:\d+-\d+">Gone para\.<\/span>/s)
+    })
+
+    test('a block that starts or ends with an anchor starts or ends where the anchor is', async () => {
+      const edges = 'Lead :mf-insert{req=E id=4} on.\n\n' +
+        ':mf-insert{req=E id=1} rest of the page.\n\n' +
+        ':mf-change[old]{req=E id=2} more.\n\n' +
+        '* Item one.\n\n  :::mf-change{req=E id=3}\n\n  Old item text.\n\n  :::\n'
+      const text = page(edges)
+      slots.E = { 1: 'New ', 2: 'new', 3: 'New item text.\n', 4: 'in' }
+      const root = repo(Object.fromEntries([
+        ['metafore/books/b/a.md', text],
+        yml('E', { 2: 'old', 3: 'Old item text.' })
+      ]))
+      const o = overlay(root, ['E'], { places: true })
+      const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+      c.pages.get('a.md').places = o.places.get('b/a.md')
+      const r = await render(c, 'a.md', { overlay: {}, places: true })
+      const blocks = [...r.html.matchAll(/<(p|li) data-place="p:(\d+)-(\d+)">/g)].map((m) => [m[1], text.slice(m[2], m[3])])
+      assert.deepEqual(blocks, [
+        ['p', 'Lead :mf-insert{req=E id=4} on.'],
+        ['p', ':mf-insert{req=E id=1} rest of the page.'],
+        ['p', ':mf-change[old]{req=E id=2} more.'],
+        ['li', '* Item one.\n\n  :::mf-change{req=E id=3}\n\n  Old item text.\n\n  :::'],
+        ['p', 'Item one.'],
+        ['p', 'Old item text.']
+      ])
     })
 
     test('every text node in the fixture names its text, in a list item and a line too', async () => {

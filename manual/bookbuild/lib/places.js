@@ -55,6 +55,19 @@ export function lookup (map, start, end) {
 
 const edge = (r, i) => r.from + Math.min(i, r.n)
 
+// pointAt returns {src, from}, the place of offset i of the text: of the
+// start of the character there, or, with side 'end', of the end of the one
+// before it.
+export function pointAt (map, i, side) {
+  const c = side === 'end' ? i - 1 : i
+  let at = 0
+  for (const r of map) {
+    if (c < at + r.len) return { src: r.src, from: edge(r, i - at) }
+    at += r.len
+  }
+  return { src: null, from: 0 }
+}
+
 // slotEnd returns the end of the text of slot src ('s:<req>/<slot>') that map
 // holds: 0 when it holds none.
 export function slotEnd (map, src) {

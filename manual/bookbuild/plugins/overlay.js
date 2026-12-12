@@ -16,9 +16,9 @@
 //
 // Marked with places (requests/overlay.js), a change's old text, `kind=was`,
 // is a <del class="overlay-was">, and with options.places each <ins> and
-// <del> has its slot's place as data-place, `s:<req>/<slot>:0-<end>`, the
-// whole of the slot's text: a change's <del> and <ins> have the same place
-// (plugins/places.js).
+// <del>, and the <div> around it, has its slot's place as data-place,
+// `s:<req>/<slot>:0-<end>`, the whole of the slot's text: a change's <del>
+// and <ins> have the same place (plugins/places.js).
 import { slotEnd } from '../lib/places.js'
 import { walk } from '../lib/tree.js'
 
@@ -92,7 +92,7 @@ function marker (node, children, { name, place }) {
   return {
     type: 'overlayMarker',
     position: node.position,
-    data: { hName: 'div', hProperties: { className: [old ? 'overlay-old' : 'overlay-new'], dataReq: req } },
+    data: { hName: 'div', hProperties: { className: [old ? 'overlay-old' : 'overlay-new'], dataReq: req, ...place(node) } },
     children: [label, body]
   }
 }

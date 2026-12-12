@@ -16,7 +16,7 @@
 //   :overlay[…]{req=… slot=… kind=was}                text a change replaces
 import fs from 'node:fs'
 import path from 'node:path'
-import { identity, sub } from '../lib/places.js'
+import { identity, pointAt, sub } from '../lib/places.js'
 import { SKIP, parsePage, walk } from '../lib/tree.js'
 import { REQUESTS, findAnchors, goesRound, model } from './model.js'
 
@@ -160,14 +160,18 @@ export function place (text, r, map) {
     // line after the first.
     const prefix = /^[\s>*+\-\d.)]*$/.test(lead) ? lead.replace(/[^\s>]/g, ' ') : ''
     // by is the anchor's replacement, and runs its places: put adds markers,
-    // or, with from, the slot's text from there, and keep the text from x
-    // to y as it is.
+    // or, with from, the slot's text from there (null: a line's prefix), and
+    // keep the text from x to y as it is. A marker stands where the anchor
+    // was, so a block that starts or ends with one starts or ends there: the
+    // markers at the end at the anchor's end, the others at its start.
     const src = `s:${r.id}/${a.id}`
     let by = ''
     const runs = []
     const put = (s, from, n = s.length) => {
       by += s
-      if (map && s) runs.push({ len: s.length, src: from === undefined ? null : src, from: from ?? 0, n })
+      if (!map || !s) return
+      if (from === undefined) runs.push({ len: s.length, marker: true })
+      else runs.push({ len: s.length, src: from === null ? null : src, from: from ?? 0, n })
     }
     const keep = (x, y) => {
       by += text.slice(x, y)
@@ -203,7 +207,7 @@ export function place (text, r, map) {
         for (const [i, l] of slotText.split('\n').entries()) {
           if (i) {
             put('\n', at - 1)
-            put(l ? prefix : prefix.trimEnd())
+            put(l ? prefix : prefix.trimEnd(), null)
           }
           put(l, at)
           at += l.length + 1
@@ -211,7 +215,15 @@ export function place (text, r, map) {
         put(`\n${prefix.trimEnd()}\n${prefix}::overlay-end`)
       }
     }
-    if (map) map.splice(0, map.length, ...sub(map, 0, a.start), ...runs, ...sub(map, a.end, text.length))
+    if (map) {
+      const [start, end] = [pointAt(map, a.start, 'start'), pointAt(map, a.end, 'end')]
+      let last = runs.length
+      while (last > 0 && runs[last - 1].marker) last--
+      runs.forEach((run, i) => {
+        if (run.marker) runs[i] = { len: run.len, ...(i < last ? start : end), n: 0 }
+      })
+      map.splice(0, map.length, ...sub(map, 0, a.start), ...runs, ...sub(map, a.end, text.length))
+    }
     text = text.slice(0, a.start) + by + text.slice(a.end)
   }
   return text
@@ -305,8 +317,8 @@ function codeSpans (text) {
 }
 
 // unmark returns marked text without its markers: the blocks marked removed
-// and the text a change replaces go, and the text marked new stays, with the character references label
-// writes (&#91; &#93; &#92;) turned back.
+// and the text a change replaces go, and the text marked new stays, with the
+// character references label writes (&#91; &#93; &#92;) turned back.
 export function unmark (text) {
   if (!text.includes(':overlay')) return text
   const cuts = []
