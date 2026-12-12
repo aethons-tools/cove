@@ -23,6 +23,7 @@ const KINDS = {
 const FORMS = { containerDirective: 'container', leafDirective: 'leaf', textDirective: 'inline' }
 
 const HASH = /^sha256:[0-9a-f]{64}$/
+const isHash = (h) => typeof h === 'string' && HASH.test(h)
 const FIELDS = new Set(['title', 'changelog', 'standing', 'after', 'removes', 'slots'])
 const SLOT_FIELDS = new Set(['anchored', 'text'])
 
@@ -115,6 +116,23 @@ export function parseRequest (id, text) {
     for (const e of doc.errors) bad(`isn't valid YAML: ${e.message.split('\n')[0]}`)
     return { problems }
   }
+  // The parser takes 1 and "1" as two keys, but toJS() merges them, so they
+  // are a duplicate key too.
+  let duplicate = false
+  YAML.visit(doc, {
+    Map (_, map) {
+      const keys = new Set()
+      for (const { key } of map.items) {
+        const k = String(YAML.isScalar(key) ? key.value : key)
+        if (keys.has(k)) {
+          bad(`duplicate key "${k}"`)
+          duplicate = true
+        }
+        keys.add(k)
+      }
+    }
+  })
+  if (duplicate) return { problems }
   const yml = doc.toJS()
   if (!yml || typeof yml !== 'object' || Array.isArray(yml)) {
     bad('isn\'t a mapping of fields')
@@ -124,28 +142,31 @@ export function parseRequest (id, text) {
   for (const field of ['title', 'changelog']) {
     if (typeof yml[field] !== 'string' || !yml[field].trim()) bad(`${field} must be text`)
   }
+  if (typeof yml.changelog === 'string' && yml.changelog.trim().includes('\n')) bad('changelog must be one line')
   if (yml.standing !== undefined && typeof yml.standing !== 'boolean') bad('standing must be true or false')
   const after = yml.after ?? []
   if (!Array.isArray(after) || !after.every((a) => typeof a === 'string' && a)) bad('after must be a list of request ids')
   else if (after.includes(id)) bad('after can\'t name the request itself')
 
   const removes = new Map()
-  if (!isMapping(yml.removes ?? {})) bad('removes must map pages to hashes')
-  for (const [page, h] of Object.entries(yml.removes ?? {})) {
-    if (!HASH.test(h)) bad(`removes: ${page} needs a sha256: hash`)
+  const removesOK = isMapping(yml.removes ?? {})
+  if (!removesOK) bad('removes must map pages to hashes')
+  for (const [page, h] of Object.entries(removesOK ? yml.removes ?? {} : {})) {
+    if (!isHash(h)) bad(`removes: ${page} needs a sha256: hash`)
     removes.set(page, h)
   }
 
   const slots = new Map()
-  if (!isMapping(yml.slots ?? {})) bad('slots must map slot ids to slots')
-  for (const [slot, value] of Object.entries(yml.slots ?? {})) {
+  const slotsOK = isMapping(yml.slots ?? {})
+  if (!slotsOK) bad('slots must map slot ids to slots')
+  for (const [slot, value] of Object.entries(slotsOK ? yml.slots ?? {} : {})) {
     if (!isMapping(value)) {
       bad(`slot ${slot} must be a mapping with anchored, text or both`)
       continue
     }
     for (const field of Object.keys(value)) if (!SLOT_FIELDS.has(field)) bad(`slot ${slot}: unknown field "${field}"`)
     if (value.anchored === undefined && value.text === undefined) bad(`slot ${slot} has neither anchored nor text`)
-    if (value.anchored !== undefined && !HASH.test(value.anchored)) bad(`slot ${slot}: anchored must be a sha256: hash`)
+    if (value.anchored !== undefined && !isHash(value.anchored)) bad(`slot ${slot}: anchored must be a sha256: hash`)
     if (value.text !== undefined && typeof value.text !== 'string') bad(`slot ${slot}: text must be text`)
     slots.set(slot, { anchored: value.anchored, text: value.text })
   }
@@ -265,7 +286,8 @@ export function analyze ({ pages, requests, broken = new Set() }) {
       }
     }
     const holder = a.place.req
-    if (holder && holder !== a.req && !r.after.includes(holder) && !states.get(a.req).notAfter.includes(holder)) {
+    if (holder === a.req) report('error', 'self-nested', a, `an anchor of ${a.req} in its own slot ${a.place.slot}'s text`)
+    else if (holder && !r.after.includes(holder) && !states.get(a.req).notAfter.includes(holder)) {
       states.get(a.req).notAfter.push(holder)
       report('decision', 'not-after', a, `${a.req} has an anchor in ${holder}'s slot text but isn't after ${holder}`)
     }
@@ -300,7 +322,10 @@ export function analyze ({ pages, requests, broken = new Set() }) {
       state.stale.push({ page, anchored, actual })
       problems.push({ level: 'decision', code: 'stale', req: id, place: { page }, message: text === undefined ? `${id} removes ${page}, which isn't there` : `${id} removes ${page}, which has changed` })
     }
-    state.blockedBy = r.after.filter((b) => requests.has(b))
+    state.blockedBy = r.after.filter((b) => requests.has(b) || broken.has(b))
+    if (goesRound(id, (b) => requests.get(b)?.after ?? [])) {
+      problems.push({ level: 'decision', code: 'after-cycle', req: id, message: `${id}'s after leads back to ${id}, so it and the requests on the way block each other for good` })
+    }
   }
 
   for (const p of problems) if (p.level === 'error' && states.has(p.req)) states.get(p.req).errors++
@@ -312,6 +337,20 @@ export function analyze ({ pages, requests, broken = new Set() }) {
   }
   for (const a of anchors) delete a.entry
   return { anchors, problems, states }
+}
+
+// goesRound reports whether id is among the ids before(id) leads to.
+export function goesRound (id, before) {
+  const seen = new Set()
+  const todo = [...before(id)]
+  while (todo.length) {
+    const b = todo.pop()
+    if (b === id) return true
+    if (seen.has(b)) continue
+    seen.add(b)
+    todo.push(...before(b))
+  }
+  return false
 }
 
 const byKey = (x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)

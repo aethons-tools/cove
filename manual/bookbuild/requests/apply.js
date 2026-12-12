@@ -206,7 +206,7 @@ function blockEdit (text, start, end, put, apart = true) {
 // alone says whether nothing but indentation and block quote markers shares
 // the lines of text's span start..end; with item, a list item's marker may
 // too, when what the span cuts is all the item holds: no line below is
-// indented into the item.
+// indented into the item, to its column.
 function alone (text, start, end, item = false) {
   const lead = text.slice(lineStart(text, start), start)
   if (!/^[ \t]*\r?$/.test(text.slice(end, lineEnd(text, end)))) return false
@@ -215,9 +215,17 @@ function alone (text, start, end, item = false) {
   for (let s = lineEnd(text, end) + 1; s < text.length; s = lineEnd(text, s) + 1) {
     const l = lineText(text, s)
     if (l.replace(/^[ \t>]*/, '') === '') continue
-    return l.match(lead.includes('>') ? /^[ \t>]*/ : /^[ \t]*/)[0].length < lead.length
+    return column(l.match(lead.includes('>') ? /^[ \t>]*/ : /^[ \t]*/)[0]) < column(lead)
   }
   return true
+}
+
+// column returns the column that s, from the start of a line, ends at, with
+// tabs expanded to stops of 4, as CommonMark takes them.
+const column = (s) => {
+  let c = 0
+  for (const ch of s) c = ch === '\t' ? c + 4 - (c % 4) : c + 1
+  return c
 }
 
 // itemAbove says whether the paragraph that ends just before offset at in

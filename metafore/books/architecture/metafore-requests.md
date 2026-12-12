@@ -4,7 +4,7 @@ read_when: You are writing or reviewing a request, running `just request` (apply
 owns: the request format (metafore/requests/<id>/, request.yml, the anchors' attributes and slots), the hash rule, the rules for conflicts and after, the findings and their levels, requests/model.js's API, and the commands' command lines. Does NOT own why requests replace goal (the book-as-home design, §3 and §6), how the build renders anchors (book-build.md), or the Markdown of a page (markdown-books.md).
 prereqs: the book-as-home design's §6, docs/superpowers/specs/2026-12-11-book-as-home-design.md; markdown-books.md
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # Requests
 
@@ -108,7 +108,7 @@ An anchor inside another request's anchor, in a page or in a slot's text,
 puts its own request *in conflict* with the outer one.
 The outer request isn't held up.
 A request in conflict isn't worked: Apply refuses it, and Overlay leaves it out.
-An anchor inside an anchor of its own request is a format error.
+An anchor inside an anchor of its own request, or in its own request's slot text, is a format error.
 The tooling that writes a request's anchors never encloses another request's anchor;
 it writes the new request `after` the other one instead.
 
@@ -120,6 +120,8 @@ A request is *after-blocked* while a request in its `after` is still open, that 
 An `after` entry whose request has landed or been removed doesn't block **(chosen here)**.
 A request with an anchor in another request's slot text, without that request in its `after`,
 is reported as `not-after` **(chosen here)**: Overlay couldn't order the two.
+A request whose `after` leads back to itself, directly or through other requests,
+is reported as `after-cycle` **(chosen here)**: the requests on the cycle block each other for good.
 
 ## The findings
 
@@ -129,20 +131,21 @@ Level `error` is what makes the format unreadable, and fails the gate;
 
 | Code | Level | Meaning |
 |---|---|---|
-| `bad-request` | error | A request directory has no `request.yml`, or it isn't valid. |
-| `bad-anchor` | error | An `mf-` directive that isn't an anchor. |
+| `bad-request` | error | A request directory has no `request.yml`, or it isn't valid **(chosen here)**. |
+| `bad-anchor` | error | An `mf-` directive that isn't an anchor **(chosen here)**. |
 | `no-request` | error | An anchor of a request that has no directory. |
 | `duplicate-slot` | error | Two anchors of one request with one slot id. |
 | `unknown-slot` | error | An anchor whose `id` isn't one of its request's slots. |
-| `self-nested` | error | An anchor inside an anchor of its own request. |
+| `self-nested` | error | An anchor inside an anchor of its own request, or in its own request's slot text. |
 | `slot-mismatch` | error | A slot's fields don't fit its anchor's kind **(chosen here)**. |
 | `conflict` | decision | The request is in conflict. |
 | `stale` | decision | A slot's or removed page's text no longer matches its hash, or a removed page is gone. |
 | `unanchored` | decision | A slot with no anchor. |
 | `not-after` | decision | See [After](#after). |
+| `after-cycle` | decision | See [After](#after). |
 
 Check also reports the map's findings, `bad-map` and two at level `info` ([](metafore-map.md)).
-After-blocked isn't a finding: it settles itself when the earlier request lands.
+After-blocked isn't a finding: it settles itself when the earlier request lands, unless its `after` goes round, which `after-cycle` reports.
 A new page's path isn't checked against the books.
 
 ## The module: requests/model.js

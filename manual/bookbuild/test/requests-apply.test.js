@@ -201,6 +201,11 @@ describe('apply', () => {
     assert.equal(applied('* a\n* :::mf-delete{req=R id=1}\n  Gone.\n  :::\n\n  More.\n* b\n', { 1: null }), '* a\n* \n\n  More.\n* b\n')
   })
 
+  test('a line indented with a tab into a list item keeps the item, as tabs reach stops of 4', () => {
+    assert.equal(removed('* a\n* ::mf-insert{req=R id=1}\n\n\tMore.\n* b\n'), '* a\n* \n\n\tMore.\n* b\n')
+    assert.equal(removed('*\t::mf-insert{req=R id=1}\n\n\tMore.\n* b\n'), '*\t\n\n\tMore.\n* b\n')
+  })
+
   test('a page with CRLF line endings keeps them', () => {
     assert.equal(applied('Para one.\r\n\r\n::mf-insert{req=R id=1}\r\n\r\nPara two.\r\n', { 1: 'A,\nB.' }), 'Para one.\r\n\r\nA,\r\nB.\r\n\r\nPara two.\r\n')
     assert.equal(applied('One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n', { 1: null }), 'One.\r\n\r\nThree.\r\n')

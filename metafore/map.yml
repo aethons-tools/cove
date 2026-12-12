@@ -115,7 +115,6 @@ districts:
     size: [3.6, 3]
     pages:
       - arch/usage/jam/*
-      - arch/usage/jam/INDEX
       - arch/OVERVIEW
       - arch/DEVELOPMENT
       - arch/local-build

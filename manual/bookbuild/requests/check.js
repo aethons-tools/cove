@@ -98,6 +98,7 @@ function where (p, yml) {
   const y = yml(p.req)
   if (!y.exists) return { file: `${REQUESTS}/${p.req}`, line: null }
   if (place?.page !== undefined) return { file: y.file, line: y.at(['removes', place.page]) }
+  if (p.code === 'after-cycle') return { file: y.file, line: y.at(['after']) }
   if (p.slot !== undefined) return { file: y.file, line: y.at(['slots', p.slot]) }
   return { file: y.file, line: 1 }
 }
@@ -106,11 +107,13 @@ function where (p, yml) {
 // entries: {file, exists, at(keys), textLine(slot, line)}. at returns the line
 // of the entry at keys (compared as strings, so slot 1 is "1"), or 1 when there
 // is none. textLine returns the line in the file of line (1-based) of a slot's
-// text; a text that isn't a block scalar is counted from its first line.
+// text: exact in a literal block scalar (|), where each line of the text is a
+// line of the file; the text: entry's line in any other scalar, whose folding
+// joins lines.
 function requestYml (root, id) {
   const file = `${REQUESTS}/${id}/${REQUEST_YML}`
   const full = path.join(root, file)
-  const exists = fs.existsSync(full)
+  const exists = fs.statSync(full, { throwIfNoEntry: false })?.isFile() ?? false
   const counter = new YAML.LineCounter()
   const doc = exists ? YAML.parseDocument(fs.readFileSync(full, 'utf8'), { lineCounter: counter, uniqueKeys: false }) : null
   const lineOf = (offset) => counter.linePos(offset).line
@@ -130,9 +133,8 @@ function requestYml (root, id) {
   }
   const textLine = (slot, line) => {
     const value = pair(['slots', slot, 'text'])?.value
-    if (!value?.range) return at(['slots', slot])
-    const block = value.type === 'BLOCK_LITERAL' || value.type === 'BLOCK_FOLDED'
-    return lineOf(value.range[0]) + (block ? line : line - 1)
+    if (value?.type !== 'BLOCK_LITERAL' || !value.range) return at(['slots', slot, 'text'])
+    return lineOf(value.range[0]) + line
   }
   return { file, exists, at, textLine }
 }
