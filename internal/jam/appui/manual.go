@@ -15,7 +15,7 @@ import (
 // path answers its index.html; a file is served as asked (no index.html
 // redirect, so the page's own URL works).
 func manualHandler(m fs.FS) http.Handler {
-	if _, err := fs.Stat(m, "index.html"); err != nil {
+	if !manualBuilt(m) {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The manual isn't built into this Jam.", http.StatusNotFound)
 		})
@@ -50,4 +50,11 @@ func manualHandler(m fs.FS) http.Handler {
 		}
 		http.ServeContent(w, r, name, time.Time{}, strings.NewReader(string(b)))
 	})
+}
+
+// manualBuilt reports whether m holds a built manual: manualHandler serves it,
+// and the title bar's ? button links to it.
+func manualBuilt(m fs.FS) bool {
+	_, err := fs.Stat(m, "index.html")
+	return err == nil
 }

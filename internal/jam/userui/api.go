@@ -67,7 +67,7 @@ func (h *handler) bootstrap(r *http.Request) (Bootstrap, bool) {
 	}
 	tb := appui.TitlebarFor(r, "inbox")
 	b := Bootstrap{
-		Brand: tb.Brand, Roles: tb.Roles, SignOut: tb.SignOut, Tabs: []NavTab{},
+		Brand: tb.Brand, Roles: tb.Roles, SignOut: tb.SignOut, Manual: tb.Manual, Tabs: []NavTab{},
 		User:       BootUser{ID: string(p.UserID), Name: p.Name, Initial: initial(p.Name)},
 		AttachMax:  h.d.Attachments.MaxBytes(),
 		PushKey:    h.pushKey,

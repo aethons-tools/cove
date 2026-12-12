@@ -73,8 +73,6 @@ Every page starts with the same title bar.
 
 From left to right it shows:
 
-:::mf-change{req=COV-623 id=1}
-
 * The Jam's name, such as **Acme Jam**.
 * The tabs you may use:
 **Inbox** and **Status** if you are a member,
@@ -88,14 +86,15 @@ An admin's tabs can carry a red or amber count of things that need attention
 * The theme button.
 Each click moves to the next theme:
 light, then your device's setting, then dark.
+* The **?** button, which opens this manual in a new browser tab,
+at its start page.
+It shows only when your Jam includes the manual.
 * Your account menu, behind the round button with your initial.
 It shows your name and whether you are a member, an admin, or both.
 In the Inbox it also holds this device's **Notifications**, **Sounds…** and **Connected apps…**
 ([Your account, app tokens and notifications](../inbox/account.md)).
 **Sign out** is there too,
 except for a local admin who did not sign in.
-
-:::
 
 On a narrow screen,
 the **Config** pages put their tree behind the ☰ button.
@@ -163,6 +162,6 @@ Off loopback, browser login needs `operator-auth.oidc.browser-client-id` and TLS
 * The consent page is `internal/jam/apptoken/consent.html`.
 App tokens: `metafore/books/architecture/usage/jam/app-tokens.md`.
 The extension: `metafore/books/architecture/usage/jam/vscode.md` and `vscode-hub.md`.
-* The customer manual is served at `/app/manual/` to anyone signed in, :mf-change[but nothing in the app links to it yet.]{req=COV-623 id=2}
+* The customer manual is served at `/app/manual/` to anyone signed in, and the title bar's **?** button links to it when `uiassets.ManualBuilt()` is true (`Titlebar.Manual`).
 
 :::

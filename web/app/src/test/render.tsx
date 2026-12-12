@@ -8,7 +8,7 @@ import { theme } from "../theme";
 import { routes } from "../App";
 
 export const boot: Bootstrap = {
-  brand: "Acme Jam", user: { id: "usr_1", name: "alice", initial: "A" }, roles: "member", admin: false, signOut: true,
+  brand: "Acme Jam", user: { id: "usr_1", name: "alice", initial: "A" }, roles: "member", admin: false, signOut: true, manual: false,
   tabs: [{ key: "inbox", label: "Inbox", href: "/app/user/", badge: 0, badgeRed: false, badgeTitle: "" }],
   attachMax: 0, pushKey: "", boards: false, pushFocus: false, newSession: false,
 };

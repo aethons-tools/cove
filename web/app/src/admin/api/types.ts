@@ -35,6 +35,7 @@ export interface Bootstrap {
   roles: string; // "admin" or "member · admin"
   member: boolean; // a user too: the Inbox tab shows
   signOut: boolean; // offer Sign out (/app/auth/logout)
+  manual: boolean; // the ? button: /app/manual/ serves the manual
   tabs: NavTab[]; // the title bar's links
 }
 /**

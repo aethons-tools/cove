@@ -27,6 +27,7 @@ type Bootstrap struct {
 	Roles     string   `json:"roles"` // "member" or "member · admin"
 	Admin     bool     `json:"admin"`
 	SignOut   bool     `json:"signOut"`   // offer Sign out (/app/auth/logout)
+	Manual    bool     `json:"manual"`    // the ? button: /app/manual/ serves the manual
 	Tabs      []NavTab `json:"tabs"`      // the title bar's links
 	AttachMax int64    `json:"attachMax"` // per-file cap; 0 = attachments off
 	PushKey   string   `json:"pushKey"`   // VAPID public key; "" = Web Push off
