@@ -52,7 +52,7 @@ and `books/node_modules/`, as `npm ci` installs it from `manual/package-lock.jso
 the book build's packages (`unified`, the `remark` and `rehype` plugins, and the rest),
 :mf-change[Antora's site generator for AsciiDoc books,
 ]{req=COV-661 id=7}and `@mermaid-js/mermaid-cli` with `puppeteer` and `mermaid`,
-which the two builds and `mmdc` load.
+:mf-change[which the two builds and `mmdc` load.]{req=COV-661 id=19}
 `bookbuild/`: the book build, as `manual/bookbuild/` has it ([](book-build.md)).
 :mf-change[`standards/extensions/`: cove's copy of the AsciiDoc books' extensions.
 ]{req=COV-661 id=8}They are files on disk, read-only in the image,

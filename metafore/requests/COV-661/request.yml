@@ -67,7 +67,7 @@ slots:
 
       ## The screen
 
-      The screen follows the prototype (`attachments/specboard-prototype.html`).
+      The screen follows [the whiteboard prototype](attachments/specboard-prototype.html).
 
       ![The whiteboard with a request open: the pages, the page rendered with the request applied, and a change's panel](images/specboard-request.png)
 
@@ -508,7 +508,14 @@ slots:
       request_branch: manual/request-{id}
       checks:
         vale: scripts/vale.sh        # run on the request's text; omit to skip
-        audit:                       # the docs-audit skill; omit to skip, as cove does
+      ```
+
+      These are the defaults.
+      `checks` can also name an `audit`, which is off by default, as in cove:
+
+      ```yaml
+      checks:
+        audit:                       # the docs-audit skill
           path: metafore/books/architecture
           exclude: [nav.md]
           repo_url: https://github.com/example/docs/blob/main
@@ -574,3 +581,7 @@ slots:
       `p:<start>-<end>`, offsets in the page's own source, or `s:<req>/<slot>:<start>-<end>`, offsets in a slot's text,
       kept through `overlay.js` for the text a request puts in, so the spec board maps a click or a selection on the page to a page or a slot ([](manual-specboard-marks.md)).
       The site build leaves it out.
+  19:
+    anchored: sha256:0fc3cd0723d6ee867877d6fc06f20c4ee3047e55dbbaca08592153c326e20d59
+    text: |
+      which the build and `mmdc` load.
