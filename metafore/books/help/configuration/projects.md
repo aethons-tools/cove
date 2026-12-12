@@ -139,7 +139,16 @@ it is bound to the new connection and ref instead.
 when, who from, in which channel, and the message.
 **Full log** opens the channel log of the whole Jam,
 filtered to this project.
-::mf-insert{req=COV-625 id=11}
+
+**Accepts sessions from** lists the other projects whose agents may message this project's agents,
+or **Any project**.
+With none listed, no other project's agent can start a conversation with them;
+an agent of another project can still answer a conversation that an agent here started.
+
+On a branch:
+
+* **Add project** takes a project of this Jam, or **Any project**.
+* **Remove** takes a project off the list, after you confirm.
 
 ## Escalation
 
@@ -279,9 +288,7 @@ even one that no project names as its team site.
 
 * Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-:::mf-change{req=COV-625 id=12}
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `escalation`, `escalation-by-category`, `team-site`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
-:::
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, `escalation-by-category`, `team-site`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
 * Dispatch is the project's Requisitioner;
 the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
 and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.
