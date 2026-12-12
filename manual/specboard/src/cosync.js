@@ -1,5 +1,5 @@
 // Co-editing: each open page is a Yjs document, synced to the editors over a
-// WebSocket (/sync/<topic>/<path>, the y-websocket protocol), written to the
+// WebSocket (/sync/<id>/<path>, the y-websocket protocol), written to the
 // file 500 ms after the last edit, and fed the session's edits from disk.
 //
 // A page keeps `written`, the text the server last wrote or read, and `base`,
@@ -17,13 +17,13 @@ import { WebSocketServer } from 'ws'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
-import { stateDir } from './topics.js'
+import { stateDir } from './requests.js'
 
 // The y-websocket protocol's message types, and two of the server's own: the
 // document's epoch, so an editor that outlived the server's copy of it starts
 // over rather than merging its old copy back in, and the time of each write.
 export const MESSAGE = { sync: 0, awareness: 1, queryAwareness: 3, epoch: 100, saved: 101 }
-// WebSocket close codes: the page was removed, or its topic closed.
+// WebSocket close codes: the page was removed, or its request closed.
 export const REMOVED = 4404
 export const CLOSED = 4410
 
@@ -43,7 +43,7 @@ export function mount (app) {
 // idle, how long a page with no editor stays in memory.
 export function createSync ({ events, tmpDir, session = 'session', log = console.warn, delay = 500, idle = 60_000, settle = 50 }) {
   const pages = new Map()
-  // merging counts the merges in progress in each topic's worktree.
+  // merging counts the merges in progress in each request's worktree.
   const merging = new Map()
   let writes = 0
   const dirs = new Map()
@@ -74,12 +74,12 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
     }
   }
 
-  async function load (topic, file, abs) {
+  async function load (id, file, abs) {
     const text = await readFile(abs, 'utf8')
     const doc = new Y.Doc()
     doc.getText('text').insert(0, text)
     const page = {
-      topic,
+      id,
       file,
       abs,
       doc,
@@ -132,8 +132,6 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
       for (const ws of page.conns.keys()) send(ws, msg)
     })
     watchDir(page)
-    // The comments anchor to the document (comments.js).
-    events.emit('page-loaded', page)
     return page
   }
 
@@ -173,7 +171,7 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
     page.base = Y.encodeStateAsUpdate(fork)
     fork.destroy()
     // A merge the checkpoints made is no one's edit.
-    if (!merging.has(page.topic)) events.emit('page-saved', { topic: page.topic, files: [page.file], by: session })
+    if (!merging.has(page.id)) events.emit('page-saved', { id: page.id, files: [page.file], by: session })
   }
 
   // write saves the document's text when it differs from the file.
@@ -188,7 +186,7 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
     // In one step, so no reader (git, the catalog, the session) sees an
     // empty or half-written page; the temporary file is outside the
     // worktree, so no checkpoint commits it.
-    const tmp = join(tmpDir, `${process.pid}.${++writes}.adoc.tmp`)
+    const tmp = join(tmpDir, `${process.pid}.${++writes}.tmp`)
     try {
       await mkdir(tmpDir, { recursive: true })
       await writeFile(tmp, text)
@@ -208,7 +206,7 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
     const msg = encoding.toUint8Array(enc)
     for (const ws of page.conns.keys()) send(ws, msg)
     // One event for each editor since the last write.
-    for (const by of names) events.emit('page-saved', { topic: page.topic, files: [page.file], by })
+    for (const by of names) events.emit('page-saved', { id: page.id, files: [page.file], by })
   }
 
   function send (ws, msg) {
@@ -243,19 +241,19 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
   // The checkpoints merge origin's commits into a worktree between
   // 'merging' and 'merged': what that changes on disk is applied to the
   // open pages but credited to no one.
-  events.on('merging', ({ topic }) => merging.set(topic, (merging.get(topic) || 0) + 1))
-  events.on('merged', ({ topic }) => {
+  events.on('merging', ({ id }) => merging.set(id, (merging.get(id) || 0) + 1))
+  events.on('merged', ({ id }) => {
     setTimeout(async () => {
       for (const p of [...pages.values()]) {
         const page = await p.catch(() => null)
-        if (page?.topic === topic) {
+        if (page?.id === id) {
           await new Promise((resolve) => setTimeout(resolve, settle))
           await page.queue
         }
       }
-      const n = merging.get(topic) - 1
-      if (n > 0) merging.set(topic, n)
-      else merging.delete(topic)
+      const n = merging.get(id) - 1
+      if (n > 0) merging.set(id, n)
+      else merging.delete(id)
     }, settle)
   })
 
@@ -265,9 +263,9 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
 
     // open is the document of the page at abs (file names it in the
     // worktree), loaded from disk if no one has it open.
-    async open (topic, { file, abs }) {
+    async open (id, { file, abs }) {
       if (!pages.has(abs)) {
-        const loading = load(topic, file, abs)
+        const loading = load(id, file, abs)
         pages.set(abs, loading)
         loading.catch(() => pages.delete(abs))
       }
@@ -335,7 +333,7 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
       }
     },
 
-    // upgrade takes a WebSocket to /sync/<topic>/<path>.
+    // upgrade takes a WebSocket to /sync/<id>/<path>.
     async upgrade (req, socket, head, app) {
       const refuse = (status, text) => {
         socket.end(`HTTP/1.1 ${status} ${text}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`)
@@ -351,10 +349,10 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
       }
       const m = /^\/sync\/([^/]+)\/(.+)$/.exec(new URL(req.url, 'http://specboard').pathname)
       if (!m) return refuse(404, 'Not Found')
-      let topic, at
+      let id, at
       try {
-        topic = decodeURIComponent(m[1])
-        at = await app.page(topic, decodeURIComponent(m[2]))
+        id = decodeURIComponent(m[1])
+        at = await app.page(id, decodeURIComponent(m[2]))
         await access(at.abs)
       } catch (err) {
         if (err.code === 'ENOENT') return refuse(404, 'Not Found')
@@ -368,7 +366,7 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
         ws.on('message', hold)
         let page
         try {
-          page = await sync.open(topic, at)
+          page = await sync.open(id, at)
         } catch (err) {
           log(`specboard: opening ${at.file}: ${err.message}`)
           return ws.close(REMOVED, 'no such page')
@@ -383,24 +381,24 @@ export function createSync ({ events, tmpDir, session = 'session', log = console
       })
     },
 
-    // flush writes the pending edits of a topic's pages (or of all).
-    async flush (topic) {
+    // flush writes the pending edits of a request's pages (or of all).
+    async flush (id) {
       for (const p of [...pages.values()]) {
         const page = await p.catch(() => null)
-        if (page && (topic === undefined || page.topic === topic)) await flush(page)
+        if (page && (id === undefined || page.id === id)) await flush(page)
       }
     },
 
-    // drop closes a topic's pages without writing, telling their editors
+    // drop closes a request's pages without writing, telling their editors
     // with the close code CLOSED; or, given abs, the page there, with REMOVED.
-    async drop (topic, abs) {
+    async drop (id, abs) {
       for (const p of [...pages.values()]) {
         const page = await p.catch(() => null)
-        if (!page || page.topic !== topic || (abs !== undefined && page.abs !== abs)) continue
+        if (!page || page.id !== id || (abs !== undefined && page.abs !== abs)) continue
         page.closeCode = abs === undefined ? CLOSED : REMOVED
         unload(page)
         for (const ws of page.conns.keys()) {
-          if (abs === undefined) ws.close(CLOSED, 'the topic was closed')
+          if (abs === undefined) ws.close(CLOSED, 'the request was closed')
           else ws.close(REMOVED, 'the page was removed')
         }
       }

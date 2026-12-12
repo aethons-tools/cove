@@ -1,21 +1,18 @@
-// The HTTP server: the screen's shell (client/), the topic and page routes,
+// The HTTP server: the screen's shell (client/), the request and page routes,
 // and the seams the other modules mount on. It listens on loopback only; a
 // studio preview is the way in, and its X-Jam-User header names the viewer.
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { dirname, extname, join, relative, sep } from 'node:path'
+import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as books from './books.js'
 import * as config from './config.js'
-import * as topics from './topics.js'
-import { post } from './jam.js'
+import * as requests from './requests.js'
 import * as cosync from './cosync.js'
 import * as preview from './preview.js'
-import * as marks from './marks.js'
 import * as check from './check.js'
-import * as comments from './comments.js'
 import * as checkpoints from './checkpoints.js'
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'client')
@@ -32,21 +29,30 @@ class HTTPError extends Error {
   }
 }
 
+// fileIn is the absolute path of a file of a request's worktree, named by
+// its path there, refusing anything outside the books (metafore/books/) and
+// the request's own directory (metafore/requests/<id>/).
+export function fileIn (wt, id, file) {
+  const abs = resolve(wt, file)
+  const rel = relative(wt, abs).split(sep).join('/')
+  const inside = (dir) => rel.startsWith(`${dir}/`) && rel.length > dir.length + 1
+  if (rel.split('/').includes('..') || !(inside(config.BOOKS) || inside(requests.dirOf(id)))) throw new Error(`not a file of the books or the request: ${file}`)
+  return abs
+}
+
 // createApp builds the server's routes for the repository at root; listen
-// starts it. `to` is the conversation topics post to by default; session
-// is the name an edit on disk is credited to; `bundle` returns the screen's
-// script and `client(name)` another file of client/ (bin/specboard's are
-// in the executable); `mmdc` is another mmdc for
-// the preview's diagrams (the tests' fake); checkpoints overrides the
-// checkpoints module's timing (tests); `options` holds other modules' own,
-// by module name (cosync: {delay, idle}). app.config is the root's
-// specboard.yml (config.js); a topic's own is topics.configOf.
-export async function createApp ({ root, to, session = 'session', log = console.warn, bundle = bundleClient, client = readClient, mmdc = null, checkpoints: checkpointTiming = {}, options = {} }) {
+// starts it. session is the name an edit on disk is credited to; `bundle`
+// returns the screen's script and `client(name)` another file of client/
+// (bin/specboard's are in the executable); `mmdc` is another mmdc for the
+// preview's diagrams; checkpoints overrides the checkpoints module's timing
+// (tests); `options` holds other modules' own, by module name (cosync:
+// {delay, idle}). app.config is the root's specboard.yml (config.js); a
+// request's own is requests.configOf.
+export async function createApp ({ root, session = 'session', log = console.warn, bundle = bundleClient, client = readClient, mmdc = null, checkpoints: checkpointTiming = {}, options = {} }) {
   const routes = []
   const app = {
     root,
     config: await config.load(root),
-    to,
     session,
     log,
     client,
@@ -54,14 +60,19 @@ export async function createApp ({ root, to, session = 'session', log = console.
     checkpoints: checkpointTiming,
     options,
     events: new EventEmitter(),
-    post,
     viewer,
     HTTPError,
-    // page is a page in an open topic: its file in the worktree, normalized,
-    // and its absolute path; or an HTTPError.
-    page: async (topic, file) => {
-      const dir = await wt(topic)
-      const abs = fileOf(dir, file, await topics.configOf(root, topic))
+    // page is a file of an open request, a page in the books or in the
+    // request's directory: its path in the worktree, normalized, and its
+    // absolute path; or an HTTPError.
+    page: async (id, file) => {
+      const dir = await wt(id)
+      let abs
+      try {
+        abs = fileIn(dir, id, file || '')
+      } catch (err) {
+        throw new HTTPError(400, err.message)
+      }
       return { file: relative(dir, abs).split(sep).join('/'), abs }
     },
     // route adds a handler. A route with raw gets its body as a Buffer of up
@@ -74,95 +85,79 @@ export async function createApp ({ root, to, session = 'session', log = console.
   }
   const clientJS = await bundle()
 
-  const wt = async (topic) => {
-    if (!topics.TOPIC.test(topic) || !(await topics.read(root, topic))) throw new HTTPError(404, `no open topic ${topic}`)
-    const dir = topics.worktree(root, topic)
-    if (!existsSync(dir)) throw new HTTPError(404, `no open topic ${topic}`)
+  const wt = async (id) => {
+    if (!requests.ID.test(id) || !(await requests.read(root, id))) throw new HTTPError(404, `no open request ${id}`)
+    const dir = requests.worktree(root, id)
+    if (!existsSync(dir)) throw new HTTPError(404, `no open request ${id}`)
     return dir
   }
   app.worktree = wt
-  const fileOf = (dir, file, cfg) => {
-    try {
-      return books.pageFile(dir, file || '', cfg.books)
-    } catch (err) {
-      throw new HTTPError(400, err.message)
-    }
+  const opened = (req, out) => {
+    app.events.emit('request-opened', { id: out.id, created: out.created, by: viewer(req) })
+    return out
   }
 
   app.route('GET', '/', async () => ({ type: TYPES['.html'], body: await client('index.html') }))
   app.route('GET', '/style.css', async () => ({ type: TYPES['.css'], body: await client('style.css') }))
   app.route('GET', '/app.js', async () => ({ type: TYPES['.js'], body: clientJS }))
   app.route('GET', '/api/me', async ({ req }) => ({ name: viewer(req) }))
-  app.route('GET', '/api/topics', async () => ({ topics: await topics.list(root) }))
-  app.route('POST', '/api/topics', async ({ req, body }) => {
-    let out
+  app.route('GET', '/api/requests', async () => ({ requests: await requests.list(root) }))
+  // What Open lists: the requests on main and the request branches on origin.
+  app.route('GET', '/api/requests/available', async () => ({ requests: await requests.available(root) }))
+  // New request: {id, title, changelog}.
+  app.route('POST', '/api/requests', async ({ req, body }) => {
     try {
-      out = await topics.open(root, { topic: body.topic, title: body.title, change: body.change || null }, { log })
+      return opened(req, await requests.create(root, { id: body.id, title: body.title, changelog: body.changelog }))
     } catch (err) {
       throw new HTTPError(400, err.message)
     }
-    app.events.emit('topic-opened', { topic: out.topic, reopened: out.reopened, by: viewer(req) })
-    return out
   })
-  app.route('POST', '/api/topics/:topic/close', async ({ params, body }) => {
-    await wt(params.topic)
-    await app.cosync.flush(params.topic)
+  app.route('POST', '/api/requests/:id/open', async ({ req, params }) => {
     try {
-      await topics.close(root, params.topic, { force: !!body.force })
+      return opened(req, await requests.open(root, params.id))
+    } catch (err) {
+      throw new HTTPError(400, err.message)
+    }
+  })
+  app.route('POST', '/api/requests/:id/close', async ({ params, body }) => {
+    await wt(params.id)
+    await app.cosync.flush(params.id)
+    try {
+      await requests.close(root, params.id, { force: !!body.force })
     } catch (err) {
       throw new HTTPError(err.code === 'DIRTY' ? 409 : 400, err.message)
     }
-    await app.cosync.drop(params.topic)
-    app.events.emit('topic-closed', { topic: params.topic })
+    await app.cosync.drop(params.id)
+    app.events.emit('request-closed', { id: params.id })
     return {}
   })
-  app.route('GET', '/api/topics/:topic/tree', async ({ params }) => {
-    const dir = await wt(params.topic)
-    // A Markdown book's tree is the preview's catalog of it, synced with its
-    // nav files: the book build reads a book in seconds, so it reads one
-    // again only when its files or its nav changed.
-    const catalog = await app.preview?.catalog(params.topic)
-    await catalog?.settled()
-    await catalog?.sync({ nav: true })
-    const out = await books.tree(dir, (await topics.configOf(root, params.topic)).books, { catalog })
-    return { books: app.flags ? await app.flags(params.topic, out) : out }
+  // The request's title, changelog line and after, and the books' trees
+  // with it applied.
+  app.route('GET', '/api/requests/:id/tree', async ({ params }) => {
+    await wt(params.id)
+    const catalog = await app.preview.catalog(params.id)
+    await catalog.settled()
+    const { title, changelog } = await requests.fields(root, params.id)
+    return { title, changelog, changes: catalog.changes, titles: Object.fromEntries(catalog.titles), generation: catalog.generation, books: books.tree(catalog) }
   })
-  app.route('POST', '/api/topics/:topic/pages', async ({ req, params, body }) => {
-    let out
-    try {
-      out = await books.newPage(await wt(params.topic), body, { books: (await topics.configOf(root, params.topic)).books })
-    } catch (err) {
-      throw err instanceof HTTPError ? err : new HTTPError(400, err.message)
-    }
-    app.events.emit('page-added', { topic: params.topic, files: out.touched, by: viewer(req) })
-    return { file: out.file }
-  })
-  app.route('DELETE', '/api/topics/:topic/page', async ({ req, params, query }) => {
-    const dir = await wt(params.topic)
-    const cfg = await topics.configOf(root, params.topic)
-    let files
-    try {
-      files = await books.removePage(dir, query.get('file') || '', cfg.books)
-    } catch (err) {
-      throw new HTTPError(400, err.message)
-    }
-    await app.cosync.drop(params.topic, fileOf(dir, query.get('file'), cfg))
-    app.events.emit('page-removed', { topic: params.topic, files, by: viewer(req) })
-    return {}
-  })
-  // A module's attachments (its prototypes), served as is.
-  app.route('GET', '/files/:topic/(.+/attachments/[^/]+)', async ({ params }) => {
-    const abs = fileOf(await wt(params.topic), params[0], await topics.configOf(root, params.topic))
-    if (!existsSync(abs)) throw new HTTPError(404, 'no such attachment')
+  // A page's attachments (its prototypes), served as is, with the request
+  // applied: the request's new ones too.
+  app.route('GET', '/files/:id/(.+/attachments/[^/]+|attachments/[^/]+)', async ({ params }) => {
+    await wt(params.id)
+    const catalog = await app.preview.catalog(params.id)
+    const path = params[0]
+    const b = catalog.bookOf(path)
+    const file = b && catalog.state(b.book).catalog?.files.get(b.path)
+    if (!file) throw new HTTPError(404, 'no such attachment')
     // A prototype runs its scripts in an origin of its own, not the API's.
     return {
-      type: TYPES[extname(abs)] || 'application/octet-stream',
+      type: TYPES[extname(path)] || 'application/octet-stream',
       headers: { 'content-security-policy': 'sandbox allow-scripts allow-forms allow-modals' },
-      body: await readFile(abs),
+      body: file.read(),
     }
   })
 
-  for (const m of [cosync, preview, marks, check, comments, checkpoints]) m.mount(app)
+  for (const m of [cosync, preview, check, checkpoints]) m.mount(app)
 
   app.handle = async (req, res) => {
     const url = new URL(req.url, 'http://specboard')
@@ -215,12 +210,12 @@ export async function createApp ({ root, to, session = 'session', log = console.
   }
 
   app.listen = async (port) => {
-    await mkdir(topics.stateDir(root), { recursive: true })
+    await mkdir(requests.stateDir(root), { recursive: true })
     const server = createServer((req, res) => app.handle(req, res))
     app.events.emit('server', server)
     await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve))
     // The port it got (port 0 picks one), for `just specboard tidy`.
-    await writeFile(join(topics.stateDir(root), 'server.json'), JSON.stringify({ to, port: server.address().port }, null, 2) + '\n')
+    await writeFile(join(requests.stateDir(root), 'server.json'), JSON.stringify({ port: server.address().port }, null, 2) + '\n')
     return server
   }
   return app
@@ -230,8 +225,7 @@ function readClient (name) {
   return readFile(join(CLIENT, name))
 }
 
-// bundleClient bundles client/app.js and its CodeMirror packages for the
-// browser.
+// bundleClient bundles client/app.js and its packages for the browser.
 async function bundleClient () {
   const { build } = await import('esbuild')
   const out = await build({

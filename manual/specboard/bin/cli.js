@@ -2,117 +2,112 @@
 // (`just specboard`, from source) and sea/main.js (bin/specboard, the
 // executable `just specboard-dist` builds).
 //
-//   specboard --to <target> [--port 4410] [--session <name>]  serve every open topic
-//   specboard new <topic> --title <title> [--change <id>] [--to <target>]  open a topic
-//   specboard pending                          print what waits; exit 1 if nothing, 2 on error
-//   specboard seen <topic> [<n>]               mark the topic's comments up to n seen
-//   specboard reply <topic> <id> <text>        reply to a comment as the session
-//   specboard resolve <topic> <id>             resolve a comment
-//   specboard tidy <topic> [--done | --abort]  pause checkpoints to squash; push the result
+//   specboard serve [--port 4410] [--session <name>]  serve every open request
+//   specboard new <id> --title <title> --changelog <line>  start a request
+//   specboard open <id>                        open a request, from main or its branch
+//   specboard tidy <id> [--done | --abort]     pause checkpoints to squash; push the result
 //   specboard build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
-//                                              the book build of the Markdown books, for Check
-//   specboard build <playbook> [<antora option>...]  an AsciiDoc book's build: Antora's generate
-//   specboard site [--customer] --out <dir>    the Markdown books' site from release, main and goal
-//   specboard --version                        its version, unified's, Antora's and mermaid-cli's
+//                                              the book build of the books, for Check
+//   specboard site [--customer] --out <dir>    the books' site from release and main
+//   specboard --version                        its version, unified's and mermaid-cli's
 //
 // --root names the repository (default: the entry's root).
-import { existsSync, readFileSync } from 'node:fs'
-import Module from 'node:module'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import * as checkpoints from '../src/checkpoints.js'
-import * as comments from '../src/comments.js'
 import * as config from '../src/config.js'
 import { git, ok } from '../src/git.js'
+import * as requests from '../src/requests.js'
 import { createApp } from '../src/server.js'
-import * as topics from '../src/topics.js'
-
-// The book build's options that take a value.
-const BUILD_OPTIONS = ['--root', '--ref', '--against', '--book']
 
 function fail (msg) {
   console.error(msg)
   process.exit(2)
 }
 
+// booksIn is the books in the working tree at root: the folders under
+// metafore/books/ with a book.yml, by their paths in the repository.
+function booksIn (root) {
+  const dir = join(root, config.BOOKS)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(dir, e.name, 'book.yml'))).map((e) => `${config.BOOKS}/${e.name}`).sort()
+}
+
+// booksAt is the books on a ref of the repository at root.
+async function booksAt (root, ref) {
+  const out = await git(root, 'ls-tree', '--name-only', `${ref}:${config.BOOKS}`).catch(() => '')
+  const books = []
+  for (const name of out.split('\n').filter(Boolean)) {
+    if (await ok(root, 'cat-file', '-e', `${ref}:${config.BOOKS}/${name}/book.yml`)) books.push(`${config.BOOKS}/${name}`)
+  }
+  return books
+}
+
 // run runs the command in argv. name is the command's name in its usage;
-// root is the default --root; home is the folder it runs in, whose
-// node_modules holds the server's packages; books is the folder whose
-// node_modules holds the books' build packages (unified and the rest, Antora
-// and mermaid-cli); bookbuild is the book build's folder (manual/bookbuild/);
+// root is the default --root; books is the folder whose
+// node_modules holds the books' build packages (unified and the rest, and
+// mermaid-cli); bookbuild is the book build's folder (manual/bookbuild/);
 // version is the whiteboard's; app holds more of createApp's options.
-export async function run (argv, { name, root: defaultRoot, home, books, bookbuild, version, app: appOptions = {} }) {
-  const usage = `usage: ${name} --to <target> [--port 4410] [--session <name>]
-       ${name} new <topic> --title <title> [--change <id>] [--to <target>]
-       ${name} pending
-       ${name} seen <topic> [<n>]
-       ${name} reply <topic> <id> <text>
-       ${name} resolve <topic> <id>
-       ${name} tidy <topic> [--done | --abort]
+export async function run (argv, { name, root: defaultRoot, books, bookbuild, version, app: appOptions = {} }) {
+  const usage = `usage: ${name} serve [--port 4410] [--session <name>]
+       ${name} new <id> --title <title> --changelog <line>
+       ${name} open <id>
+       ${name} tidy <id> [--done | --abort]
        ${name} build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
-       ${name} build <playbook> [<antora option>...]
        ${name} site [--customer] --out <dir>
        ${name} --version`
 
   const installed = () => {
     if (!existsSync(join(books, 'node_modules'))) fail(`specboard: no ${join(books, 'node_modules')}: the books' build is not installed`)
   }
-  // build with a playbook (an argument that is a .yml file, wherever it is,
-  // but not the value of one of the book build's options), an AsciiDoc
-  // book's, takes Antora's options: they pass through unparsed. Without, it
-  // is the book build's.
   if (argv[0] === 'build') {
     installed()
-    const args = argv.slice(1)
-    if (args.some((a, i) => !a.startsWith('-') && /\.ya?ml$/.test(a) && !BUILD_OPTIONS.includes(args[i - 1]))) return build(books, args)
     return markdownBuild(argv.slice(1), { usage, root: defaultRoot, bookbuild, mmdc: appOptions.mmdc })
   }
   if (argv[0] === 'site') {
     installed()
     return markdownSite(argv.slice(1), { usage, root: defaultRoot, bookbuild, mmdc: appOptions.mmdc })
   }
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      to: { type: 'string' },
-      port: { type: 'string', default: '4410' },
-      title: { type: 'string' },
-      change: { type: 'string' },
-      session: { type: 'string', default: 'session' },
-      done: { type: 'boolean' },
-      abort: { type: 'boolean' },
-      version: { type: 'boolean' },
-      root: { type: 'string', default: defaultRoot },
-    },
-  })
+  let values, positionals
+  try {
+    ({ values, positionals } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        port: { type: 'string', default: '4410' },
+        title: { type: 'string' },
+        changelog: { type: 'string' },
+        session: { type: 'string', default: 'session' },
+        done: { type: 'boolean' },
+        abort: { type: 'boolean' },
+        version: { type: 'boolean' },
+        root: { type: 'string', default: defaultRoot },
+      },
+    }))
+  } catch (err) {
+    fail(`${err.message}\n${usage}`)
+  }
   if (values.version) {
     installed()
     // mermaid-cli exports only its main module: its package.json is read by path.
     const pkg = (p) => JSON.parse(readFileSync(join(books, 'node_modules', p, 'package.json'), 'utf8')).version
-    console.log(`specboard ${version}\nunified ${pkg('unified')}\nantora ${pkg('antora')}\n@mermaid-js/mermaid-cli ${pkg('@mermaid-js/mermaid-cli')}`)
+    console.log(`specboard ${version}\nunified ${pkg('unified')}\n@mermaid-js/mermaid-cli ${pkg('@mermaid-js/mermaid-cli')}`)
     return
   }
   const root = resolve(values.root)
-  // standards/extensions/internal-blocks.js finds @asciidoctor/core from the
-  // current directory: run in home, so it finds the one the preview's
-  // Antora loader uses, whatever directory the command started in.
-  process.chdir(home)
   const [cmd, ...args] = positionals
 
   try {
     switch (cmd) {
-      case undefined: {
-        if (!values.to) fail(usage)
+      case 'serve': {
+        if (args.length) fail(usage)
         const port = Number(values.port)
         if (!Number.isInteger(port) || port < 0) fail(`--port ${values.port}: not a port`)
-        await topics.reopenAll(root)
-        // Without origin the server still starts; comments come back later.
-        for (const { topic } of await topics.list(root)) {
-          await checkpoints.restore(root, topic).catch((err) => console.warn(`specboard: restoring ${topic}'s comments: ${err.message}`))
-        }
-        const app = await createApp({ ...appOptions, root, to: values.to, session: values.session })
+        if (!existsSync(join(root, config.BOOKS))) fail(`specboard: ${root} has no ${config.BOOKS}/: the whiteboard works on its books and requests (manual-specboard.md)`)
+        await requests.reopenAll(root)
+        const app = await createApp({ ...appOptions, root, session: values.session })
         // --port 0 takes any free port (the tests).
         const server = await app.listen(port)
         // Write what the editors typed in the last moments before stopping,
@@ -128,52 +123,32 @@ export async function run (argv, { name, root: defaultRoot, home, books, bookbui
             app.cosync.close().finally(() => process.exit(0))
           })
         }
-        console.log(`specboard: serving ${(await topics.list(root)).length} open topics on http://127.0.0.1:${server.address().port}/ (posting to ${values.to})`)
+        console.log(`specboard: serving ${(await requests.list(root)).length} open requests on http://127.0.0.1:${server.address().port}/`)
         break
       }
       case 'new': {
-        if (args.length !== 1 || !values.title) fail(usage)
-        const t = await topics.open(root, { topic: args[0], title: values.title, change: values.change ?? null, to: values.to ?? null })
-        if (t.reopened) await checkpoints.restore(root, t.topic)
-        console.log(`specboard: ${t.reopened ? 'reopened' : 'opened'} ${t.topic} (change ${t.change}) on ${t.branch} in ${topics.worktree(root, t.topic)}`)
+        if (args.length !== 1 || !values.title || !values.changelog) fail(usage)
+        const r = await requests.create(root, { id: args[0], title: values.title, changelog: values.changelog })
+        console.log(`specboard: started ${r.id} on ${r.branch} in ${requests.worktree(root, r.id)}`)
         break
       }
-      case 'pending': {
-        const lines = [...await comments.pending(root), ...await checkpoints.pending(root)]
-        if (!lines.length) process.exit(1)
-        console.log(lines.join('\n'))
-        break
-      }
-      case 'seen': {
-        if (args.length < 1 || args.length > 2 || (args[1] !== undefined && !/^\d+$/.test(args[1]))) fail(usage)
-        const out = await comments.seen(root, args[0], args[1] === undefined ? undefined : Number(args[1]))
-        console.log(`specboard: ${args[0]}'s comments up to ${out.n} are seen, at ${out.commit.slice(0, 12)}`)
-        break
-      }
-      case 'reply': {
-        if (args.length < 3) fail(usage)
-        const [topic, id, ...words] = args
-        await checkpoints.call(root, `/api/topics/${encodeURIComponent(topic)}/comments/${encodeURIComponent(id)}/replies`, { body: { text: words.join(' ') } })
-        console.log(`specboard: replied to ${topic} ${id}`)
-        break
-      }
-      case 'resolve': {
-        if (args.length !== 2) fail(usage)
-        await checkpoints.call(root, `/api/topics/${encodeURIComponent(args[0])}/comments/${encodeURIComponent(args[1])}/resolve`)
-        console.log(`specboard: resolved ${args[0]} ${args[1]}`)
+      case 'open': {
+        if (args.length !== 1) fail(usage)
+        const r = await requests.open(root, args[0])
+        console.log(`specboard: opened ${r.id} on ${r.branch} in ${requests.worktree(root, r.id)}`)
         break
       }
       case 'tidy': {
         if (args.length !== 1 || (values.done && values.abort)) fail(usage)
-        const topic = encodeURIComponent(args[0])
+        const id = encodeURIComponent(args[0])
         if (values.done) {
-          const out = await checkpoints.call(root, `/api/topics/${topic}/tidy/done`)
+          const out = await checkpoints.call(root, `/api/requests/${id}/tidy/done`)
           console.log(`specboard: pushed ${args[0]} at ${out.head.slice(0, 7)}; checkpoints resume`)
         } else if (values.abort) {
-          const out = await checkpoints.call(root, `/api/topics/${topic}/tidy/abort`)
+          const out = await checkpoints.call(root, `/api/requests/${id}/tidy/abort`)
           console.log(`specboard: ${args[0]} is back at ${out.head.slice(0, 7)}; checkpoints resume`)
         } else {
-          const out = await checkpoints.call(root, `/api/topics/${topic}/tidy`)
+          const out = await checkpoints.call(root, `/api/requests/${id}/tidy`)
           console.log(`specboard: committed what was pending; checkpoints of ${args[0]} are paused.
 Squash its commits with git reset --soft and git commit only (a checkout shows in the open editors),
 changing no text and keeping who edited:
@@ -191,30 +166,16 @@ then run: ${name} tidy ${args[0]} --done   (or --abort to put back ${out.head.sl
   }
 }
 
-// build runs `antora generate <args>` from books' node_modules, as
-// `node <books>/node_modules/.bin/antora generate <args>` would: Antora's
-// command is the main module, so an extension that finds a package from
-// require.main (internal-blocks.js) finds the books' own. Antora exits
-// when it is done.
-function build (books, args) {
-  const bin = join(books, 'node_modules', 'antora', 'bin', 'antora')
-  process.argv = [process.execPath, bin, 'generate', ...args]
-  const main = new Module(bin, null)
-  process.mainModule = main
-  main.load(bin)
-}
-
 // diagramsOf is the book build's diagrams option for root: the cache Check
 // and the preview use, and mmdc (bin/specboard's, or the one the book build
 // finds in its node_modules).
 const diagramsOf = (root, mmdc, more = {}) => ({ cache_dir: join(root, 'manual', 'build', 'diagrams'), ...(mmdc && { mmdc }), ...more })
 
-// markdownBuild is `build` without a playbook: the book build of root's
-// Markdown books (specboard.yml's books with a book.yml, or each --book) at
-// --ref (default: the working tree), every page rendered as the team site
-// renders it, with no headless Chrome a note. With --against, each book is
-// compared with its pages at that ref, a difference with no mark an error
-// (book-build.adoc, manual-specboard-check.adoc). It prints each message,
+// markdownBuild is `build`: the book build of root's books (the folders
+// under metafore/books/ with a book.yml, or each --book) at --ref (default:
+// the working tree), every page rendered as the team site renders it, with
+// no headless Chrome a note. With --against, each book is compared with its
+// pages at that ref, a difference with no mark an error (book-build.md). It prints each message,
 // with its file's path in the repository, as `level: file:line: message`, or
 // with --json one JSON object per line, {level, file, line, message}; it
 // exits 1 when one is an error.
@@ -237,7 +198,7 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
   const root = resolve(values.root)
   const { ref, against } = values
   try {
-    const dirs = (values.book ?? (await config.load(root)).books).map((d) => d.replace(/\/+$/, ''))
+    const dirs = (values.book ?? (ref ? await booksAt(root, ref) : booksIn(root))).map((d) => d.replace(/\/+$/, ''))
     const { catalog, render, compareBook } = await import(pathToFileURL(join(bookbuild, 'index.js')).href)
     const has = (at, file) => at ? ok(root, 'cat-file', '-e', `${at}:${file}`) : existsSync(join(root, file))
     const diagrams = diagramsOf(root, mmdc, { missing_browser: 'note' })
@@ -263,7 +224,7 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
         messages.push(...r.messages.map(inRepo))
       }
     }
-    if (!built) fail(`specboard: no Markdown book (a folder with a book.yml) among ${dirs.join(', ')}${ref ? ` on ${ref}` : ''}`)
+    if (!built) fail(`specboard: no book (a folder with a book.yml) ${dirs.length ? `among ${dirs.join(', ')}` : `in ${config.BOOKS}/`}${ref ? ` on ${ref}` : ''}`)
     for (const m of messages) console.log(values.json ? JSON.stringify(m) : `${m.level}: ${m.file}:${m.line}: ${m.message}`)
     process.exitCode = messages.some((m) => m.level === 'error') ? 1 : 0
   } catch (err) {
@@ -272,13 +233,13 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
 }
 
 // The versions a site has, by the config's branch that is each.
-const VERSIONS = [['release', 'released'], ['main', 'next'], ['goal', 'goal']]
+const VERSIONS = [['release', 'released'], ['main', 'next']]
 
 // markdownSite is `site`: the book build's site (manual/bookbuild/site.js)
-// of root's Markdown books (specboard.yml's books with a book.yml on one of
-// the branches) into --out: the team site from the release, main and goal
-// branches as Released, Next and Goal, or with --customer, the customer site
-// from release. Each branch is the working tree when it is checked out, else
+// of root's books (the folders under metafore/books/ with a book.yml on one
+// of the branches) into --out: the team site from the release and main
+// branches as Released and Next, or with --customer, the customer site from
+// release. Each branch is the working tree when it is checked out, else
 // the local branch, else origin's; one that is none is skipped. It prints
 // the build's messages and exits 1 when one is an error.
 async function markdownSite (argv, { usage, root: defaultRoot, bookbuild, mmdc }) {
@@ -315,9 +276,11 @@ async function markdownSite (argv, { usage, root: defaultRoot, bookbuild, mmdc }
       }
       return false
     }
+    const candidates = new Set(booksIn(root))
+    for (const { ref } of branches) if (ref) for (const b of await booksAt(root, ref)) candidates.add(b)
     const dirs = []
-    for (const dir of cfg.books) if (await markdown(dir)) dirs.push(dir)
-    if (!dirs.length) fail(`specboard: no Markdown book (a folder with a book.yml) among ${cfg.books.join(', ')}`)
+    for (const dir of [...candidates].sort()) if (await markdown(dir)) dirs.push(dir)
+    if (!dirs.length) fail(`specboard: no book (a folder with a book.yml) in ${config.BOOKS}/`)
     const { site } = await import(pathToFileURL(join(bookbuild, 'site.js')).href)
     const build = values.customer ? 'customer' : 'team'
     const out = resolve(values.out)
