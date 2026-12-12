@@ -46,6 +46,8 @@ Two roles come from the tracker itself, because the state map has none for them:
 | `canceled` | state type `canceled` | closed, reason `not_planned` | never |
 
 An open ticket in none of the mapped states, such as the backlog in Linear, has the role `unmapped`.
+On GitHub and GitLab, whose states are labels, `State` is the ticket's status label,
+or `open` (GitLab: `opened`) when it has none, or `closed`.
 
 A `BoardBlocker` is one ticket the issue waits on:
 `Identifier`, `Title`, `URL`, `State`, `Team`, and `Satisfied`.
