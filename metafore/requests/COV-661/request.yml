@@ -408,7 +408,7 @@ slots:
       and each message carries what they point at on the board
       ([In the status page](manual-specboard.md#in-the-status-page)).
 
-      This page goes when COV-661 is built, with its nav entry and its row in the index.
+      When COV-661 is built, this page, its nav entry, and its row in the index go.
   6:
     anchored: sha256:092ae22b32107efa5a58b120fbbcad7e4abc25dfb4ff670d9cd3fcac5bf58a5f
     text: |
