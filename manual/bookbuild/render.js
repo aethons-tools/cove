@@ -14,17 +14,18 @@ import images from './plugins/images.js'
 import diagrams from './plugins/diagrams.js'
 import changes from './plugins/changes.js'
 import blocks, { tableHtml } from './plugins/blocks.js'
-import offsets from './plugins/offsets.js'
+import places from './plugins/places.js'
 
 const BUILDS = ['team', 'customer']
 
 // render returns {html, title, messages: [{level, file, line, message}], files,
 // sites?}: files is the catalog files the page uses (images.js), and sites
 // goal's change sites, when options.compare is given (changes.js).
-// options: {build: 'team'|'customer', compare?: {text}, offsets?: boolean,
+// options: {build: 'team'|'customer', compare?: {text}, places?: boolean,
 // diagrams?: {missing_browser: 'error'|'note'}, overlay?: {titles?: Map<id,
 // title>}}: overlay renders the markers of a page requests/overlay.js has
-// marked (plugins/overlay.js).
+// marked (plugins/overlay.js); places marks where each block and text comes
+// from (plugins/places.js), from the page's places when it has them.
 export async function render (catalog, path, options = {}) {
   const page = catalog.pages.get(path)
   if (!page) throw new Error(`render: no page ${path} in the catalog`)
@@ -46,7 +47,7 @@ export async function render (catalog, path, options = {}) {
     .use(remarkRehype, { handlers: defListHastHandlers, allowDangerousHtml: true })
     .use(tableHtml)
     .use(rehypeSlug)
-  if (options.offsets) processor.use(offsets)
+  if (options.places) processor.use(places, context)
   processor.use(rehypeStringify)
   const file = await processor.process({ path, value: page.text })
   const messages = file.messages.map((m) => ({
