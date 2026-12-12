@@ -174,15 +174,79 @@ plan ends there.
   })
 
   test('the text a request puts in a line keeps its brackets and backslashes', () => {
-    for (const [slot, want] of [['a ] b', 'a \\] b'], ['see [note', 'see \\[note'], ['x\\', 'x\\\\'], ['see [the doc](a.md)', 'see [the doc](a.md)']]) {
+    for (const [slot, want] of [
+      ['a ] b', ':overlay[a &#93; b]{req=R}'],
+      ['see [note', ':overlay[see &#91;note]{req=R}'],
+      ['x\\', ':overlay[x&#92;]{req=R}'],
+      ['see [the doc](a.md)', ':overlay[see [the doc](a.md)]{req=R}'],
+      ['\\[1\\]', ':overlay[\\[1\\]]{req=R}'],
+      ['use `[a]` here', ':overlay[use `[a]` here]{req=R}'],
+      ['use `a]` here', ':overlay[use ]{req=R}`a]`:overlay[ here]{req=R}']
+    ]) {
       const root = repo(Object.fromEntries([
         ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
         request('R', { 1: slot })
       ]))
       const o = overlay(root, ['R'])
-      assert.match(o.marked.get('b/a.md'), new RegExp(`Text :overlay\\[${want.replace(/[\\[\]().]/g, '\\$&')}\\]\\{req=R\\} end\\.`))
-      assert.match(o.pages.get('b/a.md'), new RegExp(`Text ${want.replace(/[\\[\]().]/g, '\\$&')} end\\.`))
+      assert.ok(o.marked.get('b/a.md').includes(`Text ${want} end.`), slot)
+      assert.ok(o.pages.get('b/a.md').includes(`Text ${slot} end.`), slot)
     }
+  })
+
+  test('the text in a later request\'s line keeps its brackets inside an earlier one\'s', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=A id=1} end.')],
+      request('A', { 1: 'see [a :mf-insert{req=B id=1} x' }),
+      request('B', { 1: 'b ] c' }, 'after: [A]\n')
+    ]))
+    const o = overlay(root, ['B'])
+    assert.ok(o.marked.get('b/a.md').includes('Text :overlay[see &#91;a :overlay[b &#93; c]{req=B} x]{req=A} end.'))
+    assert.ok(o.pages.get('b/a.md').includes('Text see [a b ] c x end.'))
+  })
+
+  test('a request not after the one whose slot text holds its anchor is left out, though both are chosen', () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=Z id=1}.')],
+      request('Z', { 1: 'z :mf-insert{req=W id=1}' }),
+      request('W', { 1: 'w' })
+    ]))
+    for (const ids of [['Z', 'W'], 'all']) {
+      const o = overlay(root, ids)
+      assert.deepEqual(o.applied, ['Z'])
+      assert.deepEqual(o.left, [{ req: 'W', reason: 'not-after', with: ['Z'] }])
+      assert.ok(o.pages.get('b/a.md').includes('Text z :mf-insert{req=W id=1}.'))
+    }
+  })
+
+  test('an after-chain applies in order; an anchor in an earlier request\'s text needs that request in its own after', () => {
+    // C is after B, which is after A, and C's anchor is in A's slot text:
+    // C isn't after A itself, so it is not-after A.
+    const files = (cAfter) => repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=A id=1} and :mf-insert{req=B id=1}.')],
+      request('A', { 1: 'a :mf-insert{req=C id=1}' }),
+      request('B', { 1: 'b' }, 'after: [A]\n'),
+      request('C', { 1: 'c' }, `after: [${cAfter}]\n`)
+    ]))
+    const chain = overlay(files('B'), ['C'])
+    assert.deepEqual(chain.applied, ['A', 'B'])
+    assert.deepEqual(chain.left, [{ req: 'C', reason: 'not-after', with: ['A'] }])
+    const both = overlay(files('B, A'), ['C'])
+    assert.deepEqual(both.applied, ['A', 'B', 'C'])
+    assert.ok(both.pages.get('b/a.md').includes('Text a c and b.'))
+  })
+
+  test('a code span in a request\'s text in a line renders as it is written', async () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/nav.md', '* [](a.md)\n'],
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} and :mf-insert{req=R id=2} end.')],
+      request('R', { 1: 'use `a]` here', 2: 'see [note `[x]`' })
+    ]))
+    const o = overlay(root, ['R'])
+    const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+    const r = await render(c, 'a.md', { overlay: {} })
+    assert.deepEqual(r.messages, [])
+    assert.match(r.html, /<code>a\]<\/code>/)
+    assert.match(r.html, /see \[note <code>\[x\]<\/code>/)
   })
 })
 

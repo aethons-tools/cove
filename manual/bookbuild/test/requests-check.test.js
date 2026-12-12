@@ -58,14 +58,55 @@ describe('check', () => {
     assert.deepEqual(check(root), [])
   })
 
-  test('a slot\'s text that isn\'t a block scalar is counted from its first line', () => {
+  test('an anchor in a literal block scalar is at its own line', () => {
     const root = book({
-      'metafore/books/guide/a.md': '# A\n\n:::mf-change{req=COV-1 id=1}\nOld.\n:::\n',
-      'metafore/requests/COV-1/request.yml': 'title: T\nchangelog: C\nslots:\n  1:\n    anchored: sha256:5e7c29a6b2d4e1d3f8b2a8e0c1b2f8a6d5e4c3b2a1f0e9d8c7b6a5f4e3d2c1b0\n    text: "New\n\n      :mf-insert{req=COV-9 id=1}"\n'
+      'metafore/books/guide/a.md': '# A\n\n::mf-insert{req=COV-1 id=1}\n',
+      'metafore/requests/COV-1/request.yml': 'title: T\nchangelog: C\nslots:\n  1:\n    text: |\n      One.\n\n      :mf-insert{req=COV-9 id=1}\n'
     })
-    assert.deepEqual(check(root).map(row), [
-      ['decision', 'stale', 'COV-1', '1', 'metafore/books/guide/a.md', 3],
-      ['error', 'no-request', 'COV-9', '1', yml('COV-1'), 7]
+    assert.deepEqual(check(root).map(row), [['error', 'no-request', 'COV-9', '1', yml('COV-1'), 8]])
+  })
+
+  test('an anchor in a slot\'s text that isn\'t a literal block scalar is at the text: line', () => {
+    const page = { 'metafore/books/guide/a.md': '# A\n\n::mf-insert{req=COV-1 id=1}\n' }
+    const head = 'title: T\nchangelog: C\nslots:\n  1:\n'
+    for (const text of [
+      '    text: >\n      One\n      two\n      three\n      :mf-insert{req=COV-9 id=1}\n',
+      '    text: "New\n\n      :mf-insert{req=COV-9 id=1}"\n',
+      '    text: New\n\n      more :mf-insert{req=COV-9 id=1}\n'
+    ]) {
+      const root = book({ ...page, 'metafore/requests/COV-1/request.yml': head + text })
+      assert.deepEqual(check(root).map(row), [['error', 'no-request', 'COV-9', '1', yml('COV-1'), 5]], text)
+    }
+  })
+
+  test('a bad-anchor and a conflict in a slot\'s text are at their lines there', () => {
+    const root = book({
+      'metafore/books/guide/a.md': '# A\n\n::mf-insert{req=COV-1 id=1}\n',
+      'metafore/requests/COV-1/request.yml': 'title: T\nchangelog: C\nslots:\n  1:\n    text: |\n      One :mf-change[a :mf-insert{req=COV-3 id=1}]{req=COV-2 id=1}.\n\n      Two :mf-delete[b]{req=COV-2 id=2}.\n',
+      'metafore/requests/COV-2/request.yml': 'title: T\nchangelog: C\nafter: [COV-1]\nslots:\n  1:\n    anchored: sha256:3f39d5c348e5b79d06e842c114e6cc571583bbf44e4b0ebfda1a01ec05745d43\n    text: x\n',
+      'metafore/requests/COV-3/request.yml': 'title: T\nchangelog: C\nafter: [COV-1]\nslots:\n  1:\n    text: y\n'
+    })
+    const found = check(root).filter((f) => f.code !== 'after-blocked' && f.code !== 'stale')
+    assert.deepEqual(found.map(row), [
+      ['decision', 'conflict', 'COV-3', '1', yml('COV-1'), 6],
+      ['error', 'bad-anchor', undefined, undefined, yml('COV-1'), 8]
     ])
+  })
+
+  test('an after-cycle is at each request\'s after', () => {
+    const root = book({
+      'metafore/books/guide/a.md': '# A\n\n::mf-insert{req=COV-1 id=1}\n\n::mf-insert{req=COV-2 id=1}\n',
+      'metafore/requests/COV-1/request.yml': 'title: T\nchangelog: C\nafter: [COV-2]\nslots:\n  1:\n    text: a\n',
+      'metafore/requests/COV-2/request.yml': 'title: T\nchangelog: C\nslots:\n  1:\n    text: b\nafter: [COV-1]\n'
+    })
+    assert.deepEqual(check(root).filter((f) => f.code === 'after-cycle').map(row), [
+      ['decision', 'after-cycle', 'COV-1', undefined, yml('COV-1'), 3],
+      ['decision', 'after-cycle', 'COV-2', undefined, yml('COV-2'), 6]
+    ])
+  })
+
+  test('a request.yml that is a directory is a bad-request, not a crash', () => {
+    const root = book({ 'metafore/books/guide/a.md': '# A\n', 'metafore/requests/COV-1/request.yml/x': '' })
+    assert.deepEqual(check(root).map(row), [['error', 'bad-request', 'COV-1', undefined, 'metafore/requests/COV-1', null]])
   })
 })

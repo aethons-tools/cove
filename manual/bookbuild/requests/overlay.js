@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parsePage, walk } from '../lib/tree.js'
-import { REQUESTS, findAnchors, model } from './model.js'
+import { REQUESTS, findAnchors, goesRound, model } from './model.js'
 
 // overlay returns the pages of the repository at root with the requests ids
 // names ([id], or 'all' for All requests) applied:
@@ -137,20 +137,6 @@ function sort (ids, before) {
   return { sorted, cycle: [...todo] }
 }
 
-// goesRound reports whether id is among the ids before(id) leads to.
-function goesRound (id, before) {
-  const seen = new Set()
-  const todo = [...before(id)]
-  while (todo.length) {
-    const b = todo.pop()
-    if (b === id) return true
-    if (seen.has(b)) continue
-    seen.add(b)
-    todo.push(...before(b))
-  }
-  return false
-}
-
 // place returns text with request r's anchors replaced, marked: a change's
 // or an insert's by its slot's text, and a delete's by what it encloses,
 // marked as removed.
@@ -165,7 +151,7 @@ export function place (text, r) {
     const lines = (s) => s.split('\n').map((l, i) => (i === 0 ? '' : l ? prefix : prefix.trimEnd()) + l).join('\n')
     let by
     const req = /^[\w.-]+$/.test(r.id) ? r.id : `"${r.id.replace(/"/g, '&quot;')}"`
-    if (a.form === 'inline') by = `:overlay[${label((slot.text ?? '').replace(/\s+$/, ''))}]{req=${req}}`
+    if (a.form === 'inline') by = inline((slot.text ?? '').replace(/\s+$/, ''), req)
     else if (a.kind === 'delete') {
       // The enclosed blocks keep their place and their indentation.
       const source = text.slice(a.start, a.end)
@@ -181,30 +167,81 @@ export function place (text, r) {
   return text
 }
 
-// label returns text fit for a directive's label: a bracket with no partner
-// and a trailing backslash escaped.
+// inline returns text, put in a line by request req, marked: as one
+// :overlay[…]{req=…}, with label's escapes, or, when a code span's brackets
+// can't be balanced in one label, as one around each stretch between the code
+// spans that hold a bracket, which stay outside, unmarked.
+function inline (text, req) {
+  const mark = (t) => (t ? `:overlay[${label(t)}]{req=${req}}` : '')
+  if (label(text) !== undefined) return mark(text)
+  let out = ''
+  let at = 0
+  for (const [start, end] of codeSpans(text)) {
+    if (!/[[\]]/.test(text.slice(start, end))) continue
+    out += mark(text.slice(at, start)) + text.slice(start, end)
+    at = end
+  }
+  return out + mark(text.slice(at))
+}
+
+// label returns text fit for a directive's label, whose end is the first ]
+// that no [ before it partners, counting every bracket that no backslash
+// escapes, in a code span too: a bracket with no partner, and a trailing
+// backslash, written as a character reference (&#91; &#93; &#92;), which
+// unmark turns back; undefined when a bracket with no partner is in a code
+// span, where an escape would show.
 function label (text) {
-  const escape = new Set()
+  const spans = codeSpans(text)
+  const refs = new Set()
   const open = []
-  for (let i = 0; i < text.length; i++) {
+  for (let i = 0, s = 0; i < text.length; i++) {
+    while (s < spans.length && spans[s][1] <= i) s++
+    const code = s < spans.length && spans[s][0] <= i
     if (text[i] === '\\') {
-      if (i === text.length - 1) escape.add(i)
-      i++
-    } else if (text[i] === '[') open.push(i)
+      if (i === text.length - 1) refs.add(i)
+      else if ('[]\\'.includes(text[i + 1])) i++
+    } else if (text[i] === '[') open.push({ i, code })
     else if (text[i] === ']') {
       if (open.length) open.pop()
-      else escape.add(i)
+      else if (code) return undefined
+      else refs.add(i)
     }
   }
-  for (const i of open) escape.add(i)
-  return text.split('').map((c, i) => escape.has(i) ? `\\${c}` : c).join('')
+  for (const o of open) {
+    if (o.code) return undefined
+    refs.add(o.i)
+  }
+  return text.split('').map((c, i) => refs.has(i) ? `&#${c.charCodeAt(0)};` : c).join('')
+}
+
+// codeSpans returns the [start, end) of each code span in text, backticks
+// and all.
+function codeSpans (text) {
+  const spans = []
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === '`') {
+      let n = 1
+      while (text[i + n] === '`') n++
+      const close = new RegExp(`(?<!\`)\`{${n}}(?!\`)`, 'g')
+      close.lastIndex = i + n
+      const m = close.exec(text)
+      if (m) {
+        spans.push([i, m.index + n])
+        i = m.index + n - 1
+      } else i += n - 1
+    }
+  }
+  return spans
 }
 
 // unmark returns marked text without its markers: the blocks marked removed
-// go, and the text marked new stays.
+// go, and the text marked new stays, with the character references label
+// writes (&#91; &#93; &#92;) turned back.
 export function unmark (text) {
   if (!text.includes(':overlay')) return text
   const cuts = []
+  const refs = new Map()
   const open = []
   walk(parsePage(text), (node) => {
     const { start, end } = node.position ?? {}
@@ -212,6 +249,11 @@ export function unmark (text) {
       const kids = node.children.filter((c) => c.position)
       if (!kids.length) cuts.push([start.offset, end.offset])
       else cuts.push([start.offset, kids[0].position.start.offset], [kids.at(-1).position.end.offset, end.offset])
+      walk(node, (t) => {
+        if (t.type !== 'text') return
+        const from = t.position.start.offset
+        for (const m of text.slice(from, t.position.end.offset).matchAll(/&#(9[123]);/g)) refs.set(from + m.index, m)
+      })
     } else if (node.type === 'leafDirective' && node.name === 'overlay') {
       open.push({ start: start.offset, end: end.offset, old: node.attributes?.kind === 'old' })
     } else if (node.type === 'leafDirective' && node.name === 'overlay-end') {
@@ -228,11 +270,13 @@ export function unmark (text) {
       }
     }
   })
+  for (const [at, m] of refs) cuts.push([at, at + m[0].length, String.fromCharCode(Number(m[1]))])
   cuts.sort((x, y) => x[0] - y[0])
   let out = ''
   let at = 0
-  for (const [from, to] of cuts) {
+  for (const [from, to, put = ''] of cuts) {
     if (from > at) out += text.slice(at, from)
+    if (from >= at) out += put
     at = Math.max(at, to)
   }
   return out + text.slice(at)

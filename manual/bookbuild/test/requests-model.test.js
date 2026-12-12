@@ -153,6 +153,26 @@ color: red
     assert.match(dup.problems[0].message, /^request.yml: isn't valid YAML: Map keys must be unique/)
     assert.deepEqual(parseRequest('X-1', '- a\n').problems.map((p) => p.message), ['request.yml: isn\'t a mapping of fields'])
   })
+
+  test('slot keys 1 and "1" are a duplicate key, though the parser takes them as two', () => {
+    const dup = parseRequest('X-1', 'title: T\nchangelog: C\nslots:\n  1: {text: a}\n  "1": {text: b}\n')
+    assert.equal(dup.request, undefined)
+    assert.deepEqual(dup.problems.map((p) => p.message), ['request.yml: duplicate key "1"'])
+  })
+
+  test('a hash that isn\'t a string, a removes or slots that isn\'t a mapping, and a changelog of two lines are wrong', () => {
+    const h = sha('x')
+    const { problems } = parseRequest('X-1', `title: T\nchangelog: |\n  One.\n  Two.\nremoves: {a.md: [${h}]}\nslots:\n  1: {anchored: [${h}]}\n`)
+    assert.deepEqual(problems.map((p) => p.message), [
+      'request.yml: changelog must be one line',
+      'request.yml: removes: a.md needs a sha256: hash',
+      'request.yml: slot 1: anchored must be a sha256: hash'
+    ])
+    assert.deepEqual(parseRequest('X-1', 'title: T\nchangelog: C\nremoves: abc\nslots: abc\n').problems.map((p) => p.message), [
+      'request.yml: removes must map pages to hashes',
+      'request.yml: slots must map slot ids to slots'
+    ])
+  })
 })
 
 describe('analyze', () => {
@@ -193,6 +213,28 @@ describe('analyze', () => {
     const after = run({ 'a.md': ':mf-insert{req=X-1 id=1}' }, outer, request('X-2', { 1: { text: 'more' } }, { after: ['X-1'] }))
     assert.deepEqual(after.codes, [])
     assert.deepEqual(after.states.get('X-2').blockedBy, ['X-1'])
+  })
+
+  test('an anchor in its own request\'s slot text is self-nested', () => {
+    const { codes, states } = run({ 'a.md': ':mf-insert{req=X-1 id=1}' },
+      request('X-1', { 1: { text: 'New :mf-insert{req=X-1 id=2}' }, 2: { text: 'more' } }))
+    assert.deepEqual(codes, [['self-nested', 'X-1', '2']])
+    assert.equal(states.get('X-1').ready, false)
+  })
+
+  test('a cycle in after is reported for each request on it', () => {
+    const { codes, states } = run({ 'a.md': ':mf-insert{req=X-1 id=1} :mf-insert{req=X-2 id=1} :mf-insert{req=X-3 id=1}' },
+      request('X-1', { 1: { text: 'a' } }, { after: ['X-2'] }),
+      request('X-2', { 1: { text: 'b' } }, { after: ['X-1'] }),
+      request('X-3', { 1: { text: 'c' } }, { after: ['X-1'] }))
+    assert.deepEqual(codes, [['after-cycle', 'X-1', undefined], ['after-cycle', 'X-2', undefined]])
+    assert.deepEqual(states.get('X-3').blockedBy, ['X-1'])
+  })
+
+  test('after names a request whose request.yml is broken: blocked', () => {
+    const r = analyze({ pages: new Map([['a.md', ':mf-insert{req=X-2 id=1}']]), requests: new Map([['X-2', request('X-2', { 1: { text: 'more' } }, { after: ['X-1'] })]]), broken: new Set(['X-1']) })
+    assert.deepEqual(r.states.get('X-2').blockedBy, ['X-1'])
+    assert.equal(r.states.get('X-2').ready, false)
   })
 
   test('after names a request that is no longer open: not blocked', () => {

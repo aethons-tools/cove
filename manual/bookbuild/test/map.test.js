@@ -100,6 +100,27 @@ describe('readMap', () => {
     ])
   })
 
+  test('a page glob path.Match rejects, or that runs backwards, is an error', () => {
+    const yml = 'title: T\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1], pages: [arch/x, "arch/[z-a]", "arch/[", "a\\\\", "[]]"]}\n'
+    const { map, problems } = readMap(repo({ 'metafore/map.yml': yml }))
+    assert.equal(map, null)
+    assert.deepEqual(problems.map((p) => [p.code, p.line, p.message]), [
+      ['bad-map', 3, 'district a\'s page glob arch/[z-a]: the range z-a runs backwards'],
+      ['bad-map', 3, 'district a\'s page glob arch/[: a [ has no ]'],
+      ['bad-map', 3, 'district a\'s page glob a\\: it ends in \\'],
+      ['bad-map', 3, 'district a\'s page glob []]: a class has a bad character']
+    ])
+  })
+
+  test('districts or links as an alias is an error, not a crash', () => {
+    const d = '  - &d {id: a, name: A, at: [0, 0], size: [1, 1]}\n'
+    for (const yml of [`title: T\nx: &l\n${d}districts: *l\n`, `title: T\ndistricts:\n${d}l: &l [[a, a]]\nlinks: *l\n`]) {
+      const { map, problems } = readMap(repo({ 'metafore/map.yml': yml }))
+      assert.equal(map, null)
+      assert.deepEqual(problems.map((p) => p.code), ['bad-map'])
+    }
+  })
+
   test('YAML it can\'t read is an error', () => {
     const { map, problems } = readMap(repo({ 'metafore/map.yml': 'districts: [\n' }))
     assert.equal(map, null)

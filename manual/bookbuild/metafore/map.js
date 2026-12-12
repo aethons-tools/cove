@@ -36,11 +36,11 @@ export function readMap (root) {
   }
   if (typeof y.title !== 'string') problem(top, 'map.yml has no title')
   const nodes = top.get('districts', true)
-  if (!Array.isArray(y.districts)) problem(nodes ?? top, 'map.yml has no list of districts')
+  if (!YAML.isSeq(nodes)) problem(nodes ?? top, 'map.yml has no list of districts')
   const districts = []
   const lines = []
   const ids = new Set()
-  for (const [i, d] of (Array.isArray(y.districts) ? y.districts : []).entries()) {
+  for (const [i, d] of (YAML.isSeq(nodes) ? y.districts : []).entries()) {
     const node = nodes.items[i]
     if (!d || typeof d !== 'object' || Array.isArray(d)) {
       problem(node, `district ${i + 1} is not a mapping`)
@@ -60,6 +60,9 @@ export function readMap (root) {
     for (const f of ['teams', 'pages']) {
       if (d[f] !== undefined && !(Array.isArray(d[f]) && d[f].every((s) => typeof s === 'string'))) problem(node, `district ${name}'s ${f} is not a list of strings`)
     }
+    if (Array.isArray(d.pages)) {
+      for (const g of d.pages) if (typeof g === 'string' && typeof compile(g) === 'string') problem(node, `district ${name}'s page glob ${g}: ${compile(g)}`)
+    }
     lines.push(lineOf(node))
     districts.push({
       id: d.id,
@@ -73,8 +76,8 @@ export function readMap (root) {
     })
   }
   const linkNodes = top.get('links', true)
-  if (y.links !== undefined && !Array.isArray(y.links)) problem(linkNodes, 'map.yml\'s links is not a list')
-  const links = Array.isArray(y.links) ? y.links : []
+  if (y.links !== undefined && !YAML.isSeq(linkNodes)) problem(linkNodes, 'map.yml\'s links is not a list')
+  const links = YAML.isSeq(linkNodes) ? y.links : []
   for (const [i, l] of links.entries()) {
     const node = linkNodes.items[i]
     if (!(Array.isArray(l) && l.length === 2 && l.every((id) => typeof id === 'string'))) problem(node, `link ${i + 1} is not two district ids`)
@@ -92,23 +95,63 @@ export const pageLabel = (book, id) => (book === 'architecture' ? `arch/${id}` :
 
 // matches says whether label matches glob, as Go's path.Match does, which
 // the status view places tickets with: * and ? don't cross a /, and [...]
-// (or [^...]) is a class.
+// (or [^...]) is a class. A malformed glob matches nothing, as path.Match errs.
 export function matches (glob, label) {
-  let re = ''
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]
-    if (c === '*') re += '[^/]*'
-    else if (c === '?') re += '[^/]'
-    else if (c === '\\' && i + 1 < glob.length) re += escape(glob[++i])
-    else if (c === '[') {
-      const end = glob.indexOf(']', i + 2)
-      if (end < 0) return false // a malformed pattern matches nothing, as path.Match errs
-      const body = glob.slice(i + 1, end)
-      re += `[${body}]`
-      i = end
-    } else re += escape(c)
-  }
-  return new RegExp(`^${re}$`).test(label)
+  const re = compile(glob)
+  return typeof re !== 'string' && re.test(label)
 }
 
-const escape = (c) => c.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
+// compile returns glob as a RegExp, or, when it is malformed, why: what
+// path.Match rejects with ErrBadPattern (a \ at the end, a [ with no ], an
+// empty class, an unescaped - or ] where a class wants a character), and a
+// range from high to low, which path.Match takes but which matches nothing.
+function compile (glob) {
+  const cs = Array.from(glob)
+  let i = 0
+  const esc = () => {
+    const c = cs[i++]
+    if (c === undefined) return null
+    if (c === '\\') return cs[i++] ?? null
+    return c === '-' || c === ']' ? null : c
+  }
+  let re = ''
+  while (i < cs.length) {
+    const c = cs[i++]
+    if (c === '*') re += '[^/]*'
+    else if (c === '?') re += '[^/]'
+    else if (c === '\\') {
+      if (i >= cs.length) return 'it ends in \\'
+      re += escape(cs[i++])
+    } else if (c === '[') {
+      let body = ''
+      if (cs[i] === '^') {
+        body += '^'
+        i++
+      }
+      let ranges = 0
+      for (;;) {
+        if (i >= cs.length) return 'a [ has no ]'
+        if (cs[i] === ']' && ranges) {
+          i++
+          break
+        }
+        const lo = esc()
+        if (lo === null) return 'a class has a bad character'
+        let hi = lo
+        if (cs[i] === '-') {
+          i++
+          hi = esc()
+          if (hi === null) return 'a class has a bad range'
+          if (hi.codePointAt(0) < lo.codePointAt(0)) return `the range ${lo}-${hi} runs backwards`
+        }
+        body += lo === hi ? escapeIn(lo) : `${escapeIn(lo)}-${escapeIn(hi)}`
+        ranges++
+      }
+      re += `[${body}]`
+    } else re += escape(c)
+  }
+  return new RegExp(`^${re}$`, 'u')
+}
+
+const escape = (c) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+const escapeIn = (c) => c.replace(/[\]\\^-]/g, '\\$&')
