@@ -5,8 +5,9 @@ import { test } from 'node:test'
 // treeLink stands alone in client/app.js, which needs a browser to load, so
 // the test runs its source.
 const source = readFileSync(new URL('../client/app.js', import.meta.url), 'utf8')
-const fn = /^function treeLink \(it\) \{\n[\s\S]*?\n\}\n/m.exec(source)[0]
-const treeLink = new Function(`${fn}return treeLink`)()
+const fn = /^function treeLink \(it\) \{\n[\s\S]*?\n\}\n/m.exec(source)
+assert.ok(fn, 'client/app.js has no `function treeLink (it) {` … `}` at the start of its lines')
+const treeLink = new Function(`${fn[0]}return treeLink`)()
 
 test('the tree shows a page\'s label and its module:path as the tooltip', () => {
   assert.deepEqual(treeLink({ module: 'ROOT', path: 'usage/jam/attachments.adoc', label: 'Attachments' }),

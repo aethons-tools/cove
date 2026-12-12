@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import * as books from '../src/books.js'
@@ -37,6 +37,24 @@ test('the tree labels each page with its nav text, else its title, else its file
   const labels = (book) => book.items.filter((it) => !it.heading).map((it) => it.label)
   assert.deepEqual(labels(manual), ['About', 'Channels', 'Threads', 'Boards', 'Context', 'Orphan', 'untitled'])
   assert.deepEqual(labels(docs), ['Index', 'Manual', 'Changes'])
+})
+
+test('a tree label is plain text, and a title comes from the page\'s header only', async (t) => {
+  const { root } = fixture(t, {
+    files: {
+      ...FILES,
+      'manual/modules/ROOT/nav.adoc': FILES['manual/modules/ROOT/nav.adoc'] + '* xref:specs.adoc[Destination header specs (`+identity_in+` / `apply`)]\n',
+      'manual/modules/ROOT/pages/specs.adoc': '= Specs\n',
+      'manual/modules/ROOT/pages/coded.adoc': '// A comment\n:page-id: coded\n= The `+x+` and ++y++ page\n',
+      'manual/modules/ROOT/pages/untitled.adoc': 'No title here.\n\n----\n= Not a title\n----\n',
+    },
+  })
+  await topics.open(root, { topic: 'x', title: 'X' }, { log: () => {} })
+  const [manual] = await books.tree(topics.worktree(root, 'x'))
+  const label = (path) => manual.items.find((it) => it.path === path).label
+  assert.equal(label('specs.adoc'), 'Destination header specs (identity_in / apply)')
+  assert.equal(label('coded.adoc'), 'The x and y page')
+  assert.equal(label('untitled.adoc'), 'untitled')
 })
 
 test('New page writes the header and lists the page after its directory in the nav', async (t) => {
@@ -120,6 +138,28 @@ test('a Markdown book\'s tree: its Changes page, its nav.md files in order and d
   assert.equal(docs.items[1].file, 'docs/INDEX.md')
   assert.equal(docs.items.find((it) => it.path === 'usage/serve.md').area, 'usage')
   assert.deepEqual(docs.attachments, { '': ['proto.html'], usage: ['serve.html'] })
+})
+
+test('a Markdown book\'s tree has the book build\'s pages and nav: a page under images/ too, a link nowhere a heading', async (t) => {
+  const wt = await mixed(t)
+  writeFileSync(join(wt, 'docs/images/about.md'), '---\n---\n# About the images\n')
+  writeFileSync(join(wt, 'docs/usage/nav.md'), '* Usage\n  * [Serving](serve.md)\n  * [The site](https://example.com/)\n')
+  const [, docs] = await books.tree(wt)
+  assert.deepEqual(mdNames(docs), [
+    '*changes.md', '*INDEX.md', '**manual.md', '***manual-diagrams.md', '.Decisions', '*decisions/0001.md',
+    '.Usage', '*usage/serve.md',
+    '.Not in nav', '*images/about.md', '*orphan.md',
+  ])
+  assert.deepEqual(await books.removePage(wt, 'docs/images/about.md'), ['docs/images/about.md'])
+})
+
+test('a Markdown book that does not load is in the tree with no pages and why', async (t) => {
+  const wt = await mixed(t)
+  writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: [nav.md\n')
+  const [manual, docs] = await books.tree(wt)
+  assert.equal(manual.kind, 'asciidoc')
+  assert.deepEqual([docs.book, docs.kind, docs.items, docs.areas], ['docs', 'markdown', [], []])
+  assert.match(docs.error, /^docs\/book\.yml: /)
 })
 
 test('New page in a Markdown book writes its front matter and title and lists it in its area\'s nav.md', async (t) => {

@@ -460,6 +460,27 @@ test('Markdown: a note or a code block typed inside a 3-colon change leaves no s
   assert.equal(refenceMarkdown(':::change{id=A-1}\n\n```js```\n\n:::note\nhi\n:::\n\n:::\n'), '::::change{id=A-1}\n\n```js```\n\n:::note\nhi\n:::\n\n::::\n')
 })
 
+test('Markdown: a container opens as micromark-extension-directive reads its fence: a label with brackets, a quoted }, any name', () => {
+  const inChange = (opener) => `:::change{id=A-1}\n\n${opener}\nHi\n:::\n\n:::\n`
+  for (const opener of [':::tip[See [the ADR](x.md)]', ':::tip[a \\] b]', ':::note{title="a}b"}', ":::note{title='a}b' .x #y k=v}", ':::2col', ':::écrit']) {
+    assert.equal(refenceMarkdown(inChange(opener)), inChange(opener).replace(':::change', '::::change').replace(':::\n\n:::\n', ':::\n\n::::\n'), opener)
+  }
+  // Not an opener: a paragraph's text, which the change's fence closes after.
+  for (const text of [':::tip[unclosed', ':::note{title="a}', ':::-x', ':::tip-', ':::tip[a]x', ':::note{a=<b}']) {
+    assert.equal(refenceMarkdown(inChange(text)), inChange(text), text)
+  }
+})
+
+test('Markdown: a container\'s closing fence in a code block in it ends the code block too, as micromark has it', () => {
+  // The outer container closes in the code block, so the second code block is
+  // open at the end: the board leaves the page as it is.
+  const text = ':::change{id=A-1}\n\n::::outer\n```\n::::\n```\n::::\n\n:::\n'
+  assert.equal(refenceMarkdown(text), null)
+  assert.deepEqual(openBlock(text), { line: 6, what: 'code block' })
+  // A change's own fence in a code block is the code's: the board refences it.
+  assert.equal(refenceMarkdown(':::change{id=A-1}\n\n```\n:::\n```\n\n:::\n'), '::::change{id=A-1}\n\n```\n:::\n```\n\n::::\n')
+})
+
 test('Markdown: a CRLF page gets marks with CRLF line ends and one blank line around them', async (t) => {
   const c = await mdTopic(t)
   const base = MD_GOAL.replace(/\n/g, '\r\n')

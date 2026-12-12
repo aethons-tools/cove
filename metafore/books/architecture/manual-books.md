@@ -4,7 +4,7 @@ read_when: You are adding a book to the team site, looking for the process book,
 owns: the team site's books (the content sources and manual/extensions/books.js), the architecture book's branch-to-version mapping, goal's changes (the Changes page, the change marks and IDs, changes.js on the team site, and the gate's check on goal, scripts/manual-changes.sh), search (@antora/lunr-extension and the UI's side of it), and how the team site uses the shared UI (scripts/manual-ui.sh, the playbooks' ui and site.keys)
 prereqs: manual.md for the manual, its versions and its builds
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # Books and search on the team site
 
@@ -38,9 +38,9 @@ source from your working tree, like the manual. Never in the customer
 manual: `scripts/manual.sh` fails if an `architecture/` directory ends up in
 it, and the extension tests check the customer playbook.
 * **Search** is `@antora/lunr-extension` (pinned in `manual/package.json`),
-enabled in the team and local playbooks only: the customer manual is
-embedded in Jam, whose CSP allows no scripts, and `scripts/manual.sh` fails
-if a search index ends up in it. It writes `search-index.js` at the site
+enabled in the team and local playbooks only, as its index holds internal
+content: the customer manual, embedded in Jam, has no search, and
+`scripts/manual.sh` fails if a search index ends up in it. It writes `search-index.js` at the site
 root (all books and versions, internal content included—the site is
 Access-gated; about 50 KB today). The UI's side of the contract, in
 `standards/ui/supplemental/partials/header-content.hbs` and `search.hbs`, all under `{{#if env.SITE_SEARCH_PROVIDER}}`:
@@ -53,8 +53,9 @@ indexer reads only `article.doc` and takes the title from its `h1.page`, so
 keep page content in them.
 * **The team site's UI** (team and local playbooks) is
 [`spring-io/antora-ui-spring`](https://github.com/spring-io/antora-ui-spring)
-v0.4.26 (MPL-2.0); the customer manual keeps `manual/ui` (no scripts: Jam's
-CSP), and must never use it. Antora's own `ui.bundle.url` fetch can't check
+v0.4.26 (MPL-2.0); the customer manual keeps `manual/ui`, which has no
+scripts (Jam's CSP, `script-src 'self'`, allows only script files from Jam's
+origin), and must never use it. Antora's own `ui.bundle.url` fetch can't check
 a checksum, so `scripts/manual-ui.sh` (run by `just manual`, `just
 manual-site` and `manual-site.yml`) runs the shared `standards/scripts/ui.sh`,
 which downloads the release's `ui-bundle.zip` pinned in `standards/ui/spring.pin`

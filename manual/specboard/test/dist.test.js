@@ -102,8 +102,8 @@ test('it runs with the proxy from the environment and the system\'s CAs, as just
   assert.equal(seen, 'specboard.invalid:80')
 })
 
-test('a signal to its process group stops the server cleanly, as keep_stop and Ctrl-C send it', { skip, timeout: 120_000 }, async (t) => {
-  for (const sig of ['SIGTERM', 'SIGINT']) {
+test('a signal to its process group stops the server cleanly, as keep_stop, Ctrl-C and closing the terminal send it', { skip, timeout: 180_000 }, async (t) => {
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     const { root, tmp } = fixture(t)
     const { server, exited, output } = await serve(t, root, tmp)
     process.kill(-server.pid, sig)

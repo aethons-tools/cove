@@ -268,6 +268,8 @@ function paintTree () {
   const out = []
   for (const b of state.books) {
     out.push(el('h4', { textContent: b.title }))
+    // A book that doesn't load (its book.yml, say) has no pages, and why.
+    if (b.error) out.push(el('p', { className: 'empty', textContent: b.error }))
     for (const it of b.items) {
       if (it.heading) { out.push(el('h5', { textContent: it.heading })); continue }
       const { text, name } = treeLink(it)

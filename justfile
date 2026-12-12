@@ -199,7 +199,7 @@ test-manual-books:
 
 # the spec whiteboard (manual/specboard/, metafore/books/architecture/manual-specboard.md):
 # `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
-# `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
+# `just specboard new <topic> --title <title> [--change <id>] [--to <target>]` opens a topic, and
 # `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
 # `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash, and
 # `just specboard build` runs the book build on the Markdown books (`--ref`, `--against`, `--book`, `--json`),

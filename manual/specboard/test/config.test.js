@@ -40,6 +40,8 @@ test('with no specboard.yml, or an empty one, the config is cove\'s layout', asy
 
 test('specboard.yml sets each key; a key it omits keeps its default', () => {
   assert.deepEqual(parseConfig('books: [site/guide/, handbook]\n').books, ['site/guide', 'handbook'])
+  // A book beside another whose name starts the same is not in it.
+  assert.deepEqual(parseConfig('books: [site, sitemap]\n').books, ['site', 'sitemap'])
   assert.equal(parseConfig('playbook: site/playbook.yml\n').playbook, 'site/playbook.yml')
   assert.equal(parseConfig('goal: proposals\n').goal, 'proposals')
   assert.equal(parseConfig('main: trunk\n').main, 'trunk')
@@ -65,6 +67,9 @@ test('specboard.yml refuses unknown keys and values of the wrong kind', () => {
     ['books: []\n', /books: a list/],
     ['books: [../up]\n', /books: a list/],
     ['books: [/abs]\n', /books: a list/],
+    ['books: [site, site/guide]\n', /books: site\/guide is in site; a book can't be in another/],
+    ['books: [site/guide/a, site/]\n', /books: site\/guide\/a is in site/],
+    ['books: [docs, docs/]\n', /books: a book is listed twice/],
     ['playbook: 3\n', /playbook: a path/],
     ['goal: [x]\n', /goal: a branch/],
     ['main: -x\n', /main: a branch/],

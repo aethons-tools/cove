@@ -105,13 +105,16 @@ function markdownSectionIds (text) {
 }
 
 // sectionIds is the ids of an AsciiDoc Changes page's level-1 sections, from
-// the [#id] or [[id]] line above each heading.
-function sectionIds (text) {
+// the [#id] or [[id]] line above each heading, or the [#id] or [[id]] at the
+// end of the heading (as marks.js's removedMarks finds a section).
+export function sectionIds (text) {
   const lines = text.split('\n')
   const ids = new Set()
   lines.forEach((l, i) => {
     const m = /^\[(?:#([\w-]+)[^\]]*|\[([\w-]+)\])\]\s*$/.exec(l)
     if (m && /^==\s/.test(lines[i + 1] ?? '')) ids.add(m[1] ?? m[2])
+    const h = /^==\s.*?\s\[(?:#([\w-]+)|\[([\w-]+)\])\]\s*$/.exec(l)
+    if (h) ids.add(h[1] ?? h[2])
   })
   return ids
 }

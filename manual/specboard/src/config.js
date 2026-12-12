@@ -59,8 +59,8 @@ const isString = (v) => typeof v === 'string' && v !== ''
 // over the defaults (defaultsOf's for the tree, DEFAULTS without). A key the
 // file omits keeps its default, except inside checks, where a file that sets
 // checks runs only the checks it names. An empty playbook is none: it is for
-// AsciiDoc books only. Unknown keys and values of the wrong kind are errors,
-// named by `from`.
+// AsciiDoc books only. Unknown keys, values of the wrong kind and a book in
+// another book are errors, named by `from`.
 export function parseConfig (text, from = FILE, defaults = DEFAULTS) {
   const bad = (what) => new Error(`${from}: ${what}`)
   let doc = null
@@ -77,6 +77,12 @@ export function parseConfig (text, from = FILE, defaults = DEFAULTS) {
     const books = doc.books
     if (!Array.isArray(books) || !books.length || !books.every((b) => isString(b) && DIR.test(b))) throw bad('books: a list of folders in the repository')
     cfg.books = books.map((b) => b.replace(/\/+$/, ''))
+    // A file is in one book: bookOf and books.js take the first that holds it.
+    for (const b of cfg.books) {
+      const outer = cfg.books.find((o) => o !== b && (b + '/').startsWith(o + '/'))
+      if (outer) throw bad(`books: ${b} is in ${outer}; a book can't be in another`)
+    }
+    if (new Set(cfg.books).size !== cfg.books.length) throw bad('books: a book is listed twice')
   }
   if ('playbook' in doc) {
     if (doc.playbook != null && (!isString(doc.playbook) || !DIR.test(doc.playbook))) throw bad('playbook: a path in the repository')

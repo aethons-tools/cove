@@ -11,6 +11,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { extname, join } from 'node:path'
 import { parse } from 'yaml'
+import { markdownError } from './books.js'
 import { DEFAULTS } from './config.js'
 import { bookbuild, markdownUrl } from './render.js'
 
@@ -108,6 +109,7 @@ export class Catalog {
     this.log = log
     this.loadBookbuild = load
     this.unavailable = null // why the book build did not load, or null
+    this.errors = new Map() // Markdown book dir → why its catalog did not load
     this.version = cfg.goal
     this.catalog = null
     this.books = {} // AsciiDoc book dir → { name, title, asciidoc }
@@ -200,9 +202,11 @@ export class Catalog {
 
   // #syncMarkdown reads each Markdown book's catalog again when a file came
   // or went since it last did (a page saved in place changes nothing),
-  // keeping the diagrams a render added to its files. It counts the pages
+  // keeping the diagrams a render added to its files; a book that did not
+  // load, at each sync, its error logged when it changes. It counts the pages
   // and files added and removed. When the book build does not load, the
-  // Markdown books stay unloaded (logged once) and the AsciiDoc books go on.
+  // Markdown books stay unloaded (logged once) and the AsciiDoc books go on;
+  // the book build loads only once the whiteboard restarts (render.js).
   async #syncMarkdown () {
     let added = 0
     let removed = 0
@@ -211,7 +215,7 @@ export class Catalog {
     try {
       ({ catalog } = await this.loadBookbuild())
     } catch (err) {
-      if (this.unavailable !== err.message) this.log(`specboard: the book build did not load, so Markdown books don't render: ${err.message}`)
+      if (this.unavailable !== err.message) this.log(`specboard: the book build did not load, so Markdown books don't render until the whiteboard restarts: ${err.message}`)
       this.unavailable = err.message
       return { added, removed }
     }
@@ -223,8 +227,11 @@ export class Catalog {
       let now
       try {
         now = catalog(join(this.wt, book))
+        this.errors.delete(book)
       } catch (err) {
-        this.log(`specboard: the Markdown book ${book}: ${err.message}`)
+        const error = markdownError(book, err)
+        if (this.errors.get(book) !== error) this.log(`specboard: the Markdown book ${book}: ${error}`)
+        this.errors.set(book, error)
         now = null
       }
       const keys = (c) => new Set(c ? [...c.pages.keys(), ...c.files.keys()] : [])
@@ -243,6 +250,13 @@ export class Catalog {
   markdownDir (file) {
     for (const book of this.markdown.keys()) if (file.startsWith(book + '/')) return book
     return null
+  }
+
+  // markdownError is why the Markdown book a worktree-relative file is in did
+  // not load, or null.
+  markdownError (file) {
+    const book = this.markdownDir(file)
+    return book ? this.errors.get(book) ?? null : null
   }
 
   // markdownBook is the Markdown book a worktree-relative file is in:

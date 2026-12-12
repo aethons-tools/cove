@@ -359,15 +359,94 @@ export function remarkMarkdown (text, found, topic) {
   return res.join(eol) + (nl || res.length ? eol : '')
 }
 
+// containerName is the name of the container a line's text after its
+// colon fence opens, or null: as micromark-extension-directive 4.0.0 reads
+// an opening fence, a name (factory-name.js), an optional [label] with
+// balanced brackets and \-escapes (factory-label.js), optional {attributes}
+// with quoted values (factory-attributes.js), then only spaces.
+const PUNCT = /\p{P}|\p{S}/u
+const SPACE = /\s/
+function containerName (rest) {
+  const n = [...rest]
+  let i = 0
+  const at = () => n[i]
+  // The name: no punctuation but - and _ after its first character, and not
+  // ending in either.
+  if (i >= n.length || PUNCT.test(at()) || SPACE.test(at())) return null
+  i++
+  while (i < n.length && !SPACE.test(at()) && (!PUNCT.test(at()) || at() === '-' || at() === '_')) i++
+  if (/[-_]/.test(n[i - 1])) return null
+  const name = n.slice(0, i).join('')
+  if (at() === '[') {
+    let balance = 0
+    for (i++; ; i++) {
+      if (i >= n.length) return null
+      if (at() === '\\' && /[[\\\]]/.test(n[i + 1] ?? '')) i++
+      else if (at() === '[' && ++balance > 32) return null
+      else if (at() === ']' && !balance--) break
+    }
+    i++
+  }
+  if (at() === '{') {
+    i = attributesEnd(n, i + 1)
+    if (i < 0) return null
+  }
+  return n.slice(i).every((c) => c === ' ' || c === '\t') ? name : null
+}
+
+// attributesEnd is the index past the } that ends a directive's attributes
+// starting at i, or -1 when they are not attributes.
+function attributesEnd (n, i) {
+  const not = (c, chars) => c === undefined || chars.includes(c)
+  for (;;) {
+    const c = n[i]
+    if (c === ' ' || c === '\t') {
+      i++
+    } else if (c === '#' || c === '.') {
+      i++
+      if (not(n[i], '"#\'.<=>`}') || SPACE.test(n[i])) return -1
+      while (n[i] !== undefined && !'#.}'.includes(n[i]) && !SPACE.test(n[i])) {
+        if ('"\'<=>`'.includes(n[i])) return -1
+        i++
+      }
+    } else if (c === undefined || SPACE.test(c) || (PUNCT.test(c) && c !== '-' && c !== '_')) {
+      return c === '}' ? i + 1 : -1
+    } else {
+      // A name, then maybe =value.
+      while (n[i] !== undefined && !SPACE.test(n[i]) && (!PUNCT.test(n[i]) || '-.:_'.includes(n[i]))) i++
+      while (n[i] === ' ' || n[i] === '\t') i++
+      if (n[i] !== '=') continue
+      i++
+      while (n[i] === ' ' || n[i] === '\t') i++
+      const q = n[i]
+      if (not(q, '<=>`}')) return -1
+      if (q === '"' || q === "'") {
+        i++
+        while (n[i] !== undefined && n[i] !== q) i++
+        if (n[i] === undefined) return -1
+        i++
+        if (n[i] !== '}' && n[i] !== ' ' && n[i] !== '\t') return -1
+      } else {
+        while (n[i] !== '}' && n[i] !== ' ' && n[i] !== '\t') {
+          if (not(n[i], '"\'<=>`')) return -1
+          i++
+        }
+      }
+    }
+  }
+}
+
 // scanFences reads a Markdown page's colon containers as typed: a code
-// block's lines are its text, a container opens on a line of only its
-// fence, name, [label] and {attributes}, and a bare fence closes the innermost container it is long
-// enough for. It returns the page's lines, the change containers with a
-// colon fence typed in them ({line, close, max}: 0-based lines, and the
-// most colons in them), and open, the block still open at the end of the
-// page ({line: 1-based, what}) or null. A fence that closes a container
-// with another one in it still open leaves that one open, as the author
-// meant to close it.
+// block's lines are its text, but for a bare fence that closes a container
+// the board doesn't refence (not a change), which ends the code block too,
+// as micromark ends it; a container opens on a line of only its fence and
+// containerName's name, label and attributes, and a bare fence closes the
+// innermost container it is long enough for. It returns the page's lines,
+// the change containers with a colon fence typed in them ({line, close,
+// max}: 0-based lines, and the most colons in them), and open, the block
+// still open at the end of the page ({line: 1-based, what}) or null. A fence
+// that closes a container with another one in it still open leaves that one
+// open, as the author meant to close it.
 function scanFences (text) {
   const lines = text.split('\n')
   const stack = [] // open colon containers: {n, line, change, max}
@@ -375,12 +454,38 @@ function scanFences (text) {
   let code = null // the open code fence: {char, len, line}
   let open = null
   const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
+  // close closes stack[k] and the containers in it at line i, a fence of len.
+  const close = (k, len, i) => {
+    const closed = stack.splice(k)
+    const f = closed[0]
+    if (closed.length > 1) open ??= { line: closed[1].line + 1, what: 'container' }
+    seen(len)
+    if (f.change && f.max >= f.n) {
+      fix.push({ line: f.line, close: i, max: f.max })
+      // A container around it is measured with its new fence.
+      seen(f.max + 1)
+    }
+  }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/\r$/, '')
+    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
+    const len = colons?.[1].length
+    const bare = colons && /^\s*$/.test(colons[2])
     if (code) {
       const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
-      if (m && m[1][0] === code.char && m[1].length >= code.len) code = null
-      else if (/^\s*:{3,}/.test(line)) seen(/:+/.exec(line)[0].length)
+      if (m && m[1][0] === code.char && m[1].length >= code.len) {
+        code = null
+        continue
+      }
+      // micromark checks each container's closing fence, outermost first,
+      // before the code block in it.
+      const k = bare ? stack.findIndex((f) => !f.change && f.n <= len) : -1
+      if (k >= 0) {
+        code = null
+        close(k, len, i)
+      } else if (/^\s*:{3,}/.test(line)) {
+        seen(/:+/.exec(line)[0].length)
+      }
       continue
     }
     // A backtick fence's info string has no backtick.
@@ -390,25 +495,16 @@ function scanFences (text) {
       code = { char: f[0], len: f.length, line: i }
       continue
     }
-    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
-    const len = colons?.[1].length
-    if (colons && /^\s*$/.test(colons[2])) {
+    if (bare) {
       let k = stack.length - 1
       while (k >= 0 && stack[k].n > len) k--
-      if (k >= 0) {
-        const closed = stack.splice(k)
-        const f = closed[0]
-        if (closed.length > 1) open ??= { line: closed[1].line + 1, what: 'container' }
-        seen(len)
-        if (f.change && f.max >= f.n) {
-          fix.push({ line: f.line, close: i, max: f.max })
-          // A container around it is measured with its new fence.
-          seen(f.max + 1)
-        }
-      }
-    } else if (colons && /^[A-Za-z][\w-]*(\[[^\]]*\])?(\{[^}]*\})?\s*$/.test(colons[2])) {
+      if (k >= 0) close(k, len, i)
+      continue
+    }
+    const name = colons ? containerName(colons[2]) : null
+    if (name != null) {
       seen(len)
-      stack.push({ n: len, line: i, change: /^change(?![\w-])/.test(colons[2]), max: 0 })
+      stack.push({ n: len, line: i, change: name === 'change', max: 0 })
     }
   }
   if (code) open ??= { line: code.line + 1, what: 'code block' }

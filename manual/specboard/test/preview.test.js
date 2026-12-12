@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { Catalog } from '../src/catalog.js'
 import { imageName, prune } from '../src/preview.js'
-import { bookbuild, render, STANDARDS } from '../src/render.js'
+import { logger, render, STANDARDS } from '../src/render.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
 import { load as loadUI, unzip } from '../src/ui.js'
@@ -177,6 +177,17 @@ test('the render route: a new page resolves at once, and a dropped image saves a
   assert.equal((await fetch(`${base}/site/x/jam/goal/index.html`)).status, 404)
 })
 
+test('an extension\'s logger prints errors and warnings, and drops info and debug as Antora\'s does at warn', (t) => {
+  const printed = []
+  for (const level of ['error', 'warn', 'info', 'debug', 'log']) t.mock.method(console, level, (...args) => printed.push([level, ...args]))
+  const log = logger('diagrams')
+  log.error('e')
+  log.warn('w')
+  log.info('i')
+  log.debug('d')
+  assert.deepEqual(printed, [['error', 'diagrams:', 'e'], ['warn', 'diagrams:', 'w']])
+})
+
 test('imageName keeps a dropped file\'s name safe', () => {
   assert.equal(imageName('Screen Shot 1.JPG'), 'screen-shot-1.jpg')
   assert.equal(imageName('../../x.png'), 'x.png')
@@ -294,32 +305,48 @@ test('when the book build does not load, Markdown books wait and the AsciiDoc bo
   const { root, wt } = await mixedServer(t)
   const cfg = await topics.configOf(root, 'x')
   const logs = []
-  let fail = true
-  const load = () => fail ? Promise.reject(new Error("Cannot find package 'remark-rehype'")) : bookbuild()
-  const catalog = await new Catalog(wt, cfg, { log: (m) => logs.push(m), load }).load()
+  // As bookbuild() does, the import fails the same way at every call: Node
+  // keeps the module that failed, so only a restart loads it.
+  const failed = Promise.reject(new Error("Cannot find package 'remark-rehype'"))
+  failed.catch(() => {})
+  const catalog = await new Catalog(wt, cfg, { log: (m) => logs.push(m), load: () => failed }).load()
   assert.ok(catalog.page(INDEX))
   assert.equal(catalog.markdownPage(MD_INDEX), null)
   assert.equal(catalog.markdownDir(MD_INDEX), 'docs')
   assert.match(catalog.unavailable, /remark-rehype/)
   await catalog.sync()
-  // Logged once, not at each sync.
+  // Logged once, not at each sync, saying a restart is needed.
   assert.equal(logs.length, 1)
-  assert.match(logs[0], /book build did not load.*remark-rehype/)
-  // It loads at the next sync once it can.
-  fail = false
-  await catalog.sync()
-  assert.equal(catalog.unavailable, null)
-  assert.ok(catalog.markdownPage(MD_INDEX))
+  assert.match(logs[0], /book build did not load, so Markdown books don't render until the whiteboard restarts: .*remark-rehype/)
 })
 
-test('a Markdown book whose book.yml does not parse is logged with its name', async (t) => {
-  const { root, wt } = await mixedServer(t)
+test('a Markdown book whose book.yml does not parse is logged once with its name, and its pages and tree say why', async (t) => {
+  const { root, wt, call } = await mixedServer(t)
   writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: [nav.md\n')
   const logs = []
   const catalog = await new Catalog(wt, await topics.configOf(root, 'x'), { log: (m) => logs.push(m) }).load()
   assert.equal(catalog.markdownPage(MD_INDEX), null)
+  await catalog.sync()
+  await catalog.sync()
   assert.equal(logs.length, 1)
-  assert.match(logs[0], /the Markdown book docs: /)
+  assert.match(logs[0], /the Markdown book docs: docs\/book\.yml: /)
+  assert.match(catalog.markdownError(MD_INDEX), /^docs\/book\.yml: /)
+  // A different error is logged again; fixed, the book loads.
+  writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: {\n')
+  await catalog.sync()
+  assert.equal(logs.length, 2)
+  writeFileSync(join(wt, 'docs/book.yml'), MIXED['docs/book.yml'])
+  await catalog.sync()
+  assert.equal(catalog.markdownError(MD_INDEX), null)
+  assert.ok(catalog.markdownPage(MD_INDEX))
+
+  writeFileSync(join(wt, 'docs/book.yml'), 'name: architecture\nnav: [nav.md\n')
+  const render = await call('POST', '/api/topics/x/render', { file: MD_INDEX, text: '# Index\n' })
+  assert.equal(render.status, 422)
+  assert.match(render.body.error, /^docs\/book\.yml: /)
+  const docs = (await call('GET', '/api/topics/x/tree')).body.books.find((b) => b.book === 'docs')
+  assert.deepEqual(docs.items, [])
+  assert.match(docs.error, /^docs\/book\.yml: /)
 })
 
 test('a Markdown page\'s links follow New page, Remove, and sections added on disk', async (t) => {

@@ -170,3 +170,8 @@ test('a reopened topic finds its change id from the section it adds to changes.m
   assert.equal(out.reopened, true)
   assert.equal(out.change, 'COV-580')
 })
+
+test('an AsciiDoc Changes page\'s section ids: on the line above the heading, or at its end', () => {
+  const text = '= Changes\n\n[#COV-1]\n== One\n\n[[COV-2]]\n== Two\n\n== Three [[COV-3]]\n\n== Four [#COV-4]\n\n=== Five [[COV-5]]\n\n[#COV-6]\nNot a heading.\n'
+  assert.deepEqual([...topics.sectionIds(text)].sort(), ['COV-1', 'COV-2', 'COV-3', 'COV-4'])
+})
