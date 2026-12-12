@@ -4,7 +4,7 @@ read_when: You need information from the docs. Always start here; open only the 
 owns: routing for all docs
 prereqs: none
 tier: index
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # Documentation index
 
@@ -33,6 +33,8 @@ open only that doc, and stop when you have enough.
 | [](markdown-books.md) | You are writing or converting a page of a Markdown book, setting up a repository's Markdown book, adding a page, an area or an image to a book, marking content team-only or a goal change, or changing what the book build accepts. |
 | [](book-build.md) | You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc. |
 | [](metafore-requests.md) | You are writing or reviewing a request, running `just request` (apply, remove, check, overlay), changing a request command or requests/model.js, or a request is reported in conflict, stale, after-blocked or with a slot with no anchor. |
+| [](metafore-map.md) | You are drawing or changing `metafore/map.yml`, a check reports `bad-map`, `map-empty-district` or `map-uncovered-page`, or you are reading or changing `map.json`, `requests.json` or a page's label. |
+| [](usage/jam/status-view.md) | You are changing the status view (`/app/user/p/<project>/status`): a tracker's `ListBoard`, the status rules, placement on the map, the status API and its team-site fetcher, or the status page in the Jam app. |
 | [](usage/INDEX.md) | You are running one of the executables this repo ships and need the section that covers it. |
 | [usage/jam/](usage/jam/INDEX.md) | You are running or administering a Jam (`jam serve`, the `jam` command line, operators, the roster, kits, studios, the intercom). |
 | [usage/jam-studio-agent/](usage/jam-studio-agent/INDEX.md) | You are configuring or debugging the process in a studio that holds its Attach stream and runs its agent. |

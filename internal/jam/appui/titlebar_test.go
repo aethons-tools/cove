@@ -96,3 +96,15 @@ func TestTitlebarBrandFallbackAndEmptyName(t *testing.T) {
 		t.Errorf("empty name's initial = %q", tb.Initial)
 	}
 }
+
+// A member of a project has a Status tab, opening their first project's
+// status view; a member of none has none.
+func TestTitlebarStatusTab(t *testing.T) {
+	tb := titlebarFor(t, appui.Principal{User: &jam.Participant{Name: "Ada", Projects: []string{"my app", "other"}}}, "")
+	if got := keys(tb); !reflect.DeepEqual(got, []string{"inbox", "status"}) {
+		t.Fatalf("keys = %v", got)
+	}
+	if href := tb.Tabs[1].Href; href != "/app/user/p/my%20app/status" {
+		t.Errorf("status href = %q", href)
+	}
+}

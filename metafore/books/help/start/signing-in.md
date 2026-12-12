@@ -75,9 +75,10 @@ From left to right it shows:
 
 * The Jam's name, such as **Acme Jam**.
 * The tabs you may use:
-**Inbox** if you are a member,
+**Inbox** and **Status** if you are a member,
 and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
 The tab you are on is highlighted.
+**Status** shows your first project's tickets by status, on a map of the project.
 An admin's tabs can carry a red or amber count of things that need attention
 ([Attention badges](../configuration/dashboard.md#attention-badges)).
 * In the admin console, the search box

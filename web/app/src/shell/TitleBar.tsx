@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Bootstrap, NavTab } from "../api/types";
 import { APP } from "../paths";
 import { ConnectedApps } from "../account/ConnectedApps";
@@ -71,6 +71,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
 // UserTitleBar is the user area's: its menu has this device's Notifications
 // and Sounds, and Sign out unsubscribes the device from push first.
 export function UserTitleBar({ boot }: { boot: Bootstrap }) {
+  const { pathname } = useLocation();
   const [sounds, soundsDialog] = useDisclosure(false);
   const [apps, appsDialog] = useDisclosure(false);
   const push = usePush(boot);
@@ -88,7 +89,7 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} current="inbox" name={boot.user.name} initial={boot.user.initial} roles={boot.roles} menu={
+      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} current={pathname.startsWith(`${APP}p/`) ? "status" : "inbox"} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>
