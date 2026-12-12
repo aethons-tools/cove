@@ -35,4 +35,4 @@ slots:
   4:
     text: ", and linked from the title bar's **?** button"
   5:
-    text: " Each area's bootstrap carries `manual` (the title bar's `Manual`: `uiassets.ManualBuilt()`), and `shell/TitleBar.tsx` shows the **?** button (`aria-label` \"Manual\") only when it is true: a plain link to `/app/manual/` with `target=\"_blank\"` and `rel=\"noopener\"`, the same in both areas."
+    text: " Each area's bootstrap carries `manual` (the title bar's `Manual`: `uiassets.ManualBuilt()`), and `shell/TitleBar.tsx` shows the **?** button (`aria-label` \"Manual\") only when it is true: a plain link to `/app/manual/` with `target=\"_blank\"` and `rel=\"noopener\"`, the same in both areas. The site's root page forwards to `/app/manual/jam/released/`, so the button lands on the manual's start page."
