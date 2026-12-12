@@ -20,6 +20,8 @@ under `.init-agent-data/skills/spec-board/`.
 `skills` is on the `.refresh` list ([](OVERVIEW.md)),
 so a rebuilt image reaches every studio on its next boot.
 
+:::mf-change{req=COV-661 id=22}
+
 `SKILL.md`
 : Tells an agent when to use the whiteboard:
 a person asks to write or change a docs page with it,
@@ -31,6 +33,8 @@ post the link,
 and keep the `specboard` alarm while the server runs.
 The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
 `specboard --to <target>` starts the server, and the alarm's gate is `specboard pending`.
+
+:::
 
 `/opt/spec-board/bin/specboard`
 : One executable, built with Node's single-executable support,

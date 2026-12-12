@@ -1,5 +1,5 @@
 title: Spec board on requests
-changelog: "The spec whiteboard writes requests on `main`, edited on the page as it renders with the request applied and shown in the status page, and drops its comments and its `goal` and AsciiDoc modes"
+changelog: "The spec whiteboard writes requests on `main`, edited on the page as it renders with the request applied and shown in the status page, and drops its comments, its Propose button, and its `goal` and AsciiDoc modes"
 slots:
   1:
     anchored: sha256:f73e97cf0a8cc05cfa484fa9cec20476d844451ce22db2ee77835c6245f28337
@@ -30,12 +30,8 @@ slots:
       The server listens on loopback only, so outside the studio it is reached only through the preview.
       On SIGINT, SIGTERM or SIGHUP (Ctrl-C, `keep_stop`, or its terminal closing), it writes what the editors typed, then exits 0.
 
-      `just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails:
-      each **Propose** not listed before ([Checkpoints and Propose](#checkpoints-and-propose)).
-      It needs no running server.
-      While the server runs, the session keeps an alarm named `specboard`, schedule `* * * * *`, gate `just specboard pending`,
-      so it wakes with what `pending` prints:
-      the whiteboard posts as the session, and a session's own posts never wake it.
+      The board is for editing only, so nothing on it waits for the session:
+      a person tells the session in the conversation, as for anything else, including when the request is ready to propose.
       `just specboard-check` runs its tests.
 
       ## Requests
@@ -57,7 +53,7 @@ slots:
       the local branch, caught up with `origin` when it is only behind, or else the branch on `origin`.
       A request on `main` with no branch opens on a new branch from `origin/main`,
       so a request that has merged can change again before it's built.
-      When a request opens, and at **Propose**, the server merges `origin/main` into its branch;
+      When a request opens, the server merges `origin/main` into its branch;
       when that conflicts, it opens nothing, and says which files to merge by hand.
       **New request** refuses an id that is already a request, on `main` or on a branch.
       **Close** removes the worktree but keeps the branch;
@@ -74,7 +70,7 @@ slots:
       and its `after` list, which the server keeps ([](manual-specboard-marks.md)).
       The bar also shows the last checkpoint, or when the next one is due,
       and whether the request has changes not committed or commits not pushed,
-      **Check**, and **Propose**.
+      and **Check**.
       When a checkpoint fails, it says so; hover for why, such as a merge to do by hand.
       * **Pages**, on the left: both books' trees in nav order, as the book build's catalog has the pages and nav ([The catalog](book-build.md#the-catalog)),
       with the request applied,
@@ -189,10 +185,10 @@ slots:
       written to its file 500 ms after the last edit:
       [](manual-specboard-coediting.md).
 
-      ## Checkpoints and Propose
+      ## Checkpoints and proposing
 
-      Two minutes after a request's last edit, the server commits and pushes it;
-      **Propose** asks the session to tidy the request's commits and open its pull request to `main`:
+      Two minutes after a request's last edit, the server commits and pushes it.
+      When a person says in the conversation that the request is ready, the session tidies its commits and opens its pull request to `main`:
       [](manual-specboard-checkpoints.md).
 
       ## Limits
@@ -372,19 +368,19 @@ slots:
       when the server starts, a request with edits not committed, or commits not pushed, checkpoints two minutes later.
       After a restart the session runs `just specboard` again, and the requests reopen from their branches.
 
-      **Propose**, in the top bar, asks for nothing, merges `origin/main` into the request ([Requests](manual-specboard.md#requests)),
-      and posts `<name> proposes <id>` to the request's conversation.
-      `just specboard pending` lists it once, as `<name> proposes <id>: run just specboard tidy <id>`.
+      The board has no button to propose a request.
+      A person tells the session in the conversation that the request is ready,
+      and the session proposes it, while the server is running:
 
-      The session then tidies the request's commits, while the server is running:
+      1. `just specboard open <id>` merges `origin/main` into the request ([Requests](manual-specboard.md#requests)).
 
-      1. `just specboard tidy <id>` commits what is pending, pauses the request's checkpoints,
+      2. `just specboard tidy <id>` commits what is pending, pauses the request's checkpoints,
       and prints the worktree, the merge base with `origin/main`, and a `git reset --soft` and `git commit` that squash the commits
       and keep their `Edited-by:` trailers.
-      2. The session squashes the commits in the worktree with `git reset --soft` and `git commit` only:
+      3. The session squashes the commits in the worktree with `git reset --soft` and `git commit` only:
       a command that checks out older files, such as `git rebase -i`, shows them in the open editors ([Co-editing](manual-specboard-coediting.md)).
       Edits made meanwhile stay in the worktree for the next checkpoint.
-      3. `just specboard tidy <id> --done` checks the result:
+      4. `just specboard tidy <id> --done` checks the result:
       if its tree differs from the one the tidy started from, it refuses (a tidy changes history, never text),
       puts the branch back at the commit the tidy started from (`git reset --soft`, so the files stay as they are),
       and exits 2.
@@ -460,7 +456,7 @@ slots:
   10:
     anchored: sha256:5c54e0d41cf26fed3d66afde15da8a353c287936080734356d1818b3dade30df
     text: |
-      `specboard --to <target>`, `pending`, `new`, `open`, `tidy`,
+      `specboard --to <target>`, `new`, `open`, `tidy`,
       `build` (runs the book build for Check, with requests applied),
   11:
     anchored: sha256:3945b85196c88f271ff2e471a3090d58669c47dfb187e99f5081c7c1638cdc02
@@ -593,3 +589,20 @@ slots:
     anchored: sha256:8274593709c29a8ed94165e7ef93ae38abd2bada7e34b2c393f78841a58d2ff2
     text: |
       and `--version`, which prints the versions of the packages it carries.
+  22:
+    anchored: sha256:ed2488a4e98e7b65dbff89f62aad9c1f806f3c319713f5cc25dfa13038704689
+    text: |
+      `SKILL.md`
+      : Tells an agent when to use the whiteboard:
+      a person asks to write or change a docs page with it,
+      or asks for a spec board.
+      It holds the procedure in [Running it](manual-specboard.md#running-it):
+      start the server with `keep_start`,
+      expose port 4410,
+      and post the link.
+      The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
+      `specboard --to <target>` starts the server.
+  23:
+    anchored: sha256:1cbd9e713d937baddd2cce6efa50f11875c188af81de970766cdf5b2ed73d4bb
+    text: |
+      proposing

@@ -6,7 +6,7 @@ prereqs: manual-specboard.md for topics and the screen
 tier: leaf
 updated: 2026-12-11
 ---
-# Spec whiteboard: checkpoints and Propose
+# Spec whiteboard: checkpoints and :mf-change[Propose]{req=COV-661 id=23}
 
 :::mf-change{req=COV-661 id=4}
 
