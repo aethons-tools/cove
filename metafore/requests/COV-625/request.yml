@@ -109,7 +109,13 @@ slots:
       or **Any project**.
       With none listed, no other project's agent can start a conversation with them;
       an agent of another project can still answer a conversation that an agent here started.
-      To change it, edit `accept-sessions-from` in the project's file on a branch.
+
+      On a branch:
+
+      * **Add project** takes a project of this Jam, or **Any project**.
+      * **Remove** takes a project off the list, after you confirm.
   12:
     text: "* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, \"Sessions in other projects\"), `escalation`, `escalation-by-category`, `team-site`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`)."
     anchored: sha256:770a5f13aa63cd87aac5d89fc6eac25b73eb2f676e5aec4fd26c1aa5a7502931
+  13:
+    text: " Then **Accepts sessions from**, the project's `accept-sessions-from` ([comms-addressing](comms-addressing.md#sessions-in-other-projects)): each project, or **Any project** for `*`, with **Add project** (a project of the Jam, or **Any project**) and **Remove**. The API is `PUT /app/admin/api/projects/{project}/accept-sessions-from` with the whole list (`{\"projects\": [\"executive\"]}`, or `[\"*\"]`); like every config edit, it is offered only on a branch."

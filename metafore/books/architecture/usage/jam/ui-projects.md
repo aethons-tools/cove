@@ -47,7 +47,7 @@ running in it or holding a grant into it (one row per agent), with its kind,
 roles here, [status](ui-pages.md#agent-status), image and last seen; each opens its agent page.
 * **Intercom** (`…/intercom`)—the project's rooms (service, ref), with **Add room** (name;
 connection: a connection name, or a service for its connection; ref; an
-existing name is rebound) and **Remove**. Below them, the project's newest 50
+existing name is rebound) and **Remove**.:mf-insert{req=COV-625 id=13} Below them, the project's newest 50
 messages from the channel log, with **Full log** opening the
 [Channel log](ui-console.md#channel-log) filtered to the project.
 * **Escalation** (`…/escalation`)—the default chain and each category's chain, as ordered
