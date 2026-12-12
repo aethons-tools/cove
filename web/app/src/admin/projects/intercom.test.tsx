@@ -43,6 +43,44 @@ describe("project intercom", () => {
     expect(await screen.findByText("No rooms.")).toBeInTheDocument();
   });
 
+  it("lists the projects it accepts sessions from, adds Any project and removes one", async () => {
+    tree();
+    const sent: unknown[] = [];
+    server.use(
+      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project({ acceptSessionsFrom: ["executive"] }))),
+      http.put("/app/admin/api/projects/acme/accept-sessions-from", async ({ request }) => {
+        const body = await request.json() as { projects: string[] };
+        sent.push(body);
+        return HttpResponse.json(project({ acceptSessionsFrom: body.projects }));
+      }),
+    );
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    const section = () => screen.getByText("Accepts sessions from").closest<HTMLElement>(".mantine-Card-root")!;
+    expect(await screen.findByText("executive")).toBeInTheDocument();
+    await user.click(within(section()).getByText("Add project", { selector: "summary" }));
+    const picker = within(section()).getByLabelText(/^Project/);
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["Any project", "ops"]);
+    await user.selectOptions(picker, "*");
+    await user.click(within(section()).getByRole("button", { name: "Add project" }));
+    await waitFor(() => expect(sent).toEqual([{ projects: ["executive", "*"] }]));
+    expect(await within(section()).findByText("Any project", { selector: "p" })).toBeInTheDocument();
+    await user.click(within(section()).getAllByRole("button", { name: "Remove" })[0]!);
+    expect(await screen.findByText("Stop accepting sessions from executive in acme?")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(sent).toEqual([{ projects: ["executive", "*"] }, { projects: ["*"] }]));
+    await waitFor(() => expect(within(section()).queryByText("executive", { selector: "p" })).not.toBeInTheDocument());
+  });
+
+  it("says when no project is listed, and offers no edits off a branch", async () => {
+    tree();
+    setBranch("");
+    server.use(http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project())));
+    renderAdmin(adminBoot, at);
+    expect(await screen.findByText("No project is listed.")).toBeInTheDocument();
+    expect(screen.queryByText("Add project")).not.toBeInTheDocument();
+  });
+
   it("shows recent messages: markdown as HTML, plain as text", async () => {
     tree();
     server.use(http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project({ squawks: [

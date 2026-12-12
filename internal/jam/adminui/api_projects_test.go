@@ -193,3 +193,61 @@ func TestProjectIntercomLog(t *testing.T) {
 		t.Errorf("squawks without the section = %+v", d.Squawks)
 	}
 }
+
+func TestProjectAcceptSessionsFromAPI(t *testing.T) {
+	seed := newStore(t)
+	for _, p := range []string{"acme", "executive", "ops"} {
+		mustCreateProject(t, seed, p)
+	}
+	e := editOn(t, editSetup{seed: seed})
+	h := e.H
+	const path = "/app/admin/api/projects/acme/accept-sessions-from"
+	var d adminui.ProjectDetail
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)
+	if d.AcceptSessionsFrom == nil || len(d.AcceptSessionsFrom) != 0 || strings.Join(d.OtherProjects, ",") != "executive,ops" {
+		t.Fatalf("before = %q, options %q", d.AcceptSessionsFrom, d.OtherProjects)
+	}
+	if rec := apiDo(t, h, "PUT", path+"?section=intercom", adminui.AcceptSessionsFromSave{Projects: []string{"executive", "*"}}, &d); rec.Code != 200 {
+		t.Fatalf("put = %d %s", rec.Code, rec.Body)
+	}
+	if strings.Join(d.AcceptSessionsFrom, ",") != "executive,*" {
+		t.Errorf("after put = %q", d.AcceptSessionsFrom)
+	}
+	if p, _ := e.Store().GetProject("acme"); strings.Join(p.AcceptSessionsFrom, ",") != "executive,*" {
+		t.Errorf("committed = %q", p.AcceptSessionsFrom)
+	}
+	// A name that isn't a project of this Jam is refused and nothing changes.
+	rec := apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{"ghost"}}, nil)
+	wantErr(t, rec, 400, "bad_request")
+	if !strings.Contains(rec.Body.String(), "ghost\\\" is not a project of this Jam") {
+		t.Errorf("unknown project = %s", rec.Body)
+	}
+	if p, _ := e.Store().GetProject("acme"); strings.Join(p.AcceptSessionsFrom, ",") != "executive,*" {
+		t.Errorf("after refusal = %q", p.AcceptSessionsFrom)
+	}
+	apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{}}, &d)
+	if len(d.AcceptSessionsFrom) != 0 {
+		t.Errorf("cleared = %q", d.AcceptSessionsFrom)
+	}
+	wantErr(t, apiDo(t, h, "PUT", "/app/admin/api/projects/gone/accept-sessions-from", adminui.AcceptSessionsFromSave{}, nil), 404, "not_found")
+}
+
+func TestProjectAcceptSessionsFromOffBranch(t *testing.T) {
+	seed := newStore(t)
+	mustCreateProject(t, seed, "acme")
+	mustCreateProject(t, seed, "executive")
+	save := adminui.AcceptSessionsFromSave{Projects: []string{"executive"}}
+	const path = "/app/admin/api/projects/acme/accept-sessions-from"
+	// Following a repo, the live console refuses: open a branch.
+	live := editOn(t, editSetup{seed: seed}).H.(modHandler).h
+	wantErr(t, apiDo(t, live, "PUT", path, save, nil), 409, "conflict")
+	// With no config repo the config is read-only.
+	h, store := adminHandler(t)
+	mustCreateProject(t, store, "acme")
+	mustCreateProject(t, store, "executive")
+	rec := apiDo(t, h, "PUT", path, save, nil)
+	wantNoRepo(t, rec.Code, rec.Body.Bytes())
+	if p, _ := store.GetProject("acme"); len(p.AcceptSessionsFrom) != 0 {
+		t.Errorf("written off a branch: %q", p.AcceptSessionsFrom)
+	}
+}
