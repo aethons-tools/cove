@@ -4,7 +4,7 @@ read_when: You are changing the Jam app in web/app, adding a /app/user/api or /a
 owns: the web/app source layout, the admin area's mount, API and Config tree plumbing, the shared /app/assets/ path, `just app` / `app-dev` / `app-check`, scripts/app.sh and the size budget, the webapp serving package (bootstrap, CSP, not-built page), the tygo type generation, and the app's test layers
 prereqs: usage/jam/intercom-ui.md for what the user area does; superpowers/specs/2026-10-26-jam-spa-design.md for why
 tier: leaf
-updated: 2026-11-17
+updated: 2026-12-12
 ---
 # The Jam app (`web/app`)
 
@@ -36,7 +36,8 @@ Inbox at the cutover. Old links keep working: `src/routes/Home.tsx` redirects th
   * `src/vscode/` is the VS Code webview entry: `Pane` (every pane's shell: sign-in, no session, gone or a failed lookup, else the pane's body), `panes.tsx` (`SessionBody`, which provides `HostContext.openPreview`; `SessionGate`), `BoardTab.tsx` (the board editor tab; boards sync through the API client, so `setTransport`), `Bridge` (messages with the extension; `install` wires the seams: the five, plus `setFeedOpener` (`session/thinking/useThinkingFeed.ts`)), `linkAction` (`links.ts`; every click becomes an intent, a scroll or nothing) and `NavBridge`. `src/bridge/protocol.ts` is the message types, shared with `web/vscode`. What it shows: [Panes](usage/jam/vscode.md#panes).
   * `src/shots/mocks.ts` is the mock API the manual's screenshots run on (`vite.shot.config.ts`; [Screenshots](manual.md#screenshots)).
   * `src/sounds/` ports the old `sounds.js`, keeping its `localStorage` (`jam-sounds`) and IndexedDB (`jam`/`prefs`) contract with the service worker.
-  * `src/live/useLiveEvents.ts` is the one `EventSource`: each signal invalidates query keys (`rail`, `conversation`, `presence`, `session`, `work`; `presence` only `rail`, `presence` and `session`), with the 30 s `POLL_MS` as the fallback; its `setLiveSource` seam swaps in the extension's stream.
+  * `src/status/` is a project's status view, the `p/:project/status` route (`src/routes/Status.tsx`; [status-view](usage/jam/status-view.md#the-page)), from `GET /app/user/api/projects/{project}/status`; its map is the one in `metafore/map.yml` ([](metafore-map.md)).
+  * `src/live/useLiveEvents.ts` is the one `EventSource`: each signal invalidates query keys (`rail`, `conversation`, `presence`, `session`, `work`, `status`; `presence` only `rail`, `presence` and `session`), with the 30 s `POLL_MS` as the fallback; its `setLiveSource` seam swaps in the extension's stream.
   * An expired sign-in links back to the current page, so the gate decides how to sign in again; queries never retry an expired sign-in or a 4xx (`shouldRetry`).
 * `web/vscode/` is the VS Code extension, a separate package ([](usage/jam/vscode.md)); it type-imports `web/app/src/api/types.ts`.
 * `internal/jam/webapp`: serves a built bundle.

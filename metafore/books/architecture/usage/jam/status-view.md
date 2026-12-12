@@ -1,7 +1,7 @@
 ---
 summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the five statuses and how `status.Classify` picks one, what a blocked ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, the API types `StatusView` and `StatusTicket`, the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`), and the status page in the Jam app (`web/app/src/status/`)."
 read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`), the status API's handler and how it reads the team site, or the status page in the Jam app (`web/app/src/status/`).
-owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, the `Status*` API types, the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), and the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`). Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, the `Status*` API types, the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`), and the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab). Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
 updated: 2026-12-12
@@ -197,9 +197,21 @@ A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with 
 The view never shows an empty map for a failure.
 No error or log line carries the Access headers' values.
 
+In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
+It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
+the one its Requisitioner holds, and answers `ErrNoBoard` when there is none, its block was removed, or the tracker has no `ListBoard`.
+The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.
+The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
+Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
+the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
+and split at its first `:` into the two Access headers.
+
 ## The page
 
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
+Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
+The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
+A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
 and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.

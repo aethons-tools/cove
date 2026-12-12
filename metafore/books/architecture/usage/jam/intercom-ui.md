@@ -4,7 +4,7 @@ read_when: You want a project member to read/reply to their studios and channels
 owns: what the `/app/user` user area shows and does—the rail's place in it (its sections are rail-api.md), the conversation view, New message, New session, asks in a conversation, copy controls, membership controls, unread and mark-read, the live refresh and fallback poll, its URLs and old-link redirects, and the session status strip and how it maps session state to a status
 prereqs: web-app.md for how the app is built and served; session-events.md for the event stream the status strip derives from; ui.md for the `/app` login and who counts as a user; intercom.md for the squawk Log + wake-on; coves.md for the session phases and activity the "Needs you" treatment reflects; escalation.md for asking for a person
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-12
 ---
 # The user area (`/app/user`)
 
@@ -26,6 +26,7 @@ tested: [web-app](../../web-app.md).
 | `/app/user/w/<key>` | a [unit of work's page](work-units.md#the-page) (`<key>` URL-escaped, so a GitHub `owner/repo#<n>` is one segment) |
 | `/app/user/new` | New message |
 | `/app/user/boards/<id>` | a [whiteboard](whiteboards.md) |
+| `/app/user/p/<project>/status` | a project's [status view](status-view.md): its tickets by status on the project's map (`/app/user/p/<project>` redirects to it) |
 
 Old links still work: the old Inbox's `/app/user/?c=<channel>` (with `&board=`
 or `&tab=`) redirects to the new form, and `/app/next/…` (the app's preview

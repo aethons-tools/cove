@@ -3,6 +3,7 @@ package appui
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 )
@@ -71,6 +72,9 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	if p.User != nil {
 		roles = append(roles, "member")
 		tb.Tabs = append(tb.Tabs, userTabs...)
+		if len(p.User.Projects) > 0 { // the status view of the member's first project
+			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: "/app/user/p/" + url.PathEscape(p.User.Projects[0]) + "/status"})
+		}
 	}
 	if p.Admin {
 		roles = append(roles, "admin")

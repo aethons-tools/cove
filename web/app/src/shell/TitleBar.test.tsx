@@ -68,3 +68,15 @@ describe("the principal menu", () => {
     expect(await screen.findByText(/No apps are connected/)).toBeInTheDocument();
   });
 });
+
+describe("the Status tab", () => {
+  it("opens a project's status view, which p/<project> redirects to, and is the current tab there", async () => {
+    rail();
+    server.use(http.get("/app/user/api/projects/app/status", () => HttpResponse.json({ error: "tracker: down" }, { status: 502 })));
+    const tabs = [...boot.tabs, { key: "status", label: "Status", href: "/app/user/p/app/status", badge: 0, badgeRed: false, badgeTitle: "" }];
+    const { router } = renderApp({ ...boot, tabs }, "/app/user/p/app");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/p/app/status"));
+    expect(await screen.findByRole("link", { name: "Status" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Inbox" })).not.toHaveAttribute("aria-current");
+  });
+});
