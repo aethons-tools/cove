@@ -8,7 +8,7 @@ import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { parse } from 'yaml'
 import { DEFAULTS } from './config.js'
-import { bookbuild } from './render.js'
+import { Catalog } from './catalog.js'
 
 export const BOOKS = DEFAULTS.books
 
@@ -84,13 +84,14 @@ async function label (wt, file, text = '') {
 // book, {area, path, file, label, depth} in a Markdown book, path being the
 // page's path in the book); pages no nav lists follow, under "Not in nav".
 // `flag` is the page's change flag (the marks module fills it in). Each book
-// has its kind, markdown or asciidoc.
-export async function tree (wt, names = BOOKS) {
+// has its kind, markdown or asciidoc. A Markdown book's comes from catalog,
+// the worktree's Catalog (the preview's, synced; without, a new one).
+export async function tree (wt, names = BOOKS, { catalog = null } = {}) {
   const books = []
   for (const book of names) {
     if (kindOf(wt, book) === 'markdown') {
-      const b = await markdownTree(wt, book)
-      if (b) books.push(b)
+      catalog ??= await new Catalog(wt, { ...DEFAULTS, books: names }).load()
+      books.push(markdownTree(book, catalog))
       continue
     }
     const d = await descriptor(wt, book)
@@ -316,36 +317,20 @@ function navItems (lines, area) {
   return out
 }
 
+// isPage says whether a book path is a page, as the tree and the marks have
+// it: an .md file but a nav.md (the book build also leaves out book.yml's
+// excluded folders, and its nav files whatever their names).
 const isPage = (p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md'
 
-// markdownError is what keeps a Markdown book from loading, for the tree and
-// the preview: the book build not loading (render.js's bookbuild), or its
-// catalog() failing on the book, a book.yml that doesn't parse named so.
-export function markdownError (book, err, { unavailable = false } = {}) {
-  if (unavailable) return `the book build did not load (fix it, then restart the whiteboard): ${err.message}`
-  return `${err.name === 'YAMLParseError' ? `${book}/book.yml` : book}: ${err.message}`
-}
-
 // markdownTree is a Markdown book's entry in tree(), from the book build's
-// catalog(), so the tree has the book's pages and nav as the site does: its
-// Changes page first, then its nav files' pages in nav order (an item that
-// links nowhere is a heading; a page's depth counts only the pages above
-// it), then the pages no nav lists. A book that doesn't load has no items
-// and its error.
-async function markdownTree (wt, book) {
-  const failed = (error) => ({ book, kind: 'markdown', name: null, title: book, areas: [], items: [], attachments: {}, error })
-  let build
-  try {
-    build = await bookbuild()
-  } catch (err) {
-    return failed(markdownError(book, err, { unavailable: true }))
-  }
-  let c
-  try {
-    c = build.catalog(join(wt, book))
-  } catch (err) {
-    return failed(markdownError(book, err))
-  }
+// catalog() as catalog (a Catalog) last read it, so the tree has the book's
+// pages and nav as the site does: its Changes page first, then its nav
+// files' pages in nav order (an item that links nowhere is a heading; a
+// page's depth counts only the pages above it), then the pages no nav lists.
+// A book that doesn't load has no items and its error.
+function markdownTree (book, catalog) {
+  const { catalog: c, error } = catalog.markdownState(book)
+  if (!c) return { book, kind: 'markdown', name: null, title: book, areas: [], items: [], attachments: {}, error }
   const areas = c.book.nav.map(areaOf)
   const page = (path, depth, text) => ({
     area: areaOfPage(areas, path),

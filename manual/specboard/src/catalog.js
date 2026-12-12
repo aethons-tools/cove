@@ -11,7 +11,6 @@ import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { extname, join } from 'node:path'
 import { parse } from 'yaml'
-import { markdownError } from './books.js'
 import { DEFAULTS } from './config.js'
 import { bookbuild, markdownUrl } from './render.js'
 
@@ -98,6 +97,11 @@ function lazy (file) {
   return file
 }
 
+// markdownError is what keeps a Markdown book from loading, for the tree and
+// the preview: its catalog() failing on the book, a book.yml that doesn't
+// parse named so.
+const markdownError = (book, err) => `${err.name === 'YAMLParseError' ? `${book}/book.yml` : book}: ${err.message}`
+
 // Catalog is one worktree's catalog: `catalog` is the ContentCatalog, rebuilt
 // in place by sync(). cfg is the topic's config: its books, playbook and goal
 // (the version its pages are under). log takes what keeps a Markdown book
@@ -153,10 +157,11 @@ export class Catalog {
   }
 
   // sync adds the files on disk the catalog lacks and removes the ones gone
-  // from disk; it returns how many it added and removed. Syncs run one at a
+  // from disk; it returns how many it added and removed. With nav, it also
+  // reads a Markdown book again whose nav files changed (the page tree). Syncs run one at a
   // time; settled() waits for the last one.
-  sync () {
-    this.pending = (this.pending || Promise.resolve()).catch(() => {}).then(() => this.#sync())
+  sync (options = {}) {
+    this.pending = (this.pending || Promise.resolve()).catch(() => {}).then(() => this.#sync(options))
     return this.pending
   }
 
@@ -164,8 +169,8 @@ export class Catalog {
     await this.pending?.catch(() => {})
   }
 
-  async #sync () {
-    const md = await this.#syncMarkdown()
+  async #sync (options) {
+    const md = await this.#syncMarkdown(options)
     const want = new Map()
     for (const [book, d] of Object.entries(this.books)) {
       for (const rel of await pathsOf(join(this.wt, book, 'modules'))) {
@@ -201,13 +206,14 @@ export class Catalog {
   }
 
   // #syncMarkdown reads each Markdown book's catalog again when a file came
-  // or went since it last did (a page saved in place changes nothing),
+  // or went since it last did, or with nav, a nav file changed (a page saved
+  // in place changes nothing: the book build takes seconds on a big book),
   // keeping the diagrams a render added to its files; a book that did not
   // load, at each sync, its error logged when it changes. It counts the pages
   // and files added and removed. When the book build does not load, the
   // Markdown books stay unloaded (logged once) and the AsciiDoc books go on;
   // the book build loads only once the whiteboard restarts (render.js).
-  async #syncMarkdown () {
+  async #syncMarkdown ({ nav = false } = {}) {
     let added = 0
     let removed = 0
     if (!this.markdown.size) return { added, removed }
@@ -221,9 +227,10 @@ export class Catalog {
     }
     this.unavailable = null
     for (const [book, was] of this.markdown) {
-      const listed = (await pathsOf(join(this.wt, book))).sort().join('\0')
-      if (was && this.listed.get(book) === listed) continue
-      this.listed.set(book, listed)
+      const paths = (await pathsOf(join(this.wt, book))).sort().join('\0')
+      const navs = (c) => c ? c.book.nav.map((n) => statSync(join(this.wt, book, n), { throwIfNoEntry: false })?.mtimeMs ?? '').join('\0') : ''
+      const last = this.listed.get(book)
+      if (was && last?.paths === paths && (!nav || last.navs === navs(was))) continue
       let now
       try {
         now = catalog(join(this.wt, book))
@@ -241,6 +248,7 @@ export class Catalog {
       for (const k of before) if (!after.has(k) && !/(^|\/)_diagrams\//.test(k)) removed++
       if (now && was) for (const [k, f] of was.files) if (/(^|\/)_diagrams\//.test(k) && !now.files.has(k)) now.files.set(k, f)
       this.markdown.set(book, now)
+      this.listed.set(book, { paths, navs: navs(now) })
     }
     return { added, removed }
   }
@@ -257,6 +265,14 @@ export class Catalog {
   markdownError (file) {
     const book = this.markdownDir(file)
     return book ? this.errors.get(book) ?? null : null
+  }
+
+  // markdownState is a Markdown book's catalog as the last sync read it,
+  // {catalog}, or why there is none, {error}.
+  markdownState (book) {
+    if (this.unavailable) return { error: `the book build did not load (fix it, then restart the whiteboard): ${this.unavailable}` }
+    if (this.errors.has(book)) return { error: this.errors.get(book) }
+    return this.markdown.get(book) ? { catalog: this.markdown.get(book) } : { error: `${book}: not a Markdown book` }
   }
 
   // markdownBook is the Markdown book a worktree-relative file is in:

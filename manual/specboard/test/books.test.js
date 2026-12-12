@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import * as books from '../src/books.js'
+import { Catalog } from '../src/catalog.js'
+import { DEFAULTS } from '../src/config.js'
+import { bookbuild } from '../src/render.js'
 import * as topics from '../src/topics.js'
 import { FILES, MIXED, fixture } from './fixture.js'
 
@@ -151,6 +154,31 @@ test('a Markdown book\'s tree has the book build\'s pages and nav: a page under 
     '.Not in nav', '*images/about.md', '*orphan.md',
   ])
   assert.deepEqual(await books.removePage(wt, 'docs/images/about.md'), ['docs/images/about.md'])
+})
+
+test('the tree reads a Markdown book from its Catalog: the book build runs again only when a file comes or goes or, for the tree, a nav file changes', async (t) => {
+  const wt = await mixed(t)
+  let reads = 0
+  const load = async () => {
+    const m = await bookbuild()
+    return { ...m, catalog: (...args) => { reads++; return m.catalog(...args) } }
+  }
+  const catalog = await new Catalog(wt, { ...DEFAULTS, books: ['manual', 'docs'] }, { load }).load()
+  assert.equal(reads, 1)
+  await catalog.sync({ nav: true })
+  const [, docs] = await books.tree(wt, ['manual', 'docs'], { catalog })
+  assert.equal(reads, 1)
+  assert.equal(docs.items[1].path, 'INDEX.md')
+  // A nav edited in place: a plain sync (a page saved) skips it; the tree's
+  // sync reads the book again.
+  writeFileSync(join(wt, 'docs/nav.md'), '- Decisions\n  - [](decisions/0001.md)\n- [](INDEX.md)\n')
+  utimesSync(join(wt, 'docs/nav.md'), new Date(), new Date(Date.now() + 5000))
+  await catalog.sync()
+  assert.equal(reads, 1)
+  await catalog.sync({ nav: true })
+  assert.equal(reads, 2)
+  const [, after] = await books.tree(wt, ['manual', 'docs'], { catalog })
+  assert.deepEqual(mdNames(after).slice(0, 4), ['*changes.md', '.Decisions', '*decisions/0001.md', '*INDEX.md'])
 })
 
 test('a Markdown book that does not load is in the tree with no pages and why', async (t) => {

@@ -618,12 +618,11 @@ export function mount (app) {
     const change = await topics.changeOf(app.root, topic)
     const PAGE = pagePattern(cfg)
     const adocChanges = pagePattern(cfg, 'changes')
-    // A Markdown book's pages: its .md files but its navs and those in
-    // images/ or attachments/ (the comparison leaves out what book.yml
-    // excludes).
+    // A Markdown book's pages: its .md files but its navs, as the tree has
+    // them (the comparison leaves out what book.yml excludes).
     const md = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
     const mdChanges = new Set(md.map((b) => `${b}/changes.md`))
-    const isPage = (f) => PAGE.test(f) || (md.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && basename(f) !== 'nav.md' && !/(^|\/)(images|attachments)\//.test(f))
+    const isPage = (f) => PAGE.test(f) || (md.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && basename(f) !== 'nav.md')
     const changes = { test: (f) => adocChanges.test(f) || mdChanges.has(f) }
     const sha = await git(wt, 'merge-base', 'HEAD', `origin/${cfg.goal}`)
     const z = (out) => out.split('\0').filter(Boolean)
@@ -649,7 +648,7 @@ export function mount (app) {
     const catalog = await app.preview.catalog(topic)
     await catalog.settled()
     if (pages.some((p) => p.disk != null && !catalog.page(p.file))) await catalog.sync()
-    const nav = (await tree(wt, cfg.books)).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
+    const nav = (await tree(wt, cfg.books, { catalog })).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
     // The book build's comparison, for the Markdown books: when it does not
     // load, their pages go unmarked (the catalog logs why).
     const mod = catalog.markdown.size ? await markdown().catch(() => null) : null
