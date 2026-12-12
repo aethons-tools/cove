@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -100,11 +102,12 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 	return out, nil
 }
 
-// listIssues lists the project's issues matching q, every page.
+// listIssues lists the project's issues matching q, every page up to
+// maxPages (logging when that cap leaves pages unread).
 func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, error) {
 	q.Set("per_page", "100")
 	var items []boardIssue
-	_, err := c.getPages(ctx, c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
+	more, err := c.getPages(ctx, c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
 		var page []boardIssue
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
@@ -112,6 +115,10 @@ func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, er
 		items = append(items, page...)
 		return nil
 	})
+	if more {
+		logging.From(ctx).Warn("gitlab board: more issues than the page cap reads; the rest are left off the board",
+			slog.String("project", c.project), slog.String("state", q.Get("state")), slog.Int("pages", maxPages))
+	}
 	return items, err
 }
 

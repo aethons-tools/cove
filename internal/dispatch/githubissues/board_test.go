@@ -15,7 +15,8 @@ import (
 var boardSince = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 
 // boardMux is a GitHub serving the open and closed issue lists, and the
-// issues #10 (closed) and #11 (open, in review); every other issue is 404.
+// issues #10 (closed) and #11 (open, in review); #410 is deleted (410) and
+// every other issue is 404.
 func boardMux(t *testing.T, open, closed string) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,10 @@ func boardMux(t *testing.T, open, closed string) *http.ServeMux {
 	})
 	mux.HandleFunc("GET /repos/acme/board/issues/11", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"number":11,"title":"Other","html_url":"https://github.com/acme/board/issues/11","state":"open","labels":[{"name":"status:in-review"}]}`)
+	})
+	mux.HandleFunc("GET /repos/acme/board/issues/410", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusGone)
+		io.WriteString(w, `{"message":"This issue was deleted"}`)
 	})
 	mux.HandleFunc("GET /repos/acme/board/issues/{n}", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -104,12 +109,13 @@ func TestListBoardRoles(t *testing.T) {
 func TestListBoardBlockers(t *testing.T) {
 	got := listBoard(t, boardMux(t, `[
 	 {"number":1,"title":"Waits","state":"open","labels":[{"name":"status:ready"}],
-	  "body":"Blocked by #10\nDepends on #11\nBlocked by #404\nBlocked by other/repo#3\nRelated to #12"}]`, `[]`))
+	  "body":"Blocked by #10\nDepends on #11\nBlocked by #404\nBlocked by #410\nBlocked by other/repo#3\nRelated to #12"}]`, `[]`))
 	bs := got["acme/board#1"].Blockers
 	want := []tracker.BoardBlocker{
 		{Identifier: "acme/board#10", Title: "Base", URL: "https://github.com/acme/board/issues/10", State: "closed", Team: "acme/board", Satisfied: true},
 		{Identifier: "acme/board#11", Title: "Other", URL: "https://github.com/acme/board/issues/11", State: "status:in-review", Team: "acme/board"},
 		{Identifier: "acme/board#404", State: "unknown"},
+		{Identifier: "acme/board#410", State: "unknown"},
 	}
 	if !slices.Equal(bs, want) {
 		t.Errorf("Blockers = %+v\nwant %+v", bs, want)

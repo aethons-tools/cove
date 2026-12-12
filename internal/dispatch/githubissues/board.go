@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -65,7 +67,8 @@ func (c *Client) boardState(n ghIssue) (tracker.BoardRole, string) {
 // is done unless it was closed as not planned (canceled: dropped); pull
 // requests are dropped. Blockers are the body's same-repo markers
 // (parseBlockers), each read from the issue itself: a closed one is
-// satisfied, and one the token can't read (404) has the state "unknown".
+// satisfied, and one the token can't read (404) or that was deleted (410)
+// has the state "unknown".
 func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
 	open, err := c.listIssues(ctx, url.Values{"state": {"open"}})
 	if err != nil {
@@ -114,13 +117,18 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 }
 
 // listIssues lists the repo's issues matching q, 100 a page, following
-// Link rel="next" (on the API host only) for at most maxFeedPages pages, and
-// drops pull requests.
+// Link rel="next" (on the API host only) for at most maxFeedPages pages
+// (logging when that cap leaves pages unread), and drops pull requests.
 func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, error) {
 	q.Set("per_page", "100")
 	var items []boardIssue
 	u := api + "/repos/" + c.repo + "/issues?" + q.Encode()
-	for pages := 0; u != "" && pages < maxFeedPages; pages++ {
+	for pages := 0; u != ""; pages++ {
+		if pages == maxFeedPages {
+			logging.From(ctx).Warn("github board: more issues than the page cap reads; the rest are left off the board",
+				slog.String("repo", c.repo), slog.String("state", q.Get("state")), slog.Int("pages", maxFeedPages))
+			break
+		}
 		var page []boardIssue
 		link, err := c.getJSONLink(ctx, u, &page)
 		if err != nil {
@@ -137,8 +145,8 @@ func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, er
 }
 
 // boardBlockers reads each blocker issue number, as closedBlockers does. One
-// the token can't read (404) is a blocker in the state "unknown", not
-// satisfied.
+// the token can't read (404) or that was deleted (410) is a blocker in the
+// state "unknown", not satisfied.
 func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}) (map[int]tracker.BoardBlocker, error) {
 	out := make(map[int]tracker.BoardBlocker, len(nums))
 	for n := range nums {
@@ -147,7 +155,7 @@ func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}) (map[
 		if err != nil {
 			return nil, err
 		}
-		if code == http.StatusNotFound {
+		if code == http.StatusNotFound || code == http.StatusGone {
 			out[n] = b
 			continue
 		}
