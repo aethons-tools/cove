@@ -1,6 +1,7 @@
 title: Retire the Antora book tooling
 changelog: The books are built only from Markdown; the AsciiDoc and Antora tooling is gone
 standing: false
+after: [COV-661]
 after: []
 removes:
   architecture/docs-asciidoc.md: sha256:b6b92857696b7b8f3fbfa844307102e0f9e50e50ca16e53794d1680fc7887817
