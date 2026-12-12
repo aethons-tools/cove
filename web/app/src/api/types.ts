@@ -915,7 +915,20 @@ export interface StatusView {
    * team's), once.
    */
   outside: StatusBlocker[];
+  /**
+   * Board is the spec board the view frames; absent when no agent in the
+   * chats exposes one the viewer may open, and always with previews off.
+   */
+  board?: StatusBoard;
   fetched: string;
+}
+/**
+ * StatusBoard is the spec board: the preview named specboard of the first
+ * session in the agent chats' list that exposes one.
+ */
+export interface StatusBoard {
+  session: string; // the session's id
+  preview: string; // the preview's URL
 }
 /**
  * StatusMap is map.json: the project's map of districts.

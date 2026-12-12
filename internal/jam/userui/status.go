@@ -88,7 +88,43 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		h.statusFailed(w, name, "team site", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, statusView(proj, m, reqs, pages, issues, ownTeam, now))
+	v := statusView(proj, m, reqs, pages, issues, ownTeam, now)
+	v.Board = h.statusBoard(r, p)
+	writeJSON(w, http.StatusOK, v)
+}
+
+// specboardPreview is the name the editor exposes the spec board under.
+const specboardPreview = "specboard"
+
+// statusBoard is the preview named specboard of the first session in the
+// agent chats' list (the rail's Agents less the ticket sessions) whose
+// studio exposes one the viewer may open, as its Previews list shows it;
+// nil when there is none or previews are off.
+func (h *handler) statusBoard(r *http.Request, p jam.Participant) *StatusBoard {
+	if h.d.PreviewURL == nil {
+		return nil
+	}
+	workers := map[string]bool{}
+	for _, w := range h.workRows(p, nil) {
+		workers[w.Worker.ID] = true
+	}
+	for _, a := range h.agentItems(r, p) {
+		if workers[a.Session] {
+			continue
+		}
+		inst, ok := h.d.Store.GetInstance(a.Session)
+		if !ok {
+			continue
+		}
+		var pane SessionPane
+		h.panePreviews(r, p, inst, &pane)
+		for _, pv := range pane.Previews {
+			if pv.Name == specboardPreview {
+				return &StatusBoard{Session: a.Session, Preview: pv.URL}
+			}
+		}
+	}
+	return nil
 }
 
 // statusFailed answers 502 naming the source that failed. The error never

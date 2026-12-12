@@ -760,7 +760,17 @@ type StatusView struct {
 	// Outside lists each blocker drawn on a district of its own (an outside
 	// team's), once.
 	Outside []StatusBlocker `json:"outside"`
-	Fetched time.Time       `json:"fetched"`
+	// Board is the spec board the view frames; absent when no agent in the
+	// chats exposes one the viewer may open, and always with previews off.
+	Board   *StatusBoard `json:"board,omitempty"`
+	Fetched time.Time    `json:"fetched"`
+}
+
+// StatusBoard is the spec board: the preview named specboard of the first
+// session in the agent chats' list that exposes one.
+type StatusBoard struct {
+	Session string `json:"session"` // the session's id
+	Preview string `json:"preview"` // the preview's URL
 }
 
 // StatusMap is map.json: the project's map of districts.
