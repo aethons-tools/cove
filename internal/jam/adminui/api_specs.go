@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -88,8 +89,8 @@ func specChoicesOf(c specChoices) SpecChoices {
 	return out
 }
 
-func specDetailOf(u specUI, m jam.ModelSpec) SpecDetail {
-	d := u.detail(m)
+func specDetailOf(ctx context.Context, u specUI, m jam.ModelSpec) SpecDetail {
+	d := u.detail(ctx, m)
 	out := SpecDetail{Name: m.Name, Fields: specFieldsOf(d), Choices: specChoicesOf(d.Choices),
 		HeaderRules: []HeaderRuleRow{}, Allow: append([]string{}, m.Policy.Allow...), Deny: append([]string{}, m.Policy.Deny...), HasClaude: m.Claude != nil,
 		ProviderEnvKeys: []string{}, Plugins: []string{}, SettingsKeys: []string{}, Uses: []SpecUse{}, Notes: operatorNotesOf(m.OperatorNotes)}
@@ -185,7 +186,7 @@ func apiSpecs(api *http.ServeMux, src frameSource, u specUI, credExists func(str
 	})
 
 	api.HandleFunc("GET "+apiPrefix+"model-specs", func(w http.ResponseWriter, r *http.Request) {
-		seed := u.detail(jam.ModelSpec{Type: jam.HarnessClaude, Claude: &jam.ClaudeSpec{Provider: "anthropic"}})
+		seed := u.detail(r.Context(), jam.ModelSpec{Type: jam.HarnessClaude, Claude: &jam.ClaudeSpec{Provider: "anthropic"}})
 		out := SpecsResponse{Specs: []SpecListRow{}, New: specFieldsOf(seed), Choices: specChoicesOf(seed.Choices)}
 		for _, m := range store.ListModelSpecs() {
 			row := SpecListRow{Name: m.Name, Type: string(m.Type), Version: m.Version, VersionConstraint: m.VersionConstraint, Principal: m.Principal.Credential,
@@ -220,7 +221,7 @@ func apiSpecs(api *http.ServeMux, src frameSource, u specUI, credExists func(str
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such model-spec")
 			return
 		}
-		writeJSON(w, http.StatusOK, specDetailOf(u, m))
+		writeJSON(w, http.StatusOK, specDetailOf(r.Context(), u, m))
 	})
 	api.HandleFunc("POST "+apiPrefix+"model-specs/{name}", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
@@ -244,7 +245,7 @@ func apiSpecs(api *http.ServeMux, src frameSource, u specUI, credExists func(str
 			writeAPIError(w, http.StatusNotFound, "not_found", "model-spec no longer exists")
 			return
 		}
-		writeJSON(w, http.StatusOK, specDetailOf(u, stored))
+		writeJSON(w, http.StatusOK, specDetailOf(r.Context(), u, stored))
 	})
 	api.HandleFunc("DELETE "+apiPrefix+"model-specs/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if err := store.RemoveModelSpec(r.PathValue("name")); err != nil {

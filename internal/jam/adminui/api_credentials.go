@@ -104,9 +104,9 @@ type credentialPage struct {
 	conds *condition.Tracker
 }
 
-// list is every credential row, sorted by name: the demanded ones and the
-// ones added from the page.
-func (c credentialPage) list(ctx context.Context) ([]CredentialRow, map[string]SecretStore) {
+// list is every credential row, sorted by name: the demanded ones, the
+// ones added from the page, and extra.
+func (c credentialPage) list(ctx context.Context, extra ...string) ([]CredentialRow, map[string]SecretStore) {
 	stores := map[string]SecretStore{}
 	anyWritable := false
 	for _, s := range c.src.Stores() {
@@ -115,7 +115,7 @@ func (c credentialPage) list(ctx context.Context) ([]CredentialRow, map[string]S
 	}
 	seen := map[string]bool{}
 	out := []CredentialRow{}
-	for _, cr := range c.src.Credentials(ctx, c.added.AddedCredentials()) {
+	for _, cr := range c.src.Credentials(ctx, append(c.added.AddedCredentials(), extra...)) {
 		if seen[cr.Name] {
 			continue
 		}
@@ -232,7 +232,9 @@ func (c credentialPage) check(ctx context.Context, name, store string, value []b
 	case !credentialName.MatchString(name):
 		return false, http.StatusBadRequest, "credential " + name + ": a name can have letters, digits, - and _"
 	}
-	rows, stores := c.list(ctx)
+	// name is looked up too, so a name nothing demands or added yet still
+	// stays in the store that has it.
+	rows, stores := c.list(ctx, name)
 	s, ok := stores[store]
 	if !ok || !s.Writable {
 		return false, http.StatusConflict, "store " + store + " isn't writable"
@@ -245,18 +247,19 @@ func (c credentialPage) check(ctx context.Context, name, store string, value []b
 		return false, 0, ""
 	}
 	row := rows[i]
+	demanded = len(row.UsedBy) > 0
 	for _, u := range row.UsedBy {
 		if u.Kind == UseServe {
-			return true, http.StatusConflict, "credential " + name + " is named by the serve config (" + u.Name + "): the person who runs the Jam sets it"
+			return demanded, http.StatusConflict, "credential " + name + " is named by the serve config (" + u.Name + "): the person who runs the Jam sets it"
 		}
 	}
 	if row.Store != "" && row.Store != store {
-		return true, http.StatusConflict, "credential " + name + " is supplied by store " + row.Store + ", not " + store
+		return demanded, http.StatusConflict, "credential " + name + " is supplied by store " + row.Store + ", not " + store
 	}
 	if !row.Writable {
-		return true, http.StatusConflict, "credential " + name + " isn't writable"
+		return demanded, http.StatusConflict, "credential " + name + " isn't writable"
 	}
-	return len(row.UsedBy) > 0, 0, ""
+	return demanded, 0, ""
 }
 
 // decodeSecret is decodeJSON for a body holding a secret: its refusal never

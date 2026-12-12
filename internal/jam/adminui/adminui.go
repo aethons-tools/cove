@@ -11,6 +11,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -160,15 +161,12 @@ func newMux(store jam.Store, log *slog.Logger, sup *jam.Supervisor, alloc jam.Se
 	}
 	src := frameSource{store: store, img: sup, conds: o.conds, appTokenRevoke: o.appTokenRevoke, credentials: o.credentials != nil}
 	mux := http.NewServeMux()
-	credNames := func() []string { return o.credNames }
+	// credNames is a fresh slice each call: callers append to it.
+	credNames := func(context.Context) []string { return slices.Clone(o.credNames) }
 	var creds *credentialPage
 	if o.credentials != nil {
 		creds = &credentialPage{src: o.credentials, added: store, conds: o.conds}
-		credNames = func() []string {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			return creds.names(ctx)
-		}
+		credNames = creds.names
 	}
 	registerSuggest(mux, store, credNames)
 	cfgEnv := o.configEnv

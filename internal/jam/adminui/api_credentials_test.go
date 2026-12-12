@@ -45,7 +45,7 @@ func newFakeSecrets() *fakeSecrets {
 		},
 		values: map[string]map[string][]string{
 			"managed": {"github-pat": {"a", "b", "c", "d"}, "vertex-gcp": {"v"}},
-			"local":   {"jam-db": {"pw"}, "linear-bot": {"tok"}},
+			"local":   {"jam-db": {"pw"}, "linear-bot": {"tok"}, "legacy-token": {"old"}},
 		},
 		failing: map[string]string{},
 	}
@@ -254,6 +254,7 @@ func TestCredentialSaveRefusals(t *testing.T) {
 		{"no such store", "github-pat", "nope", secret, 409, "conflict"},
 		{"another store than the supplier", "linear-bot", "managed", secret, 409, "conflict"},
 		{"a serve-config key names it", "jam-db", "managed", secret, 409, "conflict"},
+		{"a name only a later store has", "legacy-token", "managed", secret, 409, "conflict"},
 	} {
 		t.Run(c.why, func(t *testing.T) {
 			f := credentialsFixture(t)
