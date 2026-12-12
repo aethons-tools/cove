@@ -198,19 +198,17 @@ test-manual-books:
     bash scripts/manual-books.test.sh
 
 # the spec whiteboard (manual/specboard/, metafore/books/architecture/manual-specboard.md):
-# `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
-# `just specboard new <topic> --title <title> [--change <id>] [--to <target>]` opens a topic, and
-# `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
-# `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash, and
-# `just specboard build` runs the book build on the Markdown books (`--ref`, `--against`, `--book`, `--json`),
-# `just specboard build <playbook> [<antora option>...]` an AsciiDoc book's build (Antora's generate) in manual/,
-# as `just manual` does: `just specboard build antora-playbook.local.yml`, and
-# `just specboard site [--customer] --out <dir>` writes the Markdown books' site from release, main and goal.
-# Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
+# `just specboard serve [--port 4410] [--session <name>]` serves every open request on loopback,
+# `just specboard new <id> --title <title> --changelog <line>` starts a request on a branch from main,
+# `just specboard open <id>` opens a request from main or its branch, and
+# `just specboard tidy <id> [--done | --abort]` pauses a request's checkpoints for the session to squash, and
+# `just specboard build` runs the book build on the books (`--ref`, `--against`, `--book`, `--json`), and
+# `just specboard site [--customer] --out <dir>` writes the books' site from release and main.
+# Its preview uses mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:
     @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } \
-      && { { ../../scripts/manual-ui.sh && (cd .. && ../scripts/npm-ci.sh); } >&2 || echo "specboard: no UI bundle or mmdc; the preview lacks the site's styles or diagrams" >&2; } \
+      && { (cd .. && ../scripts/npm-ci.sh) >&2 || echo "specboard: no mmdc; the preview lacks its diagrams" >&2; } \
       && cd .. && JAM_BROWSER="$(../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA specboard/bin/specboard.js "$@"
 
 # the spec whiteboard as one executable (metafore/books/architecture/specboard-skill.md): needs Node 22,

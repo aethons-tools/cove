@@ -2,15 +2,12 @@
   "name": "jam-specboard",
   "version": "0.1.0",
   "private": true,
-  "description": "The spec whiteboard: a server where a person and the editor session write a book's goal together; see docs/modules/ROOT/pages/manual-specboard.adoc.",
+  "description": "The spec whiteboard: a server where a person and the editor session write a request together; see metafore/books/architecture/manual-specboard.md.",
   "type": "module",
   "engines": {
     "node": ">=22.15"
   },
   "dependencies": {
-    "@antora/asciidoc-loader": "3.2.2",
-    "@antora/content-classifier": "3.2.2",
-    "@asciidoctor/core": "2.2.9",
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",

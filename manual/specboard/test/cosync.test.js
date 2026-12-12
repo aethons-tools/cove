@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -9,15 +9,18 @@ import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 import { MESSAGE } from '../src/cosync.js'
 import { createApp } from '../src/server.js'
-import * as topics from '../src/topics.js'
+import * as requests from '../src/requests.js'
 import { fixture, git } from './fixture.js'
 
-const FILE = 'manual/modules/ROOT/pages/inbox/boards.adoc'
+// A page the request adds, which co-editing types in.
+const FILE = 'metafore/requests/COV-1/architecture/boards.md'
 
 async function serve (t, options) {
   const { root, tmp, origin } = fixture(t)
-  await topics.open(root, { topic: 'board', title: 'Board' }, { log: () => {} })
-  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => 'bundle', options })
+  await requests.open(root, 'COV-1')
+  mkdirSync(dirname(join(requests.worktree(root, 'COV-1'), FILE)), { recursive: true })
+  writeFileSync(join(requests.worktree(root, 'COV-1'), FILE), '= Boards\n')
+  const app = await createApp({ root, log: () => {}, bundle: async () => 'bundle', options })
   const server = await app.listen(0)
   const saved = []
   app.events.on('page-saved', (e) => saved.push(e))
@@ -35,7 +38,7 @@ async function serve (t, options) {
   const editor = async (user, file = FILE) => {
     const doc = new Y.Doc()
     const as = class extends WS { constructor (url, protocols) { super(url, protocols, { headers: { 'x-jam-user': user } }) } }
-    const provider = new WebsocketProvider(base, `board/${file}`, doc, { WebSocketPolyfill: as, disableBc: true })
+    const provider = new WebsocketProvider(base, `COV-1/${file}`, doc, { WebSocketPolyfill: as, disableBc: true })
     // The server's own messages (src/cosync.js), which the screen reads.
     const epochs = []
     provider.messageHandlers[MESSAGE.epoch] = (_, dec) => epochs.push(decoding.readVarString(dec))
@@ -44,7 +47,7 @@ async function serve (t, options) {
     await until(() => provider.synced)
     return { doc, text: doc.getText('text'), provider, epochs }
   }
-  return { app, server, tmp, origin, file: join(topics.worktree(root, 'board'), FILE), editor, saved, base }
+  return { app, server, tmp, origin, file: join(requests.worktree(root, 'COV-1'), FILE), editor, saved, base }
 }
 
 async function until (ok, ms = 5000) {
@@ -75,10 +78,10 @@ test('two editors converge, and the server writes the merged text 500 ms after t
   assert.equal(readFileSync(file, 'utf8'), '// Bo\n= Boards\n\nAna writes.\nMore.\n')
   // One event for each editor since the last write, right after it.
   await until(() => saved.length === 2)
-  assert.deepEqual(saved.map((e) => [e.topic, e.files, e.by]).sort(), [['board', [FILE], 'ana'], ['board', [FILE], 'bo']])
+  assert.deepEqual(saved.map((e) => [e.id, e.files, e.by]).sort(), [['COV-1', [FILE], 'ana'], ['COV-1', [FILE], 'bo']])
 
   // The write leaves nothing else in the worktree.
-  assert.deepEqual(readdirSync(dirname(file)).sort(), ['boards.adoc', 'channels.adoc', 'threads.adoc'])
+  assert.deepEqual(readdirSync(dirname(file)).sort(), ['boards.md'])
 
   // The server's own write does not come back as an edit.
   await sleep(200)
@@ -122,35 +125,36 @@ test('an edit on disk made by renaming a new file over the page shows too', asyn
 })
 
 test('the sync route refuses pages that are not there, and a removed page closes its editors', async (t) => {
-  const { editor, base } = await serve(t)
+  const { app, file, editor, base } = await serve(t)
   const refused = async (path, headers = {}) => {
     const ws = new WS(`${base}/${path}`, { headers })
     return new Promise((resolve) => ws.on('unexpected-response', (_, res) => resolve(res.statusCode)).on('open', () => { ws.close(); resolve('open') }))
   }
-  assert.equal(await refused('board/manual/modules/ROOT/pages/none.adoc'), 404)
+  assert.equal(await refused('COV-1/metafore/requests/COV-1/architecture/none.md'), 404)
   assert.equal(await refused('nope/' + FILE), 404)
-  assert.equal(await refused('board/justfile'), 400)
-  assert.equal(await refused('board/..%2F..%2F..%2Fetc%2Fpasswd'), 400)
+  assert.equal(await refused('COV-1/justfile'), 400)
+  assert.equal(await refused('COV-1/metafore/requests/COV-2/request.yml'), 400)
+  assert.equal(await refused('COV-1/..%2F..%2F..%2Fetc%2Fpasswd'), 400)
+  // A page in the books may open: its awareness goes through it.
+  assert.equal(await refused('COV-1/metafore/books/architecture/manual.md'), 'open')
   // A browser on another site may not; one on the server's own host may.
-  assert.equal(await refused('board/' + FILE, { origin: 'https://evil.example' }), 403)
-  const ok = await refused('board/' + FILE, { origin: `http://${new URL(base).host}` })
+  assert.equal(await refused('COV-1/' + FILE, { origin: 'https://evil.example' }), 403)
+  const ok = await refused('COV-1/' + FILE, { origin: `http://${new URL(base).host}` })
   assert.equal(ok, 'open')
 
   const ana = await editor('ana')
   const codes = []
   ana.provider.on('connection-close', (e) => codes.push(e?.code))
-  const port = new URL(base).port
-  const res = await fetch(`http://127.0.0.1:${port}/api/topics/board/page?file=${encodeURIComponent(FILE)}`, { method: 'DELETE' })
-  assert.equal(res.status, 200)
+  await app.cosync.drop('COV-1', file)
   await until(() => codes.includes(4404))
 })
 
-test('a closed topic closes its editors', async (t) => {
+test('a closed request closes its editors', async (t) => {
   const { editor, base } = await serve(t)
   const ana = await editor('ana')
   const codes = []
   ana.provider.on('connection-close', (e) => codes.push(e?.code))
-  const res = await fetch(`http://${new URL(base).host}/api/topics/board/close`, { method: 'POST', body: '{"force":true}' })
+  const res = await fetch(`http://${new URL(base).host}/api/requests/COV-1/close`, { method: 'POST', body: '{"force":true}' })
   assert.equal(res.status, 200)
   await until(() => codes.includes(4410))
 })
@@ -158,7 +162,7 @@ test('a closed topic closes its editors', async (t) => {
 test('two spellings of one page share its document', async (t) => {
   const { editor } = await serve(t)
   const ana = await editor('ana')
-  const bo = await editor('bo', FILE.replace('inbox/', 'inbox//'))
+  const bo = await editor('bo', FILE.replace('architecture/', 'architecture//'))
   bo.text.insert(0, '// Bo\n')
   await until(() => ana.text.toString() === '// Bo\n= Boards\n')
 })
@@ -185,7 +189,7 @@ test('a page loaded again has a new epoch, so editors start over', async (t) => 
   // The server restarts on the same port.
   server.close()
   await app.cosync.close()
-  const again = await createApp({ root: app.root, to: 'user:x', log: () => {}, bundle: async () => 'bundle' })
+  const again = await createApp({ root: app.root, log: () => {}, bundle: async () => 'bundle' })
   const port = Number(new URL(base).port)
   t.after(() => again.cosync.close())
   await until(() => !ana.provider.wsconnected)
@@ -208,7 +212,7 @@ function slowOpen (app) {
 test('an editor that leaves while its page loads lets the page go', async (t) => {
   const { app, base } = await serve(t, { cosync: { idle: 50 } })
   slowOpen(app)
-  const ws = new WS(`${base}/board/${FILE}`)
+  const ws = new WS(`${base}/COV-1/${FILE}`)
   await new Promise((resolve) => ws.on('open', resolve))
   ws.close()
   await until(() => app.cosync.loaded === 1)
@@ -218,11 +222,11 @@ test('an editor that leaves while its page loads lets the page go', async (t) =>
 test('a page removed while it loads closes its editor', async (t) => {
   const { app, file, base } = await serve(t)
   slowOpen(app)
-  const ws = new WS(`${base}/board/${FILE}`)
+  const ws = new WS(`${base}/COV-1/${FILE}`)
   const code = new Promise((resolve) => ws.on('close', resolve))
   await new Promise((resolve) => ws.on('open', resolve))
   await until(() => app.cosync.loaded === 1)
-  await app.cosync.drop('board', file)
+  await app.cosync.drop('COV-1', file)
   assert.equal(await code, 4404)
 })
 
@@ -235,7 +239,7 @@ test('a checkpoint credits each co-editor and the session', async (t) => {
   await until(() => readFileSync(file, 'utf8').includes('Ana.') && readFileSync(file, 'utf8').includes('// Bo'))
   writeFileSync(file, readFileSync(file, 'utf8') + 'Session.\n')
   await until(() => ana.text.toString().includes('Session.'))
-  await app.checkpointer.checkpoint('board', { push: false })
+  await app.checkpointer.checkpoint('COV-1', { push: false })
   const message = git(join(file, '..'), 'log', '-1', '--format=%B')
   for (const name of ['ana', 'bo', 'session']) assert.match(message, new RegExp(`^Edited-by: ${name}$`, 'm'))
 })
@@ -245,20 +249,20 @@ test('a merge from origin shows in the editors and is credited to no one', async
   const ana = await editor('ana')
   ana.text.insert(ana.text.length, 'Ana.\n')
   await until(() => readFileSync(file, 'utf8').includes('Ana.'))
-  await app.checkpointer.checkpoint('board')
-  // Someone else pushes to the topic's branch.
+  await app.checkpointer.checkpoint('COV-1')
+  // Someone else pushes to the request's branch.
   const other = join(tmp, 'other')
-  git(tmp, 'clone', '--quiet', '-b', topics.branch('board'), origin, other)
+  git(tmp, 'clone', '--quiet', '-b', 'manual/request-COV-1', origin, other)
   writeFileSync(join(other, FILE), '// From origin\n' + readFileSync(join(other, FILE), 'utf8'))
   git(other, 'commit', '--quiet', '-am', 'elsewhere')
   git(other, 'push', '--quiet', 'origin', 'HEAD')
   ana.text.insert(ana.text.length, 'More.\n')
   await until(() => readFileSync(file, 'utf8').includes('More.'))
-  await app.checkpointer.checkpoint('board')
+  await app.checkpointer.checkpoint('COV-1')
   await until(() => ana.text.toString().startsWith('// From origin\n'))
   ana.text.insert(ana.text.length, 'Last.\n')
   await until(() => readFileSync(file, 'utf8').includes('Last.'))
   await sleep(200)
-  await app.checkpointer.checkpoint('board', { push: false })
+  await app.checkpointer.checkpoint('COV-1', { push: false })
   assert.equal(git(join(file, '..'), 'log', '-1', '--format=%(trailers:key=Edited-by,valueonly)'), 'ana')
 })
