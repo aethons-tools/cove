@@ -248,6 +248,7 @@ describe("the status view", () => {
     v = rename("Books");
     await client.refetchStatus();
     expect(await screen.findByRole("dialog", { name: "Books" })).toBeInTheDocument();
+    expect(within(chats).getByText("the Books district")).toBeInTheDocument();
     v = view({ map: { ...v.map!, districts: v.map!.districts.filter((d) => d.id !== "books") } });
     await client.refetchStatus();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Books" })).toBeNull());
@@ -256,6 +257,45 @@ describe("the status view", () => {
     await client.refetchStatus();
     await within(map()).findByRole("button", { name: "Books" });
     expect(screen.queryByRole("dialog", { name: "Books" })).toBeNull();
+  });
+
+  it("stops pointing at a ticket a refresh drops, with its card closed", async () => {
+    serve();
+    let v = view();
+    server.use(http.get("/app/user/api/projects/:project/status", () => HttpResponse.json(v)));
+    const user = userEvent.setup();
+    const client = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    await within(chats).findByText("Morning. Part B is close.");
+    await user.click(marker("COV-3")!);
+    await user.click(within(screen.getByRole("dialog", { name: "COV-3" })).getByRole("button", { name: "Close" }));
+    expect(within(chats).getByText("COV-3")).toBeInTheDocument();
+    v = view({ tickets: v.tickets.filter((t) => t.identifier !== "COV-3") });
+    await client.refetchStatus();
+    await waitFor(() => expect(within(chats).getByText("Pointing at nothing: click the map to point")).toBeInTheDocument());
+    v = view();
+    await client.refetchStatus();
+    await waitFor(() => expect(marker("COV-3")).not.toBeNull());
+    expect(within(chats).getByText("Pointing at nothing: click the map to point")).toBeInTheDocument();
+  });
+
+  it("keeps pointing at a ticket without a URL when a refresh drops the open district", async () => {
+    serve();
+    const linkless = (v: StatusView) => ({ ...v, tickets: v.tickets.map((t) => (t.identifier === "COV-1" ? { ...t, url: "" } : t)) });
+    let v = linkless(view());
+    server.use(http.get("/app/user/api/projects/:project/status", () => HttpResponse.json(v)));
+    const user = userEvent.setup();
+    const client = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    await within(chats).findByText("Morning. Part B is close.");
+    await user.click(within(map()).getByRole("button", { name: "Books & metafore" }));
+    await user.click(marker("COV-1")!);
+    v = linkless(view({ map: { ...v.map!, districts: v.map!.districts.filter((d) => d.id !== "books") } }));
+    await client.refetchStatus();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Books & metafore" })).toBeNull());
+    expect(within(chats).getByText("COV-1")).toBeInTheDocument();
   });
 
   it("offers Ask the editor only when there is an editor", async () => {
