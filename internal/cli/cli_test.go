@@ -124,11 +124,11 @@ func TestGlobalsParseLogFlags(t *testing.T) {
 	}
 }
 
-// TestGlobalsLogLevelDefaultsEmpty guards the JAM_LOG_LEVEL env fallback on the
-// dispatch path (logging.EnvOr(g.LogLevel, "JAM_LOG_LEVEL")): envOr only
-// consults the environment when the flag is at its zero value, so
-// --log-level's flag.String default must be "" (not "info") or the env var
-// is silently ignored. logging.LevelFrom("") still maps to slog.LevelInfo, so the
+// TestGlobalsLogLevelDefaultsEmpty guards the JAM_LOG_LEVEL env fallback on
+// jam's dispatch path (commandLogger's fromEnv in cmd/jam): it only consults
+// the environment when the flag is at its zero value, so --log-level's
+// flag.String default must be "" (not "info") or the env var is silently
+// ignored. logging.LevelFrom("") still maps to slog.LevelInfo, so the
 // effective default is unchanged; only the zero value matters here.
 func TestGlobalsLogLevelDefaultsEmpty(t *testing.T) {
 	var got Globals
@@ -147,7 +147,7 @@ func TestGlobalsLogLevelDefaultsEmpty(t *testing.T) {
 		t.Fatalf("code=%d stderr=%s", code, errOut.String())
 	}
 	if got.LogLevel != "" {
-		t.Fatalf("g.LogLevel = %q, want %q so logging.EnvOr(g.LogLevel, \"JAM_LOG_LEVEL\") falls through to the environment", got.LogLevel, "")
+		t.Fatalf("g.LogLevel = %q, want %q so jam's commandLogger falls through to JAM_LOG_LEVEL", got.LogLevel, "")
 	}
 }
 

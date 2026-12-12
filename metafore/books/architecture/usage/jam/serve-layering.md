@@ -4,7 +4,7 @@ read_when: You run `jam serve` with more than one `--config`, serve refused a me
 owns: the layered `--config` overlay, the host-key table, the merged-config check, and the `jam.yml` diff states
 prereqs: serve.md for the serve-config keys; config-git.md for the config repo layout
 tier: leaf
-updated: 2026-12-10
+updated: 2026-12-12
 ---
 # Layering serve configs
 
@@ -29,7 +29,7 @@ so a key the key table marks required ([serve](serve.md#the-serve-config)) may c
 and a block may be split across files as long as the merged block has its required fields (`ssh.ca-cred`, `previews.domain`).
 
 A required key that no file sets refuses the start with an error that names the key and every file read:
-`store-postgres is required; none of jam.yml, jam.local.yml sets it`.
+`store-postgres is required; it is unset or empty after reading jam.yml, jam.local.yml`.
 
 | Host key | Why it is per-host |
 | --- | --- |

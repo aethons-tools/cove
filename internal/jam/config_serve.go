@@ -88,17 +88,6 @@ func lookupPath(doc map[string]any, path string) bool {
 	return false
 }
 
-// ServeHostKeysIn lists the host keys set in doc, in ServeHostKeys order.
-func ServeHostKeysIn(doc map[string]any) []string {
-	var out []string
-	for _, k := range ServeHostKeys {
-		if lookupPath(doc, k) {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
 // HostKeyRefusals returns one refusal per LaterFileHostKeys key set in doc,
 // the first of two or more serve configs. Any other host key there is a
 // default a later file may override.

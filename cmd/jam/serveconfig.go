@@ -115,5 +115,5 @@ func requiredIn(err error, paths []string) error {
 	if len(paths) < 2 || !errors.As(err, &r) {
 		return err
 	}
-	return fmt.Errorf("%s is required%s; none of %s sets it", r.key, r.cond, strings.Join(paths, ", "))
+	return fmt.Errorf("%s is required%s; it is unset or empty after reading %s", r.key, r.cond, strings.Join(paths, ", "))
 }

@@ -13,15 +13,12 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/logging"
 )
 
 // Harbor → Jam deprecation aliases for the jam binary itself. See
 // metafore/books/architecture/usage/jam/renamed-from-harbor.md.
 
 func TestInvokedAsJamDoesNotWarn(t *testing.T) {
-	logging.ResetDeprecations()
-	t.Cleanup(logging.ResetDeprecations)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var out, errb bytes.Buffer
@@ -43,8 +40,6 @@ func adminTokenServer(t *testing.T, got *string) *httptest.Server {
 }
 
 func TestAdminTokenNewEnvWins(t *testing.T) {
-	logging.ResetDeprecations()
-	t.Cleanup(logging.ResetDeprecations)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("JAM_ADMIN_TOKEN", "NEW-TOK")
 	var gotAuth string
@@ -73,8 +68,6 @@ func TestAdminTokenOldEnvIgnored(t *testing.T) {
 
 // serve logs one deprecation warning per aliased key, before anything else.
 func TestServeWarnsOnDeprecatedKeys(t *testing.T) {
-	logging.ResetDeprecations()
-	t.Cleanup(logging.ResetDeprecations)
 	cfg := filepath.Join(t.TempDir(), "jam.yml")
 	// The requisitioner block is incomplete, so serve fails fast right after
 	// the warnings — no listeners are started.
@@ -131,8 +124,6 @@ func TestCoveVerbIsADeprecatedAliasForStudio(t *testing.T) {
 	defer ts.Close()
 	getenv := func(string) string { return "" }
 
-	logging.ResetDeprecations()
-	t.Cleanup(logging.ResetDeprecations)
 	var out, errb bytes.Buffer
 	if code := run([]string{"studio", "list", "--admin-url", ts.URL}, getenv, &out, &errb); code != 0 {
 		t.Fatalf("studio list: exit=%d stderr=%s", code, errb.String())

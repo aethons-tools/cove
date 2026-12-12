@@ -1054,7 +1054,7 @@ func readConfig(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// cmdCove is the deprecated `jam cove …` verb: it warns once and runs
+// cmdCove is the deprecated `jam cove …` verb: it warns and runs
 // `jam studio …` (metafore/books/architecture/usage/jam/renamed-from-harbor.md).
 func cmdCove(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	deprecated("jam cove", "jam studio")

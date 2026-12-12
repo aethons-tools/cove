@@ -4,7 +4,7 @@ read_when: You are writing a Jam's config into a repo for the first time, editin
 owns: the config repo layout and file kinds, the `jam config write|diff --dir` verbs, replicating a Jam, the `/admin/config/diff|export-tree` routes and their limits
 prereqs: serve.md (layered serve configs, host keys); backup.md (how this differs from export/import)
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 # A Jam's configuration in git
 
