@@ -19,8 +19,9 @@ not even to you.
 
 Credentials are not part of the config repo:
 a value you save here is used at once,
-on any branch,
-and needs no restart.
+on any branch.
+Most uses need no restart;
+**Read at start** marks the ones that do.
 
 ## Stores
 
@@ -85,7 +86,12 @@ a new value reaches it only when the Jam restarts.
 
 ## Add or replace a value
 
-You can save a value only to a writable store.
+You can save a value only to a writable store,
+and only for a credential that the config names:
+the credentials of the Jam's server settings,
+such as the database password,
+stay with the person who runs the Jam,
+and their rows have no **Set value**.
 
 ![Replacing a value](../images/credentials-set.png)
 
@@ -94,8 +100,9 @@ click **Set value** on the credential's row,
 paste the value,
 choose the **Store**,
 and click **Save value**.
-**Store** offers the writable stores that Jam asks no later than the one that supplies the value,
-so the new value is the one Jam finds.
+**Store** offers only the store that supplies the value,
+so saving never moves a credential to another store.
+A credential that the file supplies has no **Set value**.
 The value field never shows what you typed,
 and Jam doesn't send the value back.
 Jam adds the value as a new version
@@ -124,8 +131,9 @@ delete it in Google Cloud.
 
 * Stores are the `secret-stores:` list in the serve config;
 without it, one `file` store named `local` at `credentials-file`.
-* The page's API, the lookup order, the refresh rules and the store interface:
-`metafore/books/architecture/usage/jam/secret-stores.md`.
+* The lookup order, the refresh rules and the store interface:
+`metafore/books/architecture/usage/jam/secret-stores.md`;
+the page's API and what the console may write: `ui-credentials.md`.
 * The file's format and which names are demanded:
 `metafore/books/architecture/usage/jam/credentials.md`.
 * Saves are audited with the name, the store and the version, never the value.

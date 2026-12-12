@@ -21,10 +21,10 @@ slots:
     text: "Set the `path` of a `file` store in [`secret-stores`](secret-stores.md#the-serve-config), or, without `secret-stores`, `credentials-file: <path>` in the [serve config](serve.md#the-serve-config)."
   3:
     anchored: sha256:0210f1a91d6a9ed84186406fe3d356c86e6b971c9c8c03e02a1ed69c3552c55a
-    text: "A credential is **demanded** when the serve config lists it, by name only, under `credentials:`, or when the followed config repo names it, as in the table that follows:"
+    text: "A credential is **demanded** when the serve config lists it, by name only, under `credentials:`, or when the followed config repo names it, as the table after this example shows:"
   4:
     anchored: sha256:c0d6990b6e0b11fb8137a2ee2b6eac850ca148bdb17ca32c60e7983d1b9fcb92
-    text: "Each place in this table names a demanded credential. The serve config's references, and the credentials of the connections serve starts, must be listed under `credentials:`, because serve resolves them at startup. A reference in the config repo is a demand by itself, and needs no entry in the serve config:"
+    text: "Each place in this table names a demanded credential. A credential that a key of the serve config names must be listed under `credentials:`, because serve resolves it at startup. A credential that the config repo names, in a connection, a destination, a role, or a spec, is a demand by itself and needs no entry in the serve config:"
   5:
     anchored: sha256:b4abc0ab15001980c78e3d59a1fd2ac079ec5574ff524a4b9fedf2f849fdeb4f
     text: |
@@ -59,18 +59,15 @@ slots:
     anchored: sha256:ac8f745fd4d75d637d4fde8aea5cd975f4b26eea569fdd7a8fde1e8f56b5693a
     text: "supplied by a [secret store](secret-stores.md) like any other;"
   11:
-    text: " **Credentials** (`config/credentials`): every demanded credential and the store that supplies it ([](secret-stores.md#the-credentials-page))."
+    text: " **Credentials**—every demanded credential and the store that supplies it, at `config/credentials` ([](ui-credentials.md))."
   12:
     anchored: sha256:4cbf7a12e291d29f9b1dbc150541e7c15b936a2d22713d81e10e825594ae37eb
     text: |
       Credential suggestions are the names on the
-      [Credentials page](secret-stores.md#the-credentials-page) (names only, never values).
+      [Credentials page](ui-credentials.md) (names only, never values).
   13:
     text: |
-      A [secret store](secret-stores.md) that fails 3 reads in a row,
-      or whose file doesn't load,
-      raises the warning `secret-store:<store>`;
-      [Reading again without a restart](secret-stores.md#reading-again-without-a-restart) says when it clears.
+      [Secret stores](secret-stores.md#reading-again-without-a-restart) also raise the warning `secret-store:<store>`.
   14:
     anchored: sha256:70d62c5bf6f4be68e9e856ed93706524747b6565dc509606217f403e94d0c59a
     text: "Jam gets the values from its secret stores, such as Google Secret Manager, and you can see where each one comes from on the [Credentials](../configuration/credentials.md) page."
@@ -79,6 +76,8 @@ slots:
   16:
     text: "[](usage/jam/secret-stores.md)"
   17:
-    text: " For where the values come from (the credentials file or Google Secret Manager) and the Credentials page, read [secret-stores](secret-stores.md)."
+    text: " For where the values come from (the credentials file or Google Secret Manager) read [secret-stores](secret-stores.md); for the Credentials page, [ui-credentials](ui-credentials.md)."
   18:
     text: "**Credentials** ([Credentials](credentials.md))."
+  19:
+    text: "[](usage/jam/ui-credentials.md)"
