@@ -1,0 +1,309 @@
+import { describe, expect, it } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { http, HttpResponse } from "msw";
+import { server } from "../test/server";
+import { theme } from "../theme";
+import type { Conversation, RailResponse, SessionActivity, SessionCard, StatusBlocker, StatusTicket, StatusView } from "../api/types";
+import { Status } from "../routes/Status";
+
+const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
+  identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
+  district: "intercom", pages: [], labels: [], waitsOn: [], blockers: [], ...over,
+});
+
+const aet66: StatusBlocker = {
+  identifier: "AET-66", title: "Update the editor process pages", url: "https://linear.app/acme/issue/AET-66", state: "Backlog", team: "AET",
+  satisfied: false, district: "process",
+};
+
+const view = (over: Partial<StatusView> = {}): StatusView => ({
+  project: "jam", docsSite: "https://docs.example.com/", mapMissing: false, fetched: "2026-12-11T21:05:00Z",
+  map: {
+    title: "Jam",
+    districts: [
+      { id: "intercom", name: "Intercom & sessions", at: [0, 0], size: [4, 3], height: 1.2, outside: false, teams: [], pages: ["arch/usage/jam/session-*"] },
+      { id: "books", name: "Books & metafore", at: [0, 3.4], size: [4, 3], height: 0.9, outside: false, teams: [], pages: ["arch/book-build"] },
+      { id: "process", name: "Process (jam-config)", at: [-4.6, 0], size: [3.4, 4], height: 0.35, outside: true, teams: ["AET"], pages: [] },
+    ],
+    links: [["process", "intercom"]],
+  },
+  tickets: [
+    ticket("COV-1", "plan", { district: "_unplaced" }),
+    ticket("COV-2", "blocked", {
+      district: "books", state: "Todo", waitsOn: ["AET-66 (Backlog)", "request: stale"], blockers: [aet66],
+    }),
+    ticket("COV-3", "ready", {
+      pages: [
+        { label: "arch/usage/jam/session-card", title: "Session cards", url: "https://team.example.com/architecture/usage/jam/session-card/" },
+        { label: "ROOT/inbox/compose", title: "", url: "" },
+      ],
+    }),
+    ticket("COV-4", "progress", { state: "In Review" }),
+    ticket("COV-5", "done", { state: "Done" }),
+    ticket("COV-6", "done", { state: "Done", district: "books" }),
+  ],
+  outside: [aet66],
+  ...over,
+});
+
+const card = (session: string, name: string): SessionCard => ({
+  session, name, state: "idle", pill: "idle", tool: "", mission: "", focus: "", inits: 0,
+  counts: { asks: 0, alarms: 0, previews: 0, processes: 0, subagents: 0 }, context: { used: 0, window: 0 },
+});
+
+const rail: RailResponse = {
+  unreadTotal: 0, me: [], history: [],
+  agents: [
+    { session: "j.editor", ssh: false, card: card("j.editor", "j.editor") },
+    { session: "j.pm", ssh: false, card: card("j.pm", "j.pm") },
+    { session: "ses_ticket", ssh: false, card: card("ses_ticket", "cov-9") },
+  ],
+  work: [{ key: "COV-9", title: "", log: "chn_cov9", worker: { id: "ses_ticket", label: "cov-9", state: "working" }, state: "in-progress" }],
+};
+
+const activity = (dm: string): SessionActivity => ({
+  messages: [], pageFirst: "", pageLast: "", earlier: false, later: false, turns: [], limited: [], sendTo: "session:j.editor",
+  ended: false, label: "j.editor", dmChannel: dm,
+});
+
+const dm: Conversation = {
+  channelId: "chn_dm", label: "j.editor", kind: "dm", project: "jam", phase: "live", needsYou: false, sendTo: "session:j.editor", finished: "",
+  messages: [{ from: "j.editor", body: "<p>Morning. Part B is close.</p>", raw: "Morning. Part B is close.", plain: false, at: "09:00",
+    time: "2026-12-11T09:00:00Z", mine: false, seq: 1, system: false, sysText: "", card: "" }],
+  lastSeq: 1, earlier: false, sessionIds: [], sessions: [], canJoin: false, canLeave: false, callIn: [], openAsks: [], session: "", newBoard: false,
+};
+
+// serve answers the view (or a refusal), the rail, and the agents' dms;
+// it returns the messages posted.
+function serve(v: StatusView | { status: number; error: string } = view()) {
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/app/user/api/projects/:project/status", () => ("error" in v
+      ? HttpResponse.json({ error: v.error }, { status: v.status })
+      : HttpResponse.json(v))),
+    http.get("/app/user/api/rail", () => HttpResponse.json(rail)),
+    http.get("/app/user/api/sessions/:s/activity", ({ params }) => HttpResponse.json(activity(params.s === "j.editor" ? "chn_dm" : ""))),
+    http.get("/app/user/api/conversations/:c", () => HttpResponse.json(dm)),
+    http.post("/app/user/api/messages", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ channel: "chn_dm", seq: 2 }, { status: 201 });
+    }),
+  );
+  return sent;
+}
+
+function renderStatus(project = "jam") {
+  const router = createMemoryRouter([{ path: "/app/user/p/:project/status", element: <Status /> }], { initialEntries: [`/app/user/p/${project}/status`] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return Object.assign(render(
+    <MantineProvider theme={theme} env="test">
+      <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>
+    </MantineProvider>,
+  ), { refetchStatus: () => client.refetchQueries({ queryKey: ["status", project] }) });
+}
+
+const map = () => screen.getByRole("group", { name: "Jam map" });
+const marker = (id: string) => within(map()).queryByRole("button", { name: new RegExp(`^${id} `) });
+const meter = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
+
+describe("the status view", () => {
+  it("shows a meter per status with its count, and a meter hides and shows its markers", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    expect(meter("Done")).toHaveTextContent("Done 2");
+    expect(meter("In progress")).toHaveTextContent("In progress 1");
+    expect(meter("Ready")).toHaveTextContent("Ready 1");
+    expect(meter("Blocked")).toHaveTextContent("Blocked 1");
+    expect(meter("Needs planning")).toHaveTextContent("Needs planning 1");
+    expect(marker("COV-5")).not.toBeNull();
+    await user.click(meter("Done"));
+    expect(meter("Done")).toHaveAttribute("aria-pressed", "false");
+    expect(marker("COV-5")).toBeNull();
+    expect(marker("COV-6")).toBeNull();
+    expect(marker("COV-4")).not.toBeNull();
+    await user.click(meter("Done"));
+    expect(marker("COV-5")).not.toBeNull();
+  });
+
+  it("lists the tickets in the order of the morning", async () => {
+    serve();
+    renderStatus();
+    const lists = await screen.findByRole("navigation", { name: "Work" });
+    const ids = within(lists).getAllByRole("button").map((b) => b.querySelector(".id")?.textContent);
+    expect(ids).toEqual(["COV-5", "COV-6", "COV-4", "COV-3", "COV-2", "COV-1"]);
+  });
+
+  it("says on a blocked row what it waits on", async () => {
+    serve();
+    renderStatus();
+    const blocked = await screen.findByRole("list", { name: "Blocked" });
+    expect(within(blocked).getByText("waits on AET-66 (Backlog), request: stale")).toBeInTheDocument();
+  });
+
+  it("opens a marker's card, with Open in Linear linking to the ticket", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-2")!);
+    const c = screen.getByRole("dialog", { name: "COV-2" });
+    expect(within(c).getByText("Title of COV-2")).toBeInTheDocument();
+    expect(within(c).getByText("Books & metafore")).toBeInTheDocument();
+    expect(within(c).getByRole("link", { name: "Open in Linear" })).toHaveAttribute("href", "https://linear.app/acme/issue/COV-2");
+    // What it waits on, each with its state.
+    expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
+    expect(within(c).getByText("Backlog")).toBeInTheDocument();
+    expect(within(c).getByText("request: stale")).toBeInTheDocument();
+  });
+
+  it("opens a district's window with its tickets and its pages", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(within(map()).getByRole("button", { name: "Intercom & sessions" }));
+    const w = screen.getByRole("dialog", { name: "Intercom & sessions" });
+    for (const id of ["COV-3", "COV-4", "COV-5"]) expect(within(w).getByText(id)).toBeInTheDocument();
+    expect(within(w).queryByText("COV-2")).toBeNull();
+    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "https://team.example.com/architecture/usage/jam/session-card/");
+    // A page the catalog doesn't list is plain text.
+    expect(within(w).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    // A ticket in the window opens its card.
+    await user.click(within(w).getByText("COV-4"));
+    expect(screen.getByRole("dialog", { name: "COV-4" })).toBeInTheDocument();
+  });
+
+  it("shows the error when the API fails", async () => {
+    serve({ status: 502, error: "team site: Cloudflare Access refused connection team-access's token" });
+    renderStatus();
+    expect(await screen.findByText(/team site: Cloudflare Access refused connection team-access's token/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /map/ })).toBeNull();
+  });
+
+  it("keeps the last answer when a refresh fails, and says so", async () => {
+    let fail = false;
+    server.use(http.get("/app/user/api/projects/:project/status", () => (fail
+      ? HttpResponse.json({ error: "tracker: Linear answered 500" }, { status: 502 })
+      : HttpResponse.json(view()))));
+    const client = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    fail = true;
+    await client.refetchStatus();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't refresh: tracker: Linear answered 500");
+    expect(screen.getByRole("group", { name: "Jam map" })).toBeInTheDocument();
+  });
+
+  it("updates an open card when a refresh changes its ticket", async () => {
+    let v = view();
+    server.use(http.get("/app/user/api/projects/:project/status", () => HttpResponse.json(v)));
+    const user = userEvent.setup();
+    const client = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-3")!);
+    v = view({ tickets: v.tickets.map((t) => (t.identifier === "COV-3" ? { ...t, state: "In Progress", status: "progress" } : t)) });
+    await client.refetchStatus();
+    expect(await within(screen.getByRole("dialog", { name: "COV-3" })).findByText("In Progress")).toBeInTheDocument();
+  });
+
+  it("offers Ask the editor only when there is an editor", async () => {
+    serve();
+    server.use(http.get("/app/user/api/rail", () => HttpResponse.json({ ...rail, agents: rail.agents.filter((a) => a.session !== "j.editor") })));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await within(screen.getByRole("complementary", { name: "Agents" })).findByRole("tab", { name: "j.pm" });
+    await user.click(marker("COV-3")!);
+    expect(within(screen.getByRole("dialog", { name: "COV-3" })).queryByRole("button", { name: "Ask the editor" })).toBeNull();
+  });
+
+  it("says when the project has no map, with every ticket on the lot", async () => {
+    const v = view({ map: undefined, mapMissing: true, outside: [] });
+    serve({ ...v, tickets: v.tickets.map((t) => ({ ...t, district: "_unplaced" })) });
+    const user = userEvent.setup();
+    renderStatus();
+    expect(await screen.findByRole("note")).toHaveTextContent("This project has no map yet");
+    await user.click(within(screen.getByRole("group", { name: "jam map" })).getByRole("button", { name: "Not on any page" }));
+    const w = screen.getByRole("dialog", { name: "Not on any page" });
+    for (const id of ["COV-1", "COV-2", "COV-3", "COV-4", "COV-5", "COV-6"]) expect(within(w).getByText(id)).toBeInTheDocument();
+  });
+
+  it("sends a chat message pointing at the ticket last clicked", async () => {
+    const sent = serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    // The tabs are the standing agents: no ticket session.
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    expect(await within(chats).findAllByRole("tab")).toHaveLength(2);
+    expect(within(chats).queryByRole("tab", { name: "cov-9" })).toBeNull();
+    expect(await within(chats).findByText("Morning. Part B is close.")).toBeInTheDocument();
+    await user.click(marker("COV-4")!);
+    expect(within(chats).getByText("COV-4")).toBeInTheDocument();
+    await user.type(within(chats).getByRole("textbox", { name: "Message j.editor" }), "Is this close?");
+    await user.click(within(chats).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Is this close?\n\nPointing at: COV-4 https://linear.app/acme/issue/COV-4" }]));
+  });
+
+  it("asks the editor from a card", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    await user.click(await within(chats).findByRole("tab", { name: "j.pm" }));
+    await user.click(marker("COV-3")!);
+    await user.click(screen.getByRole("button", { name: "Ask the editor" }));
+    expect(within(chats).getByRole("tab", { name: "j.editor" })).toHaveAttribute("aria-selected", "true");
+    expect(within(chats).getByRole("textbox", { name: "Message j.editor" })).toHaveValue("What's the state of COV-3?");
+  });
+
+  it("draws an outside blocker on its district, and its card names what it blocks", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    const pin = marker("AET-66")!;
+    expect(pin.closest("[data-district]")).toHaveAttribute("data-district", "process");
+    await user.click(pin);
+    const c = screen.getByRole("dialog", { name: "AET-66" });
+    expect(within(c).getByText("Process (jam-config)")).toBeInTheDocument();
+    expect(within(c).getByText("COV-2")).toBeInTheDocument();
+  });
+
+  it("shows a ticket's title as text", async () => {
+    const v = view();
+    v.tickets[2] = { ...v.tickets[2]!, title: "<img src=x onerror=alert(1)>" };
+    serve(v);
+    const user = userEvent.setup();
+    const { container } = renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-3")!);
+    expect(within(screen.getByRole("dialog", { name: "COV-3" })).getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(document.querySelector("img[src=x]")).toBeNull();
+  });
+
+  it("links Books to the docs site, and a page to its URL", async () => {
+    serve();
+    const user = userEvent.setup();
+    renderStatus();
+    expect(await screen.findByRole("link", { name: "Books" })).toHaveAttribute("href", "https://docs.example.com/");
+    await user.click(marker("COV-3")!);
+    const c = screen.getByRole("dialog", { name: "COV-3" });
+    expect(within(c).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "https://team.example.com/architecture/usage/jam/session-card/");
+    expect(within(c).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+  });
+
+  it("shows no Books without a docs site", async () => {
+    serve(view({ docsSite: "" }));
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    expect(screen.queryByRole("link", { name: "Books" })).toBeNull();
+  });
+});
