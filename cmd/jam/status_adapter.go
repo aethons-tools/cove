@@ -20,8 +20,8 @@ import (
 type statusBoards struct {
 	st       jam.Store
 	trackers *trackerLookup
-	demanded map[string]credSpec
-	creds    jam.CredResolver // read when the board is opened
+	demanded func(string) bool // serve's full demand set (serveConfig.demandSet)
+	creds    jam.CredResolver  // read when the board is opened
 }
 
 func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLister, site.Site, string, error) {
@@ -58,7 +58,7 @@ func (b statusBoards) teamSite(project string) (site.Site, error) {
 	if c.Kind != jam.AccessKind {
 		return site.Site{}, connErr(fmt.Errorf("is a %s connection, want %s", c.Kind, jam.AccessKind))
 	}
-	if _, ok := b.demanded[c.CredName]; c.CredName == "" || !ok {
+	if c.CredName == "" || !b.demanded(c.CredName) {
 		return site.Site{}, connErr(fmt.Errorf("credential %q is not a demanded credential", c.CredName))
 	}
 	tok, err := b.creds.Resolve(c.CredName)

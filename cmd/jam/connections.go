@@ -14,7 +14,8 @@ import (
 // existing connection of kind (even renamed) read-only: absent, or with a
 // different credential, is an error — it never creates or edits one. Fails closed: an unknown
 // connection, another kind, or a credential serve doesn't demand is an error.
-func resolveServeConnection(st jam.Store, field, kind, name, legacyCred string, demanded map[string]credSpec) (jam.Connection, string, error) {
+// demanded is serve's full demand set (serveConfig.demandSet).
+func resolveServeConnection(st jam.Store, field, kind, name, legacyCred string, demanded func(string) bool) (jam.Connection, string, error) {
 	var c jam.Connection
 	if name == "" {
 		var ok bool
@@ -38,7 +39,7 @@ func resolveServeConnection(st jam.Store, field, kind, name, legacyCred string, 
 	if c.CredName == "" {
 		return jam.Connection{}, "", fmt.Errorf("%s.connection: %q has no credential (set its cred in the config repo: connections/%s.yml)", field, name, name)
 	}
-	if _, ok := demanded[c.CredName]; !ok {
+	if !demanded(c.CredName) {
 		return jam.Connection{}, "", fmt.Errorf("%s.connection: %q's credential %q is not a demanded credential", field, name, c.CredName)
 	}
 	return c, c.CredName, nil

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -84,6 +85,9 @@ func (o ConfigPlan) Counts() map[string]int {
 
 // ConfigEnv is what the planner needs from the serve beyond the store.
 type ConfigEnv struct {
+	// CredExists says whether a credential the config repo names is
+	// supplied: a secret store has it, or it is the pool's cred-name. nil =
+	// none is.
 	CredExists     func(string) bool
 	PoolConfigured bool
 	// PoolCredName is the pool's cred-name ("" = no pool), which an
@@ -179,6 +183,43 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 
 func (p *planner) credExists(name string) bool {
 	return p.in.Env.CredExists != nil && p.in.Env.CredExists(name)
+}
+
+// credCheck checks the credentials one repo object names: a name the config
+// repo names is a demand by itself, so it needs only a secret store that has
+// it (credentials.md#demand-and-supply).
+type credCheck struct {
+	p       *planner
+	missing []string
+}
+
+func (p *planner) credCheck() *credCheck { return &credCheck{p: p} }
+
+// exists is the object's validators' credExists: it accepts every name, so
+// they check only their other rules, and records each name no store has.
+func (c *credCheck) exists(name string) bool {
+	if !c.p.credExists(name) && !slices.Contains(c.missing, name) {
+		c.missing = append(c.missing, name)
+	}
+	return true
+}
+
+// err refuses the object for each credential no secret store has.
+func (c *credCheck) err() error {
+	if len(c.missing) == 0 {
+		return nil
+	}
+	msgs := make([]string, len(c.missing))
+	for i, n := range c.missing {
+		msgs[i] = credMissing(n)
+	}
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+// credMissing is the refusal for a credential the config names that no
+// secret store has. It names only the credential.
+func credMissing(name string) string {
+	return fmt.Sprintf("credential %s: no secret store has it", name)
 }
 
 // classify is §3's table for an object the repo holds. The repo always
@@ -340,8 +381,14 @@ func (p *planner) planConnections() {
 			if err != nil {
 				return err
 			}
-			if f.WebhookCred != "" && !p.credExists(f.WebhookCred) {
-				return fmt.Errorf("webhook-cred %q is not a demanded credential", f.WebhookCred)
+			cc := p.credCheck()
+			for _, n := range []string{f.Cred, f.WebhookCred} {
+				if n != "" {
+					cc.exists(n)
+				}
+			}
+			if err := cc.err(); err != nil {
+				return err
 			}
 			c.WebhookCred, c.OperatorNotes = f.WebhookCred, f.OperatorNotes
 			p.m.applyPutConnection(c)
@@ -372,7 +419,11 @@ func (p *planner) planDestinations() {
 					}
 				}
 			}
-			if err := checkDestination(d, p.credExists, p.in.Env.SubdomainsConfigured, all); err != nil {
+			cc := p.credCheck()
+			if err := checkDestination(d, cc.exists, p.in.Env.SubdomainsConfigured, all); err != nil {
+				return err
+			}
+			if err := cc.err(); err != nil {
 				return err
 			}
 			p.m.applyPutDestination(d)
@@ -387,7 +438,11 @@ func (p *planner) planModelSpecs() {
 		f := p.in.Tree.ModelSpecs[n]
 		o := newConfigObject(f)
 		p.upsert(o.Key, o, func(bool) error {
-			if err := ValidateModelSpec(f.spec(), p.credExists, p.in.Env.PoolConfigured); err != nil {
+			cc := p.credCheck()
+			if err := ValidateModelSpec(f.spec(), cc.exists, p.in.Env.PoolConfigured); err != nil {
+				return err
+			}
+			if err := cc.err(); err != nil {
 				return err
 			}
 			if err := checkModelSpecAssistant(f.spec(), func(n string) bool { _, ok := p.m.aspecs[n]; return ok }); err != nil {
@@ -411,7 +466,11 @@ func (p *planner) planAssistantSpecs() {
 		f := p.in.Tree.AssistantSpecs[n]
 		o := newConfigObject(f)
 		p.upsert(o.Key, o, func(bool) error {
-			if err := ValidateAssistantSpec(f.spec(), p.credExists, p.in.Env.PoolCredName); err != nil {
+			cc := p.credCheck()
+			if err := ValidateAssistantSpec(f.spec(), cc.exists, p.in.Env.PoolCredName); err != nil {
+				return err
+			}
+			if err := cc.err(); err != nil {
 				return err
 			}
 			c, err := prepareAssistantSpec(f.spec())
@@ -745,8 +804,8 @@ func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitio
 // checkRequisitioners checks every live project's requisitioner block
 // against the planned state — changed or not, so a role, connection or
 // credential the block needs can't go from under it: its role is a role of
-// the project; its connections are live, of the right kind, with demanded
-// credentials; no two projects name the same tracker; and the serve
+// the project; its connections are live, of the right kind, with
+// credentials a secret store has; no two projects name the same tracker; and the serve
 // config's deprecated runtime.requisitioner doesn't set the same project's.
 func (p *planner) checkRequisitioners() {
 	refs := p.reqRefs()
@@ -907,7 +966,11 @@ func (p *planner) planRoles() {
 			if err != nil {
 				return err
 			}
-			if err := validateConfigRole(p.store, &r, p.credExists); err != nil {
+			cc := p.credCheck()
+			if err := validateConfigRole(p.store, &r, cc.exists); err != nil {
+				return err
+			}
+			if err := cc.err(); err != nil {
 				return err
 			}
 			p.m.applyPutRole(proj.ID, r)

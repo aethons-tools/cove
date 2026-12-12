@@ -169,12 +169,13 @@ func TestDispatchAPIRefusals(t *testing.T) {
 			}
 		})
 	}
-	// A credential the serve config does not demand is refused too.
+	// A connection whose credential no secret store has doesn't plan, so
+	// the branch is refused.
 	h = editOn(t, editSetup{seed: seed, cred: func(n string) bool { return n != "linear-tok" }}).H
 	rec := apiDo(t, h, "PUT", dispatchPath, ok, nil)
-	wantErr(t, rec, 400, "bad_request")
-	if !strings.Contains(rec.Body.String(), "not a demanded credential") {
-		t.Errorf("undemanded cred = %s", rec.Body)
+	wantErr(t, rec, 409, "conflict")
+	if !strings.Contains(rec.Body.String(), "credential linear-tok: no secret store has it") {
+		t.Errorf("cred in no store = %s", rec.Body)
 	}
 }
 

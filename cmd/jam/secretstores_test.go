@@ -1,12 +1,16 @@
 package main
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secretstore"
 )
@@ -165,5 +169,83 @@ func TestOpenSecretStoresFailsOnABadFile(t *testing.T) {
 	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials: [not, a, map]\n")}
 	if _, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil)); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+// storeChain opens cfg's stores, read through the health tracker as serve
+// reads them.
+func storeChain(t *testing.T, cfg serveConfig) secretstore.Chain {
+	t.Helper()
+	health := jam.NewStoreHealth(nil)
+	chain, err := openSecretStores(cfg, &runner.Fake{}, health)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jam.WatchStores(chain, health)
+}
+
+// The config plan asks the secret stores: an apply naming a credential a
+// store has applies though credentials: doesn't list it, and one naming a
+// credential no store has is refused, the connection's cred included.
+func TestConfigPlanAsksSecretStores(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  gh-pat: { value: sekret-gh }\n  lin-bot: { command: [pass, lin] }\n")}
+	f := &runner.Fake{}
+	chain, err := openSecretStores(cfg, f, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default()))}
+	plan := func(files map[string]string) jam.ConfigPlan {
+		t.Helper()
+		dir := t.TempDir()
+		for p, body := range files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, p), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tr, err := jam.LoadConfigTree(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := jam.NewMemStore()
+		return jam.PlanConfig(jam.ConfigPlanInput{Tree: tr, Snapshot: st.ExportConfig(), Env: env,
+			Source: gitsource.Source{Repo: jam.ConfigDirRepo}, Commit: jam.ConfigDirCommit, Now: time.Unix(1, 0)})
+	}
+	files := map[string]string{
+		"connections/lin.yml": "kind: connection\nversion: 1\nservice: linear\ncred: lin-bot\n",
+		"destinations/gh.yml": "kind: destination\nversion: 1\nroute: /gh/\nupstream: https://api.github.com\ncred_name: gh-pat\n",
+	}
+	if p := plan(files); len(p.Refusals) > 0 {
+		t.Fatalf("stored credentials refused: %v", p.Refusals)
+	}
+	if len(f.Calls) != 0 {
+		t.Fatalf("the check ran %d commands", len(f.Calls))
+	}
+	files["connections/lin.yml"] = "kind: connection\nversion: 1\nservice: linear\ncred: lin-gone\n"
+	p := plan(files)
+	if want := "connections/lin.yml: credential lin-gone: no secret store has it"; !slices.Contains(p.Refusals, want) {
+		t.Fatalf("refusals = %v, want %q", p.Refusals, want)
+	}
+}
+
+// The Discord connection resolves at startup with a credential only a store
+// has: the connection names it, so it is demanded without a credentials:
+// entry.
+func TestDiscordConnectionWithStoreOnlyCredential(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  bot-tok: { value: discord-token }\n")}
+	st := jam.NewMemStore()
+	if _, err := st.CreateConnection(jam.Connection{Kind: "discord", Name: "discord-main", CredName: "bot-tok"}); err != nil {
+		t.Fatal(err)
+	}
+	conn, cred, err := resolveServeConnection(st, "runtime.discord", "discord", "discord-main", "", cfg.demandSet(st))
+	if err != nil || conn.Name != "discord-main" || cred != "bot-tok" {
+		t.Fatalf("resolve = %+v %q %v", conn, cred, err)
+	}
+	tok, err := jam.NewStoreResolver(storeChain(t, cfg)).Resolve(cred)
+	if err != nil || tok != "discord-token" {
+		t.Fatalf("token = %q, %v", tok, err)
 	}
 }

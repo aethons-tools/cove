@@ -9,7 +9,7 @@ import (
 )
 
 func TestResolveServeConnection(t *testing.T) {
-	demanded := map[string]credSpec{"lin-tok": {}, "bot-tok": {}}
+	demanded := func(n string) bool { return n == "lin-tok" || n == "bot-tok" }
 	st := jam.NewMemStore()
 	if _, err := st.CreateConnection(jam.Connection{Kind: "linear", Name: "linear-acme", CredName: "lin-tok"}); err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestServeConfigConnectionKeys(t *testing.T) {
 }
 
 func TestLegacyTokenCredBindsExisting(t *testing.T) {
-	demanded := map[string]credSpec{"bot": {}}
+	demanded := func(n string) bool { return n == "bot" }
 	st := jam.NewMemStore()
 	if _, err := st.CreateConnection(jam.Connection{Kind: "discord", Name: "discord", CredName: "bot"}); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestLegacyTokenCredBindsExisting(t *testing.T) {
 
 func TestLegacyTokenCredNoConnection(t *testing.T) {
 	st := jam.NewMemStore()
-	_, _, err := resolveServeConnection(st, "runtime.discord", "discord", "", "bot", map[string]credSpec{"bot": {}})
+	_, _, err := resolveServeConnection(st, "runtime.discord", "discord", "", "bot", serveConfig{Credentials: map[string]credSpec{"bot": {}}}.demands)
 	want := "runtime.discord: no discord connection (the deprecated *-token-cred no longer creates one; add connections/discord.yml to the config repo, or set runtime.discord.connection)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
@@ -119,7 +119,7 @@ func TestLegacyTokenCredOtherCred(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = resolveServeConnection(st, "runtime.discord", "discord", "", "bot", map[string]credSpec{"bot": {}, "old": {}})
+	_, _, err = resolveServeConnection(st, "runtime.discord", "discord", "", "bot", serveConfig{Credentials: map[string]credSpec{"bot": {}, "old": {}}}.demands)
 	want := `runtime.discord: the discord connection's credential is "old", not "bot" (set it in the config repo, or set runtime.discord.connection)`
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)

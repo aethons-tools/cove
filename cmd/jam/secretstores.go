@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/jam"
@@ -82,6 +83,21 @@ func has(ctx context.Context, chain secretstore.Chain, name string) (bool, error
 		}
 	}
 	return false, nil
+}
+
+// storeHas is has as a predicate for the config plan's credential check: a
+// store that fails to answer counts as not having the name (fail closed),
+// and is logged by store and name only.
+func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
+	return func(name string) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
+		defer cancel()
+		ok, err := has(ctx, chain, name)
+		if err != nil {
+			log.Warn("secret store lookup failed", "credential", name, "reason", err.Error())
+		}
+		return ok
+	}
 }
 
 // checkDemandedCredentials fails closed on a name listed under credentials:
