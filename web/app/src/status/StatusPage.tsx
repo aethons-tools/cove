@@ -47,7 +47,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const rail = useRail();
   const agents = standingAgents(rail.data);
   const [hidden, setHidden] = useState<Set<Status>>(new Set());
-  const [drill, setDrill] = useState<StatusDistrict | null>(null);
+  const [drillId, setDrillId] = useState("");
   const [card, setCard] = useState<Open>(null);
   const [hover, setHover] = useState("");
   const [pointing, setPointing] = useState<Pointer | null>(null);
@@ -78,11 +78,11 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
     }
   };
   const openDistrict = (d: StatusDistrict) => {
-    setDrill(d);
+    setDrillId(d.id);
     setPointing({ label: `the ${d.name} district`, url: "" });
   };
   const ground = () => {
-    setDrill(null);
+    setDrillId("");
     setPointing(null);
   };
   // Ask the editor is offered only when an agent's name says it is one.
@@ -94,6 +94,18 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   };
   const openT = card?.kind === "ticket" ? tickets.find((t) => t.identifier === card.id) : undefined;
   const openB = card?.kind === "blocker" ? v.outside.find((b) => b.identifier === card.id) : undefined;
+  // The window shows the live district, by identifier, as the card does.
+  const drill = drillId ? districts.find((d) => d.id === drillId) : undefined;
+  // A refresh that drops what is open closes it for good, and the chats stop
+  // pointing at it: a later answer that has it again doesn't reopen it.
+  if (card && !openT && !openB) {
+    setCard(null);
+    if (pointing?.label === card.id) setPointing(null);
+  }
+  if (drillId && !drill) {
+    setDrillId("");
+    if (pointing && !pointing.url) setPointing(null);
+  }
 
   return (
     <div className="status-view">
@@ -115,7 +127,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
         <StatusLists tickets={tickets} onTicket={openTicket} onHover={setHover} />
         <div className="stage">
           <div className="notes">
-            {stale && <div className="note err" role="alert">Couldn't refresh: {stale.message} The view shows the last answer.</div>}
+            {stale && <div className="note err" role="alert">Couldn't refresh: {stale.message} — the view shows the last answer.</div>}
             {v.mapMissing && <div className="note" role="note">This project has no map yet: every ticket is on the Not on any page lot.</div>}
           </div>
           <IsoMap title={v.map?.title || v.project} districts={districts} links={v.map?.links ?? []} tickets={tickets} outside={v.outside}
