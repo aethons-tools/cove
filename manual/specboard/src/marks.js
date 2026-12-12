@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import { BOOKS } from './config.js'
+import { holds } from '../client/places.js'
 import { bookbuild } from './render.js'
 import { dirOf } from './requests.js'
 import * as books from './books.js'
@@ -76,6 +77,24 @@ export function header (name, area, path, title, today) {
 }
 
 const fail = (status, message) => Object.assign(new Error(message), { status })
+
+// bookPage checks file, a page's path under metafore/books/ from a request
+// body: a book's .md page, not its nav, with nothing that leaves the books.
+export function bookPage (file) {
+  if (typeof file !== 'string' || !MD_PAGE.test(file) || file.split('/').some((p) => p === '..' || p === '.' || p === '') || posix.basename(file) === 'nav.md' || !file.includes('/')) {
+    throw fail(400, `file ${JSON.stringify(file)}: a page of a book, like book/dir/name.md`)
+  }
+  return file
+}
+
+// checkSpan refuses a change whose span no longer holds what the client
+// saw there when it rendered (expect, places.js's around): someone changed
+// the text since, and the offsets would land on other text.
+function checkSpan (text, start, end, expect) {
+  if (!(start >= 0 && start <= end && end <= text.length) || !holds(text, start, end, expect)) {
+    throw fail(409, 'the text there has changed since the page rendered: place it again on the page as it is now')
+  }
+}
 
 export function mount (app) {
   const sync = app.cosync
@@ -193,23 +212,27 @@ export function mount (app) {
     const { id } = params
     const wt = await app.worktree(id)
     const by = app.viewer(req)
-    const { kind, file, src, start, end = start, text = '' } = body
+    const { kind, file, src, start, end = start, text = '', expect } = body
     if (!KINDS.includes(kind)) throw new app.HTTPError(400, `kind: one of ${KINDS.join(', ')}`)
     if (typeof file !== 'string' || typeof src !== 'string' || !Number.isInteger(start) || !Number.isInteger(end) || typeof text !== 'string') {
       throw new app.HTTPError(400, 'the body needs a file, a src, a start, an end and a text')
     }
+    if (typeof expect?.before !== 'string' || typeof expect?.text !== 'string' || typeof expect?.after !== 'string') {
+      throw new app.HTTPError(400, 'expect: {before, text, after}, the span\'s text and what is round it as the page rendered')
+    }
+    await run(async () => bookPage(file))
     const c = await app.preview.catalog(id)
     await c.settled()
     const out = await run(async () => {
       if (src === 'p' && c.added.has(file)) {
         if (c.added.get(file) !== id) throw fail(422, `${c.added.get(file)} adds ${file}: write after it in its own text`)
-        return editNewPage(id, wt, c.source(file), { kind, start, end, text, block: !!body.block }, by)
+        return editNewPage(id, wt, c.source(file), { kind, start, end, text, block: !!body.block, expect }, by)
       }
-      if (src === 'p') return placeInPage(id, wt, file, { kind, start, end, text, block: !!body.block }, by)
+      if (src === 'p') return placeInPage(id, wt, file, { kind, start, end, text, block: !!body.block, expect }, by)
       const s = SLOT_SRC.exec(src)
       if (!s) throw fail(400, `src: p, or s:<req>/<slot>, not ${src}`)
       if (s[1] === id) throw fail(422, `that's in ${id}'s own change, slot ${s[2]}: change it in its panel`)
-      return placeAfter(id, wt, s[1], s[2], { kind, start, end, text }, by)
+      return placeAfter(id, wt, s[1], s[2], { kind, start, end, text, expect }, by)
     })
     await changed(id)
     return out
@@ -219,7 +242,8 @@ export function mount (app) {
   // start-end: a delete within a line of text is an inline change with
   // empty text, across blocks a delete container, and an insert with block
   // a leaf. It returns {text, slot}, slot being the new slot's fields.
-  async function place (text, id, slot, { kind, start, end, text: slotText, block = false }) {
+  async function place (text, id, slot, { kind, start, end, text: slotText, block = false, expect }) {
+    checkSpan(text, start, end, expect)
     const { edit } = await bookbuild()
     // An insert in blocks of its own goes in the blank line beside the block
     // it is at the start or end of, where only a leaf can go.
@@ -295,12 +319,11 @@ export function mount (app) {
   // editNewPage changes a page the request adds where the change lands: an
   // insert puts text there (between blocks, with block), a change replaces
   // the span, and a delete removes it.
-  async function editNewPage (id, wt, source, { kind, start, end, text, block }, by) {
+  async function editNewPage (id, wt, source, { kind, start, end, text, block, expect }, by) {
     const abs = wtFile(wt, source)
     if (!existsSync(abs)) throw fail(404, `${source} is not there`)
-    const length = (await readFile(abs, 'utf8')).length
-    if (!(start >= 0 && start <= end && end <= length)) throw fail(422, `the span ${start}-${end} isn't in ${source}`)
     await sync.edit(id, { file: source, abs }, (t) => {
+      checkSpan(t.toString(), start, end, expect)
       if (kind !== 'insert') t.delete(start, end - start)
       if (kind === 'delete') return
       let put = text
@@ -328,6 +351,7 @@ export function mount (app) {
     await run(async () => {
       const m = await modelOf(wt)
       const a = anchorOf(m, id, slot)
+      let undo = null
       await sync.updateRequest(id, async (r) => {
         const { edit } = await bookbuild()
         if (!r.slots.has(slot)) throw fail(404, `${id} has no slot ${slot}`)
@@ -344,12 +368,18 @@ export function mount (app) {
         } else if (a?.place.page) {
           const page = `${BOOKS}/${a.place.page}`
           const abs = wtFile(wt, page)
-          const dropped = edit.dropAnchor(await readFile(abs, 'utf8'), id, slot)
+          const was = await readFile(abs, 'utf8')
+          const dropped = edit.dropAnchor(was, id, slot)
           edit.writeRequest(r)
           await sync.write(abs, dropped)
+          // Should request.yml fail to write after, the page goes back.
+          undo = () => sync.write(abs, was)
           app.events.emit('page-saved', { id, files: [page], by })
         }
-      }, by)
+      }, by).catch(async (err) => {
+        await undo?.()
+        throw err
+      })
     })
     await sync.dropSlot(id, slot)
     await changed(id)
@@ -398,7 +428,8 @@ export function mount (app) {
     if (typeof path !== 'string' || !MD_PAGE.test(path) || path.split('/').includes('..') || posix.basename(path) === 'nav.md') {
       throw new app.HTTPError(400, `path ${JSON.stringify(path)}: a page path like dir/name.md`)
     }
-    if (typeof title !== 'string' || !title.trim()) throw new app.HTTPError(400, 'a new page needs a title')
+    // One line: the title is the page's heading.
+    if (typeof title !== 'string' || !title.trim() || /[\r\n]/.test(title)) throw new app.HTTPError(400, 'a new page needs a title, on one line')
     const rel = area ? `${area}/${path}` : path
     const file = `${book}/${rel}`
     if (cat.pages.has(rel) || existsSync(wtFile(wt, `${BOOKS}/${file}`))) throw new app.HTTPError(409, `${file} is a page already`)
@@ -457,10 +488,10 @@ export function mount (app) {
     const { id } = params
     const wt = await app.worktree(id)
     const by = app.viewer(req)
-    const file = String(body.file ?? '')
     const c = await app.preview.catalog(id)
     await c.settled()
     await run(async () => {
+      const file = bookPage(body.file)
       if (c.added.get(file) === id) {
         const source = c.source(file)
         const m = await modelOf(wt)

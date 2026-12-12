@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
+import { around } from '../client/places.js'
 import { createApp } from '../src/server.js'
 import * as requests from '../src/requests.js'
 import { FILES, fixture, hash } from './fixture.js'
@@ -67,7 +68,20 @@ async function serve (t) {
     assert.ok(start >= 0, `${s} is not in ${text}`)
     return { start, end: start + s.length }
   }
-  const place = (body, user) => call('POST', '/api/requests/COV-1/place', { file: 'architecture/manual.md', src: 'p', ...body }, user)
+  // textOf is the text a place's src names now: a page's, in the books or
+  // added by COV-1, or a slot's.
+  const textOf = (src, file) => {
+    const slot = /^s:([^/]+)\/(.+)$/.exec(src)
+    if (slot) return yml(slot[1]).slots?.[slot[2]]?.text ?? ''
+    const books = join(wt, 'metafore/books', file)
+    return readFileSync(existsSync(books) ? books : join(wt, 'metafore/requests/COV-1', file), 'utf8')
+  }
+  // place places a change as the screen does, with what its span holds now.
+  const place = (body, user) => {
+    const b = { file: 'architecture/manual.md', src: 'p', ...body }
+    if (!b.expect && Number.isInteger(b.start)) b.expect = around(textOf(b.src, b.file), b.start, b.end ?? b.start)
+    return call('POST', '/api/requests/COV-1/place', b, user)
+  }
   const render = async () => (await call('POST', '/api/requests/COV-1/render', { file: 'architecture/manual.md' })).body
   return { root, app, wt, call, page, yml, ymlText, at, place, render, edited }
 }
@@ -247,7 +261,7 @@ slots:
 })
 
 test('New page creates the page in the request\'s directory with its nav entry; Remove and Restore change the request\'s pages', { timeout: 60_000 }, async (t) => {
-  const { wt, call, yml, edited } = await serve(t)
+  const { wt, call, yml, edited, place } = await serve(t)
   const made = await call('POST', '/api/requests/COV-1/pages', { book: 'architecture', area: '', path: 'manual-boards.md', title: 'Boards' })
   assert.equal(made.status, 200, JSON.stringify(made.body))
   assert.deepEqual(made.body, { file: 'architecture/manual-boards.md' })
@@ -264,10 +278,10 @@ test('New page creates the page in the request\'s directory with its nav entry; 
 
   // On a page the request adds, + edits the file where it lands.
   const text = readFileSync(file, 'utf8')
-  const ins = await call('POST', '/api/requests/COV-1/place', { file: 'architecture/manual-boards.md', src: 'p', kind: 'insert', start: text.length, block: true, text: 'A board.' })
+  const ins = await place({ file: 'architecture/manual-boards.md', kind: 'insert', start: text.length, block: true, text: 'A board.' })
   assert.deepEqual([ins.status, ins.body], [200, { slot: null }])
   assert.equal(readFileSync(file, 'utf8'), text + '\nA board.\n')
-  const chg = await call('POST', '/api/requests/COV-1/place', { file: 'architecture/manual-boards.md', src: 'p', kind: 'change', start: text.length + 3, end: text.length + 8, text: 'whiteboard' })
+  const chg = await place({ file: 'architecture/manual-boards.md', kind: 'change', start: text.length + 3, end: text.length + 8, text: 'whiteboard' })
   assert.equal(chg.status, 200, JSON.stringify(chg.body))
   assert.equal(readFileSync(file, 'utf8'), text + '\nA whiteboard.\n')
   const page = await (await call('POST', '/api/requests/COV-1/render', { file: 'architecture/manual-boards.md' })).body
@@ -290,4 +304,38 @@ test('New page creates the page in the request\'s directory with its nav entry; 
   assert.equal((await call('POST', '/api/requests/COV-1/restore', { file: 'architecture/decisions/0001.md' })).status, 200)
   assert.equal(yml().removes, undefined)
   assert.equal((await call('POST', '/api/requests/COV-1/restore', { file: 'architecture/decisions/0001.md' })).status, 404)
+})
+
+test('a change made on an older render is refused where the text has changed since, and never lands on other text', { timeout: 60_000 }, async (t) => {
+  const { page, at, place } = await serve(t)
+  // B selects "Last" and opens the dialog; meanwhile A inserts before it.
+  const seen = at('Last')
+  const expect = around(page(), seen.start, seen.end)
+  assert.equal((await place({ kind: 'insert', start: at('with words').start, text: 'new ' })).status, 200)
+  const before = page()
+  const late = await place({ kind: 'change', ...seen, expect, text: 'Final' })
+  assert.equal(late.status, 409, JSON.stringify(late.body))
+  assert.match(late.body.error, /changed since the page rendered/)
+  assert.equal(page(), before)
+  // So is a body that doesn't say what it saw.
+  assert.equal((await place({ kind: 'change', ...at('Last'), expect: 'what I saw', text: 'x' })).status, 400)
+  // On the page as it is now, it lands.
+  assert.equal((await place({ kind: 'change', ...at('Last'), text: 'Final' })).status, 200)
+  assert.match(page(), /:mf-change\[Last\]\{req=COV-1 id=3\} paragraph\./)
+})
+
+test('a change, Remove, and Restore take only a page of the books: nothing outside them, and no nav or book.yml', { timeout: 60_000 }, async (t) => {
+  const { root, wt, call, yml, place } = await serve(t)
+  const victim = join(wt, '..', 'victim.md')
+  writeFileSync(victim, 'Victim text here.\n')
+  for (const file of ['../../../victim.md', '../requests/COV-2/request.yml', 'architecture/nav.md', 'architecture/book.yml', 'architecture/./manual.md', 'manual.md', '/etc/passwd.md']) {
+    const out = await place({ kind: 'change', file, start: 6, end: 12, expect: { before: 'Victim', text: ' text ', after: '' }, text: 'x' })
+    assert.equal(out.status, 400, `${file}: ${JSON.stringify(out.body)}`)
+    assert.equal((await call('POST', '/api/requests/COV-1/remove', { file })).status, 400, file)
+  }
+  assert.equal(readFileSync(victim, 'utf8'), 'Victim text here.\n')
+  assert.equal(readFileSync(join(wt, ARCH, 'nav.md'), 'utf8').includes('mf-'), false)
+  assert.deepEqual(Object.keys(yml().slots), ['1'])
+  assert.equal(yml().removes, undefined)
+  assert.ok(root)
 })

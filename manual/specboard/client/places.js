@@ -80,3 +80,18 @@ const slotKey = (value) => {
   const p = parsePlace(value)
   return p && p.src.startsWith('s:') ? p.src : null
 }
+
+// around is what a change's span holds as the page rendered, with a little
+// of the text on either side: {before, text, after}. The server places the
+// change only where the text holds it still (holds), so a change made on an
+// older render never lands on other text.
+const AROUND = 24
+export function around (text, start, end) {
+  return { before: text.slice(Math.max(0, start - AROUND), start), text: text.slice(start, end), after: text.slice(end, end + AROUND) }
+}
+
+// holds says whether text holds what around saw, at start-end.
+export function holds (text, start, end, { before, text: span, after }) {
+  return start >= before.length && text.slice(start - before.length, start) === before &&
+    text.slice(start, end) === span && text.slice(end, end + after.length) === after
+}

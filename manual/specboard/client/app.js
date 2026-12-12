@@ -12,7 +12,7 @@ import { yCollab } from 'y-codemirror.next'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 import { markdown } from './markdown.js'
-import { lineOf, pairMarks, parsePlace, slotOf, sourceOffset, textOffset } from './places.js'
+import { around, lineOf, pairMarks, parsePlace, slotOf, sourceOffset, textOffset } from './places.js'
 
 const $ = (id) => document.getElementById(id)
 function el (tag, props = {}, ...kids) {
@@ -639,8 +639,11 @@ function onPageKey (e) {
 }
 
 // placeChange asks the server to place a change; the page renders again.
+// Its span's text as this render has it goes along (expect), unless the
+// body has it already, so the server refuses it if the text changed since.
 async function placeChange (body) {
-  const out = await api('POST', reqPath('/place'), body)
+  const expect = body.expect ?? around(state.page?.sources?.[body.src] ?? '', body.start, body.end ?? body.start)
+  const out = await api('POST', reqPath('/place'), { ...body, expect })
   await render()
   loadTree()
   loadChanges()
@@ -818,6 +821,8 @@ async function openOther (req, slot, at) {
 function openDialog ({ kind, where, at, original = null, from = null }) {
   const title = `${kind === 'insert' ? 'Insert' : 'Change'} · ${state.id} · new slot`
   const p = showPanel({ mode: 'dialog', title, original: kind === 'insert' ? '(nothing: an insert)' : original, at })
+  // What the span holds now, before another render.
+  where = { ...where, expect: where.expect ?? around(state.page?.sources?.[where.src] ?? '', where.start, where.end ?? where.start) }
   Object.assign(p, { kind, where, from })
   $('ptext').value = kind === 'change' ? original ?? '' : ''
   $('ptext').focus()
@@ -846,8 +851,9 @@ $('ptext').addEventListener('keydown', (e) => {
   e.preventDefault()
   const t = $('ptext')
   const where = { file: state.file, src: `s:${p.req}/${p.slot}`, start: t.selectionStart, end: t.selectionEnd }
+  where.expect = around(t.value, where.start, where.end)
   const at = p.at
-  if (e.key === '+') return openDialog({ kind: 'insert', where: { ...where, end: where.start }, at, from: at })
+  if (e.key === '+') return openDialog({ kind: 'insert', where: { ...where, end: where.start, expect: around(t.value, where.start, where.start) }, at, from: at })
   if (where.start === where.end) return toast(`Select the text to ${e.key === 'Enter' ? 'change' : 'delete'} first`)
   if (e.key === 'Enter') return openDialog({ kind: 'change', where, at, original: t.value.slice(where.start, where.end), from: at })
   placeChange({ kind: 'delete', ...where })
