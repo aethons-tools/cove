@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -81,16 +82,17 @@ func TestListBoardQuery(t *testing.T) {
 	for _, want := range []string{
 		"team:{key:{eq:$key}}",
 		"or:[{completedAt:{null:true},canceledAt:{null:true}},{completedAt:{gte:$since}}]",
-		"state{name type}", "labels{nodes{name}}", "team{key}", "updatedAt", "completedAt",
-		"inverseRelations{nodes{type issue{id} relatedIssue{id}}}",
+		"state{name type}", "labels(first:$nested){nodes{name}}", "team{key}", "updatedAt", "completedAt",
+		"inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}",
 		"pageInfo{hasNextPage endCursor}",
 	} {
 		if !strings.Contains(q.Query, want) {
 			t.Errorf("query lacks %q: %s", want, q.Query)
 		}
 	}
-	if q.Variables["key"] != "AET" || q.Variables["since"] != "2026-12-10T00:00:00Z" {
-		t.Errorf("variables = %v; want key AET, since 2026-12-10T00:00:00Z", q.Variables)
+	if q.Variables["key"] != "AET" || q.Variables["since"] != "2026-12-10T00:00:00Z" ||
+		q.Variables["first"] != float64(boardPageSize) || q.Variables["nested"] != float64(nestedFirst) {
+		t.Errorf("variables = %v; want key AET, since 2026-12-10T00:00:00Z, first %d, nested %d", q.Variables, boardPageSize, nestedFirst)
 	}
 }
 
@@ -186,7 +188,7 @@ func TestListBoardBlockers(t *testing.T) {
 	for _, q := range *seen {
 		if isBlockerLookup(q) {
 			lookups++
-			if !strings.Contains(q.Query, "issues(first:$first,filter:{id:{in:$ids}})") ||
+			if !strings.Contains(q.Query, "issues(first:$first,includeArchived:true,filter:{id:{in:$ids}})") ||
 				!strings.Contains(q.Query, "nodes{id identifier title url team{key} state{name type}}") {
 				t.Errorf("lookup query = %s", q.Query)
 			}
@@ -256,5 +258,66 @@ func TestListBoardPages(t *testing.T) {
 	}
 	if (*seen)[2].Variables["after"] != "c2" {
 		t.Errorf("third page after = %v; want c2", (*seen)[2].Variables["after"])
+	}
+}
+
+// A cursor Linear doesn't advance, or doesn't give, ends the paging.
+func TestListBoardStuckCursor(t *testing.T) {
+	for _, cursor := range []string{"", "c1"} {
+		c, seen := boardClient(t, func(q gqlReq) string {
+			if q.Variables["after"] == nil {
+				return boardPage(issueJSON("i1", "AET-1", "Todo", "unstarted", ""), true, "c1")
+			}
+			return boardPage(issueJSON("i2", "AET-2", "Todo", "unstarted", ""), true, cursor)
+		})
+		if _, err := c.ListBoard(context.Background(), time.Time{}); err != nil {
+			t.Fatalf("ListBoard: %v", err)
+		}
+		if len(*seen) != 2 {
+			t.Errorf("cursor %q: requests = %d; want 2", cursor, len(*seen))
+		}
+	}
+}
+
+// Paging stops at maxBoardPages, with a warning, however many pages remain.
+func TestListBoardPageCap(t *testing.T) {
+	c, seen := boardClient(t, func(q gqlReq) string {
+		after, _ := q.Variables["after"].(string)
+		return boardPage(issueJSON("i"+after, "AET-"+after, "Todo", "unstarted", ""), true, after+"x")
+	})
+	var logged strings.Builder
+	lg, err := logging.New(logging.Options{Mode: logging.Unattended, Stderr: &logged})
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	got, err := c.ListBoard(logging.Into(context.Background(), lg), time.Time{})
+	if err != nil {
+		t.Fatalf("ListBoard: %v", err)
+	}
+	if len(*seen) != maxBoardPages || len(got) != maxBoardPages {
+		t.Errorf("requests = %d, issues = %d; want %d of each", len(*seen), len(got), maxBoardPages)
+	}
+	if !strings.Contains(logged.String(), "page cap") {
+		t.Errorf("log = %q; want the page-cap warning", logged.String())
+	}
+}
+
+// An issue with more relations than one read gives stays blocked.
+func TestListBoardMoreRelations(t *testing.T) {
+	c, _ := boardClient(t, func(q gqlReq) string {
+		if isBlockerLookup(q) {
+			return blockerNodes(blockerNode("b1", "AET-10", "AET", "Done", "completed"))
+		}
+		n := strings.Replace(issueJSON("i1", "AET-1", "Todo", "unstarted", blocksRel("b1", "i1")),
+			`"inverseRelations":{"nodes":[`, `"inverseRelations":{"pageInfo":{"hasNextPage":true},"nodes":[`, 1)
+		return boardPage(n, false, "")
+	})
+	got, err := c.ListBoard(context.Background(), time.Time{})
+	if err != nil {
+		t.Fatalf("ListBoard: %v", err)
+	}
+	bs := got[0].Blockers
+	if len(bs) != 2 || !bs[0].Satisfied || bs[1] != (tracker.BoardBlocker{Identifier: moreRelations, State: "unknown"}) {
+		t.Errorf("blockers = %+v; want AET-10 and an unsatisfied stand-in for the unread relations", bs)
 	}
 }

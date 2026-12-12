@@ -102,6 +102,9 @@ func blocked(i tracker.BoardIssue, req *Request) bool {
 // blocker with its state, its owner's answer, and its request's findings.
 // It is empty for a ticket that isn't blocked.
 func WaitsOn(i tracker.BoardIssue, req *Request) []string {
+	if Classify(i, req) != Blocked {
+		return nil
+	}
 	var out []string
 	for _, b := range i.Blockers {
 		if !b.Satisfied {
@@ -139,12 +142,15 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 	return out
 }
 
-// Place gives the district a ticket stands on: the one whose teams name the
-// ticket's team, else the one its first matching page: label leads to, else
-// Unplaced. A ticket is never placed by its title.
-func Place(m Map, i tracker.BoardIssue) string {
-	if d := byTeam(m, i.Team); d != "" {
-		return d
+// Place gives the district a ticket stands on: for a ticket from another team
+// than ownTeam (as for PlaceBlocker), the one whose teams name its team; else
+// the one its first matching page: label leads to; else Unplaced. A ticket is
+// never placed by its title.
+func Place(m Map, ownTeam string, i tracker.BoardIssue) string {
+	if i.Team != ownTeam {
+		if d := byTeam(m, i.Team); d != "" {
+			return d
+		}
 	}
 	for _, l := range i.Labels {
 		label, ok := strings.CutPrefix(l, "page:")

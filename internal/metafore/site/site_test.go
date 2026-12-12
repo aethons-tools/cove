@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -216,5 +217,55 @@ func TestFetcherBadJSON(t *testing.T) {
 	_, err := (&Fetcher{}).Map(context.Background(), Site{URL: srv.URL, Connection: "team-access", Header: accessHeader()})
 	if err == nil || !strings.Contains(err.Error(), "map.json") {
 		t.Errorf("err = %v, want one naming map.json", err)
+	}
+}
+
+// Concurrent loads on a cold cache share one fetch.
+func TestFetcherSharesAColdFetch(t *testing.T) {
+	release := make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(mapJSON))
+	}))
+	defer srv.Close()
+	f := &Fetcher{}
+	s := Site{URL: srv.URL, Connection: "team-access"}
+	var wg sync.WaitGroup
+	errs := make(chan error, 20)
+	for range 20 {
+		wg.Go(func() {
+			m, err := f.Map(context.Background(), s)
+			if err == nil && m == nil {
+				err = errors.New("no map")
+			}
+			errs <- err
+		})
+	}
+	for hits.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // let the others reach the flight
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("Map: %v", err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Errorf("hits = %d, want 1 for 20 concurrent loads", hits.Load())
+	}
+}
+
+// A file over maxBody is a clear error, not a truncated parse.
+func TestFetcherTooLarge(t *testing.T) {
+	srv, _ := teamSite(t, map[string]string{"/map.json": `{"title":"` + strings.Repeat("x", maxBody) + `"}`})
+	_, err := (&Fetcher{}).Map(context.Background(), Site{URL: srv.URL, Connection: "team-access", Header: accessHeader()})
+	if err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("err = %v, want map.json too large", err)
 	}
 }

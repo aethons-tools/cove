@@ -56,10 +56,8 @@ func Handler(d Deps) *http.ServeMux {
 	manual := d.Manual
 	if manual == nil {
 		manual = uiassets.ManualFS()
-		d.Shell.Manual = uiassets.ManualBuilt()
-	} else {
-		d.Shell.Manual = manualBuilt(manual)
 	}
+	d.Shell.Manual = manualBuilt(manual)
 	mux.Handle("GET /app/manual/", d.Gate.Wrap(RequireSignedIn(manualHandler(manual))))
 	if d.AuthRoutes != nil {
 		mux.Handle("/app/auth/", d.AuthRoutes)

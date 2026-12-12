@@ -2,13 +2,17 @@ package githubissues
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -138,5 +142,71 @@ func TestListBoardPages(t *testing.T) {
 	got := listBoard(t, mux)
 	if len(got) != 2 {
 		t.Errorf("ListBoard = %v; want both pages' issues", slices.Sorted(maps.Keys(got)))
+	}
+}
+
+func TestListBoardBlockersFromListing(t *testing.T) {
+	mux := boardMux(t, `[
+	 {"number":1,"title":"Waits","state":"open","body":"Blocked by #2\nBlocked by #3"},
+	 {"number":2,"title":"Open one","state":"open","html_url":"https://github.com/acme/board/issues/2","labels":[{"name":"status:in-progress"}]}]`, `[
+	 {"number":3,"title":"Closed one","state":"closed","state_reason":"completed","html_url":"https://github.com/acme/board/issues/3","closed_at":"2026-12-10T08:00:00Z"}]`)
+	for _, n := range []string{"2", "3"} {
+		mux.HandleFunc("GET /repos/acme/board/issues/"+n, func(w http.ResponseWriter, r *http.Request) {
+			t.Errorf("GET %s; want the blocker taken from the listing", r.URL.Path)
+		})
+	}
+	bs := listBoard(t, mux)["acme/board#1"].Blockers
+	want := []tracker.BoardBlocker{
+		{Identifier: "acme/board#2", Title: "Open one", URL: "https://github.com/acme/board/issues/2", State: "status:in-progress", Team: "acme/board"},
+		{Identifier: "acme/board#3", Title: "Closed one", URL: "https://github.com/acme/board/issues/3", State: "closed", Team: "acme/board", Satisfied: true},
+	}
+	if !slices.Equal(bs, want) {
+		t.Errorf("Blockers = %+v\nwant %+v", bs, want)
+	}
+}
+
+func TestListBoardTransferredBlocker(t *testing.T) {
+	mux := boardMux(t, `[{"number":1,"title":"Waits","state":"open","body":"Blocked by #12"}]`, `[]`)
+	mux.HandleFunc("GET /repos/acme/board/issues/12", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://api.github.com/repositories/77/issues/3", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /repositories/77/issues/3", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"number":3,"title":"Moved","html_url":"https://github.com/acme/other/issues/3",
+		 "repository_url":"https://api.github.com/repos/acme/other","state":"open"}`)
+	})
+	bs := listBoard(t, mux)["acme/board#1"].Blockers
+	want := []tracker.BoardBlocker{{Identifier: "acme/board#12", Title: "Moved", URL: "https://github.com/acme/other/issues/3", State: "open", Team: "acme/other"}}
+	if !slices.Equal(bs, want) {
+		t.Errorf("Blockers = %+v\nwant %+v", bs, want)
+	}
+}
+
+func TestListBoardPageCap(t *testing.T) {
+	var requests int
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("state") != "open" {
+			io.WriteString(w, `[]`)
+			return
+		}
+		requests++
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		w.Header().Set("Link", fmt.Sprintf(`<https://api.github.com/repos/acme/board/issues?state=open&per_page=100&page=%d>; rel="next"`, page+1))
+		fmt.Fprintf(w, `[{"number":%d,"title":"P","state":"open"}]`, page+1)
+	})
+	var logged strings.Builder
+	lg, err := logging.New(logging.Options{Mode: logging.Unattended, Stderr: &logged})
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	got, err := newJamClient(t, mux).ListBoard(logging.Into(context.Background(), lg), boardSince)
+	if err != nil {
+		t.Fatalf("ListBoard: %v", err)
+	}
+	if requests != maxFeedPages || len(got) != maxFeedPages {
+		t.Errorf("read %d pages, %d issues; want %d of each", requests, len(got), maxFeedPages)
+	}
+	if !strings.Contains(logged.String(), "page cap") {
+		t.Errorf("log = %q; want the page-cap warning", logged.String())
 	}
 }

@@ -71,8 +71,13 @@ func TestPlace(t *testing.T) {
 		{"other team before labels", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "p"},
 		{"no page label", tracker.BoardIssue{Team: "COV", Labels: []string{"bug"}}, Unplaced},
 		{"no match", tracker.BoardIssue{Team: "COV", Labels: []string{"page:arch/nowhere"}}, Unplaced},
+		{"own team named by a district", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
 	} {
-		if got := Place(m, tc.i); got != tc.want {
+		own := "COV"
+		if tc.name == "own team named by a district" {
+			own = "AET"
+		}
+		if got := Place(m, own, tc.i); got != tc.want {
 			t.Errorf("%s: Place = %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -114,5 +119,12 @@ func TestWaitsOn(t *testing.T) {
 	}
 	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleReady}, &Request{BlockedBy: []string{"COV-555"}}); !slices.Equal(got, []string{"request: after COV-555"}) {
 		t.Errorf("after-blocked request: %q", got)
+	}
+	done := tracker.BoardIssue{Role: tracker.RoleDone, Blockers: []tracker.BoardBlocker{{Identifier: "COV-9", State: "Canceled"}}}
+	if got := WaitsOn(done, &Request{Conflicts: []string{"x"}}); got != nil {
+		t.Errorf("done ticket: %q, want nil", got)
+	}
+	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleInProgress}, nil); got != nil {
+		t.Errorf("unblocked ticket: %q, want nil", got)
 	}
 }

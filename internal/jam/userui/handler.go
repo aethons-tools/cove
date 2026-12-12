@@ -1,7 +1,6 @@
 package userui
 
 import (
-	"github.com/aethons-tools/cove/internal/metafore/site"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/notify"
 	"github.com/aethons-tools/cove/internal/jam/push"
+	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/signal"
 )
 

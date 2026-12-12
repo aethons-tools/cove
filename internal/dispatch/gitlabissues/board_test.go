@@ -1,12 +1,18 @@
 package gitlabissues_test
 
 import (
+	"bytes"
 	"context"
 	"maps"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
+	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
@@ -92,5 +98,74 @@ func TestListBoardPages(t *testing.T) {
 	}
 	if got := listBoard(t, gl); len(got) != 5 {
 		t.Errorf("ListBoard = %v; want every page's issues", slices.Sorted(maps.Keys(got)))
+	}
+}
+
+// countingTransport counts the single-issue GETs it passes on.
+type countingTransport struct {
+	rt   http.RoundTripper
+	gets []string
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodGet && !strings.HasSuffix(r.URL.Path, "/issues") {
+		c.gets = append(c.gets, r.URL.Path)
+	}
+	return c.rt.RoundTrip(r)
+}
+
+func TestListBoardBlockersFromListing(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.AddIssue(trackertest.GLIssue{IID: 1, Title: "Waits", Description: "Blocked by #2\nBlocked by #3"})
+	gl.AddIssue(trackertest.GLIssue{IID: 2, Title: "Open one", Labels: []string{"status:in-progress"}})
+	gl.AddIssue(trackertest.GLIssue{IID: 3, Title: "Closed one", Closed: true, ClosedAt: boardSince.Add(time.Hour), UpdatedAt: boardSince.Add(time.Hour)})
+	ct := &countingTransport{rt: http.DefaultTransport}
+	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: gl.URL(), Project: gl.Project, States: trackertest.GitHubStates()},
+		trackertest.Token, &http.Client{Transport: ct})
+	if err != nil {
+		t.Fatalf("NewJam: %v", err)
+	}
+	got, err := c.ListBoard(context.Background(), boardSince)
+	if err != nil {
+		t.Fatalf("ListBoard: %v", err)
+	}
+	if len(ct.gets) != 0 {
+		t.Errorf("read %q; want every blocker taken from the listing", ct.gets)
+	}
+	var bs []tracker.BoardBlocker
+	for _, i := range got {
+		if i.Identifier == "acme/board#1" {
+			bs = i.Blockers
+		}
+	}
+	want := []tracker.BoardBlocker{
+		{Identifier: "acme/board#2", Title: "Open one", URL: gl.URL() + "/acme/board/-/issues/2", State: "status:in-progress", Team: "acme/board"},
+		{Identifier: "acme/board#3", Title: "Closed one", URL: gl.URL() + "/acme/board/-/issues/3", State: "closed", Team: "acme/board", Satisfied: true},
+	}
+	if !slices.Equal(bs, want) {
+		t.Errorf("Blockers = %+v\nwant %+v", bs, want)
+	}
+}
+
+func TestListBoardPageCap(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.PerPage = 1
+	for n := 1; n <= 11; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, Title: "T"})
+	}
+	var logged bytes.Buffer
+	lg, err := logging.New(logging.Options{Mode: logging.Unattended, Stderr: &logged})
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	got, err := gl.Client(t).ListBoard(logging.Into(context.Background(), lg), boardSince)
+	if err != nil {
+		t.Fatalf("ListBoard: %v", err)
+	}
+	if len(got) != 10 {
+		t.Errorf("ListBoard = %d issues; want the 10 pages the cap reads", len(got))
+	}
+	if !strings.Contains(logged.String(), "page cap") {
+		t.Errorf("log = %q; want the page-cap warning", logged.String())
 	}
 }

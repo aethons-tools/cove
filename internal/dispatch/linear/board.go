@@ -2,13 +2,29 @@ package linear
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/logging"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// boardPageSize is how many issues ListBoard asks for per page.
-const boardPageSize = 100
+// boardPageSize is how many issues ListBoard asks for per page. With
+// nestedFirst relations and labels on each, a page stays well under
+// Linear's query complexity cap.
+const boardPageSize = 25
+
+// maxBoardPages caps the pages ListBoard reads (1,000 issues), so a cursor
+// Linear doesn't advance can't loop it forever.
+const maxBoardPages = 40
+
+// nestedFirst is how many relations and labels a query reads per issue,
+// asked for explicitly rather than left to Linear's default.
+const nestedFirst = 50
+
+// moreRelations stands in for the blockers of an issue with more relations
+// than nestedFirst: unread, so the issue stays blocked.
+const moreRelations = "more relations than read"
 
 // blockerChunk is how many blocker ids one by-id lookup asks for.
 const blockerChunk = 50
@@ -43,6 +59,9 @@ type boardNode struct {
 				ID string `json:"id"`
 			} `json:"relatedIssue"`
 		} `json:"nodes"`
+		PageInfo struct {
+			HasNextPage bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
 	} `json:"inverseRelations"`
 }
 
@@ -51,12 +70,19 @@ type boardNode struct {
 // "blocks" blockers are resolved by id in a separate lookup, as ListReady's
 // doneBlockers does, so the view agrees with dispatch: a blocker is satisfied
 // only in a completed state, and one the lookup leaves out (the token can't
-// read it) has the state "unknown" and still blocks.
+// read it) has the state "unknown" and still blocks. An issue with more
+// relations than nestedFirst gets a moreRelations blocker, "unknown" too. At
+// most maxBoardPages pages are read, logging when that cap leaves issues out.
 func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
-	const q = `query($key:String!,$since:DateTimeOrDuration!,$first:Int!,$after:String){issues(first:$first,after:$after,filter:{team:{key:{eq:$key}},or:[{completedAt:{null:true},canceledAt:{null:true}},{completedAt:{gte:$since}}]}){nodes{id identifier title url state{name type} labels{nodes{name}} team{key} updatedAt completedAt inverseRelations{nodes{type issue{id} relatedIssue{id}}}} pageInfo{hasNextPage endCursor}}}`
-	vars := map[string]any{"key": c.team, "since": doneSince.UTC().Format(time.RFC3339Nano), "first": boardPageSize}
+	const q = `query($key:String!,$since:DateTimeOrDuration!,$first:Int!,$nested:Int!,$after:String){issues(first:$first,after:$after,filter:{team:{key:{eq:$key}},or:[{completedAt:{null:true},canceledAt:{null:true}},{completedAt:{gte:$since}}]}){nodes{id identifier title url state{name type} labels(first:$nested){nodes{name}} team{key} updatedAt completedAt inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}`
+	vars := map[string]any{"key": c.team, "since": doneSince.UTC().Format(time.RFC3339Nano), "first": boardPageSize, "nested": nestedFirst}
 	var nodes []boardNode
-	for {
+	for pages := 0; ; pages++ {
+		if pages == maxBoardPages {
+			logging.From(ctx).Warn("linear board: more issues than the page cap reads; the rest are left off the board",
+				slog.String("team", c.team), slog.Int("pages", maxBoardPages))
+			break
+		}
 		var out struct {
 			Issues struct {
 				Nodes    []boardNode `json:"nodes"`
@@ -70,10 +96,11 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 			return nil, err
 		}
 		nodes = append(nodes, out.Issues.Nodes...)
-		if !out.Issues.PageInfo.HasNextPage {
+		next := out.Issues.PageInfo.EndCursor
+		if !out.Issues.PageInfo.HasNextPage || next == "" || next == vars["after"] {
 			break
 		}
-		vars["after"] = out.Issues.PageInfo.EndCursor
+		vars["after"] = next
 	}
 
 	// Each issue's blocker ids, in relation order, and their union in
@@ -132,6 +159,9 @@ func (c *Client) ListBoard(ctx context.Context, doneSince time.Time) ([]tracker.
 			}
 			issue.Blockers = append(issue.Blockers, b)
 		}
+		if n.InverseRelations.PageInfo.HasNextPage {
+			issue.Blockers = append(issue.Blockers, tracker.BoardBlocker{Identifier: moreRelations, State: "unknown"})
+		}
 		issues = append(issues, issue)
 	}
 	return issues, nil
@@ -164,10 +194,10 @@ func (c *Client) boardRole(name, typ string) (tracker.BoardRole, bool) {
 	return tracker.RoleUnmapped, true
 }
 
-// boardBlockers looks the given issue ids up in chunks and returns the ones
-// the token can read, by id.
+// boardBlockers looks the given issue ids up in chunks, archived ones
+// included, and returns the ones the token can read, by id.
 func (c *Client) boardBlockers(ctx context.Context, ids []string) (map[string]tracker.BoardBlocker, error) {
-	const q = `query($ids:[ID!],$first:Int!){issues(first:$first,filter:{id:{in:$ids}}){nodes{id identifier title url team{key} state{name type}}}}`
+	const q = `query($ids:[ID!],$first:Int!){issues(first:$first,includeArchived:true,filter:{id:{in:$ids}}){nodes{id identifier title url team{key} state{name type}}}}`
 	got := make(map[string]tracker.BoardBlocker, len(ids))
 	for start := 0; start < len(ids); start += blockerChunk {
 		chunk := ids[start:min(start+blockerChunk, len(ids))]
