@@ -54,7 +54,7 @@ a completed Linear issue satisfies its dependents, and a canceled one still bloc
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
 its `State` is `unknown` and its `Team` is empty; the ticket still counts as blocked.
-Linear's `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
+For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
 GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue body,
