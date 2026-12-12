@@ -156,12 +156,13 @@
     e.stopPropagation(); const [t, o, x, ro] = changes[el.dataset.c]; open(el, t, o, x, ro, false); point(lines[el.dataset.c] || '')
   }))
   $('pclose').onclick = close; $('pcancel').onclick = close
-  $('psave').onclick = () => { close(); say('Save places the anchor of COV-700, writes slot 5 with its text and hash, and renders the page again.') }
+  $('psave').onclick = () => { close(); say('Save places the anchor of COV-700, writes slot 6 with its text and hash, and renders the page again.') }
   $('pdrop').onclick = () => { close(); say('Drop strips the anchor, keeps the as-is text, and removes the slot.') }
   $('doc').addEventListener('beforeinput', (e) => e.preventDefault())
   $('doc').addEventListener('paste', (e) => e.preventDefault())
   let caret = null
-  $('doc').addEventListener('click', (e) => { caret = e.target.closest('.blk, h1, h2') })
+  const caretBlock = () => { const sel = window.getSelection(); if (!sel.rangeCount) return null; const n = sel.getRangeAt(0).startContainer; const el = n.nodeType === 1 ? n : n.parentElement; return el && $('doc').contains(el) ? el.closest('.blk, h1, h2') : null }
+  $('doc').addEventListener('click', () => { caret = caretBlock() }, true)
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'TEXTAREA' && e.target.readOnly) {
       const t = e.target, text = t.value.slice(t.selectionStart, t.selectionEnd).trim()
@@ -175,10 +176,10 @@
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.key === 'Escape') close(); return }
     const s = window.getSelection(), text = s.toString().trim()
     const anchorEl = s.rangeCount && s.getRangeAt(0).getBoundingClientRect().width ? s.getRangeAt(0) : null
-    const at = anchorEl || caret
+    const at = anchorEl || caretBlock() || caret
     if (e.key === 'Escape') return close()
-    if (e.key === '+' && at) { e.preventDefault(); open(at, 'Insert · COV-700 · new slot 5', '(nothing: an insert)', '', false, true) }
-    else if (e.key === 'Enter' && text) { e.preventDefault(); open(anchorEl, 'Change · COV-700 · new slot 5', text, text, false, true) }
+    if (e.key === '+' && at) { e.preventDefault(); open(at, 'Insert · COV-700 · new slot 6', '(nothing: an insert)', '', false, true) }
+    else if (e.key === 'Enter' && text) { e.preventDefault(); open(anchorEl, 'Change · COV-700 · new slot 6', text, text, false, true) }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && text) { e.preventDefault(); say('Deleted: "' + text.slice(0, 60) + '" now shows struck through; click it and Drop to bring it back.') }
   })
   if (location.hash === '#panel') { const el = document.querySelector('mark[data-c="1"]'); const [t, o, x, ro] = changes[1]; open(el, t, o, x, ro, false) }

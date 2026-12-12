@@ -17,10 +17,9 @@ slots:
 
       ## Running it
 
-      `just specboard --to <target> [--port 4410] [--session <name>]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
+      `just specboard serve [--port 4410] [--session <name>]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
       and serves every open request on `127.0.0.1:4410`.
-      `--to` is the conversation a request posts to (a `send` target: [comms-addressing](usage/jam/comms-addressing.md)),
-      usually where the person asked for the whiteboard.
+      The whiteboard posts to no conversation.
       The session runs it with `keep_start` and calls `expose(4410, "specboard")` ([previews](usage/jam/previews.md)),
       so whoever has the `preview` right on the studio can open it.
       `--session` is the session's name, which the whiteboard credits with the edits it finds on disk (default `session`).
@@ -30,8 +29,7 @@ slots:
       The server listens on loopback only, so outside the studio it is reached only through the preview.
       On SIGINT, SIGTERM or SIGHUP (Ctrl-C, `keep_stop`, or its terminal closing), it writes what the editors typed, then exits 0.
 
-      The board is for editing only, so nothing on it waits for the session:
-      a person tells the session in the conversation, as for anything else, including when the request is ready to propose.
+      The board is for editing only: a person tells the session in the conversation when the request is ready to propose.
       `just specboard-check` runs its tests.
 
       ## Requests
@@ -43,12 +41,11 @@ slots:
       The server fetches `origin/main`, adds the worktree on a new branch from it,
       writes `metafore/requests/<id>/request.yml` with the title, the changelog line, and no slots,
       and opens it.
-      The session does the same with `just specboard new <id> --title <title> --changelog <line> [--to <target>]`,
+      The session does the same with `just specboard new <id> --title <title> --changelog <line>`,
       which works whether the server runs or not.
-      A request keeps the conversation it posts to (by default the server's `--to`).
 
       **Open**, in the picker, lists the requests on `origin/main` and the `manual/request-*` branches on `origin`,
-      and `just specboard open <id> [--to <target>]` opens one as the session.
+      and `just specboard open <id>` opens one as the session.
       A request whose branch exists opens from it:
       the local branch, caught up with `origin` when it is only behind, or else the branch on `origin`.
       A request on `main` with no branch opens on a new branch from `origin/main`,
@@ -97,7 +94,7 @@ slots:
       and keys on the page place a change: `+` inserts, **Enter** changes the selection, and **Delete** or **Backspace** deletes it
       ([Editing on the page](manual-specboard-marks.md#editing-on-the-page)).
       Everyone's selection shows under their name ([Co-editing](manual-specboard-coediting.md)),
-      and [Check](#check)'s findings show in the gutter.
+      and Check's findings ([](manual-specboard-check.md)) show in the gutter.
       The page's bar shows who else has it open, and has **Source**, on a page the request adds.
       * **Panel**, floating beside the change it opens from:
       the original text, read-only, and the current text, the slot's, in a Markdown editor that everyone types in at once;
@@ -148,17 +145,6 @@ slots:
       A page of a book whose `book.yml` doesn't parse doesn't render either: the page names `book.yml` and the error,
       and the server logs it once, and again only when it changes.
 
-      ## Anchors and slots
-
-      The server writes the request's anchors, their hashes, and its `request.yml`,
-      so nobody types an anchor or a hash: [](manual-specboard-marks.md).
-
-      ## Check
-
-      **Check**, in the top bar, runs in the request's worktree what the gate runs on a request
-      (`just request check` and the books' build) with the request applied, and `vale` on the request's text,
-      and shows the findings at their lines: [](manual-specboard-check.md).
-
       ## In the status page
 
       The project's status page frames the board in its **Board** view, from the preview that the session exposes as `specboard`
@@ -172,24 +158,19 @@ slots:
       ```
 
       `page` is the page's path under `metafore/books/`;
-      `lines` are the first and last source lines the point covers, of the page or, with `slot`, of the slot's text;
+      `lines` are the first and last lines of the page's source that the point covers, a change's being the lines of its anchor;
       `slot` is there only for a point in a change;
       and `text` is the text selected, or the change's text, cut to 80 characters.
       Clicking a page in the tree points at the page alone, with no `lines`.
       The board posts with the target origin `*`:
       only the Jam app and the preview's own pages may frame it ([Framing](usage/jam/previews.md#framing-the-jam-pane)).
 
-      ## Co-editing
+      ## Its other pages
 
-      Each open slot, and each page the request adds, is a Yjs document that everyone's editor and the session's file edits merge into,
-      written to its file 500 ms after the last edit:
-      [](manual-specboard-coediting.md).
-
-      ## Checkpoints and proposing
-
-      Two minutes after a request's last edit, the server commits and pushes it.
-      When a person says in the conversation that the request is ready, the session tidies its commits and opens its pull request to `main`:
-      [](manual-specboard-checkpoints.md).
+      * [](manual-specboard-marks.md): how the server writes the request's anchors, hashes, and `request.yml`, so nobody types one.
+      * [](manual-specboard-check.md): **Check**, what the gate runs on a request, with the request applied, and `vale` on its text.
+      * [](manual-specboard-coediting.md): each open slot, and each page the request adds, as a Yjs document that everyone's edits merge into.
+      * [](manual-specboard-checkpoints.md): the commit and push two minutes after a request's last edit, and how the session proposes it when a person says it's ready.
 
       ## Limits
 
@@ -366,14 +347,13 @@ slots:
       The editors not yet in a commit are kept in `.specboard/checkpoints/<id>.json`,
       so a restart loses none:
       when the server starts, a request with edits not committed, or commits not pushed, checkpoints two minutes later.
-      After a restart the session runs `just specboard` again, and the requests reopen from their branches.
+      After a restart the session runs `just specboard serve` again, and the requests reopen from their branches.
 
       The board has no button to propose a request.
       A person tells the session in the conversation that the request is ready,
       and the session proposes it, while the server is running:
 
-      1. `just specboard open <id>` merges `origin/main` into the request ([Requests](manual-specboard.md#requests)).
-
+      1. The session merges `origin/main` into the request's branch in its worktree, and commits the merge.
       2. `just specboard tidy <id>` commits what is pending, pauses the request's checkpoints,
       and prints the worktree, the merge base with `origin/main`, and a `git reset --soft` and `git commit` that squash the commits
       and keep their `Edited-by:` trailers.
@@ -403,8 +383,6 @@ slots:
       A person talks to the session in the agent chats beside the board in the status page,
       and each message carries what they point at on the board
       ([In the status page](manual-specboard.md#in-the-status-page)).
-
-      When COV-661 is built, this page, its nav entry, and its row in the index go.
   6:
     anchored: sha256:092ae22b32107efa5a58b120fbbcad7e4abc25dfb4ff670d9cd3fcac5bf58a5f
     text: |
@@ -456,7 +434,7 @@ slots:
   10:
     anchored: sha256:5c54e0d41cf26fed3d66afde15da8a353c287936080734356d1818b3dade30df
     text: |
-      `specboard --to <target>`, `new`, `open`, `tidy`,
+      `specboard serve`, `new`, `open`, `tidy`,
       `build` (runs the book build for Check, with requests applied),
   11:
     anchored: sha256:3945b85196c88f271ff2e471a3090d58669c47dfb187e99f5081c7c1638cdc02
@@ -503,7 +481,7 @@ slots:
       and the requests are the folders under `metafore/requests/` ([](metafore-requests.md)):
       the request tooling reads them there, so they aren't settings.
       The rendered page, Check, and `site` use the book build and the request tooling that the skill carries, not those in the repository.
-      A repository with no `metafore/books/` can't use the whiteboard, and `specboard --to` stops and says so.
+      A repository with no `metafore/books/` can't use the whiteboard, and `specboard serve` stops and says so.
 
       `main`, `release`, `request_branch`
       : The branch model in [](manual.md).
@@ -576,6 +554,8 @@ slots:
       The view frames the board as the session view's **View here** frames a preview:
       `useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
       With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
+      The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane));
+      with previews off, `board` is always absent, and the view says previews are off.
 
       The agent chats float over the board as they do over the map.
       The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
@@ -583,7 +563,7 @@ slots:
       The view takes a message only from the board's frame (`event.source`) and the preview's origin,
       and points the chats at it, as clicking a marker does:
       each message sent carries it as a last line,
-      `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`,
+      `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
       or `Pointing at: <request> <page>` for a page alone.
   21:
     anchored: sha256:8274593709c29a8ed94165e7ef93ae38abd2bada7e34b2c393f78841a58d2ff2
@@ -601,7 +581,7 @@ slots:
       expose port 4410,
       and post the link.
       The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
-      `specboard --to <target>` starts the server.
+      `specboard serve` starts the server.
   23:
     anchored: sha256:1cbd9e713d937baddd2cce6efa50f11875c188af81de970766cdf5b2ed73d4bb
     text: |
