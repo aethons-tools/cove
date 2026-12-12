@@ -1,4 +1,4 @@
-import { Anchor, Badge, Card, Group, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Anchor, Badge, Card, Group, NativeSelect, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { ProjectDetail } from "../api/types";
@@ -15,7 +15,8 @@ import { useProjectWrite } from "./useProject";
 
 const enc = encodeURIComponent;
 
-// IntercomPage is a project's Intercom: its rooms and its recent messages.
+// IntercomPage is a project's Intercom: its rooms, the projects it accepts
+// sessions from and its recent messages.
 export function IntercomPage() {
   return <ProjectGate section="intercom" body={(d) => <Intercom key={d.name} d={d} />} />;
 }
@@ -57,8 +58,44 @@ function Intercom({ d }: { d: ProjectDetail }) {
           </Card>
         </details>}
       </Section>
+      <AcceptsFrom d={d} />
       <Title order={3}>Recent messages</Title>
       {d.logConfigured ? <SquawkTable rows={d.squawks} /> : <Text c="dimmed" size="sm">The message log is unavailable.</Text>}
     </Stack>
+  );
+}
+
+// anyProject is accept-sessions-from's entry for every project.
+const anyProject = "*";
+const projectLabel = (e: string) => e === anyProject ? "Any project" : e;
+
+// AcceptsFrom is the project's accept-sessions-from: the other projects whose
+// sessions may message its sessions. Each save PUTs the whole list.
+function AcceptsFrom({ d }: { d: ProjectDetail }) {
+  const p = d.name;
+  const write = useProjectWrite(p, "intercom");
+  const editable = useConfigEditable();
+  const from = d.acceptSessionsFrom;
+  const options = [anyProject, ...d.otherProjects].filter((o) => !from.includes(o));
+  const [pick, setPick] = useState("");
+  const save = (projects: string[]) => write.mutateAsync({ path: "accept-sessions-from", body: { projects }, put: true });
+  const chosen = options.includes(pick) ? pick : options[0] ?? "";
+  return (
+    <Section title="Accepts sessions from" sub="the other projects whose agents may message this project's agents">
+      <DataTable rows={from.map((e) => ({ e }))} rowKey={(r) => r.e} empty="No project is listed." columns={[
+        { key: "p", label: "Project", render: (r) => r.e === anyProject ? <Text fw={600} size="sm">Any project</Text> : <Text fw={600} ff="monospace" size="sm">{r.e}</Text> },
+        { key: "x", label: "", render: (r) => <ConfirmAction label="Remove" confirm={`Stop accepting sessions from ${r.e === anyProject ? "any project" : r.e} in ${p}?`}
+          onConfirm={() => save(from.filter((x) => x !== r.e))} /> },
+      ]} />
+      {editable && options.length > 0 && <details>
+        <summary style={{ cursor: "pointer" }}>Add project</summary>
+        <Card withBorder mt="xs">
+          <EditForm submit="Add project" resetOnSuccess={() => setPick("")} onSubmit={() => save([...from, chosen])}>
+            <NativeSelect label="Project" description="a project of this Jam, or any project" value={chosen} onChange={(e) => setPick(e.currentTarget.value)}
+              data={options.map((o) => ({ value: o, label: projectLabel(o) }))} />
+          </EditForm>
+        </Card>
+      </details>}
+    </Section>
   );
 }

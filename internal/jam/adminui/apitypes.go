@@ -388,6 +388,17 @@ type ProjectDetail struct {
 	LogConfigured bool          `json:"logConfigured"`
 	Squawks       []SquawkRow   `json:"squawks"` // ?section=intercom: the newest in this project
 	Notes         OperatorNotes `json:"notes"`   // operators only
+	// AcceptSessionsFrom is project.yml's accept-sessions-from: the projects
+	// whose sessions may message this project's, each a name or id, or "*"
+	// for any project.
+	AcceptSessionsFrom []string `json:"acceptSessionsFrom"`
+	OtherProjects      []string `json:"otherProjects"` // Add project's options: the Jam's other projects, sorted
+}
+
+// AcceptSessionsFromSave is PUT .../accept-sessions-from's body: the whole
+// list, each a project of this Jam or "*".
+type AcceptSessionsFromSave struct {
+	Projects []string `json:"projects"`
 }
 
 // AttnFlag is a row's attention: its worst item's kind and why.
