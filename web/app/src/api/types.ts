@@ -21,6 +21,7 @@ export interface Bootstrap {
   roles: string; // "member" or "member · admin"
   admin: boolean;
   signOut: boolean; // offer Sign out (/app/auth/logout)
+  manual: boolean; // the ? button: /app/manual/ serves the manual
   tabs: NavTab[]; // the title bar's links
   attachMax: number /* int64 */; // per-file cap; 0 = attachments off
   pushKey: string; // VAPID public key; "" = Web Push off

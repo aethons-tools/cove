@@ -80,3 +80,21 @@ describe("the Status tab", () => {
     expect(screen.getByRole("link", { name: "Inbox" })).not.toHaveAttribute("aria-current");
   });
 });
+
+describe("the manual button", () => {
+  it("opens the manual in a new tab when the Jam carries it", async () => {
+    rail();
+    renderApp({ ...boot, manual: true });
+    const link = await screen.findByRole("link", { name: "Manual" });
+    expect(link).toHaveAttribute("href", "/app/manual/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener");
+  });
+
+  it("is absent when the Jam has no manual", async () => {
+    rail();
+    renderApp({ ...boot, manual: false });
+    await screen.findByRole("button", { name: "Account" });
+    expect(screen.queryByRole("link", { name: "Manual" })).toBeNull();
+  });
+});

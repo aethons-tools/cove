@@ -34,6 +34,7 @@ type Bootstrap struct {
 	Roles   string   `json:"roles"`   // "admin" or "member · admin"
 	Member  bool     `json:"member"`  // a user too: the Inbox tab shows
 	SignOut bool     `json:"signOut"` // offer Sign out (/app/auth/logout)
+	Manual  bool     `json:"manual"`  // the ? button: /app/manual/ serves the manual
 	Tabs    []NavTab `json:"tabs"`    // the title bar's links
 }
 
