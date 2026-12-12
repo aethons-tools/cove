@@ -23,7 +23,7 @@ http://127.0.0.1:8081/app/
 | `/app/auth/{login,callback,logout}` | the one browser login (not gated) |
 | `/app/auth/app-token`, `/app/auth/app-token/exchange` | sign-in for a client such as VS Code ([app-tokens](app-tokens.md)) |
 | `/app/static/*` | `jam.css` (for the 403 page), the brand mark and app icons (not gated) |
-| `/app/manual/*` | the customer manual, a static site built into the Jam, served to anyone signed in ([manual](../../manual.md)) |
+| `/app/manual/*` | the customer manual, a static site built into the Jam, served to anyone signed in:mf-insert{req=COV-623 id=4} ([manual](../../manual.md)) |
 | `/app/manifest.webmanifest`, `/app/sw.js` | the [installable app](#installing-the-app)'s manifest and service worker (not gated) |
 
 `/me/studios/*` ([collaboration](collaboration.md)) and `/admin/*` are APIs
@@ -42,7 +42,7 @@ Old admin-console page paths `302` to their new pages ([Old admin pages](ui-old-
 
 Every `/app` page opens with one **title bar**: the Jam's name (`<name> Jam`
 with a [`display-name`](serve.md#the-serve-config), else `Jam`), the **tabs**
-you may use, then a theme toggle (light, dark or the OS setting) and your
+you may use, then a theme toggle (light, dark or the OS setting):mf-insert{req=COV-623 id=3} and your
 account menu (name and roles—member / admin—and **Sign out**; a member's
 per-device **Notifications** and sounds in the Inbox when [push](push.md) is
 on; a loopback admin with no login reads "Local admin" and has no sign-out).

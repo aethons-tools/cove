@@ -73,6 +73,8 @@ Every page starts with the same title bar.
 
 From left to right it shows:
 
+:::mf-change{req=COV-623 id=1}
+
 * The Jam's name, such as **Acme Jam**.
 * The tabs you may use:
 **Inbox** and **Status** if you are a member,
@@ -92,6 +94,8 @@ In the Inbox it also holds this device's **Notifications**, **Sounds…** and **
 ([Your account, app tokens and notifications](../inbox/account.md)).
 **Sign out** is there too,
 except for a local admin who did not sign in.
+
+:::
 
 On a narrow screen,
 the **Config** pages put their tree behind the ☰ button.
@@ -159,6 +163,6 @@ Off loopback, browser login needs `operator-auth.oidc.browser-client-id` and TLS
 * The consent page is `internal/jam/apptoken/consent.html`.
 App tokens: `metafore/books/architecture/usage/jam/app-tokens.md`.
 The extension: `metafore/books/architecture/usage/jam/vscode.md` and `vscode-hub.md`.
-* The customer manual is served at `/app/manual/` to anyone signed in, but nothing in the app links to it yet.
+* The customer manual is served at `/app/manual/` to anyone signed in, :mf-change[but nothing in the app links to it yet.]{req=COV-623 id=2}
 
 :::

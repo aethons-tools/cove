@@ -1,0 +1,38 @@
+title: Open the manual from the app's title bar
+changelog: The title bar's **?** button opens this manual in a new tab
+standing: false
+after: []
+slots:
+  1:
+    text: |
+      * The Jam's name, such as **Acme Jam**.
+      * The tabs you may use:
+      **Inbox** if you are a member,
+      and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
+      The tab you are on is highlighted.
+      An admin's tabs can carry a red or amber count of things that need attention
+      ([Attention badges](../configuration/dashboard.md#attention-badges)).
+      * In the admin console, the search box
+      ([Search](../configuration/dashboard.md#search)).
+      * The theme button.
+      Each click moves to the next theme:
+      light, then your device's setting, then dark.
+      * The **?** button, which opens this manual in a new browser tab,
+      at its start page.
+      It shows only when your Jam includes the manual.
+      * Your account menu, behind the round button with your initial.
+      It shows your name and whether you are a member, an admin, or both.
+      In the Inbox it also holds this device's **Notifications**, **Sounds…** and **Connected apps…**
+      ([Your account, app tokens and notifications](../inbox/account.md)).
+      **Sign out** is there too,
+      except for a local admin who did not sign in.
+    anchored: sha256:6d7c52687ce5814c82b424d48e2420dc2f284a6b4411903ac3b3d0e71f2b9cab
+  2:
+    text: and the title bar's **?** button links to it when `uiassets.ManualBuilt()` is true (`Titlebar.Manual`).
+    anchored: sha256:cc6306087bd31e0a7d7ddeeb816aa660987c322c519c0fe47762787ead896dd0
+  3:
+    text: ", a **?** button that opens the [customer manual](../../manual.md) at `/app/manual/` in a new tab (only when the Jam carries a built manual: the title bar's `Manual`, from `uiassets.ManualBuilt()`),"
+  4:
+    text: ", and linked from the title bar's **?** button"
+  5:
+    text: " Each area's bootstrap carries `manual` (the title bar's `Manual`: `uiassets.ManualBuilt()`), and `shell/TitleBar.tsx` shows the **?** button (`aria-label` \"Manual\") only when it is true: a plain link to `/app/manual/` with `target=\"_blank\"` and `rel=\"noopener\"`, the same in both areas."
