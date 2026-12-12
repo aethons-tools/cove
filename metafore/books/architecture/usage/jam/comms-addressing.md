@@ -30,7 +30,7 @@ A target is **kind-prefixed**, and names a channel:
 | `work:<key>` / `work:<connection>/<key>` | that unit of work's log (its own is always allowed; another's is post-only); `ticket:` is an alias. A GitHub key is `owner/repo#<n>` (`work:acme/board#7`, or scoped `work:<connection>/acme/board#7`), any case or leading zeros naming one ticket; a malformed one is refused with `github ticket key must be owner/repo#<n>`. |
 | `worker:<key>` | the `dm` between the session and the unit's current worker ([the channel log](intercom.md#enabling-it)). With no current worker (or no log yet), `409` with `{"error": "no-worker"}`; nothing is held for a later session. The worker addressing itself is `404`. |
 
-A person must be a member of the session's project. The same members are the
+:mf-change[A person must be a member of the session's project.]{req=COV-625 id=8} The same members are the
 same `dm` or `group`, however they're listed, so `worker:` and `chat:session:` reach one `dm` per pair. `human:<name>`—the pre-registry form—is
 still accepted and read as `user:`. A bare name with no known prefix is
 **malformed** and always denied.
@@ -91,8 +91,8 @@ An archived session channel an older Jam made has none.
 
 **Authorization is checked before existence.** A target whose form no grant's addressing
 allows returns **403**—the send is denied without ever asking whether the target
-exists. A target that _is_ authorized in form but isn't in the resolving grant's
-project (for example `user:*` is allowed but no member `bob` exists) returns **404**. This
+exists. A target that _is_ authorized in form but :mf-change[isn't in the resolving grant's]{req=COV-625 id=9}
+project (for example `user:*` is allowed but no member `bob` exists) returns **404**.:mf-insert{req=COV-625 id=10} This
 ordering means a 403 never reveals whether a target would otherwise exist.
 
 ::mf-insert{req=COV-625 id=4}

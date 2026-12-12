@@ -24,12 +24,17 @@ slots:
       `session:<project>/<label>` or `session:<project>/<ses_id>`,
       for example `session:jam/j.editor`.
       `<project>` is the project's name or its id.
-      A glob matches either form, as it does for a person,
-      so `session:<project id>/*` keeps matching after the project is renamed.
 
       A bare `session:<label>` or `session:<ses_id>` names a session of the sender's own project only.
-      A session of the sender's own project is also `session:<its project>/<label>`,
-      and either form matches the same globs.
+      A session of the sender's own project is also `session:<its project>/<label>` or `session:<its project>/<ses_id>`.
+
+      Jam matches a session against the addressing in each of its forms:
+      bare (its own project's sessions only), and with its project's name or id, each with its label or its `ses_id`.
+      A glob allows the session when it matches any of those forms.
+      A glob's project part reaches a project's id only when it is that exact id or `*`,
+      as a name glob never reaches a person's id:
+      `session:j*/*` reaches project `jam`'s sessions through its name, however the target is written,
+      and `session:<jam's id>/*` reaches them too and keeps matching after `jam` is renamed.
       The first `/` ends the project:
       Jam refuses a session label that holds a `/`, whether a standing session's name or a manual raise's label,
       so a target or glob with a `/` always names a project.
@@ -48,7 +53,11 @@ slots:
       not the sender's:
       a session of another project that answers a `group` with people in it
       answers the same people, who are members of the conversation's project.
-      The same members have one `dm` or `group` however they name each other.
+      A new send with a `chat:` resolves its people in the sender's project,
+      then finds the `dm` or `group` of exactly those members in whichever project holds it,
+      so the same members have one `dm` or `group` however they name each other.
+      A session of another project can't name people of the conversation's project in a new `chat:`,
+      so it reaches a conversation with them only through the conversation's `reply_to`.
 
       Its `reply_to` names each session of another project with its project,
       so the receiver answers with the reply exemption and needs no addressing of its own.
@@ -62,5 +71,13 @@ slots:
        An agent can also message an agent of another project in the same Jam
       when the role's addressing names that project, as in `session:jam/*`.
   7:
-    text: "`session:<glob>` matches a label or id, and `session:<project>/<glob>` a session of that project ([Sessions in other projects](#sessions-in-other-projects))."
+    text: "`session:<glob>` matches a label or id, and a session of another project as [Sessions in other projects](#sessions-in-other-projects) says."
     anchored: sha256:d7a0f3c208542fbc1f8afd82e5ce2e4929f5d46f303b74ae2eee62c54737608a
+  8:
+    text: "A person must be a member of the conversation's project: the session's own, for a new one ([Sessions in other projects](#sessions-in-other-projects))."
+    anchored: sha256:abd3f092feefa6a8e7c19515aa208f2a788e3e3752bf5d725550e0c3dc2b4150
+  9:
+    text: isn't found in the target's
+    anchored: sha256:c2b0f293f9bb2e160d037d6e32cebab3f1a68f7ad431336e7e17d7248ba1a698
+  10:
+    text: " The target's project is the resolving grant's, or the project a `session:<project>/` target names."
