@@ -39,6 +39,8 @@ Conditions survive a Jam restart and keep their original start time.
 | `config.follow:jam` | info while the config repo's first apply waits to be confirmed; warning when the follower can't check or apply the repo | the [config follower](config-git-sources.md)'s check finds the first apply unconfirmed (fix: **Diff** then **Apply this plan** on Config › Tracking, or `jam config sync`), or fails (fix: fix the repo or the credential and push; the Jam retries every minute) | the followed head is applied (in sync) |
 | `destination.env:<destination>` | warning | the destination's stored `env` has a key under the reserved `JAM_*` prefix, which Jam drops from every connector (fix: rename the key) | no reserved key is left, or the destination is removed; checked at serve start and every minute |
 
+::mf-insert{req=COV-653 id=13}
+
 Each carries its fix (for example `gcloud auth application-default login` for a
 gcp-exchange ADC). Conditions name things only—never secret values.
 

@@ -47,6 +47,7 @@ with its **Members**, **Agents** (its roles), **Intercom**, and **Escalation**
 * **Users** ([Configuring users](users.md)).
 * **Kits** ([Configuring a kit](kits.md)).
 * **Destinations** ([Configuring a destination](destination.md)).
+* ::mf-insert{req=COV-653 id=18}
 * **Model Specs** ([Configuring a model spec](model-specs.md)).
 
 Type in **Filter**, preceding the tree, to show only the names that match.

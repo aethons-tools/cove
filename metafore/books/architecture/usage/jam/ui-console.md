@@ -28,7 +28,7 @@ carries [attention badges](ui-attention.md). Its nodes:
 ([](ui-projects.md)).
 * **Users** → each user; **Kits** → each kit (its Draft is a section of the
 kit's page); **Destinations** and **Model Specs** → each one
-([](ui-pages.md)).
+([](ui-pages.md)).:mf-insert{req=COV-653 id=11}
 
 Pages have no tabs inside them: a page is a stack of sections, and a role's or
 an agent's **Setup** is a section read only when opened

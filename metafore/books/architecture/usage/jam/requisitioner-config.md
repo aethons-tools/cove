@@ -109,7 +109,7 @@ or its own `poll-interval`
 and be of the right kind
 (the tracker's for `connection`, `github` for `pull-requests`),
 and their credentials (`cred`, and `webhook-cred` when set)
-must be demanded in the serve config's `credentials:`.
+:mf-change[must be demanded in the serve config's `credentials:`.]{req=COV-653 id=8}
 A connection a block names can't be deleted.
 * **One tracker, one project.** No two projects may name the same Linear team,
 the same GitHub repo, or the same GitLab project on one host (case-insensitive),
@@ -134,7 +134,7 @@ webhook-cred: linear-don-hook
 ```
 
 The config plan refuses a `webhook-cred`
-that isn't demanded in the serve config's `credentials:`.
+:mf-change[that isn't demanded in the serve config's `credentials:`.]{req=COV-653 id=9}
 Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 ([requisitioner](requisitioner.md#webhooks-and-the-backstop-poll)).
