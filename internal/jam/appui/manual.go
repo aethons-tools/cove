@@ -10,11 +10,12 @@ import (
 )
 
 // manualHandler serves the customer manual (a static Antora site) under
-// /app/manual/. The site carries no script, so the CSP forbids it. A directory
+// /app/manual/. The CSP lets the site load script files from Jam's origin, never
+// inline script or style. A directory
 // path answers its index.html; a file is served as asked (no index.html
 // redirect, so the page's own URL works).
 func manualHandler(m fs.FS) http.Handler {
-	if _, err := fs.Stat(m, "index.html"); err != nil {
+	if !manualBuilt(m) {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The manual isn't built into this Jam.", http.StatusNotFound)
 		})
@@ -37,7 +38,7 @@ func manualHandler(m fs.FS) http.Handler {
 			return
 		}
 		defer f.Close()
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'none'; object-src 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; object-src 'none'")
 		if rs, ok := f.(io.ReadSeeker); ok {
 			http.ServeContent(w, r, name, time.Time{}, rs)
 			return
@@ -49,4 +50,11 @@ func manualHandler(m fs.FS) http.Handler {
 		}
 		http.ServeContent(w, r, name, time.Time{}, strings.NewReader(string(b)))
 	})
+}
+
+// manualBuilt reports whether m holds a built manual: manualHandler serves it,
+// and the title bar's ? button links to it.
+func manualBuilt(m fs.FS) bool {
+	_, err := fs.Stat(m, "index.html")
+	return err == nil
 }

@@ -7,12 +7,20 @@
 # main with no change mark, a mark naming no change, or a change with no site
 # fails it. Reads committed content, not the working tree. The site, in
 # manual/build/changes-site/, is a by-product. Needs Node/npm and origin/main.
-# See docs/modules/ROOT/pages/manual-books.adoc ("Goal's changes").
+# See metafore/books/architecture/manual-books.md ("Goal's changes").
+# A tree with metafore/books/ builds those books instead, from the committed
+# HEAD, with the book build (scripts/manual-books.sh changes): an error fails
+# it. Their requests' anchors render as the as-is text; `just request check`
+# checks the requests.
 #
 #   scripts/manual-changes.sh
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+
+if scripts/manual-books.sh has; then
+  exec scripts/manual-books.sh changes
+fi
 
 # Two local branches for Antora to read. Their names hold no - or _: Antora
 # camel-cases the keys of an extension's config, so books.js would not match

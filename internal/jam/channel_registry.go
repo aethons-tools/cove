@@ -15,7 +15,7 @@ import (
 // owned by the intercom as a row — id, project, kind, key, status, bindings,
 // members — whose meaning its source (the kind) supplies. Rooms (kind "room")
 // are what roster channels became. The kinds are the conversation model's
-// (docs/modules/ROOT/pages/usage/jam/conversations.adoc#kinds): a dm or a
+// (metafore/books/architecture/usage/jam/intercom.md#enabling-it): a dm or a
 // group (what chats became, by member count), a room, and a unit of work's
 // log. A session's own channel, which an older Jam made, is archived at
 // serve start (Intercom.Reconcile) and never made again. See
@@ -364,8 +364,12 @@ func (m *memState) checkBindings(bs []Binding, self ident.ID) error {
 		if b.Mode != BindBoth && b.Mode != BindEgress {
 			return fmt.Errorf("channel: unknown binding mode %q", b.Mode)
 		}
-		if _, err := m.liveConnection(b.ConnectionID); err != nil {
+		c, err := m.liveConnection(b.ConnectionID)
+		if err != nil {
 			return err
+		}
+		if !slices.Contains(RoomKinds, c.Kind) {
+			return fmt.Errorf("channel: connection %q is a %s connection; a binding is on one of %v", c.Name, c.Kind, RoomKinds)
 		}
 		if slices.ContainsFunc(bs[:i], func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {
 			return fmt.Errorf("channel: binding %s on %s given twice", b.Ref, b.ConnectionID)

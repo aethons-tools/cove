@@ -39,7 +39,7 @@ type Squawk struct {
 	// intercom.AskEvent).
 	Parts []intercom.Part `json:"parts,omitempty"`
 	// Quiet is set on a delivery the session's assistant kept from waking it
-	// (session-assistant.adoc#what-the-session-sees).
+	// (session-assistant.md).
 	Quiet *QuietNote `json:"quiet,omitempty"`
 }
 

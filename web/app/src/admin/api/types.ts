@@ -35,6 +35,7 @@ export interface Bootstrap {
   roles: string; // "admin" or "member · admin"
   member: boolean; // a user too: the Inbox tab shows
   signOut: boolean; // offer Sign out (/app/auth/logout)
+  manual: boolean; // the ? button: /app/manual/ serves the manual
   tabs: NavTab[]; // the title bar's links
 }
 /**
@@ -136,7 +137,7 @@ export interface OperatorNotes {
   html: string;
 }
 /**
- * AppTokenRow is one of a user's app tokens (docs/modules/ROOT/pages/usage/jam/app-tokens.adoc).
+ * AppTokenRow is one of a user's app tokens (metafore/books/architecture/usage/jam/app-tokens.md).
  */
 export interface AppTokenRow {
   id: string;

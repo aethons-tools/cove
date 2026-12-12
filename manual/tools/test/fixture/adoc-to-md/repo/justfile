@@ -1,0 +1,3 @@
+# the manual's start page (manual/modules/ROOT/pages/index.adoc), its images in manual/modules/ROOT/images/
+manual:
+    ls manual/modules/ROOT/images/pic.png manual/antora.yml docs/antora.yml

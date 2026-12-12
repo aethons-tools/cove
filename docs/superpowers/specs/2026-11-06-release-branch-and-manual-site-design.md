@@ -70,7 +70,7 @@ Two builds, two hosts *(user)*:
 | **Team manual** | Released, Next, Goal | set: shown, marked | **Cloudflare** behind Cloudflare Access | the team |
 | **Customer manual** | Released only | unset: left out | **Jam**, at `/app/manual/` | anyone signed in to that Jam |
 
-**Versions come from the branch, not the files.** Each branch's `manual/antora.yml` stops hard-coding `version:`. The playbook maps branch to version on the content source, so manual files are identical on every branch and merges never touch version names. The `goal` branch's `version: goal` commit is reverted.
+**Versions come from the branch, not the files.** Each branch's `metafore/books/help/book.yml` stops hard-coding `version:`. The playbook maps branch to version on the content source, so manual files are identical on every branch and merges never touch version names. The `goal` branch's `version: goal` commit is reverted.
 
 | Branch | Version | Shown as | Banner |
 |---|---|---|---|

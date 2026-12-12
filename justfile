@@ -129,7 +129,7 @@ test:
     go test ./...
 
 # build the Jam app bundle jam embeds at /app/user/ (needs Node/npm; see
-# scripts/app.sh and docs/modules/ROOT/pages/web-app.adoc). `just build` runs it when npm is available.
+# scripts/app.sh and metafore/books/architecture/web-app.md). `just build` runs it when npm is available.
 app:
     ./scripts/app.sh
 
@@ -138,30 +138,45 @@ app:
 app-dev:
     cd web/app && ../../scripts/npm-ci.sh && npx vite
 
-# build the Jam manual (manual/, AsciiDoc + Antora) from your working tree into
-# manual/build/site/ (needs Node/npm; see docs/modules/ROOT/pages/manual.adoc)
-manual:
-    scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml
+# build the Jam manual from your working tree into manual/build/site/: the Markdown
+# books in metafore/books/ with the book build when the tree has them, else manual/
+# (AsciiDoc + Antora) (needs Node/npm; see metafore/books/architecture/manual.md);
+# `just manual --requests COV-1000` applies and marks those requests (ids, comma-separated, or all)
+[positional-arguments]
+manual *ARGS:
+    if scripts/manual-books.sh has; then scripts/manual-books.sh local "$@"; else \
+      scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.local.yml; fi
 
-# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win (docs/modules/ROOT/pages/manual.adoc)
+# build the team site (Released, Next and Goal manuals + architecture book) into manual/build/site/; local branches win;
+# metafore/books/ with the book build when the tree has it (Goal is main with all its requests applied),
+# else Antora (metafore/books/architecture/manual.md)
 manual-site:
-    scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml
+    if scripts/manual-books.sh has; then scripts/manual-books.sh site; else \
+      scripts/manual-ui.sh && cd manual && ../scripts/npm-ci.sh && JAM_BROWSER="$(../scripts/manual-browser.sh || true)" npx antora antora-playbook.yml; fi
 
 # the gate's check on goal: build the committed HEAD as Goal against its merge base with origin/main
-# as Next; a difference with no change mark fails it (docs/modules/ROOT/pages/manual-books.adoc)
+# as Next; a difference with no change mark fails it (metafore/books/architecture/manual-books.md);
+# with metafore/books/, the book build of the committed HEAD's books
 manual-changes:
     ./scripts/manual-changes.sh
 
+# `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it;
+# the gate runs it), `just request overlay <page> (<id>... | --all)`: metafore's request commands (metafore-requests.md)
+[positional-arguments]
+request *ARGS:
+    @cd manual && ../scripts/npm-ci.sh >&2
+    @node manual/bookbuild/requests/cli.js "$@"
+
 # screenshot a view of the Jam app on mock data into the manual, e.g.
-# `just manual-shot admin/config/projects/acme --selector main --out manual/modules/projects/images/x.png`
-# (web/app/src/shots/mocks.ts; flags and refreshing: docs/modules/ROOT/pages/manual.adoc)
+# `just manual-shot admin/config/projects/acme --selector main --out metafore/books/help/projects/images/x.png`
+# (web/app/src/shots/mocks.ts; flags and refreshing: metafore/books/architecture/manual.md)
 [positional-arguments]
 manual-shot *ARGS:
     ./scripts/manual-shot.sh "$@"
 
 # lint the books' prose with Vale (.vale.ini: the Vale, Google and Jam styles), on
 # every page under manual/ and docs/, or on the pages among PATHS; errors and warnings fail it
-# (docs/modules/ROOT/pages/manual-vale.adoc). e.g. `just vale docs/modules/ROOT/pages/manual.adoc`
+# (metafore/books/architecture/manual-vale.md). e.g. `just vale metafore/books/architecture/manual.md`
 [positional-arguments]
 vale *PATHS:
     ./scripts/vale.sh "$@"
@@ -170,18 +185,26 @@ vale *PATHS:
 test-vale:
     bash scripts/vale.test.sh
 
-# test the manual's Antora extension (books.js), the docs converter, and the
-# customer fixture's leak tests on the shared standards/extensions/
+# test the manual's Antora extension (books.js), the docs converter, the book build, and the
+# customer fixture's leak tests on the shared standards/extensions/; with metafore/books/, then
+# build its books (team and customer) from the working tree into manual/build/check/
 manual-check:
     cd manual && ../scripts/npm-ci.sh && npm test
+    if scripts/manual-books.sh has; then scripts/manual-books.sh check; fi
 
-# the spec whiteboard (manual/specboard/, docs/modules/ROOT/pages/manual-specboard.adoc):
+# test scripts/manual-books.sh: the recipes, scripts/manual.sh and the gate on a fixture metafore/books/
+test-manual-books:
+    bash scripts/manual-books.test.sh
+
+# the spec whiteboard (manual/specboard/, metafore/books/architecture/manual-specboard.md):
 # `just specboard --to <target> [--port 4410]` serves every open topic on loopback,
 # `just specboard new <topic> --title <title> [--to <target>]` opens a topic, and
 # `just specboard pending` prints what waits for the session (exits 1 if nothing does, 2 on error), and
 # `just specboard tidy <topic> [--done | --abort]` pauses a topic's checkpoints for the session to squash, and
-# `just specboard build <playbook> [<antora option>...]` runs the books' build (Antora's generate) in manual/,
-# as `just manual` does: `just specboard build antora-playbook.local.yml`.
+# `just specboard build` runs the book build on the Markdown books (`--ref`, `--against`, `--book`, `--json`),
+# `just specboard build <playbook> [<antora option>...]` an AsciiDoc book's build (Antora's generate) in manual/,
+# as `just manual` does: `just specboard build antora-playbook.local.yml`, and
+# `just specboard site [--customer] --out <dir>` writes the Markdown books' site from release, main and goal.
 # Its preview uses the books' UI bundle, mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
 [positional-arguments]
 specboard *ARGS:
@@ -189,15 +212,16 @@ specboard *ARGS:
       && { { ../../scripts/manual-ui.sh && (cd .. && ../scripts/npm-ci.sh); } >&2 || echo "specboard: no UI bundle or mmdc; the preview lacks the site's styles or diagrams" >&2; } \
       && cd .. && JAM_BROWSER="$(../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA specboard/bin/specboard.js "$@"
 
-# the spec whiteboard as one executable (docs/modules/ROOT/pages/specboard-skill.adoc): needs Node 22,
+# the spec whiteboard as one executable (metafore/books/architecture/specboard-skill.md): needs Node 22,
 # and ends with `dist/bin/specboard --version`.
-# build bin/specboard and the packages, standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
+# build bin/specboard and the packages, the book build (manual/bookbuild/), standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
 specboard-dist:
     scripts/manual-ui.sh && cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
 
-# test the spec whiteboard (node --test); test/dist.test.js tests dist/ when `just specboard-dist` has built it
+# test the spec whiteboard (node --test), with manual/'s packages, which the book build it renders Markdown pages with uses;
+# test/dist.test.js tests dist/ when `just specboard-dist` has built it
 specboard-check:
-    cd manual/specboard && ../../scripts/npm-ci.sh && npm test
+    cd manual && ../scripts/npm-ci.sh && cd specboard && ../../scripts/npm-ci.sh && npm test
 
 # check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
 standards-check:
@@ -242,7 +266,7 @@ test-docs-audit:
     python3 images/jam-studio-base/docs_audit_test.py
 
 # convert Markdown docs to AsciiDoc for the architecture book, forwarding ARGS
-# (docs/modules/ROOT/pages/docs-asciidoc.adoc). e.g. `just docs-to-adoc --keep-md 'superpowers/**' --out-dir docs docs/usage/jam/serve.md`
+# (metafore/books/architecture/docs-asciidoc.md). e.g. `just docs-to-adoc --keep-md 'superpowers/**' --out-dir docs docs/usage/jam/serve.md`
 docs-to-adoc *ARGS:
     node manual/tools/docs-to-adoc.js {{ARGS}}
 
@@ -298,7 +322,7 @@ setup:
 # (put scrape-token, jam-ca.pem and discord-webhook in deploy/monitoring/.local/ first)
 monitoring-up jam_host:
     mkdir -p deploy/monitoring/.local
-    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see docs/modules/ROOT/pages/usage/jam/monitoring.adoc)"; exit 1; }; done
+    for f in scrape-token jam-ca.pem discord-webhook; do test -s deploy/monitoring/.local/$f || { echo "missing deploy/monitoring/.local/$f (see metafore/books/architecture/usage/jam/monitoring.md)"; exit 1; }; done
     chmod 644 deploy/monitoring/.local/scrape-token deploy/monitoring/.local/jam-ca.pem deploy/monitoring/.local/discord-webhook
     sed 's/@JAM_HOST@/{{jam_host}}/g' deploy/monitoring/prometheus.yml > deploy/monitoring/.local/prometheus.yml
     JAM_HOST={{jam_host}} docker compose -f deploy/monitoring/compose.yml up -d

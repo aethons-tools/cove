@@ -18,7 +18,7 @@ type alarmSetter interface {
 // AlarmHandler is Jam's brokered alarm endpoint, self-scoped to the caller's
 // OWN instance like /end: GET /alarms lists its alarms, PUT /alarms/{name}
 // sets (or replaces) one, DELETE /alarms/{name} removes one. See
-// docs/modules/ROOT/pages/usage/jam/alarms.adoc. Implements http.Handler.
+// metafore/books/architecture/usage/jam/alarms.md. Implements http.Handler.
 type AlarmHandler struct {
 	store  escalateStore
 	setter alarmSetter

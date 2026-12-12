@@ -1,0 +1,6 @@
+title: Stale
+changelog: A request whose text has changed
+slots:
+  1:
+    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    text: fresh part

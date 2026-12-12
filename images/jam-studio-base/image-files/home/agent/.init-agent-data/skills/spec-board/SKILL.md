@@ -41,7 +41,17 @@ Answer in the thread or in the conversation, edit the page, and resolve:
 
 Run them in `<repo>`. `reply` and `resolve` need the running server.
 
+## Building a site
+
+`specboard site --out <dir>` writes the repository's Markdown books (each folder in `books` with a `book.yml`)
+as a team site from the `release`, `main` and `goal` branches, as Released, Next and Goal;
+`specboard site --customer --out <dir>` writes the customer site, from `release` only, without team-only content.
+Each branch is the working tree when it is checked out, else the local branch, else origin's.
+It prints the build's messages and exits 1 on an error.
+The repository publishes the folder; the site has no server of its own.
+
 ## Other commands
 
 `specboard new <topic> --title <title> [--to <target>]`, `tidy <topic> [--done | --abort]`,
-`build <playbook>`, and `--version`.
+`build` (the book build of the Markdown books, as Check runs it; `build <playbook>` for an AsciiDoc book),
+and `--version`.

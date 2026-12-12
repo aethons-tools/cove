@@ -14,7 +14,7 @@ import (
 )
 
 // Triager is the session assistant's triage duty
-// (session-assistant.adoc#triage): jam.InboundTriage.
+// (session-assistant.md): jam.InboundTriage.
 type Triager interface {
 	// TriageTimeout is how long actorID's triage may take, and whether its
 	// assistant spec turns triage on.
@@ -174,7 +174,7 @@ func (e *Engine) alwaysWakes(inst jam.Instance, m intercom.Squawk) bool {
 
 // Quiet reports whether triage kept actorID's delivery seq from waking it,
 // and the reply its assistant posted ("" for none): the wake batch's line
-// (session-assistant.adoc#what-the-session-sees).
+// (session-assistant.md).
 func (e *Engine) Quiet(actorID string, seq int64) (reply string, quiet bool) {
 	e.triageMu.Lock()
 	defer e.triageMu.Unlock()

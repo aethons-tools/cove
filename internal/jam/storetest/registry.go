@@ -751,6 +751,22 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 	})
 
+	t.Run("team_site_connection_is_in_use", func(t *testing.T) {
+		s := newStore(t)
+		c := mustConn(t, s, jam.AccessKind, "team-access")
+		pid := ident.New(ident.Project)
+		if err := s.ApplyConfig(jam.ConfigWrite{Projects: []jam.Project{{ID: pid, Name: "acme",
+			TeamSite: &jam.TeamSite{URL: "https://team.example.com/", Connection: c.ID}}}}); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.GetProject("acme"); p.TeamSite == nil || p.TeamSite.Connection != c.ID {
+			t.Fatalf("team site = %+v", p.TeamSite)
+		}
+		if err := s.RemoveConnection(c.ID); !errors.Is(err, jam.ErrConnectionInUse) {
+			t.Fatalf("remove a project's team-site connection: %v, want ErrConnectionInUse", err)
+		}
+	})
+
 	t.Run("members_follow_connection_of_kind", func(t *testing.T) {
 		s := newStore(t)
 		mustProject(t, s, "acme")

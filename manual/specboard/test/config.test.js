@@ -8,10 +8,10 @@ import { Catalog } from '../src/catalog.js'
 import { auditArgs, check, command, playbook, run } from '../src/check.js'
 import * as checkpoints from '../src/checkpoints.js'
 import * as comments from '../src/comments.js'
-import { DEFAULTS, load, parseConfig, pagePattern } from '../src/config.js'
+import { DEFAULTS, atGoal, load, parseConfig, pagePattern } from '../src/config.js'
 import { createApp } from '../src/server.js'
 import * as topics from '../src/topics.js'
-import { FILES, fixture, git } from './fixture.js'
+import { FILES, MIXED, fixture, git } from './fixture.js'
 
 const quiet = { log: () => {} }
 
@@ -21,6 +21,7 @@ test('with no specboard.yml, or an empty one, the config is cove\'s layout', asy
     playbook: 'manual/antora-playbook.yml',
     goal: 'goal',
     main: 'main',
+    release: 'release',
     topic_branch: 'manual/goal-{topic}',
     checks: {
       vale: 'scripts/vale.sh',
@@ -42,6 +43,9 @@ test('specboard.yml sets each key; a key it omits keeps its default', () => {
   assert.equal(parseConfig('playbook: site/playbook.yml\n').playbook, 'site/playbook.yml')
   assert.equal(parseConfig('goal: proposals\n').goal, 'proposals')
   assert.equal(parseConfig('main: trunk\n').main, 'trunk')
+  assert.equal(parseConfig('release: shipped\n').release, 'shipped')
+  // playbook is for AsciiDoc books only: empty, there is none.
+  assert.equal(parseConfig('playbook:\n').playbook, null)
   assert.equal(parseConfig('topic_branch: spec/{topic}\n').topic_branch, 'spec/{topic}')
   const one = parseConfig('main: trunk\n')
   assert.deepEqual({ ...one, main: 'main' }, DEFAULTS)
@@ -64,6 +68,8 @@ test('specboard.yml refuses unknown keys and values of the wrong kind', () => {
     ['playbook: 3\n', /playbook: a path/],
     ['goal: [x]\n', /goal: a branch/],
     ['main: -x\n', /main: a branch/],
+    ['release: a..b\n', /release: a branch/],
+    ['playbook: [a]\n', /playbook: a path/],
     ['topic_branch: spec/board\n', /\{topic\}/],
     ['checks: [vale]\n', /checks: a mapping/],
     ['checks: {lint: x}\n', /unknown key lint/],
@@ -76,6 +82,43 @@ test('specboard.yml refuses unknown keys and values of the wrong kind', () => {
   }
   assert.throws(() => parseConfig('nope: 1\n', 'specboard.yml on goal'), /^Error: specboard\.yml on goal: unknown key nope/)
   assert.throws(() => parseConfig('books: [a\n', 'specboard.yml on goal'), /^Error: specboard\.yml on goal: not YAML: /)
+})
+
+// MARKDOWN is cove's layout once its books are Markdown books.
+const MARKDOWN = {
+  'manual/book/book.yml': 'name: jam\ntitle: Jam manual\n',
+  'manual/book/nav.md': '* [](index.md)\n',
+  'manual/book/index.md': '---\n---\n# About\n',
+  'docs/book.yml': 'name: architecture\ntitle: Architecture\n',
+  'docs/nav.md': '* [](INDEX.md)\n',
+  'docs/INDEX.md': '---\n---\n# Index\n',
+}
+
+test('with no specboard.yml, the defaults follow the books in the tree: Markdown books in manual/book and docs, no playbook', async (t) => {
+  const markdown = {
+    ...DEFAULTS,
+    books: ['manual/book', 'docs'],
+    playbook: null,
+    checks: { ...DEFAULTS.checks, audit: { ...DEFAULTS.checks.audit, exclude: ['superpowers/*', 'nav.md', 'changes.md'] } },
+  }
+  const { root, seed } = fixture(t, { files: MARKDOWN })
+  // The root's checkout is main, which has no books yet: cove's AsciiDoc layout.
+  assert.deepEqual(await load(root), DEFAULTS)
+  git(root, 'checkout', '--quiet', 'goal')
+  assert.deepEqual(await load(root), markdown)
+  assert.deepEqual(await atGoal(root, 'goal'), markdown)
+  // A file's values still go over them; the audit's excludes are defaults only.
+  writeFileSync(join(root, 'specboard.yml'), 'main: trunk\nchecks:\n  audit:\n    path: docs\n')
+  assert.deepEqual(await load(root), { ...markdown, main: 'trunk', checks: { vale: null, audit: { path: 'docs', exclude: [], repo_url: null } } })
+  // Only docs a Markdown book: the manual's defaults stay AsciiDoc's, the audit's are Markdown's.
+  git(seed, 'rm', '--quiet', '-r', 'manual/book')
+  git(seed, 'commit', '--quiet', '-m', 'only docs')
+  git(seed, 'push', '--quiet', 'origin', 'goal')
+  git(root, 'fetch', '--quiet', 'origin')
+  assert.deepEqual(await atGoal(root, 'goal'), { ...DEFAULTS, checks: markdown.checks })
+  // The mixed tree of the books tests: an AsciiDoc manual and a Markdown docs.
+  const mixed = fixture(t, { files: MIXED })
+  assert.deepEqual(await atGoal(mixed.root, 'goal'), { ...DEFAULTS, checks: markdown.checks })
 })
 
 test('pagePattern and command follow the config', () => {

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import * as books from '../src/books.js'
 import * as topics from '../src/topics.js'
-import { FILES, fixture } from './fixture.js'
+import { FILES, MIXED, fixture } from './fixture.js'
 
 async function topic (t) {
   const { root } = fixture(t)
@@ -92,4 +92,94 @@ test('Remove and page paths stay inside the books', async (t) => {
   assert.throws(() => books.pageFile(wt, 'manual/../README'), /not a book file/)
   assert.throws(() => books.pageFile(wt, '../../etc/passwd'), /not a book file/)
   assert.throws(() => books.pageFile(wt, 'web/app/x.adoc'), /not a book file/)
+})
+
+async function mixed (t) {
+  const { root } = fixture(t, { files: MIXED })
+  await topics.open(root, { topic: 'x', title: 'X' }, { log: () => {} })
+  return topics.worktree(root, 'x')
+}
+
+const mdNames = (book) => book.items.map((it) => it.heading ? `.${it.heading}` : `${'*'.repeat(it.depth)}${it.path}`)
+
+test('a Markdown book\'s tree: its Changes page, its nav.md files in order and depth, then pages no nav lists', async (t) => {
+  const wt = await mixed(t)
+  const [manual, docs] = await books.tree(wt)
+  assert.equal(manual.kind, 'asciidoc')
+  assert.equal(docs.kind, 'markdown')
+  assert.equal(docs.title, 'Architecture')
+  assert.deepEqual(docs.areas, ['', 'usage'])
+  assert.deepEqual(mdNames(docs), [
+    '*changes.md', '*INDEX.md', '**manual.md', '***manual-diagrams.md', '.Decisions', '*decisions/0001.md',
+    '.Usage', '*usage/serve.md',
+    '.Not in nav', '*orphan.md',
+  ])
+  // Labels: the nav entry's text, else the page's title, else its file name.
+  assert.deepEqual(docs.items.filter((it) => !it.heading).map((it) => it.label),
+    ['Changes', 'Index', 'The manual', 'Diagrams', 'ADR 1', 'Serving', 'orphan'])
+  assert.equal(docs.items[1].file, 'docs/INDEX.md')
+  assert.equal(docs.items.find((it) => it.path === 'usage/serve.md').area, 'usage')
+  assert.deepEqual(docs.attachments, { '': ['proto.html'], usage: ['serve.html'] })
+})
+
+test('New page in a Markdown book writes its front matter and title and lists it in its area\'s nav.md', async (t) => {
+  const wt = await mixed(t)
+  const out = await books.newPage(wt, { book: 'docs', area: '', path: 'decisions/0002.md', title: 'ADR 2' }, { today: '2026-12-11' })
+  assert.deepEqual(out, { file: 'docs/decisions/0002.md', touched: ['docs/decisions/0002.md', 'docs/nav.md'] })
+  assert.equal(readFileSync(join(wt, 'docs/decisions/0002.md'), 'utf8'),
+    '---\nsummary: \nread_when: \nowns: \nprereqs: \ntier: leaf\nupdated: 2026-12-11\n---\n# ADR 2\n')
+  assert.equal(readFileSync(join(wt, 'docs/nav.md'), 'utf8'),
+    '- [](INDEX.md)\n  - [The manual](manual.md)\n    - [](manual-diagrams.md)\n- Decisions\n  - [](decisions/0001.md)\n  - [](decisions/0002.md)\n')
+  // After the last entry in the same folder, past its children, at its indent.
+  await books.newPage(wt, { book: 'docs', area: '', path: 'faq.md', title: 'FAQ' })
+  assert.match(readFileSync(join(wt, 'docs/nav.md'), 'utf8'), /^ {4}- \[\]\(manual-diagrams\.md\)\n {4}- \[\]\(faq\.md\)\n- Decisions/m)
+  // In another area, its path is the area's, and its marker is the nav's.
+  await books.newPage(wt, { book: 'docs', area: 'usage', path: 'keys/rotate.md', title: 'Rotating keys' })
+  assert.equal(readFileSync(join(wt, 'docs/usage/nav.md'), 'utf8'), '* Usage\n  * [Serving](serve.md)\n* [](keys/rotate.md)\n')
+  assert.ok(existsSync(join(wt, 'docs/usage/keys/rotate.md')))
+  const [, docs] = await books.tree(wt)
+  assert.ok(mdNames(docs).includes('*decisions/0002.md'))
+  assert.ok(mdNames(docs).includes('*usage/keys/rotate.md'))
+})
+
+test('New page in the Markdown manual takes its id and conventions', async (t) => {
+  const files = Object.fromEntries(Object.entries(MIXED).filter(([f]) => f.startsWith('docs/')).map(([f, v]) => [f.replace(/^docs\//, 'manual/'), v]))
+  files['manual/book.yml'] = 'name: jam\ntitle: Jam manual\nnav: [nav.md, usage/nav.md]\n'
+  const { root } = fixture(t, { files })
+  await topics.open(root, { topic: 'x', title: 'X' }, { log: () => {} })
+  const wt = topics.worktree(root, 'x')
+  await books.newPage(wt, { book: 'manual', area: 'usage', path: 'keys.md', title: 'Keys' })
+  assert.equal(readFileSync(join(wt, 'manual/usage/keys.md'), 'utf8'), '---\nid: usage/keys\nconventions: []\n---\n# Keys\n')
+})
+
+test('New page in a Markdown book refuses a page that exists, a bad path, or an area the book lacks', async (t) => {
+  const wt = await mixed(t)
+  await assert.rejects(books.newPage(wt, { book: 'docs', area: '', path: 'INDEX.md', title: 'T' }), /exists/)
+  await assert.rejects(books.newPage(wt, { book: 'docs', area: '', path: '../x.md', title: 'T' }), /page path/)
+  await assert.rejects(books.newPage(wt, { book: 'docs', area: '', path: 'x.adoc', title: 'T' }), /page path/)
+  await assert.rejects(books.newPage(wt, { book: 'docs', area: 'usage', path: 'nav.md', title: 'T' }), /page path/)
+  await assert.rejects(books.newPage(wt, { book: 'docs', area: 'nope', path: 'x.md', title: 'T' }), /no area "nope"/)
+})
+
+test('Remove in a Markdown book deletes the page and its nav entry, moving its children up', async (t) => {
+  const wt = await mixed(t)
+  assert.deepEqual(await books.removePage(wt, 'docs/manual.md'), ['docs/manual.md', 'docs/nav.md'])
+  assert.equal(existsSync(join(wt, 'docs/manual.md')), false)
+  assert.equal(readFileSync(join(wt, 'docs/nav.md'), 'utf8'),
+    '- [](INDEX.md)\n  - [](manual-diagrams.md)\n- Decisions\n  - [](decisions/0001.md)\n')
+  assert.deepEqual(await books.removePage(wt, 'docs/usage/serve.md'), ['docs/usage/serve.md', 'docs/usage/nav.md'])
+  assert.equal(readFileSync(join(wt, 'docs/usage/nav.md'), 'utf8'), '* Usage\n')
+  // A page no nav lists changes no nav.
+  assert.deepEqual(await books.removePage(wt, 'docs/orphan.md'), ['docs/orphan.md'])
+})
+
+test('Remove and page paths stay inside a Markdown book', async (t) => {
+  const wt = await mixed(t)
+  await assert.rejects(books.removePage(wt, 'docs/nope.md'), /does not exist/)
+  await assert.rejects(books.removePage(wt, 'docs/nav.md'), /not a page/)
+  await assert.rejects(books.removePage(wt, 'docs/attachments/proto.html'), /not a page/)
+  assert.equal(books.pageFile(wt, 'docs/usage/serve.md'), join(wt, 'docs/usage/serve.md'))
+  assert.equal(books.pageFile(wt, 'docs/attachments/proto.html'), join(wt, 'docs/attachments/proto.html'))
+  assert.throws(() => books.pageFile(wt, 'docs'), /not a book file/)
+  assert.throws(() => books.pageFile(wt, 'docs/../README'), /not a book file/)
 })

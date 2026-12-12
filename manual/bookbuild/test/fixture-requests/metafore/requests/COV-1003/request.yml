@@ -1,0 +1,10 @@
+title: Run the tool once
+changelog: The guide runs the tool once, and adds a new page
+slots:
+  1:
+    anchored: sha256:50ecb83d1945a7dac4527f6ab60533ff11ec9ff1456037f416352e2a93728e59
+    text: |
+      Install the tool, then run it.
+  2:
+    text: |
+      See the new page.

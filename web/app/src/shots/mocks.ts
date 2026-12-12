@@ -1,5 +1,5 @@
 // The mock API that `just manual-shot` serves the app on
-// (vite.shot.config.ts, build/mockApi.ts; docs/modules/ROOT/pages/manual.adoc): each key is
+// (vite.shot.config.ts, build/mockApi.ts; metafore/books/architecture/manual.md): each key is
 // "METHOD /path" (with its query, or without to match any), each value the
 // JSON answer, built from the tests' fixtures. A request with no entry
 // answers 404, is logged and fails the shot, naming what it still needs.
@@ -213,7 +213,7 @@ const assistantList: AssistantSpecsResponse = { specs: [assistantRow(haikuAssist
 // The Inbox (ROOT/inbox/channels, ROOT/inbox/composer): alice's rail in acme,
 // with the ops room open, and whom she may start a conversation with.
 const userBoot: Bootstrap = {
-  brand: "Acme Jam", user: { id: "usr_1", name: "alice", initial: "A" }, roles: "member", admin: false, signOut: true,
+  brand: "Acme Jam", user: { id: "usr_1", name: "alice", initial: "A" }, roles: "member", admin: false, signOut: true, manual: true,
   tabs: [{ key: "inbox", label: "Inbox", href: "/app/user/", badge: 0, badgeRed: false, badgeTitle: "" }],
   attachMax: 25 << 20, pushKey: "BKmanual-shot-vapid-key", boards: true, pushFocus: false, newSession: false,
 };
@@ -653,7 +653,7 @@ const searchReview: SearchResult = { q: "review", tooShort: false, total: 6, jum
 const channelLog: ChannelLog = { configured: true, legacy: false, filtered: false, badDate: false, rows: acmeSquawks };
 
 export const mocks: Record<string, unknown> = {
-  "GET /app/admin/api/bootstrap": { ...adminBoot, name: "Local admin", tabs: adminTabs },
+  "GET /app/admin/api/bootstrap": { ...adminBoot, name: "Local admin", manual: true, tabs: adminTabs },
   "GET /app/admin/api/dashboard": dashboard,
   "GET /app/admin/api/health": health,
   "GET /app/admin/api/intercom": channelLog,

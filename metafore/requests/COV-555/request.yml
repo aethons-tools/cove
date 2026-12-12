@@ -1,0 +1,99 @@
+title: Short ids for unnamed things, and names in place of ids
+changelog: Jam shows things by name, and things without a name by a short id such as `chn_aa0042`, which you can type wherever Jam takes an id
+standing: false
+after: []
+slots:
+  1:
+    anchored: sha256:40ca6bafe089a700bc261fd258cb7f952348e4c490f3b44d13bf92ddb7ddd281
+    text: addressing and members, names and short ids
+  2:
+    text: "[](usage/jam/ids.md)"
+  3:
+    anchored: sha256:06cdfeec10996e02b01ee2a3d3b273713a4986ddbf135fb7ca4bb3c50afea81d
+    text: |
+      by its id or short id (`chn_aa0042`);
+      a `studio` entry, a live session in its own project: its id or short id
+  4:
+    anchored: sha256:ec240123cc2d04acdbfbb066120dd022679684885006e7ac36a157c1a0120b50
+    text: |
+      `~/attachments/<ref>-<name>`,
+      with the short id as `<ref>` ([ids](ids.md))
+  5:
+    anchored: sha256:8323da777f222fb179d693bf908e484ea6ce8d46599bb9723fcde8ee28675d0d
+    text: "the `dm` between the session and that session. The `<ses_id>` can be the session's short id, such as `session:ses_aa1032` ([ids](ids.md))."
+  6:
+    anchored: sha256:0f89303117b963e3b27e15fcf061eea1126919bf86b0db4482e2b3ae8d9e641a
+    text: |
+      `chat:<the other members>` for a `dm` or `group`,
+      naming each member as [ids](ids.md#names-on-screen) says
+  7:
+    anchored: sha256:6cc74f713ce0f587a4e5c7250af75512c00b6fcf3cb753fd599080893f65fc84
+    text: "`session:<short id>`"
+  8:
+    anchored: sha256:ef1415cc93f80fa96e15c49881623c3c8b6528b32dad42294e885c98aa184ab4
+    text: |
+      | Doc | Read when |
+      | --- | --- |
+      | [intercom](intercom.md) | You want a raised studio's agent to read/send comments on its own ticket (the brokered intercom MCP), or you're wiring the `/squawks` endpoint + its `jam-studio-agent mcp` delivery, wake-on (`runtime.wake`), or running the intercom without a Requisitioner. |
+      | [wake-on](wake-on.md) | You need to know why a waiting studio did or did not wake on a reply or was paused, you are tuning `runtime.wake`, or sessions stopped waking each other. |
+      | [work-log-history](work-log-history.md) | A re-dispatched ticket's session needs the history on its work log, or you are changing `read`'s `channel` (reading a unit's log from the start) or the brief line about it. |
+      | [structured-turn-end.md](structured-turn-end.md) | You want to know what a woken agent is shown, why a session's reply was (or wasn't) posted or its messages committed, how an agent keeps a preview running between turns, or you're changing `turn_end`/`keep_*` or the turn-protocol switch. |
+      | [assistant-specs.md](assistant-specs.md) | You are authoring, listing, changing or deleting an assistant spec, naming one from a model-spec, or an assistant-spec write or delete was refused. |
+      | [session-assistant-links.md](session-assistant-links.md) | A reference in a session's message was or wasn't linked, a link went to the wrong place or commit, or you are changing the links duty or the link map. |
+      | [session-assistant-triage.md](session-assistant-triage.md) | A message didn't wake a session and you want to know why, a reply came from a session's assistant, a message starting with `!!` behaved unexpectedly, or you are changing triage. |
+      | [session-assistant.md](session-assistant.md) | A session's cost or Thinking tab shows an assistant call and you want to know what it was, a focus line came from a session's assistant, or you are changing the assistant's client, its context, the focus duty, its event, or how a call fails. |
+      | [turn-end.md](turn-end.md) | You want a ticket session to report its ticket's state or a session to end itself, to be woken at a time or on a schedule (optionally gated by a check), or to be woken (or torn down) after sitting idle; or you need to know why a studio shows `holding`, what a woken agent is told about why it woke, or how Jam decides a session whose turn ended may be woken, paused, or torn down. |
+      | [alarms.md](alarms.md) | You want a session woken at a time, on a schedule, or when a pull request, a branch, a ticket, or a channel changes (optionally only once a check passes), or you need to know why an alarm did or didn't fire. |
+      | [intercom-ui](intercom-ui.md) | You want a project member to read/reply to their studios and channels in a browser—the `/app/user` Jam app (attention-grouped rail, conversations, New message, New session, asks, the composer, unread, live refresh, the session status strip)—or you're operating it (its URLs and old-link redirects). |
+      | [rail-api](rail-api.md) | You are building a client on the rail's sections (`me`, `work`, `agents`, `history`), its saved order (`PUT /app/user/api/rail/order`), or its lookup of finished conversations and ended sessions (`GET /app/user/api/lookup`), changing the Jam app's rail (`web/app/src/rail`), or changing them or the `rail_orders` table. |
+      | [work-units](work-units.md) | You are reading or changing what Jam records about a unit of work (its workers, pull requests, and last reported state), its tables, the PR watcher that posts reviews and merges to the work log, or `GET /app/user/api/work/{key}`. |
+      | [intercom-composer](intercom-composer.md) | You are writing or changing how a person sends a message in the Jam app—Send, its keys, Plain text, the saved reply, the draft stack, or attaching a file. |
+      | [session-card.md](session-card.md) | You are reading or changing a session's status card (rail row and extension Session Status pane)—its state and pill, counts, context bar, mission/focus, sparkline—or its data and live refresh. |
+      | [session-colors.md](session-colors.md) | You want to know why a session or studio window has the color it has, or you are changing the session palette, its assignment, the `session_colors` table, or where the color shows (title bar, bubbles, composer, card icon). |
+      | [session-activity.md](session-activity.md) | You're using or extending the activity in a session's view: its route and paging, the thinking folds, Resume, or the composer that DMs the session. |
+      | [session-view.md](session-view.md) | You're using or extending a session's view in `/app/user`—who may open it, its header and actions, the Previews (View here)/Artifacts/Status/Thinking pane (what the agent thinks and does), its per-session layout memory, or who sees a session's cost. |
+      | [push.md](push.md) | You want Jam to send push notifications to members' phones and desktops—`jam push keygen`, the VAPID credential, `runtime.push`, the push-service egress hosts—or a member asks about the Notifications menu item (missing, `Blocked`, the iOS Home Screen rule), what buzzes them, lock-screen previews, the app badge, or sign-out on a shared device. |
+      | [push-delivery.md](push-delivery.md) | You're debugging push delivery (`push:relay` open, `push: send refused`, a subscription vanished, a late or missing push) or extending the `/app/user/push/*` routes (key, subscriptions, focus) or the endpoint allowlist. |
+      | [comms-addressing](comms-addressing.md) | You want a studio's agent to send to someone other than its own ticket (a named human or a channel), or you're granting/scoping who a studio may address, or managing a Project's members and rooms. |
+      | [ids](ids.md) | You are showing a name, a short id (`blb_aa1032`) or a full id to a person or a session, taking an id as input, adding a kind of id, or a short id doesn't resolve. |
+      | [project-members](project-members.md) | You are adding or changing a project's members or rooms, linking a user's login, OIDC identity or tracker/Discord account, using `jam user\|account\|connection\|room`, or a members or rooms change was refused. |
+      | [discord](discord.md) | You are setting up a human's Discord inbox or binding them to their Discord user id (a member's `delivery` in the config repo, `account add --connection discord --uid`), setting a project's chat service, or a Discord reply was routed or attributed (to a member vs a display name) differently than you expected. |
+      | [whiteboards.md](whiteboards.md) | You want people and agents to sketch together on a shared canvas in a conversation—board access, per-element merge, sync routes, the board_* agent tools, the server-side renderer, and the board editor in the Jam app. |
+      | [attachments](attachments.md) | You want people or agents to share files (screenshots, logs, PDFs) in a conversation, you're setting up the attachments bucket (Garage/S3/R2), or an upload or download is refused—upload → reference → access-checked download, `attach`/`fetch`. |
+      | [asks](asks.md) | You want an agent to ask people a question with answers to pick from (approve, choose A/B/C) and get the answer through `read`—the `ask`/`amend`/`withdraw`/`asks` tools, who may answer, and how open asks count as asking for a person. |
+      | [escalation](escalation.md) | You want a waiting session that asked for a person to actively reach people—configuring a Project's ordered, category-keyed escalation tiers (messaged in a dm or group with the session) + per-tier timeouts, the `escalate(category)` tool, and operating the resident escalation engine. |
+  9:
+    anchored: sha256:521f390837a17e4d0fd913277b796042fcd0541d44c74b4d5e668cf71d0dca3a
+    text: "`<channel>` names the channel as the Jam app does, and `<reply_to>` names people and sessions by name ([ids](ids.md#names-on-screen)). Each attachment adds an `[attachment <name> ref <ref>]` line, where `<ref>` is the attachment's short id."
+  10:
+    anchored: sha256:5e92a53cfa80609c9bf3bdba331150edc48829efa2cb744f0938aa9f06e71ae0
+    text: a person's or session's name, or an id or short id
+  11:
+    anchored: sha256:95f0f3d956066d6db50241310f81016063e5fb8f6342475942d9fa27dcb3cfd1
+    text: "`~/boards/<id>-<seq>.png`, with the board's short id as `<id>` ([ids](ids.md)),"
+  12:
+    text: "[Names and short ids](concepts/ids.md)"
+  13:
+    anchored: sha256:c63fbf0a777b49171e190e559bdf4a56944439cbb341f2fb0574b70fac4e267a
+    text: name and short id
+  14:
+    anchored: sha256:2b84df4ee8f7efb854c6a56d4e9b3f4a82598d18114aef37ad149b67d4bbd841
+    text: |
+      agent's short id,
+      with **Copy id** for its full id
+  15:
+    anchored: sha256:062a742f50bf341e59c0ec9ed593c0a74f0302c9633f649973456919bb4614ac
+    text: |
+      the name of a person or of an agent, including agents that have ended,
+      or the short id of an agent, an account, or a conversation ([](../concepts/ids.md)).
+  16:
+    anchored: sha256:c63fbf0a777b49171e190e559bdf4a56944439cbb341f2fb0574b70fac4e267a
+    text: name and short id
+  17:
+    anchored: sha256:fb070a95a58a286f0ca7446ff44af730559996ddcd2fa92131d37533f1ae3d69
+    text: |
+      The heading shows the user's name.
+      **Copy id** copies their full id ([](../concepts/ids.md)).
+  18:
+    anchored: sha256:68465f760603deba005815c89fc5f5956e99b6ac357775a9ad6d51f51032d299
+    text: the account's short id, such as `acc_aa0042`

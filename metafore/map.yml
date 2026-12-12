@@ -1,0 +1,158 @@
+# Jam's map: the districts of the status view, and the book pages each one
+# covers (metafore/books/architecture/metafore-map.md). A page belongs to the
+# first district whose pages match it, so the narrower districts come first.
+title: Jam
+districts:
+  - id: intercom
+    name: Intercom & sessions
+    at: [0, 0]
+    size: [4, 3]
+    height: 1.2
+    pages:
+      - arch/usage/jam/session-*
+      - arch/usage/jam/intercom*
+      - arch/usage/jam/wake-on
+      - arch/usage/jam/escalation
+      - arch/usage/jam/alarms
+      - arch/usage/jam/asks
+      - arch/usage/jam/standing-*
+      - arch/usage/jam/turn-end
+      - arch/usage/jam/structured-turn-end
+      - arch/usage/jam/work-log-history
+      - arch/usage/jam/attachments
+      - arch/usage/jam/comms-*
+      - arch/usage/jam/whiteboards
+      - arch/usage/jam/personal-*
+      - arch/usage/jam-studio-agent/*
+      - ROOT/concepts/intercom
+      - ROOT/concepts/session-assistant
+      - ROOT/concepts/escalation
+      - ROOT/inbox/*
+      - commands/jam-studio-agent/*
+  - id: dispatch
+    name: Requisitioner
+    at: [4.4, 0]
+    size: [3, 3]
+    height: 1.2
+    pages:
+      - arch/usage/jam/requisitioner*
+      - arch/usage/jam/dispatch-runbook
+      - arch/usage/jam/work-units
+      - ROOT/concepts/work
+  - id: app
+    name: App & VS Code
+    at: [4, 3.4]
+    size: [3.4, 3]
+    pages:
+      - arch/web-app
+      - arch/usage/jam/ui
+      - arch/usage/jam/ui-*
+      - arch/usage/jam/vscode*
+      - ROOT/configuration/dashboard
+      - ROOT/start/*
+  - id: studios
+    name: Studios & kits
+    at: [8, 0]
+    size: [3.6, 6.4]
+    height: 1.6
+    pages:
+      - arch/usage/jam/coves*
+      - arch/usage/jam/kits*
+      - arch/usage/jam/model-spec*
+      - arch/usage/jam/container
+      - arch/usage/jam/studio-*
+      - arch/usage/jam/pool
+      - arch/usage/jam/previews
+      - arch/usage/jam/role-egress
+      - arch/usage/jam/assistant-specs
+      - arch/usage/jam/destination*
+      - arch/usage/jam/credentials
+      - arch/usage/jam/header-specs
+      - arch/usage/jam/vertex
+      - arch/usage/jam/prompt-cache
+      - arch/usage/jam-colima/*
+      - arch/usage/build-tools/*
+      - ROOT/concepts/kit
+      - ROOT/concepts/model-spec
+      - ROOT/concepts/agent
+      - ROOT/concepts/destination
+      - ROOT/configuration/kits
+      - ROOT/configuration/model-specs
+      - ROOT/configuration/assistant-specs
+      - ROOT/configuration/destination
+      - ROOT/configuration/agents
+      - projects/agent-context
+      - commands/jam-colima/*
+      - commands/build-tools/*
+  - id: books
+    name: Books & metafore
+    at: [0, 7]
+    size: [7.4, 4]
+    height: 0.9
+    pages:
+      - arch/book-build
+      - arch/markdown-books
+      - arch/manual*
+      - arch/metafore-*
+      - arch/specboard-skill
+      - arch/docs-asciidoc
+      - arch/decisions/0003-markdown-books
+      - ROOT/concepts/spec-board
+      - conventions
+  - id: hub
+    name: Signal hub
+    at: [8, 7]
+    size: [3.6, 4]
+    pages:
+      - arch/usage/jam-hub/*
+      - arch/usage/jam/signal-*
+      - arch/usage/jam/push*
+      - arch/decisions/0002-signal-hub
+      - commands/jam-hub/*
+  - id: config
+    name: Serve & config
+    at: [0, 3.4]
+    size: [3.6, 3]
+    pages:
+      - arch/usage/jam/*
+      - arch/usage/jam/INDEX
+      - arch/OVERVIEW
+      - arch/DEVELOPMENT
+      - arch/local-build
+      - ROOT/concepts/*
+      - ROOT/configuration/*
+      - commands/jam/*
+  - id: linear
+    name: Linear
+    outside: true
+    at: [-4.6, 0]
+    size: [3.4, 3]
+    height: 0.35
+  - id: github
+    name: GitHub
+    outside: true
+    at: [-4.6, 3.4]
+    size: [3.4, 3]
+    height: 0.35
+  - id: process
+    name: Process (jam-config)
+    outside: true
+    teams: [AET]
+    at: [-4.6, 7]
+    size: [3.4, 4]
+    height: 0.35
+  - id: anthropic
+    name: Anthropic
+    outside: true
+    at: [12.6, 0]
+    size: [3, 3]
+    height: 0.35
+links:
+  - [linear, dispatch]
+  - [github, studios]
+  - [github, hub]
+  - [anthropic, studios]
+  - [process, config]
+  - [dispatch, studios]
+  - [intercom, studios]
+  - [hub, intercom]

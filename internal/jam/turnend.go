@@ -13,7 +13,7 @@ const (
 
 // TurnEndPolicy is a role's turn-end policy: how long a session may sit after
 // a turn ends with nothing waking it, and what happens then. See
-// docs/modules/ROOT/pages/usage/jam/turn-end.adoc.
+// metafore/books/architecture/usage/jam/turn-end.md.
 type TurnEndPolicy struct {
 	IdleTimeout time.Duration `json:"idle_timeout,omitempty"` // 0 = no idle timeout
 	OnIdle      string        `json:"on_idle,omitempty"`      // OnIdleWake | OnIdleTeardown; "" = wake
@@ -59,7 +59,7 @@ func ValidateTurnEnd(p TurnEndPolicy) error {
 // CachePolicy is a role's prompt-cache profile (the role file's cache:): how
 // long the prompt cache lives, how long Jam keeps it warm while a session
 // waits, and the context size below which it doesn't. See
-// docs/modules/ROOT/pages/usage/jam/prompt-cache.adoc.
+// metafore/books/architecture/usage/jam/prompt-cache.md.
 type CachePolicy struct {
 	TTL       time.Duration `json:"ttl,omitempty"`       // 5m | 1h; 0 = the harness's default
 	KeepWarm  time.Duration `json:"keep_warm,omitempty"` // 0 to 24h; 0 = not kept warm
@@ -102,7 +102,7 @@ func (p CachePolicy) KeepWarmEvery() time.Duration {
 }
 
 // KeepWarm is a session's keep-warm schedule
-// (docs/modules/ROOT/pages/usage/jam/prompt-cache.adoc#keeping-it-warm): armed
+// (metafore/books/architecture/usage/jam/prompt-cache.md#keeping-it-warm): armed
 // from a turn's end when its role keeps the cache warm, cancelled by any other
 // wake. The wake-on engine sends its wakes; the supervisor marks the turns
 // they start, which leave the session's waiting state alone.

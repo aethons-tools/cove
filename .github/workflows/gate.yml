@@ -143,12 +143,17 @@ jobs:
         run: cd manual && ../scripts/npm-ci.sh && npm test
       # The customer manual jam embeds: a leak of internal content, or any
       # warning, fails it. Built outside the tree (not into internal/jam/uiassets),
-      # with the pinned headless Chrome its diagrams render with.
+      # with the pinned headless Chrome its diagrams render with: metafore/books/help/
+      # with the book build when the tree has it, else manual/ with Antora.
       - name: customer manual
         run: |
           JAM_BROWSER="$(scripts/manual-browser.sh)"
           export JAM_BROWSER
-          cd manual && npx antora antora-playbook.jam.yml --to-dir "$RUNNER_TEMP/manual"
+          if scripts/manual-books.sh has; then
+            scripts/manual-books.sh customer "$RUNNER_TEMP/manual"
+          else
+            cd manual && npx antora antora-playbook.jam.yml --to-dir "$RUNNER_TEMP/manual"
+          fi
       # Mirrors `just vale`, on every page under manual/ and docs/: Vale with
       # the Google and Jam styles (.vale.ini), pinned and sha256-verified by
       # standards/scripts/vale.sh. Errors and warnings fail it; suggestions are
@@ -164,6 +169,16 @@ jobs:
       # It installs the pinned Vale and asciidoctor itself.
       - name: Vale wiring test
         run: bash scripts/vale.test.sh
+      # The Markdown books' builds (scripts/manual-books.sh) on a fixture
+      # metafore/books/: the just recipes, the customer manual and this wiring.
+      - uses: extractions/setup-just@v3
+      # metafore's Check on the requests in metafore/requests/ (`just request
+      # check`, metafore-requests.md): it prints every finding; an error (the
+      # format unreadable) fails it, a decision or a note doesn't.
+      - name: requests check
+        run: just request check
+      - name: Markdown books build test
+        run: bash scripts/manual-books.test.sh
       - uses: actions/upload-artifact@v7
         with:
           name: jam-vscode
@@ -173,6 +188,8 @@ jobs:
   # manual-changes`. Builds the books of the commit under test as Goal against
   # its merge base with origin/main as Next; a difference from main with no
   # change mark fails it (standards/extensions/changes.js, `unmarked: error`).
+  # A commit with metafore/books/ builds those with the book build instead
+  # (scripts/manual-books.sh changes): an error fails it.
   # fetch-depth 0 for origin/main and the merge base.
   changes:
     if: github.base_ref == 'goal' || github.ref == 'refs/heads/goal' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/goal/')

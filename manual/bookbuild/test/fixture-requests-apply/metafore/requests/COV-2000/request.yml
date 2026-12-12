@@ -1,0 +1,22 @@
+title: Run the tool once
+changelog: The guide runs the tool once, and adds a new page
+removes:
+  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907
+slots:
+  1:
+    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026
+    text: the new check
+  2:
+    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac
+    text: |
+      Install the tool,
+      then run it :mf-change[twice]{req=COV-2001 id=1}.
+
+      Check its output.
+  3:
+    text: |
+      A paragraph inserted.
+  4:
+    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f
+  5:
+    text: ", inserted,"

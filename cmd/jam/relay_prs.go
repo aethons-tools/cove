@@ -25,7 +25,7 @@ type pullReader interface {
 }
 
 // prWatcher is a project's GitHub relay's pull request side
-// (docs/modules/ROOT/pages/usage/jam/work-units.adoc#pr-watcher): each poll it
+// (metafore/books/architecture/usage/jam/work-units.md#the-pr-watcher): each poll it
 // reads every open pull request the project's units of work record, and posts one
 // entry to the unit's work log for each new review and for a merge or a
 // close, as the GitHub account that did it. The entry's id names the event,

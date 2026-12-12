@@ -14,7 +14,7 @@ import (
 
 // trackerHooksPrefix is the tracker webhook route's path, before the
 // connection's name: POST /hooks/tracker/<connection>
-// (requisitioner.adoc#webhooks).
+// (requisitioner.md#webhooks-and-the-backstop-poll).
 const trackerHooksPrefix = "/hooks/tracker/"
 
 // withTrackerHooks serves the tracker webhook route ahead of next (the
@@ -33,7 +33,7 @@ func withTrackerHooks(next http.Handler, hooks http.Handler) http.Handler {
 // trackerHooks answers POST /hooks/tracker/<connection>: it checks the
 // webhook with the connection's webhook-cred, reduces it to a signal, and
 // publishes that to bus with this Jam's origin, as the signal hub's receiver
-// does (signal-format.adoc#reduction). It nudges nothing itself: the
+// does (signal-format.md#from-a-webhook-to-a-signal). It nudges nothing itself: the
 // lookup's subscription does (trackerLookup.follow). The payload is never
 // logged or trusted: the poll is the one path that reads and claims
 // tickets.

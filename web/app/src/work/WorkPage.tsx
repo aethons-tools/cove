@@ -21,7 +21,7 @@ export const useWork = (key: string) => useQuery<WorkUnit, ApiError>({
 });
 
 // WorkPage is a unit of work's page (/app/user/w/<key>,
-// manual concepts/work.adoc#_seeing_the_work): its header, its work log with
+// manual concepts/work.md#seeing-the-work): its header, its work log with
 // a composer posting to it, and the panel of its agents and pull requests,
 // which Hide folds away. On a narrow screen the log and the panel are two
 // tabs. A unit the viewer may not read is not found.

@@ -33,6 +33,7 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	h.boardRoutes(mux)
 	h.appTokenRoutes(mux)
 	h.workRoutes(mux)
+	h.statusRoutes(mux)
 	mux.HandleFunc("/app/user/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such API route")
 	})
@@ -66,7 +67,7 @@ func (h *handler) bootstrap(r *http.Request) (Bootstrap, bool) {
 	}
 	tb := appui.TitlebarFor(r, "inbox")
 	b := Bootstrap{
-		Brand: tb.Brand, Roles: tb.Roles, SignOut: tb.SignOut, Tabs: []NavTab{},
+		Brand: tb.Brand, Roles: tb.Roles, SignOut: tb.SignOut, Manual: tb.Manual, Tabs: []NavTab{},
 		User:       BootUser{ID: string(p.UserID), Name: p.Name, Initial: initial(p.Name)},
 		AttachMax:  h.d.Attachments.MaxBytes(),
 		PushKey:    h.pushKey,

@@ -50,7 +50,7 @@ var glIssueActions = map[string]string{"open": "opened", "close": "closed", "reo
 var glNoteActions = map[string]string{"create": "created", "update": "edited"}
 
 // reduceGitLab reduces a GitLab Issue Hook, or a Note Hook on an issue, to
-// its gitlab block (signal-format.adoc#blocks), in the shape reduceGitHub
+// its gitlab block (signal-format.md#the-blocks), in the shape reduceGitHub
 // gives an issues or issue_comment event. Any other hook, and a note on a
 // merge request, commit or snippet, publishes nothing.
 func reduceGitLab(h http.Header, body []byte) (signal.Signal, bool, error) {

@@ -6,7 +6,7 @@ import "fmt"
 // Jam, kept when its studio is replaced under the same id: its inbox cursor,
 // focus, ticket report, alarms and escalation category. Recovery's re-raise
 // restores it, and so does the re-raise of a standing session torn down by a
-// restart, an upgrade or a hand teardown (docs/modules/ROOT/pages/usage/jam/standing-state.adoc#session-record).
+// restart, an upgrade or a hand teardown (metafore/books/architecture/usage/jam/standing-state.md#the-session-record-across-a-restart).
 // Its JSON is the same fields' in the Instance doc.
 type SessionRecord struct {
 	CommitSeq          int64         `json:"commit_seq,omitempty"`

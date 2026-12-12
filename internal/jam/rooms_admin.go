@@ -124,7 +124,7 @@ func roomConnection(store Store, project ident.ID, ref string) (Connection, erro
 			return c, nil
 		}
 	}
-	if kind := strings.ToLower(strings.TrimSpace(cmp.Or(ref, "linear"))); slices.Contains(ConnectionKinds, kind) {
+	if kind := strings.ToLower(strings.TrimSpace(cmp.Or(ref, "linear"))); slices.Contains(RoomKinds, kind) {
 		if c, ok := store.ConnectionOfKind(kind); ok {
 			return c, nil
 		}
@@ -132,6 +132,9 @@ func roomConnection(store Store, project ident.ID, ref string) (Connection, erro
 	}
 	if id, err := ResolveRegistryRef(store, ident.Connection, ref); err == nil {
 		c, _ := store.GetConnection(id)
+		if !slices.Contains(RoomKinds, c.Kind) {
+			return Connection{}, fmt.Errorf("connection %q is a %s connection; a room binds one of %v", c.Name, c.Kind, RoomKinds)
+		}
 		return c, nil
 	}
 	return Connection{}, fmt.Errorf("%w: %q", ErrConnectionNotFound, ref)

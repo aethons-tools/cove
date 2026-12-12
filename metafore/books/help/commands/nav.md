@@ -1,0 +1,12 @@
+* Command-line tools
+  * [The command-line tools](index.md)
+  * [`jam`](jam/index.md)
+    * [Command syntax](jam/command-syntax.md)
+  * [`jam-colima`](jam-colima/index.md)
+    * [Command syntax](jam-colima/command-syntax.md)
+  * [`jam-hub`](jam-hub/index.md)
+    * [Command syntax](jam-hub/command-syntax.md)
+  * [`jam-studio-agent`](jam-studio-agent/index.md)
+    * [Command syntax](jam-studio-agent/command-syntax.md)
+  * [Build tools](build-tools/index.md)
+    * [Command syntax](build-tools/command-syntax.md)

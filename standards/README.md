@@ -44,6 +44,13 @@ The scripts work from `standards/` at the top of any repo. They write only to
   `styles/config/vocabularies/<Name>/`, and `.vale.ini` says
   `Vocab = Jam, <Name>`.
 - Errors and warnings fail the run; suggestions are only reported.
+- The `Jam` rules check only normative pages: an AsciiDoc page whose header
+  sets `:page-normative:`, or a Markdown page whose YAML front matter (the
+  `---` block at the top) sets `normative: true`. They skip code: on a
+  Markdown page, the front matter, fenced code blocks and inline code.
+- Vale reads Markdown itself, so the script looks for `asciidoctor` (else
+  installs the pinned Asciidoctor.js into `.vale/`) only when a page it is
+  given ends in `.adoc`.
 - `--which` prints the Vale it runs; `--styles` only assembles `build/vale/`.
 
 ### The UI

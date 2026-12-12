@@ -1,0 +1,72 @@
+import type { StatusBlocker, StatusTicket } from "../api/types";
+import { trackerName } from "../work/WorkPage";
+import { FloatWindow, PageLink } from "./DrillWindow";
+import { BLOCKER_COLOR, STATUS, statusOf } from "./statuses";
+
+const at = () => ({ x: Math.max(320, window.innerWidth - 320 - 460), y: 120 });
+
+// TicketCard is a ticket's card: its title, state, district, what it waits
+// on (each with its state), its book pages and labels, and the way to the
+// tracker and (when there is an editor, onAsk) to the editor. The view offers no action on a blocker.
+export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void; onClose: () => void }) {
+  const st = statusOf(t);
+  const labels = t.labels.filter((l) => !l.startsWith("page:"));
+  const open = t.blockers.filter((b) => !b.satisfied);
+  // The other reasons: those that name no blocker drawn below.
+  const reasons = t.waitsOn.filter((w) => !open.some((b) => w.startsWith(`${b.identifier} `)));
+  return (
+    <FloatWindow title={t.identifier} at={at()} onClose={onClose}>
+      <div className="ttl">{t.title}</div>
+      <span className="chip" style={{ borderColor: STATUS[st].color }}>{STATUS[st].meter}</span>
+      <span className="chip">{t.state}</span> <span className="chip">{district}</span>
+      {t.waitsOn.length > 0 && (
+        <>
+          <div className="kv">Waits on</div>
+          {open.map((b) => <BlockerLine key={b.identifier} b={b} />)}
+          {reasons.length > 0 && <ul className="waits">{reasons.map((w) => <li key={w}>{w}</li>)}</ul>}
+        </>
+      )}
+      <div className="kv">Book pages</div>
+      {t.pages.length > 0
+        ? <ul className="pages">{t.pages.map((p) => <li key={p.label}><PageLink p={p} /></li>)}</ul>
+        : <i className="dim">none: this ticket isn't placed in a book</i>}
+      <div className="kv">Labels</div>
+      {labels.length > 0 ? labels.map((l) => <span key={l} className="chip">{l}</span>) : "—"}
+      <div className="acts">
+        {t.url && <a className="btn" href={t.url} target="_blank" rel="noreferrer">Open in {trackerName(t.url)}</a>}
+        {onAsk && <button type="button" onClick={() => onAsk(t)}>Ask the editor</button>}
+      </div>
+    </FloatWindow>
+  );
+}
+
+// BlockerLine is one blocker and its state.
+function BlockerLine({ b }: { b: StatusBlocker }) {
+  const text = <><b>{b.identifier}</b> {b.title}</>;
+  return (
+    <div className="blocker">
+      {b.url ? <a href={b.url} target="_blank" rel="noreferrer">{text}</a> : text} <span className="chip">{b.state}</span>
+    </div>
+  );
+}
+
+// BlockerCard is an outside blocker's card: what it is, its state, and the
+// tickets it blocks.
+export function BlockerCard({ b, district, blocks, onTicket, onClose }: {
+  b: StatusBlocker; district: string; blocks: StatusTicket[]; onTicket: (t: StatusTicket) => void; onClose: () => void;
+}) {
+  return (
+    <FloatWindow title={b.identifier} at={at()} onClose={onClose}>
+      <div className="ttl">{b.title || b.identifier}</div>
+      <span className="chip" style={{ borderColor: BLOCKER_COLOR }}>Blocker</span>
+      <span className="chip">{b.state}</span> <span className="chip">{district}</span>
+      <div className="kv">Blocks</div>
+      {blocks.map((t) => (
+        <button type="button" key={t.identifier} className="row" onClick={() => onTicket(t)}>
+          <span className="id">{t.identifier}</span><span className="t">{t.title}</span>
+        </button>
+      ))}
+      {b.url && <div className="acts"><a className="btn" href={b.url} target="_blank" rel="noreferrer">Open in {trackerName(b.url)}</a></div>}
+    </FloatWindow>
+  );
+}

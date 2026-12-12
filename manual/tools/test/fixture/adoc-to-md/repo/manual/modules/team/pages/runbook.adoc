@@ -1,0 +1,5 @@
+= The runbook
+:page-area: team
+:page-id: team/runbook
+
+Back to xref:ROOT:index.adoc[].

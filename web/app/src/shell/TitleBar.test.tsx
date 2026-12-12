@@ -68,3 +68,33 @@ describe("the principal menu", () => {
     expect(await screen.findByText(/No apps are connected/)).toBeInTheDocument();
   });
 });
+
+describe("the Status tab", () => {
+  it("opens a project's status view, which p/<project> redirects to, and is the current tab there", async () => {
+    rail();
+    server.use(http.get("/app/user/api/projects/app/status", () => HttpResponse.json({ error: "tracker: down" }, { status: 502 })));
+    const tabs = [...boot.tabs, { key: "status", label: "Status", href: "/app/user/p/app/status", badge: 0, badgeRed: false, badgeTitle: "" }];
+    const { router } = renderApp({ ...boot, tabs }, "/app/user/p/app");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/user/p/app/status"));
+    expect(await screen.findByRole("link", { name: "Status" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Inbox" })).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("the manual button", () => {
+  it("opens the manual in a new tab when the Jam carries it", async () => {
+    rail();
+    renderApp({ ...boot, manual: true });
+    const link = await screen.findByRole("link", { name: "Manual" });
+    expect(link).toHaveAttribute("href", "/app/manual/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener");
+  });
+
+  it("is absent when the Jam has no manual", async () => {
+    rail();
+    renderApp({ ...boot, manual: false });
+    await screen.findByRole("button", { name: "Account" });
+    expect(screen.queryByRole("link", { name: "Manual" })).toBeNull();
+  });
+});

@@ -88,7 +88,7 @@ func UnreadTotal(store Store, ic *Intercom, lg intercom.Store, u ident.ID) int {
 }
 
 // InMe reports whether ch is in user u's Me, the rail's section of their
-// live conversations (docs/modules/ROOT/pages/usage/jam/rail-api.adoc): u
+// live conversations (metafore/books/architecture/usage/jam/rail-api.md): u
 // is a member of it and it hasn't finished (Finished), so a dm with a
 // session leaves when the session ends, and a work log when its unit is done.
 func InMe(store Store, u ident.ID, ch Channel) bool {
@@ -99,7 +99,7 @@ func InMe(store Store, u ident.ID, ch Channel) bool {
 	return member && Finished(store, u, ch) == ""
 }
 
-// Why a conversation finished (rail-api.adoc#lookup).
+// Why a conversation finished (rail-api.md#looking-up).
 const (
 	FinishedEnded    = "ended"    // a dm or group whose sessions ended, with no other person
 	FinishedArchived = "archived" // an archived channel

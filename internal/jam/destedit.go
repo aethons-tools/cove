@@ -36,7 +36,7 @@ func ValidateDestination(d Destination, credExists func(string) bool, subdomains
 func checkDestination(d Destination, credExists func(string) bool, subdomains bool, all []Destination) error {
 	d.normalize()
 	if d.LegacyOAuthBeta {
-		return writeErr(http.StatusBadRequest, "oauth_beta was removed: the broker now adds the oauth-2025-04-20 anthropic-beta to every request carrying a subscription-pool credential — see docs/modules/ROOT/pages/usage/jam/pool.adoc (a non-pool subscription token takes a model-spec principal header rule instead)")
+		return writeErr(http.StatusBadRequest, "oauth_beta was removed: the broker now adds the oauth-2025-04-20 anthropic-beta to every request carrying a subscription-pool credential — see metafore/books/architecture/usage/jam/pool.md (a non-pool subscription token takes a model-spec principal header rule instead)")
 	}
 	var ps []destProblem
 	if d.Name == "" {

@@ -1,5 +1,5 @@
 // Package legacynames holds the pre-rename names (jam-only slice 3,
-// docs/modules/ROOT/pages/usage/jam/renamed-from-at.adoc; jam-studio-manager's, docs/modules/ROOT/pages/usage/jam-colima/host.adoc) that Jam's one-time migrations and its
+// metafore/books/architecture/usage/jam/renamed-from-at.md; jam-studio-manager's, metafore/books/architecture/usage/jam-colima/host.md) that Jam's one-time migrations and its
 // refusals must still recognise. Nothing else may spell an old name: the
 // renamed guard (renamed_test.go) allows them only here.
 package legacynames

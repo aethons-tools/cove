@@ -1,0 +1,5 @@
+title: One word
+changelog: Changed a word in old advice
+slots:
+  1:
+    anchored: sha256:993a6153954705a65e1dc6dbe18c5fecf174f4dbffed49cc435f17649958315e

@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Avatar, Badge, Group, Menu, Text, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { Bootstrap, NavTab } from "../api/types";
 import { APP } from "../paths";
 import { ConnectedApps } from "../account/ConnectedApps";
@@ -21,10 +21,12 @@ export type TitleBarProps = {
   menu: ReactNode; // the principal menu's items
   start?: ReactNode; // before the brand (a narrow screen's navbar toggle)
   search?: ReactNode; // before the theme toggle
+  manual?: boolean; // the ? button: the Jam serves the manual at /app/manual/
 };
 
-// TitleBar is both areas' header: brand, tabs, theme toggle, principal menu.
-export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, search }: TitleBarProps) {
+// TitleBar is both areas' header: brand, tabs, theme toggle, manual link,
+// principal menu.
+export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, search, manual }: TitleBarProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const next = colorScheme === "dark" ? "light" : colorScheme === "light" ? "auto" : "dark";
   return (
@@ -54,6 +56,9 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
         <ActionIcon variant="subtle" aria-label={`Theme: ${colorScheme} (switch to ${next})`} onClick={() => setColorScheme(next)}>
           {colorScheme === "dark" ? "☾" : colorScheme === "light" ? "☀" : "◐"}
         </ActionIcon>
+        {manual && (
+          <ActionIcon variant="subtle" component="a" href="/app/manual/" target="_blank" rel="noopener" aria-label="Manual">?</ActionIcon>
+        )}
         <Menu position="bottom-end">
           <Menu.Target>
             <ActionIcon variant="subtle" radius="xl" aria-label="Account"><Avatar size="sm" radius="xl">{initial}</Avatar></ActionIcon>
@@ -71,6 +76,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
 // UserTitleBar is the user area's: its menu has this device's Notifications
 // and Sounds, and Sign out unsubscribes the device from push first.
 export function UserTitleBar({ boot }: { boot: Bootstrap }) {
+  const { pathname } = useLocation();
   const [sounds, soundsDialog] = useDisclosure(false);
   const [apps, appsDialog] = useDisclosure(false);
   const push = usePush(boot);
@@ -88,7 +94,7 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} current="inbox" name={boot.user.name} initial={boot.user.initial} roles={boot.roles} menu={
+      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} current={pathname.startsWith(`${APP}p/`) ? "status" : "inbox"} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>

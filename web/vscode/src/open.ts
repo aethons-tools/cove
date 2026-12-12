@@ -39,7 +39,7 @@ export interface Ui {
 export const remoteUri = (studio: string): string => `vscode-remote://ssh-remote+jam-${studio}/home/agent/workspace`;
 
 // A studio window opens from a local workspace file on its remote folder, so
-// its title bar can take the session's color (docs/modules/ROOT/pages/usage/jam/session-colors.adoc)
+// its title bar can take the session's color (metafore/books/architecture/usage/jam/session-colors.md)
 // without writing settings into the studio's own workspace.
 export const studioFileName = (studio: string): string => `jam-${studio}.code-workspace`;
 
@@ -328,7 +328,7 @@ export function windowJam(
 export const PENDING_MAX_MS = 60_000;
 
 // Pending is what a pending hub request opens: a conversation's tab, or a
-// session's (vscode-hub.adoc#session-tabs).
+// session's (vscode-hub.md#session-tabs).
 export type Pending = { channel: string } | { session: string };
 // PendingRequest is hub/pending-<host>.json: what to open, and when it was asked.
 export type PendingRequest = Pending & { at: number };

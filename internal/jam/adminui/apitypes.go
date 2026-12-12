@@ -34,6 +34,7 @@ type Bootstrap struct {
 	Roles   string   `json:"roles"`   // "admin" or "member · admin"
 	Member  bool     `json:"member"`  // a user too: the Inbox tab shows
 	SignOut bool     `json:"signOut"` // offer Sign out (/app/auth/logout)
+	Manual  bool     `json:"manual"`  // the ? button: /app/manual/ serves the manual
 	Tabs    []NavTab `json:"tabs"`    // the title bar's links
 }
 
@@ -124,7 +125,7 @@ type OperatorNotes struct {
 	HTML     string `json:"html"`
 }
 
-// AppTokenRow is one of a user's app tokens (docs/modules/ROOT/pages/usage/jam/app-tokens.adoc).
+// AppTokenRow is one of a user's app tokens (metafore/books/architecture/usage/jam/app-tokens.md).
 type AppTokenRow struct {
 	ID       string    `json:"id"`
 	Label    string    `json:"label"`

@@ -1,11 +1,12 @@
 name: manual-site
 
 # Builds the team site, "Jam books" (the manual and the architecture book,
-# docs/: release as Released, main as Next, goal as Goal; internal content
-# shown) and deploys it to Cloudflare Pages. The deployed site INCLUDES INTERNAL CONTENT and is safe only because Cloudflare Access gates it:
+# docs/, or, once main has them, the Markdown books in metafore/books/:
+# release as Released, main as Next, main with all its requests applied
+# as Goal; internal content shown) and deploys it to Cloudflare Pages. The deployed site INCLUDES INTERNAL CONTENT and is safe only because Cloudflare Access gates it:
 # never remove the Access policy (it must cover the production host
 # aethons-tools-jam.pages.dev, not just preview deployments), and never deploy
-# the customer playbook here. See docs/modules/ROOT/pages/manual.adoc. Secret CLOUDFLARE_API_TOKEN and
+# the customer playbook here. See metafore/books/architecture/manual.md. Secret CLOUDFLARE_API_TOKEN and
 # repository variable CLOUDFLARE_ACCOUNT_ID are required. The process book is
 # not here: it is its own site, built by aethons-tools/jam-config.
 
@@ -50,16 +51,24 @@ jobs:
           cache: npm
           cache-dependency-path: manual/package-lock.json
 
-      # The UI bundle (antora-ui-spring), pinned and sha256-verified before
-      # Antora reads it (docs/modules/ROOT/pages/manual-books.adoc); and the
-      # pinned headless Chrome the diagrams render with (scripts/manual-browser.sh).
+      # When main has metafore/books/, the Markdown books with the book build
+      # (scripts/manual-books.sh site: each branch's metafore/books/, a branch
+      # without it skipped); else Antora, with the UI bundle (antora-ui-spring),
+      # pinned and sha256-verified before Antora reads it
+      # (metafore/books/architecture/manual-books.md). Both with the pinned
+      # headless Chrome the diagrams render with (scripts/manual-browser.sh).
       - name: Build the team manual
         working-directory: manual
         run: |
-          ../scripts/manual-ui.sh
-          ../scripts/npm-ci.sh
           JAM_BROWSER="$(../scripts/manual-browser.sh)"
           export JAM_BROWSER
+          if ../scripts/manual-books.sh has; then
+            # The book build writes 404.html itself.
+            ../scripts/manual-books.sh site
+            exit
+          fi
+          ../scripts/manual-ui.sh
+          ../scripts/npm-ci.sh
           # --url makes Antora write 404.html; without it Pages serves the root
           # start-page redirect for a missing path, which loops (COV-449).
           npx antora --url https://aethons-tools-jam.pages.dev antora-playbook.yml
