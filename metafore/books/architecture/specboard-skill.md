@@ -72,7 +72,7 @@ for an AsciiDoc book whose playbook names none.
 :mf-change[`specboard --to <target>`, `pending`, `new`, `tidy`,
 `build` (runs a book's build for Check: the book build, or Antora's `generate <playbook>` for an AsciiDoc book),]{req=COV-661 id=10}
 `site` (writes the repository's Markdown books as a team site, or with `--customer` a customer site, for the repository to publish: [The site](book-build.md#the-site)),
-and `seen`, `reply`, and `resolve`, which answer comments ([](manual-specboard-comments.md)).
+:mf-change[and `seen`, `reply`, and `resolve`, which answer comments ([](manual-specboard-comments.md)).]{req=COV-661 id=21}
 
 The image build runs `just specboard-dist`,
 which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json`,

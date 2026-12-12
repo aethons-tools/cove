@@ -264,3 +264,5 @@ and each message sent carries it as a last line,
 The windows float over the map and drag by their title bar.
 A page links to its `url` on the team site, resolved by the server, since the app's CSP allows no fetch from another origin,
 and shows as plain text when it has none.
+
+::mf-insert{req=COV-661 id=20}

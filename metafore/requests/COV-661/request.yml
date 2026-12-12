@@ -1,5 +1,5 @@
 title: Spec board on requests
-changelog: "The spec whiteboard writes requests on `main`, edited on the page as it renders with the request applied, and drops its `goal` and AsciiDoc modes"
+changelog: "The spec whiteboard writes requests on `main`, edited on the page as it renders with the request applied and shown in the status page, and drops its comments and its `goal` and AsciiDoc modes"
 slots:
   1:
     anchored: sha256:f73e97cf0a8cc05cfa484fa9cec20476d844451ce22db2ee77835c6245f28337
@@ -11,8 +11,9 @@ slots:
       where both of them place changes and type a change's text at once.
       It works on Markdown books in `metafore/books/` ([](markdown-books.md)) and requests in `metafore/requests/`,
       so a repository without them can't use it.
-      It is a Node server, built from `manual/specboard/` into the `spec-board` skill that every studio has ([](specboard-skill.md)); it runs in the editor's studio and is opened as a studio preview.
-      Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
+      It is a Node server, built from `manual/specboard/` into the `spec-board` skill that every studio has ([](specboard-skill.md)); it runs in the editor's studio and is opened as a studio preview,
+      on its own or framed in the **Board** view of the project's status page, beside the agent chats.
+      There, what a person points at on the board, a page, a change, or a selection, goes with each message they send the session ([In the status page](#in-the-status-page)).
 
       ## Running it
 
@@ -30,8 +31,7 @@ slots:
       On SIGINT, SIGTERM or SIGHUP (Ctrl-C, `keep_stop`, or its terminal closing), it writes what the editors typed, then exits 0.
 
       `just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails:
-      each comment and reply that the session has not marked seen, with the commit it last saw ([Comments](#comments)),
-      and each **Propose** not listed before ([Checkpoints and Propose](#checkpoints-and-propose)).
+      each **Propose** not listed before ([Checkpoints and Propose](#checkpoints-and-propose)).
       It needs no running server.
       While the server runs, the session keeps an alarm named `specboard`, schedule `* * * * *`, gate `just specboard pending`,
       so it wakes with what `pending` prints:
@@ -62,8 +62,7 @@ slots:
       **New request** refuses an id that is already a request, on `main` or on a branch.
       **Close** removes the worktree but keeps the branch;
       it asks first when the worktree has edits not committed yet.
-      When the server starts, it adds back the worktree of each open request that lost it,
-      and the request's comments file from its `specboard/<id>` branch when the file is gone.
+      When the server starts, it adds back the worktree of each open request that lost it.
 
       ## The screen
 
@@ -103,13 +102,12 @@ slots:
       ([Editing on the page](manual-specboard-marks.md#editing-on-the-page)).
       Everyone's selection shows under their name ([Co-editing](manual-specboard-coediting.md)),
       and [Check](#check)'s findings show in the gutter.
-      The page's bar shows who else has it open, and has **Comment**, for the selection, and **Source**, on a page the request adds.
-      A comment shows in the margin beside its text, with its text tinted ([Comments](#comments)).
+      The page's bar shows who else has it open, and has **Source**, on a page the request adds.
       * **Panel**, floating beside the change it opens from:
       the original text, read-only, and the current text, the slot's, in a Markdown editor that everyone types in at once;
       the change's request and slot; and **Drop**, which removes the change.
       The page renders the slot's text as it's typed.
-      * **Side**, on the right: the open page's comments and Check's findings,
+      * **Side**, on the right: Check's findings,
       and tabs for **Request** (the pages the request changes, adds and removes, each a link to its page)
       and for each prototype (an `.html` file) in the `attachments/` folder beside the open page, served as is.
 
@@ -165,11 +163,25 @@ slots:
       (`just request check` and the books' build) with the request applied, and `vale` on the request's text,
       and shows the findings at their lines: [](manual-specboard-check.md).
 
-      ## Comments
+      ## In the status page
 
-      Select text, on the page or in a change's panel, and click **Comment**; replies thread under it, and **Resolve** closes the thread.
-      A person's comment or reply posts to the request's conversation, and `pending` lists it until the session marks it seen:
-      [](manual-specboard-comments.md).
+      The project's status page frames the board in its **Board** view, from the preview that the session exposes as `specboard`
+      ([Board](usage/jam/status-view.md#board)).
+      The board has no comments: a person talks to the session in the agent chats beside it, and points at what they mean.
+      When the board is framed, each click and selection on it tells the status page what it points at,
+      by `postMessage` to the frame's parent:
+
+      ```json
+      {"type": "jam-point", "point": {"request": "COV-700", "page": "help/concepts/releases.md", "lines": [12, 14], "slot": "3", "text": "Each release has ship notes"}}
+      ```
+
+      `page` is the page's path under `metafore/books/`;
+      `lines` are the first and last source lines the point covers, of the page or, with `slot`, of the slot's text;
+      `slot` is there only for a point in a change;
+      and `text` is the text selected, or the change's text, cut to 80 characters.
+      Clicking a page in the tree points at the page alone, with no `lines`.
+      The board posts with the target origin `*`:
+      only the Jam app and the preview's own pages may frame it ([Framing](usage/jam/previews.md#framing-the-jam-pane)).
 
       ## Co-editing
 
@@ -190,6 +202,7 @@ slots:
       Nav and the site's search show in the books' build.
       * Front matter and a table can't take an anchor, and a nav entry can't be removed with one,
       so the whiteboard can't make those changes ([Where a change can't go](manual-specboard-marks.md#where-a-change-cant-go)).
+      * What a person points at reaches the session only from the status page: the board alone has no chat.
       * The server trusts `X-Jam-User` for names only;
       who may open the whiteboard is the preview's `preview` right.
   2:
@@ -359,10 +372,6 @@ slots:
       when the server starts, a request with edits not committed, or commits not pushed, checkpoints two minutes later.
       After a restart the session runs `just specboard` again, and the requests reopen from their branches.
 
-      Each checkpoint also pushes the request's comments file, `.specboard/comments/<id>.json`, when it exists and has changed,
-      as the only file (`<id>.json`) of a commit on the branch `specboard/<id>`,
-      so comments survive a restart and never enter the request's branch.
-
       **Propose**, in the top bar, asks for nothing, merges `origin/main` into the request ([Requests](manual-specboard.md#requests)),
       and posts `<name> proposes <id>` to the request's conversation.
       `just specboard pending` lists it once, as `<name> proposes <id>: run just specboard tidy <id>`.
@@ -394,47 +403,12 @@ slots:
   5:
     anchored: sha256:0ecb73de05cea110108bf8f12c3998cda98045fc81df00f5968c4115ea54aa89
     text: |
-      Select text, on the page or in a change's panel, and click **Comment**.
-      A comment is on the source lines that the selection's places name ([Editing on the page](manual-specboard-marks.md#editing-on-the-page)):
-      lines of the page, or of a slot's text.
-      It is anchored to them by
-      two Yjs relative positions, the start of its first line and the end of its last,
-      in the Yjs document of the slot or the page the request adds ([Co-editing](manual-specboard-coediting.md)),
-      or, on a page in the books, by its lines and their text, since that text changes only when a merge from `main` changes it.
-      So it moves with every edit, typed or made on disk, and text typed just outside its lines stays outside.
-      A page or slot that loads again from its file (after a restart, or when nobody had it open) is a new document:
-      there each comment finds its text again, the place nearest its old lines, or else keeps its old line numbers.
-      A comment on a slot whose slot is dropped stays on the list, under the page, with its slot named.
-      It shows in the page's margin, beside the text its lines render, and in the list on the side;
-      clicking it in the margin shows it in the list, and clicking it in the list selects its text.
-      Replies thread under it, and **Resolve** closes the thread and hides it.
+      The spec whiteboard has no comments.
+      A person talks to the session in the agent chats beside the board in the status page,
+      and each message carries what they point at on the board
+      ([In the status page](manual-specboard.md#in-the-status-page)).
 
-      Comments live outside the worktree, in `.specboard/comments/<id>.json`:
-      each comment's place (a page, or a slot), lines, text and anchors, its replies, and who resolved it.
-      Each checkpoint pushes the file to the branch `specboard/<id>` ([Checkpoints and Propose](manual-specboard-checkpoints.md)).
-
-      A new comment or reply from a person posts to the request's conversation, once,
-      as `<name> on <place>:<lines>: <text>` (lines `3` or `3-5`),
-      where the place is the page's path, or `slot <n>` for a slot.
-      The session sends it through Jam's `/squawks` with the studio's identity token.
-      When the post fails, the comment is kept, the screen says why, and nothing tries again; `pending` still lists it.
-
-      The session reads them with `just specboard pending`, which lists, for each request,
-      each comment and reply from a person that the session has not marked seen, as `<id> <n>: <name> on <place>:<lines>: <text>` (with `(a reply)` after the number for a reply),
-      then the commit the session last saw, with the `git diff` from it
-      (before the session marks any, the commit the request branched from `main` at).
-      They stay listed, and the `specboard` alarm ([](manual-specboard.md)) keeps waking the session, until it marks them seen.
-      The session answers in the thread or in the conversation, edits, and resolves:
-
-      * `just specboard reply <id> <n> <text>` replies in the thread as the session (`--session`), and does not post.
-      * `just specboard resolve <id> <n>` resolves it.
-      * `just specboard seen <id> [<n>]` marks the request's comments and replies seen up to `<n>`, the number `pending` names
-      (all, without it), and records the request's commit now as the one it last saw, in `.specboard/seen/<id>.json`.
-      A reply that came after the list stays new.
-
-      `reply` and `resolve` go through the running server:
-      a request that comes over loopback with `x-specboard-by: session` and without `X-Jam-User` is the session's.
-      Plain edits wake nobody.
+      This page goes when COV-661 is built, with its nav entry and its row in the index.
   6:
     anchored: sha256:092ae22b32107efa5a58b120fbbcad7e4abc25dfb4ff670d9cd3fcac5bf58a5f
     text: |
@@ -538,7 +512,6 @@ slots:
       `main`, `release`, `request_branch`
       : The branch model in [](manual.md).
       `{id}` is the request's id.
-      The comments branch stays `specboard/<id>`.
 
       `checks`
       : What Check runs besides `just request check` and the books' build ([](manual-specboard-check.md)).
@@ -593,3 +566,30 @@ slots:
     anchored: sha256:0fc3cd0723d6ee867877d6fc06f20c4ee3047e55dbbaca08592153c326e20d59
     text: |
       which the build and `mmdc` load.
+  20:
+    text: |
+      ## Board
+
+      The top bar's **Map | Board** switch shows the map or the spec board ([](../../manual-specboard.md)):
+      the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
+      The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
+      `StatusView` has `board`, absent when no such preview is open:
+      `session`, the id of the first session in the agent chats' list whose studio has a preview named `specboard`,
+      and `preview`, that preview's URL.
+      The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
+      The view frames the board as the session view's **View here** frames a preview:
+      `useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
+      With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
+
+      The agent chats float over the board as they do over the map.
+      The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
+      ([In the status page](../../manual-specboard.md#in-the-status-page)).
+      The view takes a message only from the board's frame (`event.source`) and the preview's origin,
+      and points the chats at it, as clicking a marker does:
+      each message sent carries it as a last line,
+      `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`,
+      or `Pointing at: <request> <page>` for a page alone.
+  21:
+    anchored: sha256:8274593709c29a8ed94165e7ef93ae38abd2bada7e34b2c393f78841a58d2ff2
+    text: |
+      and `--version`, which prints the versions of the packages it carries.

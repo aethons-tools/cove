@@ -57,10 +57,21 @@
   .side h5 { margin:0 0 6px; font-size:12px; color:var(--mute); text-transform:uppercase; }
   .cmt { background:var(--bg); border-radius:6px; padding:6px 8px; margin-bottom:6px; }
   .cmt b { font-size:12px; } .finding { color:var(--warn); }
+  .jam { display:flex; align-items:center; gap:14px; padding:6px 12px; background:#1f2328; color:#fff; font-size:13px; }
+  .jam .jt { color:#9198a1; } .jam a { margin-left:auto; color:#9198a1; }
+  .tabsw { display:inline-flex; border:1px solid #3d444d; border-radius:6px; overflow:hidden; }
+  .tabsw span { padding:2px 12px; cursor:pointer; } .tabsw span.on { background:#3d444d; }
+  .chat { position:fixed; right:16px; bottom:16px; width:360px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(31,35,40,.18); z-index:8; font-size:13px; }
+  .chat .ct { padding:6px 10px; background:var(--bg); border-bottom:1px solid var(--line); border-radius:10px 10px 0 0; font-weight:600; cursor:move; }
+  .chat .msgs { padding:8px 10px; max-height:120px; overflow:auto; }
+  .chat .msg { margin-bottom:6px; } .chat .msg small { display:block; color:var(--mute); }
+  .chat .pt { margin:0 10px; padding:4px 8px; background:var(--reqbg); color:var(--req); border-radius:6px; font-size:12px; }
+  .chat input { display:block; width:calc(100% - 20px); margin:8px 10px 10px; font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
   #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1f2328; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; display:none; max-width:600px; z-index:9; }
 </style>
 </head>
 <body>
+<div class="jam"><b>Jam</b><span class="tabsw"><span>Map</span><span class="on">Board</span></span><span class="jt">Status · cove</span><a>Books</a></div>
 <header>
   <select title="Requests on main and their branches"><option>COV-700: Ship notes for releases</option><option>COV-653: Secret stores (on main)</option><option>New request…</option></select>
   <input class="title" value="Ship notes for releases" title="Title">
@@ -84,7 +95,6 @@
   </nav>
   <section class="mid">
     <div class="bar">
-      <button data-say="Comment on the selected text.">Comment</button>
       <span class="hint">Click to place the caret · hover a change for the original · click it to edit · + inserts · select and press Enter to change · Delete deletes</span>
       <span class="who">Amara, j.editor</span>
     </div>
@@ -109,11 +119,15 @@
     </div>
   </section>
   <aside class="side">
-    <div class="tabs"><span class="on">Notes</span><span data-say="Request: the pages COV-700 changes, adds and removes.">Request</span><span data-say="The prototype in attachments/ beside the open page, served as is.">release-notes-prototype</span></div>
-    <section><h5>Comments</h5><div class="cmt"><b>Amara</b> on slot 1: Link the notes page from the release checklist too?</div></section>
+    <div class="tabs"><span class="on">Check</span><span data-say="Request: the pages COV-700 changes, adds and removes.">Request</span><span data-say="The prototype in attachments/ beside the open page, served as is.">release-notes-prototype</span></div>
     <section><h5>Check</h5><div class="finding">1 warning · request check: slot 3 is stale</div><div class="finding">1 warning · vale: line 24</div></section>
   </aside>
 </main>
+<div class="chat"><div class="ct">j.editor</div>
+  <div class="msgs"><div class="msg"><b>Amara</b> Can the ship notes link from the release checklist too?<small>Pointing at: COV-700 help/concepts/releases.md:6, slot 1 "Each release has ship notes, written from the changelog…"</small></div>
+  <div class="msg"><b>j.editor</b> Yes: I've added a line to step 3.</div></div>
+  <div class="pt" id="point">Pointing at: COV-700 help/concepts/releases.md:6, slot 1</div>
+  <input placeholder="Message j.editor" id="say"></div>
 <div id="toast"></div>
 <script>
   const $ = (id) => document.getElementById(id)
@@ -134,8 +148,12 @@
     $('plabel').textContent = dialog ? 'New text (Markdown)' : (ro ? 'Its text' : 'Current text (Markdown): typing edits the slot')
   }
   const close = () => { $('panel').style.display = 'none' }
+  const point = (t) => { $('point').textContent = 'Pointing at: COV-700 help/concepts/releases.md' + t }
+  const lines = { 1: ':6, slot 1', 2: ':12, slot 2', 3: ':16, slot 3', 5: ':18, slot 5', o4: ':14, slot 4 of COV-555' }
+  document.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', () => { $('point').textContent = 'Pointing at: COV-700 ' + a.textContent.replace(/[●+]/g, '').trim() }))
+  document.addEventListener('selectionchange', () => { const t = window.getSelection().toString().trim(); if (t && document.activeElement === $('doc')) point(':20-21 "' + t.slice(0, 40) + '"') })
   document.querySelectorAll('[data-c]').forEach((el) => el.addEventListener('click', (e) => {
-    e.stopPropagation(); const [t, o, x, ro] = changes[el.dataset.c]; open(el, t, o, x, ro, false)
+    e.stopPropagation(); const [t, o, x, ro] = changes[el.dataset.c]; open(el, t, o, x, ro, false); point(lines[el.dataset.c] || '')
   }))
   $('pclose').onclick = close; $('pcancel').onclick = close
   $('psave').onclick = () => { close(); say('Save places the anchor of COV-700, writes slot 5 with its text and hash, and renders the page again.') }
@@ -153,6 +171,7 @@
       }
       return
     }
+    if (e.target.id === 'say' && e.key === 'Enter' && e.target.value) { const m = document.createElement('div'); m.className = 'msg'; m.innerHTML = '<b>You</b> '; m.append(e.target.value); const sm = document.createElement('small'); sm.textContent = $('point').textContent; m.append(sm); document.querySelector('.chat .msgs').append(m); e.target.value = ''; return }
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.key === 'Escape') close(); return }
     const s = window.getSelection(), text = s.toString().trim()
     const anchorEl = s.rangeCount && s.getRangeAt(0).getBoundingClientRect().width ? s.getRangeAt(0) : null
