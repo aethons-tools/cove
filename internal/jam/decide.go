@@ -124,6 +124,60 @@ func anyAllowed(forms []string, globs []string) bool {
 	return false
 }
 
+// sessionAllowed reports whether some glob allows a session of project
+// (name, id) whose label or id is one of refs, to a sender whose own project
+// it is when own. A session is matched in each of its forms: bare
+// (session:<ref>, the sender's own project's sessions only) and
+// session:<project>/<ref>, with its project's name or id. A glob's project
+// part reaches the id only when it is that exact id or "*", as a name glob
+// never reaches a person's id; "*" never crosses the "/", so session:*
+// reaches the sender's own project only. name or id may be "" (unknown).
+func sessionAllowed(own bool, name string, id ident.ID, refs []string, globs []string) bool {
+	var forms []string
+	for _, r := range refs {
+		if own {
+			forms = append(forms, "session:"+r)
+		}
+		if name != "" {
+			forms = append(forms, "session:"+name+"/"+r)
+		}
+	}
+	if anyAllowed(forms, globs) {
+		return true
+	}
+	if id == "" {
+		return false
+	}
+	for _, g := range globs {
+		rest, ok := strings.CutPrefix(g, "session:")
+		gp, gr, scoped := strings.Cut(rest, "/")
+		if !ok || !scoped || (gp != string(id) && gp != "*") {
+			continue
+		}
+		for _, r := range refs {
+			if ok, _ := path.Match(gr, r); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// acceptsSessionsFrom reports whether project to takes new sends from the
+// sessions of project from: its own, or a project its accept-sessions-from
+// lists by name or id, or "*" (read live, at send time).
+func acceptsSessionsFrom(to, from Project) bool {
+	if sameProject(to, from) {
+		return true
+	}
+	return slices.ContainsFunc(to.AcceptSessionsFrom, func(e string) bool {
+		return e == "*" || e == from.Name || e == string(from.ID)
+	})
+}
+
+// sameProject reports whether two looked-up projects are the same one.
+func sameProject(a, b Project) bool { return a.ID == b.ID && a.Name == b.Name }
+
 // globMatch matches a target form against an addressing glob (path.Match).
 // A GitHub ticket key holds a '/' (owner/repo#<n>) that path.Match's '*'
 // never crosses. So a GitHub ticket form also matches with every '/' read
@@ -196,8 +250,10 @@ func isIDForm(f string) bool {
 
 // Target is one address a session may send to: a person ("user", by name),
 // a room ("channel"), a session ("session", by label, or by id when its
-// label is shared), a unit of work's log ("work", by its key) or the dm with
-// its current worker ("worker"), in the project of the grant that allows it.
+// label is shared; "<project>/<label|id>" for another project's), a unit of
+// work's log ("work", by its key) or the dm with its current worker
+// ("worker"), in the project of the grant that allows it (another project's
+// session: that project).
 type Target struct {
 	Kind    string // "user" | "channel" | "session" | "work" | "worker"
 	Name    string
@@ -207,7 +263,9 @@ type Target struct {
 // ListTargets returns the actor's allowed-and-resolvable targets: the members,
 // rooms, other live sessions, and units of work (their logs, and the workers
 // of those that have one) of each grant's project its addressing allows
-// (dedup by kind:name, grant then name order). An expired actor has none.
+// (dedup by kind:name, grant then name order); then the live sessions of
+// other projects that the addressing allows and that accept the grant's
+// project (session:<project>/<label|id>). An expired actor has none.
 func ListTargets(store Store, a Actor, now time.Time) []Target {
 	if !a.Expiry.IsZero() && now.After(a.Expiry) {
 		return nil
@@ -258,9 +316,34 @@ func ListTargets(store Store, a Actor, now time.Time) []Target {
 			}
 			name := sessionAddressName(store, inst)
 			key := "session:" + name
-			if !seen[key] && anyAllowed([]string{"session:" + sessionLabel(inst), "session:" + inst.ActorID}, globs) {
+			if !seen[key] && sessionAllowed(true, p.Name, p.ID, []string{sessionLabel(inst), inst.ActorID}, globs) {
 				seen[key] = true
 				out = append(out, Target{Kind: "session", Name: name, Project: g.Project})
+			}
+		}
+	}
+	for _, g := range a.Grants {
+		role, ok := store.GetRole(g.Project, g.Role)
+		if !ok {
+			continue
+		}
+		globs := EffectiveScope(g, role).Addressing
+		p, ok := store.GetProject(orDefaultProject(g.Project))
+		if !ok {
+			continue
+		}
+		for _, pname := range store.ListProjects() {
+			q, ok := store.GetProject(pname)
+			if !ok || sameProject(q, p) || !acceptsSessionsFrom(q, p) {
+				continue
+			}
+			for _, inst := range liveSessionsOf(store, q.Name) {
+				name := q.Name + "/" + sessionAddressName(store, inst)
+				key := "session:" + name
+				if !seen[key] && sessionAllowed(false, q.Name, q.ID, []string{sessionLabel(inst), inst.ActorID}, globs) {
+					seen[key] = true
+					out = append(out, Target{Kind: "session", Name: name, Project: q.Name})
+				}
 			}
 		}
 	}
