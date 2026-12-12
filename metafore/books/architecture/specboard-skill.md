@@ -20,6 +20,8 @@ under `.init-agent-data/skills/spec-board/`.
 `skills` is on the `.refresh` list ([](OVERVIEW.md)),
 so a rebuilt image reaches every studio on its next boot.
 
+:::mf-change{req=COV-661 id=22}
+
 `SKILL.md`
 : Tells an agent when to use the whiteboard:
 a person asks to write or change a docs page with it,
@@ -31,6 +33,8 @@ post the link,
 and keep the `specboard` alarm while the server runs.
 The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
 `specboard --to <target>` starts the server, and the alarm's gate is `specboard pending`.
+
+:::
 
 `/opt/spec-board/bin/specboard`
 : One executable, built with Node's single-executable support,
@@ -50,33 +54,37 @@ so the seed doesn't copy it on every boot.
 which the server loads;
 and `books/node_modules/`, as `npm ci` installs it from `manual/package-lock.json`, where the packages are `devDependencies`:
 the book build's packages (`unified`, the `remark` and `rehype` plugins, and the rest),
-Antora's site generator for AsciiDoc books,
-and `@mermaid-js/mermaid-cli` with `puppeteer` and `mermaid`,
-which the two builds and `mmdc` load.
+:mf-change[Antora's site generator for AsciiDoc books,
+]{req=COV-661 id=7}and `@mermaid-js/mermaid-cli` with `puppeteer` and `mermaid`,
+:mf-change[which the two builds and `mmdc` load.]{req=COV-661 id=19}
 `bookbuild/`: the book build, as `manual/bookbuild/` has it ([](book-build.md)).
-`standards/extensions/`: cove's copy of the AsciiDoc books' extensions.
-They are files on disk, read-only in the image,
+:mf-change[`standards/extensions/`: cove's copy of the AsciiDoc books' extensions.
+]{req=COV-661 id=8}They are files on disk, read-only in the image,
 so nothing unpacks them and no two processes race to write them.
 No `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
 
-:::mf-delete{req=COV-594 id=19}
+:::mf-delete{req=COV-661 id=9}
+
 `ui-bundle.zip`
 : The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
 for an AsciiDoc book whose playbook names none.
+
 :::
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
-`specboard --to <target>`, `pending`, `new`, `tidy`,
-`build` (runs a book's build for Check: the book build, or Antora's `generate <playbook>` for an AsciiDoc book),
+:mf-change[`specboard --to <target>`, `pending`, `new`, `tidy`,
+`build` (runs a book's build for Check: the book build, or Antora's `generate <playbook>` for an AsciiDoc book),]{req=COV-661 id=10}
 `site` (writes the repository's Markdown books as a team site, or with `--customer` a customer site, for the repository to publish: [The site](book-build.md#the-site)),
-and `seen`, `reply`, and `resolve`, which answer comments ([](manual-specboard-comments.md)).
+:mf-change[and `seen`, `reply`, and `resolve`, which answer comments ([](manual-specboard-comments.md)).]{req=COV-661 id=21}
 
 The image build runs `just specboard-dist`,
 which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json`,
 installs the two package trees in `lib/`,
-and checks them with `specboard --version`, which prints the versions of `unified`, Antora, and mermaid-cli in `lib/books/node_modules/`.
+and checks them with `specboard --version`, which prints the versions of :mf-change[`unified`, Antora, and mermaid-cli]{req=COV-661 id=11} in `lib/books/node_modules/`.
 It reads mermaid-cli's version from its `package.json` by path, because the package exports only its main module.
+
+:::mf-change{req=COV-661 id=12}
 
 Check's two builds run in child processes, as `check.js` runs them today:
 `bin/specboard build` runs `lib/bookbuild/`, or Antora for an AsciiDoc book, with the packages in `lib/books/node_modules/`.
@@ -85,16 +93,20 @@ Both builds' `diagrams.js` run `mmdc` this way:
 which `bin/specboard` passes as the `mmdc` option.
 So diagrams render, report their errors, and key their cache as they do today.
 
+:::
+
 ## specboard.yml
+
+:::mf-change{req=COV-661 id=13}
 
 The whiteboard reads `specboard.yml` at the root of the repository it runs in.
 It is the interface between the whiteboard and a docs repository:
 every value has a default,
 and with no file the defaults are cove's layout,
-so cove needs :mf-change[no file.
+so cove needs no file.
 These are the defaults while cove's books are AsciiDoc;
 once `manual/book/book.yml` exists, `books` is `[manual/book, docs]` and `playbook` is empty,
-and once `docs/book.yml` exists, the audit's `exclude` is `[superpowers/*, nav.md, changes.md]`.]{req=COV-594 id=20}
+and once `docs/book.yml` exists, the audit's `exclude` is `[superpowers/*, nav.md, changes.md]`.
 
 ```yaml
 books: [manual, docs]          # folders that hold a book.yml or an antora.yml; each can have a Changes page
@@ -139,6 +151,8 @@ with an `--exclude` for each of `exclude` and `repo_url` as its `--repo-url`.
 The whiteboard reads the file from `goal` when a topic opens,
 so a topic that changes `specboard.yml` changes it for later topics only.
 
+:::
+
 ## When a tool is missing
 
 Chrome
@@ -152,7 +166,11 @@ Vale
 : When the `vale` command isn't there, Check says so in its findings
 and runs the rest.
 
+:::mf-change{req=COV-661 id=14}
+
 Git
 : The repository needs an `origin` the studio can push to,
 with the `goal` and `main` branches.
 Without `goal`, `specboard --to` stops and says to create it from `main`.
+
+:::

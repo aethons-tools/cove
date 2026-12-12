@@ -6,6 +6,8 @@ prereqs: manual-specboard.md for topics, the screen and the preview; manual-book
 tier: leaf
 updated: 2026-12-12
 ---
+:::mf-change{req=COV-661 id=2}
+
 # Spec whiteboard: change marks
 
 The whiteboard keeps a topic's change marks in step with its difference from `goal`,
@@ -84,12 +86,12 @@ A site opens its page at the site.
 
 ## Limits
 
-:::mf-delete{req=COV-594 id=16}
 * In an AsciiDoc book, a block that comes from an `include::` is compared but never marked: its lines are another file's.
-:::
 * A container's fences go on their own lines, and a blank line separates each fence from the text around it.
 * The `goal` the topic is compared with is the newest the server has fetched:
 when it opens the topic, when it merges origin's topic branch into it, and at Propose.
 After the session merges a `goal` the server hasn't fetched, the marks treat that `goal`'s changes as the topic's
 until the next of these.
 * With no `origin/goal` to compare with, the preview renders the page without its change sites.
+
+:::

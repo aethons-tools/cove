@@ -1,7 +1,7 @@
 title: Retire the Antora book tooling
 changelog: The books are built only from Markdown; the AsciiDoc and Antora tooling is gone
 standing: false
-after: []
+after: [COV-661]
 removes:
   architecture/docs-asciidoc.md: sha256:b6b92857696b7b8f3fbfa844307102e0f9e50e50ca16e53794d1680fc7887817
 slots:
@@ -92,16 +92,6 @@ slots:
     text: |
       the book build's tests (`manual/bookbuild/test/diagrams.test.js`) render diagrams with a stub `mmdc`;
       the gate's customer manual build renders the manual's diagrams with the real one.
-  14:
-    anchored: sha256:6689044aa2567ff3597ba4c9576a7d82de2d58e0a2b67f737124075d4d9dc85e
-    text: |
-      `standards/extensions/`;
-  15:
-    anchored: sha256:fc82d1f858d5a876ba99a011d227dbb379efb7835c87910131c2ee3a4f413b32
-    text: |
-      packages,
-  16:
-    anchored: sha256:ab458918dcc1fd8998a189571b80a0d521564b1e1f9957b44a97aecee6f9699f
   17:
     anchored: sha256:5421c325e6e2c67917de2f3f9d79388b2081c73a028dacd35e623265a69770fc
     text: |
@@ -110,12 +100,6 @@ slots:
     anchored: sha256:6fd534528138458d29ae8d2ae86f17c012d8bc11ac0078420f0603f0ad32d1ef
     text: |
       writes ([The site](book-build.md#the-site)).
-  19:
-    anchored: sha256:daa411643a69691d7d103d0bd46559b331bfa0bb086d62fa6ca1fa7c7c63d5d3
-  20:
-    anchored: sha256:98665aeccb1cf7132141ac62f0fec4397f4ff34be352ab90953c3ec495cafa24
-    text: |
-      no file.
   22:
     anchored: sha256:86dff69cc0cef2a5d18fa3ea382b0efb6673fdae320657065ce8816b51f2cd3f
     text: |
