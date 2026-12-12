@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -509,5 +510,163 @@ func TestGCPWatchStops(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Watch did not return")
+	}
+}
+
+func TestGCPOutageReadsOncePerRetry(t *testing.T) {
+	g, fake, clk, rep := newTestGCP(t, Config{})
+	fake.set("jam-pat", "v1")
+	lookup(t, g, "pat")
+
+	fake.setFail("jam-pat", http.StatusServiceUnavailable)
+	clk.advance(DefaultRefresh)
+	n := fake.count()
+	for range 10 {
+		if v, ok := lookup(t, g, "pat"); !ok || v != "v1" {
+			t.Fatalf("got %q, %v; want the held value", v, ok)
+		}
+	}
+	if fake.count() != n+1 || len(rep.errs) != 1 {
+		t.Fatalf("%d requests, reports %v; want one failed read", fake.count()-n, rep.errs)
+	}
+	clk.advance(GCPFailRetry)
+	g.Refresh(context.Background())
+	if fake.count() != n+2 || len(rep.errs) != 2 {
+		t.Fatalf("%d requests, reports %v; want a read again after GCPFailRetry", fake.count()-n, rep.errs)
+	}
+}
+
+func TestGCPCancelledReadNotReported(t *testing.T) {
+	g, fake, _, rep := newTestGCP(t, Config{})
+	fake.set("jam-pat", "v1")
+	ctx, cancel := context.WithCancel(context.Background())
+	g.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, r.Context().Err()
+	})
+	if _, _, err := g.Lookup(ctx, "pat"); err == nil {
+		t.Fatal("cancelled read: want an error")
+	}
+	if len(rep.errs) != 0 {
+		t.Fatalf("reports %v; want none for a cancelled read", rep.errs)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// pauseReads holds each GET's response until release is closed, after telling
+// arrived it has one.
+func pauseReads(g *GCP) (arrived chan struct{}, release chan struct{}) {
+	arrived, release = make(chan struct{}, 1), make(chan struct{})
+	g.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		res, err := http.DefaultTransport.RoundTrip(r)
+		if r.Method == http.MethodGet {
+			arrived <- struct{}{}
+			<-release
+		}
+		return res, err
+	})
+	return arrived, release
+}
+
+func TestGCPSlowReadKeepsNewerPut(t *testing.T) {
+	g, fake, clk, _ := newTestGCP(t, Config{Writable: true})
+	ctx := context.Background()
+	fake.set("jam-pat", "v1")
+	lookup(t, g, "pat")
+	clk.advance(DefaultRefresh)
+
+	arrived, release := pauseReads(g)
+	done := make(chan Secret)
+	go func() {
+		sec, _, _ := g.Lookup(ctx, "pat")
+		done <- sec
+	}()
+	<-arrived // the read has the value v1
+	if _, err := g.Put(ctx, "pat", []byte("v2")); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if sec := <-done; string(sec.Value) != "v2" {
+		t.Fatalf("lookup got %q; want v2", sec.Value)
+	}
+	if v, _ := lookup(t, g, "pat"); v != "v2" {
+		t.Fatalf("got %q; want the value put, not the slow read's", v)
+	}
+}
+
+func TestGCPSlowNotFoundKeepsNewerPut(t *testing.T) {
+	g, _, _, _ := newTestGCP(t, Config{Writable: true})
+	ctx := context.Background()
+	arrived, release := pauseReads(g)
+	done := make(chan bool)
+	go func() {
+		_, ok, _ := g.Lookup(ctx, "new")
+		done <- ok
+	}()
+	<-arrived // the read has a 404
+	if _, err := g.Put(ctx, "new", []byte("v")); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if ok := <-done; !ok {
+		t.Fatal("lookup: want the value put")
+	}
+	if v, ok := lookup(t, g, "new"); !ok || v != "v" {
+		t.Fatalf("got %q, %v; want the value put", v, ok)
+	}
+}
+
+func TestGCPLookupReturnsACopy(t *testing.T) {
+	g, fake, _, _ := newTestGCP(t, Config{})
+	fake.set("jam-pat", "secret")
+	sec, _, _ := g.Lookup(context.Background(), "pat")
+	clear(sec.Value)
+	if v, _ := lookup(t, g, "pat"); v != "secret" {
+		t.Fatalf("got %q; zeroing a returned value changed the held one", v)
+	}
+}
+
+func TestGCPPutCreateConflict(t *testing.T) {
+	g, fake, _, _ := newTestGCP(t, Config{Writable: true})
+	// Another writer creates the secret between the first addVersion and the create.
+	g.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPost && r.URL.Query().Get("secretId") != "" {
+			fake.set("jam-new")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	if v, err := g.Put(context.Background(), "new", []byte("v")); err != nil || v != "1" {
+		t.Fatalf("Put = %q, %v; want version 1", v, err)
+	}
+}
+
+func TestGCPCredReadUnlocked(t *testing.T) {
+	g, fake, _, _ := newTestGCP(t, Config{Cred: "gcp-sa"})
+	fake.set("jam-pat", "v1")
+	g.credFn = func(context.Context) ([]byte, error) {
+		if !g.srcMu.TryLock() {
+			t.Error("cred read with srcMu held")
+		} else {
+			g.srcMu.Unlock()
+		}
+		return []byte(`{}`), nil
+	}
+	lookup(t, g, "pat")
+}
+
+func TestGCPResponseWithoutVersion(t *testing.T) {
+	g, _, _, rep := newTestGCP(t, Config{})
+	g.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := `{"payload":{"data":"dg==","dataCrc32c":"` + strconv.FormatUint(uint64(crc32.Checksum([]byte("v"), crc32.MakeTable(crc32.Castagnoli))), 10) + `"}}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+	})
+	if _, _, err := g.Lookup(context.Background(), "pat"); err == nil || !strings.Contains(err.Error(), "no version") {
+		t.Fatalf("err = %v; want no version", err)
+	}
+	if len(rep.errs) != 1 {
+		t.Fatalf("reports %v", rep.errs)
 	}
 }

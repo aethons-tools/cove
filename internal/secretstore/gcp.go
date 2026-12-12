@@ -26,6 +26,10 @@ import (
 // memory before it asks Secret Manager again.
 const GCPMissRetry = 10 * time.Second
 
+// GCPFailRetry is how long a gcp store answers from the value it holds after
+// a failed read of it before it reads again.
+const GCPFailRetry = MinRefresh
+
 // gcpMaxSecretID is Secret Manager's limit on a secret id.
 const gcpMaxSecretID = 255
 
@@ -80,6 +84,7 @@ type GCP struct {
 	mu     sync.Mutex
 	held   map[string]gcpEntry
 	missed map[string]time.Time // names not found, and when
+	gen    uint64               // counts the writes to held
 
 	// A report waits in queued until the goroutine in reporting delivers it
 	// with mu released, so Deps.Report may call back into the store.
@@ -88,10 +93,11 @@ type GCP struct {
 	failing   bool
 }
 
-// gcpEntry is a value the store holds, and when it last read it.
+// gcpEntry is a value the store holds.
 type gcpEntry struct {
-	sec    Secret
-	readAt time.Time
+	sec Secret
+	due time.Time // when to read it again
+	gen uint64    // the write that stored it
 }
 
 var (
@@ -169,8 +175,9 @@ func (g *GCP) secretID(name string) (string, bool) {
 }
 
 // Lookup returns the value it holds for name, reading the latest version again
-// when refresh has passed; a failed read again keeps the value it holds. A name
-// it doesn't hold is read now, unless it wasn't found in the last GCPMissRetry.
+// when refresh has passed. A failed read keeps the value it holds, and the store
+// answers from it for GCPFailRetry before it reads again. A name it doesn't hold
+// is read now, unless it wasn't found in the last GCPMissRetry.
 func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return Secret{}, false, err
@@ -183,19 +190,32 @@ func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 	g.mu.Lock()
 	e, held := g.held[name]
 	missedAt, missed := g.missed[name]
-	g.mu.Unlock()
 	switch {
-	case held && now.Before(e.readAt.Add(g.refresh)):
-		return e.sec, true, nil
+	case held && now.Before(e.due):
+		g.mu.Unlock()
+		return e.sec.clone(), true, nil
 	case !held && missed && now.Before(missedAt.Add(GCPMissRetry)):
+		g.mu.Unlock()
 		return Secret{}, false, nil
+	case held:
+		g.claimLocked(name, now)
 	}
+	g.mu.Unlock()
 
 	sec, ok, err := g.read(ctx, name, id)
 	if err != nil && held {
-		return e.sec, true, nil
+		return e.sec.clone(), true, nil
 	}
 	return sec, ok, err
+}
+
+// claimLocked pushes back the next read of name's held value while one is in
+// flight, so other lookups answer from memory meanwhile, and after a failure
+// until GCPFailRetry has passed.
+func (g *GCP) claimLocked(name string, now time.Time) {
+	e := g.held[name]
+	e.due = now.Add(GCPFailRetry)
+	g.held[name] = e
 }
 
 // Refresh reads again each value it holds whose refresh has passed.
@@ -204,8 +224,9 @@ func (g *GCP) Refresh(ctx context.Context) {
 	g.mu.Lock()
 	var due []string
 	for name, e := range g.held {
-		if !now.Before(e.readAt.Add(g.refresh)) {
+		if !now.Before(e.due) {
 			due = append(due, name)
+			g.claimLocked(name, now)
 		}
 	}
 	g.mu.Unlock()
@@ -222,7 +243,7 @@ func (g *GCP) Refresh(ctx context.Context) {
 // Watch reads the held values again as their refresh passes, until ctx is done,
 // so a value rotates and a failure is reported even while nothing looks it up.
 func (g *GCP) Watch(ctx context.Context) {
-	t := time.NewTicker(min(g.refresh, MinRefresh))
+	t := time.NewTicker(MinRefresh)
 	defer t.Stop()
 	for {
 		select {
@@ -235,9 +256,13 @@ func (g *GCP) Watch(ctx context.Context) {
 }
 
 // read accesses name's latest version and records the outcome: the value, or
-// that the secret isn't there. A failure is reported and leaves the held value
-// alone.
+// that the secret isn't there. A failure is reported, unless ctx ended, and
+// leaves the held value alone. If a newer value was stored while the read was
+// in flight, read leaves it and returns it.
 func (g *GCP) read(ctx context.Context, name, id string) (Secret, bool, error) {
+	g.mu.Lock()
+	start := g.gen
+	g.mu.Unlock()
 	var resp struct {
 		Name    string `json:"name"`
 		Payload struct {
@@ -249,6 +274,10 @@ func (g *GCP) read(ctx context.Context, name, id string) (Secret, bool, error) {
 	now := g.deps.now()
 	if status == http.StatusNotFound {
 		g.mu.Lock()
+		if e, ok := g.held[name]; ok && e.gen > start {
+			g.mu.Unlock()
+			return e.sec.clone(), true, nil
+		}
 		delete(g.held, name)
 		g.missed[name] = now
 		g.queueLocked(nil)
@@ -259,18 +288,27 @@ func (g *GCP) read(ctx context.Context, name, id string) (Secret, bool, error) {
 	if err == nil {
 		val, err = decodePayload(resp.Payload.Data, resp.Payload.DataCrc32c)
 	}
+	var version string
+	if err == nil {
+		version, err = versionOf(resp.Name)
+	}
 	if err != nil {
 		err = fmt.Errorf("secret %q: read latest version: %w", id, err)
-		g.mu.Lock()
-		g.queueLocked(err)
-		g.unlockAndReport()
+		if ctx.Err() == nil {
+			g.mu.Lock()
+			g.queueLocked(err)
+			g.unlockAndReport()
+		}
 		return Secret{}, false, err
 	}
 	val = bytes.TrimSuffix(val, []byte("\n"))
-	version := path.Base(resp.Name)
 
 	g.mu.Lock()
 	defer g.unlockAndReport()
+	if e, ok := g.held[name]; ok && e.gen > start {
+		g.queueLocked(nil)
+		return e.sec.clone(), true, nil
+	}
 	updated := now
 	// Secret Manager's accessor role can't read a version's create time: a
 	// version's Updated is when this store first read it.
@@ -278,10 +316,30 @@ func (g *GCP) read(ctx context.Context, name, id string) (Secret, bool, error) {
 		updated = e.sec.Updated
 	}
 	sec := Secret{Value: val, Version: version, Updated: updated}
-	g.held[name] = gcpEntry{sec: sec, readAt: now}
-	delete(g.missed, name)
+	g.storeLocked(name, sec, now)
 	g.queueLocked(nil)
-	return sec, true, nil
+	return sec.clone(), true, nil
+}
+
+// storeLocked holds sec for name, read or written at now.
+func (g *GCP) storeLocked(name string, sec Secret, now time.Time) {
+	g.gen++
+	g.held[name] = gcpEntry{sec: sec, due: now.Add(g.refresh), gen: g.gen}
+	delete(g.missed, name)
+}
+
+// versionOf is the version number at the end of a version's resource name.
+func versionOf(name string) (string, error) {
+	v := path.Base(name)
+	if name == "" || v == "." || v == "/" {
+		return "", errors.New("response names no version")
+	}
+	return v, nil
+}
+
+func (s Secret) clone() Secret {
+	s.Value = bytes.Clone(s.Value)
+	return s
 }
 
 // Put adds a version holding value to name's secret, creating the secret if it
@@ -310,19 +368,18 @@ func (g *GCP) Put(ctx context.Context, name string, value []byte) (string, error
 		if st, err := g.call(ctx, http.MethodPost, q, create, nil); err != nil && st != http.StatusConflict {
 			return "", fmt.Errorf("secret %q: create: %w", id, err)
 		}
-		status, err = g.call(ctx, http.MethodPost, g.secretPath(id)+":addVersion", body, &resp)
+		_, err = g.call(ctx, http.MethodPost, g.secretPath(id)+":addVersion", body, &resp)
+	}
+	var version string
+	if err == nil {
+		version, err = versionOf(resp.Name)
 	}
 	if err != nil {
 		return "", fmt.Errorf("secret %q: add version: %w", id, err)
 	}
-	version := path.Base(resp.Name)
 	now := g.deps.now()
 	g.mu.Lock()
-	g.held[name] = gcpEntry{
-		sec:    Secret{Value: bytes.TrimSuffix(bytes.Clone(value), []byte("\n")), Version: version, Updated: now},
-		readAt: now,
-	}
-	delete(g.missed, name)
+	g.storeLocked(name, Secret{Value: bytes.TrimSuffix(bytes.Clone(value), []byte("\n")), Version: version, Updated: now}, now)
 	g.mu.Unlock()
 	return version, nil
 }
@@ -406,19 +463,24 @@ func (g *GCP) call(ctx context.Context, method, rel string, in, out any) (int, e
 
 // client returns an HTTP client that authenticates with the store's token
 // source, building the source on first use and again when the cred changes.
+// It reads the cred with srcMu released: a file store's lookup may run a
+// command and report.
 func (g *GCP) client(ctx context.Context) (*http.Client, error) {
-	g.srcMu.Lock()
-	defer g.srcMu.Unlock()
 	var data []byte
 	if g.cred != "" {
-		if g.credFn == nil {
+		g.srcMu.Lock()
+		credFn := g.credFn
+		g.srcMu.Unlock()
+		if credFn == nil {
 			return nil, fmt.Errorf("cred %q: not bound to the file stores", g.cred)
 		}
 		var err error
-		if data, err = g.credFn(ctx); err != nil {
+		if data, err = credFn(ctx); err != nil {
 			return nil, err
 		}
 	}
+	g.srcMu.Lock()
+	defer g.srcMu.Unlock()
 	if g.src == nil || !bytes.Equal(data, g.srcCred) {
 		src, err := g.newTokenSource(data)
 		if err != nil {
