@@ -137,6 +137,13 @@
   let caret = null
   $('doc').addEventListener('click', (e) => { caret = e.target.closest('.blk, h1, h2') })
   document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' && e.target.readOnly) {
+      const t = e.target, text = t.value.slice(t.selectionStart, t.selectionEnd).trim()
+      if (e.key === '+' || ((e.key === 'Enter' || e.key === 'Delete' || e.key === 'Backspace') && text)) {
+        e.preventDefault(); close(); say('Places a COV-700 anchor in COV-555\'s slot 4 text and adds COV-555 to after.')
+      }
+      return
+    }
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.key === 'Escape') close(); return }
     const s = window.getSelection(), text = s.toString().trim()
     const anchorEl = s.rangeCount && s.getRangeAt(0).getBoundingClientRect().width ? s.getRangeAt(0) : null

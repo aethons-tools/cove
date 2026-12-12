@@ -180,7 +180,7 @@ slots:
       * One server per studio; every request shares it.
       * The whiteboard renders the open page only.
       Nav and the site's search show in the books' build.
-      * Front matter and a table row can't take an anchor, and a nav entry can't be removed with one,
+      * Front matter and a table can't take an anchor, and a nav entry can't be removed with one,
       so the whiteboard can't make those changes ([Where a change can't go](manual-specboard-marks.md#where-a-change-cant-go)).
       * The server trusts `X-Jam-User` for names only;
       who may open the whiteboard is the preview's `preview` right.
@@ -299,8 +299,8 @@ slots:
 
       ## Limits
 
-      * The keys act only on the page, not in a dialog or the panel:
-      there `+`, **Enter**, and **Delete** type as usual.
+      * In a dialog and in this request's panel, `+`, **Enter**, and **Delete** type as usual.
+      They place a change on the page, and in another request's panel, which is read-only ([Writing after a request](#writing-after-a-request)).
       * The hash covers the enclosed text with whitespace collapsed, so a stale slot means the words changed;
       re-wrapping the lines of a page doesn't make a slot stale.
   3:
@@ -434,7 +434,7 @@ slots:
       synced to each editor over a WebSocket (`/sync/<id>/slot/<slot>` for a slot, `/sync/<id>/<path>` for a page; y-websocket),
       where `<id>` is the request's.
       A page in the books is never typed in: it renders from its as-is text and the slots ([](manual-specboard-marks.md)).
-      Its awareness, over the same WebSocket, carries everyone's selection on the rendered page, which shows under their name.
+      Its WebSocket, `/sync/<id>/<path>` too, carries only awareness: everyone's selection on the rendered page, which shows under their name.
       Edits merge character by character, so two people never overwrite each other.
       The server writes the merged text 500 ms after the last edit:
       a page to its file, and a slot to its request's `request.yml` ([Slots](manual-specboard-marks.md#slots)).
@@ -507,7 +507,7 @@ slots:
       release: release               # the released branch, for `specboard site`
       request_branch: manual/request-{id}
       checks:
-        vale: scripts/vale.sh        # run on the request's text; omit to skip
+        vale: scripts/vale.sh        # run on the request's text; "" skips it
       ```
 
       These are the defaults.
@@ -524,7 +524,7 @@ slots:
       The books are the folders under `metafore/books/` that hold a `book.yml` ([](markdown-books.md)),
       and the requests are the folders under `metafore/requests/` ([](metafore-requests.md)):
       the request tooling reads them there, so they aren't settings.
-      The preview, Check, and `site` use the book build and the request tooling that the skill carries, not those in the repository.
+      The rendered page, Check, and `site` use the book build and the request tooling that the skill carries, not those in the repository.
       A repository with no `metafore/books/` can't use the whiteboard, and `specboard --to` stops and says so.
 
       `main`, `release`, `request_branch`
