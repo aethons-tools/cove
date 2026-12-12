@@ -18,8 +18,9 @@ export const newRequest = ({ title, changelog }) => writeRequest({ title, change
 // writeRequest returns the text of a request.yml for request, in
 // parseRequest's shape: its fields in the format's order, standing and after
 // only when they aren't the defaults, removes and slots only when they hold
-// something, the slots by id, and each slot's text as a literal block. It
-// refuses a request whose text parseRequest would find a problem in.
+// something, the slots by id, and each slot's text as a literal block, or in
+// double quotes where a literal block can't hold it. It refuses a request
+// whose text parseRequest would find a problem in, or would read otherwise.
 export function writeRequest (request) {
   const fields = new Map([['title', request.title], ['changelog', request.changelog]])
   if (request.standing) fields.set('standing', true)
@@ -37,15 +38,36 @@ export function writeRequest (request) {
     }
     fields.set('slots', slots)
   }
-  const doc = new YAML.Document(fields)
-  for (const pair of doc.get('slots', true)?.items ?? []) {
-    const text = pair.value.get('text', true)
-    if (text) text.type = 'BLOCK_LITERAL'
-  }
-  const out = doc.toString({ lineWidth: 0 })
   const id = request.id ?? 'request'
-  const { problems } = parseRequest(id, out)
+  const doc = new YAML.Document(fields)
+  const texts = (doc.get('slots', true)?.items ?? []).map((pair) => [String(pair.key.value), pair.value.get('text', true)])
+  for (const [, text] of texts) if (text) text.type = 'BLOCK_LITERAL'
+  let out = doc.toString({ lineWidth: 0 })
+  // A literal block can't hold some text, such as lines of only spaces: that
+  // slot's text is written in double quotes instead.
+  const read = parseRequest(id, out).request
+  for (const [slot, text] of texts) if (text && read?.slots.get(slot)?.text !== text.value) text.type = 'QUOTE_DOUBLE'
+  out = doc.toString({ lineWidth: 0 })
+  const { request: back, problems } = parseRequest(id, out)
   if (problems.length) throw new Refusal('writeRequest', id, problems.map((p) => p.message))
+  const differs = differences(fields, back)
+  if (differs.length) throw new Refusal('writeRequest', id, differs.map((f) => `${f} doesn't read back as it was given`))
+  return out
+}
+
+// differences returns the fields of request.yml, as fields holds them, that
+// back, the request parseRequest read, holds otherwise.
+function differences (fields, back) {
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y)
+  const out = []
+  for (const f of ['title', 'changelog', 'standing', 'after']) {
+    if (!same(fields.get(f) ?? (f === 'standing' ? false : f === 'after' ? [] : undefined), back[f])) out.push(f)
+  }
+  if (!same([...(fields.get('removes') ?? [])], [...back.removes])) out.push('removes')
+  for (const [slot, value] of fields.get('slots') ?? []) {
+    const got = back.slots.get(String(slot))
+    if (got?.anchored !== value.anchored || got?.text !== value.text) out.push(`slot ${slot}`)
+  }
   return out
 }
 
@@ -72,9 +94,10 @@ const TEXT_BLOCKS = new Set(['paragraph', 'heading', 'defListTerm'])
 // container around the whole top-level blocks it touches, and so does a
 // delete. An insert between top-level blocks is a leaf. A container's fence
 // is longer than any colon fence it holds, and a blank line goes before and
-// after each fence and leaf. It refuses a span in front matter, a table or
+// after each fence and leaf where there isn't one; the text's line ending,
+// \n or \r\n, is kept. It refuses a span in front matter, a table or
 // code, across part of an anchor, or inside or around an anchor, of another
-// request or of req itself.
+// request or of req itself, and an insert inside inline markup.
 export function placeAnchor (text, { req, slot, kind, start, end = start }) {
   slot = String(slot)
   const refuse = (why) => { throw new Refusal('placeAnchor', `${req} slot ${slot}`, [why]) }
@@ -136,11 +159,46 @@ export function placeAnchor (text, { req, slot, kind, start, end = start }) {
   const after = findAnchors(put)
   const ours = after.anchors.filter((a) => a.req === req && a.id === slot)
   const a = ours[0]
+  // The page reads as it did, too: with the anchor taken out, its tree is the
+  // one it was. A point inside a link, emphasis, an entity or HTML breaks it.
+  const ourNode = (n) => n.name?.startsWith('mf-') && n.attributes?.req === req && n.attributes?.id === slot
   const holds = ours.length === 1 && a.kind === kind && a.form === form && !a.within.length &&
     after.anchors.length === anchors.length + 1 && after.problems.length === found.problems.length &&
-    (kind === 'insert' || enclosedHash(put, after.anchors, a) === hash(text.slice(span.start, span.end)))
-  if (!holds) refuse('the format can\'t hold an anchor around that text: select more or less of it')
+    (kind === 'insert' || enclosedHash(put, after.anchors, a) === hash(text.slice(span.start, span.end))) &&
+    shape(parsePage(put), ourNode) === shape(tree, () => false)
+  if (!holds) {
+    refuse(kind === 'insert'
+      ? 'it\'s inside markup, such as a link, emphasis, an escape, an entity or HTML: put it before or after that'
+      : 'the format can\'t hold an anchor around that text: select more or less of it')
+  }
   return { text: put, anchored: kind === 'insert' ? undefined : enclosedHash(put, after.anchors, a), form }
+}
+
+// shape returns the tree under node as text, without positions, with each
+// node that ours picks replaced by what it encloses, and adjacent text merged.
+function shape (node, ours) {
+  const kids = (n) => {
+    const out = []
+    for (const c of n.children ?? []) {
+      if (!ours(c)) {
+        out.push(c)
+        continue
+      }
+      if (c.type === 'textDirective' && c.name === 'mf-insert') continue
+      out.push(...kids({ children: c.children.filter((k) => !k.data?.directiveLabel) }))
+    }
+    return out.reduce((merged, c) => {
+      const last = merged.at(-1)
+      if (c.type === 'text' && last?.type === 'text') merged[merged.length - 1] = { ...last, value: last.value + c.value }
+      else merged.push(c)
+      return merged
+    }, [])
+  }
+  const plain = (n) => {
+    const { position, children, ...rest } = n
+    return children ? { ...rest, children: kids(n).map(plain) } : rest
+  }
+  return JSON.stringify(plain(node))
 }
 
 // refuseAnchor refuses a span from start to end (a point, when they're equal)
@@ -189,15 +247,18 @@ function widen (block, start, end) {
   return span
 }
 
-// placeLeaf puts a leaf anchor, markup, between the top-level blocks around
-// offset at, with a blank line on each side.
+// placeLeaf puts a leaf anchor, markup, on a line of its own between the
+// top-level blocks around offset at, adding the blank lines that set it off
+// and keeping those already there.
 function placeLeaf (text, tree, at, markup) {
-  const prev = tree.children.filter((n) => off(n).end <= at).at(-1)
   const next = tree.children.find((n) => off(n).start >= at)
-  const from = prev ? off(prev).end : 0
-  const to = next ? lineStart(text, off(next).start) : text.length
-  const tail = next ? '\n\n' : text.slice(from, to).includes('\n') ? '\n' : ''
-  return text.slice(0, from) + (prev ? '\n\n' : '') + markup + tail + text.slice(to)
+  const p = next ? lineStart(text, off(next).start) : text.length
+  const nl = newline(text)
+  const before = text.slice(0, p)
+  const after = text.slice(p)
+  const gapBefore = before === '' || BLANK_END.test(before) ? '' : before.endsWith('\n') ? nl : nl + nl
+  const tail = after === '' ? (before.endsWith('\n') ? nl : '') : BLANK_START.test(after) ? nl : nl + nl
+  return before + gapBefore + markup + tail + after
 }
 
 // placeContainer puts a container anchor, opened with open, around the whole
@@ -206,17 +267,20 @@ function placeContainer (text, span, open) {
   const inner = text.slice(span.start, span.end)
   const longest = Math.max(0, ...[...inner.matchAll(/^[ \t>]*(:{3,})/gm)].map((m) => m[1].length))
   const fence = ':'.repeat(Math.max(3, longest + 1))
+  const nl = newline(text)
   const before = text.slice(0, span.start)
   const after = text.slice(span.end)
-  const gapBefore = before === '' || /(^|\n)[ \t]*\n$/.test(before) ? '' : '\n'
-  const gapAfter = after === '' || after === '\n' || /^\n[ \t]*\n/.test(after) ? '' : '\n'
-  return before + gapBefore + fence + open + '\n\n' + inner + '\n\n' + fence + gapAfter + after
+  const gapBefore = before === '' || BLANK_END.test(before) ? '' : nl
+  const rest = after.replace(/^\r?\n/, '')
+  const gapAfter = rest === '' || BLANK_START.test(rest) ? '' : nl
+  return before + gapBefore + fence + open + nl + nl + inner + nl + nl + fence + gapAfter + after
 }
 
 // dropAnchor returns text with req's anchor for slot stripped: a change or
 // delete keeps what it encloses, and an insert goes. A block anchor's lines go
 // with it, and so does a blank line beside each where one is on both sides,
-// so it undoes what placeAnchor did.
+// so it undoes what placeAnchor did, but for a blank line placeAnchor added
+// between two blocks that had none: that one stays.
 export function dropAnchor (text, req, slot) {
   const a = anchorOf('dropAnchor', text, req, slot)
   if (a.form === 'inline') return a.inner ? cut(text, [[a.start, a.inner.start], [a.inner.end, a.end]]) : cut(text, [[a.start, a.end]])
@@ -256,17 +320,24 @@ function anchorOf (command, text, req, slot) {
   return a
 }
 
-// attributes returns an anchor's attributes, quoting a value that needs it.
+// attributes returns an anchor's attributes, quoting a value that needs it;
+// in quotes, & and " are written as character references.
 const attributes = (req, slot) => `{req=${quote(req)} id=${quote(slot)}}`
-const quote = (v) => /^[\w.-]+$/.test(v) ? v : `"${v}"`
+const quote = (v) => /^[\w.-]+$/.test(v) ? v : `"${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`
 
 const article = (kind) => kind === 'insert' ? 'an' : 'a'
 const off = (n) => ({ start: n.position.start.offset, end: n.position.end.offset })
 const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1
+// lineEnd returns the end of the line at offset at, before its \n or \r\n.
 const lineEnd = (text, at) => {
   const i = text.indexOf('\n', at)
-  return i === -1 ? text.length : i
+  return i === -1 ? text.length : text[i - 1] === '\r' ? i - 1 : i
 }
+// newline returns the line ending text uses: \r\n if it has one, else \n.
+const newline = (text) => text.includes('\r\n') ? '\r\n' : '\n'
+// BLANK_END and BLANK_START match text that ends, or starts, with a blank line.
+const BLANK_END = /(^|\n)[ \t]*\r?\n$/
+const BLANK_START = /^[ \t]*\r?\n/
 const lineIndex = (text, at) => text.slice(0, at).split('\n').length - 1
 
 // cut returns text without the spans in spans, in order and apart.

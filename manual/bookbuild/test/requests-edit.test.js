@@ -106,7 +106,7 @@ slots:
   })
 
   test('leaves out standing and after when they are the defaults, and keeps slot text as it was', () => {
-    const texts = ['', 'a', 'a\n\n\n', 'trailing  \nx\n', 'x\n  \ny\n', 'tab\there\n', 'é "q" #c: z\n', '- [ ] a\n']
+    const texts = ['', 'a', 'a\n\n\n', 'trailing  \nx\n', 'x\n  \ny\n', 'tab\there\n', 'é "q" #c: z\n', '- [ ] a\n', '  \n', ' ', '\n  x\n']
     const r = request('COV-3', Object.fromEntries(texts.map((t, i) => [String(i + 1), { text: t }])))
     const text = writeRequest(r)
     assert.doesNotMatch(text, /standing|after|removes/)
@@ -219,6 +219,24 @@ It ships on Fridays.
     refuses(() => placeAnchor('- a\n- b\n', { req: 'A', slot: '1', kind: 'insert', start: 4 }), /line of text, or between/)
   })
 
+  test('refuses an insert inside inline markup, but not inside the text it marks up', () => {
+    const inside = [
+      ['see [a](http://x.com) ok', 12], ['**bold** x', 1], ['a <http://x.com> b', 7], ['a <span class="x">b</span>', 8],
+      ['a &amp; b', 4], ['[foo][bar] x\n\n[bar]: http://x\n', 7], ['a \\* b', 3]
+    ]
+    for (const [text, start] of inside) {
+      refuses(() => placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start }), /inside markup/)
+    }
+    assert.equal(placeAnchor('**bold** x', { req: 'A', slot: '1', kind: 'insert', start: 4 }).text, '**bo:mf-insert{req=A id=1}ld** x')
+    assert.equal(placeAnchor('[a](http://x.com)', { req: 'A', slot: '1', kind: 'insert', start: 2 }).text, '[a:mf-insert{req=A id=1}](http://x.com)')
+  })
+
+  test('quotes a req or slot that needs it, with & and " as character references', () => {
+    const placed = placeAnchor('Text.\n', { req: 'A "&" B', slot: 'x y', kind: 'change', start: 0, end: 4 })
+    assert.equal(placed.text, ':mf-change[Text]{req="A &quot;&amp;&quot; B" id="x y"}.\n')
+    assert.deepEqual(findAnchors(placed.text).anchors.map((a) => [a.req, a.id]), [['A "&" B', 'x y']])
+  })
+
   test('what it places, with writeRequest\'s slots, has no format error and nothing stale', () => {
     let page = PAGE
     const slots = {}
@@ -256,12 +274,30 @@ describe('dropAnchor', () => {
       ['One.\n\nTwo.\n', 'insert', { start: 5 }],
       ['One.\n\nTwo.\n', 'insert', { start: 11 }],
       ['One.\n\nTwo.', 'change', { start: 6, end: 10 }],
-      ['One.\n\nTwo.', 'delete', { start: 0, end: 10 }]
+      ['One.\n\nTwo.', 'delete', { start: 0, end: 10 }],
+      ['A.\n\n\nB.\n', 'insert', { start: 4 }],
+      ['\n\nOne.\n', 'insert', { start: 0 }],
+      ['A.\n\n  \nB.\n', 'delete', { start: 7, end: 9 }],
+      ['A.\r\n\r\nB.\r\n\r\nC.\r\n', 'delete', { start: 6, end: 8 }],
+      ['A.\r\n\r\nB.\r\n', 'insert', { start: 4 }],
+      ['A.\r\n\r\nB.\r\n', 'change', { start: 0, end: 8 }]
     ]
     for (const [text, kind, where] of cases) {
       const placed = placeAnchor(text, { req: 'COV-9', slot: '1', kind, ...where })
       assert.equal(dropAnchor(placed.text, 'COV-9', '1'), text, `${kind} at ${JSON.stringify(where)}`)
     }
+  })
+
+  test('keeps a blank line placeAnchor added where the page had none', () => {
+    const placed = placeAnchor('# H\nPara.\n', { req: 'A', slot: '1', kind: 'delete', start: 4, end: 9 })
+    assert.equal(placed.text, '# H\n\n:::mf-delete{req=A id=1}\n\nPara.\n\n:::\n')
+    assert.equal(dropAnchor(placed.text, 'A', '1'), '# H\n\nPara.\n')
+  })
+
+  test('keeps \\r\\n line endings', () => {
+    const text = 'A.\r\n\r\nB.\r\n'
+    assert.doesNotMatch(placeAnchor(text, { req: 'A', slot: '1', kind: 'delete', start: 6, end: 8 }).text, /[^\r]\n/)
+    assert.doesNotMatch(placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start: 4 }).text, /[^\r]\n/)
   })
 
   test('strips only the markup of a block anchor that shares its lines', () => {
