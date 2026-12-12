@@ -74,7 +74,7 @@ scope: {addressing: ["user:*", "channel:eng-help"]}
 **additive across the actor's grants in the session's project**. Everything is
 **fail-closed**: an unknown actor, an expired token, a role with no addressing, or
 a malformed target all deny. A `chat:` needs every member in it allowed; a unit of work
-other than the studio's own needs a `ticket:<glob>` (for example `ticket:*`). `session:<glob>` matches a label or id.
+other than the studio's own needs a `ticket:<glob>` (for example `ticket:*`). :mf-change[`session:<glob>` matches a label or id.]{req=COV-625 id=7}
 
 Some sends never consult the access-graph—only the token's expiry:
 
