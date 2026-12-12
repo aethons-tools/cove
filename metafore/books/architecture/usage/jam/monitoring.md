@@ -4,7 +4,7 @@ read_when: You want to be alerted when Jam needs a human, are setting up `metric
 owns: the condition model (keys, severities, lifecycle), the v1 condition kinds, the `/metrics` exposition and its scrape token, the Health tab, `jam attention list`, and the deploy/monitoring bundle
 prereqs: serve.md for the serve config and credentials
 tier: leaf
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 # Operator attention
 
@@ -31,6 +31,7 @@ Conditions survive a Jam restart and keep their original start time.
 | Key | Severity | Raised when | Cleared when |
 | --- | --- | --- | --- |
 | `cred.unavailable:<cred>` | critical | 3 consecutive failures resolving a brokered credential | the next successful resolve, or at startup if the credential is no longer configured |
+| `secret-store:<store>` | warning | a [secret store](secret-stores.md#reading-again-without-a-restart) fails 3 reads in a row, or its file doesn't load (Jam keeps its last contents). Fix: the store's settings; for `gcp`, the roles in [Setting up Google Secret Manager](secret-stores.md#setting-up-google-secret-manager) | the store's next good read or load |
 | `pool.account.refresh:<account>` | warning; critical while every account fails | 2 consecutive failed refresh passes | the next successful refresh, a fresh token (`pool add`), or removal of the account |
 | `push:relay` | warning | 5 consecutive transient [push](push-delivery.md#how-jam-sends) send failures (network error, 429 or 5xx from a push service) | the next send a push service answers with anything but 429 or 5xx |
 | `signal-hub:bus` | warning | the [signal hub](signal-hub.md#health) has failed to publish or receive for over a minute; consumers fall back to their backstops meanwhile. Fix: check the subscription, the `cred` service account's roles, and egress to `pubsub.googleapis.com` and, with a key, `oauth2.googleapis.com` | a publish and a receive succeed |
@@ -38,8 +39,6 @@ Conditions survive a Jam restart and keep their original start time.
 | `kit.migrate:<kit>` | warning | the kit's current version could not be migrated to a tree at the upgrade, or at the import of a pre-tree backup ([kits-directory](kits-directory.md#stored-as-trees)); or its current version still uses a pre-rename name, or pins a parent version that does ([renamed-from-at](renamed-from-at.md)) | its current version is not broken and uses no pre-rename name (a new push or a pin), or the kit is removed; checked at serve start, after the import and every minute (a pin back onto a broken version reopens it) |
 | `config.follow:jam` | info while the config repo's first apply waits to be confirmed; warning when the follower can't check or apply the repo | the [config follower](config-git-sources.md)'s check finds the first apply unconfirmed (fix: **Diff** then **Apply this plan** on Config › Tracking, or `jam config sync`), or fails (fix: fix the repo or the credential and push; the Jam retries every minute) | the followed head is applied (in sync) |
 | `destination.env:<destination>` | warning | the destination's stored `env` has a key under the reserved `JAM_*` prefix, which Jam drops from every connector (fix: rename the key) | no reserved key is left, or the destination is removed; checked at serve start and every minute |
-
-::mf-insert{req=COV-653 id=13}
 
 Each carries its fix (for example `gcloud auth application-default login` for a
 gcp-exchange ADC). Conditions name things only—never secret values.

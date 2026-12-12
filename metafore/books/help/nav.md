@@ -28,7 +28,7 @@
   * [Configuring roles and raising agents](configuration/roles.md)
   * [An agent's page](configuration/agents.md)
   * [Destinations](configuration/destination.md)
-  * ::mf-insert{req=COV-653 id=15}
+  * [Credentials](configuration/credentials.md)
   * [Configuring a model spec](configuration/model-specs.md)
   * [Configuring an assistant spec](configuration/assistant-specs.md)
   * [Configuring a kit](configuration/kits.md)

@@ -1445,8 +1445,8 @@ func (c serveConfig) demandedCredentials() []string {
 	return out
 }
 
-// credNames lists the credentials: keys plus the pool's credential, for the
-// admin UI's type-ahead. Names only; never values.
+// credNames lists the credentials: keys plus the pool's credential, for
+// clearStaleCredConditions. Names only; never values.
 func (c serveConfig) credNames() []string {
 	out := c.demandedCredentials()
 	if c.Pool != nil && c.Pool.CredName != "" && !slices.Contains(out, c.Pool.CredName) {

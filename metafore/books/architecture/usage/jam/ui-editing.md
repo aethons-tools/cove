@@ -42,8 +42,8 @@ In list fields it completes the entry under the cursor. ↑/↓ move, Enter or
 Tab accept, Esc closes. Suggestions guide but don't restrict: the server
 still validates, so a glob like `user:*` is fine and an unknown project is
 refused (a project must exist first—[](projects.md)). Project
-fields start at `default`. :mf-change[Credential suggestions are the names `jam serve`
-is configured with (names only, never values).]{req=COV-653 id=12}
+fields start at `default`. Credential suggestions are the names on the
+[Credentials page](ui-credentials.md) (names only, never values).
 
 Create forms sit in collapsed panels (**New project**, **New role**,
 **Enroll agent**, **Raise agent**, **Add member**, …). A form shows it is

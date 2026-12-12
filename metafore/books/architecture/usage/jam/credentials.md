@@ -1,23 +1,27 @@
 ---
-summary: The protected Jam credentials file (`~/.config/jam/credentials.yml`) that supplies the real secrets a Jam brokers/uses, and the demand/supply split between it and the serve config's name-only `credentials:` list.
-read_when: You are supplying the real secrets a Jam brokers or uses—writing ~/.config/jam/credentials.yml, choosing value/command/global/mint per credential, wiring `credentials-file`, or migrating an inline `credentials:`/`bot-token`/`tracker-token` strategy out of a serve config.
-owns: "the jam credentials-file format and location, the value/command/global/mint source vocabulary and the minters: library, the `exchange: gcp` demand setting, the demand/supply split (serve config demands by name, the file supplies), which references must name a demanded credential, and fail-closed on an unsupplied demand"
+summary: The demand/supply split for a Jam's credentials (the serve config and the config repo demand by name, the secret stores supply), and the credentials file (`~/.config/jam/credentials.yml`), the `file` store, with its sources and minters.
+read_when: You are supplying the real secrets a Jam brokers or uses—writing ~/.config/jam/credentials.yml, choosing value/command/global/mint per credential, wiring `credentials-file`, finding which names a Jam demands, or migrating an inline `credentials:`/`bot-token`/`tracker-token` strategy out of a serve config.
+owns: "the jam credentials-file format and location (the `file` store's contents), the value/command/global/mint source vocabulary and the minters: library, the `exchange: gcp` demand setting, the demand/supply split (the serve config's `credentials:` and the config repo demand by name, the secret stores supply), which references name a demanded credential, and fail-closed on a demand no store supplies. Does NOT own the stores, their order or their refresh (secret-stores.md)"
 prereqs: serve.md for the serve config that demands credentials
 tier: leaf
-updated: 2026-11-30
+updated: 2026-12-12
 ---
 # The Jam credentials file
 
-:::mf-change{req=COV-653 id=1}
-Jam's real secrets live in one **protected file**, never in the serve config:
-the serve config only **demands** credentials by name, and this file **supplies**
-them, each from one of four [sources](#sources)—optionally through a
-[minter](#minters).
-:::
+Jam's real secrets live in [secret stores](secret-stores.md),
+never in the serve config or the config repo:
+those only **demand** credentials by name,
+and the stores **supply** them.
+This page describes the **credentials file**, the `file` store,
+which supplies each credential from one of four [sources](#sources),
+optionally through a [minter](#minters).
+The other kind, Google Secret Manager,
+and the order Jam asks the stores in,
+are on [secret stores](secret-stores.md).
 
 ## Location
 
-:mf-change[Set `credentials-file: <path>` in the [serve config](serve.md#the-serve-config).]{req=COV-653 id=2}
+Set the `path` of a `file` store in [`secret-stores`](secret-stores.md#the-serve-config), or, without `secret-stores`, `credentials-file: <path>` in the [serve config](serve.md#the-serve-config).
 When omitted it defaults to `${XDG_CONFIG_HOME:-~/.config}/jam/credentials.yml`.
 Keep it mode `0600` and **never commit it**. A missing file is an empty store, so
 every demand then fails closed (below).
@@ -86,7 +90,7 @@ never `argv`. Jam passes no `--repo`, which `jam mint github` requires, so a
 
 ## Demand and supply
 
-:mf-change[The serve config's `credentials:` is a **name-only list** (the demand):]{req=COV-653 id=3}
+A credential is **demanded** when the serve config lists it, by name only, under `credentials:`, or when the followed config repo names it, as the table after this example shows:
 
 ```yaml
 credentials:
@@ -95,8 +99,7 @@ credentials:
   discord-bot:
 ```
 
-:mf-change[Every place the serve config refers to a secret must name a **demanded**
-credential:]{req=COV-653 id=4}
+Each place in this table names a demanded credential. A credential that a key of the serve config names must be listed under `credentials:`, because serve resolves it at startup. A credential that the config repo names, in a connection, a destination, a role, or a spec, is a demand by itself and needs no entry in the serve config:
 
 | Reference | Where |
 | --- | --- |
@@ -119,13 +122,21 @@ every 10 seconds), so a re-login or a rotated key needs no restart. A destinatio
 and the JSON never leaves the host. `serve` refuses an unknown `exchange`, a JSON
 of another type, or the pool's credential. See [vertex.md](vertex.md) for its use.
 
-:::mf-change{req=COV-653 id=5}
-At `serve` startup Jam loads the file, resolves each demanded name on the host in
-memory, and **fails closed**: a demanded name with no entry in the file aborts
-`serve` before the broker starts; the error names the credential and the file. Resolved
-values are never written to disk, put on a command line, or logged—errors name
+Jam **fails closed** on a demand that no store supplies.
+At `serve` startup,
+a name listed under `credentials:` that no store has aborts `serve` before the broker starts;
+the error names the credential and the stores Jam asked.
+For the config repo,
+the config plan refuses an apply that names a credential no store has
+(`credential <name>: no secret store has it`).
+So to add a credential,
+put its value in a store,
+then merge the config that names it:
+Jam reads its stores again while it runs
+([Reading again without a restart](secret-stores.md#reading-again-without-a-restart)),
+and needs no restart.
+Resolved values are never written to disk, put on a command line, or logged—errors name
 only credentials.
-:::
 
 ## Migrating an inline strategy
 

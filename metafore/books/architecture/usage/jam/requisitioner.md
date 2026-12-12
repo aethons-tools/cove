@@ -214,7 +214,7 @@ and Jam compares that with the secret in constant time.
 The connection names the secret:
 `webhook-cred: <credential>` in `connections/<c>.yml`
 ([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)),
-:mf-change[demanded in the serve config's `credentials:` like any other;]{req=COV-653 id=10}
+supplied by a [secret store](secret-stores.md) like any other;
 serve resolves it when it starts the connection,
 and refuses to start if it can't, or if the secret is empty.
 The receiver holds the same secret under the connection's name;
