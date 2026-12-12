@@ -77,7 +77,7 @@ test('the catalog follows the worktree: a page added on disk, and a slot changed
   let changed = 0
   c.watch(() => changed++)
   const page = () => c.page('architecture/manual.md').catalog.pages.get('manual.md').text
-  assert.match(page(), /:overlay\[two\]\{req=COV-1\}/)
+  assert.match(page(), /:overlay\[two\]\{req=COV-1 slot=1\}/)
   const generation = c.generation
   writeFileSync(join(wt, ARCH, 'added.md'), '---\n---\n# Added\n')
   writeFileSync(join(wt, 'metafore/requests/COV-1/request.yml'), `title: One step
@@ -91,7 +91,7 @@ slots:
   assert.ok(changed >= 1)
   assert.ok(c.generation > generation)
   assert.ok(c.page('architecture/added.md'))
-  assert.match(page(), /:overlay\[three\]\{req=COV-1\}/)
+  assert.match(page(), /:overlay\[three\]\{req=COV-1 slot=1\}/)
   // Each sync writes the books applied once, and the last sync's go.
   assert.equal(readdirSync(tmp).length, 2)
   c.close()

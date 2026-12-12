@@ -61,12 +61,12 @@ test('the request routes refuse unknown requests and bad bodies', async (t) => {
   assert.equal((await call('GET', '/files/COV-1/architecture/attachments/%E0')).status, 400)
   assert.equal((await call('GET', '/files/COV-1/architecture/attachments/none.html')).status, 404)
   // The routes of the board before requests are gone.
-  for (const [m, p] of [['GET', '/api/topics'], ['POST', '/api/requests/COV-1/propose'], ['GET', '/api/requests/COV-1/comments'], ['GET', '/api/requests/COV-1/changes']]) {
+  for (const [m, p] of [['GET', '/api/topics'], ['POST', '/api/requests/COV-1/propose'], ['GET', '/api/requests/COV-1/comments']]) {
     assert.equal((await call(m, p, m === 'POST' ? {} : null)).status, 404, p)
   }
 })
 
-test('a request renders applied, read-only: its tree, its changes marked, and its prototypes', { timeout: 60_000 }, async (t) => {
+test('a request renders applied: its tree, its changes marked with their places, and its prototypes', { timeout: 60_000 }, async (t) => {
   const { call, base } = await serve(t)
   await call('POST', '/api/requests/COV-1/open', {})
   const tree = (await call('GET', '/api/requests/COV-1/tree')).body
@@ -78,7 +78,10 @@ test('a request renders applied, read-only: its tree, its changes marked, and it
 
   const page = (await call('POST', '/api/requests/COV-1/render', { file: 'architecture/manual.md' })).body
   assert.equal(page.left, null)
-  assert.match(page.html, /First <ins class="overlay-new" data-req="COV-1" title="COV-1: One step">two<\/ins> step\./)
+  // The old text in a <del>, the new in an <ins>, both with the slot's place.
+  assert.match(page.html, /<del class="overlay-was" data-req="COV-1" data-place="s:COV-1\/1:0-3"><span data-place="p:\d+-\d+">one<\/span><\/del><ins class="overlay-new" data-req="COV-1" title="COV-1: One step" data-place="s:COV-1\/1:0-3"><span data-place="s:COV-1\/1:0-3">two<\/span><\/ins>/)
+  assert.deepEqual([page.source, page.sources['s:COV-1/1'], page.added], ['metafore/books/architecture/manual.md', 'two', null])
+  assert.match(page.sources.p, /First :mf-change\[one\]\{req=COV-1 id=1\} step/)
   assert.equal(page.url, '/architecture/COV-1/manual.html')
   assert.equal((await call('POST', '/api/requests/COV-1/render', { file: 'architecture/none.md' })).status, 404)
 

@@ -8,7 +8,8 @@
 // (manual/bookbuild/site.js), and each page's text is set to its marked text,
 // so it renders with the request's changes marked. Links and images, the
 // request's new ones included, resolve as the build with the request applied
-// resolves them.
+// resolves them. Each page has its places too (overlay's places option), so
+// it renders with each block and text saying where its text comes from.
 //
 // sync() reads it all again; watch() runs sync when a file in the
 // worktree's metafore/ changes: a page, a slot, an image or an attachment.
@@ -16,7 +17,7 @@ import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSy
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { parse } from 'yaml'
-import { BOOKS } from './config.js'
+import { BOOKS, REQUESTS } from './config.js'
 import { bookbuild, markdownUrl } from './render.js'
 
 // bookError is what keeps a book from loading, for the tree and the
@@ -69,6 +70,10 @@ export class Catalog {
     this.changes = { changed: [], added: [], removed: [] }
     this.left = null
     this.titles = new Map()
+    // The requests as the request tooling read them (model's), and, for each
+    // page a request applied adds, that request's id.
+    this.requests = new Map()
+    this.added = new Map()
     this.generation = 0
     this.watcher = null
     this.timer = null
@@ -104,7 +109,7 @@ export class Catalog {
     this.unavailable = null
     let o
     try {
-      o = bb.overlay(this.wt, [this.id])
+      o = bb.overlay(this.wt, [this.id], { places: true })
     } catch (err) {
       if (this.unavailable !== err.message) this.log(`specboard: applying ${this.id}: ${err.message}`)
       this.unavailable = err.message
@@ -114,6 +119,8 @@ export class Catalog {
     this.left = left ? { reason: left.reason, with: left.with ?? [] } : null
     this.changes = o.changes.get(this.id) ?? { changed: [], added: [], removed: [] }
     this.titles = new Map(o.applied.map((id) => [id, o.requests.get(id).title]))
+    this.requests = o.requests
+    this.added = new Map(o.applied.flatMap((id) => o.changes.get(id).added.map((p) => [p, id])))
     const root = join(this.wt, BOOKS)
     const names = existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(root, e.name, 'book.yml'))).map((e) => e.name).sort() : []
     const books = new Map()
@@ -140,7 +147,11 @@ export class Catalog {
         }
         const catalog = bb.catalog(dir)
         // The catalog reads the text applied; the pages render the text marked.
-        for (const [p, page] of catalog.pages) page.text = o.marked.get(prefix + p) ?? page.text
+        for (const [p, page] of catalog.pages) {
+          if (!o.marked.has(prefix + p)) continue
+          page.text = o.marked.get(prefix + p)
+          page.places = o.places.get(prefix + p)
+        }
         // The diagrams a render added stay, so the page needn't draw them again.
         const was = this.books.get(book)?.catalog
         if (was) for (const [k, f] of was.files) if (/(^|\/)_diagrams\//.test(k) && !catalog.files.has(k)) catalog.files.set(k, f)
@@ -184,6 +195,14 @@ export class Catalog {
     const entry = b && this.books.get(b.book)
     if (!entry?.catalog?.pages.has(b.path)) return null
     return { ...b, catalog: entry.catalog, dir: entry.dir, url: markdownUrl(entry.catalog.book.name, this.id, b.path) }
+  }
+
+  // source is the file a page's own text (its places' `p`) is in, under the
+  // worktree: the page in the books, or in the directory of the request that
+  // adds it.
+  source (page) {
+    const req = this.added.get(page)
+    return req ? `${REQUESTS}/${req}/${page}` : `${BOOKS}/${page}`
   }
 
   // error is why the book a page is in did not load, or null.

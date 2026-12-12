@@ -10,7 +10,7 @@ import * as Y from 'yjs'
 import { MESSAGE } from '../src/cosync.js'
 import { createApp } from '../src/server.js'
 import * as requests from '../src/requests.js'
-import { fixture, git } from './fixture.js'
+import { fixture, git, hash } from './fixture.js'
 
 // A page the request adds, which co-editing types in.
 const FILE = 'metafore/requests/COV-1/architecture/boards.md'
@@ -265,4 +265,40 @@ test('a merge from origin shows in the editors and is credited to no one', async
   await sleep(200)
   await app.checkpointer.checkpoint('COV-1', { push: false })
   assert.equal(git(join(file, '..'), 'log', '-1', '--format=%(trailers:key=Edited-by,valueonly)'), 'ana')
+})
+
+test('two editors co-edit a slot\'s text: the server writes it to request.yml with the request writer, and the session\'s edit merges', async (t) => {
+  const { app, editor, saved, base } = await serve(t)
+  const yml = join(requests.worktree(app.root, 'COV-1'), 'metafore/requests/COV-1/request.yml')
+  const ana = await editor('ana', 'slot/1')
+  const bo = await editor('bo', 'slot/1')
+  assert.equal(ana.text.toString(), 'two')
+  ana.text.insert(3, ' steps')
+  bo.text.insert(0, 'Just ')
+  await until(() => ana.text.toString() === 'Just two steps' && bo.text.toString() === 'Just two steps')
+  await until(() => readFileSync(yml, 'utf8').includes('Just two steps'))
+  assert.equal(readFileSync(yml, 'utf8'), `title: One step
+changelog: The manual counts its steps
+slots:
+  1:
+    anchored: ${hash('one')}
+    text: |-
+      Just two steps
+`)
+  await until(() => saved.filter((e) => e.files[0] === 'metafore/requests/COV-1/request.yml').length === 2)
+  assert.deepEqual(saved.map((e) => e.by).sort(), ['ana', 'bo'])
+
+  // The session edits request.yml: each slot's difference merges.
+  writeFileSync(yml, readFileSync(yml, 'utf8').replace('Just two steps', 'Just two steps, then three'))
+  await until(() => ana.text.toString() === 'Just two steps, then three' && bo.text.toString() === ana.text.toString())
+  assert.ok(saved.some((e) => e.by === 'session'))
+
+  // A slot that is gone from request.yml closes in every editor; one that
+  // isn't there doesn't open.
+  const codes = []
+  ana.provider.on('connection-close', (e) => codes.push(e?.code))
+  writeFileSync(yml, 'title: One step\nchangelog: The manual counts its steps\n')
+  await until(() => codes.includes(4404))
+  const ws = new WS(`${base}/COV-1/slot/9`)
+  assert.equal(await new Promise((resolve) => ws.on('close', resolve)), 4404)
 })

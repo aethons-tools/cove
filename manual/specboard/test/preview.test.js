@@ -36,7 +36,7 @@ test('a page renders through the book build with the request applied: links in r
   assert.equal(out.url, '/architecture/COV-1/INDEX.html')
   assert.equal(out.diagrams, 'draft')
   assert.equal(out.mermaid, false)
-  assert.match(out.html, /<h1 id="index">/)
+  assert.match(out.html, /<h1 id="index" data-place="p:\d+-\d+">/)
   assert.match(out.html, /<a href="manual\.html">Manual<\/a>/)
   assert.match(out.html, /<a href="manual\.html#steps">/)
   // A link that names no page, or no section, shows red, and is counted.
@@ -72,10 +72,13 @@ slots:
   const catalog = await app.preview.catalog('COV-1')
   await catalog.sync()
   const out = await render(call, 'architecture/manual.md')
-  assert.match(out.html, /<ins class="overlay-new" data-req="COV-1" title="COV-1: One step"><a href="brand-new\.html">Brand new<\/a><\/ins>/)
+  assert.match(out.html, /<ins class="overlay-new" data-req="COV-1" title="COV-1: One step" data-place="s:COV-1\/2:0-16"><a href="brand-new\.html">Brand new<\/a><\/ins>/)
   assert.equal(out.unresolved, 0)
   const added = await render(call, 'architecture/brand-new.md')
   assert.equal(added.title, 'Brand new')
+  // A page the request adds is its own text: its places are its file's.
+  assert.deepEqual([added.source, added.added], ['metafore/requests/COV-1/architecture/brand-new.md', 'COV-1'])
+  assert.match(added.html, /<h1 id="brand-new" data-place="p:8-19">/)
   assert.match(added.html, /<img src="images\/shot\.png" alt="A shot">/)
   assert.equal(await (await fetch(`${base}/site/COV-1/architecture/COV-1/images/shot.png`)).text(), 'shot\n')
   const tree = (await call('GET', '/api/requests/COV-1/tree')).body

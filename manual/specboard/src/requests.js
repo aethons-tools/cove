@@ -9,9 +9,10 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parse, stringify } from 'yaml'
+import { parse } from 'yaml'
 import { git, ok } from './git.js'
 import * as config from './config.js'
+import { bookbuild } from './render.js'
 
 // ID is a request's id: its parent issue, such as COV-700.
 export const ID = /^[A-Za-z0-9_-]+$/
@@ -27,9 +28,10 @@ const checkId = (id) => {
 }
 
 // newRequest is the text of a request.yml with a title, a changelog line,
-// and no slots (metafore-requests.md, "request.yml").
-export function newRequest ({ title, changelog }) {
-  return stringify({ title, changelog }, { lineWidth: 0 })
+// and no slots (metafore-requests.md, "request.yml"), as the request writer
+// (the book build's requests/edit.js) writes it.
+export async function newRequest ({ title, changelog }) {
+  return (await bookbuild()).edit.newRequest({ title, changelog })
 }
 
 // fetchMain fetches origin's main, as the root's specboard.yml names it, and
@@ -71,10 +73,11 @@ export async function create (root, { id, title, changelog }) {
   const br = config.branchOf(cfg, id)
   if (await onMain(root, cfg, id)) throw new Error(`${id} is already a request, on ${cfg.main}: open it`)
   if (await localHas(root, br) || await remoteHas(root, br)) throw new Error(`${id} is already a request, on ${br}: open it`)
+  const yml = await newRequest({ title: title.trim(), changelog: changelog.trim() })
   await mkdir(join(stateDir(root), 'worktrees'), { recursive: true })
   await git(root, 'worktree', 'add', '--quiet', '--no-track', '-b', br, wt, `origin/${cfg.main}`)
   await mkdir(join(wt, dirOf(id)), { recursive: true })
-  await writeFile(join(wt, ymlOf(id)), newRequest({ title: title.trim(), changelog: changelog.trim() }))
+  await writeFile(join(wt, ymlOf(id)), yml)
   const rec = { id, branch: br, config: cfg }
   await save(root, rec)
   return { ...rec, created: true }
