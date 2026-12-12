@@ -1,6 +1,6 @@
 import { Loader } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { StatusDistrict, StatusTicket, StatusView } from "../api/types";
@@ -8,6 +8,7 @@ import { Problem } from "../Problem";
 import { NotFound } from "../routes/NotFound";
 import { useRail } from "../rail/useRail";
 import { AgentChats, editorOf, standingAgents } from "./AgentChats";
+import { BoardView, pointLabel, type Point } from "./BoardView";
 import { DrillWindow } from "./DrillWindow";
 import { IsoMap, type Marker } from "./IsoMap";
 import { layoutDistricts, UNPLACED } from "./iso";
@@ -30,7 +31,8 @@ export const useStatus = (project: string) => useQuery<StatusView, ApiError>({
 // the top bar with a meter per status and Books, the status lists on the
 // left, the map with a marker per ticket in the middle, and the standing
 // agents' chats on the right. Clicking a district or a marker opens its
-// window and points the chats at it.
+// window and points the chats at it. The Map | Board switch shows the map or
+// the spec board, framed, where what the viewer points at points the chats.
 export function StatusPage({ project }: { project: string }) {
   const q = useStatus(project);
   const here = useLocation();
@@ -43,8 +45,8 @@ export function StatusPage({ project }: { project: string }) {
 // Open is the card on screen, by identifier: it shows the live ticket.
 type Open = { kind: "ticket" | "blocker"; id: string } | null;
 // Target is what the viewer last clicked, by identifier: the chats point at
-// its live ticket or district.
-type Target = { kind: "ticket" | "blocker" | "district"; id: string } | null;
+// its live ticket or district, or at a point on the board.
+type Target = { kind: "ticket" | "blocker" | "district"; id: string } | { kind: "point"; point: Point } | null;
 
 function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const rail = useRail();
@@ -56,6 +58,8 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const [target, setTarget] = useState<Target>(null);
   const [tab, setTab] = useState("");
   const [draft, setDraft] = useState("");
+  const [onBoard, setOnBoard] = useState(false);
+  const point = useCallback((p: Point) => setTarget({ kind: "point", point: p }), [setTarget]);
   const districts = useMemo(() => layoutDistricts(v.map?.districts ?? []), [v.map]);
   // A ticket on a district the map doesn't have stands on the lot.
   const tickets = useMemo(() => {
@@ -100,6 +104,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   // The window shows the live district, by identifier, as the card does.
   const drill = drillId ? districts.find((d) => d.id === drillId) : undefined;
   const pointing = useMemo((): Pointer | null => {
+    if (target?.kind === "point") return { label: pointLabel(target.point), url: "" };
     if (target?.kind === "ticket") {
       const t = tickets.find((t) => t.identifier === target.id);
       return t ? { label: t.identifier, url: t.url } : null;
@@ -125,6 +130,10 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
     <div className="status-view">
       <header className="topbar" aria-label="Status">
         <div className="title"><b>{v.map?.title || v.project}</b><small>status · {v.project}</small></div>
+        <div className="switch" role="group" aria-label="View">
+          <button type="button" className={onBoard ? "" : "on"} aria-pressed={!onBoard} onClick={() => setOnBoard(false)}>Map</button>
+          <button type="button" className={onBoard ? "on" : ""} aria-pressed={onBoard} onClick={() => setOnBoard(true)}>Board</button>
+        </div>
         <div className="sp" />
         <div className="meters">
           {MORNING.map((s) => (
@@ -137,24 +146,28 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
         <div className="sp" />
         {v.docsSite && <a className="btn" href={v.docsSite} target="_blank" rel="noreferrer">Books</a>}
       </header>
-      <div className="main">
-        <StatusLists tickets={tickets} onTicket={openTicket} onHover={setHover} />
+      <div className={onBoard ? "main on-board" : "main"}>
+        {!onBoard && <StatusLists tickets={tickets} onTicket={openTicket} onHover={setHover} />}
         <div className="stage">
           <div className="notes">
             {stale && <div className="note err" role="alert">Couldn't refresh: {stale.message} — the view shows the last answer.</div>}
-            {v.mapMissing && <div className="note" role="note">This project has no map yet: every ticket is on the Not on any page lot.</div>}
+            {!onBoard && v.mapMissing && <div className="note" role="note">This project has no map yet: every ticket is on the Not on any page lot.</div>}
           </div>
-          <IsoMap title={v.map?.title || v.project} districts={districts} links={v.map?.links ?? []} tickets={tickets} outside={v.outside}
-            hidden={hidden} selected={drill?.id ?? ""} highlight={hover} onDistrict={openDistrict} onMarker={openMarker} onGround={ground} />
-          <div className="hint">Click a district to drill in · click a marker for its ticket · drag windows by their title bar · scroll to zoom</div>
+          {onBoard ? <BoardView board={v.board} agent={editor ?? agents[0]} onPoint={point} /> : (
+            <>
+              <IsoMap title={v.map?.title || v.project} districts={districts} links={v.map?.links ?? []} tickets={tickets} outside={v.outside}
+                hidden={hidden} selected={drill?.id ?? ""} highlight={hover} onDistrict={openDistrict} onMarker={openMarker} onGround={ground} />
+              <div className="hint">Click a district to drill in · click a marker for its ticket · drag windows by their title bar · scroll to zoom</div>
+            </>
+          )}
         </div>
-        <AgentChats agents={agents} tab={tab} onTab={setTab} draft={draft} onDraft={setDraft} pointing={pointing} />
+        <AgentChats agents={agents} tab={tab} onTab={setTab} draft={draft} onDraft={setDraft} pointing={pointing} on={onBoard ? "board" : "map"} />
       </div>
-      {drill && <DrillWindow key={drill.id} d={drill} tickets={tickets} onTicket={openTicket} onClose={ground} />}
-      {openT && (
+      {!onBoard && drill && <DrillWindow key={drill.id} d={drill} tickets={tickets} onTicket={openTicket} onClose={ground} />}
+      {!onBoard && openT && (
         <TicketCard key={openT.identifier} t={openT} district={nameOf(openT.district)} onAsk={editor ? ask : undefined} onClose={() => setCard(null)} />
       )}
-      {openB && (
+      {!onBoard && openB && (
         <BlockerCard key={openB.identifier} b={openB} district={nameOf(openB.district)}
           blocks={tickets.filter((t) => t.blockers.some((b) => b.identifier === openB.identifier))} onTicket={openTicket} onClose={() => setCard(null)} />
       )}

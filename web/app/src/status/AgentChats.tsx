@@ -29,12 +29,13 @@ type Props = {
   draft: string;
   onDraft: (s: string) => void;
   pointing: Pointer | null;
+  on: "map" | "board"; // what the viewer clicks to point
 };
 
-// AgentChats is the right HUD: one tab per standing agent, each the
-// viewer's dm with it, as the Inbox shows it; what the viewer points at
-// goes with each message.
-export function AgentChats({ agents, tab, onTab, draft, onDraft, pointing }: Props) {
+// AgentChats is the right HUD, floating over the board: one tab per standing
+// agent, each the viewer's dm with it, as the Inbox shows it; what the viewer
+// points at goes with each message.
+export function AgentChats({ agents, tab, onTab, draft, onDraft, pointing, on }: Props) {
   const open = agents.find((a) => a.session === tab) ?? agents[0];
   return (
     <aside className="hud chats" aria-label="Agents">
@@ -50,14 +51,16 @@ export function AgentChats({ agents, tab, onTab, draft, onDraft, pointing }: Pro
                 </button>
               ))}
             </div>
-            {open && <Chat key={open.session} agent={open} draft={draft} onDraft={onDraft} pointing={pointing} />}
+            {open && <Chat key={open.session} agent={open} draft={draft} onDraft={onDraft} pointing={pointing} on={on} />}
           </>
         )}
     </aside>
   );
 }
 
-function Chat({ agent, draft, onDraft, pointing }: { agent: AgentItem; draft: string; onDraft: (s: string) => void; pointing: Pointer | null }) {
+function Chat({ agent, draft, onDraft, pointing, on }: {
+  agent: AgentItem; draft: string; onDraft: (s: string) => void; pointing: Pointer | null; on: "map" | "board";
+}) {
   const client = useQueryClient();
   const activity = useActivity(agent.session).data?.pages[0];
   const dm = activity?.dmChannel ?? "";
@@ -77,7 +80,7 @@ function Chat({ agent, draft, onDraft, pointing }: { agent: AgentItem; draft: st
     <>
       {dm ? <History channel={dm} /> : <div className="log dim pad">No messages with {agent.card.name} yet.</div>}
       <div className="point">
-        {pointing ? <>Pointing at <b>{pointing.label}</b></> : "Pointing at nothing: click the map to point"}
+        {pointing ? <>Pointing at <b>{pointing.label}</b></> : `Pointing at nothing: click the ${on} to point`}
       </div>
       {send.error && <div className="err pad">Couldn't send: {send.error.message}</div>}
       <form className="say" onSubmit={submit}>

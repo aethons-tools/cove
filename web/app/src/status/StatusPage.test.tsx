@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { theme } from "../theme";
-import type { Conversation, RailResponse, SessionActivity, SessionCard, StatusBlocker, StatusTicket, StatusView } from "../api/types";
+import type { Conversation, RailResponse, SessionActivity, SessionCard, SessionPane, StatusBlocker, StatusTicket, StatusView } from "../api/types";
 import { Status } from "../routes/Status";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
@@ -392,5 +392,115 @@ describe("the status view", () => {
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
     expect(screen.queryByRole("link", { name: "Books" })).toBeNull();
+  });
+});
+
+describe("the status view's Board", () => {
+  const preview = "https://specboard--j.editor.preview.test/";
+  const board = { session: "j.editor", preview };
+  // frames answers the frame route and the agents' Previews lists; it
+  // returns the sessions and names minted.
+  function frames(previewsOff = false) {
+    const minted: string[] = [];
+    server.use(
+      http.post("/app/user/api/sessions/:s/frame", async ({ params, request }) => {
+        minted.push(`${String(params.s)} ${((await request.json()) as { name: string }).name}`);
+        return HttpResponse.json({ url: `${preview}__jam/frame?t=1`, open: preview });
+      }),
+      http.get("/app/user/api/sessions/:s/pane/previews", ({ params }) => HttpResponse.json({
+        id: String(params.s), tab: "previews", previews: [], previewsOff, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false,
+      } as unknown as SessionPane)),
+    );
+    return minted;
+  }
+  const iframe = () => document.querySelector<HTMLIFrameElement>(".status-view iframe");
+  // post sends data from source (default: the board's frame) and origin
+  // (default: the preview's).
+  const post = (data: unknown, source: MessageEventSource | null = iframe()!.contentWindow, origin = "https://specboard--j.editor.preview.test") =>
+    act(() => { window.dispatchEvent(new MessageEvent("message", { data, source, origin })); });
+  const point = { type: "jam-point", point: { request: "COV-700", page: "help/concepts/releases.md", lines: [12, 14], slot: "3", text: "Each release has ship notes" } };
+  const toBoard = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(screen.getByRole("button", { name: "Board" }));
+  };
+
+  it("switches between the map and the board, framing the editor's specboard preview", async () => {
+    serve(view({ board }));
+    const minted = frames();
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("group", { name: "Jam map" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Work" })).toBeNull();
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    expect(iframe()).toHaveAttribute("src", `${preview}__jam/frame?t=1`);
+    expect(minted).toEqual(["j.editor specboard"]);
+    // The chats float over the board.
+    expect(screen.getByRole("complementary", { name: "Agents" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    expect(screen.getByRole("group", { name: "Jam map" })).toBeInTheDocument();
+    expect(iframe()).toBeNull();
+  });
+
+  it("says no board is open when there is none", async () => {
+    serve();
+    const minted = frames();
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    expect(await screen.findByText("No spec board is open. The editor opens one when you ask it in its chat.")).toBeInTheDocument();
+    expect(iframe()).toBeNull();
+    expect(minted).toEqual([]);
+  });
+
+  it("says previews are off when they are", async () => {
+    serve();
+    frames(true);
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    expect(await screen.findByText("Previews are off on this Jam, so the spec board can't show here.")).toBeInTheDocument();
+  });
+
+  it("points the chats at a point on the board, and sends it as the last line", async () => {
+    const sent = serve(view({ board }));
+    frames();
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    await within(chats).findByText("Morning. Part B is close.");
+    expect(within(chats).getByText("Pointing at nothing: click the board to point")).toBeInTheDocument();
+    post(point);
+    const label = 'COV-700 help/concepts/releases.md:12-14, slot 3 "Each release has ship notes"';
+    expect(within(chats).getByText(label)).toBeInTheDocument();
+    await user.type(within(chats).getByRole("textbox", { name: "Message j.editor" }), "Say when");
+    await user.click(within(chats).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: `Say when\n\nPointing at: ${label}` }]));
+    // A page alone has no lines.
+    post({ type: "jam-point", point: { request: "COV-700", page: "help/concepts/releases.md" } });
+    expect(within(chats).getByText("COV-700 help/concepts/releases.md")).toBeInTheDocument();
+  });
+
+  it("ignores a point from anywhere but the board's frame and the preview's origin", async () => {
+    serve(view({ board }));
+    frames();
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    await within(chats).findByText("Morning. Part B is close.");
+    post(point, window);
+    post(point, null);
+    const other = document.createElement("iframe");
+    document.body.append(other);
+    post(point, other.contentWindow);
+    other.remove();
+    post(point, iframe()!.contentWindow, "https://evil.example");
+    post({ type: "other", point: point.point });
+    expect(within(chats).getByText("Pointing at nothing: click the board to point")).toBeInTheDocument();
   });
 });
