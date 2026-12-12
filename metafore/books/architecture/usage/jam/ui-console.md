@@ -4,7 +4,7 @@ read_when: You want to find your way around the admin console—which tab or Con
 owns: the `/app/admin/` console's navigation (tabs, the Config tree and filter, the page URL table) and its Dashboard, Agents list and Health pages (tiles, filters, fixed table order); console search; the Channel log page (`/app/admin/health/intercom`); the `/app/admin/agents/\{id}/session` timeline
 prereqs: ui.md for the routes, the login and the title bar these pages sit under; ui-attention.md for the badges; ui-editing.md for what can be changed
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-12
 ---
 # The admin console (`/app/admin/`)
 
@@ -28,7 +28,7 @@ carries [attention badges](ui-attention.md). Its nodes:
 ([](ui-projects.md)).
 * **Users** → each user; **Kits** → each kit (its Draft is a section of the
 kit's page); **Destinations** and **Model Specs** → each one
-([](ui-pages.md)).:mf-insert{req=COV-653 id=11}
+([](ui-pages.md)). **Credentials**—every demanded credential and the store that supplies it, at `config/credentials` ([](ui-credentials.md)).
 
 Pages have no tabs inside them: a page is a stack of sections, and a role's or
 an agent's **Setup** is a section read only when opened
@@ -45,6 +45,7 @@ an agent's **Setup** is a section read only when opened
 | Users · a user | `config/users` · `config/users/<id>` |
 | Kits · a kit | `config/kits` · `config/kits/<kit>` |
 | Destinations · one | `config/destinations` · `config/destinations/<name>` |
+| Credentials | `config/credentials` |
 | Model Specs · one | `config/model-specs` · `config/model-specs/<name>` |
 | Assistant Specs · one | `config/assistant-specs` · `config/assistant-specs/<name>` |
 | Agents · an agent · its timeline | `agents` · `agents/<id>` · `agents/<id>/session` |

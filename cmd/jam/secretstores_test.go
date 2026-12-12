@@ -241,3 +241,16 @@ func TestDiscordConnectionWithStoreOnlyCredential(t *testing.T) {
 		t.Fatalf("token = %q, %v", tok, err)
 	}
 }
+
+// A gcp store's cred is bound to the file stores at startup: one no file
+// store has fails serve.
+func TestOpenSecretStoresBindsGCPCred(t *testing.T) {
+	cfg := serveConfig{SecretStores: []secretstore.Config{
+		{Name: "managed", Kind: secretstore.KindGCP, Project: "acme-jam", Prefix: "jam-", Cred: "gcp-key"},
+		{Name: "local", Kind: secretstore.KindFile, Path: writeCredFile(t, "credentials:\n  other: { value: x }\n")},
+	}}
+	_, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err == nil || !strings.Contains(err.Error(), "gcp-key") {
+		t.Fatalf("err = %v, want the unbound cred named", err)
+	}
+}

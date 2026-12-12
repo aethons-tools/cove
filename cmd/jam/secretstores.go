@@ -29,6 +29,13 @@ func openSecretStores(cfg serveConfig, r runner.Runner, health *jam.StoreHealth)
 	if err != nil {
 		return nil, fmt.Errorf("secret-stores: %w", err)
 	}
+	// A gcp store's cred is read from the file stores at each use; a cred
+	// no file store has fails serve here.
+	ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
+	defer cancel()
+	if err := secretstore.BindGCPCreds(ctx, chain); err != nil {
+		return nil, fmt.Errorf("secret-stores: %w", err)
+	}
 	return chain, nil
 }
 
