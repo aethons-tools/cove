@@ -8,6 +8,8 @@ updated: 2026-12-11
 ---
 # Spec whiteboard: checkpoints and Propose
 
+:::mf-change{req=COV-661 id=4}
+
 Two minutes after a topic's last edit, the server commits the topic (`<topic>: checkpoint`)
 and pushes its branch,
 with an `Edited-by:` trailer for each person and the session that edited since the last checkpoint.
@@ -53,3 +55,5 @@ The session then opens the pull request into `goal` ([the goal branch](manual.md
 and requests the review.
 Checkpoints after that add commits on top and update the pull request.
 When it merges, the session closes the topic.
+
+:::

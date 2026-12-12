@@ -8,6 +8,8 @@ updated: 2026-12-10
 ---
 # Spec whiteboard: co-editing
 
+:::mf-change{req=COV-661 id=6}
+
 Each open page is a Yjs document on the server,
 synced to each editor over a WebSocket (`/sync/<topic>/<path>`; y-websocket).
 Edits merge character by character, so two people never overwrite each other.
@@ -38,3 +40,5 @@ a session edit that lands between the two is lost.
 * An editor on a page whose file is gone shows no sign of it;
 what it types is lost if the file does not come back before the page leaves the server's memory.
 * An edit the session makes while a checkpoint merges from `origin` is credited to no one.
+
+:::

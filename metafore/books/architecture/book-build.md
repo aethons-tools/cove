@@ -39,8 +39,8 @@ and reports a link to a page or a section that isn't there.
 8. `diagrams.js` renders each `mermaid` fence to an SVG file ([](manual-diagrams.md)).
 An `mmdc` run that takes longer than two minutes is an error, so a hung Chrome fails the page instead of the build hanging.
 9. `changes.js`, when `options` has the compared text, marks the change sites of goal's changes
-([Goal's changes](manual-books.md#goals-changes)).
-The spec board's marks run it on their own ([](manual-specboard-marks.md)).
+([Goal's changes](manual-books.md#goals-changes)).:mf-change[
+The spec board's marks run it on their own ([](manual-specboard-marks.md)).]{req=COV-661 id=16}
 10. `blocks.js` reports what the books don't use: raw HTML other than a comment or a table, an unknown directive, a second level-1 heading.
 11. `remark-rehype` turns the page into HTML (hast).
 12. `tableHtml`, in `blocks.js`, parses the tables' raw HTML into the tree with `hast-util-raw`,

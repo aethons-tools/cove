@@ -8,6 +8,8 @@ updated: 2026-12-10
 ---
 # Spec whiteboard: comments
 
+:::mf-change{req=COV-661 id=5}
+
 Select lines and click **Comment**.
 A comment is anchored to its text:
 two Yjs relative positions, the start of its first line and the end of its last,
@@ -44,3 +46,5 @@ A reply that came after the list stays new.
 `reply` and `resolve` go through the running server:
 a request that comes over loopback with `x-specboard-by: session` and without `X-Jam-User` is the session's.
 Plain edits wake nobody.
+
+:::

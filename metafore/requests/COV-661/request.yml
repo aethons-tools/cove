@@ -1,0 +1,551 @@
+title: Spec board on requests
+changelog: The spec whiteboard writes requests on `main`, with a slot editor beside the as-is page, and drops its `goal` and AsciiDoc modes
+slots:
+  1:
+    anchored: sha256:f73e97cf0a8cc05cfa484fa9cec20476d844451ce22db2ee77835c6245f28337
+    text: |
+      A **spec whiteboard** is where a person and the editor session write a request together:
+      a change to the books that hasn't landed yet ([](metafore-requests.md)).
+      It shows both books' pages as they are on `main`, with the anchors of every open request,
+      an editor for a page and one for a slot's text that both of them type in at once,
+      and a preview of the page as the book renders it with the request applied and marked.
+      It works on Markdown books in `metafore/books/` ([](markdown-books.md)) and requests in `metafore/requests/`,
+      so a repository without them can't use it.
+      It is a Node server, built from `manual/specboard/` into the `spec-board` skill that every studio has ([](specboard-skill.md)); it runs in the editor's studio and is opened as a studio preview.
+      Jam needs no change for it: it uses the preview, `/squawks`, and an alarm, as any session can.
+
+      ## Running it
+
+      `just specboard --to <target> [--port 4410] [--session <name>]` installs its pinned packages (its own `package.json`, so the books' build never installs them)
+      and serves every open request on `127.0.0.1:4410`.
+      `--to` is the conversation a request posts to (a `send` target: [comms-addressing](usage/jam/comms-addressing.md)),
+      usually where the person asked for the whiteboard.
+      The session runs it with `keep_start` and calls `expose(4410, "specboard")` ([previews](usage/jam/previews.md)),
+      so whoever has the `preview` right on the studio can open it.
+      `--session` is the session's name, which the whiteboard credits with the edits it finds on disk (default `session`).
+      The proxy's `X-Jam-User` header names the viewer:
+      the whiteboard shows it at the top and on their cursor;
+      with no header, the viewer is `unknown`.
+      The server listens on loopback only, so outside the studio it is reached only through the preview.
+      On SIGINT, SIGTERM or SIGHUP (Ctrl-C, `keep_stop`, or its terminal closing), it writes what the editors typed, then exits 0.
+
+      `just specboard pending` prints what waits for the session and exits 0, exits 1 when nothing does, and exits 2 when it fails:
+      each comment and reply that the session has not marked seen, with the commit it last saw ([Comments](#comments)),
+      and each **Propose** not listed before ([Checkpoints and Propose](#checkpoints-and-propose)).
+      It needs no running server.
+      While the server runs, the session keeps an alarm named `specboard`, schedule `* * * * *`, gate `just specboard pending`,
+      so it wakes with what `pending` prints:
+      the whiteboard posts as the session, and a session's own posts never wake it.
+      `just specboard-check` runs its tests.
+
+      ## Requests
+
+      The whiteboard works on one request per branch, `manual/request-<id>`,
+      in a worktree under `.specboard/worktrees/<id>/`.
+      **New request**, in the request picker, asks for the request's id, a title, and a changelog line ([request.yml](metafore-requests.md#requestyml)).
+      The id is the request's parent issue, such as `COV-700` (`[A-Za-z0-9_-]`).
+      The server fetches `origin/main`, adds the worktree on a new branch from it,
+      writes `metafore/requests/<id>/request.yml` with the title, the changelog line, and no slots,
+      and opens it.
+      The session does the same with `just specboard new <id> --title <title> --changelog <line> [--to <target>]`,
+      which works whether the server runs or not.
+      A request keeps the conversation it posts to (by default the server's `--to`).
+
+      **Open**, in the picker, lists the requests on `origin/main` and the `manual/request-*` branches on `origin`,
+      and `just specboard open <id> [--to <target>]` opens one as the session.
+      A request whose branch exists opens from it:
+      the local branch, caught up with `origin` when it is only behind, or else the branch on `origin`.
+      A request on `main` with no branch opens on a new branch from `origin/main`,
+      so a request that has merged can change again before it's built.
+      When a request opens, and at **Propose**, the server merges `origin/main` into its branch;
+      when that conflicts, it opens nothing, and says which files to merge by hand.
+      **New request** refuses an id that is already a request, on `main` or on a branch.
+      **Close** removes the worktree but keeps the branch;
+      it asks first when the worktree has edits not committed yet.
+      When the server starts, it adds back the worktree of each open request that lost it,
+      and the request's comments file from its `specboard/<id>` branch when the file is gone.
+
+      ## The screen
+
+      The screen follows the prototype (`attachments/specboard-prototype.html`).
+
+      ![The whiteboard with a request open: the pages, the as-is page with its anchors, the open slot, and the preview with the request applied](images/specboard-request.png)
+
+      * **Request**, across the top: the request picker, the open request's title and changelog line, which anyone can edit,
+      and its `after` list, which the server keeps ([](manual-specboard-marks.md)).
+      The bar also shows the last checkpoint, or when the next one is due,
+      and whether the request has changes not committed or commits not pushed,
+      **Check**, and **Propose**.
+      When a checkpoint fails, it says so; hover for why, such as a merge to do by hand.
+      * **Pages**, on the left: both books' trees in nav order, as the book build's catalog has the pages and nav ([The catalog](book-build.md#the-catalog)),
+      with the request applied,
+      under the headings in its `nav.md` files,
+      then the pages no nav lists,
+      each page indented by its nav depth and labelled as the book's nav shows it:
+      the nav entry's text, else the page's title, else its filename;
+      with its path in the book as the tooltip.
+      A book that doesn't load shows why under its title, with no pages: a `book.yml` that doesn't parse, say.
+      A page the request adds is flagged `+`, a page with the request's anchors `●`,
+      and the pages it removes are listed, struck through, under **Removed** at the end of their book.
+      **New page** and **Remove** change the request's pages ([Pages](manual-specboard-marks.md#pages)).
+      * **Editor**, in the middle: CodeMirror with Markdown highlighting,
+      everyone's cursor and selection under their name ([Co-editing](manual-specboard-coediting.md)), and [Check](#check)'s findings in the gutter.
+      A page the request adds is text to edit.
+      A page in the books shows its as-is text, read-only, since a request never changes it,
+      with each anchor in it as a chip that names its request and slot.
+      **Change**, **Insert** and **Delete** place an anchor of the request at the selection or the cursor,
+      and clicking a chip opens its slot ([](manual-specboard-marks.md)).
+      The top bar shows who else has the page open; the editor's own bar has the anchor buttons and **Comment**.
+      A comment shows in the margin on its first line, with its lines tinted ([Comments](#comments)).
+      * **Slot**, under the editor: the open slot's text, in an editor like the page's,
+      with its request, its id, its anchor's kind, and **Drop**, which removes the anchor and the slot.
+      Another request's slot opens read-only,
+      and an anchor placed in it writes this request after that one ([Writing after a request](manual-specboard-marks.md#writing-after-a-request)).
+      * **Preview**, on the right: the rendered page with the request applied and marked ([Preview](#preview)),
+      with the open page's comments beside it and Check's findings under it;
+      it follows the editor's scroll.
+      Its tabs are **Page**, **Request** (the pages the request changes, adds and removes, each a link to its page),
+      and one tab for each prototype (an `.html` file) in the `attachments/` folder beside the open page, served as is.
+
+      Dropping or pasting an image on the editor or the slot saves it in the `images/` folder beside the page, in the request's directory
+      (a lower-case name, with `-2` added when the name is taken),
+      and inserts a `![](images/<name>)` line after the line it landed on:
+      in the page the request adds, or in the open slot's text.
+      A page in the books takes no text of its own, so an image dropped on it goes in the open slot.
+
+      ## Preview
+
+      At start, the server loads each open request's catalog of both books with the book build ([The catalog](book-build.md#the-catalog)):
+      pages, nav, images, and attachments, from the request's worktree,
+      with the request and the requests in its `after` applied, as `overlay(root, [<id>])` applies them ([Applying requests](book-build.md#applying-requests)),
+      so links and images, the request's new ones included, resolve as the build with the request applied resolves them.
+      The server updates the catalog when a page, slot, image or attachment is added, removed or renamed,
+      by **New page**, **Remove**, an anchor, a dropped image, or on disk,
+      so a link to a new page resolves at once.
+
+      On each edit, anyone's, to the open page or to a slot on it,
+      the server renders the page with the request applied and marked,
+      with the book build's `render`, the function and plugins the site uses ([Rendering a page](book-build.md#rendering-a-page)),
+      so the request's text shows inserted and the text it replaces struck through, as the build with the request applied shows them.
+      The screen shows it in the books' own style sheet, `manual/bookbuild/ui/book.css`.
+      A link that names no page or section shows red, and the line under the preview counts them.
+      A `mermaid` fence shows its source until typing pauses for 2 s;
+      then the book build's `diagrams.js` renders it with headless Chrome and, run from source, the books' `mmdc` (`manual/node_modules`; the skill: [](specboard-skill.md)),
+      in a worker thread, caching in `manual/build/diagrams/` as the books' build does.
+      A link in the preview to another page opens that page in the editor, and one to a place on the page scrolls there.
+      A request that `overlay` leaves out, because it has format errors or is in conflict, renders its pages as-is,
+      and the preview says why.
+
+      `just specboard` installs `manual/`'s packages when they are missing;
+      without them, the preview lacks its diagrams, and says so.
+      When the book build doesn't load, pages don't render, and the server logs why once.
+      After fixing it, restart the whiteboard: Node keeps a module that failed to load, so the server can't load it again.
+      A page of a book whose `book.yml` doesn't parse doesn't render either: the preview names `book.yml` and the error,
+      and the server logs it once, and again only when it changes.
+
+      ## Anchors and slots
+
+      The server writes the request's anchors, their hashes, and its `request.yml`,
+      so nobody types an anchor or a hash: [](manual-specboard-marks.md).
+
+      ## Check
+
+      **Check**, in the top bar, runs in the request's worktree what the gate runs on a request
+      (`just request check` and the books' build) with the request applied, and `vale` on the request's text,
+      and shows the findings at their lines: [](manual-specboard-check.md).
+
+      ## Comments
+
+      Select lines, in the page or in a slot, and click **Comment**; replies thread under it, and **Resolve** closes the thread.
+      A person's comment or reply posts to the request's conversation, and `pending` lists it until the session marks it seen:
+      [](manual-specboard-comments.md).
+
+      ## Co-editing
+
+      Each open page and each open slot is a Yjs document that everyone's editor and the session's file edits merge into,
+      written to its file 500 ms after the last edit:
+      [](manual-specboard-coediting.md).
+
+      ## Checkpoints and Propose
+
+      Two minutes after a request's last edit, the server commits and pushes it;
+      **Propose** asks the session to tidy the request's commits and open its pull request to `main`:
+      [](manual-specboard-checkpoints.md).
+
+      ## Limits
+
+      * One server per studio; every request shares it.
+      * The preview renders the open page only.
+      Nav and the site's search show in the books' build.
+      * Front matter and a table row can't take an anchor, and a nav entry can't be removed with one,
+      so the whiteboard can't make those changes ([Where an anchor can't go](manual-specboard-marks.md#where-an-anchor-cant-go)).
+      * The server trusts `X-Jam-User` for names only;
+      who may open the whiteboard is the preview's `preview` right.
+  2:
+    anchored: sha256:38d0f49ee9ab37b64b3983e664b9c035c4f3cf302233aaf862998fa7336230de
+    text: |
+      # Spec whiteboard: anchors and slots
+
+      The whiteboard writes a request in the format of [](metafore-requests.md):
+      the anchors in the pages, the slots and their hashes in `request.yml`, and the request's new files,
+      with the book build's `requests/edit.js` ([The writer](metafore-requests.md#the-writer)),
+      so nobody types an anchor or a hash.
+      A page in the books is read-only on the whiteboard, but for its anchors:
+      a request never changes its as-is text.
+
+      ## Placing an anchor
+
+      In the editor, on a page in the books, select text, or put the cursor where text goes, and click:
+
+      * **Change**: text within one block (a paragraph, a list item's line, a heading) takes an inline `:mf-change[…]`,
+      and a selection across blocks takes a `:::mf-change` container around the whole blocks it touches.
+      Its slot's `text` starts as the source it encloses, to edit.
+      * **Insert**: the cursor on a blank line between blocks takes a `::mf-insert` leaf,
+      and the cursor in a line takes an inline `:mf-insert`.
+      Its slot's `text` starts empty.
+      * **Delete**: a `:::mf-delete` container around the whole blocks the selection touches.
+
+      The anchor names the request (`req=<id>`) and a new slot, one more than the request's highest slot id.
+      A container's fence is longer than any colon fence in the blocks it holds,
+      and a blank line separates each fence from the text around it.
+      The server writes the slot's `anchored` hash, taken by [The hash](metafore-requests.md#the-hash), and opens the slot.
+      On an open page, the anchor is an edit of the server's own to the page's Yjs document, credited to the person who clicked,
+      so it shows in every editor at once and moves nobody's cursor or comment
+      ([Co-editing](manual-specboard-coediting.md)).
+
+      **Drop**, in the slot's bar, strips the anchor, keeps the text it enclosed, and removes the slot.
+
+      ## Where an anchor can't go
+
+      The server refuses an anchor, and the screen says why, where the format doesn't allow it:
+
+      * In front matter, a table row, or code.
+      * Across part of another anchor.
+      * Inside an anchor of this request: the server opens that anchor's slot instead, to edit there.
+      * Around or inside another request's anchor in the page:
+      that would put this request in conflict with it ([Conflicts](metafore-requests.md#conflicts)).
+      The text that the other request changes is in its slot, and an anchor goes there
+      ([Writing after a request](#writing-after-a-request)).
+
+      An edit that no anchor can hold, such as a new row in a table, waits for the build that applies the request:
+      the person and the session write it in the request's parent issue.
+
+      ## Slots
+
+      A slot's text is Markdown, edited in the slot editor and co-edited as a Yjs document of its own ([Co-editing](manual-specboard-coediting.md)).
+      The server writes `request.yml` whole, with `edit.js`,
+      500 ms after the last edit to any of its slots, its title, or its changelog line,
+      keeping its fields in the format's order and its slots by id.
+      When the session edits `request.yml` on disk, the server reads it again
+      and applies each slot's difference to the slot's document as the session's edit, as it does for a page.
+
+      A slot whose anchor encloses text that no longer matches its `anchored` hash is stale ([The findings](metafore-requests.md#the-findings)),
+      which happens when a merge from `origin/main` changes the as-is text.
+      Its chip and the slot editor show **Stale**, with the text the anchor encloses now.
+      After the person or the session checks the slot's text against it, **Re-anchor** writes the hash of that text.
+
+      ## Pages
+
+      **New page** asks the book, area, path and title,
+      and creates the page in the request's directory, at its path under `metafore/books/`
+      (`metafore/requests/<id>/<book>/<path>.md`),
+      with its front matter (the manual's `id` and `conventions`, or the architecture book's metadata) and its title.
+      It adds the page's nav entry to the area's `nav.md`,
+      after the last entry in the same directory, at its depth,
+      as a `::mf-insert` entry whose slot's text is the link.
+      A new image or attachment is a file in the request's directory too.
+
+      **Remove**, on a page the request adds, deletes its file and its nav entry's slot.
+      On a page in the books, it lists the page under `removes` with its hash ([request.yml](metafore-requests.md#requestyml)).
+      The page's nav entry stays: a nav entry can't be removed with an anchor,
+      so the build that applies the request removes it.
+      **Restore**, on a removed page, takes it off `removes`.
+
+      ## Writing after a request
+
+      Another request's slot opens read-only in the slot editor.
+      Select text in it, or put the cursor in it, and click **Change**, **Insert** or **Delete**:
+      the server places the anchor in that request's slot text, in its `request.yml`,
+      and adds that request to this request's `after` ([After](metafore-requests.md#after)).
+      So the edit to the text another open request changes is written against that request's text, as the format says.
+      Dropping the last anchor of this request in another request's slot text takes that request off `after`.
+      The server never adds an `after` that leads back to this request ([After](metafore-requests.md#after)), and refuses the anchor instead.
+
+      ## In the screen
+
+      * **Pages**: `+` on each page the request adds, `●` on each page with the request's anchors,
+      and the removed pages, struck through, under **Removed** at the end of their book.
+      * **Editor**: each anchor's chip, in the request's color for this request's anchors and grey for another's,
+      with **Stale** on a stale slot's.
+      * **Request** tab: the pages the request changes, adds, and removes, in nav order;
+      a page opens at its first anchor of the request.
+
+      `GET /api/requests/<id>/changes` returns the same:
+      `pages` (each page with the request's anchors, `changed`, or `new`), `removed`,
+      and `slots` (`slot`, `page`, `line`, `kind`, `form`, `stale`), with a slot in another request's text placed by that request and slot.
+
+      ## Limits
+
+      * A slot's text is one editor:
+      an anchor of another request inside it shows as a chip, and its text is edited in that request's slot.
+      * The hash covers the enclosed text with whitespace collapsed, so a stale slot means the words changed;
+      re-wrapping the lines of a page doesn't make a slot stale.
+  3:
+    anchored: sha256:101bcc1ca60041e6677527b344d98be06c99aeeaacd2f16289deb22dbe26f979
+    text: |
+      **Check**, in the top bar, runs what the gate runs on a request, in the request's worktree, on its files as they are, edits not committed yet included:
+
+      * `just request check` ([The commands](metafore-requests.md#the-commands)): the findings about this request, and any `error` in the repository, since an error fails the gate.
+      A `decision` about this request, such as a stale slot or a conflict, is a warning: the request can merge with it, but not be applied.
+      * The book build ([](book-build.md)) with the request and the requests in its `after` applied, as `just manual --requests <id>` builds it,
+      so a link that names no page, a directive the books don't use, or a Mermaid error in the request's text is a finding.
+      * The `vale` check on the request's text: each page it changes, with the request applied, and each page it adds.
+      Vale skips `metafore/requests/`, so Check writes those pages to a temporary folder in their book, checks them there, and deletes the folder after.
+      * The docs audit (the docs-audit skill's `docs_audit.py`) on the folder and with the flags of the `audit` check, when `specboard.yml` sets one.
+
+      Each finding has its tool, its level, and its place where there is one: a page and its line, or a slot and its line.
+      A finding at a line of a page with the request applied goes to the line it came from:
+      in a slot's text, the slot and the line there;
+      anywhere else, the page's own line.
+      Errors and warnings show; Vale's suggestions don't.
+      A finding on the open page shows in the editor's gutter at its line, and one in the open slot in the slot editor's,
+      and edits move it until the next Check.
+      The list under the preview has them all, by page and line; click one to open its page or slot at its line.
+      A finding with no line goes on the list only.
+      A tool that fails to run is a finding too.
+      In a studio with no headless Chrome, diagrams are neither drawn nor checked, and one finding says so; a `mermaid` fence without `alt` still fails ([](specboard-skill.md)).
+
+      Check takes about 10 s: the build and the other tools run at once.
+      A second Check of a request while one runs waits for it;
+      the last result shows to everyone who opens the request.
+      Run from source, it needs `manual/`'s packages, which `just specboard` installs; the `spec-board` skill carries them ([](specboard-skill.md)).
+  4:
+    anchored: sha256:7683d7d018c98aca7e37ff934549ed36b2d565d63291b354dcb8d9cace519d6a
+    text: |
+      Two minutes after a request's last edit, the server commits the request (`<id>: checkpoint`)
+      and pushes its branch, `manual/request-<id>`,
+      with an `Edited-by:` trailer for each person and the session that edited since the last checkpoint.
+      A person's edit is typing the server writes ([Co-editing](manual-specboard-coediting.md)), an anchor placed or dropped,
+      **New page**, **Remove**, a dropped image, a change to the request's title or changelog line, or opening the request (its `request.yml`).
+      Every 15 s the server also compares each worktree with what it last saw,
+      and credits the session (`--session`) with a change to any file no edit explains
+      by the next comparison or checkpoint.
+      Before it pushes, a checkpoint merges commits that `origin` has on the branch and the request lacks;
+      if they conflict, the checkpoint fails, logs the commit to merge by hand, and tries again two minutes later.
+      The editors not yet in a commit are kept in `.specboard/checkpoints/<id>.json`,
+      so a restart loses none:
+      when the server starts, a request with edits not committed, or commits not pushed, checkpoints two minutes later.
+      After a restart the session runs `just specboard` again, and the requests reopen from their branches.
+
+      Each checkpoint also pushes the request's comments file, `.specboard/comments/<id>.json`, when it exists and has changed,
+      as the only file (`<id>.json`) of a commit on the branch `specboard/<id>`,
+      so comments survive a restart and never enter the request's branch.
+
+      **Propose**, in the top bar, asks for nothing, merges `origin/main` into the request ([Requests](manual-specboard.md#requests)),
+      and posts `<name> proposes <id>` to the request's conversation.
+      `just specboard pending` lists it once, as `<name> proposes <id>: run just specboard tidy <id>`.
+
+      The session then tidies the request's commits, while the server is running:
+
+      1. `just specboard tidy <id>` commits what is pending, pauses the request's checkpoints,
+      and prints the worktree, the merge base with `origin/main`, and a `git reset --soft` and `git commit` that squash the commits
+      and keep their `Edited-by:` trailers.
+      2. The session squashes the commits in the worktree with `git reset --soft` and `git commit` only:
+      a command that checks out older files, such as `git rebase -i`, shows them in the open editors ([Co-editing](manual-specboard-coediting.md)).
+      Edits made meanwhile stay in the worktree for the next checkpoint.
+      3. `just specboard tidy <id> --done` checks the result:
+      if its tree differs from the one the tidy started from, it refuses (a tidy changes history, never text),
+      puts the branch back at the commit the tidy started from (`git reset --soft`, so the files stay as they are),
+      and exits 2.
+      Otherwise it pushes the branch with `--force-with-lease` against what `origin` had when the tidy started.
+      If that push fails, usually because someone else pushed meanwhile,
+      it puts the branch back the same way and exits 2;
+      the next checkpoint, due at once, merges their commits, and the session runs `just specboard tidy <id>` again.
+      Either way checkpoints resume.
+      `just specboard tidy <id> --abort` puts the branch back and resumes checkpoints without pushing;
+      the next checkpoint pushes what the tidy committed.
+
+      The session then opens the request's pull request to `main`, which adds `metafore/requests/<id>/` and the request's anchors ([](metafore-requests.md)),
+      and requests the review.
+      Checkpoints after that add commits on top and update the pull request.
+      When it merges, the request is on `main`, and the session closes it on the whiteboard.
+  5:
+    anchored: sha256:0ecb73de05cea110108bf8f12c3998cda98045fc81df00f5968c4115ea54aa89
+    text: |
+      Select lines, in the editor or in the slot editor, and click **Comment**.
+      A comment is anchored to its text:
+      two Yjs relative positions, the start of its first line and the end of its last,
+      in the Yjs document of the page or the slot ([Co-editing](manual-specboard-coediting.md)).
+      So it moves with every edit, typed or made on disk, and text typed just outside its lines stays outside.
+      A page or slot that loads again from its file (after a restart, or when nobody had it open) is a new document:
+      there each comment finds its text again, the place nearest its old lines, or else keeps its old line numbers.
+      A comment on a slot whose slot is dropped stays on the list, under the page, with its slot named.
+      It shows in the editor's margin and in the list beside the preview;
+      clicking it in the margin shows it in the list, and clicking it in the list selects its lines.
+      Replies thread under it, and **Resolve** closes the thread and hides it.
+
+      Comments live outside the worktree, in `.specboard/comments/<id>.json`:
+      each comment's place (a page, or a slot), lines, text and anchors, its replies, and who resolved it.
+      Each checkpoint pushes the file to the branch `specboard/<id>` ([Checkpoints and Propose](manual-specboard-checkpoints.md)).
+
+      A new comment or reply from a person posts to the request's conversation, once,
+      as `<name> on <place>:<lines>: <text>` (lines `3` or `3-5`),
+      where the place is the page's path, or `slot <n>` for a slot.
+      The session sends it through Jam's `/squawks` with the studio's identity token.
+      When the post fails, the comment is kept, the screen says why, and nothing tries again; `pending` still lists it.
+
+      The session reads them with `just specboard pending`, which lists, for each request,
+      each comment and reply from a person that the session has not marked seen, as `<id> <n>: <name> on <place>:<lines>: <text>` (with `(a reply)` after the number for a reply),
+      then the commit the session last saw, with the `git diff` from it
+      (before the session marks any, the commit the request branched from `main` at).
+      They stay listed, and the `specboard` alarm ([](manual-specboard.md)) keeps waking the session, until it marks them seen.
+      The session answers in the thread or in the conversation, edits, and resolves:
+
+      * `just specboard reply <id> <n> <text>` replies in the thread as the session (`--session`), and does not post.
+      * `just specboard resolve <id> <n>` resolves it.
+      * `just specboard seen <id> [<n>]` marks the request's comments and replies seen up to `<n>`, the number `pending` names
+      (all, without it), and records the request's commit now as the one it last saw, in `.specboard/seen/<id>.json`.
+      A reply that came after the list stays new.
+
+      `reply` and `resolve` go through the running server:
+      a request that comes over loopback with `x-specboard-by: session` and without `X-Jam-User` is the session's.
+      Plain edits wake nobody.
+  6:
+    anchored: sha256:092ae22b32107efa5a58b120fbbcad7e4abc25dfb4ff670d9cd3fcac5bf58a5f
+    text: |
+      Each open page, and each open slot's text, is a Yjs document on the server,
+      synced to each editor over a WebSocket (`/sync/<id>/<path>` for a page, `/sync/<id>/slot/<slot>` for a slot; y-websocket),
+      where `<id>` is the request's.
+      Edits merge character by character, so two people never overwrite each other.
+      The server writes the merged text 500 ms after the last edit:
+      a page to its file, and a slot to its request's `request.yml` ([Slots](manual-specboard-marks.md#slots)).
+      On a page in the books, the only edits are the anchors the server places;
+      the editor takes no typing there ([](manual-specboard-marks.md)).
+
+      The session edits the same files with its own tools.
+      The server watches the directory of each open page, and each open request's directory:
+      when a file changes on disk and its text differs from what the server last wrote,
+      the server diffs the two and applies the difference to the document as the session's edit,
+      so it shows in every editor and merges with typing in flight.
+      For `request.yml`, it diffs each slot's text, and the title and changelog line.
+      The server writes a file by renaming a whole new file over it, so no reader sees it half written.
+      What a checkpoint merges from `origin` ([Checkpoints](manual-specboard-checkpoints.md)) shows in the editors too,
+      credited to no one.
+      A page or slot that no one has had open for a minute leaves the server's memory,
+      and is read from disk when someone opens it again.
+      An editor that reconnects to a server that restarted, or let its document go, loads it again
+      rather than merging its old copy back in;
+      while it is offline, it is read-only, so no typing is lost that way.
+      A page whose file is gone from disk (removed or renamed by the session) is not written until the file comes back,
+      and a slot that is gone from `request.yml` closes in every editor.
+      **Close** writes the request's pending edits first, and closes the request in every editor;
+      **Remove** closes the page in every editor, and **Drop** the slot.
+      The server refuses a WebSocket whose `Origin` is not its own host.
+
+      ## Limits
+
+      * The server reads the file just before it writes it;
+      a session edit that lands between the two is lost.
+      * An editor on a page whose file is gone shows no sign of it;
+      what it types is lost if the file does not come back before the page leaves the server's memory.
+      * An edit the session makes while a checkpoint merges from `origin` is credited to no one.
+  7:
+    anchored: sha256:979287cdd7e2db9d741ca0ad630800931cb362a0cfbd399f74b972ffb26e3254
+    text: ""
+  8:
+    anchored: sha256:3d128795340b812165e81801b1ff7476a3cd70649b7eeeb8a6bf9088f0be0d8a
+    text: ""
+  9:
+    anchored: sha256:daa411643a69691d7d103d0bd46559b331bfa0bb086d62fa6ca1fa7c7c63d5d3
+  10:
+    anchored: sha256:5c54e0d41cf26fed3d66afde15da8a353c287936080734356d1818b3dade30df
+    text: |
+      `specboard --to <target>`, `pending`, `new`, `open`, `tidy`,
+      `build` (runs the book build for Check, with requests applied),
+  11:
+    anchored: sha256:3945b85196c88f271ff2e471a3090d58669c47dfb187e99f5081c7c1638cdc02
+    text: |
+      `unified` and mermaid-cli
+  12:
+    anchored: sha256:98137fd6089fc11b322ed829ad29eb1e5dcca66e249774f34644864c1ed18e70
+    text: |
+      Check's build runs in a child process, as `check.js` runs it today:
+      `bin/specboard build` runs `lib/bookbuild/` with the packages in `lib/books/node_modules/`.
+      The build's `diagrams.js` runs `mmdc` this way:
+      `process.execPath`, which is `bin/specboard`, with mermaid-cli's `cli.js` from `lib/books/node_modules/`,
+      which `bin/specboard` passes as the `mmdc` option.
+      So diagrams render, report their errors, and key their cache as they do today.
+  13:
+    anchored: sha256:402cd13591d9b8b5cc0747fb7052a09a781a1aed3d51affb0b2b0d39903e21db
+    text: |
+      The whiteboard reads `specboard.yml` at the root of the repository it runs in.
+      It is the interface between the whiteboard and a docs repository:
+      every value has a default,
+      and with no file the defaults are cove's layout,
+      so cove needs no file.
+
+      ```yaml
+      main: main                     # the branch a request starts from, proposes to, and Check builds against
+      release: release               # the released branch, for `specboard site`
+      request_branch: manual/request-{id}
+      checks:
+        vale: scripts/vale.sh        # run on the request's text; omit to skip
+        audit:                       # the docs-audit skill; omit to skip, as cove does
+          path: metafore/books/architecture
+          exclude: [nav.md]
+          repo_url: https://github.com/example/docs/blob/main
+      ```
+
+      The books are the folders under `metafore/books/` that hold a `book.yml` ([](markdown-books.md)),
+      and the requests are the folders under `metafore/requests/` ([](metafore-requests.md)):
+      the request tooling reads them there, so they aren't settings.
+      The preview, Check, and `site` use the book build and the request tooling that the skill carries, not those in the repository.
+      A repository with no `metafore/books/` can't use the whiteboard, and `specboard --to` stops and says so.
+
+      `main`, `release`, `request_branch`
+      : The branch model in [](manual.md).
+      `{id}` is the request's id.
+      The comments branch stays `specboard/<id>`.
+
+      `checks`
+      : What Check runs besides `just request check` and the books' build ([](manual-specboard-check.md)).
+      `vale` is a command that takes page paths and prints Vale's default output, not its JSON, as `scripts/vale.sh` does.
+      `audit` runs the base image's `docs-audit` skill on `path`,
+      with an `--exclude` for each of `exclude` and `repo_url` as its `--repo-url`.
+
+      A key the whiteboard no longer reads, such as `books`, `playbook`, `goal`, or `topic_branch`, is an error,
+      so a repository that set one learns at once that the whiteboard changed.
+      The whiteboard reads the file from `main` when a request opens,
+      so a request that changes `specboard.yml` changes it for later requests only.
+  14:
+    anchored: sha256:9ad1a328816fbc78f0cab05bf4b72a0ea1aa942bb612f84028bd4e5c3484a69f
+    text: |
+      Git
+      : The repository needs an `origin` the studio can push to,
+      with the `main` branch.
+  15:
+    text: |
+      ## The writer
+
+      `manual/bookbuild/requests/edit.js` writes requests in this format,
+      for the spec whiteboard ([](manual-specboard-marks.md)) and any other tool that writes one.
+      Each function takes text and returns text: it reads and writes no file.
+      What it writes has no format error that `analyze` would find,
+      and where the format doesn't allow an edit, it throws a `Refusal` that says why.
+      Its tests are `manual/bookbuild/test/requests-edit.test.js`.
+
+      | Export | What it does |
+      |---|---|
+      | `newRequest({title, changelog})` | The text of a `request.yml` with those fields and no slots. |
+      | `writeRequest(request)` | The text of a `request.yml` for a request in `parseRequest`'s shape: its fields in this page's order, `after` and `standing` only when they aren't the defaults, the slots by id, and each slot's text as a literal block. |
+      | `nextSlot(request)` | One more than the request's highest slot id that is a number, or `1`. |
+      | `placeAnchor(text, {req, slot, kind, start, end})` | `{text, anchored, form}`: `text` (a page or a slot's text) with an anchor of `kind` (`change`, `insert` or `delete`) placed on the span from `start` to `end`, an insert at `start`. A span within one block takes the inline form, and a span across blocks a container around the whole blocks it touches; a delete is a container only. A container's fence is longer than any colon fence it holds, and a blank line goes before and after each fence. For a change or a delete, `anchored` is the hash of what it encloses. It refuses a span in front matter, a table, or code, across part of an anchor, or inside or around an anchor of another request, or of `req` itself. |
+      | `dropAnchor(text, req, slot)` | `text` with that anchor stripped: a change or delete keeps what it encloses, and an insert goes. |
+      | `reanchor(text, req, slot)` | The hash of what that anchor encloses in `text` now, to write as the slot's `anchored`. |
+  16:
+    anchored: sha256:a75f8d9daef3233b71a8f9077ab11a3c33cddec2a7ad3d12286d33e6178b5228
+    text: ""
+  17:
+    anchored: sha256:189ffb7557ee3482d76f7228f5cfa5b651810533d6836f23506f8be7e2dee9f3
+    text: |
+      The spec whiteboard ([](manual-specboard.md)) writes a request with someone, on the request's own branch.

@@ -168,6 +168,8 @@ the requests it's in conflict with, its stale slots and pages, the open requests
 its slots with no anchor, the requests whose slot text holds its anchors outside its `after`,
 its count of format errors, and whether Apply may take it (all of them empty, and no errors).
 
+::mf-insert{req=COV-661 id=15}
+
 ## The commands
 
 Each is `node manual/bookbuild/requests/cli.js <command> [--root <dir>] …`, or `just request <command> …` in cove,
