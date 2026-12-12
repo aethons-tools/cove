@@ -231,6 +231,7 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 	if p.ChatService != "" {
 		f.ChatService = connName(ident.ID(p.ChatService))
 	}
+	f.AcceptSessionsFrom = slices.Clone(p.AcceptSessionsFrom)
 	if len(p.EscalationByCategory) > 0 {
 		f.EscalationByCategory = map[string][]EscalationTierFile{}
 		for c, tiers := range p.EscalationByCategory {

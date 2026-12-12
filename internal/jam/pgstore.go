@@ -1263,6 +1263,16 @@ func (s *PostgresStore) SetConfigSource(src *ConfigSource) error {
 	return nil
 }
 
+func (s *PostgresStore) SetAcceptSessionsFrom(project string, from []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.prepareSetAcceptSessionsFrom(project, from)
+	if err != nil {
+		return err
+	}
+	return s.putProject(p)
+}
+
 func (s *PostgresStore) SetChatService(project, ref string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

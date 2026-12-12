@@ -148,6 +148,9 @@ type Store interface {
 	// SetChatService sets project's chat service to a connection, by id or
 	// name, or by chat kind for its implicit connection ("" clears).
 	SetChatService(project, ref string) error
+	// SetAcceptSessionsFrom replaces project's accept-sessions-from list:
+	// project names or ids, or "*" (empty: no other project's sessions).
+	SetAcceptSessionsFrom(project string, from []string) error
 	// SetProjectRequisitioner replaces project's requisitioner block (nil
 	// removes it), unchecked: SetRequisitioner checks it first.
 	SetProjectRequisitioner(project string, r *ProjectRequisitioner) error

@@ -817,6 +817,38 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 	})
 
+	t.Run("accept_sessions_from", func(t *testing.T) {
+		s := newStore(t)
+		mustProject(t, s, "acme")
+		if err := s.SetAcceptSessionsFrom("acme", []string{" executive ", "*"}); err != nil {
+			t.Fatalf("SetAcceptSessionsFrom: %v", err)
+		}
+		if p, _ := s.GetProject("acme"); !slices.Equal(p.AcceptSessionsFrom, []string{"executive", "*"}) {
+			t.Fatalf("accept-sessions-from = %q", p.AcceptSessionsFrom)
+		}
+		s2 := newStore(t)
+		if err := s2.ImportConfig(s.ExportConfig()); err != nil {
+			t.Fatalf("ImportConfig: %v", err)
+		}
+		if p, _ := s2.GetProject("acme"); !slices.Equal(p.AcceptSessionsFrom, []string{"executive", "*"}) {
+			t.Fatalf("restored accept-sessions-from = %q", p.AcceptSessionsFrom)
+		}
+		for _, bad := range [][]string{{""}, {"a/b"}, {"x", "x"}} {
+			if err := s.SetAcceptSessionsFrom("acme", bad); err == nil {
+				t.Errorf("SetAcceptSessionsFrom(%q) succeeded", bad)
+			}
+		}
+		if err := s.SetAcceptSessionsFrom("ghost", nil); !errors.Is(err, jam.ErrProjectNotFound) {
+			t.Fatalf("unknown project: %v, want ErrProjectNotFound", err)
+		}
+		if err := s.SetAcceptSessionsFrom("acme", []string{}); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.GetProject("acme"); p.AcceptSessionsFrom != nil {
+			t.Fatalf("cleared accept-sessions-from = %q, want nil", p.AcceptSessionsFrom)
+		}
+	})
+
 	t.Run("export_import_v2_round_trips_registry", func(t *testing.T) {
 		s := newStore(t)
 		// A v1 restore builds the registry (and legacy aliases) from humans.

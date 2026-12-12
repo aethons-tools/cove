@@ -646,6 +646,7 @@ type ProjectFile struct {
 	Version              int                             `yaml:"version"`
 	Name                 string                          `yaml:"name,omitempty"`
 	ChatService          string                          `yaml:"chat-service,omitempty"`
+	AcceptSessionsFrom   []string                        `yaml:"accept-sessions-from,omitempty"`
 	Escalation           []EscalationTierFile            `yaml:"escalation,omitempty"`
 	EscalationByCategory map[string][]EscalationTierFile `yaml:"escalation-by-category,omitempty"`
 	Resources            []sessionctx.Resource           `yaml:"resources,omitempty"`
@@ -882,6 +883,11 @@ func (f *ProjectFile) normalize() error {
 	if err := normalizeRepos(f.Repos); err != nil {
 		return err
 	}
+	from, err := normalizeAcceptSessionsFrom(f.AcceptSessionsFrom)
+	if err != nil {
+		return err
+	}
+	f.AcceptSessionsFrom = from
 	f.DocsSite = strings.TrimSpace(f.DocsSite)
 	if err := checkDocsSite(f.DocsSite); err != nil {
 		return err
