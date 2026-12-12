@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/url"
@@ -51,7 +52,7 @@ type specDetail struct {
 type specUI struct {
 	store      jam.Store
 	credExists func(string) bool
-	credNames  []string
+	credNames  func(context.Context) []string // the console's credential suggestions, a fresh slice each call
 	pool       bool
 	poolCred   string // the pool's cred-name ("" = no pool): never an assistant's principal
 	subdomains bool   // the serve has a destinations domain (ConfigEnv.SubdomainsConfigured)
@@ -59,8 +60,8 @@ type specUI struct {
 
 // choices builds the select options; current (the stored principal) is kept
 // even if no longer configured, so an edit never silently switches it.
-func (u specUI) choices(current, assistant string) specChoices {
-	p := slices.Clone(u.credNames)
+func (u specUI) choices(ctx context.Context, current, assistant string) specChoices {
+	p := slices.Clone(u.credNames(ctx))
 	if u.pool {
 		p = append(p, jam.PoolPrincipal)
 	}
@@ -83,8 +84,8 @@ func (u specUI) choices(current, assistant string) specChoices {
 	}
 }
 
-func (u specUI) detail(m jam.ModelSpec) specDetail {
-	d := specDetail{Title: "Model-specs", Spec: m, Choices: u.choices(m.Principal.Credential, m.Assistant), Uses: specUses(u.store, m.Name)}
+func (u specUI) detail(ctx context.Context, m jam.ModelSpec) specDetail {
+	d := specDetail{Title: "Model-specs", Spec: m, Choices: u.choices(ctx, m.Principal.Credential, m.Assistant), Uses: specUses(u.store, m.Name)}
 	d.Form.Allow = strings.Join(m.Policy.Allow, "\n")
 	d.Form.Deny = strings.Join(m.Policy.Deny, "\n")
 	d.Form.Headers = formatHeaderRules(m.Principal.Headers)

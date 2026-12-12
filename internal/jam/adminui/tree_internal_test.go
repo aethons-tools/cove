@@ -60,7 +60,7 @@ func treeStore(t *testing.T) (jam.Store, jam.User) {
 
 func TestTreeShape(t *testing.T) {
 	st, alice := treeStore(t)
-	nodes := buildTree(st, attention(st, nil))
+	nodes := buildTree(st, attention(st, nil), false)
 	if got := labels(nodes); got != "Tracking,Projects,Users,Kits,Destinations,Model Specs,Assistant Specs" {
 		t.Fatalf("top level = %s", got)
 	}
@@ -104,7 +104,7 @@ func TestTreeBadges(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := append(attention(st, nil), attnItem{Kind: attnBroken, Scope: "acme", Tab: "agents", Subject: "ses_1"})
-	nodes := buildTree(st, items)
+	nodes := buildTree(st, items, false)
 	for _, p := range []string{"config/projects/acme/agents/coder", "config/projects/acme/agents", "config/projects/acme", "config/projects"} {
 		if n, _ := find(nodes, p); n.Badge != 1 || n.BadgeRed {
 			t.Errorf("%s badge = %d red=%v, want 1 amber", p, n.Badge, n.BadgeRed)
@@ -125,7 +125,7 @@ func TestTreePathsEscape(t *testing.T) {
 	if err := st.CreateProject("a b%c"); err != nil {
 		t.Skipf("store refuses the name: %v", err)
 	}
-	nodes := buildTree(st, nil)
+	nodes := buildTree(st, nil, false)
 	if _, ok := find(nodes, "config/projects/a%20b%25c"); !ok {
 		t.Errorf("escaped project path missing: %+v", nodes[1].Children)
 	}

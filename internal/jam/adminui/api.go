@@ -30,7 +30,7 @@ type fetchers struct{ kits, config jam.KitFetcher }
 
 // registerApp mounts the admin app's pages and its JSON API on mux. The API
 // refuses cross-origin writes before any of its handlers runs.
-func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra roleAPI, su specUI, aa agentAPI, da dashAPI, dp dispatchAPI, trustedOrigins []string, f fetchers, env jam.ConfigEnv, branches *jam.ConfigBranches, builds *jam.KitDraftBuilds, log *slog.Logger) {
+func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra roleAPI, su specUI, aa agentAPI, da dashAPI, dp dispatchAPI, trustedOrigins []string, f fetchers, env jam.ConfigEnv, branches *jam.ConfigBranches, builds *jam.KitDraftBuilds, creds *credentialPage, log *slog.Logger) {
 	api := http.NewServeMux()
 	api.HandleFunc("GET "+apiPrefix+"bootstrap", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, adminBootstrap(r, src.items()))
@@ -51,6 +51,9 @@ func registerApp(mux *http.ServeMux, src frameSource, msgs SquawkReader, ra role
 	apiSession(api, aa.sess, aa.hub, log)
 	apiDash(api, src, msgs, da, log)
 	apiOperatorNotes(api, src.store, log)
+	if creds != nil {
+		apiCredentials(api, *creds, log)
+	}
 	if branches != nil {
 		apiConfigBranches(api, branches, log)
 	}

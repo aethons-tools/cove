@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"maps"
@@ -20,9 +21,9 @@ import (
 // assistantChoices are the form's selects: the credential names but the
 // pool's (current, the stored principal, is kept even if no longer offered,
 // so an edit never silently switches it; the validator refuses a bad one).
-func (u specUI) assistantChoices(current string) AssistantSpecChoices {
+func (u specUI) assistantChoices(ctx context.Context, current string) AssistantSpecChoices {
 	out := AssistantSpecChoices{Principals: []string{}, Providers: assistantspec.Providers()}
-	for _, c := range u.credNames {
+	for _, c := range u.credNames(ctx) {
 		if c != u.poolCred && c != jam.PoolPrincipal {
 			out.Principals = append(out.Principals, c)
 		}
@@ -77,8 +78,8 @@ func assistantOf(f AssistantSpecFields, name string) (jam.AssistantSpec, error) 
 	}, nil
 }
 
-func assistantDetailOf(u specUI, a jam.AssistantSpec) AssistantSpecDetail {
-	out := AssistantSpecDetail{Name: a.Name, Fields: assistantFieldsOf(a), Choices: u.assistantChoices(a.Principal.Credential),
+func assistantDetailOf(ctx context.Context, u specUI, a jam.AssistantSpec) AssistantSpecDetail {
+	out := AssistantSpecDetail{Name: a.Name, Fields: assistantFieldsOf(a), Choices: u.assistantChoices(ctx, a.Principal.Credential),
 		Duties: dutiesOf(a.Duties), ProviderEnvKeys: slices.Sorted(maps.Keys(a.ProviderEnv)), UsedBy: []string{}}
 	if out.ProviderEnvKeys == nil {
 		out.ProviderEnvKeys = []string{}
@@ -96,7 +97,7 @@ func apiAssistantSpecs(api *http.ServeMux, u specUI, log *slog.Logger) {
 	validate := func(a jam.AssistantSpec) error { return jam.ValidateAssistantSpec(a, u.credExists, u.poolCred) }
 	api.HandleFunc("GET "+apiPrefix+"assistant-specs", func(w http.ResponseWriter, r *http.Request) {
 		out := AssistantSpecsResponse{Specs: []AssistantSpecRow{}, New: AssistantSpecFields{Provider: "anthropic", Triage: true, Focus: true, Links: true},
-			Choices: u.assistantChoices("")}
+			Choices: u.assistantChoices(r.Context(), "")}
 		for _, row := range jam.AssistantSpecRows(store) {
 			out.Specs = append(out.Specs, AssistantSpecRow{Name: row.Name, ModelID: row.Model.ID, Provider: row.Provider, Duties: dutiesOf(row.Duties), UsedBy: row.UsedBy})
 		}
@@ -130,7 +131,7 @@ func apiAssistantSpecs(api *http.ServeMux, u specUI, log *slog.Logger) {
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such assistant spec")
 			return
 		}
-		writeJSON(w, http.StatusOK, assistantDetailOf(u, a))
+		writeJSON(w, http.StatusOK, assistantDetailOf(r.Context(), u, a))
 	})
 	api.HandleFunc("POST "+apiPrefix+"assistant-specs/{name}", func(w http.ResponseWriter, r *http.Request) {
 		var body AssistantSpecFields
@@ -155,7 +156,7 @@ func apiAssistantSpecs(api *http.ServeMux, u specUI, log *slog.Logger) {
 			return
 		}
 		log.Info("ui assistant-spec updated", "operator", jam.OperatorID(r), "name", a.Name)
-		writeJSON(w, http.StatusOK, assistantDetailOf(u, a))
+		writeJSON(w, http.StatusOK, assistantDetailOf(r.Context(), u, a))
 	})
 	api.HandleFunc("DELETE "+apiPrefix+"assistant-specs/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if err := store.RemoveAssistantSpec(r.PathValue("name")); err != nil {
