@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { before, describe, test } from 'node:test'
 import { checkHtml, site } from '../site.js'
 import * as teamLayout from '../layouts/team.js'
 import { book, FIXTURE, page } from './helpers.js'
+
+const CLI = fileURLToPath(new URL('../cli.js', import.meta.url))
 
 const outs = []
 process.on('exit', () => {
@@ -195,6 +198,46 @@ describe('the fixture book on three branches', () => {
     const r = await build([{ dir: FIXTURE, branches: [{ version: 'released' }] }], { build: 'customer' })
     assert.deepEqual(r.messages, [])
     assert.ok(r.has('fixture/released/index.html'))
+  })
+})
+
+test('a missing book or branch is skipped with a warning; a book that can\'t be read is an error', async () => {
+  const dir = repo()
+  const good = { dir: path.join(dir, 'book'), branches: [{ ref: 'main', version: 'next' }, { ref: 'gone', version: 'goal' }] }
+  const missing = { dir: path.join(dir, 'nowhere'), branches: [{ version: 'next' }] }
+  const bad = { dir: book({ 'book.yml': 'name: [unclosed\n', 'nav.md': '' }), branches: [{ version: 'next' }] }
+  const notGit = { dir: book({ 'nav.md': '' }), branches: [{ ref: 'main', version: 'next' }] }
+  const r = await build([good, missing, bad, notGit])
+  assert.deepEqual(r.messages.filter((m) => /^skipped/.test(m.message)).map((m) => [m.level, m.file, m.message.split(':')[0]]), [
+    ['warning', good.dir, 'skipped'],
+    ['warning', missing.dir, 'skipped'],
+    ['error', bad.dir, 'skipped'],
+    ['error', notGit.dir, 'skipped']
+  ])
+  assert.ok(r.has('fixture/next/index.html'))
+})
+
+describe('cli.js', () => {
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' })
+
+  test('--branch of the branch checked out is its commit when --tree builds the working tree', () => {
+    const dir = repo()
+    fs.appendFileSync(path.join(dir, 'book/guide.md'), '\nNot yet committed.\n')
+    const out = tmp()
+    const r = cli('--out', out, '--root', dir, '--branch', 'goal=next', '--tree', 'local', 'book')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.doesNotMatch(fs.readFileSync(path.join(out, 'fixture/next/guide.html'), 'utf8'), /Not yet committed/)
+    assert.match(fs.readFileSync(path.join(out, 'fixture/local/guide.html'), 'utf8'), /Not yet committed/)
+    // Without --tree, it is the working tree.
+    const alone = tmp()
+    assert.equal(cli('--out', alone, '--root', dir, '--branch', 'goal=next', 'book').status, 0)
+    assert.match(fs.readFileSync(path.join(alone, 'fixture/next/guide.html'), 'utf8'), /Not yet committed/)
+  })
+
+  test('--unmarked takes show or error, not an empty value', () => {
+    const r = cli('--out', tmp(), '--unmarked', '', '--tree', 'next', 'book')
+    assert.equal(r.status, 2)
+    assert.match(r.stderr, /--unmarked : show or error/)
   })
 })
 

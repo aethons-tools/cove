@@ -4,7 +4,7 @@ read_when: You are changing anything a Jam user can see (its manual page changes
 owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh, and their Antora path for a branch still in AsciiDoc), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (markdown-books.md) or the book build's code (book-build.md)
 prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 # The Jam manual (`metafore/books/help/`)
 
@@ -132,8 +132,7 @@ from each branch that has `metafore/books/architecture/book.yml` ([](manual-book
 branch is a warning, not a failure.
 * The **team site** is the same build, deployed to Cloudflare Pages at
 https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
-`.github/workflows/manual-site.yml` on every push to `release`, `main` or
-`goal`. It needs the secret `CLOUDFLARE_API_TOKEN` and the repository
+`.github/workflows/manual-site.yml` on every push to `release` or `main`. It needs the secret `CLOUDFLARE_API_TOKEN` and the repository
 variable `CLOUDFLARE_ACCOUNT_ID`; the deploy runs `wrangler`, pinned in the
 workflow (not in `manual/package.json`, so manual builds never install it).
 The build always uses `main`'s book build, whichever branch

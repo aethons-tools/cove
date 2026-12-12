@@ -19,11 +19,14 @@ const CHANGES = 'changes.md'
 //    files: Map<path, {read(): Buffer}>,
 //    nav: [{file, area, items: [{title, path?, url?, items}]}],
 //    messages: [{level, file, line, message}]}
-// with paths relative to dir, `/`-separated. It throws when dir has no book.yml.
+// with paths relative to dir, `/`-separated. It throws when it can't read the
+// book; the error has `missing` when the book isn't there (dir has no
+// book.yml, or there is no ref), not when it is there but can't be read.
 export function catalog (dir, { ref } = {}) {
+  if (!ref && !fs.existsSync(dir)) throw missing(`${dir}: no such folder`)
   const source = ref ? gitSource(dir, ref) : treeSource(dir)
   const messages = []
-  if (!source.has('book.yml')) throw new Error(`${dir}${ref ? ` at ${ref}` : ''}: no book.yml`)
+  if (!source.has('book.yml')) throw missing(`${dir}${ref ? ` at ${ref}` : ''}: no book.yml`)
   const yml = YAML.parse(source.text('book.yml')) ?? {}
   const book = {
     name: yml.name,
@@ -35,14 +38,11 @@ export function catalog (dir, { ref } = {}) {
   for (const field of ['name', 'title']) {
     if (typeof book[field] !== 'string') messages.push({ level: 'error', file: 'book.yml', line: 1, message: `book.yml has no ${field}` })
   }
-  const navFiles = new Set(book.nav)
-  const excluded = (p) => book.exclude.some((ex) => p.startsWith(`${ex}/`))
-
   const pages = new Map()
   const files = new Map()
   for (const p of source.paths) {
-    if (excluded(p)) continue
-    if (p.endsWith('.md') && !navFiles.has(p) && posix.basename(p) !== 'nav.md') {
+    if (excluded(book, p)) continue
+    if (isPage(book, p)) {
       const text = source.text(p)
       const { front, title } = readPage(text)
       pages.set(p, { text, front, id: typeof front.id === 'string' ? front.id : p.replace(/\.md$/, ''), title })
@@ -69,6 +69,14 @@ export function catalog (dir, { ref } = {}) {
   return { book, pages, files, nav, messages }
 }
 
+const missing = (message) => Object.assign(new Error(message), { missing: true })
+
+// excluded says whether a path is in one of the book's exclude folders, and
+// isPage whether it is a page of the book: Markdown, not excluded, and not a
+// nav file.
+const excluded = (book, p) => book.exclude.some((ex) => p.startsWith(`${ex}/`))
+export const isPage = (book, p) => p.endsWith('.md') && !excluded(book, p) && !book.nav.includes(p) && posix.basename(p) !== 'nav.md'
+
 // folders returns a book.yml list of folders without their trailing slashes.
 const folders = (list) => (list ?? []).map((f) => String(f).replace(/\/+$/, ''))
 
@@ -92,7 +100,8 @@ export function readPage (text) {
 
 // readNav reads a nav.md: a nested bullet list whose items are each a link to
 // a page or plain text heading the items under it. It leaves out an item that
-// shows nothing (blank).
+// shows nothing: blank, or, once its sub-items are read, one with no title,
+// link or sub-items left.
 function readNav (source, file, pages, listed, messages) {
   const tree = parsePage(source)
   const items = (list) => list.children.filter((li) => !blank(li)).map((li) => {
@@ -114,7 +123,7 @@ function readNav (source, file, pages, listed, messages) {
       }
     }
     return item
-  })
+  }).filter((item) => item.title || item.path || item.url || item.items.length)
   const list = tree.children.find((c) => c.type === 'list')
   return list ? items(list) : []
 }
@@ -124,7 +133,7 @@ function readNav (source, file, pages, listed, messages) {
 // (plugins/requests.js), so an item of inserts only is blank until its request
 // is applied; an applied `:mf-change` with empty slot text leaves its item
 // blank. An item whose head is inserts only but that holds a sub-list stays,
-// with an empty head, so its sub-items still show.
+// with an empty head, so its sub-items still show, if any are left.
 const isInsert = (n) => n.name === 'mf-insert' && (n.type === 'leafDirective' || n.type === 'textDirective')
 const blank = (li) => li.children.every((c) => isInsert(c) ||
   (c.type === 'paragraph' && c.children.every((t) => isInsert(t) || (t.type === 'text' && !t.value.trim()))))
@@ -160,6 +169,11 @@ function gitSource (dir, ref) {
     .split(path.sep).join('/')
   const prefix = book ? `${book}/` : ''
   const git = (args, input) => execFileSync('git', args, { cwd: root, input, maxBuffer: 1 << 30 })
+  try {
+    git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+  } catch {
+    throw missing(`${dir}: no branch or commit ${ref}`)
+  }
   const blobs = new Map()
   for (const line of git(['ls-tree', '-r', '-z', '--full-tree', ref, '--', prefix || '.']).toString('utf8').split('\0')) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line)

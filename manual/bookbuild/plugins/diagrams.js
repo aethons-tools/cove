@@ -12,16 +12,19 @@
 // $JAM_BROWSER, else the kit's /opt/chrome-headless-shell (callers set
 // JAM_BROWSER from scripts/manual-browser.sh). Renders are cached in
 // manual/build/diagrams/, keyed by the source and mmdc's version. A fence
-// without alt, or one mmdc fails to render, is an error on the fence's line.
+// without alt, one whose alt holds its own quote (`alt="Say \"hi\""`, which
+// would end at the second quote: put a `"` inside `alt='…'` instead), or one
+// mmdc fails to render in time, is an error on the fence's line.
 //
 // options.diagrams:
 //   missing_browser: 'error' (default) or 'note': with no headless Chrome,
 //     every diagram shows its source with the note "Diagram not drawn: no
-//     headless Chrome", and the build (each options.diagrams object) reports
-//     one warning
+//     headless Chrome", and the build (each options.diagrams object: site.js
+//     gives each site() its own) reports one warning
 //   cache_dir: the cache (default manual/build/diagrams)
 //   mmdc: another mmdc's cli.js (the tests' stub)
 //   kit_browser: another kit Chrome (the tests' missing one)
+//   timeout_ms: how long mmdc may take to render a diagram (default 120000)
 import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -37,6 +40,7 @@ const CACHE_DIR = fileURLToPath(new URL('../../build/diagrams/', import.meta.url
 const MMDC = path.join('@mermaid-js', 'mermaid-cli', 'src', 'cli.js')
 const MISSING_BROWSER = ['error', 'note']
 const NOT_DRAWN = 'Diagram not drawn: no headless Chrome'
+const TIMEOUT_MS = 120000
 
 // The options.diagrams objects whose build has reported its missing Chrome.
 const warned = new WeakSet()
@@ -58,6 +62,10 @@ export default function diagrams ({ catalog, path: page, diagrams: options = {} 
     for (const { node, parent } of fences) {
       const replace = (...nodes) => parent.children.splice(parent.children.indexOf(node), 1, ...nodes)
       const alt = altOf(node.meta)
+      if (alt === CUT) {
+        error(file, node, 'a mermaid fence\'s alt can\'t hold its own quote: put a " inside alt=\'…\', or a \' inside alt="…"')
+        continue
+      }
       if (!alt) {
         error(file, node, 'a mermaid fence needs alt="…", the image\'s alt text and the SVG\'s title')
         continue
@@ -84,9 +92,12 @@ export default function diagrams ({ catalog, path: page, diagrams: options = {} 
   }
 }
 
-// altOf returns the alt="…" (or alt='…') in a fence's meta.
+// altOf returns the alt="…" (or alt='…') in a fence's meta, or CUT when a
+// quote of its own ends it early (Markdown has already read `\"` as `"`).
+const CUT = Symbol('cut')
 function altOf (meta) {
-  const m = (meta ?? '').match(/(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')/)
+  const m = (meta ?? '').match(/(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')(\S?)/)
+  if (m?.[3]) return CUT
   return (m?.[1] ?? m?.[2] ?? '').trim()
 }
 
@@ -106,7 +117,12 @@ function notDrawn (node) {
 // headless Chrome (chrome undefined), a diagram not in the cache throws.
 async function draw (source, chrome, options) {
   const mmdc = options.mmdc ? path.resolve(options.mmdc) : findMmdc()
-  if (!versions.has(mmdc)) versions.set(mmdc, run(process.execPath, [mmdc, '--version']).then((r) => r.stdout.trim()))
+  if (!versions.has(mmdc)) {
+    const version = run(process.execPath, [mmdc, '--version']).then((r) => r.stdout.trim())
+    versions.set(mmdc, version)
+    // A failure (mmdc mid-install, say) isn't kept: the next diagram tries again.
+    version.catch(() => versions.delete(mmdc))
+  }
   const key = sha256(`${await versions.get(mmdc)}\0${source}`)
   const cacheDir = path.resolve(options.cache_dir ?? CACHE_DIR)
   const cached = path.join(cacheDir, `${key}.svg`)
@@ -122,13 +138,15 @@ async function draw (source, chrome, options) {
   const config = path.join(tmp, 'puppeteer.json')
   fs.writeFileSync(input, source)
   fs.writeFileSync(config, JSON.stringify({ executablePath: chrome, headless: 'shell', args: ['--no-sandbox'] }))
+  const timeout = options.timeout_ms ?? TIMEOUT_MS
   try {
-    await run(process.execPath, [mmdc, '-q', '-i', input, '-o', output, '-p', config])
+    await run(process.execPath, [mmdc, '-q', '-i', input, '-o', output, '-p', config], { timeout })
     // Another build may have written it meanwhile: the rename replaces it
     // whole.
     fs.copyFileSync(output, `${cached}.${process.pid}`)
     fs.renameSync(`${cached}.${process.pid}`, cached)
   } catch (e) {
+    if (e.killed) throw new Error(`mmdc took longer than ${timeout / 1000}s to render the diagram`)
     throw new Error(`mmdc failed to render the diagram:\n${(e.stderr?.toString() || e.message).trim()}`)
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })

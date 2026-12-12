@@ -12,7 +12,7 @@ name: manual-site
 
 on:
   push:
-    branches: [release, main, goal]
+    branches: [release, main]
   workflow_dispatch:
 
 concurrency:
@@ -25,7 +25,7 @@ permissions:
 jobs:
   manual-site:
     # A manual dispatch from any other branch must not publish.
-    if: contains(fromJSON('["release","main","goal"]'), github.ref_name)
+    if: contains(fromJSON('["release","main"]'), github.ref_name)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,12 +36,13 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      # Antora reads the local branch of each name, else origin's. Make sure
-      # origin's are all present; a branch that does not exist yet (release,
-      # goal) is skipped by Antora, so the first runs still build.
+      # The build reads the local branch of each name, else origin's. Make
+      # sure origin's are all present; a branch that does not exist yet
+      # (release) is skipped, so the first runs still build. Goal is built
+      # from main, with its requests applied.
       - name: Fetch the manual branches
         run: |
-          for b in release main goal; do
+          for b in release main; do
             git fetch origin "+refs/heads/$b:refs/remotes/origin/$b" || echo "no origin/$b yet; skipped"
           done
 

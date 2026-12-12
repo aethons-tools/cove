@@ -4,21 +4,28 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import { catalog, render } from '../index.js'
+import { site } from '../site.js'
 import { book, page } from './helpers.js'
 
-// The stub mmdc: --version prints its version; a render writes an SVG of the
-// source, logging it to calls.log, or fails on a source with "bad" in it.
+// The stub mmdc: --version prints its version, or fails while there is a file
+// no-version beside it; a render writes an SVG of the source, logging it to
+// calls.log, or fails on a source with "bad" in it, or hangs on one with
+// "hang".
 const STUB = `
 const fs = require('node:fs')
 const path = require('node:path')
 const args = process.argv.slice(2)
-if (args[0] === '--version') { console.log('stub 1.0'); process.exit(0) }
+if (args[0] === '--version') {
+  if (fs.existsSync(path.join(__dirname, 'no-version'))) { console.error('no mmdc yet'); process.exit(1) }
+  console.log('stub 1.0'); process.exit(0)
+}
 const arg = (f) => args[args.indexOf(f) + 1]
 const source = fs.readFileSync(arg('-i'), 'utf8')
 const browser = JSON.parse(fs.readFileSync(arg('-p'), 'utf8')).executablePath
 fs.appendFileSync(path.join(__dirname, 'calls.log'), browser + '\\n')
-if (source.includes('bad')) { console.error('Parse error on line 2: bad'); process.exit(1) }
-fs.writeFileSync(arg('-o'), '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 120 40"><text>' + source.trim() + '</text></svg>')
+if (source.includes('hang')) setInterval(() => {}, 1000)
+else if (source.includes('bad')) { console.error('Parse error on line 2: bad'); process.exit(1) }
+else fs.writeFileSync(arg('-o'), '<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 120 40"><text>' + source.trim() + '</text></svg>')
 `
 
 const FENCE = '```mermaid alt="A to B"\ngraph LR\n  A --> B\n```'
@@ -86,6 +93,31 @@ describe('diagrams', () => {
     assert.deepEqual(r.files, [])
   })
 
+  test('an alt with its own quote, escaped or not, is an error, not a cut alt', async () => {
+    for (const fence of ['```mermaid alt="Say \\"hi\\" to B"\ngraph LR\n```', '```mermaid alt="Say "hi" to B"\ngraph LR\n```', "```mermaid alt='It\\'s B'\ngraph LR\n```"]) {
+      const { r } = await one(fence)
+      assert.deepEqual(level(r, 'error').map((m) => [m.line, m.message]),
+        [[5, 'a mermaid fence\'s alt can\'t hold its own quote: put a " inside alt=\'…\', or a \' inside alt="…"']], fence)
+      assert.deepEqual(r.files, [])
+    }
+    const { r } = await one('```mermaid alt=\'Say "hi" to B\'\ngraph LR\n```')
+    assert.deepEqual(r.messages, [])
+    assert.match(r.html, /alt="Say &#x22;hi&#x22; to B"|alt="Say &quot;hi&quot; to B"/)
+  })
+
+  test('a failed mmdc --version is tried again for the next diagram', async () => {
+    fs.writeFileSync(path.join(dir, 'no-version'), '')
+    assert.match(level((await one(FENCE)).r, 'error')[0]?.message ?? '', /no mmdc yet/)
+    fs.rmSync(path.join(dir, 'no-version'))
+    assert.deepEqual((await one(FENCE)).r.messages, [])
+  })
+
+  test('an mmdc that takes longer than timeout_ms is an error', async () => {
+    diagrams.timeout_ms = 300
+    const { r } = await one('```mermaid alt="Hangs"\ngraph LR\n  hang\n```\n')
+    assert.deepEqual(level(r, 'error').map((m) => [m.line, m.message]), [[5, 'mmdc took longer than 0.3s to render the diagram']])
+  })
+
   test('with no Chrome, a diagram not in the cache is an error', async () => {
     delete process.env.JAM_BROWSER
     const { r } = await one(FENCE)
@@ -106,6 +138,16 @@ describe('diagrams', () => {
     // alt is still required.
     assert.equal(level((await one('```mermaid\ngraph LR\n```')).r, 'error').length, 1)
     assert.deepEqual(calls(), [])
+  })
+
+  test('each site() is a build of its own: a reused diagrams option warns in each', async () => {
+    delete process.env.JAM_BROWSER
+    diagrams.missing_browser = 'note'
+    const dir = book({ 'nav.md': '* [](a.md)\n', 'a.md': page(FENCE) })
+    for (let i = 0; i < 2; i++) {
+      const r = await site({ books: [{ dir, branches: [{ version: 'next' }] }], out: path.join(diagrams.cache_dir, `site-${i}`), diagrams, pagefind: async () => [] })
+      assert.deepEqual(r.messages.filter((m) => m.level === 'warning').map((m) => m.message), ['no headless Chrome: diagrams not drawn or checked'])
+    }
   })
 
   test('a diagram inside :::internal is dropped with it in the customer build', async () => {
