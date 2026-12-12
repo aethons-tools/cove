@@ -1,0 +1,81 @@
+/* The status view (StatusPage.tsx), ported from the mockup:
+   docs/superpowers/specs/assets/2026-12-11-metafore-status-view-mockup.html. */
+.status-view {
+  --sv-bg: #17121a; --sv-panel: #1d1a22; --sv-panel2: #24212b; --sv-line: #34303d; --sv-text: #e9e6ef; --sv-dim: #9a94a6;
+  --sv-blocked: #ff5a5a;
+  position: relative; display: flex; flex-direction: column; overflow: hidden;
+  height: calc(100dvh - var(--app-shell-header-height, 0px) - 2 * var(--app-shell-padding, 0px));
+  background: var(--sv-bg); color: var(--sv-text); font-size: 14px; line-height: 1.4;
+}
+.status-view button, .status-view .btn {
+  font: inherit; color: var(--sv-text); background: #2a2731; border: 0; border-radius: 4px; padding: 5px 10px; cursor: pointer; text-decoration: none;
+}
+.status-view button:hover, .status-view .btn:hover { background: #363240; }
+.status-view a { color: #9cc8ff; }
+.status-view .dim { color: var(--sv-dim); }
+.status-view .pad { padding: 4px 12px; }
+.status-view .err { color: var(--sv-blocked); font-size: 12px; }
+.status-view .top { flex: none; height: 52px; background: var(--sv-panel); display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #000; }
+.status-view .top .title b { display: block; font-size: 15px; }
+.status-view .top .title small { color: var(--sv-dim); }
+.status-view .top .sp { flex: 1; }
+.status-view .meters { display: flex; gap: 6px; }
+.status-view .meter { display: flex; align-items: center; gap: 6px; user-select: none; }
+.status-view .meter.off { opacity: .35; }
+.status-view .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.status-view .main { flex: 1; min-height: 0; display: flex; }
+.status-view .hud { flex: none; background: var(--sv-panel); overflow: auto; }
+.status-view .lists { width: 300px; border-right: 1px solid #000; }
+.status-view .chats { width: 320px; border-left: 1px solid #000; display: flex; flex-direction: column; overflow: hidden; }
+.status-view .hdr { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--sv-dim); padding: 12px 12px 6px; }
+.status-view .grp { border-bottom: 1px solid var(--sv-line); }
+.status-view .grp summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-weight: 600; }
+.status-view .grp summary::-webkit-details-marker { display: none; }
+.status-view .grp summary .n { margin-left: auto; color: var(--sv-dim); font-weight: 400; }
+.status-view ul { list-style: none; margin: 0; padding: 0; }
+.status-view .row { display: flex; width: 100%; gap: 8px; padding: 5px 12px 5px 30px; align-items: baseline; text-align: left; background: none; border-radius: 0; }
+.status-view .win .row { padding-left: 16px; }
+.status-view .row:hover, .status-view .row:focus-visible { background: var(--sv-panel2); }
+.status-view .row .id { color: var(--sv-dim); font-size: 12px; flex: none; width: 62px; }
+.status-view .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-view .row .why { display: block; color: var(--sv-blocked); font-size: 12px; white-space: normal; }
+.status-view .stage { position: relative; flex: 1; min-width: 0; }
+.status-view .note { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; padding: 8px 12px; border-radius: 4px; background: var(--sv-panel2); color: var(--sv-dim); }
+.status-view .hint { position: absolute; left: 12px; bottom: 12px; color: var(--sv-dim); font-size: 12px; pointer-events: none; }
+.status-view svg.iso { width: 100%; height: 100%; display: block; }
+.status-view .camera { transition: transform .35s ease-out; }
+.status-view .district [role=button] { cursor: pointer; outline: none; }
+.status-view .district .top { transition: fill .15s; }
+.status-view .district [role=button]:hover .top, .status-view .district [role=button]:focus-visible .top { filter: brightness(1.18); }
+.status-view .district.sel .top { stroke: #fff; stroke-width: 2; }
+.status-view .lbl { font-size: 13px; font-weight: 600; fill: #fff; paint-order: stroke; stroke: #0008; stroke-width: 3px; pointer-events: none; }
+.status-view .lbl.ext { fill: #cfc9da; font-weight: 500; }
+.status-view .pin { cursor: pointer; outline: none; }
+.status-view .pin circle.halo { opacity: 0; }
+.status-view .pin.hl circle.halo, .status-view .pin:focus-visible circle.halo { opacity: .9; }
+.status-view .pin.progress circle.core { animation: sv-pulse 1.6s ease-in-out infinite; }
+@keyframes sv-pulse { 50% { r: 7px; } }
+@media (prefers-reduced-motion: reduce) { .status-view .pin.progress circle.core { animation: none; } .status-view .camera { transition: none; } }
+.status-view .edge { stroke: #5a5468; stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; }
+.status-view .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
+.status-view .tabs button.on { background: #47405a; }
+.status-view .log { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px; }
+.status-view .msg { margin: 8px 0; padding: 8px 10px; border-radius: 6px; background: var(--sv-panel2); overflow-wrap: anywhere; }
+.status-view .msg.me { background: #2c3a52; margin-left: 30px; }
+.status-view .msg .who { font-size: 11px; color: var(--sv-dim); margin-bottom: 2px; }
+.status-view .point { margin: 0 12px 6px; font-size: 12px; color: var(--sv-dim); }
+.status-view .point b { color: var(--sv-text); }
+.status-view .say { margin: 0 12px 12px; display: flex; gap: 6px; }
+.status-view .say input { flex: 1; min-width: 0; font: inherit; background: #121015; border: 1px solid var(--sv-line); color: var(--sv-text); border-radius: 4px; padding: 7px; }
+.status-view .win {
+  position: absolute; background: #1b1820ee; border: 1px solid var(--sv-line); border-radius: 6px; box-shadow: 0 10px 30px #000a;
+  min-width: 320px; max-width: 440px; max-height: 70%; display: flex; flex-direction: column;
+}
+.status-view .win .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--sv-panel2); border-radius: 6px 6px 0 0; cursor: move; font-weight: 600; touch-action: none; user-select: none; }
+.status-view .win .bar .x { margin-left: auto; padding: 2px 8px; }
+.status-view .win .body { padding: 10px 12px; overflow: auto; }
+.status-view .win .ttl { font-size: 15px; margin-bottom: 6px; }
+.status-view .win .acts { margin-top: 12px; display: flex; gap: 6px; }
+.status-view .win .blocker { margin: 2px 0; }
+.status-view .chip { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: #302c39; color: #cfc9da; margin: 2px 4px 2px 0; border: 1px solid transparent; }
+.status-view .kv { color: var(--sv-dim); font-size: 12px; margin-top: 8px; }
