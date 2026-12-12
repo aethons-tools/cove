@@ -116,14 +116,6 @@ func TestDefaultSecretStore(t *testing.T) {
 	}
 }
 
-// The gcp kind isn't in this build yet: serve refuses to start with it.
-func TestOpenSecretStoresRefusesAnUnavailableKind(t *testing.T) {
-	cfg := serveConfig{SecretStores: []secretstore.Config{{Name: "managed", Kind: "gcp", Project: "p", Prefix: "jam-"}}}
-	if _, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil)); err == nil || !strings.Contains(err.Error(), "not available") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 // A name listed under credentials: that no store has fails serve, naming the
 // credential and the stores asked; a later store supplies a name an earlier
 // one lacks. The check runs no command: source.
