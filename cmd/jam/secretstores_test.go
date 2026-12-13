@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -259,5 +261,50 @@ func TestOpenSecretStoresBindsGCPCred(t *testing.T) {
 	_, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
 	if err == nil || !strings.Contains(err.Error(), "gcp-key") {
 		t.Fatalf("err = %v, want the unbound cred named", err)
+	}
+}
+
+// probeStore is a store that can probe, recording how it was asked.
+type probeStore struct {
+	has             map[string]bool
+	lookups, probes []string
+}
+
+func (p *probeStore) Name() string { return "managed" }
+func (p *probeStore) Kind() string { return secretstore.KindGCP }
+func (p *probeStore) Lookup(_ context.Context, name string) (secretstore.Secret, bool, error) {
+	p.lookups = append(p.lookups, name)
+	return secretstore.Secret{Value: []byte("v")}, p.has[name], nil
+}
+func (p *probeStore) Exists(_ context.Context, name string) (bool, error) {
+	p.probes = append(p.probes, name)
+	if name == "broken" {
+		return false, errors.New("503 UNAVAILABLE")
+	}
+	return p.has[name], nil
+}
+
+// The config plan probes a store that can (a gcp store), through the health
+// wrapper, so a planned name's value is never read or held; the admin writes'
+// check and the startup check still look it up.
+func TestConfigPlanProbesGCPStore(t *testing.T) {
+	ps := &probeStore{has: map[string]bool{"found": true}}
+	chain := jam.WatchStores(secretstore.Chain{ps}, jam.NewStoreHealth(nil))
+	lookup := storeLookup(chain)
+	if ok, err := lookup(context.Background(), "found"); err != nil || !ok {
+		t.Fatalf("found = %v, %v; want true", ok, err)
+	}
+	if ok, err := lookup(context.Background(), "gone"); err != nil || ok {
+		t.Fatalf("gone = %v, %v; want false", ok, err)
+	}
+	if _, err := lookup(context.Background(), "broken"); err == nil || !strings.Contains(err.Error(), "UNAVAILABLE") {
+		t.Fatalf("broken: err = %v; want the store's error", err)
+	}
+	if len(ps.lookups) != 0 || !slices.Equal(ps.probes, []string{"found", "gone", "broken"}) {
+		t.Fatalf("lookups %v, probes %v; want only probes", ps.lookups, ps.probes)
+	}
+	storeHas(chain, slog.Default())("found")
+	if !slices.Equal(ps.lookups, []string{"found"}) {
+		t.Fatalf("lookups %v; want storeHas to look up", ps.lookups)
 	}
 }
