@@ -1,6 +1,7 @@
 package adminui_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -230,11 +231,21 @@ func TestProjectAcceptSessionsFromAPI(t *testing.T) {
 	for _, bad := range [][]string{{"acme"}, {"executive", string(exec.ID)}} {
 		wantErr(t, apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: bad}, nil), 400, "bad_request")
 	}
-	// A removed project's entry, shown by id, doesn't block other edits, but
-	// can't be added again.
+	// Jam refuses removing a project the repo's acme lists.
 	apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{"ops"}}, &d)
 	ops, _ := e.Store().GetProject("ops")
+	if err := e.Store().RemoveProject("ops"); !errors.Is(err, jam.ErrProjectInUse) {
+		t.Fatalf("remove listed = %v, want ErrProjectInUse", err)
+	}
+	// A removed project's entry (one stored before that rule), shown by id,
+	// doesn't block other edits, but can't be added again.
+	if err := e.Store().SetAcceptSessionsFrom("acme", nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.Store().RemoveProject("ops"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().SetAcceptSessionsFrom("acme", []string{string(ops.ID)}); err != nil {
 		t.Fatal(err)
 	}
 	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)

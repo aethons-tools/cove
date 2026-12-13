@@ -33,7 +33,8 @@ rooms, escalation chains), each linking to its page; the **chat service** (`none
 `default`) renames the project and opens its new URL; **Delete** is unavailable
 while a member, a role, a session not yet gone or an actor's grant still
 references the project, and names what does—the same rule as a project's
-delete in the config repo ([](projects.md)).
+delete in the config repo ([](projects.md)). Both are refused while a
+config-repo project's `accept-sessions-from` lists the project.
 * **Members** (`…/members`)—the users agents here can address (with handle
 and delivery). **Add member** (a user, and delivery: one `service:address`
 per line); per member, **Edit** delivery and **Remove**. A member's page
