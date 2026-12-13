@@ -171,7 +171,7 @@ The `status` package decodes them as `status.Map` and `status.Requests`.
 and each pair in `links` is a line between two districts.
 
 `requests.json` holds Check's state for each open request, keyed by request id,
-as `analyze()` in `manual/bookbuild/requests/model.js` gives it:
+as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:
 
 ```json
 {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],

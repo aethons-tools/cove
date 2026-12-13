@@ -1,7 +1,7 @@
 ---
 summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve` with its board cache, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
 read_when: You are changing the status API's handler or how it reads the team site or caches the board, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
-owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board cache (`cmd/jam/status_board_cache.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (manual-specboard.md), or framing a preview (previews.md)."
+owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board cache (`cmd/jam/status_board_cache.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
 updated: 2026-12-13
@@ -119,7 +119,7 @@ and shows as plain text when it has none.
 
 ## Board
 
-The top bar's **Map | Board** switch shows the map or the spec board ([](../../manual-specboard.md)):
+The top bar's **Map | Board** switch shows the map or the spec board ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)):
 the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
 The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
 `StatusView` has `board`, absent when no such preview is open:
@@ -140,7 +140,7 @@ a switch mints no new frame ticket, and the board keeps its page and scroll, and
 
 The agent chats float over the board as they do over the map; the frame's bar leaves room for them on its right, so **Reload** and **Open in new tab** stay clear.
 The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
-([In the status page](../../manual-specboard.md#in-the-status-page)).
+([In the status page](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page)).
 The view takes a message only from the board's frame (`event.source`) and the preview's origin,
 and points the chats at it, as clicking a marker does:
 each message sent carries it as a last line,

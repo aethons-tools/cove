@@ -1,7 +1,7 @@
 ---
 summary: "The team site's books (\"Jam books\": the Jam manual and the architecture book, each a folder under metafore/books/ that the book build builds; the process book is its own site, built by aethons-tools/jam-config), the book and version panel, goal's changes (Goal as main with its requests applied, the frozen goal branch, and the book build's Changes page and change marks), its full-text search (Pagefind, team site only), and its look (the book build's style sheet, with Jam's accent)."
 read_when: You are adding a book to the team site (Jam books) or changing how this one is published, looking for the process book, touching search or the book switcher, writing a Changes page or change marks, how Goal shows requests, or changing the team site's look.
-owns: the team site's books (the folders scripts/manual-books.sh builds, and the book and version panel), the architecture book's branch-to-version mapping, goal's changes (how Goal shows requests, the Changes page, the change marks and IDs), search (Pagefind on the team site, and the check that keeps it out of the customer manual), and the team site's look (Jam's accent in the book build's style sheet). Does NOT own the book build (book-build.md) or the versions and builds (manual.md).
+owns: the team site's books (the folders scripts/manual-books.sh builds, and the book and version panel), the architecture book's branch-to-version mapping, goal's changes (how Goal shows requests, the Changes page, the change marks and IDs), search (Pagefind on the team site, and the check that keeps it out of the customer manual), and the team site's look (Jam's accent in the book build's style sheet). Does NOT own the book build (protophor's book-build.md) or the versions and builds (manual.md).
 prereqs: manual.md for the manual, its versions and its builds
 tier: leaf
 updated: 2026-12-13
@@ -10,7 +10,7 @@ updated: 2026-12-13
 
 * **Books.** The team site, titled _Jam books_ (the customer
 manual stays _Jam manual_), hosts several books,
-each a folder under `metafore/books/` with a `book.yml` ([](markdown-books.md)):
+each a folder under `metafore/books/` with a `book.yml` ([The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)):
 this manual is `jam`, in `help/`.
 The "…" button beside the book's name in the nav opens
 the book and version panel: every book and each of its versions.
@@ -27,14 +27,14 @@ Its versions are the manual's ([Three versions](manual.md#three-versions)).
 A branch without `metafore/books/architecture/book.yml`, such as one from before the book existed,
 is skipped with a warning.
 It's never in the customer manual, which is `help/` alone.
-* **Search** is [Pagefind](https://pagefind.app) (pinned in `manual/package.json`),
-on the team site only ([The site](book-build.md#the-site) says why),
+* **Search** is [Pagefind](https://pagefind.app) (pinned in `third_party/protophor/package.json`),
+on the team site only ([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site) says why),
 and `scripts/manual-books.sh` fails if a search index ends up in the customer manual.
 After the team site is written, Pagefind indexes every book and version, internal content included
 (the site is Access-gated), into `pagefind/` at the site root.
 The team layout has the search box and an "In this book" filter, which filters on the book's name.
-* **The look** of both sites is the book build's style sheet, `manual/bookbuild/ui/book.css`
-([The site](book-build.md#the-site)),
+* **The look** of both sites is the book build's style sheet, `third_party/protophor/bookbuild/ui/book.css`
+([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)),
 with Jam's accent, `#a8285a`, and `#e07aa5` in the dark theme.
 The books don't use the shared UI layer in `standards/ui/`.
 
@@ -43,9 +43,9 @@ The books don't use the shared UI layer in `standards/ui/`.
 Goal is `main` with All requests applied
 (`scripts/manual-books.sh site`, [](manual.md)): each request's text is in place,
 marked with its name and title, and what it removes is shown struck out
-([Applying requests](book-build.md#applying-requests)).
+([Applying requests](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#applying-requests)).
 A request in conflict is left out, with a warning.
-The requests' format, and the anchors that mark what each changes, are in [](metafore-requests.md).
+The requests' format, and the anchors that mark what each changes, are in [Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html).
 To review one request, `just manual --requests <id>` builds your working tree with it applied.
 The gate's `requests check` step runs `just request check`, the requests' Check:
 it prints every finding, and fails only on an error, a request the format can't read.
@@ -60,12 +60,12 @@ A push to `goal` also runs its copy of the team site's workflow,
 which builds the site from `main` and deploys it.
 
 The book build can still show change marks in a Markdown book
-([Goal's change marks](markdown-books.md#goals-change-marks)),
+([Goal's change marks](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html#goals-change-marks)),
 though no book has them.
 When a page is compared with its text in another version,
 `changes.js` shows each place where the two differ as a _change site_:
 the old text, the new text marked, and links to the change and to its previous and next site
-([Rendering a page](book-build.md#rendering-a-page)).
+([Rendering a page](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#rendering-a-page)).
 Each mark names a section of the book's Changes page, `changes.md`.
 The page has one level-2 section per change, whose heading starts with the change's ID (`## COV-508: A title`),
 with a description of the change and links to its proposal and build issue.

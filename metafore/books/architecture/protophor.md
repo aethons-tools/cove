@@ -93,5 +93,5 @@ The pages on protophor moved to its repository's architecture book:
 the books' format, the book build, diagrams, requests, the map, and the spec board.
 [](protophor-plugin.md) lists them.
 A link to one of them from cove's pages goes to protophor's site ([Protophor's books](protophor-plugin.md#protophors-books)).
-Cove's map places a ticket labeled with one of protophor's pages in its `protophor` district,
+Cove's map places a ticket labeled with one of protophor's pages in its `books` district,
 which covers `protophor/*`.

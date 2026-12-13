@@ -27,7 +27,9 @@ Jam installs that version when it builds the studio image
 ([](kit.md)).
 It also installs the spec's **plugins**,
 such as `superpowers@claude-plugins-official`.
-:mf-change[Plugins come only from the `claude-plugins-official` marketplace.]{req=COV-674 id=2}
+Plugins come from the `claude-plugins-official` marketplace,
+or from `aethons-tools`, which holds Jam's own plugin, `protophor`
+([](spec-board.md)).
 
 A model spec can also set a **version constraint**,
 such as `2.x` or `>=2.1.0`.
