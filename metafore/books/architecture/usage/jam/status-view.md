@@ -57,16 +57,16 @@ a completed Linear issue satisfies its dependents, and a canceled one still bloc
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
 its `State` is `unknown` and its `Team` is empty; the ticket still waits ([Statuses](#statuses)).
-For Linear, `ListBoard` :mf-change[resolves blockers by id in a separate lookup, as dispatch does,]{req=COV-719 id=23}
+:mf-change[For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
-:mf-change[The lookup, dispatch's included, takes archived issues too,]{req=COV-719 id=30}
+The lookup, dispatch's included, takes archived issues too,
 so a completed blocker that Linear archived on its own still satisfies its dependents.
 GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue body,
 so they name issues in the same repository only.
 A blocker that `ListBoard` has already listed is taken from the listing; any other is read on its own.
 A GitHub blocker transferred to another repository is read through GitHub's redirect,
-and its `Team` and `Identifier` name the repository it is in now.
+and its `Team` and `Identifier` name the repository it is in now.]{req=COV-719 id=23}
 
 :mf-change[`ListBoard` reads a bounded board:]{req=COV-719 id=22}
 

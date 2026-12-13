@@ -73,7 +73,7 @@ A field that doesn't apply is left out, never `null`.
 
 Each message also carries the attributes `source`, `v`,
 and the subject a consumer filters on first:
-`repo` (`github`), `team` (`linear`), `issue` (`gitlab`), `channel` (`intercom`), :mf-change[`session` (`studio`), `board` (`board`).]{req=COV-719 id=32}
+`repo` (`github`), `team` (`linear`), `issue` (`gitlab`), `channel` (`intercom`), :mf-change[`session` (`studio`), `board` (`board`).]{req=COV-719 id=31}
 The body is the source of truth;
 the attributes only let a subscription filter, later, without parsing it.
 

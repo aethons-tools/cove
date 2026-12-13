@@ -28,7 +28,7 @@ with no restart:
 its role, cap, and poll interval,
 :mf-change[and a new tracker client when its connection or tracker block changed.
 Its tracker relay and PR watcher restart when its tracker,
-pull-requests, or poll interval changed.]{req=COV-719 id=36}
+pull-requests, or poll interval changed.]{req=COV-719 id=35}
 * A removed block stops raising,
 and so does a block whose project is removed
 or whose role is no longer in the project

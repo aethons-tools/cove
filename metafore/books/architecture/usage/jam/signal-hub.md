@@ -50,7 +50,7 @@ The format is in [signal-format](signal-format.md).
 
 ## What publishes a signal
 
-:::mf-change{req=COV-719 id=31}
+:::mf-change{req=COV-719 id=30}
 
 | Source | Publishes when |
 | --- | --- |

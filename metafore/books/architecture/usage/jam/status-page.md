@@ -73,7 +73,7 @@ for a done window rounded down to the minute, so consecutive requests share it.
 On a cache miss, concurrent page loads share one `ListBoard` call,
 which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
 So a `changed` signal that refreshes every open status page reads the board from the tracker at most once a minute per project,
-which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.]{req=COV-719 id=34}
+which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.]{req=COV-719 id=33}
 
 ## The page
 
@@ -82,7 +82,7 @@ Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
+and :mf-change[shows the API's error text (`team site: …`, `tracker: …`)]{req=COV-719 id=36} in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
 | Part | File | Shows |

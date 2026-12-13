@@ -69,7 +69,8 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
 | `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
-| `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes` |
+| `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes`, with the row's `id` |
+| `push.failed` | `jam` | `push`, `error`; id `push-failed:<row id>` | that row's echo dropped |
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
@@ -104,7 +105,7 @@ An `issue.observed` carries `status` only when the tracker's status changed sinc
 ([import](tracker-adapters.md#import)).
 An `issue.observed` whose `updated` is earlier than the unit's `updated` is out of date, and MUST set nothing.
 When one carries a `status` that is in `echoes`, it is Jam's own move coming back:
-it MUST drop that echo and every echo before it, and MUST NOT set the unit's `status`.
+it MUST drop the newest echo with that status and every echo before it, and MUST NOT set the unit's `status`.
 The moves after it are still on their way, so their echoes stay.
 When it carries a `status` that isn't in `echoes`, it is a person's move:
 it MUST clear `echoes` and set the unit's `status`.
