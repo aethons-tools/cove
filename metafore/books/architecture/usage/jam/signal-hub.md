@@ -73,6 +73,8 @@ works the same with or without a hub
 
 ## What consumes a signal
 
+:::mf-change{req=COV-719 id=27}
+
 | Consumer | Takes | Does |
 | --- | --- | --- |
 | Requisitioner | `github`, `linear`, `gitlab` on its connection | polls its tracker at once ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)) |
@@ -82,6 +84,8 @@ works the same with or without a hub
 | Wake-on engine | `intercom`, `studio` | runs its check about 200 ms later ([wake-on](wake-on.md)) |
 | The app's live refresh | `intercom`, `studio`, `board` | sends `changed`, `presence`, or `board` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |
 | Notify relay | `intercom` | publishes the recipient's `notify` event ([push-delivery](push-delivery.md)) |
+
+:::
 
 A consumer never trusts a signal beyond "look now":
 a forged or replayed signal costs one read, or one gate run, and nothing more.
@@ -110,8 +114,8 @@ Every consumer keeps a backstop that works with no signals at all,
 so a hub that is down makes Jam slower,
 never wrong:
 
-* the Requisitioner, the tracker relay, and the PR watcher poll every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`);
-while they aren't, the Requisitioner and the PR watcher poll every `poll-interval` ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force;
+* :mf-change[the Requisitioner, the tracker relay, and the PR watcher poll every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`);
+while they aren't, the Requisitioner and the PR watcher poll every `poll-interval` ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force;]{req=COV-719 id=28}
 * an alarm fires on its `schedule`;
 * the wake-on engine sweeps every `runtime.wake.poll-interval`;
 * the notify relay reads the log every 2 s;

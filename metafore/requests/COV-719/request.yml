@@ -13,7 +13,7 @@ slots:
       This page is how Jam's own operations append the unit's events, the PR watcher, and the unit's API and page.
       The unit's state holds:
 
-      * **The issue:** its key, title, URL, and status, as the unit's tracker adapter last observed them
+      * **The issue:** its key, title, and URL, as the unit's tracker adapter last observed them, and the unit's projected status
       ([](tracker-adapters.md)).
       * **Workers:** every session that has been the unit's worker,
       in the order they started, with its label, when it started, and when it stopped.
@@ -37,7 +37,9 @@ slots:
       and `claim.released` when it holds the unit's claim.
       * **A report** (the `POST /report` handler, before it posts the report's entry to the log):
       Jam MUST append `unit.reported` with the state, the summary, and the `pr` URL
-      ([turn-end](turn-end.md#reporting-a-ticket)).
+      ([turn-end](turn-end.md#reporting-a-ticket)),
+      except when the unit's last event that set its status is a `unit.reported` from the same session with the same state, summary, and `pr`:
+      that is a retry, and Jam posts that event's entry again.
       The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
       * **An unfinished session ends** (wake-on's `blocked`, for a session that ended without a final report):
       Jam MUST append `unit.blocked`.
@@ -103,7 +105,7 @@ slots:
     text: |
       1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
       that aren't reference units,
-      and whose blockers are all satisfied
+      whose blockers are all satisfied, and that isn't `held`
       ([the state](work-unit-stream.md#the-state)).
       The list is in **priority order**, and the Requisitioner claims ready units in that order:
       Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
@@ -145,7 +147,7 @@ slots:
 
       The Requisitioner makes a pass on every `changed` signal for a unit of its project,
       and at its `poll-interval` in case it missed one.
-      A pass reads only Jam's store.
+      A pass reads Jam's store, and the adapter only for the comments of a unit it raises.
   11:
     anchored: sha256:032dd840569ef4a57b955b4d1b9d97d834b0b942f0e22dfd25ea34c6becb061b
     text: |
@@ -187,8 +189,9 @@ slots:
     text: |
       a failed append to the unit's stream, or a failed post to the work log, is a `502`—retry.
       A retry appends and posts nothing twice:
-      the event's id is `report:<session>:<hash>`, the hash of the state, summary, and `pr`,
+      a report the same as the unit's last status change, from the same session, appends nothing,
       and the entry's id names the event.
+      The same report after another change of state is a new report.
   18:
     anchored: sha256:00586f4e846b2e9a1a6953fc30c45df671035cc89a40fd345e5d85bb08e3dac9
     text: |
@@ -211,20 +214,51 @@ slots:
   21:
     anchored: sha256:5b081215a58a5d9890c0a55184e937da03399f3c5eb5670b55e6d3cbb2de1f06
     text: |
-      In `jam serve`, the status API's `ListBoard` lists the project's units from Jam's store
-      ([status-page](status-page.md)):
-      its open units, not only those with a `dispatch:` label,
-      plus the units done since `doneSince`.
-      It never returns a canceled unit.
-      The units come from the tracker adapter's `Snapshot` and `Changes`
-      ([tracker-adapters](tracker-adapters.md#import)),
-      which read the tracker as the rest of this section says a tracker's `ListBoard` does.
-      They look blockers up, and bound what they read, the same way.
+      In `jam serve`, `ListBoard` lists the project's units from Jam's store ([status-page](status-page.md)): its open units, not only those with a `dispatch:` label,
+      plus the units done since `doneSince`, and never a canceled one.
+      A tracker adapter reads the tracker into units as the rest of this section says ([tracker-adapters](tracker-adapters.md#import)).
   22:
     anchored: sha256:7e31926fb6e3ec93277318b6a0d783e5616c7d93093299ee20ac2073a2507e71
     text: |
       A tracker's `Snapshot` reads a bounded board:
   23:
+    anchored: sha256:e3e0e02960d582c4676d16fa024325db7c06c5b01a810357be0527da74c5649b
+    text: |
+      resolves blockers by id in a separate lookup,
+  24:
+    anchored: sha256:f8dea35523668b57a9f0be61c30a8fff554912edc015138104b911ef6820cd50
+    text: |
+      A tracker adapter reads the same 50 relations per issue, and marks an issue with more `held`, so the Requisitioner holds it ([tracker-adapters](tracker-adapters.md#import)).
+  25:
+    anchored: sha256:c72cdbc83ef14edb93a6b5532abdcfcf32b49f5ec5149148d6eda82e9ec04426
+    text: |
+      `source` is one of `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`, `unit`,
+  26:
+    text: |
+      The `unit` block is `unit` (the unit's `wrk_` id), `projects` (its project, or each project a reference unit blocks), `key` (its issue's key, when it has one), and `kind` and `seq` (the last event appended; [work-unit-stream](work-unit-stream.md#the-store)).
+      Its `id` is the unit id and that `seq`.
+  27:
+    anchored: sha256:78f05c2b3544a387417cb5fc9cc81526996a4b4bfd7fdea7b0f0571d41633e15
+    text: |
+      | Consumer | Takes | Does |
+      | --- | --- | --- |
+      | Tracker adapter | `github`, `linear`, `gitlab` on its connection | reads the tracker's changes at once ([import](tracker-adapters.md#import)) |
+      | Requisitioner | `unit` naming its project | makes a pass at once ([requisitioner](requisitioner.md#the-flow-per-poll)) |
+      | Tracker relay | `github`, `linear`, `gitlab` on its connection | reads the comment feed at once |
+      | PR watcher | `github` naming a pull request it watches | reads that pull request at once ([PR watcher](work-units.md#the-pr-watcher)) |
+      | Alarms | every source | an alarm whose `on` filter matches comes due at once, and Jam runs its gate ([alarm signals](alarms.md#alarm-signals-on)) |
+      | Wake-on engine | `intercom`, `studio` | runs its check about 200 ms later ([wake-on](wake-on.md)) |
+      | The app's live refresh | `intercom`, `studio`, `board`, `unit` | sends `changed`, `presence`, or `board` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |
+      | Notify relay | `intercom` | publishes the recipient's `notify` event ([push-delivery](push-delivery.md)) |
+  28:
+    anchored: sha256:a708a5353372a4e2560d0b752b6d121044918d63abaa763e956ae4c1bb679ad3
+    text: |
+      the tracker adapters, with their PR watchers, and the tracker relay read every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`); while they aren't, an adapter reads at its poll interval ([import](tracker-adapters.md#import)), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force; the Requisitioner makes a pass every `poll-interval`, reading Jam's store;
+  29:
+    anchored: sha256:b0a82ccce5735d7b1fa55c59241ea6af4d5c935917e28e687f690ccef12d9aac
+    text: |
+      With the tracker adapters runs the **PR watcher**, one per `github` connection ([tracker-adapters](tracker-adapters.md)),
+  30:
     anchored: sha256:0440bc3ca840708ccff3c3c5c88178c71f5f95c4e17a66a172b6176dd9a38d7c
     text: |
       A **unit of work** is one piece of work, as Jam keeps it:
@@ -235,7 +269,7 @@ slots:
       and its **work log**.
       Jam keeps each unit itself, with the history of everything that happened to it,
       and it outlives the sessions that work on it.
-  24:
+  31:
     text: |
       ## Jam and the tracker
 
@@ -271,13 +305,13 @@ slots:
       such as one on another team,
       is kept as a unit too, so Jam knows when it's done.
       Jam never starts an agent on it.
-  25:
+  32:
     anchored: sha256:b250113916ceccf28db8b43dc749fd7e82dafbea4ce2d6d0204e61b7592ea4c1
     text: |
       `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
-  26:
+  33:
     text: |
       [](usage/jam/work-unit-stream.md)
-  27:
+  34:
     text: |
       [](usage/jam/tracker-adapters.md)

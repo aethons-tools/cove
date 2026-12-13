@@ -41,7 +41,7 @@ the webhook's delivery id (`X-GitHub-Delivery`, `Linear-Delivery`, GitLab's `Ide
 or, for Jam's own signals, the squawk id, the session id and a sequence, or the board id and a sequence.
 Consumers MAY use it to drop a duplicate.
 * `at` is when the source says the change happened, in UTC.
-* `source` is one of `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`,
+* :mf-change[`source` is one of `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`,]{req=COV-719 id=25}
 and exactly the block of that name MUST be present.
 * `connection` is the connection the webhook was verified under
 (`github`, `linear` and `gitlab` only).
@@ -64,6 +64,8 @@ A list that would exceed it is cut, and the block gets `"truncated": true`.
 | `intercom` | `channel`, `message` (the squawk id), `kind` (the channel's kind), `sessions` (the sessions among the message's audience), `unit` (a work log's unit, when it is one) |
 | `studio` | `session`, `project`, `role`, `phase`, `activity`, `unit` (when the session has one), `changed` (what changed: some of `phase`, `activity`, `mission`, `focus`, `asks`, `alarms`, `previews`, `kept`) |
 | `board` | `board`, `channel` (when the board is posted in one) |
+
+::mf-insert{req=COV-719 id=26}
 
 A field that doesn't apply is left out, never `null`.
 

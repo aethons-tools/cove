@@ -23,9 +23,9 @@ The trackers' side, reading them into events and writing Jam's transitions back,
 | Field | Holds |
 | --- | --- |
 | `id` | The unit's id, `wrk_` and an `ident` body (`ident.WorkUnit`), minted when the unit is created. It never changes. |
-| `project` | The project the unit belongs to. |
+| `project` | The project the unit belongs to; none for a reference unit. |
 | `ref` | The tracker issue behind the unit: its `connection`, its `key` (`AET-42`, `owner/repo#12`, `group/project#12`), the tracker's own `issue` id, and its `url`. A unit has at most one; a **native** unit has none. |
-| `reference` | `true` for a unit outside the project's tracker scope, imported only because a unit in scope is blocked by it ([](tracker-adapters.md#reference-units)). |
+| `reference` | `true` for a unit outside every tracker scope of its connection's projects, imported only because a unit in scope is blocked by it ([](tracker-adapters.md#reference-units)). One reference unit serves every project whose units it blocks. |
 | `log` | The unit's work log, once it has one ([](intercom.md)). |
 
 Two live units MUST NOT share a `ref`'s `connection` and `key`.
@@ -57,29 +57,36 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
-| `issue.observed` | adapter | the fields that changed among `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `created`, `updated`, `done_at` | `observed`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
+| `issue.observed` | adapter | `updated`, and the fields that changed among `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
 | `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `status` `gone` |
-| `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim`; `status` `in-progress` |
-| `claim.released` | `jam` | `session`; id `release:<session>` | `claim` cleared, when that session holds it |
+| `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim` (the session, the role, and when); `status` `in-progress` |
+| `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
 | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
 | `worker.started` | `jam` | `session`, `label`; id `start:<session>` | a new worker, stopping the current one |
 | `worker.stopped` | `jam` | `session`; id `stop:<session>` | that worker's stop |
-| `unit.reported` | `jam` | `state`, `summary`, `pr`, `session`; id `report:<session>:<hash>`, the SHA-256 of the state, summary, and `pr` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
+| `unit.reported` | `jam` | `state`, `summary`, `pr`, `session` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
 | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
 | `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
+| `push.completed` | `jam` | `push` (the outbox row's id), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes` |
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
-When a session ends (`Intercom.Ended`), Jam MUST append `claim.released` for each unit whose claim it holds,
-so a unit can be dispatched again once its session is gone,
-whether or not the session ever became its worker.
+A claim MUST be released (`claim.released`), so a unit can be dispatched again once its session is gone:
+
+* with `reason` `ended` when its session ends (`Intercom.Ended`), whether or not the session ever became the worker;
+* with `reason` `lost` when the Requisitioner finds, on a pass, a claim older than 5 minutes
+whose session has no live or recovering Instance,
+such as a claim whose raise never ran because Jam restarted.
+
+A released claim leaves the unit's `status` as it is:
+as today, a person moves the issue back to READY to dispatch it again.
 
 ## The state
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `observed` (the tracker's fields as the adapter last observed them), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `held`, `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam pushed that the adapter hasn't observed yet), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.
@@ -88,13 +95,20 @@ Projecting the same events again MUST give the same state.
 `backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, `unmapped`, and `gone`.
 An adapter maps a tracker's state to it as the status view's board roles do (`tracker.BoardRole`).
 Jam's events and observed ones both set it, and the later event wins.
-An `issue.observed` sets it only when the tracker's status changed since the adapter last observed it,
-and isn't the status of the adapter's last push for the unit
-([import](tracker-adapters.md#import)):
-so a person who moves an issue in the tracker after Jam claimed it moves the unit,
-and an issue read again for another change, or Jam's own move coming back, doesn't.
-* **Blockers.** A blocker is satisfied when its unit's `status` is `done`
-(a closed GitHub or GitLab issue is `done`; a `canceled` Linear issue still blocks, as it does today).
+An `issue.observed` carries `status` only when the tracker's status changed since the adapter last observed it
+([import](tracker-adapters.md#import)).
+When it does, it MUST clear `echoes`,
+and it MUST set the unit's `status` only when that status isn't in `echoes`:
+a status in `echoes` is Jam's own move coming back.
+So a person who moves an issue in the tracker after Jam claimed it moves the unit,
+and an issue read again for another change, or Jam's own move coming back, doesn't;
+a person's later move back to the status Jam pushed is a move, because the echo was already used up.
+* **Blockers.** A blocker is satisfied when its unit's `status` is `done`,
+or `canceled` on GitHub (closed as not planned):
+as today, any closed GitHub or GitLab issue satisfies its dependents, and a canceled Linear issue still blocks.
+The adapter creates a blocker's unit before it records the blocked issue's `blockers`
+([reference units](tracker-adapters.md#reference-units)),
+so every blocker has a unit to judge.
 * **Priority.** A Linear issue's priority, `1` (urgent) to `4` (low), and `0` for none;
 always `0` on GitHub and GitLab.
 * **Dispatch and class.** `dispatch` is true when a label starts with the project's `dispatch-label-prefix`;
@@ -117,8 +131,10 @@ type UnitStore interface {
 }
 ```
 
-Each append MUST publish a `changed` signal naming the unit and its project,
-which wakes the project's Requisitioner and refreshes the Jam app's views.
+Each append MUST publish a `unit` [signal](signal-format.md) naming the unit, its project, and the last event appended.
+It makes the project's Requisitioner run a pass,
+and the Jam app's live refresh send `changed` ([signal-hub](signal-hub.md#what-consumes-a-signal)).
+A reference unit's signal names each project whose units it blocks.
 
 ## Storage
 
@@ -126,14 +142,15 @@ Migration `0033_units.sql` adds three tables:
 
 | Table | Holds |
 | --- | --- |
-| `units` | One row per unit: `id`, `project_id`, the `ref` (`connection`, `key`, `issue_id`, `url`; unique by `connection` and `key` while set), `reference`, `log_channel_id`. |
+| `units` | One row per unit: `id`, `project_id` (`NULL` for a reference unit), the `ref` (`connection`, `key`, `issue_id`, `url`; unique by `connection` and `key` while set), `reference`, `log_channel_id`. |
 | `unit_events` | One row per event, keyed by `unit_id` and `seq`, unique by `unit_id` and `id`: `kind`, `source`, `actor`, `at`, `recorded_at`, `data` (`jsonb`). |
 | `unit_state` | One row per unit: `seq` and the projected state (`jsonb`), with `status`, `dispatch`, `priority`, and `updated` as columns for `List`. |
 
 An append locks the unit's `units` row, inserts the events, and rewrites its `unit_state` row,
 all in one transaction.
 The migration backfills a unit for each `work_units` row:
-its `ref` from the work log's key and the issue's title and URL,
+its `unit.created`, with the `ref` from the work log's key,
+an `issue.observed` with the issue's title and URL,
 then a `worker.started` and `worker.stopped` for each worker's turn,
 a `unit.reported` for its state, and a `pr.observed` for each PR, in time order.
 Migration `0034_drop_work_units.sql` then drops the `work_units`, `work_unit_workers`, and `work_unit_prs` tables.

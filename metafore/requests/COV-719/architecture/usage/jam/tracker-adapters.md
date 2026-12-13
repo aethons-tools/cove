@@ -60,15 +60,20 @@ and at the connection's poll interval:
 `runtime.dispatch.backstop-interval` while its signals are healthy, else the shortest `poll-interval` of the blocks that name it.
 * **What it appends.** For each issue `Changes` returns,
 the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), creating it when it has none,
-and MUST append `issue.observed` with only the fields that changed in the tracker
+and MUST append `issue.observed` with the fields that changed in the tracker
 since the adapter's previous observation of the issue (the unit's `observed` fields),
-and only when some field did.
+and only when some field other than `updated` did.
 So a comment that bumps an issue's `updated` appends nothing,
-and a stale status MUST NOT come back over one of Jam's moves.
-An observed `status` equal to the status of the adapter's last push for the unit
-is Jam's own move coming back:
-it MUST update `observed` and MUST NOT set the unit's `status`.
-* **The cursor.** It MUST persist its cursor, the latest `updated` it has appended, in `adapter_cursors`,
+and a read that finds the status unchanged carries no `status`,
+so it can't undo one of Jam's moves.
+Whether an observed status moves the unit, or is Jam's own move coming back, is the projection's ([the state](work-unit-stream.md#the-state)).
+* **Blockers.** Before it appends an issue's `blockers`,
+the adapter MUST make sure each blocker has a unit,
+reading any that has none with `Issues` and observing it, in scope or not ([reference units](#reference-units)).
+An issue with more relations than the adapter reads (50 on Linear) MUST be observed with `held` true,
+so the Requisitioner holds it, as dispatch does today,
+and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
+* **The cursor.** It MUST persist its cursor, the latest `updated` it has read, whether or not it appended anything, in `adapter_cursors`,
 and re-read from it after a restart;
 re-reading an issue appends nothing, by the event's id.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
@@ -90,34 +95,38 @@ with `deleted` when the tracker says so, `out-of-scope` when the issue is in ano
 
 When an issue's blocker is outside every scope that the connection's projects use,
 the adapter MUST read it with `Issues`
-and keep it as a **reference** unit of the blocked unit's project:
-it is observed like any other unit, never dispatched, and shown only as a blocker.
+and keep it as a **reference** unit of the connection, with no project:
+it is observed like any other unit, never dispatched, and shown only as a blocker,
+and one reference unit serves every project whose units it blocks.
 The adapter MUST refresh reference units at each resync,
 and when it observes a unit that they block.
 A blocker the token can't read is a reference unit with `status` `unmapped` and the key as its title.
 
 ## The outbox
 
-Each Jam event that the tracker must reflect adds a row to `unit_outbox`,
-in the same transaction as the event:
+Each Jam event that the tracker must reflect adds its rows to `unit_outbox`,
+in the same transaction as the event, one row for each change:
 
-| Event | Push |
+| Event | Rows |
 | --- | --- |
 | `unit.claimed` | move the issue to `in-progress` |
-| `raise.failed` | comment with the error, the unit's project, and the event's `role`, then move it to `needs-input` |
+| `raise.failed` | a comment with the error, the unit's project, and the event's `role`; then a move to `needs-input` |
 | `unit.reported` | move the issue to the reported state |
-| `unit.blocked` | move the issue to `blocked`, with a comment saying why |
+| `unit.blocked` | a comment saying why; then a move to `blocked` |
 
 A native unit has no ref, so its events add no row.
 
-* **Order.** The adapter MUST push a unit's rows in `seq` order, one at a time,
+* **Order.** The adapter MUST push a unit's rows in order, one at a time,
 and MAY push different units' rows at once.
+* **Completed.** After a row's push succeeds, the adapter MUST append `push.completed`, naming the row,
+before it reads the tracker's changes again,
+so a read never sees a move whose echo isn't recorded yet ([the state](work-unit-stream.md#the-state)).
+A retry of a row whose push succeeded but whose `push.completed` didn't append repeats only that row's one change.
 * **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,
 and after 24 hours it MUST be marked failed, with an entry in the unit's work log that says so.
 * **Superseded.** Before it pushes a move,
 the adapter MUST skip it when an `issue.observed` after the row's event set the unit's `status`.
-Under the import rules, only a status that changed in the tracker,
-and isn't Jam's own move coming back, sets it:
+Only a status that changed in the tracker, and isn't Jam's own move coming back, sets it:
 so a person's move in the tracker wins over an older one of Jam's,
 and a stale read never does.
 * **Callers don't wait.** `POST /report`, a raise failure, and a teardown return once the event is appended,
