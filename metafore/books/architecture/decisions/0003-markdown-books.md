@@ -4,7 +4,7 @@ read_when: You are about to bring back AsciiDoc or Antora, move the books to a s
 owns: the decision on the books' source format and site builder, the order of the capability and the migration, the options weighed, and what would reopen it
 prereqs: ../markdown-books.md for the format; ../book-build.md for the build
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 # ADR 0003: Markdown books, a Jam capability built by Jam's own book build
 
@@ -95,11 +95,12 @@ which stay in its copy, unchanged, for the gate's check.
 It keeps `standards/vale/` and `standards/scripts/`,
 and two shared scripts learn about Markdown in aethons-tools/jam-config ([](../manual-vale.md)).
 * **The conversion** of cove's books uses a one-time tool
-:mf-change[([Converting from AsciiDoc](../book-build.md#converting-from-asciidoc)),]{req=COV-691 id=7}
+(`manual/tools/adoc-to-md.js`, removed once `goal` was frozen),
 and each page is reviewed rendered.
-When it merges into `main`, the editor converts `goal`'s pages with the same tool before the next sync,
-so the sync compares Markdown with Markdown.
-A spec board topic still open then is proposed or converted first.
+The plan was that, once it merged into `main`, the editor would convert `goal`'s pages with the same tool before the next sync,
+so the sync would compare Markdown with Markdown,
+and that a spec board topic still open then would be proposed or converted first.
+`goal` was frozen instead (COV-586), so its pages were never converted.
 * **The team site's look** changes: the Spring UI bundle is an Antora theme,
 so the book build has a style sheet of its own, which both sites and the preview use.
 * **Anchors** are the headings' GitHub slugs.

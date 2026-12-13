@@ -4,7 +4,7 @@
 //   bin/specboard                     main.js and the client, as a Node single executable application
 //   lib/specboard/node_modules/       the server's packages (this folder's package-lock.json)
 //   lib/books/node_modules/           the book build's packages: unified and the rest, and
-//                                     mermaid-cli (manual/package-lock.json, without Antora's)
+//                                     mermaid-cli (manual/package-lock.json)
 //   lib/bookbuild/                    a copy of manual/bookbuild/ (not its tests), with
 //                                     node_modules linking to ../books/node_modules
 //
@@ -22,10 +22,6 @@ import { inject } from 'postject'
 // which mmdc needs); later Nodes' docs say it throws. A new major needs
 // that, and test/dist.test.js, checked again.
 const NODE_MAJOR = 22
-
-// The AsciiDoc books' packages in manual/package.json, which lib/books/
-// leaves out.
-const ASCIIDOC = ['antora', '@antora/lunr-extension', '@asciidoctor/core', 'downdoc']
 
 const here = resolve(fileURLToPath(import.meta.url), '..', '..')
 const repo = resolve(here, '..', '..')
@@ -52,14 +48,6 @@ install(here, join(lib, 'specboard'), ['--omit=dev'])
 // mmdc runs the studio's headless Chrome: puppeteer downloads none
 // (manual/.puppeteerrc.cjs, which is not in lib/books/).
 install(join(repo, 'manual'), join(lib, 'books'), [], { PUPPETEER_SKIP_DOWNLOAD: 'true' })
-// manual/'s lockfile still pins the AsciiDoc books' packages, which the book
-// build doesn't load: uninstalling them from the copy keeps every other
-// package at the version the lockfile pins.
-execFileSync('npm', ['uninstall', '--no-audit', '--no-fund', '--loglevel=error', ...ASCIIDOC], { cwd: join(lib, 'books'), stdio: 'inherit', env: { ...process.env, PUPPETEER_SKIP_DOWNLOAD: 'true' } })
-// npm leaves their scopes' folders, empty.
-for (const scope of new Set(ASCIIDOC.filter((p) => p.startsWith('@')).map((p) => p.split('/')[0]))) {
-  rmSync(join(lib, 'books', 'node_modules', scope), { recursive: true, force: true })
-}
 // The book build finds its packages, and mmdc, in the books' tree: a link,
 // relative, so it holds wherever dist/ is copied to.
 const bookbuild = join(repo, 'manual', 'bookbuild')

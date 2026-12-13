@@ -132,7 +132,7 @@ loop cannot drift.
 [`scripts/npm-ci.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/npm-ci.sh) installs `web/app` once per job, though three steps use it: it skips `npm ci` when
 `node_modules` was installed from the same lockfile by the same Node.
 * The joining job is named **`gate`**, and that name is what branch protection lists as
-the required check. :mf-change[It passes only when both legs passed and the `changes` job passed or was skipped. That job runs for `goal` only and fails on a difference from `main` with no change mark ([](manual-books.md), "Goal's changes").]{req=COV-691 id=4} Renaming it silently un-gates `main`: protection goes
+the required check. It passes only when both legs passed. Renaming it silently un-gates `main`: protection goes
 on waiting for a check that never reports. Rename only alongside the setting.
 * CI runs lint as `STRICT=1 scripts/lint.sh`. Outside CI a missing `shellcheck`
 or `hadolint` is skipped with a note, so a fresh clone can lint before
