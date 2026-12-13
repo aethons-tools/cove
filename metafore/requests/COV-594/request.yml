@@ -22,7 +22,7 @@ slots:
     text: |
       ([](book-build.md)).
   6:
-    anchored: sha256:df5619e105b38548db8eed4c783999d3eb3ec78af0a10f0a9535baef98e30f2b
+    anchored: sha256:031cd76fc58f81f9712bd9bf40d0632bdbfd075e36573a3b36b6c1143407ccc2
     text: |
       * **Books.** The team site, titled _Jam books_ (the customer
       manual stays _Jam manual_), hosts several books,
