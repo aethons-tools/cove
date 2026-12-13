@@ -760,7 +760,17 @@ type StatusView struct {
 	// Outside lists each blocker drawn on a district of its own (an outside
 	// team's), once.
 	Outside []StatusBlocker `json:"outside"`
-	Fetched time.Time       `json:"fetched"`
+	// Board is the spec board the view frames; absent when no agent in the
+	// chats exposes one the viewer may open, and always with previews off.
+	Board   *StatusBoard `json:"board,omitempty"`
+	Fetched time.Time    `json:"fetched"`
+}
+
+// StatusBoard is the spec board: the preview named specboard of the first
+// session in the agent chats' list that exposes one.
+type StatusBoard struct {
+	Session string `json:"session"` // the session's id
+	Preview string `json:"preview"` // the preview's URL
 }
 
 // StatusMap is map.json: the project's map of districts.
@@ -788,13 +798,13 @@ type StatusTicket struct {
 	Title      string `json:"title"`
 	URL        string `json:"url"`
 	State      string `json:"state"` // the tracker's state name
-	// Status is done, blocked, progress, ready or plan.
+	// Status is done, review, progress, ready, waiting, blocked or plan.
 	Status string `json:"status"`
 	// District is the district id it stands on, or "_unplaced".
 	District string          `json:"district"`
 	Pages    []StatusPage    `json:"pages"`
 	Labels   []string        `json:"labels"`
-	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked
+	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`
 }
 

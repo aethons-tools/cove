@@ -27,8 +27,7 @@ twice is the main way these systems rot.
   as AsciiDoc. A new doc takes the format of the tree it joins (in an Antora
   book: AsciiDoc, under `docs/modules/ROOT/pages/`). Don't convert a doc by hand:
   converting Markdown to AsciiDoc uses the repo's converter (the repo's docs
-  name it; in cove: `just docs-to-adoc`, see
-  `docs/modules/ROOT/pages/docs-asciidoc.adoc`).
+  name it).
 - **Write the prose plainly.** When the **simple-english** skill is available,
   write doc prose with it (Plain mode).
 - **Metadata first.** Fill every field (`summary`, `read_when`, `owns`,

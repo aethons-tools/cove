@@ -12,7 +12,7 @@ The mockup is [the status view prototype](assets/2026-12-11-metafore-status-view
 
 The user opens a project each morning and works in three steps *(user)*:
 
-1. **Status:** what finished recently, what's in progress, what's queued and not blocked, what's blocked, and what needs planning.
+1. **Status:** what finished recently, what's in review and in progress, what's queued and not blocked, what's queued but blocked, what's blocked, and what needs planning.
 2. **Blockers:** what each blocked item is waiting on.
 3. **Planning:** sitting in front of a book, editing it directly or with the editor agent.
 
@@ -113,25 +113,28 @@ The screen has four parts, as in the mockup:
 
 - **The top bar** shows the project's name, one meter per status with its count, and **Books**. Clicking a meter hides or shows that status's markers. *(proposal)*
 - **The map** fills the middle. Districts are blocks; Jam's own parts are one color, the books another, and outside systems are grey and low. The `links` are dashed lines between districts. *(proposal)*
-- **Markers** stand on each district's top, one per ticket: a pin for blocked, in progress, ready, and needs planning, each in its own color, and a small dot for done. In-progress pins pulse. *(proposal)*
-- **The left HUD** lists the tickets by status, in the order of the morning: done, in progress, ready, blocked, needs planning. Hovering a row highlights its marker. A blocked row shows what it waits on, in the same line. *(proposal)*
+- **Markers** stand on each district's top, one per ticket: a pin for blocked, in review, in progress, ready, ready but blocked, and needs planning, each in its own color, and a small dot for done. In-progress pins pulse. *(proposal)*
+- **The left HUD** lists the tickets by status, in the order of the morning: done, in review, in progress, ready, ready but blocked, blocked, needs planning. Hovering a row highlights its marker. A blocked row shows what it waits on, in the same line. *(proposal)*
 - **The right HUD** holds the standing agents' chats as tabs: the editor, the PM, and the reviewer. Each message you send carries what you're pointing at: the last district or ticket you clicked. *(user: chats on this screen; the pointing is the book-as-home design's "each conversation can point at a passage")*
 
-**The statuses** come from the tracker *(proposal)*:
+**The statuses** come from the tracker *(proposal)*.
+This design had five; COV-685 (built in COV-688) split *In review* out of *In progress* and *Ready, blocked* out of *Blocked*, for seven.
+The exact rules live in [the status view's page](../../../metafore/books/architecture/usage/jam/status-view.md#statuses); in short:
 
 | Status | Rule |
 |---|---|
 | Done | done (below) in the last 48 hours |
-| Blocked | not done, and blocked (below), whatever its tracker state |
-| In progress | started or in review, and not blocked |
-| Ready | in the ready state, and not blocked |
-| Needs planning | open, in none of the mapped states (such as Linear's backlog), and not blocked |
+| Blocked | waits on its owner's answer (the tracker's blocked or needs-input state), or started or in review and waiting (below) |
+| In review | in review, and not waiting |
+| In progress | started, and not waiting |
+| Ready, blocked | in the ready state, and waiting |
+| Ready | in the ready state, and not waiting |
+| Needs planning | open, in none of the mapped states (such as Linear's backlog), waiting or not |
 
-A ticket is in the first status that fits, in the table's order, so Blocked wins over the tracker state.
-A ticket is *blocked* when any of these holds:
+A ticket is in the first status that fits, in the table's order.
+A ticket is *waiting* when either of these holds:
 
 - **A tracker blocker** that the Requisitioner doesn't count as satisfied, so the ticket isn't dispatched: in Linear, one that isn't completed (a canceled blocker still blocks); in GitHub and GitLab, one that isn't closed.
-- **The tracker's blocked or needs-input state.** It waits on "an answer from" its owner.
 - **Its request can't be applied.** The request is the directory under `metafore/requests/` named for the ticket. Check's state for it isn't `ready`: it's in conflict, stale, or not-after, has a slot with no anchor, has a format error, or is after-blocked (a request in its `after` is still open). It waits on that request or on the editor agent's decision, and the card names the finding. Nothing copies a request's `after` into the tracker, so without this rule such a ticket would show as Ready although Apply refuses it. *(proposal: review of #900)*
 
 The view reads the tracker's states through the state map each tracker already has in Jam's config (Ready, InProgress, InReview, Done, NeedsInput, Blocked), so the rules hold for every tracker. *(proposal: review of #900)*

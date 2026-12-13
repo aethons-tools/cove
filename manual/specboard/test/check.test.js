@@ -1,86 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import YAML from 'yaml'
-import { check, dedupe, locate, parseAntora, parseBuild, parseAudit, parseChanges, parseVale, playbook, resolve, run } from '../src/check.js'
+import { EventEmitter } from 'node:events'
+import { check, dedupe, inWorker, lineAt, lineStart, parseAudit, parseBuild, parseVale, placer, requestFindings, run, sourceAt, tooling, toMarked } from '../src/check.js'
 import { createApp } from '../src/server.js'
-import * as topics from '../src/topics.js'
-import { MIXED, fixture, git } from './fixture.js'
+import * as requests from '../src/requests.js'
+import { fixture, git, hash } from './fixture.js'
 
-const require = createRequire(import.meta.url)
-const DIAGRAMS_JS = fileURLToPath(new URL('../../../standards/extensions/diagrams.js', import.meta.url))
-const REF = 'specboardcheck/ab12/topic'
-const SOURCE = { url: 'https://github.com/aethons-tools/cove.git', local: '/cove/.git', worktree: false, reftype: 'branch', startPath: 'docs' }
-const log = (e) => JSON.stringify({ time: 1, name: 'asciidoctor', ...e })
-
-// What Antora printed for a broken xref and an unmarked difference
-// (--log-format json, asciidoc sourcemap on).
-const ANTORA = [
-  'Some line that is not JSON',
-  log({ level: 'error', file: { path: 'docs/modules/ROOT/pages/manual-specboard.adoc', line: 169 }, source: { ...SOURCE, refname: REF }, msg: 'target of xref not found: nowhere-at-all.adoc' }),
-  log({ level: 'error', file: { path: 'docs/modules/ROOT/pages/old.adoc', line: 3 }, source: { ...SOURCE, refname: 'specboardcheck/ab12/goal' }, msg: 'target of xref not found: base.adoc' }),
-  log({ level: 'info', msg: 'site generated' }),
-  log({ level: 'warn', name: 'books', msg: 'no clone at /x; building without the architecture book' }),
-  log({ level: 'fatal', name: 'antora', hint: 'Add the --stacktrace option to see the cause of the error.', msg: 'changes.js:\n  modules/ROOT/pages/manual.adoc: changed text with no mark: "manual/ is the user-facing manual: what each part of the ..."\n  goal: ROOT:gone.adoc is only in next: list it with change::<change>[removed=gone.adoc]\n  modules/ROOT/pages/changes.adoc: older has no change site: if it shipped, drop its section' }),
-].join('\n')
-
-test('parseAntora: the topic\'s messages with their file and line, and each error of changes.js', () => {
-  const got = parseAntora(ANTORA, { ref: REF })
-  assert.deepEqual(got, [
-    { tool: 'antora', level: 'error', file: 'docs/modules/ROOT/pages/manual-specboard.adoc', line: 169, message: 'target of xref not found: nowhere-at-all.adoc' },
-    { tool: 'antora', level: 'warning', file: null, line: null, message: 'no clone at /x; building without the architecture book' },
-    { tool: 'changes.js', level: 'error', file: null, line: null, page: 'modules/ROOT/pages/manual.adoc', message: 'changed text with no mark: "manual/ is the user-facing manual: what each part of the ..."', snippet: 'manual/ is the user-facing manual: what each part of the ...' },
-    { tool: 'changes.js', level: 'error', file: null, line: null, message: 'goal: ROOT:gone.adoc is only in next: list it with change::<change>[removed=gone.adoc]' },
-    { tool: 'changes.js', level: 'error', file: null, line: null, page: 'modules/ROOT/pages/changes.adoc', message: 'older has no change site: if it shipped, drop its section', section: 'older' },
-  ])
-  // A fatal error that is not changes.js's is a finding too.
-  assert.deepEqual(parseAntora(log({ level: 'fatal', msg: 'ui.bundle.url: must be of type String' })), [
-    { tool: 'antora', level: 'error', file: null, line: null, message: 'ui.bundle.url: must be of type String' },
-  ])
-})
-
-test('parseChanges: a mark naming no section', () => {
-  assert.deepEqual(parseChanges('modules/ROOT/pages/a.adoc: the mark cov-9 names no section of changes.adoc'), {
-    tool: 'changes.js', level: 'error', file: null, line: null, page: 'modules/ROOT/pages/a.adoc', message: 'the mark cov-9 names no section of changes.adoc', mark: 'cov-9',
-  })
-})
-
-test('locate finds the text changes.js quotes, through the markup', () => {
-  const src = [
-    '= The Jam manual (`manual/`)',
-    ':summary: x',
-    '',
-    '`manual/` is the *user-facing* manual: what each part of the Jam app does,',
-    'for the person using it.',
-  ].join('\n')
-  assert.equal(locate(src, 'manual/ is the user-facing manual: what each part of the ...'), 4)
-  // Across lines, and with an entity Asciidoctor wrote.
-  assert.equal(locate(src, 'app does, for the person&#8217;s'), 4)
-  assert.equal(locate(src, 'nothing like this at all'), null)
-})
-
-test('resolve places a changes.js finding in the book whose page holds it', async () => {
-  const pages = {
-    'manual/modules/ROOT/pages/manual.adoc': '= Other\n\nUnrelated text here.\n',
-    'docs/modules/ROOT/pages/manual.adoc': '= Manual\n\nSome text.\n\n`manual/` is the *user-facing* manual: what each part does.\n',
-    'docs/modules/ROOT/pages/changes.adoc': '= Changes\n\n[#older]\n== Older\n',
-    'docs/modules/ROOT/pages/a.adoc': '= A\n\n[change=cov-9]\nText.\n',
-  }
-  const read = async (f) => pages[f] ?? null
-  const got = parseAntora(ANTORA, { ref: REF }).filter((f) => f.tool === 'changes.js')
-  assert.deepEqual(await resolve(got[0], { read }), { tool: 'changes.js', level: 'error', file: 'docs/modules/ROOT/pages/manual.adoc', line: 5, message: 'changed text with no mark: "manual/ is the user-facing manual: what each part of the ..."' })
-  assert.deepEqual(await resolve(got[1], { read }), got[1])
-  assert.equal((await resolve(got[2], { read })).line, 3)
-  assert.deepEqual(await resolve(parseChanges('modules/ROOT/pages/a.adoc: the mark cov-9 names no section of changes.adoc'), { read }),
-    { tool: 'changes.js', level: 'error', file: 'docs/modules/ROOT/pages/a.adoc', line: 3, message: 'the mark cov-9 names no section of changes.adoc' })
-  // Not found in either book: the one the topic changed, with no line.
-  const lost = parseChanges('modules/ROOT/pages/manual.adoc: changed text with no mark: "gone gone gone"')
-  assert.deepEqual(await resolve(lost, { read, changed: ['manual/modules/ROOT/pages/manual.adoc'] }),
-    { tool: 'changes.js', level: 'error', file: 'manual/modules/ROOT/pages/manual.adoc', line: null, message: 'changed text with no mark: "gone gone gone"' })
-})
+const PAGE = 'metafore/books/architecture/manual.md'
+const YML = 'metafore/requests/COV-1/request.yml'
 
 // What scripts/vale.sh printed, colours and all.
 const VALE = [
@@ -129,258 +58,240 @@ test('parseAudit: each error and warning, a dangling link at its line', async ()
   ])
 })
 
-test('dedupe drops what both builds report and sorts by file and line', () => {
-  const a = { tool: 'antora', level: 'error', file: 'b.adoc', line: 3, message: 'x' }
-  const c = { tool: 'changes.js', level: 'error', file: 'a.adoc', line: 9, message: 'y', against: 'goal' }
-  assert.deepEqual(dedupe([{ tool: 'check', file: null, line: null, message: 'z' }, a, { ...a }, c, { ...c, against: 'main' }]), [
-    { ...c, against: 'goal and main' }, a, { tool: 'check', file: null, line: null, message: 'z' },
+test('parseBuild: the book build\'s errors and warnings, with their places', () => {
+  const out = [
+    'not JSON',
+    JSON.stringify({ level: 'error', file: 'docs/INDEX.md', line: 7, page: 'docs/INDEX.md', message: 'link to a page that isn\'t there: gone.md' }),
+    JSON.stringify({ level: 'warning', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'w' }),
+    JSON.stringify({ level: 'info', file: 'docs/x.md', line: 1, message: 'fine' }),
+  ].join('\n')
+  assert.deepEqual(parseBuild(out), [
+    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 7, page: 'docs/INDEX.md', message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'book build', level: 'warning', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'w' },
   ])
 })
 
-const PLAYBOOK = `site:
-  title: Jam books
-  start_page: released@jam:ROOT:index.adoc
-content:
-  sources:
-  - url: ..
-    start_path: manual
-    branches: [release, main, goal]
-antora:
-  extensions:
-  - require: ./extensions/books.js
-    books:
-    - name: architecture
-      dir: ..
-      start_path: docs
-      branches: [release, main, goal]
-  - require: '@antora/lunr-extension'
-  - require: ../standards/extensions/diagrams.js
-  - require: ../standards/extensions/changes.js
-    versions: {goal: next}
-    unmarked: show
-asciidoc:
-  extensions:
-  - ../standards/extensions/internal-blocks.js
-ui:
-  bundle:
-    url: ./build/ui-spring.zip
-  supplemental_files: ../standards/ui/supplemental
-output:
-  dir: ./build/site
+test('requestFindings: those about the request, a decision as a warning, and any error', () => {
+  const found = [
+    { level: 'decision', code: 'stale', req: 'COV-1', slot: '1', file: PAGE, line: 9, message: 'slot 1 is stale' },
+    { level: 'decision', code: 'stale', req: 'COV-2', slot: '1', file: PAGE, line: 3, message: 'theirs' },
+    { level: 'error', code: 'bad-yml', req: 'COV-3', file: 'metafore/requests/COV-3/request.yml', line: 1, message: 'broken' },
+    { level: 'info', code: 'after-blocked', req: 'COV-1', file: YML, line: 4, message: 'waits' },
+  ]
+  assert.deepEqual(requestFindings(found, 'COV-1'), [
+    { tool: 'request check', level: 'warning', file: PAGE, line: 9, message: 'stale: slot 1 is stale', req: 'COV-1', slot: '1' },
+    { tool: 'request check', level: 'error', file: 'metafore/requests/COV-3/request.yml', line: 1, message: 'bad-yml: broken', req: 'COV-3' },
+  ])
+})
+
+test('lineStart, lineAt, toMarked and sourceAt', () => {
+  assert.equal(lineStart('a\nbc\nd', 3), 5)
+  assert.equal(lineStart('a\n', 9), 2)
+  assert.equal(lineAt('a\nbc\nd', 5), 3)
+  assert.equal(lineAt('a\nbc\nd', 4), 2)
+  // An offset of the text goes to its character in the marked text, past the markers.
+  const at = toMarked('one\ntwo\n', 'one\n::m{x}\ntwo\n::end\n')
+  assert.equal(at(4), 11)
+  assert.equal(at(0), 0)
+  // A marker has no source: the first character after it that has one.
+  const map = [{ len: 3, src: 'p', from: 0, n: 3 }, { len: 4, src: null, from: 0, n: 4 }, { len: 5, src: 's:COV-1/2', from: 7, n: 5 }]
+  assert.deepEqual(sourceAt(map, 1), { src: 'p', from: 1 })
+  assert.deepEqual(sourceAt(map, 4), { src: 's:COV-1/2', from: 7 })
+  assert.deepEqual(sourceAt(map, 9), { src: 's:COV-1/2', from: 9 })
+  assert.equal(sourceAt(map, 12), null)
+})
+
+test('dedupe drops what is reported twice and sorts by file and line', () => {
+  const a = { tool: 'book build', level: 'error', file: 'b.md', line: 3, message: 'x' }
+  const c = { tool: 'vale', level: 'error', file: 'a.md', line: 9, message: 'y' }
+  assert.deepEqual(dedupe([{ tool: 'check', file: null, line: null, message: 'z' }, a, { ...a }, c]), [
+    c, a, { tool: 'check', file: null, line: null, message: 'z' },
+  ])
+})
+
+// REQUEST is COV-1 with a second slot, which inserts two paragraphs
+// after the steps, the second with a link to a page that isn't there:
+// lines 9 to 11 of request.yml are the slot's text.
+const REQUEST = `title: One step
+changelog: The manual counts its steps
+slots:
+  1:
+    anchored: ${hash('one')}
+    text: two
+  2:
+    text: |
+      A new paragraph.
+
+      See [](gone.md).
 `
+const MANUAL = '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nFirst :mf-change[one]{req=COV-1 id=1} step.\n\n::mf-insert{req=COV-1 id=2}\n\nLast.\n'
 
-test('playbook builds the topic as Goal against a base, failing on an unmarked difference', () => {
-  const pb = YAML.parse(playbook(PLAYBOOK, { wt: '/r/.specboard/worktrees/x', root: '/r', topic: 't/topic', base: 't/goal', out: '/r/out' }))
-  const branches = ['t/goal', 't/topic']
-  const version = { 't/goal': 'next', 't/topic': 'goal' }
-  assert.equal(pb.site.start_page, 'goal@jam:ROOT:index.adoc')
-  assert.deepEqual(pb.content.sources, [{ url: '/r', start_path: 'manual', branches, version }])
-  assert.deepEqual(pb.antora.extensions, [
-    { require: '/r/.specboard/worktrees/x/manual/extensions/books.js', books: [{ name: 'architecture', dir: '/r', start_path: 'docs', branches, version }] },
-    // cove's diagrams.js, not the worktree's, which may predate missing_browser.
-    { require: DIAGRAMS_JS, missing_browser: 'note', cache_dir: '/r/manual/build/diagrams' },
-    { require: '/r/.specboard/worktrees/x/standards/extensions/changes.js', versions: { goal: 'next' }, unmarked: 'error' },
-  ])
-  assert.deepEqual(pb.asciidoc, { extensions: ['/r/.specboard/worktrees/x/standards/extensions/internal-blocks.js'], sourcemap: true })
-  assert.deepEqual(pb.ui, { bundle: { url: '/r/manual/build/ui-spring.zip' }, supplemental_files: '/r/.specboard/worktrees/x/standards/ui/supplemental' })
-  assert.deepEqual(pb.output, { dir: '/r/out' })
-  // A playbook that names no changes.js gets cove's.
-  const added = YAML.parse(playbook(PLAYBOOK.replace(/changes\.js/, 'other.js'), { wt: '/w', root: '/r', topic: 'a', base: 'b', out: '/o' }))
-  assert.deepEqual(added.antora.extensions.at(-1), { require: fileURLToPath(new URL('../../../standards/extensions/changes.js', import.meta.url)), versions: { goal: 'next' }, unmarked: 'error' })
-})
-
-// A topic with a changed page, and the tools faked: git runs for real.
-async function checked (t) {
-  const { root } = fixture(t)
-  await topics.open(root, { topic: 'x', title: 'X' }, { log: () => {} })
-  const wt = topics.worktree(root, 'x')
-  writeFileSync(join(wt, 'manual/antora-playbook.yml'), PLAYBOOK)
-  writeFileSync(join(wt, 'docs/modules/ROOT/pages/manual.adoc'), '= Manual\n\nNew text, not marked.\n')
-  mkdirSync(join(root, 'manual/node_modules/.bin'), { recursive: true })
-  writeFileSync(join(root, 'manual/node_modules/.bin/antora'), '')
+// checked opens COV-1 with its second slot, uncommitted, and fakes the
+// tools: the request tooling and git run for real, and the book build is the
+// command options.check.build names.
+async function checked (t, { yml = 'checks:\n  vale: scripts/vale.sh\n  audit: {path: metafore/books/architecture}\n' } = {}) {
+  const { root } = fixture(t, { yml })
+  await requests.open(root, 'COV-1')
+  const wt = requests.worktree(root, 'COV-1')
+  writeFileSync(join(wt, PAGE), MANUAL)
+  writeFileSync(join(wt, YML), REQUEST)
   const calls = []
   const exec = async (cmd, args, opts) => {
     if (cmd === 'git') return run(cmd, args, opts)
     calls.push({ cmd, args, cwd: opts.cwd })
-    if (cmd.endsWith('/antora')) {
-      const pb = YAML.parse(readFileSync(args.at(-1), 'utf8'))
-      const topic = pb.content.sources[0].version
-      const ref = Object.keys(topic).find((b) => topic[b] === 'goal')
-      // The snapshot holds the page as it is on disk.
-      const text = git(root, 'show', `${ref}:docs/modules/ROOT/pages/manual.adoc`)
-      return {
-        code: 1,
-        stdout: [
-          log({ level: 'error', file: { path: 'docs/modules/ROOT/pages/manual.adoc', line: 3 }, source: { ...SOURCE, refname: ref }, msg: 'target of xref not found: x.adoc' }),
-          log({ level: 'fatal', msg: `changes.js:\n  modules/ROOT/pages/manual.adoc: changed text with no mark: "${text.split('\n')[2]}"\n  modules/ROOT/pages/changes.adoc: older has no change site: if it shipped, drop its section` }),
-        ].join('\n'),
-        stderr: '',
-      }
+    if (cmd === '/build') return { code: 1, stdout: JSON.stringify({ level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, pageLine: 10, place: 's:COV-1/2:25', message: 'link to a page that isn\'t there: gone.md' }) + '\n', stderr: '' }
+    if (cmd.endsWith('/vale.sh')) {
+      // Vale sees the page applied, in a folder of its book: line 11 is the
+      // slot's first, line 15 the page's own last.
+      calls.at(-1).text = readFileSync(join(opts.cwd, args[0]), 'utf8')
+      return { code: 1, stdout: ` ${args[0]}\n 11:3  warning  Avoid 'new'.  Jam.New\n 15:1  error  Too short.  Jam.Short\n 7:1  suggestion  Hm.  Jam.Hm\n`, stderr: '' }
     }
-    if (cmd.endsWith('/vale.sh')) return { code: 0, stdout: ` ${args.at(-1)}\n 3:1  warning  Avoid using 'will'.  Google.Will\n`, stderr: '' }
-    if (cmd === 'python3') return { code: 1, stdout: 'ERROR modules/ROOT/pages/manual.adoc: dangling link -> x.adoc\nWARN  modules/ROOT/pages/INDEX.adoc: weak read_when trigger\n', stderr: '' }
+    if (cmd === 'python3') return { code: 1, stdout: 'ERROR manual.md: dangling link -> x.md\nWARN  INDEX.md: weak read_when trigger\n', stderr: '' }
     return { code: 127, stdout: '', stderr: `no ${cmd}` }
   }
   return { root, wt, exec, calls }
 }
 
-test('check runs each tool in the worktree and lists their findings at their lines', async (t) => {
+test('check runs each tool in the request\'s worktree and places their findings', async (t) => {
   const { root, wt, exec, calls } = await checked(t)
   const before = [git(wt, 'status', '--porcelain'), git(wt, 'rev-parse', 'HEAD')]
-  const findings = await check({ root, topic: 'x', exec })
-  const page = 'docs/modules/ROOT/pages/manual.adoc'
+  // A folder for Vale that an earlier Check left goes.
+  mkdirSync(join(wt, 'metafore/books/help/.specboard-check-0000'))
+  writeFileSync(join(wt, 'metafore/books/help/.specboard-check-0000/index.md'), 'left\n')
+  const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
   assert.deepEqual(findings, [
-    { tool: 'changes.js', level: 'error', file: 'docs/modules/ROOT/pages/changes.adoc', line: 3, message: 'older has no change site: if it shipped, drop its section', against: 'main' },
-    { tool: 'antora', level: 'error', file: page, line: 3, message: 'target of xref not found: x.adoc' },
-    { tool: 'changes.js', level: 'error', file: page, line: 3, message: 'changed text with no mark: "New text, not marked."', against: 'goal and main' },
-    { tool: 'vale', level: 'warning', file: page, line: 3, column: 1, message: 'Google.Will: Avoid using \'will\'.' },
-    { tool: 'docs audit', level: 'error', file: page, line: null, message: 'dangling link -> x.adoc' },
+    // Vale's finding in the slot's text goes to the slot's line; the one
+    // on the page's own text to the page's line.
+    { tool: 'vale', level: 'warning', file: YML, line: 9, page: PAGE, req: 'COV-1', slot: '2', slotLine: 1, pageLine: 10, place: 's:COV-1/2:2', message: 'Jam.New: Avoid \'new\'.' },
+    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, pageLine: 10, place: 's:COV-1/2:25', message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'vale', level: 'error', file: PAGE, line: 12, page: PAGE, place: 'p:123', column: 1, message: 'Jam.Short: Too short.' },
+    { tool: 'docs audit', level: 'error', file: PAGE, line: null, message: 'dangling link -> x.md' },
   ])
-  // Vale on the changed pages, the audit on docs/, both in the worktree;
-  // the topic's own branch, index and files untouched; no branch left.
-  assert.deepEqual(calls.find((c) => c.cmd.endsWith('/vale.sh')), { cmd: join(wt, 'scripts/vale.sh'), args: ['docs/modules/ROOT/pages/changes.adoc', page], cwd: wt })
-  assert.equal(calls.filter((c) => c.cmd.endsWith('/antora')).length, 2)
-  assert.deepEqual(calls.find((c) => c.cmd === 'python3').args.slice(1, 2), ['docs'])
+  // One build, with the request applied, in its worktree; Vale on the page
+  // applied, in a folder of its book that is gone after; the audit on its
+  // path; the request's branch, index and files untouched.
+  const builds = calls.filter((c) => c.cmd === '/build')
+  assert.equal(builds.length, 1)
+  assert.deepEqual(builds[0].args.slice(0, 5), ['build', '--root', wt, '--requests', 'COV-1'])
+  assert.equal(builds[0].cwd, wt)
+  const vale = calls.find((c) => c.cmd.endsWith('/vale.sh'))
+  assert.equal(vale.cmd, join(wt, 'scripts/vale.sh'))
+  assert.match(vale.args[0], /^metafore\/books\/architecture\/\.specboard-check-[0-9a-f]+\/manual\.md$/)
+  assert.equal(vale.text, '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nFirst two step.\n\n\nA new paragraph.\n\nSee [](gone.md).\n\nLast.\n')
+  for (const book of ['architecture', 'help']) assert.ok(!readdirSync(join(wt, 'metafore/books', book)).some((f) => f.startsWith('.specboard-check')), book)
+  assert.deepEqual(calls.find((c) => c.cmd === 'python3').args.slice(1), ['metafore/books/architecture', '--exclude', '*.specboard-check-*'])
   assert.deepEqual([git(wt, 'status', '--porcelain'), git(wt, 'rev-parse', 'HEAD')], before)
-  assert.equal(git(root, 'branch', '--list', 'specboardcheck/*'), '')
+})
+
+test('Check lists a stale slot of the request as a warning', async (t) => {
+  const { root, wt, exec } = await checked(t, { yml: 'checks: {}\n' })
+  writeFileSync(join(wt, PAGE), MANUAL.replace('[one]', '[uno]'))
+  const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
+  const stale = findings.filter((f) => f.tool === 'request check')
+  assert.equal(stale.length, 1, JSON.stringify(findings))
+  assert.deepEqual({ ...stale[0], message: undefined }, { tool: 'request check', level: 'warning', file: PAGE, line: 8, page: PAGE, place: 'p:49', message: undefined, req: 'COV-1', slot: '1' })
+  assert.match(stale[0].message, /^stale: /)
+})
+
+test('placer: a line of a page applied goes to its slot\'s line or its page\'s own', async (t) => {
+  const { wt } = await checked(t)
+  const { overlay, requestYml } = await tooling()
+  const o = overlay(wt, ['COV-1'], { places: true })
+  const plain = overlay(wt, ['COV-1'])
+  const place = placer(o, { source: (f) => readFileSync(join(wt, f), 'utf8'), yml: (req) => requestYml(wt, req) })
+  const page = 'architecture/manual.md'
+  const slot = { file: YML, page: PAGE, req: 'COV-1', slot: '2', pageLine: 10 }
+  // In the applied text, in the marked text as the site renders it, and in the marked text with places.
+  for (const text of [o.pages.get(page), plain.marked.get(page), o.marked.get(page)]) {
+    const lines = text.split('\n')
+    assert.deepEqual(place(page, lines.indexOf('See [](gone.md).') + 1, text), { ...slot, line: 11, slotLine: 3, place: 's:COV-1/2:18' })
+    assert.deepEqual(place(page, lines.indexOf('Last.') + 1, text), { file: PAGE, line: 12, page: PAGE, place: 'p:123' })
+    assert.deepEqual(place(page, lines.indexOf('## Steps') + 1, text), { file: PAGE, line: 6, page: PAGE, place: 'p:39' })
+  }
+  // A line with an inline change holds the page's text and the slot's: the
+  // part that holds what the message quotes, else the slot's; with a
+  // column, the part there.
+  const inline = { file: YML, page: PAGE, req: 'COV-1', slot: '1', line: 6, slotLine: 1, pageLine: 8 }
+  for (const text of [o.pages.get(page), plain.marked.get(page)]) {
+    const n = text.split('\n').findIndex((l) => l.startsWith('First ')) + 1
+    assert.deepEqual(place(page, n, text, { message: 'a word: two' }), { ...inline, place: 's:COV-1/1:0' })
+    assert.deepEqual(place(page, n, text, { message: 'no quote' }), { ...inline, place: 's:COV-1/1:0' })
+    assert.deepEqual(place(page, n, text, { message: 'a word: "step"' }), { file: PAGE, line: 8, page: PAGE, place: 'p:87' })
+  }
+  assert.deepEqual(place(page, 8, o.pages.get(page), { column: 1 }), { file: PAGE, line: 8, page: PAGE, place: 'p:49' })
+  assert.deepEqual(place(page, 8, o.pages.get(page), { column: 8 }), { ...inline, place: 's:COV-1/1:1' })
+  // A page no request changes keeps its line.
+  assert.deepEqual(place('architecture/INDEX.md', 3), { file: 'metafore/books/architecture/INDEX.md', line: 3, page: 'metafore/books/architecture/INDEX.md', place: 'p:22' })
+})
+
+test('placer: a part of a line goes on only where its source does; a message with no \': \' quotes nothing', () => {
+  // A deletion joins "ab " and "cd", four lines apart in the page's source,
+  // in one line.
+  const own = 'ab x\ny\nz\ncd\n'
+  const page = 'b/p.md'
+  const o = {
+    applied: [],
+    changes: new Map(),
+    marked: new Map([[page, 'ab cd\n']]),
+    places: new Map([[page, [{ src: 'p', from: 0, n: 3, len: 3 }, { src: 'p', from: 10, n: 3, len: 3 }]]]),
+  }
+  const place = placer(o, { source: () => own, yml: () => null })
+  const at = { file: 'metafore/books/b/p.md', page: 'metafore/books/b/p.md' }
+  assert.deepEqual(place(page, 1, undefined, { message: 'a link: cd' }), { ...at, line: 4, place: 'p:10' })
+  assert.deepEqual(place(page, 1, undefined, { message: 'bcd' }), { ...at, line: 1, place: 'p:0' })
+})
+
+test('inWorker: a worker that does not start, or runs too long, fails the request tooling\'s promises', async () => {
+  const thrown = inWorker(() => { throw new Error('no threads') })({ wt: '/x', id: 'COV-1' })
+  await assert.rejects(thrown.overlay, /the check worker did not start: no threads/)
+  await assert.rejects(thrown.check, /the check worker did not start: no threads/)
+  let terminated = false
+  const slow = new EventEmitter()
+  slow.terminate = () => { terminated = true; slow.emit('exit', 1) }
+  const late = inWorker(() => slow, { timeout: 20 })({ wt: '/x', id: 'COV-1' })
+  await assert.rejects(late.overlay, /took longer than/)
+  await assert.rejects(late.check, /took longer than/)
+  assert.ok(terminated)
+})
+
+test('Check returns a finding, not an error, when the worker does not start', async (t) => {
+  const { root, exec } = await checked(t, { yml: 'checks: {}\n' })
+  const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'], tools: inWorker(() => { throw new Error('no threads') }) })
+  assert.ok(findings.some((f) => f.tool === 'request check' && /did not start: no threads/.test(f.message)), JSON.stringify(findings))
+})
+
+test('Check skips Vale and the audit when checks names neither; the audit is off by default', async (t) => {
+  for (const yml of ['checks: {}\n', 'checks:\n  vale: ""\n']) {
+    const { root, exec, calls } = await checked(t, { yml })
+    await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
+    assert.deepEqual(calls.map((c) => c.cmd), ['/build'], yml)
+  }
+  const { root, exec, calls } = await checked(t, { yml: '' })
+  await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
+  assert.deepEqual(calls.map((c) => c.cmd).sort(), ['/build', join(requests.worktree(root, 'COV-1'), 'scripts/vale.sh')])
 })
 
 test('the check route runs Check and keeps its last result', async (t) => {
   const { root, exec } = await checked(t)
-  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => 'bundle', options: { check: { exec } } })
+  const app = await createApp({ root, log: () => {}, bundle: async () => 'bundle', checkpoints: { sweep: 3_600_000 }, options: { check: { exec, build: ['/build', 'build'] } } })
   const server = await app.listen(0)
   t.after(() => server.close())
   const base = `http://127.0.0.1:${server.address().port}`
   const call = async (method, path) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined })).json()
-  assert.deepEqual(await call('GET', '/api/topics/x/check'), { running: false, at: null, findings: [] })
-  const [a, b] = await Promise.all([call('POST', '/api/topics/x/check'), call('POST', '/api/topics/x/check')])
-  assert.equal(a.findings.length, 5)
+  assert.deepEqual(await call('GET', '/api/requests/COV-1/check'), { running: false, at: null, findings: [] })
+  const [a, b] = await Promise.all([call('POST', '/api/requests/COV-1/check'), call('POST', '/api/requests/COV-1/check')])
+  assert.equal(a.findings.length, 4)
   assert.deepEqual(a, b)
-  assert.deepEqual(await call('GET', '/api/topics/x/check'), a)
-  assert.equal((await fetch(base + '/api/topics/nope/check')).status, 404)
+  assert.deepEqual(await call('GET', '/api/requests/COV-1/check'), a)
+  assert.equal((await fetch(base + '/api/requests/nope/check')).status, 404)
 })
 
-test('the books\' build runs options.check.antora when set (bin/specboard build)', async (t) => {
-  const { root, exec, calls } = await checked(t)
-  const sea = join(root, 'specboard')
-  writeFileSync(sea, '')
-  const findings = await check({ root, topic: 'x', exec: (cmd, args, opts) => exec(cmd === sea ? '/antora' : cmd, args, opts), antora: [sea, 'build'] })
-  assert.ok(findings.some((f) => f.tool === 'antora' && f.message === 'target of xref not found: x.adoc'), JSON.stringify(findings))
-  const builds = calls.filter((c) => c.cmd === '/antora')
-  assert.equal(builds.length, 2)
-  for (const b of builds) assert.deepEqual(b.args.slice(0, 5), ['build', '--log-format', 'json', '--log-level', 'warn'])
-})
-
-// renderDiagrams does what Antora does with the playbook's diagrams.js (at
-// file, a playbook Check wrote) on a page with a Mermaid block, in a studio
-// with no headless Chrome: the page's HTML and the build's JSON log.
-function renderDiagrams (file, page) {
-  const e = YAML.parse(readFileSync(file, 'utf8')).antora.extensions.find((x) => x.require.endsWith('/diagrams.js'))
-  const config = Object.fromEntries(Object.entries(e).map(([k, v]) => [k.replace(/_(.)/g, (_, c) => c.toUpperCase()), v]))
-  const logged = []
-  const on = {}
-  const getLogger = (name) => ({ warn: (msg) => logged.push(log({ level: 'warn', name, msg })) })
-  require(e.require).register.call({ once: (event, fn) => { on[event] = fn }, getLogger }, {
-    config: { ...config, kitBrowser: join(file, '..', 'no-chrome') },
-    playbook: { dir: join(file, '..'), env: {} },
-  })
-  const siteAsciiDocConfig = {}
-  on.beforeProcess({ siteAsciiDocConfig })
-  const asciidoctor = require('@asciidoctor/core')()
-  const registry = asciidoctor.Extensions.create()
-  siteAsciiDocConfig.extensions[0].register(registry, { file: { src: { component: 'jam', version: 'goal', module: 'ROOT', relative: 'index.adoc' } }, contentCatalog: null })
-  const html = asciidoctor.convert(page, { extension_registry: registry })
-  return { html, stdout: logged.join('\n') }
-}
-
-test('with no headless Chrome, diagrams show their source and Check has one finding, though standards/ predates missing_browser', async (t) => {
-  const { root, wt } = await checked(t)
-  // The repository's own diagrams.js, from before the option, fails without Chrome.
-  mkdirSync(join(wt, 'standards/extensions'), { recursive: true })
-  writeFileSync(join(wt, 'standards/extensions/diagrams.js'), "module.exports = { register () { throw new Error('no headless Chrome to render diagrams') } }\n")
-  const pages = []
-  const exec = async (cmd, args, opts) => {
-    if (cmd === 'git') return run(cmd, args, opts)
-    if (cmd.endsWith('/antora')) {
-      const { html, stdout } = renderDiagrams(args.at(-1), '= About\n\n[mermaid,alt="A flow"]\n----\ngraph LR\n----\n\n[mermaid,alt="Another"]\n----\ngraph TD\n----\n')
-      pages.push(html)
-      return { code: 0, stdout, stderr: '' }
-    }
-    return { code: 0, stdout: '', stderr: '' }
-  }
-  const findings = await check({ root, topic: 'x', exec })
-  assert.equal(pages.length, 2)
-  for (const html of pages) assert.equal(html.match(/Diagram not drawn: no headless Chrome/g)?.length, 2, html)
-  assert.deepEqual(findings, [{ tool: 'antora', level: 'warning', file: null, line: null, message: 'no headless Chrome: diagrams not drawn or checked' }])
-})
-
-test('parseBuild: the book build\'s errors and warnings, those on the marks the tool changes\'', () => {
-  const out = [
-    'not JSON',
-    JSON.stringify({ level: 'error', file: 'docs/INDEX.md', line: 7, message: 'link to a page that isn\'t there: gone.md' }),
-    JSON.stringify({ level: 'error', file: 'docs/manual.md', line: 9, message: 'changed text with no mark: "One."' }),
-    JSON.stringify({ level: 'error', file: 'docs/changes.md', line: 5, message: 'COV-1 has no change site: if it shipped, drop its section' }),
-    JSON.stringify({ level: 'info', file: 'docs/x.md', line: 1, message: 'fine' }),
-  ].join('\n')
-  assert.deepEqual(parseBuild(out), [
-    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 7, message: 'link to a page that isn\'t there: gone.md' },
-    { tool: 'changes', level: 'error', file: 'docs/manual.md', line: 9, message: 'changed text with no mark: "One."' },
-    { tool: 'changes', level: 'error', file: 'docs/changes.md', line: 5, message: 'COV-1 has no change site: if it shipped, drop its section', section: 'COV-1' },
+test('Check runs the book build with the request applied: a finding in a slot\'s text at the slot\'s line', { timeout: 120_000 }, async (t) => {
+  const { root, wt } = await checked(t, { yml: 'checks: {}\n' })
+  const findings = await check({ root, id: 'COV-1' })
+  assert.deepEqual(findings.filter((f) => f.tool === 'book build' && f.page === PAGE), [
+    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, pageLine: 10, place: 's:COV-1/2:25', message: 'link to a page that isn\'t there: gone.md' },
   ])
-})
-
-// A topic on a repository whose one book is a Markdown book, on goal and
-// on main, with no playbook.
-const MD_FILES = Object.fromEntries(Object.entries(MIXED).filter(([f]) => f.startsWith('docs/')))
-async function markdownTopic (t) {
-  const { root, seed, origin } = fixture(t, { files: MD_FILES, yml: 'books: [docs]\nplaybook:\nchecks:\n  vale: scripts/vale.sh\n' })
-  // main has the book too, and an older change's section that shipped.
-  git(seed, 'checkout', '--quiet', 'main')
-  git(seed, 'merge', '--quiet', 'goal')
-  git(seed, 'push', '--quiet', origin, 'main')
-  git(seed, 'checkout', '--quiet', 'goal')
-  await topics.open(root, { topic: 'x', title: 'X', change: 'COV-9' }, { log: () => {} })
-  return { root, wt: topics.worktree(root, 'x') }
-}
-
-test('Check on a Markdown book: the book build twice, its findings at their lines, and no Antora', async (t) => {
-  const { root, wt } = await markdownTopic(t)
-  const page = 'docs/manual.md'
-  writeFileSync(join(wt, page), '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nOne.\n\nNew text, not marked.\n')
-  writeFileSync(join(wt, 'docs/usage/serve.md'), '---\n---\n# Serve `jam`\n\n:::change{id=COV-9}\n\nMarked.\n\n```sh\njam serve\n\n:::\n')
-  const calls = []
-  const exec = async (cmd, args, opts) => {
-    if (cmd !== 'git') calls.push({ cmd, args })
-    if (cmd.endsWith('/vale.sh')) return { code: 0, stdout: ` ${page}\n 9:1  warning  Avoid using 'will'.  Google.Will\n`, stderr: '' }
-    return run(cmd, args, opts)
-  }
-  const findings = await check({ root, topic: 'x', exec })
-  const builds = calls.filter((c) => c.args.includes('build'))
-  assert.equal(builds.length, 2)
-  assert.ok(!calls.some((c) => c.cmd.endsWith('/antora')))
-  assert.deepEqual(findings, [
-    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 6, message: 'link to a page that isn\'t there: gone.md' },
-    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 6, message: 'link to a section that isn\'t there: manual.md#nowhere' },
-    { tool: 'vale', level: 'warning', file: page, line: 9, column: 1, message: 'Google.Will: Avoid using \'will\'.' },
-    { tool: 'changes', level: 'error', file: page, line: 10, message: 'changed text with no mark: "New text, not marked."', against: 'goal and main' },
-    { tool: 'book build', level: 'warning', file: 'docs/orphan.md', line: 1, message: 'no nav.md lists this page' },
-    { tool: 'book build', level: 'error', file: 'docs/orphan.md', line: 1, message: 'the page has no level-1 heading for its title' },
-    { tool: 'changes', level: 'warning', file: 'docs/usage/serve.md', line: 9, message: 'the code block here is open to the end of the page, so the board does not mark the page\'s changes until it is closed' },
-  ])
-  assert.deepEqual(calls.find((c) => c.cmd.endsWith('/vale.sh')).args, ['docs/changes.md', page, 'docs/usage/serve.md'])
-  assert.equal(git(root, 'branch', '--list', 'specboardcheck/*'), '')
-})
-
-test('Check with AsciiDoc books and no playbook says so, and still builds the Markdown book', async (t) => {
-  const { root } = fixture(t, { files: MIXED, yml: 'playbook:\nchecks:\n' })
-  await topics.open(root, { topic: 'x', title: 'X', change: 'COV-9' }, { log: () => {} })
-  const calls = []
-  const exec = async (cmd, args, opts) => {
-    if (cmd !== 'git') calls.push({ cmd, args })
-    return cmd === 'git' ? run(cmd, args, opts) : { code: 0, stdout: '', stderr: '' }
-  }
-  const findings = await check({ root, topic: 'x', exec })
-  assert.ok(findings.some((f) => f.tool === 'antora' && f.message === 'manual: AsciiDoc books, and specboard.yml names no playbook to build them with'), JSON.stringify(findings))
-  assert.ok(!findings.some((f) => /path argument/.test(f.message)), JSON.stringify(findings))
-  assert.deepEqual(calls.map((c) => c.args.slice(c.args.indexOf('--book'))), [['--book', 'docs', '--json'], ['--book', 'docs', '--json']])
+  assert.ok(!findings.some((f) => f.tool === 'check' || /second level-1/.test(f.message)), JSON.stringify(findings))
+  assert.ok(!existsSync(join(wt, '.specboard', 'tmp', 'build')) || !readdirSync(join(wt, '.specboard', 'tmp', 'build')).length)
 })

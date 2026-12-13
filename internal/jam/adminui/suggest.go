@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -9,47 +10,49 @@ import (
 )
 
 // WithCredentialNames supplies the configured credential names the type-ahead
-// offers for credential fields. Names are references, never values.
+// offers for credential fields, without WithCredentials (with it, the
+// suggestions are the Credentials page's names). Names are references, never
+// values.
 func WithCredentialNames(names ...string) Option {
 	return func(o *options) { o.credNames = append(o.credNames, names...) }
 }
 
 // suggestKinds maps a type-ahead kind to its suggestions; project scopes the
 // kinds that live in a project (blank = default).
-func suggestKinds(store jam.Store, credNames []string) map[string]func(project string) []string {
-	return map[string]func(string) []string{
-		"projects": func(string) []string { return projectChoices(store) },
-		"roles": func(p string) []string {
+func suggestKinds(store jam.Store, credNames func(context.Context) []string) map[string]func(ctx context.Context, project string) []string {
+	return map[string]func(context.Context, string) []string{
+		"projects": func(context.Context, string) []string { return projectChoices(store) },
+		"roles": func(_ context.Context, p string) []string {
 			var out []string
 			for _, r := range store.ListRoles(orDefaultProject(p)) {
 				out = append(out, r.Name)
 			}
 			return out
 		},
-		"kits": func(string) []string {
+		"kits": func(context.Context, string) []string {
 			var out []string
 			for _, k := range store.ListKits() {
 				out = append(out, k.Name)
 			}
 			return out
 		},
-		"model-specs": func(string) []string {
+		"model-specs": func(context.Context, string) []string {
 			var out []string
 			for _, m := range store.ListModelSpecs() {
 				out = append(out, m.Name)
 			}
 			return out
 		},
-		"destinations": func(string) []string {
+		"destinations": func(context.Context, string) []string {
 			var out []string
 			for _, d := range store.ListDestinations() {
 				out = append(out, d.Name)
 			}
 			return out
 		},
-		"credentials": func(string) []string { return credNames },
+		"credentials": func(ctx context.Context, _ string) []string { return credNames(ctx) },
 		// targets: a project's addressable roster, plus the per-kind globs.
-		"targets": func(p string) []string {
+		"targets": func(_ context.Context, p string) []string {
 			out := []string{"user:*", "channel:*"}
 			if pr, ok := store.GetProject(orDefaultProject(p)); ok {
 				for _, m := range jam.MembersOf(store, pr.ID) {
@@ -63,7 +66,7 @@ func suggestKinds(store jam.Store, credNames []string) map[string]func(project s
 		},
 		// tier-targets: who an escalation tier can name — people only, as the
 		// engine skips a room.
-		"tier-targets": func(p string) []string {
+		"tier-targets": func(_ context.Context, p string) []string {
 			out := []string{}
 			if pr, ok := store.GetProject(orDefaultProject(p)); ok {
 				for _, m := range jam.MembersOf(store, pr.ID) {
@@ -75,7 +78,7 @@ func suggestKinds(store jam.Store, credNames []string) map[string]func(project s
 		// participants: who a squawk can be from and where it can be — users,
 		// sessions and channels by id (the channel log), and the legacy log's
 		// kind:ref forms.
-		"participants": func(string) []string {
+		"participants": func(context.Context, string) []string {
 			var out []string
 			for _, u := range store.ListUsers() {
 				out = append(out, string(u.ID))
@@ -99,20 +102,20 @@ func suggestKinds(store jam.Store, credNames []string) map[string]func(project s
 			}
 			return out
 		},
-		"users": func(string) []string {
+		"users": func(context.Context, string) []string {
 			var out []string
 			for _, u := range store.ListUsers() {
 				out = append(out, u.Name)
 			}
 			return out
 		},
-		"services": func(string) []string {
+		"services": func(context.Context, string) []string {
 			return slices.Clone(jam.ChatKinds)
 		},
 	}
 }
 
-func registerSuggest(mux *http.ServeMux, store jam.Store, credNames []string) {
+func registerSuggest(mux *http.ServeMux, store jam.Store, credNames func(context.Context) []string) {
 	kinds := suggestKinds(store, credNames)
 	mux.HandleFunc("GET /app/admin/suggest", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := kinds[r.URL.Query().Get("kind")]
@@ -120,7 +123,7 @@ func registerSuggest(mux *http.ServeMux, store jam.Store, credNames []string) {
 			http.Error(w, "unknown suggestion kind", http.StatusBadRequest)
 			return
 		}
-		out := slices.Compact(slices.Sorted(slices.Values(f(r.URL.Query().Get("project")))))
+		out := slices.Compact(slices.Sorted(slices.Values(f(r.Context(), r.URL.Query().Get("project")))))
 		if out == nil {
 			out = []string{}
 		}

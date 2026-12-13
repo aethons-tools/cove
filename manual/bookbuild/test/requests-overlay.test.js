@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 import { overlay } from '../requests/overlay.js'
-import { pageHash } from '../requests/model.js'
+import { hash, pageHash, strip } from '../requests/model.js'
 import { catalog, render } from '../index.js'
 import { site } from '../site.js'
 import { book, page } from './helpers.js'
@@ -175,13 +175,17 @@ plan ends there.
 
   test('the text a request puts in a line keeps its brackets and backslashes', () => {
     for (const [slot, want] of [
-      ['a ] b', ':overlay[a &#93; b]{req=R}'],
-      ['see [note', ':overlay[see &#91;note]{req=R}'],
-      ['x\\', ':overlay[x&#92;]{req=R}'],
+      ['a ] b', ':overlay[a &#093; b]{req=R}'],
+      ['see [note', ':overlay[see &#091;note]{req=R}'],
+      ['x\\', ':overlay[x&#092;]{req=R}'],
       ['see [the doc](a.md)', ':overlay[see [the doc](a.md)]{req=R}'],
       ['\\[1\\]', ':overlay[\\[1\\]]{req=R}'],
       ['use `[a]` here', ':overlay[use `[a]` here]{req=R}'],
-      ['use `a]` here', ':overlay[use ]{req=R}`a]`:overlay[ here]{req=R}']
+      ['use `a]` here', ':overlay[use ]{req=R}`a]`:overlay[ here]{req=R}'],
+      ['`a]`', ':overlay[]{req=R}`a]`'],
+      ['write &#91;x](y) here', ':overlay[write &#91;x&#093;(y) here]{req=R}'],
+      ['a &#38; b &#93; `&#91;`', ':overlay[a &#38; b &#93; `&#91;`]{req=R}'],
+      ['see [x](http://a/&#91;) <span title="&#91;">y</span>', ':overlay[see [x](http://a/&#91;) <span title="&#91;">y</span>]{req=R}']
     ]) {
       const root = repo(Object.fromEntries([
         ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
@@ -200,7 +204,7 @@ plan ends there.
       request('B', { 1: 'b ] c' }, 'after: [A]\n')
     ]))
     const o = overlay(root, ['B'])
-    assert.ok(o.marked.get('b/a.md').includes('Text :overlay[see &#91;a :overlay[b &#93; c]{req=B} x]{req=A} end.'))
+    assert.ok(o.marked.get('b/a.md').includes('Text :overlay[see &#091;a :overlay[b &#093; c]{req=B} x]{req=A} end.'))
     assert.ok(o.pages.get('b/a.md').includes('Text see [a b ] c x end.'))
   })
 
@@ -235,6 +239,130 @@ plan ends there.
     assert.ok(both.pages.get('b/a.md').includes('Text a c and b.'))
   })
 
+  describe('with places', () => {
+    // A changes a phrase, a paragraph (with C's anchor in its new text),
+    // inserts a paragraph, and deletes one; C is after A.
+    const body = 'Text :mf-change[old words]{req=A id=1} here.\n\n' +
+      ':::mf-change{req=A id=2}\n\nOld para.\n\n:::\n\n' +
+      '::mf-insert{req=A id=3}\n\n' +
+      ':::mf-delete{req=A id=4}\n\nGone para.\n\n:::\n\n' +
+      'Tail.'
+    const slots = {
+      A: { 1: 'new words', 2: 'New :mf-change[para]{req=C id=1} text.\n', 3: 'Inserted *para*.\n', 4: '' },
+      C: { 1: 'paragraph' }
+    }
+    // yml is a request.yml of slots, each anchored to the text it encloses.
+    const yml = (id, anchored, more = '') => [`metafore/requests/${id}/request.yml`,
+      `title: ${id}\nchangelog: ${id}\n${more}slots:\n` + Object.entries(slots[id]).map(([n, text]) =>
+        `  ${n}:\n` + (anchored[n] ? `    anchored: ${hash(anchored[n])}\n` : '') + (text ? `    text: ${JSON.stringify(text)}\n` : '')).join('')]
+    const files = () => repo(Object.fromEntries([
+      ['metafore/books/b/a.md', page(body)],
+      yml('A', { 1: 'old words', 2: 'Old para.', 4: 'Gone para.' }),
+      yml('C', { 1: 'para' }, 'after: [A]\n')
+    ]))
+    const source = page(body)
+    // rendered renders the page with the requests applied, marked, with
+    // places, and returns its HTML and the text at each place it names.
+    async function rendered () {
+      const o = overlay(files(), ['C'], { places: true })
+      assert.deepEqual(o.applied, ['A', 'C'])
+      const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+      c.pages.get('a.md').places = o.places.get('b/a.md')
+      const r = await render(c, 'a.md', { overlay: {}, places: true })
+      assert.deepEqual(r.messages, [])
+      const at = (place) => {
+        const [, src, start, end] = /^(p|s:[^:]+):(\d+)-(\d+)$/.exec(place)
+        const [req, slot] = src.slice(2).split('/')
+        return (src === 'p' ? source : slots[req][slot]).slice(start, end)
+      }
+      return { html: r.html, at }
+    }
+
+    test('each text node maps back to its page or slot offsets', async () => {
+      const { html, at } = await rendered()
+      const spans = [...html.matchAll(/<span data-place="([^"]+)">([^<]*)<\/span>/g)].map((m) => [m[1].replace(/:.*/, ''), m[2]])
+      assert.deepEqual(spans, [
+        ['p', 'A page'],
+        ['p', 'Text '], ['p', 'old words'], ['s', 'new words'], ['p', ' here.'],
+        ['p', 'Old para.'],
+        ['s', 'New '], ['s', 'para'], ['s', 'paragraph'], ['s', ' text.'],
+        ['s', 'Inserted '], ['s', 'para'], ['s', '.'],
+        ['p', 'Gone para.'],
+        ['p', 'Tail.']
+      ])
+      for (const [, place, t] of html.matchAll(/<span data-place="([^"]+)">([^<]*)<\/span>/g)) assert.equal(at(place), t, place)
+      // The text in C's slot, and around it in A's, maps to the slot it is in.
+      assert.match(html, /<span data-place="s:A\/2:0-4">New <\/span><del class="overlay-was" data-req="C" data-place="s:C\/1:0-9"><span data-place="s:A\/2:15-19">para<\/span><\/del>/)
+      assert.match(html, /<ins class="overlay-new" data-req="C" title="C" data-place="s:C\/1:0-9"><span data-place="s:C\/1:0-9">paragraph<\/span><\/ins>/)
+    })
+
+    test('a change is a <del> and an <ins> with the same slot place; an insert an <ins>, a delete a <del>', async () => {
+      const { html } = await rendered()
+      // Inline: the old text, then the new.
+      assert.match(html, /<del class="overlay-was" data-req="A" data-place="s:A\/1:0-9"><span data-place="p:\d+-\d+">old words<\/span><\/del><ins class="overlay-new" data-req="A" title="A" data-place="s:A\/1:0-9">/)
+      // A container: the old blocks, then the new, both with the place of A's slot 2.
+      assert.match(html, /<del class="overlay-was" data-req="A" data-place="s:A\/2:0-38">\n?<p data-place="p:\d+-\d+"><span data-place="p:\d+-\d+">Old para\.<\/span><\/p>\n?<\/del>/)
+      assert.match(html, /<ins data-place="s:A\/2:0-38">\n?<p data-place="s:A\/2:0-38">/)
+      assert.match(html, /<ins data-place="s:A\/3:0-16">\n?<p data-place="s:A\/3:0-16">/)
+      assert.match(html, /<div class="overlay-old" data-req="A" data-place="s:A\/4:0-0">.*?<del data-place="s:A\/4:0-0">\n?<p data-place="p:\d+-\d+"><span data-place="p:\d+-\d+">Gone para\.<\/span>/s)
+    })
+
+    test('a block that starts or ends with an anchor starts or ends where the anchor is', async () => {
+      const edges = 'Lead :mf-insert{req=E id=4} on.\n\n' +
+        ':mf-insert{req=E id=1} rest of the page.\n\n' +
+        ':mf-change[old]{req=E id=2} more.\n\n' +
+        '* Item one.\n\n  :::mf-change{req=E id=3}\n\n  Old item text.\n\n  :::\n'
+      const text = page(edges)
+      slots.E = { 1: 'New ', 2: 'new', 3: 'New item text.\n', 4: 'in' }
+      const root = repo(Object.fromEntries([
+        ['metafore/books/b/a.md', text],
+        yml('E', { 2: 'old', 3: 'Old item text.' })
+      ]))
+      const o = overlay(root, ['E'], { places: true })
+      const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+      c.pages.get('a.md').places = o.places.get('b/a.md')
+      const r = await render(c, 'a.md', { overlay: {}, places: true })
+      const blocks = [...r.html.matchAll(/<(p|li) data-place="p:(\d+)-(\d+)">/g)].map((m) => [m[1], text.slice(m[2], m[3])])
+      assert.deepEqual(blocks, [
+        ['p', 'Lead :mf-insert{req=E id=4} on.'],
+        ['p', ':mf-insert{req=E id=1} rest of the page.'],
+        ['p', ':mf-change[old]{req=E id=2} more.'],
+        ['li', '* Item one.\n\n  :::mf-change{req=E id=3}\n\n  Old item text.\n\n  :::'],
+        ['p', 'Item one.'],
+        ['p', 'Old item text.']
+      ])
+    })
+
+    test('every text node in the fixture names its text, in a list item and a line too', async () => {
+      const o = overlay(ROOT, 'all', { places: true })
+      for (const [p, req] of [['architecture/plan.md', 'COV-1002'], ['architecture/guide.md', 'COV-1003']]) {
+        const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get(p) }))
+        c.pages.get('a.md').places = o.places.get(p)
+        const r = await render(c, 'a.md', { overlay: {}, places: true })
+        const own = fs.readFileSync(path.join(ROOT, 'metafore/books', p), 'utf8')
+        const spans = [...r.html.matchAll(/<span data-place="(p|s:([^/]+)\/([^:]+)):(\d+)-(\d+)">([^<]*)<\/span>/g)]
+        assert.ok(spans.some((m) => m[2] === req), p)
+        for (const [, src, req, slot, start, end, t] of spans) {
+          const from = src === 'p' ? own : o.requests.get(req).slots.get(slot).text
+          // A line break in the slot's text is a line break with the list
+          // item's indent in the page, and a request left out shows no anchor.
+          assert.equal(strip(from.slice(start, end)).replace(/\s+/g, ' '), t.replace(/\s+/g, ' '), `${p} ${src}`)
+        }
+      }
+    })
+
+    test('the text applied is the same, and the site build marks no change\'s old text', async () => {
+      const root = files()
+      const [plain, placed] = [overlay(root, ['C']), overlay(root, ['C'], { places: true })]
+      assert.deepEqual(placed.pages, plain.pages)
+      assert.equal(plain.places, undefined)
+      assert.doesNotMatch(plain.marked.get('b/a.md'), /slot=|kind=was/)
+      const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': plain.marked.get('b/a.md') }))
+      const r = await render(c, 'a.md', { overlay: {} })
+      assert.doesNotMatch(r.html, /data-place|overlay-was|old words|Old para/)
+    })
+  })
+
   test('a code span in a request\'s text in a line renders as it is written', async () => {
     const root = repo(Object.fromEntries([
       ['metafore/books/b/nav.md', '* [](a.md)\n'],
@@ -247,6 +375,36 @@ plan ends there.
     assert.deepEqual(r.messages, [])
     assert.match(r.html, /<code>a\]<\/code>/)
     assert.match(r.html, /see \[note <code>\[x\]<\/code>/)
+  })
+
+  test('a request\'s text in a line that is only a code span with a bracket is still marked', async () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/nav.md', '* [](a.md)\n'],
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+      request('R', { 1: '`a]`' })
+    ]))
+    const o = overlay(root, ['R'])
+    const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+    const r = await render(c, 'a.md', { overlay: {} })
+    assert.deepEqual(r.messages, [])
+    assert.match(r.html, /Text <ins class="overlay-new" data-req="R"[^>]*><\/ins><code>a\]<\/code> end\./)
+  })
+
+  test('a character reference already in a request\'s text in a line renders the same marked and applied', async () => {
+    for (const slot of ['write &#91;x](y) here', 'a &#38; b', 'see [x](http://a/&#91;) ok', '<span title="&#91;">x</span> ]']) {
+      const root = repo(Object.fromEntries([
+        ['metafore/books/b/nav.md', '* [](a.md)\n'],
+        ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+        request('R', { 1: slot })
+      ]))
+      const o = overlay(root, ['R'])
+      assert.ok(o.pages.get('b/a.md').includes(`Text ${slot} end.`), slot)
+      const html = async (text, opts) => {
+        const r = await render(catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': text })), 'a.md', opts)
+        return r.html.match(/<p>Text .* end\.<\/p>/s)[0].replace(/<\/?ins[^>]*>/g, '')
+      }
+      assert.equal(await html(o.marked.get('b/a.md'), { overlay: {} }), await html(o.pages.get('b/a.md'), {}), slot)
+    }
   })
 })
 

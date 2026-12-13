@@ -22,6 +22,7 @@ type Store interface {
 	SessionColorStore
 	EndedSessionStore
 	RailOrderStore
+	AddedCredentialStore
 	WorkUnitStore
 	ManagerStore
 	SetupSnapshotStore

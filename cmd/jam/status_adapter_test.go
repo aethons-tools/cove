@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/metafore/site"
+	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -22,6 +23,10 @@ type boardTracker struct{ tracker.Tracker }
 func (boardTracker) ListBoard(context.Context, time.Time) ([]tracker.BoardIssue, error) {
 	return nil, nil
 }
+
+// plainTracker is a tracker that implements tracker.Tracker only: it has no
+// ListBoard.
+type plainTracker struct{ tracker.Tracker }
 
 // statusAdapterFixture is a store with project app, whose team site reads
 // with connection team-site, whose credential is cred; and a tracker lookup
@@ -39,8 +44,8 @@ func statusAdapterFixture(t *testing.T, cred string) (statusBoards, ident.ID) {
 	trackers := newTrackerLookup(st, time.Minute)
 	trackers.set(projectTracker{project: string(pid), config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}})
 	return statusBoards{st: st, trackers: trackers,
-		demanded: map[string]credSpec{"cf-token": {Value: "id-1:secret-1"}},
-		specs:    map[string]secret.Spec{"cf-token": {Name: "cf-token", Value: "id-1:secret-1", Literal: true}},
+		demanded: func(n string) bool { return n == "cf-token" },
+		creds:    jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"cf-token": {Name: "cf-token", Value: "id-1:secret-1", Literal: true}}),
 	}, pid
 }
 
@@ -77,7 +82,7 @@ func TestStatusAdapterCredentialNotDemanded(t *testing.T) {
 
 func TestStatusAdapterCredentialWithoutColon(t *testing.T) {
 	b, pid := statusAdapterFixture(t, "cf-token")
-	b.specs["cf-token"] = secret.Spec{Name: "cf-token", Value: "no-colon", Literal: true}
+	b.creds = jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"cf-token": {Name: "cf-token", Value: "no-colon", Literal: true}})
 	_, _, _, err := b.Board(context.Background(), string(pid))
 	if !errors.As(err, new(*site.ConnectionError)) || strings.Contains(err.Error(), "no-colon") {
 		t.Fatalf("Board(credential without ':') err = %v; want a ConnectionError without the value", err)
@@ -87,7 +92,7 @@ func TestStatusAdapterCredentialWithoutColon(t *testing.T) {
 func TestStatusAdapterNoBoard(t *testing.T) {
 	for name, pt := range map[string]projectTracker{
 		"draining":     {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}, draining: true},
-		"no ListBoard": {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: tracker.Tracker(nil)},
+		"no ListBoard": {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: plainTracker{}},
 	} {
 		b, pid := statusAdapterFixture(t, "cf-token")
 		pt.project = string(pid)

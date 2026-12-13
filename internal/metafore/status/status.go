@@ -1,4 +1,4 @@
-// Package status is the status view's pure logic: which of five statuses a
+// Package status is the status view's pure logic: which of seven statuses a
 // ticket is in, what it waits on, and which district of the project's map it
 // stands on (metafore/books/architecture/usage/jam/status-view.md).
 package status
@@ -18,7 +18,9 @@ type Status string
 const (
 	Done     Status = "done"
 	Blocked  Status = "blocked"
+	Review   Status = "review"
 	Progress Status = "progress"
+	Waiting  Status = "waiting"
 	Ready    Status = "ready"
 	Plan     Status = "plan"
 )
@@ -75,34 +77,38 @@ type District struct {
 // Classify gives a ticket's status. req is the ticket's request, nil when it
 // has no request directory.
 func Classify(i tracker.BoardIssue, req *Request) Status {
+	started := i.Role == tracker.RoleInProgress || i.Role == tracker.RoleInReview
 	switch {
 	case i.Role == tracker.RoleDone:
 		return Done
-	case blocked(i, req):
+	case i.Role == tracker.RoleNeedsInput || i.Role == tracker.RoleBlocked, started && waiting(i, req):
 		return Blocked
-	case i.Role == tracker.RoleInProgress || i.Role == tracker.RoleInReview:
+	case i.Role == tracker.RoleInReview:
+		return Review
+	case i.Role == tracker.RoleInProgress:
 		return Progress
+	case i.Role == tracker.RoleReady && waiting(i, req):
+		return Waiting
 	case i.Role == tracker.RoleReady:
 		return Ready
 	}
 	return Plan
 }
 
-func blocked(i tracker.BoardIssue, req *Request) bool {
-	if i.Role == tracker.RoleNeedsInput || i.Role == tracker.RoleBlocked {
-		return true
-	}
+// waiting reports whether a ticket waits on another ticket or on its request:
+// it has an unsatisfied blocker, or a request that isn't ready.
+func waiting(i tracker.BoardIssue, req *Request) bool {
 	if req != nil && !req.Ready {
 		return true
 	}
 	return slices.ContainsFunc(i.Blockers, func(b tracker.BoardBlocker) bool { return !b.Satisfied })
 }
 
-// WaitsOn lists, for people, what keeps a ticket blocked: each unsatisfied
-// blocker with its state, its owner's answer, and its request's findings.
-// It is empty for a ticket that isn't blocked.
+// WaitsOn lists, for people, what a blocked or waiting ticket waits on: each
+// unsatisfied blocker with its state, its owner's answer, and its request's
+// findings. It is nil for a ticket of any other status.
 func WaitsOn(i tracker.BoardIssue, req *Request) []string {
-	if Classify(i, req) != Blocked {
+	if st := Classify(i, req); st != Blocked && st != Waiting {
 		return nil
 	}
 	var out []string

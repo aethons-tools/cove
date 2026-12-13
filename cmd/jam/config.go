@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -24,6 +25,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/secretstore"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/wakeon"
@@ -100,6 +102,10 @@ type serveConfig struct {
 	// config — see metafore/books/architecture/usage/jam/credentials.md.
 	CredentialsFile string              `yaml:"credentials-file"`
 	Credentials     map[string]credSpec `yaml:"credentials"`
+	// SecretStores is the ordered list of stores that supply credentials
+	// (metafore/books/architecture/usage/jam/secret-stores.md). Empty => one
+	// file store, local, at credentials-file; set, it refuses credentials-file.
+	SecretStores []secretstore.Config `yaml:"secret-stores"`
 	// Pool, when set, enables the subscription-OAuth account pool: the anthropic
 	// destination's cred (cred-name) is resolved from the pool by cove identity,
 	// coves are seeded in subscription mode, and a background refresher rotates
@@ -762,7 +768,24 @@ func (c serveConfig) credFixHint(name string) string {
 	case c.Pool != nil && name == c.Pool.CredName:
 		return "check the pool's accounts: `jam pool list --store " + c.Pool.Store + "`"
 	}
+	if len(c.SecretStores) > 0 {
+		return "put " + name + " in one of the secret stores (" + strings.Join(c.secretStoreNames(), ", ") + "), or fix the store that fails"
+	}
 	return "check the credentials file entry " + name + " (" + c.credentialsFilePath() + ")"
+}
+
+// storeFixHint is the remedy a secret-store condition shows for store.
+func (c serveConfig) storeFixHint(store string) string {
+	for _, sc := range c.secretStores() {
+		if sc.Name != store {
+			continue
+		}
+		if sc.Kind == secretstore.KindGCP {
+			return "check that project " + sc.Project + " is reachable and the Jam's account has the roles in metafore/books/architecture/usage/jam/secret-stores.md#setting-up-google-secret-manager on secrets " + sc.Prefix + "*"
+		}
+		return "fix the credentials file " + sc.FilePath(nil) + " so it loads (Jam reads it again within 10s)"
+	}
+	return ""
 }
 
 // validatePool checks a set pool block. Store and CredName are required; the
@@ -1343,15 +1366,38 @@ func validateOrigin(o string) error {
 	return nil
 }
 
-// credConfigured reports whether n names a credential the broker can resolve: a
-// `credentials:` entry, or (when the pool is enabled) the pool's cred-name, which
-// the ChainResolver serves from the subscription account pool by identity rather
-// than from `credentials:`. Used to validate a destination's cred_name at add time.
-func (c serveConfig) credConfigured(n string) bool {
-	if _, ok := c.Credentials[n]; ok {
-		return true
+// credSupplied returns whether a credential the config repo names can be
+// resolved: a secret store has it (has), or (when the pool is enabled) it is
+// the pool's cred-name, which the ChainResolver serves from the subscription
+// account pool by identity rather than from a store. The config plan and the
+// admin writes check each name with it (credentials.md#demand-and-supply).
+func (c serveConfig) credSupplied(has func(string) bool) func(string) bool {
+	return func(n string) bool {
+		if c.Pool != nil && n == c.Pool.CredName {
+			return true
+		}
+		return has(n)
 	}
-	return c.Pool != nil && n == c.Pool.CredName
+}
+
+// credLookup is credSupplied for a lookup that says when a store failed to
+// answer (jam.ConfigEnv.CredLookup).
+func (c serveConfig) credLookup(lookup func(context.Context, string) (bool, error)) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, n string) (bool, error) {
+		if c.Pool != nil && n == c.Pool.CredName {
+			return true, nil
+		}
+		return lookup(ctx, n)
+	}
+}
+
+// demandSet is every credential serve demands: the names listed under
+// credentials:, and those the Jam's config, applied from the config repo,
+// names (credentials.md#demand-and-supply).
+func (c serveConfig) demandSet(st jam.Store) func(string) bool {
+	return func(n string) bool {
+		return c.demands(n) || jam.ConfigNamesCredential(st, n)
+	}
 }
 
 // poolCredName is the pool's cred-name; "" when no pool is enabled.
@@ -1411,14 +1457,52 @@ func (c serveConfig) demandedCredentials() []string {
 	return out
 }
 
-// credNames lists every configured credential name — exactly what
-// credConfigured accepts (the credentials: keys plus the pool's credential) —
-// for the admin UI's type-ahead. Names only; never values.
+// credNames lists the credentials: keys plus the pool's credential, for
+// clearStaleCredConditions. Names only; never values.
 func (c serveConfig) credNames() []string {
 	out := c.demandedCredentials()
 	if c.Pool != nil && c.Pool.CredName != "" && !slices.Contains(out, c.Pool.CredName) {
 		out = append(out, c.Pool.CredName)
 		sort.Strings(out)
+	}
+	return out
+}
+
+// validateSecretStores checks the secret-stores: list. With it set,
+// credentials-file is refused: a file store's path takes its place.
+func (c serveConfig) validateSecretStores() error {
+	if len(c.SecretStores) == 0 {
+		return nil
+	}
+	if c.CredentialsFile != "" {
+		for i, sc := range c.SecretStores {
+			if sc.Kind == secretstore.KindFile {
+				return fmt.Errorf("credentials-file: not allowed with secret-stores; remove it and set the file store's path instead: secret-stores[%d].path (store %q)", i, sc.Name)
+			}
+		}
+		return fmt.Errorf("credentials-file: not allowed with secret-stores; remove it, and to keep that file add a store of kind %s with its path to secret-stores", secretstore.KindFile)
+	}
+	return secretstore.ValidateList(c.SecretStores)
+}
+
+// secretStores is the list of stores serve asks: secret-stores, else one
+// file store named local at credentials-file.
+func (c serveConfig) secretStores() []secretstore.Config {
+	if len(c.SecretStores) > 0 {
+		return c.SecretStores
+	}
+	return []secretstore.Config{{Name: defaultSecretStore, Kind: secretstore.KindFile, Path: c.credentialsFilePath()}}
+}
+
+// defaultSecretStore is the name of the one file store serve has without
+// secret-stores.
+const defaultSecretStore = "local"
+
+// secretStoreNames are the stores' names, in the order serve asks them.
+func (c serveConfig) secretStoreNames() []string {
+	var out []string
+	for _, sc := range c.secretStores() {
+		out = append(out, sc.Name)
 	}
 	return out
 }

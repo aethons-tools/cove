@@ -1,537 +1,378 @@
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Catalog } from '../src/catalog.js'
-import { compare, compareMarkdown, markdown } from '../src/compare.js'
-import { openBlock, refenceMarkdown, remark, remarkMarkdown, removedMarks, removedMarksMarkdown, removedName } from '../src/marks.js'
+import { parse } from 'yaml'
+import { around } from '../client/places.js'
 import { createApp } from '../src/server.js'
-import * as topics from '../src/topics.js'
-import { MIXED, fixture, git } from './fixture.js'
+import * as requests from '../src/requests.js'
+import { FILES, fixture, hash } from './fixture.js'
 
-const PAGE = 'docs/modules/ROOT/pages/manual.adoc'
-const CHANGES = 'docs/modules/ROOT/pages/changes.adoc'
-// The prototype's page (specboard-prototype.html on goal), cut down.
-const GOAL = `= Whiteboards
-:page-area: ROOT
-
-A whiteboard is a shared drawing in one channel.
-
-== Starting a board
-
-In a channel you can post in,
-click New whiteboard in the header.
-
-Type a title and click Start.
-
-== Working live with sessions
-
-The board is live.
-
-Changes to a board do not post a message.
-`
-
-async function topic (t) {
-  const { root } = fixture(t)
-  await topics.open(root, { topic: 'board', title: 'Board' }, { log: () => {} })
-  const wt = topics.worktree(root, 'board')
-  const catalog = await new Catalog(wt).load()
-  t.after(() => catalog.close())
-  return { root, wt, catalog }
-}
-
-// mark marks text as a change of the topic board to a page whose goal text
-// is base, as the server does, and checks the result as the books' build
-// does: changes.js with unmarked: error, every site this topic's.
-function mark (catalog, text, { base = GOAL, file = PAGE } = {}) {
-  const pages = [{ file, text, base }]
-  const found = compare(catalog, { pages }).get(file)
-  const out = remark(text, found, 'board', { isNew: base == null })
-  // Back to goal: no site, and so no section on the Changes page.
-  if (out === base) return out
-  const ids = new Set([...out.matchAll(/change(?:=|::|: )([a-z0-9-]+)/g)].map((m) => m[1]))
-  const changes = '= Changes\n' + [...ids].map((id) => `\n[#${id}]\n== ${id}\n\nIt changes.\n`).join('')
-  let checked
-  try {
-    checked = compare(catalog, { pages: [{ file, text: out, base }, { file: CHANGES, text: changes, base: null }], unmarked: 'error' })
-  } catch (err) {
-    // Another change whose site this topic took is for Check to report.
-    const left = err.message.split('\n').slice(1).filter((l) => !/: (?!board )[a-z0-9-]+ has no change site/.test(l))
-    if (left.length) throw err
-    return out
-  }
-  for (const anchor of checked.get(file).sites) assert.match(anchor, /^change-board-\d+$/)
-  return out
-}
-
-test('an edited block gets the topic\'s mark, and loses it when it goes back', async (t) => {
-  const { catalog } = await topic(t)
-  const edited = GOAL.replace('The board is live.', 'The board is live for everyone.')
-  const marked = mark(catalog, edited)
-  assert.equal(marked, edited.replace('The board is live for', '[change=board]\nThe board is live for'))
-  // Marking again changes nothing.
-  assert.equal(mark(catalog, marked), marked)
-  // Back to its goal text: the mark goes.
-  assert.equal(mark(catalog, marked.replace(' for everyone', '')), GOAL)
-})
-
-test('a new section all of whose blocks are new gets one mark, on its heading', async (t) => {
-  const { catalog } = await topic(t)
-  const added = GOAL + '\n== Images on a board\n\nPaste or drop an image.\n\n* One\n* Two\n'
-  assert.equal(mark(catalog, added), GOAL + '\n[change=board]\n== Images on a board\n\nPaste or drop an image.\n\n* One\n* Two\n')
-  // Its blocks' own marks, the topic's or another change's, go.
-  const typed = GOAL + '\n== Images on a board\n\n[change=board]\nPaste or drop an image.\n\n[change=other]\n* One\n* Two\n'
-  assert.equal(mark(catalog, typed), GOAL + '\n[change=board]\n== Images on a board\n\nPaste or drop an image.\n\n* One\n* Two\n')
-})
-
-test('a section with some new blocks marks those blocks', async (t) => {
-  const { catalog } = await topic(t)
-  const edited = GOAL.replace('Type a title and click Start.', 'Type a title and click Start.\n\n.Note\n[#tip]\nThe title can change later.')
-  assert.equal(mark(catalog, edited), GOAL.replace('Type a title and click Start.', 'Type a title and click Start.\n\n.Note\n[#tip]\n[change=board]\nThe title can change later.'))
-})
-
-test('removed text with nothing in its place gets change::<topic>[], which goes when the text comes back', async (t) => {
-  const { catalog } = await topic(t)
-  const removed = GOAL.replace('Type a title and click Start.\n\n', '')
-  const marked = mark(catalog, removed)
-  assert.equal(marked, GOAL.replace('Type a title and click Start.\n\n', 'change::board[]\n\n'))
-  assert.equal(mark(catalog, marked), marked)
-  assert.equal(mark(catalog, marked.replace('change::board[]\n\n', 'Type a title and click Start.\n\n')), GOAL)
-  // At the end of the page.
-  const end = GOAL.replace('\nChanges to a board do not post a message.\n', '')
-  assert.equal(mark(catalog, end), end + '\nchange::board[]\n')
-  // Removed in one place and edited in another: each has its mark.
-  assert.equal(mark(catalog, removed.replace('The board is live.', 'The board is live now.')), marked.replace('The board is live.', '[change=board]\nThe board is live now.'))
-  // Removed and replaced in place: the new text carries the change, no macro.
-  const replaced = removed.replace('click New whiteboard in the header.', 'click New whiteboard.')
-  assert.equal(mark(catalog, replaced), replaced.replace('In a channel', '[change=board]\nIn a channel'))
-})
-
-test('a block marked by another change that this topic edits takes this topic\'s mark', async (t) => {
-  const { catalog } = await topic(t)
-  const base = GOAL.replace('The board is live.', '[#live,change=cov-1]\nThe board is live.')
-  const edited = base.replace('The board is live.', 'The board is very live.')
-  assert.equal(mark(catalog, edited, { base }), edited.replace('change=cov-1', 'change=board'))
-  // One the topic does not edit keeps its mark.
-  const other = base.replace('In a channel', 'In any channel')
-  assert.equal(mark(catalog, other, { base }), other.replace('In any channel', '[change=board]\nIn any channel'))
-  // Text removed where another change marked a removal: this topic's mark
-  // goes first, so the removed text is this topic's.
-  const before = GOAL.replace('Type a title', 'change::cov-1[]\n\nType a title')
-  const gone = before.replace('Type a title and click Start.\n\n', '')
-  assert.equal(mark(catalog, gone, { base: before }), gone.replace('change::cov-1[]', 'change::board[]\n\nchange::cov-1[]'))
-})
-
-test('a mark typed by hand on a changed block is kept when it names this topic, and replaced when not', async (t) => {
-  const { catalog } = await topic(t)
-  const typed = GOAL.replace('The board is live.', '[change=board]\nThe board is live, really.')
-  assert.equal(mark(catalog, typed), typed)
-  assert.equal(mark(catalog, typed.replace('change=board', 'change=bogus')), typed)
-  // On a block the topic did not change, only a mark naming the topic goes.
-  const unchanged = GOAL.replace('The board is live.', '[change=board]\nThe board is live.')
-  assert.equal(mark(catalog, unchanged), GOAL)
-})
-
-test('a new page gets :page-change:, and so does a page whose title changed', async (t) => {
-  const { catalog } = await topic(t)
-  const added = '= Board images\n:page-area: ROOT\n\nSizes.\n\n[change=board]\nMore.\n'
-  assert.equal(mark(catalog, added, { base: null }), '= Board images\n:page-change: board\n:page-area: ROOT\n\nSizes.\n\nMore.\n')
-  const retitled = GOAL.replace('= Whiteboards', '= Boards')
-  assert.equal(mark(catalog, retitled), retitled.replace('= Boards\n', '= Boards\n:page-change: board\n'))
-  assert.equal(mark(catalog, mark(catalog, retitled).replace('= Boards', '= Whiteboards')), GOAL)
-  // A page another change marked takes this topic's mark when its title changes.
-  const base = GOAL.replace('= Whiteboards\n', '= Whiteboards\n:page-change: cov-1\n')
-  const other = base.replace('= Whiteboards', '= Boards')
-  assert.equal(mark(catalog, other, { base }), other.replace('cov-1', 'board'))
-})
-
-test('a removed page is listed on its book\'s Changes page, in the topic\'s section', () => {
-  const page = '= Changes\n\n[#older]\n== Older\n\nIt changed.\n\n[#board]\n== Board\n\nWhat it does.\n\n[#later]\n== Later\n\nX.\n'
-  const listed = removedMarks(page, 'board', [removedName('docs/modules/ROOT/pages/inbox/old.adoc'), removedName('docs/modules/ops/pages/x.adoc')])
-  assert.equal(listed, page.replace('What it does.\n', 'What it does.\n\nchange::board[removed=inbox/old.adoc]\nchange::board[removed=ops:x.adoc]\n'))
-  assert.equal(removedMarks(listed, 'board', ['inbox/old.adoc']), page.replace('What it does.\n', 'What it does.\n\nchange::board[removed=inbox/old.adoc]\n'))
-  assert.equal(removedMarks(listed, 'board', []), page)
-})
-
-// until polls fn until it returns true.
-async function until (fn, ms = 5000) {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 20))) {
-    if (await fn()) return
-  }
-  assert.fail('timed out')
-}
-
-test('the server marks an open page in its Yjs document, and a page on disk, and lists the topic\'s changes', async (t) => {
-  const { root, seed, origin } = fixture(t)
-  // A page with text on goal.
-  writeFileSync(join(seed, PAGE), GOAL)
-  git(seed, 'commit', '--quiet', '-am', 'page')
-  git(seed, 'push', '--quiet', origin, 'goal')
-  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options: { marks: { delay: 20 }, cosync: { delay: 20 } } })
-  const server = await app.listen(0)
-  t.after(() => server.close())
-  const base = `http://127.0.0.1:${server.address().port}`
-  const call = async (method, path, body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json()
-  await call('POST', '/api/topics', { topic: 'board', title: 'Board' })
-  const wt = topics.worktree(root, 'board')
-
-  // An open page: an edit, marked in the document a moment later.
-  const page = await app.cosync.open('board', await app.page('board', PAGE))
-  page.text.insert(page.text.toString().indexOf('live.'), 'very ')
-  await until(() => page.text.toString().includes('[change=board]\nThe board is very live.'))
-  await until(() => readFileSync(join(wt, PAGE), 'utf8').includes('[change=board]'))
-
-  // A page nobody has open, edited on disk and then a new page and a
-  // removed one.
-  const index = 'docs/modules/ROOT/pages/INDEX.adoc'
-  writeFileSync(join(wt, index), '= Index\n\nNew text.\n')
-  const added = await call('POST', '/api/topics/board/pages', { book: 'docs', module: 'ROOT', path: 'fresh.adoc', title: 'Fresh' })
-  await call('DELETE', `/api/topics/board/page?file=${encodeURIComponent('docs/modules/ROOT/pages/manual.adoc')}`)
-  await until(() => readFileSync(join(wt, index), 'utf8') === '= Index\n\n[change=board]\nNew text.\n')
-  await until(() => /^:page-change: board$/m.test(readFileSync(join(wt, added.file), 'utf8')))
-  await until(() => readFileSync(join(wt, CHANGES), 'utf8').includes('change::board[removed=manual.adoc]'))
-
-  const changes = await call('GET', '/api/topics/board/changes')
-  assert.deepEqual(changes.pages, { [CHANGES]: 'changed', [index]: 'changed', [added.file]: 'new' })
-  assert.deepEqual(changes.removed, [PAGE])
-  assert.deepEqual(changes.sites.map((s) => [s.file, s.anchor]), [[index, 'change-board-1'], [added.file, 'change-board-1']])
-  const tree = (await call('GET', '/api/topics/board/tree')).books.find((b) => b.book === 'docs').items
-  assert.equal(tree.find((it) => it.file === added.file).flag, 'new')
-  assert.equal(tree.find((it) => it.file === index).flag, 'changed')
-  assert.deepEqual(tree.slice(-2), [{ heading: 'Removed' }, { module: 'ROOT', path: 'manual.adoc', file: PAGE, label: '', depth: 1, flag: 'removed', removed: true }])
-
-  // The preview shows the change site, as changes.js does.
-  const out = await call('POST', '/api/topics/board/render', { file: index, text: '= Index\n\n[change=board]\nNew text.\n' })
-  assert.match(out.html, /<div class="change-site" id="change-board-1"><div class="change-nav"><a class="change-name" href="changes.html#board">Board<\/a><span class="change-count">1 of 2<\/span><span class="change-prev"><\/span><a class="change-next" href="fresh.html#change-board-1">Next ›<\/a>/)
-  assert.match(out.html, /class="paragraph specboard-line-4 change-new"/)
-  // An unchanged page renders as before.
-  const plain = await call('POST', '/api/topics/board/render', { file: 'manual/modules/ROOT/pages/index.adoc', text: '= About\n' })
-  assert.doesNotMatch(plain.html, /change-site/)
-  // With no goal to compare with, a page still renders, without its sites.
-  git(root, 'update-ref', '-d', 'refs/remotes/origin/goal')
-  const bare = await call('POST', '/api/topics/board/render', { file: index, text: '= Index\n\nNew text.\n' })
-  assert.match(bare.html, /New text\./)
-  assert.doesNotMatch(bare.html, /change-site/)
-})
-
-test('a page the catalog lacks yet is left for the next pass', async (t) => {
-  const { catalog } = await topic(t)
-  // A new page not yet in the catalog is skipped, not an error.
-  const file = 'docs/modules/ROOT/pages/later.adoc'
-  const out = compare(catalog, { pages: [{ file, text: '= Later\n', base: null }] })
-  assert.equal(out.size, 0)
-})
-
-test('a topic reopened from a branch whose marks name another change keeps them', async (t) => {
-  const { root, seed, origin } = fixture(t)
-  writeFileSync(join(seed, PAGE), GOAL)
-  git(seed, 'commit', '--quiet', '-am', 'page')
-  git(seed, 'push', '--quiet', origin, 'goal')
-  // The branch of COV-123, marked by hand: an edited block, a new page and
-  // its Changes section.
-  const fresh = 'docs/modules/ROOT/pages/fresh.adoc'
-  const marked = GOAL.replace('The board is live.', '[change=COV-123]\nThe board is very live.')
-  git(seed, 'checkout', '--quiet', '-b', 'manual/goal-foo')
-  writeFileSync(join(seed, PAGE), marked)
-  writeFileSync(join(seed, fresh), '= Fresh\n:page-change: COV-123\n\nNew.\n')
-  writeFileSync(join(seed, CHANGES), readFileSync(join(seed, CHANGES), 'utf8') + '\n[#COV-123]\n== Short ids\n\nShorter.\n')
-  git(seed, 'add', '-A')
-  git(seed, 'commit', '--quiet', '-m', 'COV-123')
-  git(seed, 'push', '--quiet', origin, 'manual/goal-foo')
-
-  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options: { marks: { delay: 20 }, cosync: { delay: 20 } } })
-  const server = await app.listen(0)
-  t.after(() => server.close())
-  const base = `http://127.0.0.1:${server.address().port}`
-  const call = async (method, path, body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json()
-  const out = await call('POST', '/api/topics', { topic: 'foo', title: 'Foo' })
-  assert.equal(out.reopened, true)
-  assert.equal(out.change, 'COV-123')
-  const wt = topics.worktree(root, 'foo')
-
-  // An edit on disk takes the topic's change id, and a pass leaves the others.
-  const index = 'docs/modules/ROOT/pages/INDEX.adoc'
-  writeFileSync(join(wt, index), '= Index\n\nNew text.\n')
-  await call('GET', '/api/topics/foo/changes')
-  await until(() => readFileSync(join(wt, index), 'utf8') === '= Index\n\n[change=COV-123]\nNew text.\n')
-  const changes = await call('GET', '/api/topics/foo/changes')
-  assert.deepEqual(changes.sites.map((s) => [s.file, s.anchor]), [[index, 'change-COV-123-1'], [PAGE, 'change-COV-123-1'], [fresh, 'change-COV-123-1']])
-  assert.equal(readFileSync(join(wt, PAGE), 'utf8'), marked)
-  assert.equal(readFileSync(join(wt, fresh), 'utf8'), '= Fresh\n:page-change: COV-123\n\nNew.\n')
-  assert.doesNotMatch(readFileSync(join(wt, CHANGES), 'utf8'), /foo/)
-})
-
-// --- Markdown books
-
-const MD_PAGE = 'docs/manual.md'
-const MD_CHANGES = 'docs/changes.md'
-const MD_GOAL = `---
+const ARCH = 'metafore/books/architecture'
+const MANUAL = `---
 summary: The manual.
 ---
-# Whiteboards
+# Manual
 
-A whiteboard is a shared drawing in one channel.
+## Steps
 
-## Starting a board
+First :mf-change[one]{req=COV-1 id=1} step.
 
-In a channel you can post in,
-click New whiteboard in the header.
+Second paragraph with words.
 
-Type a title and click Start.
+Third :mf-change[old words]{req=COV-2 id=1} here.
 
-## Working live with sessions
+Last paragraph.
 
-The board is live.
-
-Changes to a board do not post a message.
+And the end.
 `
-
-async function mdTopic (t) {
-  const { root } = fixture(t, { files: { ...MIXED, [MD_PAGE]: MD_GOAL } })
-  await topics.open(root, { topic: 'board', title: 'Board', change: 'COV-9' }, { log: () => {} })
-  const wt = topics.worktree(root, 'board')
-  const catalog = await new Catalog(wt, await topics.configOf(root, 'board')).load()
-  t.after(() => catalog.close())
-  return { root, wt, catalog, mod: await markdown() }
+// COV-1 changes a word of the manual; COV-2, another request, changes
+// another line of it.
+const files = {
+  ...FILES,
+  [`${ARCH}/manual.md`]: MANUAL,
+  'metafore/requests/COV-2/request.yml': `title: Other
+changelog: Another request
+slots:
+  1:
+    anchored: ${hash('old words')}
+    text: new words from two
+`,
 }
 
-// mdMark marks text as a change COV-9 to a Markdown page whose goal text is
-// base, as the server does, and checks the result as the book build does:
-// its comparison with unmarked: error, every site COV-9's but where another
-// change's section lost its sites.
-function mdMark ({ catalog, mod }, text, { base = MD_GOAL, file = MD_PAGE } = {}) {
-  // A page with a code block or container still open stays as it is.
-  const fenced = refenceMarkdown(text)
-  if (fenced == null) return text
-  text = fenced
-  const { found } = compareMarkdown(catalog, { pages: [{ file, text, base }], mod })
-  const out = remarkMarkdown(text, found.get(file), 'COV-9')
-  if (out === base) return out
-  const ids = new Set([...out.matchAll(/(?:id=|change: )(COV-\d+)/g)].map((m) => m[1]))
-  const changes = '---\n---\n# Changes\n' + [...ids].map((id) => `\n## ${id}: It\n\nIt changes.\n`).join('')
-  const { books } = compareMarkdown(catalog, { pages: [{ file, text: out, base }, { file: MD_CHANGES, text: changes, base: null }], mod, unmarked: 'error' })
-  const book = books.get('docs')
-  const page = book.pages.get(file.slice('docs/'.length))
-  assert.deepEqual([...(page?.messages ?? []), ...book.messages.filter((m) => !/^COV-(?!9\b)\d+ has no change site/.test(m.message))], [])
-  for (const s of page?.sites ?? []) assert.match(s.anchor, /^change-cov-9-\d+$/)
-  return out
-}
-
-test('Markdown: a run of changed blocks goes in one container, which goes when they go back', async (t) => {
-  const c = await mdTopic(t)
-  const edited = MD_GOAL.replace('The board is live.', 'The board is live for everyone.')
-  const marked = mdMark(c, edited)
-  assert.equal(marked, edited.replace('The board is live for everyone.\n', ':::change{id=COV-9}\n\nThe board is live for everyone.\n\n:::\n'))
-  assert.equal(mdMark(c, marked), marked)
-  assert.equal(mdMark(c, marked.replace(' for everyone', '')), MD_GOAL)
-  // Two blocks in a row, one container; a new section, one container with
-  // its heading.
-  const two = MD_GOAL.replace('The board is live.\n\nChanges to a board', 'The board is live now.\n\nEdits to a board')
-  assert.equal(mdMark(c, two), two.replace('The board is live now.', ':::change{id=COV-9}\n\nThe board is live now.').replace('a message.\n', 'a message.\n\n:::\n'))
-  const added = MD_GOAL + '\n## Images\n\nPaste an image.\n\n- One\n- Two\n'
-  assert.equal(mdMark(c, added), MD_GOAL + '\n:::change{id=COV-9}\n\n## Images\n\nPaste an image.\n\n- One\n- Two\n\n:::\n')
-})
-
-test('Markdown: removed text gets a ::change line, which goes when the text comes back', async (t) => {
-  const c = await mdTopic(t)
-  const removed = MD_GOAL.replace('Type a title and click Start.\n\n', '')
-  const marked = mdMark(c, removed)
-  assert.equal(marked, MD_GOAL.replace('Type a title and click Start.\n\n', '::change{id=COV-9}\n\n'))
-  assert.equal(mdMark(c, marked), marked)
-  assert.equal(mdMark(c, marked.replace('::change{id=COV-9}\n\n', 'Type a title and click Start.\n\n')), MD_GOAL)
-  // At the end of the page.
-  const end = MD_GOAL.replace('\nChanges to a board do not post a message.\n', '')
-  assert.equal(mdMark(c, end), end + '\n::change{id=COV-9}\n')
-  // Removed and replaced in place: the new text carries the change.
-  const replaced = removed.replace('click New whiteboard in the header.', 'click New whiteboard.')
-  assert.equal(mdMark(c, replaced), replaced.replace('In a channel you can post in,\nclick New whiteboard.\n', ':::change{id=COV-9}\n\nIn a channel you can post in,\nclick New whiteboard.\n\n:::\n'))
-})
-
-test('Markdown: a new page and a changed title get change: in the front matter', async (t) => {
-  const c = await mdTopic(t)
-  const fresh = '---\nsummary: New.\n---\n# Board images\n\nSizes.\n\n:::change{id=COV-1}\n\nMore.\n\n:::\n'
-  assert.equal(mdMark(c, fresh, { base: null, file: 'docs/fresh.md' }), '---\nsummary: New.\nchange: COV-9\n---\n# Board images\n\nSizes.\n\nMore.\n')
-  const retitled = MD_GOAL.replace('# Whiteboards', '# Boards')
-  const marked = mdMark(c, retitled)
-  assert.equal(marked, retitled.replace('summary: The manual.\n', 'summary: The manual.\nchange: COV-9\n'))
-  assert.equal(mdMark(c, marked.replace('# Boards', '# Whiteboards')), MD_GOAL)
-  // Another change's change: becomes this topic's when the title changes.
-  const base = MD_GOAL.replace('summary: The manual.\n', 'summary: The manual.\nchange: COV-1\n')
-  assert.equal(mdMark(c, base.replace('# Whiteboards', '# Boards'), { base }), base.replace('# Whiteboards', '# Boards').replace('COV-1', 'COV-9'))
-})
-
-test('Markdown: another change\'s mark on an edited block becomes this topic\'s; on the others it stays', async (t) => {
-  const c = await mdTopic(t)
-  const base = MD_GOAL.replace('The board is live.\n\nChanges to a board do not post a message.\n', ':::change{id=COV-1}\n\nThe board is live.\n\nChanges to a board do not post a message.\n\n:::\n')
-  // The container splits: the edited block is this topic's.
-  const edited = base.replace('The board is live.', 'The board is very live.')
-  assert.equal(mdMark(c, edited, { base }), edited.replace('The board is very live.\n\n', 'The board is very live.\n\n:::\n\n:::change{id=COV-1}\n\n').replace(':::change{id=COV-1}\n\nThe board', ':::change{id=COV-9}\n\nThe board'))
-  // A block the topic does not edit keeps its mark.
-  const other = base.replace('In a channel', 'In any channel')
-  assert.equal(mdMark(c, other, { base }), other.replace('In any channel you can post in,\nclick New whiteboard in the header.\n', ':::change{id=COV-9}\n\nIn any channel you can post in,\nclick New whiteboard in the header.\n\n:::\n'))
-  // Text removed at another change's ::change line: this topic's goes first.
-  const at = MD_GOAL.replace('Type a title', '::change{id=COV-1}\n\nType a title')
-  const gone = at.replace('Type a title and click Start.\n\n', '')
-  assert.equal(mdMark(c, gone, { base: at }), gone.replace('::change{id=COV-1}', '::change{id=COV-9}\n\n::change{id=COV-1}'))
-})
-
-test('Markdown: a mark typed by hand is kept when it names this topic, and replaced when not', async (t) => {
-  const c = await mdTopic(t)
-  const fenced = MD_GOAL.replace('The board is live.', ':::change{id=COV-9}\n\nThe board is live, really.\n\n:::')
-  assert.equal(mdMark(c, fenced), fenced)
-  assert.equal(mdMark(c, fenced.replace('id=COV-9', 'id=COV-77')), fenced)
-  // On a block the topic did not change, only a mark naming the topic goes.
-  const unchanged = MD_GOAL.replace('The board is live.', ':::change{id=COV-9}\n\nThe board is live.\n\n:::')
-  assert.equal(mdMark(c, unchanged), MD_GOAL)
-})
-
-
-test('Markdown: a change fence is longer than any colon fence in the blocks it holds', async (t) => {
-  const c = await mdTopic(t)
-  // An edited note: ::::change around :::note.
-  const base = MD_GOAL.replace('The board is live.\n', ':::note\nA note.\n:::\n')
-  const note = base.replace('A note.', 'A longer note.')
-  const marked = mdMark(c, note, { base })
-  assert.equal(marked, note.replace(':::note\n', '::::change{id=COV-9}\n\n:::note\n').replace('note.\n:::\n', 'note.\n:::\n\n::::\n'))
-  assert.equal(mdMark(c, marked, { base }), marked)
-  assert.equal(mdMark(c, marked.replace('A longer note.', 'A note.'), { base }), base)
-  // A nested ::::internal.
-  const nbase = MD_GOAL.replace('The board is live.\n', '::::internal\n:::note\nA note.\n:::\n::::\n')
-  const nested = nbase.replace('A note.', 'A longer note.')
-  const nmarked = mdMark(c, nested, { base: nbase })
-  assert.equal(nmarked, nested.replace('::::internal\n', ':::::change{id=COV-9}\n\n::::internal\n').replace(':::\n::::\n', ':::\n::::\n\n:::::\n'))
-  assert.equal(mdMark(c, nmarked, { base: nbase }), nmarked)
-  // A new code block with a ::: line in it keeps that line.
-  const code = MD_GOAL + '\n```md\n:::\n```\n'
-  const cmarked = mdMark(c, code)
-  assert.equal(cmarked, MD_GOAL + '\n::::change{id=COV-9}\n\n```md\n:::\n```\n\n::::\n')
-  assert.equal(mdMark(c, cmarked), cmarked)
-  assert.equal(mdMark(c, cmarked.replace('::::change{id=COV-9}\n\n```md\n:::\n```\n\n::::\n', '```md\n::: and more\n```\n')), MD_GOAL + '\n::::change{id=COV-9}\n\n```md\n::: and more\n```\n\n::::\n')
-})
-
-
-test('Markdown: a note or a code block typed inside a 3-colon change leaves no stray fence', async (t) => {
-  const c = await mdTopic(t)
-  const marked = mdMark(c, MD_GOAL.replace('The board is live.', 'The board is live now.'))
-  const note = marked.replace('The board is live now.\n', 'The board is live now.\n\n:::note\nHi\n:::\n')
-  const nmarked = mdMark(c, note)
-  assert.equal(nmarked, note.replace(':::change', '::::change').replace(':::\n\n:::\n', ':::\n\n::::\n'))
-  assert.equal(mdMark(c, nmarked), nmarked)
-  const code = marked.replace('The board is live now.\n', 'The board is live now.\n\n```md\n:::\n```\n')
-  const cmarked = mdMark(c, code)
-  assert.equal(cmarked, code.replace(':::change', '::::change').replace('```\n\n:::\n', '```\n\n::::\n'))
-  assert.equal(mdMark(c, cmarked), cmarked)
-  // Typed over several passes, the same.
-  const typed = (steps) => steps.reduce((text, [at, add]) => mdMark(c, text.replace(at, at + add)), marked)
-  assert.equal(typed([['now.\n', '\n:::note\n'], [':::note\n', 'Hi\n:::\n']]), nmarked)
-  assert.equal(typed([['now.\n', '\n```md\n'], ['```md\n', ':::\n'], [':::\n', '```\n']]), cmarked)
-  assert.equal(typed([['now.\n', '\n```js\n'], ['```js\n', 'let a = 1\n'], ['= 1\n', '```\n']]), marked.replace('now.\n', 'now.\n\n```js\nlet a = 1\n```\n'))
-  // A longer fence typed inside: the change's 3-colon close does not close
-  // the inner container for the author.
-  const outer = marked.replace(':::change', ':::::change').replace('now.\n\n:::\n', 'now.\n\n::::outer\nHi\n::::\n\n:::::\n')
-  assert.equal(typed([['now.\n', '\n::::outer\n'], ['::::outer\n', 'Hi\n::::\n']]), outer)
-  assert.equal(typed([['now.\n', '\n:::::tip\n'], [':::::tip\n', 'Hi\n:::::\n']]), outer.replace(':::::change', '::::::change').replace('::::outer\nHi\n::::\n\n:::::\n', ':::::tip\nHi\n:::::\n\n::::::\n'))
-  assert.deepEqual(openBlock(marked.replace('now.\n', 'now.\n\n::::outer\n')), { line: 21, what: 'container' })
-  // A note right under a paragraph, a list item or a quote, in one go or
-  // two passes.
-  const under = (lead) => {
-    const start = mdMark(c, marked.replace('The board is live now.\n', lead))
-    const want = start.replace(':::change', '::::change').replace(lead + '\n:::\n', lead + ':::note\nHi\n:::\n\n::::\n')
-    assert.equal(mdMark(c, start.replace(lead, lead + ':::note\nHi\n:::\n')), want)
-    assert.equal([[lead, ':::note\n'], [':::note\n', 'Hi\n:::\n']].reduce((text, [at, add]) => mdMark(c, text.replace(at, at + add)), start), want)
-  }
-  under('The board is live now.\n')
-  under('- The board is live now.\n')
-  under('> The board is live now.\n')
-  // A :::word line with text after the name is a paragraph's.
-  for (const text of ['now.\n\n:::foo blocks.\n', 'now, as in\n:::foo blocks.\n:::bar too.\n']) {
-    const inPara = marked.replace('now.\n', text)
-    assert.equal(openBlock(inPara), null)
-    assert.equal(mdMark(c, inPara), inPara)
-  }
-  // While a code block or container is open, the page is not marked.
-  assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n:::note\n')), null)
-  assert.equal(refenceMarkdown(marked.replace('now.\n', 'now.\n\n```js\n')), null)
-  // A fence that is long enough already, and a code block's colons, stay.
-  assert.equal(refenceMarkdown(nmarked), nmarked)
-  assert.equal(refenceMarkdown('```\n:::change{id=A-1}\n:::note\n:::\n:::\n```\n'), '```\n:::change{id=A-1}\n:::note\n:::\n:::\n```\n')
-  // Nested changes in one go; ```js``` is a line of text, not a fence.
-  assert.equal(refenceMarkdown('::::change{id=A-1}\n\n:::change{id=B-2}\n\n:::note\nhi\n:::\n\n:::\n\n::::\n'), ':::::change{id=A-1}\n\n::::change{id=B-2}\n\n:::note\nhi\n:::\n\n::::\n\n:::::\n')
-  assert.equal(refenceMarkdown(':::change{id=A-1}\n\n```js```\n\n:::note\nhi\n:::\n\n:::\n'), '::::change{id=A-1}\n\n```js```\n\n:::note\nhi\n:::\n\n::::\n')
-})
-
-test('Markdown: a container opens as micromark-extension-directive reads its fence: a label with brackets, a quoted }, any name', () => {
-  const inChange = (opener) => `:::change{id=A-1}\n\n${opener}\nHi\n:::\n\n:::\n`
-  for (const opener of [':::tip[See [the ADR](x.md)]', ':::tip[a \\] b]', ':::note{title="a}b"}', ":::note{title='a}b' .x #y k=v}", ':::2col', ':::écrit']) {
-    assert.equal(refenceMarkdown(inChange(opener)), inChange(opener).replace(':::change', '::::change').replace(':::\n\n:::\n', ':::\n\n::::\n'), opener)
-  }
-  // Not an opener: a paragraph's text, which the change's fence closes after.
-  for (const text of [':::tip[unclosed', ':::note{title="a}', ':::-x', ':::tip-', ':::tip[a]x', ':::note{a=<b}']) {
-    assert.equal(refenceMarkdown(inChange(text)), inChange(text), text)
-  }
-})
-
-test('Markdown: a container\'s closing fence in a code block in it ends the code block too, as micromark has it', () => {
-  // The outer container closes in the code block, so the second code block is
-  // open at the end: the board leaves the page as it is.
-  const text = ':::change{id=A-1}\n\n::::outer\n```\n::::\n```\n::::\n\n:::\n'
-  assert.equal(refenceMarkdown(text), null)
-  assert.deepEqual(openBlock(text), { line: 6, what: 'code block' })
-  // A change's own fence in a code block is the code's: the board refences it.
-  assert.equal(refenceMarkdown(':::change{id=A-1}\n\n```\n:::\n```\n\n:::\n'), '::::change{id=A-1}\n\n```\n:::\n```\n\n::::\n')
-})
-
-test('Markdown: a CRLF page gets marks with CRLF line ends and one blank line around them', async (t) => {
-  const c = await mdTopic(t)
-  const base = MD_GOAL.replace(/\n/g, '\r\n')
-  const edited = base.replace('The board is live.', 'The board is live for everyone.')
-  const marked = mdMark(c, edited, { base })
-  assert.equal(marked, edited.replace('The board is live for everyone.\r\n', ':::change{id=COV-9}\r\n\r\nThe board is live for everyone.\r\n\r\n:::\r\n'))
-  assert.equal(mdMark(c, marked, { base }), marked)
-})
-test('Markdown: a removed page is listed on its book\'s changes.md, in the topic\'s section', () => {
-  const page = '---\n---\n# Changes\n\n## COV-1: Older\n\nIt changed.\n\n## COV-9: Board\n\nWhat it does.\n\n## COV-12: Later\n\nX.\n'
-  const listed = removedMarksMarkdown(page, 'COV-9', ['usage/old.md', 'gone.md'])
-  assert.equal(listed, page.replace('What it does.\n', 'What it does.\n\n::change{id=COV-9 removed=gone.md}\n::change{id=COV-9 removed=usage/old.md}\n'))
-  assert.equal(removedMarksMarkdown(listed, 'COV-9', ['gone.md']), page.replace('What it does.\n', 'What it does.\n\n::change{id=COV-9 removed=gone.md}\n'))
-  assert.equal(removedMarksMarkdown(listed, 'COV-9', []), page)
-  // No section: at the end of the page.
-  assert.equal(removedMarksMarkdown('# Changes\n', 'COV-9', ['a.md']), '# Changes\n\n::change{id=COV-9 removed=a.md}\n')
-})
-
-test('Markdown: the server marks an open page and a page on disk, lists the changes, and the preview shows the sites', async (t) => {
-  const { root } = fixture(t, { files: { ...MIXED, [MD_PAGE]: MD_GOAL } })
-  const app = await createApp({ root, to: 'user:x', log: () => {}, bundle: async () => '', options: { marks: { delay: 20 }, cosync: { delay: 20 } } })
+async function serve (t) {
+  const { root } = fixture(t, { files })
+  const app = await createApp({ root, log: () => {}, bundle: async () => 'bundle', checkpoints: { sweep: 3_600_000 } })
   const server = await app.listen(0)
-  t.after(() => server.close())
+  t.after(async () => {
+    await app.cosync.close()
+    server.close()
+  })
   const base = `http://127.0.0.1:${server.address().port}`
-  const call = async (method, path, body) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json()
-  await call('POST', '/api/topics', { topic: 'board', title: 'Board', change: 'COV-9' })
-  const wt = topics.worktree(root, 'board')
+  const call = async (method, path, body, user = 'ana') => {
+    const res = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-jam-user': user }, body: body && JSON.stringify(body) })
+    return { status: res.status, body: await res.json().catch(() => null) }
+  }
+  const edited = []
+  app.events.on('page-saved', (e) => edited.push(e))
+  app.events.on('page-added', (e) => edited.push(e))
+  app.events.on('page-removed', (e) => edited.push(e))
+  await call('POST', '/api/requests/COV-1/open', {})
+  const wt = requests.worktree(root, 'COV-1')
+  const page = () => readFileSync(join(wt, ARCH, 'manual.md'), 'utf8')
+  const yml = (id = 'COV-1') => parse(readFileSync(join(wt, 'metafore/requests', id, 'request.yml'), 'utf8'))
+  const ymlText = (id = 'COV-1') => readFileSync(join(wt, 'metafore/requests', id, 'request.yml'), 'utf8')
+  // at is the span of s in the page as it is now.
+  const at = (s, text = page()) => {
+    const start = text.indexOf(s)
+    assert.ok(start >= 0, `${s} is not in ${text}`)
+    return { start, end: start + s.length }
+  }
+  // textOf is the text a place's src names now: a page's, in the books or
+  // added by COV-1, or a slot's.
+  const textOf = (src, file) => {
+    const slot = /^s:([^/]+)\/(.+)$/.exec(src)
+    if (slot) return yml(slot[1]).slots?.[slot[2]]?.text ?? ''
+    const books = join(wt, 'metafore/books', file)
+    return readFileSync(existsSync(books) ? books : join(wt, 'metafore/requests/COV-1', file), 'utf8')
+  }
+  // place places a change as the screen does, with what its span holds now.
+  const place = (body, user) => {
+    const b = { file: 'architecture/manual.md', src: 'p', ...body }
+    if (!b.expect && Number.isInteger(b.start)) b.expect = around(textOf(b.src, b.file), b.start, b.end ?? b.start)
+    return call('POST', '/api/requests/COV-1/place', b, user)
+  }
+  const render = async () => (await call('POST', '/api/requests/COV-1/render', { file: 'architecture/manual.md' })).body
+  return { root, app, wt, call, page, yml, ymlText, at, place, render, edited }
+}
 
-  const page = await app.cosync.open('board', await app.page('board', MD_PAGE))
-  page.text.insert(page.text.toString().indexOf('live.'), 'very ')
-  await until(() => page.text.toString().includes(':::change{id=COV-9}\n\nThe board is very live.\n\n:::\n'))
-  await until(() => readFileSync(join(wt, MD_PAGE), 'utf8').includes(':::change{id=COV-9}'))
+test('Enter on a selection places a change: an anchor in the page, a slot with its text and hash, rendered at once', { timeout: 60_000 }, async (t) => {
+  const { call, page, yml, at, place, render, edited } = await serve(t)
+  const out = await place({ kind: 'change', ...at('paragraph'), text: 'passage' })
+  assert.equal(out.status, 200, JSON.stringify(out.body))
+  assert.deepEqual(out.body, { slot: '2' })
+  assert.match(page(), /^Second :mf-change\[paragraph\]\{req=COV-1 id=2\} with words\.$/m)
+  assert.deepEqual(yml().slots[2], { anchored: hash('paragraph'), text: 'passage' })
+  // The anchor and the slot are the editor's edits.
+  assert.ok(edited.some((e) => e.by === 'ana' && e.files.includes(`${ARCH}/manual.md`)))
+  assert.ok(edited.some((e) => e.by === 'ana' && e.files.includes('metafore/requests/COV-1/request.yml')))
+  const html = (await render()).html
+  assert.match(html, /<del class="overlay-was" data-req="COV-1" data-place="s:COV-1\/2:0-7">.*paragraph.*<\/del><ins [^>]*data-place="s:COV-1\/2:0-7"><span data-place="s:COV-1\/2:0-7">passage<\/span><\/ins>/)
 
-  // A page nobody has open, edited on disk, and a removed page.
-  const serve = 'docs/usage/serve.md'
-  writeFileSync(join(wt, serve), '---\n---\n# Serve `jam`\n\nNew text.\n')
-  await call('DELETE', `/api/topics/board/page?file=${encodeURIComponent('docs/decisions/0001.md')}`)
-  await until(() => readFileSync(join(wt, serve), 'utf8') === '---\n---\n# Serve `jam`\n\n:::change{id=COV-9}\n\nNew text.\n\n:::\n')
-  await until(() => readFileSync(join(wt, MD_CHANGES), 'utf8').includes('::change{id=COV-9 removed=decisions/0001.md}'))
+  // A selection across blocks is a container around them.
+  const wide = await place({ kind: 'change', start: at('paragraph.').start, end: at('And the').end, text: 'Last words.' })
+  assert.equal(wide.status, 200, JSON.stringify(wide.body))
+  assert.match(page(), /\n\n:::mf-change\{req=COV-1 id=3\}\n\nLast paragraph\.\n\nAnd the end\.\n\n:::\n$/)
 
-  const changes = await call('GET', '/api/topics/board/changes')
-  assert.deepEqual(changes.pages, { [MD_CHANGES]: 'changed', [MD_PAGE]: 'changed', [serve]: 'changed' })
-  assert.deepEqual(changes.removed, ['docs/decisions/0001.md'])
-  assert.deepEqual(changes.sites.map((s) => [s.file, s.anchor, s.change, s.n]), [[MD_PAGE, 'change-cov-9-1', 'COV-9', 1], [serve, 'change-cov-9-1', 'COV-9', 2]])
+  const changes = (await call('GET', '/api/requests/COV-1/changes')).body
+  assert.deepEqual(changes.pages, [{ page: 'architecture/manual.md', kind: 'changed' }])
+  assert.deepEqual(changes.removed, [])
+  assert.deepEqual(changes.slots.map((s) => [s.slot, s.page, s.kind, s.form, s.stale]), [
+    ['1', 'architecture/manual.md', 'change', 'inline', false],
+    ['2', 'architecture/manual.md', 'change', 'inline', false],
+    ['3', 'architecture/manual.md', 'change', 'container', false],
+  ])
+  assert.equal(changes.slots[1].line, 10)
+})
 
-  // The preview: the change site, as the book build draws it.
-  const out = await call('POST', '/api/topics/board/render', { file: serve, text: readFileSync(join(wt, serve), 'utf8') })
-  assert.match(out.html, /<div class="change-site" id="change-cov-9-1"><div class="change-nav"><a class="change-name" href="\.\.\/changes\.html#cov-9-board">COV-9: Board<\/a><span class="change-count">2 of 2<\/span>/)
-  // Not marked yet: the change Not marked.
-  const typing = await call('POST', '/api/topics/board/render', { file: 'docs/INDEX.md', text: readFileSync(join(wt, 'docs/INDEX.md'), 'utf8') + '\nMore.\n' })
-  assert.match(typing.html, /class="change-name" href="changes\.html#not-marked">Not marked</)
-  const plain = await call('POST', '/api/topics/board/render', { file: 'docs/INDEX.md', text: readFileSync(join(wt, 'docs/INDEX.md'), 'utf8') })
-  assert.doesNotMatch(plain.html, /change-site/)
+test('+ places an insert, in a line or between blocks, and Delete deletes at once; Drop takes each back', { timeout: 60_000 }, async (t) => {
+  const { call, page, yml, at, place, render } = await serve(t)
+  const before = page()
+  const inline = await place({ kind: 'insert', start: at('with words').start, text: 'new ' })
+  assert.equal(inline.status, 200, JSON.stringify(inline.body))
+  assert.match(page(), /^Second paragraph :mf-insert\{req=COV-1 id=2\}with words\.$/m)
+  assert.deepEqual(yml().slots[2], { text: 'new ' })
+
+  const leaf = await place({ kind: 'insert', start: at('Last paragraph.').start, block: true, text: 'A new paragraph.' })
+  assert.equal(leaf.status, 200, JSON.stringify(leaf.body))
+  assert.match(page(), /here\.\n\n::mf-insert\{req=COV-1 id=3\}\n\nLast paragraph\.$/m)
+  // At a block's end, after it.
+  const end = await place({ kind: 'insert', start: at('the end.').end, block: true, text: 'The very end.' })
+  assert.equal(end.status, 200, JSON.stringify(end.body))
+  assert.match(page(), /And the end\.\n\n::mf-insert\{req=COV-1 id=4\}\n$/)
+  assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: '4' })).status, 200)
+
+  // Text within a block: an inline change with empty text.
+  const cut = await place({ kind: 'delete', ...at('paragraph :mf-insert') })
+  assert.equal(cut.status, 422, 'a delete around an anchor is refused')
+  const del = await place({ kind: 'delete', ...at('Second') })
+  assert.equal(del.status, 200, JSON.stringify(del.body))
+  assert.match(page(), /^:mf-change\[Second\]\{req=COV-1 id=4\} paragraph/m)
+  assert.deepEqual(yml().slots[4], { anchored: hash('Second'), text: '' })
+  // Whole blocks: a delete container.
+  const block = await place({ kind: 'delete', start: at('Last paragraph.').start, end: at('Last paragraph.').end })
+  assert.equal(block.status, 200, JSON.stringify(block.body))
+  assert.match(page(), /:::mf-delete\{req=COV-1 id=5\}\n\nLast paragraph\.\n\n:::/)
+  assert.deepEqual(yml().slots[5], { anchored: hash('Last paragraph.') })
+  const html = (await render()).html
+  assert.match(html, /<ins [^>]*data-place="s:COV-1\/3:0-16">.*A new paragraph\./s)
+  assert.match(html, /<del class="overlay-was" data-req="COV-1" data-place="s:COV-1\/4:0-0">/)
+  assert.match(html, /<div class="overlay-old" data-req="COV-1" data-place="s:COV-1\/5:0-0">/)
+  const kinds = (await call('GET', '/api/requests/COV-1/changes')).body.slots.map((s) => [s.slot, s.kind, s.form])
+  assert.deepEqual(kinds, [['1', 'change', 'inline'], ['2', 'insert', 'inline'], ['3', 'insert', 'leaf'], ['4', 'change', 'inline'], ['5', 'delete', 'container']])
+
+  for (const slot of ['5', '4', '3', '2']) {
+    const out = await call('POST', '/api/requests/COV-1/drop', { slot })
+    assert.equal(out.status, 200, JSON.stringify(out.body))
+  }
+  assert.equal(page(), before)
+  assert.deepEqual(Object.keys(yml().slots), ['1'])
+  assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: '9' })).status, 404)
+})
+
+test('the server refuses a change where the format allows no anchor, and says why', { timeout: 60_000 }, async (t) => {
+  const { page, at, place } = await serve(t)
+  const before = page()
+  const front = await place({ kind: 'change', ...at('The manual.'), text: 'x' })
+  assert.deepEqual([front.status, front.body.error], [422, "it's in the front matter"])
+  // Inside another request's change, not in this one's after.
+  const other = await place({ kind: 'change', ...at('old'), text: 'x' })
+  assert.equal(other.status, 422)
+  assert.match(other.body.error, /inside COV-2's anchor for slot 1: write it in that slot's text, after COV-2/)
+  const across = await place({ kind: 'change', start: at('Third').start, end: at('old').end, text: 'x' })
+  assert.match(across.body.error, /across part of COV-2's anchor/)
+  // Inside this request's own change: its panel changes it.
+  const own = await place({ kind: 'change', src: 's:COV-1/1', start: 0, end: 3, text: 'x' })
+  assert.match(own.body.error, /in COV-1's own change, slot 1/)
+  assert.equal((await place({ kind: 'move', start: 0, end: 1 })).status, 400)
+  assert.equal(page(), before)
+})
+
+test('a stale slot shows so, and Re-anchor writes the hash of what its anchor encloses now: a change, a delete, a block change', { timeout: 60_000 }, async (t) => {
+  const { call, wt, page, yml, at, place } = await serve(t)
+  assert.equal((await place({ kind: 'delete', start: at('Last').start, end: at('Last paragraph.').end })).status, 200)
+  assert.equal((await place({ kind: 'change', start: at('Second').start, end: at('Second paragraph with words.').end + 2, text: 'Two.' })).status, 200)
+  assert.match(page(), /:::mf-delete\{req=COV-1 id=2\}/)
+  assert.match(page(), /:::mf-change\{req=COV-1 id=3\}/)
+  // A merge from main changed the text each anchor encloses.
+  writeFileSync(join(wt, ARCH, 'manual.md'), page().replace('[one]', '[one more]').replace('Last paragraph', 'Last para').replace('with words', 'with more words'))
+  const slot = async (n) => (await call('GET', `/api/requests/COV-1/slots/COV-1/${n}`)).body
+  assert.deepEqual(await slot(1), { req: 'COV-1', slot: '1', kind: 'change', form: 'inline', page: 'architecture/manual.md', line: 8, stale: true, text: 'two', original: 'one more', title: 'One step' })
+  assert.deepEqual([(await slot(2)).stale, (await slot(2)).original.trim()], [true, 'Last para.'])
+  assert.deepEqual([(await slot(3)).stale, (await slot(3)).original.trim()], [true, 'Second paragraph with more words.'])
+  assert.deepEqual((await call('GET', '/api/requests/COV-1/changes')).body.slots.map((s) => s.stale), [true, true, true])
+  for (const n of ['1', '2', '3']) {
+    const out = await call('POST', '/api/requests/COV-1/reanchor', { slot: n })
+    assert.equal(out.status, 200, JSON.stringify(out.body))
+  }
+  assert.equal(yml().slots[1].anchored, hash('one more'))
+  assert.equal(yml().slots[2].anchored, hash('Last para.'))
+  assert.equal(yml().slots[3].anchored, hash('Second paragraph with more words.'))
+  assert.deepEqual((await call('GET', '/api/requests/COV-1/changes')).body.slots.map((s) => s.stale), [false, false, false])
+  // Drop takes the block anchors back too.
+  for (const n of ['3', '2']) assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: n })).status, 200)
+  assert.doesNotMatch(page(), /:::/)
+  // An insert has no hash.
+  assert.equal((await place({ kind: 'insert', start: at('step.').start, text: 'x ' })).status, 200)
+  assert.equal((await call('POST', '/api/requests/COV-1/reanchor', { slot: '2' })).status, 422)
+})
+
+test('Enter in another request\'s panel writes this request after it: its anchor goes in that slot\'s text', { timeout: 60_000 }, async (t) => {
+  const { call, yml, ymlText, place, render } = await serve(t)
+  const other = (await call('GET', '/api/requests/COV-1/slots/COV-2/1')).body
+  assert.deepEqual([other.kind, other.form, other.page, other.line, other.original, other.text], ['change', 'inline', 'architecture/manual.md', 12, 'old words', 'new words from two'])
+  // Before, COV-2's change renders as-is, as an anchor of a request not applied.
+  const before = await render()
+  assert.deepEqual(before.anchors.map((a) => [a.req, a.slot, a.kind]), [['COV-2', '1', 'change']])
+  assert.doesNotMatch(before.html, /new words from two/)
+
+  const text = 'new words from two'
+  const out = await place({ kind: 'change', src: 's:COV-2/1', start: text.indexOf('two'), end: text.length, text: 'three' })
+  assert.equal(out.status, 200, JSON.stringify(out.body))
+  assert.equal(yml('COV-2').slots[1].text, 'new words from :mf-change[two]{req=COV-1 id=2}')
+  assert.deepEqual(yml().after, ['COV-2'])
+  assert.deepEqual(yml().slots[2], { anchored: hash('two'), text: 'three' })
+  // Now COV-2's changes render applied, with COV-1's change in its text.
+  const after = await render()
+  assert.deepEqual(after.anchors, [])
+  assert.match(after.html, /data-req="COV-2"/)
+  assert.match(after.html, /<ins [^>]*data-place="s:COV-1\/2:0-5"><span data-place="s:COV-1\/2:0-5">three<\/span><\/ins>/)
+  const slots = (await call('GET', '/api/requests/COV-1/changes')).body.slots
+  assert.deepEqual(slots.find((s) => s.slot === '2'), { slot: '2', kind: 'change', form: 'inline', page: 'architecture/manual.md', line: 12, in: { req: 'COV-2', slot: '1' }, stale: false })
+
+  // An insert there needs no selection.
+  const ins = await place({ kind: 'insert', src: 's:COV-2/1', start: 0, text: 'Quite ' })
+  assert.equal(ins.status, 200, JSON.stringify(ins.body))
+  // Dropping the last of its anchors there takes COV-2 off after.
+  await call('POST', '/api/requests/COV-1/drop', { slot: '2' })
+  assert.deepEqual(yml().after, ['COV-2'])
+  await call('POST', '/api/requests/COV-1/drop', { slot: ins.body.slot })
+  assert.equal(yml().after, undefined)
+  assert.equal(yml('COV-2').slots[1].text, 'new words from two')
+  assert.doesNotMatch(ymlText(), /after/)
+})
+
+test('the server never writes an after that leads back to the request', { timeout: 60_000 }, async (t) => {
+  const { wt, call, yml, place } = await serve(t)
+  writeFileSync(join(wt, 'metafore/requests/COV-2/request.yml'), `title: Other
+changelog: Another request
+after:
+  - COV-1
+slots:
+  1:
+    anchored: ${hash('old words')}
+    text: new words from two
+`)
+  const out = await place({ kind: 'insert', src: 's:COV-2/1', start: 0, text: 'x' })
+  assert.equal(out.status, 422)
+  assert.match(out.body.error, /COV-2 is after COV-1 already/)
+  assert.equal(yml().after, undefined)
+  assert.equal((await call('GET', '/api/requests/COV-1/slots/COV-2/1')).body.text, 'new words from two')
+})
+
+test('New page creates the page in the request\'s directory with its nav entry; Remove and Restore change the request\'s pages', { timeout: 60_000 }, async (t) => {
+  const { wt, call, yml, edited, place } = await serve(t)
+  const made = await call('POST', '/api/requests/COV-1/pages', { book: 'architecture', area: '', path: 'manual-boards.md', title: 'Boards' })
+  assert.equal(made.status, 200, JSON.stringify(made.body))
+  assert.deepEqual(made.body, { file: 'architecture/manual-boards.md' })
+  const file = join(wt, 'metafore/requests/COV-1/architecture/manual-boards.md')
+  assert.match(readFileSync(file, 'utf8'), /^---\nsummary: \nread_when: \nowns: \nprereqs: \ntier: leaf\nupdated: \d{4}-\d\d-\d\d\n---\n# Boards\n$/)
+  // After the last entry in the same directory, at its depth.
+  assert.equal(readFileSync(join(wt, ARCH, 'nav.md'), 'utf8'), '- [](INDEX.md)\n  - [The manual](manual.md)\n    - [](manual-diagrams.md)\n    - ::mf-insert{req=COV-1 id=2}\n- Decisions\n  - [](decisions/0001.md)\n')
+  assert.deepEqual(yml().slots[2], { text: '[](manual-boards.md)' })
+  assert.ok(edited.some((e) => e.by === 'ana' && e.files.includes('metafore/requests/COV-1/architecture/manual-boards.md')))
+  const tree = (await call('GET', '/api/requests/COV-1/tree')).body
+  assert.ok(tree.books[0].items.some((it) => it.file === 'architecture/manual-boards.md' && it.flag === 'new' && it.depth === 3))
+  assert.equal((await call('POST', '/api/requests/COV-1/pages', { book: 'architecture', area: '', path: 'manual.md', title: 'Again' })).status, 409)
+  assert.equal((await call('POST', '/api/requests/COV-1/pages', { book: 'architecture', area: 'nope', path: 'x.md', title: 'X' })).status, 400)
+
+  // On a page the request adds, + edits the file where it lands.
+  const text = readFileSync(file, 'utf8')
+  const ins = await place({ file: 'architecture/manual-boards.md', kind: 'insert', start: text.length, block: true, text: 'A board.' })
+  assert.deepEqual([ins.status, ins.body], [200, { slot: null }])
+  assert.equal(readFileSync(file, 'utf8'), text + '\nA board.\n')
+  const chg = await place({ file: 'architecture/manual-boards.md', kind: 'change', start: text.length + 3, end: text.length + 8, text: 'whiteboard' })
+  assert.equal(chg.status, 200, JSON.stringify(chg.body))
+  assert.equal(readFileSync(file, 'utf8'), text + '\nA whiteboard.\n')
+  const page = await (await call('POST', '/api/requests/COV-1/render', { file: 'architecture/manual-boards.md' })).body
+  assert.equal(page.added, 'COV-1')
+  assert.match(page.html, /A whiteboard\./)
+
+  // Remove, on a page the request adds, deletes it and its nav entry's slot.
+  const gone = await call('POST', '/api/requests/COV-1/remove', { file: 'architecture/manual-boards.md' })
+  assert.equal(gone.status, 200, JSON.stringify(gone.body))
+  assert.equal(existsSync(file), false)
+  assert.doesNotMatch(readFileSync(join(wt, ARCH, 'nav.md'), 'utf8'), /mf-insert/)
+  assert.deepEqual(Object.keys(yml().slots), ['1'])
+
+  // On a page in the books, it lists the page under removes, with its hash;
+  // Restore takes it off.
+  const removed = await call('POST', '/api/requests/COV-1/remove', { file: 'architecture/decisions/0001.md' })
+  assert.equal(removed.status, 200, JSON.stringify(removed.body))
+  assert.deepEqual(yml().removes, { 'architecture/decisions/0001.md': hash('---\n---\n# ADR 1\n') })
+  assert.deepEqual((await call('GET', '/api/requests/COV-1/changes')).body.removed, ['architecture/decisions/0001.md'])
+  assert.equal((await call('POST', '/api/requests/COV-1/restore', { file: 'architecture/decisions/0001.md' })).status, 200)
+  assert.equal(yml().removes, undefined)
+  assert.equal((await call('POST', '/api/requests/COV-1/restore', { file: 'architecture/decisions/0001.md' })).status, 404)
+})
+
+test('a change made on an older render is refused where the text has changed since, and never lands on other text', { timeout: 60_000 }, async (t) => {
+  const { page, at, place } = await serve(t)
+  // B selects "Last" and opens the dialog; meanwhile A inserts before it.
+  const seen = at('Last')
+  const expect = around(page(), seen.start, seen.end)
+  assert.equal((await place({ kind: 'insert', start: at('with words').start, text: 'new ' })).status, 200)
+  const before = page()
+  const late = await place({ kind: 'change', ...seen, expect, text: 'Final' })
+  assert.equal(late.status, 409, JSON.stringify(late.body))
+  assert.match(late.body.error, /changed since the page rendered/)
+  assert.equal(page(), before)
+  // So is a body that doesn't say what it saw.
+  assert.equal((await place({ kind: 'change', ...at('Last'), expect: 'what I saw', text: 'x' })).status, 400)
+  // On the page as it is now, it lands.
+  assert.equal((await place({ kind: 'change', ...at('Last'), text: 'Final' })).status, 200)
+  assert.match(page(), /:mf-change\[Last\]\{req=COV-1 id=3\} paragraph\./)
+})
+
+test('a span not in the text is a 422 that names it; a stale one, or one whose expect leaves out what is round it, a 409', { timeout: 60_000 }, async (t) => {
+  const { page, at, place } = await serve(t)
+  const len = page().length
+  for (const [start, end] of [[-1, 3], [len, len + 5], [5, 2]]) {
+    const out = await place({ kind: 'change', start, end, expect: { before: '', text: '', after: '' }, text: 'x' })
+    assert.deepEqual([out.status, out.body.error], [422, `the span ${start}-${end} isn't in the text, 0-${len}`])
+  }
+  // An insert with empty before and after can't skip the check.
+  const { start } = at('with words')
+  const bare = await place({ kind: 'insert', start, expect: { before: '', text: '', after: '' }, text: 'new ' })
+  assert.equal(bare.status, 409, JSON.stringify(bare.body))
+  // At the text's ends, before or after is as short as the text there.
+  assert.equal((await place({ kind: 'insert', start: len, block: true, text: 'The end.' })).status, 200)
+  assert.equal(page().length > len, true)
+})
+
+test('when request.yml fails to write, the page, the nav and a new page go back', { timeout: 60_000 }, async (t) => {
+  const { wt, call, page, ymlText, at, place } = await serve(t)
+  const dir = join(wt, 'metafore/requests/COV-1')
+  const nav = () => readFileSync(join(wt, ARCH, 'nav.md'), 'utf8')
+  // A slot to drop, placed while request.yml can be written.
+  assert.equal((await place({ kind: 'change', ...at('paragraph'), text: 'passage' })).status, 200)
+  const was = [page(), nav(), ymlText()]
+  chmodSync(dir, 0o555)
+  // The fixture's folder may be gone by then: its hook runs first.
+  t.after(() => { try { chmodSync(dir, 0o755) } catch {} })
+  assert.equal((await place({ kind: 'change', ...at('Last'), text: 'Final' })).status, 500)
+  assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: '2' })).status, 500)
+  assert.equal((await call('POST', '/api/requests/COV-1/pages', { book: 'architecture', area: '', path: 'more.md', title: 'More' })).status, 500)
+  assert.deepEqual([page(), nav(), ymlText()], was)
+  assert.equal(existsSync(join(dir, 'architecture/more.md')), false)
+  // Once it can be written, they land.
+  chmodSync(dir, 0o755)
+  assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: '2' })).status, 200)
+  assert.doesNotMatch(page(), /id=2/)
+})
+
+test('a change, Remove, and Restore take only a page of the books: nothing outside them, and no nav or book.yml', { timeout: 60_000 }, async (t) => {
+  const { root, wt, call, yml, place } = await serve(t)
+  const victim = join(wt, '..', 'victim.md')
+  writeFileSync(victim, 'Victim text here.\n')
+  for (const file of ['../../../victim.md', '../requests/COV-2/request.yml', 'architecture/nav.md', 'architecture/book.yml', 'architecture/./manual.md', 'manual.md', '/etc/passwd.md']) {
+    const out = await place({ kind: 'change', file, start: 6, end: 12, expect: { before: 'Victim', text: ' text ', after: '' }, text: 'x' })
+    assert.equal(out.status, 400, `${file}: ${JSON.stringify(out.body)}`)
+    assert.equal((await call('POST', '/api/requests/COV-1/remove', { file })).status, 400, file)
+  }
+  assert.equal(readFileSync(victim, 'utf8'), 'Victim text here.\n')
+  assert.equal(readFileSync(join(wt, ARCH, 'nav.md'), 'utf8').includes('mf-'), false)
+  assert.deepEqual(Object.keys(yml().slots), ['1'])
+  assert.equal(yml().removes, undefined)
+  assert.ok(root)
 })

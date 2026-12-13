@@ -1,877 +1,551 @@
-// Change marks: keeps each topic's marks in step with its difference from
-// goal (the topic's merge base with origin's goal), 1 s after the last edit,
-// as an edit of the server's own; serves the preview's comparison
-// (app.preview.compare), the page tree's flags and the Changes tab.
+// Marks (manual-specboard-marks.md): the request's changes, placed on the
+// page rendered with the request applied. Each change a person places there
+// is an anchor, in a page in the books or in another request's slot text,
+// and a slot in request.yml, written with the book build's request writer
+// (requests/edit.js), so nobody types an anchor or a hash. A page the request
+// adds is its text throughout, so an edit there changes the file. New page,
+// Remove and Restore change the request's pages.
 //
-// The difference is changes.js's own, through compare.js. From what it found
-// on a page, remark rewrites the page's marks (standards/README.md), each
-// naming the topic's change id (topics.js): [change=<id>] on a new block, one
-// on a section's heading when the section is all new, :page-change: on a new
-// page (or a changed page title), change::<id>[] where text went with nothing
-// in its place, and, on the book's Changes page, change::<id>[removed=<page>]
-// for a removed page.
-// A block that is no longer new loses this topic's mark; a new block marked
-// with another change takes this topic's.
-// A Markdown book's pages go through the book build's comparison
-// (compareMarkdown), and remarkMarkdown and removedMarksMarkdown write its
-// marks (markdown-books.adoc, "Goal's change marks") by the same rules.
-import { createHash } from 'node:crypto'
-import { execFile } from 'node:child_process'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, join, relative } from 'node:path'
-import { promisify } from 'node:util'
-import diff from 'fast-diff'
-import { changesPage, kindOf, markdownChangesPage, tree } from './books.js'
-import { compare, compareMarkdown, markdown, renderCompared } from './compare.js'
-import { pagePattern } from './config.js'
-import { git } from './git.js'
-import * as topics from './topics.js'
+// A place is where a span of the rendered page comes from (the book build's
+// places): `p`, the page's own source, or `s:<req>/<slot>`, a slot's text,
+// with offsets there.
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, posix } from 'node:path'
+import { BOOKS } from './config.js'
+import { holds } from '../client/places.js'
+import { bookbuild } from './render.js'
+import { dirOf } from './requests.js'
+import * as books from './books.js'
 
-export const DELAY = 1000
-// How often the server compares each topic anyway, for edits on disk to
-// pages nobody has open (they raise no event).
-export const SWEEP = 15_000
-// The origin of the server's mark edits in a page's Yjs document.
-export const MARKS = Symbol('marks')
+const KINDS = ['change', 'insert', 'delete']
+// A page path in a book, like dir/name.md.
+const MD_PAGE = /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.md$/
+// A slot's place: s:<req>/<slot>.
+const SLOT_SRC = /^s:([^/]+)\/(.+)$/
 
-const run = promisify(execFile)
-
-// --- the marks on a page's text
-
-// A block's metadata line: an attribute list, an anchor or a block title.
-const META = (line) => /^\[.*\]\s*$/.test(line) || /^\.[^.\s]/.test(line)
-const MARK_ATTR = /(^\[|,)\s*change\s*=\s*("?)([^",\]]*)\2\s*(?=,|\]\s*$)/
-const PAGE_CHANGE = /^:page-change:\s*(.*?)\s*$/
-
-// markAt is the index of the metadata line above line i that holds a change
-// mark, with the change it names, or null.
-function markAt (lines, i) {
-  for (let j = i - 1; j >= 0 && META(lines[j]); j--) {
-    const m = MARK_ATTR.exec(lines[j])
-    if (m) return { j, id: m[3] }
-  }
-  return null
-}
-
-// metaTop is the first metadata line of the unit at line i.
-function metaTop (lines, i) {
-  let j = i
-  while (j > 0 && META(lines[j - 1])) j--
-  return j
-}
-
-// withMark is an attribute list line with its change mark set to id, or
-// dropped when id is null (null when nothing else is left on the line).
-function withMark (line, id) {
-  if (id) return line.replace(MARK_ATTR, (_, lead) => `${lead}change=${id}`)
-  const rest = line.replace(MARK_ATTR, (_, lead) => lead).replace(/^\[,\s*/, '[').replace(/,\s*\]\s*$/, ']')
-  return /^\[\s*\]\s*$/.test(rest) ? null : rest
-}
-
-// remark returns text with topic's marks in step with found, what compare
-// found on the page; isNew is whether the page is new in the topic.
-export function remark (text, found, topic, { isNew = false } = {}) {
-  const lines = text.split('\n')
-  const ins = new Map() // line index → lines to insert before it
-  const rep = new Map() // line index → its new text, or null to drop it
-  const put = (i, ...l) => ins.set(i, [...(ins.get(i) ?? []), ...l])
-  const drop = (k) => {
-    rep.set(k, null)
-    // No two blank lines where the line was.
-    if (lines[k + 1] === '' && (k === 0 || lines[k - 1] === '') && !rep.has(k + 1)) rep.set(k + 1, null)
-  }
-
-  // :page-change: on a new page, and on a page whose title changed (a
-  // title has no mark of its own).
-  if (lines[0]?.startsWith('= ') || lines[0]?.startsWith(':')) {
-    let end = 0
-    while (end < lines.length && lines[end].trim() !== '') end++
-    const at = lines.slice(0, end).findIndex((l) => PAGE_CHANGE.test(l))
-    const id = at < 0 ? null : PAGE_CHANGE.exec(lines[at])[1]
-    const title = lines[0].startsWith('= ') ? 1 : 0
-    if (isNew) {
-      if (at < 0) put(title, `:page-change: ${topic}`)
-      else if (id !== topic) rep.set(at, `:page-change: ${topic}`)
-    } else if (found.titleChanged) {
-      if (at < 0) put(title, `:page-change: ${topic}`)
-      else if (id !== topic) rep.set(at, `:page-change: ${topic}`)
-    } else if (id === topic) {
-      rep.set(at, null)
-    }
-  }
-
-  // change::<topic>[] where text went with nothing in its place: keep the
-  // ones still at such a place, drop the rest, add the missing.
-  const units = found.units.map((u) => u.line).sort((a, b) => a - b)
-  const nextUnit = (k) => units.find((l) => l > k + 1) ?? null
-  const macro = new RegExp(`^change::${topic}\\[\\]\\s*$`)
-  const want = found.gone.map((g) => g.before)
-  for (const [k, line] of lines.entries()) {
-    if (!macro.test(line)) continue
-    const at = want.indexOf(nextUnit(k))
-    if (at >= 0) want.splice(at, 1)
-    else drop(k)
-  }
-  for (const before of want) {
-    if (before == null) {
-      const end = lines[lines.length - 1] === '' ? lines.length - 1 : lines.length
-      put(end, ...(end > 0 && lines[end - 1].trim() !== '' ? [''] : []), `change::${topic}[]`)
-      continue
-    }
-    // Before the unit's metadata, and before another change's mark there,
-    // so the removed text is this topic's.
-    let top = metaTop(lines, before - 1)
-    for (let k = top - 1; k >= 0 && (lines[k] === '' || /^change::[^[]+\[\]\s*$/.test(lines[k])); k--) {
-      if (lines[k] !== '') top = k
-    }
-    put(top, ...(top > 0 && lines[top - 1].trim() !== '' ? [''] : []), `change::${topic}[]`, '')
-  }
-
-  // [change=<topic>] on each new block or section not inside a section
-  // that is all new; none of this topic's on the others.
-  for (const u of found.units) {
-    const i = u.line - 1
-    const mark = markAt(lines, i)
-    if (u.isNew && !u.covered) {
-      if (!mark) put(i, `[change=${topic}]`)
-      else if (mark.id !== topic) rep.set(mark.j, withMark(lines[mark.j], topic))
-    } else if (mark && (u.covered || mark.id === topic)) {
-      const line = withMark(lines[mark.j], null)
-      if (line == null) rep.set(mark.j, null)
-      else rep.set(mark.j, line)
-    }
-  }
-
+// navItems reads a nav.md's lines: each list item with its line, indent,
+// marker, and the book path its link names (relative to the nav file's
+// folder, area), if it links to a page.
+const NAV_ITEM = /^( *)([-*+]) (.*)$/
+const NAV_LINK = /\[([^\]]*)\]\(([^)\s]+)\)/
+function navItems (lines, area) {
   const out = []
-  for (let i = 0; i <= lines.length; i++) {
-    out.push(...(ins.get(i) ?? []))
-    if (i === lines.length) break
-    if (!rep.has(i)) out.push(lines[i])
-    else if (rep.get(i) != null) out.push(rep.get(i))
-  }
-  return out.join('\n')
-}
-
-// removedMarks returns a Changes page's text with change::<topic>[removed=…]
-// for each of removed (the names the marks use) and no other of topic's: a
-// new one goes at the end of topic's section, or of the page.
-export function removedMarks (text, topic, removed) {
-  const lines = text.split('\n')
-  const mark = new RegExp(`^change::${topic}\\[removed=(.+?)\\]\\s*$`)
-  const want = new Set(removed)
-  const out = []
-  for (const line of lines) {
-    const m = mark.exec(line)
-    if (m && !want.has(m[1])) continue
-    if (m) want.delete(m[1])
-    out.push(line)
-  }
-  if (!want.size) return out.join('\n').replace(/\n{3,}/g, '\n\n')
-  const add = [...want].sort().map((r) => `change::${topic}[removed=${r}]`)
-  let start = out.findIndex((l, i) => l.trim() === `[#${topic}]` && /^==\s/.test(out[i + 1] ?? ''))
-  if (start < 0) start = out.findIndex((l) => new RegExp(`^==\\s.*\\[#${topic}\\]|^\\[\\[${topic}\\]\\]`).test(l))
-  let end = out.length
-  if (start >= 0) {
-    for (let i = start + 2; i < out.length; i++) {
-      if (/^==\s/.test(out[i])) {
-        end = i
-        while (end > start && (out[end - 1].trim() === '' || /^\[.*\]\s*$/.test(out[end - 1]))) end--
-        break
-      }
+  lines.forEach((line, i) => {
+    const m = NAV_ITEM.exec(line)
+    if (!m) return
+    const link = NAV_LINK.exec(m[3])
+    let target = null
+    if (link && !/^([a-z][a-z0-9+.-]*:|\/|#)/i.test(link[2])) {
+      let url = link[2].split('#')[0]
+      try { url = decodeURI(url) } catch {}
+      target = posix.normalize(posix.join(area, url))
     }
-  }
-  while (end > 0 && out[end - 1].trim() === '') end--
-  out.splice(end, 0, '', ...add)
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n*$/, '\n')
-}
-
-// removedName is how a removed page's mark names it: its path in ROOT's
-// pages, else module:path.
-export function removedName (file) {
-  const [, module, path] = /(?:^|\/)modules\/([^/]+)\/pages\/(.+)$/.exec(file)
-  return module === 'ROOT' ? path : `${module}:${path}`
-}
-
-// --- the marks on a Markdown page's text (markdown-books.adoc, "Goal's
-// change marks"): a `:::change{id=<id>}` container around each run of new or
-// changed blocks, `::change{id=<id>}` where text went with nothing in its
-// place, `change: <id>` in the front matter of a new page or one whose title
-// changed, and on the Changes page `::change{id=<id> removed=<path>}`.
-
-const DIRECTIVE_ATTR = /([\w-]+)=(?:"([^"]*)"|'([^']*)'|([^\s"'}]+))/g
-const LEAF_LINE = /^\s{0,3}::change\{([^}]*)\}\s*$/
-const FRONT_CHANGE = /^change:\s*(.*?)\s*$/
-
-// directiveAttrs reads a directive's {...} attributes.
-function directiveAttrs (text) {
-  const out = {}
-  for (const m of text.matchAll(DIRECTIVE_ATTR)) out[m[1]] = m[2] ?? m[3] ?? m[4]
+    out.push({ i, indent: m[1].length, marker: m[2], target })
+  })
   return out
 }
+const indentOf = (line) => /^ */.exec(line)[0].length
+const areaOf = (nav) => posix.dirname(nav) === '.' ? '' : posix.dirname(nav)
 
-const attrValue = (v) => (/^[\w./:-]+$/.test(v) ? v : `"${v.replace(/"/g, '&quot;')}"`)
-
-// remarkMarkdown returns a Markdown page's text with topic's marks in step
-// with found, what compareMarkdown found on it. Each block it found new or
-// changed is this topic's (a mark naming another change is replaced), and
-// each run of them goes in one container; a block it did not change keeps
-// another change's mark and loses this topic's. A container the result
-// keeps as it was stays as typed; the others' fences go, and new fences go
-// on lines of their own with a blank line on each side.
-export function remarkMarkdown (text, found, topic) {
-  const { layout: l, isNew, titleChanged } = found
-  const changed = new Set(found.changed)
-  const nl = text.endsWith('\n')
-  // A CRLF page's lines are read without their \r and written with it.
-  const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  const lines = text.split('\n').map((x) => x.replace(/\r$/, ''))
-  if (nl) lines.pop()
-  const title = l.units.findIndex((u) => u.heading === 1)
-  // markOf is a unit's change as the comparison reads it: its innermost
-  // container's that has an id.
-  const markOf = (u) => {
-    for (let c = u.container; c; c = c.parent) if (c.id) return c.id
-    return null
-  }
-  const want = l.units.map((u, i) => {
-    if (isNew) return null
-    if (changed.has(i)) return i === title && titleChanged ? null : topic
-    const m = markOf(u)
-    return m === topic ? null : m
-  })
-
-  // The runs: consecutive units of one change; another change's stay in
-  // the containers they were in.
-  const runs = []
-  for (let i = 0; i < want.length; i++) {
-    const id = want[i]
-    if (!id) continue
-    const last = runs.at(-1)
-    if (last && last.id === id && last.end === i - 1 && (id === topic || l.units[i].container === l.units[i - 1].container)) last.end = i
-    else runs.push({ id, start: i, end: i })
-  }
-  const kept = new Set(l.containers.filter((c) => !c.nested && c.close && c.id && c.units.length &&
-    runs.some((r) => r.id === c.id && r.start === c.units[0] && r.end === c.units.at(-1) && c.units.length === r.end - r.start + 1)))
-
-  const drop = new Set() // 0-based lines to drop
-  const rep = new Map() // 0-based line → its new text
-  const raw = new Map() // 0-based line → lines to insert before it as they are
-  const before = new Map() // 0-based line → mark lines before it
-  const after = new Map() // 0-based line → mark lines after it
-  const tail = [] // mark lines at the end
-  const put = (m, i, t) => m.set(i, [...(m.get(i) ?? []), t])
-
-  for (const c of l.containers) {
-    if (kept.has(c)) continue
-    drop.add(c.line - 1)
-    if (c.close) drop.add(c.close - 1)
-  }
-  for (const r of runs) {
-    if (l.containers.some((c) => kept.has(c) && c.units[0] === r.start && c.units.at(-1) === r.end)) continue
-    // Its fence is longer than any colon fence in the blocks it holds
-    // (a note, a code block's `:::` line), so none of them closes it.
-    let n = 2
-    for (let i = l.units[r.start].line - 1; i < l.units[r.end].end; i++) n = Math.max(n, /^\s*(:*)/.exec(lines[i])[1].length)
-    const fence = ':'.repeat(n + 1)
-    put(before, l.units[r.start].line - 1, `${fence}change{id=${r.id}}`)
-    put(after, l.units[r.end].end - 1, fence)
-  }
-
-  // `::change` lines: this topic's kept where text still went, the others
-  // left; on a new page, none.
-  const gone = isNew ? [] : [...found.removed]
-  for (const leaf of l.leaves) {
-    if (isNew) {
-      drop.add(leaf.line - 1)
-      continue
-    }
-    if (leaf.id !== topic || leaf.removed != null) continue
-    const k = gone.indexOf(leaf.at)
-    if (k >= 0) gone.splice(k, 1)
-    else drop.add(leaf.line - 1)
-  }
-  const bodyStart = l.front ? l.front.end : 0
-  for (const k of gone) {
-    const mark = `::change{id=${topic}}`
-    if (k === 0) {
-      if (bodyStart < lines.length) put(before, bodyStart, mark)
-      else tail.push(mark)
-      continue
-    }
-    // After the unit before it and the containers it closes, so before
-    // another change's mark there.
-    let at = l.units[k - 1].end
-    for (const c of l.containers) if (kept.has(c) && c.units.at(-1) === k - 1) at = Math.max(at, c.close)
-    // A new closing fence goes first.
-    const list = after.get(at - 1) ?? []
-    after.set(at - 1, [...list, { leaf: mark }])
-  }
-
-  // change: in the front matter.
-  const page = isNew || titleChanged ? topic : (l.front?.change === topic ? null : l.front?.change ?? null)
-  if (l.front) {
-    let at = -1
-    for (let i = l.front.line; i < l.front.end - 1; i++) if (FRONT_CHANGE.test(lines[i])) at = i
-    if (page !== (at < 0 ? null : FRONT_CHANGE.exec(lines[at])[1])) {
-      if (page == null) rep.set(at, null)
-      else if (at >= 0) rep.set(at, `change: ${page}`)
-      else put(raw, l.front.end - 1, `change: ${page}`)
-    }
-  } else if (page) {
-    raw.set(0, ['---', `change: ${page}`, '---'])
-  }
-
-  if (!drop.size && !rep.size && !raw.size && !before.size && !after.size && !tail.length) return text
-  const res = []
-  let needBlank = false
-  let touched = false
-  const add = (t) => {
-    if (res.length && res.at(-1) !== '') res.push('')
-    res.push(t)
-    needBlank = true
-    touched = true
-  }
-  for (let i = 0; i < lines.length; i++) {
-    res.push(...(raw.get(i) ?? []))
-    for (const t of before.get(i) ?? []) add(t)
-    if (drop.has(i)) {
-      touched = true
-      continue
-    }
-    const t = rep.has(i) ? rep.get(i) : lines[i]
-    if (t === null) continue
-    if (t === '') {
-      if (needBlank) needBlank = false
-      else if (touched && (!res.length || res.at(-1) === '')) continue
-      res.push('')
-      continue
-    }
-    if (needBlank) res.push('')
-    needBlank = false
-    res.push(t)
-    touched = false
-    const next = after.get(i) ?? []
-    for (const x of next.filter((x) => typeof x === 'string')) add(x)
-    for (const x of next.filter((x) => typeof x !== 'string')) add(x.leaf)
-  }
-  for (const t of tail) add(t)
-  if (touched) while (res.at(-1) === '') res.pop()
-  return res.join(eol) + (nl || res.length ? eol : '')
+// linkTarget is the book path a nav slot's text, a link, names, from a nav
+// file in area; or null.
+function linkTarget (text, area) {
+  const link = NAV_LINK.exec(text ?? '')
+  return link ? navItems([`- ${link[0]}`], area)[0].target : null
 }
 
-// containerName is the name of the container a line's text after its
-// colon fence opens, or null: as micromark-extension-directive 4.0.0 reads
-// an opening fence, a name (factory-name.js), an optional [label] with
-// balanced brackets and \-escapes (factory-label.js), optional {attributes}
-// with quoted values (factory-attributes.js), then only spaces.
-const PUNCT = /\p{P}|\p{S}/u
-const SPACE = /\s/
-function containerName (rest) {
-  const n = [...rest]
-  let i = 0
-  const at = () => n[i]
-  // The name: no punctuation but - and _ after its first character, and not
-  // ending in either.
-  if (i >= n.length || PUNCT.test(at()) || SPACE.test(at())) return null
-  i++
-  while (i < n.length && !SPACE.test(at()) && (!PUNCT.test(at()) || at() === '-' || at() === '_')) i++
-  if (/[-_]/.test(n[i - 1])) return null
-  const name = n.slice(0, i).join('')
-  if (at() === '[') {
-    let balance = 0
-    for (i++; ; i++) {
-      if (i >= n.length) return null
-      if (at() === '\\' && /[[\\\]]/.test(n[i + 1] ?? '')) i++
-      else if (at() === '[' && ++balance > 32) return null
-      else if (at() === ']' && !balance--) break
-    }
-    i++
-  }
-  if (at() === '{') {
-    i = attributesEnd(n, i + 1)
-    if (i < 0) return null
-  }
-  return n.slice(i).every((c) => c === ' ' || c === '\t') ? name : null
+// wholeBlock says whether id's inline anchor for slot in text holds the
+// whole of a top-level paragraph or heading: alone on its lines, but for a
+// heading's #s.
+function wholeBlock (text, id, slot, model) {
+  const a = model.findAnchors(text).anchors.find((x) => x.req === id && x.id === slot)
+  if (!a) return false
+  const before = text.slice(text.lastIndexOf('\n', a.start - 1) + 1, a.start)
+  const after = text.slice(a.end, (text.indexOf('\n', a.end) + 1 || text.length + 1) - 1)
+  return /^(#{1,6} +)?$/.test(before) && !after.trim()
 }
 
-// attributesEnd is the index past the } that ends a directive's attributes
-// starting at i, or -1 when they are not attributes.
-function attributesEnd (n, i) {
-  const not = (c, chars) => c === undefined || chars.includes(c)
-  for (;;) {
-    const c = n[i]
-    if (c === ' ' || c === '\t') {
-      i++
-    } else if (c === '#' || c === '.') {
-      i++
-      if (not(n[i], '"#\'.<=>`}') || SPACE.test(n[i])) return -1
-      while (n[i] !== undefined && !'#.}'.includes(n[i]) && !SPACE.test(n[i])) {
-        if ('"\'<=>`'.includes(n[i])) return -1
-        i++
-      }
-    } else if (c === undefined || SPACE.test(c) || (PUNCT.test(c) && c !== '-' && c !== '_')) {
-      return c === '}' ? i + 1 : -1
-    } else {
-      // A name, then maybe =value.
-      while (n[i] !== undefined && !SPACE.test(n[i]) && (!PUNCT.test(n[i]) || '-.:_'.includes(n[i]))) i++
-      while (n[i] === ' ' || n[i] === '\t') i++
-      if (n[i] !== '=') continue
-      i++
-      while (n[i] === ' ' || n[i] === '\t') i++
-      const q = n[i]
-      if (not(q, '<=>`}')) return -1
-      if (q === '"' || q === "'") {
-        i++
-        while (n[i] !== undefined && n[i] !== q) i++
-        if (n[i] === undefined) return -1
-        i++
-        if (n[i] !== '}' && n[i] !== ' ' && n[i] !== '\t') return -1
-      } else {
-        while (n[i] !== '}' && n[i] !== ' ' && n[i] !== '\t') {
-          if (not(n[i], '"\'<=>`')) return -1
-          i++
-        }
-      }
-    }
-  }
+// header is a new page's front matter and title, by book: the manual's id
+// and conventions, the architecture book's metadata (markdown-books.md,
+// "Front matter"), or empty front matter.
+export function header (name, area, path, title, today) {
+  let front = ''
+  if (name === 'jam') front = `id: ${area || 'ROOT'}/${path.replace(/\.md$/, '')}\nconventions: []\n`
+  if (name === 'architecture') front = `summary: \nread_when: \nowns: \nprereqs: \ntier: leaf\nupdated: ${today}\n`
+  return `---\n${front}---\n# ${title}\n`
 }
 
-// scanFences reads a Markdown page's colon containers as typed: a code
-// block's lines are its text, but for a bare fence that closes a container
-// the board doesn't refence (not a change), which ends the code block too,
-// as micromark ends it; a container opens on a line of only its fence and
-// containerName's name, label and attributes, and a bare fence closes the
-// innermost container it is long enough for. It returns the page's lines,
-// the change containers with a colon fence typed in them ({line, close,
-// max}: 0-based lines, and the most colons in them), and open, the block
-// still open at the end of the page ({line: 1-based, what}) or null. A fence
-// that closes a container with another one in it still open leaves that one
-// open, as the author meant to close it.
-function scanFences (text) {
-  const lines = text.split('\n')
-  const stack = [] // open colon containers: {n, line, change, max}
-  const fix = []
-  let code = null // the open code fence: {char, len, line}
-  let open = null
-  const seen = (len) => { for (const f of stack) f.max = Math.max(f.max, len) }
-  // close closes stack[k] and the containers in it at line i, a fence of len.
-  const close = (k, len, i) => {
-    const closed = stack.splice(k)
-    const f = closed[0]
-    if (closed.length > 1) open ??= { line: closed[1].line + 1, what: 'container' }
-    seen(len)
-    if (f.change && f.max >= f.n) {
-      fix.push({ line: f.line, close: i, max: f.max })
-      // A container around it is measured with its new fence.
-      seen(f.max + 1)
-    }
+const fail = (status, message) => Object.assign(new Error(message), { status })
+
+// bookPage checks file, a page's path under metafore/books/ from a request
+// body: a book's .md page, not its nav, with nothing that leaves the books.
+export function bookPage (file) {
+  if (typeof file !== 'string' || !MD_PAGE.test(file) || file.split('/').some((p) => p === '..' || p === '.' || p === '') || posix.basename(file) === 'nav.md' || !file.includes('/')) {
+    throw fail(400, `file ${JSON.stringify(file)}: a page of a book, like book/dir/name.md`)
   }
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].replace(/\r$/, '')
-    const colons = /^\s{0,3}(:{3,})(.*)$/.exec(line)
-    const len = colons?.[1].length
-    const bare = colons && /^\s*$/.test(colons[2])
-    if (code) {
-      const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
-      if (m && m[1][0] === code.char && m[1].length >= code.len) {
-        code = null
-        continue
-      }
-      // micromark checks each container's closing fence, outermost first,
-      // before the code block in it.
-      const k = bare ? stack.findIndex((f) => !f.change && f.n <= len) : -1
-      if (k >= 0) {
-        code = null
-        close(k, len, i)
-      } else if (/^\s*:{3,}/.test(line)) {
-        seen(/:+/.exec(line)[0].length)
-      }
-      continue
-    }
-    // A backtick fence's info string has no backtick.
-    const fence = /^\s{0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line)
-    if (fence) {
-      const f = fence[1] ?? fence[2]
-      code = { char: f[0], len: f.length, line: i }
-      continue
-    }
-    if (bare) {
-      let k = stack.length - 1
-      while (k >= 0 && stack[k].n > len) k--
-      if (k >= 0) close(k, len, i)
-      continue
-    }
-    const name = colons ? containerName(colons[2]) : null
-    if (name != null) {
-      seen(len)
-      stack.push({ n: len, line: i, change: name === 'change', max: 0 })
-    }
-  }
-  if (code) open ??= { line: code.line + 1, what: 'code block' }
-  else if (stack.length) open ??= { line: stack.at(-1).line + 1, what: 'container' }
-  return { lines, fix, open }
+  return file
 }
 
-// openBlock is the code block or container a Markdown page leaves open
-// (the board does not mark the page while one is): {line, what} or null.
-export const openBlock = (text) => scanFences(text).open
-
-// refenceMarkdown returns a Markdown page's text with each change
-// container's fences longer than any colon fence typed in it, so a note, a
-// nested container or a code block's `:::` line typed into a `:::change`
-// no longer closes it early. While a block is open (openBlock: an author
-// typing one), it returns null: the page is left as it is until they
-// close it.
-export function refenceMarkdown (text) {
-  const { lines, fix, open } = scanFences(text)
-  if (open) return null
-  if (!fix.length) return text
-  for (const { line, close, max } of fix) {
-    for (const i of [line, close]) lines[i] = lines[i].replace(/:{3,}/, ':'.repeat(max + 1))
-  }
-  return lines.join('\n')
-}
-
-// removedMarksMarkdown returns a Markdown Changes page's text with
-// `::change{id=<topic> removed=<path>}` for each of removed (paths in the
-// book) and no other of topic's: a new one goes at the end of topic's
-// section (its `## <topic>` heading), or of the page.
-export function removedMarksMarkdown (text, topic, removed) {
-  const lines = text.split('\n')
-  const want = new Set(removed)
-  const out = []
-  let dropped = false
-  for (const line of lines) {
-    const m = LEAF_LINE.exec(line)
-    const a = m && directiveAttrs(m[1])
-    if (a && a.id === topic && a.removed != null && !want.has(a.removed)) {
-      dropped = true
-      continue
-    }
-    if (a && a.id === topic && a.removed != null) want.delete(a.removed)
-    // No two blank lines where a line went.
-    if (dropped && line === '' && (!out.length || out.at(-1) === '')) continue
-    dropped = false
-    out.push(line)
-  }
-  if (!want.size) return out.join('\n')
-  const add = [...want].sort().map((r) => `::change{id=${topic} removed=${attrValue(r)}}`)
-  const escaped = topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const start = out.findIndex((l) => new RegExp(`^##\\s+${escaped}(?![\\w-])`).test(l))
-  let end = out.length
-  if (start >= 0) {
-    const next = out.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l))
-    if (next >= 0) end = next
-  }
-  while (end > Math.max(start + 1, 0) && out[end - 1].trim() === '') end--
-  const blank = end < out.length && out[end] !== '' ? [''] : []
-  out.splice(end, 0, '', ...add, ...blank)
-  return out.join('\n').replace(/\n*$/, '\n')
-}
-
-// applyText turns ytext into text with the fewest changes, so the cursors
-// and comments on the rest stay where they are.
-function applyText (ytext, text) {
-  let at = 0
-  for (const [op, s] of diff(ytext.toString(), text)) {
-    if (op === diff.DELETE) {
-      ytext.delete(at, s.length)
-    } else {
-      if (op === diff.INSERT) ytext.insert(at, s)
-      at += s.length
-    }
+// checkSpan refuses a change whose span no longer holds what the client
+// saw there when it rendered (expect, places.js's around): someone changed
+// the text since, and the offsets would land on other text.
+// A span that isn't in the text at all is a bad request, not a stale one.
+function checkSpan (text, start, end, expect) {
+  if (!(start >= 0 && start <= end && end <= text.length)) throw fail(422, `the span ${start}-${end} isn't in the text, 0-${text.length}`)
+  if (!holds(text, start, end, expect)) {
+    throw fail(409, 'the text there has changed since the page rendered: place it again on the page as it is now')
   }
 }
-
-// --- the server's side
-
-const live = (page) => page && !page.closed && !page.doc.isDestroyed
 
 export function mount (app) {
-  const { delay = DELAY, sweep = SWEEP } = app.options.marks ?? {}
-  const loaded = new Map() // abs → the co-editing page (cosync.js)
-  const topicsState = new Map() // topic → {timer, running, again, result, key}
-  const bases = new Map() // `${sha}:${file}` → its text on goal, or null
-  let tmpN = 0
+  const sync = app.cosync
+  const wtFile = (wt, file) => join(wt, ...file.split('/'))
 
-  const state = (topic) => {
-    if (!topicsState.has(topic)) topicsState.set(topic, { timer: null, running: null, again: false, result: null, key: null, applied: 0 })
-    return topicsState.get(topic)
-  }
-
-  // baseOf is file's text at the commit sha, or null.
-  async function baseOf (wt, sha, file) {
-    const k = `${sha}:${file}`
-    if (!bases.has(k)) {
-      if (bases.size > 2000) bases.clear()
-      bases.set(k, await run('git', ['show', k], { cwd: wt, maxBuffer: 64 << 20 }).then((r) => r.stdout, () => null))
-    }
-    return bases.get(k)
-  }
-
-  // collect is what a comparison of topic needs: its worktree, config,
-  // change id, catalog and nav order, and, for each changed page and each book's Changes
-  // page, its text on goal and a function that reads its text now.
-  async function collect (topic, extra = []) {
-    const wt = topics.worktree(app.root, topic)
-    const cfg = await topics.configOf(app.root, topic)
-    const change = await topics.changeOf(app.root, topic)
-    const PAGE = pagePattern(cfg)
-    const adocChanges = pagePattern(cfg, 'changes')
-    // A Markdown book's pages: its .md files but its navs, as the tree has
-    // them (the comparison leaves out what book.yml excludes).
-    const md = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
-    const mdChanges = new Set(md.map((b) => `${b}/changes.md`))
-    const isPage = (f) => PAGE.test(f) || (md.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && basename(f) !== 'nav.md')
-    const changes = { test: (f) => adocChanges.test(f) || mdChanges.has(f) }
-    const sha = await git(wt, 'merge-base', 'HEAD', `origin/${cfg.goal}`)
-    const z = (out) => out.split('\0').filter(Boolean)
-    const names = new Set([
-      ...z(await git(wt, 'diff', '--name-only', '--no-renames', '-z', sha)),
-      ...z(await git(wt, 'ls-files', '--others', '--exclude-standard', '-z')),
-      ...extra,
-    ].filter(isPage))
-    for (const p of loaded.values()) if (p.topic === topic && !p.closed) names.add(p.file)
-    for (const book of cfg.books) {
-      const c = changesPage(wt, book)
-      if (c) names.add(relative(wt, c))
-      const m = markdownChangesPage(wt, book)
-      if (m) names.add(relative(wt, m))
-    }
-    const pages = []
-    for (const file of [...names].sort()) {
-      const abs = join(wt, file)
-      const disk = await readFile(abs, 'utf8').catch(() => null)
-      const page = loaded.get(abs)
-      pages.push({ file, abs, base: await baseOf(wt, sha, file), disk, page, read: () => (live(page) ? page.text.toString() : disk) })
-    }
-    const catalog = await app.preview.catalog(topic)
-    await catalog.settled()
-    if (pages.some((p) => p.disk != null && !catalog.page(p.file))) await catalog.sync()
-    const nav = (await tree(wt, cfg.books, { catalog })).flatMap((b) => b.items.filter((it) => it.file).map((it) => it.file))
-    // The book build's comparison, for the Markdown books: when it does not
-    // load, their pages go unmarked (the catalog logs why).
-    const mod = catalog.markdown.size ? await markdown().catch(() => null) : null
-    return { wt, cfg, change, changes, sha, pages, catalog, nav, mod }
-  }
-
-  // inputs are the compared pages: each changed one, and each Changes page.
-  const inputs = (c, texts) => c.pages
-    .map((p) => ({ file: p.file, base: p.base, text: texts.get(p.file) }))
-    .filter((p) => p.text !== p.base || c.changes.test(p.file))
-    .filter((p) => p.text != null || p.base != null)
-
-  // pass brings the topic's marks in step and keeps what it found for the
-  // tree and the Changes tab.
-  async function pass (topic) {
-    const s = state(topic)
-    const c = await collect(topic)
-    // From here to the edits, nothing waits: no edit lands between reading a
-    // page and marking it.
-    const texts = new Map(c.pages.map((p) => [p.file, p.read()]))
-    const pages = inputs(c, texts)
-    const key = createHash('sha256').update(JSON.stringify([c.sha, c.nav, pages])).digest('hex')
-    if (key === s.key) return s.result
-    const isMd = (f) => c.catalog.markdownDir(f) != null
-    const found = compare(c.catalog, { pages: pages.filter((p) => !isMd(p.file)), nav: c.nav })
-    // A Markdown page is read with its change containers' fences long
-    // enough for what was typed in them.
-    // A page with a code block or container still open is not marked.
-    const typing = new Set()
-    const mdPages = pages.filter((p) => isMd(p.file)).map((p) => {
-      if (p.text == null || c.changes.test(p.file)) return p
-      const text = refenceMarkdown(p.text)
-      if (text == null) typing.add(p.file)
-      return { ...p, text: text ?? p.text }
-    })
-    const md = c.mod ? compareMarkdown(c.catalog, { pages: mdPages, mod: c.mod }) : null
-    const edits = []
-    for (const p of pages) {
-      if (p.text == null || c.changes.test(p.file)) continue
-      const f = isMd(p.file) ? md?.found.get(p.file) : found.get(p.file)
-      if (!f || typing.has(p.file)) continue
-      const next = isMd(p.file) ? remarkMarkdown(mdPages.find((x) => x.file === p.file).text, f, c.change) : remark(p.text, f, c.change, { isNew: p.base == null })
-      if (next !== p.text) edits.push({ file: p.file, text: next })
-    }
-    for (const book of c.cfg.books) {
-      const cp = pages.find((p) => p.file.startsWith(book + '/') && c.changes.test(p.file))
-      if (!cp?.text) continue
-      if (isMd(cp.file) && !md) continue
-      // A Markdown book's removed pages are its comparison's (its pages, not
-      // what book.yml excludes).
-      const next = isMd(cp.file)
-        ? removedMarksMarkdown(cp.text, c.change, (md.books.get(book)?.removed ?? []).map((r) => r.path))
-        : removedMarks(cp.text, c.change, pages.filter((p) => p.text == null && p.file.startsWith(book + '/')).map((p) => removedName(p.file)))
-      if (next !== cp.text) edits.push({ file: cp.file, text: next })
-    }
-    const marked = []
-    const disk = []
-    for (const e of edits) {
-      const p = c.pages.find((x) => x.file === e.file)
-      if (live(p.page)) {
-        p.page.doc.transact(() => applyText(p.page.text, e.text), MARKS)
-        marked.push(e.file)
-      } else {
-        disk.push({ ...e, was: p.disk, abs: p.abs })
-      }
-    }
-    const written = []
-    for (const e of disk) if (await writeDisk(e)) written.push({ file: e.file, was: e.was })
-    if (marked.length || written.length) app.events.emit('marked', { topic, files: marked, disk: written })
-    s.result = {
-      pages: Object.fromEntries(pages.filter((p) => p.text != null).map((p) => [p.file, p.base == null ? 'new' : 'changed'])),
-      removed: pages.filter((p) => p.text == null).map((p) => p.file),
-      sites: sitesOf(found, c.nav, md?.sites),
-    }
-    if (edits.length) {
-      // Read the marked pages again, so the sites name the marks; a pass
-      // that keeps editing is a bug, not a loop.
-      s.key = null
-      if (++s.applied < 3) s.again = true
-      else app.log(`specboard: ${topic}: the marks did not settle`)
-    } else {
-      s.key = key
-      s.applied = 0
-    }
-    return s.result
-  }
-
-  // writeDisk marks a page nobody has open, unless it changed meanwhile, and
-  // returns whether it did.
-  async function writeDisk ({ abs, text, was }) {
-    if (await readFile(abs, 'utf8').catch(() => null) !== was) return false
-    const dir = join(topics.stateDir(app.root), 'tmp')
-    const tmp = join(dir, `${process.pid}.marks.${++tmpN}.tmp`)
-    await mkdir(dir, { recursive: true })
+  // run turns the writer's Refusal into a 422 that says why, and an error
+  // with a status into that status.
+  const run = async (fn) => {
     try {
-      await writeFile(tmp, text)
-      await rename(tmp, abs)
+      return await fn()
     } catch (err) {
-      await rm(tmp, { force: true })
+      if (err.name === 'Refusal') throw new app.HTTPError(422, err.reasons.join('; '))
+      if (err.status) throw new app.HTTPError(err.status, err.message)
       throw err
     }
-    return true
   }
 
-  // run runs a pass of topic now, or after the one running.
-  function runPass (topic) {
-    const s = state(topic)
-    clearTimeout(s.timer)
-    s.timer = null
-    if (s.running) {
-      s.again = true
-      return s.running
+  // changed reads the request's files again and tells its editors, so the
+  // page renders with what was placed.
+  const changed = (id) => app.preview.resync(id)
+
+  // model is the request tooling's model of a request's worktree.
+  const modelOf = async (wt) => (await bookbuild()).requests.model(wt)
+
+  // anchorOf is the anchor of id's slot, with its place, in model m; or null.
+  const anchorOf = (m, id, slot) => m.anchors.find((a) => a.req === id && a.id === String(slot)) ?? null
+
+  // pageOfAnchor is the page an anchor shows on: its own, or the page of the
+  // anchor of the slot whose text holds it.
+  const pageOfAnchor = (m, a) => {
+    for (let at = a, n = 0; at && n < 20; n++) {
+      if (at.place.page) return { page: at.place.page, line: at.line }
+      at = anchorOf(m, at.place.req, at.place.slot)
     }
-    s.running = pass(topic)
-      .catch((err) => {
-        if (topics.TOPIC.test(topic)) app.log(`specboard: the marks of ${topic}: ${err.message}`)
-      })
-      .finally(() => {
-        s.running = null
-        if (s.again) {
-          s.again = false
-          runPass(topic)
-        }
-      })
-    return s.running
+    return { page: null, line: null }
   }
 
-  // schedule runs a pass of topic delay after its last edit.
-  function schedule (topic) {
-    if (closed) return
-    const s = state(topic)
-    clearTimeout(s.timer)
-    s.timer = setTimeout(() => runPass(topic), delay)
-  }
-
-  let closed = false
-  app.events.on('page-loaded', (page) => {
-    loaded.set(page.abs, page)
-    page.doc.on('update', (_, origin) => { if (origin !== MARKS) schedule(page.topic) })
-    page.doc.on('destroy', () => { if (loaded.get(page.abs) === page) loaded.delete(page.abs) })
-  })
-  for (const e of ['page-saved', 'page-added', 'page-removed', 'topic-opened']) {
-    app.events.on(e, ({ topic }) => schedule(topic))
-  }
-  app.events.on('topic-closed', ({ topic }) => {
-    clearTimeout(state(topic).timer)
-    topicsState.delete(topic)
-  })
-  let sweeper = null
-  app.events.on('server', (server) => {
-    server.on('listening', () => {
-      sweeper = setInterval(async () => {
-        for (const t of await topics.list(app.root).catch(() => [])) if (!state(t.topic).timer) runPass(t.topic)
-      }, sweep)
-      sweeper.unref?.()
-    })
-    server.on('close', () => {
-      closed = true
-      clearInterval(sweeper)
-      for (const s of topicsState.values()) clearTimeout(s.timer)
-    })
-  })
-
-  // The preview: the open page compared with goal, as text is now, with its
-  // change sites; null for a page with no difference.
-  app.preview.compare = async ({ topic, file, text, diagrams }) => {
-    const c = await collect(topic, [file])
-    const texts = new Map(c.pages.map((p) => [p.file, p.read()]))
-    texts.set(file, text)
-    const pages = inputs(c, texts)
-    const page = pages.find((p) => p.file === file)
-    if (!page) return null
-    if (c.catalog.markdownDir(file)) {
-      if (!c.mod || !c.catalog.markdownPage(file)) return null
-      const book = c.catalog.markdownDir(file)
-      return renderCompared(c.catalog, { file, text, base: page.base, pages: pages.filter((p) => p.file.startsWith(book + '/')), diagrams })
+  // slotInfo is a slot of request req, as the screen shows it in the gutter
+  // and the panel, from model m; strip is model.js's.
+  const slotInfo = (m, strip, req, slot) => {
+    const r = m.requests.get(req)
+    const s = r?.slots.get(String(slot))
+    if (!s) return null
+    const a = anchorOf(m, req, slot)
+    const { page, line } = a ? pageOfAnchor(m, a) : { page: null, line: null }
+    let original = ''
+    if (a?.inner) {
+      const holder = a.place.page !== undefined ? m.pages.get(a.place.page) : m.requests.get(a.place.req)?.slots.get(a.place.slot)?.text
+      original = holder === undefined ? '' : strip(holder, undefined, a.inner.start, a.inner.end)
     }
-    // Only the open page and the Changes pages (for the change's name) are
-    // converted: a render waits on no other page's conversion.
-    const convert = pages.filter((p) => p.file === file || c.changes.test(p.file)).map((p) => p.file)
-    const out = compare(c.catalog, { pages, nav: c.nav, diagrams, convert }).get(file)
-    return out && { title: out.title, html: out.html }
+    const stale = !!m.states.get(req)?.stale.some((x) => x.slot === String(slot))
+    return {
+      req,
+      slot: String(slot),
+      kind: a?.kind ?? null,
+      form: a?.form ?? null,
+      page,
+      line,
+      ...(a?.place.req && { in: { req: a.place.req, slot: a.place.slot } }),
+      stale,
+      text: s.text ?? '',
+      original,
+      title: r.title,
+    }
   }
 
-  // The tree's flags: new, changed, and the removed pages under Removed.
-  app.flags = async (topic, books) => {
-    const r = state(topic).result ?? await runPass(topic)
-    if (!r) return books
-    for (const b of books) {
-      for (const it of b.items) if (it.file) it.flag = r.pages[it.file] ?? null
-      const gone = r.removed.filter((f) => f.startsWith(b.book + '/'))
-      if (gone.length) {
-        b.items.push({ heading: 'Removed' }, ...gone.map((f) => {
-          const [module, , ...rest] = f.slice(b.book.length + 1).split('/').slice(1)
-          return { module, path: rest.join('/'), file: f, label: '', depth: 1, flag: 'removed', removed: true }
-        }))
+  // GET the pages the request changes and adds, in nav order, the pages it
+  // removes, and its slots: {pages: [{page, kind}], removed: [page], slots:
+  // [{slot, page, line, kind, form, stale, in?}]}, `in` naming the request
+  // and slot whose text holds the slot's anchor.
+  app.route('GET', '/api/requests/:id/changes', async ({ params }) => {
+    const { id } = params
+    const wt = await app.worktree(id)
+    const c = await app.preview.catalog(id)
+    await c.settled()
+    const order = new Map()
+    for (const b of books.tree(c)) for (const it of b.items) if (it.file && !order.has(it.file)) order.set(it.file, order.size)
+    const byNav = (x, y) => (order.get(x.page) ?? Infinity) - (order.get(y.page) ?? Infinity) || (x.page < y.page ? -1 : 1)
+    const pages = [
+      ...c.changes.changed.map((page) => ({ page, kind: 'changed' })),
+      ...c.changes.added.map((page) => ({ page, kind: 'new' })),
+    ].sort(byNav)
+    const m = await modelOf(wt)
+    const { strip } = (await bookbuild()).requests
+    const r = m.requests.get(id)
+    const slots = r
+      ? [...r.slots.keys()].map((slot) => {
+          const { req: _, text, original, title, ...rest } = slotInfo(m, strip, id, slot)
+          return rest
+        })
+      : []
+    return { pages, removed: c.changes.removed.map((x) => x.page), slots }
+  })
+
+  // GET a slot of a request (this one's or another's, in this request's
+  // worktree): its kind and form, the page and line of its anchor, the text
+  // its anchor encloses now (original), its text, and whether it is stale.
+  app.route('GET', '/api/requests/:id/slots/:req/:slot', async ({ params }) => {
+    const wt = await app.worktree(params.id)
+    const m = await modelOf(wt)
+    const info = slotInfo(m, (await bookbuild()).requests.strip, params.req, params.slot)
+    if (!info) throw new app.HTTPError(404, `${params.req} has no slot ${params.slot}`)
+    return info
+  })
+
+  // POST {kind, file, src, start, end, text, block} places a change of kind
+  // (change, insert or delete) on the page at file (its path under
+  // metafore/books/), on the span start-end of the text src names: `p`, the
+  // page's own, or `s:<req>/<slot>`, another request's slot text. text is a
+  // change's or an insert's. block says an insert goes in blocks of its own,
+  // at start, the start or end of a top-level block. On a page the request
+  // adds, it edits the file. It returns {slot}: the new slot's id, or null
+  // on a page the request adds.
+  app.route('POST', '/api/requests/:id/place', async ({ req, params, body }) => {
+    const { id } = params
+    const wt = await app.worktree(id)
+    const by = app.viewer(req)
+    const { kind, file, src, start, end = start, text = '', expect } = body
+    if (!KINDS.includes(kind)) throw new app.HTTPError(400, `kind: one of ${KINDS.join(', ')}`)
+    if (typeof file !== 'string' || typeof src !== 'string' || !Number.isInteger(start) || !Number.isInteger(end) || typeof text !== 'string') {
+      throw new app.HTTPError(400, 'the body needs a file, a src, a start, an end and a text')
+    }
+    if (typeof expect?.before !== 'string' || typeof expect?.text !== 'string' || typeof expect?.after !== 'string') {
+      throw new app.HTTPError(400, 'expect: {before, text, after}, the span\'s text and what is round it as the page rendered')
+    }
+    await run(async () => bookPage(file))
+    const c = await app.preview.catalog(id)
+    await c.settled()
+    const out = await run(async () => {
+      if (src === 'p' && c.added.has(file)) {
+        if (c.added.get(file) !== id) throw fail(422, `${c.added.get(file)} adds ${file}: write after it in its own text`)
+        return editNewPage(id, wt, c.source(file), { kind, start, end, text, block: !!body.block, expect }, by)
       }
-    }
-    return books
-  }
-
-  // GET the topic's changes: {pages: {file: new|changed}, removed: [file],
-  // sites: [{file, anchor, change, n, title}]} in nav order.
-  app.route('GET', '/api/topics/:topic/changes', async ({ params }) => {
-    await app.worktree(params.topic)
-    const s = state(params.topic)
-    if (!s.result) await runPass(params.topic)
-    if (s.running) await s.running
-    return s.result ?? { pages: {}, removed: [], sites: [] }
+      if (src === 'p') return placeInPage(id, wt, file, { kind, start, end, text, block: !!body.block, expect }, by)
+      const s = SLOT_SRC.exec(src)
+      if (!s) throw fail(400, `src: p, or s:<req>/<slot>, not ${src}`)
+      if (s[1] === id) throw fail(422, `that's in ${id}'s own change, slot ${s[2]}: change it in its panel`)
+      return placeAfter(id, wt, s[1], s[2], { kind, start, end, text, expect }, by)
+    })
+    await changed(id)
+    return out
   })
-}
 
-// sitesOf lists the change sites compare found, and more (compareMarkdown's),
-// in nav order.
-function sitesOf (found, nav, more = []) {
-  const rank = new Map(nav.map((f, i) => [f, i]))
-  const out = []
-  for (const [file, f] of found) {
-    for (const anchor of f.sites) {
-      const m = /^change-(.+)-(\d+)$/.exec(anchor)
-      out.push({ file, anchor, change: m?.[1] ?? null, n: m ? +m[2] : null, title: f.title })
+  // place puts an anchor of kind for a new slot of id in text, on the span
+  // start-end: a delete within a line of text is an inline change with
+  // empty text, across blocks a delete container, and an insert with block
+  // a leaf. It returns {text, slot}, slot being the new slot's fields.
+  async function place (text, id, slot, { kind, start, end, text: slotText, block = false, expect }) {
+    checkSpan(text, start, end, expect)
+    const { edit } = await bookbuild()
+    // An insert in blocks of its own goes in the blank line beside the block
+    // it is at the start or end of, where only a leaf can go.
+    if (kind === 'insert' && block) {
+      if (start > 0 && text[start - 1] === '\n') start--
+      else if (text[start] === '\n') start++
+      end = start
     }
+    if (kind === 'delete') {
+      const inline = (() => {
+        try {
+          return edit.placeAnchor(text, { req: id, slot, kind: 'change', start, end })
+        } catch {
+          return null
+        }
+      })()
+      if (inline?.form === 'inline' && !wholeBlock(inline.text, id, slot, (await bookbuild()).requests)) {
+        return { text: inline.text, slot: { anchored: inline.anchored, text: '' } }
+      }
+      const placed = edit.placeAnchor(text, { req: id, slot, kind: 'delete', start, end })
+      return { text: placed.text, slot: { anchored: placed.anchored } }
+    }
+    const placed = edit.placeAnchor(text, { req: id, slot, kind, start, end })
+    return { text: placed.text, slot: kind === 'insert' ? { text: slotText } : { anchored: placed.anchored, text: slotText } }
   }
-  out.push(...more)
-  return out.sort((a, b) => (rank.get(a.file) ?? rank.size) - (rank.get(b.file) ?? rank.size) || a.file.localeCompare(b.file))
+
+  // placeInPage places an anchor in a page in the books, and its slot.
+  async function placeInPage (id, wt, file, change, by) {
+    const page = `${BOOKS}/${file}`
+    const abs = wtFile(wt, page)
+    if (!existsSync(abs)) throw fail(404, `${file} is not a page in the books`)
+    return sync.updateRequest(id, async (r, onFail) => {
+      const { edit } = await bookbuild()
+      const slot = edit.nextSlot(r)
+      const was = await readFile(abs, 'utf8')
+      const placed = await place(was, id, slot, change)
+      r.slots.set(slot, placed.slot)
+      // Refused here, the page is left as it was; should request.yml fail
+      // to write after, the page goes back.
+      edit.writeRequest(r)
+      onFail(() => sync.write(abs, was))
+      await sync.write(abs, placed.text)
+      app.events.emit('page-saved', { id, files: [page], by })
+      return { slot }
+    }, by)
+  }
+
+  // placeAfter places id's anchor in request other's slot text, in its
+  // request.yml, and adds other to id's after.
+  async function placeAfter (id, wt, other, otherSlot, change, by) {
+    const m = await modelOf(wt)
+    const { requests: model } = await bookbuild()
+    if (!m.requests.has(other)) throw fail(404, `no request ${other}`)
+    return sync.updateRequest(id, async (r) => {
+      const { edit } = await bookbuild()
+      if (!r.after.includes(other) && model.goesRound(id, (b) => b === id ? [...r.after, other] : m.requests.get(b)?.after ?? [])) {
+        throw fail(422, `${other} is after ${id} already: ${id} can't be after ${other}`)
+      }
+      const slot = edit.nextSlot(r)
+      let fields
+      await sync.updateRequest(id, async (o) => {
+        const s = o.slots.get(String(otherSlot))
+        if (s?.text === undefined) throw fail(404, `${other} has no slot ${otherSlot} with text`)
+        const placed = await place(s.text, id, slot, change)
+        s.text = placed.text
+        fields = placed.slot
+        r.slots.set(slot, fields)
+        if (!r.after.includes(other)) r.after.push(other)
+        // Refused here, other's request.yml is left as it was.
+        edit.writeRequest(r)
+      }, by, { req: other })
+      return { slot }
+    }, by)
+  }
+
+  // editNewPage changes a page the request adds where the change lands: an
+  // insert puts text there (between blocks, with block), a change replaces
+  // the span, and a delete removes it.
+  async function editNewPage (id, wt, source, { kind, start, end, text, block, expect }, by) {
+    const abs = wtFile(wt, source)
+    if (!existsSync(abs)) throw fail(404, `${source} is not there`)
+    await sync.edit(id, { file: source, abs }, (t) => {
+      checkSpan(t.toString(), start, end, expect)
+      if (kind !== 'insert') t.delete(start, end - start)
+      if (kind === 'delete') return
+      let put = text
+      if (kind === 'insert' && block) {
+        // Blocks of their own, with a blank line before and after.
+        const all = t.toString()
+        const before = all.slice(0, start)
+        const rest = all.slice(start)
+        const lead = start === 0 || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+        put = lead + text.replace(/\n+$/, '') + (rest === '' ? '\n' : rest.startsWith('\n') ? '' : '\n\n')
+      }
+      t.insert(start, put)
+    }, by)
+    return { slot: null }
+  }
+
+  // POST {slot} drops a slot of the request: it strips its anchor, keeping
+  // the as-is text, removes the slot, and takes the request it was in the
+  // text of off after when no other anchor of this request is there.
+  app.route('POST', '/api/requests/:id/drop', async ({ req, params, body }) => {
+    const { id } = params
+    const wt = await app.worktree(id)
+    const by = app.viewer(req)
+    const slot = String(body.slot ?? '')
+    await run(async () => {
+      const m = await modelOf(wt)
+      const a = anchorOf(m, id, slot)
+      await sync.updateRequest(id, async (r, onFail) => {
+        const { edit } = await bookbuild()
+        if (!r.slots.has(slot)) throw fail(404, `${id} has no slot ${slot}`)
+        r.slots.delete(slot)
+        if (a?.place.req) {
+          const other = a.place.req
+          const more = m.anchors.some((x) => x.req === id && x.id !== slot && x.place.req === other)
+          if (!more) r.after = r.after.filter((x) => x !== other)
+          edit.writeRequest(r)
+          await sync.updateRequest(id, (o) => {
+            const s = o.slots.get(a.place.slot)
+            if (s?.text !== undefined) s.text = edit.dropAnchor(s.text, id, slot)
+          }, by, { req: other })
+        } else if (a?.place.page) {
+          const page = `${BOOKS}/${a.place.page}`
+          const abs = wtFile(wt, page)
+          const was = await readFile(abs, 'utf8')
+          const dropped = edit.dropAnchor(was, id, slot)
+          edit.writeRequest(r)
+          // Should request.yml fail to write after, the page goes back.
+          onFail(() => sync.write(abs, was))
+          await sync.write(abs, dropped)
+          app.events.emit('page-saved', { id, files: [page], by })
+        }
+      }, by)
+    })
+    await sync.dropSlot(id, slot)
+    await changed(id)
+    return {}
+  })
+
+  // POST {slot} re-anchors a stale slot: its anchored becomes the hash of
+  // what its anchor encloses now.
+  app.route('POST', '/api/requests/:id/reanchor', async ({ req, params, body }) => {
+    const { id } = params
+    const wt = await app.worktree(id)
+    const slot = String(body.slot ?? '')
+    await run(async () => {
+      const m = await modelOf(wt)
+      const a = anchorOf(m, id, slot)
+      if (!a) throw fail(404, `${id}'s slot ${slot} has no anchor`)
+      const text = a.place.page !== undefined ? m.pages.get(a.place.page) : m.requests.get(a.place.req)?.slots.get(a.place.slot)?.text
+      await sync.updateRequest(id, async (r) => {
+        const { edit } = await bookbuild()
+        const s = r.slots.get(slot)
+        if (!s) throw fail(404, `${id} has no slot ${slot}`)
+        s.anchored = edit.reanchor(text, id, slot)
+      }, app.viewer(req))
+    })
+    await changed(id)
+    return {}
+  })
+
+  // POST {book, area, path, title}: New page. It creates the page in the
+  // request's directory, at its path under metafore/books/, with its front
+  // matter and title, and adds its nav entry to the area's nav.md, after the
+  // last entry in the same directory at its depth, as an insert whose slot's
+  // text is the link. It returns {file}, the page's path under
+  // metafore/books/.
+  app.route('POST', '/api/requests/:id/pages', async ({ req, params, body }) => {
+    const { id } = params
+    const wt = await app.worktree(id)
+    const by = app.viewer(req)
+    const { book, area = '', path, title } = body
+    const c = await app.preview.catalog(id)
+    await c.settled()
+    const cat = typeof book === 'string' ? c.state(book).catalog : null
+    if (!cat) throw new app.HTTPError(400, `no book ${book}`)
+    const areas = cat.book.nav.map(areaOf)
+    if (!areas.includes(area)) throw new app.HTTPError(400, `${book} has no area ${JSON.stringify(area)}`)
+    if (typeof path !== 'string' || !MD_PAGE.test(path) || path.split('/').includes('..') || posix.basename(path) === 'nav.md') {
+      throw new app.HTTPError(400, `path ${JSON.stringify(path)}: a page path like dir/name.md`)
+    }
+    // One line: the title is the page's heading.
+    if (typeof title !== 'string' || !title.trim() || /[\r\n]/.test(title)) throw new app.HTTPError(400, 'a new page needs a title, on one line')
+    const rel = area ? `${area}/${path}` : path
+    const file = `${book}/${rel}`
+    if (cat.pages.has(rel) || existsSync(wtFile(wt, `${BOOKS}/${file}`))) throw new app.HTTPError(409, `${file} is a page already`)
+    const source = `${dirOf(id)}/${file}`
+    const nav = `${BOOKS}/${book}/${cat.book.nav[areas.indexOf(area)]}`
+    await run(() => sync.updateRequest(id, async (r, onFail) => {
+      const { edit, requests: model } = await bookbuild()
+      const slot = edit.nextSlot(r)
+      const navAbs = wtFile(wt, nav)
+      const hadNav = existsSync(navAbs)
+      const before = hadNav ? await readFile(navAbs, 'utf8') : ''
+      const lines = before.replace(/\n+$/, '').split('\n').filter((l, i, all) => all.length > 1 || l)
+      const items = navItems(lines, area)
+      const folder = posix.dirname(rel)
+      const last = items.filter((it) => it.target && posix.dirname(it.target) === folder).pop()
+      let at = lines.length
+      let indent = 0
+      let marker = items[0]?.marker ?? '-'
+      if (last) {
+        // After the entry's children, so the new one is its sibling.
+        at = last.i + 1
+        for (let j = at; j < lines.length; j++) {
+          if (lines[j].trim() === '') continue
+          if (indentOf(lines[j]) <= last.indent) break
+          at = j + 1
+        }
+        indent = last.indent
+        marker = last.marker
+      }
+      // A nav entry is a list item holding the insert, which no span of the
+      // page's text can take: placeAnchor puts an insert in a line of text or
+      // between top-level blocks. Its anchor is read back as the only new one.
+      const entry = `${' '.repeat(indent)}${marker} ::mf-insert{req=${/^[\w.-]+$/.test(id) ? id : JSON.stringify(id)} id=${slot}}`
+      const text = [...lines.slice(0, at), entry, ...lines.slice(at)].join('\n') + '\n'
+      const was = model.findAnchors(before).anchors.length
+      const found = model.findAnchors(text)
+      const ours = found.anchors.filter((a) => a.req === id && a.id === slot)
+      if (found.anchors.length !== was + 1 || ours.length !== 1 || ours[0].kind !== 'insert' || found.problems.length) {
+        throw fail(422, `${nav} can't take the page's nav entry there: add it by hand`)
+      }
+      r.slots.set(slot, { text: `[](${path})` })
+      edit.writeRequest(r)
+      const abs = wtFile(wt, source)
+      // Should request.yml fail to write after, the page and the nav go back.
+      const had = existsSync(abs) ? await readFile(abs) : null
+      onFail(() => had === null ? rm(abs, { force: true }) : writeFile(abs, had))
+      await mkdir(dirname(abs), { recursive: true })
+      await writeFile(abs, header(cat.book.name, area, path, title.trim(), new Date().toISOString().slice(0, 10)))
+      onFail(() => hadNav ? sync.write(navAbs, before) : rm(navAbs, { force: true }))
+      await sync.write(navAbs, text)
+    }, by))
+    app.events.emit('page-added', { id, files: [source, nav], by })
+    await changed(id)
+    return { file }
+  })
+
+  // POST {file} removes a page (its path under metafore/books/): a page the
+  // request adds goes, with its nav entry's slot; a page in the books is
+  // listed under removes, with its hash.
+  app.route('POST', '/api/requests/:id/remove', async ({ req, params, body }) => {
+    const { id } = params
+    const wt = await app.worktree(id)
+    const by = app.viewer(req)
+    const c = await app.preview.catalog(id)
+    await c.settled()
+    await run(async () => {
+      const file = bookPage(body.file)
+      if (c.added.get(file) === id) {
+        const source = c.source(file)
+        const m = await modelOf(wt)
+        const entries = m.anchors.filter((a) => a.req === id && a.kind === 'insert' && a.place.page?.endsWith('nav.md') &&
+          `${a.place.page.split('/')[0]}/${linkTarget(m.requests.get(id).slots.get(a.id)?.text, posix.dirname(a.place.page.split('/').slice(1).join('/')).replace(/^\.$/, ''))}` === file)
+        await sync.updateRequest(id, async (r, onFail) => {
+          const { edit } = await bookbuild()
+          for (const a of entries) r.slots.delete(a.id)
+          edit.writeRequest(r)
+          // Should request.yml fail to write after, the navs and the page go back.
+          for (const a of entries) {
+            const nav = wtFile(wt, `${BOOKS}/${a.place.page}`)
+            const was = await readFile(nav, 'utf8')
+            onFail(() => sync.write(nav, was))
+            await sync.write(nav, edit.dropAnchor(was, id, a.id))
+          }
+          const abs = wtFile(wt, source)
+          const page = existsSync(abs) ? await readFile(abs) : null
+          if (page !== null) onFail(() => writeFile(abs, page))
+          await rm(abs, { force: true })
+        }, by)
+        for (const a of entries) await sync.dropSlot(id, a.id)
+        await sync.drop(id, wtFile(wt, source))
+        app.events.emit('page-removed', { id, files: [source, ...entries.map((a) => `${BOOKS}/${a.place.page}`)], by })
+        return
+      }
+      if (c.added.has(file)) throw fail(422, `${c.added.get(file)} adds ${file}: only it can remove it`)
+      const abs = wtFile(wt, `${BOOKS}/${file}`)
+      if (!existsSync(abs)) throw fail(404, `${file} is not a page in the books`)
+      const text = await readFile(abs, 'utf8')
+      await sync.updateRequest(id, async (r) => {
+        r.removes.set(file, (await bookbuild()).requests.pageHash(text))
+      }, by)
+    })
+    await changed(id)
+    return {}
+  })
+
+  // POST {file} restores a page the request removes: it takes it off removes.
+  app.route('POST', '/api/requests/:id/restore', async ({ req, params, body }) => {
+    const { id } = params
+    await app.worktree(id)
+    const file = String(body.file ?? '')
+    await run(() => sync.updateRequest(id, (r) => {
+      if (!r.removes.has(file)) throw fail(404, `${id} doesn't remove ${file}`)
+      r.removes.delete(file)
+    }, app.viewer(req)))
+    await changed(id)
+    return {}
+  })
 }

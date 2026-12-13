@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/appui"
 	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -157,8 +158,8 @@ func TestStatusAPI(t *testing.T) {
 	}
 	// Canceled COV-6 and COV-7, done before the window, aren't shown.
 	want := []row{
-		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "blocked", status.Unplaced},
-		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "blocked", status.Unplaced},
+		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "waiting", status.Unplaced},
+		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "plan", status.Unplaced},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tickets = %v\nwant %v", got, want)
@@ -180,8 +181,12 @@ func TestStatusAPI(t *testing.T) {
 	if got := byID["COV-3"].WaitsOn; !reflect.DeepEqual(got, []string{"request: conflict"}) {
 		t.Errorf("COV-3 waits on %v", got)
 	}
-	if got := byID["COV-5"].WaitsOn; !reflect.DeepEqual(got, []string{"AET-7 (In Review)"}) {
-		t.Errorf("COV-5 waits on %v", got)
+	if got := byID["COV-4"].WaitsOn; !reflect.DeepEqual(got, []string{"AET-7 (In Review)"}) {
+		t.Errorf("COV-4 waits on %v", got)
+	}
+	// COV-5 is in the backlog: it needs planning, and its card shows its blockers.
+	if got := byID["COV-5"].WaitsOn; len(got) != 0 {
+		t.Errorf("COV-5 waits on %v, want nothing", got)
 	}
 	// AET-7 is drawn on process once; COV-1, the project's own, isn't.
 	wantOutside := []StatusBlocker{{Identifier: "AET-7", Title: "Process", State: "In Review", Team: "AET", District: "process"}}
@@ -297,4 +302,114 @@ func TestStatusAPIFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// boardEnv is statusEnv over sessionEnv's sessions, with previews on: the
+// personal session (alice's, raised first) and the standing one (role dev,
+// which grants members preview).
+func boardEnv(t *testing.T) (*env, jam.Participant, jam.Instance, jam.Instance, http.Handler) {
+	t.Helper()
+	e, p, personal, standing, _ := sessionEnv(t)
+	e.Deps.Store = docsSiteStore{e.st}
+	e.Deps.Status = &fakeStatus{board: &fakeBoard{}, site: statusSite(t, nil)}
+	e.Deps.PreviewURL = func(actorID, name string) (string, error) {
+		return "https://" + name + "--" + actorID + ".preview.test/", nil
+	}
+	proj, _ := e.st.GetProject("proj")
+	if err := e.st.PutRole(string(proj.ID), jam.Role{Name: "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	return e, p, personal, standing, Handler(e.Deps, nil)
+}
+
+func expose(t *testing.T, e *env, inst jam.Instance, names ...string) {
+	t.Helper()
+	inst.Exposures = nil
+	for i, n := range names {
+		inst.Exposures = append(inst.Exposures, jam.Exposure{Name: n, Port: 4410 + i})
+	}
+	if err := e.st.PutInstance(inst); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// statusAs is the view as r's principal sees it.
+func statusAs(t *testing.T, h http.Handler, r *http.Request) StatusView {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	return decodeAs[StatusView](t, rec)
+}
+
+// The board is the specboard preview of the first agent in the chats that
+// exposes one: an operator's chats list every session, in start order.
+func TestStatusAPIBoard(t *testing.T) {
+	e, p, personal, standing, h := boardEnv(t)
+	get := func() StatusView {
+		return statusAs(t, h, asPrincipal(httptest.NewRequest("GET", "/app/user/api/projects/proj/status", nil), p, true))
+	}
+	expose(t, e, personal, "app")
+	expose(t, e, standing, "web", specboardPreview)
+	want := &StatusBoard{Session: standing.ActorID, Preview: "https://specboard--" + standing.ActorID + ".preview.test/"}
+	if got := get().Board; !reflect.DeepEqual(got, want) {
+		t.Errorf("board = %+v, want %+v", got, want)
+	}
+	expose(t, e, personal, specboardPreview)
+	want = &StatusBoard{Session: personal.ActorID, Preview: "https://specboard--" + personal.ActorID + ".preview.test/"}
+	if got := get().Board; !reflect.DeepEqual(got, want) {
+		t.Errorf("both expose one: board = %+v, want the first chat's %+v", got, want)
+	}
+
+	// A ticket session isn't in the chats, so its board isn't the view's.
+	expose(t, e, personal)
+	expose(t, e, standing)
+	ticket, _, _ := ticketSession(t, e, p)
+	expose(t, e, ticket, specboardPreview)
+	h = Handler(e.Deps, nil) // ticketSession rewires the intercom
+	if got := get().Board; got != nil {
+		t.Errorf("only a ticket session exposes one: board = %+v, want none", got)
+	}
+}
+
+// With no specboard preview, none the viewer has the preview right on, or
+// previews off, the view has no board.
+func TestStatusAPINoBoard(t *testing.T) {
+	statusReq := func() *http.Request {
+		return httptest.NewRequest("GET", "/app/user/api/projects/proj/status", nil)
+	}
+	t.Run("no preview", func(t *testing.T) {
+		e, p, personal, standing, h := boardEnv(t)
+		expose(t, e, personal, "app")
+		expose(t, e, standing, "web")
+		rec := getStatus(h, p, "proj")
+		if v := decodeAs[StatusView](t, rec); v.Board != nil || strings.Contains(rec.Body.String(), `"board"`) {
+			t.Errorf("board = %+v in %s, want it absent", v.Board, rec.Body)
+		}
+	})
+	t.Run("no right", func(t *testing.T) {
+		// A loopback admin with no operator opens every session's view, but
+		// has the preview right only by the rules: here dev grants members none.
+		e, p, _, standing, h := boardEnv(t)
+		proj, _ := e.st.GetProject("proj")
+		if err := e.st.PutRole(string(proj.ID), jam.Role{Name: "dev", Collaborate: jam.CollaboratePolicy{Preview: "none"}}); err != nil {
+			t.Fatal(err)
+		}
+		expose(t, e, standing, specboardPreview)
+		r := appui.WithPrincipal(jam.WithParticipant(statusReq(), p), appui.Principal{User: &p, Admin: true, Local: true})
+		if got := statusAs(t, h, r).Board; got != nil {
+			t.Errorf("board = %+v, want none", got)
+		}
+	})
+	t.Run("previews off", func(t *testing.T) {
+		e, p, personal, _, _ := boardEnv(t)
+		expose(t, e, personal, specboardPreview)
+		e.Deps.PreviewURL = nil
+		h := Handler(e.Deps, nil)
+		if got := decodeAs[StatusView](t, getStatus(h, p, "proj")).Board; got != nil {
+			t.Errorf("board = %+v, want none", got)
+		}
+	})
 }

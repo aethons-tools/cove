@@ -4,7 +4,7 @@ read_when: You are writing or reviewing a request, running `just request` (apply
 owns: the request format (metafore/requests/<id>/, request.yml, the anchors' attributes and slots), the hash rule, the rules for conflicts and after, the findings and their levels, requests/model.js's API, and the commands' command lines. Does NOT own why requests replace goal (the book-as-home design, §3 and §6), how the build renders anchors (book-build.md), or the Markdown of a page (markdown-books.md).
 prereqs: the book-as-home design's §6, docs/superpowers/specs/2026-12-11-book-as-home-design.md; markdown-books.md
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # Requests
 
@@ -145,7 +145,10 @@ Level `error` is what makes the format unreadable, and fails the gate;
 | `after-cycle` | decision | See [After](#after). |
 
 Check also reports the map's findings, `bad-map` and two at level `info` ([](metafore-map.md)).
-After-blocked isn't a finding: it settles itself when the earlier request lands, unless its `after` goes round, which `after-cycle` reports.
+After-blocked isn't a finding: it settles itself when the earlier request lands,
+unless its `after` leads to a cycle.
+`after-cycle` reports only the requests on the cycle:
+a request after one of them, but not on it, is blocked for good with no finding of its own.
 A new page's path isn't checked against the books.
 
 ## The module: requests/model.js
@@ -167,6 +170,23 @@ A request's state is `{conflicts, stale, blockedBy, unanchored, notAfter, errors
 the requests it's in conflict with, its stale slots and pages, the open requests in its `after`,
 its slots with no anchor, the requests whose slot text holds its anchors outside its `after`,
 its count of format errors, and whether Apply may take it (all of them empty, and no errors).
+
+## The writer
+
+`manual/bookbuild/requests/edit.js` writes requests in this format for the spec whiteboard ([](manual-specboard-marks.md)) and any other tool that writes one.
+Each function takes text and returns text: it reads and writes no file.
+What it writes has no format error that `analyze` would find,
+and where the format doesn't allow an edit, it throws a `Refusal` that says why.
+Its tests are `manual/bookbuild/test/requests-edit.test.js`.
+
+| Export | What it does |
+|---|---|
+| `newRequest({title, changelog})` | The text of a `request.yml` with those fields and no slots. |
+| `writeRequest(request)` | The text of a `request.yml` for a request in `parseRequest`'s shape: its fields in this page's order, `after` and `standing` only when they aren't the defaults, the slots by id, and each slot's text as a literal block. |
+| `nextSlot(request)` | One more than the request's highest slot id that is a number, or `1`. |
+| `placeAnchor(text, {req, slot, kind, start, end})` | `{text, anchored, form}`: `text` (a page or a slot's text) with an anchor of `kind` (`change`, `insert` or `delete`) placed on the span from `start` to `end`, an insert at `start`. A span within one block takes the inline form, and a span across blocks a container around the whole blocks it touches; a delete is a container only. A container's fence is longer than any colon fence it holds, and a blank line goes before and after each fence. For a change or a delete, `anchored` is the hash of what it encloses. It refuses a span in front matter, a table, or code, across part of an anchor, or inside or around an anchor of another request, or of `req` itself. |
+| `dropAnchor(text, req, slot)` | `text` with that anchor stripped: a change or delete keeps what it encloses, and an insert goes. |
+| `reanchor(text, req, slot)` | The hash of what that anchor encloses in `text` now, to write as the slot's `anchored`. |
 
 ## The commands
 

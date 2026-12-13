@@ -807,6 +807,18 @@ func TestSSHConfigPruneTakesNoStudio(t *testing.T) {
 	}
 }
 
+// The global --dry-run makes --write refuse rather than write ~/.ssh/config.
+func TestSSHConfigWriteRefusesDryRun(t *testing.T) {
+	home := sshTestHome(t)
+	var errb bytes.Buffer
+	if code := cmdSSHConfig([]string{"--write", "ses_a"}, cli.Globals{DryRun: true}, io.Discard, &errb); code != 2 {
+		t.Fatalf("exit %d, want 2: %s", code, errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, ".ssh", "config")); !os.IsNotExist(err) {
+		t.Fatalf("~/.ssh/config written under --dry-run: %v", err)
+	}
+}
+
 // shellWords reads back what proxyCommand writes, quoting included.
 func TestShellWordsReadsProxyCommand(t *testing.T) {
 	in := []string{"/opt/my jam/jam", "ssh-proxy", "--admin-url", "https://j/x'y", "--operator", "ses_a"}

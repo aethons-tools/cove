@@ -40,7 +40,7 @@ and you change it directly, with no branch:
 The repo names credentials,
 such as `github-pat`,
 but never holds their values.
-Jam gets the values from where it runs.
+Jam gets the values from its secret stores, such as Google Secret Manager, and you can see where each one comes from on the [Credentials](../configuration/credentials.md) page.
 
 ## Following the repo
 

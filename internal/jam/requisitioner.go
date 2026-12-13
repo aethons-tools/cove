@@ -153,8 +153,8 @@ type RequisitionerTicket struct {
 }
 
 // requisitionerRefs is what a requisitioner block resolves and is checked
-// against: the project's roles, the connections and the demanded
-// credentials — the planned state for the config plan (planner.reqRefs), the
+// against: the project's roles, the connections and the credentials the
+// secret stores have — the planned state for the config plan (planner.reqRefs), the
 // store for an admin write (SetRequisitioner).
 type requisitionerRefs struct {
 	hasRole    func(proj Project, role string) bool
@@ -209,7 +209,7 @@ func (e requisitionerRefs) resolve(f *RequisitionerFile) (*ProjectRequisitioner,
 }
 
 // check checks proj's block r: its role is a role of the project, and its
-// connections are live, of the right kind, with demanded credentials.
+// connections are live, of the right kind, with credentials a store has.
 func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
 	if !e.hasRole(proj, r.Role) {
 		return fmt.Errorf("requisitioner.role: %s is not a role of project %s", r.Role, proj.Name)
@@ -224,7 +224,7 @@ func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
 }
 
 // checkConnection checks a requisitioner block's connection (field): live,
-// of kind, and its credentials demanded.
+// of kind, and its credentials in a secret store.
 func (e requisitionerRefs) checkConnection(field string, id ident.ID, kind string) error {
 	c, ok := e.conn(id)
 	if !ok || c.Status != StatusLive {
@@ -241,9 +241,9 @@ func (e requisitionerRefs) checkConnection(field string, id ident.ID, kind strin
 	case c.CredName == "":
 		return fmt.Errorf("requisitioner.%s: %s has no cred", field, c.Name)
 	case !cred(c.CredName):
-		return fmt.Errorf("requisitioner.%s: %s's cred %q is not a demanded credential", field, c.Name, c.CredName)
+		return fmt.Errorf("requisitioner.%s: %s's cred: %s", field, c.Name, credMissing(c.CredName))
 	case c.WebhookCred != "" && !cred(c.WebhookCred):
-		return fmt.Errorf("requisitioner.%s: %s's webhook-cred %q is not a demanded credential", field, c.Name, c.WebhookCred)
+		return fmt.Errorf("requisitioner.%s: %s's webhook-cred: %s", field, c.Name, credMissing(c.WebhookCred))
 	}
 	return nil
 }
@@ -265,7 +265,7 @@ func trackerClaimed(r ProjectRequisitioner, other string) error {
 // when f is nil — the admin console's Dispatch write. f is checked as the
 // config plan checks a project.yml block (its own rules, its role,
 // connections and credentials, one tracker per project), and a refusal
-// names the field. credExists says whether the serve config demands a
+// names the field. credExists says whether a secret store has a
 // credential.
 func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExists func(string) bool) error {
 	p, ok := store.GetProject(project)

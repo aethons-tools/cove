@@ -61,5 +61,5 @@
 /.vale/
 /build/
 
-# The spec whiteboard's topics, their worktrees and comments (manual-specboard.md).
+# The spec whiteboard's requests, their worktrees and checkpoints (manual-specboard.md).
 /.specboard/

@@ -609,8 +609,9 @@ var anyGlobs = []string{"*", "session:*", "session:*/*"}
 // when the session was delivered a message in it (ok=false otherwise, or
 // when it names none yet): a reply needs no addressing, and no acceptance
 // by another project. A dm or group's members are resolved in the
-// conversation's project: the session's own, else each other one in turn
-// (a session of another project answering one it was brought into). It
+// conversation's project: the session's own, else the project of each
+// session the address names (a session of another project answering one it
+// was brought into, which sessionChat put in that session's project). It
 // creates nothing.
 func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (Channel, bool) {
 	var ch Channel
@@ -624,7 +625,7 @@ func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (
 				refs = []string{"user:" + rest}
 			}
 		}
-		for _, cp := range ic.projectsFrom(project) {
+		for _, cp := range ic.chatProjects(p, project, refs) {
 			if members, err := ic.chatMembers(p, project, cp, refs, anyGlobs, false); err == nil {
 				if ch, ok = ic.existingChat(cp, members); ok && ic.deliveredIn(p.ID, ch.ID) {
 					return ch, true
@@ -710,11 +711,22 @@ func (ic *Intercom) sessionRef(self Instance, id string) string {
 	return p.Name + "/" + name
 }
 
-// projectsFrom is project, then every other project by name.
-func (ic *Intercom) projectsFrom(project Project) []Project {
+// chatProjects is project, then the project of each live session refs
+// names (session:[<project>/]<label|id>), each once: the projects a dm or
+// group of them may be in.
+func (ic *Intercom) chatProjects(p Poster, project Project, refs []string) []Project {
 	out := []Project{project}
-	for _, name := range ic.store.ListProjects() {
-		if q, ok := ic.store.GetProject(name); ok && !sameProject(q, project) {
+	for _, r := range refs {
+		kind, ref, _ := strings.Cut(r, ":")
+		if kind != "session" {
+			continue
+		}
+		inst, found, _ := ic.sessionTarget(p, project, ref, anyGlobs, false)
+		if !found {
+			continue
+		}
+		q, ok := ic.store.GetProject(orDefaultProject(inst.Project))
+		if ok && !slices.ContainsFunc(out, func(o Project) bool { return sameProject(o, q) }) {
 			out = append(out, q)
 		}
 	}

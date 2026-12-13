@@ -1,10 +1,10 @@
 ---
-summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the five statuses and how `status.Classify` picks one, what a blocked ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, the API types `StatusView` and `StatusTicket`, the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`), and the status page in the Jam app (`web/app/src/status/`)."
-read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`), the status API's handler and how it reads the team site, or the status page in the Jam app (`web/app/src/status/`).
-owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, the `Status*` API types, the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`), and the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab). Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
+read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`).
+owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, and the `Status*` API types. Does NOT own the status API, its team-site fetcher or the status page in the Jam app (status-page.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The status view
 
@@ -14,7 +14,8 @@ the tracker's tickets (the board),
 the map (`map.json`),
 and Check's state for each open request (`requests.json`).
 This page owns the model those sources feed:
-the board types, the five statuses, and the placement on the map.
+the board types, the seven statuses, and the placement on the map.
+The status API that joins them, and the page in the Jam app that draws the view, are in [](status-page.md).
 The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
 
 ## The board
@@ -55,7 +56,7 @@ A `BoardBlocker` is one ticket the issue waits on:
 a completed Linear issue satisfies its dependents, and a canceled one still blocks;
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
-its `State` is `unknown` and its `Team` is empty; the ticket still counts as blocked.
+its `State` is `unknown` and its `Team` is empty; the ticket still waits ([Statuses](#statuses)).
 For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
@@ -65,41 +66,54 @@ GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue
 so they name issues in the same repository only.
 A blocker that `ListBoard` has already listed is taken from the listing; any other is read on its own.
 A GitHub blocker transferred to another repository is read through GitHub's redirect,
-and its `Team` is the repository it is in now.
+and its `Team` and `Identifier` name the repository it is in now.
 
 `ListBoard` reads a bounded board:
 
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
-| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so it stays blocked |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
+The 50 count relations of every type, `related` and `duplicate` as well as `blocks`, because Linear can't filter an issue's `inverseRelations` by type:
+an issue with more than 50 incoming relations is held, and shows `more relations than read`, even when none of them blocks it.
 
 ## Statuses
 
-`status.Classify(issue, req)` gives one of five statuses.
+`status.Classify(issue, req)` gives one of seven statuses.
 A ticket takes the first that fits:
 
 | Status | Value | Rule |
 | --- | --- | --- |
 | Done | `done` | role `done` (the board holds only those done since `doneSince`, 48 hours) |
-| Blocked | `blocked` | not done, and blocked (below), whatever its role |
-| In progress | `progress` | role `in-progress` or `in-review` |
+| Blocked | `blocked` | role `needs-input` or `blocked`; or role `in-progress` or `in-review`, and waiting (below) |
+| In review | `review` | role `in-review` |
+| In progress | `progress` | role `in-progress` |
+| Ready, blocked | `waiting` | role `ready`, and waiting |
 | Ready | `ready` | role `ready` |
-| Needs planning | `plan` | any other open ticket |
+| Needs planning | `plan` | any other open ticket, including one that waits |
 
-A ticket is *blocked* when any of these holds:
+So *Blocked* holds the tickets that wait on a person:
+their owner's answer, or the blocker or request that holds up work someone has started.
+*Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
+The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
+but it doesn't read `requests.json`:
+it dispatches a ticket whose request isn't `ready`.
+A ticket in the backlog that waits is still *Needs planning*.
+
+A ticket is *waiting* when either of these holds:
 
 - One of its blockers isn't `Satisfied`.
-- Its role is `needs-input` or `blocked`.
 - Its request isn't `ready`. `req` is the ticket's entry in `requests.json`,
   or nil when the ticket has no request directory under `metafore/requests/`.
-  A request that is `ready` doesn't block the ticket.
+  A request that is `ready` doesn't hold up the ticket.
 
-`status.WaitsOn(issue, req)` lists what a blocked ticket waits on, for people.
-It is nil for a ticket `Classify` doesn't give `blocked`, such as a done ticket with a canceled blocker.
+`status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
+It is nil for any other ticket, such as a done ticket with a canceled blocker,
+or a ticket in the backlog with an open blocker, whose card still shows each open blocker with its state;
+a done ticket's card shows none ([status page](status-page.md)).
 
 | Cause | Reason |
 | --- | --- |
@@ -134,7 +148,7 @@ the one whose `teams` names the blocker's `Team`.
 (the `requisitioner` block's `team`, `repo`, or `project`).
 It gives `""` when the blocker is the project's own, unreadable, or named by no district;
 such a blocker isn't drawn on its own.
-The blocked ticket stays on its own district either way.
+The ticket it blocks stays on its own district either way.
 
 ## The JSON files
 
@@ -179,88 +193,3 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
 
 Every text from the tracker is shown escaped; the view offers no action on a blocker.
-
-## The status API
-
-`GET /app/user/api/projects/{project}/status` answers a `StatusView`
-(`internal/jam/userui/status.go`).
-`{project}` is the project's name; a viewer who isn't a member gets 404, as for an unknown project.
-`userui.Deps.Status`, a `StatusSource`, gives the project's board:
-
-```go
-type StatusSource interface {
-	Board(ctx context.Context, projectID string) (tracker.BoardLister, site.Site, string /*ownTeam*/, error)
-}
-```
-
-It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404),
-and a `*site.ConnectionError` when the team site's connection is missing, isn't live, or isn't a `cloudflare-access` connection,
-or its credential isn't demanded, can't be resolved, or has no `:`.
-The error names the connection, or gives its id when the connection is missing.
-The handler asks `ListBoard` for the tickets done in the last 48 hours,
-drops canceled tickets and older done ones,
-and joins the board with the three files that `site.Fetcher` reads from the team site:
-`Map`, `Requests`, and `Pages` (`catalog.json` as page `label` → title and absolute URL, the `next` version first).
-A page that the catalog doesn't list keeps its label as its title and has no URL.
-
-The fetcher sends `site.Site.Header` (`CF-Access-Client-Id` and `CF-Access-Client-Secret`)
-to the site's host only: a redirect to another host drops them.
-It caches each answer, a failure included, for 60 seconds (`site.CacheTTL`).
-On a cache miss, concurrent page loads share one fetch of each file,
-which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
-
-| The team site answers | Result |
-| --- | --- |
-| 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
-| 404 for `requests.json` | no request states: only blockers and roles block a ticket |
-| 404 for `catalog.json` | no page links: each page keeps its label as its title |
-| a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
-| 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
-| any other failure | 502, `team site: …` |
-
-A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with `team site: connection <name>: …`.
-The view never shows an empty map for a failure.
-No error or log line carries the Access headers' values.
-
-In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
-It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
-the one its Requisitioner holds, and answers `ErrNoBoard` when there is none, its block was removed, or the tracker has no `ListBoard`.
-The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.
-The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
-Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
-the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
-and split at its first `:` into the two Access headers.
-
-## The page
-
-The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
-Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
-The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
-A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
-`StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
-When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
-
-| Part | File | Shows |
-| --- | --- | --- |
-| Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
-| Status lists | `StatusLists.tsx` | the tickets by status, in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`, and hovering a row highlights its marker |
-| Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
-| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
-| District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
-| Agent chats | `AgentChats.tsx` | a tab per agent in the rail's Agents section, less the ticket sessions (the current workers of units of work); each tab is the viewer's dm with the session, read as the Inbox reads it |
-
-`iso.ts` holds the projection and `markerSlots(district, n)`,
-which puts `n` markers in rows on a district's top face, inset from its edges,
-and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
-`layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
-then a note at the top of the map says the project has no map yet.
-A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.
-An outside blocker is a grey pin on its district.
-
-Clicking a marker, a row, or a district points the chats at it,
-and each message sent carries it as a last line,
-`Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
-The windows float over the map and drag by their title bar.
-A page links to its `url` on the team site, resolved by the server, since the app's CSP allows no fetch from another origin,
-and shows as plain text when it has none.

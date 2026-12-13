@@ -14,6 +14,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -153,7 +154,8 @@ func (c *Client) listIssues(ctx context.Context, q url.Values) ([]boardIssue, er
 // ListBoard has already listed, else by reading it as closedBlockers does.
 // One the token can't read (404) or that was deleted (410) is a blocker in
 // the state "unknown", not satisfied. One transferred to another repo is
-// read through GitHub's redirect, and its team is the repo it is in now.
+// read through GitHub's redirect, and its team and identifier name the repo
+// it is in now.
 func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}, listed map[int]ghIssue) (map[int]tracker.BoardBlocker, error) {
 	out := make(map[int]tracker.BoardBlocker, len(nums))
 	for n := range nums {
@@ -182,6 +184,7 @@ func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}, liste
 			is = got.ghIssue
 			if r, ok := strings.CutPrefix(got.RepositoryURL, api+"/repos/"); ok && r != "" && !strings.EqualFold(r, c.repo) {
 				repo = r
+				b.Identifier = ticketkey.GitHub(repo, is.Number)
 			}
 		}
 		_, b.State = c.boardState(is)

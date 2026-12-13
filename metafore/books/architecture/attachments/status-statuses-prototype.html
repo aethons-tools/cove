@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Status view: seven statuses (COV-685 prototype)</title>
+<style>
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #17121a; color: #e9e6ef; }
+button { font: inherit; color: #e9e6ef; background: #2a2731; border: 0; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+button:hover { background: #363240; }
+.topbar { height: 52px; background: #1d1a22; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid #000; }
+.topbar .title b { display: block; font-size: 15px; } .topbar .title small { color: #9a94a6; }
+.sp { flex: 1; }
+.meters { display: flex; gap: 6px; }
+.meter { display: flex; align-items: center; gap: 6px; user-select: none; }
+.meter.off { opacity: .35; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.main { display: flex; height: calc(100vh - 53px); }
+.lists { width: 300px; background: #1d1a22; border-right: 1px solid #000; overflow: auto; flex: none; }
+.hdr { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #9a94a6; padding: 12px 12px 6px; }
+.grp { border-bottom: 1px solid #34303d; }
+.grp summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-weight: 600; }
+.grp summary .n { margin-left: auto; color: #9a94a6; font-weight: 400; }
+ul { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; width: 100%; gap: 8px; padding: 5px 12px 5px 30px; align-items: baseline; text-align: left; background: none; border-radius: 0; }
+.row:hover { background: #24212b; }
+.row .id { color: #9a94a6; font-size: 12px; flex: none; width: 62px; }
+.row .t { flex: 1; min-width: 0; }
+.row .why { display: block; font-size: 12px; }
+.stage { position: relative; flex: 1; }
+svg { width: 100%; height: 100%; display: block; }
+.lbl { font-size: 13px; font-weight: 600; fill: #fff; paint-order: stroke; stroke: #0008; stroke-width: 3px; }
+.pin { cursor: pointer; }
+.pin .halo { opacity: 0; } .pin.hl .halo { opacity: .9; }
+.pin.progress .core { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { r: 7px; } }
+.card { position: absolute; right: 16px; top: 16px; width: 340px; background: #1b1820ee; border: 1px solid #34303d; border-radius: 6px; box-shadow: 0 10px 30px #000a; padding: 10px 12px; display: none; }
+.card .ttl { font-size: 15px; margin: 4px 0 8px; }
+.card .k { color: #9a94a6; }
+.legend { position: absolute; left: 12px; bottom: 12px; color: #9a94a6; font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="title"><b>Jam</b><small>status · cove</small></div>
+  <div class="sp"></div>
+  <div class="meters" id="meters"></div>
+  <div class="sp"></div>
+  <button>Books</button>
+</header>
+<div class="main">
+  <nav class="lists" id="lists"><div class="hdr">Work</div></nav>
+  <div class="stage">
+    <svg id="map" viewBox="0 0 900 560"></svg>
+    <div class="card" id="card"></div>
+    <div class="legend">Prototype for request COV-685: click a meter to hide its pins, hover a row, click a pin.</div>
+  </div>
+</div>
+<script>
+// The seven statuses, in the order of the lists and the meters.
+const STATUS = {
+  done:     { list: "Done (last 48 h)",   meter: "Done",           color: "#5fd38a" },
+  review:   { list: "In review",          meter: "In review",      color: "#3fd1c7" },
+  progress: { list: "In progress",        meter: "In progress",    color: "#5aa9ff" },
+  ready:    { list: "Ready, not blocked", meter: "Ready",          color: "#ffd23f" },
+  waiting:  { list: "Ready, blocked",     meter: "Ready, blocked", color: "#ff9f43" },
+  blocked:  { list: "Blocked",            meter: "Blocked",        color: "#ff5a5a" },
+  plan:     { list: "Needs planning",     meter: "Needs planning", color: "#b48cff" },
+};
+const ORDER = Object.keys(STATUS);
+const T = [
+  ["COV-675", "Allow-list the plugin marketplace host", "done", "Done", 0, []],
+  ["COV-685", "Status view: In review and Ready, blocked statuses", "review", "In Review", 1, []],
+  ["COV-672", "Rehash the request anchors", "progress", "In Progress", 2, []],
+  ["COV-594", "Retire the Antora book tooling", "waiting", "Todo", 2, ["COV-672 (In Progress)"]],
+  ["COV-676", "Seed protophor's plugin", "waiting", "Todo", 0, ["COV-678 (In Progress)"]],
+  ["COV-680", "Add the plugin's settings", "ready", "Todo", 0, []],
+  ["COV-681", "Wire the protophor marketplace", "blocked", "In Progress", 0, ["COV-682 (Todo)"]],
+  ["COV-679", "Make the marketplace readable", "blocked", "Needs Input", 1, ["an answer from its owner"]],
+  ["COV-588", "Gantt timelines", "plan", "Backlog", 1, []],
+  ["COV-690", "Show the agents' load", "plan", "Backlog", 2, []],
+  ["COV-677", "Add the plugin to the kit", "review", "In Review", 0, []],
+].map(([id, title, st, state, d, waits]) => ({ id, title, st, state, d, waits }));
+const D = [
+  { name: "Studios & kits", x: 220, y: 200, c: "#3b3550" },
+  { name: "Intercom & sessions", x: 470, y: 330, c: "#35404f" },
+  { name: "Books", x: 700, y: 190, c: "#40384a" },
+];
+const hidden = new Set();
+let hl = "";
+
+function meters() {
+  const m = document.getElementById("meters"); m.innerHTML = "";
+  for (const s of ORDER) {
+    const b = document.createElement("button");
+    b.className = hidden.has(s) ? "meter off" : "meter";
+    b.innerHTML = `<span class="dot" style="background:${STATUS[s].color}"></span>${STATUS[s].meter} <b>${T.filter(t => t.st === s).length}</b>`;
+    b.onclick = () => { hidden.has(s) ? hidden.delete(s) : hidden.add(s); draw(); };
+    m.append(b);
+  }
+}
+function lists() {
+  const n = document.getElementById("lists"); n.innerHTML = '<div class="hdr">Work</div>';
+  for (const s of ORDER) {
+    const mine = T.filter(t => t.st === s);
+    const g = document.createElement("details"); g.className = "grp"; g.open = s !== "plan" && s !== "done";
+    g.innerHTML = `<summary><span class="dot" style="background:${STATUS[s].color}"></span>${STATUS[s].list}<span class="n">${mine.length}</span></summary>`;
+    const ul = document.createElement("ul");
+    for (const t of mine) {
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.className = "row";
+      const why = (s === "blocked" || s === "waiting") && t.waits.length
+        ? `<span class="why" style="color:${STATUS[s].color}">waits on ${t.waits.join(", ")}</span>` : "";
+      b.innerHTML = `<span class="id">${t.id}</span><span class="t">${t.title}${why}</span>`;
+      b.onmouseenter = () => { hl = t.id; pins(); }; b.onmouseleave = () => { hl = ""; pins(); };
+      b.onclick = () => card(t);
+      li.append(b); ul.append(li);
+    }
+    g.append(ul); n.append(g);
+  }
+}
+function block(d) {
+  const w = 110, h = 60, z = 22;
+  const top = `${d.x},${d.y - h} ${d.x + w},${d.y} ${d.x},${d.y + h} ${d.x - w},${d.y}`;
+  const left = `${d.x - w},${d.y} ${d.x},${d.y + h} ${d.x},${d.y + h + z} ${d.x - w},${d.y + z}`;
+  const right = `${d.x + w},${d.y} ${d.x},${d.y + h} ${d.x},${d.y + h + z} ${d.x + w},${d.y + z}`;
+  return `<polygon points="${left}" fill="#0005"/><polygon points="${right}" fill="#0008"/>
+    <polygon points="${left}" fill="${d.c}" opacity=".7"/><polygon points="${right}" fill="${d.c}" opacity=".5"/>
+    <polygon points="${top}" fill="${d.c}"/>`;
+}
+function pins() {
+  const svg = document.getElementById("map");
+  let s = D.map(block).join("");
+  D.forEach((d, i) => {
+    const mine = T.filter(t => t.d === i && !hidden.has(t.st));
+    mine.forEach((t, k) => {
+      const x = d.x - 50 + (k % 4) * 34, y = d.y - 12 + Math.floor(k / 4) * 26 + (k % 2) * 8;
+      const done = t.st === "done", top = done ? -4 : -16;
+      s += `<g class="pin ${t.st}${hl === t.id ? " hl" : ""}" data-id="${t.id}" transform="translate(${x},${y})">
+        ${done ? "" : '<line x1="0" y1="0" x2="0" y2="-14" stroke="#0009" stroke-width="2"/>'}
+        <circle class="halo" cx="0" cy="${top}" r="10" fill="none" stroke="#fff" stroke-width="2"/>
+        <circle class="core" cx="0" cy="${top}" r="${done ? 3.5 : 5.5}" fill="${STATUS[t.st].color}" stroke="#0008"/>
+        <title>${t.id} · ${t.title}</title></g>`;
+    });
+    s += `<text class="lbl" x="${d.x}" y="${d.y + h0(d)}" text-anchor="middle">${d.name}</text>`;
+  });
+  svg.innerHTML = s;
+  svg.querySelectorAll(".pin").forEach(p => p.onclick = () => card(T.find(t => t.id === p.dataset.id)));
+}
+const h0 = () => 105;
+function card(t) {
+  const c = document.getElementById("card"); c.style.display = "block";
+  c.innerHTML = `<div><span class="dot" style="background:${STATUS[t.st].color}"></span> ${STATUS[t.st].meter} · <span class="k">${t.state}</span>
+    <button style="float:right;padding:2px 8px" onclick="this.parentNode.parentNode.style.display='none'">×</button></div>
+    <div class="ttl">${t.id} ${t.title}</div>
+    ${t.waits.length ? `<div><span class="k">Waits on</span> ${t.waits.join(", ")}</div>` : ""}
+    <div style="margin-top:10px"><button>Open in Linear</button> <button>Ask the editor</button></div>`;
+}
+function draw() { meters(); lists(); pins(); }
+draw();
+</script>
+</body>
+</html>

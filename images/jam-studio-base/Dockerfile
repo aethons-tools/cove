@@ -37,19 +37,15 @@ WORKDIR /src
 # hadolint ignore=DL3022
 COPY --from=cove justfile ./
 # hadolint ignore=DL3022
-COPY --from=cove scripts/manual-ui.sh scripts/npm-ci.sh scripts/
-# hadolint ignore=DL3022
-COPY --from=cove standards/ standards/
+COPY --from=cove scripts/npm-ci.sh scripts/
 # hadolint ignore=DL3022
 COPY --from=cove manual/package.json manual/package-lock.json manual/
 # hadolint ignore=DL3022
 COPY --from=cove manual/bookbuild/ manual/bookbuild/
 # hadolint ignore=DL3022
 COPY --from=cove manual/specboard/ manual/specboard/
-# A clean install whatever the context held; standards/scripts/ui.sh needs a
-# git work tree.
+# A clean install whatever the context held.
 RUN rm -rf manual/specboard/node_modules manual/specboard/dist \
- && git init -q \
  && just specboard-dist
 
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852

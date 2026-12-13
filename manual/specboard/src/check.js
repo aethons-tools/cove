@@ -1,42 +1,38 @@
-// Check: runs, in a topic's worktree, what the gate on goal runs, and turns
-// its output into findings with a path and a line where there is one:
-//   - the books' build with unmarked differences as errors, twice: against
-//     the topic's merge base with origin's goal (this topic's marks) and
-//     against its merge base with origin's main (as the gate on goal does).
-//     For the Markdown books, the book build (`specboard build --ref
-//     --against --json`); for the AsciiDoc books, Antora, with
-//     specboard.yml's playbook and changes.js set to `unmarked: error`;
-//   - checks.vale (`just vale`'s scripts/vale.sh by default) on the topic's
-//     changed pages;
+// Check: runs, in a request's worktree, what the gate runs on a request,
+// and turns its output into findings with a place where there is one
+// (manual-specboard-check.md):
+//   - `just request check` (the request tooling's requests/check.js, in
+//     the check worker, check-worker.js, with overlay): the findings about
+//     the request, and any error;
+//   - the book build of the books with the request and its `after` applied
+//     (`specboard build --requests <id> --json`, below);
+//   - checks.vale (`just vale`'s scripts/vale.sh by default) on the
+//     request's text: each page it changes, applied, and each page it adds,
+//     written to a temporary folder in its book, as Vale skips
+//     metafore/requests/;
 //   - the docs audit (the docs-audit skill's docs_audit.py) on checks.audit's
-//     path (docs/ by default).
-// The names are the topic's config (config.js); the defaults are cove's.
-// The build reads branches, not files: the worktree as it is on disk,
-// uncommitted edits included, is committed to a temporary branch first
-// (with a temporary index, so the topic's own index and branch stay as
-// they are). The parsers are pure, for the tests. The builds run
-// options.check.antora when it is set: a command, as [file, ...args], that
-// takes either Antora's options and a playbook or the book build's options
-// (bin/specboard's is `specboard build`). Without it, Antora is
-// manual/node_modules' and the book build is bin/specboard.js build.
+//     path, when specboard.yml sets one, Vale's folder left out.
+// The names are the request's config (config.js); the defaults are cove's.
+// The request tooling reads the worktree's files, uncommitted edits
+// included. A line of a page with the requests applied goes to the line it
+// came from (placer): in a slot's text, the slot's line in its request.yml,
+// else the page's own line. The parsers are pure, for the tests. The build
+// runs options.check.build when it is set: a command, as [file, ...args],
+// that takes the book build's options (bin/specboard's is `specboard
+// build`). Without it, it is bin/specboard.js build.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, posix } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-import YAML from 'yaml'
-import { DEFAULTS, pagePattern } from './config.js'
-import { kindOf } from './books.js'
-import { openBlock } from './marks.js'
-import * as topics from './topics.js'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import diff from 'fast-diff'
+import { BOOKS, CHECK_DIR, REQUESTS } from './config.js'
+import { BOOKBUILD } from './render.js'
+import * as requests from './requests.js'
 
 const AUDIT = 'images/jam-studio-base/image-files/home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py'
-// The changes.js Check adds to a playbook that names none: cove's copy.
-const CHANGES_JS = fileURLToPath(new URL('../../../standards/extensions/changes.js', import.meta.url))
-// The diagrams.js Check builds with in place of the playbook's: cove's copy,
-// which has missing_browser (packaged, lib/standards/extensions/).
-const DIAGRAMS_JS = fileURLToPath(new URL('../../../standards/extensions/diagrams.js', import.meta.url))
 // The spec whiteboard's command, whose `build` is the book build.
 const SPECBOARD_JS = fileURLToPath(new URL('../bin/specboard.js', import.meta.url))
 const TIMEOUT = 10 * 60 * 1000
@@ -53,183 +49,210 @@ export function run (cmd, args, { cwd, env } = {}) {
 
 const tail = (text, n = 3) => text.trim().split('\n').slice(-n).join(' ').slice(0, 400)
 
-// --- locating text in a page
-
-const words = (s) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
-const decode = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-
-// locate is the 1-based line of source where the text of snippet starts, by
-// its words (the markup between them aside), or null. A snippet cut short
-// ends in "...". The line where most of its first words match in a row wins,
-// and at least three (or all, when fewer) must.
-export function locate (source, snippet) {
-  const want = words(decode(String(snippet).replace(/\.\.\.$/, '')))
-  if (!want.length) return null
-  const have = []
-  source.split('\n').forEach((text, i) => { for (const w of words(text)) have.push({ w, line: i + 1 }) })
-  let best = null
-  let bestLen = 0
-  for (let i = 0; i < have.length; i++) {
-    let n = 0
-    while (n < want.length && i + n < have.length && have[i + n].w === want[n]) n++
-    // The last word of a cut snippet may be cut too.
-    if (n === want.length - 1 && i + n < have.length && have[i + n].w.startsWith(want[n])) n++
-    if (n > bestLen) {
-      best = have[i].line
-      bestLen = n
-      if (n === want.length) break
-    }
-  }
-  return bestLen >= Math.min(3, want.length) ? best : null
-}
-
 // lineOf is the first line of source that holds needle, or null.
 export function lineOf (source, needle) {
   const i = source.indexOf(needle)
   return i < 0 ? null : source.slice(0, i).split('\n').length
 }
 
-// --- the books' build
+// --- placing a finding
 
-// parseAntora reads Antora's JSON log (--log-format json): one finding per
-// message at warn or above on the topic's branch (or with no file), and one
-// per line of changes.js's error. Each finding: {tool, level, file, line,
-// message} (file relative to the repository; changes.js names it relative to
-// its book, so its finding has `book: null` and `page`, the path in the book,
-// for resolve to place), plus `snippet`, the text changes.js quotes.
-export function parseAntora (stdout, { ref } = {}) {
-  const out = []
-  for (const raw of stdout.split('\n')) {
-    if (!raw.startsWith('{')) continue
-    let e
-    try {
-      e = JSON.parse(raw)
-    } catch {
-      continue
-    }
-    if (!['warn', 'error', 'fatal'].includes(e.level)) continue
-    const msg = String(e.msg ?? '')
-    if (e.level === 'fatal' && msg.startsWith('changes.js:')) {
-      for (const line of msg.split('\n').slice(1)) {
-        const f = parseChanges(line.trim())
-        if (f) out.push(f)
+// lineStart is the offset where line n (1-based) of text starts: the end of
+// text when it has fewer lines.
+export function lineStart (text, n) {
+  let at = 0
+  for (let i = 1; i < n; i++) {
+    const nl = text.indexOf('\n', at)
+    if (nl < 0) return text.length
+    at = nl + 1
+  }
+  return at
+}
+
+// lineAt is the line (1-based) of text that offset is on.
+export function lineAt (text, offset) {
+  let n = 1
+  for (let nl = text.indexOf('\n'); nl >= 0 && nl < offset; nl = text.indexOf('\n', nl + 1)) n++
+  return n
+}
+
+// toMarked maps an offset of a page's text with requests applied, marked
+// or not, to the same character of its marked text with places, which
+// holds it with more markers (requests/overlay.js): a character that text
+// lacks (a character reference's), to where it would be.
+export function toMarked (applied, marked) {
+  const parts = diff(applied, marked)
+  return (offset) => {
+    let a = 0
+    let m = 0
+    for (const [op, s] of parts) {
+      if (op === diff.EQUAL) {
+        if (offset < a + s.length) return m + offset - a
+        a += s.length
+        m += s.length
+      } else if (op === diff.DELETE) {
+        if (offset < a + s.length) return m
+        a += s.length
+      } else {
+        m += s.length
       }
-      continue
     }
-    if (ref && e.source?.refname && e.source.refname !== ref) continue
-    out.push({
-      tool: 'antora',
-      level: e.level === 'warn' ? 'warning' : 'error',
-      file: e.file?.path ?? null,
-      line: e.file?.line ?? null,
-      message: msg,
-    })
+    return m
   }
-  return out
 }
 
-// parseChanges reads one error of changes.js: "<page>: <what>", where page
-// is the page's path in its book, or "<version>: <what>" for a book.
-export function parseChanges (text) {
-  if (!text) return null
-  const m = /^(\S+?): (.*)$/s.exec(text)
-  const f = { tool: 'changes.js', level: 'error', file: null, line: null, message: text }
-  if (!m || !m[1].endsWith('.adoc')) return f
-  f.page = m[1]
-  f.message = m[2]
-  let q
-  if ((q = /^(?:changed text with no mark): "(.*)"$/s.exec(m[2]))) f.snippet = q[1]
-  else if ((q = /^the mark (\S+) names no section/.exec(m[2]))) f.mark = q[1]
-  else if ((q = /^(\S+) has no change site/.exec(m[2]))) f.section = q[1]
-  return f
+// sourceAt is where the text with places map (lib/places.js) at offset
+// comes from: {src, from} of the first character there, or after it, that
+// is not a marker's; null when there is none.
+export function sourceAt (map, offset) {
+  let at = 0
+  for (const r of map) {
+    if (r.src && offset < at + r.len) return { src: r.src, from: r.from + Math.min(Math.max(offset - at, 0), r.n) }
+    at += r.len
+  }
+  return null
 }
 
-// resolve gives a changes.js finding its file in the repository and its
-// line: the book whose page holds the text it quotes, else the one the
-// topic changed, else the one that has the page. read(file) is the page's
-// text or null.
-export async function resolve (f, { read, changed = [], books = DEFAULTS.books }) {
-  if (!f.page) return f
-  const cands = []
-  for (const book of books) {
-    const file = `${book}/${f.page}`
-    const text = await read(file)
-    if (text != null) cands.push({ file, text })
+// charAt is the place of the character at offset of the text with places
+// map: {src, from}, src null for a marker's; a character a run stands for
+// none of (a part of a character reference, a marker that keeps its
+// anchor's place) has n 0.
+function charAt (map, offset) {
+  let at = 0
+  for (const r of map) {
+    if (offset < at + r.len) return { src: r.src, from: r.from + Math.min(offset - at, r.n), n: r.n }
+    at += r.len
   }
-  let line = null
-  let pick = null
-  for (const c of cands) {
-    const l = f.snippet != null
-      ? locate(c.text, f.snippet)
-      : f.mark != null
-        ? lineOf(c.text, `change=${f.mark}`) ?? lineOf(c.text, `change::${f.mark}`) ?? lineOf(c.text, `:page-change: ${f.mark}`)
-        : f.section != null ? lineOf(c.text, `[#${f.section}]`) : null
-    if (l != null) {
-      pick = c
-      line = l
-      break
+  return { src: null, from: 0, n: 0 }
+}
+
+// anchorAt is where, in the page's own source, the text at offset of the
+// text with places map stands: the end of the last run of the page's own
+// text before it.
+function anchorAt (map, offset) {
+  let at = 0
+  let from = 0
+  for (const r of map) {
+    if (at >= offset) break
+    if (r.src === 'p') from = r.from + (offset < at + r.len ? Math.min(offset - at, r.n) : r.n)
+    at += r.len
+  }
+  return from
+}
+
+// The parts of a message that quote the text it is about: "…" and what
+// follows its last ': ' (`link to a page that isn't there: gone.md`), if
+// it has one.
+const needles = (message = '') => {
+  const colon = message.lastIndexOf(': ')
+  return [...[...message.matchAll(/"([^"]+)"/g)].map((m) => m[1]), ...(colon < 0 ? [] : [message.slice(colon + 2).trim()])].filter((n) => n.length > 1 && n !== message)
+}
+
+// placer places a line of a page with requests applied: o is the request
+// tooling's overlay() with places, source(file) a file's text in the
+// repository and yml(req) requestYml's (requests/check.js) for a request.
+// place(page, line, text, {column, message}) takes the page by its path
+// under metafore/books/ and a line of text, the page's marked text by
+// default: its text with the same requests applied, marked or not, and with
+// or without places (a change's old text). The line's text comes from the
+// page's own source, from slots' text, or both (an inline change): with
+// column, the character there says which; else the part that holds what
+// message quotes, else a slot's. It returns {file, line, page, place}: in
+// a slot's text, file is the slot's request.yml and line the line there,
+// with req, slot, slotLine, the line in the slot's text, and pageLine, the
+// page's own line the change is at; else the page's own file (in the
+// requests' folder for a page a request adds) and line. page is the page's
+// path in the repository; place is `<src>:<offset>`, where it is in the
+// page's own source (p) or a slot's text (s:<req>/<slot>), as the rendered
+// page's data-place has them.
+export function placer (o, { source, yml }) {
+  const added = new Map(o.applied.flatMap((id) => o.changes.get(id).added.map((p) => [p, id])))
+  const maps = new Map() // page → text → toMarked's map
+  return (page, line, text = o.marked.get(page), { column = null, message = '' } = {}) => {
+    const file = added.has(page) ? `${REQUESTS}/${added.get(page)}/${page}` : `${BOOKS}/${page}`
+    const at = { file, line, page: `${BOOKS}/${page}` }
+    const marked = o.marked.get(page)
+    const map = o.places?.get(page)
+    if (marked === undefined || !map || line == null || text == null) return at
+    let toM = (x) => x
+    if (text !== marked) {
+      if (!maps.has(page)) maps.set(page, new Map())
+      const of = maps.get(page)
+      if (!of.has(text)) of.set(text, toMarked(text, marked))
+      toM = of.get(text)
     }
-  }
-  pick ??= cands.find((c) => changed.includes(c.file)) ?? cands[0]
-  const { page, snippet, mark, section, ...rest } = f
-  return { ...rest, file: pick?.file ?? null, line }
-}
-
-// playbook is the team playbook (the worktree's copy of specboard.yml's
-// playbook, at path) made to build the books from two branches of root, as
-// Goal (topic) against Next (base), with changes.js failing on an unmarked
-// difference (added when the playbook names none), each page's source lines
-// in the log, no search index, and its site in out. Its diagrams.js is cove's
-// copy, with `missing_browser: note`, so a repository whose standards/
-// predates the option still builds without headless Chrome: each diagram
-// shows its source, and the build's one warning is one finding. Its paths are
-// absolute, so it runs from anywhere; the UI bundle and diagram cache are
-// root's (`just specboard` fetches them).
-export function playbook (text, { wt, root, topic, base, out, mmdc = null, path = DEFAULTS.playbook }) {
-  const pb = YAML.parse(text)
-  const dir = dirname(join(wt, path))
-  const abs = (p) => (typeof p === 'string' && p.startsWith('.') ? join(dir, p) : p)
-  const branches = [base, topic]
-  const version = { [base]: 'next', [topic]: 'goal' }
-  // The site's start page, in Goal.
-  if (pb.site?.start_page) pb.site.start_page = `goal@${pb.site.start_page.replace(/^[^@:]*@/, '')}`
-  for (const s of pb.content.sources) Object.assign(s, { url: root, branches, version })
-  pb.antora = { ...pb.antora }
-  pb.antora.extensions = (pb.antora.extensions ?? [])
-    .filter((e) => !String(e.require ?? e).includes('lunr-extension'))
-    .map((e) => (typeof e === 'string' ? { require: e } : e))
-  if (!pb.antora.extensions.some((e) => e.require.endsWith('/changes.js'))) {
-    pb.antora.extensions.push({ require: CHANGES_JS, versions: { goal: 'next' } })
-  }
-  for (const e of pb.antora.extensions) {
-    e.require = abs(e.require)
-    for (const b of e.books ?? []) Object.assign(b, { dir: root, branches, version })
-    if (e.require.endsWith('/changes.js')) e.unmarked = 'error'
-    if (e.require.endsWith('/diagrams.js')) {
-      e.require = DIAGRAMS_JS
-      e.missing_browser = 'note'
-      e.cache_dir = join(root, 'manual', 'build', 'diagrams')
-      if (mmdc) e.mmdc = mmdc
+    const start = lineStart(text, line)
+    const nl = text.indexOf('\n', start)
+    const end = nl < 0 ? text.length : nl
+    // The line's parts, each from one source: {src, from, x, y}, x to y in text.
+    const parts = []
+    for (let i = start; i < end; i++) {
+      const c = charAt(map, toM(i))
+      if (!c.src || !c.n) continue
+      const last = parts.at(-1)
+      // A part goes on only where its source does: a deletion can join
+      // text from far apart in one line.
+      if (last?.src === c.src && last.y === i && c.from === last.from + (i - last.x)) last.y = i + 1
+      else parts.push({ src: c.src, from: c.from, x: i, y: i + 1 })
     }
+    let s = null
+    if (column != null) {
+      const i = start + column - 1
+      s = parts.find((p) => p.x <= i && i < p.y)
+      if (s) s = { src: s.src, from: s.from + i - s.x }
+    }
+    if (!s && parts.length) {
+      const slots = parts.filter((p) => p.src !== 'p')
+      for (const n of needles(message)) {
+        for (const p of [...slots, ...parts.filter((q) => q.src === 'p')]) {
+          const k = text.slice(p.x, p.y).indexOf(n)
+          if (k >= 0) {
+            s = { src: p.src, from: p.from + k }
+            break
+          }
+        }
+        if (s) break
+      }
+      s ??= { src: (slots[0] ?? parts[0]).src, from: (slots[0] ?? parts[0]).from }
+    }
+    s ??= sourceAt(map, toM(start))
+    if (!s) return at
+    if (s.src === 'p') {
+      const own = source(file)
+      return own == null ? at : { ...at, line: lineAt(own, s.from), place: `p:${s.from}` }
+    }
+    const cut = s.src.indexOf('/')
+    const req = s.src.slice(2, cut)
+    const slot = s.src.slice(cut + 1)
+    const slotText = o.requests.get(req)?.slots.get(slot)?.text
+    if (slotText == null) return at
+    const slotLine = lineAt(slotText, s.from)
+    const y = yml(req)
+    const own = source(file)
+    const pageLine = own == null ? undefined : lineAt(own, anchorAt(map, toM(start)))
+    return { file: y.file, line: y.textLine(slot, slotLine), page: at.page, req, slot, slotLine, ...(pageLine !== undefined && { pageLine }), place: `${s.src}:${s.from}` }
   }
-  pb.asciidoc = { ...pb.asciidoc, sourcemap: true }
-  if (pb.asciidoc.extensions) pb.asciidoc.extensions = pb.asciidoc.extensions.map(abs)
-  pb.ui = { ...pb.ui, bundle: { ...pb.ui?.bundle, url: join(root, 'manual', 'build', 'ui-spring.zip') } }
-  if (pb.ui.supplemental_files) pb.ui.supplemental_files = abs(pb.ui.supplemental_files)
-  pb.output = { ...pb.output, dir: out }
-  pb.runtime = { ...pb.runtime, fetch: false }
-  return YAML.stringify(pb)
 }
 
-// The book build's messages about goal's change marks (changes/compare.js,
-// and `specboard build` when a book is not on the ref it compares with).
-const CHANGES_MESSAGE = /with no mark|names no section of|has no change site|is only in the compared version|but has no changes\.md|a change mark with no id|nothing to compare it with/
+// --- the request check and the books' build
+
+// requestFindings are `just request check`'s findings (requests/check.js's
+// check()) that Check shows for request id: each about the request, and
+// each error, as an error fails the gate. A decision is a warning: the
+// request can merge with it, but not be applied; a note is not shown.
+export function requestFindings (findings, id) {
+  return findings
+    .filter((f) => f.level === 'error' || (f.req === id && f.level === 'decision'))
+    .map((f) => ({ tool: 'request check', level: f.level === 'error' ? 'error' : 'warning', file: f.file ?? null, line: f.line ?? null, message: `${f.code}: ${f.message}`, ...(f.req !== undefined && { req: f.req }), ...(f.slot !== undefined && { slot: f.slot }) }))
+}
+
+// The place fields a build message can carry, besides file and line.
+const PLACE = ['page', 'req', 'slot', 'slotLine', 'pageLine', 'place']
 
 // parseBuild reads the book build's output (`specboard build --json`): one
 // JSON object per line, {level, file, line, message}, file in the
-// repository. Each error and warning is a finding; one about the change
-// marks is the tool changes', and one that a Changes page section has no
-// change site has `section`, its change.
+// repository, and with --requests the place fields placer gives. Each
+// error and warning is a finding.
 export function parseBuild (stdout) {
   const out = []
   for (const raw of stdout.split('\n')) {
@@ -241,10 +264,8 @@ export function parseBuild (stdout) {
       continue
     }
     if (!['error', 'warning'].includes(m.level)) continue
-    const message = String(m.message ?? '')
-    const f = { tool: CHANGES_MESSAGE.test(message) ? 'changes' : 'book build', level: m.level, file: m.file ?? null, line: m.line ?? null, message }
-    const section = /^(\S+) has no change site/.exec(message)
-    if (section) f.section = section[1]
+    const f = { tool: 'book build', level: m.level, file: m.file ?? null, line: m.line ?? null, message: String(m.message ?? '') }
+    for (const k of PLACE) if (m[k] != null) f[k] = m[k]
     out.push(f)
   }
   return out
@@ -305,27 +326,6 @@ export async function parseAudit (stdout, { read = async () => null, path = 'doc
 
 // --- running it
 
-// snapshot commits the worktree as it is on disk, untracked files included,
-// on top of its HEAD, with a temporary index, and returns the commit.
-async function snapshot (wt, exec) {
-  const git = async (args, env) => {
-    const r = await exec('git', args, { cwd: wt, env })
-    if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${tail(r.stderr)}`)
-    return r.stdout.trim()
-  }
-  const index = join(wt, '..', `.check-${randomBytes(4).toString('hex')}.index`)
-  try {
-    const own = await git(['rev-parse', '--path-format=absolute', '--git-path', 'index'])
-    if (existsSync(own)) await copyFile(own, index)
-    const env = { GIT_INDEX_FILE: index }
-    await git(['add', '-A'], env)
-    const tree = await git(['write-tree'], env)
-    return await git(['commit-tree', tree, '-p', 'HEAD', '-m', 'specboard check'])
-  } finally {
-    await rm(index, { force: true })
-  }
-}
-
 // auditArgs are docs_audit.py's arguments for checks.audit: its path, an
 // --exclude for each pattern, and --repo-url.
 export function auditArgs ({ path, exclude = [], repo_url: repoUrl = null }) {
@@ -339,176 +339,212 @@ export function command (wt, text) {
   return [cmd.includes('/') && !isAbsolute(cmd) ? join(wt, cmd) : cmd, args]
 }
 
-// changedPages is the books' pages the topic changed since base, on disk: an
-// AsciiDoc book's files in its modules, a Markdown book's pages (not its
-// navs, nor files in images/ or attachments/).
-async function changedPages (wt, base, exec, cfg) {
-  const ADOC = pagePattern(cfg, 'module')
-  const md = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
-  const PAGE = { test: (f) => ADOC.test(f) || (md.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && posix.basename(f) !== 'nav.md' && !/(^|\/)(images|attachments)\//.test(f)) }
-  const diff = await exec('git', ['diff', '--name-only', '--diff-filter=d', base, '--'], { cwd: wt })
-  const others = await exec('git', ['ls-files', '--others', '--exclude-standard'], { cwd: wt })
-  return [...new Set((diff.stdout + '\n' + others.stdout).split('\n').filter((f) => PAGE.test(f) && existsSync(join(wt, f))))].sort()
+let toolingModule = null
+// tooling is the request tooling Check runs in process: {check, requestYml}
+// (requests/check.js) and overlay (requests/overlay.js).
+export const tooling = () => (toolingModule ??= Promise.all([
+  import(pathToFileURL(join(BOOKBUILD, 'requests', 'check.js')).href),
+  import(pathToFileURL(join(BOOKBUILD, 'requests', 'overlay.js')).href),
+]).then(([{ check, requestYml }, { overlay }]) => ({ check, requestYml, overlay })))
+
+// memo is f, called once for each argument.
+const memo = (f) => {
+  const seen = new Map()
+  return (x) => {
+    if (!seen.has(x)) seen.set(x, f(x))
+    return seen.get(x)
+  }
 }
 
-// check runs every tool in the topic's worktree and returns its findings,
-// the ones with a file and line first, by file and line.
-export async function check ({ root, topic, exec = run, antora: antoraCmd = null, mmdc = null, log = () => {} }) {
-  const wt = topics.worktree(root, topic)
-  const cfg = await topics.configOf(root, topic)
-  const change = await topics.changeOf(root, topic)
-  const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
+// inWorker runs the request tooling for a request in the check worker
+// (check-worker.js), which spawn starts with its workerData (sea/main.js's
+// starts the bundled one): ({wt, id}) returns {overlay, check}, promises
+// of what it posts. A worker that doesn't start, or still runs after
+// timeout ms, fails both.
+export function inWorker (spawn = (workerData) => new Worker(new URL('./check-worker.js', import.meta.url), { workerData }), { timeout = TIMEOUT } = {}) {
+  return (data) => {
+    const out = {}
+    const settle = {}
+    for (const of of ['overlay', 'check']) out[of] = new Promise((resolve, reject) => { settle[of] = { resolve, reject } })
+    // A promise already settled stays as it was.
+    const end = (err) => { for (const of of ['overlay', 'check']) settle[of].reject(err) }
+    let w
+    try {
+      w = spawn(data)
+    } catch (err) {
+      end(new Error(`the check worker did not start: ${err.message}`))
+      return out
+    }
+    const timer = setTimeout(() => {
+      end(new Error(`the check worker took longer than ${Math.round(timeout / 1000)} s`))
+      w.terminate()
+    }, timeout)
+    w.on('message', (m) => {
+      if (m.error !== undefined) settle[m.of].reject(new Error(m.error))
+      else for (const of of ['overlay', 'check']) if (of in m) settle[of].resolve(m[of])
+    })
+    w.on('error', end)
+    w.on('exit', (code) => {
+      clearTimeout(timer)
+      end(new Error(`the check worker exited (${code})`))
+    })
+    return out
+  }
+}
+
+// check runs every tool in the request's worktree and returns its
+// findings, those with a place first, by page and line. tools runs the
+// request tooling (inWorker's), and load loads it here, for requestYml.
+export async function check ({ root, id, exec = run, build: buildCmd = null, tools = inWorker(), load = tooling, log = () => {} }) {
+  const wt = requests.worktree(root, id)
+  const cfg = await requests.configOf(root, id)
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
-  await exec('git', ['fetch', '--quiet', 'origin', cfg.goal, cfg.main], { cwd: wt })
-  // A finding says goal or main, whatever the branches are named.
-  const branchOf = { goal: cfg.goal, main: cfg.main }
-  const goalBase = await git('merge-base', 'HEAD', `origin/${cfg.goal}`)
-  const mainBase = await git('merge-base', 'HEAD', `origin/${cfg.main}`)
-  const changed = goalBase ? await changedPages(wt, goalBase, exec, cfg) : []
   const findings = []
   const failed = (tool, message) => findings.push({ tool, level: 'error', file: null, line: null, message })
-  // A Markdown page with a block still open is not marked: its changes show
-  // as unmarked, and this says why.
-  for (const file of changed.filter((f) => f.endsWith('.md'))) {
-    const open = openBlock((await read(file)) ?? '')
-    if (open) findings.push({ tool: 'changes', level: 'warning', file, line: open.line, message: `the ${open.what} here is open to the end of the page, so the board does not mark the page's changes until it is closed` })
-  }
+  // A folder an earlier Check left (the server stopped during Vale).
+  await sweep(wt)
 
-  const id = randomBytes(4).toString('hex')
-  // No - or _ in a branch name: Antora camel-cases an extension's config keys.
-  const ref = (what) => `specboardcheck/${id}/${what}`
-  const work = join(root, 'manual', 'build', 'specboard-check')
-  const made = []
-  try {
-    const head = await snapshot(wt, exec)
-    await exec('git', ['branch', '-f', ref('topic'), head], { cwd: root })
-    made.push(ref('topic'))
-    await mkdir(work, { recursive: true })
-    const markdownBooks = cfg.books.filter((b) => kindOf(wt, b) === 'markdown')
-    const asciidocBooks = cfg.books.filter((b) => kindOf(wt, b) === 'asciidoc')
-    const [antora, ...pre] = antoraCmd ?? [join(root, 'manual', 'node_modules', '.bin', 'antora')]
-    const [bookbuild, ...bpre] = antoraCmd ?? [process.execPath, SPECBOARD_JS, 'build']
-    const bases = {}
-    for (const [against, base] of [['goal', goalBase], ['main', mainBase]]) {
-      if (!base) {
-        failed('check', `no merge base with origin/${branchOf[against]}`)
-        continue
+  // The request check, and the request applied, for its pages and the
+  // places, off the main thread; the build and the audit start meanwhile.
+  const t = tools({ wt, id })
+  const requestCheck = t.check.then((found) => { findings.push(...requestFindings(found, id)) }, (err) => failed('request check', `just request check failed: ${err.message}`))
+  const applied = t.overlay.then(async (o) => {
+    const { requestYml } = await load()
+    const place = placer(o, { source: (file) => { try { return readFileSync(join(wt, file), 'utf8') } catch { return null } }, yml: memo((req) => requestYml(wt, req)) })
+    // The request's text: the pages it changes and adds, not the navs.
+    const mine = o.changes.get(id) ?? { changed: [], added: [] }
+    const pages = [...mine.changed, ...mine.added].filter((p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md' && o.pages.has(p)).sort()
+    return { o, place, pages }
+  }).catch((err) => {
+    failed('check', `applying ${id}: ${err.message}`)
+    return { o: null, place: null, pages: [] }
+  })
+
+  const [bookbuild, ...pre] = buildCmd ?? [process.execPath, SPECBOARD_JS, 'build']
+  // The books with the request applied: their messages at their places.
+  const build = async () => {
+    const r = await exec(bookbuild, [...pre, '--root', wt, '--requests', id, '--cache', join(root, 'manual', 'build', 'diagrams'), '--json'], { cwd: wt })
+    const got = parseBuild(r.stdout)
+    if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('book build', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
+    findings.push(...got)
+  }
+  // Vale skips metafore/requests/: the request's pages, applied, go to a
+  // folder in their book for it (CHECK_DIR), which the books' build, the
+  // whiteboard, the audit and checkpoints skip.
+  const vale = async () => {
+    const { o, place, pages } = await applied
+    if (!cfg.checks.vale || !pages.length) return
+    const folder = `${CHECK_DIR}${randomBytes(4).toString('hex')}`
+    const temps = new Map() // the page's path in the folder → the page
+    for (const p of pages) {
+      const cut = p.indexOf('/')
+      temps.set(`${BOOKS}/${p.slice(0, cut)}/${folder}/${p.slice(cut + 1)}`, p)
+    }
+    try {
+      for (const [file, p] of temps) {
+        await mkdir(dirname(join(wt, file)), { recursive: true })
+        await writeFile(join(wt, file), o.pages.get(p))
       }
-      await exec('git', ['branch', '-f', ref(against), base], { cwd: root })
-      made.push(ref(against))
-      bases[against] = ref(against)
-    }
-    const add = async (f, against) => {
-      // Against goal, only this topic's sections must have a site.
-      if (against === 'goal' && f.section && f.section !== change) return
-      const { section, ...rest } = f
-      findings.push({ ...rest, ...((f.tool === 'changes.js' || f.tool === 'changes') && { against }) })
-    }
-    // The Markdown books: the book build, its messages at their files and lines.
-    const markdownBuild = async (against) => {
-      const r = await exec(bookbuild, [...bpre, '--root', root, '--ref', ref('topic'), '--against', bases[against], ...markdownBooks.flatMap((b) => ['--book', b]), '--json'], { cwd: root })
-      const got = parseBuild(r.stdout)
-      if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('book build', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
-      for (const f of got) await add(f, against)
-    }
-    // The AsciiDoc books: Antora with the playbook.
-    const pbText = asciidocBooks.length && cfg.playbook ? await readFile(join(wt, cfg.playbook), 'utf8') : null
-    const build = async (against) => {
-      const out = join(work, `${id}-${against}`)
-      const file = `${out}.yml`
-      try {
-        await writeFile(file, playbook(pbText, { wt, root, topic: ref('topic'), base: bases[against], out, mmdc, path: cfg.playbook }))
-        const r = await exec(antora, [...pre, '--log-format', 'json', '--log-level', 'warn', file], { cwd: join(root, 'manual') })
-        const got = parseAntora(r.stdout, { ref: ref('topic') })
-        if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('antora', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
-        for (const f of got) {
-          if (against === 'goal' && f.section && f.section !== change) continue
-          await add(await resolve(f, { read, changed, books: asciidocBooks }), against)
-        }
-      } finally {
-        await rm(out, { recursive: true, force: true })
-        await rm(file, { force: true })
-      }
-    }
-    const vale = async () => {
-      if (!cfg.checks.vale || !changed.length) return
       const [cmd, args] = command(wt, cfg.checks.vale)
-      const r = await exec(cmd, [...args, ...changed], { cwd: wt })
+      const r = await exec(cmd, [...args, ...temps.keys()], { cwd: wt })
       const got = parseVale(r.stdout)
       if (r.code !== 0 && !got.length) failed('vale', `just vale failed: ${tail(r.stderr || r.stdout)}`)
-      findings.push(...got)
+      for (const f of got) {
+        const p = temps.get(f.file)
+        if (!p) {
+          findings.push(f)
+          continue
+        }
+        const at = place(p, f.line, o.pages.get(p), { column: f.column })
+        // The column is the applied line's, which a slot's line indents.
+        const { column, ...rest } = f
+        findings.push({ ...rest, ...at, ...(at.slot === undefined && { column }) })
+      }
+    } finally {
+      for (const book of new Set(pages.map((p) => p.slice(0, p.indexOf('/'))))) await rm(join(wt, BOOKS, book, folder), { recursive: true, force: true })
     }
-    const audit = async () => {
-      if (!cfg.checks.audit) return
-      const r = await exec('python3', [join(wt, AUDIT), ...auditArgs(cfg.checks.audit)], { cwd: wt })
-      const got = await parseAudit(r.stdout, { read, path: cfg.checks.audit.path })
-      if (r.code > 1 || (r.code !== 0 && !got.some((f) => f.level === 'error'))) failed('docs audit', `the audit failed: ${tail(r.stderr || r.stdout)}`)
-      // Its warnings are advisory: only those on the topic's pages show.
-      findings.push(...got.filter((f) => f.level === 'error' || changed.includes(f.file)))
-    }
-    const builds = []
-    if (asciidocBooks.length) {
-      if (!cfg.playbook) failed('antora', `${asciidocBooks.join(', ')}: AsciiDoc books, and specboard.yml names no playbook to build them with`)
-      else if (!existsSync(antora)) failed('antora', 'the books\' build is not installed: `just specboard` installs manual/\'s packages')
-      else builds.push(...Object.keys(bases).map((a) => build(a)))
-    }
-    if (markdownBooks.length) builds.push(...Object.keys(bases).map((a) => markdownBuild(a)))
-    await Promise.all([...builds, vale(), audit()])
-  } catch (err) {
-    failed('check', err.message)
-  } finally {
-    if (made.length) await exec('git', ['branch', '-D', ...made], { cwd: root }).catch(() => {})
+  }
+  const audit = async () => {
+    if (!cfg.checks.audit) return
+    const a = cfg.checks.audit
+    const r = await exec('python3', [join(wt, AUDIT), ...auditArgs({ ...a, exclude: [...(a.exclude ?? []), `*${CHECK_DIR}*`] })], { cwd: wt })
+    const got = await parseAudit(r.stdout, { read, path: a.path })
+    if (r.code > 1 || (r.code !== 0 && !got.some((f) => f.level === 'error'))) failed('docs audit', `the audit failed: ${tail(r.stderr || r.stdout)}`)
+    // Its warnings are advisory: only those on the request's pages show.
+    const own = new Set((await applied).pages.map((p) => `${BOOKS}/${p}`))
+    findings.push(...got.filter((f) => f.level === 'error' || own.has(f.file)))
+  }
+  const guard = (tool, f) => f().catch((err) => failed(tool, err.message))
+  await Promise.all([guard('book build', build), guard('vale', vale), guard('docs audit', audit), requestCheck])
+  // A finding at a line of a page in the books has its page and place too.
+  for (const f of findings) {
+    if (f.page || f.line == null || !f.file?.startsWith(`${BOOKS}/`) || !f.file.endsWith('.md')) continue
+    const text = await read(f.file)
+    if (text == null) continue
+    f.page = f.file
+    f.place = `p:${lineStart(text, f.line)}`
   }
   return dedupe(findings)
 }
 
-// The order of findings at the same line.
-const TOOLS = ['antora', 'changes.js', 'book build', 'changes', 'vale', 'docs audit', 'check']
+// sweep removes the folders Check writes for Vale (CHECK_DIR) from the
+// worktree's books.
+async function sweep (wt) {
+  for (const book of await readdir(join(wt, BOOKS), { withFileTypes: true }).catch(() => [])) {
+    if (!book.isDirectory()) continue
+    for (const e of await readdir(join(wt, BOOKS, book.name)).catch(() => [])) {
+      if (e.startsWith(CHECK_DIR)) await rm(join(wt, BOOKS, book.name, e), { recursive: true, force: true })
+    }
+  }
+}
 
-// dedupe drops a finding both builds report, and sorts them: by file, line
-// and tool, those with no line after the file's others and those with no file
-// last.
+// The order of findings at the same line.
+const TOOLS = ['request check', 'book build', 'vale', 'docs audit', 'check']
+
+// dedupe drops a finding reported twice, and sorts them: by page (or file,
+// for one on no page), line and tool, those with no line after the page's
+// others and those with no file last.
 export function dedupe (findings) {
   const seen = new Map()
   const out = []
   for (const f of findings) {
-    const key = [f.tool, f.file, f.line, f.message].join('\u0000')
-    const was = seen.get(key)
-    if (was) {
-      if (f.against && was.against !== f.against) was.against = 'goal and main'
-      continue
-    }
+    const key = [f.tool, f.file, f.line, f.page, f.message].join('\u0000')
+    if (seen.has(key)) continue
     const copy = { ...f }
     seen.set(key, copy)
     out.push(copy)
   }
-  return out.sort((a, b) => (a.file == null) - (b.file == null) || (a.file ?? '').localeCompare(b.file ?? '') || (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER) || TOOLS.indexOf(a.tool) - TOOLS.indexOf(b.tool))
+  const at = (f) => f.page ?? f.file ?? ''
+  // A finding in a slot's text sorts at the page's line the change is at.
+  const line = (f) => f.pageLine ?? f.line ?? Number.MAX_SAFE_INTEGER
+  return out.sort((a, b) => (a.file == null) - (b.file == null) || at(a).localeCompare(at(b)) || line(a) - line(b) || (a.slotLine ?? 0) - (b.slotLine ?? 0) || TOOLS.indexOf(a.tool) - TOOLS.indexOf(b.tool))
 }
 
-// mount adds the routes: POST runs Check on a topic (or joins the one
+// mount adds the routes: POST runs Check on a request (or joins the one
 // running), GET is its last result: {running, at, findings}.
 export function mount (app) {
-  const results = new Map() // topic → {running, at, findings}
-  const running = new Map() // topic → Promise
+  const results = new Map() // request id → {running, at, findings}
+  const running = new Map() // request id → Promise
   const exec = app.options.check?.exec ?? run
+  const tools = app.options.check?.worker ? inWorker(app.options.check.worker) : inWorker()
 
-  app.route('GET', '/api/topics/:topic/check', async ({ params }) => {
-    await app.worktree(params.topic)
-    return { running: running.has(params.topic), ...(results.get(params.topic) ?? { at: null, findings: [] }) }
+  app.route('GET', '/api/requests/:id/check', async ({ params }) => {
+    await app.worktree(params.id)
+    return { running: running.has(params.id), ...(results.get(params.id) ?? { at: null, findings: [] }) }
   })
-  app.route('POST', '/api/topics/:topic/check', async ({ params }) => {
-    const topic = params.topic
-    await app.worktree(topic)
-    if (!running.has(topic)) {
+  app.route('POST', '/api/requests/:id/check', async ({ params }) => {
+    const id = params.id
+    await app.worktree(id)
+    if (!running.has(id)) {
       const p = (async () => {
-        await app.cosync?.flush(topic)
-        const findings = await check({ root: app.root, topic, exec, antora: app.options.check?.antora, mmdc: app.mmdc, log: app.log })
-        results.set(topic, { at: Date.now(), findings })
-      })().finally(() => running.delete(topic))
-      running.set(topic, p)
+        await app.cosync?.flush(id)
+        const findings = await check({ root: app.root, id, exec, tools, build: app.options.check?.build, log: app.log })
+        results.set(id, { at: Date.now(), findings })
+      })().finally(() => running.delete(id))
+      running.set(id, p)
     }
-    await running.get(topic)
-    return { running: false, ...results.get(topic) }
+    await running.get(id)
+    return { running: false, ...results.get(id) }
   })
-  app.events.on('topic-closed', ({ topic }) => results.delete(topic))
+  app.events.on('request-closed', ({ id }) => results.delete(id))
 }

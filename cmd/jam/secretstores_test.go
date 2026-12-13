@@ -1,0 +1,263 @@
+package main
+
+import (
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/gitsource"
+	"github.com/aethons-tools/cove/internal/runner"
+	"github.com/aethons-tools/cove/internal/secretstore"
+)
+
+// openAndCheckCredentials builds cfg's stores and runs serve's startup check.
+func openAndCheckCredentials(t *testing.T, cfg serveConfig) error {
+	t.Helper()
+	chain, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err != nil {
+		return err
+	}
+	return checkDemandedCredentials(cfg, chain)
+}
+
+func writeCredFile(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "credentials.yml")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestParseSecretStores(t *testing.T) {
+	cfg, err := parseServeConfig([]byte(`
+secret-stores:
+  - name: managed
+    kind: gcp
+    project: acme-jam
+    prefix: jam-
+    writable: true
+    refresh: 10m
+  - name: local
+    kind: file
+    path: /etc/jam/credentials.yml
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []secretstore.Config{
+		{Name: "managed", Kind: "gcp", Project: "acme-jam", Prefix: "jam-", Writable: true, Refresh: "10m"},
+		{Name: "local", Kind: "file", Path: "/etc/jam/credentials.yml"},
+	}
+	if len(cfg.SecretStores) != 2 || cfg.SecretStores[0] != want[0] || cfg.SecretStores[1] != want[1] {
+		t.Fatalf("SecretStores = %+v", cfg.SecretStores)
+	}
+	if err := cfg.validateSecretStores(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.secretStoreNames(); strings.Join(got, ",") != "managed,local" {
+		t.Fatalf("names = %v", got)
+	}
+}
+
+func TestValidateSecretStores(t *testing.T) {
+	file := secretstore.Config{Name: "local", Kind: "file", Path: "/x/credentials.yml"}
+	for _, tc := range []struct {
+		name string
+		cfg  serveConfig
+		want []string // substrings of the error; none means valid
+	}{
+		{"unset", serveConfig{CredentialsFile: "/x/c.yml"}, nil},
+		{"file store", serveConfig{SecretStores: []secretstore.Config{file}}, nil},
+		{"credentials-file refused, pointing at the file store's path",
+			serveConfig{CredentialsFile: "/x/c.yml", SecretStores: []secretstore.Config{{Name: "managed", Kind: "gcp", Project: "p", Prefix: "jam-"}, file}},
+			[]string{"credentials-file", "secret-stores[1].path", `"local"`}},
+		{"credentials-file refused without a file store",
+			serveConfig{CredentialsFile: "/x/c.yml", SecretStores: []secretstore.Config{{Name: "managed", Kind: "gcp", Project: "p", Prefix: "jam-"}}},
+			[]string{"credentials-file", "kind file", "path"}},
+		{"name used twice", serveConfig{SecretStores: []secretstore.Config{file, file}}, []string{"secret-stores[1]", "used twice"}},
+		{"unknown kind", serveConfig{SecretStores: []secretstore.Config{{Name: "v", Kind: "vault"}}}, []string{"secret-stores[0]", "unknown kind"}},
+		{"gcp needs a project", serveConfig{SecretStores: []secretstore.Config{{Name: "m", Kind: "gcp", Prefix: "jam-"}}}, []string{"project is required"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.cfg.validateSecretStores()
+			if len(tc.want) == 0 {
+				if err != nil {
+					t.Fatalf("err = %v, want none", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("err = nil, want %v", tc.want)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("err = %v, want it to contain %q", err, w)
+				}
+			}
+		})
+	}
+}
+
+// Without secret-stores, serve has one file store, local, at credentials-file.
+func TestDefaultSecretStore(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: "/etc/jam/credentials.yml"}
+	got := cfg.secretStores()
+	if len(got) != 1 || got[0] != (secretstore.Config{Name: "local", Kind: "file", Path: "/etc/jam/credentials.yml"}) {
+		t.Fatalf("secretStores() = %+v", got)
+	}
+	chain, err := openSecretStores(serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  a: { value: x }\n")}, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chain) != 1 || chain[0].Name() != "local" || chain[0].Kind() != "file" {
+		t.Fatalf("chain = %v", chain.Names())
+	}
+}
+
+// A name listed under credentials: that no store has fails serve, naming the
+// credential and the stores asked; a later store supplies a name an earlier
+// one lacks. The check runs no command: source.
+func TestCheckDemandedCredentialsAcrossStores(t *testing.T) {
+	first := writeCredFile(t, "credentials:\n  a: { value: sekret-a }\n")
+	second := writeCredFile(t, "credentials:\n  b: { command: [pass, b] }\n")
+	cfg := serveConfig{
+		SecretStores: []secretstore.Config{{Name: "one", Kind: "file", Path: first}, {Name: "two", Kind: "file", Path: second}},
+		Credentials:  map[string]credSpec{"a": {}, "b": {}},
+	}
+	f := &runner.Fake{}
+	chain, err := openSecretStores(cfg, f, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDemandedCredentials(cfg, chain); err != nil {
+		t.Fatalf("a and b are supplied: %v", err)
+	}
+	if len(f.Calls) != 0 {
+		t.Fatalf("the check ran %d commands", len(f.Calls))
+	}
+	cfg.Credentials["missing"] = credSpec{}
+	err = checkDemandedCredentials(cfg, chain)
+	if err == nil {
+		t.Fatal("want fail-closed on missing")
+	}
+	for _, w := range []string{"missing", "one (" + first + ")", "two (" + second + ")"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("err = %v, want %q", err, w)
+		}
+	}
+	if strings.Contains(err.Error(), "sekret-a") {
+		t.Fatalf("err leaks a value: %v", err)
+	}
+}
+
+// A file that doesn't load at startup fails serve. Without secret-stores, the
+// error names the credentials file, not the store serve makes of it.
+func TestOpenSecretStoresFailsOnABadFile(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials: [not, a, map]\n")}
+	_, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err == nil || !strings.HasPrefix(err.Error(), "credentials file: ") || strings.Contains(err.Error(), "secret store") {
+		t.Fatalf("err = %v, want it to name the credentials file", err)
+	}
+	cfg = serveConfig{SecretStores: []secretstore.Config{{Name: "mine", Kind: secretstore.KindFile, Path: cfg.CredentialsFile}}}
+	_, err = openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err == nil || !strings.HasPrefix(err.Error(), `secret-stores: secret store "mine": `) {
+		t.Fatalf("err = %v, want it to name the store", err)
+	}
+}
+
+// storeChain opens cfg's stores, read through the health tracker as serve
+// reads them.
+func storeChain(t *testing.T, cfg serveConfig) secretstore.Chain {
+	t.Helper()
+	health := jam.NewStoreHealth(nil)
+	chain, err := openSecretStores(cfg, &runner.Fake{}, health)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jam.WatchStores(chain, health)
+}
+
+// The config plan asks the secret stores: an apply naming a credential a
+// store has applies though credentials: doesn't list it, and one naming a
+// credential no store has is refused, the connection's cred included.
+func TestConfigPlanAsksSecretStores(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  gh-pat: { value: sekret-gh }\n  lin-bot: { command: [pass, lin] }\n")}
+	f := &runner.Fake{}
+	chain, err := openSecretStores(cfg, f, jam.NewStoreHealth(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default())), CredLookup: cfg.credLookup(storeLookup(chain))}
+	plan := func(files map[string]string) jam.ConfigPlan {
+		t.Helper()
+		dir := t.TempDir()
+		for p, body := range files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, p), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tr, err := jam.LoadConfigTree(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := jam.NewMemStore()
+		return jam.PlanConfig(jam.ConfigPlanInput{Tree: tr, Snapshot: st.ExportConfig(), Env: env,
+			Source: gitsource.Source{Repo: jam.ConfigDirRepo}, Commit: jam.ConfigDirCommit, Now: time.Unix(1, 0)})
+	}
+	files := map[string]string{
+		"connections/lin.yml": "kind: connection\nversion: 1\nservice: linear\ncred: lin-bot\n",
+		"destinations/gh.yml": "kind: destination\nversion: 1\nroute: /gh/\nupstream: https://api.github.com\ncred_name: gh-pat\n",
+	}
+	if p := plan(files); len(p.Refusals) > 0 {
+		t.Fatalf("stored credentials refused: %v", p.Refusals)
+	}
+	if len(f.Calls) != 0 {
+		t.Fatalf("the check ran %d commands", len(f.Calls))
+	}
+	files["connections/lin.yml"] = "kind: connection\nversion: 1\nservice: linear\ncred: lin-gone\n"
+	p := plan(files)
+	if want := "connections/lin.yml: credential lin-gone: no secret store has it"; !slices.Contains(p.Refusals, want) {
+		t.Fatalf("refusals = %v, want %q", p.Refusals, want)
+	}
+}
+
+// The Discord connection resolves at startup with a credential only a store
+// has: the connection names it, so it is demanded without a credentials:
+// entry.
+func TestDiscordConnectionWithStoreOnlyCredential(t *testing.T) {
+	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials:\n  bot-tok: { value: discord-token }\n")}
+	st := jam.NewMemStore()
+	if _, err := st.CreateConnection(jam.Connection{Kind: "discord", Name: "discord-main", CredName: "bot-tok"}); err != nil {
+		t.Fatal(err)
+	}
+	conn, cred, err := resolveServeConnection(st, "runtime.discord", "discord", "discord-main", "", cfg.demandSet(st))
+	if err != nil || conn.Name != "discord-main" || cred != "bot-tok" {
+		t.Fatalf("resolve = %+v %q %v", conn, cred, err)
+	}
+	tok, err := jam.NewStoreResolver(storeChain(t, cfg)).Resolve(cred)
+	if err != nil || tok != "discord-token" {
+		t.Fatalf("token = %q, %v", tok, err)
+	}
+}
+
+// A gcp store's cred is bound to the file stores at startup: one no file
+// store has fails serve.
+func TestOpenSecretStoresBindsGCPCred(t *testing.T) {
+	cfg := serveConfig{SecretStores: []secretstore.Config{
+		{Name: "managed", Kind: secretstore.KindGCP, Project: "acme-jam", Prefix: "jam-", Cred: "gcp-key"},
+		{Name: "local", Kind: secretstore.KindFile, Path: writeCredFile(t, "credentials:\n  other: { value: x }\n")},
+	}}
+	_, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err == nil || !strings.Contains(err.Error(), "gcp-key") {
+		t.Fatalf("err = %v, want the unbound cred named", err)
+	}
+}

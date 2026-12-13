@@ -10,10 +10,6 @@ base:
   - 'manual/bookbuild/**'
   - 'manual/package.json'
   - 'manual/package-lock.json'
-  - 'standards/extensions/**'
-  - 'standards/ui/spring.pin'
-  - 'standards/scripts/ui.sh'
-  - 'scripts/manual-ui.sh'
   - 'scripts/npm-ci.sh'
 studio_image:
   - 'images/jam-studio/**'

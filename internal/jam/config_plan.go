@@ -3,9 +3,11 @@ package jam
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -84,7 +86,16 @@ func (o ConfigPlan) Counts() map[string]int {
 
 // ConfigEnv is what the planner needs from the serve beyond the store.
 type ConfigEnv struct {
-	CredExists     func(string) bool
+	// CredExists says whether a credential the config repo names is
+	// supplied: a secret store has it, or it is the pool's cred-name. nil =
+	// none is.
+	CredExists func(string) bool
+	// CredLookup, when set, is CredExists with a failing store's error: ok
+	// says a secret store has the name (or it is the pool's cred-name), and
+	// err that a store failed to answer. The plan asks it in place of
+	// CredExists, every lookup of one plan under one StoreLookupTimeout, and
+	// refuses a name a store failed on with that store's error.
+	CredLookup     func(ctx context.Context, name string) (bool, error)
 	PoolConfigured bool
 	// PoolCredName is the pool's cred-name ("" = no pool), which an
 	// assistant spec's principal may not name.
@@ -126,8 +137,10 @@ type ConfigPlanInput struct {
 
 type planner struct {
 	in    ConfigPlanInput
-	m     *memState // the planned state: the Jam with the plan's writes applied so far
-	store *MemStore // m as a Store (kit resolution, model-spec checks)
+	ctx   context.Context       // the plan's one deadline for its credential lookups
+	creds map[string]credLookup // the credentials looked up so far
+	m     *memState             // the planned state: the Jam with the plan's writes applied so far
+	store *MemStore             // m as a Store (kit resolution, model-spec checks)
 	live  map[ConfigKey]configObject
 	marks map[ConfigKey]ConfigMark
 	repo  map[ConfigKey]bool
@@ -147,7 +160,9 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	}
 	m := stateFromSnapshot(in.Snapshot, in.Instances)
 	live, err := exportObjects(m, nil)
-	p := &planner{in: in, m: m, store: &MemStore{memState: m}, live: live, marks: map[ConfigKey]ConfigMark{}, repo: map[ConfigKey]bool{},
+	ctx, cancel := context.WithTimeout(context.Background(), StoreLookupTimeout)
+	defer cancel()
+	p := &planner{in: in, ctx: ctx, creds: map[string]credLookup{}, m: m, store: &MemStore{memState: m}, live: live, marks: map[ConfigKey]ConfigMark{}, repo: map[ConfigKey]bool{},
 		paths: map[ConfigKey]string{}}
 	if err != nil {
 		p.refuse("jam: %s", err)
@@ -178,7 +193,102 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 }
 
 func (p *planner) credExists(name string) bool {
-	return p.in.Env.CredExists != nil && p.in.Env.CredExists(name)
+	return p.lookupCred(name).ok
+}
+
+// credLookup is one credential's answer: a store has it, or a store failed
+// to answer (err).
+type credLookup struct {
+	ok  bool
+	err error
+}
+
+// lookupCred asks CredLookup, or CredExists, once per name per plan.
+func (p *planner) lookupCred(name string) credLookup {
+	if l, ok := p.creds[name]; ok {
+		return l
+	}
+	var l credLookup
+	switch env := p.in.Env; {
+	case env.CredLookup != nil:
+		l.ok, l.err = env.CredLookup(p.ctx, name)
+	case env.CredExists != nil:
+		l.ok = env.CredExists(name)
+	}
+	p.creds[name] = l
+	return l
+}
+
+// credCheck checks the credentials one repo object names: a name the config
+// repo names is a demand by itself, so it needs only a secret store that has
+// it (credentials.md#demand-and-supply).
+type credCheck struct {
+	p       *planner
+	missing []string // in the order they were named
+}
+
+func (p *planner) credCheck() *credCheck { return &credCheck{p: p} }
+
+// exists is the object's validators' credExists: it accepts every name, so
+// they check only their other rules, and records each name no store has, or
+// that a store failed to answer for.
+func (c *credCheck) exists(name string) bool {
+	if !c.p.credExists(name) && !slices.Contains(c.missing, name) {
+		c.missing = append(c.missing, name)
+	}
+	return true
+}
+
+// names records names as exists does, before a validator runs: a validator
+// that stops at another problem may not reach them.
+func (c *credCheck) names(names ...string) {
+	for _, n := range names {
+		if n != "" {
+			c.exists(n)
+		}
+	}
+}
+
+// err refuses the object for each credential no secret store has, or that a
+// store failed to answer for.
+func (c *credCheck) err() error {
+	if len(c.missing) == 0 {
+		return nil
+	}
+	msgs := make([]string, len(c.missing))
+	for i, n := range c.missing {
+		if err := c.p.lookupCred(n).err; err != nil {
+			msgs[i] = credFailed(n, err)
+		} else {
+			msgs[i] = credMissing(n)
+		}
+	}
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+// with is the validator's refusal err with the credential refusals after it,
+// so an object shows all its problems at once.
+func (c *credCheck) with(err error) error {
+	cerr := c.err()
+	switch {
+	case err == nil:
+		return cerr
+	case cerr == nil:
+		return err
+	}
+	return fmt.Errorf("%w; %s", err, cerr)
+}
+
+// credMissing is the refusal for a credential the config names that no
+// secret store has. It names only the credential.
+func credMissing(name string) string {
+	return fmt.Sprintf("credential %s: no secret store has it", name)
+}
+
+// credFailed is the refusal for a credential the config names that a secret
+// store failed to answer for; err is the store's (it never carries a value).
+func credFailed(name string, err error) string {
+	return fmt.Sprintf("credential %s: a secret store failed to answer: %s", name, err)
 }
 
 // classify is §3's table for an object the repo holds. The repo always
@@ -340,8 +450,10 @@ func (p *planner) planConnections() {
 			if err != nil {
 				return err
 			}
-			if f.WebhookCred != "" && !p.credExists(f.WebhookCred) {
-				return fmt.Errorf("webhook-cred %q is not a demanded credential", f.WebhookCred)
+			cc := p.credCheck()
+			cc.names(f.Cred, f.WebhookCred)
+			if err := cc.err(); err != nil {
+				return err
 			}
 			c.WebhookCred, c.OperatorNotes = f.WebhookCred, f.OperatorNotes
 			p.m.applyPutConnection(c)
@@ -372,7 +484,9 @@ func (p *planner) planDestinations() {
 					}
 				}
 			}
-			if err := checkDestination(d, p.credExists, p.in.Env.SubdomainsConfigured, all); err != nil {
+			cc := p.credCheck()
+			cc.names(d.CredName)
+			if err := cc.with(checkDestination(d, cc.exists, p.in.Env.SubdomainsConfigured, all)); err != nil {
 				return err
 			}
 			p.m.applyPutDestination(d)
@@ -387,7 +501,11 @@ func (p *planner) planModelSpecs() {
 		f := p.in.Tree.ModelSpecs[n]
 		o := newConfigObject(f)
 		p.upsert(o.Key, o, func(bool) error {
-			if err := ValidateModelSpec(f.spec(), p.credExists, p.in.Env.PoolConfigured); err != nil {
+			cc := p.credCheck()
+			if c := f.spec().Principal.Credential; c != PoolPrincipal {
+				cc.names(c)
+			}
+			if err := cc.with(ValidateModelSpec(f.spec(), cc.exists, p.in.Env.PoolConfigured)); err != nil {
 				return err
 			}
 			if err := checkModelSpecAssistant(f.spec(), func(n string) bool { _, ok := p.m.aspecs[n]; return ok }); err != nil {
@@ -411,7 +529,11 @@ func (p *planner) planAssistantSpecs() {
 		f := p.in.Tree.AssistantSpecs[n]
 		o := newConfigObject(f)
 		p.upsert(o.Key, o, func(bool) error {
-			if err := ValidateAssistantSpec(f.spec(), p.credExists, p.in.Env.PoolCredName); err != nil {
+			cc := p.credCheck()
+			if c := f.spec().Principal.Credential; c != PoolPrincipal && c != p.in.Env.PoolCredName {
+				cc.names(c)
+			}
+			if err := cc.with(ValidateAssistantSpec(f.spec(), cc.exists, p.in.Env.PoolCredName)); err != nil {
 				return err
 			}
 			c, err := prepareAssistantSpec(f.spec())
@@ -745,8 +867,8 @@ func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitio
 // checkRequisitioners checks every live project's requisitioner block
 // against the planned state — changed or not, so a role, connection or
 // credential the block needs can't go from under it: its role is a role of
-// the project; its connections are live, of the right kind, with demanded
-// credentials; no two projects name the same tracker; and the serve
+// the project; its connections are live, of the right kind, with
+// credentials a secret store has; no two projects name the same tracker; and the serve
 // config's deprecated runtime.requisitioner doesn't set the same project's.
 func (p *planner) checkRequisitioners() {
 	refs := p.reqRefs()
@@ -907,7 +1029,11 @@ func (p *planner) planRoles() {
 			if err != nil {
 				return err
 			}
-			if err := validateConfigRole(p.store, &r, p.credExists); err != nil {
+			cc := p.credCheck()
+			for _, d := range slices.Sorted(maps.Keys(r.Scope.Credentials)) {
+				cc.names(r.Scope.Credentials[d])
+			}
+			if err := cc.with(validateConfigRole(p.store, &r, cc.exists)); err != nil {
 				return err
 			}
 			p.m.applyPutRole(proj.ID, r)

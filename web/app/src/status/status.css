@@ -38,7 +38,7 @@
 .status-view .row:hover, .status-view .row:focus-visible { background: var(--sv-panel2); }
 .status-view .row .id { color: var(--sv-dim); font-size: 12px; flex: none; width: 62px; }
 .status-view .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-view .row .why { display: block; color: var(--sv-blocked); font-size: 12px; white-space: normal; }
+.status-view .row .why { display: block; font-size: 12px; white-space: normal; }
 .status-view .stage { position: relative; flex: 1; min-width: 0; }
 .status-view .notes { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2; display: flex; flex-direction: column; gap: 6px; }
 .status-view .note { padding: 8px 12px; border-radius: 4px; background: var(--sv-panel2); color: var(--sv-dim); }
@@ -81,3 +81,14 @@
 .status-view .win .blocker { margin: 2px 0; }
 .status-view .chip { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: #302c39; color: #cfc9da; margin: 2px 4px 2px 0; border: 1px solid transparent; }
 .status-view .kv { color: var(--sv-dim); font-size: 12px; margin-top: 8px; }
+.status-view .switch { display: flex; gap: 2px; margin-left: 12px; }
+.status-view .switch button.on { background: #47405a; }
+/* The Board: the spec board framed, the agent chats floating over it. */
+.status-view .main.on-board { position: relative; }
+.status-view .main.on-board .chats { position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 3; border: 1px solid var(--sv-line); border-radius: 6px; box-shadow: 0 10px 30px #000a; }
+.status-view .stage > .layer { position: absolute; inset: 0; }
+.status-view .board { position: absolute; inset: 0; display: flex; flex-direction: column; }
+/* The bar's right end clears the chats (320px, 12px from the edge), so Reload and Open in new tab stay clickable. */
+.status-view .board .st-bar { border-color: var(--sv-line); background: var(--sv-panel); padding-right: 344px; }
+.status-view .board .st-status { color: var(--sv-dim); }
+.status-view .board.none { align-items: center; justify-content: center; color: var(--sv-dim); padding: 24px; text-align: center; }

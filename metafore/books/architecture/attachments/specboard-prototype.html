@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spec whiteboard on requests: prototype</title>
+<style>
+  :root { --ink:#1f2328; --mute:#59636e; --line:#d1d9e0; --bg:#f6f8fa; --req:#0969da; --reqbg:#ddf4ff; --other:#6e7781; --otherbg:#eaeef2; --ins:#dafbe1; --insb:#1a7f37; --del:#ffebe9; --delb:#cf222e; --warn:#9a6700; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui, sans-serif; color:var(--ink); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--bg); }
+  header select, header input { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:6px; }
+  header input.title { width:220px; } header input.log { flex:1; }
+  .after, .status { color:var(--mute); font-size:12px; white-space:nowrap; }
+  button { font:inherit; padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
+  button.primary { background:#1f883d; color:#fff; border-color:#1a7f37; }
+  main { flex:1; display:grid; grid-template-columns:220px 1fr 280px; min-height:0; }
+  nav { border-right:1px solid var(--line); overflow:auto; padding:8px; font-size:13px; }
+  nav h4 { margin:10px 0 4px; font-size:12px; color:var(--mute); text-transform:uppercase; }
+  nav a { display:block; padding:2px 6px; border-radius:4px; cursor:pointer; }
+  nav a.open { background:var(--reqbg); } nav a .flag { float:right; color:var(--req); }
+  nav a.removed { text-decoration:line-through; color:var(--mute); } nav .d1 { padding-left:18px; }
+  nav .tools { margin-top:10px; display:flex; gap:6px; }
+  .mid { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); position:relative; }
+  .bar { display:flex; gap:8px; align-items:center; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg); font-size:13px; }
+  .bar .hint { color:var(--mute); font-size:12px; } .bar .who { margin-left:auto; color:var(--mute); font-size:12px; }
+  .doc { flex:1; overflow:auto; padding:18px 24px 18px 84px; outline:none; }
+  .doc h1 { font-size:24px; margin:0 0 12px; } .doc h2 { font-size:18px; margin:20px 0 8px; }
+  .blk { position:relative; margin:0 0 16px; }
+  .gut { position:absolute; left:-76px; top:2px; width:68px; text-align:right; font-size:11px; }
+  .gut span { display:inline-block; padding:0 5px; border-radius:9px; cursor:pointer; }
+  .gut .mine { background:var(--reqbg); color:var(--req); } .gut .other { background:var(--otherbg); color:var(--other); }
+  .gut .stale::after { content:" Stale"; color:var(--warn); font-weight:600; }
+  .gut .find { background:#fff8c5; color:var(--warn); }
+  ins, del { text-decoration:none; cursor:pointer; border-radius:3px; padding:0 2px; }
+  ins { background:var(--ins); box-shadow:inset 0 -2px 0 var(--insb); }
+  del { background:var(--del); text-decoration:line-through; color:#82071e; }
+  mark.chg { background:#fff1e5; box-shadow:inset 0 -2px 0 #bc4c00; color:inherit; cursor:pointer; border-radius:3px; padding:0 2px; position:relative; }
+  mark.chg:hover::after { content:"Was: " attr(data-was); position:absolute; left:0; top:calc(100% + 4px); z-index:6; width:max-content; max-width:360px; white-space:normal; background:#1f2328; color:#fff; font-size:12px; padding:4px 8px; border-radius:6px; }
+  .doc { caret-color:#0969da; }
+  .blk.insb { background:var(--ins); border-left:3px solid var(--insb); padding:2px 8px; cursor:pointer; }
+  .blk.otherb { border-left:3px solid var(--other); padding-left:8px; }
+  .sel { background:#b6e3ff !important; }
+  .peer { box-shadow:inset 0 -2px 0 #bf3989; position:relative; }
+  .peer::before { content:"Amara"; position:absolute; top:-15px; left:0; font:10px system-ui; background:#bf3989; color:#fff; padding:0 3px; border-radius:3px; }
+  .panel { position:absolute; width:440px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(31,35,40,.18); display:none; z-index:5; }
+  .panel .ph { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); font-size:13px; }
+  .panel .ph b { flex:1; } .panel label { display:block; margin:8px 12px 2px; font-size:11px; color:var(--mute); text-transform:uppercase; }
+  .panel .orig { margin:0 12px; padding:6px 8px; background:var(--bg); border-radius:6px; font:12.5px/1.5 ui-monospace, monospace; white-space:pre-wrap; }
+  .panel textarea { display:block; width:calc(100% - 24px); margin:0 12px 12px; min-height:72px; font:12.5px/1.5 ui-monospace, monospace; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
+  .panel textarea[readonly] { background:var(--bg); color:var(--mute); }
+  .panel .row { display:flex; justify-content:flex-end; gap:8px; padding:0 12px 12px; }
+  .side { overflow:auto; font-size:13px; }
+  .tabs { display:flex; gap:2px; padding:6px 10px 0; border-bottom:1px solid var(--line); background:var(--bg); }
+  .tabs span { padding:4px 10px; border:1px solid transparent; border-bottom:0; border-radius:6px 6px 0 0; cursor:pointer; }
+  .tabs span.on { background:#fff; border-color:var(--line); }
+  .side section { padding:10px 12px; border-bottom:1px solid var(--line); }
+  .side h5 { margin:0 0 6px; font-size:12px; color:var(--mute); text-transform:uppercase; }
+  .cmt { background:var(--bg); border-radius:6px; padding:6px 8px; margin-bottom:6px; }
+  .cmt b { font-size:12px; } .finding { color:var(--warn); }
+  .jam { display:flex; align-items:center; gap:14px; padding:6px 12px; background:#1f2328; color:#fff; font-size:13px; }
+  .jam .jt { color:#9198a1; } .jam a { margin-left:auto; color:#9198a1; }
+  .tabsw { display:inline-flex; border:1px solid #3d444d; border-radius:6px; overflow:hidden; }
+  .tabsw span { padding:2px 12px; cursor:pointer; } .tabsw span.on { background:#3d444d; }
+  .chat { position:fixed; right:16px; bottom:16px; width:360px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(31,35,40,.18); z-index:8; font-size:13px; }
+  .chat .ct { padding:6px 10px; background:var(--bg); border-bottom:1px solid var(--line); border-radius:10px 10px 0 0; font-weight:600; cursor:move; }
+  .chat .msgs { padding:8px 10px; max-height:120px; overflow:auto; }
+  .chat .msg { margin-bottom:6px; } .chat .msg small { display:block; color:var(--mute); }
+  .chat .pt { margin:0 10px; padding:4px 8px; background:var(--reqbg); color:var(--req); border-radius:6px; font-size:12px; }
+  .chat input { display:block; width:calc(100% - 20px); margin:8px 10px 10px; font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1f2328; color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; display:none; max-width:600px; z-index:9; }
+</style>
+</head>
+<body>
+<div class="jam"><b>Jam</b><span class="tabsw"><span>Map</span><span class="on">Board</span></span><span class="jt">Status · cove</span><a>Books</a></div>
+<header>
+  <select title="Requests on main and their branches"><option>COV-700: Ship notes for releases</option><option>COV-653: Secret stores (on main)</option><option>New request…</option></select>
+  <input class="title" value="Ship notes for releases" title="Title">
+  <input class="log" value="Each release has ship notes, written from its requests' changelog lines" title="Changelog line">
+  <span class="after">after: none</span>
+  <span class="status">Checkpoint 2 min ago · 3 edits not committed</span>
+  <button data-say="Check: request check, the build with COV-700 applied, and Vale on its text.">Check</button>
+  
+</header>
+<main>
+  <nav>
+    <h4>Jam manual</h4>
+    <a>Get started</a><a class="d1">Concepts</a>
+    <a class="d1 open">Releases <span class="flag">●</span></a>
+    <a class="d1">Release notes <span class="flag">+</span></a>
+    <a>Configuration</a>
+    <h4>Architecture</h4>
+    <a>Overview</a><a class="d1">Release pipeline <span class="flag">●</span></a>
+    <h4>Removed</h4><a class="removed">Old changelog</a>
+    <div class="tools"><button data-say="New page asks the book, area, path and title, and creates the page in metafore/requests/COV-700/.">New page</button><button data-say="Remove lists this page under removes in request.yml.">Remove</button></div>
+  </nav>
+  <section class="mid">
+    <div class="bar">
+      <span class="hint">Click to place the caret · hover a change for the original · click it to edit · + inserts · select and press Enter to change · Delete deletes</span>
+      <span class="who">Amara, j.editor</span>
+    </div>
+    <div class="doc" id="doc" contenteditable="true" spellcheck="false">
+      <h1>Releases</h1>
+      <p class="blk">A release is a version of Jam that ships to customers.</p>
+      <p class="blk"><span class="gut"><span class="mine" data-c="1">COV-700</span></span><mark class="chg" data-c="1" data-was="Each release lists its changes on the Changes page.">Each release has ship notes, written from the changelog lines of the requests it builds (<u>Release notes</u>).</mark></p>
+      <h2>Cut a release</h2>
+      <ol class="blk" style="padding-left:20px"><li>Merge <code>main</code> into <code>release</code>.</li><li>Tag the merge.</li></ol>
+      <p class="blk insb" data-c="2"><span class="gut"><span class="mine" data-c="2">COV-700</span></span>3. Publish the ship notes.</p>
+      <p class="blk otherb" data-c="o4"><span class="gut"><span class="other" data-c="o4">COV-555</span></span>Jam shows a release by its tag.</p>
+      <p class="blk"><span class="gut"><span class="mine stale" data-c="3">COV-700</span></span>A release keeps its <mark class="chg" data-c="3" data-was="tag">version tag</mark> for good.
+      </p>
+      <p class="blk"><span class="gut"><span class="mine" data-c="5">COV-700</span></span>Old releases <del data-c="5">stay listed for a year, then</del> leave the list.</p>
+      <p class="blk"><span class="gut"><span class="find" title="vale: Use 'that' after a noun">1</span></span>A tag that <span class="peer">is pushed</span> can't move.</p>
+    </div>
+    <div class="panel" id="panel">
+      <div class="ph"><b id="ptitle"></b><button id="pdrop">Drop</button><button id="pclose">✕</button></div>
+      <label>Original</label><div class="orig" id="porig"></div>
+      <label id="plabel">Current text (Markdown)</label><textarea id="ptext"></textarea>
+      <div class="row" id="prow" style="display:none"><button id="pcancel">Cancel</button><button class="primary" id="psave">Save</button></div>
+    </div>
+  </section>
+  <aside class="side">
+    <div class="tabs"><span class="on">Check</span><span data-say="Request: the pages COV-700 changes, adds and removes.">Request</span><span data-say="The prototype in attachments/ beside the open page, served as is.">release-notes-prototype</span></div>
+    <section><h5>Check</h5><div class="finding">1 warning · request check: slot 3 is stale</div><div class="finding">1 warning · vale: line 24</div></section>
+  </aside>
+</main>
+<div class="chat"><div class="ct">j.editor</div>
+  <div class="msgs"><div class="msg"><b>Amara</b> Can the ship notes link from the release checklist too?<small>Pointing at: COV-700 help/concepts/releases.md:6-7, slot 1 "Each release has ship notes, written from the changelog…"</small></div>
+  <div class="msg"><b>j.editor</b> Yes: I've added a line to step 3.</div></div>
+  <div class="pt" id="point">Pointing at: COV-700 help/concepts/releases.md:6-7, slot 1</div>
+  <input placeholder="Message j.editor" id="say"></div>
+<div id="toast"></div>
+<script>
+  const $ = (id) => document.getElementById(id)
+  const say = (t) => { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(() => $('toast').style.display = 'none', 3600) }
+  document.querySelectorAll('[data-say]').forEach((b) => b.onclick = () => say(b.dataset.say))
+  const changes = {
+    1: ['COV-700 · slot 1 · change', 'Each release lists its changes on the Changes page.', 'Each release has ship notes, written from the changelog lines of the requests it builds ([](release-notes.md)).', false],
+    2: ['COV-700 · slot 2 · insert', '(nothing: an insert)', '3. Publish the ship notes.', false],
+    3: ['COV-700 · slot 3 · change · Stale', 'tag', 'version tag', false],
+    5: ['COV-700 · slot 5 · delete', 'stay listed for a year, then', '', false],
+    o4: ['COV-555 · slot 4 · read-only: Enter, + or Delete in its text writes COV-700 after COV-555', 'Jam shows a release by its tag.', 'Jam shows a release by its name, and a release without one by its short id.', true]
+  }
+  const open = (el, title, orig, text, ro, dialog) => {
+    const p = $('panel'), r = el.getBoundingClientRect(), m = document.querySelector('.mid').getBoundingClientRect()
+    p.style.display = 'block'; p.style.top = (r.bottom - m.top + 6) + 'px'; p.style.left = Math.min(r.left - m.left, m.width - 452) + 'px'
+    $('ptitle').textContent = title; $('porig').textContent = orig; $('ptext').value = text; $('ptext').readOnly = ro
+    $('prow').style.display = dialog ? 'flex' : 'none'; $('pdrop').style.display = dialog || ro ? 'none' : ''
+    $('plabel').textContent = dialog ? 'New text (Markdown)' : (ro ? 'Its text' : 'Current text (Markdown): typing edits the slot')
+  }
+  const close = () => { $('panel').style.display = 'none' }
+  const point = (t) => { $('point').textContent = 'Pointing at: COV-700 help/concepts/releases.md' + t }
+  const lines = { 1: ':6-7, slot 1', 2: ':12-12, slot 2', 3: ':16-17, slot 3', 5: ':18-18, slot 5', o4: ':14-15, slot 4 of COV-555' }
+  document.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', () => { $('point').textContent = 'Pointing at: COV-700 ' + a.textContent.replace(/[●+]/g, '').trim() }))
+  document.addEventListener('selectionchange', () => { const t = window.getSelection().toString().trim(); if (t && document.activeElement === $('doc')) point(':20-21 "' + t.slice(0, 40) + '"') })
+  document.querySelectorAll('[data-c]').forEach((el) => el.addEventListener('click', (e) => {
+    e.stopPropagation(); const [t, o, x, ro] = changes[el.dataset.c]; open(el, t, o, x, ro, false); point(lines[el.dataset.c] || '')
+  }))
+  $('pclose').onclick = close; $('pcancel').onclick = close
+  $('psave').onclick = () => { close(); say('Save places the anchor of COV-700, writes slot 6 with its text and hash, and renders the page again.') }
+  $('pdrop').onclick = () => { close(); say('Drop strips the anchor, keeps the as-is text, and removes the slot.') }
+  $('doc').addEventListener('beforeinput', (e) => e.preventDefault())
+  $('doc').addEventListener('paste', (e) => e.preventDefault())
+  let caret = null
+  const caretBlock = () => { const sel = window.getSelection(); if (!sel.rangeCount) return null; const n = sel.getRangeAt(0).startContainer; const el = n.nodeType === 1 ? n : n.parentElement; return el && $('doc').contains(el) ? el.closest('.blk, h1, h2') : null }
+  $('doc').addEventListener('click', () => { caret = caretBlock() }, true)
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' && e.target.readOnly) {
+      const t = e.target, text = t.value.slice(t.selectionStart, t.selectionEnd).trim()
+      if (e.key === 'Escape') return close()
+      if (e.key === '+' || ((e.key === 'Enter' || e.key === 'Delete' || e.key === 'Backspace') && text)) {
+        e.preventDefault(); close(); say('Places a COV-700 anchor in COV-555\'s slot 4 text and adds COV-555 to after.')
+      }
+      return
+    }
+    if (e.target.id === 'say' && e.key === 'Enter' && e.target.value) { const m = document.createElement('div'); m.className = 'msg'; m.innerHTML = '<b>You</b> '; m.append(e.target.value); const sm = document.createElement('small'); sm.textContent = $('point').textContent; m.append(sm); document.querySelector('.chat .msgs').append(m); e.target.value = ''; return }
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') { if (e.key === 'Escape') close(); return }
+    const s = window.getSelection(), text = s.toString().trim()
+    const anchorEl = s.rangeCount && s.getRangeAt(0).getBoundingClientRect().width ? s.getRangeAt(0) : null
+    const at = anchorEl || caretBlock() || caret
+    if (e.key === 'Escape') return close()
+    if (e.key === '+' && at) { e.preventDefault(); open(at, 'Insert · COV-700 · new slot 6', '(nothing: an insert)', '', false, true) }
+    else if (e.key === 'Enter' && text) { e.preventDefault(); open(anchorEl, 'Change · COV-700 · new slot 6', text, text, false, true) }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && text) { e.preventDefault(); say('Deleted: "' + text.slice(0, 60) + '" now shows struck through; click it and Drop to bring it back.') }
+  })
+  if (location.hash === '#panel') { const el = document.querySelector('mark[data-c="1"]'); const [t, o, x, ro] = changes[1]; open(el, t, o, x, ro, false) }
+</script>
+</body>
+</html>

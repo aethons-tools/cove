@@ -1,19 +1,17 @@
 // build.js builds bin/specboard and what it loads into dist/, shaped as
-// /opt/spec-board/ (`just specboard-dist`; docs/modules/ROOT/pages/specboard-skill.adoc):
+// /opt/spec-board/ (`just specboard-dist`; metafore/books/architecture/specboard-skill.md):
 //
 //   bin/specboard                     main.js and the client, as a Node single executable application
 //   lib/specboard/node_modules/       the server's packages (this folder's package-lock.json)
-//   lib/books/node_modules/           the books' build packages: unified and the rest, Antora,
+//   lib/books/node_modules/           the book build's packages: unified and the rest, and
 //                                     mermaid-cli (manual/package-lock.json)
 //   lib/bookbuild/                    a copy of manual/bookbuild/ (not its tests), with
 //                                     node_modules linking to ../books/node_modules
-//   lib/standards/extensions/         a copy of standards/extensions/
-//   ui-bundle.zip                     the team site's UI bundle (scripts/manual-ui.sh fetches it)
 //
 // It runs in this folder after `npm ci` (esbuild and postject), and ends
 // by running `bin/specboard --version`.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -32,11 +30,6 @@ const lib = join(dist, 'lib')
 
 if (Number(process.versions.node.split('.')[0]) !== NODE_MAJOR) {
   console.error(`specboard-dist: bin/specboard is built with Node ${NODE_MAJOR}, not ${process.version}`)
-  process.exit(1)
-}
-const ui = join(repo, 'manual', 'build', 'ui-spring.zip')
-if (!existsSync(ui)) {
-  console.error(`specboard-dist: no ${ui}: run scripts/manual-ui.sh`)
   process.exit(1)
 }
 
@@ -60,18 +53,12 @@ install(join(repo, 'manual'), join(lib, 'books'), [], { PUPPETEER_SKIP_DOWNLOAD:
 const bookbuild = join(repo, 'manual', 'bookbuild')
 cpSync(bookbuild, join(lib, 'bookbuild'), { recursive: true, filter: (f) => !['test', 'node_modules'].includes(relative(bookbuild, f).split(sep)[0]) })
 symlinkSync(join('..', 'books', 'node_modules'), join(lib, 'bookbuild', 'node_modules'))
-cpSync(join(repo, 'standards', 'extensions'), join(lib, 'standards', 'extensions'), { recursive: true })
-// The extensions are CommonJS, as in the repository, wherever dist/ is
-// (this folder's package.json says module).
-writeFileSync(join(lib, 'standards', 'package.json'), '{ "type": "commonjs" }\n')
-copyFileSync(ui, join(dist, 'ui-bundle.zip'))
 
 // The bundles. Packages stay out: the executable's require is one from
 // lib/specboard/app/src/, which finds them in lib/specboard/node_modules/.
 // Each module's import.meta.url is a file there too, so the paths src/
-// takes from it land where they do in the repository: ../../../standards/
-// is lib/standards/, and createRequire(import.meta.url) finds the server's
-// packages.
+// takes from it land where they do in the repository, and
+// createRequire(import.meta.url) finds the server's packages.
 const banner = `const __specboardFile = require('node:path').join(require('node:path').dirname(process.execPath), '..', 'lib', 'specboard', 'app', 'src', 'specboard.js')
 require = require('node:module').createRequire(__specboardFile)
 const __specboardURL = require('node:url').pathToFileURL(__specboardFile).href`
@@ -83,6 +70,7 @@ const assets = {
   // As server.js's bundleClient bundles it from source.
   'app.js': await text({ entryPoints: [join(here, 'client', 'app.js')], bundle: true, format: 'esm', minify: true, write: false, logLevel: 'error' }),
   'diagram-worker.js': await text({ ...server, entryPoints: [join(here, 'src', 'diagram-worker.js')] }),
+  'check-worker.js': await text({ ...server, entryPoints: [join(here, 'src', 'check-worker.js')] }),
 }
 for (const [name, data] of Object.entries(assets)) writeFileSync(join(tmp, name), data)
 writeFileSync(join(tmp, 'main.js'), await text({ ...server, entryPoints: [join(here, 'sea', 'main.js')] }))

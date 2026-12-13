@@ -28,14 +28,22 @@ const FIELDS = new Set(['title', 'changelog', 'standing', 'after', 'removes', 's
 const SLOT_FIELDS = new Set(['anchored', 'text'])
 
 // findAnchors returns the request anchors in text (a page, or a slot's text),
-// in source order, and the problems with mf- directives that aren't anchors:
+// in source order, and the problems with them and with mf- directives that
+// aren't anchors:
 //   anchors: [{req, id, kind: 'change'|'insert'|'delete', form:
 //     'container'|'leaf'|'inline', start, end, inner: {start, end}|null, line,
 //     within: [index]}]
 // start and end are the anchor's offsets in text; inner is the span of what it
 // encloses (null for an insert, or a change or delete that encloses nothing);
 // within lists the indexes, in anchors, of the anchors that enclose it.
-//   problems: [{level: 'error', code: 'bad-anchor', line, message}]
+//   problems: [{level: 'error', code: 'bad-anchor'|'unclosed-anchor', req?,
+//     slot?, line, message}]
+// A container anchor needs its own closing fence: one the parser gave to the
+// container around it (both opened with ::: say) would stay behind when the
+// anchor is taken out, so it is an unclosed-anchor error of its request. So
+// is one left open at the end of the text, and one that ends with a container
+// directive whose closing fence the anchor took (both opened with :::), which
+// leaves the anchor's own fence behind.
 export function findAnchors (text) {
   const anchors = []
   const problems = []
@@ -47,12 +55,42 @@ export function findAnchors (text) {
       else {
         anchors.push({ ...anchor, within })
         inside = [...within, anchors.length - 1]
+        if (anchor.form === 'container') {
+          const unclosed = (why) => problems.push({ level: 'error', code: 'unclosed-anchor', req: anchor.req, slot: anchor.id, line: anchor.line, message: `${anchor.req}'s anchor for slot ${anchor.id} ${why}` })
+          const last = node.children.at(-1)
+          if (!closed(text, anchor)) {
+            // A fence after its end is the container's around it.
+            unclosed(/^[\s>]*:{3,}/.test(text.slice(anchor.end))
+              ? 'has no closing fence of its own: give the container around it a longer fence, such as ::::'
+              : 'has no closing fence of its own: end it with one, such as :::')
+          } else if (last?.type === 'containerDirective' && !last.data?.directiveLabel && !closed(text, span(last))) {
+            unclosed(`took the closing fence of the :::${last.name} it ends with: give the anchor a longer fence than that one's`)
+          }
+        }
       }
     }
     for (const child of node.children ?? []) go(child, inside)
   }
   go(parsePage(text), [])
   return { anchors, problems }
+}
+
+// closed reports whether a container anchor (or a span's container
+// directive), in text, has a closing fence of its own: a `:` after what it
+// encloses (or its opening line, when it encloses nothing) and before its end.
+// One the parser gave to the container around it is past its end; anything
+// else there is whitespace and line prefixes.
+function closed (text, anchor) {
+  const line = text.indexOf('\n', anchor.start)
+  const from = anchor.inner ? anchor.inner.end : line === -1 ? anchor.end : Math.min(line, anchor.end)
+  return text.slice(from, anchor.end).includes(':')
+}
+
+// span returns a container directive's start, end and inner, as an anchor's.
+function span (node) {
+  const body = node.children.filter((c) => !c.data?.directiveLabel)
+  const inner = body.length ? { start: body[0].position.start.offset, end: body.at(-1).position.end.offset } : null
+  return { start: node.position.start.offset, end: node.position.end.offset, inner }
 }
 
 // toAnchor returns a directive's anchor, or why it isn't one.
@@ -62,10 +100,8 @@ function toAnchor (node) {
   if (!kind) return `${node.name} can't be written as ${form === 'inline' ? 'an' : 'a'} ${form} directive`
   const { req, id } = node.attributes ?? {}
   if (!req || !id) return `${node.name} needs a req and an id`
-  const { start, end } = node.position
-  const body = kind === 'insert' ? [] : node.children.filter((c) => !c.data?.directiveLabel)
-  const inner = body.length ? { start: body[0].position.start.offset, end: body.at(-1).position.end.offset } : null
-  return { req, id, kind, form, start: start.offset, end: end.offset, inner, line: start.line }
+  const { start, end, inner } = span(kind === 'insert' ? { ...node, children: [] } : node)
+  return { req, id, kind, form, start, end, inner, line: node.position.start.line }
 }
 
 // strip returns text from start to end with the anchors in it stripped: a

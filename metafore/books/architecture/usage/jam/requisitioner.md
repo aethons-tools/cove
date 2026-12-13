@@ -4,7 +4,7 @@ read_when: You are enabling or operating Jam's automatic intake — having it po
 owns: the operator-facing Requisitioner story — the poll→claim→raise flow, the `runtime.requisitioner` serve-config block, the concurrency-cap model, and webhook nudges, as signal-hub signals, with the backstop poll
 prereqs: coves.md for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.md for the Studio Manager a raised studio needs; roster.md for the role tickets are raised for
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 # The Requisitioner
 
@@ -21,6 +21,10 @@ A session's `report`, and wake-on's block of an unfinished ticket, go to its own
 1. **List ready**—poll the tracker for issues in its READY state (GitHub: open
 issues with the ready status label, pull requests never count; GitLab: open
 issues with the ready status label).
+The list is in **priority order**, and the Requisitioner claims ready issues in that order:
+on Linear, Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
+GitHub and GitLab issues have no priority field, so they keep the order the tracker lists them in
+(GitHub's search order; GitLab's newest first).
 2. **Gate on the dispatch label**—skip any issue that does _not_ carry a label
 matching `dispatch-label-prefix` (default `dispatch:`). Only tickets
 explicitly tagged for dispatch are worked; an unlabeled READY backlog is left
@@ -30,7 +34,7 @@ whose unit is the ticket), so a ticket is never raised twice. Each dispatch
 starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
 one ended does not inherit its inbox.
 4. **Cap**—ask Jam's Allocator for an ephemeral reservation; stop raising
-once it denies; the rest wait for the next poll. A raise needs room under both caps:
+once it denies; the rest, the lower-priority issues, wait for the next poll. A raise needs room under both caps:
 the project's—the role's roster `max-ephemeral`
 ([Roles](roster.md#roles)), falling back to `max-concurrent` when the role
 sets none—and the Jam-wide one, `runtime.dispatch.max-concurrent`: ticket sessions
@@ -214,7 +218,7 @@ and Jam compares that with the secret in constant time.
 The connection names the secret:
 `webhook-cred: <credential>` in `connections/<c>.yml`
 ([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)),
-demanded in the serve config's `credentials:` like any other;
+supplied by a [secret store](secret-stores.md) like any other;
 serve resolves it when it starts the connection,
 and refuses to start if it can't, or if the secret is empty.
 The receiver holds the same secret under the connection's name;

@@ -4,7 +4,7 @@ read_when: You want to be alerted when Jam needs a human, are setting up `metric
 owns: the condition model (keys, severities, lifecycle), the v1 condition kinds, the `/metrics` exposition and its scrape token, the Health tab, `jam attention list`, and the deploy/monitoring bundle
 prereqs: serve.md for the serve config and credentials
 tier: leaf
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 # Operator attention
 
@@ -31,6 +31,7 @@ Conditions survive a Jam restart and keep their original start time.
 | Key | Severity | Raised when | Cleared when |
 | --- | --- | --- | --- |
 | `cred.unavailable:<cred>` | critical | 3 consecutive failures resolving a brokered credential | the next successful resolve, or at startup if the credential is no longer configured |
+| `secret-store:<store>` | warning | a [secret store](secret-stores.md#reading-again-without-a-restart) fails 3 reads in a row, or its file doesn't load (Jam keeps its last contents). Fix: the store's settings; for `gcp`, the roles in [Setting up Google Secret Manager](secret-stores.md#setting-up-google-secret-manager) | the store's next good read or load |
 | `pool.account.refresh:<account>` | warning; critical while every account fails | 2 consecutive failed refresh passes | the next successful refresh, a fresh token (`pool add`), or removal of the account |
 | `push:relay` | warning | 5 consecutive transient [push](push-delivery.md#how-jam-sends) send failures (network error, 429 or 5xx from a push service) | the next send a push service answers with anything but 429 or 5xx |
 | `signal-hub:bus` | warning | the [signal hub](signal-hub.md#health) has failed to publish or receive for over a minute; consumers fall back to their backstops meanwhile. Fix: check the subscription, the `cred` service account's roles, and egress to `pubsub.googleapis.com` and, with a key, `oauth2.googleapis.com` | a publish and a receive succeed |

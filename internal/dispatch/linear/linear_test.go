@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -411,5 +412,31 @@ func TestNewDefaultsDispatchPrefix(t *testing.T) {
 	})
 	if c.dispatchPrefix != "dispatch:" {
 		t.Fatalf("dispatchPrefix = %q; want \"dispatch:\" (defaulted)", c.dispatchPrefix)
+	}
+}
+
+// ListReady returns issues in dispatch order: Urgent, High, Medium, Low, then
+// No priority (Linear's 0) last; the oldest first within a priority (COV-713).
+func TestListReadyOrdersByPriorityThenAge(t *testing.T) {
+	node := func(id string, prio int, created string) string {
+		return `{"id":"` + id + `","identifier":"AET-` + id + `","title":"","description":"","priority":` + strconv.Itoa(prio) +
+			`,"createdAt":"` + created + `","labels":{"nodes":[]},"inverseRelations":{"nodes":[]}}`
+	}
+	ready := `{"data":{"issues":{"nodes":[` + strings.Join([]string{
+		node("none", 0, "2026-12-01T00:00:00Z"),
+		node("low", 4, "2026-12-02T00:00:00Z"),
+		node("urgent-new", 1, "2026-12-05T00:00:00Z"),
+		node("medium", 3, "2026-12-03T00:00:00Z"),
+		node("urgent-old", 1, "2026-12-04T00:00:00Z"),
+		node("high", 2, "2026-12-06T00:00:00Z"),
+	}, ",") + `]}}}`
+	got := runReadyGated(t, ready, `{"data":{"issues":{"nodes":[]}}}`)
+	var ids []string
+	for _, i := range got {
+		ids = append(ids, i.ID)
+	}
+	want := []string{"urgent-old", "urgent-new", "high", "medium", "low", "none"}
+	if strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatalf("ListReady order = %v; want %v", ids, want)
 	}
 }

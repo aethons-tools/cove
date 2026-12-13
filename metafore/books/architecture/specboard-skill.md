@@ -1,10 +1,10 @@
 ---
-summary: "How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale."
-read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
-owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.md and its pages), the seed and its `.refresh` list (OVERVIEW.md), or the marks' meaning (manual-books.md).
+summary: "How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, its commands, the `specboard.yml` file that tells it a repository's branches and checks, and what it does without Chrome or Vale."
+read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the requests, the branches, or a check.
+owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable, its commands and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.md and its pages), the seed and its `.refresh` list (OVERVIEW.md), the request format (metafore-requests.md), or the book build (book-build.md).
 prereqs: manual-specboard.md for what the whiteboard does; OVERVIEW.md for jam-studio-base and the seed
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The spec board skill
 
@@ -27,10 +27,9 @@ or asks for a spec board.
 It holds the procedure in [Running it](manual-specboard.md#running-it):
 start the server with `keep_start`,
 expose port 4410,
-post the link,
-and keep the `specboard` alarm while the server runs.
+and post the link.
 The skill uses `bin/specboard`'s commands where that page uses `just specboard`:
-`specboard --to <target>` starts the server, and the alarm's gate is `specboard pending`.
+`specboard serve` starts the server.
 
 `/opt/spec-board/bin/specboard`
 : One executable, built with Node's single-executable support,
@@ -50,37 +49,30 @@ so the seed doesn't copy it on every boot.
 which the server loads;
 and `books/node_modules/`, as `npm ci` installs it from `manual/package-lock.json`, where the packages are `devDependencies`:
 the book build's packages (`unified`, the `remark` and `rehype` plugins, and the rest),
-Antora's site generator for AsciiDoc books,
 and `@mermaid-js/mermaid-cli` with `puppeteer` and `mermaid`,
-which the two builds and `mmdc` load.
+which the build and `mmdc` load.
 `bookbuild/`: the book build, as `manual/bookbuild/` has it ([](book-build.md)).
-`standards/extensions/`: cove's copy of the AsciiDoc books' extensions.
 They are files on disk, read-only in the image,
 so nothing unpacks them and no two processes race to write them.
 No `node` or `npm` command is on the studio,
 so jam-studio-base still ships no language toolchain.
 
-:::mf-delete{req=COV-594 id=19}
-`ui-bundle.zip`
-: The team site's UI bundle, the one `scripts/manual-ui.sh` verifies,
-for an AsciiDoc book whose playbook names none.
-:::
 
 `bin/specboard`'s commands are those of `bin/specboard.js`:
-`specboard --to <target>`, `pending`, `new`, `tidy`,
-`build` (runs a book's build for Check: the book build, or Antora's `generate <playbook>` for an AsciiDoc book),
+`specboard serve`, `new`, `open`, `tidy`,
+`build` (runs the book build for Check, with requests applied),
 `site` (writes the repository's Markdown books as a team site, or with `--customer` a customer site, for the repository to publish: [The site](book-build.md#the-site)),
-and `seen`, `reply`, and `resolve`, which answer comments ([](manual-specboard-comments.md)).
+and `--version`, which prints the versions of the packages it carries.
 
 The image build runs `just specboard-dist`,
 which builds `bin/specboard` from `manual/specboard/` with the packages pinned in `manual/specboard/package.json`,
 installs the two package trees in `lib/`,
-and checks them with `specboard --version`, which prints the versions of `unified`, Antora, and mermaid-cli in `lib/books/node_modules/`.
+and checks them with `specboard --version`, which prints the versions of `unified` and mermaid-cli in `lib/books/node_modules/`.
 It reads mermaid-cli's version from its `package.json` by path, because the package exports only its main module.
 
-Check's two builds run in child processes, as `check.js` runs them today:
-`bin/specboard build` runs `lib/bookbuild/`, or Antora for an AsciiDoc book, with the packages in `lib/books/node_modules/`.
-Both builds' `diagrams.js` run `mmdc` this way:
+Check's build runs in a child process, as `check.js` runs it today:
+`bin/specboard build` runs `lib/bookbuild/` with the packages in `lib/books/node_modules/`.
+The build's `diagrams.js` runs `mmdc` this way:
 `process.execPath`, which is `bin/specboard`, with mermaid-cli's `cli.js` from `lib/books/node_modules/`,
 which `bin/specboard` passes as the `mmdc` option.
 So diagrams render, report their errors, and key their cache as they do today.
@@ -91,53 +83,47 @@ The whiteboard reads `specboard.yml` at the root of the repository it runs in.
 It is the interface between the whiteboard and a docs repository:
 every value has a default,
 and with no file the defaults are cove's layout,
-so cove needs :mf-change[no file.
-These are the defaults while cove's books are AsciiDoc;
-once `manual/book/book.yml` exists, `books` is `[manual/book, docs]` and `playbook` is empty,
-and once `docs/book.yml` exists, the audit's `exclude` is `[superpowers/*, nav.md, changes.md]`.]{req=COV-594 id=20}
+so cove needs no file.
 
 ```yaml
-books: [manual, docs]          # folders that hold a book.yml or an antora.yml; each can have a Changes page
-playbook: manual/antora-playbook.yml  # AsciiDoc books only: the Antora playbook
-goal: goal                     # the branch a topic starts from and proposes into
-main: main                     # the as-built branch Check compares against
+main: main                     # the branch a request starts from, proposes to, and Check builds against
 release: release               # the released branch, for `specboard site`
-topic_branch: manual/goal-{topic}
+request_branch: manual/request-{id}
 checks:
-  vale: scripts/vale.sh        # run on the topic's changed pages; omit to skip
-  audit:                       # the docs-audit skill; omit to skip
-    path: docs
-    exclude: [superpowers/*, modules/ROOT/pages/changes.adoc]
-    repo_url: https://github.com/aethons-tools/cove/blob/main
+  vale: scripts/vale.sh        # run on the request's text; "" skips it
 ```
 
-`books`
-: Each book's folder. A book can't be in another: `[site, site/guide]` is an error.
-The page tree shows these books,
-and **New topic** adds a section to each book's Changes page,
-`<book>/changes.md`.
-A folder with a `book.yml` is a Markdown book ([](markdown-books.md)),
-and the preview, Check, and `site` use the book build that the skill carries, not one in the repository.
-A folder with an `antora.yml` is an AsciiDoc book, which works as before ([AsciiDoc books](manual-specboard.md#asciidoc-books)),
-with its Changes page at `<book>/modules/ROOT/pages/changes.adoc`.
+These are the defaults.
+`checks` can also name an `audit`, which is off by default, as in cove:
 
-`playbook`
-: For AsciiDoc books only: the Antora playbook the preview reads site attributes from, and Check builds with.
-Check adds `changes.js` to it when the playbook doesn't name it.
+```yaml
+checks:
+  audit:                       # the docs-audit skill
+    path: metafore/books/architecture
+    exclude: [nav.md]
+    repo_url: https://github.com/example/docs/blob/main
+```
 
-`goal`, `main`, `release`, `topic_branch`
+The books are the folders under `metafore/books/` that hold a `book.yml` ([](markdown-books.md)),
+and the requests are the folders under `metafore/requests/` ([](metafore-requests.md)):
+the request tooling reads them there, so they aren't settings.
+The rendered page, Check, and `site` use the book build and the request tooling that the skill carries, not those in the repository.
+A repository with no `metafore/books/` can't use the whiteboard, and `specboard serve` stops and says so.
+
+`main`, `release`, `request_branch`
 : The branch model in [](manual.md).
-`{topic}` is the topic's name.
-The comments branch stays `specboard/<topic>`.
+`{id}` is the request's id.
 
 `checks`
-: What Check runs besides the books' build ([](manual-specboard-check.md)).
+: What Check runs besides `just request check` and the books' build ([](manual-specboard-check.md)).
 `vale` is a command that takes page paths and prints Vale's default output, not its JSON, as `scripts/vale.sh` does.
 `audit` runs the base image's `docs-audit` skill on `path`,
 with an `--exclude` for each of `exclude` and `repo_url` as its `--repo-url`.
 
-The whiteboard reads the file from `goal` when a topic opens,
-so a topic that changes `specboard.yml` changes it for later topics only.
+A key the whiteboard no longer reads, such as `books`, `playbook`, `goal`, or `topic_branch`, is an error,
+so a repository that set one learns at once that the whiteboard changed.
+The whiteboard reads the file from `main` when a request opens,
+so a request that changes `specboard.yml` changes it for later requests only.
 
 ## When a tool is missing
 
@@ -154,5 +140,4 @@ and runs the rest.
 
 Git
 : The repository needs an `origin` the studio can push to,
-with the `goal` and `main` branches.
-Without `goal`, `specboard --to` stops and says to create it from `main`.
+with the `main` branch.

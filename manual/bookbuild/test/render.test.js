@@ -32,7 +32,7 @@ describe('the fixture book', () => {
     assert.match(r.html, /<a href="guide\.html">The guide<\/a>/)
     assert.match(r.html, /<th colspan="2">Both<\/th>/)
     assert.match(r.html, /<td>\n<ul>\n<li>a list in a cell<\/li>/)
-    assert.doesNotMatch(r.html, /comment|data-o/)
+    assert.doesNotMatch(r.html, /comment|data-place/)
   })
 
   test('index.md, customer build', async () => {
@@ -278,26 +278,33 @@ describe('blocks.js', () => {
   })
 })
 
-describe('offsets', () => {
-  test('offsets: true wraps each source text node in a span with its offset', async () => {
-    const r = await one('Some *emphasis* and `code`.', { offsets: true })
-    const text = page('Some *emphasis* and `code`.')
-    const spans = [...r.html.matchAll(/<span data-o="(\d+)">([^<]*)<\/span>/g)]
-    assert.deepEqual(spans.map((m) => m[2]), ['A page', 'Some ', 'emphasis', ' and ', 'code', '.'])
-    for (const [, o, t] of spans) {
-      if (t !== 'code') assert.ok(text.startsWith(t, Number(o)), `${t} at ${o}`)
+describe('places', () => {
+  test('places: true says where each block and text node comes from in the page\'s source', async () => {
+    const body = 'Some *emphasis* and `code`.\n\n* An item.'
+    const r = await one(body, { places: true })
+    const text = page(body)
+    const spans = [...r.html.matchAll(/<span data-place="p:(\d+)-(\d+)">([^<]*)<\/span>/g)]
+    assert.deepEqual(spans.map((m) => m[3]), ['A page', 'Some ', 'emphasis', ' and ', 'code', '.', 'An item.'])
+    for (const [, start, end, t] of spans) {
+      assert.equal(text.slice(start, end), t === 'code' ? '`code`' : t)
     }
+    const blocks = Object.fromEntries([...r.html.matchAll(/<(h1|p|ul|li)[^>]* data-place="p:(\d+)-(\d+)">/g)].map((m) => [m[1], text.slice(m[2], m[3])]))
+    assert.deepEqual(blocks, { h1: '# A page', p: 'Some *emphasis* and `code`.', ul: '* An item.', li: '* An item.' })
+    assert.match(r.html, /<h1 id="a-page" data-place="p:\d+-\d+">/)
+    assert.doesNotMatch(r.html, /<(em|code)[^>]* data-place/)
   })
 
-  test('offsets: true leaves the whitespace between a table\'s tags unwrapped', async () => {
-    const r = await one('<table>\n<thead>\n<tr>\n<th>A</th>\n</tr>\n</thead>\n<tr>\n<td>1</td>\n</tr>\n</table>', { offsets: true })
+  test('places: true leaves the whitespace between a table\'s tags unwrapped', async () => {
+    const r = await one('<table>\n<thead>\n<tr>\n<th>A</th>\n</tr>\n</thead>\n<tr>\n<td>1</td>\n</tr>\n</table>', { places: true })
     assert.deepEqual(r.messages, [])
-    assert.doesNotMatch(r.html, /<\/?(table|thead|tbody|tfoot|tr)>\s*<span data-o/, r.html)
-    assert.match(r.html, /<td><span data-o="\d+">1<\/span><\/td>/)
+    assert.doesNotMatch(r.html, /<\/?(table|thead|tbody|tfoot|tr)[^>]*>\s*<span data-place/, r.html)
+    assert.match(r.html, /<td data-place="p:\d+-\d+"><span data-place="p:\d+-\d+">1<\/span><\/td>/)
   })
 
-  test('without it, no data-o', async () => {
-    assert.doesNotMatch((await one('Some *emphasis*.')).html, /data-o/)
+  test('without it, no data-place, and the HTML is as it was', async () => {
+    const r = await one('Some *emphasis*.')
+    assert.doesNotMatch(r.html, /data-place/)
+    assert.equal(r.html, '<h1 id="a-page">A page</h1>\n<p>Some <em>emphasis</em>.</p>')
   })
 })
 

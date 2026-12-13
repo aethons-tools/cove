@@ -17,11 +17,13 @@ const CHANGES = 'changes.md'
 //   {book: {name, title, nav, internal_areas, exclude},
 //    pages: Map<path, {text, front, id, title}>,
 //    files: Map<path, {read(): Buffer}>,
-//    nav: [{file, area, items: [{title, path?, url?, items}]}],
+//    nav: [{file, area, items: [{title, path?, url?, missing?, items}]}],
 //    messages: [{level, file, line, message}]}
-// with paths relative to dir, `/`-separated. It throws when it can't read the
-// book; the error has `missing` when the book isn't there (dir has no
-// book.yml, or there is no ref), not when it is there but can't be read.
+// with paths relative to dir, `/`-separated; a nav item's missing is the
+// path its link names when the book has no page there. It throws when it
+// can't read the book; the error has `missing` when the book isn't there
+// (dir has no book.yml, or there is no ref), not when it is there but can't
+// be read.
 export function catalog (dir, { ref } = {}) {
   if (!ref && !fs.existsSync(dir)) throw missing(`${dir}: no such folder`)
   const source = ref ? gitSource(dir, ref) : treeSource(dir)
@@ -119,6 +121,7 @@ function readNav (source, file, pages, listed, messages) {
         listed.add(target)
         if (!item.title) item.title = pages.get(target).title ?? target
       } else {
+        item.missing = target
         messages.push({ level: 'error', file, line: link.position.start.line, message: `nav entry for a page that isn't there: ${link.url}` })
       }
     }

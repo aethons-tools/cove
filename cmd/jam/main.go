@@ -72,17 +72,14 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/jam/vscodeext"
-	"github.com/aethons-tools/cove/internal/mint"
 	"github.com/aethons-tools/cove/internal/mintcmd"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
-	"github.com/aethons-tools/cove/internal/secret"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/standing"
 	"github.com/aethons-tools/cove/internal/studio"
 	"github.com/aethons-tools/cove/internal/textesc"
 	"github.com/aethons-tools/cove/internal/tracker"
-	"github.com/aethons-tools/cove/internal/usersecret"
 	"github.com/aethons-tools/cove/internal/wakeon"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"gopkg.in/yaml.v3"
@@ -1878,13 +1875,29 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
+	if err := cfg.validateSecretStores(); err != nil {
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
+		return 1
+	}
 	log := slog.Default() // the global log flags' logger (withGlobals)
-	specs, err := planCredentials(cfg)
+	// The secret stores (metafore/books/architecture/usage/jam/secret-stores.md):
+	// every credential is read through them, at each use unless serve reads
+	// it once at startup. A name listed under credentials: that no store has
+	// fails serve here.
+	storeHealth := jam.NewStoreHealth(cfg.storeFixHint)
+	opened, err := openSecretStores(cfg, runner.OS{}, storeHealth)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
-	warnPreRenameCredentialCommands(specs, log)
+	stores := jam.WatchStores(opened, storeHealth)
+	if err := checkDemandedCredentials(cfg, stores); err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	watchSecretStores(context.Background(), opened)
+	warnPreRenameCredentialCommands(plannedSpecs(cfg, stores), log)
+	storeCreds := jam.NewStoreResolver(stores)
 
 	// The signal hub's bus (metafore/books/architecture/usage/jam/signal-hub.md):
 	// in memory, or with runtime.signal-hub also Google Cloud Pub/Sub. A set
@@ -1892,7 +1905,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// own change signals go from their writers (the channel log, instance
 	// writes, whiteboards) to the app's live refresh, the wake-on engine and
 	// the notify relay.
-	signalBus, err := openSignalHub(cfg, specs, log)
+	signalBus, err := openSignalHub(cfg, storeCreds, log)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -1908,13 +1921,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// studio signal when a session's status card would change.
 	{
 		pc := cfg.StorePostgres
-		resolved, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[pc.PasswordCred]})
+		password, err := storeCreds.Resolve(pc.PasswordCred)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: store-postgres password:", err)
 			return 1
 		}
 		dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
-			pc.Host, pc.Port, pc.Database, pc.User, resolved[pc.PasswordCred], pc.SSLMode)
+			pc.Host, pc.Port, pc.Database, pc.User, password, pc.SSLMode)
 		ps, err := jam.NewPostgresStore(context.Background(), dsn, log)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: store-postgres:", err)
@@ -1966,6 +1979,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		log.Warn("conditions not loaded; starting empty", "reason", err.Error())
 	}
 	clearStaleCredConditions(conds, cfg.credNames())
+	storeHealth.Attach(conds)
 	clearRemovedConditions(conds)
 	// Kits as trees (metafore/books/architecture/usage/jam/kits-directory.md#stored-as-trees): every
 	// pre-tree version becomes a tree, once; then unreferenced kit objects go.
@@ -2003,7 +2017,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	go jam.RunConfigChecks(context.Background(), st, conds, jam.ConfigChecksEvery, log)
 	go watchSignalHub(context.Background(), signalBus, conds, signalHubCheckEvery)
 
-	var base jam.CredResolver = jam.NewSecretResolver(runner.OS{}, specs)
+	var base jam.CredResolver = storeCreds
 	if names := cfg.gcpCredentials(); len(names) > 0 {
 		// exchange: gcp — the supplied Google credentials JSON stays on this host;
 		// destinations get short-lived access tokens, refreshed on demand.
@@ -2041,14 +2055,14 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// trusts its public key; the private key stays in this process's memory.
 	// nil when the ssh block is unset (SSH collaboration off); it signs the
 	// certs the collaboration routes (collabhttp) issue.
-	sshCA, err := resolveSSHCA(cfg, specs)
+	sshCA, err := resolveSSHCA(cfg, storeCreds)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
 	// The attachments bucket (nil: attachments off). A set but unreachable or
 	// missing bucket refuses to start.
-	blobs, err := resolveBlobs(cfg, specs)
+	blobs, err := resolveBlobs(cfg, storeCreds)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -2058,7 +2072,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	// Web Push (nil: off). The VAPID private key stays in this process's
 	// memory; a set but unresolvable or invalid key refuses to start.
-	vapid, err := resolvePush(runner.OS{}, cfg, specs)
+	vapid, err := resolvePush(cfg, storeCreds)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -2076,7 +2090,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	notifyHub := notify.NewHub(log)
 	// The one long-lived git fetcher for kit sources (it serializes per repo);
 	// anonymous when no kits.git credential is configured.
-	kitFetcher, err := resolveKitFetcher(cfg, specs)
+	kitFetcher, err := resolveKitFetcher(cfg, storeCreds)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
@@ -2322,7 +2336,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// One Requisitioner per project with a requisitioner block (started
 	// below, once the legacy block's tracker is open); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
-	reqs := newRequisitionerSet(st, trackers, sup, nil, serveTrackerOpener(st, trackers, cfg.Credentials, specs), log)
+	reqs := newRequisitionerSet(st, trackers, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds), log)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {
@@ -2391,12 +2405,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
 	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
-		tok, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cfg.Metrics.TokenCred]})
+		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: metrics.token-cred:", err)
 			return 1
 		}
-		httpHandler = withMetrics(httpHandler, condition.MetricsHandler(conds, tok[cfg.Metrics.TokenCred], func() []condition.Gauge {
+		httpHandler = withMetrics(httpHandler, condition.MetricsHandler(conds, tok, func() []condition.Gauge {
 			gauges := []condition.Gauge{{Name: "jam_studios", Help: "Studios Jam knows of.", Value: float64(len(jam.CoveSummaries(st, sup)))}}
 			if managerHub != nil {
 				gauges = append(gauges, managerGauges(managerHub.Statuses())...)
@@ -2516,17 +2530,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	var discordReceipts *fileReceipts
 	if runDiscord {
 		_, _, receiptsPath := relayStatePaths(stateDir)
-		dconn, dcred, err := resolveServeConnection(st, "runtime.discord", "discord", cfg.Runtime.Discord.Connection, cfg.Runtime.Discord.BotTokenCred, cfg.Credentials)
+		dconn, dcred, err := resolveServeConnection(st, "runtime.discord", "discord", cfg.Runtime.Discord.Connection, cfg.Runtime.Discord.BotTokenCred, cfg.demandSet(st))
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		tokEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[dcred]})
+		tok, err := storeCreds.Resolve(dcred)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: discord connection credential:", err)
 			return 1
 		}
-		discordTok = tokEnv[dcred]
+		discordTok = tok
 		log.Info("Jam relay (discord): connection", "connection", dconn.Name, "id", dconn.ID)
 		dir.discord = dconn.ID
 		if discordReceipts, err = newFileReceipts(receiptsPath); err != nil {
@@ -2539,32 +2553,32 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if dc != nil {
 		kind := dc.trackerKind()
 		// Resolve Jam's own tracker token (never injected into a cove, never logged).
-		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.Credentials)
+		tconn, tcred, err := resolveServeConnection(st, "runtime.requisitioner", kind, dc.Connection, dc.TrackerTokenCred, cfg.demandSet(st))
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
 		setTrackerRepo(tconn.ID, dc.GitHub, dc.GitLab)
 		jam.SetProjectTracker(ident.ID(reqProject), tconn.ID) // its sessions' tickets are on it
-		tokEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tcred]})
+		tok, err := storeCreds.Resolve(tcred)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: requisitioner connection credential:", err)
 			return 1
 		}
 		log.Info("requisitioner: connection", "kind", kind, "connection", tconn.Name, "id", tconn.ID)
 		if tconn.WebhookCred != "" { // the tracker webhooks' signing secret (requisitioner.md#webhooks-and-the-backstop-poll)
-			hookEnv, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[tconn.WebhookCred]})
+			hook, err := storeCreds.Resolve(tconn.WebhookCred)
 			if err != nil {
 				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
 				return 1
 			}
-			if err := trackers.setWebhook(tconn.ID, kind, []byte(hookEnv[tconn.WebhookCred])); err != nil {
+			if err := trackers.setWebhook(tconn.ID, kind, []byte(hook)); err != nil {
 				fmt.Fprintln(stderr, "jam: requisitioner connection webhook-cred:", err)
 				return 1
 			}
 			log.Info("requisitioner: webhooks on", "connection", tconn.Name, "route", trackerHooksPrefix+tconn.Name, "backstop-interval", backstop)
 		}
-		trk, err := openTracker(dc, tokEnv[tcred], nil)
+		trk, err := openTracker(dc, tok, nil)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam: requisitioner tracker:", err)
 			return 1
@@ -2636,26 +2650,26 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			}
 			prName = c.Name
 			if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.md#a-connections-webhook-cred)
-				hook, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[c.WebhookCred]})
+				hook, err := storeCreds.Resolve(c.WebhookCred)
 				if err != nil {
 					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
 				}
-				if err := trackers.setWebhook(c.ID, tracker.KindGitHub, []byte(hook[c.WebhookCred])); err != nil {
+				if err := trackers.setWebhook(c.ID, tracker.KindGitHub, []byte(hook)); err != nil {
 					return nil, fmt.Errorf("%s.pull-requests: connection %s webhook-cred: %w", field, c.Name, err)
 				}
 				log.Info("Jam relay (pull requests): webhooks on", "project", pt.project, "connection", c.Name, "route", trackerHooksPrefix+c.Name)
 			}
 		}
 		prs, prsOn, err := prReader(prName, pt.tracker, func(name string) (pullReader, error) {
-			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.Credentials)
+			_, cred, err := resolveServeConnection(st, field+".pull-requests", tracker.KindGitHub, name, "", cfg.demandSet(st))
 			if err != nil {
 				return nil, err
 			}
-			env, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[cred]})
+			tok, err := storeCreds.Resolve(cred)
 			if err != nil {
 				return nil, fmt.Errorf("%s.pull-requests credential: %w", field, err)
 			}
-			return githubissues.NewReader(env[cred], nil)
+			return githubissues.NewReader(tok, nil)
 		})
 		if err != nil {
 			return nil, err
@@ -2840,13 +2854,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		} else {
 			log.Info("Jam admin auth: loopback")
 		}
-		// A destination's cred_name is valid if it's a configured `credentials:`
-		// entry OR (pool enabled) the pool cred-name, which the ChainResolver
-		// resolves from the account pool by identity rather than from `credentials:`.
-		credExists := cfg.credConfigured
+		// A credential the config names is valid if a secret store has it OR
+		// (pool enabled) it is the pool cred-name, which the ChainResolver
+		// resolves from the account pool by identity rather than from a store.
+		credExists := cfg.credSupplied(storeHas(stores, log))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource()}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)
@@ -2862,7 +2876,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, "jam:", err)
 				return 1
 			}
-			if configRepo, err = newConfigRepo(cfg, specs, kitFetcher, dir); err != nil {
+			if configRepo, err = newConfigRepo(cfg, storeCreds, kitFetcher, dir); err != nil {
 				fmt.Fprintln(stderr, "jam:", err)
 				return 1
 			}
@@ -2938,8 +2952,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		sendH.SetAttachments(att)
 		userMux.Handle("/app/user/send", sendH)
 		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
-			AgentLimit: eng,                                                                               // the session view's Resume
-			Status:     statusBoards{st: st, trackers: trackers, demanded: cfg.Credentials, specs: specs}, // the status view
+			AgentLimit: eng,                                                                                      // the session view's Resume
+			Status:     statusBoards{st: st, trackers: trackers, demanded: cfg.demandSet(st), creds: storeCreds}, // the status view
 		}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so
@@ -2970,7 +2984,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		setupDeps := jam.SetupDeps{Store: st, Sup: sup, Images: images, SealedEgress: sealed}
 		jamWideMax, _ := cfg.dispatch()
-		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentialNames(cfg.credNames()...), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
+		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
 			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax)}
 		if built.router != nil {
 			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames))
@@ -3281,44 +3295,19 @@ func cmdPool(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// planCredentials loads the protected credentials file, resolves every demanded
-// credential to a secret.Spec keyed by name, and fails closed if the serve config
-// demands a credential the file does not supply. The broker and every downstream
-// resolver index the returned map by credential name.
-func planCredentials(cfg serveConfig) (map[string]secret.Spec, error) {
-	path := cfg.credentialsFilePath()
-	store, err := usersecret.LoadFlat(path)
-	if err != nil {
-		return nil, fmt.Errorf("credentials file: %w", err)
-	}
-	demanded := cfg.demandedCredentials()
-	specSlice, unresolved, err := store.PlanFlat(demanded, mint.Expander(runner.OS{}, store.Global, ""))
-	if err != nil {
-		return nil, err
-	}
-	if len(unresolved) > 0 {
-		return nil, fmt.Errorf("credential(s) demanded in the serve config but not supplied by %s: %s", path, strings.Join(unresolved, ", "))
-	}
-	specs := make(map[string]secret.Spec, len(specSlice))
-	for _, s := range specSlice {
-		specs[s.Name] = s
-	}
-	return specs, nil
-}
-
 // resolveSSHCA resolves the ssh block's CA credential (in memory only) and
 // parses it as Jam's SSH user CA. Absent ssh ⇒ nil, nil (SSH collaboration
 // off). Errors name the credential, never its value.
-func resolveSSHCA(cfg serveConfig, specs map[string]secret.Spec) (*sshca.CA, error) {
+func resolveSSHCA(cfg serveConfig, creds jam.CredResolver) (*sshca.CA, error) {
 	if cfg.SSH == nil {
 		return nil, nil
 	}
 	name := cfg.SSH.CACred
-	v, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[name]})
+	v, err := creds.Resolve(name)
 	if err != nil {
 		return nil, fmt.Errorf("ssh.ca-cred: %w", err)
 	}
-	ca, err := sshca.Parse([]byte(v[name]))
+	ca, err := sshca.Parse([]byte(v))
 	if err != nil {
 		return nil, fmt.Errorf("ssh.ca-cred %q: %w", name, err)
 	}
@@ -3328,17 +3317,21 @@ func resolveSSHCA(cfg serveConfig, specs map[string]secret.Spec) (*sshca.CA, err
 // resolveBlobs resolves the blobs block's keys (in memory only), builds the
 // bucket's store and checks the bucket. Absent blobs ⇒ nil, nil (attachments
 // off). Errors name the credential, never its value.
-func resolveBlobs(cfg serveConfig, specs map[string]secret.Spec) (blobstore.Store, error) {
+func resolveBlobs(cfg serveConfig, creds jam.CredResolver) (blobstore.Store, error) {
 	b := cfg.Blobs
 	if b == nil {
 		return nil, nil
 	}
-	v, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{specs[b.AccessKeyCred], specs[b.SecretKeyCred]})
+	access, err := creds.Resolve(b.AccessKeyCred)
+	if err != nil {
+		return nil, fmt.Errorf("blobs credentials: %w", err)
+	}
+	secretKey, err := creds.Resolve(b.SecretKeyCred)
 	if err != nil {
 		return nil, fmt.Errorf("blobs credentials: %w", err)
 	}
 	s, err := blobstore.NewS3(blobstore.S3Config{Endpoint: b.Endpoint, Bucket: b.Bucket, Region: b.Region, PathStyle: b.PathStyle,
-		AccessKey: v[b.AccessKeyCred], SecretKey: v[b.SecretKeyCred]})
+		AccessKey: access, SecretKey: secretKey})
 	if err != nil {
 		return nil, err
 	}
@@ -3353,21 +3346,14 @@ func resolveBlobs(cfg serveConfig, specs map[string]secret.Spec) (blobstore.Stor
 // resolveKitFetcher builds the one long-lived git fetcher for kit sources,
 // resolving each kits.git credential (in memory only). Always non-nil: with no
 // kits block it fetches anonymously. Errors name the credential, never its value.
-func resolveKitFetcher(cfg serveConfig, specs map[string]secret.Spec) (*gitsource.Fetcher, error) {
+func resolveKitFetcher(cfg serveConfig, creds jam.CredResolver) (*gitsource.Fetcher, error) {
 	f := &gitsource.Fetcher{MaxBytes: 50 << 20, Timeout: 60 * time.Second}
 	// The followed config repo's credential, for exactly its URL (the longest
 	// prefix, so it wins over a kits.git prefix above it).
 	if src := cfg.followedSource(); src.Repo != "" && cfg.configRepo().kind != "git" {
 		host := cfg.configRepo()
 		name := host.Cred
-		spec := specs[name]
-		resolve := func() (string, error) {
-			v, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{spec})
-			if err != nil {
-				return "", err
-			}
-			return v[spec.Name], nil
-		}
+		resolve := func() (string, error) { return creds.Resolve(name) }
 		if _, err := resolve(); err != nil {
 			return nil, fmt.Errorf("config.%s.cred %q: %w", host.kind, name, err)
 		}
@@ -3381,14 +3367,8 @@ func resolveKitFetcher(cfg serveConfig, specs map[string]secret.Spec) (*gitsourc
 		return f, nil
 	}
 	for i, g := range cfg.Kits.Git {
-		spec := specs[g.Cred]
-		resolve := func() (string, error) {
-			v, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{spec})
-			if err != nil {
-				return "", err
-			}
-			return v[spec.Name], nil
-		}
+		name := g.Cred
+		resolve := func() (string, error) { return creds.Resolve(name) }
 		// Resolve once now so a broken supply fails serve at startup, then
 		// again on every fetch so a minted or rotated token stays current.
 		if _, err := resolve(); err != nil {
@@ -3404,7 +3384,7 @@ func resolveKitFetcher(cfg serveConfig, specs map[string]secret.Spec) (*gitsourc
 // a git repo carries its own Auth: none for a local path, the ssh key
 // (resolved on every use, and once now so a broken supply fails serve) with
 // the pinned host keys, written to dir, for ssh.
-func newConfigRepo(cfg serveConfig, specs map[string]secret.Spec, f *gitsource.Fetcher, dir string) (*configrepo.Repo, error) {
+func newConfigRepo(cfg serveConfig, creds jam.CredResolver, f *gitsource.Fetcher, dir string) (*configrepo.Repo, error) {
 	src, host := cfg.followedSource(), cfg.configRepo()
 	repo := &configrepo.Repo{URL: src.Repo, Branch: src.Ref, Path: filepath.Join(dir, "config-repo")}
 	if host.kind != "git" {
@@ -3415,14 +3395,7 @@ func newConfigRepo(cfg serveConfig, specs map[string]secret.Spec, f *gitsource.F
 		repo.Auth = func() (transport.AuthMethod, error) { return nil, nil }
 		return repo, nil
 	}
-	spec := specs[host.Cred]
-	key := func() (string, error) {
-		v, err := secret.Resolve(runner.OS{}, nil, []secret.Spec{spec})
-		if err != nil {
-			return "", err
-		}
-		return v[spec.Name], nil
-	}
+	key := func() (string, error) { return creds.Resolve(host.Cred) }
 	if _, err := key(); err != nil {
 		return nil, fmt.Errorf("config.git.cred %q: %w", host.Cred, err)
 	}

@@ -232,6 +232,20 @@ describe('apply', () => {
       refused(dir, () => apply(dir, 'COV-2002'), /^it's in conflict with COV-2000$/)
     })
 
+    test('a container anchor nested in a container with the same fence', () => {
+      const page = ':::internal\nNote.\n\n:::mf-change{req=R id=1}\nOld.\n:::\n:::\n'
+      const { anchors } = findAnchors(page)
+      const dir = repo({
+        'metafore/books/a.md': page,
+        [yml('R')]: `title: R\nchangelog: R\nslots:\n  1:\n    anchored: ${enclosedHash(page, anchors, anchors[0])}\n    text: New.\n`
+      })
+      refused(dir, () => apply(dir, 'R'), /^it has format errors: R's anchor for slot 1 has no closing fence of its own/)
+    })
+
+    test('a nested container anchor applies cleanly once the outer fence is longer', () => {
+      assert.equal(applied('::::internal\nNote.\n\n:::mf-change{req=R id=1}\nOld.\n:::\n::::\n', { 1: 'New.' }), '::::internal\nNote.\n\nNew.\n\n::::\n')
+    })
+
     test('a stale slot', () => {
       const dir = repo()
       refused(dir, () => apply(dir, 'COV-2004'), /^slot 1 is stale/)

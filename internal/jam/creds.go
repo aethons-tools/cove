@@ -1,10 +1,14 @@
 package jam
 
 import (
+	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
+	"github.com/aethons-tools/cove/internal/secretstore"
 )
 
 // CredResolver returns Jam's real downstream credential value by name,
@@ -37,6 +41,51 @@ func (s *SecretResolver) Resolve(name string) (string, error) {
 		return "", err
 	}
 	return vals[name], nil
+}
+
+// StoreLookupTimeout bounds the store reads of one lookup through the secret
+// stores: a gcp store's network calls stop at it. It doesn't stop a file
+// store's command: source, which runs to its end, and Resolve starts it from
+// context.Background(): cancelling the request that needs a credential
+// doesn't cancel its lookup.
+const StoreLookupTimeout = 30 * time.Second
+
+// StoreResolver resolves credentials through the secret stores
+// (metafore/books/architecture/usage/jam/secret-stores.md), reading the
+// current value at each use, so a new or rotated credential reaches the next
+// use without a restart.
+type StoreResolver struct {
+	chain secretstore.Chain
+}
+
+// NewStoreResolver builds a resolver that asks chain's stores in order.
+func NewStoreResolver(chain secretstore.Chain) *StoreResolver {
+	return &StoreResolver{chain: chain}
+}
+
+// Resolve returns the value the first store that has name supplies. Fails
+// closed: no store has it, or a store failed. Errors never carry the value.
+func (s *StoreResolver) Resolve(name string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), StoreLookupTimeout)
+	defer cancel()
+	sec, _, ok, err := s.chain.Lookup(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", NoStoreError{Name: name, Stores: s.chain.Names()}
+	}
+	return string(sec.Value), nil
+}
+
+// NoStoreError is a credential that none of the stores Jam asked has.
+type NoStoreError struct {
+	Name   string
+	Stores []string // the stores asked, in order
+}
+
+func (e NoStoreError) Error() string {
+	return fmt.Sprintf("credential %q: no secret store has it (asked %s)", e.Name, strings.Join(e.Stores, ", "))
 }
 
 // IdentityCredResolver is an optional CredResolver that resolves a credential

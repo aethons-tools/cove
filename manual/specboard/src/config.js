@@ -1,67 +1,53 @@
 // Config: specboard.yml at the root of the repository the whiteboard runs
-// in, which names its books, branches and checks
-// (docs/modules/ROOT/pages/specboard-skill.adoc). Every key has a default,
-// and the defaults are cove's layout, so cove needs no file. The layout is
-// what the tree holds: Markdown books in manual/book/ and docs/ (a book.yml),
-// or, until they are converted, AsciiDoc books in manual/ and docs/ with
-// manual/'s playbook (DEFAULTS); the audit's defaults exclude the Changes page
-// and the navs of a Markdown docs/ book.
+// in, the interface between the whiteboard and a docs repository
+// (specboard-skill.md, "specboard.yml"): its branches and Check's checks.
+// Every key has a default, and the defaults are cove's layout, so cove needs
+// no file. The books are the folders under metafore/books/ that hold a
+// book.yml, and the requests the folders under metafore/requests/: the
+// request tooling reads them there, so they aren't settings.
 //
-// A topic takes its config from goal when it opens (topics.js keeps it in
-// the topic's record), so a topic that changes specboard.yml changes it for
-// later topics only. The branch that is goal comes from the file in the
-// root's own checkout.
-import { existsSync } from 'node:fs'
+// A request takes its config from main when it opens (requests.js keeps it
+// in the request's record), so a request that changes specboard.yml changes
+// it for later requests only. The branch that is main comes from the file in
+// the root's own checkout.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { git } from './git.js'
 
 export const FILE = 'specboard.yml'
+// Where the books and the requests are, as the request tooling has them
+// (manual/bookbuild/requests/model.js).
+export const BOOKS = 'metafore/books'
+export const REQUESTS = 'metafore/requests'
+// CHECK_DIR starts the name of the folder Check writes a request's pages
+// to, in their book, for Vale (check.js); UNCHECKED is a pathspec for git
+// that leaves those folders out, so a checkpoint never commits one.
+export const CHECK_DIR = '.specboard-check-'
+export const UNCHECKED = `:(exclude,glob)**/${CHECK_DIR}*/**`
 
 export const DEFAULTS = Object.freeze({
-  books: ['manual', 'docs'],
-  playbook: 'manual/antora-playbook.yml',
-  goal: 'goal',
   main: 'main',
   release: 'release',
-  topic_branch: 'manual/goal-{topic}',
-  checks: {
-    vale: 'scripts/vale.sh',
-    audit: {
-      path: 'docs',
-      exclude: ['superpowers/*', 'modules/ROOT/pages/changes.adoc'],
-      repo_url: 'https://github.com/aethons-tools/cove/blob/main',
-    },
-  },
+  request_branch: 'manual/request-{id}',
+  checks: Object.freeze({ vale: 'scripts/vale.sh', audit: null }),
 })
 
-// The defaults where manual/book/ and docs/ are Markdown books.
-const MARKDOWN = { books: ['manual/book', 'docs'], playbook: null }
-const MARKDOWN_EXCLUDE = ['superpowers/*', 'nav.md', 'changes.md']
-
-// defaultsOf is cove's layout as a tree holds it: has(path) says whether the
-// tree has the file.
-export async function defaultsOf (has) {
-  const cfg = structuredClone(DEFAULTS)
-  if (await has('manual/book/book.yml')) Object.assign(cfg, MARKDOWN)
-  if (await has(`${cfg.checks.audit.path}/book.yml`)) cfg.checks.audit.exclude = [...MARKDOWN_EXCLUDE]
-  return cfg
-}
-
-const KEYS = ['books', 'playbook', 'goal', 'main', 'release', 'topic_branch', 'checks']
+const KEYS = ['main', 'release', 'request_branch', 'checks']
+// The keys of the whiteboard before requests, which a file that still sets
+// one learns are gone.
+const RETIRED = ['books', 'playbook', 'goal', 'topic_branch']
 const DIR = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\s\\]+$/
 const BRANCH = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/{}-]+$/
 
 const isString = (v) => typeof v === 'string' && v !== ''
 
 // parseConfig is the config a specboard.yml text gives: the file's values
-// over the defaults (defaultsOf's for the tree, DEFAULTS without). A key the
-// file omits keeps its default, except inside checks, where a file that sets
-// checks runs only the checks it names. An empty playbook is none: it is for
-// AsciiDoc books only. Unknown keys, values of the wrong kind and a book in
-// another book are errors, named by `from`.
-export function parseConfig (text, from = FILE, defaults = DEFAULTS) {
+// over the defaults. A key the file omits keeps its default, except inside
+// checks, where a file that sets checks runs only the checks it names; a
+// vale of "" skips Vale. Unknown keys, retired ones included, and values of
+// the wrong kind are errors, named by `from`.
+export function parseConfig (text, from = FILE) {
   const bad = (what) => new Error(`${from}: ${what}`)
   let doc = null
   try {
@@ -69,35 +55,23 @@ export function parseConfig (text, from = FILE, defaults = DEFAULTS) {
   } catch (err) {
     throw bad(`not YAML: ${err.message}`)
   }
-  if (doc == null) return structuredClone(defaults)
+  const cfg = structuredClone(DEFAULTS)
+  if (doc == null) return cfg
   if (typeof doc !== 'object' || Array.isArray(doc)) throw bad('not a mapping of keys to values')
-  for (const k of Object.keys(doc)) if (!KEYS.includes(k)) throw bad(`unknown key ${k} (the keys are ${KEYS.join(', ')})`)
-  const cfg = structuredClone(defaults)
-  if ('books' in doc) {
-    const books = doc.books
-    if (!Array.isArray(books) || !books.length || !books.every((b) => isString(b) && DIR.test(b))) throw bad('books: a list of folders in the repository')
-    cfg.books = books.map((b) => b.replace(/\/+$/, ''))
-    // A file is in one book: bookOf and books.js take the first that holds it.
-    for (const b of cfg.books) {
-      const outer = cfg.books.find((o) => o !== b && (b + '/').startsWith(o + '/'))
-      if (outer) throw bad(`books: ${b} is in ${outer}; a book can't be in another`)
-    }
-    if (new Set(cfg.books).size !== cfg.books.length) throw bad('books: a book is listed twice')
+  for (const k of Object.keys(doc)) {
+    if (RETIRED.includes(k)) throw bad(`${k}: the whiteboard no longer reads it: it works on requests, on ${DEFAULTS.main} (the keys are ${KEYS.join(', ')})`)
+    if (!KEYS.includes(k)) throw bad(`unknown key ${k} (the keys are ${KEYS.join(', ')})`)
   }
-  if ('playbook' in doc) {
-    if (doc.playbook != null && (!isString(doc.playbook) || !DIR.test(doc.playbook))) throw bad('playbook: a path in the repository')
-    cfg.playbook = doc.playbook ?? null
-  }
-  for (const k of ['goal', 'main', 'release']) {
+  for (const k of ['main', 'release']) {
     if (k in doc) {
       if (!isString(doc[k]) || !BRANCH.test(doc[k]) || doc[k].includes('{')) throw bad(`${k}: a branch name`)
       cfg[k] = doc[k]
     }
   }
-  if ('topic_branch' in doc) {
-    const t = doc.topic_branch
-    if (!isString(t) || !BRANCH.test(t) || !t.includes('{topic}') || t.replaceAll('{topic}', '').includes('{')) throw bad('topic_branch: a branch name with {topic} in it')
-    cfg.topic_branch = t
+  if ('request_branch' in doc) {
+    const t = doc.request_branch
+    if (!isString(t) || !BRANCH.test(t) || !t.includes('{id}') || t.replaceAll('{id}', '').includes('{')) throw bad('request_branch: a branch name with {id} in it')
+    cfg.request_branch = t
   }
   if ('checks' in doc) cfg.checks = checks(doc.checks, bad)
   return cfg
@@ -108,7 +82,7 @@ function checks (c, bad) {
   if (typeof c !== 'object' || Array.isArray(c)) throw bad('checks: a mapping with vale and audit')
   for (const k of Object.keys(c)) if (!['vale', 'audit'].includes(k)) throw bad(`checks: unknown key ${k} (the keys are vale, audit)`)
   const out = { vale: null, audit: null }
-  if (c.vale != null) {
+  if (c.vale != null && c.vale !== '') {
     if (!isString(c.vale)) throw bad('checks.vale: a command')
     out.vale = c.vale
   }
@@ -133,37 +107,21 @@ export async function load (root) {
   } catch (err) {
     if (err.code !== 'ENOENT') throw err
   }
-  return parseConfig(text, FILE, await defaultsOf((p) => existsSync(join(root, p))))
+  return parseConfig(text)
 }
 
-// atGoal is the config on origin's goal branch (fetched), or the defaults
-// when goal has no specboard.yml.
-export async function atGoal (root, goal) {
-  const ref = `refs/remotes/origin/${goal}`
+// atMain is the config on origin's main branch (fetched), or the defaults
+// when main has no specboard.yml.
+export async function atMain (root, main) {
+  const ref = `refs/remotes/origin/${main}`
   let text = null
-  let defaults
   try {
-    const has = async (p) => (await git(root, 'ls-tree', '--name-only', ref, '--', p)) !== ''
-    if (await has(FILE)) text = await git(root, 'show', `${ref}:${FILE}`)
-    defaults = await defaultsOf(has)
+    if ((await git(root, 'ls-tree', '--name-only', ref, '--', FILE)) !== '') text = await git(root, 'show', `${ref}:${FILE}`)
   } catch (err) {
-    throw new Error(`reading ${FILE} from origin/${goal}: ${err.message}`)
+    throw new Error(`reading ${FILE} from origin/${main}: ${err.message}`)
   }
-  return parseConfig(text, `${FILE} on ${goal}`, defaults)
+  return parseConfig(text, `${FILE} on ${main}`)
 }
 
-// bookOf is the book a worktree-relative path is in, or null.
-export function bookOf (cfg, file) {
-  return cfg.books.find((b) => file.startsWith(b + '/')) ?? null
-}
-
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-// pagePattern matches, by worktree-relative path, the books' pages; with
-// kind 'changes', each book's Changes page (in ROOT); with kind 'module',
-// any AsciiDoc file in a book's modules (a nav.adoc too).
-export function pagePattern (cfg, kind = 'page') {
-  const books = cfg.books.map(escape).join('|')
-  const rest = { page: '[^/]+/pages/.+\\.adoc', changes: 'ROOT/pages/changes\\.adoc', module: '.*\\.adoc' }[kind]
-  return new RegExp(`^(${books})/modules/${rest}$`)
-}
+// branchOf is a request's branch: request_branch with its id.
+export const branchOf = (cfg, id) => cfg.request_branch.replaceAll('{id}', id)
