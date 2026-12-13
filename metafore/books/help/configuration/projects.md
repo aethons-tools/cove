@@ -135,11 +135,6 @@ If a room with that name exists,
 it is bound to the new connection and ref instead.
 * **Remove** removes a room, after you confirm.
 
-**Recent messages** shows the newest 50 messages in the project's channels:
-when, who from, in which channel, and the message.
-**Full log** opens the channel log of the whole Jam,
-filtered to this project.
-
 **Accepts sessions from** lists the other projects whose agents may message this project's agents,
 or **Any project**.
 With none listed, no other project's agent can start a conversation with them;
@@ -149,6 +144,11 @@ On a branch:
 
 * **Add project** takes a project of this Jam, or **Any project**.
 * **Remove** takes a project off the list, after you confirm.
+
+**Recent messages** shows the newest 50 messages in the project's channels:
+when, who from, in which channel, and the message.
+**Full log** opens the channel log of the whole Jam,
+filtered to this project.
 
 ## Escalation
 

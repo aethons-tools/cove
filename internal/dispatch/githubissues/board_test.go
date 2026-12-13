@@ -175,7 +175,7 @@ func TestListBoardTransferredBlocker(t *testing.T) {
 		 "repository_url":"https://api.github.com/repos/acme/other","state":"open"}`)
 	})
 	bs := listBoard(t, mux)["acme/board#1"].Blockers
-	want := []tracker.BoardBlocker{{Identifier: "acme/board#12", Title: "Moved", URL: "https://github.com/acme/other/issues/3", State: "open", Team: "acme/other"}}
+	want := []tracker.BoardBlocker{{Identifier: "acme/other#3", Title: "Moved", URL: "https://github.com/acme/other/issues/3", State: "open", Team: "acme/other"}}
 	if !slices.Equal(bs, want) {
 		t.Errorf("Blockers = %+v\nwant %+v", bs, want)
 	}

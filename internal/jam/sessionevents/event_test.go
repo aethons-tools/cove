@@ -181,3 +181,32 @@ func TestSlimCoveErrorCut(t *testing.T) {
 		t.Errorf("short error = %v", c["error"])
 	}
 }
+
+// The cut is the longest on a rune boundary that fits: one more rune takes
+// the event over 1 KiB, whatever the other fields leave for the error.
+func TestSlimCoveErrorCutIsLongest(t *testing.T) {
+	long := strings.Repeat("😀ab", 300)
+	for pad := range 12 {
+		duty := strings.Repeat("d", pad+1)
+		c, _ := slimCove(t, `{"type":"cove","subtype":"assistant","duty":"`+duty+`","error":"`+long+`"}`)
+		msg, _ := c["error"].(string)
+		prefix := strings.TrimSuffix(msg, "…")
+		if prefix == msg || !strings.HasPrefix(long, prefix) {
+			t.Fatalf("pad %d: error = %q", pad, msg)
+		}
+		_, size := utf8.DecodeRuneInString(long[len(prefix):])
+		longer := long[:len(prefix)+size] + "…"
+		if c, _ := slimCove(t, `{"type":"cove","subtype":"assistant","duty":"`+duty+`","error":"`+longer+`"}`); c["error"] == longer {
+			t.Errorf("pad %d: cut to %d bytes, but %d fit", pad, len(prefix), len(prefix)+size)
+		}
+	}
+}
+
+// When another field alone takes the event over 1 KiB, the error is kept
+// whole: cutting it would lose it and not bring the event under.
+func TestSlimCoveErrorKeptWhenCutCannotFit(t *testing.T) {
+	duty := strings.Repeat("d", 1200)
+	if c, _ := slimCove(t, `{"type":"cove","subtype":"assistant","duty":"`+duty+`","error":"boom"}`); c["error"] != "boom" {
+		t.Errorf("error = %v", c["error"])
+	}
+}

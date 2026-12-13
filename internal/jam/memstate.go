@@ -972,8 +972,6 @@ func copyProject(p Project) Project {
 // exact text, but keeping one source avoids drift).
 func actorNotFoundErr(id string) error { return fmt.Errorf("actor %q not found", id) }
 
-// checkProjectName validates a project name: required, and no "/" (project
-// names appear in paths and project/role keys).
 // normalizeAcceptSessionsFrom checks an accept-sessions-from list: each
 // entry (trimmed) is "*", a project id or a valid project name, listed once.
 // An empty list comes back nil.
@@ -1010,6 +1008,8 @@ func (m *memState) prepareSetAcceptSessionsFrom(project string, from []string) (
 	return p, nil
 }
 
+// checkProjectName validates a project name: required, and no "/" (project
+// names appear in paths and project/role keys).
 func checkProjectName(name string) error {
 	if name == "" {
 		return fmt.Errorf("project name is required")

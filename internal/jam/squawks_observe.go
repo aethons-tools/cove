@@ -366,9 +366,11 @@ func (h *SquawksHandler) observeEvents(w http.ResponseWriter, r *http.Request, i
 	writeJSON(w, http.StatusOK, out)
 }
 
-// observedEvents is page's wire form; slim leaves out each event's raw line
-// and gives each result its turn: its own cost, taken against every one of
-// id's streams, and its usage.
+// observedEvents is page's wire form; slim leaves out each event's raw line,
+// gives each result its turn (its own cost, taken against every one of id's
+// streams, and its usage), and gives each cove event its raw line's own
+// fields under "cove", its error cut to keep the event under 1 KiB
+// (sessionevents.Slim).
 func (h *SquawksHandler) observedEvents(id string, page []sessionevents.Event, slim bool) ([]json.RawMessage, error) {
 	var costs []float64
 	if slim {

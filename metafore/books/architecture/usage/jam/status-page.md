@@ -47,6 +47,7 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
 | 404 for `requests.json` | no request states: a ticket waits only on its blockers |
 | 404 for `catalog.json` | no page links: each page keeps its label as its title |
+| no answer within 30 seconds | 502, `team site: …: context deadline exceeded`, cached for 60 seconds like any other failure |
 | a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
 | any other failure | 502, `team site: …` |
