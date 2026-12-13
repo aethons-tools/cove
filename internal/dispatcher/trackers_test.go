@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
@@ -43,5 +44,30 @@ func TestRequisitionerOnBothTrackers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRequisitionerClaimsByPriority: with room for one session and two
+// ready Linear issues, the Urgent one is claimed although the No-priority
+// one is older and listed first (COV-713).
+func TestRequisitionerClaimsByPriority(t *testing.T) {
+	lin := trackertest.NewLinear(t, "ACME", "Jam")
+	older := time.Date(2026, 12, 13, 15, 46, 0, 0, time.UTC)
+	lin.AddIssue(trackertest.LinIssue{ID: "lin-1", Identifier: "ACME-1", Title: "No priority", State: "Ready",
+		Labels: []string{"dispatch:go"}, CreatedAt: older})
+	lin.AddIssue(trackertest.LinIssue{ID: "lin-2", Identifier: "ACME-2", Title: "Urgent", State: "Ready",
+		Labels: []string{"dispatch:go"}, Priority: 1, CreatedAt: older.Add(time.Hour)})
+	raiser := &fakeRaiser{}
+	d := New(lin.Client(t), raiser, &fakeRegistry{}, &fakeAdmitter{allow: 1}, Config{Role: "worker", Project: "acme"}, nil)
+	d.tick(context.Background())
+	var units []string
+	for _, s := range raiser.specs {
+		units = append(units, s.Unit)
+	}
+	if len(units) != 1 || units[0] != "ACME-2" {
+		t.Fatalf("raised %v; want only ACME-2 (Urgent)", units)
+	}
+	if got := lin.IssueState("lin-1"); got != "Ready" {
+		t.Errorf("ACME-1 state = %q; want Ready (waits for a slot)", got)
 	}
 }
