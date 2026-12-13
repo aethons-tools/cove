@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { check, dedupe, lineAt, lineStart, parseAudit, parseBuild, parseVale, placer, requestFindings, run, sourceAt, tooling, toMarked } from '../src/check.js'
+import { EventEmitter } from 'node:events'
+import { check, dedupe, inWorker, lineAt, lineStart, parseAudit, parseBuild, parseVale, placer, requestFindings, run, sourceAt, tooling, toMarked } from '../src/check.js'
 import { createApp } from '../src/server.js'
 import * as requests from '../src/requests.js'
 import { fixture, git, hash } from './fixture.js'
@@ -221,6 +222,42 @@ test('placer: a line of a page applied goes to its slot\'s line or its page\'s o
   assert.deepEqual(place(page, 8, o.pages.get(page), { column: 8 }), { ...inline, place: 's:COV-1/1:1' })
   // A page no request changes keeps its line.
   assert.deepEqual(place('architecture/INDEX.md', 3), { file: 'metafore/books/architecture/INDEX.md', line: 3, page: 'metafore/books/architecture/INDEX.md', place: 'p:22' })
+})
+
+test('placer: a part of a line goes on only where its source does; a message with no \': \' quotes nothing', () => {
+  // A deletion joins "ab " and "cd", four lines apart in the page's source,
+  // in one line.
+  const own = 'ab x\ny\nz\ncd\n'
+  const page = 'b/p.md'
+  const o = {
+    applied: [],
+    changes: new Map(),
+    marked: new Map([[page, 'ab cd\n']]),
+    places: new Map([[page, [{ src: 'p', from: 0, n: 3, len: 3 }, { src: 'p', from: 10, n: 3, len: 3 }]]]),
+  }
+  const place = placer(o, { source: () => own, yml: () => null })
+  const at = { file: 'metafore/books/b/p.md', page: 'metafore/books/b/p.md' }
+  assert.deepEqual(place(page, 1, undefined, { message: 'a link: cd' }), { ...at, line: 4, place: 'p:10' })
+  assert.deepEqual(place(page, 1, undefined, { message: 'bcd' }), { ...at, line: 1, place: 'p:0' })
+})
+
+test('inWorker: a worker that does not start, or runs too long, fails the request tooling\'s promises', async () => {
+  const thrown = inWorker(() => { throw new Error('no threads') })({ wt: '/x', id: 'COV-1' })
+  await assert.rejects(thrown.overlay, /the check worker did not start: no threads/)
+  await assert.rejects(thrown.check, /the check worker did not start: no threads/)
+  let terminated = false
+  const slow = new EventEmitter()
+  slow.terminate = () => { terminated = true; slow.emit('exit', 1) }
+  const late = inWorker(() => slow, { timeout: 20 })({ wt: '/x', id: 'COV-1' })
+  await assert.rejects(late.overlay, /took longer than/)
+  await assert.rejects(late.check, /took longer than/)
+  assert.ok(terminated)
+})
+
+test('Check returns a finding, not an error, when the worker does not start', async (t) => {
+  const { root, exec } = await checked(t, { yml: 'checks: {}\n' })
+  const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'], tools: inWorker(() => { throw new Error('no threads') }) })
+  assert.ok(findings.some((f) => f.tool === 'request check' && /did not start: no threads/.test(f.message)), JSON.stringify(findings))
 })
 
 test('Check skips Vale and the audit when checks names neither; the audit is off by default', async (t) => {

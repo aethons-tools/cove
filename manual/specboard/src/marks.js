@@ -90,8 +90,10 @@ export function bookPage (file) {
 // checkSpan refuses a change whose span no longer holds what the client
 // saw there when it rendered (expect, places.js's around): someone changed
 // the text since, and the offsets would land on other text.
+// A span that isn't in the text at all is a bad request, not a stale one.
 function checkSpan (text, start, end, expect) {
-  if (!(start >= 0 && start <= end && end <= text.length) || !holds(text, start, end, expect)) {
+  if (!(start >= 0 && start <= end && end <= text.length)) throw fail(422, `the span ${start}-${end} isn't in the text, 0-${text.length}`)
+  if (!holds(text, start, end, expect)) {
     throw fail(409, 'the text there has changed since the page rendered: place it again on the page as it is now')
   }
 }
@@ -275,13 +277,16 @@ export function mount (app) {
     const page = `${BOOKS}/${file}`
     const abs = wtFile(wt, page)
     if (!existsSync(abs)) throw fail(404, `${file} is not a page in the books`)
-    return sync.updateRequest(id, async (r) => {
+    return sync.updateRequest(id, async (r, onFail) => {
       const { edit } = await bookbuild()
       const slot = edit.nextSlot(r)
-      const placed = await place(await readFile(abs, 'utf8'), id, slot, change)
+      const was = await readFile(abs, 'utf8')
+      const placed = await place(was, id, slot, change)
       r.slots.set(slot, placed.slot)
-      // Refused here, the page is left as it was.
+      // Refused here, the page is left as it was; should request.yml fail
+      // to write after, the page goes back.
       edit.writeRequest(r)
+      onFail(() => sync.write(abs, was))
       await sync.write(abs, placed.text)
       app.events.emit('page-saved', { id, files: [page], by })
       return { slot }
@@ -351,8 +356,7 @@ export function mount (app) {
     await run(async () => {
       const m = await modelOf(wt)
       const a = anchorOf(m, id, slot)
-      let undo = null
-      await sync.updateRequest(id, async (r) => {
+      await sync.updateRequest(id, async (r, onFail) => {
         const { edit } = await bookbuild()
         if (!r.slots.has(slot)) throw fail(404, `${id} has no slot ${slot}`)
         r.slots.delete(slot)
@@ -371,15 +375,12 @@ export function mount (app) {
           const was = await readFile(abs, 'utf8')
           const dropped = edit.dropAnchor(was, id, slot)
           edit.writeRequest(r)
-          await sync.write(abs, dropped)
           // Should request.yml fail to write after, the page goes back.
-          undo = () => sync.write(abs, was)
+          onFail(() => sync.write(abs, was))
+          await sync.write(abs, dropped)
           app.events.emit('page-saved', { id, files: [page], by })
         }
-      }, by).catch(async (err) => {
-        await undo?.()
-        throw err
-      })
+      }, by)
     })
     await sync.dropSlot(id, slot)
     await changed(id)
@@ -435,11 +436,12 @@ export function mount (app) {
     if (cat.pages.has(rel) || existsSync(wtFile(wt, `${BOOKS}/${file}`))) throw new app.HTTPError(409, `${file} is a page already`)
     const source = `${dirOf(id)}/${file}`
     const nav = `${BOOKS}/${book}/${cat.book.nav[areas.indexOf(area)]}`
-    await run(() => sync.updateRequest(id, async (r) => {
+    await run(() => sync.updateRequest(id, async (r, onFail) => {
       const { edit, requests: model } = await bookbuild()
       const slot = edit.nextSlot(r)
       const navAbs = wtFile(wt, nav)
-      const before = existsSync(navAbs) ? await readFile(navAbs, 'utf8') : ''
+      const hadNav = existsSync(navAbs)
+      const before = hadNav ? await readFile(navAbs, 'utf8') : ''
       const lines = before.replace(/\n+$/, '').split('\n').filter((l, i, all) => all.length > 1 || l)
       const items = navItems(lines, area)
       const folder = posix.dirname(rel)
@@ -472,8 +474,12 @@ export function mount (app) {
       r.slots.set(slot, { text: `[](${path})` })
       edit.writeRequest(r)
       const abs = wtFile(wt, source)
+      // Should request.yml fail to write after, the page and the nav go back.
+      const had = existsSync(abs) ? await readFile(abs) : null
+      onFail(() => had === null ? rm(abs, { force: true }) : writeFile(abs, had))
       await mkdir(dirname(abs), { recursive: true })
       await writeFile(abs, header(cat.book.name, area, path, title.trim(), new Date().toISOString().slice(0, 10)))
+      onFail(() => hadNav ? sync.write(navAbs, before) : rm(navAbs, { force: true }))
       await sync.write(navAbs, text)
     }, by))
     app.events.emit('page-added', { id, files: [source, nav], by })
@@ -497,15 +503,21 @@ export function mount (app) {
         const m = await modelOf(wt)
         const entries = m.anchors.filter((a) => a.req === id && a.kind === 'insert' && a.place.page?.endsWith('nav.md') &&
           `${a.place.page.split('/')[0]}/${linkTarget(m.requests.get(id).slots.get(a.id)?.text, posix.dirname(a.place.page.split('/').slice(1).join('/')).replace(/^\.$/, ''))}` === file)
-        await sync.updateRequest(id, async (r) => {
+        await sync.updateRequest(id, async (r, onFail) => {
           const { edit } = await bookbuild()
           for (const a of entries) r.slots.delete(a.id)
           edit.writeRequest(r)
+          // Should request.yml fail to write after, the navs and the page go back.
           for (const a of entries) {
-            const nav = `${BOOKS}/${a.place.page}`
-            await sync.write(wtFile(wt, nav), edit.dropAnchor(await readFile(wtFile(wt, nav), 'utf8'), id, a.id))
+            const nav = wtFile(wt, `${BOOKS}/${a.place.page}`)
+            const was = await readFile(nav, 'utf8')
+            onFail(() => sync.write(nav, was))
+            await sync.write(nav, edit.dropAnchor(was, id, a.id))
           }
-          await rm(wtFile(wt, source), { force: true })
+          const abs = wtFile(wt, source)
+          const page = existsSync(abs) ? await readFile(abs) : null
+          if (page !== null) onFail(() => writeFile(abs, page))
+          await rm(abs, { force: true })
         }, by)
         for (const a of entries) await sync.dropSlot(id, a.id)
         await sync.drop(id, wtFile(wt, source))

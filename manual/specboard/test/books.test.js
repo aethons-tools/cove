@@ -71,6 +71,28 @@ slots:
   assert.equal(c.page('architecture/orphan.md'), null)
 })
 
+test('a page the request removes that a nav lists is under Removed only, not a heading too', async (t) => {
+  const { wt, catalog } = await open(t)
+  writeFileSync(join(wt, 'metafore/requests/COV-1/request.yml'), `title: One step
+changelog: The manual counts its steps
+removes:
+  architecture/usage/serve.md: ${hash('---\n---\n# Serve `jam`\n')}
+slots:
+  1:
+    anchored: ${hash('one')}
+    text: two
+`)
+  const c = await catalog()
+  assert.equal(c.left, null, JSON.stringify(c.left))
+  const [arch] = books.tree(c)
+  assert.deepEqual(names(arch), [
+    '*INDEX.md', '**manual.md changed', '***manual-diagrams.md', '.Decisions', '*decisions/0001.md',
+    '.Usage',
+    '.Not in nav', '*orphan.md',
+    '.Removed', '*usage/serve.md removed',
+  ])
+})
+
 test('the catalog follows the worktree: a page added on disk, and a slot changed, show once it reads them again', async (t) => {
   const { wt, catalog, tmp } = await open(t)
   const c = await catalog()
@@ -120,6 +142,29 @@ test('a book that does not load is in the tree with no pages and why, logged onc
   await c.sync()
   assert.equal(logs.filter((m) => /architecture\/book\.yml/.test(m)).length, 1)
   assert.match(c.error('architecture/INDEX.md'), /book\.yml/)
+})
+
+test('a book.yml whose exclude or internal_areas is not a list is a book.yml error', async (t) => {
+  for (const field of ['exclude', 'internal_areas']) {
+    const { wt, catalog } = await open(t)
+    writeFileSync(join(wt, ARCH, 'book.yml'), `name: architecture\ntitle: Architecture\nnav: [nav.md, usage/nav.md]\n${field}: superpowers\n`)
+    const [arch] = books.tree(await catalog())
+    assert.equal(arch.error, `architecture/book.yml: ${field}: a list of folders`)
+  }
+})
+
+test('when applying the request throws, the books say why until a sync applies it', async (t) => {
+  let fail = true
+  const real = await bookbuild()
+  const load = async () => ({ ...real, overlay: (...args) => { if (fail) throw new Error('boom'); return real.overlay(...args) } })
+  const { catalog, logs } = await open(t, { load })
+  const c = await catalog()
+  assert.equal(c.state('architecture').error, 'applying COV-1: boom')
+  assert.doesNotMatch(c.state('architecture').error, /restart/)
+  assert.equal(logs.length, 1)
+  fail = false
+  await c.sync()
+  assert.ok(c.state('architecture').catalog)
 })
 
 test('when the book build does not load, the books wait and say why', async (t) => {

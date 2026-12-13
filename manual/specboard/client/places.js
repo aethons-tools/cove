@@ -90,8 +90,11 @@ export function around (text, start, end) {
   return { before: text.slice(Math.max(0, start - AROUND), start), text: text.slice(start, end), after: text.slice(end, end + AROUND) }
 }
 
-// holds says whether text holds what around saw, at start-end.
+// holds says whether text holds what around saw, at start-end: before and
+// after as long as around takes them there, so a caller can't skip the check
+// by sending them empty.
 export function holds (text, start, end, { before, text: span, after }) {
-  return start >= before.length && text.slice(start - before.length, start) === before &&
+  return before.length === Math.min(AROUND, start) && after.length === Math.min(AROUND, Math.max(text.length - end, 0)) &&
+    text.slice(start - before.length, start) === before &&
     text.slice(start, end) === span && text.slice(end, end + after.length) === after
 }

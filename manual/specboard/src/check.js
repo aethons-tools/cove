@@ -141,8 +141,12 @@ function anchorAt (map, offset) {
 }
 
 // The parts of a message that quote the text it is about: "…" and what
-// follows its last ': ' (`link to a page that isn't there: gone.md`).
-const needles = (message = '') => [...[...message.matchAll(/"([^"]+)"/g)].map((m) => m[1]), message.slice(message.lastIndexOf(': ') + 2).trim()].filter((n) => n.length > 1 && n !== message)
+// follows its last ': ' (`link to a page that isn't there: gone.md`), if
+// it has one.
+const needles = (message = '') => {
+  const colon = message.lastIndexOf(': ')
+  return [...[...message.matchAll(/"([^"]+)"/g)].map((m) => m[1]), ...(colon < 0 ? [] : [message.slice(colon + 2).trim()])].filter((n) => n.length > 1 && n !== message)
+}
 
 // placer places a line of a page with requests applied: o is the request
 // tooling's overlay() with places, source(file) a file's text in the
@@ -186,7 +190,9 @@ export function placer (o, { source, yml }) {
       const c = charAt(map, toM(i))
       if (!c.src || !c.n) continue
       const last = parts.at(-1)
-      if (last?.src === c.src && last.y === i) last.y = i + 1
+      // A part goes on only where its source does: a deletion can join
+      // text from far apart in one line.
+      if (last?.src === c.src && last.y === i && c.from === last.from + (i - last.x)) last.y = i + 1
       else parts.push({ src: c.src, from: c.from, x: i, y: i + 1 })
     }
     let s = null
@@ -353,21 +359,35 @@ const memo = (f) => {
 // inWorker runs the request tooling for a request in the check worker
 // (check-worker.js), which spawn starts with its workerData (sea/main.js's
 // starts the bundled one): ({wt, id}) returns {overlay, check}, promises
-// of what it posts.
-export function inWorker (spawn = (workerData) => new Worker(new URL('./check-worker.js', import.meta.url), { workerData })) {
+// of what it posts. A worker that doesn't start, or still runs after
+// timeout ms, fails both.
+export function inWorker (spawn = (workerData) => new Worker(new URL('./check-worker.js', import.meta.url), { workerData }), { timeout = TIMEOUT } = {}) {
   return (data) => {
     const out = {}
     const settle = {}
     for (const of of ['overlay', 'check']) out[of] = new Promise((resolve, reject) => { settle[of] = { resolve, reject } })
-    const w = spawn(data)
+    // A promise already settled stays as it was.
+    const end = (err) => { for (const of of ['overlay', 'check']) settle[of].reject(err) }
+    let w
+    try {
+      w = spawn(data)
+    } catch (err) {
+      end(new Error(`the check worker did not start: ${err.message}`))
+      return out
+    }
+    const timer = setTimeout(() => {
+      end(new Error(`the check worker took longer than ${Math.round(timeout / 1000)} s`))
+      w.terminate()
+    }, timeout)
     w.on('message', (m) => {
       if (m.error !== undefined) settle[m.of].reject(new Error(m.error))
       else for (const of of ['overlay', 'check']) if (of in m) settle[of].resolve(m[of])
     })
-    // A promise already settled stays as it was.
-    const end = (err) => { for (const of of ['overlay', 'check']) settle[of].reject(err) }
     w.on('error', end)
-    w.on('exit', (code) => end(new Error(`the check worker exited (${code})`)))
+    w.on('exit', (code) => {
+      clearTimeout(timer)
+      end(new Error(`the check worker exited (${code})`))
+    })
     return out
   }
 }

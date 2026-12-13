@@ -191,14 +191,19 @@ test('the server from dist/ serves the screen and renders a page with the reques
   assert.match(svg, /<svg/)
 })
 
-test('Check builds the books with bin/specboard build', { skip, timeout: 120_000 }, async (t) => {
+test('Check builds the books with bin/specboard build, and runs the request tooling in the bundled worker', { skip, timeout: 120_000 }, async (t) => {
   // Only the book build: no Vale or audit.
   const { root, tmp } = fixture(t, { yml: 'checks: {}\n' })
   assert.equal(run(['open', 'COV-1', '--root', root], tmp).code, 0)
+  // A page COV-1 removes, at a hash it no longer has: the request check, in
+  // the bundled worker, finds it stale.
+  const yml = join(root, '.specboard/worktrees/COV-1/metafore/requests/COV-1/request.yml')
+  writeFileSync(yml, readFileSync(yml, 'utf8').replace(/^slots:/m, `removes:\n  architecture/orphan.md: sha256:${'0'.repeat(64)}\nslots:`))
   const { base, output } = await serve(t, root, tmp)
   const res = await post(base, '/api/requests/COV-1/check')
   const findings = JSON.stringify(res.findings, null, 1) + output()
-  assert.ok(!res.findings.some((f) => f.tool === 'check' || /build failed|not installed|Cannot find|mmdc/.test(f.message)), findings)
+  assert.ok(!res.findings.some((f) => f.tool === 'check' || /build failed|not installed|Cannot find|mmdc|check worker/.test(f.message)), findings)
+  assert.ok(res.findings.some((f) => f.tool === 'request check' && /^stale: .*removes architecture\/orphan\.md/.test(f.message)), findings)
   assert.ok(res.findings.some((f) => f.tool === 'book build' && f.file === INDEX && /gone\.md/.test(f.message)), findings)
   const noChrome = res.findings.filter((f) => /no headless Chrome/.test(f.message))
   if (!browser) return assert.equal(noChrome.length, 1, findings)
