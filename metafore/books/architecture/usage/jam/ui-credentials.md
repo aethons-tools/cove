@@ -43,7 +43,9 @@ One list's lookups share one 30-second deadline (`jam.StoreLookupTimeout`),
 so a store that hangs holds the page up for 30 seconds at most, not 30 seconds per name.
 The response also lists the stores,
 each with its `name`, `kind`, `writable`,
-and its open `secret-store` condition, if any.
+its open `secret-store` condition, if any,
+and `file_missing: true` for a `file` store whose file was not found
+(an empty store, [not a failure](secret-stores.md#reading-again-without-a-restart)).
 
 `POST /app/admin/api/credentials/<name>` with `{"store": "managed", "value": "…"}`
 adds a version to a writable store,

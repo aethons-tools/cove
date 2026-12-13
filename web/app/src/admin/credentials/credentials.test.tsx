@@ -37,6 +37,7 @@ describe("credentials", () => {
     expect(screen.getByText("Google Secret Manager")).toBeInTheDocument();
     expect(screen.getByText("the file doesn't load")).toBeInTheDocument();
     expect(screen.getByText("4 credentials")).toBeInTheDocument();
+    expect(screen.queryByText("File not found")).toBeNull();
 
     const gh = rowOf("github-pat");
     expect(within(gh).getByText("OK")).toBeInTheDocument();
@@ -54,6 +55,16 @@ describe("credentials", () => {
     expect(within(hook).getByText("Missing")).toBeInTheDocument();
     expect(within(hook).getByText("none")).toBeInTheDocument();
     expect(within(rowOf("vertex-gcp")).getByText("exchange: gcp")).toBeInTheDocument();
+  });
+
+  it("says a file store's file was not found", async () => {
+    const d = list();
+    d.stores[1] = { name: "local", kind: "file", where: "/home/jam/.config/jam/credentials.yml", writable: false, file_missing: true };
+    base(d);
+    renderAdmin(adminBoot, at);
+    const local = (await screen.findByText("/home/jam/.config/jam/credentials.yml")).closest("tr") as HTMLElement;
+    expect(within(local).getByText("File not found")).toBeInTheDocument();
+    expect(within(local).queryByText("OK")).toBeNull();
   });
 
   it("sets a value in the store that supplies it, and never shows it", async () => {

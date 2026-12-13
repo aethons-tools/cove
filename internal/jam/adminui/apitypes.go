@@ -1579,6 +1579,9 @@ type CredentialStoreRow struct {
 	Where     string          `json:"where"` // the file's path, or the project and the prefix
 	Writable  bool            `json:"writable"`
 	Condition *StoreCondition `json:"condition,omitempty"` // its open secret-store condition
+	// FileMissing is a file store whose file was not found: an empty store,
+	// not a failure, so it raises no condition.
+	FileMissing bool `json:"file_missing,omitempty"`
 }
 
 // StoreCondition is a store's open secret-store:<store> condition.

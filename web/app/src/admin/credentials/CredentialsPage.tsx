@@ -58,7 +58,9 @@ function Stores({ stores }: { stores: CredentialStoreRow[] }) {
               <Table.Td>{s.writable ? "Yes" : "No"}</Table.Td>
               <Table.Td>{s.condition
                 ? <Stack gap={2}><Badge size="sm" variant="light" color={s.condition.severity === "critical" ? "red" : "yellow"}>{s.condition.summary}</Badge>{s.condition.fix && <Text size="xs" c="dimmed">{s.condition.fix}</Text>}</Stack>
-                : <Badge size="sm" variant="light" color="green">OK</Badge>}</Table.Td>
+                : s.file_missing
+                  ? <Stack gap={2}><Badge size="sm" variant="light" color="gray">File not found</Badge><Text size="xs" c="dimmed">An empty store: a later store can supply its names.</Text></Stack>
+                  : <Badge size="sm" variant="light" color="green">OK</Badge>}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

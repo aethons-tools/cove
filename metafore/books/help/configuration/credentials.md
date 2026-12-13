@@ -49,6 +49,9 @@ Status
 such as a file that doesn't load
 or a project that refuses Jam's access.
 The same problem shows on the [dashboard](dashboard.md#the-health-tab).
+**File not found** means the file doesn't exist:
+Jam treats it as an empty store, not a problem,
+and a later store in the list can supply its values.
 
 You can't change the stores here:
 they are set where the Jam runs.

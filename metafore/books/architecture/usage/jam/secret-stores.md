@@ -88,6 +88,10 @@ whichever store supplies it.
 and loads it again when either changes.
 A file that doesn't load keeps the last contents that did,
 and raises `secret-store:<store>` with the load error.
+A missing file is not a load error: it is an empty store,
+so while the file is missing a later store can supply the names it held,
+and it raises nothing.
+The [Credentials page](ui-credentials.md) shows that the store's file was not found.
 A `command:` source runs on each use, as before.
 * **A `gcp` store** keeps each value it read,
 and reads the latest version again every `refresh`.

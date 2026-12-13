@@ -317,6 +317,9 @@ func TestFileLoadErrorKeepsChain(t *testing.T) {
 
 func TestFileCheckReloads(t *testing.T) {
 	f, path, _, _, _ := newTestFile(t, `credentials: {a: {value: "v1"}}`)
+	if f.Missing() {
+		t.Fatal("Missing() = true for a file that exists")
+	}
 	writeFile(t, path, `credentials: {a: {value: "v2"}}`, time.Unix(1_000_100, 0))
 	f.Check()
 	if v, _ := lookup(t, f, "a"); v != "v2" {
@@ -335,6 +338,28 @@ func TestFileRemovedIsEmpty(t *testing.T) {
 	}
 	if len(rep.errs) != 0 {
 		t.Fatalf("reports = %v", rep.errs)
+	}
+	if !f.Missing() {
+		t.Fatal("Missing() = false after the file was removed")
+	}
+	writeFile(t, path, `credentials: {a: {value: "v2"}}`, time.Unix(1_000_100, 0))
+	f.Check()
+	if f.Missing() {
+		t.Fatal("Missing() = true after the file came back")
+	}
+}
+
+func TestFileMissingAtStartup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.yml")
+	s, err := New(Config{Name: "local", Kind: KindFile, Path: path}, Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.(*File).Missing() {
+		t.Fatal("Missing() = false for a file that doesn't exist")
+	}
+	if _, ok := lookup(t, s, "a"); ok {
+		t.Fatal("a supplied by a missing file")
 	}
 }
 

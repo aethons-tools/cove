@@ -116,6 +116,15 @@ func (f *File) plan(name string) (secret.Spec, time.Time, bool, error) {
 	return specs[0], updated, true, nil
 }
 
+// Missing reports whether the file didn't exist when the store last checked
+// it. A missing file is an empty store, not a failure: a later store of the
+// Chain may supply its names, and nothing is reported.
+func (f *File) Missing() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.seen.exists
+}
+
 // Check stats the file now and loads it again when it changed.
 func (f *File) Check() {
 	f.mu.Lock()

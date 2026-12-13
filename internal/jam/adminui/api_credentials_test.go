@@ -123,6 +123,7 @@ func TestCredentialsList(t *testing.T) {
 	conds := condition.New(condition.Options{})
 	conds.Raise(condition.Condition{Key: condition.Key("secret-store", "local"), Severity: condition.Warning, Summary: "credentials file doesn't load", Fix: "fix its YAML"})
 	f := credentialsFixture(t, adminui.WithConditions(conds, ""))
+	f.src.stores[1].FileMissing = true
 	f.src.failing["vertex-gcp"] = "managed"
 	if err := f.store.AddCredentialName("sentry-token"); err != nil {
 		t.Fatal(err)
@@ -138,6 +139,9 @@ func TestCredentialsList(t *testing.T) {
 	}
 	if c := got.Stores[1].Condition; c == nil || c.Summary != "credentials file doesn't load" || c.Fix != "fix its YAML" {
 		t.Errorf("local's condition = %+v", c)
+	}
+	if got.Stores[0].FileMissing || !got.Stores[1].FileMissing {
+		t.Errorf("file_missing = %v, %v; want false, true", got.Stores[0].FileMissing, got.Stores[1].FileMissing)
 	}
 	var names []string
 	for _, r := range got.Credentials {

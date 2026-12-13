@@ -32,11 +32,16 @@ func newServeCredentials(cfg serveConfig, st jam.Store, stores secretstore.Chain
 // Stores is the configured stores, in the order serve asks them.
 func (s serveCredentials) Stores() []adminui.SecretStore {
 	var out []adminui.SecretStore
-	for _, sc := range s.cfg.secretStores() {
+	for i, sc := range s.cfg.secretStores() {
 		ss := adminui.SecretStore{Name: sc.Name, Kind: sc.Kind}
 		switch sc.Kind {
 		case secretstore.KindFile:
 			ss.Kind, ss.Where = adminui.SecretStoreFile, sc.FilePath(nil)
+			if i < len(s.stores) {
+				if m, ok := storeAs[missingReporter](s.stores[i]); ok {
+					ss.FileMissing = m.Missing()
+				}
+			}
 		case secretstore.KindGCP:
 			ss.Kind, ss.Where, ss.Prefix, ss.Writable = adminui.SecretStoreGCP, sc.Project+", "+sc.Prefix, sc.Prefix, sc.Writable
 		}
