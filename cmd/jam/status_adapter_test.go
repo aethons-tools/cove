@@ -24,6 +24,10 @@ func (boardTracker) ListBoard(context.Context, time.Time) ([]tracker.BoardIssue,
 	return nil, nil
 }
 
+// plainTracker is a tracker that implements tracker.Tracker only: it has no
+// ListBoard.
+type plainTracker struct{ tracker.Tracker }
+
 // statusAdapterFixture is a store with project app, whose team site reads
 // with connection team-site, whose credential is cred; and a tracker lookup
 // with app's Linear tracker on team COV.
@@ -88,7 +92,7 @@ func TestStatusAdapterCredentialWithoutColon(t *testing.T) {
 func TestStatusAdapterNoBoard(t *testing.T) {
 	for name, pt := range map[string]projectTracker{
 		"draining":     {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}, draining: true},
-		"no ListBoard": {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: tracker.Tracker(nil)},
+		"no ListBoard": {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: plainTracker{}},
 	} {
 		b, pid := statusAdapterFixture(t, "cf-token")
 		pt.project = string(pid)

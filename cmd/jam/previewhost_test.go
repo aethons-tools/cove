@@ -398,7 +398,8 @@ func TestPreviewUIOriginsWarning(t *testing.T) {
 }
 
 // The Jam pane frames (Studio, View here) only when previews are on and
-// ui-origins names the UI: otherwise previews send frame-ancestors 'none'.
+// ui-origins names the UI: otherwise previews send frame-ancestors 'self'
+// alone.
 func TestPaneFramingOn(t *testing.T) {
 	for _, tc := range []struct {
 		c    serveConfig

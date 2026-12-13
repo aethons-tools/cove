@@ -66,7 +66,7 @@ GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue
 so they name issues in the same repository only.
 A blocker that `ListBoard` has already listed is taken from the listing; any other is read on its own.
 A GitHub blocker transferred to another repository is read through GitHub's redirect,
-and its `Team` is the repository it is in now.
+and its `Team` and `Identifier` name the repository it is in now.
 
 `ListBoard` reads a bounded board:
 
@@ -77,6 +77,8 @@ and its `Team` is the repository it is in now.
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
+The 50 count relations of every type, `related` and `duplicate` as well as `blocks`, because Linear can't filter an issue's `inverseRelations` by type:
+an issue with more than 50 incoming relations is held, and shows `more relations than read`, even when none of them blocks it.
 
 ## Statuses
 

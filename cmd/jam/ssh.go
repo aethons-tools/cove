@@ -633,6 +633,10 @@ func cmdSSHConfig(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: jam ssh-config [--write] [--participant|--operator] <studio>  |  jam ssh-config --prune [--dry-run]")
 		return 2
 	}
+	if *write && g.DryRun { // --write has no dry run: refuse rather than write anyway
+		fmt.Fprintln(stderr, "jam ssh-config: --write changes ~/.ssh/config and has no dry run; drop --write to print the block instead")
+		return 2
+	}
 	t, code := sshPrepare("ssh-config", f, pos[0], false, stderr)
 	if code != 0 {
 		return code

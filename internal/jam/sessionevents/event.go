@@ -188,19 +188,30 @@ func (s Slim) MarshalJSON() ([]byte, error) {
 	if json.Unmarshal(fields["error"], &msg) != nil {
 		return b, nil
 	}
-	// The longest cut, on a rune boundary, that keeps the event under slimMax.
+	// The longest cut, on a rune boundary, that keeps the event under slimMax;
+	// none when even an empty one doesn't (another field is too long).
 	cut := func(n int) ([]byte, error) {
 		fields["error"], _ = json.Marshal(msg[:n] + "…")
 		return enc()
 	}
-	lo, hi := 0, len(msg) // msg[:lo] fits (or lo is 0); msg[:hi] doesn't
+	whole := b
+	if b, err = cut(0); err != nil || len(b) >= slimMax {
+		return whole, err
+	}
+	lo, hi := 0, len(msg) // msg[:lo] fits; msg[:hi] doesn't, and hi is a rune start or len(msg)
 	for hi-lo > 1 {
 		mid := (lo + hi) / 2
 		for mid > lo && !utf8.RuneStart(msg[mid]) {
 			mid--
 		}
-		if mid == lo {
-			break
+		if mid == lo { // no rune start in (lo, (lo+hi)/2]: try the first after it
+			mid = (lo+hi)/2 + 1
+			for mid < hi && !utf8.RuneStart(msg[mid]) {
+				mid++
+			}
+			if mid == hi { // no rune start between lo and hi: lo is the longest
+				break
+			}
 		}
 		if b, err = cut(mid); err != nil {
 			return nil, err
