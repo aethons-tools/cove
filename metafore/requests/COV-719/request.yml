@@ -33,9 +33,11 @@ slots:
       so recording the current worker again is a no-op,
       and a restart or an upgrade doesn't add a turn.
       * **A session ends** (`Intercom.Ended`):
-      Jam MUST append `worker.stopped` when it's the current worker.
-      * **A report** (`Supervisor.SetReport`, from `report`):
-      Jam MUST append `unit.reported` with the state and the `pr` URL.
+      Jam MUST append `worker.stopped` when it's the current worker,
+      and `claim.released` when it holds the unit's claim.
+      * **A report** (the `POST /report` handler, before it posts the report's entry to the log):
+      Jam MUST append `unit.reported` with the state, the summary, and the `pr` URL
+      ([turn-end](turn-end.md#reporting-a-ticket)).
       The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
       * **An unfinished session ends** (wake-on's `blocked`, for a session that ended without a final report):
       Jam MUST append `unit.blocked`.
@@ -47,41 +49,56 @@ slots:
       A unit exists before its first worker:
       its adapter creates it when it first observes the issue.
   3:
-    anchored: sha256:e24d1c29f4a829c106547c210c4787ea7480a740f85e2ccee52ee7e721dfd18b
+    anchored: sha256:ee3da90ba6e14060d465ebc975f0bff38704131126620407d5a5cc02defd2780
     text: |
-      The PR watcher (`cmd/jam/relay_prs.go`) is the adapter of a `pull-requests` connection ([](tracker-adapters.md)).
+      The PR watcher (`cmd/jam/relay_prs.go`) is the pull request side of a `github` connection's adapter ([](tracker-adapters.md)).
       It appends a unit's pull request reviews, merge, and close as events,
       and posts each to the unit's work log.
+      Each `github` connection that a project names as its `pull-requests`, or as its tracker without a `pull-requests`, has one,
+      which polls at the shortest `poll-interval` of those projects' blocks (a minute when none is set).
   4:
+    anchored: sha256:32821f76c141cde1c093838f8983bdce2b28b49a1538db92e2526293b7c9b43b
+    text: |
+      Each poll, it MUST read every `open` PR of every unit in the projects that read pull requests with its connection,
+      and of no other unit,
+  5:
     anchored: sha256:5168c0e8c19498cdfe67486e99f67fb81c83aa98134cebd90745056340ad4387
     text: |
       A unit's events and its state are in the `units`, `unit_events`, and `unit_state` tables,
       and their migration backfills them from the `work_units` tables that came before
       ([work-unit-stream](work-unit-stream.md#storage)).
-  5:
-    anchored: sha256:23d5a82a06682af203e96b3c1508145ae878512952d070dbb2903197a4d35da0
+  6:
+    anchored: sha256:970360384eb92dd7331a37ba6acb679b2493b814dec1c5be9a567377d6140dc0
     text: |
       `GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with key `{key}`:
       its issue's key (a Linear key, or a GitHub `owner/repo#<n>` with `#` escaped),
       or its `wrk_` id,
       in the caller's projects.
-  6:
+
+      * Access MUST follow the work log's when the unit has one:
+      someone who may read the log (a project member, or a member of the log) may read the unit.
+      A unit with no log yet MAY be read by its project's members.
+      Anyone else, and a key with no live unit, MUST get `404` with `code: "not_found"`, the same answer.
+      * A unit with no workers or pull requests yet MUST return empty `workers` and `pullRequests`,
+      and a unit with no log an empty `log`.
+  7:
     text: |
       The answer also has `id`, the unit's `wrk_` id,
       and `status`, its projected status ([work-unit-stream](work-unit-stream.md#the-state)).
       A native unit's `key` is its id, and its `url` is empty.
       The unit's events are `GET /app/user/api/work/{key}/events` ([work-unit-stream](work-unit-stream.md#events-api)).
-  7:
+  8:
     anchored: sha256:99b6d18d67f2fda89147e30ca57e0f54e23b642fda1ea261953a8b9e07f34edc
     text: |
       turns ready units of work into managed-cove raises
-  8:
+  9:
     anchored: sha256:54d746d087454517a21276bf06de7d548b941680c10c5e5f6801a64d64900314
     text: |
-      It reads only the units' state ([](work-unit-stream.md)) and calls no tracker:
+      It reads the units' state ([](work-unit-stream.md)),
+      and calls its tracker only through the adapter, to read a raised session's comments for its brief:
       a claim, a raise failure, a session's `report`, and wake-on's block of an unfinished ticket are events on the unit,
       which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outbox)).
-  9:
+  10:
     anchored: sha256:47824dc68597159e4ba79cfc01b664ac1c92720b956bcee90a0c7a84a453da08
     text: |
       1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
@@ -95,7 +112,7 @@ slots:
       its issue carries no label matching `dispatch-label-prefix` (default `dispatch:`).
       Only tickets explicitly tagged for dispatch are worked; an unlabeled READY backlog is left
       alone. Presence-only—the value after the prefix is unused.
-      3. **Dedup**—skip any unit with a claim, a current worker, or a live or recovering session on it
+      3. **Dedup**—skip any unit with a claim (released when its session ends, or when the raise fails), a current worker, or a live or recovering session on it
       (an Instance whose unit is the ticket), so a ticket is never raised twice. Each dispatch
       starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
       one ended does not inherit its inbox.
@@ -111,7 +128,7 @@ slots:
       Jam restart. When the Jam-wide cap is reached, every project's ready units wait;
       the next free slot goes to whichever Requisitioner asks first. There is no fair share
       between projects: give a project a smaller cap of its own to keep it from taking every slot.
-      5. **Claim**—append `unit.claimed` _before_ raising,
+      5. **Claim**—append `unit.claimed`, with the block's `role`, _before_ raising,
       only while the unit's stream is still where the list read it (`UnitStore.AppendAt`),
       so a crash between claim and raise leaves the unit claimed (recoverable), never
       double-raised, and the claim drops it from the next list.
@@ -122,25 +139,25 @@ slots:
       see [Reporting a ticket](turn-end.md#reporting-a-ticket)) and call the supervisor's raise
       with the block's `role`, the block's project, and `unit = <ticket key>` (`AET-42`; GitHub
       `owner/repo#<n>`; GitLab `group/project#<iid>`; a native unit's `wrk_` id). On a raise
-      failure, the Requisitioner appends `raise.failed` with the raise error,
+      failure, the Requisitioner appends `raise.failed` with the raise error and the block's `role`,
       which moves the unit to NEEDS INPUT (surfaced, not silently retried),
       and the adapter comments the error, with the Requisitioner's project and role, and moves the issue.
 
       The Requisitioner makes a pass on every `changed` signal for a unit of its project,
       and at its `poll-interval` in case it missed one.
       A pass reads only Jam's store.
-  10:
+  11:
     anchored: sha256:032dd840569ef4a57b955b4d1b9d97d834b0b942f0e22dfd25ea34c6becb061b
     text: |
       The units' state, which the tracker's READY column feeds, is the durable queue
-  11:
+  12:
     anchored: sha256:2a7b32ba040f69aa41b28c2cd0d34e9cfbffb17188bd620ce2d1738c342add8b
     text: |
       makes that connection's tracker adapter read the tracker's changes at once
       ([import](tracker-adapters.md#import)),
       and the tracker relay's comment feed too.
       The adapter's read is still the one path that reads the tracker,
-  12:
+  13:
     anchored: sha256:b49da6b65264b2704286a3546418e9f46eb1a7605b3d311722a946c213faa0c2
     text: |
       the connection's adapter reads the tracker every `runtime.dispatch.backstop-interval`
@@ -148,46 +165,66 @@ slots:
       so a missed webhook is still picked up.
       A connection is healthy once a signal on it has arrived within the last `backstop-interval`;
       until then, and whenever one hasn't, the adapter reads at the shortest `poll-interval` of the blocks that name the connection.
-  13:
+  14:
     anchored: sha256:55a16c6bc1a20eb2836c5d8cb6b6280d61a8857c612251f14cb3b6e6a169ba92
     text: |
       Each project's Requisitioner brings its own tracker relay, carrying comments both ways on its project's tickets only ([intercom](intercom.md#enabling-it)).
       The tracker adapters and PR watchers are per connection, shared by the projects that name it,
       and each keeps every project's units to that project ([](tracker-adapters.md)).
-  14:
+  15:
     anchored: sha256:094e7a31c11aadf1e40ab651b1499adb1c83f68493308e6e4b77061b03a960ef
     text: |
       * **Multiple Jam instances**—the Requisitioner is single-instance
       (the claim is a conditional append to the unit's stream, plus registry deduplication);
       multi-instance ticket-leasing is deferred.
-  15:
+      * **Per-role/class caps.**
+  16:
     anchored: sha256:77db7327e506dbeee67dbcdbdb7d1a7fde01deb232e5d3e45edc6f1d61418459
     text: |
-      Jam records the state on the unit, and its tracker adapter moves the issue to it ([](tracker-adapters.md#the-outbox)),
-  16:
-    anchored: sha256:132bb11082e4aad57ab4ebcc8df2070705a14d08cef1728da30438ef32b3aff6
-    text: |
-      a failed append to the unit's stream, or a failed post
+      Jam records the report on the unit (`unit.reported`), and its tracker adapter moves the issue to that state ([](tracker-adapters.md#the-outbox)),
   17:
+    anchored: sha256:f6cfb5ec6b11f6acc5468bfd0d0654710483a895ba44733409f34aa0ecc4a2bd
+    text: |
+      a failed append to the unit's stream, or a failed post to the work log, is a `502`—retry.
+      A retry appends and posts nothing twice:
+      the event's id is `report:<session>:<hash>`, the hash of the state, summary, and `pr`,
+      and the entry's id names the event.
+  18:
     anchored: sha256:00586f4e846b2e9a1a6953fc30c45df671035cc89a40fd345e5d85bb08e3dac9
     text: |
       Jam first records the unit as **blocked** (`unit.blocked`),
       and its tracker adapter moves the issue there with a comment saying why.
       The teardown goes ahead even if that append fails;
-  18:
+  19:
     anchored: sha256:5294f5d688002b06633762c093ed9e890bb17c32ef26c73a0bb817cff52da3a6
     text: |
       A `ConnectionError` answers 502 with
-  19:
+  20:
     anchored: sha256:92f3ccee552054e58191c7bac631b47263cc12784978c4a20be045dda469c584
     text: |
       Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
       ([work-unit-stream](work-unit-stream.md#the-state)):
-      each unit that isn't `gone` or a reference unit, as a `BoardIssue`,
+      each open unit that isn't `gone` or a reference unit, and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
       with its blockers' units as `BoardBlocker`s.
       It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
       The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
-  20:
+  21:
+    anchored: sha256:5b081215a58a5d9890c0a55184e937da03399f3c5eb5670b55e6d3cbb2de1f06
+    text: |
+      In `jam serve`, the status API's `ListBoard` lists the project's units from Jam's store
+      ([status-page](status-page.md)):
+      its open units, not only those with a `dispatch:` label,
+      plus the units done since `doneSince`.
+      It never returns a canceled unit.
+      The units come from the tracker adapter's `Snapshot` and `Changes`
+      ([tracker-adapters](tracker-adapters.md#import)),
+      which read the tracker as the rest of this section says a tracker's `ListBoard` does.
+      They look blockers up, and bound what they read, the same way.
+  22:
+    anchored: sha256:7e31926fb6e3ec93277318b6a0d783e5616c7d93093299ee20ac2073a2507e71
+    text: |
+      A tracker's `Snapshot` reads a bounded board:
+  23:
     anchored: sha256:0440bc3ca840708ccff3c3c5c88178c71f5f95c4e17a66a172b6176dd9a38d7c
     text: |
       A **unit of work** is one piece of work, as Jam keeps it:
@@ -198,7 +235,7 @@ slots:
       and its **work log**.
       Jam keeps each unit itself, with the history of everything that happened to it,
       and it outlives the sessions that work on it.
-  21:
+  24:
     text: |
       ## Jam and the tracker
 
@@ -234,13 +271,13 @@ slots:
       such as one on another team,
       is kept as a unit too, so Jam knows when it's done.
       Jam never starts an agent on it.
-  22:
+  25:
     anchored: sha256:b250113916ceccf28db8b43dc749fd7e82dafbea4ce2d6d0204e61b7592ea4c1
     text: |
       `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
-  "23":
+  26:
     text: |
       [](usage/jam/work-unit-stream.md)
-  "24":
+  27:
     text: |
       [](usage/jam/tracker-adapters.md)

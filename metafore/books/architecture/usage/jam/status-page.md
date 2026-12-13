@@ -52,14 +52,14 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
 | any other failure | 502, `team site: …` |
 
-:mf-change[A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with]{req=COV-719 id=18} `team site: connection <name>: …`.
+:mf-change[A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with]{req=COV-719 id=19} `team site: connection <name>: …`.
 The view never shows an empty map for a failure.
 No error or log line carries the Access headers' values.
 
 In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
 :mf-change[It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
 the one its Requisitioner holds, and answers `ErrNoBoard` when there is none, its block was removed, or the tracker has no `ListBoard`.
-The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.]{req=COV-719 id=19}
+The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.]{req=COV-719 id=20}
 The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
 Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,

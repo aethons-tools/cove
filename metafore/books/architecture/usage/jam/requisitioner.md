@@ -9,16 +9,16 @@ updated: 2026-12-13
 # The Requisitioner
 
 The **Requisitioner** is an always-on loop inside `jam serve` that
-:mf-change[turns ready tracker tickets into managed-cove raises]{req=COV-719 id=7}—the automatic counterpart
+:mf-change[turns ready tracker tickets into managed-cove raises]{req=COV-719 id=8}—the automatic counterpart
 to `jam studio raise` ([coves](coves.md)); the supervisor + Launcher
 own everything after the raise (run → report → teardown).
 Jam runs **one Requisitioner per project** that sets one up—a `requisitioner` block in its `project.yml`
 ([requisitioner-config](requisitioner-config.md)), `runtime.requisitioner` counting as its project's—each with its own tracker, role, cap, and poll.
-:mf-change[A session's `report`, and wake-on's block of an unfinished ticket, go to its own project's tracker ([What each project's Requisitioner owns](#what-each-projects-requisitioner-owns)).]{req=COV-719 id=8}
+:mf-change[A session's `report`, and wake-on's block of an unfinished ticket, go to its own project's tracker ([What each project's Requisitioner owns](#what-each-projects-requisitioner-owns)).]{req=COV-719 id=9}
 
 ## The flow (per poll)
 
-:::mf-change{req=COV-719 id=9}
+:::mf-change{req=COV-719 id=10}
 
 1. **List ready**—poll the tracker for issues in its READY state (GitHub: open
 issues with the ready status label, pull requests never count; GitLab: open
@@ -67,7 +67,7 @@ that fails to post is logged, and the move still happens.
 Studios are **ephemeral, one per ticket**—each raised studio works one ticket
 through merge and then ends itself—so there is no pool of idle actors to assign to; each ready ticket
 is a fresh raise, bounded by `max-concurrent`. :mf-change[The tracker's READY column is the
-durable queue]{req=COV-719 id=10}; the Requisitioner is the bounded consumer. This is the middle ground
+durable queue]{req=COV-719 id=11}; the Requisitioner is the bounded consumer. This is the middle ground
 between the old single-task dispatcher and raising without bound.
 
 ## Config (`runtime.requisitioner`)
@@ -201,7 +201,7 @@ A signal is only a **nudge**:
 a `github`, `linear` or `gitlab` signal on a connection
 :mf-change[runs a poll at once for every Requisitioner on that connection
 (and the tracker relay's comment feed).
-The poll is still the one path that reads and claims tickets,]{req=COV-719 id=11}
+The poll is still the one path that reads and claims tickets,]{req=COV-719 id=12}
 so Jam trusts nothing in the signal beyond "something changed."
 
 * **Through the hub.** Point the tracker's webhook at the receiver's `/hooks/<connection>`
@@ -232,19 +232,19 @@ with a hub, Jam needs `webhook-cred` only for its own route.
 (default `10m`) instead of its `poll-interval`,
 so a missed webhook is still picked up.
 A connection is healthy once a signal on it has arrived within the last `backstop-interval`;
-until then, and whenever one hasn't, each polls at its `poll-interval`.]{req=COV-719 id=12}
+until then, and whenever one hasn't, each polls at its `poll-interval`.]{req=COV-719 id=13}
 A Requisitioner's status reports its connection's webhooks as
 `off` (no `webhook-cred` and no Google Cloud hub), `healthy`, or `not heard from`.
 
 ## What each project's Requisitioner owns
 
-:mf-change[Each project's Requisitioner brings its own tracker relay, carrying comments both ways on its project's tickets only ([intercom](intercom.md#enabling-it)), and its own PR watcher ([work-units](work-units.md#the-pr-watcher)).]{req=COV-719 id=13}
+:mf-change[Each project's Requisitioner brings its own tracker relay, carrying comments both ways on its project's tickets only ([intercom](intercom.md#enabling-it)), and its own PR watcher ([work-units](work-units.md#the-pr-watcher)).]{req=COV-719 id=14}
 Jam resolves a session's ticket, its `work:` and `worker:` targets, a person's handle, and an unbound room by the project's tracker connection (its block's; with no Requisitioner anywhere, the store's Linear connection, else GitHub's); while some project has a tracker, a session in a project with none has no ticket.
 A work log is keyed by `<connection>/<unit>` within its project, so two projects' tickets never share a log.
 
 ## Not yet (deferred)
 
-:::mf-change{req=COV-719 id=14}
+:::mf-change{req=COV-719 id=15}
 
 * **Outcome → tracker writeback**—a ticket stays IN PROGRESS after its studio
 finishes; writing Done/Needs-Input back (with a result comment) on completion is

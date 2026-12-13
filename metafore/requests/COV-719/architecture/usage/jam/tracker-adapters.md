@@ -10,13 +10,16 @@ normative: true
 # Tracker adapters
 
 A **tracker adapter** is the one piece of Jam that talks to a tracker.
-`jam serve` runs one per tracker connection that some project's `requisitioner` block names,
-and one per `pull-requests` connection.
+`jam serve` runs one per connection that some project's `requisitioner` block names,
+as its tracker or as its `pull-requests`.
 It reads the tracker into unit events ([](work-unit-stream.md)),
 pushes Jam's transitions back,
 and carries the comment relay's calls.
-Everything else in Jam reads the units' state.
-So each connection has one reader, on one rate limit,
+A `github` connection's adapter reads both the repo's issues and the units' pull requests:
+the PR watcher is its pull request side.
+Everything else in Jam reads the units' state,
+except a raise, which reads the issue's comments through the adapter for the session's brief.
+So each connection has one adapter, on one rate limit,
 however many projects, people, and pages use it.
 
 ## The interface
@@ -41,7 +44,7 @@ its key, the tracker's id, and the event's fields,
 with `status` mapped from the block's `states` and blockers as keys.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
 and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
-The PR watcher is the adapter for a `pull-requests` connection
+The PR watcher is the pull request side of a `github` connection's adapter
 ([work-units](work-units.md#the-pr-watcher)):
 it appends `pr.observed` and `pr.reviewed` events,
 and posts its work-log entries from them, with the same ids.
@@ -57,7 +60,14 @@ and at the connection's poll interval:
 `runtime.dispatch.backstop-interval` while its signals are healthy, else the shortest `poll-interval` of the blocks that name it.
 * **What it appends.** For each issue `Changes` returns,
 the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), creating it when it has none,
-and MUST append `issue.observed` only when a field differs from the unit's state.
+and MUST append `issue.observed` with only the fields that changed in the tracker
+since the adapter's previous observation of the issue (the unit's `observed` fields),
+and only when some field did.
+So a comment that bumps an issue's `updated` appends nothing,
+and a stale status MUST NOT come back over one of Jam's moves.
+An observed `status` equal to the status of the adapter's last push for the unit
+is Jam's own move coming back:
+it MUST update `observed` and MUST NOT set the unit's `status`.
 * **The cursor.** It MUST persist its cursor, the latest `updated` it has appended, in `adapter_cursors`,
 and re-read from it after a restart;
 re-reading an issue appends nothing, by the event's id.
@@ -94,7 +104,7 @@ in the same transaction as the event:
 | Event | Push |
 | --- | --- |
 | `unit.claimed` | move the issue to `in-progress` |
-| `raise.failed` | comment with the error and the project and role, then move it to `needs-input` |
+| `raise.failed` | comment with the error, the unit's project, and the event's `role`, then move it to `needs-input` |
 | `unit.reported` | move the issue to the reported state |
 | `unit.blocked` | move the issue to `blocked`, with a comment saying why |
 
@@ -105,8 +115,11 @@ and MAY push different units' rows at once.
 * **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,
 and after 24 hours it MUST be marked failed, with an entry in the unit's work log that says so.
 * **Superseded.** Before it pushes a move,
-the adapter MUST skip it when a later `issue.observed` set the unit's `status`:
-a person's move in the tracker wins over an older one of Jam's.
+the adapter MUST skip it when an `issue.observed` after the row's event set the unit's `status`.
+Under the import rules, only a status that changed in the tracker,
+and isn't Jam's own move coming back, sets it:
+so a person's move in the tracker wins over an older one of Jam's,
+and a stale read never does.
 * **Callers don't wait.** `POST /report`, a raise failure, and a teardown return once the event is appended,
 whether or not the tracker has the change yet ([turn-end](turn-end.md#reporting-a-ticket)).
 
@@ -119,9 +132,9 @@ and `adapter_cursors`, which holds each connection's cursors.
 ## Rate limits
 
 A `tracker.RateLimitError` MUST stop every call on the connection,
-import, resync, pushes, and the relay's,
+import, resync, pushes, the PR watcher's reads, the relay's, and a raise's read of comments,
 until its `RetryAfter` has passed.
-Pushes come first when it lifts, then import, then the relay.
+Pushes come first when it lifts, then import, then the PR watcher, then the relay.
 
 ## Status
 

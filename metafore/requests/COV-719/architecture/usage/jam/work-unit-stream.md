@@ -57,25 +57,29 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
-| `issue.observed` | adapter | `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `created`, `updated`, `done_at` | those fields; `dispatch` and `class` from `labels` |
+| `issue.observed` | adapter | the fields that changed among `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `created`, `updated`, `done_at` | `observed`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
 | `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `status` `gone` |
-| `unit.claimed` | `jam` | `session`; id `claim:<session>` | `claim`; `status` `in-progress` |
-| `raise.failed` | `jam` | `session`, `error` | `claim` cleared; `status` `needs-input` |
+| `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim`; `status` `in-progress` |
+| `claim.released` | `jam` | `session`; id `release:<session>` | `claim` cleared, when that session holds it |
+| `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
 | `worker.started` | `jam` | `session`, `label`; id `start:<session>` | a new worker, stopping the current one |
 | `worker.stopped` | `jam` | `session`; id `stop:<session>` | that worker's stop |
-| `unit.reported` | `jam` | `state`, `pr`, `session` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
+| `unit.reported` | `jam` | `state`, `summary`, `pr`, `session`; id `report:<session>:<hash>`, the SHA-256 of the state, summary, and `pr` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
 | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
 | `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
+When a session ends (`Intercom.Ended`), Jam MUST append `claim.released` for each unit whose claim it holds,
+so a unit can be dispatched again once its session is gone,
+whether or not the session ever became its worker.
 
 ## The state
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `observed` (the tracker's fields as the adapter last observed them), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.
@@ -83,9 +87,12 @@ Projecting the same events again MUST give the same state.
 * **Status.** A unit's `status` is one of
 `backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, `unmapped`, and `gone`.
 An adapter maps a tracker's state to it as the status view's board roles do (`tracker.BoardRole`).
-Jam's events and observed ones both set it, and the later event wins:
-a person who moves an issue in the tracker after Jam claimed it moves the unit.
-An adapter observing Jam's own transition sets the status it already has.
+Jam's events and observed ones both set it, and the later event wins.
+An `issue.observed` sets it only when the tracker's status changed since the adapter last observed it,
+and isn't the status of the adapter's last push for the unit
+([import](tracker-adapters.md#import)):
+so a person who moves an issue in the tracker after Jam claimed it moves the unit,
+and an issue read again for another change, or Jam's own move coming back, doesn't.
 * **Blockers.** A blocker is satisfied when its unit's `status` is `done`
 (a closed GitHub or GitLab issue is `done`; a `canceled` Linear issue still blocks, as it does today).
 * **Priority.** A Linear issue's priority, `1` (urgent) to `4` (low), and `0` for none;

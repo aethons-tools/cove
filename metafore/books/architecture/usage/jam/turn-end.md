@@ -42,7 +42,7 @@ read.
 
 * **`report(state, summary, pr?)`** (`POST /report`): `state` is `in-progress`,
 `in-review` (needs `pr`), `needs-input` (the question goes in `summary`),
-`blocked` or `done`. :mf-change[Jam moves the ticket to that state,]{req=COV-719 id=15}
+`blocked` or `done`. :mf-change[Jam moves the ticket to that state,]{req=COV-719 id=16}
 then posts `**<state>** — <summary>` (plus `PR: <url>`) to the unit's work log as the session.
 The tracker relay mirrors that entry to the issue as a comment
 ([intercom](intercom.md)); Jam doesn't comment on the issue itself.
@@ -50,13 +50,13 @@ A `report` counts as a message the turn sent
 ([the turn-end rule](structured-turn-end.md#the-turn-end-rule)).
 Call it whenever the state changes; it never ends the session.
 * **Errors:** a session with no ticket, or bad input, is a `400`; :mf-change[no tracker
-configured is a `503`; a tracker failure, or a failed post]{req=COV-719 id=16} to the work log, is a `502` and nothing is recorded—
-retry.
+configured is a `503`; a tracker failure, or a failed post to the work log, is a `502` and nothing is recorded—
+retry.]{req=COV-719 id=17}
 * **Ending without a final report:** when Jam ends a ticket session—`end`, the
 idle timeout's teardown, an operator's teardown, or a lost studio—and its
 last report is not `done` or `blocked`, :mf-change[Jam first moves the ticket to
 **blocked** with a comment saying why.
-The teardown goes ahead even if that tracker call fails (it is bounded at 15 s);]{req=COV-719 id=17}
+The teardown goes ahead even if that tracker call fails (it is bounded at 15 s);]{req=COV-719 id=18}
 once marked, the session's report is `blocked`, so a retried teardown doesn't
 mark it again.
 * **Escalation** ([escalation](escalation.md)) pings people only while a

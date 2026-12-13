@@ -28,9 +28,9 @@ type BoardLister interface {
 }
 ```
 
-`ListBoard` returns the team's open tickets, not only those with a `dispatch:` label,
+:mf-change[`ListBoard` returns the team's open tickets, not only those with a `dispatch:` label,
 plus the tickets done since `doneSince`.
-It never returns a canceled ticket.
+It never returns a canceled ticket.]{req=COV-719 id=21}
 
 A `BoardIssue` carries the ticket's `Identifier`, `Title`, `URL`,
 the tracker's state name (`State`), its `Role`, its tracker team key or repository (`Team`),
@@ -68,7 +68,7 @@ A blocker that `ListBoard` has already listed is taken from the listing; any oth
 A GitHub blocker transferred to another repository is read through GitHub's redirect,
 and its `Team` and `Identifier` name the repository it is in now.
 
-`ListBoard` reads a bounded board:
+:mf-change[`ListBoard` reads a bounded board:]{req=COV-719 id=22}
 
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |

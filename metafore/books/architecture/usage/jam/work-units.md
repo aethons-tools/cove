@@ -56,9 +56,9 @@ A record exists from its first write; every write needs the channel to be a `wor
 ## The PR watcher
 
 :mf-change[The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
-It posts a unit's pull request reviews, merge, and close to the unit's work log.]{req=COV-719 id=3}
+It posts a unit's pull request reviews, merge, and close to the unit's work log.
 Each project with a Requisitioner has its own,
-which polls at its Requisitioner's `poll-interval` (a minute when unset).
+which polls at its Requisitioner's `poll-interval` (a minute when unset).]{req=COV-719 id=3}
 
 * **On a signal.**
 A `github` [signal](signal-format.md) that names an open PR the watcher reads
@@ -69,8 +69,8 @@ While the signals of its `pull-requests` connection are healthy
 ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)),
 the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its `poll-interval`.
 * **What it reads.**
-Each poll, it MUST read every `open` PR of every live work log in its project,
-and no other project's,
+:mf-change[Each poll, it MUST read every `open` PR of every live work log in its project,
+and no other project's,]{req=COV-719 id=4}
 whose URL is a github.com pull request:
 the pull request, then its reviews (`githubissues.Client.PullRequest`, `PullReviews`).
 A `merged` or `closed` PR MUST NOT be read again.
@@ -113,7 +113,7 @@ which a GitHub Issues tracker shares with its own polls.
 
 ## Storage
 
-:::mf-change{req=COV-719 id=4}
+:::mf-change{req=COV-719 id=5}
 
 Migration `0028_work_units.sql` adds three tables, each removed with its log's channel:
 
@@ -136,14 +136,18 @@ A session called into a log isn't told apart from a worker.
 
 ## API
 
-:mf-change[`GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with issue key `{key}`
+:::mf-change{req=COV-719 id=6}
+
+`GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with issue key `{key}`
 (a Linear key, or a GitHub `owner/repo#<n>` with `#` escaped)
-in the caller's projects.]{req=COV-719 id=5}
+in the caller's projects.
 
 * Access MUST follow the work log's:
 someone who may read the log (a project member, or a member of the log) may read the unit.
 Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`, the same answer.
 * A log with no record yet MUST return the unit with empty `workers` and `pullRequests`.
+
+:::
 
 | Field | Holds |
 | --- | --- |
@@ -153,7 +157,7 @@ Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`
 | `workers` | Each turn: `session`, `label`, `started` and `stopped` (absent when not known, or `stopped` while current), `current`, and `view`: the session view's path (`/app/user/s/<session>`) when the caller may open it ([session-view](session-view.md)), else empty. |
 | `pullRequests` | Each PR: `url`, `number`, `title`, `state`, `reportedAt`. |
 
-::mf-insert{req=COV-719 id=6}
+::mf-insert{req=COV-719 id=7}
 
 The [unit's page](#the-page) reads it.
 The rail's `WorkRow` carries the same `state`
