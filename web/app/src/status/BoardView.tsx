@@ -17,7 +17,7 @@ export function pointOf(data: unknown): Point | null {
   const { request, page, lines, slot, text } = d.point;
   if (!str(request) || !str(page)) return null;
   const p: Point = { request, page };
-  if (Array.isArray(lines) && lines.length === 2 && line(lines[0]) && line(lines[1])) p.lines = [lines[0], lines[1]];
+  if (Array.isArray(lines) && lines.length === 2 && line(lines[0]) && line(lines[1]) && lines[0] <= lines[1]) p.lines = [lines[0], lines[1]];
   if (p.lines && str(slot)) p.slot = slot;
   if (p.lines && typeof text === "string") p.text = text.replace(/\s+/g, " ").trim().slice(0, 80);
   return p;
@@ -40,13 +40,29 @@ const originOf = (u: string) => {
 // frames a preview. It takes a jam-point only from the board's frame and the
 // preview's origin.
 export function BoardView({ board, agent, onPoint }: { board?: StatusBoard; agent?: AgentItem; onPoint: (p: Point) => void }) {
-  const origin = board ? originOf(board.preview) : "";
+  if (!board) return <NoBoard agent={agent} />;
+  return <Framed board={board} onPoint={onPoint} />;
+}
+
+// Framed frames the board once the session's Previews list has answered, or
+// says the board can't be framed when that list's specboard has no frame
+// (framing is off without ui-origins).
+function Framed({ board, onPoint }: { board: StatusBoard; onPoint: (p: Point) => void }) {
+  const origin = originOf(board.preview);
   const heard = useCallback((e: MessageEvent) => {
     if (!origin || e.origin !== origin) return;
     const p = pointOf(e.data);
     if (p) onPoint(p);
   }, [origin, onPoint]);
-  if (!board) return <NoBoard agent={agent} />;
+  const pane = usePaneTab(board.session, "previews");
+  if (pane.isPending) return <div className="board" />;
+  if (pane.data?.previews?.some((v) => v.name === "specboard" && !v.frame)) {
+    return (
+      <div className="board none" role="note">
+        <p>{NO_FRAME} <a href={board.preview} target="_blank" rel="noopener">Open in new tab</a></p>
+      </div>
+    );
+  }
   return (
     <div className="board">
       <FrameView key={`${board.session} ${board.preview}`} sid={board.session} name="specboard" open={board.preview} reload onMessage={heard} />
@@ -54,8 +70,11 @@ export function BoardView({ board, agent, onPoint }: { board?: StatusBoard; agen
   );
 }
 
-// NoBoard says why there is no board: previews are off (as the agent's
-// Previews list says), or no session has one open.
+const NO_FRAME = "This Jam frames no previews, so the spec board can't show here: framing needs the Jam app's origin in ui-origins.";
+
+// NoBoard says why there is no board: previews are off, or the viewer lacks
+// the preview right (the agent's Previews list says previewsOff for both), or
+// no session has one open.
 function NoBoard({ agent }: { agent?: AgentItem }) {
   return (
     <div className="board none" role="note">
@@ -68,5 +87,5 @@ const NONE = "No spec board is open. The editor opens one when you ask it in its
 
 function Why({ session }: { session: string }) {
   const off = usePaneTab(session, "previews").data?.previewsOff;
-  return <p>{off ? "Previews are off on this Jam, so the spec board can't show here." : NONE}</p>;
+  return <p>{off ? "Previews are off on this Jam, or you can't open this agent's previews, so the spec board can't show here." : NONE}</p>;
 }

@@ -11,7 +11,8 @@ const at = () => ({ x: Math.max(320, window.innerWidth - 320 - 460), y: 120 });
 export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; district: string; onAsk?: (t: StatusTicket) => void; onClose: () => void }) {
   const st = statusOf(t);
   const labels = t.labels.filter((l) => !l.startsWith("page:"));
-  const open = t.blockers.filter((b) => !b.satisfied);
+  // A done ticket waits on nothing, whatever its blockers' states.
+  const open = st === "done" ? [] : t.blockers.filter((b) => !b.satisfied);
   // The other reasons: those that name no blocker drawn below.
   const reasons = t.waitsOn.filter((w) => !open.some((b) => w.startsWith(`${b.identifier} `)));
   return (

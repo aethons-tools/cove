@@ -80,7 +80,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
 | Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
-| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
+| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
 | Agent chats | `AgentChats.tsx` | a tab per agent in the rail's Agents section, less the ticket sessions (the current workers of units of work); each tab is the viewer's dm with the session, read as the Inbox reads it |
 
@@ -119,10 +119,16 @@ The status API lists only a preview that the viewer has the `preview` right on, 
 The view frames the board as the session view's **View here** frames a preview:
 `useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
 With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
-The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane));
-with previews off, `board` is always absent, and the view says previews are off.
+The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane)).
+With previews off, or for a viewer without the `preview` right, `board` is always absent,
+and the view says that previews are off or aren't the viewer's to open: the Previews list says `previewsOff` for both.
+With framing off, the session's Previews list has the `specboard` preview with `frame` false,
+and the view says framing needs `ui-origins`, with a link that opens the board in a new tab.
 
-The agent chats float over the board as they do over the map.
+The view mounts the board when it first shows it, and from then keeps both the board and the map mounted, hiding the one not on screen:
+a switch mints no new frame ticket, and the board keeps its page and scroll, and the map keeps its zoom, its lists, and its windows.
+
+The agent chats float over the board as they do over the map; the frame's bar leaves room for them on its right, so **Reload** and **Open in new tab** stay clear.
 The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
 ([In the status page](../../manual-specboard.md#in-the-status-page)).
 The view takes a message only from the board's frame (`event.source`) and the preview's origin,
@@ -130,3 +136,5 @@ and points the chats at it, as clicking a marker does:
 each message sent carries it as a last line,
 `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
 or `Pointing at: <request> <page>` for a page alone.
+A point whose lines are out of order counts as the page alone.
+The map and the board each keep their own target, and the chats point at the one on screen.

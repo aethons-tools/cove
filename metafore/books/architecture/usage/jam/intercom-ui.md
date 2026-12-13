@@ -4,7 +4,7 @@ read_when: You want a project member to read/reply to their studios and channels
 owns: what the `/app/user` user area shows and does—the rail's place in it (its sections are rail-api.md), the conversation view, New message, New session, asks in a conversation, copy controls, membership controls, unread and mark-read, the live refresh and fallback poll, its URLs and old-link redirects, and the session status strip and how it maps session state to a status
 prereqs: web-app.md for how the app is built and served; session-events.md for the event stream the status strip derives from; ui.md for the `/app` login and who counts as a user; intercom.md for the squawk Log + wake-on; coves.md for the session phases and activity the "Needs you" treatment reflects; escalation.md for asking for a person
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The user area (`/app/user`)
 

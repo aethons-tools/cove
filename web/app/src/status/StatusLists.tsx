@@ -5,15 +5,16 @@ type Props = {
   tickets: StatusTicket[];
   onTicket: (t: StatusTicket) => void;
   onHover: (identifier: string) => void; // "" = none
+  hidden?: boolean; // on the Board: kept, so its folds stay as they were
 };
 
 // StatusLists is the left HUD: the tickets by status, in the order of the
 // morning. Planning and done start folded. A blocked or waiting row says,
 // in its status's color, what it waits on, and hovering a row highlights its
 // marker.
-export function StatusLists({ tickets, onTicket, onHover }: Props) {
+export function StatusLists({ tickets, onTicket, onHover, hidden }: Props) {
   return (
-    <nav className="hud lists" aria-label="Work">
+    <nav className="hud lists" aria-label="Work" hidden={hidden}>
       <div className="hdr">Work</div>
       {MORNING.map((st) => {
         const mine = tickets.filter((t) => statusOf(t) === st);
