@@ -112,7 +112,8 @@ A ticket is *waiting* when either of these holds:
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
 It is nil for any other ticket, such as a done ticket with a canceled blocker,
-or a ticket in the backlog with an open blocker, whose card still shows each blocker with its state.
+or a ticket in the backlog with an open blocker, whose card still shows each open blocker with its state;
+a done ticket's card shows none ([status page](status-page.md)).
 
 | Cause | Reason |
 | --- | --- |

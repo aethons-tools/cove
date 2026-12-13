@@ -84,7 +84,7 @@ case "${1:-}" in
   customer)
     out="${2:?customer needs an output folder}"
     bookbuild "$out" --customer --strict --base /app/manual/ --tree released metafore/books/help
-    # Jam's CSP allows no scripts on /app/manual/: search is for the team site only.
+    # Search is for the team site only: its index holds internal content.
     if [ -e "$out/pagefind" ]; then
       echo "manual-books: the customer manual must not have search (Pagefind)" >&2
       exit 1

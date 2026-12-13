@@ -86,7 +86,9 @@
 /* The Board: the spec board framed, the agent chats floating over it. */
 .status-view .main.on-board { position: relative; }
 .status-view .main.on-board .chats { position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 3; border: 1px solid var(--sv-line); border-radius: 6px; box-shadow: 0 10px 30px #000a; }
+.status-view .stage > .layer { position: absolute; inset: 0; }
 .status-view .board { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.status-view .board .st-bar { border-color: var(--sv-line); background: var(--sv-panel); }
+/* The bar's right end clears the chats (320px, 12px from the edge), so Reload and Open in new tab stay clickable. */
+.status-view .board .st-bar { border-color: var(--sv-line); background: var(--sv-panel); padding-right: 344px; }
 .status-view .board .st-status { color: var(--sv-dim); }
 .status-view .board.none { align-items: center; justify-content: center; color: var(--sv-dim); padding: 24px; text-align: center; }

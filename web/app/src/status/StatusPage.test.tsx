@@ -186,6 +186,17 @@ describe("the status view", () => {
     expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
   });
 
+  it("shows no Waits on for a done ticket, though a blocker is open", async () => {
+    serve(view({ tickets: [ticket("COV-5", "done", { state: "Done", blockers: [aet66] })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-5")!);
+    const c = screen.getByRole("dialog", { name: "COV-5" });
+    expect(within(c).queryByText("Waits on")).toBeNull();
+    expect(within(c).queryByRole("link", { name: /AET-66/ })).toBeNull();
+  });
+
   it("opens a district's window with its tickets and its pages", async () => {
     serve();
     const user = userEvent.setup();
@@ -422,9 +433,10 @@ describe("the status view", () => {
 describe("the status view's Board", () => {
   const preview = "https://specboard--j.editor.preview.test/";
   const board = { session: "j.editor", preview };
-  // frames answers the frame route and the agents' Previews lists; it
-  // returns the sessions and names minted.
-  function frames(previewsOff = false) {
+  // frames answers the frame route and the agents' Previews lists (with the
+  // specboard preview, framed or not, when frame is set); it returns the
+  // sessions and names minted.
+  function frames(previewsOff = false, frame?: boolean) {
     const minted: string[] = [];
     server.use(
       http.post("/app/user/api/sessions/:s/frame", async ({ params, request }) => {
@@ -432,7 +444,8 @@ describe("the status view's Board", () => {
         return HttpResponse.json({ url: `${preview}__jam/frame?t=1`, open: preview });
       }),
       http.get("/app/user/api/sessions/:s/pane/previews", ({ params }) => HttpResponse.json({
-        id: String(params.s), tab: "previews", previews: [], previewsOff, boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false,
+        id: String(params.s), tab: "previews", previewsOff,
+        previews: frame === undefined ? [] : [{ name: "specboard", url: preview, port: 8080, frame }], boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false,
       } as unknown as SessionPane)),
     );
     return minted;
@@ -464,7 +477,48 @@ describe("the status view's Board", () => {
     expect(screen.getByRole("complementary", { name: "Agents" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(screen.getByRole("group", { name: "Jam map" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Work" })).toBeInTheDocument();
+  });
+
+  it("keeps the board and the map mounted, so a switch mints no new frame and keeps the map's windows", async () => {
+    serve(view({ board }));
+    const minted = frames();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    const framed = iframe();
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    await user.click(marker("COV-3")!);
+    expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    expect(screen.queryByRole("dialog", { name: "COV-3" })).toBeNull();
+    expect(iframe()).toBe(framed);
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
+    expect(minted).toEqual(["j.editor specboard"]);
+  });
+
+  it("mints no frame until the Board is first shown", async () => {
+    serve(view({ board }));
+    const minted = frames();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
     expect(iframe()).toBeNull();
+    expect(minted).toEqual([]);
+  });
+
+  it("says framing needs ui-origins when the specboard preview has no frame", async () => {
+    serve(view({ board }));
+    const minted = frames(false, false);
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    expect(await screen.findByText(/framing needs the Jam app's origin in ui-origins/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in new tab" })).toHaveAttribute("href", preview);
+    expect(iframe()).toBeNull();
+    expect(minted).toEqual([]);
   });
 
   it("says no board is open when there is none", async () => {
@@ -478,13 +532,13 @@ describe("the status view's Board", () => {
     expect(minted).toEqual([]);
   });
 
-  it("says previews are off when they are", async () => {
+  it("says previews are off, or not the viewer's to open, when the Previews list says so", async () => {
     serve();
     frames(true);
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    expect(await screen.findByText("Previews are off on this Jam, so the spec board can't show here.")).toBeInTheDocument();
+    expect(await screen.findByText("Previews are off on this Jam, or you can't open this agent's previews, so the spec board can't show here.")).toBeInTheDocument();
   });
 
   it("points the chats at a point on the board, and sends it as the last line", async () => {
@@ -506,6 +560,27 @@ describe("the status view's Board", () => {
     // A page alone has no lines.
     post({ type: "jam-point", point: { request: "COV-700", page: "help/concepts/releases.md" } });
     expect(within(chats).getByText("COV-700 help/concepts/releases.md")).toBeInTheDocument();
+  });
+
+  it("points the chats at the target of the view on screen", async () => {
+    serve(view({ board }));
+    frames();
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-3")!);
+    const chats = screen.getByRole("complementary", { name: "Agents" });
+    await within(chats).findByText("COV-3");
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    await waitFor(() => expect(iframe()).not.toBeNull());
+    expect(within(chats).getByText("Pointing at nothing: click the board to point")).toBeInTheDocument();
+    post(point);
+    expect(within(chats).getByText(/^COV-700 help/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    expect(within(chats).getByText("COV-3")).toBeInTheDocument();
+    expect(within(chats).queryByText(/^COV-700 help/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    expect(within(chats).getByText(/^COV-700 help/)).toBeInTheDocument();
   });
 
   it("ignores a point from anywhere but the board's frame and the preview's origin", async () => {
