@@ -34,11 +34,19 @@ it MUST take the `ref`'s key, in the forms it takes today ([comms-addressing](co
 the API's `{key}` also takes the unit's `id`.
 Jam MUST find a unit's work log through the unit (`units.log_channel_id`), never by the log's channel key:
 a target, a raise, and the relay's delivery each find the unit first, by its `ref` or its `id`, then its log.
+A session raised on a unit carries the unit's `id` (`Instance.UnitID`), set at the raise,
+and its report, its own-ticket checks, its log, and its teardown find the unit by that id,
+so they hold when the issue's key changes while it runs.
+A key the `ref` held before is an alias: `UnitByRef` MUST find the unit by it too (`unit_aliases`),
+so a target or a session that still names the old key reaches the same unit.
 A native unit's work log is keyed `jam/<id>` within its project,
-and a tracker-backed unit's `<connection>/<key>`, as its key was when the log was made;
-when the `ref`'s key changes, Jam MUST re-key the log and re-bind it to the issue's new key
+and a tracker-backed unit's `<connection>/<key>`, by the `ref`'s current key:
+when the key changes, Jam MUST re-key the log and re-bind it to the issue's new key
 in the same transaction as the `issue.observed` that changes it,
 so the relay delivers the issue's comments to the log under its new key.
+A room that holds the old key's binding is re-bound to the new key in that transaction too.
+When another live channel already holds the new key's binding, which only a unit of the same issue's can,
+Jam MUST keep the unit's log, and log a warning that names both channels.
 
 ## Events
 

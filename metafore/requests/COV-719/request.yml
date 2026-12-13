@@ -139,8 +139,8 @@ slots:
       branch and PR through merge, keep the ticket current with `report`, `end` only
       once the work has landed, and wait for people rather than exit when stuck—
       see [Reporting a ticket](turn-end.md#reporting-a-ticket)) and call the supervisor's raise
-      with the block's `role`, the block's project, and `unit = <ticket key>` (`AET-42`; GitHub
-      `owner/repo#<n>`; GitLab `group/project#<iid>`). On a raise
+      with the block's `role`, the block's project, `unit = <ticket key>` (`AET-42`; GitHub
+      `owner/repo#<n>`; GitLab `group/project#<iid>`), and `UnitID`, the unit's `wrk_` id, which the session's report, own-ticket checks, log, and teardown resolve the unit by ([identity](work-unit-stream.md#identity)). On a raise
       failure, the Requisitioner appends `raise.failed` with the raise error and the block's `role`,
       which moves the unit to NEEDS INPUT (surfaced, not silently retried),
       and the adapter comments the error, with the Requisitioner's project and role, and moves the issue.

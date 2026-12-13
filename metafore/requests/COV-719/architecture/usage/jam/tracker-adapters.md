@@ -61,12 +61,15 @@ coalescing a burst into one read,
 and at the connection's poll interval:
 `runtime.dispatch.backstop-interval` while its signals are healthy, else the shortest `poll-interval` of the blocks that name it.
 * **What it appends.** For each issue `Changes` returns,
-the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), or by the tracker's id (`UnitStore.UnitByIssue`), creating it when it has neither,
+the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), or by the tracker's id (`UnitStore.UnitByIssue`),
+or, for a backfilled unit that no observation has given its tracker id yet, by a key the issue had before (`previousIdentifiers` on Linear),
+creating it when it has none of these,
 and MUST append `issue.observed` with the fields that changed in the tracker
 since the adapter's previous observation of the issue (the unit's `observed` fields),
 and only when some field other than `updated` did.
-When the issue's place differs from the unit's (it left or came back into scope, or another project's scope holds it),
+When the issue's place differs from the unit's (it came back into scope, or another project's scope holds it),
 the adapter MUST apply the place rules of [the resync](#the-resync) to it at once, so a move or a return doesn't wait for the next resync.
+An issue that leaves every scope isn't in `Changes`, so only the resync finds it.
 So a comment that bumps an issue's `updated` appends nothing,
 and a read that finds the status unchanged carries no `status`,
 so it can't undo one of Jam's moves.
@@ -116,9 +119,10 @@ These events have fresh ids: what keeps a resync from repeating them is the comp
 `issue.gone` and `issue.back` leave `status` as it is, so a unit that comes back has the status it had,
 and the observation after it carries whatever changed meanwhile.
 A `gone` unit is never dispatched, and the adapter holds its outbox rows, retrying none, until `issue.back`,
-when it pushes them, superseded check first; the 24-hour failure clock doesn't run while a row is held,
-and held rows aren't counted as pending in the adapter's status.
-A unit `gone` as `deleted` has its held rows marked failed, appending `push.failed`.
+when it pushes them, superseded check first.
+A row's 24-hour failure clock runs only while it isn't held (`clock_from` restarts it when a row is released).
+A unit `gone` as `deleted` has its held rows marked failed, appending `push.failed`,
+and so does a unit `gone` as `out-of-scope` or `unreadable` for 24 hours.
 A row dropped as superseded, or marked failed, drops its echo.
 A trashed blocker with no unit gets one, `gone` as `deleted`.
 
@@ -188,7 +192,8 @@ whether or not the tracker has the change yet ([turn-end](turn-end.md#reporting-
 The work-log entries that the comment relay mirrors to the issue keep the relay's own delivery queue ([intercom](intercom.md#enabling-it)).
 
 Migration `0034_units.sql` adds `unit_outbox`, one row per push
-(`id`, a sequence, which orders a unit's rows; `unit_id`, `seq`, `connection`, the `op`, `attempts`, `next_at`, `done_at`, `failed_at`, `error`),
+(`id`, a sequence, which orders a unit's rows; `unit_id`, `seq`, `connection`, the `op`, `attempts`, `clock_from`, `held`, `next_at`, `done_at`, `failed_at`, `error`),
+`unit_aliases`, one row per key a unit's `ref` held before (`connection`, `key`, `unit_id`),
 and `adapter_cursors`, which holds each connection's cursors.
 
 ## Rate limits
@@ -202,4 +207,4 @@ Pushes come first when it lifts, then import, then the PR watcher, then the rela
 
 The Requisitioner's status shows each adapter of its project:
 its cursor, its last read and its error, the time a rate limit lifts,
-and its outbox's pending and failed rows.
+and its outbox's pending, held, and failed rows.
