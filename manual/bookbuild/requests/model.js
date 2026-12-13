@@ -35,7 +35,11 @@ const SLOT_FIELDS = new Set(['anchored', 'text'])
 // start and end are the anchor's offsets in text; inner is the span of what it
 // encloses (null for an insert, or a change or delete that encloses nothing);
 // within lists the indexes, in anchors, of the anchors that enclose it.
-//   problems: [{level: 'error', code: 'bad-anchor', line, message}]
+//   problems: [{level: 'error', code: 'bad-anchor'|'unclosed-anchor', req?,
+//     slot?, line, message}]
+// A container anchor needs its own closing fence: one the parser gave to the
+// container around it (both opened with ::: say) would stay behind when the
+// anchor is taken out, so it is an unclosed-anchor error of its request.
 export function findAnchors (text) {
   const anchors = []
   const problems = []
@@ -47,12 +51,24 @@ export function findAnchors (text) {
       else {
         anchors.push({ ...anchor, within })
         inside = [...within, anchors.length - 1]
+        if (anchor.form === 'container' && !closed(text, anchor)) {
+          problems.push({ level: 'error', code: 'unclosed-anchor', req: anchor.req, slot: anchor.id, line: anchor.line, message: `${anchor.req}'s anchor for slot ${anchor.id} has no closing fence of its own: give the container around it a longer fence, such as ::::` })
+        }
       }
     }
     for (const child of node.children ?? []) go(child, inside)
   }
   go(parsePage(text), [])
   return { anchors, problems }
+}
+
+// closed reports whether a container anchor's span, in text, ends with a
+// closing fence at least as long as its opening one.
+function closed (text, anchor) {
+  const lines = text.slice(anchor.start, anchor.end).replace(/\r?\n$/, '').split(/\r?\n/)
+  const open = lines[0].match(/^[ \t]*(:+)/)[1].length
+  const fence = lines.at(-1).match(/^[ \t>]*(:+)[ \t]*$/)
+  return lines.length > 1 && fence !== null && fence[1].length >= open
 }
 
 // toAnchor returns a directive's anchor, or why it isn't one.

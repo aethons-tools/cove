@@ -62,6 +62,16 @@ describe('findAnchors', () => {
     assert.equal(a.line, 3)
   })
 
+  test('a container anchor whose closing fence closes the container around it is unclosed', () => {
+    const text = ':::internal\nNote.\n\n:::mf-change{req=COV-7 id=1}\nOld.\n:::\n:::\n'
+    const { anchors, problems } = findAnchors(text)
+    assert.equal(anchors.length, 1)
+    assert.deepEqual(problems.map((p) => [p.code, p.req, p.slot, p.line]), [['unclosed-anchor', 'COV-7', '1', 4]])
+    assert.match(problems[0].message, /no closing fence of its own: give the container around it a longer fence/)
+    assert.deepEqual(findAnchors(text.replace(/^:::internal/, '::::internal').replace(/:::\n$/, '::::\n')).problems, [])
+    assert.deepEqual(findAnchors('> :::mf-change{req=COV-7 id=1}\n> Old.\n> :::\n').problems, [])
+  })
+
   test('no anchor in code, and mf- directives that aren\'t anchors are problems', () => {
     const { anchors, problems } = findAnchors('`:mf-insert{req=A id=1}`\n\n```\n::mf-insert{req=A id=2}\n```\n\n::mf-change{req=A id=3}\n\n:mf-insert{req=A}\n\n:mf-other{req=A id=4}\n')
     assert.deepEqual(anchors, [])
