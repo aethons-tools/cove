@@ -1,19 +1,17 @@
 // build.js builds bin/specboard and what it loads into dist/, shaped as
-// /opt/spec-board/ (`just specboard-dist`; docs/modules/ROOT/pages/specboard-skill.adoc):
+// /opt/spec-board/ (`just specboard-dist`; metafore/books/architecture/specboard-skill.md):
 //
 //   bin/specboard                     main.js and the client, as a Node single executable application
 //   lib/specboard/node_modules/       the server's packages (this folder's package-lock.json)
-//   lib/books/node_modules/           the books' build packages: unified and the rest, Antora,
-//                                     mermaid-cli (manual/package-lock.json)
+//   lib/books/node_modules/           the book build's packages: unified and the rest, and
+//                                     mermaid-cli (manual/package-lock.json, without Antora's)
 //   lib/bookbuild/                    a copy of manual/bookbuild/ (not its tests), with
 //                                     node_modules linking to ../books/node_modules
-//   lib/standards/extensions/         a copy of standards/extensions/
-//   ui-bundle.zip                     the team site's UI bundle (scripts/manual-ui.sh fetches it)
 //
 // It runs in this folder after `npm ci` (esbuild and postject), and ends
 // by running `bin/specboard --version`.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -25,6 +23,10 @@ import { inject } from 'postject'
 // that, and test/dist.test.js, checked again.
 const NODE_MAJOR = 22
 
+// The AsciiDoc books' packages in manual/package.json, which lib/books/
+// leaves out.
+const ASCIIDOC = ['antora', '@antora/lunr-extension', '@asciidoctor/core', 'downdoc']
+
 const here = resolve(fileURLToPath(import.meta.url), '..', '..')
 const repo = resolve(here, '..', '..')
 const dist = join(here, 'dist')
@@ -32,11 +34,6 @@ const lib = join(dist, 'lib')
 
 if (Number(process.versions.node.split('.')[0]) !== NODE_MAJOR) {
   console.error(`specboard-dist: bin/specboard is built with Node ${NODE_MAJOR}, not ${process.version}`)
-  process.exit(1)
-}
-const ui = join(repo, 'manual', 'build', 'ui-spring.zip')
-if (!existsSync(ui)) {
-  console.error(`specboard-dist: no ${ui}: run scripts/manual-ui.sh`)
   process.exit(1)
 }
 
@@ -55,23 +52,25 @@ install(here, join(lib, 'specboard'), ['--omit=dev'])
 // mmdc runs the studio's headless Chrome: puppeteer downloads none
 // (manual/.puppeteerrc.cjs, which is not in lib/books/).
 install(join(repo, 'manual'), join(lib, 'books'), [], { PUPPETEER_SKIP_DOWNLOAD: 'true' })
+// manual/'s lockfile still pins the AsciiDoc books' packages, which the book
+// build doesn't load: uninstalling them from the copy keeps every other
+// package at the version the lockfile pins.
+execFileSync('npm', ['uninstall', '--no-audit', '--no-fund', '--loglevel=error', ...ASCIIDOC], { cwd: join(lib, 'books'), stdio: 'inherit', env: { ...process.env, PUPPETEER_SKIP_DOWNLOAD: 'true' } })
+// npm leaves their scopes' folders, empty.
+for (const scope of new Set(ASCIIDOC.filter((p) => p.startsWith('@')).map((p) => p.split('/')[0]))) {
+  rmSync(join(lib, 'books', 'node_modules', scope), { recursive: true, force: true })
+}
 // The book build finds its packages, and mmdc, in the books' tree: a link,
 // relative, so it holds wherever dist/ is copied to.
 const bookbuild = join(repo, 'manual', 'bookbuild')
 cpSync(bookbuild, join(lib, 'bookbuild'), { recursive: true, filter: (f) => !['test', 'node_modules'].includes(relative(bookbuild, f).split(sep)[0]) })
 symlinkSync(join('..', 'books', 'node_modules'), join(lib, 'bookbuild', 'node_modules'))
-cpSync(join(repo, 'standards', 'extensions'), join(lib, 'standards', 'extensions'), { recursive: true })
-// The extensions are CommonJS, as in the repository, wherever dist/ is
-// (this folder's package.json says module).
-writeFileSync(join(lib, 'standards', 'package.json'), '{ "type": "commonjs" }\n')
-copyFileSync(ui, join(dist, 'ui-bundle.zip'))
 
 // The bundles. Packages stay out: the executable's require is one from
 // lib/specboard/app/src/, which finds them in lib/specboard/node_modules/.
 // Each module's import.meta.url is a file there too, so the paths src/
-// takes from it land where they do in the repository: ../../../standards/
-// is lib/standards/, and createRequire(import.meta.url) finds the server's
-// packages.
+// takes from it land where they do in the repository, and
+// createRequire(import.meta.url) finds the server's packages.
 const banner = `const __specboardFile = require('node:path').join(require('node:path').dirname(process.execPath), '..', 'lib', 'specboard', 'app', 'src', 'specboard.js')
 require = require('node:module').createRequire(__specboardFile)
 const __specboardURL = require('node:url').pathToFileURL(__specboardFile).href`

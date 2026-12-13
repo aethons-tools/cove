@@ -213,9 +213,9 @@ specboard *ARGS:
 
 # the spec whiteboard as one executable (metafore/books/architecture/specboard-skill.md): needs Node 22,
 # and ends with `dist/bin/specboard --version`.
-# build bin/specboard and the packages, the book build (manual/bookbuild/), standards/extensions/ and UI bundle it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
+# build bin/specboard and the packages and book build (manual/bookbuild/) it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
 specboard-dist:
-    scripts/manual-ui.sh && cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
+    cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
 
 # test the spec whiteboard (node --test), with manual/'s packages, which the book build it renders Markdown pages with uses;
 # test/dist.test.js tests dist/ when `just specboard-dist` has built it
