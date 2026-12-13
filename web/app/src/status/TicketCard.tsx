@@ -19,7 +19,7 @@ export function TicketCard({ t, district, onAsk, onClose }: { t: StatusTicket; d
       <div className="ttl">{t.title}</div>
       <span className="chip" style={{ borderColor: STATUS[st].color }}>{STATUS[st].meter}</span>
       <span className="chip">{t.state}</span> <span className="chip">{district}</span>
-      {t.waitsOn.length > 0 && (
+      {(open.length > 0 || t.waitsOn.length > 0) && (
         <>
           <div className="kv">Waits on</div>
           {open.map((b) => <BlockerLine key={b.identifier} b={b} />)}

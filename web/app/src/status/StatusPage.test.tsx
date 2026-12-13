@@ -34,7 +34,7 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
   tickets: [
     ticket("COV-1", "plan", { district: "_unplaced" }),
     ticket("COV-2", "blocked", {
-      district: "books", state: "Todo", waitsOn: ["AET-66 (Backlog)", "request: stale"], blockers: [aet66],
+      district: "books", state: "In Progress", waitsOn: ["AET-66 (Backlog)", "request: stale"], blockers: [aet66],
     }),
     ticket("COV-3", "ready", {
       pages: [
@@ -173,6 +173,17 @@ describe("the status view", () => {
     expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
     expect(within(c).getByText("Backlog")).toBeInTheDocument();
     expect(within(c).getByText("request: stale")).toBeInTheDocument();
+  });
+
+  it("shows a planned ticket's open blockers on its card, though it waits on nothing", async () => {
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "Backlog", blockers: [aet66] })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    const c = screen.getByRole("dialog", { name: "COV-1" });
+    expect(within(c).getByText("Waits on")).toBeInTheDocument();
+    expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
   });
 
   it("opens a district's window with its tickets and its pages", async () => {
