@@ -716,10 +716,31 @@ func sameKitSource(a, b *KitSource) bool {
 // ---- projects ----
 
 func (p *planner) planProjects() {
+	written := len(p.w.Projects)
+	keys := map[string]ConfigKey{}
 	for _, n := range slices.Sorted(maps.Keys(p.in.Tree.Projects)) {
 		f := p.in.Tree.Projects[n]
 		o := newConfigObject(f)
+		keys[f.Name] = o.Key
 		p.upsert(o.Key, o, func(create bool) error { return p.writeProject(f, create) })
+	}
+	p.resolveAcceptSessionsFrom(p.w.Projects[written:], keys)
+}
+
+// resolveAcceptSessionsFrom turns the written projects' accept-sessions-from
+// names into ids, once every repo project is in the planned state (one may
+// list a project the plan creates after it); keys locates a refusal.
+func (p *planner) resolveAcceptSessionsFrom(written []Project, keys map[string]ConfigKey) {
+	for i, proj := range written {
+		from, err := p.m.resolveAcceptSessionsFrom(proj.ID, proj.AcceptSessionsFrom)
+		if err != nil {
+			p.refuse("%s: %s", keys[proj.Name].Path(), err)
+			continue
+		}
+		written[i].AcceptSessionsFrom = from
+		cur := copyProject(p.m.projects[proj.Name])
+		cur.AcceptSessionsFrom = from
+		p.m.applyPutProject(cur)
 	}
 }
 
@@ -789,7 +810,7 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj = setProjectContext(proj, f.Context, f.Resources)
-	proj.AcceptSessionsFrom = slices.Clone(f.AcceptSessionsFrom)
+	proj.AcceptSessionsFrom = slices.Clone(f.AcceptSessionsFrom) // names until planProjects resolves them
 	proj.OperatorNotes = f.OperatorNotes
 	if proj.Requisitioner, err = p.resolveRequisitioner(f.Requisitioner); err != nil {
 		return err

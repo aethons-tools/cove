@@ -171,7 +171,7 @@ The `status` package decodes them as `status.Map` and `status.Requests`.
 and each pair in `links` is a line between two districts.
 
 `requests.json` holds Check's state for each open request, keyed by request id,
-as `analyze()` in `manual/bookbuild/requests/model.js` gives it:
+as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:
 
 ```json
 {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
@@ -186,7 +186,7 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 
 | Type | Holds |
 | --- | --- |
-| `StatusView` | `project`; `docsSite`, the project's docs site for **Books**; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; and `fetched` |
+| `StatusView` | `project`; `docsSite`, the project's docs site for **Books**; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `board`; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
 | `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
 | `StatusPage` | a `page:` label's `label`, `title`, and `url` on the team site; `url` is `""` when the site's `catalog.json` doesn't list the page |

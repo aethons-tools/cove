@@ -88,12 +88,20 @@ whichever store supplies it.
 and loads it again when either changes.
 A file that doesn't load keeps the last contents that did,
 and raises `secret-store:<store>` with the load error.
+A missing file is not a load error: it is an empty store,
+so while the file is missing a later store can supply the names it held,
+and it raises nothing.
+The [Credentials page](ui-credentials.md) shows that the store's file was not found.
 A `command:` source runs on each use, as before.
 * **A `gcp` store** keeps each value it read,
 and reads the latest version again every `refresh`.
 A failed read keeps the value it has.
 A name it didn't have is looked up again on its next use,
 at most every 10 seconds.
+The config plan's credential check only asks whether the secret's latest version exists and is enabled:
+it reads the version's metadata, never its value, and the store keeps nothing from it,
+so a config branch that is planned but never applied leaves no value held or read again,
+and a name the check missed is read at its first use.
 
 These consumers read the current value at each use,
 so a new or rotated credential reaches them without a restart:
@@ -142,7 +150,16 @@ type Writer interface {
 	// Put adds a version, creating the secret if it doesn't exist.
 	Put(ctx context.Context, name string, value []byte) (version string, err error)
 }
+
+// Prober is a Store the config plan asks whether it has a name,
+// without reading or keeping the value.
+type Prober interface {
+	Store
+	Exists(ctx context.Context, name string) (bool, error)
+}
 ```
+
+A store that isn't a `Prober` is asked with `Lookup`.
 
 Jam looks up only the names it needs, so a store never lists its names,
 and a `gcp` store's account needs no permission to list secrets.
@@ -153,6 +170,10 @@ and a `gcp` store's account needs no permission to list secrets.
 2. Give the Jam's service account `roles/secretmanager.secretAccessor`,
 limited to the prefix by the IAM condition
 `resource.name.startsWith("projects/<project-number>/secrets/jam-")`.
+Also give it a custom role with `secretmanager.versions.get`, with the same condition,
+so the config plan can check that a secret exists without reading it.
+Without it, the plan refuses every name the store would supply
+with the store's `PERMISSION_DENIED`.
 3. Optional: for a `writable` store,
 also give it `roles/secretmanager.secretVersionAdder` with the same condition.
 To let the console add a credential that has no secret yet,

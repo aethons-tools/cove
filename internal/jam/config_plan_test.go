@@ -1010,3 +1010,68 @@ func TestPlanShowsCredentialRefusalWithOtherProblems(t *testing.T) {
 		})
 	}
 }
+
+// accept-sessions-from names resolve to project ids against the planned
+// state, a project the plan creates after the one that lists it included;
+// the export shows names, so a re-plan is unchanged.
+func TestPlanAcceptSessionsFromResolvesToIDs(t *testing.T) {
+	st := NewMemStore()
+	tr := treeOf(t, map[string]string{
+		"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed, \"*\"]\n",
+		"projects/zed/project.yml": "kind: project\nversion: 1\n",
+	})
+	applyPlan(t, st, planOn(t, st, tr))
+	app, zed := mustProject(t, st, "app"), mustProject(t, st, "zed")
+	if want := []string{string(zed.ID), "*"}; !slices.Equal(app.AcceptSessionsFrom, want) {
+		t.Fatalf("stored = %q, want %q", app.AcceptSessionsFrom, want)
+	}
+	if again := planOn(t, st, tr); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan %+v", again)
+	}
+	for list, want := range map[string]string{
+		"[ghost]": `projects/app/project.yml: accept-sessions-from: project not found: "ghost"`,
+		"[app]":   "projects/app/project.yml: accept-sessions-from lists the project itself (app)",
+	} {
+		bad := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: " + list + "\n"})
+		if p := planOn(t, st, bad); !slices.Contains(p.Refusals, want) {
+			t.Errorf("%s: refusals %q, want %q", list, p.Refusals, want)
+		}
+	}
+	// Deleting zed while app still lists it is refused: the repo would name a
+	// removed project. Dropping it from app in the same plan, or deleting
+	// both, applies, and the re-plan is unchanged.
+	keepApp := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed]\n"})
+	if p, want := planOn(t, st, keepApp), "cannot delete project zed: project app accepts sessions from it"; !slices.Contains(p.Refusals, want) {
+		t.Errorf("refusals %q, want %q", p.Refusals, want)
+	}
+	if p := planOn(t, st, treeOf(t, map[string]string{"projects/other/project.yml": "kind: project\nversion: 1\n"})); len(p.Refusals) > 0 {
+		t.Errorf("deleting both: refusals %q", p.Refusals)
+	}
+	dropZed := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [\"*\"]\n"})
+	applyPlan(t, st, planOn(t, st, dropZed))
+	if again := planOn(t, st, dropZed); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan after delete %+v", again)
+	}
+}
+
+// A project the repo's accept-sessions-from lists can be renamed in Jam (the
+// list holds its id) but not removed: merging the removal would be refused.
+// Once the repo drops it, removing works.
+func TestRepoListedProjectRemoveRefused(t *testing.T) {
+	st := NewMemStore()
+	if err := st.CreateProject("zed"); err != nil {
+		t.Fatal(err)
+	}
+	listing := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed]\n"})
+	applyPlan(t, st, planOn(t, st, listing))
+	if err := st.RenameProject("zed", "zed2"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if err := st.RemoveProject("zed2"); !errors.Is(err, ErrProjectInUse) {
+		t.Fatalf("remove: err = %v, want ErrProjectInUse", err)
+	}
+	applyPlan(t, st, planOn(t, st, treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\n"})))
+	if err := st.RemoveProject("zed2"); err != nil {
+		t.Fatalf("remove once unlisted: %v", err)
+	}
+}

@@ -67,14 +67,22 @@ type specPlanner interface {
 // unwrapper is a store wrapped by jam.WatchStores.
 type unwrapper interface{ Unwrap() secretstore.Store }
 
-func plannerOf(st secretstore.Store) (specPlanner, bool) {
+// missingReporter is a store that can say its file was not found (the file
+// store).
+type missingReporter interface{ Missing() bool }
+
+func plannerOf(st secretstore.Store) (specPlanner, bool) { return storeAs[specPlanner](st) }
+
+// storeAs is st, or the store it wraps, as a T.
+func storeAs[T any](st secretstore.Store) (T, bool) {
 	for {
-		if p, ok := st.(specPlanner); ok {
-			return p, true
+		if t, ok := st.(T); ok {
+			return t, true
 		}
 		u, ok := st.(unwrapper)
 		if !ok {
-			return nil, false
+			var zero T
+			return zero, false
 		}
 		st = u.Unwrap()
 	}
@@ -82,12 +90,16 @@ func plannerOf(st secretstore.Store) (specPlanner, bool) {
 
 // has reports whether a store of chain has name, asking them in order as a
 // lookup does. A file store is only planned: a command: source doesn't run.
-func has(ctx context.Context, chain secretstore.Chain, name string) (bool, error) {
+// With probe, a store that can say whether it has a name without reading it
+// (a gcp store) is asked that way, so it doesn't hold the value.
+func has(ctx context.Context, chain secretstore.Chain, name string, probe bool) (bool, error) {
 	for _, st := range chain {
 		var ok bool
 		var err error
 		if p, isPlanner := plannerOf(st); isPlanner {
 			_, ok, err = p.Plan(name)
+		} else if pr, isProber := storeAs[secretstore.Prober](st); probe && isProber {
+			ok, err = pr.Exists(ctx, name)
 		} else {
 			_, ok, err = st.Lookup(ctx, name)
 		}
@@ -108,7 +120,7 @@ func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
 	return func(name string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
 		defer cancel()
-		ok, err := has(ctx, chain, name)
+		ok, err := has(ctx, chain, name, false)
 		if err != nil {
 			log.Warn("secret store lookup failed", "credential", name, "reason", err.Error())
 		}
@@ -118,10 +130,11 @@ func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
 
 // storeLookup is has for the config plan's credential check
 // (jam.ConfigEnv.CredLookup): the plan refuses a name a store failed on with
-// the store's error, and gives every lookup its one deadline.
+// the store's error, and gives every lookup its one deadline. It probes, so a
+// plan that is never applied leaves no value held.
 func storeLookup(chain secretstore.Chain) func(context.Context, string) (bool, error) {
 	return func(ctx context.Context, name string) (bool, error) {
-		return has(ctx, chain, name)
+		return has(ctx, chain, name, true)
 	}
 }
 
@@ -132,7 +145,7 @@ func checkDemandedCredentials(cfg serveConfig, chain secretstore.Chain) error {
 	defer cancel()
 	var missing []string
 	for _, name := range cfg.demandedCredentials() {
-		ok, err := has(ctx, chain, name)
+		ok, err := has(ctx, chain, name, false)
 		if err != nil {
 			return err
 		}

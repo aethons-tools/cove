@@ -214,25 +214,21 @@ func (c *Client) toIssue(n issueNode) scheduler.Issue {
 // sidestepping any issue/relatedIssue ambiguity in how Linear presents an
 // inverse relation.
 //
-// The issues come back in dispatch order (byPriority): Urgent, High, Medium,
+// Every ready issue is read, page by page (readyNodes), and the issues come
+// back in dispatch order (byPriority) across all pages: Urgent, High, Medium,
 // Low, then No priority, the oldest first within each (COV-713). The
 // Requisitioner claims in this order up to its cap.
 func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
-	const q = `query($key:String!,$state:String!,$nested:Int!){issues(filter:{team:{key:{eq:$key}},state:{name:{eq:$state}}}){nodes{id identifier title url description priority createdAt labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}}}}`
-	var out struct {
-		Issues struct {
-			Nodes []issueNode `json:"nodes"`
-		} `json:"issues"`
-	}
-	if err := c.do(ctx, q, map[string]any{"key": c.team, "state": c.states.Ready, "nested": nestedFirst}, &out); err != nil {
+	nodes, err := c.readyNodes(ctx)
+	if err != nil {
 		return nil, err
 	}
 
 	// Map each ready issue to its blocker ids, and union those ids for one
 	// authoritative state lookup.
-	blockersOf := make(map[string][]string, len(out.Issues.Nodes))
+	blockersOf := make(map[string][]string, len(nodes))
 	idSet := map[string]struct{}{}
-	for _, n := range out.Issues.Nodes {
+	for _, n := range nodes {
 		for _, rel := range n.InverseRelations.Nodes {
 			if rel.Type != "blocks" {
 				continue
@@ -254,9 +250,9 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 		return nil, err
 	}
 
-	slices.SortStableFunc(out.Issues.Nodes, byPriority)
+	slices.SortStableFunc(nodes, byPriority)
 	var issues []scheduler.Issue
-	for _, n := range out.Issues.Nodes {
+	for _, n := range nodes {
 		dispatchable := !n.InverseRelations.PageInfo.HasNextPage
 		if !dispatchable {
 			logging.From(ctx).Warn("linear: holding an issue with more relations than one read gives",
@@ -275,6 +271,42 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 	return issues, nil
 }
 
+// readyNodes reads every issue in the READY state, a page of boardPageSize at
+// a time, so an issue past Linear's default first page is still seen
+// (COV-715). Like ListBoard, it stops at maxBoardPages, logging that the cap
+// left issues out.
+func (c *Client) readyNodes(ctx context.Context) ([]issueNode, error) {
+	const q = `query($key:String!,$state:String!,$first:Int!,$nested:Int!,$after:String){issues(first:$first,after:$after,filter:{team:{key:{eq:$key}},state:{name:{eq:$state}}}){nodes{id identifier title url description priority createdAt labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}`
+	vars := map[string]any{"key": c.team, "state": c.states.Ready, "first": boardPageSize, "nested": nestedFirst}
+	var nodes []issueNode
+	for pages := 0; ; pages++ {
+		if pages == maxBoardPages {
+			logging.From(ctx).Warn("linear: more ready issues than the page cap reads; the rest are not dispatched",
+				slog.String("team", c.team), slog.Int("pages", maxBoardPages))
+			break
+		}
+		var out struct {
+			Issues struct {
+				Nodes    []issueNode `json:"nodes"`
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+			} `json:"issues"`
+		}
+		if err := c.do(ctx, q, vars, &out); err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, out.Issues.Nodes...)
+		next := out.Issues.PageInfo.EndCursor
+		if !out.Issues.PageInfo.HasNextPage || next == "" || next == vars["after"] {
+			break
+		}
+		vars["after"] = next
+	}
+	return nodes, nil
+}
+
 // byPriority orders issues for dispatch: by priority, Urgent (1) first and
 // No priority (0) after Low (4), then the oldest first.
 func byPriority(a, b issueNode) int {
@@ -290,7 +322,8 @@ func byPriority(a, b issueNode) int {
 // doneBlockers looks the given issue ids up directly and returns the set in a
 // completed (Done) state — the authoritative satisfied-dependency check. The
 // lookup includes archived issues, so a blocker Linear archived after it was
-// completed still counts as done. Ids the
+// completed still counts as done, and asks in chunks of blockerChunk so no id
+// falls off a default page. Ids the
 // lookup doesn't return (deleted/inaccessible) are treated as NOT done, so a
 // dependent stays blocked rather than releasing on a phantom blocker.
 func (c *Client) doneBlockers(ctx context.Context, ids map[string]struct{}) (map[string]bool, error) {
@@ -302,23 +335,26 @@ func (c *Client) doneBlockers(ctx context.Context, ids map[string]struct{}) (map
 	for id := range ids {
 		list = append(list, id)
 	}
-	const q = `query($ids:[ID!]){issues(includeArchived:true,filter:{id:{in:$ids}}){nodes{id state{type}}}}`
-	var out struct {
-		Issues struct {
-			Nodes []struct {
-				ID    string `json:"id"`
-				State struct {
-					Type string `json:"type"`
-				} `json:"state"`
-			} `json:"nodes"`
-		} `json:"issues"`
-	}
-	if err := c.do(ctx, q, map[string]any{"ids": list}, &out); err != nil {
-		return nil, err
-	}
-	for _, n := range out.Issues.Nodes {
-		if n.State.Type == "completed" {
-			done[n.ID] = true
+	const q = `query($ids:[ID!],$first:Int!){issues(first:$first,includeArchived:true,filter:{id:{in:$ids}}){nodes{id state{type}}}}`
+	for start := 0; start < len(list); start += blockerChunk {
+		chunk := list[start:min(start+blockerChunk, len(list))]
+		var out struct {
+			Issues struct {
+				Nodes []struct {
+					ID    string `json:"id"`
+					State struct {
+						Type string `json:"type"`
+					} `json:"state"`
+				} `json:"nodes"`
+			} `json:"issues"`
+		}
+		if err := c.do(ctx, q, map[string]any{"ids": chunk, "first": blockerChunk}, &out); err != nil {
+			return nil, err
+		}
+		for _, n := range out.Issues.Nodes {
+			if n.State.Type == "completed" {
+				done[n.ID] = true
+			}
 		}
 	}
 	return done, nil

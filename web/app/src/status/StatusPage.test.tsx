@@ -49,6 +49,7 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
     ticket("COV-6", "done", { state: "Done", district: "books" }),
   ],
   outside: [aet66],
+  agents: ["j.editor", "j.pm"],
   ...over,
 });
 
@@ -59,7 +60,9 @@ const card = (session: string, name: string): SessionCard => ({
 
 const rail: RailResponse = {
   unreadTotal: 0, me: [], history: [],
+  // The admin's rail lists another project's editor first: not the view's.
   agents: [
+    { session: "o.editor", ssh: false, card: card("o.editor", "o.editor") },
     { session: "j.editor", ssh: false, card: card("j.editor", "j.editor") },
     { session: "j.pm", ssh: false, card: card("j.pm", "j.pm") },
     { session: "ses_ticket", ssh: false, card: card("ses_ticket", "cov-9") },
@@ -360,10 +363,11 @@ describe("the status view", () => {
     const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
-    // The tabs are the standing agents: no ticket session.
+    // The tabs are the view's agents: no ticket session, none of another project.
     const chats = screen.getByRole("complementary", { name: "Agents" });
     expect(await within(chats).findAllByRole("tab")).toHaveLength(2);
     expect(within(chats).queryByRole("tab", { name: "cov-9" })).toBeNull();
+    expect(within(chats).queryByRole("tab", { name: "o.editor" })).toBeNull();
     expect(await within(chats).findByText("Morning. Part B is close.")).toBeInTheDocument();
     await user.click(marker("COV-4")!);
     expect(within(chats).getByText("COV-4")).toBeInTheDocument();

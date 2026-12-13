@@ -1,7 +1,7 @@
 ---
-summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve`, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
-read_when: You are changing the status API's handler or how it reads the team site, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
-owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (manual-specboard.md), or framing a preview (previews.md)."
+summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve` with its board cache, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
+read_when: You are changing the status API's handler or how it reads the team site or caches the board, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
+owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board cache (`cmd/jam/status_board_cache.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
 updated: 2026-12-13
@@ -65,6 +65,16 @@ Its connection must be a live `cloudflare-access` connection whose credential th
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
 and split at its first `:` into the two Access headers.
 
+The board answer is cached as the team-site files are.
+`statusBoards` wraps the tracker's `ListBoard` in its `boardCache` (`cmd/jam/status_board_cache.go`),
+which `jam serve` holds across requests, so every status request for a project goes through it.
+It reuses a project's answer, a failure included, for 60 seconds (`site.CacheTTL`),
+for a done window rounded down to the minute, so consecutive requests share it.
+On a cache miss, concurrent page loads share one `ListBoard` call,
+which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
+So a `changed` signal that refreshes every open status page reads the board from the tracker at most once a minute per project,
+which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.
+
 ## The page
 
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
@@ -82,7 +92,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
-| Agent chats | `AgentChats.tsx` | a tab per agent in the rail's Agents section, less the ticket sessions (the current workers of units of work); each tab is the viewer's dm with the session, read as the Inbox reads it |
+| Agent chats | `AgentChats.tsx` | a tab per session in `StatusView.agents`, as the rail's Agents section shows it; each tab is the viewer's dm with the session, read as the Inbox reads it |
 
 `iso.ts` holds the projection and `markerSlots(district, n)`,
 which puts `n` markers in rows on a district's top face, inset from its edges,
@@ -100,6 +110,10 @@ An outside blocker is a grey pin on its district.
 
 The [prototype of the seven statuses](../../attachments/status-statuses-prototype.html) shows the meters, the lists, and the pins.
 
+`StatusView.agents` is the agent chats' list:
+the sessions of the rail's Agents section in the viewed project, less the ticket sessions (the current workers of units of work), in the rail's order.
+An admin's rail lists every project's sessions; the chats, **Ask the editor**, and the board keep to the viewed project's.
+
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,
 `Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
@@ -109,11 +123,11 @@ and shows as plain text when it has none.
 
 ## Board
 
-The top bar's **Map | Board** switch shows the map or the spec board ([](../../manual-specboard.md)):
+The top bar's **Map | Board** switch shows the map or the spec board ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)):
 the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
 The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
 `StatusView` has `board`, absent when no such preview is open:
-`session`, the id of the first session in the agent chats' list whose studio has a preview named `specboard`,
+`session`, the id of the first session in the agent chats' list (`agents`) whose studio has a preview named `specboard`, so never another project's,
 and `preview`, that preview's URL.
 The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
 The view frames the board as the session view's **View here** frames a preview:
@@ -130,7 +144,7 @@ a switch mints no new frame ticket, and the board keeps its page and scroll, and
 
 The agent chats float over the board as they do over the map; the frame's bar leaves room for them on its right, so **Reload** and **Open in new tab** stay clear.
 The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
-([In the status page](../../manual-specboard.md#in-the-status-page)).
+([In the status page](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page)).
 The view takes a message only from the board's frame (`event.source`) and the preview's origin,
 and points the chats at it, as clicking a marker does:
 each message sent carries it as a last line,

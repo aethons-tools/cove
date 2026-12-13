@@ -46,6 +46,14 @@ type Watcher interface {
 	Watch(ctx context.Context)
 }
 
+// Prober is a Store that can say whether it has a name without reading or
+// keeping its value. The config plan asks it instead of Lookup.
+type Prober interface {
+	Store
+	// Exists returns false, and no error, when the store doesn't have name.
+	Exists(ctx context.Context, name string) (bool, error)
+}
+
 // Deps are what a store needs from serve.
 type Deps struct {
 	// Runner runs a file store's command: sources. Nil means runner.OS{}.

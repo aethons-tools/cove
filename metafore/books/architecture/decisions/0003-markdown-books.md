@@ -2,7 +2,7 @@
 summary: "Decision record for giving Jam Markdown books (a format, a book build of Jam's own on `unified` and `remark`, and the spec board on it) rather than Antora, Astro Starlight, VitePress, or Astro, and then moving cove's two books to it: the options weighed, the decision, the order (capability first, then migration), and what it costs the shared standards, the other books, and the spec board."
 read_when: You are about to bring back AsciiDoc or Antora, move the books to a site framework, add a Markdown extension to the books, retire the spec board's AsciiDoc support, or move another book to Markdown.
 owns: the decision on the books' source format and site builder, the order of the capability and the migration, the options weighed, and what would reopen it
-prereqs: ../markdown-books.md for the format; ../book-build.md for the build
+prereqs: protophor's markdown-books.md for the format and book-build.md for the build (../protophor.md)
 tier: leaf
 updated: 2026-12-13
 ---
@@ -26,7 +26,7 @@ so units and clicks mapped exactly.
 The user saw nothing in AsciiDoc worth a convoluted editor,
 and, after trying both spikes, chose Markdown as the path.
 
-The spec board ships with Jam to every installation ([](../specboard-skill.md)),
+The spec board ships with Jam to every installation ([](../protophor-plugin.md)),
 so what it works on is part of the product, not only how cove keeps its own books.
 And Jam already reads a book site: a `page` link in a session's message resolves through the site's index
 ([](../usage/jam/session-assistant-links.md)).
@@ -46,9 +46,9 @@ and what any replacement must keep ([](../manual.md), [](../manual-books.md)):
 **Markdown books are a Jam capability.**
 A book is Markdown: CommonMark with GitHub's tables,
 YAML front matter, definition lists, and directives
-([](../markdown-books.md)).
-Jam's book build (`manual/bookbuild/`) turns a repository's books into a team site and a customer site
-([](../book-build.md)).
+([The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)).
+Jam's book build (`manual/bookbuild/`, now protophor's `src/bookbuild/`; [](../protophor.md)) turns a repository's books into a team site and a customer site
+([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
 It ships in the `spec-board` skill, so any installation can build, preview, and check Markdown books,
 and Jam's `page` links read the index it writes.
 It is a set of unified plugins over `remark` and `rehype`,
@@ -71,7 +71,7 @@ The customer manual's policy moves from `script-src 'none'` to the Jam app's `sc
 a layout can load script files from Jam's origin,
 such as `book.js` for the theme switch and the collapsible nav,
 and no page has inline script or inline style
-([The site](../book-build.md#the-site)).
+([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)).
 
 ## Options weighed
 

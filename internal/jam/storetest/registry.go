@@ -820,20 +820,32 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 	t.Run("accept_sessions_from", func(t *testing.T) {
 		s := newStore(t)
 		mustProject(t, s, "acme")
-		if err := s.SetAcceptSessionsFrom("acme", []string{" executive ", "*"}); err != nil {
+		exec := mustProject(t, s, "executive")
+		legacy := mustProject(t, s, "legacy")
+		// Names are stored as project ids.
+		if err := s.SetAcceptSessionsFrom("acme", []string{" executive ", "*", string(legacy)}); err != nil {
 			t.Fatalf("SetAcceptSessionsFrom: %v", err)
 		}
-		if p, _ := s.GetProject("acme"); !slices.Equal(p.AcceptSessionsFrom, []string{"executive", "*"}) {
-			t.Fatalf("accept-sessions-from = %q", p.AcceptSessionsFrom)
+		want := []string{string(exec), "*", string(legacy)}
+		if p, _ := s.GetProject("acme"); !slices.Equal(p.AcceptSessionsFrom, want) {
+			t.Fatalf("accept-sessions-from = %q, want %q", p.AcceptSessionsFrom, want)
 		}
 		s2 := newStore(t)
 		if err := s2.ImportConfig(s.ExportConfig()); err != nil {
 			t.Fatalf("ImportConfig: %v", err)
 		}
-		if p, _ := s2.GetProject("acme"); !slices.Equal(p.AcceptSessionsFrom, []string{"executive", "*"}) {
+		if p, _ := s2.GetProject("acme"); !slices.Equal(p.AcceptSessionsFrom, want) {
 			t.Fatalf("restored accept-sessions-from = %q", p.AcceptSessionsFrom)
 		}
-		for _, bad := range [][]string{{""}, {"a/b"}, {"x", "x"}} {
+		// A removed project's id stays storable; its name no longer resolves.
+		if err := s.RemoveProject("legacy"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetAcceptSessionsFrom("acme", []string{string(legacy), "executive"}); err != nil {
+			t.Fatalf("keeping a removed project's id: %v", err)
+		}
+		for _, bad := range [][]string{{""}, {"a/b"}, {"x", "x"}, {"ghost"}, {"legacy"}, {"acme"},
+			{"executive", string(exec)}} {
 			if err := s.SetAcceptSessionsFrom("acme", bad); err == nil {
 				t.Errorf("SetAcceptSessionsFrom(%q) succeeded", bad)
 			}
@@ -846,6 +858,9 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 		if p, _ := s.GetProject("acme"); p.AcceptSessionsFrom != nil {
 			t.Fatalf("cleared accept-sessions-from = %q, want nil", p.AcceptSessionsFrom)
+		}
+		if err := s.CreateProject("*"); err == nil {
+			t.Error(`CreateProject("*") succeeded`)
 		}
 	})
 

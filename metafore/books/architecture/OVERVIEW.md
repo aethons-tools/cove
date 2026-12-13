@@ -138,7 +138,9 @@ Because hardening trusts the base, `jam-studio-base` carries the overridable
 defaults every sandbox needs in `/home/agent/.init-agent-data`: the startup
 settings (`settings.json`, `.claude.json`), the agent docs (`CLAUDE.md`,
 `PROGRESSIVE_DISCLOSURE.md`, `SANDBOX.md`, `COLLABORATOR.md`, and `reference/`, which holds `progressive-disclosure.md`), the
-generic board/docs :mf-change[`skills/` (with `spec-board`, the skill that runs the spec whiteboard), and the `.refresh` manifest. The whiteboard runs as `/opt/spec-board/bin/specboard`, with the packages it loads beside it, read-only, built in a Node build stage from the repository root (the named build context `cove`), so the image has no `node` or `npm` ([](specboard-skill.md)).]{req=COV-674 id=5} `just` comes from its upstream release (pinned, SHA-256-verified), not the Ubuntu archive, whose 1.21 is too old for current justfiles. The sealed layer then, last: installs the
+generic board/docs `skills/`, and the `.refresh` manifest.
+The spec board isn't in the image:
+a role gets it with the `protophor` plugin ([](protophor.md)). `just` comes from its upstream release (pinned, SHA-256-verified), not the Ubuntu archive, whose 1.21 is too old for current justfiles. The sealed layer then, last: installs the
 embedded version-locked `jam-studio-agent`; populates `/etc/environment` (so `pam_env`
 exposes it to every SSH session) via `apply-sshenv.sh`; and re-asserts the
 egress/sshd hardening.

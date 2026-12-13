@@ -1,7 +1,7 @@
 ---
 summary: "The Jam manual in metafore/books/help/: the user-facing manual in Markdown built by the book build, taking its screenshots (`just manual-shot`), its Released, Next and Goal versions (release, main, and main with its requests applied), the page shape, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking a request's changes, and `just manual` / `manual-site` / `manual-check`."
 read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing a change to the manual as a request, or building the manual.
-owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (markdown-books.md) or the book build's code (book-build.md)
+owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (protophor's markdown-books.md) or the book build's code (protophor's book-build.md)
 prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 tier: leaf
 updated: 2026-12-12
@@ -10,8 +10,8 @@ updated: 2026-12-12
 
 `metafore/books/help/` is the **user-facing** manual: what each part of the Jam app does,
 for the person using it. `metafore/books/architecture/` is the developer documentation.
-It is Markdown ([](markdown-books.md)),
-built into a static site by the book build ([](book-build.md)).
+It is Markdown ([The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)),
+built into a static site by the book build ([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
 
 ## Three versions
 
@@ -30,8 +30,8 @@ describes. A page that no longer matches the app is a bug.
 * **Goal**: `main` with All requests applied, each request's changes marked. It describes the
 product the team is steering toward. A feature is proposed as a **request**
 on `main`: a directory under `metafore/requests/`, with anchors in the pages
-it changes ([](metafore-requests.md)); merging it means "agreed."
-The spec whiteboard ([](manual-specboard.md)) writes a request with someone, on the request's own branch.
+it changes ([Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html)); merging it means "agreed."
+The spec whiteboard ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)) writes a request with someone, on the request's own branch.
 * **The work to do** is the open requests: the directories in `metafore/requests/`.
 `git diff origin/release origin/main -- metafore/books/help/` is what the next release
 ships. When a feature ships, `just request apply <id>` lands its request in the pages,
@@ -45,7 +45,7 @@ the "Goal's changes" section of [](manual-books.md).
 ## Pages
 
 The manual is the Markdown book in `metafore/books/help/`:
-its layout, its pages' front matter and ids, and how to write them are in [](markdown-books.md).
+its layout, its pages' front matter and ids, and how to write them are in [The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html).
 Content for the team only is marked internal (below).
 Images in the pages are real screenshots; a request's new images can be mockups.
 
@@ -93,7 +93,7 @@ command in the PR.
 The build decides: the team build shows internal content, marked;
 the customer build drops it.
 A page can't change which build it is in.
-How to mark each size of content, from a phrase to a whole area, is in [Team-only content](markdown-books.md#team-only-content).
+How to mark each size of content, from a phrase to a whole area, is in [Team-only content](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html#team-only-content).
 
 | What | Customer build |
 | --- | --- |
@@ -102,7 +102,7 @@ How to mark each size of content, from a phrase to a whole area, is in [Team-onl
 | An area in `book.yml`'s `internal_areas` | every page in it, and its nav, dropped |
 | A nav heading whose entries are all dropped | dropped |
 | An image or attachment used only from internal content | not published |
-| A diagram in internal content | its SVG file not published, as any image ([](manual-diagrams.md)) |
+| A diagram in internal content | its SVG file not published, as any image ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)) |
 
 * **The team build marks it**: a dashed "Team" box around a container, a dotted underline under a phrase,
 and a "Team only" badge on internal pages and areas in the nav.
@@ -111,8 +111,8 @@ a kept page that links to a dropped page or to a section the build dropped;
 a book whose start page is internal;
 and, as a backstop, any published page still carrying the class `internal`.
 * **How**: the book build's `internal.js` plugin drops the content, and its site step drops the pages, areas, nav entries, and files
-([](book-build.md)).
-* **Tests**: `just manual-check` builds the fixture book as customer and as team, and checks each leak ([Tests](book-build.md#tests)).
+([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
+* **Tests**: `just manual-check` builds the fixture book as customer and as team, and checks each leak ([Tests](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#tests)).
 
 ## Building
 
@@ -132,7 +132,7 @@ branch is a warning, not a failure.
 https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
 `.github/workflows/manual-site.yml` on every push to `release` or `main`. It needs the secret `CLOUDFLARE_API_TOKEN` and the repository
 variable `CLOUDFLARE_ACCOUNT_ID`; the deploy runs `wrangler`, pinned in the
-workflow (not in `manual/package.json`, so manual builds never install it).
+workflow (not in `third_party/protophor/package.json`, so manual builds never install it).
 The build always uses `main`'s book build, whichever branch
 pushed. A branch that does not exist yet is skipped.
 Every site has a `404.html`, so Pages answers a missing path with it.
@@ -145,13 +145,13 @@ deployments), and never deploy the customer build there.
 `internal/jam/uiassets/manual/` (git-ignored), which `jam` embeds and serves
 at `/app/manual/` ([](web-app.md)). The build drops internal content and
 fails on a leak, on a warning, and on inline script or style
-([The site](book-build.md#the-site)).
+([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)).
 It has no search. `just build` and the
 release run it; it reads your working tree's `HEAD` but names the version
 `released`.
 
-Both need Node/npm (the book build's packages are pinned in `manual/package.json`),
-and a headless Chrome for diagrams ([](manual-diagrams.md)).
+Both need Node/npm (the book build's packages are pinned in `third_party/protophor/package.json`; [](protophor.md)),
+and a headless Chrome for diagrams ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)).
 
 The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: [](manual-books.md).
 

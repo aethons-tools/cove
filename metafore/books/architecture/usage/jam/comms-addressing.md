@@ -86,6 +86,7 @@ Some sends never consult the access-graph—only the token's expiry:
 * Its own unit's log (`work:<its key>`).
 * For a personal session, the person who started it (`user:<starter>`, or that person in a `chat:`).
 * A **reply**: any target naming an existing conversation the session was delivered a message in.
+A reply goes through where the send would otherwise get a 403 or a 404, for every target kind.
 A `user:` or `session:` target names the `dm` with them once they wrote to the session there,
 so a person escalated to can be answered by name.
 Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:
@@ -132,6 +133,16 @@ It must name the other project:
 a list of the projects whose sessions may message its sessions,
 each a project's name or id, or `*` for every project.
 With no list, or an empty one, the project accepts no other project's sessions.
+Jam stores each project by id and writes it back out by name,
+so a listed project keeps its acceptance through a rename,
+and a new project that takes a listed project's old name gets none.
+A name must be a project of the Jam, and the project can't list itself.
+A removed project's entry is written out as its id and accepts no one; delete it from the list.
+While a config-repo project lists a project, deleting that project in the repo,
+or deleting it in the admin UI, is refused until the list drops it.
+A restored backup that lists names stores them by id,
+and drops a name no live project holds and an id no project has.
+`*` can't be a project name.
 
 ```yaml
 # projects/jam/project.yml

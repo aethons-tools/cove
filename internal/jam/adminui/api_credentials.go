@@ -40,6 +40,9 @@ type SecretStore struct {
 	Where    string // the file's path, or the project and the prefix
 	Prefix   string // a gcp store's secret-id prefix
 	Writable bool   // the console may add versions (a writable gcp store)
+	// FileMissing is a file store whose file was not found when it last
+	// checked: it is an empty store.
+	FileMissing bool
 }
 
 // The kinds of secret store.
@@ -163,7 +166,7 @@ func credentialRow(cr Credential, stores map[string]SecretStore, anyWritable boo
 func (c credentialPage) storeRows() []CredentialStoreRow {
 	out := []CredentialStoreRow{}
 	for _, s := range c.src.Stores() {
-		row := CredentialStoreRow{Name: s.Name, Kind: s.Kind, Where: s.Where, Writable: s.Writable}
+		row := CredentialStoreRow{Name: s.Name, Kind: s.Kind, Where: s.Where, Writable: s.Writable, FileMissing: s.FileMissing}
 		if c.conds != nil {
 			if cd, ok := c.conds.Get(condition.Key("secret-store", s.Name)); ok {
 				row.Condition = &StoreCondition{Severity: string(cd.Severity), Summary: cd.Summary, Fix: cd.Fix}

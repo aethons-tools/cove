@@ -103,6 +103,7 @@ type gcpEntry struct {
 var (
 	_ Writer  = (*GCP)(nil)
 	_ Watcher = (*GCP)(nil)
+	_ Prober  = (*GCP)(nil)
 )
 
 func newGCP(c Config, d Deps) (Store, error) {
@@ -212,6 +213,35 @@ func (g *GCP) Lookup(ctx context.Context, name string) (Secret, bool, error) {
 		}
 	}
 	return sec, ok, err
+}
+
+// Exists asks Secret Manager whether name's secret has a latest version that
+// can be read, without reading its value: it gets the version's metadata, which
+// needs secretmanager.versions.get. It neither holds nor remembers what it
+// learns, so the name is not read again on refresh, and a miss doesn't make
+// Lookup answer "not found" from memory. A failure is returned, not reported.
+func (g *GCP) Exists(ctx context.Context, name string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	id, ok := g.secretID(name)
+	if !ok {
+		return false, nil
+	}
+	var resp struct {
+		State string `json:"state"`
+	}
+	status, err := g.call(ctx, http.MethodGet, g.secretPath(id)+"/versions/latest", nil, &resp)
+	if status == http.StatusNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("secret %q: get latest version: %w", id, err)
+	}
+	if resp.State != "ENABLED" {
+		return false, fmt.Errorf("secret %q: latest version is not enabled (state %q)", id, resp.State)
+	}
+	return true, nil
 }
 
 // claimLocked pushes back the next read of name's held value while one is in

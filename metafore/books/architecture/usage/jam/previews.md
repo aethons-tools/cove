@@ -130,9 +130,12 @@ jq -r '"Authorization: Bearer " + .access_token' ~/.config/jam/default-admin-tok
 
 Requests keep their `Host` and carry
 `X-Forwarded-Proto: https`, `X-Forwarded-Host` and `X-Jam-User` (the caller's
-display name, for information only). Jam never forwards its session cookie
-(the app's own cookies pass through), a Jam bearer, or a client's own
-`X-Jam-User`, `Forwarded` or `X-Real-IP`. In responses Jam drops any
+display name, for information only), plus `X-Jam-UI-Origins` (the
+[`ui-origins`](serve.md), space-separated, when set: where an app framed in the
+Jam app posts, as the [spec board](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page) does).
+Jam never forwards its session cookie (the app's own cookies pass through), a
+Jam bearer, or a client's own `X-Jam-User`, `X-Jam-UI-Origins`, `Forwarded` or
+`X-Real-IP`. In responses Jam drops any
 `Set-Cookie` that uses a Jam cookie name, drops `Clear-Site-Data`, and
 removes `Domain` from the app's cookies, so they stay on its own host. Paths
 under `/__jam/` belong to Jam and never reach the app. Callers may use

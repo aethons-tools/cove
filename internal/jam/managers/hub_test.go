@@ -693,6 +693,9 @@ func TestHubLateResultOnReplacedStream(t *testing.T) {
 	hello(a)
 	b := rawStream(t, e.cc, tok)
 	hello(b)
+	// The hub sends Welcome before it routes m1 to B, so B's Welcome alone
+	// does not mean B is attached. A ends only once B has replaced it.
+	recvUntilErr(t, a)
 
 	type res struct {
 		lv  jam.Liveness
@@ -703,13 +706,28 @@ func TestHubLateResultOnReplacedStream(t *testing.T) {
 		lv, err := e.router.Probe(context.Background(), jam.Instance{ActorID: "x", Manager: "m1"})
 		got <- res{lv, err}
 	}()
-	var f *managerpb.Frame
-	for f == nil {
-		m, err := b.Recv()
-		if err != nil {
-			t.Fatal(err)
+	frames := make(chan *managerpb.Frame, 1)
+	go func() {
+		defer close(frames)
+		for {
+			m, err := b.Recv()
+			if err != nil {
+				return
+			}
+			if f := m.GetFrame(); f != nil {
+				frames <- f
+				return
+			}
 		}
-		f = m.GetFrame()
+	}()
+	var f *managerpb.Frame
+	select {
+	case f = <-frames:
+		if f == nil {
+			t.Fatal("B ended before the Probe frame")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no Probe frame on B")
 	}
 	if f.Op != wire.OpProbe {
 		t.Fatalf("op = %q", f.Op)

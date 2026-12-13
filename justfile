@@ -139,7 +139,7 @@ app-dev:
     cd web/app && ../../scripts/npm-ci.sh && npx vite
 
 # build the Jam manual from your working tree into manual/build/site/: the Markdown
-# books in metafore/books/ with the book build (needs Node/npm; see metafore/books/architecture/manual.md);
+# books in metafore/books/ with the pinned book build, third_party/protophor/ (needs Node/npm; see metafore/books/architecture/protophor.md);
 # `just manual --requests COV-1000` applies and marks those requests (ids, comma-separated, or all)
 [positional-arguments]
 manual *ARGS:
@@ -151,11 +151,12 @@ manual-site:
     scripts/manual-books.sh site
 
 # `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it;
-# the gate runs it), `just request overlay <page> (<id>... | --all)`: metafore's request commands (metafore-requests.md)
+# the gate runs it), `just request overlay <page> (<id>... | --all)`: the request commands of the pinned
+# copy of protophor, third_party/protophor/ (protophor.md)
 [positional-arguments]
 request *ARGS:
-    @cd manual && ../scripts/npm-ci.sh >&2
-    @node manual/bookbuild/requests/cli.js "$@"
+    @cd third_party/protophor && ../../scripts/npm-ci.sh >&2
+    @node third_party/protophor/bookbuild/requests/cli.js "$@"
 
 # screenshot a view of the Jam app on mock data into the manual, e.g.
 # `just manual-shot admin/config/projects/acme --selector main --out metafore/books/help/projects/images/x.png`
@@ -175,44 +176,26 @@ vale *PATHS:
 test-vale:
     bash scripts/vale.test.sh
 
-# test the book build, then build metafore/books/ (team and customer) from the working tree
-# into manual/build/check/
+# build metafore/books/ (team and customer) from the working tree into manual/build/check/
 manual-check:
-    cd manual && ../scripts/npm-ci.sh && npm test
     scripts/manual-books.sh check
 
 # test scripts/manual-books.sh: the recipes, scripts/manual.sh and the gate on a fixture metafore/books/
 test-manual-books:
     bash scripts/manual-books.test.sh
 
-# the spec whiteboard (manual/specboard/, metafore/books/architecture/manual-specboard.md):
-# `just specboard serve [--port 4410] [--session <name>]` serves every open request on loopback,
-# `just specboard new <id> --title <title> --changelog <line>` starts a request on a branch from main,
-# `just specboard open <id>` opens a request from main or its branch, and
-# `just specboard tidy <id> [--done | --abort]` pauses a request's checkpoints for the session to squash, and
-# `just specboard build` runs the book build on the books (`--ref`, `--against`, `--book`, `--json`), and
-# `just specboard site [--customer] --out <dir>` writes the books' site from release and main.
-# Its preview uses mmdc (manual/'s packages) and headless Chrome, as `just manual` does.
-[positional-arguments]
-specboard *ARGS:
-    @cd manual/specboard && { ../../scripts/npm-ci.sh >&2 || exit 2; } \
-      && { (cd .. && ../scripts/npm-ci.sh) >&2 || echo "specboard: no mmdc; the preview lacks its diagrams" >&2; } \
-      && cd .. && JAM_BROWSER="$(../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA specboard/bin/specboard.js "$@"
-
-# the spec whiteboard as one executable (metafore/books/architecture/specboard-skill.md): needs Node 22,
-# and ends with `dist/bin/specboard --version`.
-# build bin/specboard and the packages and book build (manual/bookbuild/) it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
-specboard-dist:
-    cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
-
-# test the spec whiteboard (node --test), with manual/'s packages, which the book build it renders Markdown pages with uses;
-# test/dist.test.js tests dist/ when `just specboard-dist` has built it
-specboard-check:
-    cd manual && ../scripts/npm-ci.sh && cd specboard && ../../scripts/npm-ci.sh && npm test
-
 # check that standards/ is the exact copy from aethons-tools/jam-config its PIN records
 standards-check:
     standards/scripts/check.sh
+
+# check that third_party/protophor/ is the exact copy of the protophor release its PIN records; the gate
+# runs it. Move the pin with `scripts/protophor-pin.sh <tag>` (metafore/books/architecture/protophor.md)
+protophor-check:
+    scripts/protophor-check.sh
+
+# test scripts/protophor-pin.sh and scripts/protophor-check.sh on a fixture protophor repository
+test-protophor-pin:
+    bash scripts/protophor-pin.test.sh
 
 # build the Jam VS Code extension's .vsix into web/vscode/dist/jam.vsix (needs Node/npm)
 vscode:
