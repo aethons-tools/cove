@@ -1,39 +1,37 @@
 ---
-summary: "The spec whiteboard's Check (manual/specboard/src/check.js): the book build with its change check twice (against goal and against main) from a temporary branch of the worktree, the `vale` check on the topic's pages and the docs audit, as `specboard.yml` sets them, their output as findings by file and line, and the gutter and the list that show them."
-read_when: Check on a whiteboard topic lists a finding at the wrong line, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings.
-owns: the whiteboard's Check (manual/specboard/src/check.js, its routes, the specboardcheck/ branches and manual/build/specboard-check/) and its findings on the screen. Does NOT own the rest of the whiteboard (manual-specboard.md), the marks' meaning and the gate's check on goal (manual-books.md), Vale's rules (manual-vale.md), or the docs audit (docs-asciidoc.md).
-prereqs: manual-specboard.md; manual-books.md ("Goal's changes")
+summary: "The spec whiteboard's Check (manual/specboard/src/check.js): what the gate runs on a request, in its worktree: `just request check`, the book build with the request applied, the `vale` check on the request's text, and the docs audit, as `specboard.yml` sets them; their findings by page or slot and line, and the gutter, the panel and the list that show them."
+read_when: Check on a whiteboard request lists a finding at the wrong line or slot, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings.
+owns: the whiteboard's Check (manual/specboard/src/check.js and its routes) and its findings on the screen. Does NOT own the rest of the whiteboard (manual-specboard.md), the request findings (metafore-requests.md), the book build (book-build.md), Vale's rules (manual-vale.md), or the `audit` check's settings (specboard-skill.md).
+prereqs: manual-specboard.md; metafore-requests.md for the findings
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 # Spec whiteboard: Check
 
-:::mf-change{req=COV-661 id=3}
+**Check**, in the top bar, runs what the gate runs on a request, in the request's worktree, on its files as they are, edits not committed yet included:
 
-**Check**, in the top bar, runs what the gate on `goal` runs, in the topic's worktree, on its files as they are, edits not committed yet included:
+* `just request check` ([The commands](metafore-requests.md#the-commands)): the findings about this request, and any `error` in the repository, since an error fails the gate.
+A `decision` about this request, such as a stale slot or a conflict, is a warning: the request can merge with it, but not be applied.
+* The book build ([](book-build.md)) with the request and the requests in its `after` applied, as `just manual --requests <id>` builds it,
+so a link that names no page, a directive the books don't use, or a Mermaid error in the request's text is a finding.
+* The `vale` check on the request's text: each page it changes, with the request applied, and each page it adds.
+Vale skips `metafore/requests/`, so Check writes those pages to a temporary folder in their book, checks them there, and deletes the folder after.
+* The docs audit (the docs-audit skill's `docs_audit.py`) on the folder and with the flags of the `audit` check, when `specboard.yml` sets one.
 
-* The book build ([](book-build.md)), with unmarked differences as errors, twice
-(for an AsciiDoc book, Antora, with the playbook that `specboard.yml` names and `changes.js` set to `unmarked: error`):
-once against the topic's merge base with `origin/goal`, so it checks this topic's marks,
-and once against its merge base with the `main` branch, as the gate on `goal` does (`just manual-changes`).
-The build reads branches, so Check first commits the worktree to a temporary branch (with an index of its own: the topic's branch and index stay as they are),
-and deletes the branch after.
-Against `goal`, a section of the Changes page with no change site counts only when it is this topic's.
-* The `vale` check on the pages the topic changed or added since `goal`.
-* The docs audit (the docs-audit skill's `docs_audit.py`, the checker the gate tests) on the folder and with the flags of the `audit` check.
-
-Each finding has its tool, its level, and its file and line where there is one.
-The build's messages come with their page and line, and so does a difference with no mark.
-Errors and warnings show; Vale's suggestions don't, and the audit's warnings show only on the topic's pages.
-A finding on the open page shows in the editor's gutter at its line, and edits move it until the next Check.
-The list under the preview has them all, by file and line; click one to open its page at its line.
+Each finding has its tool, its level, and its place where there is one: a page and its line, or a slot and its line.
+A finding at a line of a page with the request applied goes to the line it came from:
+in a slot's text, the slot and the line there;
+anywhere else, the page's own line.
+Errors and warnings show; Vale's suggestions don't.
+A finding on the open page shows in the page's gutter, beside the text its line renders,
+and one in a slot also in the slot's panel, at its line;
+edits move it until the next Check.
+The list on the side has them all, by page and line; click one to open its page or slot at its line.
 A finding with no line goes on the list only.
 A tool that fails to run is a finding too.
 In a studio with no headless Chrome, diagrams are neither drawn nor checked, and one finding says so; a `mermaid` fence without `alt` still fails ([](specboard-skill.md)).
 
-Check takes about 10 s: the two builds and the other tools run at once.
-A second Check of a topic while one runs waits for it;
-the last result shows to everyone who opens the topic.
-Run from source, it needs `manual/`'s packages, and for an AsciiDoc book the UI bundle, which `just specboard` installs; the `spec-board` skill carries them ([](specboard-skill.md)).
-
-:::
+Check takes about 10 s: the build and the other tools run at once.
+A second Check of a request while one runs waits for it;
+the last result shows to everyone who opens the request.
+Run from source, it needs `manual/`'s packages, which `just specboard` installs; the `spec-board` skill carries them ([](specboard-skill.md)).
