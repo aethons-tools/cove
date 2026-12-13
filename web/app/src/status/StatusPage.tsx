@@ -52,7 +52,7 @@ type Target = { kind: "ticket" | "blocker" | "district"; id: string } | null;
 
 function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const rail = useRail();
-  const agents = standingAgents(rail.data);
+  const agents = standingAgents(rail.data, v.agents);
   const [hidden, setHidden] = useState<Set<Status>>(new Set());
   const [drillId, setDrillId] = useState("");
   const [card, setCard] = useState<Open>(null);

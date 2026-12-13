@@ -89,38 +89,50 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := statusView(proj, m, reqs, pages, issues, ownTeam, now)
-	v.Board = h.statusBoard(r, p)
+	agents := h.statusAgents(r, p, proj.Name)
+	v.Agents = make([]string, len(agents))
+	for i, inst := range agents {
+		v.Agents[i] = inst.ActorID
+	}
+	v.Board = h.statusBoard(r, p, agents)
 	writeJSON(w, http.StatusOK, v)
 }
 
 // specboardPreview is the name the editor exposes the spec board under.
 const specboardPreview = "specboard"
 
-// statusBoard is the preview named specboard of the first session in the
-// agent chats' list (the rail's Agents less the ticket sessions) whose
-// studio exposes one the viewer may open, as its Previews list shows it;
-// nil when there is none or previews are off.
-func (h *handler) statusBoard(r *http.Request, p jam.Participant) *StatusBoard {
-	if h.d.PreviewURL == nil {
-		return nil
-	}
+// statusAgents is the agent chats' list of project: the sessions of the
+// rail's Agents in project, less the ticket sessions, in the rail's order.
+func (h *handler) statusAgents(r *http.Request, p jam.Participant, project string) []jam.Instance {
 	workers := map[string]bool{}
 	for _, w := range h.workRows(p, nil) {
 		workers[w.Worker.ID] = true
 	}
+	out := []jam.Instance{}
 	for _, a := range h.agentItems(r, p) {
 		if workers[a.Session] {
 			continue
 		}
-		inst, ok := h.d.Store.GetInstance(a.Session)
-		if !ok {
-			continue
+		if inst, ok := h.d.Store.GetInstance(a.Session); ok && jam.SameProject(h.d.Store, inst.Project, project) {
+			out = append(out, inst)
 		}
+	}
+	return out
+}
+
+// statusBoard is the preview named specboard of the first of agents (the
+// agent chats' list) whose studio exposes one the viewer may open, as its
+// Previews list shows it; nil when there is none or previews are off.
+func (h *handler) statusBoard(r *http.Request, p jam.Participant, agents []jam.Instance) *StatusBoard {
+	if h.d.PreviewURL == nil {
+		return nil
+	}
+	for _, inst := range agents {
 		var pane SessionPane
 		h.panePreviews(r, p, inst, &pane)
 		for _, pv := range pane.Previews {
 			if pv.Name == specboardPreview {
-				return &StatusBoard{Session: a.Session, Preview: pv.URL}
+				return &StatusBoard{Session: inst.ActorID, Preview: pv.URL}
 			}
 		}
 	}

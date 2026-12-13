@@ -7,11 +7,11 @@ import { messagesOf, useConversation } from "../conversation/useConversation";
 import { useActivity } from "../session/useActivity";
 import type { Pointer } from "./statuses";
 
-// standingAgents is the rail's Agents without the ticket sessions (each
-// the current worker of a unit of work): the tabs of the chats.
-export const standingAgents = (rail: RailResponse | undefined): AgentItem[] => {
-  const workers = new Set(rail?.work.map((w) => w.worker.id) ?? []);
-  return (rail?.agents ?? []).filter((a) => !workers.has(a.session));
+// standingAgents is the rail's Agents that are sessions (the status view's
+// agents: the project's, less the ticket sessions): the tabs of the chats.
+export const standingAgents = (rail: RailResponse | undefined, sessions: string[]): AgentItem[] => {
+  const keep = new Set(sessions);
+  return (rail?.agents ?? []).filter((a) => keep.has(a.session));
 };
 
 // editorOf is the agent whose name says it is the editor, if any.
