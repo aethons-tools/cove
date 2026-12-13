@@ -40,6 +40,7 @@ The books don't use the shared UI layer in `standards/ui/`.
 
 ## Goal's changes
 
+:::mf-change{req=COV-691 id=3}
 **With `metafore/books/`**, Goal is `main` with All requests applied
 (`scripts/manual-books.sh site`, [](manual.md)): each request's text is in place,
 marked with its name and title, and what it removes is shown struck out
@@ -94,3 +95,4 @@ A commit with `metafore/books/` has no change marks: the job only builds its boo
 and an error fails it ([Cove's builds of metafore/books/](book-build.md#coves-builds-of-metaforebooks)).
 Its requests are checked by `just request check`, in every gate run.
 
+:::
