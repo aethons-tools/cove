@@ -960,7 +960,7 @@ export interface StatusTicket {
   url: string;
   state: string; // the tracker's state name
   /**
-   * Status is done, blocked, progress, ready or plan.
+   * Status is done, review, progress, ready, waiting, blocked or plan.
    */
   status: string;
   /**
@@ -969,7 +969,7 @@ export interface StatusTicket {
   district: string;
   pages: StatusPage[];
   labels: string[];
-  waitsOn: string[]; // readable reasons; empty unless blocked
+  waitsOn: string[]; // readable reasons; empty unless blocked or waiting
   blockers: StatusBlocker[];
 }
 /**

@@ -798,13 +798,13 @@ type StatusTicket struct {
 	Title      string `json:"title"`
 	URL        string `json:"url"`
 	State      string `json:"state"` // the tracker's state name
-	// Status is done, blocked, progress, ready or plan.
+	// Status is done, review, progress, ready, waiting, blocked or plan.
 	Status string `json:"status"`
 	// District is the district id it stands on, or "_unplaced".
 	District string          `json:"district"`
 	Pages    []StatusPage    `json:"pages"`
 	Labels   []string        `json:"labels"`
-	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked
+	WaitsOn  []string        `json:"waitsOn"` // readable reasons; empty unless blocked or waiting
 	Blockers []StatusBlocker `json:"blockers"`
 }
 

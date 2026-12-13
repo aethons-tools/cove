@@ -8,8 +8,9 @@ type Props = {
 };
 
 // StatusLists is the left HUD: the tickets by status, in the order of the
-// morning. Planning and done start folded. A blocked row says what it
-// waits on, and hovering a row highlights its marker.
+// morning. Planning and done start folded. A blocked or waiting row says,
+// in its status's color, what it waits on, and hovering a row highlights its
+// marker.
 export function StatusLists({ tickets, onTicket, onHover }: Props) {
   return (
     <nav className="hud lists" aria-label="Work">
@@ -29,7 +30,8 @@ export function StatusLists({ tickets, onTicket, onHover }: Props) {
                     <span className="id">{t.identifier}</span>
                     <span className="t" title={t.title}>
                       {t.title}
-                      {st === "blocked" && t.waitsOn.length > 0 && <span className="why">waits on {t.waitsOn.join(", ")}</span>}
+                      {(st === "blocked" || st === "waiting") && t.waitsOn.length > 0 &&
+                        <span className="why" style={{ color: STATUS[st].color }}>waits on {t.waitsOn.join(", ")}</span>}
                     </span>
                   </button>
                 </li>

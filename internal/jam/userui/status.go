@@ -169,9 +169,7 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request,
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
 			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: []string{}, Blockers: []StatusBlocker{}}
-		if t.Status == string(status.Blocked) {
-			t.WaitsOn = nonNil(status.WaitsOn(i, req))
-		}
+		t.WaitsOn = nonNil(status.WaitsOn(i, req))
 		for _, l := range i.Labels {
 			label, ok := strings.CutPrefix(l, "page:")
 			if !ok {
