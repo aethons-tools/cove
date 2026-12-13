@@ -30,7 +30,8 @@ The trackers' side, reading them into events and writing Jam's transitions back,
 
 Two live units MUST NOT share a `ref`'s `connection` and `key`.
 Wherever Jam takes a unit's key, such as `work:<key>`, `worker:<key>`, and the API's `{key}`,
-it MUST take the `ref`'s key or the unit's `id`.
+it MUST take the `ref`'s key, in the forms it takes today ([comms-addressing](comms-addressing.md));
+the API's `{key}` also takes the unit's `id`.
 A native unit's work log is keyed `jam/<id>` within its project,
 and a tracker-backed unit's keeps its `<connection>/<key>`.
 
@@ -90,7 +91,7 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `held`, `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `held`, `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.
@@ -102,12 +103,14 @@ Jam's events and observed ones both set it, and the later event wins.
 An `issue.observed` carries `status` only when the tracker's status changed since the adapter last observed it
 ([import](tracker-adapters.md#import)).
 An `issue.observed` whose `updated` is earlier than the unit's `updated` is out of date, and MUST set nothing.
-When one carries `status`, it MUST clear `echoes`,
-and it MUST set the unit's `status` only when that status isn't in `echoes`:
-a status in `echoes` is Jam's own move coming back.
+When one carries a `status` that is in `echoes`, it is Jam's own move coming back:
+it MUST drop that echo and every echo before it, and MUST NOT set the unit's `status`.
+The moves after it are still on their way, so their echoes stay.
+When it carries a `status` that isn't in `echoes`, it is a person's move:
+it MUST clear `echoes` and set the unit's `status`.
 So a person who moves an issue in the tracker after Jam claimed it moves the unit,
-and an issue read again for another change, or Jam's own move coming back, doesn't;
-a person's later move back to the status Jam pushed is a move, because the echo was already used up.
+an issue read again for another change, or Jam's own move coming back, doesn't,
+and a person's later move back to a status Jam pushed is a move, because that echo was already used up.
 * **Blockers.** A blocker is satisfied when its unit's `status` is `done`,
 or `canceled` on GitHub (closed as not planned):
 as today, any closed GitHub or GitLab issue satisfies its dependents, and a canceled Linear issue still blocks.
@@ -155,7 +158,7 @@ An append locks the unit's `units` row, inserts the events, and rewrites its `un
 all in one transaction.
 The migration backfills a unit for each `work_units` row:
 its `unit.created`, with the `ref` from the work log's key,
-an `issue.observed` with the issue's title and URL,
+an `issue.observed` with the issue's title and URL and no `updated` (the zero time), so the adapter's first read isn't out of date,
 then a `worker.started` and `worker.stopped` for each worker's turn,
 a `unit.reported` for its state, and a `pr.observed` for each PR, in time order.
 Migration `0034_drop_work_units.sql` then drops the `work_units`, `work_unit_workers`, and `work_unit_prs` tables.

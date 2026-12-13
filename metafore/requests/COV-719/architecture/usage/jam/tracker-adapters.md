@@ -30,7 +30,7 @@ type Adapter interface {
 	Changes(ctx context.Context, since Cursor) ([]Issue, Cursor, error)
 	// Snapshot lists every open issue in scope, and those done since doneSince.
 	Snapshot(ctx context.Context, doneSince time.Time) ([]Issue, error)
-	// Issues reads the issues with these keys, in scope or not.
+	// Issues reads the issues with these keys, in scope or not, archived ones included.
 	Issues(ctx context.Context, keys []string) ([]Issue, error)
 	// Comments lists an issue's comments, for a ticket session's brief.
 	Comments(ctx context.Context, key string) ([]scheduler.Comment, error)
@@ -87,14 +87,18 @@ A quiet poll costs one call.
 So at start, and every `runtime.dispatch.resync-interval` (default `6h`),
 the adapter MUST read `Snapshot` for the last 48 hours,
 observe each issue as `Changes` does,
-then read with `Issues` each unit in scope that is open and missing from the snapshot.
+then read with `Issues` each open unit of the connection that isn't a reference unit and is missing from the snapshot,
+in scope or not, so a block whose scope changed leaves no unit behind.
 A unit that `Issues` doesn't return MUST get `issue.gone`,
-with `deleted` when the tracker says so, `out-of-scope` when the issue is in another scope, else `unreadable`.
+with `deleted` when the tracker says so, `out-of-scope` when the issue is outside every scope that the connection's projects use, else `unreadable`.
+An `issue.gone` unit is never dispatched, and its outbox rows are dropped.
+A block's change of scope MUST start a resync at once.
 
 ### Reference units
 
 When an issue's blocker is outside every scope that the connection's projects use,
-the adapter MUST read it with `Issues`
+the adapter MUST read it with `Issues`, which reads archived issues too,
+so a completed blocker that Linear archived on its own still satisfies its dependents, as today,
 and keep it as a **reference** unit of the connection, with no project:
 it is observed like any other unit, never dispatched, and shown only as a blocker,
 and one reference unit serves every project whose units it blocks.
@@ -118,13 +122,14 @@ A native unit has no ref, so its events add no row.
 
 * **Order.** The adapter MUST push a unit's rows in order, one at a time,
 and MAY push different units' rows at once.
-* **Started.** Before it first tries a row, the adapter MUST append `push.started`, naming the row,
+* **Started.** After the superseded check below, and before it first tries a row, the adapter MUST append `push.started`, naming the row,
 so the move's echo is recorded whether or not the tracker answers ([the state](work-unit-stream.md#the-state)).
 A retry of the row appends nothing more, by the event's id.
 * **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,
 and after 24 hours it MUST be marked failed, with an entry in the unit's work log that says so.
 * **Superseded.** Before it pushes a move,
 the adapter MUST skip it when an `issue.observed` after the row's event set the unit's `status`.
+A skipped row appends no `push.started`, so it leaves no echo.
 Only a status that changed in the tracker, and isn't Jam's own move coming back, sets it:
 so a person's move in the tracker wins over an older one of Jam's,
 and a stale or out-of-date read never does.

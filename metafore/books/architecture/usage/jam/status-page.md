@@ -65,7 +65,7 @@ Its connection must be a live `cloudflare-access` connection whose credential th
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
 and split at its first `:` into the two Access headers.
 
-The board answer is cached as the team-site files are.
+:mf-change[The board answer is cached as the team-site files are.
 `statusBoards` wraps the tracker's `ListBoard` in its `boardCache` (`cmd/jam/status_board_cache.go`),
 which `jam serve` holds across requests, so every status request for a project goes through it.
 It reuses a project's answer, a failure included, for 60 seconds (`site.CacheTTL`),
@@ -73,7 +73,7 @@ for a done window rounded down to the minute, so consecutive requests share it.
 On a cache miss, concurrent page loads share one `ListBoard` call,
 which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
 So a `changed` signal that refreshes every open status page reads the board from the tracker at most once a minute per project,
-which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.
+which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.]{req=COV-719 id=34}
 
 ## The page
 

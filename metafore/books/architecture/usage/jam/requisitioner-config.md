@@ -26,9 +26,9 @@ with no restart:
 (`requisitioner: resident`), which polls at once.
 * A changed block is used from its next poll:
 its role, cap, and poll interval,
-and a new tracker client when its connection or tracker block changed.
+:mf-change[and a new tracker client when its connection or tracker block changed.
 Its tracker relay and PR watcher restart when its tracker,
-pull-requests, or poll interval changed.
+pull-requests, or poll interval changed.]{req=COV-719 id=36}
 * A removed block stops raising,
 and so does a block whose project is removed
 or whose role is no longer in the project

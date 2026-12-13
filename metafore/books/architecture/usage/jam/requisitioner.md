@@ -109,7 +109,7 @@ wins when set—see [wake-on](wake-on.md) and
 [escalation](escalation.md). The Requisitioner also brings the tracker relay (Linear or GitHub comments, GitLab notes), which
 needs its tracker; the intercom itself (`/squawks`, wake-on, escalation, the Discord
 relay) runs without a Requisitioner.
-It also brings the PR watcher, which posts the reviews, merge, and close of a unit's pull requests to its work log
+:mf-change[It also brings the PR watcher, which posts]{req=COV-719 id=35} the reviews, merge, and close of a unit's pull requests to its work log
 ([work-units](work-units.md#the-pr-watcher)).
 Its token needs Pull requests read on the repos the units' pull requests are in.
 Each open PR costs two GitHub calls a poll,
