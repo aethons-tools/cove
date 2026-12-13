@@ -199,14 +199,8 @@ specboard *ARGS:
       && { (cd .. && ../scripts/npm-ci.sh) >&2 || echo "specboard: no mmdc; the preview lacks its diagrams" >&2; } \
       && cd .. && JAM_BROWSER="$(../scripts/manual-browser.sh 2>/dev/null || true)" NODE_USE_ENV_PROXY=1 exec node --use-system-ca --disable-warning=UNDICI-EHPA specboard/bin/specboard.js "$@"
 
-# the spec whiteboard as one executable (metafore/books/architecture/specboard-skill.md): needs Node 22,
-# and ends with `dist/bin/specboard --version`.
-# build bin/specboard and the packages and book build (manual/bookbuild/) it loads into manual/specboard/dist/ (/opt/spec-board/'s shape)
-specboard-dist:
-    cd manual/specboard && ../../scripts/npm-ci.sh && node sea/build.js
-
 # test the spec whiteboard (node --test), with manual/'s packages, which the book build it renders Markdown pages with uses;
-# test/dist.test.js tests dist/ when `just specboard-dist` has built it
+# test/dist.test.js tests dist/ when `node sea/build.js` has built it
 specboard-check:
     cd manual && ../scripts/npm-ci.sh && cd specboard && ../../scripts/npm-ci.sh && npm test
 

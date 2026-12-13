@@ -1,4 +1,4 @@
-// bin/specboard as `just specboard-dist` builds it into dist/: its commands,
+// bin/specboard as `node sea/build.js` builds it into dist/: its commands,
 // its .js dispatch, and the server it starts, with only lib/ beside it.
 // Skipped when there is no dist/.
 import assert from 'node:assert/strict'
@@ -13,7 +13,7 @@ import { FILES, fixture, git } from './fixture.js'
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
 const BIN = join(DIST, 'bin', 'specboard')
-const skip = !existsSync(BIN) && 'no dist/: run just specboard-dist'
+const skip = !existsSync(BIN) && 'no dist/: run node sea/build.js'
 const INDEX = 'metafore/books/architecture/INDEX.md'
 // The headless Chrome diagrams.js runs mmdc with.
 const browser = process.env.JAM_BROWSER || ['/opt/chrome-headless-shell/chrome-headless-shell'].find(existsSync)

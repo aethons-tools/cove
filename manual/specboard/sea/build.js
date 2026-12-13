@@ -1,5 +1,5 @@
 // build.js builds bin/specboard and what it loads into dist/, shaped as
-// /opt/spec-board/ (`just specboard-dist`; metafore/books/architecture/specboard-skill.md):
+// /opt/spec-board/ (`node sea/build.js` after `npm ci`; metafore/books/architecture/specboard-skill.md):
 //
 //   bin/specboard                     main.js and the client, as a Node single executable application
 //   lib/specboard/node_modules/       the server's packages (this folder's package-lock.json)
@@ -29,7 +29,7 @@ const dist = join(here, 'dist')
 const lib = join(dist, 'lib')
 
 if (Number(process.versions.node.split('.')[0]) !== NODE_MAJOR) {
-  console.error(`specboard-dist: bin/specboard is built with Node ${NODE_MAJOR}, not ${process.version}`)
+  console.error(`sea/build.js: bin/specboard is built with Node ${NODE_MAJOR}, not ${process.version}`)
   process.exit(1)
 }
 
