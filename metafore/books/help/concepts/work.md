@@ -4,14 +4,14 @@ conventions: [labels-are-in-sentence-case]
 ---
 # Units of work
 
-A **unit of work** is one ticket from the project's tracker,
+:mf-change[A **unit of work** is one ticket from the project's tracker,
 seen from Jam:
 the issue,
 the session that works on it now,
 the sessions that worked on it before,
 the pull requests they reported,
 and its **work log**.
-It outlives the sessions that work on it.
+It outlives the sessions that work on it.]{req=COV-719 id=20}
 
 Jam starts a ticket agent when a ticket is ready and marked for dispatch
 ([Roles, agents and sessions](agent.md)).
@@ -54,6 +54,8 @@ and a comment written on the issue becomes an entry in the log.
 When the session reports its progress or a change of state, such as **in review**,
 the report is an entry in the log,
 so it shows on the issue as a comment.
+
+::mf-insert{req=COV-719 id=21}
 
 ## Reaching the work
 
@@ -141,6 +143,6 @@ the current worker's status comes from the rail's `WorkWorker.state`, since `Uni
 See `work-units.md#the-page`.
 In VS Code, a Work row still opens the work log.
 * Architecture pages: `metafore/books/architecture/usage/jam/comms-addressing.md` (targets and addressing),
-`intercom.md` (the channel log), `work-units.md` (the unit's record, its API, and its page).
+`intercom.md` (the channel log), :mf-change[`work-units.md` (the unit's record, its API, and its page).]{req=COV-719 id=22}
 
 :::

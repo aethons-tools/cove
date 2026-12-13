@@ -9,6 +9,8 @@ normative: true
 ---
 # Units of work: the record, its API, and its page
 
+:::mf-change{req=COV-719 id=1}
+
 A unit of work is one tracker issue as Jam sees it
 (the Jam manual's **Units of work**).
 Its log is a `work` channel, and the channel holds only its current worker
@@ -26,7 +28,11 @@ in the order first reported: URL, number, title, state (`open`, `merged`, or `cl
 
 The API below, the rail's `WorkRow.state`, and the [PR watcher](#the-pr-watcher) read it.
 
+:::
+
 ## Writes
+
+:::mf-change{req=COV-719 id=2}
 
 * **A worker swap.**
 When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
@@ -45,10 +51,12 @@ it MUST record a PR's title and its state.
 Every write is best effort: a failure is logged and MUST NOT fail the swap, the end, or the report.
 A record exists from its first write; every write needs the channel to be a `work` log.
 
+:::
+
 ## The PR watcher
 
-The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
-It posts a unit's pull request reviews, merge, and close to the unit's work log.
+:mf-change[The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
+It posts a unit's pull request reviews, merge, and close to the unit's work log.]{req=COV-719 id=3}
 Each project with a Requisitioner has its own,
 which polls at its Requisitioner's `poll-interval` (a minute when unset).
 
@@ -105,6 +113,8 @@ which a GitHub Issues tracker shares with its own polls.
 
 ## Storage
 
+:::mf-change{req=COV-719 id=4}
+
 Migration `0028_work_units.sql` adds three tables, each removed with its log's channel:
 
 | Table | Holds |
@@ -122,11 +132,13 @@ A member's start is its instance's `raised_at` while the instance still exists, 
 its stop time is unknown.
 A session called into a log isn't told apart from a worker.
 
+:::
+
 ## API
 
-`GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with issue key `{key}`
+:mf-change[`GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with issue key `{key}`
 (a Linear key, or a GitHub `owner/repo#<n>` with `#` escaped)
-in the caller's projects.
+in the caller's projects.]{req=COV-719 id=5}
 
 * Access MUST follow the work log's:
 someone who may read the log (a project member, or a member of the log) may read the unit.
@@ -140,6 +152,8 @@ Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`
 | `state` | The last reported state; empty when none. |
 | `workers` | Each turn: `session`, `label`, `started` and `stopped` (absent when not known, or `stopped` while current), `current`, and `view`: the session view's path (`/app/user/s/<session>`) when the caller may open it ([session-view](session-view.md)), else empty. |
 | `pullRequests` | Each PR: `url`, `number`, `title`, `state`, `reportedAt`. |
+
+::mf-insert{req=COV-719 id=6}
 
 The [unit's page](#the-page) reads it.
 The rail's `WorkRow` carries the same `state`

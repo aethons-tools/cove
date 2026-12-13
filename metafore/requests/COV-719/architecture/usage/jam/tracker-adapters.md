@@ -1,0 +1,130 @@
+---
+summary: Tracker adapters—one per tracker connection, the only code that calls Linear, GitHub Issues, GitLab Issues, or GitHub pull requests—how each imports its tracker as unit events (changes since a cursor, the resync, reference units), pushes Jam's transitions back through the outbox, carries the comment relay, and keeps to its connection's rate limit.
+read_when: You are changing how Jam reads a tracker or writes to one, the `tracker.Adapter` interface or one of its implementations, the outbox (`unit_outbox`) and its retries, the adapter's cursor or resync, reference units, or what a tracker's rate limit holds up.
+owns: "`tracker.Adapter` and its implementations, import (cursor, resync, reference units), the outbox and its push rules, the adapter's rate-limit handling, and its status. Does NOT own the events and the state they project (work-unit-stream.md), the Requisitioner (requisitioner.md), the webhook route and the backstop's health check (requisitioner.md#webhooks-and-the-backstop-poll), or the comment relay's mapping of comments to entries (intercom.md)."
+prereqs: work-unit-stream.md for the events an adapter appends; requisitioner-config.md for the connections and state maps
+tier: leaf
+updated: 2026-12-13
+normative: true
+---
+# Tracker adapters
+
+A **tracker adapter** is the one piece of Jam that talks to a tracker.
+`jam serve` runs one per tracker connection that some project's `requisitioner` block names,
+and one per `pull-requests` connection.
+It reads the tracker into unit events ([](work-unit-stream.md)),
+pushes Jam's transitions back,
+and carries the comment relay's calls.
+Everything else in Jam reads the units' state.
+So each connection has one reader, on one rate limit,
+however many projects, people, and pages use it.
+
+## The interface
+
+```go
+type Adapter interface {
+	// Changes lists the issues in scope updated at or after the cursor, and the cursor to pass next.
+	Changes(ctx context.Context, since Cursor) ([]Issue, Cursor, error)
+	// Snapshot lists every open issue in scope, and those done since doneSince.
+	Snapshot(ctx context.Context, doneSince time.Time) ([]Issue, error)
+	// Issues reads the issues with these keys, in scope or not.
+	Issues(ctx context.Context, keys []string) ([]Issue, error)
+	// Comments lists an issue's comments, for a ticket session's brief.
+	Comments(ctx context.Context, key string) ([]scheduler.Comment, error)
+	// Push makes one change to an issue: a transition or a comment.
+	Push(ctx context.Context, op Op) error
+}
+```
+
+`tracker.Issue` is an issue normalized for `issue.observed`:
+its key, the tracker's id, and the event's fields,
+with `status` mapped from the block's `states` and blockers as keys.
+The Linear, GitHub Issues, and GitLab Issues clients implement it,
+and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
+The PR watcher is the adapter for a `pull-requests` connection
+([work-units](work-units.md#the-pr-watcher)):
+it appends `pr.observed` and `pr.reviewed` events,
+and posts its work-log entries from them, with the same ids.
+
+The scope is the connection's tracker scope in each project that uses it:
+the Linear `team`, the GitHub `repo`, or the GitLab `project`.
+
+## Import
+
+* **When.** An adapter MUST read `Changes` when a signal arrives on its connection,
+coalescing a burst into one read,
+and at the connection's poll interval:
+`runtime.dispatch.backstop-interval` while its signals are healthy, else the shortest `poll-interval` of the blocks that name it.
+* **What it appends.** For each issue `Changes` returns,
+the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), creating it when it has none,
+and MUST append `issue.observed` only when a field differs from the unit's state.
+* **The cursor.** It MUST persist its cursor, the latest `updated` it has appended, in `adapter_cursors`,
+and re-read from it after a restart;
+re-reading an issue appends nothing, by the event's id.
+* **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
+GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
+GitLab, the project's issues with `updated_after`, 100 a page.
+A quiet poll costs one call.
+
+### The resync
+
+`Changes` doesn't see an issue that was deleted or moved out of scope.
+So at start, and every `runtime.dispatch.resync-interval` (default `6h`),
+the adapter MUST read `Snapshot` for the last 48 hours,
+observe each issue as `Changes` does,
+then read with `Issues` each unit in scope that is open and missing from the snapshot.
+A unit that `Issues` doesn't return MUST get `issue.gone`,
+with `deleted` when the tracker says so, `out-of-scope` when the issue is in another scope, else `unreadable`.
+
+### Reference units
+
+When an issue's blocker is outside every scope that the connection's projects use,
+the adapter MUST read it with `Issues`
+and keep it as a **reference** unit of the blocked unit's project:
+it is observed like any other unit, never dispatched, and shown only as a blocker.
+The adapter MUST refresh reference units at each resync,
+and when it observes a unit that they block.
+A blocker the token can't read is a reference unit with `status` `unmapped` and the key as its title.
+
+## The outbox
+
+Each Jam event that the tracker must reflect adds a row to `unit_outbox`,
+in the same transaction as the event:
+
+| Event | Push |
+| --- | --- |
+| `unit.claimed` | move the issue to `in-progress` |
+| `raise.failed` | comment with the error and the project and role, then move it to `needs-input` |
+| `unit.reported` | move the issue to the reported state |
+| `unit.blocked` | move the issue to `blocked`, with a comment saying why |
+
+A native unit has no ref, so its events add no row.
+
+* **Order.** The adapter MUST push a unit's rows in `seq` order, one at a time,
+and MAY push different units' rows at once.
+* **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,
+and after 24 hours it MUST be marked failed, with an entry in the unit's work log that says so.
+* **Superseded.** Before it pushes a move,
+the adapter MUST skip it when a later `issue.observed` set the unit's `status`:
+a person's move in the tracker wins over an older one of Jam's.
+* **Callers don't wait.** `POST /report`, a raise failure, and a teardown return once the event is appended,
+whether or not the tracker has the change yet ([turn-end](turn-end.md#reporting-a-ticket)).
+
+The work-log entries that the comment relay mirrors to the issue keep the relay's own delivery queue ([intercom](intercom.md#enabling-it)).
+
+Migration `0033_units.sql` adds `unit_outbox`, one row per push
+(`unit_id`, `seq`, `connection`, the `op`, `attempts`, `next_at`, `done_at`, `failed_at`, `error`),
+and `adapter_cursors`, which holds each connection's cursors.
+
+## Rate limits
+
+A `tracker.RateLimitError` MUST stop every call on the connection,
+import, resync, pushes, and the relay's,
+until its `RetryAfter` has passed.
+Pushes come first when it lifts, then import, then the relay.
+
+## Status
+
+The Requisitioner's status shows each adapter of its project:
+its cursor, its last read and its error, the time a rate limit lifts,
+and its outbox's pending and failed rows.
