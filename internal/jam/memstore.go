@@ -112,6 +112,9 @@ func (fs *MemStore) RemoveProject(name string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	name, err := fs.checkRemoveProject(name)
+	if err == nil {
+		err = fs.checkNotListedByRepo(fs.projects[name])
+	}
 	if err != nil {
 		return err
 	}

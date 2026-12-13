@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 )
 
@@ -171,6 +172,9 @@ func (p *planner) deleteProject(name string) error {
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrProjectNotFound, name)
 	}
+	if q, ok := p.repoProjectAccepting(proj.ID); ok {
+		return fmt.Errorf("project %s accepts sessions from it", q)
+	}
 	members := m.members[proj.ID]
 	delete(m.members, proj.ID)
 	_, err := m.checkRemoveProject(name)
@@ -259,4 +263,16 @@ func (p *planner) planUnmanaged() {
 		return cmp.Or(cmp.Compare(slices.Index(configKindOrder, a.Kind), slices.Index(configKindOrder, b.Kind)),
 			strings.Compare(a.Name, b.Name))
 	})
+}
+
+// repoProjectAccepting is the first repo project, by name, whose
+// accept-sessions-from lists id. Deleting id's project under it would leave
+// the repo naming a removed project, which no later plan resolves.
+func (p *planner) repoProjectAccepting(id ident.ID) (string, bool) {
+	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
+		if p.repo[ConfigKey{ConfigKindProject, n}] && slices.Contains(p.m.projects[n].AcceptSessionsFrom, string(id)) {
+			return n, true
+		}
+	}
+	return "", false
 }

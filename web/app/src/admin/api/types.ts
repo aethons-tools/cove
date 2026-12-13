@@ -432,8 +432,8 @@ export interface ProjectDetail {
   notes: OperatorNotes; // operators only
   /**
    * AcceptSessionsFrom is project.yml's accept-sessions-from: the projects
-   * whose sessions may message this project's, each a name or id, or "*"
-   * for any project.
+   * whose sessions may message this project's, each a project's name (a
+   * removed project's id), or "*" for any project.
    */
   acceptSessionsFrom: string[];
   otherProjects: string[]; // Add project's options: the Jam's other projects, sorted

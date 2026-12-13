@@ -1,6 +1,7 @@
 package adminui_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -213,8 +214,9 @@ func TestProjectAcceptSessionsFromAPI(t *testing.T) {
 	if strings.Join(d.AcceptSessionsFrom, ",") != "executive,*" {
 		t.Errorf("after put = %q", d.AcceptSessionsFrom)
 	}
-	if p, _ := e.Store().GetProject("acme"); strings.Join(p.AcceptSessionsFrom, ",") != "executive,*" {
-		t.Errorf("committed = %q", p.AcceptSessionsFrom)
+	exec, _ := e.Store().GetProject("executive")
+	if p, _ := e.Store().GetProject("acme"); strings.Join(p.AcceptSessionsFrom, ",") != string(exec.ID)+",*" {
+		t.Errorf("committed = %q, want executive by id", p.AcceptSessionsFrom)
 	}
 	// A name that isn't a project of this Jam is refused and nothing changes.
 	rec := apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{"ghost"}}, nil)
@@ -222,9 +224,42 @@ func TestProjectAcceptSessionsFromAPI(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "ghost\\\" is not a project of this Jam") {
 		t.Errorf("unknown project = %s", rec.Body)
 	}
-	if p, _ := e.Store().GetProject("acme"); strings.Join(p.AcceptSessionsFrom, ",") != "executive,*" {
+	if p, _ := e.Store().GetProject("acme"); strings.Join(p.AcceptSessionsFrom, ",") != string(exec.ID)+",*" {
 		t.Errorf("after refusal = %q", p.AcceptSessionsFrom)
 	}
+	// The project itself, and a project listed by name and id, are refused.
+	for _, bad := range [][]string{{"acme"}, {"executive", string(exec.ID)}} {
+		wantErr(t, apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: bad}, nil), 400, "bad_request")
+	}
+	// Jam refuses removing a project the repo's acme lists.
+	apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{"ops"}}, &d)
+	ops, _ := e.Store().GetProject("ops")
+	if err := e.Store().RemoveProject("ops"); !errors.Is(err, jam.ErrProjectInUse) {
+		t.Fatalf("remove listed = %v, want ErrProjectInUse", err)
+	}
+	// A removed project's entry (one stored before that rule), shown by id,
+	// doesn't block other edits, but can't be added again.
+	if err := e.Store().SetAcceptSessionsFrom("acme", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().RemoveProject("ops"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().SetAcceptSessionsFrom("acme", []string{string(ops.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)
+	if strings.Join(d.AcceptSessionsFrom, ",") != string(ops.ID) || strings.Join(d.OtherProjects, ",") != "executive" {
+		t.Fatalf("stale = %q, options %q", d.AcceptSessionsFrom, d.OtherProjects)
+	}
+	if rec := apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{string(ops.ID), "executive"}}, &d); rec.Code != 200 {
+		t.Fatalf("save beside a stale entry = %d %s", rec.Code, rec.Body)
+	}
+	if strings.Join(d.AcceptSessionsFrom, ",") != string(ops.ID)+",executive" {
+		t.Errorf("after save = %q", d.AcceptSessionsFrom)
+	}
+	apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{"executive"}}, &d)
+	wantErr(t, apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{string(ops.ID)}}, nil), 400, "bad_request")
 	apiDo(t, h, "PUT", path, adminui.AcceptSessionsFromSave{Projects: []string{}}, &d)
 	if len(d.AcceptSessionsFrom) != 0 {
 		t.Errorf("cleared = %q", d.AcceptSessionsFrom)

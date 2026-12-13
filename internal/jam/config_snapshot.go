@@ -491,6 +491,36 @@ func withReferencedProjects(s ConfigSnapshot) ConfigSnapshot {
 			s.Actors[i].Grants[j].Project = canon(s.Actors[i].Grants[j].Project)
 		}
 	}
+	// accept-sessions-from by id (a snapshot before COV-704 names them): a
+	// name no live project holds, an id no project has, the project itself
+	// and a repeat are dropped, as migration 0033 drops them.
+	known := map[string]bool{}
+	for _, p := range projects {
+		known[string(p.ID)] = true
+	}
+	for i, p := range s.Projects {
+		if p.AcceptSessionsFrom == nil {
+			continue
+		}
+		var from []string
+		for _, e := range p.AcceptSessionsFrom {
+			switch e = strings.TrimSpace(e); {
+			case e == "*":
+			case isID(e):
+				if !known[e] {
+					continue
+				}
+			default:
+				if e = idOf[e]; e == "" {
+					continue
+				}
+			}
+			if e != string(p.ID) && !slices.Contains(from, e) {
+				from = append(from, e)
+			}
+		}
+		s.Projects[i].AcceptSessionsFrom = from
+	}
 	return s
 }
 

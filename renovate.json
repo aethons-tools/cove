@@ -10,6 +10,11 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
+      "description": "third_party/protophor/ is an exact copy of a protophor release (scripts/protophor-pin.sh; just protophor-check fails any edit): its packages move only with the pin, never by Renovate. Renovate's default ignorePaths covers vendor/, not third_party/.",
+      "matchFileNames": ["third_party/**"],
+      "enabled": false
+    },
+    {
       "description": "One PR for every minor, patch, pin and digest update. First in the list so the named groups below (ubuntu noble base, docker engine) override its groupName and stay separate; majors keep their own PRs.",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "all non-major dependencies",
@@ -24,12 +29,6 @@
     {
       "description": "Node stays on the 22.x LTS line. NODE_VERSION (the exact pin) and NODE_MAJOR_VERSION (the nodesource channel) are coupled, but Renovate only bumps NODE_VERSION — a major jump would leave the channel behind and fail the build. Pin to <23; move the ceiling deliberately (and bump NODE_MAJOR_VERSION with it) to change majors.",
       "matchDatasources": ["node-version"],
-      "matchPackageNames": ["node"],
-      "allowedVersions": "<23"
-    },
-    {
-      "description": "The jam-studio-base build stage's node image stays on 22: manual/specboard/sea/build.js builds bin/specboard with that major only. Move it deliberately, with build.js's NODE_MAJOR.",
-      "matchDatasources": ["docker"],
       "matchPackageNames": ["node"],
       "allowedVersions": "<23"
     },

@@ -33,7 +33,8 @@ rooms, escalation chains), each linking to its page; the **chat service** (`none
 `default`) renames the project and opens its new URL; **Delete** is unavailable
 while a member, a role, a session not yet gone or an actor's grant still
 references the project, and names what does—the same rule as a project's
-delete in the config repo ([](projects.md)).
+delete in the config repo ([](projects.md)). Delete is also refused, when
+pressed, while a config-repo project's `accept-sessions-from` lists the project.
 * **Members** (`…/members`)—the users agents here can address (with handle
 and delivery). **Add member** (a user, and delivery: one `service:address`
 per line); per member, **Edit** delivery and **Remove**. A member's page
@@ -47,7 +48,7 @@ running in it or holding a grant into it (one row per agent), with its kind,
 roles here, [status](ui-pages.md#agent-status), image and last seen; each opens its agent page.
 * **Intercom** (`…/intercom`)—the project's rooms (service, ref), with **Add room** (name;
 connection: a connection name, or a service for its connection; ref; an
-existing name is rebound) and **Remove**. Then **Accepts sessions from**, the project's `accept-sessions-from` ([comms-addressing](comms-addressing.md#sessions-in-other-projects)): each project, or **Any project** for `*`, with **Add project** (a project of the Jam, or **Any project**) and **Remove**. The API is `PUT /app/admin/api/projects/{project}/accept-sessions-from` with the whole list (`{"projects": ["executive"]}`, or `["*"]`); like every config edit, it is offered only on a branch. Below them, the project's newest 50
+existing name is rebound) and **Remove**. Then **Accepts sessions from**, the project's `accept-sessions-from` ([comms-addressing](comms-addressing.md#sessions-in-other-projects)): each project, or **Any project** for `*`, with **Add project** (a project of the Jam, or **Any project**) and **Remove**. The API is `PUT /app/admin/api/projects/{project}/accept-sessions-from` with the whole list (`{"projects": ["executive"]}`, or `["*"]`); only the entries a save adds must be projects of the Jam, so a removed project's entry (shown by id) doesn't block other edits. Like every config edit, it is offered only on a branch. Below them, the project's newest 50
 messages from the channel log, with **Full log** opening the
 [Channel log](ui-console.md#channel-log) filtered to the project.
 * **Escalation** (`…/escalation`)—the default chain and each category's chain, as ordered

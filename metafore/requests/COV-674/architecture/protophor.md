@@ -1,7 +1,7 @@
 ---
-summary: "Protophor in cove: why protophor is a plugin in its own repository and not part of cove, what cove keeps (its books, requests, and map, the status view, and the manual's screenshots), how cove's studios get the plugin, the pinned copy of protophor's tools in vendor/protophor/ that cove's gate and team site build run, and cove's builds of its books."
-read_when: You are building cove's books or its team site, moving vendor/protophor/'s pin, wondering where a protophor page went, or deciding whether a change belongs in cove or in protophor.
-owns: cove's use of protophor (vendor/protophor/ and its PIN, scripts/protophor-pin.sh, just protophor-check, cove's protophor.yml) and cove's builds of metafore/books/ (scripts/manual-books.sh and its callers). Does NOT own the plugin (protophor-plugin.md, in the protophor repository), the versions and the manual's pages (manual.md), or the status view (usage/jam/status-view.md).
+summary: "Protophor in cove: why protophor is a plugin in its own repository and not part of cove, what cove keeps (its books, requests, and map, the status view, and the manual's screenshots), how cove's studios get the plugin, the pinned copy of protophor's tools in third_party/protophor/ that cove's gate and team site build run, and cove's builds of its books."
+read_when: You are building cove's books or its team site, moving third_party/protophor/'s pin, wondering where a protophor page went, or deciding whether a change belongs in cove or in protophor.
+owns: cove's use of protophor (third_party/protophor/ and its PIN, scripts/protophor-pin.sh, just protophor-check, cove's protophor.yml) and cove's builds of metafore/books/ (scripts/manual-books.sh and its callers). Does NOT own the plugin (protophor-plugin.md, in the protophor repository), the versions and the manual's pages (manual.md), or the status view (usage/jam/status-view.md).
 prereqs: protophor-plugin.md
 tier: leaf
 updated: 2026-12-12
@@ -35,15 +35,16 @@ so a role without the plugin has no spec board.
 Every studio still has cove's pinned copy in its checkout,
 so any session can run `just manual` and `just request`.
 
-## The pinned copy: vendor/protophor/
+## The pinned copy: third_party/protophor/
 
 Cove's gate and its team site's workflow run no plugin.
-They run `vendor/protophor/`,
+They run `third_party/protophor/`,
 an exact copy of protophor's `src/bookbuild/` with its `package.json` and lockfile,
 at a release's tag,
 as cove copies `standards/` from jam-config ([](DEVELOPMENT.md)).
+It isn't in `vendor/`: a `vendor/` folder at the root puts Go in vendor mode, and cove's Go builds fail.
 
-* `vendor/protophor/PIN` holds the tag, its commit, and a SHA-256 of every file.
+* `third_party/protophor/PIN` holds the tag, its commit, and a SHA-256 of every file.
 * `scripts/protophor-pin.sh <tag>` fetches the tag and writes the copy and `PIN`.
 * `just protophor-check`, in the gate's `web` leg, fails on any file that doesn't match `PIN`.
   Never edit the copy: change protophor, release it, and move the pin.
@@ -73,7 +74,7 @@ Cove's architecture book's `book.yml` sets `label: arch/`.
 ## Cove's builds of its books
 
 `scripts/manual-books.sh` runs the pinned book build,
-`node vendor/protophor/bookbuild/cli.js`,
+`node third_party/protophor/bookbuild/cli.js`,
 for each caller:
 
 | Caller | Runs |
@@ -82,7 +83,7 @@ for each caller:
 | `just manual-site`, the team site's workflow | `manual-books.sh site`: `release` and `main` as Released and Next, and `main` with all requests applied as Goal |
 | `scripts/manual.sh`, the gate's customer manual | `manual-books.sh customer <dir>`: `help/` from the working tree as Released, the customer build |
 | `just manual-check` | `manual-books.sh check`: the working tree's team and customer builds |
-| `just request <command>` | `node vendor/protophor/bookbuild/requests/cli.js <command>` |
+| `just request <command>` | `node third_party/protophor/bookbuild/requests/cli.js <command>` |
 
 `npm ci` installs the copy's packages from its lockfile, once per job, as it does `manual/`'s today.
 

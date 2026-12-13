@@ -746,6 +746,9 @@ func (s *PostgresStore) RemoveProject(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name, err := s.checkRemoveProject(name)
+	if err == nil {
+		err = s.checkNotListedByRepo(s.projects[name])
+	}
 	if err != nil {
 		return err
 	}

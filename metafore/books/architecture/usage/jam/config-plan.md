@@ -34,7 +34,9 @@ instance; a kit a role binds (`role app/ic binds it`) or another kit builds
 on; a model spec a role resolves to; a user who owns a live personal
 session, is named in a remaining escalation tier, or is a *member of any
 project* (managed or not); a project with live instances, unremoved
-members, unmanaged roles, standing sessions, or grants; a connection with
+members, unmanaged roles, standing sessions, or grants, or one a repo
+project's `accept-sessions-from` still lists (`project app accepts sessions
+from it`); a connection with
 accounts, a binding, or a chat service.
 
 Order: creates/updates run users, connections → destinations, model specs →

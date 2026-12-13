@@ -837,7 +837,8 @@ describe("session windows", () => {
       await vi.waitFor(() => expect(openFolderCalls()).toHaveLength(1));
       expect(openFolderCalls()[0]).toEqual(["vscode.openFolder", expect.objectContaining({ fsPath: `${ctx.globalStorageUri.path}/studios/jam-${SES}.code-workspace` }), { forceNewWindow: true }]);
       expect(mock.output.join("\n")).toContain(`[${SES}] ssh ready: alias jam-${SES}`);
-      expect(mock.output.join("\n")).not.toMatch(/t2|Bearer/);
+      // \b: the log holds a random temp path (jamstore-XXXXXX), which may contain "t2".
+      expect(mock.output.join("\n")).not.toMatch(/\bt2\b|Bearer/);
       await expect(stat(path.join(ctx.globalStorageUri.fsPath, "sessions"))).rejects.toThrow();
     } finally {
       getExt.mockImplementation(() => undefined);

@@ -132,6 +132,16 @@ It must name the other project:
 a list of the projects whose sessions may message its sessions,
 each a project's name or id, or `*` for every project.
 With no list, or an empty one, the project accepts no other project's sessions.
+Jam stores each project by id and writes it back out by name,
+so a listed project keeps its acceptance through a rename,
+and a new project that takes a listed project's old name gets none.
+A name must be a project of the Jam, and the project can't list itself.
+A removed project's entry is written out as its id and accepts no one; delete it from the list.
+While a config-repo project lists a project, deleting that project in the repo,
+or deleting it in the admin UI, is refused until the list drops it.
+A restored backup that lists names stores them by id,
+and drops a name no live project holds and an id no project has.
+`*` can't be a project name.
 
 ```yaml
 # projects/jam/project.yml

@@ -1069,3 +1069,59 @@ func TestPostgresSessionRecordReload(t *testing.T) {
 		t.Fatal("reload after remove: record still kept")
 	}
 }
+
+// TestPostgresAcceptSessionsFromMigration: accept-sessions-from entries an
+// older Jam stored by name load as project ids (migration 0033); a name no
+// live project holds, the project itself and a repeat are dropped.
+func TestPostgresAcceptSessionsFromMigration(t *testing.T) {
+	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set JAM_TEST_POSTGRES_DSN to run the Postgres store integration tests")
+	}
+	ctx := context.Background()
+	open := func() *jam.PostgresStore {
+		t.Helper()
+		s, err := jam.NewPostgresStore(ctx, dsn, nil)
+		if err != nil {
+			t.Fatalf("NewPostgresStore: %v", err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := open()
+	if err := s.TruncateAllForTest(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"acme", "executive", "ops", "legacy"} {
+		if err := s.CreateProject(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec, _ := s.GetProject("executive")
+	ops, _ := s.GetProject("ops")
+	if err := s.RemoveProject("legacy"); err != nil {
+		t.Fatal(err)
+	}
+	// Put the database back the way an older Jam left it.
+	for _, stmt := range []string{
+		`UPDATE projects SET doc = jsonb_set(doc, '{accept_sessions_from}', '["executive", "legacy", "*", "` + string(exec.ID) + `", "acme", "ghost"]') WHERE name = 'acme'`,
+		`UPDATE projects SET doc = jsonb_set(doc, '{accept_sessions_from}', '["` + string(ops.ID) + `"]') WHERE name = 'executive'`,
+		`UPDATE projects SET doc = jsonb_set(doc, '{accept_sessions_from}', '["ops"]') WHERE name = 'ops'`,
+		`DELETE FROM schema_migrations WHERE version = 33`,
+	} {
+		if _, err := s.Pool().Exec(ctx, stmt); err != nil {
+			t.Fatalf("seed %q: %v", stmt, err)
+		}
+	}
+
+	m := open()
+	for name, want := range map[string][]string{
+		"acme":      {string(exec.ID), "*"},
+		"executive": {string(ops.ID)},
+		"ops":       nil,
+	} {
+		if p, _ := m.GetProject(name); !reflect.DeepEqual(p.AcceptSessionsFrom, want) {
+			t.Errorf("%s accept-sessions-from = %q, want %q", name, p.AcceptSessionsFrom, want)
+		}
+	}
+}

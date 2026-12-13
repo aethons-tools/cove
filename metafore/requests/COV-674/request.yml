@@ -68,7 +68,7 @@ slots:
       such as `superpowers@claude-plugins-official` or `protophor@aethons-tools`.
   4:
     text: |
-      the check that `vendor/protophor/` is the exact copy of a protophor release (`just protophor-check`; [](protophor.md)),
+      the check that `third_party/protophor/` is the exact copy of a protophor release (`just protophor-check`; [](protophor.md)),
   5:
     anchored: sha256:b6d1c52f9cf92c86fb2d071dfd10663ba56eb378877a0b59040d1b73266b277d
     text: |

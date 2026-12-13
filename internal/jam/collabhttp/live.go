@@ -150,13 +150,15 @@ func (l *Live) Sweep(store jam.Store, now time.Time, log *slog.Logger) int {
 			}
 			reason = revokeReason(store, now, e)
 		}
-		e.close()
-		n++
 		msg := "ssh tunnel revoked"
 		if e.viaPreview {
 			msg = "preview connection revoked"
 		}
+		// Log before closing, so the audit line exists by the time the
+		// connection drops.
 		log.Info(msg, "user", e.User, "session", e.Session, "right", string(e.right), "port", e.port, "reason", reason)
+		e.close()
+		n++
 	}
 	return n
 }

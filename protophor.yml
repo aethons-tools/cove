@@ -1,0 +1,16 @@
+# protophor.yml: what protophor's tools (third_party/protophor/, and the protophor
+# plugin's spec board) can't find in metafore/: the team site's title, the
+# customer site, and the spec board's checks.
+# See metafore/books/architecture/protophor.md ("Cove's protophor.yml").
+site:
+  title: Jam books
+  customer:
+    book: help
+    base: /app/manual/
+    back: {text: Back to Jam, href: /app/}
+checks:
+  vale: scripts/vale.sh
+  audit:
+    path: metafore/books/architecture
+    exclude: [superpowers/*, nav.md]
+    repo_url: https://github.com/aethons-tools/cove/blob/main

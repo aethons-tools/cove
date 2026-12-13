@@ -78,7 +78,7 @@ func projectDetailOf(store jam.Store, img jam.ImageResolver, msgs SquawkReader, 
 		AcceptSessionsFrom: []string{}, OtherProjects: []string{}}
 	if p, ok := store.GetProject(name); ok {
 		out.Notes = operatorNotesOf(p.OperatorNotes)
-		out.AcceptSessionsFrom = append(out.AcceptSessionsFrom, p.AcceptSessionsFrom...)
+		out.AcceptSessionsFrom = acceptSessionsFromNames(store, p.AcceptSessionsFrom)
 		for _, o := range slices.Sorted(slices.Values(store.ListProjects())) {
 			if q, ok := store.GetProject(o); ok && q.ID != p.ID {
 				out.OtherProjects = append(out.OtherProjects, o)
@@ -233,15 +233,34 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 }
 
 // setAcceptSessionsFrom replaces project's accept-sessions-from with from:
-// each entry a project of this Jam (its name or id), or "*".
+// each entry a project of this Jam (its name or id), or "*". Only the
+// entries the save adds must be live projects, so an entry for a removed
+// project doesn't block other edits; the store refuses the project itself.
 func setAcceptSessionsFrom(store jam.Store, project string, from []string) error {
+	self, _ := store.GetProject(project)
 	for _, e := range from {
 		if e = strings.TrimSpace(e); e == "*" {
 			continue
 		}
-		if _, ok := store.GetProject(e); !ok || e == "" {
+		if slices.Contains(self.AcceptSessionsFrom, e) {
+			continue // kept, even a removed project's id
+		}
+		if p, ok := store.GetProject(e); e == "" || !ok || p.Status == jam.StatusRemoved {
 			return fmt.Errorf("%q is not a project of this Jam", e)
 		}
 	}
 	return store.SetAcceptSessionsFrom(project, from)
+}
+
+// acceptSessionsFromNames is a project's stored accept-sessions-from as
+// shown: each live project by name; "*", and a removed project's id, as is.
+func acceptSessionsFromNames(store jam.Store, from []string) []string {
+	out := []string{}
+	for _, e := range from {
+		if p, ok := store.GetProject(e); ok && e != "*" && p.Status != jam.StatusRemoved {
+			e = p.Name
+		}
+		out = append(out, e)
+	}
+	return out
 }
