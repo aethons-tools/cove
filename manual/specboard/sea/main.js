@@ -1,10 +1,9 @@
 // bin/specboard's main: the spec whiteboard as one executable, a Node single
 // executable application that build.js bundles this into
-// (docs/modules/ROOT/pages/specboard-skill.adoc). It holds the server and
+// (metafore/books/architecture/specboard-skill.md). It holds the server and
 // the client; everything else is in lib/ beside bin/: the server's packages
-// in lib/specboard/node_modules/, the books' build packages in
-// lib/books/node_modules/, the book build in lib/bookbuild/ and the AsciiDoc
-// books' extensions in lib/standards/extensions/.
+// in lib/specboard/node_modules/, the book build's packages in
+// lib/books/node_modules/, and the book build in lib/bookbuild/.
 import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
