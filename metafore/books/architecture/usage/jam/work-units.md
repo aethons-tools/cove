@@ -9,6 +9,8 @@ normative: true
 ---
 # Units of work: the record, its API, and its page
 
+:::mf-change{req=COV-719 id=1}
+
 A unit of work is one tracker issue as Jam sees it
 (the Jam manual's **Units of work**).
 Its log is a `work` channel, and the channel holds only its current worker
@@ -26,7 +28,11 @@ in the order first reported: URL, number, title, state (`open`, `merged`, or `cl
 
 The API below, the rail's `WorkRow.state`, and the [PR watcher](#the-pr-watcher) read it.
 
+:::
+
 ## Writes
+
+:::mf-change{req=COV-719 id=2}
 
 * **A worker swap.**
 When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
@@ -45,12 +51,14 @@ it MUST record a PR's title and its state.
 Every write is best effort: a failure is logged and MUST NOT fail the swap, the end, or the report.
 A record exists from its first write; every write needs the channel to be a `work` log.
 
+:::
+
 ## The PR watcher
 
-The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
+:mf-change[The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
 It posts a unit's pull request reviews, merge, and close to the unit's work log.
 Each project with a Requisitioner has its own,
-which polls at its Requisitioner's `poll-interval` (a minute when unset).
+which polls at its Requisitioner's `poll-interval` (a minute when unset).]{req=COV-719 id=3}
 
 * **On a signal.**
 A `github` [signal](signal-format.md) that names an open PR the watcher reads
@@ -61,8 +69,8 @@ While the signals of its `pull-requests` connection are healthy
 ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)),
 the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its `poll-interval`.
 * **What it reads.**
-Each poll, it MUST read every `open` PR of every live work log in its project,
-and no other project's,
+:mf-change[Each poll, it MUST read every `open` PR of every live work log in its project,
+and no other project's,]{req=COV-719 id=4}
 whose URL is a github.com pull request:
 the pull request, then its reviews (`githubissues.Client.PullRequest`, `PullReviews`).
 A `merged` or `closed` PR MUST NOT be read again.
@@ -105,6 +113,8 @@ which a GitHub Issues tracker shares with its own polls.
 
 ## Storage
 
+:::mf-change{req=COV-719 id=5}
+
 Migration `0028_work_units.sql` adds three tables, each removed with its log's channel:
 
 | Table | Holds |
@@ -122,7 +132,11 @@ A member's start is its instance's `raised_at` while the instance still exists, 
 its stop time is unknown.
 A session called into a log isn't told apart from a worker.
 
+:::
+
 ## API
+
+:::mf-change{req=COV-719 id=6}
 
 `GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with issue key `{key}`
 (a Linear key, or a GitHub `owner/repo#<n>` with `#` escaped)
@@ -133,6 +147,8 @@ someone who may read the log (a project member, or a member of the log) may read
 Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`, the same answer.
 * A log with no record yet MUST return the unit with empty `workers` and `pullRequests`.
 
+:::
+
 | Field | Holds |
 | --- | --- |
 | `key`, `title`, `url` | The issue key, title, and page. `title` falls back to the current worker's `UnitTitle`; empty when not known. |
@@ -140,6 +156,8 @@ Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`
 | `state` | The last reported state; empty when none. |
 | `workers` | Each turn: `session`, `label`, `started` and `stopped` (absent when not known, or `stopped` while current), `current`, and `view`: the session view's path (`/app/user/s/<session>`) when the caller may open it ([session-view](session-view.md)), else empty. |
 | `pullRequests` | Each PR: `url`, `number`, `title`, `state`, `reportedAt`. |
+
+::mf-insert{req=COV-719 id=7}
 
 The [unit's page](#the-page) reads it.
 The rail's `WorkRow` carries the same `state`

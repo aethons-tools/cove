@@ -52,20 +52,20 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
 | any other failure | 502, `team site: …` |
 
-A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with `team site: connection <name>: …`.
+:mf-change[A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with]{req=COV-719 id=19} `team site: connection <name>: …`.
 The view never shows an empty map for a failure.
 No error or log line carries the Access headers' values.
 
 In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
-It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
+:mf-change[It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
 the one its Requisitioner holds, and answers `ErrNoBoard` when there is none, its block was removed, or the tracker has no `ListBoard`.
-The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.
+The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.]{req=COV-719 id=20}
 The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
 Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
 and split at its first `:` into the two Access headers.
 
-The board answer is cached as the team-site files are.
+:mf-change[The board answer is cached as the team-site files are.
 `statusBoards` wraps the tracker's `ListBoard` in its `boardCache` (`cmd/jam/status_board_cache.go`),
 which `jam serve` holds across requests, so every status request for a project goes through it.
 It reuses a project's answer, a failure included, for 60 seconds (`site.CacheTTL`),
@@ -73,7 +73,7 @@ for a done window rounded down to the minute, so consecutive requests share it.
 On a cache miss, concurrent page loads share one `ListBoard` call,
 which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
 So a `changed` signal that refreshes every open status page reads the board from the tracker at most once a minute per project,
-which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.
+which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.]{req=COV-719 id=33}
 
 ## The page
 
@@ -82,7 +82,7 @@ Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
+and :mf-change[shows the API's error text (`team site: …`, `tracker: …`)]{req=COV-719 id=36} in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
 | Part | File | Shows |

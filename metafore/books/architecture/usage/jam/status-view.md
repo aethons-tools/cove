@@ -28,9 +28,9 @@ type BoardLister interface {
 }
 ```
 
-`ListBoard` returns the team's open tickets, not only those with a `dispatch:` label,
+:mf-change[`ListBoard` returns the team's open tickets, not only those with a `dispatch:` label,
 plus the tickets done since `doneSince`.
-It never returns a canceled ticket.
+It never returns a canceled ticket.]{req=COV-719 id=21}
 
 A `BoardIssue` carries the ticket's `Identifier`, `Title`, `URL`,
 the tracker's state name (`State`), its `Role`, its tracker team key or repository (`Team`),
@@ -57,7 +57,7 @@ a completed Linear issue satisfies its dependents, and a canceled one still bloc
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
 its `State` is `unknown` and its `Team` is empty; the ticket still waits ([Statuses](#statuses)).
-For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
+:mf-change[For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
 The lookup, dispatch's included, takes archived issues too,
@@ -66,9 +66,9 @@ GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue
 so they name issues in the same repository only.
 A blocker that `ListBoard` has already listed is taken from the listing; any other is read on its own.
 A GitHub blocker transferred to another repository is read through GitHub's redirect,
-and its `Team` and `Identifier` name the repository it is in now.
+and its `Team` and `Identifier` name the repository it is in now.]{req=COV-719 id=23}
 
-`ListBoard` reads a bounded board:
+:mf-change[`ListBoard` reads a bounded board:]{req=COV-719 id=22}
 
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ and its `Team` and `Identifier` name the repository it is in now.
 | Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
-Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
+:mf-change[Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.]{req=COV-719 id=24}
 The 50 count relations of every type, `related` and `duplicate` as well as `blocks`, because Linear can't filter an issue's `inverseRelations` by type:
 an issue with more than 50 incoming relations is held, and shows `more relations than read`, even when none of them blocks it.
 
