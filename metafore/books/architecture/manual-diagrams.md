@@ -1,10 +1,10 @@
 ---
-summary: Mermaid diagrams in the books—`[mermaid,alt="…"]` blocks rendered at build time to SVG image files by the shared standards/extensions/diagrams.js with mmdc and headless Chrome (scripts/manual-browser.sh), cached in manual/build/diagrams/, and dropped from the customer manual when internal.
+summary: Mermaid diagrams in the books—`mermaid` fences with `alt="…"` rendered at build time to SVG image files by the book build's diagrams.js plugin with mmdc and headless Chrome (scripts/manual-browser.sh), cached in manual/build/diagrams/, and dropped from the customer manual when internal.
 read_when: You are drawing a diagram in a book, a build fails on a mermaid block, you are bumping mmdc, puppeteer or the pinned Chrome, or a books build can't find a headless Chrome.
-owns: how the books use diagrams.js (from standards/extensions), the mmdc and puppeteer pins and manual/.puppeteerrc.cjs, scripts/manual-browser.sh, and the diagram cache (manual/build/diagrams)
+owns: how the books use the diagrams.js plugin (manual/bookbuild/plugins/diagrams.js), its failures and options, the mmdc and puppeteer pins and manual/.puppeteerrc.cjs, scripts/manual-browser.sh, and the diagram cache (manual/build/diagrams)
 prereqs: manual.md for the manual, its builds and marking content internal
 tier: leaf
-updated: 2026-12-02
+updated: 2026-12-13
 ---
 # Diagrams in the books
 
@@ -27,7 +27,10 @@ A diagram inside a `:::internal` container is an internal diagram.
 * **Failures fail the build**,
 naming the page and the line of the fence:
 a fence with no `alt`,
-and a diagram that `mmdc` can't render (its error follows).
+an `alt` that holds its own quote, even escaped ([The Markdown](markdown-books.md#the-markdown)),
+a diagram that `mmdc` can't render (its error follows),
+and an `mmdc` run that takes longer than two minutes (the option `timeout_ms`, default 120000),
+so a hung Chrome fails the page instead of the build hanging.
 * **How**: the book build's `diagrams.js` plugin ([](book-build.md)), in every build, the customer one too.
 It runs `mmdc` (`@mermaid-js/mermaid-cli`, pinned with `puppeteer` in `manual/package.json`)
 and adds the SVG beside the page as the image `_diagrams/<hash>.svg`.

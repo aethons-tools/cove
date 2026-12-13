@@ -167,11 +167,27 @@ export function placeAnchor (text, { req, slot, kind, start, end = start }) {
     (kind === 'insert' || enclosedHash(put, after.anchors, a) === hash(text.slice(span.start, span.end))) &&
     shape(parsePage(put), ourNode) === shape(tree, () => false)
   if (!holds) {
+    // After a :, the anchor's own : would make it ::mf-insert, no directive:
+    // so when the same insert before that : holds, that is why.
+    if (kind === 'insert' && form === 'inline' && text[start - 1] === ':' && places(text, { req, slot, kind, start: start - 1 })) {
+      refuse('it\'s right after a :, which with the anchor\'s own : makes ::mf-insert, not a directive: put it before the : or after a space')
+    }
     refuse(kind === 'insert'
       ? 'it\'s inside markup, such as a link, emphasis, an escape, an entity or HTML: put it before or after that'
       : 'the format can\'t hold an anchor around that text: select more or less of it')
   }
   return { text: put, anchored: kind === 'insert' ? undefined : enclosedHash(put, after.anchors, a), form }
+}
+
+// places reports whether placeAnchor places what it's given, not refusing.
+function places (text, what) {
+  try {
+    placeAnchor(text, what)
+    return true
+  } catch (e) {
+    if (e instanceof Refusal) return false
+    throw e
+  }
 }
 
 // shape returns the tree under node as text, without positions, with each
@@ -279,8 +295,11 @@ function placeContainer (text, span, open) {
 // dropAnchor returns text with req's anchor for slot stripped: a change or
 // delete keeps what it encloses, and an insert goes. A block anchor's lines go
 // with it, and so does a blank line beside each where one is on both sides,
-// so it undoes what placeAnchor did, but for a blank line placeAnchor added
-// between two blocks that had none: that one stays.
+// so it undoes what placeAnchor did, but for two cases it can't tell apart
+// from others. A blank line placeAnchor added between two blocks that had
+// none stays. At the end of the text, a block's line takes the blank line
+// before it only when a line of text is before that, so text that ended with
+// one blank line (`A.\n\n`) drops back without it.
 export function dropAnchor (text, req, slot) {
   const a = anchorOf('dropAnchor', text, req, slot)
   if (a.form === 'inline') return a.inner ? cut(text, [[a.start, a.inner.start], [a.inner.end, a.end]]) : cut(text, [[a.start, a.end]])
@@ -293,16 +312,17 @@ export function dropAnchor (text, req, slot) {
     (a.form === 'leaf' || (lineEnd(text, a.start) < (a.inner?.start ?? close) && /^[ \t]*:{3,}$/.test(text.slice(close, a.end))))
   if (!alone) return cut(text, marks)
   const lines = a.form === 'leaf' ? [lineIndex(text, open)] : [lineIndex(text, close), lineIndex(text, open)]
-  const eol = text.endsWith('\n')
-  const all = (eol ? text.slice(0, -1) : text).split('\n')
+  // Each line keeps its line break, \n or \r\n.
+  const all = text.match(/[^\n]*\n|[^\n]+$/g) ?? []
   const blank = (i) => i < 0 || i >= all.length || !all[i].trim()
   for (const i of lines) {
     all.splice(i, 1)
     if (!blank(i - 1) || !blank(i)) continue
     if (i < all.length) all.splice(i, 1)
-    else if (i > 0) all.splice(i - 1, 1)
+    else if (i > 1 && !blank(i - 2)) all.splice(i - 1, 1)
   }
-  return all.join('\n') + (eol && all.length ? '\n' : '')
+  const out = all.join('')
+  return text.endsWith('\n') ? out : out.replace(/\r?\n$/, '')
 }
 
 // reanchor returns the hash of what req's anchor for slot encloses in text

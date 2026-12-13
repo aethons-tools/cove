@@ -90,9 +90,19 @@ describe('findAnchors', () => {
   })
 
   test('a container anchor left open at the end of the text is unclosed', () => {
-    for (const text of [':::mf-change{req=COV-7 id=1}\nOld.\n', ':::mf-delete{req=COV-7 id=1}\n']) {
-      assert.deepEqual(findAnchors(text).problems.map((p) => p.code), ['unclosed-anchor'], text)
+    for (const text of [':::mf-change{req=COV-7 id=1}\nOld.\n', ':::mf-delete{req=COV-7 id=1}\n', ':::mf-change{req=COV-7 id=1}\nOld.\n\t:::\n']) {
+      const { problems } = findAnchors(text)
+      assert.deepEqual(problems.map((p) => p.code), ['unclosed-anchor'], text)
+      assert.match(problems[0].message, /no closing fence of its own: end it with one, such as :::$/, text)
     }
+  })
+
+  test('a container anchor that took the closing fence of the container directive it ends with is unclosed', () => {
+    const text = '::::internal\n:::mf-change{req=R id=1}\n:::tip\nx\n:::\n:::\n::::\n'
+    const { problems } = findAnchors(text)
+    assert.deepEqual(problems.map((p) => [p.code, p.req, p.slot, p.line]), [['unclosed-anchor', 'R', '1', 2]])
+    assert.match(problems[0].message, /took the closing fence of the :::tip it ends with/)
+    assert.deepEqual(findAnchors(':::::internal\n::::mf-change{req=R id=1}\n:::tip\nx\n:::\n::::\n:::::\n').problems, [])
   })
 
   test('no anchor in code, and mf- directives that aren\'t anchors are problems', () => {

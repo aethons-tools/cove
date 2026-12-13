@@ -93,11 +93,14 @@ export default function diagrams ({ catalog, path: page, diagrams: options = {} 
 }
 
 // altOf returns the alt="…" (or alt='…') in a fence's meta, or CUT when a
-// quote of its own ends it early (Markdown has already read `\"` as `"`).
+// quote of its own ends it early (Markdown has already read `\"` as `"`):
+// the rest of the meta, without the quoted attributes after it, still holds
+// that quote.
 const CUT = Symbol('cut')
 function altOf (meta) {
-  const m = (meta ?? '').match(/(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')(\S?)/)
-  if (m?.[3]) return CUT
+  const m = (meta ?? '').match(/(?:^|\s)alt=(?:"([^"]*)"|'([^']*)')(.*)$/)
+  const rest = m?.[3].replace(/(?:^|\s)[\w-]+=(?:"[^"]*"|'[^']*')(?=\s|$)/g, '')
+  if (rest?.includes(m[1] === undefined ? "'" : '"')) return CUT
   return (m?.[1] ?? m?.[2] ?? '').trim()
 }
 

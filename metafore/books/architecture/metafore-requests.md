@@ -4,7 +4,7 @@ read_when: You are writing or reviewing a request, running `just request` (apply
 owns: the request format (metafore/requests/<id>/, request.yml, the anchors' attributes and slots), the hash rule, the rules for conflicts and after, the findings and their levels, requests/model.js's API, and the commands' command lines. Does NOT own why requests replace goal (the book-as-home design, §3 and §6), how the build renders anchors (book-build.md), or the Markdown of a page (markdown-books.md).
 prereqs: the book-as-home design's §6, docs/superpowers/specs/2026-12-11-book-as-home-design.md; markdown-books.md
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # Requests
 
@@ -145,7 +145,10 @@ Level `error` is what makes the format unreadable, and fails the gate;
 | `after-cycle` | decision | See [After](#after). |
 
 Check also reports the map's findings, `bad-map` and two at level `info` ([](metafore-map.md)).
-After-blocked isn't a finding: it settles itself when the earlier request lands, unless its `after` goes round, which `after-cycle` reports.
+After-blocked isn't a finding: it settles itself when the earlier request lands,
+unless its `after` leads to a cycle.
+`after-cycle` reports only the requests on the cycle:
+a request after one of them, but not on it, is blocked for good with no finding of its own.
 A new page's path isn't checked against the books.
 
 ## The module: requests/model.js

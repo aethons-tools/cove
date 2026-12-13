@@ -231,6 +231,16 @@ It ships on Fridays.
     assert.equal(placeAnchor('[a](http://x.com)', { req: 'A', slot: '1', kind: 'insert', start: 2 }).text, '[a:mf-insert{req=A id=1}](http://x.com)')
   })
 
+  test('refuses an insert right after a :, which would make it ::mf-insert, no directive', () => {
+    for (const [text, start] of [['a: b', 2], ['Note:', 5]]) {
+      refuses(() => placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start }), /right after a :.*not a directive/)
+    }
+    assert.equal(placeAnchor('a: b', { req: 'A', slot: '1', kind: 'insert', start: 3 }).text, 'a: :mf-insert{req=A id=1}b')
+    for (const [text, start] of [['see [a](http://x.com) ok', 13], ['<http://x.com>', 6], ['<span title="a:b">x</span>', 15]]) {
+      refuses(() => placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start }), /inside markup/)
+    }
+  })
+
   test('quotes a req or slot that needs it, with & and " as character references', () => {
     const placed = placeAnchor('Text.\n', { req: 'A "&" B', slot: 'x y', kind: 'change', start: 0, end: 4 })
     assert.equal(placed.text, ':mf-change[Text]{req="A &quot;&amp;&quot; B" id="x y"}.\n')
@@ -294,10 +304,21 @@ describe('dropAnchor', () => {
     assert.equal(dropAnchor(placed.text, 'A', '1'), '# H\n\nPara.\n')
   })
 
+  test('gives back the blank lines that ended the text, but for one alone', () => {
+    for (const [text, start, want = text] of [['One.\n\n\n', 5], ['\n', 1], ['One.\n', 5], ['One.', 4], ['A.\n\n', 4, 'A.\n']]) {
+      const placed = placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start })
+      assert.equal(dropAnchor(placed.text, 'A', '1'), want, JSON.stringify(text))
+    }
+  })
+
   test('keeps \\r\\n line endings', () => {
     const text = 'A.\r\n\r\nB.\r\n'
     assert.doesNotMatch(placeAnchor(text, { req: 'A', slot: '1', kind: 'delete', start: 6, end: 8 }).text, /[^\r]\n/)
     assert.doesNotMatch(placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start: 4 }).text, /[^\r]\n/)
+    for (const t of [text, 'A.\r\n\r\nB.']) {
+      const placed = placeAnchor(t, { req: 'A', slot: '1', kind: 'delete', start: 6, end: 8 })
+      assert.equal(dropAnchor(placed.text, 'A', '1'), t)
+    }
   })
 
   test('strips only the markup of a block anchor that shares its lines', () => {

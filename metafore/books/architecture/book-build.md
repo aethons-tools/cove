@@ -4,7 +4,7 @@ read_when: You are changing how a book page renders, adding a Markdown extension
 owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), their tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.md), the versions and the Antora builds and commands (manual.md), the team site, search's place in it and goal's changes (manual-books.md), or diagrams (manual-diagrams.md).
 prereqs: markdown-books.md for the format; decisions/0003-markdown-books.md for why Jam has its own
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The book build
 
@@ -36,8 +36,8 @@ a dashed **Team** box around a container, a dotted underline under a phrase.
 fills in an empty link's text with the page's title,
 and reports a link to a page or a section that isn't there.
 7. `images.js` resolves each image and attachment and adds it to the files the site publishes.
-8. `diagrams.js` renders each `mermaid` fence to an SVG file ([](manual-diagrams.md)).
-An `mmdc` run that takes longer than two minutes is an error, so a hung Chrome fails the page instead of the build hanging.
+8. `diagrams.js` renders each `mermaid` fence to an SVG file,
+and reports a fence it can't render, such as one whose `mmdc` run hangs ([](manual-diagrams.md)).
 9. `changes.js`, when `options` has the compared text, marks the change sites of goal's changes
 ([Goal's changes](manual-books.md#goals-changes)).
 10. `blocks.js` reports what the books don't use: raw HTML other than a comment or a table, an unknown directive, a second level-1 heading.

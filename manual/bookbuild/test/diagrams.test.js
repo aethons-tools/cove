@@ -94,7 +94,8 @@ describe('diagrams', () => {
   })
 
   test('an alt with its own quote, escaped or not, is an error, not a cut alt', async () => {
-    for (const fence of ['```mermaid alt="Say \\"hi\\" to B"\ngraph LR\n```', '```mermaid alt="Say "hi" to B"\ngraph LR\n```', "```mermaid alt='It\\'s B'\ngraph LR\n```"]) {
+    for (const fence of ['```mermaid alt="Say \\"hi\\" to B"\ngraph LR\n```', '```mermaid alt="Say "hi" to B"\ngraph LR\n```', "```mermaid alt='It\\'s B'\ngraph LR\n```",
+      '```mermaid alt="A 12\\" screen"\ngraph LR\n```', '```mermaid alt="Press \\" then go"\ngraph LR\n```']) {
       const { r } = await one(fence)
       assert.deepEqual(level(r, 'error').map((m) => [m.line, m.message]),
         [[5, 'a mermaid fence\'s alt can\'t hold its own quote: put a " inside alt=\'…\', or a \' inside alt="…"']], fence)
@@ -103,6 +104,9 @@ describe('diagrams', () => {
     const { r } = await one('```mermaid alt=\'Say "hi" to B\'\ngraph LR\n```')
     assert.deepEqual(r.messages, [])
     assert.match(r.html, /alt="Say &#x22;hi&#x22; to B"|alt="Say &quot;hi&quot; to B"/)
+    const other = await one('```mermaid alt="A to B" title="Other"\ngraph LR\n```')
+    assert.deepEqual(other.r.messages, [])
+    assert.match(other.r.html, /alt="A to B"/)
   })
 
   test('a failed mmdc --version is tried again for the next diagram', async () => {
