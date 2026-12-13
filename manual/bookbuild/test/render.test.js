@@ -264,10 +264,11 @@ describe('blocks.js', () => {
     assert.match(r.html, /<p>Set key:value at 10:12:04, a 4\.5:1 ratio, :abbr\[HTML\]\.<\/p>\n<p>Careful\.<\/p>/)
   })
 
-  test('change marks render as their content', async () => {
+  test('change marks render as their content until changes.js marks them', async () => {
     const r = await one(':::change{id=COV-508}\nNew text.\n:::\n\n::change{id=COV-509}\n')
     assert.equal(r.html, '<h1 id="a-page">A page</h1>\n<p>New text.</p>')
     assert.deepEqual(r.messages, [])
+    assert.equal(r.sites, undefined)
   })
 
   test('the title is the only level-1 heading', async () => {

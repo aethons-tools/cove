@@ -2,10 +2,11 @@
 // cli.js: the book build's site (site.js) from the command line, for cove's
 // builds of the Markdown books in metafore/books/ (book-build.md, "Cove's builds of
 // metafore/books/"): `just manual`, `just manual-site`, `just manual-check`,
-// scripts/manual.sh, the gate and the team site's workflow.
+// scripts/manual.sh, the gate and the team site's
+// workflow.
 //
 //   node bookbuild/cli.js --out <dir> [--customer] [--base <path>] [--strict]
-//     [--requests <id,…|all>] [--root <repo>] [--tree <version>] [--branch <branch>=<version>...] <book>...
+//     [--unmarked show] [--requests <id,…|all>] [--root <repo>] [--tree <version>] [--branch <branch>=<version>...] <book>...
 //
 // Each <book> is a folder in the repository at --root (default: the git
 // repository of the current directory). --tree builds the working tree as
@@ -17,7 +18,8 @@
 // with a warning.
 // --customer is the customer build (default: team; the team build publishes
 // --root's metafore/map.yml and its requests' states, site.js); --base the
-// site's path on its host, for 404.html;
+// site's path on its host, for 404.html; --unmarked show lists a Goal difference from Next
+// with no change mark as Not marked instead of failing (changes.js);
 // --requests builds the working tree with those requests applied and marked,
 // or all of them (requests/overlay.js). It prints each message as
 // `level: book/version: file:line: message` and exits 1 when one is an error,
@@ -27,7 +29,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { site } from './site.js'
 
-const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--requests <id,…|all>] [--root <repo>] [--tree <version>] [--branch <branch>=<version>...] <book>...'
+const usage = 'usage: cli.js --out <dir> [--customer] [--base <path>] [--strict] [--unmarked show] [--requests <id,…|all>] [--root <repo>] [--tree <version>] [--branch <branch>=<version>...] <book>...'
 
 function fail (message) {
   console.error(`bookbuild: ${message}`)
@@ -43,6 +45,7 @@ try {
       customer: { type: 'boolean' },
       base: { type: 'string' },
       strict: { type: 'boolean' },
+      unmarked: { type: 'string' },
       requests: { type: 'string' },
       root: { type: 'string' },
       tree: { type: 'string' },
@@ -52,6 +55,7 @@ try {
 } catch (err) {
   fail(`${err.message}\n${usage}`)
 }
+if (values.unmarked !== undefined && !['show', 'error'].includes(values.unmarked)) fail(`--unmarked ${values.unmarked}: show or error`)
 const requests = values.requests === 'all' ? 'all' : values.requests?.split(',').map((id) => id.trim()).filter(Boolean)
 if (values.requests !== undefined && !requests?.length) fail(`--requests ${values.requests}: request ids, or all`)
 if (!values.out || !positionals.length || (!values.tree && !values.branch)) fail(usage)
@@ -89,6 +93,7 @@ const r = await site({
   out,
   root,
   ...(values.base && { base: values.base }),
+  ...(values.unmarked && { unmarked: values.unmarked }),
   ...(requests && { requests })
 })
 for (const m of r.messages) {

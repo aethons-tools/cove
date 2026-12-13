@@ -12,7 +12,7 @@
 //     a word in prose (`10:30`, `key:value`) parses as a text directive with
 //     no label or attributes: it stays text;
 //   - `:::note` becomes <div class="note">; a `:::change` container or
-//     `::change` line becomes its content, or nothing;
+//     `::change` line that changes.js has left becomes its content, or nothing;
 //   - no level-1 heading, or a second one: reported. The first's text is the
 //     page's title, file.data.title;
 //   - a definition list's description followed at once by another, which is
@@ -71,7 +71,7 @@ export default function blocks () {
             node.data = { ...node.data, hName: 'div', hProperties: { className: ['note'] } }
             return
           }
-          // A change mark: its content, or nothing.
+          // An unmarked change: its content, or nothing.
           parent.children.splice(index, 1, ...(node.type === 'containerDirective' ? node.children : []))
           return index
         case 'heading':
