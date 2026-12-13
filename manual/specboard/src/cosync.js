@@ -392,7 +392,10 @@ export function createSync ({ root, events, tmpDir, session = 'session', log = c
     // request (model.js's parseRequest's shape) or throw, and writes it whole
     // with the request writer, credited to by. Writes of one file run one at
     // a time. It refuses a request.yml with format errors, which the session
-    // must fix first. The open slots of the request take what changed.
+    // must fix first. The open slots of the request take what changed. fn's
+    // second argument, onFail(undo), takes back a file fn wrote: should fn
+    // or the write of request.yml then fail, each undo runs, last first,
+    // before the next write of the file starts.
     updateRequest (id, fn, by = session, { req = id } = {}) {
       const yml = ymlOfReq(id, req)
       const run = yml.queue.then(async () => {
@@ -407,12 +410,19 @@ export function createSync ({ root, events, tmpDir, session = 'session', log = c
         }
         const { request, problems } = model.parseRequest(req, before)
         if (!request || problems.length) throw Object.assign(new Error(`${ymlOf(req)} has format errors: ${problems.map((p) => p.message).join('; ')}`), { status: 409 })
-        const out = await fn(request)
-        const text = edit.writeRequest(request)
-        if (text !== before) {
-          await writeAtomic(abs, text)
-          yml.written = text
-          events.emit('page-saved', { id, files: [ymlOf(req)], by })
+        const undos = []
+        let out
+        try {
+          out = await fn(request, (undo) => { undos.push(undo) })
+          const text = edit.writeRequest(request)
+          if (text !== before) {
+            await writeAtomic(abs, text)
+            yml.written = text
+            events.emit('page-saved', { id, files: [ymlOf(req)], by })
+          }
+        } catch (err) {
+          for (const undo of undos.reverse()) await Promise.resolve().then(undo).catch((e) => log(`specboard: taking back a write for ${ymlOf(req)}: ${e.message}`))
+          throw err
         }
         for (const p of [...pages.values()]) {
           const page = await p.catch(() => null)

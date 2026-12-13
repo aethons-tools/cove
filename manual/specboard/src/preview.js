@@ -131,6 +131,7 @@ export function mount (app) {
     const catalog = await catalogOf(params.id)
     await catalog.settled()
     if (catalog.unavailable) throw new app.HTTPError(503, `the book build did not load (fix it, then restart the whiteboard): ${catalog.unavailable}`)
+    if (catalog.unapplied) throw new app.HTTPError(503, `applying ${params.id}: ${catalog.unapplied}`)
     if (catalog.error(body.file)) throw new app.HTTPError(422, catalog.error(body.file))
     const page = catalog.page(body.file)
     if (!page) throw new app.HTTPError(404, `${body.file} is not a page of a book`)

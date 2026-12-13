@@ -12,7 +12,7 @@
 //   specboard --version                        its version, unified's and mermaid-cli's
 //
 // --root names the repository (default: the entry's root).
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -251,6 +251,9 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
 // other at the page's own line. A request left out is a warning. It prints
 // the messages as markdownBuild does and exits 1 when one is an error.
 async function requestBuild (root, id, { bookbuild, json, diagrams }) {
+  // A request the tooling doesn't know is a bad command line: said before
+  // the books load, which takes a while.
+  if (!statSync(join(root, config.REQUESTS, id), { throwIfNoEntry: false })?.isDirectory()) fail(`specboard: no request ${id} in ${join(root, config.REQUESTS)}`)
   const tmp = join(requests.stateDir(root), 'tmp', 'build')
   let c = null
   // fail exits at once: the books written applied go first.
@@ -261,12 +264,10 @@ async function requestBuild (root, id, { bookbuild, json, diagrams }) {
     // The pages render marked as the site marks them; places, with each
     // change's old text too, say where their lines come from.
     const marked = overlay(root, [id])
-    // A request the tooling doesn't know is a bad command line.
-    if (marked.left.some((l) => l.req === id && l.reason === 'unknown')) fail(`specboard: no request ${id} in ${join(root, config.REQUESTS)}`)
     const o = overlay(root, [id], { places: true })
     c = new Catalog(root, id, { tmp, load: async () => ({ catalog, overlay: () => ({ ...marked, places: new Map() }) }), log: () => {} })
     await c.load()
-    if (c.unavailable) throw new Error(c.unavailable)
+    if (c.unavailable || c.unapplied) throw new Error(c.unavailable ?? c.unapplied)
     const yml = new Map()
     const place = placer(o, {
       source: (file) => { try { return readFileSync(join(root, file), 'utf8') } catch { return null } },

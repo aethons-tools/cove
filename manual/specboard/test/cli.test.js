@@ -95,6 +95,15 @@ test('site writes the books from release and main: the team site, and the custom
   assert.equal(specboard(['site', '--root', root], { cwd: tmp }).code, 2)
 })
 
+test('build --requests fails at once on a request that is not there', { skip }, (t) => {
+  const { root, tmp } = fixture(t)
+  const started = Date.now()
+  const r = specboard(['build', '--root', root, '--requests', 'COV-404', '--json'], { cwd: tmp })
+  assert.equal(r.code, 2, r.err + r.out)
+  assert.equal(r.err.trim(), `specboard: no request COV-404 in ${join(root, 'metafore/requests')}`)
+  assert.ok(Date.now() - started < 5_000)
+})
+
 test('build fails on a folder with no book', { skip }, (t) => {
   const { root, tmp } = fixture(t)
   mkdirSync(join(root, 'docs'), { recursive: true })

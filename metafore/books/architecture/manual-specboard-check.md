@@ -28,7 +28,7 @@ and one in a slot also in the slot's panel, at its line;
 edits move it until the next Check.
 The list on the side has them all, by page and line; click one to open its page or slot at its line.
 A finding with no line goes on the list only.
-A tool that fails to run is a finding too.
+A tool that fails to run is a finding too, as is the request tooling still running after 10 minutes.
 In a studio with no headless Chrome, diagrams are neither drawn nor checked, and one finding says so; a `mermaid` fence without `alt` still fails ([](specboard-skill.md)).
 
 Check takes about 10 s: the build and the other tools run at once.

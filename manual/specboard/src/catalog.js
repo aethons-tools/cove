@@ -22,7 +22,7 @@ import { bookbuild, markdownUrl } from './render.js'
 
 // bookError is what keeps a book from loading, for the tree and the
 // preview: its catalog() failing on the book, a book.yml that doesn't parse
-// or whose nav is not a list named so.
+// or whose nav, exclude or internal_areas is not a list named so.
 const bookError = (book, err) => `${err.name === 'YAMLParseError' || err.bookYml ? `${book}/book.yml` : book}: ${err.message}`
 
 // linkTree puts the files under src, but its pages, in dest: hard links,
@@ -62,6 +62,7 @@ export class Catalog {
     this.log = log
     this.loadBookbuild = load
     this.unavailable = null // why the book build did not load, or null
+    this.unapplied = null // why the last sync could not apply the request, or null
     this.books = new Map() // book folder name → {catalog, dir} or {error}
     this.errors = new Map() // book → the error last logged
     // The request as overlay() applied it: changed, added and removed pages
@@ -111,10 +112,12 @@ export class Catalog {
     try {
       o = bb.overlay(this.wt, [this.id], { places: true })
     } catch (err) {
-      if (this.unavailable !== err.message) this.log(`specboard: applying ${this.id}: ${err.message}`)
-      this.unavailable = err.message
+      // The next sync tries again: no restart needed.
+      if (this.unapplied !== err.message) this.log(`specboard: applying ${this.id}: ${err.message}`)
+      this.unapplied = err.message
       return
     }
+    this.unapplied = null
     const left = o.left.find((l) => l.req === this.id)
     this.left = left ? { reason: left.reason, with: left.with ?? [] } : null
     this.changes = o.changes.get(this.id) ?? { changed: [], added: [], removed: [] }
@@ -129,10 +132,14 @@ export class Catalog {
       const prefix = `${book}/`
       try {
         // The tree can't take a nav that is not a list of paths, which the
-        // book build takes as is.
-        const nav = parse(await readFile(join(root, book, 'book.yml'), 'utf8'))?.nav
-        if (nav != null && !(Array.isArray(nav) && nav.every((n) => typeof n === 'string'))) {
+        // book build takes as is, nor can the book build an exclude or
+        // internal_areas that is not a list.
+        const yml = parse(await readFile(join(root, book, 'book.yml'), 'utf8'))
+        if (yml?.nav != null && !(Array.isArray(yml.nav) && yml.nav.every((n) => typeof n === 'string'))) {
           throw Object.assign(new Error('nav: a list of nav files'), { bookYml: true })
+        }
+        for (const field of ['exclude', 'internal_areas']) {
+          if (yml?.[field] != null && !Array.isArray(yml[field])) throw Object.assign(new Error(`${field}: a list of folders`), { bookYml: true })
         }
         mkdirSync(this.tmp, { recursive: true })
         const dir = mkdtempSync(join(this.tmp, `${this.id}-${book}-`))
@@ -175,6 +182,7 @@ export class Catalog {
   // there is none, {error}.
   state (book) {
     if (this.unavailable) return { error: `the book build did not load (fix it, then restart the whiteboard): ${this.unavailable}` }
+    if (this.unapplied) return { error: `applying ${this.id}: ${this.unapplied}` }
     const b = this.books.get(book)
     if (!b) return { error: `${book}: not a book` }
     return b.error ? { error: b.error } : { catalog: b.catalog }

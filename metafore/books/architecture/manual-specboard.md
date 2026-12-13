@@ -80,9 +80,11 @@ then the pages no nav lists,
 each page indented by its nav depth and labelled as the book's nav shows it:
 the nav entry's text, else the page's title, else its filename;
 with its path in the book as the tooltip.
-A book that doesn't load shows why under its title, with no pages: a `book.yml` that doesn't parse, say.
+A book that doesn't load shows why under its title, with no pages: a `book.yml` that doesn't parse, say,
+or whose `nav`, `exclude` or `internal_areas` is not a list.
 A page the request adds is flagged `+`, a page the request changes `●`,
-and the pages it removes are listed, struck through, under **Removed** at the end of their book.
+and the pages it removes are listed, struck through, under **Removed** at the end of their book,
+and only there, even when a nav lists them.
 **New page** and **Remove** change the request's pages ([Pages](manual-specboard-marks.md#pages)).
 * **Page**, in the middle: the open page rendered with the request applied ([The rendered page](#the-rendered-page)),
 which is where the request is edited.
@@ -146,6 +148,7 @@ and the page says why before its title.
 without them, the page lacks its diagrams, and says so.
 When the book build doesn't load, pages don't render, and the server logs why once.
 After fixing it, restart the whiteboard: Node keeps a module that failed to load, so the server can't load it again.
+When applying the request fails, pages don't render and say why until the next change to the request's files applies it; no restart is needed.
 A page of a book whose `book.yml` doesn't parse doesn't render either: the page names `book.yml` and the error,
 and the server logs it once, and again only when it changes.
 

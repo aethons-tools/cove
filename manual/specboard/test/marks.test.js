@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
@@ -322,6 +322,43 @@ test('a change made on an older render is refused where the text has changed sin
   // On the page as it is now, it lands.
   assert.equal((await place({ kind: 'change', ...at('Last'), text: 'Final' })).status, 200)
   assert.match(page(), /:mf-change\[Last\]\{req=COV-1 id=3\} paragraph\./)
+})
+
+test('a span not in the text is a 422 that names it; a stale one, or one whose expect leaves out what is round it, a 409', { timeout: 60_000 }, async (t) => {
+  const { page, at, place } = await serve(t)
+  const len = page().length
+  for (const [start, end] of [[-1, 3], [len, len + 5], [5, 2]]) {
+    const out = await place({ kind: 'change', start, end, expect: { before: '', text: '', after: '' }, text: 'x' })
+    assert.deepEqual([out.status, out.body.error], [422, `the span ${start}-${end} isn't in the text, 0-${len}`])
+  }
+  // An insert with empty before and after can't skip the check.
+  const { start } = at('with words')
+  const bare = await place({ kind: 'insert', start, expect: { before: '', text: '', after: '' }, text: 'new ' })
+  assert.equal(bare.status, 409, JSON.stringify(bare.body))
+  // At the text's ends, before or after is as short as the text there.
+  assert.equal((await place({ kind: 'insert', start: len, block: true, text: 'The end.' })).status, 200)
+  assert.equal(page().length > len, true)
+})
+
+test('when request.yml fails to write, the page, the nav and a new page go back', { timeout: 60_000 }, async (t) => {
+  const { wt, call, page, ymlText, at, place } = await serve(t)
+  const dir = join(wt, 'metafore/requests/COV-1')
+  const nav = () => readFileSync(join(wt, ARCH, 'nav.md'), 'utf8')
+  // A slot to drop, placed while request.yml can be written.
+  assert.equal((await place({ kind: 'change', ...at('paragraph'), text: 'passage' })).status, 200)
+  const was = [page(), nav(), ymlText()]
+  chmodSync(dir, 0o555)
+  // The fixture's folder may be gone by then: its hook runs first.
+  t.after(() => { try { chmodSync(dir, 0o755) } catch {} })
+  assert.equal((await place({ kind: 'change', ...at('Last'), text: 'Final' })).status, 500)
+  assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: '2' })).status, 500)
+  assert.equal((await call('POST', '/api/requests/COV-1/pages', { book: 'architecture', area: '', path: 'more.md', title: 'More' })).status, 500)
+  assert.deepEqual([page(), nav(), ymlText()], was)
+  assert.equal(existsSync(join(dir, 'architecture/more.md')), false)
+  // Once it can be written, they land.
+  chmodSync(dir, 0o755)
+  assert.equal((await call('POST', '/api/requests/COV-1/drop', { slot: '2' })).status, 200)
+  assert.doesNotMatch(page(), /id=2/)
 })
 
 test('a change, Remove, and Restore take only a page of the books: nothing outside them, and no nav or book.yml', { timeout: 60_000 }, async (t) => {

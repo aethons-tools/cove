@@ -39,6 +39,8 @@ In either dialog, **Save** places the anchor, naming the request (`req=<id>`) an
 writes the slot with its text and its `anchored` hash, taken by [The hash](metafore-requests.md#the-hash),
 and the page renders again with the change.
 **Escape** closes a dialog and places nothing.
+The server places a change only where the text still holds what the page showed there, with up to 24 characters round it on each side.
+On text that has changed since, it refuses the change with 409, and a span that isn't in the text with 422.
 The anchor is the server's edit, credited to the person who saved it ([Checkpoints](manual-specboard-checkpoints.md)).
 
 Clicking a change opens its panel: the original text, read-only, and the slot's text, to edit.
@@ -65,6 +67,8 @@ the person and the session write it in the request's parent issue.
 The server writes `request.yml` whole, with `edit.js`,
 500 ms after the last edit to any of its slots, its title, or its changelog line,
 keeping its fields in the format's order and its slots by id.
+A change that also writes a page or a nav (placing or dropping an anchor, New page, Remove) writes them in the same turn as `request.yml`:
+the page and the nav go back if `request.yml` then fails to write.
 When the session edits `request.yml` on disk, the server reads it again
 and applies each slot's difference to the slot's document as the session's edit.
 

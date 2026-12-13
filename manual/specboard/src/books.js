@@ -24,9 +24,10 @@ export function tree (catalog) {
 // bookTree is a book's entry in tree(), from the book build's catalog() as
 // catalog (a Catalog) last read it, so the tree has the book's pages and nav
 // as the site with the request applied does: its nav files' pages in nav
-// order (an item that links nowhere is a heading; a page's depth counts only
-// the pages above it), then the pages no nav lists, then the pages the
-// request removes.
+// order (an item that links nowhere is a heading, but for one that links to
+// a page the request removes, which shows under Removed only; a page's
+// depth counts only the pages above it), then the pages no nav lists, then
+// the pages the request removes.
 function bookTree (book, catalog, flags) {
   const { catalog: c, error } = catalog.state(book)
   if (!c) return { book, name: null, title: book, areas: [], items: [], attachments: {}, error }
@@ -40,6 +41,8 @@ function bookTree (book, catalog, flags) {
     depth,
     flag: flags.get(`${book}/${path}`) ?? null,
   })
+  const removed = catalog.changes.removed.filter((r) => r.page.startsWith(`${book}/`))
+  const gone = new Set(removed.map((r) => r.page.slice(book.length + 1)))
   const items = []
   const seen = new Set()
   const walk = (list, above) => {
@@ -52,7 +55,7 @@ function bookTree (book, catalog, flags) {
         walk(it.items, above + 1)
         continue
       }
-      if (it.url == null) items.push({ heading: it.title })
+      if (it.url == null && !gone.has(it.missing)) items.push({ heading: it.title })
       walk(it.items, above)
     }
   }
@@ -60,7 +63,6 @@ function bookTree (book, catalog, flags) {
   const rest = []
   for (const p of c.pages.keys()) if (!seen.has(p)) rest.push(page(p, 1))
   if (rest.length) items.push({ heading: 'Not in nav' }, ...rest)
-  const removed = catalog.changes.removed.filter((r) => r.page.startsWith(`${book}/`))
   if (removed.length) {
     items.push({ heading: 'Removed' }, ...removed.map((r) => {
       const path = r.page.slice(book.length + 1)
