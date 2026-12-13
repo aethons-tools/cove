@@ -241,7 +241,7 @@ func (c *Client) parseBlockers(ctx context.Context, body string, self int) []int
 
 // closedBlockers resolves the given issue numbers in one pass and returns the set
 // that is closed — the authoritative satisfied-dependency check (mirrors Linear's
-// doneBlockers). A number that can't be resolved (404 / missing) is treated as NOT
+// doneBlockers). A number that can't be resolved (404 missing, 410 deleted) is treated as NOT
 // closed, so a dependent stays held rather than releasing on a phantom blocker.
 func (c *Client) closedBlockers(ctx context.Context, nums map[int]struct{}) (map[int]bool, error) {
 	closed := make(map[int]bool, len(nums))
@@ -250,7 +250,7 @@ func (c *Client) closedBlockers(ctx context.Context, nums map[int]struct{}) (map
 		if err != nil {
 			return nil, err
 		}
-		if code == http.StatusNotFound {
+		if code == http.StatusNotFound || code == http.StatusGone {
 			continue // unresolved blocker → treated as still blocking
 		}
 		if code != http.StatusOK {
