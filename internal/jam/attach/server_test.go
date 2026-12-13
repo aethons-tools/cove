@@ -261,11 +261,20 @@ func TestFromPBActivityHolding(t *testing.T) {
 // receives a pushed ControlDown. Only the client hanging up, or the server
 // process exiting, ends the old RPC itself.)
 func TestReconnectReplaces(t *testing.T) {
-	store, _, srv, dial, tok, secret := harness(t)
+	_, _, srv, dial, tok, secret := harness(t)
+	// Bound every Recv below: a message that never arrives fails the test
+	// instead of hanging until the binary's timeout.
+	ctx, cancel := context.WithTimeout(authCtx(tok, secret), 10*time.Second)
+	defer cancel()
+	registered := func() chan *attachpb.ControlDown {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return srv.conns["w1"]
+	}
 
 	cc1 := dial()
 	defer cc1.Close()
-	stream1, err := attachpb.NewRuntimeClient(cc1).Attach(authCtx(tok, secret))
+	stream1, err := attachpb.NewRuntimeClient(cc1).Attach(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,27 +286,19 @@ func TestReconnectReplaces(t *testing.T) {
 	}
 	firstTunnelPorts(t, stream1) // its seed
 
-	// Snapshot the lease before the second Attach connects. Attach() calls
-	// register() (the channel swap) and then unconditionally renews the lease
-	// via sup.Heartbeat — strictly before its recv loop even starts — so once
-	// the lease has visibly moved past this snapshot, the map is guaranteed to
-	// point at stream2's channel, not stream1's. (Just checking srv.connected()
-	// again is not a safe signal here: it was already true from stream1 and
-	// would race ahead of stream2's own registration.)
-	before, ok := store.GetInstance("w1")
-	if !ok {
-		t.Fatal("instance w1 not found")
-	}
-
+	// Wait for the second Attach's register() to swap the channel. Neither
+	// srv.connected() (already true from stream1) nor a lease renewal (stream1's
+	// own heartbeat can land late and renew it too) proves stream2 owns the map.
+	ch1 := registered()
 	cc2 := dial()
 	defer cc2.Close()
-	stream2, err := attachpb.NewRuntimeClient(cc2).Attach(authCtx(tok, secret))
+	stream2, err := attachpb.NewRuntimeClient(cc2).Attach(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !eventually(func() bool {
-		inst, ok := store.GetInstance("w1")
-		return ok && inst.Lease.Expiry.After(before.Lease.Expiry)
+		ch := registered()
+		return ch != nil && ch != ch1
 	}) {
 		t.Fatal("second stream never registered")
 	}
