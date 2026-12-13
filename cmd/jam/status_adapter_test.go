@@ -46,6 +46,7 @@ func statusAdapterFixture(t *testing.T, cred string) (statusBoards, ident.ID) {
 	return statusBoards{st: st, trackers: trackers,
 		demanded: func(n string) bool { return n == "cf-token" },
 		creds:    jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"cf-token": {Name: "cf-token", Value: "id-1:secret-1", Literal: true}}),
+		boards:   &boardCache{},
 	}, pid
 }
 
@@ -62,7 +63,7 @@ func TestStatusAdapterBoardAndTeamSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := board.(boardTracker); !ok || own != "COV" {
+	if cb, ok := board.(cachedBoard); !ok || cb.board != (boardTracker{}) || own != "COV" {
 		t.Errorf("board %T, own team %q; want the project's tracker on COV", board, own)
 	}
 	if s.URL != "https://team.example.com/" || s.Connection != "team-site" ||

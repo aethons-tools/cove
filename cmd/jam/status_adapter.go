@@ -16,12 +16,14 @@ import (
 // statusBoards is the app's userui.StatusSource: a project's tracker from
 // serve's lookup, and its team site with the Access service token's
 // headers, its credential resolved as serveTrackerOpener resolves a
-// tracker's (metafore/books/architecture/usage/jam/status-view.md).
+// tracker's, its board read through boards
+// (metafore/books/architecture/usage/jam/status-page.md).
 type statusBoards struct {
 	st       jam.Store
 	trackers *trackerLookup
 	demanded func(string) bool // serve's full demand set (serveConfig.demandSet)
 	creds    jam.CredResolver  // read when the board is opened
+	boards   *boardCache       // each project's board answer, across requests
 }
 
 func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLister, site.Site, string, error) {
@@ -37,7 +39,7 @@ func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLis
 	if err != nil {
 		return nil, site.Site{}, "", err
 	}
-	return board, s, ownTeam(pt.config), nil
+	return b.boards.lister(project, board), s, ownTeam(pt.config), nil
 }
 
 // teamSite is project's team site with its Access headers; the zero Site
