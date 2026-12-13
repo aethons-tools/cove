@@ -310,7 +310,7 @@ slots:
   37:
     anchored: sha256:4b42be5954825db93b7c5089f14ff59f915bf4c623d5fa164e2e5207d2b0e0c9
     text: |
-      A unit of work's **log** (kind `work`) is created when a session is set up on a ticket (or at serve startup for one already running), bound to the issue. It belongs to its unit's project: when the unit moves to another project ([`unit.moved`](work-unit-stream.md#events)), Jam moves the log's channel to that project in one transaction, its key (`channels_live_key`) included, so the log is read and reached through the new project from then on; its members, its history, and its current worker stay.
+      A unit of work's **log** (kind `work`) is created when a session is set up on a ticket (or at serve startup for one already running), bound to the issue. It belongs to its unit's project: when the unit moves to another project ([`unit.moved`](work-unit-stream.md#events)), Jam moves the log's channel to that project in the transaction that appends the event, its key (`channels_live_key`) included, so the log is read and reached through the new project from then on; its members, its history, and its current worker stay. When the issue's key changes, Jam re-keys the log and re-binds it to the new key ([identity](work-unit-stream.md#identity)), and Jam finds a log through its unit, not by its key.
   38:
     anchored: sha256:0440bc3ca840708ccff3c3c5c88178c71f5f95c4e17a66a172b6176dd9a38d7c
     text: |

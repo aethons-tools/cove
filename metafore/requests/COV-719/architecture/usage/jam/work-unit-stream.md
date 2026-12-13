@@ -32,8 +32,13 @@ Two live units MUST NOT share a `ref`'s `connection` and `key`.
 Wherever Jam takes a unit's key, such as `work:<key>`, `worker:<key>`, and the API's `{key}`,
 it MUST take the `ref`'s key, in the forms it takes today ([comms-addressing](comms-addressing.md));
 the API's `{key}` also takes the unit's `id`.
+Jam MUST find a unit's work log through the unit (`units.log_channel_id`), never by the log's channel key:
+a target, a raise, and the relay's delivery each find the unit first, by its `ref` or its `id`, then its log.
 A native unit's work log is keyed `jam/<id>` within its project,
-and a tracker-backed unit's keeps its `<connection>/<key>`.
+and a tracker-backed unit's `<connection>/<key>`, as its key was when the log was made;
+when the `ref`'s key changes, Jam MUST re-key the log and re-bind it to the issue's new key
+in the same transaction as the `issue.observed` that changes it,
+so the relay delivers the issue's comments to the log under its new key.
 
 ## Events
 
@@ -60,7 +65,7 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
-| `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
+| `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `issue` (the tracker's id, which the first observation of a backfilled unit sets), `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
 | `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `gone` (the reason); `status` unchanged |
 | `issue.back` | adapter | none | `gone` cleared |
 | `unit.moved` | adapter | `project`, `from` | `project`: the project whose tracker scope holds the issue now; `reference` cleared; the work log moves with it |

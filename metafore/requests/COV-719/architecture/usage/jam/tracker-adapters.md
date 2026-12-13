@@ -65,6 +65,8 @@ the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), or by the t
 and MUST append `issue.observed` with the fields that changed in the tracker
 since the adapter's previous observation of the issue (the unit's `observed` fields),
 and only when some field other than `updated` did.
+When the issue's place differs from the unit's (it left or came back into scope, or another project's scope holds it),
+the adapter MUST apply the place rules of [the resync](#the-resync) to it at once, so a move or a return doesn't wait for the next resync.
 So a comment that bumps an issue's `updated` appends nothing,
 and a read that finds the status unchanged carries no `status`,
 so it can't undo one of Jam's moves.
@@ -97,7 +99,7 @@ A resync that a block's change starts reads every unit of the connection, done o
 For every unit it read, from the snapshot or with `Issues`, the adapter MUST work out one place for it, the first that holds:
 
 1. `deleted`: `Issues` returns it `Trashed`, or the tracker says it was deleted;
-2. `unreadable`: `Issues` doesn't return it;
+2. `unreadable`: it was read with `Issues`, and `Issues` doesn't return it;
 3. in a project: a project on the connection whose scope holds the issue;
 4. `out-of-scope`: none does; for a reference unit, that is where it belongs, so it isn't `gone`.
 
@@ -114,17 +116,21 @@ These events have fresh ids: what keeps a resync from repeating them is the comp
 `issue.gone` and `issue.back` leave `status` as it is, so a unit that comes back has the status it had,
 and the observation after it carries whatever changed meanwhile.
 A `gone` unit is never dispatched, and the adapter holds its outbox rows, retrying none, until `issue.back`,
-when it pushes them, superseded check first;
-a row dropped as superseded, or marked failed, drops its echo (`push.failed`).
+when it pushes them, superseded check first; the 24-hour failure clock doesn't run while a row is held,
+and held rows aren't counted as pending in the adapter's status.
+A unit `gone` as `deleted` has its held rows marked failed, appending `push.failed`.
+A row dropped as superseded, or marked failed, drops its echo.
 A trashed blocker with no unit gets one, `gone` as `deleted`.
 
-`unit.moved` moves the unit's work log to the new project ([intercom](intercom.md#enabling-it)):
-the log is then read and reached through that project, its key, `<connection>/<key>`, stays as it was,
+`unit.moved` moves the unit's work log to the new project ([intercom](intercom.md#enabling-it)),
+in the transaction that appends it:
+the log is then read and reached through that project, its key stays as it was,
 and its current worker stays its worker until the worker's session ends.
 
 A Linear issue moved between teams keeps its Linear id and gets a new key:
 the adapter MUST find its unit by the tracker's id (`UnitStore.UnitByIssue`) before it makes a new one,
-and its observation carries the new `key`, which updates the unit's `ref`.
+and its observation carries the new `key`, which updates the unit's `ref` and re-keys and re-binds its log
+([identity](work-unit-stream.md#identity)).
 
 A block's change of scope or connection MUST start a resync at once, on each connection it named before and after the change,
 and an adapter whose connection no block names any longer MUST run one last resync before it stops.
