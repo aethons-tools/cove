@@ -57,6 +57,7 @@ func populatedJam(t *testing.T) (*MemStore, jamFixtureIDs) {
 	p.ChatService = string(conn.ID)
 	st.applyPutProject(p)
 	st.mu.Unlock()
+	must(t, st.CreateProject("executive"))
 	must(t, st.SetAcceptSessionsFrom("app", []string{"executive"}))
 	must(t, st.SetEscalationPolicy("app", "", []EscalationTier{{Targets: []string{"user:" + string(bob.ID)}, Timeout: time.Hour}}))
 	must(t, st.PutMembership(Membership{ProjectID: p.ID, UserID: bob.ID, Delivery: []DeliveryProfile{{Service: "discord", Address: "bob#1"}}}))

@@ -180,7 +180,8 @@ func TestCrossProjectForbiddenBeforeNotFound(t *testing.T) {
 // a chat: that finds an existing dm included.
 func TestCrossProjectAcceptance(t *testing.T) {
 	f := newCrossFixture(t, nil, "session:jam/*")
-	for _, accept := range [][]string{nil, {"other"}, {"jam"}} {
+	f.must(f.store.CreateProject("other"))
+	for _, accept := range [][]string{nil, {"other"}} {
 		f.must(f.store.SetAcceptSessionsFrom("jam", accept))
 		for _, to := range []string{"session:jam/j.editor", "session:jam/nosuch", "chat:session:jam/j.editor"} {
 			if _, err := f.plan(f.personal, to); !errors.Is(err, ErrSendUnresolved) {
@@ -201,6 +202,40 @@ func TestCrossProjectAcceptance(t *testing.T) {
 	if _, err := f.plan(f.personal, "session:jam/j.editor"); !errors.Is(err, ErrSendUnresolved) {
 		t.Fatalf("the dm exists, jam no longer accepts acme: %v, want 404", err)
 	}
+}
+
+// accept-sessions-from holds project ids: the listed project keeps its
+// acceptance through a rename, and a new project that takes its freed name
+// gains none.
+func TestCrossProjectAcceptanceByID(t *testing.T) {
+	f := newCrossFixture(t, nil, "session:jam/*")
+	f.must(f.store.SetAcceptSessionsFrom("jam", []string{"acme"}))
+	if p, _ := f.store.GetProject("jam"); !slices.Equal(p.AcceptSessionsFrom, []string{string(f.project.ID)}) {
+		t.Fatalf("stored = %q, want acme's id", p.AcceptSessionsFrom)
+	}
+	f.must(f.store.RenameProject("acme", "acme-old"))
+	f.must(f.store.CreateProject("acme"))
+	jam := mustProject(t, f.store, "jam")
+	if !acceptsSessionsFrom(jam, mustProject(t, f.store, "acme-old")) {
+		t.Fatal("renamed acme lost the acceptance")
+	}
+	if acceptsSessionsFrom(jam, mustProject(t, f.store, "acme")) {
+		t.Fatal("a new project named acme inherited the acceptance")
+	}
+	for _, bad := range [][]string{{"jam"}, {"acme-old", string(f.project.ID)}, {"nosuch"}} {
+		if err := f.store.SetAcceptSessionsFrom("jam", bad); err == nil {
+			t.Errorf("SetAcceptSessionsFrom(%q) succeeded", bad)
+		}
+	}
+}
+
+func mustProject(t *testing.T, s Store, name string) Project {
+	t.Helper()
+	p, ok := s.GetProject(name)
+	if !ok {
+		t.Fatalf("no project %s", name)
+	}
+	return p
 }
 
 // A session of another project replies into a group with people through its
