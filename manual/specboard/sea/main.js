@@ -69,7 +69,7 @@ async function main () {
       client: async (name) => Buffer.from(getAsset(name)),
       mmdc: join(LIB, 'books', 'node_modules', '@mermaid-js', 'mermaid-cli', 'src', 'cli.js'),
       options: {
-        check: { build: [process.execPath, 'build'] },
+        check: { build: [process.execPath, 'build'], worker: (workerData) => new Worker(getAsset('check-worker.js', 'utf8'), { eval: true, workerData }) },
         preview: { worker: (workerData) => new Worker(getAsset('diagram-worker.js', 'utf8'), { eval: true, workerData }) },
       },
     },

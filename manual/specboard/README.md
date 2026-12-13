@@ -9,8 +9,9 @@ just specboard serve [--port 4410] [--session <name>]   # serve every open reque
 just specboard new <id> --title <title> --changelog <line>  # start a request on a branch from main
 just specboard open <id>                                # open a request from main or its branch
 just specboard tidy <id> [--done | --abort]             # pause checkpoints to squash; push the result
-just specboard build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
-                                                        # the book build of the books, for Check
+just specboard build [[--ref <ref>] [--against <ref>] [--book <dir>]... | --requests <id> [--cache <dir>]] [--json]
+                                                        # the book build of the books, or with a request applied
+                                                        # (each message at its page or slot line), for Check
 just specboard site [--customer] --out <dir>            # the books' site from release and main
 just specboard --version                                # its version, unified's and mermaid-cli's
 just specboard-check                                    # the tests (node --test)
@@ -48,9 +49,10 @@ The screen renders the open page with the request applied, and the request is ed
 | `src/marks.js` | Editing on the page ([`manual-specboard-marks.md`](../../metafore/books/architecture/manual-specboard-marks.md)): placing a change (`POST /place`, from a place on the rendered page, refused with 409 where the span no longer holds the text that render showed; `file` must be a `.md` page of a book), *Drop*, *Re-anchor*, writing after another request, *New page*, *Remove* and *Restore*, all through `requests/edit.js`, and `GET /changes` and `GET /slots/<req>/<slot>`. |
 | `src/preview.js` | The rendered page: the render (with each block's and text's place, the texts the places name, and the anchors of requests not applied), frame, site-file routes, each request's catalog (`app.preview.catalog(id)`, `app.preview.resync(id)`), and the diagram worker. |
 | `src/render.js` | A page to HTML with the book build's `render()` and its `overlay` option (`renderMarkdown`; `bookbuild()` loads `manual/bookbuild/` and its `requests/overlay.js`, whose packages are `manual/`'s). |
+| `src/check-worker.js` | Runs the request tooling for Check (`requests/check.js` and `overlay` with places) off the main thread. |
 | `src/diagram-worker.js` | Runs the book build's render with its diagrams plugin, and so `mmdc`, off the main thread, warming its cache. |
 | `src/ui.js` | The styles for the rendered page: the book build's `ui/` (`book.css`), under `/ui/markdown/`. |
-| `src/check.js` | *Check* ([`manual-specboard-check.md`](../../metafore/books/architecture/manual-specboard-check.md)): the book build, `checks.vale` and the docs audit in the request's worktree, their output parsed into findings by file and line (the parsers are exported for the tests), and the check routes. Its tools run through `app.options.check.exec` when set (the tests'), and the build through `app.options.check.build`. |
+| `src/check.js` | *Check* ([`manual-specboard-check.md`](../../metafore/books/architecture/manual-specboard-check.md)): `just request check` (in `src/check-worker.js`), the book build with the request applied (`specboard build --requests`), `checks.vale` on the request's pages applied (in a `.specboard-check-*` folder of their book, which the audit, the catalog watcher and checkpoints skip) and the docs audit, in the request's worktree; their output parsed into findings, each line of a page applied placed at its slot's line in `request.yml` or the page's own (`placer`; the parsers are exported for the tests), and the check routes. Its tools run through `app.options.check.exec` when set (the tests'), and the build through `app.options.check.build`. |
 | `src/checkpoints.js` | Checkpoints (`.specboard/checkpoints/`) and `tidy`, against `main`. |
 | `client/` | The screen: the request picker and bar, the page tree with *New page*, *Remove* and *Restore*, the page rendered with the request applied in a frame (`preview.html`), its changes marked, a caret, and the keys that place changes, the floating panel, and the side: Check's findings, the Request tab and the prototypes. The server bundles it with esbuild at start. `places.js` maps a point on the page to a place and back (its tests run it in Node); `markdown.js` is the panel editor's Markdown highlighting. |
 
