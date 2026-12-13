@@ -59,8 +59,9 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
 | `issue.observed` | adapter | `updated`, and the fields that changed among `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
-| `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `status` `gone`, keeping the status before it for judging dependents |
-| `unit.moved` | adapter | `project` | `project`: the project whose tracker scope holds the issue now |
+| `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable`; id `gone:<reason>:<seq>`, the `seq` of the unit's last `issue.observed` | `gone` (the reason); `status` unchanged |
+| `issue.back` | adapter | none; id `back:<seq>`, the `seq` of the `issue.gone` it ends | `gone` cleared |
+| `unit.moved` | adapter | `project`, `from` | `project`: the project whose tracker scope holds the issue now; the work log moves with it |
 | `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim` (the session, the role, and when); `status` `in-progress` |
 | `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
 | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
@@ -93,13 +94,14 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `held`, `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.
 Projecting the same events again MUST give the same state.
 * **Status.** A unit's `status` is one of
-`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, `unmapped`, and `gone`.
+`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, and `unmapped`.
+A unit with `gone` set keeps its last status, and is never dispatched or shown on the board.
 An adapter maps a tracker's state to it as the status view's board roles do (`tracker.BoardRole`).
 Jam's events and observed ones both set it, and the later event wins.
 An `issue.observed` carries `status` only when the tracker's status changed since the adapter last observed it
@@ -116,6 +118,9 @@ and a person's later move back to a status Jam pushed is a move, because that ec
 * **Blockers.** A blocker is satisfied when its unit's `status` is `done`,
 or `canceled` on GitHub (closed as not planned):
 as today, any closed GitHub or GitLab issue satisfies its dependents, and a canceled Linear issue still blocks.
+A blocker whose unit is `gone` as `deleted` or `unreadable` is never satisfied, and shows the state `unknown`,
+as a blocker the token can't read does today ([status-view](status-view.md));
+one `gone` as `out-of-scope` is judged by its status.
 The adapter creates a blocker's unit before it records the blocked issue's `blockers`
 ([reference units](tracker-adapters.md#reference-units)),
 so every blocker has a unit to judge.

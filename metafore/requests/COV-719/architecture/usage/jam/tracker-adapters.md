@@ -42,7 +42,8 @@ type Adapter interface {
 
 `tracker.Issue` is an issue normalized for `issue.observed`:
 its key, the tracker's id, and the event's fields,
-with `status` mapped from the block's `states` and blockers as keys.
+with `status` mapped from the block's `states` and blockers as keys,
+and `Trashed` set for a Linear issue in the trash.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
 and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
 The PR watcher is the pull request side of a `github` connection's adapter
@@ -62,7 +63,6 @@ and at the connection's poll interval:
 * **What it appends.** For each issue `Changes` returns,
 the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), creating it when it has none,
 and MUST append `issue.observed` with the fields that changed in the tracker
-(every field, `status` included, when the unit is `gone`, so an issue that's back restores the unit)
 since the adapter's previous observation of the issue (the unit's `observed` fields),
 and only when some field other than `updated` did.
 So a comment that bumps an issue's `updated` appends nothing,
@@ -93,18 +93,25 @@ observe each issue as `Changes` does,
 then read with `Issues`, archived issues left out,
 each unit of the connection that isn't a reference unit, is missing from the snapshot,
 and is open or `gone` for a reason other than `deleted`.
-For each, the adapter MUST:
+Then, for every unit it read, from the snapshot or with `Issues`, the adapter MUST:
 
-* append `issue.gone` with `out-of-scope` when `Issues` returns the issue outside every scope that the connection's projects use;
-* append `unit.moved` with the project whose scope holds the issue, when that isn't the unit's project,
-so a team handed from one project to another takes its units with it;
+* append `issue.gone` with `out-of-scope` when the issue is outside every scope that the connection's projects use;
 * append `issue.gone` with `deleted` when `Issues` returns it `Trashed`, or the tracker says it was deleted;
 * append `issue.gone` with `unreadable` when `Issues` doesn't return it otherwise;
-* observe it as `Changes` does when it's in its project's scope, which restores a `gone` unit.
+* append `issue.back` when the issue is in scope again and the unit is `gone`;
+* append `unit.moved` when the project whose scope holds the issue isn't the unit's project,
+so a team handed from one project to another takes its units, and their work logs, with it;
+* observe it as `Changes` does.
 
-An `issue.gone` unit is never dispatched, and its outbox rows are dropped.
-A blocker whose unit is `gone` keeps the status it last had to judge its dependents by,
-so a trashed blocker that was done still satisfies them, and one that wasn't still holds them, as an unreadable blocker does today.
+`issue.gone` and `issue.back` leave `status` as it is, so a unit that comes back has the status it had,
+and the observation after it carries whatever changed meanwhile.
+A unit already `gone` for the same reason since its last observation appends nothing, by the event's id.
+A `gone` unit is never dispatched, and its outbox rows are dropped.
+A trashed blocker with no unit gets one, `gone` as `deleted`.
+
+`unit.moved` sets the unit's work log channel's project to the new one,
+so the log is read and reached through the new project ([intercom](intercom.md));
+its key, `<connection>/<key>`, stays as it was.
 A block's change of scope or connection MUST start a resync at once, on each connection it named before and after the change,
 and an adapter whose connection no block names any longer MUST run one last resync before it stops.
 The Requisitioner lists only units on its block's connection and in its scope ([requisitioner](requisitioner.md#the-flow-per-poll)),

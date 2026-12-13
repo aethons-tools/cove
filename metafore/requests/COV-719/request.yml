@@ -104,7 +104,7 @@ slots:
     anchored: sha256:47824dc68597159e4ba79cfc01b664ac1c92720b956bcee90a0c7a84a453da08
     text: |
       1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
-      that aren't reference units, whose `ref` is on the block's connection and in its tracker scope,
+      that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
       whose blockers are all satisfied, and that isn't `held`
       ([the state](work-unit-stream.md#the-state)).
       The list is in **priority order**, and the Requisitioner claims ready units in that order:
@@ -207,7 +207,7 @@ slots:
     text: |
       Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
       ([work-unit-stream](work-unit-stream.md#the-state)):
-      each open unit that isn't `gone` or a reference unit, and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
+      each open unit that isn't `gone` or a reference unit, of the project now ([`unit.moved`](work-unit-stream.md#events)), and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
       with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
       It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
       The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
