@@ -4,11 +4,14 @@ package linear
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -158,7 +161,11 @@ type issueNode struct {
 	Title       string `json:"title"`
 	URL         string `json:"url"`
 	Description string `json:"description"`
-	Labels      struct {
+	// Priority is Linear's 0 (No priority), 1 (Urgent) … 4 (Low); a Float in
+	// its schema.
+	Priority  float64   `json:"priority"`
+	CreatedAt time.Time `json:"createdAt"`
+	Labels    struct {
 		Nodes []struct {
 			Name string `json:"name"`
 		} `json:"nodes"`
@@ -206,8 +213,12 @@ func (c *Client) toIssue(n issueNode) scheduler.Issue {
 // The blocker is taken as the relation endpoint that isn't the issue itself,
 // sidestepping any issue/relatedIssue ambiguity in how Linear presents an
 // inverse relation.
+//
+// The issues come back in dispatch order (byPriority): Urgent, High, Medium,
+// Low, then No priority, the oldest first within each (COV-713). The
+// Requisitioner claims in this order up to its cap.
 func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
-	const q = `query($key:String!,$state:String!,$nested:Int!){issues(filter:{team:{key:{eq:$key}},state:{name:{eq:$state}}}){nodes{id identifier title url description labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}}}}`
+	const q = `query($key:String!,$state:String!,$nested:Int!){issues(filter:{team:{key:{eq:$key}},state:{name:{eq:$state}}}){nodes{id identifier title url description priority createdAt labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id} relatedIssue{id}} pageInfo{hasNextPage}}}}}`
 	var out struct {
 		Issues struct {
 			Nodes []issueNode `json:"nodes"`
@@ -243,6 +254,7 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 		return nil, err
 	}
 
+	slices.SortStableFunc(out.Issues.Nodes, byPriority)
 	var issues []scheduler.Issue
 	for _, n := range out.Issues.Nodes {
 		dispatchable := !n.InverseRelations.PageInfo.HasNextPage
@@ -261,6 +273,18 @@ func (c *Client) ListReady(ctx context.Context) ([]scheduler.Issue, error) {
 		}
 	}
 	return issues, nil
+}
+
+// byPriority orders issues for dispatch: by priority, Urgent (1) first and
+// No priority (0) after Low (4), then the oldest first.
+func byPriority(a, b issueNode) int {
+	rank := func(p float64) float64 {
+		if p <= 0 {
+			return math.MaxFloat64
+		}
+		return p
+	}
+	return cmp.Or(cmp.Compare(rank(a.Priority), rank(b.Priority)), a.CreatedAt.Compare(b.CreatedAt))
 }
 
 // doneBlockers looks the given issue ids up directly and returns the set in a

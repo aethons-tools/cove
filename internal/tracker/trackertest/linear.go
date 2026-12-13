@@ -20,6 +20,8 @@ type LinIssue struct {
 	ID, Identifier, Title, Description string
 	State                              string // workflow state name (LinearStates)
 	Labels                             []string
+	Priority                           int       // 0 No priority, 1 Urgent … 4 Low
+	CreatedAt                          time.Time // zero: the epoch
 }
 
 // LinComment is one comment on the fake team.
@@ -209,6 +211,7 @@ func (l *Linear) serve(w http.ResponseWriter, r *http.Request) {
 				labels = append(labels, map[string]string{"name": n})
 			}
 			nodes = append(nodes, map[string]any{"id": i.ID, "identifier": i.Identifier, "title": i.Title, "description": i.Description,
+				"priority": i.Priority, "createdAt": i.CreatedAt.UTC().Format(time.RFC3339Nano),
 				"labels": map[string]any{"nodes": labels}, "inverseRelations": map[string]any{"nodes": []any{}}})
 		}
 		data = map[string]any{"issues": map[string]any{"nodes": nodes}}
