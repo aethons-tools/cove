@@ -170,8 +170,7 @@ its count of format errors, and whether Apply may take it (all of them empty, an
 
 ## The writer
 
-`manual/bookbuild/requests/edit.js` writes requests in this format,
-for the spec whiteboard ([](manual-specboard-marks.md)) and any other tool that writes one.
+`manual/bookbuild/requests/edit.js` writes requests in this format for the spec whiteboard ([](manual-specboard-marks.md)) and any other tool that writes one.
 Each function takes text and returns text: it reads and writes no file.
 What it writes has no format error that `analyze` would find,
 and where the format doesn't allow an edit, it throws a `Refusal` that says why.

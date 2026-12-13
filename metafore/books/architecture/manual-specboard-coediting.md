@@ -1,10 +1,10 @@
 ---
-summary: "How the spec whiteboard's editors and the session edit one page at once: each open page a Yjs document synced over /sync/<topic>/<path> (y-websocket), the server's 500 ms write, the watcher that merges the session's file edits, reconnects, and the limits."
-read_when: Two editors of a whiteboard page disagree, an edit is lost or shows twice, the session's file edits don't show in the editors, or you are changing manual/specboard/src/cosync.js or the editor's sync.
-owns: the whiteboard's co-editing and file sync (manual/specboard/src/cosync.js). Does NOT own the rest of the whiteboard (manual-specboard.md).
+summary: "How the spec whiteboard's editors and the session edit a request at once: each open slot and each page the request adds a Yjs document synced over /sync/<id>/… (y-websocket), selections on a page in the books as awareness, the server's 500 ms write, the watcher that merges the session's file edits, reconnects, and the limits."
+read_when: Two editors of a whiteboard slot or new page disagree, an edit is lost or shows twice, the session's file edits don't show in the editors, or you are changing manual/specboard/src/cosync.js or the editor's sync.
+owns: the whiteboard's co-editing and file sync (manual/specboard/src/cosync.js). Does NOT own the rest of the whiteboard (manual-specboard.md) or how `request.yml` is written (manual-specboard-marks.md).
 prereqs: manual-specboard.md
 tier: leaf
-updated: 2026-12-10
+updated: 2026-12-13
 ---
 # Spec whiteboard: co-editing
 

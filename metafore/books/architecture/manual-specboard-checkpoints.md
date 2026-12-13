@@ -1,10 +1,10 @@
 ---
-summary: How the spec whiteboard commits and pushes a topic (checkpoints, their Edited-by trailers, the session's edits, merges from origin, the checkpoints file, the comments branch), and Propose with `just specboard tidy`, which squashes a topic's commits before its pull request into goal.
-read_when: A whiteboard topic didn't commit or push, a checkpoint failed or credited the wrong person, someone clicked Propose, or you are tidying a topic's commits.
-owns: the whiteboard's checkpoints, the specboard/<topic> comments branch pushes, Propose, and `just specboard tidy`. Does NOT own the rest of the whiteboard (manual-specboard.md) or the comments themselves (manual-specboard-comments.md).
-prereqs: manual-specboard.md for topics and the screen
+summary: "How the spec whiteboard commits and pushes a request's branch (checkpoints, their Edited-by trailers, the session's edits, merges from origin, the checkpoints file), and how the session proposes a request when a person says it's ready: the merge from `origin/main`, `just specboard tidy`, which squashes its commits, and the pull request to `main`."
+read_when: A whiteboard request didn't commit or push, a checkpoint failed or credited the wrong person, a person says a request is ready to propose, or you are tidying a request's commits.
+owns: the whiteboard's checkpoints, `.specboard/checkpoints/`, proposing a request, and `just specboard tidy`. Does NOT own the rest of the whiteboard, its requests and their branches (manual-specboard.md), or the co-editing that the checkpoints credit (manual-specboard-coediting.md).
+prereqs: manual-specboard.md for requests, their branches, and the screen
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 # Spec whiteboard: checkpoints and proposing
 

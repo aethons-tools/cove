@@ -1,10 +1,10 @@
 ---
-summary: "How the spec whiteboard keeps a topic's change marks in step with its difference from goal (`manual/specboard/src/marks.js`), running the book build's comparison, `changes.js`, per topic (`src/compare.js`): the mark rules, when they apply and as whose edit, the preview's change sites, the page tree's flags and the Changes tab."
-read_when: A whiteboard topic's marks are missing, wrong or keep changing, its preview shows Not marked, its change sites, flags or Changes tab look wrong, or you are changing manual/specboard/src/marks.js or src/compare.js.
-owns: How the whiteboard places and removes change marks, its per-topic run of the book build's changes.js, the preview's change sites, the tree's change flags, the Changes tab and GET /api/topics/<topic>/changes. Does NOT own what the marks mean or the Changes page (manual-books.md), the marks' syntax (markdown-books.md), or the whiteboard's screen and preview (manual-specboard.md).
-prereqs: manual-specboard.md for topics, the screen and the preview; manual-books.md ("Goal's changes") for the marks changes.js reads
+summary: "How the spec whiteboard writes a request as a person edits the page rendered with it applied (`requests/edit.js`): placing an insert, a change or a delete with `+`, Enter and Delete, where a change can't go, the slots and their hashes in `request.yml`, stale slots and Re-anchor, New page, Remove and Restore, writing after another request, the page tree's flags, the Request tab, and `GET /api/requests/<id>/changes`."
+read_when: A whiteboard change lands in the wrong place, is refused, or its slot goes stale, a page the request adds or removes looks wrong, the request's `after` or its flags and Request tab look wrong, or you are changing how manual/specboard/ places anchors and writes `request.yml`.
+owns: How the whiteboard places and drops anchors and writes slots, where a change can't go, Re-anchor, New page, Remove and Restore, writing after a request, the page tree's flags, the Request tab, and GET /api/requests/<id>/changes. Does NOT own the request format and the hash (metafore-requests.md), the writer `requests/edit.js` (metafore-requests.md), the rendered page and the screen (manual-specboard.md), or the slots' co-editing (manual-specboard-coediting.md).
+prereqs: manual-specboard.md for the screen and the rendered page; metafore-requests.md for the anchors, slots, and hashes
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Spec whiteboard: changes, anchors, and slots

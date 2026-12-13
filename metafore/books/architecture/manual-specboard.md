@@ -1,10 +1,10 @@
 ---
-summary: "The spec whiteboard (`manual/specboard/`, `just specboard`)—a server the editor session runs in its studio and exposes as a preview, where a person and the session write a change to a book's goal: running it and the specboard alarm, topics and their branches, the screen (the page tree, New page and Remove, the editor, the preview column), the preview (the books' catalog, the render, Mermaid, dropped images), `just specboard pending`, and AsciiDoc books; checkpoints and Propose, co-editing, comments, change marks and Check have pages of their own."
-read_when: You are proposing a change to a book's goal with someone, running or exposing the spec whiteboard, its topics, page tree or preview misbehave, the specboard alarm wakes you, or you are changing manual/specboard/.
-owns: manual/specboard/ and `just specboard`, the specboard alarm, whiteboard topics and their branches, the whiteboard's screen, New page and Remove, its preview, `pending`, and how it treats AsciiDoc books. Does NOT own checkpoints, Propose and tidy (manual-specboard-checkpoints.md), the `spec-board` skill and `specboard.yml` (specboard-skill.md), the comments (manual-specboard-comments.md), Check (manual-specboard-check.md), how it keeps change marks, its change sites and flags (manual-specboard-marks.md), the marks' meaning or the Changes page (manual-books.md), the book build (book-build.md), the goal branch model (manual.md), or previews (usage/jam/previews.md).
-prereqs: manual.md for the goal branch and the books' build; usage/jam/previews.md for exposing a port
+summary: "The spec whiteboard (`manual/specboard/`, `just specboard`): a server the editor session runs in its studio and exposes as a preview, where a person and the session write a request on `main` together: running it, the request picker and the `manual/request-<id>` branches and worktrees, the screen (the page tree, the rendered page, the change panel, the side tabs), the page rendered with the request applied, and the `jam-point` messages it posts when the status page frames it; changes and slots, Check, co-editing and checkpoints have pages of their own."
+read_when: You are writing a request with someone on the spec whiteboard, running or exposing it, its request picker, page tree or rendered page misbehave, what a person points at on the board doesn't reach the session, or you are changing manual/specboard/.
+owns: manual/specboard/ and `just specboard`, the whiteboard's requests (`new`, `open`, Close, the `manual/request-<id>` branches and `.specboard/worktrees/`), its screen, the rendered page, and the `jam-point` message. Does NOT own anchors, slots, New page and Remove (manual-specboard-marks.md), Check (manual-specboard-check.md), co-editing (manual-specboard-coediting.md), checkpoints and proposing (manual-specboard-checkpoints.md), the `spec-board` skill and `specboard.yml` (specboard-skill.md), the request format (metafore-requests.md), the book build (book-build.md), the status page's Board view (usage/jam/status-page.md), or previews (usage/jam/previews.md).
+prereqs: metafore-requests.md for what a request is; usage/jam/previews.md for exposing a port
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The spec whiteboard
 
@@ -152,7 +152,7 @@ and the server logs it once, and again only when it changes.
 ## In the status page
 
 The project's status page frames the board in its **Board** view, from the preview that the session exposes as `specboard`
-([Board](usage/jam/status-view.md#board)).
+([Board](usage/jam/status-page.md#board)).
 The board has no comments: a person talks to the session in the agent chats beside it, and points at what they mean.
 When the board is framed, each click and selection on it tells the status page what it points at,
 by `postMessage` to the frame's parent:

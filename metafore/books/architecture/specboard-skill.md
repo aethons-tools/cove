@@ -1,10 +1,10 @@
 ---
-summary: "How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, the `specboard.yml` file that tells it a repository's books, branches, and checks, and what it does without Chrome or Vale."
-read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the branches, or a check.
-owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.md and its pages), the seed and its `.refresh` list (OVERVIEW.md), or the marks' meaning (manual-books.md).
+summary: "How the spec whiteboard ships to every Jam installation as the `spec-board` skill in jam-studio-base: the skill's files, the `specboard` executable built from manual/specboard/ and the build packages beside it in /opt/spec-board/, its commands, the `specboard.yml` file that tells it a repository's branches and checks, and what it does without Chrome or Vale."
+read_when: You are packaging, bumping or debugging the `spec-board` skill, adding `specboard.yml` to a docs repository, or the whiteboard runs in a studio but can't find the books, the requests, the branches, or a check.
+owns: the `spec-board` skill (its files in jam-studio-base, the `specboard` executable, its commands and how it is built), the `specboard.yml` format and its defaults, and the whiteboard's fallbacks when a tool is missing. Does NOT own the whiteboard itself (manual-specboard.md and its pages), the seed and its `.refresh` list (OVERVIEW.md), the request format (metafore-requests.md), or the book build (book-build.md).
 prereqs: manual-specboard.md for what the whiteboard does; OVERVIEW.md for jam-studio-base and the seed
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The spec board skill
 

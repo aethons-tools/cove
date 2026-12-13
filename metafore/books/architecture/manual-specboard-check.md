@@ -1,10 +1,10 @@
 ---
-summary: "The spec whiteboard's Check (manual/specboard/src/check.js): the book build with its change check twice (against goal and against main) from a temporary branch of the worktree, the `vale` check on the topic's pages and the docs audit, as `specboard.yml` sets them, their output as findings by file and line, and the gutter and the list that show them."
-read_when: Check on a whiteboard topic lists a finding at the wrong line, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings.
-owns: the whiteboard's Check (manual/specboard/src/check.js, its routes, the specboardcheck/ branches and manual/build/specboard-check/) and its findings on the screen. Does NOT own the rest of the whiteboard (manual-specboard.md), the marks' meaning and the gate's check on goal (manual-books.md), Vale's rules (manual-vale.md), or the docs audit (docs-asciidoc.md).
-prereqs: manual-specboard.md; manual-books.md ("Goal's changes")
+summary: "The spec whiteboard's Check (manual/specboard/src/check.js): what the gate runs on a request, in its worktree: `just request check`, the book build with the request applied, the `vale` check on the request's text, and the docs audit, as `specboard.yml` sets them; their findings by page or slot and line, and the gutter, the panel and the list that show them."
+read_when: Check on a whiteboard request lists a finding at the wrong line or slot, misses one the gate fails on, or fails to run, or you are changing manual/specboard/src/check.js or the screen's findings.
+owns: the whiteboard's Check (manual/specboard/src/check.js and its routes) and its findings on the screen. Does NOT own the rest of the whiteboard (manual-specboard.md), the request findings (metafore-requests.md), the book build (book-build.md), Vale's rules (manual-vale.md), or the `audit` check's settings (specboard-skill.md).
+prereqs: manual-specboard.md; metafore-requests.md for the findings
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 # Spec whiteboard: Check
 

@@ -124,9 +124,9 @@
   </aside>
 </main>
 <div class="chat"><div class="ct">j.editor</div>
-  <div class="msgs"><div class="msg"><b>Amara</b> Can the ship notes link from the release checklist too?<small>Pointing at: COV-700 help/concepts/releases.md:6, slot 1 "Each release has ship notes, written from the changelog…"</small></div>
+  <div class="msgs"><div class="msg"><b>Amara</b> Can the ship notes link from the release checklist too?<small>Pointing at: COV-700 help/concepts/releases.md:6-7, slot 1 "Each release has ship notes, written from the changelog…"</small></div>
   <div class="msg"><b>j.editor</b> Yes: I've added a line to step 3.</div></div>
-  <div class="pt" id="point">Pointing at: COV-700 help/concepts/releases.md:6, slot 1</div>
+  <div class="pt" id="point">Pointing at: COV-700 help/concepts/releases.md:6-7, slot 1</div>
   <input placeholder="Message j.editor" id="say"></div>
 <div id="toast"></div>
 <script>
@@ -149,7 +149,7 @@
   }
   const close = () => { $('panel').style.display = 'none' }
   const point = (t) => { $('point').textContent = 'Pointing at: COV-700 help/concepts/releases.md' + t }
-  const lines = { 1: ':6, slot 1', 2: ':12, slot 2', 3: ':16, slot 3', 5: ':18, slot 5', o4: ':14, slot 4 of COV-555' }
+  const lines = { 1: ':6-7, slot 1', 2: ':12-12, slot 2', 3: ':16-17, slot 3', 5: ':18-18, slot 5', o4: ':14-15, slot 4 of COV-555' }
   document.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', () => { $('point').textContent = 'Pointing at: COV-700 ' + a.textContent.replace(/[●+]/g, '').trim() }))
   document.addEventListener('selectionchange', () => { const t = window.getSelection().toString().trim(); if (t && document.activeElement === $('doc')) point(':20-21 "' + t.slice(0, 40) + '"') })
   document.querySelectorAll('[data-c]').forEach((el) => el.addEventListener('click', (e) => {

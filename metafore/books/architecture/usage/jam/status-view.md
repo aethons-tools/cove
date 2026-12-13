@@ -1,7 +1,7 @@
 ---
-summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, the API types `StatusView` and `StatusTicket`, the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`), and the status page in the Jam app (`web/app/src/status/`)."
-read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`), the status API's handler and how it reads the team site, or the status page in the Jam app (`web/app/src/status/`).
-owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, the `Status*` API types, the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`), and the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab). Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
+read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`).
+owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, and the `Status*` API types. Does NOT own the status API, its team-site fetcher or the status page in the Jam app (status-page.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
 updated: 2026-12-13
@@ -15,6 +15,7 @@ the map (`map.json`),
 and Check's state for each open request (`requests.json`).
 This page owns the model those sources feed:
 the board types, the seven statuses, and the placement on the map.
+The status API that joins them, and the page in the Jam app that draws the view, are in [](status-page.md).
 The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
 
 ## The board
@@ -189,120 +190,3 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
 
 Every text from the tracker is shown escaped; the view offers no action on a blocker.
-
-## The status API
-
-`GET /app/user/api/projects/{project}/status` answers a `StatusView`
-(`internal/jam/userui/status.go`).
-`{project}` is the project's name; a viewer who isn't a member gets 404, as for an unknown project.
-`userui.Deps.Status`, a `StatusSource`, gives the project's board:
-
-```go
-type StatusSource interface {
-	Board(ctx context.Context, projectID string) (tracker.BoardLister, site.Site, string /*ownTeam*/, error)
-}
-```
-
-It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404),
-and a `*site.ConnectionError` when the team site's connection is missing, isn't live, or isn't a `cloudflare-access` connection,
-or its credential isn't demanded, can't be resolved, or has no `:`.
-The error names the connection, or gives its id when the connection is missing.
-The handler asks `ListBoard` for the tickets done in the last 48 hours,
-drops canceled tickets and older done ones,
-and joins the board with the three files that `site.Fetcher` reads from the team site:
-`Map`, `Requests`, and `Pages` (`catalog.json` as page `label` → title and absolute URL, the `next` version first).
-A page that the catalog doesn't list keeps its label as its title and has no URL.
-
-The fetcher sends `site.Site.Header` (`CF-Access-Client-Id` and `CF-Access-Client-Secret`)
-to the site's host only: a redirect to another host drops them.
-It caches each answer, a failure included, for 60 seconds (`site.CacheTTL`).
-On a cache miss, concurrent page loads share one fetch of each file,
-which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
-
-| The team site answers | Result |
-| --- | --- |
-| 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
-| 404 for `requests.json` | no request states: a ticket waits only on its blockers |
-| 404 for `catalog.json` | no page links: each page keeps its label as its title |
-| a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
-| 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
-| any other failure | 502, `team site: …` |
-
-A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with `team site: connection <name>: …`.
-The view never shows an empty map for a failure.
-No error or log line carries the Access headers' values.
-
-In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
-It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
-the one its Requisitioner holds, and answers `ErrNoBoard` when there is none, its block was removed, or the tracker has no `ListBoard`.
-The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.
-The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
-Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
-the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
-and split at its first `:` into the two Access headers.
-
-## The page
-
-The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
-Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
-The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
-A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
-`StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
-When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
-
-| Part | File | Shows |
-| --- | --- | --- |
-| Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
-| Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
-| Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
-| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
-| District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
-| Agent chats | `AgentChats.tsx` | a tab per agent in the rail's Agents section, less the ticket sessions (the current workers of units of work); each tab is the viewer's dm with the session, read as the Inbox reads it |
-
-`iso.ts` holds the projection and `markerSlots(district, n)`,
-which puts `n` markers in rows on a district's top face, inset from its edges,
-and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
-`layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
-then a note at the top of the map says the project has no map yet.
-A done ticket is a small dot, the other statuses are pins in their colors, and in-progress pins pulse.
-An in-review pin is teal, and doesn't pulse: the ticket waits on its reviewer.
-A ready pin that waits is orange, between the yellow of a ready pin and the red of a blocked one.
-A district's markers, and the lists of its window, go in the order
-`blocked`, `review`, `progress`, `waiting`, `ready`, `plan`, `done`.
-An outside blocker is a grey pin on its district.
-
-![The status view with its seven statuses: the meters, the lists by status, and the pins on the map](../../images/status-statuses.png)
-
-The [prototype of the seven statuses](../../attachments/status-statuses-prototype.html) shows the meters, the lists, and the pins.
-
-Clicking a marker, a row, or a district points the chats at it,
-and each message sent carries it as a last line,
-`Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
-The windows float over the map and drag by their title bar.
-A page links to its `url` on the team site, resolved by the server, since the app's CSP allows no fetch from another origin,
-and shows as plain text when it has none.
-
-## Board
-
-The top bar's **Map | Board** switch shows the map or the spec board ([](../../manual-specboard.md)):
-the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
-The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
-`StatusView` has `board`, absent when no such preview is open:
-`session`, the id of the first session in the agent chats' list whose studio has a preview named `specboard`,
-and `preview`, that preview's URL.
-The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
-The view frames the board as the session view's **View here** frames a preview:
-`useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
-With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
-The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane));
-with previews off, `board` is always absent, and the view says previews are off.
-
-The agent chats float over the board as they do over the map.
-The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
-([In the status page](../../manual-specboard.md#in-the-status-page)).
-The view takes a message only from the board's frame (`event.source`) and the preview's origin,
-and points the chats at it, as clicking a marker does:
-each message sent carries it as a last line,
-`Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
-or `Pointing at: <request> <page>` for a page alone.
