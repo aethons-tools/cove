@@ -10,6 +10,11 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
+      "description": "third_party/protophor/ is an exact copy of a protophor release (scripts/protophor-pin.sh; just protophor-check fails any edit): its packages move only with the pin, never by Renovate. Renovate's default ignorePaths covers vendor/, not third_party/.",
+      "matchFileNames": ["third_party/**"],
+      "enabled": false
+    },
+    {
       "description": "One PR for every minor, patch, pin and digest update. First in the list so the named groups below (ubuntu noble base, docker engine) override its groupName and stay separate; majors keep their own PRs.",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "all non-major dependencies",
