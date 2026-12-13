@@ -51,17 +51,19 @@ and a tracker-backed unit's keeps its `<connection>/<key>`.
 
 Appending an event whose `id` the unit already holds MUST be a no-op that returns the held event's `seq`,
 so a re-poll, a retried request, or a restart appends nothing twice.
-An observed event's id names what was observed
-(`<connection>:<issue>:<updated>` for an issue, the PR watcher's `pr:` ids for a pull request);
+An `issue.observed` event's id names what was observed, `<connection>:<issue>:<updated>`,
+and a PR watcher event's is its `pr:` id;
+`issue.gone`, `issue.back`, and `unit.moved` have fresh ids, and the adapter appends them only when they change the unit's state
+([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
 
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
-| `issue.observed` | adapter | `updated`, and the fields that changed among `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
-| `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable`; id `gone:<reason>:<seq>`, the `seq` of the unit's last `issue.observed` | `gone` (the reason); `status` unchanged |
-| `issue.back` | adapter | none; id `back:<seq>`, the `seq` of the `issue.gone` it ends | `gone` cleared |
-| `unit.moved` | adapter | `project`, `from` | `project`: the project whose tracker scope holds the issue now; the work log moves with it |
+| `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
+| `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `gone` (the reason); `status` unchanged |
+| `issue.back` | adapter | none | `gone` cleared |
+| `unit.moved` | adapter | `project`, `from` | `project`: the project whose tracker scope holds the issue now; `reference` cleared; the work log moves with it |
 | `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim` (the session, the role, and when); `status` `in-progress` |
 | `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
 | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
@@ -118,7 +120,7 @@ and a person's later move back to a status Jam pushed is a move, because that ec
 * **Blockers.** A blocker is satisfied when its unit's `status` is `done`,
 or `canceled` on GitHub (closed as not planned):
 as today, any closed GitHub or GitLab issue satisfies its dependents, and a canceled Linear issue still blocks.
-A blocker whose unit is `gone` as `deleted` or `unreadable` is never satisfied, and shows the state `unknown`,
+A blocker whose unit is `gone` as `deleted` or `unreadable` is never satisfied, and shows the state `unknown` and an empty `Team`,
 as a blocker the token can't read does today ([status-view](status-view.md));
 one `gone` as `out-of-scope` is judged by its status.
 The adapter creates a blocker's unit before it records the blocked issue's `blockers`
@@ -141,7 +143,8 @@ type UnitStore interface {
 	Create(ctx context.Context, project ident.ID, ref *UnitRef, reference bool) (UnitState, error)
 	Unit(id ident.ID) (UnitState, bool)
 	UnitByRef(connection, key string) (UnitState, bool)
-	List(f UnitFilter) []UnitState // by project, statuses, dispatch, reference, and updated since
+	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
+	List(f UnitFilter) []UnitState // by project, connection, statuses, dispatch, reference, gone, and updated since
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
 ```
@@ -153,13 +156,13 @@ A reference unit's signal names each project whose units it blocks.
 
 ## Storage
 
-Migration `0033_units.sql` adds three tables:
+Migration `0034_units.sql` adds three tables:
 
 | Table | Holds |
 | --- | --- |
-| `units` | One row per unit: `id`, `project_id` (`NULL` for a reference unit), the `ref` (`connection`, `key`, `issue_id`, `url`; unique by `connection` and `key` while set), `reference`, `log_channel_id`. |
+| `units` | One row per unit: `id`, `project_id` (`NULL` for a reference unit), the `ref` (`connection`, `key`, `issue_id`, `url`; unique by `connection` and `key`, and by `connection` and `issue_id`, while set), `reference`, `log_channel_id`. |
 | `unit_events` | One row per event, keyed by `unit_id` and `seq`, unique by `unit_id` and `id`: `kind`, `source`, `actor`, `at`, `recorded_at`, `data` (`jsonb`). |
-| `unit_state` | One row per unit: `seq` and the projected state (`jsonb`), with `status`, `dispatch`, `priority`, and `updated` as columns for `List`. |
+| `unit_state` | One row per unit: `seq` and the projected state (`jsonb`), with `status`, `dispatch`, `gone`, `priority`, and `updated` as columns for `List`. |
 
 An append locks the unit's `units` row, inserts the events, and rewrites its `unit_state` row,
 all in one transaction.
@@ -168,7 +171,7 @@ its `unit.created`, with the `ref` from the work log's key,
 an `issue.observed` with the issue's title and URL and no `updated` (the zero time), so the adapter's first read isn't out of date,
 then a `worker.started` and `worker.stopped` for each worker's turn,
 a `unit.reported` for its state, and a `pr.observed` for each PR, in time order.
-Migration `0034_drop_work_units.sql` then drops the `work_units`, `work_unit_workers`, and `work_unit_prs` tables.
+Migration `0035_drop_work_units.sql` then drops the `work_units`, `work_unit_workers`, and `work_unit_prs` tables.
 
 ## Events API
 

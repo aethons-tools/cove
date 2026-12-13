@@ -61,7 +61,7 @@ coalescing a burst into one read,
 and at the connection's poll interval:
 `runtime.dispatch.backstop-interval` while its signals are healthy, else the shortest `poll-interval` of the blocks that name it.
 * **What it appends.** For each issue `Changes` returns,
-the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), creating it when it has none,
+the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), or by the tracker's id (`UnitStore.UnitByIssue`), creating it when it has neither,
 and MUST append `issue.observed` with the fields that changed in the tracker
 since the adapter's previous observation of the issue (the unit's `observed` fields),
 and only when some field other than `updated` did.
@@ -90,28 +90,42 @@ A quiet poll costs one call.
 So at start, and every `runtime.dispatch.resync-interval` (default `6h`),
 the adapter MUST read `Snapshot` for the last 48 hours,
 observe each issue as `Changes` does,
-then read with `Issues`, archived issues left out,
-each unit of the connection that isn't a reference unit, is missing from the snapshot,
-and is open or `gone` for a reason other than `deleted`.
-Then, for every unit it read, from the snapshot or with `Issues`, the adapter MUST:
+then read with `Issues`, archived issues included,
+each unit of the connection that is missing from the snapshot and is open, `gone`, or a reference unit.
+A resync that a block's change starts reads every unit of the connection, done ones included.
 
-* append `issue.gone` with `out-of-scope` when the issue is outside every scope that the connection's projects use;
-* append `issue.gone` with `deleted` when `Issues` returns it `Trashed`, or the tracker says it was deleted;
-* append `issue.gone` with `unreadable` when `Issues` doesn't return it otherwise;
-* append `issue.back` when the issue is in scope again and the unit is `gone`;
-* append `unit.moved` when the project whose scope holds the issue isn't the unit's project,
-so a team handed from one project to another takes its units, and their work logs, with it;
-* observe it as `Changes` does.
+For every unit it read, from the snapshot or with `Issues`, the adapter MUST work out one place for it, the first that holds:
 
+1. `deleted`: `Issues` returns it `Trashed`, or the tracker says it was deleted;
+2. `unreadable`: `Issues` doesn't return it;
+3. in a project: a project on the connection whose scope holds the issue;
+4. `out-of-scope`: none does; for a reference unit, that is where it belongs, so it isn't `gone`.
+
+Then it MUST append, under `UnitStore.AppendAt`, only what differs from the unit's state:
+
+* `issue.gone` with the reason, when the place is `deleted`, `unreadable`, or `out-of-scope` for a unit that isn't a reference unit, and the unit isn't already `gone` for that reason;
+* `issue.back`, when the unit is `gone` and the place is a project, or `out-of-scope` for a reference unit;
+* `unit.moved`, when the place is a project that isn't the unit's,
+so a team handed from one project to another takes its units, and their work logs, with it,
+and a reference unit whose issue a project's scope now holds becomes that project's unit;
+* the issue's observation, as `Changes` makes it.
+
+These events have fresh ids: what keeps a resync from repeating them is the comparison with the unit's state, not the id.
 `issue.gone` and `issue.back` leave `status` as it is, so a unit that comes back has the status it had,
 and the observation after it carries whatever changed meanwhile.
-A unit already `gone` for the same reason since its last observation appends nothing, by the event's id.
-A `gone` unit is never dispatched, and its outbox rows are dropped.
+A `gone` unit is never dispatched, and the adapter holds its outbox rows, retrying none, until `issue.back`,
+when it pushes them, superseded check first;
+a row dropped as superseded, or marked failed, drops its echo (`push.failed`).
 A trashed blocker with no unit gets one, `gone` as `deleted`.
 
-`unit.moved` sets the unit's work log channel's project to the new one,
-so the log is read and reached through the new project ([intercom](intercom.md));
-its key, `<connection>/<key>`, stays as it was.
+`unit.moved` moves the unit's work log to the new project ([intercom](intercom.md#enabling-it)):
+the log is then read and reached through that project, its key, `<connection>/<key>`, stays as it was,
+and its current worker stays its worker until the worker's session ends.
+
+A Linear issue moved between teams keeps its Linear id and gets a new key:
+the adapter MUST find its unit by the tracker's id (`UnitStore.UnitByIssue`) before it makes a new one,
+and its observation carries the new `key`, which updates the unit's `ref`.
+
 A block's change of scope or connection MUST start a resync at once, on each connection it named before and after the change,
 and an adapter whose connection no block names any longer MUST run one last resync before it stops.
 The Requisitioner lists only units on its block's connection and in its scope ([requisitioner](requisitioner.md#the-flow-per-poll)),
@@ -167,7 +181,7 @@ whether or not the tracker has the change yet ([turn-end](turn-end.md#reporting-
 
 The work-log entries that the comment relay mirrors to the issue keep the relay's own delivery queue ([intercom](intercom.md#enabling-it)).
 
-Migration `0033_units.sql` adds `unit_outbox`, one row per push
+Migration `0034_units.sql` adds `unit_outbox`, one row per push
 (`id`, a sequence, which orders a unit's rows; `unit_id`, `seq`, `connection`, the `op`, `attempts`, `next_at`, `done_at`, `failed_at`, `error`),
 and `adapter_cursors`, which holds each connection's cursors.
 

@@ -86,7 +86,7 @@ slots:
   7:
     text: |
       The answer also has `id`, the unit's `wrk_` id,
-      and `status`, its projected status ([work-unit-stream](work-unit-stream.md#the-state)).
+      `status`, its projected status, and `gone`, the reason its issue can't be read in scope, empty when it can ([work-unit-stream](work-unit-stream.md#the-state)).
       A native unit's `key` is its id, and its `url` is empty.
       The unit's events are `GET /app/user/api/work/{key}/events` ([work-unit-stream](work-unit-stream.md#events-api)).
   8:
@@ -101,7 +101,7 @@ slots:
       a claim, a raise failure, a session's `report`, and wake-on's block of an unfinished ticket are events on the unit,
       which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outbox)).
   10:
-    anchored: sha256:47824dc68597159e4ba79cfc01b664ac1c92720b956bcee90a0c7a84a453da08
+    anchored: sha256:ea0c9484061d87e2da01e4788ad44db7335ae464c0cfdb5e76671ea8ca3313ea
     text: |
       1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
       that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
@@ -308,6 +308,10 @@ slots:
     text: |
       shows the API's error text (`team site: …`)
   37:
+    anchored: sha256:4b42be5954825db93b7c5089f14ff59f915bf4c623d5fa164e2e5207d2b0e0c9
+    text: |
+      A unit of work's **log** (kind `work`) is created when a session is set up on a ticket (or at serve startup for one already running), bound to the issue. It belongs to its unit's project: when the unit moves to another project ([`unit.moved`](work-unit-stream.md#events)), Jam moves the log's channel to that project in one transaction, its key (`channels_live_key`) included, so the log is read and reached through the new project from then on; its members, its history, and its current worker stay.
+  38:
     anchored: sha256:0440bc3ca840708ccff3c3c5c88178c71f5f95c4e17a66a172b6176dd9a38d7c
     text: |
       A **unit of work** is one piece of work, as Jam keeps it:
@@ -318,7 +322,7 @@ slots:
       and its **work log**.
       Jam keeps each unit itself, with the history of everything that happened to it,
       and it outlives the sessions that work on it.
-  38:
+  39:
     text: |
       ## Jam and the tracker
 
@@ -354,13 +358,13 @@ slots:
       such as one on another team,
       is kept as a unit too, so Jam knows when it's done.
       Jam never starts an agent on it.
-  39:
+  40:
     anchored: sha256:b250113916ceccf28db8b43dc749fd7e82dafbea4ce2d6d0204e61b7592ea4c1
     text: |
       `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
-  40:
+  41:
     text: |
       [](usage/jam/work-unit-stream.md)
-  41:
+  42:
     text: |
       [](usage/jam/tracker-adapters.md)

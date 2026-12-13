@@ -130,7 +130,7 @@ A room's member list in the Inbox marks its sessions as agents
 
 `/squawks` (and `/escalate`) are always mounted: the intercom is always on, backed by the Postgres channel log (`store-postgres` is required—[serve.md](serve.md#the-serve-config)), with or without a [Requisitioner](requisitioner.md), so a [personal session](personal-sessions.md) can converse on a Jam with none. The tracker relay (Linear, GitHub Issues or GitLab Issues) needs the Requisitioner's tracker; the Discord relay and wake-on do not.
 
-**The channel log.** Each squawk is in one channel, from one participant (a session, a user, or an _account_—an unlinked sender on Linear or Discord), and its audience—the channel's members but the author, at that moment—is recorded with it. A unit of work's **log** (kind `work`) is created when a session is set up on a ticket (or at serve startup for one already running), bound to the issue.
+**The channel log.** Each squawk is in one channel, from one participant (a session, a user, or an _account_—an unlinked sender on Linear or Discord), and its audience—the channel's members but the author, at that moment—is recorded with it. :mf-change[A unit of work's **log** (kind `work`) is created when a session is set up on a ticket (or at serve startup for one already running), bound to the issue.]{req=COV-719 id=37}
 The log records its **current worker**:
 the session set up on the unit becomes it and joins the log,
 and a re-dispatched ticket's new session takes the old one's place in the members (with an empty inbox; it reads what came before with [`read` and `channel`](work-log-history.md)),
