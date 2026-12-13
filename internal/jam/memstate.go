@@ -800,15 +800,12 @@ func (m *memState) checkRenameProject(ref, name string) (Project, error) {
 	if _, taken := m.projects[name]; taken && name != p.Name {
 		return Project{}, fmt.Errorf("%w: %q", ErrProjectExists, name)
 	}
-	if err := m.checkNotListedByRepo(p); err != nil {
-		return Project{}, err
-	}
 	return p, nil
 }
 
-// checkNotListedByRepo refuses renaming or removing p in Jam while a
-// config-repo project's accept-sessions-from lists it: the repo names it, so
-// every later plan would fail to resolve that name. Caller holds mu.
+// checkNotListedByRepo refuses removing p in Jam while a config-repo
+// project's accept-sessions-from lists it: the plan that merges the removal
+// would be refused anyway, so the save fails early. Caller holds mu.
 func (m *memState) checkNotListedByRepo(p Project) error {
 	for _, n := range slices.Sorted(maps.Keys(m.projects)) {
 		if _, managed := m.marks[ConfigKey{ConfigKindProject, n}]; managed && n != p.Name &&

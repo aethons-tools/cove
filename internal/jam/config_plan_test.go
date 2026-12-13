@@ -1054,29 +1054,23 @@ func TestPlanAcceptSessionsFromResolvesToIDs(t *testing.T) {
 	}
 }
 
-// A project the repo's accept-sessions-from names can't be renamed or removed
-// in Jam: every later plan would fail to resolve the name. Once the repo drops
-// it, both work.
-func TestRepoListedProjectRenameRemoveRefused(t *testing.T) {
+// A project the repo's accept-sessions-from lists can be renamed in Jam (the
+// list holds its id) but not removed: merging the removal would be refused.
+// Once the repo drops it, removing works.
+func TestRepoListedProjectRemoveRefused(t *testing.T) {
 	st := NewMemStore()
 	if err := st.CreateProject("zed"); err != nil {
 		t.Fatal(err)
 	}
 	listing := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed]\n"})
 	applyPlan(t, st, planOn(t, st, listing))
-	if err := st.RenameProject("zed", "zed2"); !errors.Is(err, ErrProjectInUse) {
-		t.Fatalf("rename: err = %v, want ErrProjectInUse", err)
+	if err := st.RenameProject("zed", "zed2"); err != nil {
+		t.Fatalf("rename: %v", err)
 	}
-	if err := st.RemoveProject("zed"); !errors.Is(err, ErrProjectInUse) {
+	if err := st.RemoveProject("zed2"); !errors.Is(err, ErrProjectInUse) {
 		t.Fatalf("remove: err = %v, want ErrProjectInUse", err)
 	}
-	if again := planOn(t, st, listing); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
-		t.Fatalf("re-plan %+v", again)
-	}
 	applyPlan(t, st, planOn(t, st, treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\n"})))
-	if err := st.RenameProject("zed", "zed2"); err != nil {
-		t.Fatalf("rename once unlisted: %v", err)
-	}
 	if err := st.RemoveProject("zed2"); err != nil {
 		t.Fatalf("remove once unlisted: %v", err)
 	}
