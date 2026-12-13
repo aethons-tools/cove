@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -412,4 +413,51 @@ func TestStatusAPINoBoard(t *testing.T) {
 			t.Errorf("board = %+v, want none", got)
 		}
 	})
+}
+
+// A viewer in two projects, with a session in each exposing a specboard,
+// gets only the viewed project's board, and its chats list only that
+// project's agents, though an operator's rail lists both.
+func TestStatusAPIBoardOfTheViewedProject(t *testing.T) {
+	e, p, personal, standing, _ := boardEnv(t)
+	if err := e.st.CreateProject("other"); err != nil {
+		t.Fatal(err)
+	}
+	op, _ := e.st.GetProject("other")
+	if err := e.st.AddMember(op.ID, p.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.PutRole(string(op.ID), jam.Role{Name: "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	p.Projects = append(p.Projects, "other")
+	// Raised before proj's sessions: first in the rail's start order.
+	elsewhere := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "other", Role: "dev", SessionKind: jam.SessionKindStanding,
+		Name: "editor", Phase: jam.PhaseLive, Activity: jam.ActivityRunning, RaisedAt: time.Now().Add(-2 * time.Hour)}
+	expose(t, e, elsewhere, specboardPreview)
+	expose(t, e, standing, specboardPreview)
+	h := Handler(e.Deps, nil)
+	get := func(project string) StatusView {
+		return statusAs(t, h, asPrincipal(httptest.NewRequest("GET", "/app/user/api/projects/"+project+"/status", nil), p, true))
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, asPrincipal(httptest.NewRequest("GET", "/app/user/api/rail", nil), p, true))
+	if rail := decodeAs[RailResponse](t, rec); len(rail.Agents) != 3 || rail.Agents[0].Session != elsewhere.ActorID {
+		t.Fatalf("rail agents = %+v, want other's session first, then proj's two", rail.Agents)
+	}
+
+	v := get("proj")
+	if want := (&StatusBoard{Session: standing.ActorID, Preview: "https://specboard--" + standing.ActorID + ".preview.test/"}); !reflect.DeepEqual(v.Board, want) {
+		t.Errorf("proj's board = %+v, want its own session's %+v", v.Board, want)
+	}
+	if want := []string{personal.ActorID, standing.ActorID}; !slices.Equal(v.Agents, want) {
+		t.Errorf("proj's agents = %v, want %v", v.Agents, want)
+	}
+	v = get("other")
+	if want := (&StatusBoard{Session: elsewhere.ActorID, Preview: "https://specboard--" + elsewhere.ActorID + ".preview.test/"}); !reflect.DeepEqual(v.Board, want) {
+		t.Errorf("other's board = %+v, want %+v", v.Board, want)
+	}
+	if want := []string{elsewhere.ActorID}; !slices.Equal(v.Agents, want) {
+		t.Errorf("other's agents = %v, want %v", v.Agents, want)
+	}
 }
