@@ -9,7 +9,7 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// boardPageSize is how many issues ListBoard asks for per page. With
+// boardPageSize is how many issues ListBoard and ListReady ask for per page. With
 // nestedFirst relations and labels on each, a page stays well under
 // Linear's query complexity cap.
 const boardPageSize = 25
