@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { check, dedupe, lineAt, lineStart, parseAudit, parseBuild, parseVale, placer, requestFindings, run, sourceAt, tooling, toMarked } from '../src/check.js'
@@ -138,7 +138,7 @@ async function checked (t, { yml = 'checks:\n  vale: scripts/vale.sh\n  audit: {
   const exec = async (cmd, args, opts) => {
     if (cmd === 'git') return run(cmd, args, opts)
     calls.push({ cmd, args, cwd: opts.cwd })
-    if (cmd === '/build') return { code: 1, stdout: JSON.stringify({ level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'link to a page that isn\'t there: gone.md' }) + '\n', stderr: '' }
+    if (cmd === '/build') return { code: 1, stdout: JSON.stringify({ level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, pageLine: 10, place: 's:COV-1/2:25', message: 'link to a page that isn\'t there: gone.md' }) + '\n', stderr: '' }
     if (cmd.endsWith('/vale.sh')) {
       // Vale sees the page applied, in a folder of its book: line 11 is the
       // slot's first, line 15 the page's own last.
@@ -154,13 +154,16 @@ async function checked (t, { yml = 'checks:\n  vale: scripts/vale.sh\n  audit: {
 test('check runs each tool in the request\'s worktree and places their findings', async (t) => {
   const { root, wt, exec, calls } = await checked(t)
   const before = [git(wt, 'status', '--porcelain'), git(wt, 'rev-parse', 'HEAD')]
+  // A folder for Vale that an earlier Check left goes.
+  mkdirSync(join(wt, 'metafore/books/help/.specboard-check-0000'))
+  writeFileSync(join(wt, 'metafore/books/help/.specboard-check-0000/index.md'), 'left\n')
   const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
   assert.deepEqual(findings, [
     // Vale's finding in the slot's text goes to the slot's line; the one
     // on the page's own text to the page's line.
-    { tool: 'vale', level: 'warning', file: YML, line: 9, page: PAGE, req: 'COV-1', slot: '2', slotLine: 1, message: 'Jam.New: Avoid \'new\'.' },
-    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'link to a page that isn\'t there: gone.md' },
-    { tool: 'vale', level: 'error', file: PAGE, line: 12, page: PAGE, column: 1, message: 'Jam.Short: Too short.' },
+    { tool: 'vale', level: 'warning', file: YML, line: 9, page: PAGE, req: 'COV-1', slot: '2', slotLine: 1, pageLine: 10, place: 's:COV-1/2:2', message: 'Jam.New: Avoid \'new\'.' },
+    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, pageLine: 10, place: 's:COV-1/2:25', message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'vale', level: 'error', file: PAGE, line: 12, page: PAGE, place: 'p:123', column: 1, message: 'Jam.Short: Too short.' },
     { tool: 'docs audit', level: 'error', file: PAGE, line: null, message: 'dangling link -> x.md' },
   ])
   // One build, with the request applied, in its worktree; Vale on the page
@@ -174,8 +177,8 @@ test('check runs each tool in the request\'s worktree and places their findings'
   assert.equal(vale.cmd, join(wt, 'scripts/vale.sh'))
   assert.match(vale.args[0], /^metafore\/books\/architecture\/\.specboard-check-[0-9a-f]+\/manual\.md$/)
   assert.equal(vale.text, '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nFirst two step.\n\n\nA new paragraph.\n\nSee [](gone.md).\n\nLast.\n')
-  assert.ok(!readdirSync(join(wt, 'metafore/books/architecture')).some((f) => f.startsWith('.specboard-check')))
-  assert.deepEqual(calls.find((c) => c.cmd === 'python3').args.slice(1), ['metafore/books/architecture'])
+  for (const book of ['architecture', 'help']) assert.ok(!readdirSync(join(wt, 'metafore/books', book)).some((f) => f.startsWith('.specboard-check')), book)
+  assert.deepEqual(calls.find((c) => c.cmd === 'python3').args.slice(1), ['metafore/books/architecture', '--exclude', '*.specboard-check-*'])
   assert.deepEqual([git(wt, 'status', '--porcelain'), git(wt, 'rev-parse', 'HEAD')], before)
 })
 
@@ -185,7 +188,7 @@ test('Check lists a stale slot of the request as a warning', async (t) => {
   const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
   const stale = findings.filter((f) => f.tool === 'request check')
   assert.equal(stale.length, 1, JSON.stringify(findings))
-  assert.deepEqual({ ...stale[0], message: undefined }, { tool: 'request check', level: 'warning', file: PAGE, line: 8, message: undefined, req: 'COV-1', slot: '1' })
+  assert.deepEqual({ ...stale[0], message: undefined }, { tool: 'request check', level: 'warning', file: PAGE, line: 8, page: PAGE, place: 'p:49', message: undefined, req: 'COV-1', slot: '1' })
   assert.match(stale[0].message, /^stale: /)
 })
 
@@ -196,16 +199,28 @@ test('placer: a line of a page applied goes to its slot\'s line or its page\'s o
   const plain = overlay(wt, ['COV-1'])
   const place = placer(o, { source: (f) => readFileSync(join(wt, f), 'utf8'), yml: (req) => requestYml(wt, req) })
   const page = 'architecture/manual.md'
-  const slot = { file: YML, page: PAGE, req: 'COV-1', slot: '2' }
+  const slot = { file: YML, page: PAGE, req: 'COV-1', slot: '2', pageLine: 10 }
   // In the applied text, in the marked text as the site renders it, and in the marked text with places.
   for (const text of [o.pages.get(page), plain.marked.get(page), o.marked.get(page)]) {
     const lines = text.split('\n')
-    assert.deepEqual(place(page, lines.indexOf('See [](gone.md).') + 1, text), { ...slot, line: 11, slotLine: 3 })
-    assert.deepEqual(place(page, lines.indexOf('Last.') + 1, text), { file: PAGE, line: 12, page: PAGE })
-    assert.deepEqual(place(page, lines.indexOf('## Steps') + 1, text), { file: PAGE, line: 6, page: PAGE })
+    assert.deepEqual(place(page, lines.indexOf('See [](gone.md).') + 1, text), { ...slot, line: 11, slotLine: 3, place: 's:COV-1/2:18' })
+    assert.deepEqual(place(page, lines.indexOf('Last.') + 1, text), { file: PAGE, line: 12, page: PAGE, place: 'p:123' })
+    assert.deepEqual(place(page, lines.indexOf('## Steps') + 1, text), { file: PAGE, line: 6, page: PAGE, place: 'p:39' })
   }
+  // A line with an inline change holds the page's text and the slot's: the
+  // part that holds what the message quotes, else the slot's; with a
+  // column, the part there.
+  const inline = { file: YML, page: PAGE, req: 'COV-1', slot: '1', line: 6, slotLine: 1, pageLine: 8 }
+  for (const text of [o.pages.get(page), plain.marked.get(page)]) {
+    const n = text.split('\n').findIndex((l) => l.startsWith('First ')) + 1
+    assert.deepEqual(place(page, n, text, { message: 'a word: two' }), { ...inline, place: 's:COV-1/1:0' })
+    assert.deepEqual(place(page, n, text, { message: 'no quote' }), { ...inline, place: 's:COV-1/1:0' })
+    assert.deepEqual(place(page, n, text, { message: 'a word: "step"' }), { file: PAGE, line: 8, page: PAGE, place: 'p:87' })
+  }
+  assert.deepEqual(place(page, 8, o.pages.get(page), { column: 1 }), { file: PAGE, line: 8, page: PAGE, place: 'p:49' })
+  assert.deepEqual(place(page, 8, o.pages.get(page), { column: 8 }), { ...inline, place: 's:COV-1/1:1' })
   // A page no request changes keeps its line.
-  assert.deepEqual(place('architecture/INDEX.md', 3), { file: 'metafore/books/architecture/INDEX.md', line: 3, page: 'metafore/books/architecture/INDEX.md' })
+  assert.deepEqual(place('architecture/INDEX.md', 3), { file: 'metafore/books/architecture/INDEX.md', line: 3, page: 'metafore/books/architecture/INDEX.md', place: 'p:22' })
 })
 
 test('Check skips Vale and the audit when checks names neither; the audit is off by default', async (t) => {
@@ -238,7 +253,7 @@ test('Check runs the book build with the request applied: a finding in a slot\'s
   const { root, wt } = await checked(t, { yml: 'checks: {}\n' })
   const findings = await check({ root, id: 'COV-1' })
   assert.deepEqual(findings.filter((f) => f.tool === 'book build' && f.page === PAGE), [
-    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, pageLine: 10, place: 's:COV-1/2:25', message: 'link to a page that isn\'t there: gone.md' },
   ])
   assert.ok(!findings.some((f) => f.tool === 'check' || /second level-1/.test(f.message)), JSON.stringify(findings))
   assert.ok(!existsSync(join(wt, '.specboard', 'tmp', 'build')) || !readdirSync(join(wt, '.specboard', 'tmp', 'build')).length)

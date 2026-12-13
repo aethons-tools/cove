@@ -82,6 +82,7 @@ const assets = {
   // As server.js's bundleClient bundles it from source.
   'app.js': await text({ entryPoints: [join(here, 'client', 'app.js')], bundle: true, format: 'esm', minify: true, write: false, logLevel: 'error' }),
   'diagram-worker.js': await text({ ...server, entryPoints: [join(here, 'src', 'diagram-worker.js')] }),
+  'check-worker.js': await text({ ...server, entryPoints: [join(here, 'src', 'check-worker.js')] }),
 }
 for (const [name, data] of Object.entries(assets)) writeFileSync(join(tmp, name), data)
 writeFileSync(join(tmp, 'main.js'), await text({ ...server, entryPoints: [join(here, 'sea', 'main.js')] }))

@@ -137,7 +137,7 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     if (s.touched !== true && [...s.suspect].some((f) => !s.touched.has(f))) s.editors.set(session, ++s.seq)
     s.suspect = new Set()
     const seen = new Map(s.editors)
-    await git(wt, 'add', '-A')
+    await git(wt, 'add', '-A', '--', '.', config.UNCHECKED)
     if (!(await ok(wt, 'diff', '--cached', '--quiet'))) {
       const names = seen.size ? [...seen.keys()] : [session]
       await git(wt, 'commit', '--quiet', '--no-verify', '-m', `${id}: checkpoint\n\n` + names.map((n) => `Edited-by: ${n}`).join('\n'))
@@ -330,7 +330,7 @@ export function create ({ root, session = 'session', delay = DELAY, sweep = SWEE
     const [sha, at] = (await git(wt, 'log', '-1', '--format=%h %ct')).split(' ')
     // It runs without the request's lock, so it must not take index.lock
     // under a checkpoint's git add.
-    const uncommitted = (await git(wt, '--no-optional-locks', 'status', '--porcelain')) !== ''
+    const uncommitted = (await git(wt, '--no-optional-locks', 'status', '--porcelain', '--', '.', config.UNCHECKED)) !== ''
     return { sha, at: Number(at) * 1000, due: s.due, uncommitted, unpushed: s.pushed !== undefined && await unpushed(id, wt, s), error: s.error, tidying: !!s.tidy }
   }
 
@@ -430,7 +430,7 @@ async function fingerprint (wt) {
   if (existsSync(index)) await copyFile(index, tmp)
   else await rm(tmp, { force: true })
   const env = { ...process.env, GIT_INDEX_FILE: tmp }
-  await exec('git', ['add', '-A'], { cwd: wt, env })
+  await exec('git', ['add', '-A', '--', '.', config.UNCHECKED], { cwd: wt, env })
   const { stdout } = await exec('git', ['write-tree'], { cwd: wt, env })
   return stdout.trim()
 }

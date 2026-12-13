@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -71,6 +71,19 @@ test('a checkpoint has an Edited-by: trailer per editor since the last one', asy
   const head = git(wt, 'rev-parse', 'HEAD')
   await cp.checkpoint('COV-1')
   assert.equal(git(wt, 'rev-parse', 'HEAD'), head)
+})
+
+test('a checkpoint leaves out the folder Check writes for Vale', async (t) => {
+  const { cp, edit, wt } = await setup(t)
+  const folder = 'metafore/books/architecture/.specboard-check-0000'
+  mkdirSync(join(wt, folder))
+  writeFileSync(join(wt, folder, 'manual.md'), 'For Vale.\n')
+  assert.equal((await cp.status('COV-1')).uncommitted, false)
+  edit('= Manual\n\nOne.\n')
+  await cp.edited('COV-1', 'ana')
+  await cp.checkpoint('COV-1')
+  assert.equal(git(wt, 'ls-files', folder), '')
+  assert.equal((await cp.status('COV-1')).uncommitted, false)
 })
 
 test("an edit on disk that no event explains is the session's", async (t) => {

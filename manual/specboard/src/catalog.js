@@ -17,7 +17,7 @@ import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSy
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { parse } from 'yaml'
-import { BOOKS, REQUESTS } from './config.js'
+import { BOOKS, CHECK_DIR, REQUESTS } from './config.js'
 import { bookbuild, markdownUrl } from './render.js'
 
 // bookError is what keeps a book from loading, for the tree and the
@@ -228,11 +228,13 @@ export class Catalog {
   }
 
   // watch runs sync when a file under the worktree's metafore/ changes,
-  // then calls onChange.
+  // but in Check's folder for Vale, then calls onChange.
   watch (onChange = () => {}) {
     const dir = join(this.wt, 'metafore')
     if (!existsSync(dir)) return
-    this.watcher = fsWatch(dir, { recursive: true }, () => {
+    this.watcher = fsWatch(dir, { recursive: true }, (event, file) => {
+      // Check's folder for Vale is no page: the books skip it.
+      if (file && String(file).includes(CHECK_DIR)) return
       clearTimeout(this.timer)
       this.timer = setTimeout(() => {
         if (!existsSync(this.wt)) return

@@ -20,6 +20,11 @@ export const FILE = 'specboard.yml'
 // (manual/bookbuild/requests/model.js).
 export const BOOKS = 'metafore/books'
 export const REQUESTS = 'metafore/requests'
+// CHECK_DIR starts the name of the folder Check writes a request's pages
+// to, in their book, for Vale (check.js); UNCHECKED is a pathspec for git
+// that leaves those folders out, so a checkpoint never commits one.
+export const CHECK_DIR = '.specboard-check-'
+export const UNCHECKED = `:(exclude,glob)**/${CHECK_DIR}*/**`
 
 export const DEFAULTS = Object.freeze({
   main: 'main',

@@ -2,7 +2,8 @@
 // and turns its output into findings with a place where there is one
 // (manual-specboard-check.md):
 //   - `just request check` (the request tooling's requests/check.js, in
-//     process): the findings about the request, and any error;
+//     the check worker, check-worker.js, with overlay): the findings about
+//     the request, and any error;
 //   - the book build of the books with the request and its `after` applied
 //     (`specboard build --requests <id> --json`, below);
 //   - checks.vale (`just vale`'s scripts/vale.sh by default) on the
@@ -10,7 +11,7 @@
 //     written to a temporary folder in its book, as Vale skips
 //     metafore/requests/;
 //   - the docs audit (the docs-audit skill's docs_audit.py) on checks.audit's
-//     path, when specboard.yml sets one.
+//     path, when specboard.yml sets one, Vale's folder left out.
 // The names are the request's config (config.js); the defaults are cove's.
 // The request tooling reads the worktree's files, uncommitted edits
 // included. A line of a page with the requests applied goes to the line it
@@ -21,12 +22,13 @@
 // build`). Without it, it is bin/specboard.js build.
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, posix } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
 import diff from 'fast-diff'
-import { BOOKS, REQUESTS } from './config.js'
+import { BOOKS, CHECK_DIR, REQUESTS } from './config.js'
 import { BOOKBUILD } from './render.js'
 import * as requests from './requests.js'
 
@@ -111,38 +113,107 @@ export function sourceAt (map, offset) {
   return null
 }
 
+// charAt is the place of the character at offset of the text with places
+// map: {src, from}, src null for a marker's; a character a run stands for
+// none of (a part of a character reference, a marker that keeps its
+// anchor's place) has n 0.
+function charAt (map, offset) {
+  let at = 0
+  for (const r of map) {
+    if (offset < at + r.len) return { src: r.src, from: r.from + Math.min(offset - at, r.n), n: r.n }
+    at += r.len
+  }
+  return { src: null, from: 0, n: 0 }
+}
+
+// anchorAt is where, in the page's own source, the text at offset of the
+// text with places map stands: the end of the last run of the page's own
+// text before it.
+function anchorAt (map, offset) {
+  let at = 0
+  let from = 0
+  for (const r of map) {
+    if (at >= offset) break
+    if (r.src === 'p') from = r.from + (offset < at + r.len ? Math.min(offset - at, r.n) : r.n)
+    at += r.len
+  }
+  return from
+}
+
+// The parts of a message that quote the text it is about: "…" and what
+// follows its last ': ' (`link to a page that isn't there: gone.md`).
+const needles = (message = '') => [...[...message.matchAll(/"([^"]+)"/g)].map((m) => m[1]), message.slice(message.lastIndexOf(': ') + 2).trim()].filter((n) => n.length > 1 && n !== message)
+
 // placer places a line of a page with requests applied: o is the request
 // tooling's overlay() with places, source(file) a file's text in the
 // repository and yml(req) requestYml's (requests/check.js) for a request.
-// place(page, line, text) takes the page by its path under metafore/books/
-// and a line of text, the page's marked text by default: its text with the
-// same requests applied, marked or not, and with or without places (a
-// change's old text). It returns {file, line, page}: in a slot's text, file
-// is the slot's request.yml and line the line there, with req, slot and
-// slotLine, the line in the slot's text; else the page's own file (in the
+// place(page, line, text, {column, message}) takes the page by its path
+// under metafore/books/ and a line of text, the page's marked text by
+// default: its text with the same requests applied, marked or not, and with
+// or without places (a change's old text). The line's text comes from the
+// page's own source, from slots' text, or both (an inline change): with
+// column, the character there says which; else the part that holds what
+// message quotes, else a slot's. It returns {file, line, page, place}: in
+// a slot's text, file is the slot's request.yml and line the line there,
+// with req, slot, slotLine, the line in the slot's text, and pageLine, the
+// page's own line the change is at; else the page's own file (in the
 // requests' folder for a page a request adds) and line. page is the page's
-// path in the repository.
+// path in the repository; place is `<src>:<offset>`, where it is in the
+// page's own source (p) or a slot's text (s:<req>/<slot>), as the rendered
+// page's data-place has them.
 export function placer (o, { source, yml }) {
   const added = new Map(o.applied.flatMap((id) => o.changes.get(id).added.map((p) => [p, id])))
   const maps = new Map() // page → text → toMarked's map
-  return (page, line, text = o.marked.get(page)) => {
+  return (page, line, text = o.marked.get(page), { column = null, message = '' } = {}) => {
     const file = added.has(page) ? `${REQUESTS}/${added.get(page)}/${page}` : `${BOOKS}/${page}`
     const at = { file, line, page: `${BOOKS}/${page}` }
     const marked = o.marked.get(page)
     const map = o.places?.get(page)
     if (marked === undefined || !map || line == null || text == null) return at
-    let offset = lineStart(text, line)
+    let toM = (x) => x
     if (text !== marked) {
       if (!maps.has(page)) maps.set(page, new Map())
       const of = maps.get(page)
       if (!of.has(text)) of.set(text, toMarked(text, marked))
-      offset = of.get(text)(offset)
+      toM = of.get(text)
     }
-    const s = sourceAt(map, offset)
+    const start = lineStart(text, line)
+    const nl = text.indexOf('\n', start)
+    const end = nl < 0 ? text.length : nl
+    // The line's parts, each from one source: {src, from, x, y}, x to y in text.
+    const parts = []
+    for (let i = start; i < end; i++) {
+      const c = charAt(map, toM(i))
+      if (!c.src || !c.n) continue
+      const last = parts.at(-1)
+      if (last?.src === c.src && last.y === i) last.y = i + 1
+      else parts.push({ src: c.src, from: c.from, x: i, y: i + 1 })
+    }
+    let s = null
+    if (column != null) {
+      const i = start + column - 1
+      s = parts.find((p) => p.x <= i && i < p.y)
+      if (s) s = { src: s.src, from: s.from + i - s.x }
+    }
+    if (!s && parts.length) {
+      const slots = parts.filter((p) => p.src !== 'p')
+      for (const n of needles(message)) {
+        for (const p of [...slots, ...parts.filter((q) => q.src === 'p')]) {
+          const k = text.slice(p.x, p.y).indexOf(n)
+          if (k >= 0) {
+            s = { src: p.src, from: p.from + k }
+            break
+          }
+        }
+        if (s) break
+      }
+      s ??= { src: (slots[0] ?? parts[0]).src, from: (slots[0] ?? parts[0]).from }
+    }
+    s ??= sourceAt(map, toM(start))
     if (!s) return at
     if (s.src === 'p') {
       const own = source(file)
-      return own == null ? at : { ...at, line: lineAt(own, s.from) }
+      return own == null ? at : { ...at, line: lineAt(own, s.from), place: `p:${s.from}` }
     }
     const cut = s.src.indexOf('/')
     const req = s.src.slice(2, cut)
@@ -151,7 +222,9 @@ export function placer (o, { source, yml }) {
     if (slotText == null) return at
     const slotLine = lineAt(slotText, s.from)
     const y = yml(req)
-    return { file: y.file, line: y.textLine(slot, slotLine), page: at.page, req, slot, slotLine }
+    const own = source(file)
+    const pageLine = own == null ? undefined : lineAt(own, anchorAt(map, toM(start)))
+    return { file: y.file, line: y.textLine(slot, slotLine), page: at.page, req, slot, slotLine, ...(pageLine !== undefined && { pageLine }), place: `${s.src}:${s.from}` }
   }
 }
 
@@ -168,7 +241,7 @@ export function requestFindings (findings, id) {
 }
 
 // The place fields a build message can carry, besides file and line.
-const PLACE = ['page', 'req', 'slot', 'slotLine']
+const PLACE = ['page', 'req', 'slot', 'slotLine', 'pageLine', 'place']
 
 // parseBuild reads the book build's output (`specboard build --json`): one
 // JSON object per line, {level, file, line, message}, file in the
@@ -277,34 +350,55 @@ const memo = (f) => {
   }
 }
 
+// inWorker runs the request tooling for a request in the check worker
+// (check-worker.js), which spawn starts with its workerData (sea/main.js's
+// starts the bundled one): ({wt, id}) returns {overlay, check}, promises
+// of what it posts.
+export function inWorker (spawn = (workerData) => new Worker(new URL('./check-worker.js', import.meta.url), { workerData })) {
+  return (data) => {
+    const out = {}
+    const settle = {}
+    for (const of of ['overlay', 'check']) out[of] = new Promise((resolve, reject) => { settle[of] = { resolve, reject } })
+    const w = spawn(data)
+    w.on('message', (m) => {
+      if (m.error !== undefined) settle[m.of].reject(new Error(m.error))
+      else for (const of of ['overlay', 'check']) if (of in m) settle[of].resolve(m[of])
+    })
+    // A promise already settled stays as it was.
+    const end = (err) => { for (const of of ['overlay', 'check']) settle[of].reject(err) }
+    w.on('error', end)
+    w.on('exit', (code) => end(new Error(`the check worker exited (${code})`)))
+    return out
+  }
+}
+
 // check runs every tool in the request's worktree and returns its
-// findings, those with a place first, by page and line. load loads the
-// request tooling (a test's stands in for it).
-export async function check ({ root, id, exec = run, build: buildCmd = null, load = tooling, log = () => {} }) {
+// findings, those with a place first, by page and line. tools runs the
+// request tooling (inWorker's), and load loads it here, for requestYml.
+export async function check ({ root, id, exec = run, build: buildCmd = null, tools = inWorker(), load = tooling, log = () => {} }) {
   const wt = requests.worktree(root, id)
   const cfg = await requests.configOf(root, id)
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
   const findings = []
   const failed = (tool, message) => findings.push({ tool, level: 'error', file: null, line: null, message })
+  // A folder an earlier Check left (the server stopped during Vale).
+  await sweep(wt)
 
-  // The request check, and the request applied, for its pages and the places.
-  let o = null
-  let place = null
-  try {
-    const t = await load()
-    try {
-      findings.push(...requestFindings(t.check(wt), id))
-    } catch (err) {
-      failed('request check', `just request check failed: ${err.message}`)
-    }
-    o = t.overlay(wt, [id], { places: true })
-    place = placer(o, { source: (file) => { try { return readFileSync(join(wt, file), 'utf8') } catch { return null } }, yml: memo((req) => t.requestYml(wt, req)) })
-  } catch (err) {
+  // The request check, and the request applied, for its pages and the
+  // places, off the main thread; the build and the audit start meanwhile.
+  const t = tools({ wt, id })
+  const requestCheck = t.check.then((found) => { findings.push(...requestFindings(found, id)) }, (err) => failed('request check', `just request check failed: ${err.message}`))
+  const applied = t.overlay.then(async (o) => {
+    const { requestYml } = await load()
+    const place = placer(o, { source: (file) => { try { return readFileSync(join(wt, file), 'utf8') } catch { return null } }, yml: memo((req) => requestYml(wt, req)) })
+    // The request's text: the pages it changes and adds, not the navs.
+    const mine = o.changes.get(id) ?? { changed: [], added: [] }
+    const pages = [...mine.changed, ...mine.added].filter((p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md' && o.pages.has(p)).sort()
+    return { o, place, pages }
+  }).catch((err) => {
     failed('check', `applying ${id}: ${err.message}`)
-  }
-  // The request's text: the pages it changes and adds, not the navs.
-  const mine = o?.changes.get(id) ?? { changed: [], added: [] }
-  const pages = [...mine.changed, ...mine.added].filter((p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md' && o.pages.has(p)).sort()
+    return { o: null, place: null, pages: [] }
+  })
 
   const [bookbuild, ...pre] = buildCmd ?? [process.execPath, SPECBOARD_JS, 'build']
   // The books with the request applied: their messages at their places.
@@ -315,11 +409,12 @@ export async function check ({ root, id, exec = run, build: buildCmd = null, loa
     findings.push(...got)
   }
   // Vale skips metafore/requests/: the request's pages, applied, go to a
-  // folder in their book for it, which the books' build and the whiteboard
-  // skip (it starts with a dot).
+  // folder in their book for it (CHECK_DIR), which the books' build, the
+  // whiteboard, the audit and checkpoints skip.
   const vale = async () => {
+    const { o, place, pages } = await applied
     if (!cfg.checks.vale || !pages.length) return
-    const folder = `.specboard-check-${randomBytes(4).toString('hex')}`
+    const folder = `${CHECK_DIR}${randomBytes(4).toString('hex')}`
     const temps = new Map() // the page's path in the folder → the page
     for (const p of pages) {
       const cut = p.indexOf('/')
@@ -340,7 +435,7 @@ export async function check ({ root, id, exec = run, build: buildCmd = null, loa
           findings.push(f)
           continue
         }
-        const at = place(p, f.line, o.pages.get(p))
+        const at = place(p, f.line, o.pages.get(p), { column: f.column })
         // The column is the applied line's, which a slot's line indents.
         const { column, ...rest } = f
         findings.push({ ...rest, ...at, ...(at.slot === undefined && { column }) })
@@ -351,16 +446,36 @@ export async function check ({ root, id, exec = run, build: buildCmd = null, loa
   }
   const audit = async () => {
     if (!cfg.checks.audit) return
-    const r = await exec('python3', [join(wt, AUDIT), ...auditArgs(cfg.checks.audit)], { cwd: wt })
-    const got = await parseAudit(r.stdout, { read, path: cfg.checks.audit.path })
+    const a = cfg.checks.audit
+    const r = await exec('python3', [join(wt, AUDIT), ...auditArgs({ ...a, exclude: [...(a.exclude ?? []), `*${CHECK_DIR}*`] })], { cwd: wt })
+    const got = await parseAudit(r.stdout, { read, path: a.path })
     if (r.code > 1 || (r.code !== 0 && !got.some((f) => f.level === 'error'))) failed('docs audit', `the audit failed: ${tail(r.stderr || r.stdout)}`)
     // Its warnings are advisory: only those on the request's pages show.
-    const own = new Set(pages.map((p) => `${BOOKS}/${p}`))
+    const own = new Set((await applied).pages.map((p) => `${BOOKS}/${p}`))
     findings.push(...got.filter((f) => f.level === 'error' || own.has(f.file)))
   }
   const guard = (tool, f) => f().catch((err) => failed(tool, err.message))
-  await Promise.all([guard('book build', build), guard('vale', vale), guard('docs audit', audit)])
+  await Promise.all([guard('book build', build), guard('vale', vale), guard('docs audit', audit), requestCheck])
+  // A finding at a line of a page in the books has its page and place too.
+  for (const f of findings) {
+    if (f.page || f.line == null || !f.file?.startsWith(`${BOOKS}/`) || !f.file.endsWith('.md')) continue
+    const text = await read(f.file)
+    if (text == null) continue
+    f.page = f.file
+    f.place = `p:${lineStart(text, f.line)}`
+  }
   return dedupe(findings)
+}
+
+// sweep removes the folders Check writes for Vale (CHECK_DIR) from the
+// worktree's books.
+async function sweep (wt) {
+  for (const book of await readdir(join(wt, BOOKS), { withFileTypes: true }).catch(() => [])) {
+    if (!book.isDirectory()) continue
+    for (const e of await readdir(join(wt, BOOKS, book.name)).catch(() => [])) {
+      if (e.startsWith(CHECK_DIR)) await rm(join(wt, BOOKS, book.name, e), { recursive: true, force: true })
+    }
+  }
 }
 
 // The order of findings at the same line.
@@ -380,7 +495,9 @@ export function dedupe (findings) {
     out.push(copy)
   }
   const at = (f) => f.page ?? f.file ?? ''
-  return out.sort((a, b) => (a.file == null) - (b.file == null) || at(a).localeCompare(at(b)) || (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER) || TOOLS.indexOf(a.tool) - TOOLS.indexOf(b.tool))
+  // A finding in a slot's text sorts at the page's line the change is at.
+  const line = (f) => f.pageLine ?? f.line ?? Number.MAX_SAFE_INTEGER
+  return out.sort((a, b) => (a.file == null) - (b.file == null) || at(a).localeCompare(at(b)) || line(a) - line(b) || (a.slotLine ?? 0) - (b.slotLine ?? 0) || TOOLS.indexOf(a.tool) - TOOLS.indexOf(b.tool))
 }
 
 // mount adds the routes: POST runs Check on a request (or joins the one
@@ -389,6 +506,7 @@ export function mount (app) {
   const results = new Map() // request id → {running, at, findings}
   const running = new Map() // request id → Promise
   const exec = app.options.check?.exec ?? run
+  const tools = app.options.check?.worker ? inWorker(app.options.check.worker) : inWorker()
 
   app.route('GET', '/api/requests/:id/check', async ({ params }) => {
     await app.worktree(params.id)
@@ -400,7 +518,7 @@ export function mount (app) {
     if (!running.has(id)) {
       const p = (async () => {
         await app.cosync?.flush(id)
-        const findings = await check({ root: app.root, id, exec, build: app.options.check?.build, log: app.log })
+        const findings = await check({ root: app.root, id, exec, tools, build: app.options.check?.build, log: app.log })
         results.set(id, { at: Date.now(), findings })
       })().finally(() => running.delete(id))
       running.set(id, p)

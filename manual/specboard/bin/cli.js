@@ -6,9 +6,8 @@
 //   specboard new <id> --title <title> --changelog <line>  start a request
 //   specboard open <id>                        open a request, from main or its branch
 //   specboard tidy <id> [--done | --abort]     pause checkpoints to squash; push the result
-//   specboard build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
-//   specboard build --requests <id> [--cache <dir>] [--json]
-//                                              the book build of the books, for Check
+//   specboard build [[--ref <ref>] [--against <ref>] [--book <dir>]... | --requests <id> [--cache <dir>]] [--json]
+//                                              the book build of the books, or with a request applied, for Check
 //   specboard site [--customer] --out <dir>    the books' site from release and main
 //   specboard --version                        its version, unified's and mermaid-cli's
 //
@@ -59,8 +58,7 @@ export async function run (argv, { name, root: defaultRoot, books, bookbuild, ve
        ${name} new <id> --title <title> --changelog <line>
        ${name} open <id>
        ${name} tidy <id> [--done | --abort]
-       ${name} build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
-       ${name} build --requests <id> [--cache <dir>] [--json]
+       ${name} build [[--ref <ref>] [--against <ref>] [--book <dir>]... | --requests <id> [--cache <dir>]] [--json]
        ${name} site [--customer] --out <dir>
        ${name} --version`
 
@@ -205,6 +203,7 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
   const root = resolve(values.root)
   const { ref, against } = values
   if (values.requests !== undefined) {
+    if (!/^[A-Za-z0-9_-]+$/.test(values.requests)) fail(`--requests ${values.requests}: a request id, such as COV-700`)
     if (ref || against || values.book) fail(`--requests takes no --ref, --against or --book\n${usage}`)
     return requestBuild(root, values.requests, { bookbuild, json: values.json, diagrams: diagramsOf(root, mmdc, { missing_browser: 'note', ...(values.cache && { cache_dir: resolve(values.cache) }) }) })
   }
@@ -262,6 +261,8 @@ async function requestBuild (root, id, { bookbuild, json, diagrams }) {
     // The pages render marked as the site marks them; places, with each
     // change's old text too, say where their lines come from.
     const marked = overlay(root, [id])
+    // A request the tooling doesn't know is a bad command line.
+    if (marked.left.some((l) => l.req === id && l.reason === 'unknown')) fail(`specboard: no request ${id} in ${join(root, config.REQUESTS)}`)
     const o = overlay(root, [id], { places: true })
     c = new Catalog(root, id, { tmp, load: async () => ({ catalog, overlay: () => ({ ...marked, places: new Map() }) }), log: () => {} })
     await c.load()
@@ -283,7 +284,7 @@ async function requestBuild (root, id, { bookbuild, json, diagrams }) {
       // lines of the page's marked text.
       const at = (m, applied) => {
         const page = `${book}/${m.file}`
-        const where = m.file && o.marked.has(page) ? place(page, m.line ?? 1, (applied ? marked.pages : marked.marked).get(page)) : { file: m.file ? `${config.BOOKS}/${page}` : `${config.BOOKS}/${book}`, line: m.line ?? 1 }
+        const where = m.file && o.marked.has(page) ? place(page, m.line ?? 1, (applied ? marked.pages : marked.marked).get(page), { message: m.message }) : { file: m.file ? `${config.BOOKS}/${page}` : `${config.BOOKS}/${book}`, line: m.line ?? 1 }
         return { level: m.level, ...where, message: m.message }
       }
       messages.push(...entry.catalog.messages.map((m) => at(m, true)))
