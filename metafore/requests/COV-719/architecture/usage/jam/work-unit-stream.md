@@ -59,7 +59,8 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
 | `issue.observed` | adapter | `updated`, and the fields that changed among `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
-| `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `status` `gone` |
+| `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `status` `gone`, keeping the status before it for judging dependents |
+| `unit.moved` | adapter | `project` | `project`: the project whose tracker scope holds the issue now |
 | `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim` (the session, the role, and when); `status` `in-progress` |
 | `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
 | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |

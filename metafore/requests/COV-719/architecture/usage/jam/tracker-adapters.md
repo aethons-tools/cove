@@ -31,8 +31,8 @@ type Adapter interface {
 	// Snapshot lists every open issue in scope, and those done since doneSince.
 	Snapshot(ctx context.Context, doneSince time.Time) ([]Issue, error)
 	// Issues reads the issues with these keys, in scope or not; archived ones only when archived is true.
-	// An issue in the Linear trash is never returned.
-	Issues(ctx context.Context, keys []string) ([]Issue, error)
+	// An issue in the Linear trash is returned with Trashed set.
+	Issues(ctx context.Context, keys []string, archived bool) ([]Issue, error)
 	// Comments lists an issue's comments, for a ticket session's brief.
 	Comments(ctx context.Context, key string) ([]scheduler.Comment, error)
 	// Push makes one change to an issue: a transition or a comment.
@@ -62,6 +62,7 @@ and at the connection's poll interval:
 * **What it appends.** For each issue `Changes` returns,
 the adapter MUST find the unit by its `ref` (`UnitStore.UnitByRef`), creating it when it has none,
 and MUST append `issue.observed` with the fields that changed in the tracker
+(every field, `status` included, when the unit is `gone`, so an issue that's back restores the unit)
 since the adapter's previous observation of the issue (the unit's `observed` fields),
 and only when some field other than `updated` did.
 So a comment that bumps an issue's `updated` appends nothing,
@@ -70,7 +71,8 @@ so it can't undo one of Jam's moves.
 Whether an observed status moves the unit, or is Jam's own move coming back, is the projection's ([the state](work-unit-stream.md#the-state)).
 * **Blockers.** Before it appends an issue's `blockers`,
 the adapter MUST make sure each blocker has a unit,
-reading any that has none with `Issues` and observing it, in scope or not ([reference units](#reference-units)).
+reading any that has none with `Issues`, archived issues included, and observing it, in scope or not ([reference units](#reference-units)),
+so a completed blocker that Linear archived on its own still satisfies its dependents, as today.
 An issue with more relations than the adapter reads (50 on Linear) MUST be observed with `held` true,
 so the Requisitioner holds it, as dispatch does today,
 and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
@@ -88,14 +90,21 @@ A quiet poll costs one call.
 So at start, and every `runtime.dispatch.resync-interval` (default `6h`),
 the adapter MUST read `Snapshot` for the last 48 hours,
 observe each issue as `Changes` does,
-then read with `Issues`, archived issues left out, each open unit of the connection that isn't a reference unit and is missing from the snapshot.
-A unit MUST get `issue.gone`:
+then read with `Issues`, archived issues left out,
+each unit of the connection that isn't a reference unit, is missing from the snapshot,
+and is open or `gone` for a reason other than `deleted`.
+For each, the adapter MUST:
 
-* with `out-of-scope` when `Issues` returns its issue outside every scope that the connection's projects use;
-* with `deleted` when `Issues` doesn't return it and the tracker says it was deleted, or it's in the Linear trash;
-* with `unreadable` when `Issues` doesn't return it otherwise.
+* append `issue.gone` with `out-of-scope` when `Issues` returns the issue outside every scope that the connection's projects use;
+* append `unit.moved` with the project whose scope holds the issue, when that isn't the unit's project,
+so a team handed from one project to another takes its units with it;
+* append `issue.gone` with `deleted` when `Issues` returns it `Trashed`, or the tracker says it was deleted;
+* append `issue.gone` with `unreadable` when `Issues` doesn't return it otherwise;
+* observe it as `Changes` does when it's in its project's scope, which restores a `gone` unit.
 
 An `issue.gone` unit is never dispatched, and its outbox rows are dropped.
+A blocker whose unit is `gone` keeps the status it last had to judge its dependents by,
+so a trashed blocker that was done still satisfies them, and one that wasn't still holds them, as an unreadable blocker does today.
 A block's change of scope or connection MUST start a resync at once, on each connection it named before and after the change,
 and an adapter whose connection no block names any longer MUST run one last resync before it stops.
 The Requisitioner lists only units on its block's connection and in its scope ([requisitioner](requisitioner.md#the-flow-per-poll)),
@@ -104,9 +113,8 @@ so no unit left behind by a change is raised, even before the resync has run.
 ### Reference units
 
 When an issue's blocker is outside every scope that the connection's projects use,
-the adapter MUST read it with `Issues`, archived issues included,
-so a completed blocker that Linear archived on its own still satisfies its dependents, as today,
-and keep it as a **reference** unit of the connection, with no project:
+the adapter reads it as any blocker,
+and keeps it as a **reference** unit of the connection, with no project:
 it is observed like any other unit, never dispatched, and shown only as a blocker,
 and one reference unit serves every project whose units it blocks.
 The adapter MUST refresh reference units at each resync,
@@ -138,6 +146,9 @@ A retry of the row appends nothing more, by the event's id.
 * **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,
 and after 24 hours it MUST be marked failed, appending `push.failed`, which drops the row's echo,
 with an entry in the unit's work log that says so.
+If the tracker did apply a push that Jam counted as failed, such as one that timed out,
+the next read counts its status as a person's move and clears the newer echoes;
+the unit then holds the status the tracker holds, so the two still agree.
 * **Superseded.** Before it pushes a move,
 the adapter MUST skip it when an `issue.observed` after the row's event set the unit's `status`.
 A skipped row appends no `push.started`, so it leaves no echo.
