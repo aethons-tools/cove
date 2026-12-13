@@ -112,7 +112,7 @@ marks it read up to its latest message (forward only); unread is the
 person's deliveries after it. The rail and the app badge count the open
 conversation as read from the moment it's shown.
 * **Refresh is live:** the app holds an SSE stream (`GET /app/user/events`).
-It carries payload-free signals—`changed` (the squawk Log grew),
+It carries payload-free signals—:mf-change[`changed` (the squawk Log grew),]{req=COV-719 id=33}
 `presence` (a session's status changed, or what its status
 [card](session-card.md#freshness) shows; at
 most one per 250 ms, the last always sent; it refetches the rail too) and `board` (a whiteboard changed)—and one event with

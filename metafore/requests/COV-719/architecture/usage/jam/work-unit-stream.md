@@ -24,7 +24,7 @@ The trackers' side, reading them into events and writing Jam's transitions back,
 | --- | --- |
 | `id` | The unit's id, `wrk_` and an `ident` body (`ident.WorkUnit`), minted when the unit is created. It never changes. |
 | `project` | The project the unit belongs to; none for a reference unit. |
-| `ref` | The tracker issue behind the unit: its `connection`, its `key` (`AET-42`, `owner/repo#12`, `group/project#12`), the tracker's own `issue` id, and its `url`. A unit has at most one; a **native** unit has none. |
+| `ref` | The tracker issue behind the unit: its `connection`, its `key` (`AET-42`, `owner/repo#12`, `group/project#12`), the tracker's own `issue` id, and its `url`. A unit has at most one; a **native** unit has none. Nothing creates a native unit yet: the model allows one, and a later change adds a way to make one. |
 | `reference` | `true` for a unit outside every tracker scope of its connection's projects, imported only because a unit in scope is blocked by it ([](tracker-adapters.md#reference-units)). One reference unit serves every project whose units it blocks. |
 | `log` | The unit's work log, once it has one ([](intercom.md)). |
 
@@ -63,12 +63,12 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
 | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
 | `worker.started` | `jam` | `session`, `label`; id `start:<session>` | a new worker, stopping the current one |
-| `worker.stopped` | `jam` | `session`; id `stop:<session>` | that worker's stop |
+| `worker.stopped` | `jam` | `session`, `reason`: `ended` or `lost`; id `stop:<session>` | that worker's stop |
 | `unit.reported` | `jam` | `state`, `summary`, `pr`, `session` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
 | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
 | `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
-| `push.completed` | `jam` | `push` (the outbox row's id), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes` |
+| `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes` |
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
@@ -79,6 +79,10 @@ A claim MUST be released (`claim.released`), so a unit can be dispatched again o
 whose session has no live or recovering Instance,
 such as a claim whose raise never ran because Jam restarted.
 
+On the same pass, the Requisitioner MUST append `worker.stopped`, with `reason` `lost`,
+for a current worker whose session has no live or recovering Instance,
+such as one whose stop failed to append when it ended.
+
 A released claim leaves the unit's `status` as it is:
 as today, a person moves the issue back to READY to dispatch it again.
 
@@ -86,7 +90,7 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `held`, `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam pushed that the adapter hasn't observed yet), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `held`, `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.
@@ -97,7 +101,8 @@ An adapter maps a tracker's state to it as the status view's board roles do (`tr
 Jam's events and observed ones both set it, and the later event wins.
 An `issue.observed` carries `status` only when the tracker's status changed since the adapter last observed it
 ([import](tracker-adapters.md#import)).
-When it does, it MUST clear `echoes`,
+An `issue.observed` whose `updated` is earlier than the unit's `updated` is out of date, and MUST set nothing.
+When one carries `status`, it MUST clear `echoes`,
 and it MUST set the unit's `status` only when that status isn't in `echoes`:
 a status in `echoes` is Jam's own move coming back.
 So a person who moves an issue in the tracker after Jam claimed it moves the unit,

@@ -60,8 +60,8 @@
     * [](usage/jam/prompt-cache.md)
     * [](usage/jam/rail-api.md)
     * [](usage/jam/work-units.md)
-    * ::mf-insert{req=COV-719 id=33}
-    * ::mf-insert{req=COV-719 id=34}
+    * ::mf-insert{req=COV-719 id=37}
+    * ::mf-insert{req=COV-719 id=38}
     * [](usage/jam/intercom.md)
     * [](usage/jam/kits-directory.md)
     * [](usage/jam/kits-drafts-ui.md)

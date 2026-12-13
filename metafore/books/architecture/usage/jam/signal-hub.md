@@ -50,6 +50,8 @@ The format is in [signal-format](signal-format.md).
 
 ## What publishes a signal
 
+:::mf-change{req=COV-719 id=31}
+
 | Source | Publishes when |
 | --- | --- |
 | `github` | the receiver, or Jam's own webhook route, verifies a GitHub webhook |
@@ -58,6 +60,8 @@ The format is in [signal-format](signal-format.md).
 | `intercom` | an append to the channel log succeeds (every writer: an agent's `send`, a relay, the user area, Jam's notices) |
 | `studio` | anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes |
 | `board` | a whiteboard changes |
+
+:::
 
 Session events (an agent's tool calls and text) are not signals:
 they carry content and arrive many times a second,

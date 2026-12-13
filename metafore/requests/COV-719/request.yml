@@ -114,7 +114,7 @@ slots:
       its issue carries no label matching `dispatch-label-prefix` (default `dispatch:`).
       Only tickets explicitly tagged for dispatch are worked; an unlabeled READY backlog is left
       alone. Presence-only—the value after the prefix is unused.
-      3. **Dedup**—skip any unit with a claim (released when its session ends, or when the raise fails), a current worker, or a live or recovering session on it
+      3. **Dedup**—skip any unit with a claim (released when its session ends, when the raise fails, or when a pass finds it lost), or a live or recovering session on it
       (an Instance whose unit is the ticket), so a ticket is never raised twice. Each dispatch
       starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
       one ended does not inherit its inbox.
@@ -140,7 +140,7 @@ slots:
       once the work has landed, and wait for people rather than exit when stuck—
       see [Reporting a ticket](turn-end.md#reporting-a-ticket)) and call the supervisor's raise
       with the block's `role`, the block's project, and `unit = <ticket key>` (`AET-42`; GitHub
-      `owner/repo#<n>`; GitLab `group/project#<iid>`; a native unit's `wrk_` id). On a raise
+      `owner/repo#<n>`; GitLab `group/project#<iid>`). On a raise
       failure, the Requisitioner appends `raise.failed` with the raise error and the block's `role`,
       which moves the unit to NEEDS INPUT (surfaced, not silently retried),
       and the adapter comments the error, with the Requisitioner's project and role, and moves the issue.
@@ -172,7 +172,7 @@ slots:
     text: |
       Each project's Requisitioner brings its own tracker relay, carrying comments both ways on its project's tickets only ([intercom](intercom.md#enabling-it)).
       The tracker adapters and PR watchers are per connection, shared by the projects that name it,
-      and each keeps every project's units to that project ([](tracker-adapters.md)).
+      and each keeps a project's units to that project; a reference unit, which has no project, is shown to each project whose units it blocks ([](tracker-adapters.md)).
   15:
     anchored: sha256:094e7a31c11aadf1e40ab651b1499adb1c83f68493308e6e4b77061b03a960ef
     text: |
@@ -208,7 +208,7 @@ slots:
       Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
       ([work-unit-stream](work-unit-stream.md#the-state)):
       each open unit that isn't `gone` or a reference unit, and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
-      with its blockers' units as `BoardBlocker`s.
+      with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
       It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
       The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
   21:
@@ -259,6 +259,30 @@ slots:
     text: |
       With the tracker adapters runs the **PR watcher**, one per `github` connection ([tracker-adapters](tracker-adapters.md)),
   30:
+    anchored: sha256:fbd46beb77ddc462881506382657ec431eb25df2356ea0e91ec9809b086f120d
+    text: |
+      The lookup takes archived issues too,
+  31:
+    anchored: sha256:403015549eab27bb18577d467e757311a4ba1b66d00691f052261a31726f1347
+    text: |
+      | Source | Publishes when |
+      | --- | --- |
+      | `github` | the receiver, or Jam's own webhook route, verifies a GitHub webhook |
+      | `linear` | the receiver, or Jam's own webhook route, verifies a Linear webhook |
+      | `gitlab` | the receiver, or Jam's own webhook route, verifies a GitLab webhook (an issue, or a comment on one) |
+      | `intercom` | an append to the channel log succeeds (every writer: an agent's `send`, a relay, the user area, Jam's notices) |
+      | `studio` | anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes |
+      | `board` | a whiteboard changes |
+      | `unit` | an append to a unit's event stream succeeds ([work-unit-stream](work-unit-stream.md#the-store)) |
+  32:
+    anchored: sha256:c19004099050e913a91472182d70d1f14547661abf47a2c4a717bd788d2c8655
+    text: |
+      `session` (`studio`), `board` (`board`), `unit` (`unit`).
+  33:
+    anchored: sha256:5ca2d0f44573f513dfd554b8b17d6b2143a912db5b75dc94fc2031b4762c201d
+    text: |
+      `changed` (the squawk Log grew, or a unit of work changed),
+  34:
     anchored: sha256:0440bc3ca840708ccff3c3c5c88178c71f5f95c4e17a66a172b6176dd9a38d7c
     text: |
       A **unit of work** is one piece of work, as Jam keeps it:
@@ -269,7 +293,7 @@ slots:
       and its **work log**.
       Jam keeps each unit itself, with the history of everything that happened to it,
       and it outlives the sessions that work on it.
-  31:
+  35:
     text: |
       ## Jam and the tracker
 
@@ -305,13 +329,13 @@ slots:
       such as one on another team,
       is kept as a unit too, so Jam knows when it's done.
       Jam never starts an agent on it.
-  32:
+  36:
     anchored: sha256:b250113916ceccf28db8b43dc749fd7e82dafbea4ce2d6d0204e61b7592ea4c1
     text: |
       `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
-  33:
+  37:
     text: |
       [](usage/jam/work-unit-stream.md)
-  34:
+  38:
     text: |
       [](usage/jam/tracker-adapters.md)

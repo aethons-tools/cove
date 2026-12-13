@@ -11,7 +11,7 @@ the session that works on it now,
 the sessions that worked on it before,
 the pull requests they reported,
 and its **work log**.
-It outlives the sessions that work on it.]{req=COV-719 id=30}
+It outlives the sessions that work on it.]{req=COV-719 id=34}
 
 Jam starts a ticket agent when a ticket is ready and marked for dispatch
 ([Roles, agents and sessions](agent.md)).
@@ -55,7 +55,7 @@ When the session reports its progress or a change of state, such as **in review*
 the report is an entry in the log,
 so it shows on the issue as a comment.
 
-::mf-insert{req=COV-719 id=31}
+::mf-insert{req=COV-719 id=35}
 
 ## Reaching the work
 
@@ -143,6 +143,6 @@ the current worker's status comes from the rail's `WorkWorker.state`, since `Uni
 See `work-units.md#the-page`.
 In VS Code, a Work row still opens the work log.
 * Architecture pages: `metafore/books/architecture/usage/jam/comms-addressing.md` (targets and addressing),
-`intercom.md` (the channel log), :mf-change[`work-units.md` (the unit's record, its API, and its page).]{req=COV-719 id=32}
+`intercom.md` (the channel log), :mf-change[`work-units.md` (the unit's record, its API, and its page).]{req=COV-719 id=36}
 
 :::

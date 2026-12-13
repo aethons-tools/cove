@@ -60,7 +60,7 @@ its `State` is `unknown` and its `Team` is empty; the ticket still waits ([Statu
 For Linear, `ListBoard` :mf-change[resolves blockers by id in a separate lookup, as dispatch does,]{req=COV-719 id=23}
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
-The lookup, dispatch's included, takes archived issues too,
+:mf-change[The lookup, dispatch's included, takes archived issues too,]{req=COV-719 id=30}
 so a completed blocker that Linear archived on its own still satisfies its dependents.
 GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue body,
 so they name issues in the same repository only.

@@ -118,24 +118,23 @@ A native unit has no ref, so its events add no row.
 
 * **Order.** The adapter MUST push a unit's rows in order, one at a time,
 and MAY push different units' rows at once.
-* **Completed.** After a row's push succeeds, the adapter MUST append `push.completed`, naming the row,
-before it reads the tracker's changes again,
-so a read never sees a move whose echo isn't recorded yet ([the state](work-unit-stream.md#the-state)).
-A retry of a row whose push succeeded but whose `push.completed` didn't append repeats only that row's one change.
+* **Started.** Before it first tries a row, the adapter MUST append `push.started`, naming the row,
+so the move's echo is recorded whether or not the tracker answers ([the state](work-unit-stream.md#the-state)).
+A retry of the row appends nothing more, by the event's id.
 * **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,
 and after 24 hours it MUST be marked failed, with an entry in the unit's work log that says so.
 * **Superseded.** Before it pushes a move,
 the adapter MUST skip it when an `issue.observed` after the row's event set the unit's `status`.
 Only a status that changed in the tracker, and isn't Jam's own move coming back, sets it:
 so a person's move in the tracker wins over an older one of Jam's,
-and a stale read never does.
+and a stale or out-of-date read never does.
 * **Callers don't wait.** `POST /report`, a raise failure, and a teardown return once the event is appended,
 whether or not the tracker has the change yet ([turn-end](turn-end.md#reporting-a-ticket)).
 
 The work-log entries that the comment relay mirrors to the issue keep the relay's own delivery queue ([intercom](intercom.md#enabling-it)).
 
 Migration `0033_units.sql` adds `unit_outbox`, one row per push
-(`unit_id`, `seq`, `connection`, the `op`, `attempts`, `next_at`, `done_at`, `failed_at`, `error`),
+(`id`, a sequence, which orders a unit's rows; `unit_id`, `seq`, `connection`, the `op`, `attempts`, `next_at`, `done_at`, `failed_at`, `error`),
 and `adapter_cursors`, which holds each connection's cursors.
 
 ## Rate limits
