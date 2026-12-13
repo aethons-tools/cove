@@ -28,7 +28,8 @@ const FIELDS = new Set(['title', 'changelog', 'standing', 'after', 'removes', 's
 const SLOT_FIELDS = new Set(['anchored', 'text'])
 
 // findAnchors returns the request anchors in text (a page, or a slot's text),
-// in source order, and the problems with mf- directives that aren't anchors:
+// in source order, and the problems with them and with mf- directives that
+// aren't anchors:
 //   anchors: [{req, id, kind: 'change'|'insert'|'delete', form:
 //     'container'|'leaf'|'inline', start, end, inner: {start, end}|null, line,
 //     within: [index]}]
@@ -39,7 +40,8 @@ const SLOT_FIELDS = new Set(['anchored', 'text'])
 //     slot?, line, message}]
 // A container anchor needs its own closing fence: one the parser gave to the
 // container around it (both opened with ::: say) would stay behind when the
-// anchor is taken out, so it is an unclosed-anchor error of its request.
+// anchor is taken out, so it is an unclosed-anchor error of its request. So
+// is one left open at the end of the text.
 export function findAnchors (text) {
   const anchors = []
   const problems = []
@@ -63,12 +65,15 @@ export function findAnchors (text) {
 }
 
 // closed reports whether a container anchor's span, in text, ends with a
-// closing fence at least as long as its opening one.
+// closing fence at least as long as its opening one, in as many blockquotes:
+// a blockquoted child's `> :::` isn't the anchor's own fence.
 function closed (text, anchor) {
   const lines = text.slice(anchor.start, anchor.end).replace(/\r?\n$/, '').split(/\r?\n/)
-  const open = lines[0].match(/^[ \t]*(:+)/)[1].length
-  const fence = lines.at(-1).match(/^[ \t>]*(:+)[ \t]*$/)
-  return lines.length > 1 && fence !== null && fence[1].length >= open
+  const open = lines[0].match(/^:+/)[0].length
+  const depth = (prefix) => prefix.split('>').length - 1
+  const quotes = depth(text.slice(text.lastIndexOf('\n', anchor.start - 1) + 1, anchor.start))
+  const fence = lines.at(-1).match(/^([ \t>]*)(:+)[ \t]*$/)
+  return lines.length > 1 && fence !== null && depth(fence[1]) === quotes && fence[2].length >= open
 }
 
 // toAnchor returns a directive's anchor, or why it isn't one.
