@@ -4,7 +4,7 @@ read_when: You are supplying the real secrets a Jam brokers or uses—writing ~/
 owns: "the jam credentials-file format and location (the `file` store's contents), the value/command/global/mint source vocabulary and the minters: library, the `exchange: gcp` demand setting, the demand/supply split (the serve config's `credentials:` and the config repo demand by name, the secret stores supply), which references name a demanded credential, and fail-closed on a demand no store supplies. Does NOT own the stores, their order or their refresh (secret-stores.md)"
 prereqs: serve.md for the serve config that demands credentials
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The Jam credentials file
 
@@ -99,7 +99,7 @@ credentials:
   discord-bot:
 ```
 
-Each place in this table names a demanded credential. A credential that a key of the serve config names must be listed under `credentials:`, because serve resolves it at startup. A credential that the config repo names, in a connection, a destination, a role, or a spec, is a demand by itself and needs no entry in the serve config:
+Each place in this table names a demanded credential. A credential that a key of the serve config names must be listed under `credentials:`, because serve checks at startup that a store has every listed name. Serve reads most of them once at startup; it reads `config.*.cred` and `kits.git[].cred` at each fetch ([secret stores](secret-stores.md#reading-again-without-a-restart)). A credential that the config repo names, in a connection, a destination, a role, or a spec, is a demand by itself and needs no entry in the serve config:
 
 | Reference | Where |
 | --- | --- |
@@ -128,7 +128,11 @@ a name listed under `credentials:` that no store has aborts `serve` before the b
 the error names the credential and the stores Jam asked.
 For the config repo,
 the config plan refuses an apply that names a credential no store has
-(`credential <name>: no secret store has it`).
+(`credential <name>: no secret store has it`),
+or one a store failed to answer for, with that store's error
+(`credential <name>: a secret store failed to answer: …`).
+One plan's lookups share one 30-second deadline,
+and an object's credential refusals show with its other problems.
 So to add a credential,
 put its value in a store,
 then merge the config that names it:

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -27,6 +28,14 @@ func openSecretStores(cfg serveConfig, r runner.Runner, health *jam.StoreHealth)
 		Report: health.Load,
 	})
 	if err != nil {
+		if len(cfg.SecretStores) == 0 {
+			// The one store is credentials-file's: name it as before
+			// secret-stores, not as the store it makes.
+			if inner := errors.Unwrap(err); inner != nil {
+				err = inner
+			}
+			return nil, fmt.Errorf("credentials file: %w", err)
+		}
 		return nil, fmt.Errorf("secret-stores: %w", err)
 	}
 	// A gcp store's cred is read from the file stores at each use; a cred
@@ -92,9 +101,9 @@ func has(ctx context.Context, chain secretstore.Chain, name string) (bool, error
 	return false, nil
 }
 
-// storeHas is has as a predicate for the config plan's credential check: a
+// storeHas is has as a predicate for the admin writes' credential check: a
 // store that fails to answer counts as not having the name (fail closed),
-// and is logged by store and name only.
+// and is logged by store and name only. The config plan asks storeLookup.
 func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
 	return func(name string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), jam.StoreLookupTimeout)
@@ -104,6 +113,15 @@ func storeHas(chain secretstore.Chain, log *slog.Logger) func(string) bool {
 			log.Warn("secret store lookup failed", "credential", name, "reason", err.Error())
 		}
 		return ok
+	}
+}
+
+// storeLookup is has for the config plan's credential check
+// (jam.ConfigEnv.CredLookup): the plan refuses a name a store failed on with
+// the store's error, and gives every lookup its one deadline.
+func storeLookup(chain secretstore.Chain) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, name string) (bool, error) {
+		return has(ctx, chain, name)
 	}
 }
 

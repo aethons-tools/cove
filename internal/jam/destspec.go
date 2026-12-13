@@ -48,7 +48,7 @@ func FormatDestinations(dests []string, creds map[string]string) string {
 // ValidateCredentials checks a scope's destination→credential map at write
 // time: every key must be an allowed destination and every non-empty value a
 // configured credential, so a typo fails at the admin API, not mid-request. The
-// error never echoes a credential name (as with destination cred-name checks).
+// error names the destination the credential is mapped for.
 func ValidateCredentials(s Scope, credExists func(string) bool) error {
 	for d, c := range s.Credentials {
 		if !slices.Contains(s.Destinations, d) {

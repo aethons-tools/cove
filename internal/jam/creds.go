@@ -43,7 +43,11 @@ func (s *SecretResolver) Resolve(name string) (string, error) {
 	return vals[name], nil
 }
 
-// StoreLookupTimeout bounds one lookup through the secret stores.
+// StoreLookupTimeout bounds the store reads of one lookup through the secret
+// stores: a gcp store's network calls stop at it. It doesn't stop a file
+// store's command: source, which runs to its end, and Resolve starts it from
+// context.Background(): cancelling the request that needs a credential
+// doesn't cancel its lookup.
 const StoreLookupTimeout = 30 * time.Second
 
 // StoreResolver resolves credentials through the secret stores

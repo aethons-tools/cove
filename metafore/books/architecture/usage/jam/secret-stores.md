@@ -4,7 +4,7 @@ read_when: You are choosing where a Jam's secrets live, setting up Google Secret
 owns: the `secret-stores:` serve-config key, the store kinds and their settings, the lookup order, the refresh rules, the `secret-store:<store>` condition, the store interface (internal/secretstore), and how the console may write a store (ui-credentials.md has the page and its API). Does NOT own the credentials file's format and sources (credentials.md), which names are demanded (credentials.md#demand-and-supply), or the `gcp` exchange of a Google credentials JSON (credentials.md).
 prereqs: credentials.md for the credentials file and demands; serve.md for the serve config
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 normative: true
 ---
 # Secret stores
@@ -106,10 +106,14 @@ The credentials that keys of the [serve config](serve.md#the-serve-config) name
 are read once at startup, and keep that value until Jam restarts:
 the database password, the SSH CA key, the blobs keys,
 the push and metrics keys, the signal hub's key,
-and the Discord connection's token, which serve opens at startup.
+and the credentials of the connections serve opens at startup:
+the Discord connection's token,
+and the `runtime.requisitioner` tracker connection's `cred` and `webhook-cred`.
 
-Jam raises the `secret-store:<store>` warning when a store fails 3 reads in a row,
-or its file doesn't load, and clears it at the next good read or load.
+Jam raises the `secret-store:<store>` warning when a `gcp` store fails 3 reads in a row,
+or a `file` store's file doesn't load, and clears it at the next good read or load.
+A `file` store's failed read is one entry's source failing, such as a `command:` that exits non-zero, not the store's:
+it raises that credential's `cred.unavailable`, not the store's warning.
 Its fix names the store's settings,
 and for `gcp`, the roles in [Setting up Google Secret Manager](#setting-up-google-secret-manager).
 

@@ -26,6 +26,7 @@ type fakeSecrets struct {
 	demands map[string][]adminui.CredentialUse
 	values  map[string]map[string][]string // store → name → versions
 	failing map[string]string              // name → the store that fails it
+	listed  []string                       // under credentials:, named by nothing else
 	putErr  error
 	puts    int
 }
@@ -45,9 +46,10 @@ func newFakeSecrets() *fakeSecrets {
 		},
 		values: map[string]map[string][]string{
 			"managed": {"github-pat": {"a", "b", "c", "d"}, "vertex-gcp": {"v"}},
-			"local":   {"jam-db": {"pw"}, "linear-bot": {"tok"}, "legacy-token": {"old"}},
+			"local":   {"jam-db": {"pw"}, "linear-bot": {"tok"}, "legacy-token": {"old"}, "spare-key": {"k"}},
 		},
 		failing: map[string]string{},
+		listed:  []string{"spare-key"},
 	}
 }
 
@@ -60,10 +62,11 @@ func (f *fakeSecrets) Credentials(_ context.Context, extra []string) []adminui.C
 	for n := range f.demands {
 		names = append(names, n)
 	}
+	names = append(names, f.listed...)
 	names = append(names, extra...)
 	var out []adminui.Credential
 	for _, n := range names {
-		c := adminui.Credential{Name: n, UsedBy: f.demands[n], SinceStart: n == "jam-db"}
+		c := adminui.Credential{Name: n, UsedBy: f.demands[n], SinceStart: n == "jam-db", Required: slices.Contains(f.listed, n)}
 		if s, ok := f.failing[n]; ok {
 			c.Store, c.Failed = s, true
 		} else {
@@ -140,7 +143,7 @@ func TestCredentialsList(t *testing.T) {
 	for _, r := range got.Credentials {
 		names = append(names, r.Name)
 	}
-	if want := []string{"github-pat", "jam-db", "linear-bot", "linear-don-hook", "sentry-token", "vertex-gcp"}; !slices.Equal(names, want) {
+	if want := []string{"github-pat", "jam-db", "linear-bot", "linear-don-hook", "sentry-token", "spare-key", "vertex-gcp"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v (sorted)", names, want)
 	}
 	for _, c := range []struct {
@@ -152,6 +155,7 @@ func TestCredentialsList(t *testing.T) {
 		{"linear-bot", "ok", "local", false},     // a file is never writable
 		{"linear-don-hook", "missing", "", true}, // goes to any writable store
 		{"sentry-token", "unused", "managed", true},
+		{"spare-key", "ok", "local", false}, // required at startup, though nothing else names it
 		{"vertex-gcp", "failing", "managed", true},
 	} {
 		r := credRow(t, got.Credentials, c.name)
@@ -189,7 +193,7 @@ func TestCredentialsTreeAndSuggestions(t *testing.T) {
 	if i := slices.Index(labels, "Credentials"); i < 0 || labels[i-1] != "Destinations" || tree.Nodes[i].Path != "config/credentials" {
 		t.Errorf("tree = %v", labels)
 	}
-	if got, want := suggestions(t, f.h, "kind=credentials"), []string{"github-pat", "jam-db", "linear-bot", "linear-don-hook", "vertex-gcp"}; !slices.Equal(got, want) {
+	if got, want := suggestions(t, f.h, "kind=credentials"), []string{"github-pat", "jam-db", "linear-bot", "linear-don-hook", "spare-key", "vertex-gcp"}; !slices.Equal(got, want) {
 		t.Errorf("suggestions = %v, want %v", got, want)
 	}
 

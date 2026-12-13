@@ -1,6 +1,8 @@
 package jam
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -946,6 +948,64 @@ func TestPlanRefusesCredentialNoStoreHas(t *testing.T) {
 			want := tc.path + ": credential missing: no secret store has it"
 			if !slices.Contains(p.Refusals, want) {
 				t.Fatalf("refusals = %v, want %q", p.Refusals, want)
+			}
+		})
+	}
+}
+
+// A store that fails to answer is its own refusal, with the store's error,
+// not "no secret store has it"; and every lookup of one plan shares one
+// deadline.
+func TestPlanRefusesCredentialAStoreFailedOn(t *testing.T) {
+	var deadlines []time.Time
+	env := ConfigEnv{CredLookup: func(ctx context.Context, n string) (bool, error) {
+		d, ok := ctx.Deadline()
+		if !ok {
+			t.Errorf("lookup of %s has no deadline", n)
+		}
+		deadlines = append(deadlines, d)
+		if n == "down" {
+			return false, errors.New(`secret store "managed": credential "down": 503 UNAVAILABLE`)
+		}
+		return n == "stored", nil
+	}}
+	files := map[string]string{
+		"destinations/gh.yml":  ghDest + "cred_name: down\n",
+		"destinations/lin.yml": "kind: destination\nversion: 1\nroute: /lin/\nupstream: https://api.linear.app\ncred_name: stored\n",
+	}
+	p := planWith(t, NewMemStore(), treeOf(t, files), env)
+	want := `destinations/gh.yml: credential down: a secret store failed to answer: secret store "managed": credential "down": 503 UNAVAILABLE`
+	if !slices.Equal(p.Refusals, []string{want}) {
+		t.Fatalf("refusals = %v, want [%q]", p.Refusals, want)
+	}
+	if len(deadlines) != 2 || !deadlines[0].Equal(deadlines[1]) {
+		t.Fatalf("deadlines = %v, want one shared by both lookups", deadlines)
+	}
+}
+
+// An object with another problem besides a credential no store has shows
+// both, even when its validator stops at the other one.
+func TestPlanShowsCredentialRefusalWithOtherProblems(t *testing.T) {
+	env := ConfigEnv{CredExists: func(n string) bool { return n == "stored" }}
+	for _, tc := range []struct{ name, path, file, other string }{
+		{"destination", "destinations/gh.yml", ghDest + "cred_name: missing\noauth_beta: true\n", "oauth_beta was removed"},
+		{"model spec", "model-specs/fast.yml", "kind: model-spec\nversion: 1\ntype: claude\nprincipal: {credential: missing}\nclaude: {provider: anthropic}\n", "version is required"},
+		{"assistant spec", "assistant-specs/haiku.yml", strings.Replace(strings.Replace(assistantFile, "credential: anthropic", "credential: missing", 1), "model: {id: claude-haiku-4-5-20251001}\n", "", 1), "model.id is required"},
+		{"role", "projects/app/roles/ic.yml", "kind: role\nversion: 1\nkit: nope\nscope: {destinations: [gh], credentials: {gh: missing}, ttl: 1h}\n", "kit nope not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{tc.path: tc.file}
+			if tc.name == "role" {
+				files["projects/app/project.yml"] = "kind: project\nversion: 1\n"
+				files["destinations/gh.yml"] = ghDest
+			}
+			p := planWith(t, NewMemStore(), treeOf(t, files), env)
+			i := slices.IndexFunc(p.Refusals, func(r string) bool { return strings.HasPrefix(r, tc.path+": ") })
+			if i < 0 {
+				t.Fatalf("refusals = %v, want one for %s", p.Refusals, tc.path)
+			}
+			if r := p.Refusals[i]; !strings.Contains(r, tc.other) || !strings.Contains(r, "credential missing: no secret store has it") {
+				t.Fatalf("refusal = %q, want both %q and the credential's", r, tc.other)
 			}
 		})
 	}

@@ -4,7 +4,7 @@ read_when: You are building or reviewing the Credentials page, its `/app/admin/a
 owns: the Credentials page and its API (the list's fields, the save route and its answers, the rules on which names and stores the console may write). Does NOT own the stores, the lookup or the refresh rules (secret-stores.md), or which names are demanded (credentials.md).
 prereqs: secret-stores.md for the stores; ui-editing.md for the console's write rules
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 normative: true
 ---
 # Credentials page
@@ -29,10 +29,18 @@ the `added_credentials` table (`jam.AddedCredentialStore`).
 `status` is `ok`, `missing` (no store has it), `failing` (a store failed),
 or `unused` (a store has it, and nothing demands it),
 and `store` is empty when no store supplies it.
+A name listed under the serve config's `credentials:` is demanded,
+so it is never `unused`, even when nothing else names it.
+The pool's `cred-name` is `missing` unless a store has it,
+though the [pool](pool.md) supplies it from its accounts
+and the config plan counts it as supplied
+([demand and supply](credentials.md#demand-and-supply)).
 `since_start` is `true` for a credential that a startup consumer holds,
 which a new version reaches only after a restart.
 `used_by` lists the serve-config keys
 and the config objects that name it.
+One list's lookups share one 30-second deadline (`jam.StoreLookupTimeout`),
+so a store that hangs holds the page up for 30 seconds at most, not 30 seconds per name.
 The response also lists the stores,
 each with its `name`, `kind`, `writable`,
 and its open `secret-store` condition, if any.

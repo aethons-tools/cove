@@ -156,11 +156,18 @@ func TestCheckDemandedCredentialsAcrossStores(t *testing.T) {
 	}
 }
 
-// A file that doesn't load at startup fails serve.
+// A file that doesn't load at startup fails serve. Without secret-stores, the
+// error names the credentials file, not the store serve makes of it.
 func TestOpenSecretStoresFailsOnABadFile(t *testing.T) {
 	cfg := serveConfig{CredentialsFile: writeCredFile(t, "credentials: [not, a, map]\n")}
-	if _, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil)); err == nil {
-		t.Fatal("want an error")
+	_, err := openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err == nil || !strings.HasPrefix(err.Error(), "credentials file: ") || strings.Contains(err.Error(), "secret store") {
+		t.Fatalf("err = %v, want it to name the credentials file", err)
+	}
+	cfg = serveConfig{SecretStores: []secretstore.Config{{Name: "mine", Kind: secretstore.KindFile, Path: cfg.CredentialsFile}}}
+	_, err = openSecretStores(cfg, &runner.Fake{}, jam.NewStoreHealth(nil))
+	if err == nil || !strings.HasPrefix(err.Error(), `secret-stores: secret store "mine": `) {
+		t.Fatalf("err = %v, want it to name the store", err)
 	}
 }
 
@@ -186,7 +193,7 @@ func TestConfigPlanAsksSecretStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default()))}
+	env := jam.ConfigEnv{CredExists: cfg.credSupplied(storeHas(chain, slog.Default())), CredLookup: cfg.credLookup(storeLookup(chain))}
 	plan := func(files map[string]string) jam.ConfigPlan {
 		t.Helper()
 		dir := t.TempDir()

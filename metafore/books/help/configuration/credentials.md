@@ -64,7 +64,10 @@ Name
 Status
 : **OK** when a store has a value;
 **Missing** when no store has one,
-so whatever uses it fails;
+so whatever uses it fails,
+except for the subscription pool's credential,
+which the pool supplies from its accounts, not a store,
+so it works though it shows **Missing**;
 **Failing** when a store couldn't be read;
 **Unused** for a value you added that nothing uses yet.
 

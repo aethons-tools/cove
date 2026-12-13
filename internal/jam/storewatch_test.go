@@ -177,3 +177,47 @@ func TestBrokerPicksUpACredentialsFileEdit(t *testing.T) {
 		t.Fatalf("upstream auth = %q after the edit, want the new value", gotAuth)
 	}
 }
+
+// A file store's entry whose command: source fails is that credential's
+// failure, not the store's: however many times it fails, secret-store:<store>
+// stays down (the file loads).
+func TestStoreHealthIgnoresAFileEntrysFailingSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials.yml")
+	if err := os.WriteFile(path, []byte("credentials:\n  bad: { command: [pass, bad] }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := condition.New(condition.Options{})
+	h := NewStoreHealth(nil)
+	h.Attach(tr)
+	chain, err := secretstore.Open([]secretstore.Config{{Name: "local", Kind: "file", Path: path}},
+		secretstore.Deps{Runner: &runner.Fake{Err: errors.New("exit 1")}, Report: h.Load})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewStoreResolver(WatchStores(chain, h))
+	for range StoreFailThreshold + 1 {
+		if _, err := r.Resolve("bad"); err == nil {
+			t.Fatal("want the source's error")
+		}
+	}
+	if tr.IsOpen(condition.Key("secret-store", "local")) {
+		t.Fatal("a failing entry raised the store's warning")
+	}
+}
+
+// The warning's summary doesn't change as failures go on, so the condition
+// isn't rewritten at each one.
+func TestStoreHealthSummaryIsStable(t *testing.T) {
+	tr := condition.New(condition.Options{})
+	h := NewStoreHealth(nil)
+	h.Attach(tr)
+	key := condition.Key("secret-store", "managed")
+	for range StoreFailThreshold {
+		h.Read("managed", errors.New("down"))
+	}
+	first, _ := tr.Get(key)
+	h.Read("managed", errors.New("down"))
+	if again, _ := tr.Get(key); again.Summary != first.Summary {
+		t.Fatalf("summary changed: %q, then %q", first.Summary, again.Summary)
+	}
+}
