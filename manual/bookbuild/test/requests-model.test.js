@@ -78,6 +78,17 @@ describe('findAnchors', () => {
     assert.deepEqual(findAnchors('> > :::mf-change{req=COV-7 id=1}\n> > Old.\n> > :::\n').problems, [])
   })
 
+  test('a fence that isn\'t the anchor\'s own, nested in a list or indented 4 columns, leaves it unclosed', () => {
+    for (const text of [
+      ':::internal\nNote.\n\n:::mf-change{req=COV-7 id=1}\nOld.\n\n- - ::::tip\n    x\n    ::::\n:::\n:::\n',
+      ':::internal\nNote.\n\n:::mf-change{req=COV-7 id=1}\nOld.\n\n10. :::tip\n    x\n    :::\n:::\n:::\n',
+      ':::internal\nNote.\n\n:::mf-change{req=COV-7 id=1}\nOld.\n    :::\n:::\n',
+      ':::mf-change{req=COV-7 id=1}\nOld.\n\t:::\n'
+    ]) assert.deepEqual(findAnchors(text).problems.map((p) => p.code), ['unclosed-anchor'], text)
+    assert.deepEqual(findAnchors(':::mf-change{req=COV-7 id=1}\nOld.\n\n- ::::tip\n  x\n  ::::\n:::\n').problems, [])
+    assert.deepEqual(findAnchors('* Item\n\n  :::mf-delete[label]{req=COV-7 id=1}\n  :::\n').problems, [])
+  })
+
   test('a container anchor left open at the end of the text is unclosed', () => {
     for (const text of [':::mf-change{req=COV-7 id=1}\nOld.\n', ':::mf-delete{req=COV-7 id=1}\n']) {
       assert.deepEqual(findAnchors(text).problems.map((p) => p.code), ['unclosed-anchor'], text)

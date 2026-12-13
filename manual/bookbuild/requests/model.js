@@ -64,16 +64,14 @@ export function findAnchors (text) {
   return { anchors, problems }
 }
 
-// closed reports whether a container anchor's span, in text, ends with a
-// closing fence at least as long as its opening one, in as many blockquotes:
-// a blockquoted child's `> :::` isn't the anchor's own fence.
+// closed reports whether a container anchor, in text, has a closing fence of
+// its own: a `:` after what it encloses (or its opening line, when it encloses
+// nothing) and before its end. One the parser gave to the container around it
+// is past its end; anything else there is whitespace and line prefixes.
 function closed (text, anchor) {
-  const lines = text.slice(anchor.start, anchor.end).replace(/\r?\n$/, '').split(/\r?\n/)
-  const open = lines[0].match(/^:+/)[0].length
-  const depth = (prefix) => prefix.split('>').length - 1
-  const quotes = depth(text.slice(text.lastIndexOf('\n', anchor.start - 1) + 1, anchor.start))
-  const fence = lines.at(-1).match(/^([ \t>]*)(:+)[ \t]*$/)
-  return lines.length > 1 && fence !== null && depth(fence[1]) === quotes && fence[2].length >= open
+  const line = text.indexOf('\n', anchor.start)
+  const from = anchor.inner ? anchor.inner.end : line === -1 ? anchor.end : Math.min(line, anchor.end)
+  return text.slice(from, anchor.end).includes(':')
 }
 
 // toAnchor returns a directive's anchor, or why it isn't one.
