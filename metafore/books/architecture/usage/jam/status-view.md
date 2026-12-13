@@ -14,7 +14,7 @@ the tracker's tickets (the board),
 the map (`map.json`),
 and Check's state for each open request (`requests.json`).
 This page owns the model those sources feed:
-the board types, the five statuses, and the placement on the map.
+the board types, :mf-change[the five statuses, and the placement]{req=COV-685 id=5} on the map.
 The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
 
 ## The board
@@ -55,7 +55,7 @@ A `BoardBlocker` is one ticket the issue waits on:
 a completed Linear issue satisfies its dependents, and a canceled one still blocks;
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
-its `State` is `unknown` and its `Team` is empty; the ticket still counts as blocked.
+its `State` is `unknown` and its `Team` is empty; :mf-change[the ticket still counts as blocked.]{req=COV-685 id=6}
 For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
@@ -72,7 +72,7 @@ and its `Team` is the repository it is in now.
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
-| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so it stays blocked |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, :mf-change[so it stays blocked]{req=COV-685 id=7} |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
@@ -215,7 +215,7 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | The team site answers | Result |
 | --- | --- |
 | 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
-| 404 for `requests.json` | no request states: only blockers and roles block a ticket |
+| 404 for `requests.json` | no request states: :mf-change[only blockers and roles block a ticket]{req=COV-685 id=8} |
 | 404 for `catalog.json` | no page links: each page keeps its label as its title |
 | a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
