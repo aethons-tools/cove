@@ -1,0 +1,50 @@
+title: "Status view: In review and Ready, blocked statuses"
+changelog: "The status view shows In review and Ready, blocked as statuses of their own, and Blocked keeps the tickets that wait on a person or that someone holds"
+slots:
+  1:
+    anchored: sha256:4b6383c8af273da85c44ec5da1fc3a4416e8dad71673f7df2efbe340f9d07d4a
+    text: |
+      `status.Classify(issue, req)` gives one of seven statuses.
+      A ticket takes the first that fits:
+
+      | Status | Value | Rule |
+      | --- | --- | --- |
+      | Done | `done` | role `done` (the board holds only those done since `doneSince`, 48 hours) |
+      | Blocked | `blocked` | role `needs-input` or `blocked`; or role `in-progress` or `in-review`, and waiting (below) |
+      | In review | `review` | role `in-review` |
+      | In progress | `progress` | role `in-progress` |
+      | Ready, blocked | `waiting` | role `ready`, and waiting |
+      | Ready | `ready` | role `ready` |
+      | Needs planning | `plan` | any other open ticket, waiting or not |
+
+      So *Blocked* holds the tickets that wait on a person:
+      their owner's answer, or the blocker or request that holds up work someone has started.
+      *Ready, blocked* holds the tickets ready to dispatch but for another ticket or a request,
+      which the Requisitioner doesn't dispatch until they're done.
+      A ticket in the backlog that waits is still *Needs planning*.
+
+      A ticket is *waiting* when either of these holds:
+
+      - One of its blockers isn't `Satisfied`.
+      - Its request isn't `ready`. `req` is the ticket's entry in `requests.json`,
+        or nil when the ticket has no request directory under `metafore/requests/`.
+        A request that is `ready` doesn't hold up the ticket.
+
+      `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
+      It is nil for any other ticket, such as a done ticket with a canceled blocker,
+      or a ticket in the backlog with an open blocker, whose card still shows each blocker with its state.
+  2:
+    anchored: sha256:fe85308f5c9e50b7cba6fb4a35d47fe99e841c127f645a5d4ebb5494b7d2c568
+    text: |
+      in the order done, in review, in progress, ready, ready-blocked, blocked, needs planning; a blocked or ready-blocked row adds its `waitsOn`
+  3:
+    anchored: sha256:fcf6411770a3f5544425913eb7673f004ff31e87ea1ec3e492921a75600b2460
+    text: |
+      A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.
+      In review is teal, and doesn't pulse: the ticket waits on its reviewer.
+      Ready, blocked is orange, between the yellow of Ready and the red of Blocked.
+  4:
+    text: |
+      ![The status view with its seven statuses: the meters, the lists by status, and the pins on the map](../../images/status-statuses.png)
+
+      The [prototype of the seven statuses](../../attachments/status-statuses-prototype.html) shows the meters, the lists, and the pins.

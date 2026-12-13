@@ -79,6 +79,7 @@ Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue
 
 ## Statuses
 
+:::mf-change{req=COV-685 id=1}
 `status.Classify(issue, req)` gives one of five statuses.
 A ticket takes the first that fits:
 
@@ -100,6 +101,8 @@ A ticket is *blocked* when any of these holds:
 
 `status.WaitsOn(issue, req)` lists what a blocked ticket waits on, for people.
 It is nil for a ticket `Classify` doesn't give `blocked`, such as a done ticket with a canceled blocker.
+
+:::
 
 | Cause | Reason |
 | --- | --- |
@@ -244,7 +247,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Part | File | Shows |
 | --- | --- | --- |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
-| Status lists | `StatusLists.tsx` | the tickets by status, in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`, and hovering a row highlights its marker |
+| Status lists | `StatusLists.tsx` | the tickets by status, :mf-change[in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`]{req=COV-685 id=2}, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
@@ -255,8 +258,10 @@ which puts `n` markers in rows on a district's top face, inset from its edges,
 and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
 `layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
 then a note at the top of the map says the project has no map yet.
-A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.
+:mf-change[A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.]{req=COV-685 id=3}
 An outside blocker is a grey pin on its district.
+
+::mf-insert{req=COV-685 id=4}
 
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,
