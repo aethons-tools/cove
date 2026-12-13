@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
@@ -169,5 +170,76 @@ func TestTrackerProjectScopesGitLabBindingsAndTickets(t *testing.T) {
 	}
 	if c, ok := TrackerConnection(f.store); !ok || c.ID != f.tracker.ID {
 		t.Fatalf("TrackerConnection = %+v, %v; want serve's gitlab tracker", c, ok)
+	}
+}
+
+// A reply needs no addressing on a 404 as on a 403, for every target kind
+// (COV-705). Under a glob that covers only the scoped spelling
+// (ticket:sub/*), work:group/sub/board#7 is read as connection group's key
+// sub/board#7, which has no log (404); the reply lookup reads it whole, as
+// the tracker's log. So it posts there once the session was delivered a
+// message in it, and stays 404 until then.
+func TestPlanReplyOn404WorkAndWorker(t *testing.T) {
+	f := newGitLabICFixture(t, "ticket:sub/*", "channel:*")
+	group, err := f.store.CreateConnection(Connection{Kind: "gitlab", Name: "group"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := f.mustPlan(f.ticket, "work:group/sub/board#7").Channel
+	room := f.mustPlan(f.standing, "channel:eng").Channel
+	if _, err := f.ic.PostTrusted(room, intercom.Squawk{From: f.alice.ID, Body: "elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range []string{"work:group/sub/board#7", "ticket:group/sub/board#7"} {
+		if _, err := f.plan(f.standing, addr); !errors.Is(err, ErrSendUnresolved) {
+			t.Fatalf("%s before delivery = %v; want ErrSendUnresolved", addr, err)
+		}
+	}
+	// channel: has no such case: the room's lookup is the same either way,
+	// so a missing room stays 404, whatever the session was delivered.
+	if _, err := f.plan(f.standing, "channel:gone"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("channel:gone = %v; want ErrSendUnresolved", err)
+	}
+	if err := f.store.JoinChannel(log.ID, ident.ID(f.standing.ActorID), f.tail); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ic.PostTrusted(log, intercom.Squawk{From: f.alice.ID, Body: "for you"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range []string{"work:group/sub/board#7", "ticket:group/sub/board#7"} {
+		if p := f.mustPlan(f.standing, addr); p.Channel.ID != log.ID {
+			t.Fatalf("%s after delivery → %s; want the log %s", addr, p.Channel.ID, log.ID)
+		}
+	}
+	// Another key with no log stays 404.
+	if _, err := f.plan(f.standing, "work:group/sub/board#9"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("work:group/sub/board#9 = %v; want ErrSendUnresolved", err)
+	}
+
+	// worker:: with connection group on another project, sub/board#7 is no
+	// ticket there (404, not the 409 of a ticket with no log); the reply
+	// lookup finds the dm with the tracker log's worker once the session
+	// was delivered a message in it.
+	SetTrackerRepo(group.ID, "other/project")
+	t.Cleanup(func() { SetTrackerRepo(group.ID, "") })
+	if _, err := f.plan(f.standing, "worker:group/sub/board#7"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("worker: before delivery = %v; want ErrSendUnresolved", err)
+	}
+	dm, err := f.ic.chat(f.project, []ident.ID{ident.ID(f.standing.ActorID), ident.ID(f.ticket.ActorID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.plan(f.standing, "worker:group/sub/board#7"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("worker: with an undelivered dm = %v; want ErrSendUnresolved", err)
+	}
+	if _, err := f.ic.PostTrusted(dm, intercom.Squawk{From: ident.ID(f.ticket.ActorID), Body: "ping"}); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.mustPlan(f.standing, "worker:group/sub/board#7"); p.Channel.ID != dm.ID {
+		t.Fatalf("worker: after delivery → %s; want the dm %s", p.Channel.ID, dm.ID)
+	}
+	// The worker addressing itself has no conversation to reply in: 404.
+	if _, err := f.plan(f.ticket, "worker:group/sub/board#7"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("the worker addressing itself = %v; want ErrSendUnresolved", err)
 	}
 }
