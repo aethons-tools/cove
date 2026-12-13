@@ -972,14 +972,14 @@ func copyProject(p Project) Project {
 // exact text, but keeping one source avoids drift).
 func actorNotFoundErr(id string) error { return fmt.Errorf("actor %q not found", id) }
 
-// normalizeAcceptSessionsFrom checks an accept-sessions-from list: each
-// entry (trimmed) is "*", a project id or a valid project name, listed once.
-// An empty list comes back nil.
+// normalizeAcceptSessionsFrom checks an accept-sessions-from list's syntax:
+// each entry (trimmed) is "*", a project id or a valid project name, listed
+// once. An empty list comes back nil.
 func normalizeAcceptSessionsFrom(from []string) ([]string, error) {
 	var out []string
 	for i, e := range from {
 		e = strings.TrimSpace(e)
-		if id, err := ident.Parse(e); e != "*" && (err != nil || id.Kind() != ident.Project) {
+		if e != "*" && !isProjectID(e) {
 			if err := checkProjectName(e); err != nil {
 				return nil, fmt.Errorf("accept-sessions-from[%d]: %w", i, err)
 			}
@@ -992,6 +992,57 @@ func normalizeAcceptSessionsFrom(from []string) ([]string, error) {
 	return out, nil
 }
 
+// isProjectID reports whether ref parses as a project id.
+func isProjectID(ref string) bool {
+	id, err := ident.Parse(ref)
+	return err == nil && id.Kind() == ident.Project
+}
+
+// resolveAcceptSessionsFrom is the stored form of project self's
+// accept-sessions-from: "*", or each project by id, so a project that later
+// takes a listed project's freed name gains nothing. A name must be a live
+// project's. An id is kept as is, even one no project holds (a removed
+// project's, as a config repo exports it): ids are never reused, so it
+// grants nothing, and a stale entry doesn't block saving the rest. self and
+// a project listed twice (by name and id) are refused. Caller holds mu.
+func (m *memState) resolveAcceptSessionsFrom(self ident.ID, from []string) ([]string, error) {
+	from, err := normalizeAcceptSessionsFrom(from)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range from {
+		if e != "*" && !isProjectID(e) {
+			p, ok := m.resolveProject(e)
+			if !ok {
+				return nil, fmt.Errorf("accept-sessions-from: %w: %q", ErrProjectNotFound, e)
+			}
+			e = string(p.ID)
+		}
+		if e == string(self) {
+			return nil, fmt.Errorf("accept-sessions-from lists the project itself (%s)", m.acceptSessionsFromLabel(e))
+		}
+		if slices.Contains(out, e) {
+			return nil, fmt.Errorf("accept-sessions-from lists %s twice", m.acceptSessionsFromLabel(e))
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// acceptSessionsFromLabel is a stored accept-sessions-from entry as shown:
+// a live project's name, else the entry itself ("*", or a removed or
+// unknown project's id). Caller holds mu.
+func (m *memState) acceptSessionsFromLabel(e string) string {
+	if !isProjectID(e) {
+		return e
+	}
+	if p, ok := m.projectByID(ident.ID(e)); ok && p.Status != StatusRemoved {
+		return p.Name
+	}
+	return e
+}
+
 // prepareSetAcceptSessionsFrom validates SetAcceptSessionsFrom: the project
 // (DefaultProject materializes) and the list. It returns the project to
 // write. Caller holds mu.
@@ -1000,7 +1051,7 @@ func (m *memState) prepareSetAcceptSessionsFrom(project string, from []string) (
 	if err != nil {
 		return Project{}, err
 	}
-	if from, err = normalizeAcceptSessionsFrom(from); err != nil {
+	if from, err = m.resolveAcceptSessionsFrom(p.ID, from); err != nil {
 		return Project{}, err
 	}
 	p = copyProject(p)
@@ -1019,6 +1070,9 @@ func checkProjectName(name string) error {
 	}
 	if strings.Contains(name, "/") {
 		return fmt.Errorf("%w: project name %q may not contain \"/\"", ErrInvalidName, name)
+	}
+	if name == "*" {
+		return fmt.Errorf("%w: project name %q is accept-sessions-from's every-project entry", ErrInvalidName, name)
 	}
 	return nil
 }

@@ -1010,3 +1010,31 @@ func TestPlanShowsCredentialRefusalWithOtherProblems(t *testing.T) {
 		})
 	}
 }
+
+// accept-sessions-from names resolve to project ids against the planned
+// state, a project the plan creates after the one that lists it included;
+// the export shows names, so a re-plan is unchanged.
+func TestPlanAcceptSessionsFromResolvesToIDs(t *testing.T) {
+	st := NewMemStore()
+	tr := treeOf(t, map[string]string{
+		"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed, \"*\"]\n",
+		"projects/zed/project.yml": "kind: project\nversion: 1\n",
+	})
+	applyPlan(t, st, planOn(t, st, tr))
+	app, zed := mustProject(t, st, "app"), mustProject(t, st, "zed")
+	if want := []string{string(zed.ID), "*"}; !slices.Equal(app.AcceptSessionsFrom, want) {
+		t.Fatalf("stored = %q, want %q", app.AcceptSessionsFrom, want)
+	}
+	if again := planOn(t, st, tr); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan %+v", again)
+	}
+	for list, want := range map[string]string{
+		"[ghost]": `projects/app/project.yml: accept-sessions-from: project not found: "ghost"`,
+		"[app]":   "projects/app/project.yml: accept-sessions-from lists the project itself (app)",
+	} {
+		bad := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: " + list + "\n"})
+		if p := planOn(t, st, bad); !slices.Contains(p.Refusals, want) {
+			t.Errorf("%s: refusals %q, want %q", list, p.Refusals, want)
+		}
+	}
+}

@@ -165,13 +165,14 @@ func sessionAllowed(own bool, name string, id ident.ID, refs []string, globs []s
 
 // acceptsSessionsFrom reports whether project to takes new sends from the
 // sessions of project from: its own, or a project its accept-sessions-from
-// lists by name or id, or "*" (read live, at send time).
+// lists (stored by id, so never a later project with a listed one's old
+// name), or "*" (read live, at send time).
 func acceptsSessionsFrom(to, from Project) bool {
 	if sameProject(to, from) {
 		return true
 	}
 	return slices.ContainsFunc(to.AcceptSessionsFrom, func(e string) bool {
-		return e == "*" || e == from.Name || e == string(from.ID)
+		return e == "*" || e == string(from.ID)
 	})
 }
 
