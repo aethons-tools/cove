@@ -1,7 +1,7 @@
 ---
-summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve`, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
-read_when: You are changing the status API's handler or how it reads the team site, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
-owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (manual-specboard.md), or framing a preview (previews.md)."
+summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve` with its board cache, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
+read_when: You are changing the status API's handler or how it reads the team site or caches the board, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
+owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board cache (`cmd/jam/status_board_cache.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (manual-specboard.md), or framing a preview (previews.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
 updated: 2026-12-13
@@ -64,6 +64,16 @@ The project's `team-site` gives the `site.Site`; a project without one gets the 
 Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
 and split at its first `:` into the two Access headers.
+
+The board answer is cached as the team-site files are.
+`statusBoards` wraps the tracker's `ListBoard` in its `boardCache` (`cmd/jam/status_board_cache.go`),
+which `jam serve` holds across requests, so every status request for a project goes through it.
+It reuses a project's answer, a failure included, for 60 seconds (`site.CacheTTL`),
+for a done window rounded down to the minute, so consecutive requests share it.
+On a cache miss, concurrent page loads share one `ListBoard` call,
+which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
+So a `changed` signal that refreshes every open status page reads the board from the tracker at most once a minute per project,
+which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.
 
 ## The page
 
