@@ -1,0 +1,64 @@
+title: Retire the Antora tooling from the architecture book
+changelog: The architecture book no longer describes the Antora tooling, the AsciiDoc conversion, or the gate's change-mark check on the frozen `goal` branch
+standing: false
+after: []
+slots:
+  1:
+    anchored: sha256:f1e2dd3baf50ceb437a8b4fd366b8e7c65f9fa53a8e419faaa6ec87dccd8ff1b
+    text: |
+      | Caller | With `metafore/books/` |
+      | --- | --- |
+      | `just manual [--requests <id,…\|all>]` | `manual-books.sh local [--requests …]`: the working tree as the version its branch is; `--requests` applies those requests and marks them |
+      | `just manual-site`, the team site's workflow | `manual-books.sh site`: `release` and `main` as Released and Next, and `main` with All requests applied as Goal (`--tree goal --requests all`, in a temporary worktree of `main` whose detached `HEAD` makes `release` and `main` build from their branches); a branch without the book is skipped, with a warning |
+      | `scripts/manual.sh`, the gate's customer manual | `manual-books.sh customer <dir>`: `help/` from the working tree as Released, customer build; a warning fails it, and so does search |
+      | `just manual-check` | `manual-books.sh check`, after the tests: the working tree's team and customer builds |
+
+      The team site's workflow runs `main`'s `manual-books.sh`, whichever branch pushed.
+      Each caller runs `manual/bookbuild/cli.js`, which runs `site()` on the books and branches it is given,
+      prints the messages, and exits 1 on an error.
+      Its usage is in its header: `--tree` and `--branch` can be given together, and the working tree's version comes last.
+      With `--tree`, a `--branch` of the branch checked out builds its commit, not the working tree,
+      so only the `--tree` version has requests applied.
+      The request commands, `just request` and the gate's `requests check`, are `manual/bookbuild/requests/cli.js` ([](metafore-requests.md)).
+  2:
+    anchored: sha256:c434edf167830219764168b22246edf5bb986062c96e63fea2af75110b5a5c14
+  3:
+    anchored: sha256:f95255cb1031ff4c82d2900a40e4f3dd6995d18971478e2d8d52a935c44cb836
+    text: |
+      Goal is `main` with All requests applied
+      (`scripts/manual-books.sh site`, [](manual.md)): each request's text is in place,
+      marked with its name and title, and what it removes is shown struck out
+      ([Applying requests](book-build.md#applying-requests)).
+      A request in conflict is left out, with a warning.
+      The requests' format, and the anchors that mark what each changes, are in [](metafore-requests.md).
+      To review one request, `just manual --requests <id>` builds your working tree with it applied.
+      The gate's `requests check` step runs `just request check`, the requests' Check:
+      it prints every finding, and fails only on an error, a request the format can't read.
+
+      Before requests, Goal was the `goal` branch.
+      That branch is frozen (COV-586): its open changes became requests,
+      and its books are still in AsciiDoc, so nothing builds or checks them.
+
+      The book build can still show change marks in a Markdown book
+      ([Goal's change marks](markdown-books.md#goals-change-marks)),
+      though no book has them.
+      When a page is compared with its text in another version,
+      `changes.js` shows each place where the two differ as a _change site_:
+      the old text, the new text marked, and links to the change and to its previous and next site
+      ([Rendering a page](book-build.md#rendering-a-page)).
+      Each mark names a section of the book's Changes page, `changes.md`.
+      The page has one level-2 section per change, whose heading starts with the change's ID (`## COV-508: A title`),
+      with a description of the change and links to its proposal and build issue.
+      The build puts the page at the top of the nav and ends each section with links to its change sites.
+  4:
+    anchored: sha256:901de4f80190071caabebd619531b8d3390d004e9ebc86b2f3b4f29a34dfcba1
+    text: It passes only when both legs passed.
+  5:
+    anchored: sha256:55085c167be2e5059482d49585d317379dfb41ce7dc965956221660c00e11504
+    text: ", writing a Changes page or change marks, how Goal shows requests,"
+  6:
+    anchored: sha256:f6c59babaf36e37c97e554fe0c997719e40abef66a007afc006e844bef86de0a
+    text: or the spec board's preview differs from the site.
+  7:
+    anchored: sha256:32a06f2df03dd1fdc92d84439ed78dc3cb746eeaaf0e36496b287880eb8e1cb4
+    text: (`manual/tools/adoc-to-md.js`, removed once `goal` was frozen),

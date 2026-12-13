@@ -143,6 +143,7 @@ Cove builds its books, `help/` (the product manual) and `architecture/` (the arc
 with the book build.
 Each caller runs `scripts/manual-books.sh`:
 
+:::mf-change{req=COV-691 id=1}
 | Caller | With `metafore/books/` |
 | --- | --- |
 | `just manual [--requests <id,…\|all>]` | `manual-books.sh local [--requests …]`: the working tree as the version its branch is; `--requests` applies those requests and marks them |
@@ -160,6 +161,7 @@ Its usage is in its header: `--tree` and `--branch` can be given together, and t
 With `--tree`, a `--branch` of the branch checked out builds its commit, not the working tree,
 so only the `--tree` version has requests applied.
 The request commands, `just request` and the gate's `requests check`, are `manual/bookbuild/requests/cli.js` ([](metafore-requests.md)).
+:::
 
 ## Tests
 
@@ -176,6 +178,7 @@ and the check for inline script and style.
 `just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository, with a request on `main`,
 and checks that the gate and the team site's workflow call `manual-books.sh`, and that the gate runs `just request check`.
 
+:::mf-delete{req=COV-691 id=2}
 ## Converting from AsciiDoc
 
 `node manual/tools/adoc-to-md.js <book>` converts a book in place, once:
@@ -207,3 +210,4 @@ and each AsciiDoc construct it left as text.
 
 Each converted page is then reviewed rendered, side by side with its AsciiDoc page on the team site.
 The tool stays until `goal` is converted too ([](decisions/0003-markdown-books.md)), then it is removed.
+:::

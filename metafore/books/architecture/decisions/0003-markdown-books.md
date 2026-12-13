@@ -95,7 +95,7 @@ which stay in its copy, unchanged, for the gate's check.
 It keeps `standards/vale/` and `standards/scripts/`,
 and two shared scripts learn about Markdown in aethons-tools/jam-config ([](../manual-vale.md)).
 * **The conversion** of cove's books uses a one-time tool
-([Converting from AsciiDoc](../book-build.md#converting-from-asciidoc)),
+:mf-change[([Converting from AsciiDoc](../book-build.md#converting-from-asciidoc)),]{req=COV-691 id=7}
 and each page is reviewed rendered.
 When it merges into `main`, the editor converts `goal`'s pages with the same tool before the next sync,
 so the sync compares Markdown with Markdown.
