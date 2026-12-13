@@ -283,4 +283,26 @@ The windows float over the map and drag by their title bar.
 A page links to its `url` on the team site, resolved by the server, since the app's CSP allows no fetch from another origin,
 and shows as plain text when it has none.
 
-::mf-insert{req=COV-661 id=20}
+## Board
+
+The top bar's **Map | Board** switch shows the map or the spec board ([](../../manual-specboard.md)):
+the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
+The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
+`StatusView` has `board`, absent when no such preview is open:
+`session`, the id of the first session in the agent chats' list whose studio has a preview named `specboard`,
+and `preview`, that preview's URL.
+The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
+The view frames the board as the session view's **View here** frames a preview:
+`useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
+With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
+The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane));
+with previews off, `board` is always absent, and the view says previews are off.
+
+The agent chats float over the board as they do over the map.
+The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
+([In the status page](../../manual-specboard.md#in-the-status-page)).
+The view takes a message only from the board's frame (`event.source`) and the preview's origin,
+and points the chats at it, as clicking a marker does:
+each message sent carries it as a last line,
+`Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
+or `Pointing at: <request> <page>` for a page alone.

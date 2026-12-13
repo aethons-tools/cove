@@ -32,8 +32,7 @@ describes. A page that no longer matches the app is a bug.
 product the team is steering toward. A feature is proposed as a **request**
 on `main`: a directory under `metafore/requests/`, with anchors in the pages
 it changes ([](metafore-requests.md)); merging it means "agreed."
-:mf-change[The spec whiteboard ([](manual-specboard.md)) still proposes changes on the `goal` branch,
-which retires with it (COV-586).]{req=COV-661 id=17}
+The spec whiteboard ([](manual-specboard.md)) writes a request with someone, on the request's own branch.
 * **The work to do** is the open requests: the directories in `metafore/requests/`.
 `git diff origin/release origin/main -- metafore/books/help/` is what the next release
 ships. When a feature ships, `just request apply <id>` lands its request in the pages,

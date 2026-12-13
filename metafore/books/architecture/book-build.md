@@ -39,8 +39,7 @@ and reports a link to a page or a section that isn't there.
 8. `diagrams.js` renders each `mermaid` fence to an SVG file ([](manual-diagrams.md)).
 An `mmdc` run that takes longer than two minutes is an error, so a hung Chrome fails the page instead of the build hanging.
 9. `changes.js`, when `options` has the compared text, marks the change sites of goal's changes
-([Goal's changes](manual-books.md#goals-changes)).:mf-change[
-The spec board's marks run it on their own ([](manual-specboard-marks.md)).]{req=COV-661 id=16}
+([Goal's changes](manual-books.md#goals-changes)).
 10. `blocks.js` reports what the books don't use: raw HTML other than a comment or a table, an unknown directive, a second level-1 heading.
 11. `remark-rehype` turns the page into HTML (hast).
 12. `tableHtml`, in `blocks.js`, parses the tables' raw HTML into the tree with `hast-util-raw`,
@@ -50,8 +49,10 @@ and drops, reporting it, what a table's HTML may not have ([Tables](markdown-boo
 `options` says which build it is (`team` or `customer`),
 and, for goal's changes, the page's text in the version it is compared with
 ([Goal's changes](manual-books.md#goals-changes)).
-:mf-change[Every rendered text node keeps its source offset in a `data-o` attribute in the preview,
-for part A's editor; the site build leaves it out.]{req=COV-661 id=18}
+With `options.places`, every rendered block and text node says where its text comes from, in a `data-place` attribute:
+`p:<start>-<end>`, offsets in the page's own source, or `s:<req>/<slot>:<start>-<end>`, offsets in a slot's text,
+kept through `overlay.js` for the text a request puts in, so the spec board maps a click or a selection on the page to a page or a slot ([](manual-specboard-marks.md)).
+The site build leaves it out.
 
 ## The catalog
 
