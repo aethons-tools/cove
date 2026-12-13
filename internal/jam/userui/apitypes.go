@@ -761,9 +761,13 @@ type StatusView struct {
 	// team's), once.
 	Outside []StatusBlocker `json:"outside"`
 	// Board is the spec board the view frames; absent when no agent in the
-	// chats exposes one the viewer may open, and always with previews off.
-	Board   *StatusBoard `json:"board,omitempty"`
-	Fetched time.Time    `json:"fetched"`
+	// chats (Agents) exposes one the viewer may open, and always with
+	// previews off.
+	Board *StatusBoard `json:"board,omitempty"`
+	// Agents is the sessions of the agent chats, in the rail's order: the
+	// rail's Agents in the project, less the ticket sessions.
+	Agents  []string  `json:"agents"`
+	Fetched time.Time `json:"fetched"`
 }
 
 // StatusBoard is the spec board: the preview named specboard of the first

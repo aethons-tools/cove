@@ -86,6 +86,7 @@ Some sends never consult the access-graph—only the token's expiry:
 * Its own unit's log (`work:<its key>`).
 * For a personal session, the person who started it (`user:<starter>`, or that person in a `chat:`).
 * A **reply**: any target naming an existing conversation the session was delivered a message in.
+A reply goes through where the send would otherwise get a 403 or a 404, for every target kind.
 A `user:` or `session:` target names the `dm` with them once they wrote to the session there,
 so a person escalated to can be answered by name.
 Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:

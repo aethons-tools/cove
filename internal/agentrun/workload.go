@@ -991,16 +991,22 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 			closeInput("background-wait elapsed")
 			unhold() // the agent now stops its tasks: busy until the episode exits
 		}
+		// busy is read once for the checks below, and before finish: a turn
+		// end seen between two reads, or after finish took the ends, would
+		// skip the ack or the compact (its own, or one its turn_end asks for)
+		// in favour of what follows them (COV-603). That turn end's changed
+		// signal brings the loop back.
+		busy := tr.Busy()
 		finish()
 		if !open {
 			continue
 		}
-		if ended && !compacting && tr.Busy() {
+		if ended && !compacting && busy {
 			// A turn started: the deadline its predecessor armed is dropped.
 			ended = false
 			w.idle.arm(time.Time{})
 		}
-		if ackBy != "" && !tr.Busy() {
+		if ackBy != "" && !busy {
 			// The interrupted turn ended: one acknowledge turn, which also
 			// answers any wakes coalesced into the interrupted one.
 			stopHold()
@@ -1017,7 +1023,7 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 			continue
 		}
 		if compacting {
-			if tr.Busy() {
+			if busy {
 				// Nothing to do until the compaction's turn ends; a hold stays
 				// reported (its turn is ours, not the agent's).
 				continue
@@ -1036,7 +1042,7 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 			}
 			// Carry on with the usual turn-end action.
 		}
-		if compact != nil && !tr.Busy() {
+		if compact != nil && !busy {
 			// At the turn boundary (or now, between turns): compact before any
 			// coalesced wake is delivered, so its resume lands in the new context.
 			// A hold's timer restarts after the compaction; Holding stays reported.
@@ -1054,6 +1060,12 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 			compact = nil
 			continue
 		}
+		if ackBy != "" || compact != nil {
+			// Busy: wait (actWait below) for the turn end that brings them.
+			stopHold()
+			unhold()
+			continue
+		}
 		if parked && tr.PendingWake() {
 			if why := w.newEpisodeWhy(ctx); why != "" {
 				// The wait after the exit starts the next episode with it.
@@ -1063,7 +1075,11 @@ func (w *Workload) episode(ctx context.Context, h studioagent.Handle, turn uint3
 				continue
 			}
 		}
-		switch act, tasks := tr.Next(); act {
+		act, tasks := actWait, []string(nil)
+		if !busy {
+			act, tasks = tr.Next() // Next consumes a wake it delivers
+		}
+		switch act {
 		case actDeliverWake:
 			stopHold()
 			write(resume())

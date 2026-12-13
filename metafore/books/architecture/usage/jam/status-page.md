@@ -92,7 +92,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
-| Agent chats | `AgentChats.tsx` | a tab per agent in the rail's Agents section, less the ticket sessions (the current workers of units of work); each tab is the viewer's dm with the session, read as the Inbox reads it |
+| Agent chats | `AgentChats.tsx` | a tab per session in `StatusView.agents`, as the rail's Agents section shows it; each tab is the viewer's dm with the session, read as the Inbox reads it |
 
 `iso.ts` holds the projection and `markerSlots(district, n)`,
 which puts `n` markers in rows on a district's top face, inset from its edges,
@@ -110,6 +110,10 @@ An outside blocker is a grey pin on its district.
 
 The [prototype of the seven statuses](../../attachments/status-statuses-prototype.html) shows the meters, the lists, and the pins.
 
+`StatusView.agents` is the agent chats' list:
+the sessions of the rail's Agents section in the viewed project, less the ticket sessions (the current workers of units of work), in the rail's order.
+An admin's rail lists every project's sessions; the chats, **Ask the editor**, and the board keep to the viewed project's.
+
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,
 `Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
@@ -123,7 +127,7 @@ The top bar's **Map | Board** switch shows the map or the spec board ([The spec 
 the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
 The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
 `StatusView` has `board`, absent when no such preview is open:
-`session`, the id of the first session in the agent chats' list whose studio has a preview named `specboard`,
+`session`, the id of the first session in the agent chats' list (`agents`) whose studio has a preview named `specboard`, so never another project's,
 and `preview`, that preview's URL.
 The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
 The view frames the board as the session view's **View here** frames a preview:
