@@ -198,9 +198,9 @@ func (l *Linear) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		data = map[string]any{"issue": map[string]any{"comments": map[string]any{"nodes": nodes}}}
-	case strings.Contains(q, "issues(filter:{id:{in"):
+	case strings.Contains(q, "filter:{id:{in"):
 		data = map[string]any{"issues": map[string]any{"nodes": []any{}}} // fake issues have no blockers
-	case strings.Contains(q, "issues(filter:{team"):
+	case strings.Contains(q, "state:{name:{eq:$state}}"):
 		nodes := []map[string]any{}
 		for _, i := range l.issues {
 			if i.State != str("state") {

@@ -440,3 +440,93 @@ func TestListReadyOrdersByPriorityThenAge(t *testing.T) {
 		t.Fatalf("ListReady order = %v; want %v", ids, want)
 	}
 }
+
+// ListReady reads every page of ready issues, so an Urgent issue past the
+// first page is still returned, and first (COV-715).
+func TestListReadyPagesAndOrdersAcrossPages(t *testing.T) {
+	node := func(id string, prio int, created string) string {
+		return `{"id":"` + id + `","identifier":"AET-` + id + `","title":"","description":"","priority":` + strconv.Itoa(prio) +
+			`,"createdAt":"` + created + `","labels":{"nodes":[]},"inverseRelations":{"nodes":[]}}`
+	}
+	var first []string
+	for i := range boardPageSize {
+		first = append(first, node("low"+strconv.Itoa(i), 4, "2026-12-01T00:00:00Z"))
+	}
+	pages := []string{
+		`{"data":{"issues":{"nodes":[` + strings.Join(first, ",") + `],"pageInfo":{"hasNextPage":true,"endCursor":"c1"}}}}`,
+		`{"data":{"issues":{"nodes":[` + node("urgent", 1, "2026-12-05T00:00:00Z") + `],"pageInfo":{"hasNextPage":false,"endCursor":"c2"}}}}`,
+	}
+	var vars []map[string]any
+	calls := 0
+	c := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return jsonResp(statesResponse), nil
+		}
+		var q struct {
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		vars = append(vars, q.Variables)
+		return jsonResp(pages[calls-2]), nil
+	})
+	got, err := c.ListReady(context.Background())
+	if err != nil {
+		t.Fatalf("ListReady: %v", err)
+	}
+	if len(got) != boardPageSize+1 || got[0].ID != "urgent" {
+		t.Fatalf("ListReady = %d issues, first %+v; want %d with the Urgent one from page 2 first", len(got), got[0], boardPageSize+1)
+	}
+	if len(vars) != 2 || vars[0]["first"] != float64(boardPageSize) || vars[0]["after"] != nil || vars[1]["after"] != "c1" {
+		t.Fatalf("page variables = %v; want first %d, then after c1", vars, boardPageSize)
+	}
+}
+
+// The blocker-state lookup asks in chunks of blockerChunk, so a blocker past
+// Linear's default page is still resolved (COV-715).
+func TestListReadyLooksUpBlockersInChunks(t *testing.T) {
+	var rels []string
+	for i := range blockerChunk + 1 {
+		rels = append(rels, `{"type":"blocks","issue":{"id":"b`+strconv.Itoa(i)+`"},"relatedIssue":{"id":"x"}}`)
+	}
+	ready := `{"data":{"issues":{"nodes":[{"id":"x","identifier":"AET-x","title":"","description":"","labels":{"nodes":[]},"inverseRelations":{"nodes":[` +
+		strings.Join(rels, ",") + `]}}]}}}`
+	var lookups int
+	calls := 0
+	c := newTestClient(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			return jsonResp(statesResponse), nil
+		case 2:
+			return jsonResp(ready), nil
+		}
+		lookups++
+		var q struct {
+			Variables struct {
+				IDs   []string `json:"ids"`
+				First int      `json:"first"`
+			} `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(q.Variables.IDs) > blockerChunk || q.Variables.First != blockerChunk {
+			t.Fatalf("lookup asked for %d ids, first %d; want at most %d, first %d", len(q.Variables.IDs), q.Variables.First, blockerChunk, blockerChunk)
+		}
+		var nodes []string
+		for _, id := range q.Variables.IDs {
+			nodes = append(nodes, `{"id":"`+id+`","state":{"type":"completed"}}`)
+		}
+		return jsonResp(`{"data":{"issues":{"nodes":[` + strings.Join(nodes, ",") + `]}}}`), nil
+	})
+	got, err := c.ListReady(context.Background())
+	if err != nil {
+		t.Fatalf("ListReady: %v", err)
+	}
+	if lookups != 2 || len(got) != 1 {
+		t.Fatalf("lookups = %d, ListReady = %+v; want 2 lookups and x dispatched (all blockers Done)", lookups, got)
+	}
+}

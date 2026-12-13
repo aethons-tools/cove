@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,13 +26,14 @@ type fakeSM struct {
 	mu       sync.Mutex
 	secrets  map[string][]string // secret id -> versions' values, version n at n-1
 	fail     map[string]int      // secret id -> HTTP status every request answers
+	disabled map[string]bool     // secret id -> its latest version is disabled
 	badSum   bool                // send a wrong CRC32C
 	requests []string            // "METHOD path"
 	tokens   []string            // the bearer tokens seen
 }
 
 func newFakeSM(t *testing.T) (*fakeSM, *httptest.Server) {
-	f := &fakeSM{t: t, secrets: map[string][]string{}, fail: map[string]int{}}
+	f := &fakeSM{t: t, secrets: map[string][]string{}, fail: map[string]int{}, disabled: map[string]bool{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -84,6 +86,22 @@ func (f *fakeSM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"data": base64.StdEncoding.EncodeToString(v), "dataCrc32c": strconv.FormatUint(uint64(sum), 10),
 			},
 		})
+	case r.Method == http.MethodGet && strings.HasSuffix(p, "/versions/latest"):
+		id := strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/versions/latest")
+		if code := f.fail[id]; code != 0 {
+			f.apiError(w, code, "PERMISSION_DENIED", "denied on "+id)
+			return
+		}
+		vs, ok := f.secrets[id]
+		if !ok || len(vs) == 0 {
+			f.apiError(w, 404, "NOT_FOUND", "Secret ["+id+"] not found or has no versions.")
+			return
+		}
+		state := "ENABLED"
+		if f.disabled[id] {
+			state = "DISABLED"
+		}
+		fmt.Fprintf(w, `{"name":"projects/123/secrets/%s/versions/%d","state":%q}`, id, len(vs), state)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":addVersion"):
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/"), ":addVersion")
 		vs, ok := f.secrets[id]
@@ -247,6 +265,69 @@ func TestGCPError(t *testing.T) {
 	}
 	if len(rep.errs) != 2 || rep.errs[1] != nil {
 		t.Fatalf("reports %v; want nil after the good read", rep.errs)
+	}
+}
+
+// Exists asks for the latest version's metadata, never its payload, and keeps
+// nothing: the name isn't held, so it isn't read on refresh, and a miss doesn't
+// make Lookup answer "not found" from memory.
+func TestGCPExists(t *testing.T) {
+	g, fake, clk, rep := newTestGCP(t, Config{})
+	fake.set("jam-pat", "hunter2")
+	ok, err := g.Exists(context.Background(), "pat")
+	if err != nil || !ok {
+		t.Fatalf("Exists(pat) = %v, %v; want true", ok, err)
+	}
+	ok, err = g.Exists(context.Background(), "missing")
+	if err != nil || ok {
+		t.Fatalf("Exists(missing) = %v, %v; want false", ok, err)
+	}
+	if ok, err := g.Exists(context.Background(), "bad.name"); err != nil || ok {
+		t.Fatalf("Exists(bad.name) = %v, %v; want false", ok, err)
+	}
+	want := []string{
+		"GET /v1/projects/acme/secrets/jam-pat/versions/latest",
+		"GET /v1/projects/acme/secrets/jam-missing/versions/latest",
+	}
+	if !slices.Equal(fake.requests, want) {
+		t.Fatalf("requests = %v; want only the metadata reads %v", fake.requests, want)
+	}
+	if len(g.held) != 0 || len(g.missed) != 0 {
+		t.Fatalf("held %v, missed %v; want nothing kept", g.held, g.missed)
+	}
+	clk.advance(time.Hour)
+	g.Refresh(context.Background())
+	if fake.count() != len(want) {
+		t.Fatalf("refresh made %d requests; want none", fake.count()-len(want))
+	}
+	// Added after the probe missed it: a lookup reads it at once.
+	fake.set("jam-missing", "now")
+	if v, ok := lookup(t, g, "missing"); !ok || v != "now" {
+		t.Fatalf("got %q, %v; want it read though the probe missed it", v, ok)
+	}
+	if len(rep.errs) != 0 {
+		t.Fatalf("reports %v; want none", rep.errs)
+	}
+}
+
+// A store that fails to answer, or a latest version that can't be read, is an
+// error: the plan fails closed on it. The failure is not reported.
+func TestGCPExistsError(t *testing.T) {
+	g, fake, _, rep := newTestGCP(t, Config{})
+	fake.set("jam-pat", "hunter2")
+	fake.setFail("jam-pat", http.StatusForbidden)
+	ok, err := g.Exists(context.Background(), "pat")
+	if err == nil || ok || !strings.Contains(err.Error(), "PERMISSION_DENIED") {
+		t.Fatalf("Exists = %v, %v; want Google's error", ok, err)
+	}
+	fake.setFail("jam-pat", 0)
+	fake.disabled["jam-pat"] = true
+	ok, err = g.Exists(context.Background(), "pat")
+	if err == nil || ok || !strings.Contains(err.Error(), "DISABLED") {
+		t.Fatalf("Exists = %v, %v; want the disabled version named", ok, err)
+	}
+	if len(g.held) != 0 || len(g.missed) != 0 || len(rep.errs) != 0 {
+		t.Fatalf("held %v, missed %v, reports %v; want nothing kept or reported", g.held, g.missed, rep.errs)
 	}
 }
 
