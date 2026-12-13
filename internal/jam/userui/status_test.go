@@ -158,8 +158,8 @@ func TestStatusAPI(t *testing.T) {
 	}
 	// Canceled COV-6 and COV-7, done before the window, aren't shown.
 	want := []row{
-		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "blocked", status.Unplaced},
-		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "blocked", status.Unplaced},
+		{"COV-1", "done", "intercom"}, {"COV-2", "ready", "books"}, {"COV-3", "waiting", status.Unplaced},
+		{"COV-4", "blocked", status.Unplaced}, {"COV-5", "plan", status.Unplaced},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tickets = %v\nwant %v", got, want)
@@ -181,8 +181,12 @@ func TestStatusAPI(t *testing.T) {
 	if got := byID["COV-3"].WaitsOn; !reflect.DeepEqual(got, []string{"request: conflict"}) {
 		t.Errorf("COV-3 waits on %v", got)
 	}
-	if got := byID["COV-5"].WaitsOn; !reflect.DeepEqual(got, []string{"AET-7 (In Review)"}) {
-		t.Errorf("COV-5 waits on %v", got)
+	if got := byID["COV-4"].WaitsOn; !reflect.DeepEqual(got, []string{"AET-7 (In Review)"}) {
+		t.Errorf("COV-4 waits on %v", got)
+	}
+	// COV-5 is in the backlog: it needs planning, and its card shows its blockers.
+	if got := byID["COV-5"].WaitsOn; len(got) != 0 {
+		t.Errorf("COV-5 waits on %v, want nothing", got)
 	}
 	// AET-7 is drawn on process once; COV-1, the project's own, isn't.
 	wantOutside := []StatusBlocker{{Identifier: "AET-7", Title: "Process", State: "In Review", Team: "AET", District: "process"}}

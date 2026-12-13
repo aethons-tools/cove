@@ -7,46 +7,38 @@ import (
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-func TestClassifyPrecedence(t *testing.T) {
+// TestClassify covers each row of the Statuses table
+// (metafore/books/architecture/usage/jam/status-view.md#statuses).
+func TestClassify(t *testing.T) {
 	open := []tracker.BoardBlocker{{Identifier: "COV-1", State: "Todo"}}
 	done := []tracker.BoardBlocker{{Identifier: "COV-1", State: "Done", Satisfied: true}}
+	notReady := &Request{Conflicts: []string{"COV-9"}}
 	for _, tc := range []struct {
 		name string
 		i    tracker.BoardIssue
+		req  *Request
 		want Status
 	}{
-		{"done", tracker.BoardIssue{Role: tracker.RoleDone, Blockers: open}, Done},
-		{"in progress, blocked", tracker.BoardIssue{Role: tracker.RoleInProgress, Blockers: open}, Blocked},
-		{"ready, blockers satisfied", tracker.BoardIssue{Role: tracker.RoleReady, Blockers: done}, Ready},
-		{"in review", tracker.BoardIssue{Role: tracker.RoleInReview}, Progress},
-		{"in progress", tracker.BoardIssue{Role: tracker.RoleInProgress}, Progress},
-		{"unmapped", tracker.BoardIssue{Role: tracker.RoleUnmapped}, Plan},
-		{"unmapped, blocked", tracker.BoardIssue{Role: tracker.RoleUnmapped, Blockers: open}, Blocked},
+		{"done", tracker.BoardIssue{Role: tracker.RoleDone, Blockers: open}, notReady, Done},
+		{"needs input", tracker.BoardIssue{Role: tracker.RoleNeedsInput}, nil, Blocked},
+		{"blocked", tracker.BoardIssue{Role: tracker.RoleBlocked}, nil, Blocked},
+		{"in progress, open blocker", tracker.BoardIssue{Role: tracker.RoleInProgress, Blockers: open}, nil, Blocked},
+		{"in progress, request not ready", tracker.BoardIssue{Role: tracker.RoleInProgress}, notReady, Blocked},
+		{"in review, open blocker", tracker.BoardIssue{Role: tracker.RoleInReview, Blockers: open}, nil, Blocked},
+		{"in review, request not ready", tracker.BoardIssue{Role: tracker.RoleInReview}, notReady, Blocked},
+		{"in review", tracker.BoardIssue{Role: tracker.RoleInReview, Blockers: done}, nil, Review},
+		{"in progress", tracker.BoardIssue{Role: tracker.RoleInProgress}, &Request{Ready: true}, Progress},
+		{"ready, open blocker", tracker.BoardIssue{Role: tracker.RoleReady, Blockers: open}, nil, Waiting},
+		{"ready, request not ready", tracker.BoardIssue{Role: tracker.RoleReady}, notReady, Waiting},
+		{"ready, blockers satisfied", tracker.BoardIssue{Role: tracker.RoleReady, Blockers: done}, nil, Ready},
+		{"ready, request ready", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Ready: true}, Ready},
+		{"backlog", tracker.BoardIssue{Role: tracker.RoleUnmapped}, nil, Plan},
+		{"backlog, open blocker", tracker.BoardIssue{Role: tracker.RoleUnmapped, Blockers: open}, nil, Plan},
+		{"backlog, request not ready", tracker.BoardIssue{Role: tracker.RoleUnmapped}, notReady, Plan},
 	} {
-		if got := Classify(tc.i, nil); got != tc.want {
+		if got := Classify(tc.i, tc.req); got != tc.want {
 			t.Errorf("%s: Classify = %q, want %q", tc.name, got, tc.want)
 		}
-	}
-}
-
-func TestClassifyStates(t *testing.T) {
-	for _, r := range []tracker.BoardRole{tracker.RoleNeedsInput, tracker.RoleBlocked} {
-		if got := Classify(tracker.BoardIssue{Role: r}, nil); got != Blocked {
-			t.Errorf("%s: Classify = %q, want blocked", r, got)
-		}
-	}
-}
-
-func TestClassifyRequest(t *testing.T) {
-	i := tracker.BoardIssue{Role: tracker.RoleReady}
-	if got := Classify(i, &Request{Ready: false, Conflicts: []string{"COV-1"}}); got != Blocked {
-		t.Errorf("conflicting request: %q, want blocked", got)
-	}
-	if got := Classify(i, &Request{Ready: true}); got != Ready {
-		t.Errorf("ready request: %q, want ready", got)
-	}
-	if got := Classify(i, nil); got != Ready {
-		t.Errorf("no request: %q, want ready", got)
 	}
 }
 
@@ -100,31 +92,36 @@ func TestPlaceBlocker(t *testing.T) {
 }
 
 func TestWaitsOn(t *testing.T) {
-	i := tracker.BoardIssue{Role: tracker.RoleInProgress, Blockers: []tracker.BoardBlocker{
+	blockers := []tracker.BoardBlocker{
 		{Identifier: "COV-601", State: "In Review"},
 		{Identifier: "COV-600", State: "Done", Satisfied: true},
-	}}
-	if got := WaitsOn(i, nil); !slices.Equal(got, []string{"COV-601 (In Review)"}) {
-		t.Errorf("blocker: %q", got)
 	}
-	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleNeedsInput}, nil); !slices.Equal(got, []string{"an answer from its owner"}) {
-		t.Errorf("needs input: %q", got)
-	}
-	stale := &Request{Stale: []Stale{{Slot: "2"}}}
-	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleReady}, stale); !slices.Equal(got, []string{"request: stale"}) {
-		t.Errorf("stale request: %q", got)
-	}
-	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Ready: true}); len(got) != 0 {
-		t.Errorf("ready request: %q, want none", got)
-	}
-	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleReady}, &Request{BlockedBy: []string{"COV-555"}}); !slices.Equal(got, []string{"request: after COV-555"}) {
-		t.Errorf("after-blocked request: %q", got)
-	}
-	done := tracker.BoardIssue{Role: tracker.RoleDone, Blockers: []tracker.BoardBlocker{{Identifier: "COV-9", State: "Canceled"}}}
-	if got := WaitsOn(done, &Request{Conflicts: []string{"x"}}); got != nil {
-		t.Errorf("done ticket: %q, want nil", got)
-	}
-	if got := WaitsOn(tracker.BoardIssue{Role: tracker.RoleInProgress}, nil); got != nil {
-		t.Errorf("unblocked ticket: %q, want nil", got)
+	canceled := []tracker.BoardBlocker{{Identifier: "COV-9", State: "Canceled"}}
+	for _, tc := range []struct {
+		name string
+		i    tracker.BoardIssue
+		req  *Request
+		want []string
+	}{
+		{"in progress, blocker", tracker.BoardIssue{Role: tracker.RoleInProgress, Blockers: blockers}, nil, []string{"COV-601 (In Review)"}},
+		{"in review, blocker", tracker.BoardIssue{Role: tracker.RoleInReview, Blockers: blockers}, nil, []string{"COV-601 (In Review)"}},
+		{"needs input", tracker.BoardIssue{Role: tracker.RoleNeedsInput}, nil, []string{"an answer from its owner"}},
+		{"blocked", tracker.BoardIssue{Role: tracker.RoleBlocked}, nil, []string{"an answer from its owner"}},
+		{"needs input, blocker, request not ready", tracker.BoardIssue{Role: tracker.RoleNeedsInput, Blockers: blockers}, &Request{Stale: []Stale{{Slot: "2"}}},
+			[]string{"COV-601 (In Review)", "an answer from its owner", "request: stale"}},
+		{"blocked, blocker", tracker.BoardIssue{Role: tracker.RoleBlocked, Blockers: blockers}, nil, []string{"COV-601 (In Review)", "an answer from its owner"}},
+		{"ready, blocker", tracker.BoardIssue{Role: tracker.RoleReady, Blockers: blockers}, nil, []string{"COV-601 (In Review)"}},
+		{"ready, stale request", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Stale: []Stale{{Slot: "2"}}}, []string{"request: stale"}},
+		{"ready, after-blocked request", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{BlockedBy: []string{"COV-555"}}, []string{"request: after COV-555"}},
+		{"ready, request not ready", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{}, []string{"request: not ready"}},
+		{"ready, request ready", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Ready: true}, nil},
+		{"done, canceled blocker", tracker.BoardIssue{Role: tracker.RoleDone, Blockers: canceled}, &Request{Conflicts: []string{"x"}}, nil},
+		{"in review", tracker.BoardIssue{Role: tracker.RoleInReview}, nil, nil},
+		{"in progress", tracker.BoardIssue{Role: tracker.RoleInProgress}, nil, nil},
+		{"backlog, open blocker", tracker.BoardIssue{Role: tracker.RoleUnmapped, Blockers: blockers}, nil, nil},
+	} {
+		if got := WaitsOn(tc.i, tc.req); !slices.Equal(got, tc.want) || (tc.want == nil) != (got == nil) {
+			t.Errorf("%s: WaitsOn = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

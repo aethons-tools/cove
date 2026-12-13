@@ -1,10 +1,10 @@
 ---
-summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the five statuses and how `status.Classify` picks one, what a blocked ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, the API types `StatusView` and `StatusTicket`, the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`), and the status page in the Jam app (`web/app/src/status/`)."
+summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, the API types `StatusView` and `StatusTicket`, the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`), and the status page in the Jam app (`web/app/src/status/`)."
 read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`), the status API's handler and how it reads the team site, or the status page in the Jam app (`web/app/src/status/`).
 owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, the `Status*` API types, the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`), and the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab). Does NOT own the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The status view
 
@@ -14,7 +14,7 @@ the tracker's tickets (the board),
 the map (`map.json`),
 and Check's state for each open request (`requests.json`).
 This page owns the model those sources feed:
-the board types, :mf-change[the five statuses, and the placement]{req=COV-685 id=5} on the map.
+the board types, the seven statuses, and the placement on the map.
 The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
 
 ## The board
@@ -55,7 +55,7 @@ A `BoardBlocker` is one ticket the issue waits on:
 a completed Linear issue satisfies its dependents, and a canceled one still blocks;
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
-its `State` is `unknown` and its `Team` is empty; :mf-change[the ticket still counts as blocked.]{req=COV-685 id=6}
+its `State` is `unknown` and its `Team` is empty; the ticket still waits ([Statuses](#statuses)).
 For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
@@ -72,37 +72,44 @@ and its `Team` is the repository it is in now.
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
-| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, :mf-change[so it stays blocked]{req=COV-685 id=7} |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
 
 ## Statuses
 
-:::mf-change{req=COV-685 id=1}
-`status.Classify(issue, req)` gives one of five statuses.
+`status.Classify(issue, req)` gives one of seven statuses.
 A ticket takes the first that fits:
 
 | Status | Value | Rule |
 | --- | --- | --- |
 | Done | `done` | role `done` (the board holds only those done since `doneSince`, 48 hours) |
-| Blocked | `blocked` | not done, and blocked (below), whatever its role |
-| In progress | `progress` | role `in-progress` or `in-review` |
+| Blocked | `blocked` | role `needs-input` or `blocked`; or role `in-progress` or `in-review`, and waiting (below) |
+| In review | `review` | role `in-review` |
+| In progress | `progress` | role `in-progress` |
+| Ready, blocked | `waiting` | role `ready`, and waiting |
 | Ready | `ready` | role `ready` |
-| Needs planning | `plan` | any other open ticket |
+| Needs planning | `plan` | any other open ticket, including one that waits |
 
-A ticket is *blocked* when any of these holds:
+So *Blocked* holds the tickets that wait on a person:
+their owner's answer, or the blocker or request that holds up work someone has started.
+*Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
+The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
+but it doesn't read `requests.json`:
+it dispatches a ticket whose request isn't `ready`.
+A ticket in the backlog that waits is still *Needs planning*.
+
+A ticket is *waiting* when either of these holds:
 
 - One of its blockers isn't `Satisfied`.
-- Its role is `needs-input` or `blocked`.
 - Its request isn't `ready`. `req` is the ticket's entry in `requests.json`,
   or nil when the ticket has no request directory under `metafore/requests/`.
-  A request that is `ready` doesn't block the ticket.
+  A request that is `ready` doesn't hold up the ticket.
 
-`status.WaitsOn(issue, req)` lists what a blocked ticket waits on, for people.
-It is nil for a ticket `Classify` doesn't give `blocked`, such as a done ticket with a canceled blocker.
-
-:::
+`status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
+It is nil for any other ticket, such as a done ticket with a canceled blocker,
+or a ticket in the backlog with an open blocker, whose card still shows each blocker with its state.
 
 | Cause | Reason |
 | --- | --- |
@@ -137,7 +144,7 @@ the one whose `teams` names the blocker's `Team`.
 (the `requisitioner` block's `team`, `repo`, or `project`).
 It gives `""` when the blocker is the project's own, unreadable, or named by no district;
 such a blocker isn't drawn on its own.
-The blocked ticket stays on its own district either way.
+The ticket it blocks stays on its own district either way.
 
 ## The JSON files
 
@@ -215,7 +222,7 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | The team site answers | Result |
 | --- | --- |
 | 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
-| 404 for `requests.json` | no request states: :mf-change[only blockers and roles block a ticket]{req=COV-685 id=8} |
+| 404 for `requests.json` | no request states: a ticket waits only on its blockers |
 | 404 for `catalog.json` | no page links: each page keeps its label as its title |
 | a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
@@ -247,7 +254,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Part | File | Shows |
 | --- | --- | --- |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
-| Status lists | `StatusLists.tsx` | the tickets by status, :mf-change[in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`]{req=COV-685 id=2}, and hovering a row highlights its marker |
+| Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
@@ -258,10 +265,16 @@ which puts `n` markers in rows on a district's top face, inset from its edges,
 and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
 `layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
 then a note at the top of the map says the project has no map yet.
-:mf-change[A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.]{req=COV-685 id=3}
+A done ticket is a small dot, the other statuses are pins in their colors, and in-progress pins pulse.
+An in-review pin is teal, and doesn't pulse: the ticket waits on its reviewer.
+A ready pin that waits is orange, between the yellow of a ready pin and the red of a blocked one.
+A district's markers, and the lists of its window, go in the order
+`blocked`, `review`, `progress`, `waiting`, `ready`, `plan`, `done`.
 An outside blocker is a grey pin on its district.
 
-::mf-insert{req=COV-685 id=4}
+![The status view with its seven statuses: the meters, the lists by status, and the pins on the map](../../images/status-statuses.png)
+
+The [prototype of the seven statuses](../../attachments/status-statuses-prototype.html) shows the meters, the lists, and the pins.
 
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,

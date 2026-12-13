@@ -34,7 +34,7 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
   tickets: [
     ticket("COV-1", "plan", { district: "_unplaced" }),
     ticket("COV-2", "blocked", {
-      district: "books", state: "Todo", waitsOn: ["AET-66 (Backlog)", "request: stale"], blockers: [aet66],
+      district: "books", state: "In Progress", waitsOn: ["AET-66 (Backlog)", "request: stale"], blockers: [aet66],
     }),
     ticket("COV-3", "ready", {
       pages: [
@@ -42,7 +42,9 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
         { label: "ROOT/inbox/compose", title: "", url: "" },
       ],
     }),
-    ticket("COV-4", "progress", { state: "In Review" }),
+    ticket("COV-4", "progress", { state: "In Progress" }),
+    ticket("COV-7", "review", { state: "In Review" }),
+    ticket("COV-8", "waiting", { district: "books", waitsOn: ["COV-4 (In Progress)"] }),
     ticket("COV-5", "done", { state: "Done" }),
     ticket("COV-6", "done", { state: "Done", district: "books" }),
   ],
@@ -117,10 +119,14 @@ describe("the status view", () => {
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
     expect(meter("Done")).toHaveTextContent("Done 2");
+    expect(meter("In review")).toHaveTextContent("In review 1");
     expect(meter("In progress")).toHaveTextContent("In progress 1");
     expect(meter("Ready")).toHaveTextContent("Ready 1");
+    expect(meter("Ready, blocked")).toHaveTextContent("Ready, blocked 1");
     expect(meter("Blocked")).toHaveTextContent("Blocked 1");
     expect(meter("Needs planning")).toHaveTextContent("Needs planning 1");
+    expect([...document.querySelectorAll(".meters .meter")].map((m) => m.textContent?.replace(/ \d+$/, ""))).toEqual(
+      ["Done", "In review", "In progress", "Ready", "Ready, blocked", "Blocked", "Needs planning"]);
     expect(marker("COV-5")).not.toBeNull();
     await user.click(meter("Done"));
     expect(meter("Done")).toHaveAttribute("aria-pressed", "false");
@@ -136,14 +142,21 @@ describe("the status view", () => {
     renderStatus();
     const lists = await screen.findByRole("navigation", { name: "Work" });
     const ids = within(lists).getAllByRole("button").map((b) => b.querySelector(".id")?.textContent);
-    expect(ids).toEqual(["COV-5", "COV-6", "COV-4", "COV-3", "COV-2", "COV-1"]);
+    expect(ids).toEqual(["COV-5", "COV-6", "COV-7", "COV-4", "COV-3", "COV-8", "COV-2", "COV-1"]);
   });
 
   it("says on a blocked row what it waits on", async () => {
     serve();
     renderStatus();
     const blocked = await screen.findByRole("list", { name: "Blocked" });
-    expect(within(blocked).getByText("waits on AET-66 (Backlog), request: stale")).toBeInTheDocument();
+    expect(within(blocked).getByText("waits on AET-66 (Backlog), request: stale")).toHaveStyle({ color: "#ff5a5a" });
+  });
+
+  it("says on a ready, blocked row what it waits on, in its status's color", async () => {
+    serve();
+    renderStatus();
+    const waiting = await screen.findByRole("list", { name: "Ready, blocked" });
+    expect(within(waiting).getByText("waits on COV-4 (In Progress)")).toHaveStyle({ color: "#ff9f43" });
   });
 
   it("opens a marker's card, with Open in Linear linking to the ticket", async () => {
@@ -160,6 +173,17 @@ describe("the status view", () => {
     expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
     expect(within(c).getByText("Backlog")).toBeInTheDocument();
     expect(within(c).getByText("request: stale")).toBeInTheDocument();
+  });
+
+  it("shows a planned ticket's open blockers on its card, though it waits on nothing", async () => {
+    serve(view({ tickets: [ticket("COV-1", "plan", { state: "Backlog", blockers: [aet66] })] }));
+    const user = userEvent.setup();
+    renderStatus();
+    await screen.findByRole("group", { name: "Jam map" });
+    await user.click(marker("COV-1")!);
+    const c = screen.getByRole("dialog", { name: "COV-1" });
+    expect(within(c).getByText("Waits on")).toBeInTheDocument();
+    expect(within(c).getByRole("link", { name: /AET-66/ })).toHaveAttribute("href", "https://linear.app/acme/issue/AET-66");
   });
 
   it("opens a district's window with its tickets and its pages", async () => {
