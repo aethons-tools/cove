@@ -23,6 +23,8 @@ issues with the ready status label, pull requests never count; GitLab: open
 issues with the ready status label).
 The list is in **priority order**, and the Requisitioner claims ready issues in that order:
 on Linear, Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
+On Linear, the poll reads every page of ready issues, up to 1,000 (40 pages of 25), before it sorts, so the order holds across pages;
+past that cap it logs a warning, and the issues it did not read are not dispatched on that poll.
 GitHub and GitLab issues have no priority field, so they keep the order the tracker lists them in
 (GitHub's search order; GitLab's newest first).
 2. **Gate on the dispatch label**—skip any issue that does _not_ carry a label
