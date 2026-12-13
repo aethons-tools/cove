@@ -59,3 +59,6 @@ slots:
   6:
     anchored: sha256:f6c59babaf36e37c97e554fe0c997719e40abef66a007afc006e844bef86de0a
     text: or the spec board's preview differs from the site.
+  7:
+    anchored: sha256:32a06f2df03dd1fdc92d84439ed78dc3cb746eeaaf0e36496b287880eb8e1cb4
+    text: (`manual/tools/adoc-to-md.js`, removed once `goal` was frozen),
