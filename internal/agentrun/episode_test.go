@@ -133,12 +133,17 @@ type streamProc struct {
 	in     *pipeInput
 	stdout io.Writer
 	exit   chan error
+	// emitMu serializes emit: a fake agent answering in onWrite (on Run's
+	// goroutine) and the test can both emit, but a process has one stdout.
+	emitMu sync.Mutex
 }
 
 func (p *streamProc) Wait() error           { return <-p.exit }
 func (p *streamProc) Input() io.WriteCloser { return p.in }
 
 func (p *streamProc) emit(lines ...string) {
+	p.emitMu.Lock()
+	defer p.emitMu.Unlock()
 	for _, l := range lines {
 		io.WriteString(p.stdout, l+"\n")
 	}
