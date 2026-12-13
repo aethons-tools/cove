@@ -200,6 +200,29 @@ func TestListReadyHoldsOnMissingBlocker(t *testing.T) {
 	}
 }
 
+func TestListReadyHoldsOnDeletedBlocker(t *testing.T) {
+	const search = `{"items":[
+	 {"number":6,"title":"deleted blocker","body":"Blocked by #98","labels":[{"name":"status:ready"},{"name":"dispatch:go"}]}
+	]}`
+	// GitHub answers 410 Gone for a deleted issue: #98 must hold #6, not fail the poll.
+	rt := rtFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/search/issues":
+			return jsonResp(200, search), nil
+		case "/repos/acme/board/issues/98":
+			return jsonResp(http.StatusGone, `{"message":"This issue was deleted"}`), nil
+		}
+		return jsonResp(404, `{"message":"not found"}`), nil
+	})
+	got, err := newTestClient(t, rt).ListReady(context.Background())
+	if err != nil {
+		t.Fatalf("ListReady: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("ListReady = %+v; want none (blocker #98 deleted)", got)
+	}
+}
+
 // recordedReq is one HTTP call the recorder saw.
 type recordedReq struct {
 	method string
