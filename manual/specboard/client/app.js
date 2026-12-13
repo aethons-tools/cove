@@ -1002,7 +1002,8 @@ function paintFindings () {
     : `Check at ${new Date(at).toLocaleTimeString()}: no findings` })
   $('find').replaceChildren(head, ...findings.map((f) => {
     const where = f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : ''
-    const page = pageOf(f.file)
+    // A finding in a slot's text has the page it renders on.
+    const page = pageOf(f.page ?? f.file)
     return el('div', { className: 'f' + (page ? '' : ' nofile'), onclick: () => { if (page) openPage(page) } },
       el('span', { className: `lv ${f.level}`, textContent: f.level }),
       ...(where ? [el('span', { className: 'at', textContent: where })] : []),

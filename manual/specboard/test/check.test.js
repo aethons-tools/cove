@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { check, dedupe, parseAudit, parseBuild, parseVale, run } from '../src/check.js'
+import { check, dedupe, lineAt, lineStart, parseAudit, parseBuild, parseVale, placer, requestFindings, run, sourceAt, tooling, toMarked } from '../src/check.js'
 import { createApp } from '../src/server.js'
 import * as requests from '../src/requests.js'
-import { fixture, git } from './fixture.js'
+import { fixture, git, hash } from './fixture.js'
 
 const PAGE = 'metafore/books/architecture/manual.md'
+const YML = 'metafore/requests/COV-1/request.yml'
 
 // What scripts/vale.sh printed, colours and all.
 const VALE = [
@@ -56,19 +57,47 @@ test('parseAudit: each error and warning, a dangling link at its line', async ()
   ])
 })
 
-test('parseBuild: the book build\'s errors and warnings, those on the marks the tool changes\'', () => {
+test('parseBuild: the book build\'s errors and warnings, with their places', () => {
   const out = [
     'not JSON',
-    JSON.stringify({ level: 'error', file: 'docs/INDEX.md', line: 7, message: 'link to a page that isn\'t there: gone.md' }),
-    JSON.stringify({ level: 'error', file: 'docs/manual.md', line: 9, message: 'changed text with no mark: "One."' }),
-    JSON.stringify({ level: 'error', file: 'docs/changes.md', line: 5, message: 'COV-1 has no change site: if it shipped, drop its section' }),
+    JSON.stringify({ level: 'error', file: 'docs/INDEX.md', line: 7, page: 'docs/INDEX.md', message: 'link to a page that isn\'t there: gone.md' }),
+    JSON.stringify({ level: 'warning', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'w' }),
     JSON.stringify({ level: 'info', file: 'docs/x.md', line: 1, message: 'fine' }),
   ].join('\n')
   assert.deepEqual(parseBuild(out), [
-    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 7, message: 'link to a page that isn\'t there: gone.md' },
-    { tool: 'changes', level: 'error', file: 'docs/manual.md', line: 9, message: 'changed text with no mark: "One."' },
-    { tool: 'changes', level: 'error', file: 'docs/changes.md', line: 5, message: 'COV-1 has no change site: if it shipped, drop its section', section: 'COV-1' },
+    { tool: 'book build', level: 'error', file: 'docs/INDEX.md', line: 7, page: 'docs/INDEX.md', message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'book build', level: 'warning', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'w' },
   ])
+})
+
+test('requestFindings: those about the request, a decision as a warning, and any error', () => {
+  const found = [
+    { level: 'decision', code: 'stale', req: 'COV-1', slot: '1', file: PAGE, line: 9, message: 'slot 1 is stale' },
+    { level: 'decision', code: 'stale', req: 'COV-2', slot: '1', file: PAGE, line: 3, message: 'theirs' },
+    { level: 'error', code: 'bad-yml', req: 'COV-3', file: 'metafore/requests/COV-3/request.yml', line: 1, message: 'broken' },
+    { level: 'info', code: 'after-blocked', req: 'COV-1', file: YML, line: 4, message: 'waits' },
+  ]
+  assert.deepEqual(requestFindings(found, 'COV-1'), [
+    { tool: 'request check', level: 'warning', file: PAGE, line: 9, message: 'stale: slot 1 is stale', req: 'COV-1', slot: '1' },
+    { tool: 'request check', level: 'error', file: 'metafore/requests/COV-3/request.yml', line: 1, message: 'bad-yml: broken', req: 'COV-3' },
+  ])
+})
+
+test('lineStart, lineAt, toMarked and sourceAt', () => {
+  assert.equal(lineStart('a\nbc\nd', 3), 5)
+  assert.equal(lineStart('a\n', 9), 2)
+  assert.equal(lineAt('a\nbc\nd', 5), 3)
+  assert.equal(lineAt('a\nbc\nd', 4), 2)
+  // An offset of the text goes to its character in the marked text, past the markers.
+  const at = toMarked('one\ntwo\n', 'one\n::m{x}\ntwo\n::end\n')
+  assert.equal(at(4), 11)
+  assert.equal(at(0), 0)
+  // A marker has no source: the first character after it that has one.
+  const map = [{ len: 3, src: 'p', from: 0, n: 3 }, { len: 4, src: null, from: 0, n: 4 }, { len: 5, src: 's:COV-1/2', from: 7, n: 5 }]
+  assert.deepEqual(sourceAt(map, 1), { src: 'p', from: 1 })
+  assert.deepEqual(sourceAt(map, 4), { src: 's:COV-1/2', from: 7 })
+  assert.deepEqual(sourceAt(map, 9), { src: 's:COV-1/2', from: 9 })
+  assert.equal(sourceAt(map, 12), null)
 })
 
 test('dedupe drops what is reported twice and sorts by file and line', () => {
@@ -79,50 +108,104 @@ test('dedupe drops what is reported twice and sorts by file and line', () => {
   ])
 })
 
-// checked opens COV-1 with a changed page, and fakes the tools: git runs
-// for real, and the book build is the command options.check.build names.
+// REQUEST is COV-1 with a second slot, which inserts two paragraphs
+// after the steps, the second with a link to a page that isn't there:
+// lines 9 to 11 of request.yml are the slot's text.
+const REQUEST = `title: One step
+changelog: The manual counts its steps
+slots:
+  1:
+    anchored: ${hash('one')}
+    text: two
+  2:
+    text: |
+      A new paragraph.
+
+      See [](gone.md).
+`
+const MANUAL = '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nFirst :mf-change[one]{req=COV-1 id=1} step.\n\n::mf-insert{req=COV-1 id=2}\n\nLast.\n'
+
+// checked opens COV-1 with its second slot, uncommitted, and fakes the
+// tools: the request tooling and git run for real, and the book build is the
+// command options.check.build names.
 async function checked (t, { yml = 'checks:\n  vale: scripts/vale.sh\n  audit: {path: metafore/books/architecture}\n' } = {}) {
   const { root } = fixture(t, { yml })
   await requests.open(root, 'COV-1')
   const wt = requests.worktree(root, 'COV-1')
-  writeFileSync(join(wt, PAGE), '---\nsummary: The manual.\n---\n# Manual\n\nNew text.\n')
+  writeFileSync(join(wt, PAGE), MANUAL)
+  writeFileSync(join(wt, YML), REQUEST)
   const calls = []
   const exec = async (cmd, args, opts) => {
     if (cmd === 'git') return run(cmd, args, opts)
     calls.push({ cmd, args, cwd: opts.cwd })
-    if (cmd === '/build') {
-      // The snapshot holds the page as it is on disk.
-      const ref = args[args.indexOf('--ref') + 1]
-      const text = git(root, 'show', `${ref}:${PAGE}`)
-      return { code: 1, stdout: JSON.stringify({ level: 'error', file: PAGE, line: 6, message: `link to a page that isn't there: ${text.split('\n')[5]}` }) + '\n', stderr: '' }
+    if (cmd === '/build') return { code: 1, stdout: JSON.stringify({ level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'link to a page that isn\'t there: gone.md' }) + '\n', stderr: '' }
+    if (cmd.endsWith('/vale.sh')) {
+      // Vale sees the page applied, in a folder of its book: line 11 is the
+      // slot's first, line 15 the page's own last.
+      calls.at(-1).text = readFileSync(join(opts.cwd, args[0]), 'utf8')
+      return { code: 1, stdout: ` ${args[0]}\n 11:3  warning  Avoid 'new'.  Jam.New\n 15:1  error  Too short.  Jam.Short\n 7:1  suggestion  Hm.  Jam.Hm\n`, stderr: '' }
     }
-    if (cmd.endsWith('/vale.sh')) return { code: 0, stdout: ` ${args.at(-1)}\n 6:1  warning  Avoid using 'will'.  Google.Will\n`, stderr: '' }
     if (cmd === 'python3') return { code: 1, stdout: 'ERROR manual.md: dangling link -> x.md\nWARN  INDEX.md: weak read_when trigger\n', stderr: '' }
     return { code: 127, stdout: '', stderr: `no ${cmd}` }
   }
   return { root, wt, exec, calls }
 }
 
-test('check runs each tool in the request\'s worktree and lists their findings at their lines', async (t) => {
+test('check runs each tool in the request\'s worktree and places their findings', async (t) => {
   const { root, wt, exec, calls } = await checked(t)
   const before = [git(wt, 'status', '--porcelain'), git(wt, 'rev-parse', 'HEAD')]
   const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
   assert.deepEqual(findings, [
-    { tool: 'book build', level: 'error', file: PAGE, line: 6, message: 'link to a page that isn\'t there: New text.' },
-    { tool: 'vale', level: 'warning', file: PAGE, line: 6, column: 1, message: 'Google.Will: Avoid using \'will\'.' },
+    // Vale's finding in the slot's text goes to the slot's line; the one
+    // on the page's own text to the page's line.
+    { tool: 'vale', level: 'warning', file: YML, line: 9, page: PAGE, req: 'COV-1', slot: '2', slotLine: 1, message: 'Jam.New: Avoid \'new\'.' },
+    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'link to a page that isn\'t there: gone.md' },
+    { tool: 'vale', level: 'error', file: PAGE, line: 12, page: PAGE, column: 1, message: 'Jam.Short: Too short.' },
     { tool: 'docs audit', level: 'error', file: PAGE, line: null, message: 'dangling link -> x.md' },
   ])
-  // One build, of both books, on the request as it is on disk; Vale on the
-  // changed pages and the audit on its path, both in the worktree; the
-  // request's own branch, index and files untouched; no branch left.
+  // One build, with the request applied, in its worktree; Vale on the page
+  // applied, in a folder of its book that is gone after; the audit on its
+  // path; the request's branch, index and files untouched.
   const builds = calls.filter((c) => c.cmd === '/build')
   assert.equal(builds.length, 1)
-  assert.deepEqual(builds[0].args.slice(builds[0].args.indexOf('--book')), ['--book', 'metafore/books/architecture', '--book', 'metafore/books/help', '--json'])
-  assert.ok(!builds[0].args.includes('--against'))
-  assert.deepEqual(calls.find((c) => c.cmd.endsWith('/vale.sh')), { cmd: join(wt, 'scripts/vale.sh'), args: [PAGE], cwd: wt })
+  assert.deepEqual(builds[0].args.slice(0, 5), ['build', '--root', wt, '--requests', 'COV-1'])
+  assert.equal(builds[0].cwd, wt)
+  const vale = calls.find((c) => c.cmd.endsWith('/vale.sh'))
+  assert.equal(vale.cmd, join(wt, 'scripts/vale.sh'))
+  assert.match(vale.args[0], /^metafore\/books\/architecture\/\.specboard-check-[0-9a-f]+\/manual\.md$/)
+  assert.equal(vale.text, '---\nsummary: The manual.\n---\n# Manual\n\n## Steps\n\nFirst two step.\n\n\nA new paragraph.\n\nSee [](gone.md).\n\nLast.\n')
+  assert.ok(!readdirSync(join(wt, 'metafore/books/architecture')).some((f) => f.startsWith('.specboard-check')))
   assert.deepEqual(calls.find((c) => c.cmd === 'python3').args.slice(1), ['metafore/books/architecture'])
   assert.deepEqual([git(wt, 'status', '--porcelain'), git(wt, 'rev-parse', 'HEAD')], before)
-  assert.equal(git(root, 'branch', '--list', 'specboardcheck/*'), '')
+})
+
+test('Check lists a stale slot of the request as a warning', async (t) => {
+  const { root, wt, exec } = await checked(t, { yml: 'checks: {}\n' })
+  writeFileSync(join(wt, PAGE), MANUAL.replace('[one]', '[uno]'))
+  const findings = await check({ root, id: 'COV-1', exec, build: ['/build', 'build'] })
+  const stale = findings.filter((f) => f.tool === 'request check')
+  assert.equal(stale.length, 1, JSON.stringify(findings))
+  assert.deepEqual({ ...stale[0], message: undefined }, { tool: 'request check', level: 'warning', file: PAGE, line: 8, message: undefined, req: 'COV-1', slot: '1' })
+  assert.match(stale[0].message, /^stale: /)
+})
+
+test('placer: a line of a page applied goes to its slot\'s line or its page\'s own', async (t) => {
+  const { wt } = await checked(t)
+  const { overlay, requestYml } = await tooling()
+  const o = overlay(wt, ['COV-1'], { places: true })
+  const plain = overlay(wt, ['COV-1'])
+  const place = placer(o, { source: (f) => readFileSync(join(wt, f), 'utf8'), yml: (req) => requestYml(wt, req) })
+  const page = 'architecture/manual.md'
+  const slot = { file: YML, page: PAGE, req: 'COV-1', slot: '2' }
+  // In the applied text, in the marked text as the site renders it, and in the marked text with places.
+  for (const text of [o.pages.get(page), plain.marked.get(page), o.marked.get(page)]) {
+    const lines = text.split('\n')
+    assert.deepEqual(place(page, lines.indexOf('See [](gone.md).') + 1, text), { ...slot, line: 11, slotLine: 3 })
+    assert.deepEqual(place(page, lines.indexOf('Last.') + 1, text), { file: PAGE, line: 12, page: PAGE })
+    assert.deepEqual(place(page, lines.indexOf('## Steps') + 1, text), { file: PAGE, line: 6, page: PAGE })
+  }
+  // A page no request changes keeps its line.
+  assert.deepEqual(place('architecture/INDEX.md', 3), { file: 'metafore/books/architecture/INDEX.md', line: 3, page: 'metafore/books/architecture/INDEX.md' })
 })
 
 test('Check skips Vale and the audit when checks names neither; the audit is off by default', async (t) => {
@@ -145,19 +228,18 @@ test('the check route runs Check and keeps its last result', async (t) => {
   const call = async (method, path) => (await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined })).json()
   assert.deepEqual(await call('GET', '/api/requests/COV-1/check'), { running: false, at: null, findings: [] })
   const [a, b] = await Promise.all([call('POST', '/api/requests/COV-1/check'), call('POST', '/api/requests/COV-1/check')])
-  assert.equal(a.findings.length, 3)
+  assert.equal(a.findings.length, 4)
   assert.deepEqual(a, b)
   assert.deepEqual(await call('GET', '/api/requests/COV-1/check'), a)
   assert.equal((await fetch(base + '/api/requests/nope/check')).status, 404)
 })
 
-test('Check runs the book build: its findings at their files and lines', { timeout: 120_000 }, async (t) => {
+test('Check runs the book build with the request applied: a finding in a slot\'s text at the slot\'s line', { timeout: 120_000 }, async (t) => {
   const { root, wt } = await checked(t, { yml: 'checks: {}\n' })
-  writeFileSync(join(wt, PAGE), '---\nsummary: The manual.\n---\n# Manual\n\nSee [](gone.md).\n')
   const findings = await check({ root, id: 'COV-1' })
-  assert.deepEqual(findings.filter((f) => f.file === PAGE), [
-    { tool: 'book build', level: 'error', file: PAGE, line: 6, message: 'link to a page that isn\'t there: gone.md' },
+  assert.deepEqual(findings.filter((f) => f.tool === 'book build' && f.page === PAGE), [
+    { tool: 'book build', level: 'error', file: YML, line: 11, page: PAGE, req: 'COV-1', slot: '2', slotLine: 3, message: 'link to a page that isn\'t there: gone.md' },
   ])
-  assert.ok(!findings.some((f) => f.tool === 'check'), JSON.stringify(findings))
-  assert.equal(git(root, 'branch', '--list', 'specboardcheck/*'), '')
+  assert.ok(!findings.some((f) => f.tool === 'check' || /second level-1/.test(f.message)), JSON.stringify(findings))
+  assert.ok(!existsSync(join(wt, '.specboard', 'tmp', 'build')) || !readdirSync(join(wt, '.specboard', 'tmp', 'build')).length)
 })

@@ -110,7 +110,7 @@ function where (p, yml) {
 // text: exact in a literal block scalar (|), where each line of the text is a
 // line of the file; the text: entry's line in any other scalar, whose folding
 // joins lines.
-function requestYml (root, id) {
+export function requestYml (root, id) {
   const file = `${REQUESTS}/${id}/${REQUEST_YML}`
   const full = path.join(root, file)
   const exists = fs.statSync(full, { throwIfNoEntry: false })?.isFile() ?? false

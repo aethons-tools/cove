@@ -1,26 +1,33 @@
-// Check: runs, in a request's worktree, the checks the gate runs, and turns
-// their output into findings with a path and a line where there is one:
-//   - the book build of the books in metafore/books/ (`specboard build --ref
-//     --json`) on the request's branch, as it is on disk;
-//   - checks.vale (`just vale`'s scripts/vale.sh by default) on the request's
-//     changed pages;
+// Check: runs, in a request's worktree, what the gate runs on a request,
+// and turns its output into findings with a place where there is one
+// (manual-specboard-check.md):
+//   - `just request check` (the request tooling's requests/check.js, in
+//     process): the findings about the request, and any error;
+//   - the book build of the books with the request and its `after` applied
+//     (`specboard build --requests <id> --json`, below);
+//   - checks.vale (`just vale`'s scripts/vale.sh by default) on the
+//     request's text: each page it changes, applied, and each page it adds,
+//     written to a temporary folder in its book, as Vale skips
+//     metafore/requests/;
 //   - the docs audit (the docs-audit skill's docs_audit.py) on checks.audit's
 //     path, when specboard.yml sets one.
 // The names are the request's config (config.js); the defaults are cove's.
-// The build reads branches, not files: the worktree as it is on disk,
-// uncommitted edits included, is committed to a temporary branch first
-// (with a temporary index, so the request's own index and branch stay as
-// they are). The parsers are pure, for the tests. The build runs
-// options.check.build when it is set: a command, as [file, ...args], that
-// takes the book build's options (bin/specboard's is `specboard build`).
-// Without it, it is bin/specboard.js build.
+// The request tooling reads the worktree's files, uncommitted edits
+// included. A line of a page with the requests applied goes to the line it
+// came from (placer): in a slot's text, the slot's line in its request.yml,
+// else the page's own line. The parsers are pure, for the tests. The build
+// runs options.check.build when it is set: a command, as [file, ...args],
+// that takes the book build's options (bin/specboard's is `specboard
+// build`). Without it, it is bin/specboard.js build.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { copyFile, readFile, readdir, rm } from 'node:fs/promises'
-import { isAbsolute, join, posix } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, posix } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-import { BOOKS } from './config.js'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import diff from 'fast-diff'
+import { BOOKS, REQUESTS } from './config.js'
+import { BOOKBUILD } from './render.js'
 import * as requests from './requests.js'
 
 const AUDIT = 'images/jam-studio-base/image-files/home/agent/.init-agent-data/skills/docs-audit/scripts/docs_audit.py'
@@ -46,17 +53,127 @@ export function lineOf (source, needle) {
   return i < 0 ? null : source.slice(0, i).split('\n').length
 }
 
-// --- the books' build
+// --- placing a finding
 
-// The book build's messages about the change marks (changes/compare.js,
-// and `specboard build` when a book is not on the ref it compares with).
-const CHANGES_MESSAGE = /with no mark|names no section of|has no change site|is only in the compared version|but has no changes\.md|a change mark with no id|nothing to compare it with/
+// lineStart is the offset where line n (1-based) of text starts: the end of
+// text when it has fewer lines.
+export function lineStart (text, n) {
+  let at = 0
+  for (let i = 1; i < n; i++) {
+    const nl = text.indexOf('\n', at)
+    if (nl < 0) return text.length
+    at = nl + 1
+  }
+  return at
+}
+
+// lineAt is the line (1-based) of text that offset is on.
+export function lineAt (text, offset) {
+  let n = 1
+  for (let nl = text.indexOf('\n'); nl >= 0 && nl < offset; nl = text.indexOf('\n', nl + 1)) n++
+  return n
+}
+
+// toMarked maps an offset of a page's text with requests applied, marked
+// or not, to the same character of its marked text with places, which
+// holds it with more markers (requests/overlay.js): a character that text
+// lacks (a character reference's), to where it would be.
+export function toMarked (applied, marked) {
+  const parts = diff(applied, marked)
+  return (offset) => {
+    let a = 0
+    let m = 0
+    for (const [op, s] of parts) {
+      if (op === diff.EQUAL) {
+        if (offset < a + s.length) return m + offset - a
+        a += s.length
+        m += s.length
+      } else if (op === diff.DELETE) {
+        if (offset < a + s.length) return m
+        a += s.length
+      } else {
+        m += s.length
+      }
+    }
+    return m
+  }
+}
+
+// sourceAt is where the text with places map (lib/places.js) at offset
+// comes from: {src, from} of the first character there, or after it, that
+// is not a marker's; null when there is none.
+export function sourceAt (map, offset) {
+  let at = 0
+  for (const r of map) {
+    if (r.src && offset < at + r.len) return { src: r.src, from: r.from + Math.min(Math.max(offset - at, 0), r.n) }
+    at += r.len
+  }
+  return null
+}
+
+// placer places a line of a page with requests applied: o is the request
+// tooling's overlay() with places, source(file) a file's text in the
+// repository and yml(req) requestYml's (requests/check.js) for a request.
+// place(page, line, text) takes the page by its path under metafore/books/
+// and a line of text, the page's marked text by default: its text with the
+// same requests applied, marked or not, and with or without places (a
+// change's old text). It returns {file, line, page}: in a slot's text, file
+// is the slot's request.yml and line the line there, with req, slot and
+// slotLine, the line in the slot's text; else the page's own file (in the
+// requests' folder for a page a request adds) and line. page is the page's
+// path in the repository.
+export function placer (o, { source, yml }) {
+  const added = new Map(o.applied.flatMap((id) => o.changes.get(id).added.map((p) => [p, id])))
+  const maps = new Map() // page → text → toMarked's map
+  return (page, line, text = o.marked.get(page)) => {
+    const file = added.has(page) ? `${REQUESTS}/${added.get(page)}/${page}` : `${BOOKS}/${page}`
+    const at = { file, line, page: `${BOOKS}/${page}` }
+    const marked = o.marked.get(page)
+    const map = o.places?.get(page)
+    if (marked === undefined || !map || line == null || text == null) return at
+    let offset = lineStart(text, line)
+    if (text !== marked) {
+      if (!maps.has(page)) maps.set(page, new Map())
+      const of = maps.get(page)
+      if (!of.has(text)) of.set(text, toMarked(text, marked))
+      offset = of.get(text)(offset)
+    }
+    const s = sourceAt(map, offset)
+    if (!s) return at
+    if (s.src === 'p') {
+      const own = source(file)
+      return own == null ? at : { ...at, line: lineAt(own, s.from) }
+    }
+    const cut = s.src.indexOf('/')
+    const req = s.src.slice(2, cut)
+    const slot = s.src.slice(cut + 1)
+    const slotText = o.requests.get(req)?.slots.get(slot)?.text
+    if (slotText == null) return at
+    const slotLine = lineAt(slotText, s.from)
+    const y = yml(req)
+    return { file: y.file, line: y.textLine(slot, slotLine), page: at.page, req, slot, slotLine }
+  }
+}
+
+// --- the request check and the books' build
+
+// requestFindings are `just request check`'s findings (requests/check.js's
+// check()) that Check shows for request id: each about the request, and
+// each error, as an error fails the gate. A decision is a warning: the
+// request can merge with it, but not be applied; a note is not shown.
+export function requestFindings (findings, id) {
+  return findings
+    .filter((f) => f.level === 'error' || (f.req === id && f.level === 'decision'))
+    .map((f) => ({ tool: 'request check', level: f.level === 'error' ? 'error' : 'warning', file: f.file ?? null, line: f.line ?? null, message: `${f.code}: ${f.message}`, ...(f.req !== undefined && { req: f.req }), ...(f.slot !== undefined && { slot: f.slot }) }))
+}
+
+// The place fields a build message can carry, besides file and line.
+const PLACE = ['page', 'req', 'slot', 'slotLine']
 
 // parseBuild reads the book build's output (`specboard build --json`): one
 // JSON object per line, {level, file, line, message}, file in the
-// repository. Each error and warning is a finding; one about the change
-// marks is the tool changes', and one that a Changes page section has no
-// change site has `section`, its change.
+// repository, and with --requests the place fields placer gives. Each
+// error and warning is a finding.
 export function parseBuild (stdout) {
   const out = []
   for (const raw of stdout.split('\n')) {
@@ -68,10 +185,8 @@ export function parseBuild (stdout) {
       continue
     }
     if (!['error', 'warning'].includes(m.level)) continue
-    const message = String(m.message ?? '')
-    const f = { tool: CHANGES_MESSAGE.test(message) ? 'changes' : 'book build', level: m.level, file: m.file ?? null, line: m.line ?? null, message }
-    const section = /^(\S+) has no change site/.exec(message)
-    if (section) f.section = section[1]
+    const f = { tool: 'book build', level: m.level, file: m.file ?? null, line: m.line ?? null, message: String(m.message ?? '') }
+    for (const k of PLACE) if (m[k] != null) f[k] = m[k]
     out.push(f)
   }
   return out
@@ -132,27 +247,6 @@ export async function parseAudit (stdout, { read = async () => null, path = 'doc
 
 // --- running it
 
-// snapshot commits the worktree as it is on disk, untracked files included,
-// on top of its HEAD, with a temporary index, and returns the commit.
-async function snapshot (wt, exec) {
-  const git = async (args, env) => {
-    const r = await exec('git', args, { cwd: wt, env })
-    if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${tail(r.stderr)}`)
-    return r.stdout.trim()
-  }
-  const index = join(wt, '..', `.check-${randomBytes(4).toString('hex')}.index`)
-  try {
-    const own = await git(['rev-parse', '--path-format=absolute', '--git-path', 'index'])
-    if (existsSync(own)) await copyFile(own, index)
-    const env = { GIT_INDEX_FILE: index }
-    await git(['add', '-A'], env)
-    const tree = await git(['write-tree'], env)
-    return await git(['commit-tree', tree, '-p', 'HEAD', '-m', 'specboard check'])
-  } finally {
-    await rm(index, { force: true })
-  }
-}
-
 // auditArgs are docs_audit.py's arguments for checks.audit: its path, an
 // --exclude for each pattern, and --repo-url.
 export function auditArgs ({ path, exclude = [], repo_url: repoUrl = null }) {
@@ -166,93 +260,127 @@ export function command (wt, text) {
   return [cmd.includes('/') && !isAbsolute(cmd) ? join(wt, cmd) : cmd, args]
 }
 
-// booksOf is the books of a worktree: the folders under metafore/books/
-// with a book.yml, by their paths in the repository.
-async function booksOf (wt) {
-  const entries = await readdir(join(wt, BOOKS), { withFileTypes: true }).catch(() => [])
-  return entries.filter((e) => e.isDirectory() && existsSync(join(wt, BOOKS, e.name, 'book.yml'))).map((e) => `${BOOKS}/${e.name}`).sort()
-}
+let toolingModule = null
+// tooling is the request tooling Check runs in process: {check, requestYml}
+// (requests/check.js) and overlay (requests/overlay.js).
+export const tooling = () => (toolingModule ??= Promise.all([
+  import(pathToFileURL(join(BOOKBUILD, 'requests', 'check.js')).href),
+  import(pathToFileURL(join(BOOKBUILD, 'requests', 'overlay.js')).href),
+]).then(([{ check, requestYml }, { overlay }]) => ({ check, requestYml, overlay })))
 
-// changedPages is the books' pages the request changed since base, on
-// disk: not their navs, nor files in images/ or attachments/.
-async function changedPages (wt, base, exec, books) {
-  const page = (f) => books.some((b) => f.startsWith(b + '/')) && f.endsWith('.md') && posix.basename(f) !== 'nav.md' && !/(^|\/)(images|attachments)\//.test(f)
-  const diff = await exec('git', ['diff', '--name-only', '--diff-filter=d', base, '--'], { cwd: wt })
-  const others = await exec('git', ['ls-files', '--others', '--exclude-standard'], { cwd: wt })
-  return [...new Set((diff.stdout + '\n' + others.stdout).split('\n').filter((f) => page(f) && existsSync(join(wt, f))))].sort()
+// memo is f, called once for each argument.
+const memo = (f) => {
+  const seen = new Map()
+  return (x) => {
+    if (!seen.has(x)) seen.set(x, f(x))
+    return seen.get(x)
+  }
 }
 
 // check runs every tool in the request's worktree and returns its
-// findings, the ones with a file and line first, by file and line.
-export async function check ({ root, id, exec = run, build: buildCmd = null, log = () => {} }) {
+// findings, those with a place first, by page and line. load loads the
+// request tooling (a test's stands in for it).
+export async function check ({ root, id, exec = run, build: buildCmd = null, load = tooling, log = () => {} }) {
   const wt = requests.worktree(root, id)
   const cfg = await requests.configOf(root, id)
-  const git = async (...args) => (await exec('git', args, { cwd: wt })).stdout.trim()
   const read = async (file) => readFile(join(wt, file), 'utf8').catch(() => null)
-  await exec('git', ['fetch', '--quiet', 'origin', cfg.main], { cwd: wt })
-  const base = await git('merge-base', 'HEAD', `origin/${cfg.main}`)
-  const books = await booksOf(wt)
-  const changed = base ? await changedPages(wt, base, exec, books) : []
   const findings = []
   const failed = (tool, message) => findings.push({ tool, level: 'error', file: null, line: null, message })
-  if (!base) failed('check', `no merge base with origin/${cfg.main}`)
 
-  const made = []
+  // The request check, and the request applied, for its pages and the places.
+  let o = null
+  let place = null
   try {
-    const head = await snapshot(wt, exec)
-    const request = `specboardcheck/${randomBytes(4).toString('hex')}/request`
-    await exec('git', ['branch', '-f', request, head], { cwd: root })
-    made.push(request)
-    const [bookbuild, ...pre] = buildCmd ?? [process.execPath, SPECBOARD_JS, 'build']
-    // The books: the book build, its messages at their files and lines.
-    const build = async () => {
-      const r = await exec(bookbuild, [...pre, '--root', root, '--ref', request, ...books.flatMap((b) => ['--book', b]), '--json'], { cwd: root })
-      const got = parseBuild(r.stdout)
-      if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('book build', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
-      for (const { section, ...f } of got) findings.push(f)
+    const t = await load()
+    try {
+      findings.push(...requestFindings(t.check(wt), id))
+    } catch (err) {
+      failed('request check', `just request check failed: ${err.message}`)
     }
-    const vale = async () => {
-      if (!cfg.checks.vale || !changed.length) return
+    o = t.overlay(wt, [id], { places: true })
+    place = placer(o, { source: (file) => { try { return readFileSync(join(wt, file), 'utf8') } catch { return null } }, yml: memo((req) => t.requestYml(wt, req)) })
+  } catch (err) {
+    failed('check', `applying ${id}: ${err.message}`)
+  }
+  // The request's text: the pages it changes and adds, not the navs.
+  const mine = o?.changes.get(id) ?? { changed: [], added: [] }
+  const pages = [...mine.changed, ...mine.added].filter((p) => p.endsWith('.md') && posix.basename(p) !== 'nav.md' && o.pages.has(p)).sort()
+
+  const [bookbuild, ...pre] = buildCmd ?? [process.execPath, SPECBOARD_JS, 'build']
+  // The books with the request applied: their messages at their places.
+  const build = async () => {
+    const r = await exec(bookbuild, [...pre, '--root', wt, '--requests', id, '--cache', join(root, 'manual', 'build', 'diagrams'), '--json'], { cwd: wt })
+    const got = parseBuild(r.stdout)
+    if (r.code !== 0 && !got.some((f) => f.level === 'error')) failed('book build', `the books' build failed: ${tail(r.stderr || r.stdout)}`)
+    findings.push(...got)
+  }
+  // Vale skips metafore/requests/: the request's pages, applied, go to a
+  // folder in their book for it, which the books' build and the whiteboard
+  // skip (it starts with a dot).
+  const vale = async () => {
+    if (!cfg.checks.vale || !pages.length) return
+    const folder = `.specboard-check-${randomBytes(4).toString('hex')}`
+    const temps = new Map() // the page's path in the folder → the page
+    for (const p of pages) {
+      const cut = p.indexOf('/')
+      temps.set(`${BOOKS}/${p.slice(0, cut)}/${folder}/${p.slice(cut + 1)}`, p)
+    }
+    try {
+      for (const [file, p] of temps) {
+        await mkdir(dirname(join(wt, file)), { recursive: true })
+        await writeFile(join(wt, file), o.pages.get(p))
+      }
       const [cmd, args] = command(wt, cfg.checks.vale)
-      const r = await exec(cmd, [...args, ...changed], { cwd: wt })
+      const r = await exec(cmd, [...args, ...temps.keys()], { cwd: wt })
       const got = parseVale(r.stdout)
       if (r.code !== 0 && !got.length) failed('vale', `just vale failed: ${tail(r.stderr || r.stdout)}`)
-      findings.push(...got)
+      for (const f of got) {
+        const p = temps.get(f.file)
+        if (!p) {
+          findings.push(f)
+          continue
+        }
+        const at = place(p, f.line, o.pages.get(p))
+        // The column is the applied line's, which a slot's line indents.
+        const { column, ...rest } = f
+        findings.push({ ...rest, ...at, ...(at.slot === undefined && { column }) })
+      }
+    } finally {
+      for (const book of new Set(pages.map((p) => p.slice(0, p.indexOf('/'))))) await rm(join(wt, BOOKS, book, folder), { recursive: true, force: true })
     }
-    const audit = async () => {
-      if (!cfg.checks.audit) return
-      const r = await exec('python3', [join(wt, AUDIT), ...auditArgs(cfg.checks.audit)], { cwd: wt })
-      const got = await parseAudit(r.stdout, { read, path: cfg.checks.audit.path })
-      if (r.code > 1 || (r.code !== 0 && !got.some((f) => f.level === 'error'))) failed('docs audit', `the audit failed: ${tail(r.stderr || r.stdout)}`)
-      // Its warnings are advisory: only those on the request's pages show.
-      findings.push(...got.filter((f) => f.level === 'error' || changed.includes(f.file)))
-    }
-    await Promise.all([books.length ? build() : null, vale(), audit()])
-  } catch (err) {
-    failed('check', err.message)
-  } finally {
-    if (made.length) await exec('git', ['branch', '-D', ...made], { cwd: root }).catch(() => {})
   }
+  const audit = async () => {
+    if (!cfg.checks.audit) return
+    const r = await exec('python3', [join(wt, AUDIT), ...auditArgs(cfg.checks.audit)], { cwd: wt })
+    const got = await parseAudit(r.stdout, { read, path: cfg.checks.audit.path })
+    if (r.code > 1 || (r.code !== 0 && !got.some((f) => f.level === 'error'))) failed('docs audit', `the audit failed: ${tail(r.stderr || r.stdout)}`)
+    // Its warnings are advisory: only those on the request's pages show.
+    const own = new Set(pages.map((p) => `${BOOKS}/${p}`))
+    findings.push(...got.filter((f) => f.level === 'error' || own.has(f.file)))
+  }
+  const guard = (tool, f) => f().catch((err) => failed(tool, err.message))
+  await Promise.all([guard('book build', build), guard('vale', vale), guard('docs audit', audit)])
   return dedupe(findings)
 }
 
 // The order of findings at the same line.
-const TOOLS = ['book build', 'changes', 'vale', 'docs audit', 'check']
+const TOOLS = ['request check', 'book build', 'vale', 'docs audit', 'check']
 
-// dedupe drops a finding reported twice, and sorts them: by file, line and
-// tool, those with no line after the file's others and those with no file
-// last.
+// dedupe drops a finding reported twice, and sorts them: by page (or file,
+// for one on no page), line and tool, those with no line after the page's
+// others and those with no file last.
 export function dedupe (findings) {
   const seen = new Map()
   const out = []
   for (const f of findings) {
-    const key = [f.tool, f.file, f.line, f.message].join('\u0000')
+    const key = [f.tool, f.file, f.line, f.page, f.message].join('\u0000')
     if (seen.has(key)) continue
     const copy = { ...f }
     seen.set(key, copy)
     out.push(copy)
   }
-  return out.sort((a, b) => (a.file == null) - (b.file == null) || (a.file ?? '').localeCompare(b.file ?? '') || (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER) || TOOLS.indexOf(a.tool) - TOOLS.indexOf(b.tool))
+  const at = (f) => f.page ?? f.file ?? ''
+  return out.sort((a, b) => (a.file == null) - (b.file == null) || at(a).localeCompare(at(b)) || (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER) || TOOLS.indexOf(a.tool) - TOOLS.indexOf(b.tool))
 }
 
 // mount adds the routes: POST runs Check on a request (or joins the one

@@ -7,18 +7,22 @@
 //   specboard open <id>                        open a request, from main or its branch
 //   specboard tidy <id> [--done | --abort]     pause checkpoints to squash; push the result
 //   specboard build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
+//   specboard build --requests <id> [--cache <dir>] [--json]
 //                                              the book build of the books, for Check
 //   specboard site [--customer] --out <dir>    the books' site from release and main
 //   specboard --version                        its version, unified's and mermaid-cli's
 //
 // --root names the repository (default: the entry's root).
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { Catalog } from '../src/catalog.js'
+import { placer } from '../src/check.js'
 import * as checkpoints from '../src/checkpoints.js'
 import * as config from '../src/config.js'
 import { git, ok } from '../src/git.js'
+import { LEFT } from '../src/preview.js'
 import * as requests from '../src/requests.js'
 import { createApp } from '../src/server.js'
 
@@ -56,6 +60,7 @@ export async function run (argv, { name, root: defaultRoot, books, bookbuild, ve
        ${name} open <id>
        ${name} tidy <id> [--done | --abort]
        ${name} build [--ref <ref>] [--against <ref>] [--book <dir>]... [--json]
+       ${name} build --requests <id> [--cache <dir>] [--json]
        ${name} site [--customer] --out <dir>
        ${name} --version`
 
@@ -189,6 +194,8 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
         ref: { type: 'string' },
         against: { type: 'string' },
         book: { type: 'string', multiple: true },
+        requests: { type: 'string' },
+        cache: { type: 'string' },
         json: { type: 'boolean' },
       },
     }))
@@ -197,6 +204,10 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
   }
   const root = resolve(values.root)
   const { ref, against } = values
+  if (values.requests !== undefined) {
+    if (ref || against || values.book) fail(`--requests takes no --ref, --against or --book\n${usage}`)
+    return requestBuild(root, values.requests, { bookbuild, json: values.json, diagrams: diagramsOf(root, mmdc, { missing_browser: 'note', ...(values.cache && { cache_dir: resolve(values.cache) }) }) })
+  }
   try {
     const dirs = (values.book ?? (ref ? await booksAt(root, ref) : booksIn(root))).map((d) => d.replace(/\/+$/, ''))
     const { catalog, render, compareBook } = await import(pathToFileURL(join(bookbuild, 'index.js')).href)
@@ -228,6 +239,64 @@ async function markdownBuild (argv, { usage, root: defaultRoot, bookbuild, mmdc 
     for (const m of messages) console.log(values.json ? JSON.stringify(m) : `${m.level}: ${m.file}:${m.line}: ${m.message}`)
     process.exitCode = messages.some((m) => m.level === 'error') ? 1 : 0
   } catch (err) {
+    fail(`specboard: ${err.message}`)
+  }
+}
+
+// requestBuild is `build --requests <id>`: the book build of root's books
+// with request id and the requests in its after applied, as `just manual
+// --requests <id>` builds them: every page rendered, its changes marked,
+// as the team site renders it (Catalog, src/catalog.js). Each message is
+// at its place (placer, src/check.js): a line of a slot's text at the
+// slot's line in its request.yml, with page, req, slot and slotLine, any
+// other at the page's own line. A request left out is a warning. It prints
+// the messages as markdownBuild does and exits 1 when one is an error.
+async function requestBuild (root, id, { bookbuild, json, diagrams }) {
+  const tmp = join(requests.stateDir(root), 'tmp', 'build')
+  let c = null
+  // fail exits at once: the books written applied go first.
+  const clean = () => { for (const d of c?.dirs ?? []) rmSync(d, { recursive: true, force: true }) }
+  try {
+    const load = async (p) => import(pathToFileURL(join(bookbuild, ...p.split('/'))).href)
+    const [{ catalog, render }, { overlay }, { requestYml }] = await Promise.all([load('index.js'), load('requests/overlay.js'), load('requests/check.js')])
+    // The pages render marked as the site marks them; places, with each
+    // change's old text too, say where their lines come from.
+    const marked = overlay(root, [id])
+    const o = overlay(root, [id], { places: true })
+    c = new Catalog(root, id, { tmp, load: async () => ({ catalog, overlay: () => ({ ...marked, places: new Map() }) }), log: () => {} })
+    await c.load()
+    if (c.unavailable) throw new Error(c.unavailable)
+    const yml = new Map()
+    const place = placer(o, {
+      source: (file) => { try { return readFileSync(join(root, file), 'utf8') } catch { return null } },
+      yml: (req) => yml.get(req) ?? yml.set(req, requestYml(root, req)).get(req),
+    })
+    const messages = []
+    if (c.left) messages.push({ level: 'warning', file: requests.ymlOf(id), line: 1, message: `left out of the requests applied: ${(LEFT[c.left.reason] ?? (() => c.left.reason))(c.left.with)}` })
+    for (const [book, entry] of c.books) {
+      if (entry.error) {
+        messages.push({ level: 'error', file: `${config.BOOKS}/${book}/book.yml`, line: 1, message: entry.error })
+        continue
+      }
+      // A message on a file the requests applied have text for goes to its
+      // place: the catalog's are at lines of the applied text, render's at
+      // lines of the page's marked text.
+      const at = (m, applied) => {
+        const page = `${book}/${m.file}`
+        const where = m.file && o.marked.has(page) ? place(page, m.line ?? 1, (applied ? marked.pages : marked.marked).get(page)) : { file: m.file ? `${config.BOOKS}/${page}` : `${config.BOOKS}/${book}`, line: m.line ?? 1 }
+        return { level: m.level, ...where, message: m.message }
+      }
+      messages.push(...entry.catalog.messages.map((m) => at(m, true)))
+      for (const p of entry.catalog.pages.keys()) {
+        const r = await render(entry.catalog, p, { build: 'team', diagrams, overlay: { titles: c.titles } })
+        messages.push(...r.messages.map((m) => at(m, m.file !== p)))
+      }
+    }
+    for (const m of messages) console.log(json ? JSON.stringify(m) : `${m.level}: ${m.file}:${m.line}: ${m.message}`)
+    process.exitCode = messages.some((m) => m.level === 'error') ? 1 : 0
+    clean()
+  } catch (err) {
+    clean()
     fail(`specboard: ${err.message}`)
   }
 }
