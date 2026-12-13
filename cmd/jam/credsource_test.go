@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,5 +204,31 @@ func TestServeCredentialsShareOneDeadline(t *testing.T) {
 		if !d.Equal(st.deadlines[0]) {
 			t.Fatalf("deadlines = %v, want one shared", st.deadlines)
 		}
+	}
+}
+
+// A file store whose file was deleted is an empty store, and the Credentials
+// page says its file was not found (secret-stores.md).
+func TestCredentialsPageFileNotFound(t *testing.T) {
+	path := writeCredFile(t, "credentials:\n  jam-db: { value: pw }\n")
+	cfg := serveConfig{SecretStores: []secretstore.Config{
+		{Name: "managed", Kind: secretstore.KindGCP, Project: "acme-jam", Prefix: "jam-"},
+		{Name: "local", Kind: secretstore.KindFile, Path: path},
+	}}
+	file, err := secretstore.New(cfg.SecretStores[1], secretstore.Deps{Runner: &runner.Fake{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stores := jam.WatchStores(secretstore.Chain{&fakeGCP{name: "managed", vals: map[string][]string{}}, file}, jam.NewStoreHealth(nil))
+	src := newServeCredentials(cfg, jam.NewMemStore(), stores)
+	if got := src.Stores(); got[0].FileMissing || got[1].FileMissing {
+		t.Fatalf("stores = %+v, want no file missing", got)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	file.(*secretstore.File).Check()
+	if got := src.Stores(); got[0].FileMissing || !got[1].FileMissing {
+		t.Fatalf("stores = %+v, want local's file missing", got)
 	}
 }

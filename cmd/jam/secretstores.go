@@ -67,14 +67,22 @@ type specPlanner interface {
 // unwrapper is a store wrapped by jam.WatchStores.
 type unwrapper interface{ Unwrap() secretstore.Store }
 
-func plannerOf(st secretstore.Store) (specPlanner, bool) {
+// missingReporter is a store that can say its file was not found (the file
+// store).
+type missingReporter interface{ Missing() bool }
+
+func plannerOf(st secretstore.Store) (specPlanner, bool) { return storeAs[specPlanner](st) }
+
+// storeAs is st, or the store it wraps, as a T.
+func storeAs[T any](st secretstore.Store) (T, bool) {
 	for {
-		if p, ok := st.(specPlanner); ok {
-			return p, true
+		if t, ok := st.(T); ok {
+			return t, true
 		}
 		u, ok := st.(unwrapper)
 		if !ok {
-			return nil, false
+			var zero T
+			return zero, false
 		}
 		st = u.Unwrap()
 	}
