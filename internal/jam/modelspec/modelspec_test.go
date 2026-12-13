@@ -71,6 +71,12 @@ func TestCheckClaudePlugin(t *testing.T) {
 	if src, ok := ClaudeMarketplaceSource("claude-plugins-official"); !ok || src != "anthropics/claude-plugins-official" {
 		t.Fatalf("claude-plugins-official source = %q, %v", src, ok)
 	}
+	if err := CheckClaudePlugin("protophor@aethons-tools"); err != nil {
+		t.Fatal(err)
+	}
+	if src, ok := ClaudeMarketplaceSource("aethons-tools"); !ok || src != "aethons-tools/protophor" {
+		t.Fatalf("aethons-tools source = %q, %v", src, ok)
+	}
 	for id, want := range map[string]string{
 		"superpowers":                     "name@marketplace",
 		"@claude-plugins-official":        "name@marketplace",
@@ -79,6 +85,7 @@ func TestCheckClaudePlugin(t *testing.T) {
 		"a';id;'@claude-plugins-official": "name@marketplace",
 		"-rf@claude-plugins-official":     "name@marketplace",
 		"superpowers@unknown":             `"unknown"`,
+		"superpowers@nope":                "want one of aethons-tools, claude-plugins-official",
 	} {
 		if err := CheckClaudePlugin(id); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err = %v, want one mentioning %q", id, err, want)
