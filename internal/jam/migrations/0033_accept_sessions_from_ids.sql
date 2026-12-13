@@ -1,8 +1,9 @@
 -- accept-sessions-from lists projects by id (COV-704), so a project that
 -- later takes a listed project's freed name gains nothing. Each stored name
--- becomes its live project's id; "*" and ids stay; a name no live project
--- holds, the project itself and a repeat are dropped, and an emptied list is
--- removed (the doc omits an empty one).
+-- becomes its live project's id; "*" and a project's id (live or removed)
+-- stay; a name no live project holds, an id no project has (it grants
+-- nothing), the project itself and a repeat are dropped, and an emptied list
+-- is removed (the doc omits an empty one).
 WITH resolved AS (
     SELECT p.id, (
         SELECT jsonb_agg(to_jsonb(x.v) ORDER BY x.ord)

@@ -1037,4 +1037,19 @@ func TestPlanAcceptSessionsFromResolvesToIDs(t *testing.T) {
 			t.Errorf("%s: refusals %q, want %q", list, p.Refusals, want)
 		}
 	}
+	// Deleting zed while app still lists it is refused: the repo would name a
+	// removed project. Dropping it from app in the same plan, or deleting
+	// both, applies, and the re-plan is unchanged.
+	keepApp := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed]\n"})
+	if p, want := planOn(t, st, keepApp), "cannot delete project zed: project app accepts sessions from it"; !slices.Contains(p.Refusals, want) {
+		t.Errorf("refusals %q, want %q", p.Refusals, want)
+	}
+	if p := planOn(t, st, treeOf(t, map[string]string{"projects/other/project.yml": "kind: project\nversion: 1\n"})); len(p.Refusals) > 0 {
+		t.Errorf("deleting both: refusals %q", p.Refusals)
+	}
+	dropZed := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [\"*\"]\n"})
+	applyPlan(t, st, planOn(t, st, dropZed))
+	if again := planOn(t, st, dropZed); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan after delete %+v", again)
+	}
 }

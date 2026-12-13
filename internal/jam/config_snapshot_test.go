@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +173,29 @@ func TestConfigSnapshotCarriesContext(t *testing.T) {
 	}
 	if err := NewMemStore().ImportConfig(ConfigSnapshot{Version: ConfigSnapshotVersion, JamContext: &sessionctx.Layer{Core: "J"}}); err != nil {
 		t.Fatalf("a jam-context-only snapshot imports: %v", err)
+	}
+}
+
+// A snapshot taken before COV-704 lists accept-sessions-from by name: import
+// resolves them to ids, dropping a name no live project holds, the project
+// itself and a repeat, so the admin UI never shows a name that grants nothing.
+func TestImportConfigResolvesAcceptSessionsFrom(t *testing.T) {
+	exec, gone := newProject("executive"), newProject("gone")
+	gone.Status = StatusRemoved
+	snap := ConfigSnapshot{Version: ConfigSnapshotVersion, Projects: []Project{
+		exec, gone,
+		{Name: "app", AcceptSessionsFrom: []string{"executive", "ghost", "app", "*", string(exec.ID), string(gone.ID), "gone"}},
+	}}
+	st := NewMemStore()
+	if err := st.ImportConfig(snap); err != nil {
+		t.Fatal(err)
+	}
+	got := mustProject(t, st, "app").AcceptSessionsFrom
+	if want := []string{string(exec.ID), "*", string(gone.ID)}; !slices.Equal(got, want) {
+		t.Fatalf("stored = %q, want %q", got, want)
+	}
+	if snap.Projects[2].AcceptSessionsFrom[0] != "executive" {
+		t.Fatal("import changed its input")
 	}
 }
 

@@ -137,6 +137,8 @@ so a listed project keeps its acceptance through a rename,
 and a new project that takes a listed project's old name gets none.
 A name must be a project of the Jam, and the project can't list itself.
 A removed project's entry is written out as its id and accepts no one; delete it from the list.
+A config apply that deletes a listed project is refused until the list drops it,
+and a restored backup that lists names stores them by id and drops a name no project holds.
 `*` can't be a project name.
 
 ```yaml
