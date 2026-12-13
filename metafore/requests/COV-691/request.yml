@@ -53,3 +53,9 @@ slots:
   4:
     anchored: sha256:901de4f80190071caabebd619531b8d3390d004e9ebc86b2f3b4f29a34dfcba1
     text: It passes only when both legs passed.
+  5:
+    anchored: sha256:55085c167be2e5059482d49585d317379dfb41ce7dc965956221660c00e11504
+    text: ", writing a Changes page or change marks, how Goal shows requests,"
+  6:
+    anchored: sha256:f6c59babaf36e37c97e554fe0c997719e40abef66a007afc006e844bef86de0a
+    text: or the spec board's preview differs from the site.
