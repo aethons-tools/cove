@@ -150,6 +150,7 @@ type Claude struct {
 // marketplace add` takes. Adding a marketplace is a code change: the source is
 // fetched at image build with open network, so it is not operator input.
 var knownClaudeMarketplaces = map[string]string{
+	"aethons-tools":           "aethons-tools/protophor",
 	"claude-plugins-official": "anthropics/claude-plugins-official",
 }
 
