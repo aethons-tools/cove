@@ -28,14 +28,20 @@ const FIELDS = new Set(['title', 'changelog', 'standing', 'after', 'removes', 's
 const SLOT_FIELDS = new Set(['anchored', 'text'])
 
 // findAnchors returns the request anchors in text (a page, or a slot's text),
-// in source order, and the problems with mf- directives that aren't anchors:
+// in source order, and the problems with them and with mf- directives that
+// aren't anchors:
 //   anchors: [{req, id, kind: 'change'|'insert'|'delete', form:
 //     'container'|'leaf'|'inline', start, end, inner: {start, end}|null, line,
 //     within: [index]}]
 // start and end are the anchor's offsets in text; inner is the span of what it
 // encloses (null for an insert, or a change or delete that encloses nothing);
 // within lists the indexes, in anchors, of the anchors that enclose it.
-//   problems: [{level: 'error', code: 'bad-anchor', line, message}]
+//   problems: [{level: 'error', code: 'bad-anchor'|'unclosed-anchor', req?,
+//     slot?, line, message}]
+// A container anchor needs its own closing fence: one the parser gave to the
+// container around it (both opened with ::: say) would stay behind when the
+// anchor is taken out, so it is an unclosed-anchor error of its request. So
+// is one left open at the end of the text.
 export function findAnchors (text) {
   const anchors = []
   const problems = []
@@ -47,12 +53,25 @@ export function findAnchors (text) {
       else {
         anchors.push({ ...anchor, within })
         inside = [...within, anchors.length - 1]
+        if (anchor.form === 'container' && !closed(text, anchor)) {
+          problems.push({ level: 'error', code: 'unclosed-anchor', req: anchor.req, slot: anchor.id, line: anchor.line, message: `${anchor.req}'s anchor for slot ${anchor.id} has no closing fence of its own: give the container around it a longer fence, such as ::::` })
+        }
       }
     }
     for (const child of node.children ?? []) go(child, inside)
   }
   go(parsePage(text), [])
   return { anchors, problems }
+}
+
+// closed reports whether a container anchor, in text, has a closing fence of
+// its own: a `:` after what it encloses (or its opening line, when it encloses
+// nothing) and before its end. One the parser gave to the container around it
+// is past its end; anything else there is whitespace and line prefixes.
+function closed (text, anchor) {
+  const line = text.indexOf('\n', anchor.start)
+  const from = anchor.inner ? anchor.inner.end : line === -1 ? anchor.end : Math.min(line, anchor.end)
+  return text.slice(from, anchor.end).includes(':')
 }
 
 // toAnchor returns a directive's anchor, or why it isn't one.
