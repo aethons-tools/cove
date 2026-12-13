@@ -13,7 +13,6 @@
     * [](manual-specboard-checkpoints.md)
     * [](specboard-skill.md)
   * [](manual-vale.md)
-  * :mf-change[[](docs-asciidoc.md)]{req=COV-594 id=31}
   * [](markdown-books.md)
   * [](book-build.md)
   * [](metafore-requests.md)

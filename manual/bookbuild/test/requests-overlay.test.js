@@ -516,7 +516,7 @@ describe('plugins/overlay.js: the markers in the render', () => {
     assert.equal(fs.existsSync(path.join(out, 'architecture/next/new-page.html')), false)
   })
 
-  test('cli.js builds --tree with the requests after the --branch versions, and Goal isn\'t compared with Next', () => {
+  test('cli.js builds --tree with the requests after the --branch versions', () => {
     const out = tmp()
     const stdout = execFileSync(process.execPath, [CLI, '--out', out, '--root', ROOT, '--branch', 'HEAD=next', '--tree', 'goal', '--requests', 'all', 'metafore/books/architecture']).toString()
     assert.match(stdout, /wrote the team site of metafore\/books\/architecture \(next, goal\)/)
@@ -524,6 +524,5 @@ describe('plugins/overlay.js: the markers in the render', () => {
     assert.doesNotMatch(fs.readFileSync(path.join(out, 'architecture/next/plan.html'), 'utf8'), /data-req=/)
     const plan = fs.readFileSync(path.join(out, 'architecture/goal/plan.html'), 'utf8')
     assert.match(plan, /data-req="COV-1000"/)
-    assert.doesNotMatch(plan, /change-site|Not marked/)
   })
 })

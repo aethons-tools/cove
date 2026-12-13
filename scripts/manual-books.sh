@@ -2,12 +2,10 @@
 # manual-books.sh — build the Markdown books in metafore/books/ (help/, the
 # product manual, and architecture/, the architecture book) with the book
 # build (manual/bookbuild/cli.js, which runs site.js). The just recipes,
-# scripts/manual.sh, scripts/manual-changes.sh, the gate and the team site's
-# workflow call it when the tree has metafore/books/, and build with Antora
-# otherwise. Sites go under the tree's manual/build/. Needs Node/npm. See
+# scripts/manual.sh, the gate and the team site's workflow call it. Sites go
+# under the tree's manual/build/. Needs Node/npm. See
 # metafore/books/architecture/book-build.md ("Cove's builds of metafore/books/").
 #
-#   scripts/manual-books.sh has            # exit 0 when the tree has metafore/books/help/book.yml
 #   scripts/manual-books.sh local [--requests <id,…|all>]
 #                                          # `just manual`: the working tree, as the version its branch is,
 #                                          # with those requests applied and marked
@@ -15,7 +13,6 @@
 #                                          # and main with all its requests applied as Goal
 #   scripts/manual-books.sh customer DIR   # the customer manual, help/ only, into DIR; a warning fails it
 #   scripts/manual-books.sh check          # `just manual-check`: the working tree's team and customer builds
-#   scripts/manual-books.sh changes        # `just manual-changes`: the committed HEAD's books
 #
 # The tree is MANUAL_TREE (the test's fixture), else this repository; the
 # book build and its packages are always this repository's.
@@ -38,7 +35,6 @@ bookbuild() {
 }
 
 case "${1:-}" in
-  has) [ -f "$tree/metafore/books/help/book.yml" ] ;;
   local)
     requests=()
     case "${2:-}" in
@@ -55,8 +51,8 @@ case "${1:-}" in
         exit 2
         ;;
     esac
-    # The version is named from the branch, as `just manual`'s Antora build
-    # names it: any other branch builds as its own name.
+    # The version is named from the branch: any other branch builds as its
+    # own name.
     branch="$(git -C "$tree" branch --show-current)"
     case "$branch" in
       release) version=released ;;
@@ -98,13 +94,8 @@ case "${1:-}" in
     bookbuild "$tree/manual/build/check/team" --tree next "${books[@]}"
     bookbuild "$tree/manual/build/check/customer" --customer --strict --base /app/manual/ --tree released metafore/books/help
     ;;
-  changes)
-    # Committed content, not the working tree. Request anchors render as the
-    # as-is text; `just request check` checks the requests.
-    bookbuild "$tree/manual/build/changes-site" --branch HEAD=goal "${books[@]}"
-    ;;
   *)
-    echo "usage: scripts/manual-books.sh has | local [--requests <id,…|all>] | site | customer DIR | check | changes" >&2
+    echo "usage: scripts/manual-books.sh local [--requests <id,…|all>] | site | customer DIR | check" >&2
     exit 2
     ;;
 esac

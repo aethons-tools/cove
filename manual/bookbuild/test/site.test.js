@@ -233,12 +233,6 @@ describe('cli.js', () => {
     assert.equal(cli('--out', alone, '--root', dir, '--branch', 'goal=next', 'book').status, 0)
     assert.match(fs.readFileSync(path.join(alone, 'fixture/next/guide.html'), 'utf8'), /Not yet committed/)
   })
-
-  test('--unmarked takes show or error, not an empty value', () => {
-    const r = cli('--out', tmp(), '--unmarked', '', '--tree', 'next', 'book')
-    assert.equal(r.status, 2)
-    assert.match(r.stderr, /--unmarked : show or error/)
-  })
 })
 
 test('Pagefind indexes the team site into pagefind/', async () => {

@@ -1,7 +1,6 @@
 // overlay.js: when options.overlay is given, renders the markers of a page
 // that requests/overlay.js has applied requests to, so a reviewer sees which
-// request changed what. Each marked passage names its request, as a change
-// site in changes.js does:
+// request changed what. Each marked passage names its request:
 //   - `::overlay{req=… kind=new}` … `::overlay-end`, the blocks a request put
 //     in place, is a <div class="overlay-new"> holding the request's name and
 //     the blocks in an <ins>;

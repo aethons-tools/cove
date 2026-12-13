@@ -1,7 +1,7 @@
 ---
-summary: "The Jam manual in metafore/books/help/: the user-facing manual in Markdown built by the book build, taking its screenshots (`just manual-shot`), its Released, Next and Goal versions (release, main, and main with its requests applied), the page shape, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking a request's changes, and `just manual` / `manual-site` / `manual-check`, with the Antora build of a branch still in AsciiDoc."
+summary: "The Jam manual in metafore/books/help/: the user-facing manual in Markdown built by the book build, taking its screenshots (`just manual-shot`), its Released, Next and Goal versions (release, main, and main with its requests applied), the page shape, marking content internal (team-only pages, areas and passages the customer build drops), a pointer to marking a request's changes, and `just manual` / `manual-site` / `manual-check`."
 read_when: You are changing anything a Jam user can see (its manual page changes in the same PR), writing or editing a manual page, taking or refreshing a screenshot, marking content team-only, proposing a change to the manual as a request, or building the manual.
-owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh, and their Antora path for a branch still in AsciiDoc), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (markdown-books.md) or the book build's code (book-build.md)
+owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (markdown-books.md) or the book build's code (book-build.md)
 prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 tier: leaf
 updated: 2026-12-12
@@ -11,8 +11,7 @@ updated: 2026-12-12
 `metafore/books/help/` is the **user-facing** manual: what each part of the Jam app does,
 for the person using it. `metafore/books/architecture/` is the developer documentation.
 It is Markdown ([](markdown-books.md)),
-built into a static site by the book build :mf-change[([](book-build.md)).
-A branch that still has the AsciiDoc manual in `manual/`, such as `release` until the next release, builds it with Antora.]{req=COV-594 id=4}
+built into a static site by the book build ([](book-build.md)).
 
 ## Three versions
 
@@ -156,9 +155,5 @@ and a headless Chrome for diagrams ([](manual-diagrams.md)).
 
 The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: [](manual-books.md).
 
-:::mf-delete{req=COV-594 id=5}
-A branch still in AsciiDoc (`manual/`, `docs/`) builds with Antora, by the same commands:
-[Cove's builds of metafore/books/](book-build.md#coves-builds-of-metaforebooks).
-:::
 
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: [](manual-vale.md).

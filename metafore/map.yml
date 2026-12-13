@@ -95,7 +95,6 @@ districts:
       - arch/manual*
       - arch/metafore-*
       - arch/specboard-skill
-      - arch/docs-asciidoc
       - arch/decisions/0003-markdown-books
       - ROOT/concepts/spec-board
       - conventions
