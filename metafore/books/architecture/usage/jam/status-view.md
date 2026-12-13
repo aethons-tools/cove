@@ -14,7 +14,7 @@ the tracker's tickets (the board),
 the map (`map.json`),
 and Check's state for each open request (`requests.json`).
 This page owns the model those sources feed:
-the board types, the five statuses, and the placement on the map.
+the board types, :mf-change[the five statuses, and the placement]{req=COV-685 id=5} on the map.
 The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
 
 ## The board
@@ -55,7 +55,7 @@ A `BoardBlocker` is one ticket the issue waits on:
 a completed Linear issue satisfies its dependents, and a canceled one still blocks;
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
-its `State` is `unknown` and its `Team` is empty; the ticket still counts as blocked.
+its `State` is `unknown` and its `Team` is empty; :mf-change[the ticket still counts as blocked.]{req=COV-685 id=6}
 For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
 and the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
@@ -72,13 +72,14 @@ and its `Team` is the repository it is in now.
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
-| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so it stays blocked |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, :mf-change[so it stays blocked]{req=COV-685 id=7} |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.
 
 ## Statuses
 
+:::mf-change{req=COV-685 id=1}
 `status.Classify(issue, req)` gives one of five statuses.
 A ticket takes the first that fits:
 
@@ -100,6 +101,8 @@ A ticket is *blocked* when any of these holds:
 
 `status.WaitsOn(issue, req)` lists what a blocked ticket waits on, for people.
 It is nil for a ticket `Classify` doesn't give `blocked`, such as a done ticket with a canceled blocker.
+
+:::
 
 | Cause | Reason |
 | --- | --- |
@@ -212,7 +215,7 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | The team site answers | Result |
 | --- | --- |
 | 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
-| 404 for `requests.json` | no request states: only blockers and roles block a ticket |
+| 404 for `requests.json` | no request states: :mf-change[only blockers and roles block a ticket]{req=COV-685 id=8} |
 | 404 for `catalog.json` | no page links: each page keeps its label as its title |
 | a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
@@ -244,7 +247,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Part | File | Shows |
 | --- | --- | --- |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
-| Status lists | `StatusLists.tsx` | the tickets by status, in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`, and hovering a row highlights its marker |
+| Status lists | `StatusLists.tsx` | the tickets by status, :mf-change[in the order done, in progress, ready, blocked, needs planning; a blocked row adds its `waitsOn`]{req=COV-685 id=2}, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each blocker with its state and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
@@ -255,8 +258,10 @@ which puts `n` markers in rows on a district's top face, inset from its edges,
 and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
 `layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
 then a note at the top of the map says the project has no map yet.
-A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.
+:mf-change[A done ticket is a small dot, the other statuses are pins in their colours, and in-progress pins pulse.]{req=COV-685 id=3}
 An outside blocker is a grey pin on its district.
+
+::mf-insert{req=COV-685 id=4}
 
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,
