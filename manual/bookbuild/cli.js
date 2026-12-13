@@ -2,7 +2,7 @@
 // cli.js: the book build's site (site.js) from the command line, for cove's
 // builds of the Markdown books in metafore/books/ (book-build.md, "Cove's builds of
 // metafore/books/"): `just manual`, `just manual-site`, `just manual-check`,
-// `just manual-changes`, scripts/manual.sh, the gate and the team site's
+// scripts/manual.sh, the gate and the team site's
 // workflow.
 //
 //   node bookbuild/cli.js --out <dir> [--customer] [--base <path>] [--strict]

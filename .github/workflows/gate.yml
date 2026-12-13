@@ -1,8 +1,7 @@
 name: gate
 
 # The merge gate for main, release and goal: every PR must pass this before it can be
-# merged, and the post-merge commit on each branch is verified too. On goal it
-# also checks goal's change marks (the `changes` job). Branch protection (configured
+# merged, and the post-merge commit on each branch is verified too. Branch protection (configured
 # in repo settings, not here) is what makes it blocking; this workflow only
 # reports. It also runs on the merge queue's branches (gh-readonly-queue/main/...),
 # where the queue waits for `gate`; no step reads pull-request-only context.
@@ -136,24 +135,18 @@ jobs:
       # shared Vale style, UI layer and Antora extensions): a hand edit fails.
       - name: standards copy
         run: standards/scripts/check.sh
-      # The books' own Antora extension (manual/extensions/books.js), the docs
-      # converter (manual/tools/docs-to-adoc.js) and, on the shared
-      # standards/extensions/, the customer fixture's leak tests.
+      # The book build's tests (manual/bookbuild/test/).
       - name: manual extension tests
         run: cd manual && ../scripts/npm-ci.sh && npm test
       # The customer manual jam embeds: a leak of internal content, or any
       # warning, fails it. Built outside the tree (not into internal/jam/uiassets),
       # with the pinned headless Chrome its diagrams render with: metafore/books/help/
-      # with the book build when the tree has it, else manual/ with Antora.
+      # with the book build.
       - name: customer manual
         run: |
           JAM_BROWSER="$(scripts/manual-browser.sh)"
           export JAM_BROWSER
-          if scripts/manual-books.sh has; then
-            scripts/manual-books.sh customer "$RUNNER_TEMP/manual"
-          else
-            cd manual && npx antora antora-playbook.jam.yml --to-dir "$RUNNER_TEMP/manual"
-          fi
+          scripts/manual-books.sh customer "$RUNNER_TEMP/manual"
       # Mirrors `just vale`, on every page under manual/ and docs/: Vale with
       # the Google and Jam styles (.vale.ini), pinned and sha256-verified by
       # standards/scripts/vale.sh. Errors and warnings fail it; suggestions are
@@ -184,37 +177,13 @@ jobs:
           name: jam-vscode
           path: web/vscode/dist/jam.vsix
 
-  # Goal only (a push to goal, a pull request into it, or goal's merge queue): mirrors `just
-  # manual-changes`. Builds the books of the commit under test as Goal against
-  # its merge base with origin/main as Next; a difference from main with no
-  # change mark fails it (standards/extensions/changes.js, `unmarked: error`).
-  # A commit with metafore/books/ builds those with the book build instead
-  # (scripts/manual-books.sh changes): an error fails it.
-  # fetch-depth 0 for origin/main and the merge base.
-  changes:
-    if: github.base_ref == 'goal' || github.ref == 'refs/heads/goal' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/goal/')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: manual/package-lock.json
-      - name: goal's change marks
-        run: ./scripts/manual-changes.sh
-
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
   # on waiting for a check that no longer reports — so only rename it together
-  # with the branch-protection setting. It passes only when both legs passed,
-  # and `changes` passed or was skipped (off goal) (always() so a failed leg
-  # still reports a failed gate, not a skipped one).
+  # with the branch-protection setting. It passes only when both legs passed
+  # (always() so a failed leg still reports a failed gate, not a skipped one).
   gate:
-    needs: [go, web, changes]
+    needs: [go, web]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -223,8 +192,6 @@ jobs:
         env:
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
-          CHANGES: ${{ needs.changes.result }}
         run: |
-          echo "go: $GO_LEG, web: $WEB_LEG, changes: $CHANGES"
+          echo "go: $GO_LEG, web: $WEB_LEG"
           test "$GO_LEG" = success && test "$WEB_LEG" = success
-          test "$CHANGES" = success || test "$CHANGES" = skipped

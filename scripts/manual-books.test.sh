@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # manual-books.test.sh — test for building the Markdown books in
 # metafore/books/ (scripts/manual-books.sh): `just manual`, `just manual-site`,
-# `just manual-changes`, the customer manual (scripts/manual.sh) and
+# the customer manual (scripts/manual.sh) and
 # `scripts/manual-books.sh check` on a small fixture book in a temp git repo
 # (MANUAL_TREE), and that the gate and the team site's workflow call it.
 # Needs Node/npm (it installs manual/'s packages) and git.
@@ -144,28 +144,15 @@ refute "  no search" test -e "$uiassets/pagefind"
 check "  its 404 page is under /app/manual/" has "$uiassets/404.html" 'href="/app/manual/"'
 git -C "$repo" checkout -q -- metafore
 
-# --- `scripts/manual-books.sh check`, `just manual-changes` and failures ---
+# --- `scripts/manual-books.sh check` and failures ---
 check "manual-books.sh check builds the team and customer sites" "$root/scripts/manual-books.sh" check
 check "  team" test -f "$repo/manual/build/check/team/architecture/next/index.html"
 check "  customer" test -f "$repo/manual/build/check/customer/jam/released/index.html"
-check "just manual-changes builds the committed HEAD" just -f "$root/justfile" manual-changes
-check "  as Goal" test -f "$repo/manual/build/changes-site/jam/goal/index.html"
 echo 'A [broken link](gone.md).' >>"$help/guide.md"
-check "  a broken link in the working tree only doesn't fail it" just -f "$root/justfile" manual-changes
 refute "a broken link fails manual-books.sh check" "$root/scripts/manual-books.sh" check
 refute "  and the customer manual" "$root/scripts/manual.sh"
 check "  which keeps the manual it had" has "$uiassets/jam/released/index.html" 'Every page is plain text\.'
-commit broken
-refute "  and just manual-changes, once committed" just -f "$root/justfile" manual-changes
-git -C "$repo" reset -q --hard HEAD^1
-
-# --- a tree with no metafore/books/: the Antora path ---
-plain="$tmp/plain"
-mkdir -p "$plain"
-check "manual-books.sh has: yes, with metafore/books/" "$root/scripts/manual-books.sh" has
-refute "manual-books.sh has: no, without" env MANUAL_TREE="$plain" "$root/scripts/manual-books.sh" has
-refute "just manual refuses --requests on the Antora path" env MANUAL_TREE="$plain" just -f "$root/justfile" manual --requests COV-1
-check "  and says so" sh -c "MANUAL_TREE='$plain' just -f '$root/justfile' manual --requests COV-1 2>&1 | grep -q 'only the Markdown books'"
+git -C "$repo" checkout -q -- metafore
 
 # --- `just request`: metafore's request commands, which the gate runs ---
 # The fixture's COV-1000 and COV-1001 have anchors but no directory: errors.
@@ -173,9 +160,10 @@ refute "request check fails on an anchor with no request" node "$root/manual/boo
 check "  and says where" sh -c "node '$root/manual/bookbuild/requests/cli.js' check --root '$repo' | grep -q '^error: metafore/books/help/index.md:6: no-request: '"
 check "the gate runs just request check" grep -Eq 'run: just request check' "$root/.github/workflows/gate.yml"
 
-# --- the wiring: each build goes through manual-books.sh when the tree has metafore/books/ ---
+# --- the wiring: each build goes through manual-books.sh, and none through Antora ---
 check "the team site's workflow doesn't build or fetch goal" lacks "$root/.github/workflows/manual-site.yml" '\bgoal\b'
-for f in justfile scripts/manual.sh scripts/manual-changes.sh .github/workflows/gate.yml .github/workflows/manual-site.yml; do
-  check "$f asks manual-books.sh has, and keeps Antora" sh -c "grep -Eq 'manual-books\.sh\"? has' '$root/$f' && grep -Eq 'antora|manual-changes.sh' '$root/$f'"
+for f in justfile scripts/manual.sh .github/workflows/gate.yml .github/workflows/manual-site.yml; do
+  check "$f calls manual-books.sh" grep -Eq 'manual-books\.sh' "$root/$f"
+  check "  and not Antora" lacks "$root/$f" 'antora|manual-changes'
 done
 [ "$fail" -eq 0 ]

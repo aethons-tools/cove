@@ -14,30 +14,26 @@ so the page never carries inline SVG:
 Jam's content security policy for `/app/manual/` blocks inline styles,
 and Mermaid styles its SVG with one.
 
-:::mf-change{req=COV-594 id=9}
-```asciidoc
-.How a change lands
-[mermaid,alt="A pull request passes the gate, then the review, then merges"]
-----
+````markdown
+```mermaid alt="A pull request passes the gate, then the review, then merges"
 graph LR
   PR --> gate --> review --> merge
-----
 ```
-:::
+````
 
 * **`alt` is required.**
 It becomes the image's alt text and the SVG's `<title>`.
-:mf-change[A block's id, role, and title carry over to the image,
-so `[mermaid.internal,alt="…"]` is an internal diagram.]{req=COV-594 id=10}
+A diagram inside a `:::internal` container is an internal diagram.
 * **Failures fail the build**,
-naming the page and the line of :mf-change[the block's opening `----`:
-a block with no `alt`,
-and a block that]{req=COV-594 id=11} `mmdc` can't render (its error follows).
-* **How**: :mf-change[`standards/extensions/diagrams.js`, shared from `aethons-tools/jam-config` (never edited here),
-an Antora extension that every playbook registers (the customer one too),
-adds an Asciidoctor block processor for `mermaid` listing blocks.
+naming the page and the line of the fence:
+a fence with no `alt`,
+and a diagram that `mmdc` can't render (its error follows).
+* **How**: the book build's `diagrams.js` plugin ([](book-build.md)), in every build, the customer one too.
 It runs `mmdc` (`@mermaid-js/mermaid-cli`, pinned with `puppeteer` in `manual/package.json`)
-and adds the SVG to the page's module as the image `_diagrams/<hash>.svg`.]{req=COV-594 id=12}
+and adds the SVG beside the page as the image `_diagrams/<hash>.svg`.
+With no headless Chrome and the option `missing_browser: note`, as the spec board sets it,
+each diagram shows its source with the note `Diagram not drawn: no headless Chrome`,
+and the build logs one warning.
 `manual/.puppeteerrc.cjs` keeps `npm ci` from downloading a browser.
 * **Chrome**: `mmdc` runs with `$JAM_BROWSER`,
 else the kit's `/opt/chrome-headless-shell/chrome-headless-shell`.
@@ -55,5 +51,5 @@ Its pin is in that script, in jam-config: bump it with `puppeteer`'s in `manual/
 keyed by the source and `mmdc`'s version,
 so an unchanged diagram never starts Chrome.
 No rendered diagram is committed: the source in the page is the only copy.
-* **Tests**: :mf-change[the extension's tests (`standards/extensions/test/diagrams.test.js`) run in jam-config's gate;
-here, the gate's customer manual build renders the manual's diagrams with the real `mmdc`.]{req=COV-594 id=13}
+* **Tests**: the book build's tests (`manual/bookbuild/test/diagrams.test.js`) render diagrams with a stub `mmdc`;
+the gate's customer manual build renders the manual's diagrams with the real one.

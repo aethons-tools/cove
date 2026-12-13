@@ -1,4 +1,0 @@
-* xref:INDEX.adoc[]
-** xref:guide.adoc[]
-** xref:markdown-books.adoc[]
-** xref:usage/serve.adoc[]

@@ -139,13 +139,9 @@ A book with a page of its own at `requests.md` is an error in a build with reque
 
 ## Cove's builds of metafore/books/
 
-:::mf-change{req=COV-594 id=30}
-When a tree has `metafore/books/`,
-cove builds its books, `help/` (the product manual) and `architecture/` (the architecture book),
-with the book build instead of Antora.
-A tree without it, such as `release` until the next release, builds with Antora ([Building](manual.md#building)).
-`scripts/manual-books.sh has` tells the two apart for each caller, by `metafore/books/help/book.yml`:
-:::
+Cove builds its books, `help/` (the product manual) and `architecture/` (the architecture book),
+with the book build.
+Each caller runs `scripts/manual-books.sh`:
 
 | Caller | With `metafore/books/` |
 | --- | --- |
@@ -194,8 +190,8 @@ change marks become change directives,
 `//` comment lines become `<!-- … -->` comments,
 and `xref:` targets become relative links to `.md` files,
 with each explicit id turned into its heading's slug.
-* Mentions of :mf-change[`docs-asciidoc.adoc`, which the conversion retires,]{req=COV-594 id=1} point at `markdown-books.adoc`,
-and the audit flags in `AGENTS.md` become :mf-change[the flags for a Markdown docs tree]{req=COV-594 id=2}.
+* Mentions of the retired `docs-asciidoc.adoc` point at `markdown-books.adoc`,
+and the audit flags in `AGENTS.md` become those in [Auditing the architecture book](markdown-books.md#auditing-the-architecture-book).
 * Every mention of an old page path, `docs/modules/ROOT/pages/<path>.adoc` or `manual/modules/<area>/pages/<path>.adoc`,
 becomes the new path, in the pages and in every other file of the repository:
 `AGENTS.md`, code comments, scripts, and `specboard.yml`.
@@ -210,6 +206,4 @@ each explicit id with no heading,
 and each AsciiDoc construct it left as text.
 
 Each converted page is then reviewed rendered, side by side with its AsciiDoc page on the team site.
-The tool stays until `goal` is converted too ([](decisions/0003-markdown-books.md)), then :mf-change[it is removed.
-So are `manual/tools/docs-to-adoc.js` and `just docs-to-adoc`, which convert Markdown docs to AsciiDoc ([](docs-asciidoc.md)):
-the books no longer need them once they are Markdown.]{req=COV-594 id=3}
+The tool stays until `goal` is converted too ([](decisions/0003-markdown-books.md)), then it is removed.
