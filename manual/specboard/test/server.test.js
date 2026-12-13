@@ -21,8 +21,21 @@ async function serve (t, fx = fixture(t)) {
 test('the server listens on loopback and names the viewer from X-Jam-User', async (t) => {
   const { server, call } = await serve(t)
   assert.equal(server.address().address, '127.0.0.1')
-  assert.deepEqual((await call('GET', '/api/me', null, { 'X-Jam-User': 'ana' })).body, { name: 'ana' })
-  assert.deepEqual((await call('GET', '/api/me')).body, { name: 'unknown' })
+  assert.equal((await call('GET', '/api/me', null, { 'X-Jam-User': 'ana' })).body.name, 'ana')
+  assert.equal((await call('GET', '/api/me')).body.name, 'unknown')
+})
+
+test('only the board and the Jam UI origins may frame it, and the screen hears those origins', async (t) => {
+  const { base, call } = await serve(t)
+  const ui = { 'X-Jam-UI-Origins': 'https://jam.example http://localhost:8090' }
+  const csp = async (path, headers = {}) => (await fetch(base + path, { headers })).headers.get('content-security-policy')
+  assert.equal(await csp('/', ui), "frame-ancestors 'self' https://jam.example http://localhost:8090")
+  assert.equal(await csp('/nope', ui), "frame-ancestors 'self' https://jam.example http://localhost:8090")
+  assert.deepEqual((await call('GET', '/api/me', null, { ...ui, 'X-Jam-User': 'ana' })).body, { name: 'ana', origins: ['https://jam.example', 'http://localhost:8090'] })
+  // Without the header, or with what isn't an origin, only the board itself.
+  assert.equal(await csp('/'), "frame-ancestors 'self'")
+  assert.equal(await csp('/', { 'X-Jam-UI-Origins': "https://jam.example/x 'unsafe-inline'; script-src * *" }), "frame-ancestors 'self'")
+  assert.deepEqual((await call('GET', '/api/me')).body, { name: 'unknown', origins: [] })
 })
 
 test('New request, Open and Close: a request opens from main and from its branch', async (t) => {
@@ -89,7 +102,7 @@ test('a request renders applied: its tree, its changes marked with their places,
   assert.deepEqual(tree.books[0].attachments, { '': ['proto.html'], usage: ['serve.html'] })
   const proto = await fetch(`${base}/files/COV-1/architecture/attachments/proto.html`)
   assert.equal(await proto.text(), '<p>proto</p>\n')
-  assert.match(proto.headers.get('content-security-policy'), /sandbox/)
+  assert.equal(proto.headers.get('content-security-policy'), "frame-ancestors 'self', sandbox allow-scripts allow-forms allow-modals")
   const pic = await fetch(`${base}/site/COV-1/architecture/COV-1/images/pic.png`)
   assert.deepEqual([pic.status, await pic.text()], [200, 'png\n'])
   assert.deepEqual((await call('GET', `/api/requests/COV-1/page-at?url=${encodeURIComponent('/architecture/COV-1/INDEX.html')}`)).body, { file: 'architecture/INDEX.md' })

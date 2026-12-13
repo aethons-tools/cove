@@ -169,8 +169,13 @@ by `postMessage` to the frame's parent:
 `slot` is there only for a point in a change;
 and `text` is the text selected, or the change's text, cut to 80 characters.
 Clicking a page in the tree points at the page alone, with no `lines`.
-The board posts with the target origin `*`:
-only the Jam app and the preview's own pages may frame it ([Framing](usage/jam/previews.md#framing-the-jam-pane)).
+The board posts to the Jam app's origins only, never to `*`:
+the proxy's `X-Jam-UI-Origins` header names them (Jam's `ui-origins`, [What the app sees](usage/jam/previews.md#what-the-app-sees)),
+and `/api/me` hands them to the screen, which posts to each, so the browser delivers the message only to a parent that is one of them.
+Without the header, the board posts nothing.
+Every response of the board also sends `Content-Security-Policy: frame-ancestors 'self'` and those origins,
+beside the proxy's own ([Framing](usage/jam/previews.md#framing-the-jam-pane)):
+only the Jam app, and the board itself (the screen frames the page), may frame it.
 
 ## Its other pages
 

@@ -1,6 +1,8 @@
 // The HTTP server: the screen's shell (client/), the request and page routes,
 // and the seams the other modules mount on. It listens on loopback only; a
-// studio preview is the way in, and its X-Jam-User header names the viewer.
+// studio preview is the way in, and its X-Jam-User header names the viewer
+// and X-Jam-UI-Origins the Jam UI's origins: only those, and the board
+// itself, may frame it, and only those hear its jam-point messages.
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -22,6 +24,17 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 const MAX_BODY = 4 << 20
 
 export const viewer = (req) => req.headers['x-jam-user'] || 'unknown'
+
+// An origin as Jam's ui-origins has it: scheme, host and port, no path.
+const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/
+
+// uiOrigins is the Jam UI's origins, from the preview's X-Jam-UI-Origins
+// (space-separated); none without it, and never one that isn't an origin.
+export const uiOrigins = (req) => (req.headers['x-jam-ui-origins'] || '').split(' ').filter((o) => ORIGIN.test(o))
+
+// frameAncestors is the Content-Security-Policy that lets only the board
+// itself ('self': the screen frames the page) and the Jam UI frame it.
+export const frameAncestors = (req) => ["frame-ancestors 'self'", ...uiOrigins(req)].join(' ')
 
 class HTTPError extends Error {
   constructor (status, message) {
@@ -101,7 +114,8 @@ export async function createApp ({ root, session = 'session', log = console.warn
   app.route('GET', '/', async () => ({ type: TYPES['.html'], body: await client('index.html') }))
   app.route('GET', '/style.css', async () => ({ type: TYPES['.css'], body: await client('style.css') }))
   app.route('GET', '/app.js', async () => ({ type: TYPES['.js'], body: clientJS }))
-  app.route('GET', '/api/me', async ({ req }) => ({ name: viewer(req) }))
+  // origins: where the screen posts jam-point (client/app.js, point).
+  app.route('GET', '/api/me', async ({ req }) => ({ name: viewer(req), origins: uiOrigins(req) }))
   app.route('GET', '/api/requests', async () => ({ requests: await requests.list(root) }))
   // What Open lists: the requests on main and the request branches on origin.
   app.route('GET', '/api/requests/available', async () => ({ requests: await requests.available(root) }))
@@ -162,6 +176,7 @@ export async function createApp ({ root, session = 'session', log = console.warn
 
   app.handle = async (req, res) => {
     const url = new URL(req.url, 'http://specboard')
+    res.setHeader('content-security-policy', frameAncestors(req))
     const r = routes.find((r) => r.method === req.method && r.re.test(url.pathname))
     try {
       if (!r) throw new HTTPError(404, 'not found')
@@ -196,7 +211,10 @@ export async function createApp ({ root, session = 'session', log = console.warn
       }
       const out = await r.handler({ req, params, query: url.searchParams, body })
       if (out && out.type) {
-        res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store', ...out.headers })
+        // A route's own CSP goes beside frame-ancestors: browsers enforce both.
+        const { 'content-security-policy': csp, ...headers } = out.headers || {}
+        if (csp) res.appendHeader('content-security-policy', csp)
+        res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store', ...headers })
         res.end(out.body)
       } else {
         res.writeHead(200, { 'content-type': 'application/json' })

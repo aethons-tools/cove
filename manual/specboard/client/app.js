@@ -26,7 +26,7 @@ const OPEN = '\u0000open'
 // page is the open page's last render; marks its changes on the screen;
 // slots the request's slots (GET /changes); live the open page's document,
 // for awareness; panel the open panel.
-const state = { id: null, me: 'unknown', books: [], changes: null, generation: null, rendered: null, file: null, tab: 'request', hash: null, first: false, shown: null, page: null, marks: [], slots: new Map(), changeList: null, live: null, panel: null, check: { running: false, at: null, findings: [] } }
+const state = { id: null, me: 'unknown', origins: [], books: [], changes: null, generation: null, rendered: null, file: null, tab: 'request', hash: null, first: false, shown: null, page: null, marks: [], slots: new Map(), changeList: null, live: null, panel: null, check: { running: false, at: null, findings: [] } }
 
 async function api (method, path, body) {
   const res = await fetch(path, {
@@ -85,12 +85,15 @@ function colorOf (name) {
 
 // point tells the status page framing the board what a person points at
 // (manual-specboard.md, "In the status page"): a page, a change, or a
-// selection ({page, lines, slot, text}).
+// selection ({page, lines, slot, text}). It posts only to the Jam UI's
+// origins (/api/me's origins, which alone may frame the board), never to
+// '*': the browser delivers it only where the parent is one of them.
 function point (at) {
-  if (window.parent === window || !state.id) return
+  if (window.parent === window || !state.id || !state.origins.length) return
   const p = typeof at === 'string' ? { page: at } : at
   if (p.text) p.text = p.text.length > 80 ? p.text.slice(0, 80) : p.text
-  window.parent.postMessage({ type: 'jam-point', point: { request: state.id, ...p } }, '*')
+  const msg = { type: 'jam-point', point: { request: state.id, ...p } }
+  for (const origin of state.origins) window.parent.postMessage(msg, origin)
 }
 
 // --- the page tree
@@ -1125,6 +1128,7 @@ $('close').onclick = async () => {
 api('GET', '/api/me')
   .then((me) => {
     state.me = me.name
+    state.origins = me.origins || []
     $('me').textContent = me.name
     $('me').style.background = colorOf(me.name)
   })

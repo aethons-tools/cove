@@ -61,7 +61,8 @@ var errPreviewAccessEnded = errors.New("preview access ended")
 // off) — is 404.
 //
 // The app never sees Jam's credentials: the proxy drops the preview session
-// cookie, a Jam bearer and any client-sent X-Jam-User from the request, and
+// cookie, a Jam bearer and any client-sent X-Jam-User and X-Jam-UI-Origins
+// from the request, and
 // any Set-Cookie for a Jam cookie name from the response. Its pooled
 // connections are per (viewer, session, port) and registered in d.Live, so an
 // unshare, the revocation sweep or Live.CloseUnexposed closes them.
@@ -84,6 +85,7 @@ func Preview(d Deps, auth *PreviewAuth, domain string) *PreviewHandler {
 		auth:    auth,
 		domain:  strings.ToLower(domain),
 		csp:     frameAncestors(origins),
+		origins: strings.Join(origins, " "),
 		labels:  map[string]string{},
 		misses:  map[string]time.Time{},
 		targets: map[string]previewTarget{},
@@ -220,6 +222,9 @@ type previewProxy struct {
 	// (the first UI origin, "" when none) is where framed error pages post.
 	csp      string
 	uiOrigin string
+	// origins is the UI origins, space-separated, sent to the app as
+	// X-Jam-UI-Origins ("" when none: the header is not sent).
+	origins string
 
 	mu      sync.Mutex
 	labels  map[string]string    // preview label → actor id, of live and idled studios
@@ -518,6 +523,13 @@ func (p *previewProxy) rewrite(pr *httputil.ProxyRequest) {
 	pr.Out.Header.Set("X-Forwarded-Proto", "https")
 	pr.Out.Header.Set("X-Forwarded-Host", pr.In.Host)
 	pr.Out.Header.Set("X-Jam-User", headerSafe(req.name))
+	// The pages that may frame the app besides its own: an app framed by
+	// the Jam UI (the spec board) posts to these origins only, and may send
+	// its own frame-ancestors naming them.
+	pr.Out.Header.Del("X-Jam-UI-Origins")
+	if p.origins != "" {
+		pr.Out.Header.Set("X-Jam-UI-Origins", p.origins)
+	}
 }
 
 // transport is the proxy's one connection pool: by pool host, so per

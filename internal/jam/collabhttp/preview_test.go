@@ -258,6 +258,7 @@ func TestPreviewStripsJamCredentials(t *testing.T) {
 	req := httptest.NewRequest("GET", "https://"+appHost+"/x", nil)
 	req.Header.Set("Cookie", "theme=dark; "+PreviewCookie+"="+sess.Value+"; jam_preview=stale; __Host-jam_preview_login=nonce; other=1")
 	req.Header.Set("X-Jam-User", "forged")
+	req.Header.Set("X-Jam-UI-Origins", "https://evil.example")
 	req.Header.Set("Forwarded", "for=6.6.6.6;host=evil.example;proto=http")
 	req.Header.Set("X-Real-IP", "6.6.6.6")
 	rec := httptest.NewRecorder()
@@ -276,6 +277,9 @@ func TestPreviewStripsJamCredentials(t *testing.T) {
 	}
 	if len(got.Values("X-Jam-User")) != 1 {
 		t.Fatalf("X-Jam-User %v", got.Values("X-Jam-User"))
+	}
+	if v := got.Values("X-Jam-UI-Origins"); !slices.Equal(v, []string{uiOrigin}) {
+		t.Fatalf("X-Jam-UI-Origins %v", v)
 	}
 	// A request carrying a Jam bearer has it removed.
 	breq := httptest.NewRequest("GET", "https://"+appHost+"/x", nil)
@@ -994,6 +998,29 @@ func TestPreviewFrameAncestors(t *testing.T) {
 	rec = ph.get("/", ph.login(t, "alice"))
 	if csp := rec.Header().Values("Content-Security-Policy"); !slices.Contains(csp, "frame-ancestors 'self'") || len(csp) != 2 {
 		t.Fatalf("no origins: CSP %q", csp)
+	}
+}
+
+// The app hears the UI origins from Jam alone: none when none are set, and
+// never the client's.
+func TestPreviewUIOriginsHeader(t *testing.T) {
+	var got http.Header
+	ph := newPreviewHarness(t, helloApp(t, &got))
+	ph.auth.o.FrameAncestors = []string{uiOrigin, "http://localhost:8090"}
+	ph.h = Preview(ph.d, ph.auth.PreviewAuth, testDomain)
+	sess := ph.login(t, "alice")
+	ph.get("/", sess)
+	if v := got.Values("X-Jam-UI-Origins"); !slices.Equal(v, []string{uiOrigin + " http://localhost:8090"}) {
+		t.Fatalf("two origins: X-Jam-UI-Origins %v", v)
+	}
+	ph.auth.o.FrameAncestors = nil
+	ph.h = Preview(ph.d, ph.auth.PreviewAuth, testDomain)
+	req := httptest.NewRequest("GET", "https://"+appHost+"/", nil)
+	req.AddCookie(sess)
+	req.Header.Set("X-Jam-UI-Origins", "https://evil.example")
+	ph.h.ServeHTTP(httptest.NewRecorder(), req)
+	if v := got.Values("X-Jam-UI-Origins"); len(v) != 0 {
+		t.Fatalf("no origins: X-Jam-UI-Origins %v", v)
 	}
 }
 
