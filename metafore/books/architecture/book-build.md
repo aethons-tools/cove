@@ -1,7 +1,7 @@
 ---
-summary: "Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text, or with requests applied and marked, with a Requests page), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, its tests, and the one-time conversion from AsciiDoc."
-read_when: You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, the spec board's preview differs from the site, or you are converting a page from AsciiDoc.
-owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), their tests, manual/tools/adoc-to-md.js and the conversion. Does NOT own the format (markdown-books.md), the versions and the Antora builds and commands (manual.md), the team site, search's place in it and goal's changes (manual-books.md), or diagrams (manual-diagrams.md).
+summary: "Jam's book build (manual/bookbuild/, shipped in the spec-board skill): the unified plugins that turn a Markdown page into HTML (request anchors rendered as the as-is text, or with requests applied and marked, with a Requests page), the page catalog and nav, the render API that the site and the spec board share, the two layouts (team and customer, neither with inline script or style), how versions and books are assembled into a site, the site's catalog.json that Jam's page links read, and its tests."
+read_when: You are changing how a book page renders, adding a Markdown extension or a layout, the book build fails on a page, or the spec board's preview differs from the site.
+owns: manual/bookbuild/ (its plugins, catalog, render API, layouts, site assembly, catalog.json and checks), its command line (cli.js) and cove's builds of metafore/books/ (scripts/manual-books.sh), and their tests. Does NOT own the format (markdown-books.md), the versions, builds and commands (manual.md), the team site, search's place in it and goal's changes (manual-books.md), or diagrams (manual-diagrams.md).
 prereqs: markdown-books.md for the format; decisions/0003-markdown-books.md for why Jam has its own
 tier: leaf
 updated: 2026-12-13
@@ -143,25 +143,20 @@ Cove builds its books, `help/` (the product manual) and `architecture/` (the arc
 with the book build.
 Each caller runs `scripts/manual-books.sh`:
 
-:::mf-change{req=COV-691 id=1}
 | Caller | With `metafore/books/` |
 | --- | --- |
 | `just manual [--requests <id,…\|all>]` | `manual-books.sh local [--requests …]`: the working tree as the version its branch is; `--requests` applies those requests and marks them |
 | `just manual-site`, the team site's workflow | `manual-books.sh site`: `release` and `main` as Released and Next, and `main` with All requests applied as Goal (`--tree goal --requests all`, in a temporary worktree of `main` whose detached `HEAD` makes `release` and `main` build from their branches); a branch without the book is skipped, with a warning |
 | `scripts/manual.sh`, the gate's customer manual | `manual-books.sh customer <dir>`: `help/` from the working tree as Released, customer build; a warning fails it, and so does search |
 | `just manual-check` | `manual-books.sh check`, after the tests: the working tree's team and customer builds |
-| `just manual-changes`, the gate's `changes` job | `manual-books.sh changes`: the committed `HEAD`'s books; an error fails it |
 
-The team site's workflow decides by `main`'s tree:
-once `main` has `metafore/books/`, the team site is the book build's,
-and a branch still in AsciiDoc has no version on it.
-Each runs `manual/bookbuild/cli.js`, which runs `site()` on the books and branches it is given,
+The team site's workflow runs `main`'s `manual-books.sh`, whichever branch pushed.
+Each caller runs `manual/bookbuild/cli.js`, which runs `site()` on the books and branches it is given,
 prints the messages, and exits 1 on an error.
 Its usage is in its header: `--tree` and `--branch` can be given together, and the working tree's version comes last.
 With `--tree`, a `--branch` of the branch checked out builds its commit, not the working tree,
 so only the `--tree` version has requests applied.
 The request commands, `just request` and the gate's `requests check`, are `manual/bookbuild/requests/cli.js` ([](metafore-requests.md)).
-:::
 
 ## Tests
 
@@ -178,36 +173,3 @@ and the check for inline script and style.
 `just test-manual-books` (`scripts/manual-books.test.sh`, in the gate) runs each of the builds in the table on a fixture `metafore/books/` in a temporary repository, with a request on `main`,
 and checks that the gate and the team site's workflow call `manual-books.sh`, and that the gate runs `just request check`.
 
-:::mf-delete{req=COV-691 id=2}
-## Converting from AsciiDoc
-
-`node manual/tools/adoc-to-md.js <book>` converts a book in place, once:
-
-* Each page's text goes through `downdoc` (pinned in `manual/package.json`),
-then a fix-up pass for what `downdoc` doesn't do:
-header attributes become front matter,
-`Term::` lists become definition lists,
-`ifdef::internal[]`, `[.internal]`, and `NOTE:` become directives,
-change marks become change directives,
-`[mermaid]` blocks become fences,
-`//` comment lines become `<!-- … -->` comments,
-and `xref:` targets become relative links to `.md` files,
-with each explicit id turned into its heading's slug.
-* Mentions of the retired `docs-asciidoc.adoc` point at `markdown-books.adoc`,
-and the audit flags in `AGENTS.md` become those in [Auditing the architecture book](markdown-books.md#auditing-the-architecture-book).
-* Every mention of an old page path, `docs/modules/ROOT/pages/<path>.adoc` or `manual/modules/<area>/pages/<path>.adoc`,
-becomes the new path, in the pages and in every other file of the repository:
-`AGENTS.md`, code comments, scripts, and `specboard.yml`.
-* `antora.yml` becomes `book.yml`, and each `nav.adoc` a `nav.md`.
-The manual's pages move from `manual/modules/<area>/pages/` to `manual/book/<area>/` (the `ROOT` area's to `manual/book/`),
-and the architecture book's from `metafore/books/architecture/` to `docs/`.
-Images and attachments move beside them.
-* It lists, for a person to finish by hand:
-each mention of an old path it couldn't rewrite,
-each table that doesn't fit a GitHub table,
-each explicit id with no heading,
-and each AsciiDoc construct it left as text.
-
-Each converted page is then reviewed rendered, side by side with its AsciiDoc page on the team site.
-The tool stays until `goal` is converted too ([](decisions/0003-markdown-books.md)), then it is removed.
-:::

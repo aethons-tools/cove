@@ -4,7 +4,7 @@ read_when: You are writing or converting a page of a Markdown book, setting up a
 owns: the books' layout on disk (book.yml, areas, nav.md, images/, attachments/), the page front matter, and the Markdown syntax the books use. Does NOT own how they are built (book-build.md), the versions and the team-only build (manual.md), what the change marks mean and the Changes page (manual-books.md), or diagrams' rendering (manual-diagrams.md).
 prereqs: decisions/0003-markdown-books.md for why Markdown
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # The books' Markdown
 
@@ -59,7 +59,7 @@ conventions: [sentence-case]
 | `summary`, `read_when`, `owns`, `prereqs`, `tier`, `updated` | A docs tree's page metadata, such as this architecture book's, which the docs map and the docs audit read. |
 | `internal: true` | The whole page is team-only ([Marking content internal](manual.md#marking-content-internal)). |
 | `normative: true` | The page states rules, in RFC 2119 words ([](manual-vale.md)). |
-| `change: COV-508` | On `goal`: the whole page is goal's change `COV-508` ([Goal's changes](manual-books.md#goals-changes)). |
+| `change: COV-508` | The whole page is the change `COV-508`, a change mark ([Goal's change marks](#goals-change-marks)). |
 
 ## The Markdown
 
@@ -115,7 +115,8 @@ What the two builds do with them, and the leak checks: [Marking content internal
 
 ### Goal's change marks
 
-On `goal` only:
+The book build still supports change marks, though no book has them:
+they were `goal`'s, and `goal` is frozen (COV-586).
 
 | What | How |
 | --- | --- |
@@ -142,7 +143,8 @@ python3 <skill>/scripts/docs_audit.py metafore/books/architecture --exclude nav.
 ```
 
 * `nav.md` is the nav, not a page, so it has no front matter.
-* `changes.md` is a book's Changes page on `goal`:
-the build puts it at the top of the nav, so it is in neither `nav.md` nor the map
+* `changes.md` is a book's Changes page, which goes with change marks:
+the build puts it at the top of the nav, so it is in neither `nav.md` nor the map.
+No book has one now, since `goal` is frozen
 ([Goal's changes](manual-books.md#goals-changes)).
 * `--repo-url` makes a link to a file outside the book, such as a design in `docs/superpowers/`, count as a link.
