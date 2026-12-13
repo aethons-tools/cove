@@ -11,7 +11,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tree="${MANUAL_TREE:-$root}"
-cd "$root/manual"
+cd "$root"
 
 if ! command -v npm >/dev/null 2>&1; then
   if [ "${APP_OPTIONAL:-}" = 1 ]; then

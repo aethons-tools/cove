@@ -122,7 +122,7 @@ jobs:
           cache-dependency-path: |
             web/app/package-lock.json
             web/vscode/package-lock.json
-            manual/package-lock.json
+            vendor/protophor/package-lock.json
       # The Jam app (web/app): API types current, typecheck, lint and unit
       # tests. scripts/npm-ci.sh installs web/app once for this and the
       # extension's webview build below.
@@ -135,9 +135,14 @@ jobs:
       # shared Vale style, UI layer and Antora extensions): a hand edit fails.
       - name: standards copy
         run: standards/scripts/check.sh
-      # The book build's tests (manual/bookbuild/test/).
-      - name: manual extension tests
-        run: cd manual && ../scripts/npm-ci.sh && npm test
+      - uses: extractions/setup-just@v3
+      # vendor/protophor/ is an exact copy of a protophor release, which
+      # cove's book builds below run (protophor.md): a hand edit fails. Then
+      # the test of the scripts that pin and check it.
+      - name: protophor copy
+        run: just protophor-check
+      - name: protophor pin test
+        run: bash scripts/protophor-pin.test.sh
       # The customer manual jam embeds: a leak of internal content, or any
       # warning, fails it. Built outside the tree (not into internal/jam/uiassets),
       # with the pinned headless Chrome its diagrams render with: metafore/books/help/
@@ -164,7 +169,6 @@ jobs:
         run: bash scripts/vale.test.sh
       # The Markdown books' builds (scripts/manual-books.sh) on a fixture
       # metafore/books/: the just recipes, the customer manual and this wiring.
-      - uses: extractions/setup-just@v3
       # metafore's Check on the requests in metafore/requests/ (`just request
       # check`, metafore-requests.md): it prints every finding; an error (the
       # format unreadable) fails it, a decision or a note doesn't.
