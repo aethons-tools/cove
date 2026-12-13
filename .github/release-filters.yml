@@ -10,7 +10,7 @@ go:
   - '.goreleaser.yaml'
   - 'scripts/stage-studio-agent.sh'
   - 'scripts/app.sh'
-  - 'vendor/protophor/**' # the book build of the customer manual jam embeds
+  - 'third_party/protophor/**' # the book build of the customer manual jam embeds
   - 'protophor.yml'
   - 'scripts/manual.sh'
   - 'web/vscode/**' # the VS Code extension .vsix jam embeds (and the release attaches)

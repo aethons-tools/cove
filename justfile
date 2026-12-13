@@ -139,7 +139,7 @@ app-dev:
     cd web/app && ../../scripts/npm-ci.sh && npx vite
 
 # build the Jam manual from your working tree into manual/build/site/: the Markdown
-# books in metafore/books/ with the pinned book build, vendor/protophor/ (needs Node/npm; see metafore/books/architecture/protophor.md);
+# books in metafore/books/ with the pinned book build, third_party/protophor/ (needs Node/npm; see metafore/books/architecture/protophor.md);
 # `just manual --requests COV-1000` applies and marks those requests (ids, comma-separated, or all)
 [positional-arguments]
 manual *ARGS:
@@ -152,11 +152,11 @@ manual-site:
 
 # `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it;
 # the gate runs it), `just request overlay <page> (<id>... | --all)`: the request commands of the pinned
-# copy of protophor, vendor/protophor/ (protophor.md)
+# copy of protophor, third_party/protophor/ (protophor.md)
 [positional-arguments]
 request *ARGS:
-    @cd vendor/protophor && ../../scripts/npm-ci.sh >&2
-    @node vendor/protophor/bookbuild/requests/cli.js "$@"
+    @cd third_party/protophor && ../../scripts/npm-ci.sh >&2
+    @node third_party/protophor/bookbuild/requests/cli.js "$@"
 
 # screenshot a view of the Jam app on mock data into the manual, e.g.
 # `just manual-shot admin/config/projects/acme --selector main --out metafore/books/help/projects/images/x.png`
@@ -188,7 +188,7 @@ test-manual-books:
 standards-check:
     standards/scripts/check.sh
 
-# check that vendor/protophor/ is the exact copy of the protophor release its PIN records; the gate
+# check that third_party/protophor/ is the exact copy of the protophor release its PIN records; the gate
 # runs it. Move the pin with `scripts/protophor-pin.sh <tag>` (metafore/books/architecture/protophor.md)
 protophor-check:
     scripts/protophor-check.sh

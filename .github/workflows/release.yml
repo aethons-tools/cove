@@ -249,7 +249,7 @@ jobs:
           cache-dependency-path: |
             web/app/package-lock.json
             web/vscode/package-lock.json
-            vendor/protophor/package-lock.json
+            third_party/protophor/package-lock.json
 
       # Config sanity (absorbs the old release-validate workflow).
       - name: Validate goreleaser config

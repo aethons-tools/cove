@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # manual-books.sh — build the Markdown books in metafore/books/ (help/, the
 # product manual, and architecture/, the architecture book) with the pinned
-# copy of protophor's book build (vendor/protophor/bookbuild/cli.js). The just
+# copy of protophor's book build (third_party/protophor/bookbuild/cli.js). The just
 # recipes, scripts/manual.sh, the gate and the team site's workflow call it.
 # Sites go under the tree's manual/build/. Needs Node/npm. The tree's
 # protophor.yml gives the team site's title and the customer site's book, base
@@ -17,7 +17,7 @@
 #   scripts/manual-books.sh check          # `just manual-check`: the working tree's team and customer builds
 #
 # The tree is MANUAL_TREE (the test's fixture), else this repository; the
-# book build and its packages are always this repository's vendor/protophor/.
+# book build and its packages are always this repository's third_party/protophor/.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tree="$(cd "${MANUAL_TREE:-$root}" && pwd)"
@@ -30,10 +30,10 @@ bookbuild() {
   local out="$1"
   shift
   rm -rf "$out"
-  (cd "$root/vendor/protophor" && "$root/scripts/npm-ci.sh")
+  (cd "$root/third_party/protophor" && "$root/scripts/npm-ci.sh")
   JAM_BROWSER="${JAM_BROWSER:-$("$root/scripts/manual-browser.sh" || true)}"
   export JAM_BROWSER
-  node "$root/vendor/protophor/bookbuild/cli.js" --root "$tree" --out "$out" "$@"
+  node "$root/third_party/protophor/bookbuild/cli.js" --root "$tree" --out "$out" "$@"
 }
 
 case "${1:-}" in

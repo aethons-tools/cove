@@ -30,7 +30,7 @@ const (
 const Unplaced = "_unplaced"
 
 // Request is Check's state for one open request, as requests.json carries it
-// (analyze() in vendor/protophor/bookbuild/requests/model.js).
+// (analyze() in third_party/protophor/bookbuild/requests/model.js).
 type Request struct {
 	Ready      bool     `json:"ready"`
 	Conflicts  []string `json:"conflicts"`

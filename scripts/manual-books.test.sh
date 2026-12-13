@@ -4,7 +4,7 @@
 # the customer manual (scripts/manual.sh) and
 # `scripts/manual-books.sh check` on a small fixture book in a temp git repo
 # (MANUAL_TREE), and that the gate and the team site's workflow call it.
-# Needs Node/npm (it installs vendor/protophor/'s packages) and git.
+# Needs Node/npm (it installs third_party/protophor/'s packages) and git.
 # Run: bash scripts/manual-books.test.sh
 set -euo pipefail
 
@@ -165,8 +165,8 @@ git -C "$repo" checkout -q -- metafore
 
 # --- `just request`: metafore's request commands, which the gate runs ---
 # The fixture's COV-1000 and COV-1001 have anchors but no directory: errors.
-refute "request check fails on an anchor with no request" node "$root/vendor/protophor/bookbuild/requests/cli.js" check --root "$repo"
-check "  and says where" sh -c "node '$root/vendor/protophor/bookbuild/requests/cli.js' check --root '$repo' | grep -q '^error: metafore/books/help/index.md:6: no-request: '"
+refute "request check fails on an anchor with no request" node "$root/third_party/protophor/bookbuild/requests/cli.js" check --root "$repo"
+check "  and says where" sh -c "node '$root/third_party/protophor/bookbuild/requests/cli.js' check --root '$repo' | grep -q '^error: metafore/books/help/index.md:6: no-request: '"
 check "the gate runs just request check" grep -Eq 'run: just request check' "$root/.github/workflows/gate.yml"
 
 # --- the wiring: each build goes through manual-books.sh, and none through Antora ---

@@ -55,8 +55,8 @@
 /web/app/src/node_modules/
 /manual/build/
 # The pinned book build's packages and its diagrams' cache (protophor.md).
-/vendor/protophor/node_modules/
-/vendor/protophor/build/
+/third_party/protophor/node_modules/
+/third_party/protophor/build/
 # Vale and the Google package, fetched by standards/scripts/vale.sh; build/
 # holds what the standards/ scripts write (the assembled Vale styles, the
 # headless Chrome).
