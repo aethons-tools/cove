@@ -94,7 +94,8 @@ describe('diagrams', () => {
   })
 
   test('an alt with its own quote, escaped or not, is an error, not a cut alt', async () => {
-    for (const fence of ['```mermaid alt="Say \\"hi\\" to B"\ngraph LR\n```', '```mermaid alt="Say "hi" to B"\ngraph LR\n```', "```mermaid alt='It\\'s B'\ngraph LR\n```"]) {
+    for (const fence of ['```mermaid alt="Say \\"hi\\" to B"\ngraph LR\n```', '```mermaid alt="Say "hi" to B"\ngraph LR\n```', "```mermaid alt='It\\'s B'\ngraph LR\n```",
+      '```mermaid alt="A 12\\" screen"\ngraph LR\n```', '```mermaid alt="Press \\" then go"\ngraph LR\n```']) {
       const { r } = await one(fence)
       assert.deepEqual(level(r, 'error').map((m) => [m.line, m.message]),
         [[5, 'a mermaid fence\'s alt can\'t hold its own quote: put a " inside alt=\'…\', or a \' inside alt="…"']], fence)

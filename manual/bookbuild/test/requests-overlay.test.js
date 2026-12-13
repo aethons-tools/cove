@@ -181,7 +181,10 @@ plan ends there.
       ['see [the doc](a.md)', ':overlay[see [the doc](a.md)]{req=R}'],
       ['\\[1\\]', ':overlay[\\[1\\]]{req=R}'],
       ['use `[a]` here', ':overlay[use `[a]` here]{req=R}'],
-      ['use `a]` here', ':overlay[use ]{req=R}`a]`:overlay[ here]{req=R}']
+      ['use `a]` here', ':overlay[use ]{req=R}`a]`:overlay[ here]{req=R}'],
+      ['`a]`', ':overlay[]{req=R}`a]`'],
+      ['write &#91;x](y) here', ':overlay[write &#38;#91;x&#93;(y) here]{req=R}'],
+      ['a &#38; b &#93; `&#91;`', ':overlay[a &#38;#38; b &#38;#93; `&#91;`]{req=R}']
     ]) {
       const root = repo(Object.fromEntries([
         ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
@@ -371,6 +374,32 @@ plan ends there.
     assert.deepEqual(r.messages, [])
     assert.match(r.html, /<code>a\]<\/code>/)
     assert.match(r.html, /see \[note <code>\[x\]<\/code>/)
+  })
+
+  test('a request\'s text in a line that is only a code span with a bracket is still marked', async () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/nav.md', '* [](a.md)\n'],
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+      request('R', { 1: '`a]`' })
+    ]))
+    const o = overlay(root, ['R'])
+    const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+    const r = await render(c, 'a.md', { overlay: {} })
+    assert.deepEqual(r.messages, [])
+    assert.match(r.html, /Text <ins class="overlay-new" data-req="R"[^>]*><\/ins><code>a\]<\/code> end\./)
+  })
+
+  test('a character reference already in a request\'s text in a line stays literal when applied', async () => {
+    const root = repo(Object.fromEntries([
+      ['metafore/books/b/nav.md', '* [](a.md)\n'],
+      ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+      request('R', { 1: 'write &#91;x](y) here' })
+    ]))
+    const o = overlay(root, ['R'])
+    assert.ok(o.pages.get('b/a.md').includes('Text write &#91;x](y) here end.'))
+    const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
+    const r = await render(c, 'a.md', { overlay: {} })
+    assert.match(r.html, /write &#x26;#91;x\]\(y\) here|write &amp;#91;x\]\(y\) here/)
   })
 })
 

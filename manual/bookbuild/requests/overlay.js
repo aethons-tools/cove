@@ -236,18 +236,20 @@ const quote = (v) => /^[\w.-]+$/.test(v) ? v : `"${v.replace(/"/g, '&quot;')}"`
 // put(s, from?, n?) as place's: as one :overlay[…]{attrs}, with label's
 // escapes, or, when a code span's brackets can't be balanced in one label, as
 // one around each stretch between the code spans that hold a bracket, which
-// stay outside, unmarked.
+// stay outside, unmarked. When no such stretch holds any text, an empty
+// :overlay[]{attrs} before the code spans still marks where the text went.
 function inline (text, attrs, put) {
-  const mark = (from, to) => {
-    if (from === to) return
+  const mark = (from, to, empty) => {
+    if (from === to && !empty) return
     put(':overlay[')
     for (const [s, at, n] of label(text.slice(from, to))) put(s, from + at, n)
     put(`]{${attrs}}`)
   }
   if (label(text) !== undefined) return mark(0, text.length)
+  const spans = codeSpans(text).filter(([start, end]) => /[[\]]/.test(text.slice(start, end)))
   let at = 0
-  for (const [start, end] of codeSpans(text)) {
-    if (!/[[\]]/.test(text.slice(start, end))) continue
+  if (spans.reduce((n, [start, end]) => n + end - start, 0) === text.length) mark(0, 0, true)
+  for (const [start, end] of spans) {
     mark(at, start)
     put(text.slice(start, end), start)
     at = end
@@ -259,8 +261,10 @@ function inline (text, attrs, put) {
 // that no [ before it partners, counting every bracket that no backslash
 // escapes, in a code span too: a bracket with no partner, and a trailing
 // backslash, written as a character reference (&#91; &#93; &#92;), which
-// unmark turns back; undefined when a bracket with no partner is in a code
-// span, where an escape would show. It returns the label in pieces, [s, at,
+// unmark turns back, as is the & of such a reference, or of &#38;, already in
+// text outside a code span (&#38;), so unmark leaves it as written; undefined
+// when a bracket with no partner is in a code span, where an escape would
+// show. It returns the label in pieces, [s, at,
 // n?]: s stands for the text at offset at (n characters of it, for a
 // character reference).
 function label (text) {
@@ -270,7 +274,9 @@ function label (text) {
   for (let i = 0, s = 0; i < text.length; i++) {
     while (s < spans.length && spans[s][1] <= i) s++
     const code = s < spans.length && spans[s][0] <= i
-    if (text[i] === '\\') {
+    if (text[i] === '&') {
+      if (!code && /^&#(38|9[123]);/.test(text.slice(i))) refs.add(i)
+    } else if (text[i] === '\\') {
       if (i === text.length - 1) refs.add(i)
       else if ('[]\\'.includes(text[i + 1])) i++
     } else if (text[i] === '[') open.push({ i, code })
@@ -318,7 +324,7 @@ function codeSpans (text) {
 
 // unmark returns marked text without its markers: the blocks marked removed
 // and the text a change replaces go, and the text marked new stays, with the
-// character references label writes (&#91; &#93; &#92;) turned back.
+// character references label writes (&#91; &#93; &#92; &#38;) turned back.
 export function unmark (text) {
   if (!text.includes(':overlay')) return text
   const cuts = []
@@ -337,7 +343,7 @@ export function unmark (text) {
       walk(node, (t) => {
         if (t.type !== 'text') return
         const from = t.position.start.offset
-        for (const m of text.slice(from, t.position.end.offset).matchAll(/&#(9[123]);/g)) refs.set(from + m.index, m)
+        for (const m of text.slice(from, t.position.end.offset).matchAll(/&#(38|9[123]);/g)) refs.set(from + m.index, m)
       })
     } else if (node.type === 'leafDirective' && node.name === 'overlay') {
       open.push({ start: start.offset, end: end.offset, kind: node.attributes?.kind })
