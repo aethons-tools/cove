@@ -104,6 +104,9 @@ describe('diagrams', () => {
     const { r } = await one('```mermaid alt=\'Say "hi" to B\'\ngraph LR\n```')
     assert.deepEqual(r.messages, [])
     assert.match(r.html, /alt="Say &#x22;hi&#x22; to B"|alt="Say &quot;hi&quot; to B"/)
+    const other = await one('```mermaid alt="A to B" title="Other"\ngraph LR\n```')
+    assert.deepEqual(other.r.messages, [])
+    assert.match(other.r.html, /alt="A to B"/)
   })
 
   test('a failed mmdc --version is tried again for the next diagram', async () => {

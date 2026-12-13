@@ -1,7 +1,7 @@
 ---
-summary: Mermaid diagrams in the books—`[mermaid,alt="…"]` blocks rendered at build time to SVG image files by the shared standards/extensions/diagrams.js with mmdc and headless Chrome (scripts/manual-browser.sh), cached in manual/build/diagrams/, and dropped from the customer manual when internal.
+summary: Mermaid diagrams in the books—`mermaid` fences with `alt="…"` rendered at build time to SVG image files by the book build's diagrams.js plugin with mmdc and headless Chrome (scripts/manual-browser.sh), cached in manual/build/diagrams/, and dropped from the customer manual when internal.
 read_when: You are drawing a diagram in a book, a build fails on a mermaid block, you are bumping mmdc, puppeteer or the pinned Chrome, or a books build can't find a headless Chrome.
-owns: how the books use diagrams.js (from standards/extensions), the mmdc and puppeteer pins and manual/.puppeteerrc.cjs, scripts/manual-browser.sh, and the diagram cache (manual/build/diagrams)
+owns: how the books use the diagrams.js plugin (manual/bookbuild/plugins/diagrams.js), its failures and options, the mmdc and puppeteer pins and manual/.puppeteerrc.cjs, scripts/manual-browser.sh, and the diagram cache (manual/build/diagrams)
 prereqs: manual.md for the manual, its builds and marking content internal
 tier: leaf
 updated: 2026-12-13

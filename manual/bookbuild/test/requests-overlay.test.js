@@ -175,16 +175,17 @@ plan ends there.
 
   test('the text a request puts in a line keeps its brackets and backslashes', () => {
     for (const [slot, want] of [
-      ['a ] b', ':overlay[a &#93; b]{req=R}'],
-      ['see [note', ':overlay[see &#91;note]{req=R}'],
-      ['x\\', ':overlay[x&#92;]{req=R}'],
+      ['a ] b', ':overlay[a &#093; b]{req=R}'],
+      ['see [note', ':overlay[see &#091;note]{req=R}'],
+      ['x\\', ':overlay[x&#092;]{req=R}'],
       ['see [the doc](a.md)', ':overlay[see [the doc](a.md)]{req=R}'],
       ['\\[1\\]', ':overlay[\\[1\\]]{req=R}'],
       ['use `[a]` here', ':overlay[use `[a]` here]{req=R}'],
       ['use `a]` here', ':overlay[use ]{req=R}`a]`:overlay[ here]{req=R}'],
       ['`a]`', ':overlay[]{req=R}`a]`'],
-      ['write &#91;x](y) here', ':overlay[write &#38;#91;x&#93;(y) here]{req=R}'],
-      ['a &#38; b &#93; `&#91;`', ':overlay[a &#38;#38; b &#38;#93; `&#91;`]{req=R}']
+      ['write &#91;x](y) here', ':overlay[write &#91;x&#093;(y) here]{req=R}'],
+      ['a &#38; b &#93; `&#91;`', ':overlay[a &#38; b &#93; `&#91;`]{req=R}'],
+      ['see [x](http://a/&#91;) <span title="&#91;">y</span>', ':overlay[see [x](http://a/&#91;) <span title="&#91;">y</span>]{req=R}']
     ]) {
       const root = repo(Object.fromEntries([
         ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
@@ -203,7 +204,7 @@ plan ends there.
       request('B', { 1: 'b ] c' }, 'after: [A]\n')
     ]))
     const o = overlay(root, ['B'])
-    assert.ok(o.marked.get('b/a.md').includes('Text :overlay[see &#91;a :overlay[b &#93; c]{req=B} x]{req=A} end.'))
+    assert.ok(o.marked.get('b/a.md').includes('Text :overlay[see &#091;a :overlay[b &#093; c]{req=B} x]{req=A} end.'))
     assert.ok(o.pages.get('b/a.md').includes('Text see [a b ] c x end.'))
   })
 
@@ -389,17 +390,21 @@ plan ends there.
     assert.match(r.html, /Text <ins class="overlay-new" data-req="R"[^>]*><\/ins><code>a\]<\/code> end\./)
   })
 
-  test('a character reference already in a request\'s text in a line stays literal when applied', async () => {
-    const root = repo(Object.fromEntries([
-      ['metafore/books/b/nav.md', '* [](a.md)\n'],
-      ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
-      request('R', { 1: 'write &#91;x](y) here' })
-    ]))
-    const o = overlay(root, ['R'])
-    assert.ok(o.pages.get('b/a.md').includes('Text write &#91;x](y) here end.'))
-    const c = catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': o.marked.get('b/a.md') }))
-    const r = await render(c, 'a.md', { overlay: {} })
-    assert.match(r.html, /write &#x26;#91;x\]\(y\) here|write &amp;#91;x\]\(y\) here/)
+  test('a character reference already in a request\'s text in a line renders the same marked and applied', async () => {
+    for (const slot of ['write &#91;x](y) here', 'a &#38; b', 'see [x](http://a/&#91;) ok', '<span title="&#91;">x</span> ]']) {
+      const root = repo(Object.fromEntries([
+        ['metafore/books/b/nav.md', '* [](a.md)\n'],
+        ['metafore/books/b/a.md', page('Text :mf-insert{req=R id=1} end.')],
+        request('R', { 1: slot })
+      ]))
+      const o = overlay(root, ['R'])
+      assert.ok(o.pages.get('b/a.md').includes(`Text ${slot} end.`), slot)
+      const html = async (text, opts) => {
+        const r = await render(catalog(book({ 'nav.md': '* [](a.md)\n', 'a.md': text })), 'a.md', opts)
+        return r.html.match(/<p>Text .* end\.<\/p>/s)[0].replace(/<\/?ins[^>]*>/g, '')
+      }
+      assert.equal(await html(o.marked.get('b/a.md'), { overlay: {} }), await html(o.pages.get('b/a.md'), {}), slot)
+    }
   })
 })
 

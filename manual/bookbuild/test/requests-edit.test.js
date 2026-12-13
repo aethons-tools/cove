@@ -236,6 +236,9 @@ It ships on Fridays.
       refuses(() => placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start }), /right after a :.*not a directive/)
     }
     assert.equal(placeAnchor('a: b', { req: 'A', slot: '1', kind: 'insert', start: 3 }).text, 'a: :mf-insert{req=A id=1}b')
+    for (const [text, start] of [['see [a](http://x.com) ok', 13], ['<http://x.com>', 6], ['<span title="a:b">x</span>', 15]]) {
+      refuses(() => placeAnchor(text, { req: 'A', slot: '1', kind: 'insert', start }), /inside markup/)
+    }
   })
 
   test('quotes a req or slot that needs it, with & and " as character references', () => {

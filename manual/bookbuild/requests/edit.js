@@ -167,8 +167,9 @@ export function placeAnchor (text, { req, slot, kind, start, end = start }) {
     (kind === 'insert' || enclosedHash(put, after.anchors, a) === hash(text.slice(span.start, span.end))) &&
     shape(parsePage(put), ourNode) === shape(tree, () => false)
   if (!holds) {
-    // After a :, the anchor's own : would make it ::mf-insert, no directive.
-    if (kind === 'insert' && form === 'inline' && text[start - 1] === ':') {
+    // After a :, the anchor's own : would make it ::mf-insert, no directive:
+    // so when the same insert before that : holds, that is why.
+    if (kind === 'insert' && form === 'inline' && text[start - 1] === ':' && places(text, { req, slot, kind, start: start - 1 })) {
       refuse('it\'s right after a :, which with the anchor\'s own : makes ::mf-insert, not a directive: put it before the : or after a space')
     }
     refuse(kind === 'insert'
@@ -176,6 +177,17 @@ export function placeAnchor (text, { req, slot, kind, start, end = start }) {
       : 'the format can\'t hold an anchor around that text: select more or less of it')
   }
   return { text: put, anchored: kind === 'insert' ? undefined : enclosedHash(put, after.anchors, a), form }
+}
+
+// places reports whether placeAnchor places what it's given, not refusing.
+function places (text, what) {
+  try {
+    placeAnchor(text, what)
+    return true
+  } catch (e) {
+    if (e instanceof Refusal) return false
+    throw e
+  }
 }
 
 // shape returns the tree under node as text, without positions, with each
