@@ -135,7 +135,9 @@ Do not put credentials here,
 and do not set variables that Jam sets itself.
 
 Plugins
-: :mf-change[One per line, as `name@claude-plugins-official`.]{req=COV-674 id=3}
+: One per line, as `name@marketplace`.
+The marketplace is `claude-plugins-official` or `aethons-tools`,
+such as `superpowers@claude-plugins-official` or `protophor@aethons-tools`.
 
 Settings
 : A JSON object of Claude Code preferences, such as `{"theme": "light"}`.

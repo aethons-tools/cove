@@ -132,7 +132,7 @@ Requests keep their `Host` and carry
 `X-Forwarded-Proto: https`, `X-Forwarded-Host` and `X-Jam-User` (the caller's
 display name, for information only), plus `X-Jam-UI-Origins` (the
 [`ui-origins`](serve.md), space-separated, when set: where an app framed in the
-Jam app posts, as the [spec board](../../manual-specboard.md#in-the-status-page) does).
+Jam app posts, as the [spec board](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page) does).
 Jam never forwards its session cookie (the app's own cookies pass through), a
 Jam bearer, or a client's own `X-Jam-User`, `X-Jam-UI-Origins`, `Forwarded` or
 `X-Real-IP`. In responses Jam drops any

@@ -1,5 +1,5 @@
 # Jam's map: the districts of the status view, and the book pages each one
-# covers (metafore/books/architecture/metafore-map.md). A page belongs to the
+# covers (protophor's metafore-map.md; metafore/books/architecture/protophor.md). A page belongs to the
 # first district whose pages match it, so the narrower districts come first.
 title: Jam
 districts:
@@ -90,11 +90,9 @@ districts:
     size: [7.4, 4]
     height: 0.9
     pages:
-      - arch/book-build
-      - arch/markdown-books
       - arch/manual*
-      - arch/metafore-*
-      - arch/specboard-skill
+      - arch/protophor*
+      - protophor/*
       - arch/decisions/0003-markdown-books
       - ROOT/concepts/spec-board
       - conventions
