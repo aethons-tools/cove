@@ -15,10 +15,9 @@ just specboard build [[--ref <ref>] [--against <ref>] [--book <dir>]... | --requ
 just specboard site [--customer] --out <dir>            # the books' site from release and main
 just specboard --version                                # its version, unified's and mermaid-cli's
 just specboard-check                                    # the tests (node --test)
-just specboard-dist                                     # dist/: bin/specboard, one executable, and the lib/ it loads
 ```
 
-`just specboard-dist` builds the whiteboard as the `spec-board` skill ships it
+`node sea/build.js`, after `npm ci` here, builds the whiteboard as the `spec-board` skill ships it
 ([`specboard-skill.md`](../../metafore/books/architecture/specboard-skill.md)),
 with Node 22, the major `sea/build.js` pins.
 `test/dist.test.js` tests what it built; without `dist/` it skips.
@@ -38,7 +37,7 @@ The screen renders the open page with the request applied, and the request is ed
 | `bin/cli.js` | The commands, for both entries. |
 | `bin/specboard.js` | The command line `just specboard` runs, from source. |
 | `sea/main.js` | `dist/bin/specboard`'s main: runs a `.js` file as `node` would, or the commands, with the client, the diagram worker and the packages from the executable and `lib/`. |
-| `sea/build.js` | `just specboard-dist`: installs `lib/`, bundles `sea/main.js`, the client and the diagram worker with esbuild, and makes the executable (postject). |
+| `sea/build.js` | Builds `dist/`: installs `lib/`, bundles `sea/main.js`, the client and the diagram worker with esbuild, and makes the executable (postject). |
 | `src/server.js` | The HTTP server: the screen, the request routes (New request, Open, Close, the tree, prototypes), and the seam each module below mounts on (`mount(app)`: `app.route`, `app.events`, `app.page(id, file)` (`{file, abs}`: a page in the books or the request's directory), `app.viewer(req)`). |
 | `src/config.js` | `specboard.yml`: `main`, `release`, `request_branch` and `checks`; a key it no longer reads is an error. |
 | `src/requests.js` | Requests: their worktrees under `.specboard/worktrees/`, their branches (`request_branch`), New request, Open (merging `origin/main`), what Open lists, reopening, *Close*. |

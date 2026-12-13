@@ -113,7 +113,7 @@ jobs:
           if [ "${{ needs.changes.outputs.base }}" = 'true' ]; then
             # On failure, surface the build's tail as annotations: they are
             # readable through the checks API where the raw log may not be.
-            if ! docker build --progress=plain --build-context cove=. --tag jam-studio-base:ci images/jam-studio-base > /tmp/base-build.log 2>&1; then
+            if ! docker build --progress=plain --tag jam-studio-base:ci images/jam-studio-base > /tmp/base-build.log 2>&1; then
               # (GitHub keeps 10 error annotations per step: one for the tail.)
               echo "::error title=base image build::$(grep -E 'E: |ERROR|Depends:|Breaks:' /tmp/base-build.log | tail -n 25 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
               # A pinned apt version gone from the archive is the usual cause:
@@ -160,13 +160,14 @@ jobs:
           '
 
       # The base built in this run (a pulled base predates whatever it adds):
-      # the spec-board skill and its executable, and no node or npm.
+      # no spec board (the protophor plugin brings it), and no node or npm.
       - name: Smoke-test jam-studio-base
         if: needs.changes.outputs.base == 'true'
         run: |
           docker run --rm jam-studio-base:ci bash -euo pipefail -c '
-            test -f /home/agent/.init-agent-data/skills/spec-board/SKILL.md
-            /opt/spec-board/bin/specboard --version
+            for p in /home/agent/.init-agent-data/skills/spec-board /opt/spec-board; do
+              if [ -e "$p" ]; then echo "$p is in the image" >&2; exit 1; fi
+            done
             for c in node npm; do
               if command -v "$c"; then echo "$c is in the image" >&2; exit 1; fi
             done

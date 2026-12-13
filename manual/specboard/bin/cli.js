@@ -1,6 +1,6 @@
 // The spec whiteboard's commands, for both of its entries: bin/specboard.js
 // (`just specboard`, from source) and sea/main.js (bin/specboard, the
-// executable `just specboard-dist` builds).
+// executable `node sea/build.js` builds).
 //
 //   specboard serve [--port 4410] [--session <name>]  serve every open request
 //   specboard new <id> --title <title> --changelog <line>  start a request
