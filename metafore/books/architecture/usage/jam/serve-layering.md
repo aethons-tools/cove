@@ -4,7 +4,7 @@ read_when: You run `jam serve` with more than one `--config`, serve refused a me
 owns: the layered `--config` overlay, the host-key table, the merged-config check, and the `jam.yml` diff states
 prereqs: serve.md for the serve-config keys; config-git.md for the config repo layout
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 # Layering serve configs
 
@@ -38,7 +38,7 @@ A required key that no file sets refuses the start with an error that names the 
 | `dev-identity` | local-only sign-in |
 | `tls`, `admin-tls`, `previews.tls`, `destinations.tls` | certificate files on this host |
 | `store-postgres` | this host's database |
-| `state-dir`, `credentials-file`, `pool.store` | paths on this host |
+| `state-dir`, `credentials-file`, `secret-stores`, `pool.store` | paths on this host (a `file` store's `path`) |
 | `config` | the repo it names can't also carry it |
 
 The config diff compares the repo's `jam.yml` with the merged

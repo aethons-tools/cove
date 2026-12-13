@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -1376,6 +1377,17 @@ func (c serveConfig) credSupplied(has func(string) bool) func(string) bool {
 			return true
 		}
 		return has(n)
+	}
+}
+
+// credLookup is credSupplied for a lookup that says when a store failed to
+// answer (jam.ConfigEnv.CredLookup).
+func (c serveConfig) credLookup(lookup func(context.Context, string) (bool, error)) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, n string) (bool, error) {
+		if c.Pool != nil && n == c.Pool.CredName {
+			return true, nil
+		}
+		return lookup(ctx, n)
 	}
 }
 

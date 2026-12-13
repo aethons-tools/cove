@@ -62,3 +62,14 @@ func TestDiffServeConfig(t *testing.T) {
 		t.Fatal("same must be nil")
 	}
 }
+
+// secret-stores is a host key: a host serve file that sets it shows no drift
+// against a repo jam.yml that doesn't.
+func TestSecretStoresIsAHostKey(t *testing.T) {
+	repo := map[string]any{"display-name": "A"}
+	local := map[string]any{"secret-stores": []any{map[string]any{"name": "local", "kind": "file", "path": "/etc/jam/creds.yml"}}}
+	running := ServeConfigWithout(MergeServeConfigs(repo, local), LayeredHostKeys(repo, local))
+	if got := DiffServeConfig(PortableServeConfig(repo), running); got != nil {
+		t.Fatalf("diff %v, want none", got)
+	}
+}

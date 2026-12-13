@@ -1885,17 +1885,17 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// it once at startup. A name listed under credentials: that no store has
 	// fails serve here.
 	storeHealth := jam.NewStoreHealth(cfg.storeFixHint)
-	stores, err := openSecretStores(cfg, runner.OS{}, storeHealth)
+	opened, err := openSecretStores(cfg, runner.OS{}, storeHealth)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
-	watchSecretStores(context.Background(), stores)
-	stores = jam.WatchStores(stores, storeHealth)
+	stores := jam.WatchStores(opened, storeHealth)
 	if err := checkDemandedCredentials(cfg, stores); err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1
 	}
+	watchSecretStores(context.Background(), opened)
 	warnPreRenameCredentialCommands(plannedSpecs(cfg, stores), log)
 	storeCreds := jam.NewStoreResolver(stores)
 
@@ -2860,7 +2860,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		credExists := cfg.credSupplied(storeHas(stores, log))
 		// One planner view of the serve for the config admin API and the UI's
 		// Config page.
-		cfgEnv := jam.ConfigEnv{CredExists: credExists, PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
+		cfgEnv := jam.ConfigEnv{CredExists: credExists, CredLookup: cfg.credLookup(storeLookup(stores)), PoolConfigured: cfg.Pool != nil, PoolCredName: cfg.poolCredName(), SubdomainsConfigured: destDomain != "", Serve: portable, ServeHostKeys: hostKeys, Conditions: conds,
 			Followed: cfg.followedSource()}
 		if src := cfgEnv.Followed; src.Repo != "" {
 			// Named as configured: a config.git url (a local path or ssh)

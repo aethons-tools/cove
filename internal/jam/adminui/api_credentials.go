@@ -58,6 +58,7 @@ type Credential struct {
 	Updated    time.Time
 	SinceStart bool   // a startup consumer holds it: a new version needs a restart
 	Exchange   string // the demand's exchange, e.g. "gcp"
+	Required   bool   // listed under the serve config's credentials:, which serve needs at startup
 	UsedBy     []CredentialUse
 }
 
@@ -142,7 +143,7 @@ func credentialRow(cr Credential, stores map[string]SecretStore, anyWritable boo
 		row.Status = credFailing
 	case cr.Store == "":
 		row.Status = credMissing
-	case len(cr.UsedBy) == 0:
+	case len(cr.UsedBy) == 0 && !cr.Required:
 		row.Status = credUnused
 	default:
 		row.Status = credOK

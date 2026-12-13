@@ -275,8 +275,9 @@ type RegistryStore interface {
 
 	CreateConnection(c Connection) (Connection, error)
 	RenameConnection(id ident.ID, name string) error
-	// SetConnectionCred names the credential Jam uses for the connection (a
-	// demanded credential in serve config; checked by serve, not here).
+	// SetConnectionCred names the credential Jam uses for the connection.
+	// Naming it demands it; the config plan checks that a secret store has
+	// it (credentials.md#demand-and-supply), not here.
 	SetConnectionCred(id ident.ID, cred string) error
 	// RemoveConnection tombstones the connection; ErrConnectionInUse while any
 	// account belongs to it or a project uses it as its chat service.

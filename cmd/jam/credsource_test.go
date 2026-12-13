@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -130,12 +131,77 @@ func TestCredentialsPageOverServeStores(t *testing.T) {
 		t.Errorf("gh-pat after the save = %+v", r)
 	}
 
-	for _, store := range []string{"managed", "local"} {
-		if rec := do("POST", "/app/admin/api/credentials/jam-db", adminui.CredentialSave{Store: store, Value: "pw2"}); rec.Code != http.StatusConflict {
-			t.Errorf("save jam-db to %s = %d %s, want 409", store, rec.Code, rec.Body)
+	// To the writable store, the serve-config key refuses it; the file
+	// store isn't writable at all.
+	for store, want := range map[string]string{
+		"managed": "credential jam-db is named by the serve config (store-postgres.password-cred)",
+		"local":   "store local isn't writable",
+	} {
+		rec := do("POST", "/app/admin/api/credentials/jam-db", adminui.CredentialSave{Store: store, Value: "pw2"})
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("save jam-db to %s = %d %s, want 409 %q", store, rec.Code, rec.Body, want)
 		}
 	}
 	if v, _ := jam.NewStoreResolver(stores).Resolve("jam-db"); v != "pw" {
 		t.Errorf("jam-db = %q after refused saves", v)
+	}
+}
+
+// A credentials: entry nothing else names is required at startup, not
+// unused; the runtime.requisitioner tracker connection's credential and
+// webhook-cred are read once at startup.
+func TestServeCredentialsRequiredAndStartupReads(t *testing.T) {
+	path := writeCredFile(t, "credentials:\n  spare: { value: s }\n  lin-tok: { value: t }\n  lin-hook: { value: h }\n")
+	cfg := serveConfig{
+		SecretStores: []secretstore.Config{{Name: "local", Kind: secretstore.KindFile, Path: path}},
+		Credentials:  map[string]credSpec{"spare": {}},
+	}
+	cfg.Runtime.Requisitioner = &requisitionerConfig{TrackerTokenCred: "lin-tok"}
+	file, err := secretstore.New(cfg.SecretStores[0], secretstore.Deps{Runner: &runner.Fake{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := jam.NewMemStore()
+	if _, err := st.CreateConnection(jam.Connection{Kind: "linear", Name: "linear", CredName: "lin-tok", WebhookCred: "lin-hook"}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]adminui.Credential{}
+	for _, cr := range newServeCredentials(cfg, st, secretstore.Chain{file}).Credentials(context.Background(), nil) {
+		got[cr.Name] = cr
+	}
+	if cr := got["spare"]; !cr.Required || len(cr.UsedBy) != 0 {
+		t.Errorf("spare = %+v, want required", cr)
+	}
+	for _, n := range []string{"lin-tok", "lin-hook"} {
+		if !got[n].SinceStart {
+			t.Errorf("%s = %+v, want read at start", n, got[n])
+		}
+	}
+}
+
+// deadlineStore records each Lookup's deadline and has no name.
+type deadlineStore struct{ deadlines []time.Time }
+
+func (d *deadlineStore) Name() string { return "managed" }
+func (d *deadlineStore) Kind() string { return secretstore.KindGCP }
+func (d *deadlineStore) Lookup(ctx context.Context, _ string) (secretstore.Secret, bool, error) {
+	dl, _ := ctx.Deadline()
+	d.deadlines = append(d.deadlines, dl)
+	return secretstore.Secret{}, false, nil
+}
+
+// A page load's lookups share one deadline, so a hung store holds the page
+// up for StoreLookupTimeout, not that long for each name.
+func TestServeCredentialsShareOneDeadline(t *testing.T) {
+	cfg := serveConfig{Credentials: map[string]credSpec{"a": {}, "b": {}, "c": {}}}
+	st := &deadlineStore{}
+	newServeCredentials(cfg, jam.NewMemStore(), secretstore.Chain{st}).Credentials(context.Background(), nil)
+	if len(st.deadlines) != 3 || st.deadlines[0].IsZero() {
+		t.Fatalf("deadlines = %v", st.deadlines)
+	}
+	for _, d := range st.deadlines[1:] {
+		if !d.Equal(st.deadlines[0]) {
+			t.Fatalf("deadlines = %v, want one shared", st.deadlines)
+		}
 	}
 }

@@ -19,7 +19,10 @@ const storeConditionKind = "secret-store"
 // StoreHealth turns a secret store's failures into the secret-store:<store>
 // warning (metafore/books/architecture/usage/jam/secret-stores.md): raised
 // after StoreFailThreshold failed reads in a row, or while its file doesn't
-// load; cleared by the next good read or load. Stores report before the
+// load; cleared by the next good read or load. Only a store's own failures
+// count: a file store's read error is one entry's source failing (the file
+// loaded), which cred.unavailable:<name> reports, so WatchStores doesn't
+// record a file store's reads. Stores report before the
 // conditions tracker exists (serve reads its credentials first), so it holds
 // their state until Attach. A read error's text is never copied: it may carry
 // a value. A load error is (the file store redacts it).
@@ -115,15 +118,18 @@ func (h *StoreHealth) updateLocked(store string) {
 		h.t.Clear(key)
 		return
 	}
-	summary := "secret store " + store + " failed " + strconv.Itoa(s.fails) + " reads in a row; credentials it supplies may be unavailable"
+	// The threshold, not the count: the summary stays the same while the
+	// failures go on, so the condition isn't rewritten at each one.
+	summary := "secret store " + store + " failed " + strconv.Itoa(StoreFailThreshold) + " or more reads in a row; credentials it supplies may be unavailable"
 	if s.loadErr != "" {
 		summary = "secret store " + store + " does not load (Jam keeps its last contents): " + s.loadErr
 	}
 	h.t.Raise(condition.Condition{Key: key, Severity: condition.Warning, Summary: summary, Fix: h.fix(store)})
 }
 
-// WatchStores wraps each store of chain so its reads are recorded in h. The
-// returned chain asks the same stores in the same order.
+// WatchStores wraps each store of chain so its reads are recorded in h, a
+// file store's excepted (StoreHealth). The returned chain asks the same
+// stores in the same order.
 func WatchStores(chain secretstore.Chain, h *StoreHealth) secretstore.Chain {
 	out := make(secretstore.Chain, len(chain))
 	for i, st := range chain {
@@ -140,7 +146,9 @@ type watchedStore struct {
 
 func (w watchedStore) Lookup(ctx context.Context, name string) (secretstore.Secret, bool, error) {
 	s, ok, err := w.Store.Lookup(ctx, name)
-	w.h.Read(w.Name(), err)
+	if w.Kind() != secretstore.KindFile {
+		w.h.Read(w.Name(), err)
+	}
 	return s, ok, err
 }
 

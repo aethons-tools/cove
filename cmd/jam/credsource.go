@@ -47,8 +47,11 @@ func (s serveCredentials) Stores() []adminui.SecretStore {
 
 // Credentials looks every demanded name, and each name of extra, up in the
 // stores as a use does, except that a file store is only planned: a command:
-// source doesn't run.
+// source doesn't run. Every lookup shares one StoreLookupTimeout, so a hung
+// store holds a page load up for that long, not that long for each name.
 func (s serveCredentials) Credentials(ctx context.Context, extra []string) []adminui.Credential {
+	ctx, cancel := context.WithTimeout(ctx, jam.StoreLookupTimeout)
+	defer cancel()
 	uses, sinceStart := s.serveUses()
 	for name, us := range configCredentialUses(s.st) {
 		uses[name] = append(uses[name], us...)
@@ -71,6 +74,7 @@ func (s serveCredentials) Credentials(ctx context.Context, extra []string) []adm
 		cr := s.lookup(ctx, name)
 		cr.SinceStart = sinceStart[name]
 		cr.Exchange = s.cfg.Credentials[name].Exchange
+		cr.Required = s.cfg.demands(name)
 		cr.UsedBy = uses[name]
 		out = append(out, cr)
 	}
@@ -83,7 +87,6 @@ func (s serveCredentials) Credentials(ctx context.Context, extra []string) []adm
 func (s serveCredentials) lookup(ctx context.Context, name string) adminui.Credential {
 	cr := adminui.Credential{Name: name}
 	for _, st := range s.stores {
-		ctx, cancel := context.WithTimeout(ctx, jam.StoreLookupTimeout)
 		var ok bool
 		var err error
 		var sec secretstore.Secret
@@ -92,7 +95,6 @@ func (s serveCredentials) lookup(ctx context.Context, name string) adminui.Crede
 		} else {
 			sec, ok, err = st.Lookup(ctx, name)
 		}
-		cancel()
 		switch {
 		case err != nil:
 			cr.Store, cr.Failed = st.Name(), true
@@ -169,7 +171,17 @@ func (s serveCredentials) serveUses() (map[string][]adminui.CredentialUse, map[s
 		}
 	}
 	if r := c.Runtime.Requisitioner; r != nil {
-		add("runtime.requisitioner.tracker-token-cred", r.TrackerTokenCred, false)
+		// Serve opens the tracker at startup: it reads the tracker
+		// connection's credential (the deprecated tracker-token-cred names
+		// it) and webhook-cred once.
+		add("runtime.requisitioner.tracker-token-cred", r.TrackerTokenCred, true)
+		if conn, ok := s.trackerConnection(r); ok {
+			for _, n := range []string{conn.CredName, conn.WebhookCred} {
+				if n != "" {
+					sinceStart[n] = true
+				}
+			}
+		}
 	}
 	if c.Pool != nil {
 		add("pool.cred-name", c.Pool.CredName, false)
@@ -190,6 +202,21 @@ func (s serveCredentials) serveUses() (map[string][]adminui.CredentialUse, map[s
 		add(fmt.Sprintf("secret-stores[%d].cred", i), sc.Cred, false)
 	}
 	return uses, sinceStart
+}
+
+// trackerConnection is the connection runtime.requisitioner names, else the
+// one of its tracker's kind serve takes (resolveServeConnection).
+func (s serveCredentials) trackerConnection(r *requisitionerConfig) (jam.Connection, bool) {
+	kind := r.trackerKind()
+	if r.Connection == "" {
+		return s.st.ConnectionOfKind(kind)
+	}
+	for _, conn := range s.st.ListConnections() {
+		if conn.Kind == kind && conn.Name == r.Connection {
+			return conn, true
+		}
+	}
+	return jam.Connection{}, false
 }
 
 // configCredentialUses is what the config, as the config repo applied it,
