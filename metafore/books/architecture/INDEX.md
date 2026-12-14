@@ -27,6 +27,7 @@ open only that doc, and stop when you have enough.
 | [](usage/jam/work-unit-stream.md) | You are adding or changing a kind of unit event, how a unit's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), or anything in Jam that reads a unit's state in place of asking a tracker. |
 | [](usage/jam/tracker-adapters.md) | You are changing how Jam reads a tracker or writes to one, the `tracker.Adapter` interface or one of its implementations, the outbox (`unit_outbox`) and its retries, the adapter's cursor or resync, reference units, or what a tracker's rate limit holds up. |
 | [](usage/INDEX.md) | You are running one of the executables this repo ships and need the section that covers it. |
+::mf-insert{req=COV-766 id=2}
 | [usage/jam/](usage/jam/INDEX.md) | You are running or administering a Jam (`jam serve`, the `jam` command line, operators, the roster, kits, studios, the intercom). |
 | [usage/jam-studio-agent/](usage/jam-studio-agent/INDEX.md) | You are configuring or debugging the process in a studio that holds its Attach stream and runs its agent. |
 | [usage/jam-colima/](usage/jam-colima/INDEX.md) | You are setting up, running, or debugging a Studio Manager host. |

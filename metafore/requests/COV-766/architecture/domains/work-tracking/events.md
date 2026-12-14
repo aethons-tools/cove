@@ -1,15 +1,15 @@
 ---
 summary: The events of a unit of work—one section each, with its data, what it means, and when it can occur—in the order a unit's work usually takes, from `created` to `work_ended`.
 read_when: You are appending a unit event, projecting one into the unit's state, matching one in an alarm or a view, or adding or changing an event kind.
-owns: each unit event kind, its data, its meaning, when it can occur, and what it sets in the unit's state. Does NOT own the event envelope, the store, or the projection rules (work-unit-stream.md), or the PR watcher that observes the code host (pr-watcher.md).
-prereqs: work-unit-stream.md for the envelope every event has
+owns: each unit event kind, its data, its meaning, when it can occur, and what it sets in the unit's state. Does NOT own the event envelope, the store, or the projection rules (stream.md), or the PR watcher that observes the code host (pr-watcher.md).
+prereqs: stream.md for the envelope every event has
 tier: leaf
 updated: 2026-12-14
 normative: true
 ---
 # Unit events
 
-Every event has the envelope in [the unit's stream](work-unit-stream.md#events):
+Every event has the envelope in [the unit's stream](stream.md#events):
 its `unit`, `seq`, `id`, `kind`, `actor`, `at`, `recorded`, and `data`.
 `actor` is the member, the session, or `jam` that appended it,
 and the work log shows each event with its actor.
@@ -69,7 +69,7 @@ It removes it from `blockers`.
 | `summary` | What changed, as the session wrote it. |
 | `pr` | A pull request URL, when the report names one. |
 
-The unit's worker reported its progress (the `report` tool, [turn-end](turn-end.md#reporting-a-ticket)).
+The unit's worker reported its progress (the `report` tool, [turn-end](../../usage/jam/turn-end.md#reporting-a-ticket)).
 It can occur while the unit has a worker.
 It sets `reported` and the unit's status to `state`, and adds `pr` as an `open` PR when the unit has none with its URL.
 

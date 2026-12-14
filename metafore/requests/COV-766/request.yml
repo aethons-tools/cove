@@ -1,6 +1,16 @@
 title: "Units of work are Jam's own: no external issue trackers"
 changelog: Any member or session creates and changes units in Jam, with a spec-change event and one event per state transition; open tracker issues are imported once, and Jam stops reading and writing issue trackers
+after:
+  - COV-744
 slots:
-  3:
+  1:
     text: |
-      [](usage/jam/unit-events.md)
+      * [](domains/work-tracking/INDEX.md)
+        * [](domains/work-tracking/record.md)
+        * [](domains/work-tracking/stream.md)
+        * [](domains/work-tracking/events.md)
+        * [](domains/work-tracking/pr-watcher.md)
+        * [](domains/work-tracking/import.md)
+  2:
+    text: |
+      | [domains/work-tracking/](domains/work-tracking/INDEX.md) | You are changing how Jam records, changes, or observes a unit of work: its events and state, its API and page, the PR watcher, or the import from an issue tracker. |

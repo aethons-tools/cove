@@ -13,6 +13,7 @@
   * [](decisions/0001-strands-harness.md)
   * [](decisions/0002-signal-hub.md)
   * [](decisions/0003-markdown-books.md)
+::mf-insert{req=COV-766 id=1}
 * [](usage/INDEX.md)
   * [](usage/jam/INDEX.md)
     * [](usage/jam/mint.md)
@@ -53,7 +54,6 @@
     * [](usage/jam/work-units.md)
     * ::mf-insert{req=COV-744 id=26}
     * [](usage/jam/work-unit-stream.md)
-    * ::mf-insert{req=COV-766 id=3}
     * [](usage/jam/tracker-adapters.md)
     * [](usage/jam/intercom.md)
     * [](usage/jam/kits-directory.md)
