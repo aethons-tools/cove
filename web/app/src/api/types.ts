@@ -104,7 +104,8 @@ export interface WorkRow {
  * (metafore/books/architecture/usage/jam/work-units.md).
  */
 export interface WorkUnit {
-  key: string; // the issue key
+  id: string; // the unit's wrk_ id; "" = not in the units store yet
+  key: string; // the issue key; a native unit's id
   title: string; // the issue title; "" = not known
   url: string; // the issue's page on the tracker; "" = not known
   log: string; // the work log's channel id
@@ -113,6 +114,17 @@ export interface WorkUnit {
    * needs-input, blocked or done; "" = none reported.
    */
   state: string;
+  /**
+   * Status is the unit's projected status: backlog, ready, in-progress,
+   * in-review, needs-input, blocked, done, canceled or unmapped; "" = not
+   * in the units store yet.
+   */
+  status: string;
+  /**
+   * Gone is why its issue can't be read in scope: deleted, out-of-scope or
+   * unreadable; "" = it can.
+   */
+  gone: string;
   /**
    * Workers is every session that has been its worker, in the order they
    * started.
@@ -148,6 +160,26 @@ export interface UnitPR {
   title: string; // "" = not known
   state: string; // open | merged | closed
   reportedAt: string;
+}
+/**
+ * WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the
+ * unit's events after seq after, oldest first
+ * (metafore/books/architecture/usage/jam/work-unit-stream.md).
+ */
+export interface WorkEvents {
+  events: WorkEvent[];
+}
+/**
+ * WorkEvent is one event in a unit's stream. Data is its kind's fields; an
+ * issue.observed event's body is left out.
+ */
+export interface WorkEvent {
+  seq: number /* int64 */;
+  kind: string;
+  source: string; // jam, or the connection whose adapter observed it
+  actor: string; // "" = not known
+  at: string;
+  data: { [key: string]: any};
 }
 /**
  * WorkWorker is a unit's current worker.

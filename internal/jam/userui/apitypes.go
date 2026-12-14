@@ -89,13 +89,21 @@ type WorkRow struct {
 // WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
 // (metafore/books/architecture/usage/jam/work-units.md).
 type WorkUnit struct {
-	Key   string `json:"key"`   // the issue key
+	ID    string `json:"id"`    // the unit's wrk_ id; "" = not in the units store yet
+	Key   string `json:"key"`   // the issue key; a native unit's id
 	Title string `json:"title"` // the issue title; "" = not known
 	URL   string `json:"url"`   // the issue's page on the tracker; "" = not known
 	Log   string `json:"log"`   // the work log's channel id
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
 	State string `json:"state"`
+	// Status is the unit's projected status: backlog, ready, in-progress,
+	// in-review, needs-input, blocked, done, canceled or unmapped; "" = not
+	// in the units store yet.
+	Status string `json:"status"`
+	// Gone is why its issue can't be read in scope: deleted, out-of-scope or
+	// unreadable; "" = it can.
+	Gone string `json:"gone"`
 	// Workers is every session that has been its worker, in the order they
 	// started.
 	Workers []UnitWorker `json:"workers"`
@@ -123,6 +131,24 @@ type UnitPR struct {
 	Title      string    `json:"title"`  // "" = not known
 	State      string    `json:"state"`  // open | merged | closed
 	ReportedAt time.Time `json:"reportedAt"`
+}
+
+// WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the
+// unit's events after seq after, oldest first
+// (metafore/books/architecture/usage/jam/work-unit-stream.md).
+type WorkEvents struct {
+	Events []WorkEvent `json:"events"`
+}
+
+// WorkEvent is one event in a unit's stream. Data is its kind's fields; an
+// issue.observed event's body is left out.
+type WorkEvent struct {
+	Seq    int64          `json:"seq"`
+	Kind   string         `json:"kind"`
+	Source string         `json:"source"` // jam, or the connection whose adapter observed it
+	Actor  string         `json:"actor"`  // "" = not known
+	At     time.Time      `json:"at"`
+	Data   map[string]any `json:"data"`
 }
 
 // WorkWorker is a unit's current worker.

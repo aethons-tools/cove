@@ -8,7 +8,7 @@ import type { Conversation, MessageRow, RailResponse, WorkUnit } from "../api/ty
 import { when } from "./WorkPanel";
 
 const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
-  key: "ACME-42", title: "Fix the flaky login test", url: "https://linear.app/acme/issue/ACME-42", log: "chn_acme42", state: "in-review",
+  id: "wrk_acme42", key: "ACME-42", title: "Fix the flaky login test", url: "https://linear.app/acme/issue/ACME-42", log: "chn_acme42", state: "in-review", status: "in-review", gone: "",
   workers: [
     { session: "ses_old", label: "acme-42", started: "2026-11-15T10:00:00Z", stopped: "2026-11-15T18:30:00Z", current: false, view: "" },
     { session: "ses_new", label: "acme-42-b", started: "2026-11-16T09:12:00Z", current: true, view: "/app/user/s/ses_new" },

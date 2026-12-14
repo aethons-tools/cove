@@ -549,7 +549,7 @@ const acme51Log: Conversation = {
   ],
 };
 const acme51: WorkUnit = {
-  key: "ACME-51", title: "Add the release checklist", url: "https://linear.app/acme/issue/ACME-51", log: "chn_acme51", state: "in-review",
+  id: "wrk_acme51", key: "ACME-51", title: "Add the release checklist", url: "https://linear.app/acme/issue/ACME-51", log: "chn_acme51", state: "in-review", status: "in-review", gone: "",
   workers: [
     { session: "ses_acme51a", label: "acme-51-a", started: "2026-11-10T10:00:00Z", stopped: "2026-11-10T18:30:00Z", current: false, view: "" },
     { session: "ses_acme51", label: "acme-51", started: "2026-11-11T09:12:00Z", current: true, view: "/app/user/s/ses_acme51" },
