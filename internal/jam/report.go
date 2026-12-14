@@ -80,7 +80,8 @@ type reportSetter interface {
 
 // ReportHandler is Jam's brokered POST /report, self-scoped to the caller's
 // OWN instance: it validates the report, has the tracker move the ticket
-// (synchronously: a failure is a 502 the agent can retry), posts the summary
+// (synchronously: a failure is a 502 the agent can retry), appends it to the
+// unit's stream (unit.reported; a retry appends nothing), posts the summary
 // to the unit's work log as the session (the tracker relay mirrors it to the
 // issue as a comment), then stamps Instance.Report. Implements http.Handler.
 type ReportHandler struct {
@@ -106,8 +107,9 @@ func ReportBody(r TicketReport) string {
 
 // postSummary posts r to the work log of inst's unit, as the session, its
 // summary marked up by the links duty (the links part's offsets are into
-// the summary).
-func (h *ReportHandler) postSummary(ctx context.Context, inst Instance, actor Actor, r TicketReport) error {
+// the summary), with the entry id id ("" = a fresh one). An entry already
+// posted with id is the one a retry would post: it posts nothing again.
+func (h *ReportHandler) postSummary(ctx context.Context, inst Instance, actor Actor, r TicketReport, id string) error {
 	if h.ic == nil {
 		return nil
 	}
@@ -118,7 +120,10 @@ func (h *ReportHandler) postSummary(ctx context.Context, inst Instance, actor Ac
 	}
 	var linked []intercom.Part
 	r.Summary, linked = h.ic.linkOutbound(ctx, p.ID, intercom.ContentMarkdown, r.Summary)
-	_, err = h.ic.Post(pl, intercom.Squawk{From: p.ID, Body: ReportBody(r), Parts: linked})
+	_, err = h.ic.Post(pl, intercom.Squawk{ID: id, From: p.ID, Body: ReportBody(r), Parts: linked})
+	if id != "" && errors.Is(err, intercom.ErrDuplicateID) {
+		return nil
+	}
 	return err
 }
 
@@ -171,7 +176,16 @@ func (h *ReportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tracker update failed; retry", http.StatusBadGateway)
 		return
 	}
-	if err := h.postSummary(r.Context(), inst, actor, rep); err != nil {
+	var entry string
+	if h.ic != nil {
+		var err error
+		if entry, err = h.ic.reportUnit(r.Context(), inst, rep); err != nil {
+			h.log.Warn("report: unit append failed", "actor", actor.ID, "ticket", inst.Unit, "state", rep.State, "error", err.Error())
+			http.Error(w, "unit append failed; retry", http.StatusBadGateway)
+			return
+		}
+	}
+	if err := h.postSummary(r.Context(), inst, actor, rep, entry); err != nil {
 		h.log.Warn("report: work log post failed", "actor", actor.ID, "ticket", inst.Unit, "state", rep.State, "error", err.Error())
 		http.Error(w, "work log post failed; retry", http.StatusBadGateway)
 		return

@@ -62,6 +62,7 @@ type Intercom struct {
 	onAsks  func(session ident.ID) // SetOnAsksChanged
 	links   *OutboundLinks         // SetLinks; nil: the links duty is off
 	now     func() time.Time       // when worker swaps are recorded (work_units.go)
+	units   UnitStore              // SetUnits; nil: no unit events (unit_events.go)
 }
 
 // NewIntercom returns the intercom over store, appending to lg. tracker
@@ -261,10 +262,12 @@ func (ic *Intercom) wakeOf(ch, p ident.ID) (WakeMode, bool) {
 }
 
 // Ended withdraws an ended session's open asks and takes it out of its
-// unit's work log (the unit has no worker until it is dispatched again).
+// unit's work log (the unit has no worker until it is dispatched again),
+// appending its worker's stop and its claim's release to the unit's stream.
 // Its dms stay: Notify still reaches the person who started it.
 func (ic *Intercom) Ended(inst Instance) error {
 	ic.withdrawAsksOf(ident.ID(inst.ActorID))
+	ic.sessionEnded(inst)
 	if inst.Unit == "" {
 		return nil
 	}
@@ -286,7 +289,7 @@ func (ic *Intercom) Ended(inst Instance) error {
 
 // ownTicketChannel is the work log of inst's unit, created on demand, with
 // inst its worker: a new worker takes the old one's place in the members
-// and in the unit's record (a no-op while inst is the worker). A live worker
+// and in the unit's record and stream (a no-op while inst is the worker). A live worker
 // raised after inst keeps the unit, and inst is no member. ok=false when
 // inst has no ticket on the tracker.
 func (ic *Intercom) ownTicketChannel(inst Instance) (Channel, bool, error) {
@@ -317,6 +320,7 @@ func (ic *Intercom) ownTicketChannel(inst Instance) (Channel, bool, error) {
 	}
 	w := UnitWorker{Session: self, Label: sessionLabel(inst), Started: ic.now()}
 	ic.recordUnit("starting the worker", ch, ic.store.StartUnitWorker(ch.ID, w, UnitIssue{Title: inst.UnitTitle, URL: inst.UnitURL}))
+	ic.workerStarted(inst)
 	return ch, true, nil
 }
 
