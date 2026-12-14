@@ -121,7 +121,7 @@ Inbound, it reads the notes on each issue updated since its last poll,
 skips system notes (label and state changes) and internal notes,
 and drops Jam's own notes (by its username) and any bot user's
 (an access token's bot, or a user GitLab marks as a bot; Jam looks each author up once).
-:mf-change[* **Pull requests.** GitLab merge requests aren't watched.
+* :mf-change[**Pull requests.** GitLab merge requests aren't watched.
 `pull-requests` may name a `github` connection whose pull requests the PR watcher reads;
 unset, there's no PR watcher.]{req=COV-744 id=15}
 

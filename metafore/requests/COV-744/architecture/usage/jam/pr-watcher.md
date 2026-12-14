@@ -81,7 +81,7 @@ and a re-poll or a restart that finds the same result appends nothing either.
 It appends at the `seq` it read (`UnitStore.AppendAt`);
 when the unit has moved on (`ErrUnitMoved`), it MUST read the unit again and compare its `ci` again,
 appending nothing when that now matches,
-up to 5 times, as the import does ([tracker-adapters](tracker-adapters.md#import)),
+up to 5 times,
 then leave it to the next read.
 CI run again on the same commit appends each result that a read finds,
 so a commit that was `passing` and fails on a re-run appends `failing`,
@@ -102,7 +102,7 @@ the outcome, and a markdown link to the review or the pull request,
 for example `approved pull request [#744: Title](…#pullrequestreview-1)`.
 On GitLab, the outcome is `approved merge request` or `removed approval of merge request`, and the link is the merge request.
 The watcher learns a GitLab approval or its removal by comparing the merge request's approvers with the unit's `pr.reviewed` events for it:
-a user (named in the event's `review` id, `…:approval:<user id>:<k>`) whose last is an approval has approved, so a restart finds the same approvers and posts nothing again.
+a user (named in the event's `review` id, `…:approval:<user id>:<k>` or `…:approval-removed:<user id>:<k>`) whose last is an approval has approved, so a restart finds the same approvers and posts nothing again.
 The entry's author is the account that reviewed, approved, merged, or closed it,
 recorded as the tracker relay records a comment's author (`directory.author`):
 the member linked to that account, else the account
