@@ -57,9 +57,9 @@ Each check run, commit status, or pipeline counts as one of these:
 
 | Counts as | GitHub check run | GitHub commit status | GitLab pipeline |
 | --- | --- | --- | --- |
-| failed | `failure`, `timed_out`, `cancelled`, `startup_failure`, `stale` | `failure`, `error` | `failed`, `canceled` |
+| failed | `failure`, `timed_out`, `cancelled`, `startup_failure`, `stale` | `failure`, `error` | `failed`, `canceling`, `canceled` |
 | waiting | `action_required` | | `manual`, `blocked` |
-| running | not `completed` | `pending` | `created`, `waiting_for_resource`, `preparing`, `pending`, `running`, `scheduled` |
+| running | not `completed` | `pending` | `created`, `waiting_for_resource`, `waiting_for_callback`, `preparing`, `pending`, `running`, `scheduled` |
 | passed | `success` | `success` | `success` |
 | neither | `neutral`, `skipped` | | `skipped` |
 
@@ -76,14 +76,16 @@ The `result` is the first of these that holds:
 `failed` names the checks, statuses, or jobs that failed.
 The watcher MUST append `ci.changed` when the `sha`, the `result`, or `failed` differs from the PR's `ci`,
 and only then,
-at the `seq` it read (`UnitStore.AppendAt`),
+at the `seq` it read (`UnitStore.AppendAt`);
+when the unit has moved on (`ErrUnitMoved`), it MUST read the unit again and retry at once,
 so a burst of check runs that changes nothing appends nothing,
 and a re-poll or a restart that finds the same result appends nothing either.
 CI run again on the same commit appends each result that a read finds,
 so a commit that was `passing` and fails on a re-run appends `failing`,
 and `pending` first when a read finds it running.
-It MUST append `ci.changed` on its own, not with other events,
-so the `unit` signal of that append names it ([signal-format](signal-format.md#the-blocks)).
+It MUST append each of its events on its own, not with other events,
+so the `unit` signal of each append names that event's kind ([signal-format](signal-format.md#the-blocks)),
+and a `unit:` alarm on `pr.reviewed` or `ci.changed` wakes on every one.
 A `ci.changed` posts nothing to the work log:
 a session wakes on it through a `unit:` alarm ([alarm signals](alarms.md#alarm-signals-on)).
 
@@ -96,7 +98,8 @@ it MUST post one entry to the work log:
 the outcome, and a markdown link to the review or the pull request,
 for example `approved pull request [#744: Title](…#pullrequestreview-1)`.
 On GitLab, the outcome is `approved merge request` or `unapproved merge request`, and the link is the merge request.
-The watcher learns a GitLab approval or its removal by comparing the merge request's approvers with those it last recorded.
+The watcher learns a GitLab approval or its removal by comparing the merge request's approvers with the unit's `pr.reviewed` events for it:
+a user whose last is `approved` has approved, so a restart finds the same approvers and posts nothing again.
 The entry's author is the account that reviewed, approved, merged, or closed it,
 recorded as the tracker relay records a comment's author (`directory.author`):
 the member linked to that account, else the account
@@ -110,13 +113,14 @@ and it wakes the unit's worker as a person's post does ([wake-on](wake-on.md)).
 A review, an approval, or its removal is a `pr.reviewed`:
 `review` is the entry's id, `outcome` is `approved`, `changes-requested`, `commented`, `dismissed`, or `unapproved`,
 and `link` is the entry's link.
-A merge or a close is a `pr.observed` with the PR's new `state`.
+A change of the PR's title or state is a `pr.observed`;
+only one that merges or closes the PR posts an entry.
 * **Once.**
 The entry's id names the event:
 `pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;
 on GitLab, `mr:<group/project>!<iid>:approval:<user id>:<k>`, `mr:<group/project>!<iid>:unapproval:<user id>:<k>`,
 `mr:<group/project>!<iid>:merged`, or `mr:<group/project>!<iid>:closed`,
-where `<k>` counts that user's approvals of the merge request in the unit's events,
+where `<k>` is 1 for that user's first approval of the merge request in the unit's events, 2 for the next, and so on, and an unapproval takes the `<k>` of the approval it removes,
 so an approval given again after its removal posts again.
 The event appended for it has the same id.
 The channel log refuses an id it already holds (`intercom.ErrDuplicateID`),

@@ -48,8 +48,8 @@ that is a retry, and Jam posts that event's entry again.
 The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
 * **An unfinished session ends** (wake-on's `blocked`, for a session that ended without a final report):
 Jam MUST append `unit.blocked`.
-* **The PR watcher** ([below](#the-pr-watcher)):
-it MUST append `pr.observed` when a PR's title or state changes.
+:mf-change[* **The PR watcher** ([below](#the-pr-watcher)):
+it MUST append `pr.observed` when a PR's title or state changes.]{req=COV-744 id=32}
 
 A failed append of a worker's start or stop is logged and MUST NOT fail the swap or the end.
 A failed append of a report fails the `report` ([turn-end](turn-end.md#reporting-a-ticket)).
@@ -173,7 +173,7 @@ each with when it worked as far as the record knows;
 the current worker's status is the rail's `WorkRow.worker.state` (a `UnitWorker` has none),
 shown when the rail's worker is that session.
 A worker links to its `view` when set, otherwise its label is plain text.
-**Pull requests** lists each with its `#<n>` (the URL when `0`) linking to it, its title, and its state as a chip.
+:mf-change[**Pull requests** lists each with its `#<n>` (the URL when `0`) linking to it, its title, and its state as a chip.]{req=COV-744 id=33}
 * **Narrow screens** (`(max-width: 900px)`, the session pane's breakpoint):
 the log and the panel are two tabs, **Log** and **Agents & pull requests**.
 * **Not found:** a `404` from the API (no such unit, or one the viewer may not read) MUST show the app's "Nothing here." page.
