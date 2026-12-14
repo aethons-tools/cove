@@ -1,0 +1,17 @@
+{
+  "object_kind": "pipeline",
+  "object_attributes": {
+    "id": 32,
+    "iid": 4,
+    "ref": "main",
+    "tag": false,
+    "sha": "def456",
+    "source": "push",
+    "status": "running",
+    "created_at": "2026-12-03 21:36:00 UTC",
+    "finished_at": null
+  },
+  "merge_request": null,
+  "project": {"id": 43, "name": "App", "path_with_namespace": "Acme/Ops/App"},
+  "commit": {"id": "def456", "message": "secret commit"}
+}
