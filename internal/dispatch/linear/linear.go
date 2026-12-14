@@ -1,5 +1,6 @@
-// Package linear is a Linear team as Jam's tracker.Tracker: a small GraphQL
-// client over the Linear API. Live calls are exercised by the integration-tagged test.
+// Package linear is a Linear team as Jam's tracker.Tracker, and as its
+// connection's tracker.Adapter (adapter.go): a small GraphQL client over the
+// Linear API. Live calls are exercised by the integration-tagged test.
 package linear
 
 import (
@@ -8,10 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -22,7 +25,8 @@ import (
 
 const endpoint = "https://api.linear.app/graphql"
 
-// Client talks to one Linear team. It satisfies tracker.Tracker.
+// Client talks to one Linear team. It satisfies tracker.Tracker and
+// tracker.Adapter.
 type Client struct {
 	http           *http.Client
 	token          string
@@ -31,6 +35,7 @@ type Client struct {
 	dispatchPrefix string       // dispatch label prefix (gates which issues are raised)
 	states         kit.StateMap // role → configured state name
 	stateID        map[scheduler.Role]string
+	gate           *tracker.Gate // the connection's rate-limit gate; nil: none (SetGate)
 }
 
 // New constructs a Client for the team lt names and resolves its state names
@@ -91,8 +96,15 @@ func (c *Client) loadStates(ctx context.Context) error {
 	return nil
 }
 
-// do posts a GraphQL query and unmarshals data into out.
+// do posts a GraphQL query and unmarshals data into out. An error the API
+// answers with is an *apiError.
 func (c *Client) do(ctx context.Context, query string, vars map[string]any, out any) error {
+	return c.post(ctx, query, vars, out, false)
+}
+
+// post is do that, when limits is set, returns a rate limit as a
+// *tracker.RateLimitError: the tracker adapter's calls (call) set it.
+func (c *Client) post(ctx context.Context, query string, vars map[string]any, out any, limits bool) error {
 	payload, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
@@ -105,23 +117,68 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, out 
 		return err
 	}
 	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	var envelope struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message    string `json:"message"`
+			Extensions struct {
+				Code string `json:"code"`
+			} `json:"extensions"`
+		} `json:"errors"`
+	}
+	decodeErr := json.Unmarshal(raw, &envelope)
+	limited := resp.StatusCode == http.StatusTooManyRequests
+	for _, e := range envelope.Errors {
+		limited = limited || e.Extensions.Code == "RATELIMITED"
+	}
+	if limits && limited {
+		return rateLimit(resp.Header, time.Now())
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("linear: http %d", resp.StatusCode)
 	}
-	var envelope struct {
-		Data   json.RawMessage            `json:"data"`
-		Errors []struct{ Message string } `json:"errors"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return err
+	if decodeErr != nil {
+		return decodeErr
 	}
 	if len(envelope.Errors) > 0 {
-		return fmt.Errorf("linear: %s", envelope.Errors[0].Message)
+		return &apiError{Message: envelope.Errors[0].Message}
 	}
 	if out != nil {
 		return json.Unmarshal(envelope.Data, out)
 	}
 	return nil
+}
+
+// apiError is an error the Linear API answered a query with.
+type apiError struct{ Message string }
+
+func (e *apiError) Error() string { return "linear: " + e.Message }
+
+// rateLimit reads when a Linear rate limit lifts: the latest reset (a Unix
+// time in milliseconds) of the request and complexity limits it has used
+// up, else Retry-After in seconds, else a minute; at least a second.
+func rateLimit(h http.Header, now time.Time) *tracker.RateLimitError {
+	wait, reset := time.Duration(0), false
+	for _, kind := range []string{"Requests", "Complexity"} {
+		if h.Get("X-RateLimit-"+kind+"-Remaining") != "0" {
+			continue
+		}
+		if ms, err := strconv.ParseInt(h.Get("X-RateLimit-"+kind+"-Reset"), 10, 64); err == nil {
+			wait, reset = max(wait, time.UnixMilli(ms).Sub(now)), true
+		}
+	}
+	if !reset {
+		if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil && s >= 0 {
+			wait = time.Duration(s) * time.Second
+		} else {
+			wait = time.Minute
+		}
+	}
+	return &tracker.RateLimitError{Service: tracker.KindLinear, RetryAfter: max(wait, time.Second)}
 }
 
 // Transition moves an issue to the state configured for role.
@@ -381,6 +438,9 @@ func (c *Client) IssueByIdentifier(ctx context.Context, identifier string) (stri
 	return out.Issue.ID, nil
 }
 
+// Comments lists an issue's comments. It takes the issue's id or its key,
+// and goes through the rate-limit gate, when there is one, as an import
+// call: it is the tracker.Adapter's read for a ticket session's brief too.
 func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comment, error) {
 	const q = `query($id:String!){issue(id:$id){comments{nodes{body user{displayName}}}}}`
 	var out struct {
@@ -395,7 +455,7 @@ func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comm
 			} `json:"comments"`
 		} `json:"issue"`
 	}
-	if err := c.do(ctx, q, map[string]any{"id": issueID}, &out); err != nil {
+	if err := c.call(ctx, tracker.PriorityImport, q, map[string]any{"id": issueID}, &out); err != nil {
 		return nil, err
 	}
 	cs := make([]scheduler.Comment, 0, len(out.Issue.Comments.Nodes))
