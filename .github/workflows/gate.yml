@@ -135,7 +135,7 @@ jobs:
       # shared Vale style, UI layer and Antora extensions): a hand edit fails.
       - name: standards copy
         run: standards/scripts/check.sh
-      - uses: extractions/setup-just@v3
+      - uses: extractions/setup-just@v4
       # third_party/protophor/ is an exact copy of a protophor release, which
       # cove's book builds below run (protophor.md): a hand edit fails. Then
       # the test of the scripts that pin and check it.
