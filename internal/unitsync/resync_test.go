@@ -289,3 +289,23 @@ func TestRetireCreatesNoBlockerUnits(t *testing.T) {
 		t.Errorf("AET-1 gone %q, want out-of-scope", st.Gone)
 	}
 }
+
+func TestResyncRereadsStandInByID(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	blocked := issue("AET-1", "AET", 1)
+	blocked.Blockers = []string{"id-OTH-9"}
+	r.fake.put(blocked)
+	r.importOnce()
+	stand := r.unit("id-OTH-9")
+
+	// The token gains access; only the resync's re-read, by the id, sees it.
+	r.fake.put(issue("OTH-9", "OTH", 0))
+	r.resync(false)
+	st := r.unit("OTH-9")
+	if st.ID != stand.ID || st.Ref.Issue != "id-OTH-9" || st.Gone != "" || st.Status != jam.UnitReady {
+		t.Errorf("OTH-9's unit = %s issue %q gone %q status %q, want the stand-in %s, readable", st.ID, st.Ref.Issue, st.Gone, st.Status, stand.ID)
+	}
+	if n := len(r.units.List(jam.UnitFilter{Connection: conn})); n != 2 {
+		t.Errorf("%d units, want 2", n)
+	}
+}

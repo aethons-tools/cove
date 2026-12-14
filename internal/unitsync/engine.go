@@ -1,9 +1,10 @@
-// Package unitsync is the import side of a connection's tracker adapter
-// (metafore/books/architecture/usage/jam/tracker-adapters.md#import): it
-// reads a tracker.Adapter into a jam.UnitStore as unit events. Import reads
-// Changes on a nudge and at the poll interval; Resync reads the snapshot and
-// the units missing from it, and applies the place rules; both keep the
-// blockers' units, reference units included.
+// Package unitsync is a connection's tracker adapter
+// (metafore/books/architecture/usage/jam/tracker-adapters.md) over a
+// tracker.Adapter and a jam.UnitStore. Engine is the import side: Import
+// reads Changes on a nudge and at the poll interval; Resync reads the
+// snapshot and the units missing from it, and applies the place rules; both
+// keep the blockers' units, reference units included. Outbox is the push
+// side: it pushes Jam's transitions to the tracker.
 package unitsync
 
 import (
