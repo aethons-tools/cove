@@ -237,6 +237,9 @@ func TestIssuesReadsMovedTrashedAndMissing(t *testing.T) {
 			io.WriteString(w, `{"message":"This issue was deleted"}`)
 		case "8":
 			io.WriteString(w, `{"number":8,"state":"open","pull_request":{}}`)
+		case "10": // SAML enforcement, or no access
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `{"message":"Resource protected by organization SAML enforcement."}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -247,10 +250,14 @@ func TestIssuesReadsMovedTrashedAndMissing(t *testing.T) {
 		}
 		io.WriteString(w, `{"number":17,"title":"Moved","state":"closed","state_reason":"completed","body":"Blocked by #3","repository_url":"https://api.github.com/repos/Acme/Elsewhere"}`)
 	})
+	mux.HandleFunc("GET /repos/off/repo/issues/1", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusGone)
+		io.WriteString(w, `{"message":"Issues are disabled for this repo"}`)
+	})
 	mux.HandleFunc("GET /repos/other/repo/issues/9", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"number":9,"title":"Other","state":"open","repository_url":"https://api.github.com/repos/other/repo"}`)
 	})
-	keys := []string{"acme/board#1", "Acme/Board#5", "acme/board#6", "acme/board#7", "acme/board#8", "other/repo#9", "AET-1"}
+	keys := []string{"acme/board#1", "Acme/Board#5", "acme/board#6", "acme/board#7", "acme/board#8", "other/repo#9", "AET-1", "acme/board#10", "off/repo#1"}
 	got, err := newJamClient(t, mux).Issues(context.Background(), keys, true)
 	if err != nil {
 		t.Fatalf("Issues: %v", err)
@@ -260,7 +267,7 @@ func TestIssuesReadsMovedTrashedAndMissing(t *testing.T) {
 	}
 	m := byKey(t, got)
 	if len(m) != 4 {
-		t.Errorf("Issues = %+v; want #1, the moved #5, the deleted #6 and other/repo#9 (404, PR and a Linear key left out)", got)
+		t.Errorf("Issues = %+v; want #1, the moved #5, the deleted #6 and other/repo#9 (404, 403, issues turned off, PR and a Linear key left out)", got)
 	}
 	if one := m["acme/board#1"]; one.Status != tracker.RoleBlocked || !slices.Equal(one.Blockers, []string{"acme/board#2"}) || one.Trashed {
 		t.Errorf("#1 = %+v", one)
@@ -357,11 +364,11 @@ func TestPushMoves(t *testing.T) {
 			}
 		}
 	}
-	if err := c.Push(context.Background(), tracker.Op{Key: "acme/board#4", Issue: "9", Status: tracker.RoleDone}); err != nil {
+	if err := c.Push(context.Background(), tracker.Op{Key: "acme/board#9", Issue: "4", Status: tracker.RoleDone}); err != nil {
 		t.Fatalf("Push(done): %v", err)
 	}
 	if got := calls(); !slices.Equal(got, []string{`PATCH /repos/acme/board/issues/9 {"state":"closed"}`}) {
-		t.Errorf("Push(done) = %q; want issue 9 (op.Issue) closed", got)
+		t.Errorf("Push(done) = %q; want issue 9 (the key's, not op.Issue) closed", got)
 	}
 }
 
@@ -383,6 +390,8 @@ func TestPushRefusesABadOp(t *testing.T) {
 		{Key: "acme/board#4", Status: tracker.RoleCanceled},
 		{Key: "acme/board#4", Status: tracker.RoleUnmapped},
 		{Key: "other/repo#4", Comment: "elsewhere"},
+		{Key: "acme/elsewhere#17", Issue: "17", Comment: "transferred"},
+		{Key: "AET-4", Issue: "4", Comment: "not GitHub"},
 	} {
 		if err := c.Push(context.Background(), op); err == nil {
 			t.Errorf("Push(%+v) = nil error", op)
@@ -427,5 +436,48 @@ func TestAdapterCallsGoThroughTheSharedGate(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("GitHub calls = %d; want only the first, the rest held", calls)
+	}
+}
+
+func TestPushFailsOnARedirectedWrite(t *testing.T) {
+	var reads int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/acme/board/issues/5/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://api.github.com/repositories/42/issues/17"+strings.TrimPrefix(r.URL.Path, "/repos/acme/board/issues/5"), http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("/repositories/42/", func(w http.ResponseWriter, r *http.Request) {
+		reads++
+		io.WriteString(w, `{}`)
+	})
+	c := newJamClient(t, mux)
+	for _, op := range []tracker.Op{{Key: "acme/board#5", Comment: "x"}, {Key: "acme/board#5", Status: tracker.RoleInProgress}} {
+		if err := c.Push(context.Background(), op); err == nil {
+			t.Errorf("Push(%+v) to a transferred issue = nil error", op)
+		}
+	}
+	if reads != 0 {
+		t.Errorf("redirected writes were followed %d times", reads)
+	}
+}
+
+func TestCommentsByNumberSkipsTheGate(t *testing.T) {
+	var calls int
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/board/issues/4/comments", func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		io.WriteString(w, `[]`)
+	})
+	c := newJamClient(t, mux)
+	if _, err := c.Comments(context.Background(), "acme/board#4"); err == nil {
+		t.Fatal("rate-limited Comments = nil error")
+	}
+	// The legacy dispatcher's read by number fails fast, as before the adapter.
+	if _, err := c.Comments(context.Background(), "4"); err != nil || calls != 2 {
+		t.Errorf("Comments(4) under a closed gate = %v after %d calls; want it to reach GitHub", err, calls)
 	}
 }

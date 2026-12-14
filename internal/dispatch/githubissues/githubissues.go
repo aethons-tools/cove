@@ -225,11 +225,16 @@ var blockerRef = regexp.MustCompile(`(?i)(?:depends on|blocked by)\s+([A-Za-z0-9
 // A cross-repo marker (owner/repo#N) is out of scope for v1 and is dropped with a
 // logged note (documented limitation); a self-reference is ignored.
 func (c *Client) parseBlockers(ctx context.Context, body string, self int) []int {
+	return parseBlockersIn(ctx, c.repo, body, self)
+}
+
+// parseBlockersIn is parseBlockers for an issue in repo.
+func parseBlockersIn(ctx context.Context, repo, body string, self int) []int {
 	var nums []int
 	for _, m := range blockerRef.FindAllStringSubmatch(body, -1) {
 		if m[1] != "" {
 			logging.From(ctx).Warn("ignoring cross-repo blocker reference (same-repo only in v1)",
-				slog.String("repo", c.repo), slog.Int("issue", self), slog.String("ref", m[1]+"#"+m[2]))
+				slog.String("repo", repo), slog.Int("issue", self), slog.String("ref", m[1]+"#"+m[2]))
 			continue
 		}
 		n, err := strconv.Atoi(m[2])
@@ -417,21 +422,20 @@ func (c *Client) PostComment(ctx context.Context, issueID, body string) error {
 
 // Comments lists an issue's comments as scheduler.Comment{Author, Body}. issueID
 // is the numeric issue number (as set on Issue.ID), or, as the tracker adapter
-// passes it, the issue's key in this repo ("owner/repo#N"). The read goes
-// through the adapter's rate-limit gate.
+// passes it, the issue's key in this repo ("owner/repo#N"): a key's read goes
+// through the adapter's rate-limit gate (adapterComments), a number's doesn't.
 func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comment, error) {
-	num, err := c.issueNumber(issueID)
-	if err != nil {
-		return nil, err
+	if _, err := strconv.Atoi(issueID); err != nil {
+		return c.adapterComments(ctx, issueID)
 	}
-	u := api + "/repos/" + c.repo + "/issues/" + num + "/comments"
+	u := api + "/repos/" + c.repo + "/issues/" + issueID + "/comments"
 	var out []struct {
 		Body string `json:"body"`
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if err := c.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error { return c.getJSON(ctx, u, &out) }); err != nil {
+	if err := c.getJSON(ctx, u, &out); err != nil {
 		return nil, err
 	}
 	cs := make([]scheduler.Comment, 0, len(out))

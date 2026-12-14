@@ -1,9 +1,10 @@
 package githubissues
 
 import (
-	"cmp"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -40,7 +41,7 @@ func (c *Client) repoOf(n adapterIssue) string {
 	if r, ok := strings.CutPrefix(n.RepositoryURL, api+"/repos/"); ok && ticketkey.ValidRepo(r) == nil {
 		return strings.ToLower(r)
 	}
-	return c.repo
+	return strings.ToLower(c.repo)
 }
 
 // adapterStatus is n's status and state name: as boardState maps them,
@@ -63,7 +64,7 @@ func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue
 		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: status,
 		Labels: labelNames(n.ghIssue), Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}
-	for _, b := range c.parseBlockers(ctx, n.Body, n.Number) {
+	for _, b := range parseBlockersIn(ctx, repo, n.Body, n.Number) {
 		is.Blockers = append(is.Blockers, ticketkey.GitHub(repo, b))
 	}
 	if status == tracker.RoleDone {
@@ -78,6 +79,9 @@ func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue
 // included, and never before since: a read the page cap cuts short carries
 // on from there. GitHub's since is whole seconds, so it asks from the second
 // since falls in, and an issue updated in that second is read again.
+// GitHub pages by offset, so an issue updated between two page reads moves
+// to the end of the list and can be skipped; the next read, or the resync,
+// finds it.
 func (c *Client) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
 	next = since
 	err = c.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -172,9 +176,10 @@ func (c *Client) listAdapterIssues(ctx context.Context, q url.Values) ([]adapter
 // GitHub archives no issues, so archived changes nothing. An issue
 // transferred to another repo is read through GitHub's redirect, and
 // returned under its key there, with the key asked for in PreviousKeys. A
-// deleted issue (410) is returned with Trashed set. A key the token can't
-// read (404), that names a pull request, or that isn't a GitHub key is left
-// out.
+// deleted issue (410 "This issue was deleted") is returned with Trashed set.
+// A key the token can't read (403, 404, or a 410 for a repo with issues
+// turned off), that names a pull request, or that isn't a GitHub key is left
+// out. A rate limit, or any other failed read, fails the call.
 func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tracker.Issue, error) {
 	var out []tracker.Issue
 	err := c.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -194,9 +199,11 @@ func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tr
 			switch code {
 			case http.StatusOK:
 			case http.StatusGone:
-				out = append(out, tracker.Issue{Key: key, ID: strconv.Itoa(n), Team: repo, Trashed: true})
+				if bytes.Contains(bytes.ToLower(raw), []byte("issue was deleted")) {
+					out = append(out, tracker.Issue{Key: key, ID: strconv.Itoa(n), Team: repo, Trashed: true})
+				}
 				continue
-			case http.StatusNotFound:
+			case http.StatusForbidden, http.StatusNotFound:
 				continue
 			default:
 				return fmt.Errorf("githubissues: GET %s: http %d: %s", u, code, c.bodyText(raw))
@@ -225,12 +232,8 @@ func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tr
 	return out, nil
 }
 
-// issueNumber resolves an "owner/repo#N" key in c's repo, or a bare issue
-// number, to the issue number.
-func (c *Client) issueNumber(key string) (string, error) {
-	if _, err := strconv.Atoi(key); err == nil {
-		return key, nil
-	}
+// keyNumber resolves an "owner/repo#N" key in c's repo to the issue number.
+func (c *Client) keyNumber(key string) (string, error) {
 	repo, n, err := ticketkey.ParseGitHub(key)
 	if err != nil {
 		return "", fmt.Errorf("githubissues: %q: %w", key, err)
@@ -241,21 +244,40 @@ func (c *Client) issueNumber(key string) (string, error) {
 	return strconv.Itoa(n), nil
 }
 
-// Push makes op's one change to the issue: a move to op.Status, as
-// Transition makes it, or op.Comment. The issue is op.Issue, else op.Key's
-// number; op.Key must name c's repo. A move to canceled or unmapped has no
-// status label to set, and is an error.
+// adapterComments is Comments for a key in c's repo, through the gate.
+func (c *Client) adapterComments(ctx context.Context, key string) ([]scheduler.Comment, error) {
+	num, err := c.keyNumber(key)
+	if err != nil {
+		return nil, err
+	}
+	var out []scheduler.Comment
+	err = c.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+		var err error
+		out, err = c.Comments(ctx, num)
+		return err
+	})
+	return out, err
+}
+
+// Push makes op's one change to the issue op.Key names, which must be in c's
+// repo: a move to op.Status, as Transition makes it, or op.Comment.
+// op.Issue is not used: a GitHub issue number names an issue only with its
+// repo, which the key carries. A move to canceled or unmapped has no status
+// label to set, and is an error. A write GitHub redirects (an issue
+// transferred since the key was read) fails rather than being followed as a
+// read.
 func (c *Client) Push(ctx context.Context, op tracker.Op) error {
 	if op.IsMove() == (op.Comment != "") {
 		return fmt.Errorf("githubissues: push to %s: want exactly one of a status and a comment", op.Key)
 	}
-	num, err := c.issueNumber(cmp.Or(op.Issue, op.Key))
+	num, err := c.keyNumber(op.Key)
 	if err != nil {
 		return err
 	}
+	w := c.writer()
 	if !op.IsMove() {
 		return c.gate.Do(ctx, tracker.PriorityPush, func(ctx context.Context) error {
-			return c.PostComment(ctx, num, op.Comment)
+			return w.PostComment(ctx, num, op.Comment)
 		})
 	}
 	role, ok := pushRoles[op.Status]
@@ -263,8 +285,30 @@ func (c *Client) Push(ctx context.Context, op tracker.Op) error {
 		return fmt.Errorf("githubissues: push to %s: no move to %q", op.Key, op.Status)
 	}
 	return c.gate.Do(ctx, tracker.PriorityPush, func(ctx context.Context) error {
-		return c.Transition(ctx, num, role)
+		return w.Transition(ctx, num, role)
 	})
+}
+
+// writer is c with an HTTP client that refuses to follow a redirect of
+// anything but a GET: Go would follow a redirected PATCH, POST or DELETE as
+// a GET, and its 200 would count as the write.
+func (c *Client) writer() *Client {
+	w := *c
+	h := *c.http
+	h.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if via[0].Method != http.MethodGet {
+			return fmt.Errorf("githubissues: %s %s redirected to %s", via[0].Method, via[0].URL, req.URL)
+		}
+		if c.http.CheckRedirect != nil {
+			return c.http.CheckRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	w.http = &h
+	return &w
 }
 
 // pushRoles maps the statuses Push can move an issue to.
