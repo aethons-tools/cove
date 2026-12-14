@@ -236,11 +236,11 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 		}
 	}
 	if s.adapters != nil {
+		// A draining block's adapter runs on for its sessions' reports,
+		// blocks and pull requests, as its tracker stays open for them.
 		var pts []projectTracker
 		for _, r := range s.running {
-			if r.disp != nil {
-				pts = append(pts, r.pt)
-			}
+			pts = append(pts, r.pt)
 		}
 		if err := s.adapters.reconcile(ctx, pts); err != nil {
 			errs = append(errs, err)

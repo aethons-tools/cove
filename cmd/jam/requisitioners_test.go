@@ -542,6 +542,19 @@ func TestRequisitionersFollowTheirBlocks(t *testing.T) {
 			t.Errorf("report from %s after removal: %v", inst.Unit, err)
 		}
 	}
+	// Its connection's adapter runs on: a report is pushed.
+	a := f.adapters.runningAdapter("con_lin")
+	if a == nil || a.outbox == nil {
+		t.Fatal("the removed block's adapter stopped with its sessions still live")
+	}
+	alx, _ := f.units.UnitByRef("con_lin", "ALX-1")
+	if _, err := f.units.Append(t.Context(), alx.ID, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview, Summary: "up"})); err != nil {
+		t.Fatal(err)
+	}
+	a.outbox.Pass(t.Context())
+	if m := f.teams["ALX"].moves(); !slices.Contains(m, "ALX-1 in-review") {
+		t.Errorf("a draining block's report wasn't pushed: %q", m)
+	}
 
 	// The last ticket session ends: the tracker closes.
 	for i, inst := range live {
@@ -557,6 +570,15 @@ func TestRequisitionersFollowTheirBlocks(t *testing.T) {
 	}
 	if f.relays[1].ctx.Err() == nil {
 		t.Error("the relays outlive the closed tracker")
+	}
+	// The adapter stops, after a last resync that finds its units out of
+	// every scope.
+	f.adapters.retired.Wait()
+	if a := f.adapters.runningAdapter("con_lin"); a != nil {
+		t.Error("the adapter outlives the closed tracker")
+	}
+	if u, _ := f.units.Unit(alx.ID); u.Gone != jam.GoneOutOfScope {
+		t.Errorf("after the last resync: gone %q, want out-of-scope", u.Gone)
 	}
 	if err := tickets.Report(t.Context(), live[0], jam.TicketReport{State: "done"}); !errors.Is(err, jam.ErrNoTracker) {
 		t.Errorf("report after the tracker closed: %v", err)

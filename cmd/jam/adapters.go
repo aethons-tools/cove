@@ -104,6 +104,7 @@ type connWant struct {
 	conn       jam.Connection
 	scopes     map[string]tracker.Adapter // by scope, lower-cased
 	scopeNames map[string]string          // the scope as its block names it, by lower-cased scope
+	blocks     map[string]projectTracker  // the block whose client reads the scope, by lower-cased scope
 	projects   []unitsync.Project
 	polls      []time.Duration
 	prs        pullReader
@@ -113,7 +114,9 @@ type connWant struct {
 }
 
 // reconcile brings the running adapters in step with pts, the trackers of
-// the running (not draining) requisitioner blocks. It returns the errors of
+// the running requisitioner blocks, and of the removed ones whose ticket
+// sessions still run (draining): their reports and blocks are still pushed,
+// and their pull requests watched, until the last of them ends. It returns the errors of
 // the connections it couldn't start the PR watcher of; their adapters run
 // without it.
 func (s *adapterSet) reconcile(ctx context.Context, pts []projectTracker) error {
@@ -149,7 +152,7 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 	of := func(c jam.Connection) *connWant {
 		w := want[c.ID]
 		if w == nil {
-			w = &connWant{conn: c, scopes: map[string]tracker.Adapter{}, scopeNames: map[string]string{}}
+			w = &connWant{conn: c, scopes: map[string]tracker.Adapter{}, scopeNames: map[string]string{}, blocks: map[string]projectTracker{}}
 			want[c.ID] = w
 		}
 		return w
@@ -161,9 +164,15 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 		}
 		w := of(pt.conn)
 		scope := ownTeam(pt.config)
-		if _, ok := w.scopes[strings.ToLower(scope)]; !ok {
+		if first, ok := w.blocks[strings.ToLower(scope)]; ok {
+			if !sameTracker(first.config, pt.config) {
+				// One client reads a scope: the first block's, with its states.
+				s.warnOnce("tracker adapter: two blocks read one scope with different tracker settings; the first block's are used", "scope", scope, "project", first.project, "ignored", pt.project)
+			}
+		} else {
 			if a, ok := adapterOf(pt.tracker, s.gates.For(string(pt.conn.ID))); ok {
 				w.scopes[strings.ToLower(scope)], w.scopeNames[strings.ToLower(scope)] = a, scope
+				w.blocks[strings.ToLower(scope)] = pt
 			} else {
 				s.warnOnce("tracker adapter: the project's tracker client isn't an adapter; its issues aren't read", "project", pt.project, "connection", pt.conn.Name)
 				continue
@@ -254,14 +263,20 @@ func (s *adapterSet) start(ctx context.Context, w *connWant) *connAdapter {
 	return a
 }
 
+// engineConfig is the import config of a's connection, reading through
+// adapter the projects that projects gives.
+func (s *adapterSet) engineConfig(a *connAdapter, adapter tracker.Adapter, projects func() []unitsync.Project) unitsync.Config {
+	return unitsync.Config{
+		Connection: string(a.conn.ID), Adapter: adapter, Units: s.units, Cursors: s.cursors,
+		Projects: projects, PollInterval: func() time.Duration { return s.interval(a.conn.Name, a.importPolls()) },
+		ResyncInterval: s.resync, Log: s.log,
+	}
+}
+
 // startImport starts a's import and outbox.
 func (s *adapterSet) startImport(a *connAdapter) {
 	conn := string(a.conn.ID)
-	a.engine = unitsync.New(unitsync.Config{
-		Connection: conn, Adapter: a.adapter, Units: s.units, Cursors: s.cursors,
-		Projects: a.importProjects, PollInterval: func() time.Duration { return s.interval(a.conn.Name, a.importPolls()) },
-		ResyncInterval: s.resync, Log: s.log,
-	})
+	a.engine = unitsync.New(s.engineConfig(a, a.adapter, a.importProjects))
 	a.outbox = unitsync.NewOutbox(conn, a.adapter, s.units, s.outbox, a.gate, s.workLog, s.log)
 	ctx, cancel := context.WithCancel(a.runCtx)
 	wg := &sync.WaitGroup{}
@@ -272,17 +287,23 @@ func (s *adapterSet) startImport(a *connAdapter) {
 }
 
 // stopImport stops a's import and outbox, then runs the import's last
-// resync in the background.
+// resync in the background: through the clients a reads now, with no
+// project on the connection, so the place rules mark each unit no other
+// connection's adapter holds out of scope (tracker-adapters.md#the-resync).
+// Call it before a's clients change.
 func (s *adapterSet) stopImport(a *connAdapter) {
 	if a.engine == nil {
 		return
 	}
 	a.importCancel()
-	engine, done, conn := a.engine, a.importDone, a.conn.Name
+	clients := &scopedAdapter{}
+	clients.set(a.adapter.scopes())
+	last := unitsync.New(s.engineConfig(a, clients, func() []unitsync.Project { return nil }))
+	done, conn := a.importDone, a.conn.Name
 	a.engine, a.outbox, a.importCancel, a.importDone = nil, nil, nil, nil
 	s.retired.Go(func() {
 		done.Wait()
-		if err := engine.Retire(context.Background()); err != nil {
+		if err := last.Retire(context.Background()); err != nil {
 			s.log.Warn("tracker adapter: last resync failed", "connection", conn, "err", err)
 		}
 	})
@@ -316,14 +337,16 @@ func (s *adapterSet) startPRs(a *connAdapter, gh pullReader) {
 // projects, a resync when a block's scope changed, and its PR watcher.
 func (s *adapterSet) update(a *connAdapter, w *connWant) {
 	before := a.importProjects()
+	if a.engine != nil && len(w.scopes) == 0 {
+		// No block reads issues from the connection any longer: the import
+		// stops after one last resync, through the clients it read with;
+		// the PR watcher runs on.
+		s.stopImport(a)
+	}
 	a.set(w)
 	switch {
 	case a.engine == nil && len(w.scopes) > 0:
 		s.startImport(a) // it resyncs as it starts
-	case a.engine != nil && len(w.scopes) == 0:
-		// No block reads issues from the connection any longer: the import
-		// stops after one last resync; the PR watcher runs on.
-		s.stopImport(a)
 	case a.engine != nil && !sameProjects(before, a.importProjects()):
 		a.engine.ScopeChanged()
 	}

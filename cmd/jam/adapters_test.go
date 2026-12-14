@@ -196,6 +196,7 @@ func TestAdapterSetFollowsBlocks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
 		snaps := func() int { return k.teams["ACME"].snapsRead() }
+		k.team("ACME").ready("ACME-1")
 		k.reconcile(t, k.linear("pid_a", "ACME"))
 		a := k.s.running["con_lin"]
 		if a == nil || a.engine == nil || snaps() != 1 {
@@ -219,6 +220,9 @@ func TestAdapterSetFollowsBlocks(t *testing.T) {
 		k.s.retired.Wait()
 		if _, ok := k.s.running["con_lin"]; ok || snaps() != 3 {
 			t.Fatalf("stopped: running %v, %d resyncs", ok, snaps())
+		}
+		if u, ok := k.s.units.UnitByRef("con_lin", "ACME-1"); !ok || u.Gone != jam.GoneOutOfScope || u.Project != "pid_a" {
+			t.Fatalf("after the last resync: %+v, want out of scope", u)
 		}
 	})
 }
@@ -278,4 +282,80 @@ func (fakeGitHubTracker) PullRequest(context.Context, string, int) (githubissues
 
 func (fakeGitHubTracker) PullReviews(context.Context, string, int) ([]githubissues.Review, error) {
 	return nil, nil
+}
+
+// A connection whose last tracker block goes, while a block still reads
+// pull requests with it, stops importing after a last resync, through the
+// clients it read with, that finds its units out of scope; its PR watcher
+// runs on.
+func TestAdapterSetRetiresTheImportBesideAPRWatcher(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newAdapterKit()
+		k.s.getConn = func(id ident.ID) (jam.Connection, bool) {
+			return jam.Connection{ID: id, Name: string(id), Kind: "github", Status: jam.StatusLive}, true
+		}
+		gh := &fakeGitHubTracker{fakeTracker: &fakeTracker{}}
+		gh.ready("acme/app#1")
+		repo := projectTracker{project: "pid_r", conn: jam.Connection{ID: "con_repo", Name: "con_repo", Kind: "github"},
+			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: gh}
+		lin := k.linear("pid_a", "ACME")
+		lin.config.PullRequests = "con_repo"
+		k.reconcile(t, repo, lin)
+		if u, ok := k.s.units.UnitByRef("con_repo", "acme/app#1"); !ok || u.Project != "pid_r" {
+			t.Fatalf("imported: %+v %v", u, ok)
+		}
+		k.reconcile(t, lin)
+		k.s.retired.Wait()
+		a := k.s.running["con_repo"]
+		if a == nil || a.engine != nil || a.prCancel == nil {
+			t.Fatalf("after the tracker block went: %+v, want the PR watcher alone", a)
+		}
+		if u, _ := k.s.units.UnitByRef("con_repo", "acme/app#1"); u.Gone != jam.GoneOutOfScope {
+			t.Fatalf("after the last resync: %+v, want out of scope", u)
+		}
+		k.reconcile(t)
+		k.s.retired.Wait()
+	})
+}
+
+// The events whose rows the outbox pushes at once; others wait for its poll.
+func TestPushesOnTheOutboxsEvents(t *testing.T) {
+	for _, k := range []jam.UnitEventKind{jam.KindUnitClaimed, jam.KindRaiseFailed, jam.KindUnitReported, jam.KindUnitBlocked, jam.KindIssueBack} {
+		if !pushes(k) {
+			t.Errorf("%s doesn't push", k)
+		}
+	}
+	for _, k := range []jam.UnitEventKind{jam.KindIssueObserved, jam.KindWorkerStarted, jam.KindPushStarted} {
+		if pushes(k) {
+			t.Errorf("%s pushes", k)
+		}
+	}
+}
+
+// A project's label prefixes reach its units: a unit's dispatch and class
+// come from its block's prefixes, others' from the defaults.
+func TestUnitLabelSet(t *testing.T) {
+	var l unitLabelSet
+	if got := l.labels()("pid_a"); got != (jam.LabelPrefixes{}) {
+		t.Fatalf("before any block: %+v", got)
+	}
+	b := linearBlock("impl", "ACME", 1)
+	b.Linear.DispatchLabelPrefix, b.Linear.ClassLabelPrefix = "go:", "kind:"
+	l.set(map[string]jam.ProjectRequisitioner{"pid_a": *b})
+	units := jam.NewMemUnitStore(nil, l.labels())
+	ctx := t.Context()
+	for project, want := range map[ident.ID][2]string{"pid_a": {"go:now", "kind:go"}, "pid_b": {"dispatch:x", "class:go"}} {
+		u, err := units.Create(ctx, project, &jam.UnitRef{Connection: "con_lin", Key: string(project) + "-1"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		labels := []string{want[0], want[1]}
+		u, err = units.Append(ctx, u.ID, jam.NewUnitEvent("con_lin", time.Now(), jam.IssueObservedData{Updated: time.Now(), Labels: &labels}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !u.Dispatch || u.Class != "go" {
+			t.Errorf("%s: dispatch %v, class %q", project, u.Dispatch, u.Class)
+		}
+	}
 }
