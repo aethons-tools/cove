@@ -90,7 +90,9 @@ done
 
 # Fold the plugin state (marketplace clone, plugin cache, registries) into the
 # first-boot seed. entrypoint.sh copies .init-agent-data/. -> /agent-data on a
-# fresh state volume, so /agent-data/plugins lands with runtime-correct paths.
+# fresh state volume, so /agent-data/plugins lands with runtime-correct paths;
+# on an existing volume jam-studio-agent merges them in on start
+# (internal/pluginsync, COV-745).
 mkdir -p "$SEED/plugins"
 cp -a "$BUILD_CFG/plugins/." "$SEED/plugins/"
 if [ -n "$RUN_AS" ]; then
