@@ -250,3 +250,21 @@ func TestRetireMarksEveryUnitOutOfScope(t *testing.T) {
 		}
 	}
 }
+
+func TestRetireCreatesNoUnits(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	r.fake.put(issue("AET-1", "AET", 1))
+	r.importOnce()
+	// AET-2 arrives after the last read; the adapter's scope still holds it.
+	r.fake.put(issue("AET-2", "AET", 2))
+	r.projects = nil
+	if err := r.eng.Retire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.units.UnitByRef(conn, "AET-2"); ok {
+		t.Error("Retire created a unit")
+	}
+	if st := r.unit("AET-1"); st.Gone != jam.GoneOutOfScope {
+		t.Errorf("AET-1 gone %q, want out-of-scope", st.Gone)
+	}
+}

@@ -57,7 +57,7 @@ func (e *Engine) newPass() *pass {
 type createPolicy int
 
 const (
-	createInScope createPolicy = iota // Changes and Snapshot: any issue but a trashed one
+	createInScope createPolicy = iota // Changes and Snapshot: an issue a project's scope holds, not trashed
 	createAlways                      // a blocker: every one has a unit, a trashed one too
 	createNever                       // the resync's read of the units it already has
 )
@@ -70,7 +70,7 @@ func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) 
 	p.read[is.Key] = true
 	st, ok := p.unitFor(is)
 	if !ok {
-		if create == createNever || create == createInScope && is.Trashed {
+		if create == createNever || create == createInScope && !p.inScope(is) {
 			return "", nil
 		}
 		var err error
@@ -93,9 +93,18 @@ func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) 
 	return st.ID, nil
 }
 
+// inScope reports whether a project on the connection has is in scope, and
+// is isn't trashed: only then do Changes and Snapshot create its unit. A
+// reference unit is only ever a blocker's.
+func (p *pass) inScope(is tracker.Issue) bool {
+	_, ok := p.scopeOf(is.Team, "")
+	return ok && !is.Trashed
+}
+
 // unitFor finds is's unit: by its ref, then by the tracker's id, then, for
-// a backfilled unit that no observation has given the tracker's id yet, by
-// a key the issue had before.
+// a unit that no observation has given the tracker's id yet, by the id as
+// its key (a blocker the token couldn't read, which the adapter named by
+// its id) or by a key the issue had before (a backfilled unit).
 func (p *pass) unitFor(is tracker.Issue) (jam.UnitState, bool) {
 	conn := p.e.cfg.Connection
 	if st, ok := p.e.cfg.Units.UnitByRef(conn, is.Key); ok && (st.Ref.Issue == "" || st.Ref.Issue == is.ID) {
@@ -103,6 +112,9 @@ func (p *pass) unitFor(is tracker.Issue) (jam.UnitState, bool) {
 	}
 	if is.ID != "" {
 		if st, ok := p.e.cfg.Units.UnitByIssue(conn, is.ID); ok {
+			return st, true
+		}
+		if st, ok := p.e.cfg.Units.UnitByRef(conn, is.ID); ok && st.Ref.Issue == "" {
 			return st, true
 		}
 	}
@@ -174,7 +186,7 @@ func (p *pass) blockers(ctx context.Context, is tracker.Issue) ([]ident.ID, erro
 			if err != nil {
 				return nil, err
 			}
-			for _, k := range append([]string{g.Key}, g.PreviousKeys...) {
+			for _, k := range append([]string{g.Key, g.ID}, g.PreviousKeys...) {
 				resolved[k] = cmp.Or(resolved[k], id)
 			}
 		}

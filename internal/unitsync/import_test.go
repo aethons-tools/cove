@@ -253,3 +253,49 @@ func TestRunImportsOnNudgeAndPoll(t *testing.T) {
 		<-done
 	})
 }
+
+func TestImportBlockerNamedByIDBecomesReadable(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	// The token can't read AET-1's blocker, so the adapter names it by its id.
+	blocked := issue("AET-1", "AET", 1)
+	blocked.Blockers = []string{"id-OTH-9"}
+	r.fake.put(blocked)
+	r.importOnce()
+	stand := r.unit("id-OTH-9")
+	if !stand.Reference || stand.Status != jam.UnitUnmapped {
+		t.Fatalf("stand-in = %+v, want an unmapped reference unit", stand)
+	}
+
+	// The token gains access: the relation names OTH-9, and AET-1's updated
+	// doesn't move.
+	r.fake.put(issue("OTH-9", "OTH", 0))
+	blocked.Blockers = []string{"OTH-9"}
+	r.fake.put(blocked)
+	r.importOnce()
+	st := r.unit("OTH-9")
+	if st.ID != stand.ID || st.Ref.Issue != "id-OTH-9" || st.Gone != "" || st.Status != jam.UnitReady {
+		t.Errorf("OTH-9's unit = %s issue %q gone %q status %q, want the stand-in %s, readable", st.ID, st.Ref.Issue, st.Gone, st.Status, stand.ID)
+	}
+	if got := r.unit("AET-1").Blockers; !slices.Equal(got, []ident.ID{stand.ID}) {
+		t.Errorf("AET-1 blockers = %v, want [%s]", got, stand.ID)
+	}
+	if n := len(r.units.List(jam.UnitFilter{Connection: conn})); n != 2 {
+		t.Errorf("%d units, want 2", n)
+	}
+	r.resync(false)
+	if st := r.unit("OTH-9"); st.Gone != "" {
+		t.Errorf("after a resync: gone %q", st.Gone)
+	}
+}
+
+func TestImportSkipsIssuesNoProjectScopes(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	// The adapter reads team COV, which no project lists yet.
+	r.fake.setScopes("AET", "COV")
+	r.fake.put(issue("COV-1", "COV", 1))
+	r.importOnce()
+	r.resync(false)
+	if _, ok := r.units.UnitByRef(conn, "COV-1"); ok {
+		t.Error("an issue in no project's scope got a unit")
+	}
+}
