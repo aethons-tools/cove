@@ -414,6 +414,9 @@ func (c *Client) PostComment(ctx context.Context, issueID, body string) error {
 	if err != nil {
 		return err
 	}
+	if code == http.StatusNotFound || code == http.StatusGone {
+		return fmt.Errorf("githubissues: POST %s: http %d: %w", u, code, tracker.ErrNoTicket)
+	}
 	if code != http.StatusCreated && code != http.StatusOK {
 		return fmt.Errorf("githubissues: POST %s: http %d: %s", u, code, c.bodyText(raw))
 	}
@@ -448,8 +451,8 @@ func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comm
 // IssueByIdentifier resolves a ticket key ("owner/repo#N") to the issue
 // number Transition, PostComment and Comments take. The key must name this
 // Client's repo (else ticketkey.ErrOtherRepo); GitHub owner/name are
-// case-insensitive. A missing issue, or a key that names a pull request, is
-// an error.
+// case-insensitive. A missing or deleted issue is tracker.ErrNoTicket; a key
+// that names a pull request is an error.
 func (c *Client) IssueByIdentifier(ctx context.Context, identifier string) (string, error) {
 	repo, n, err := ticketkey.ParseGitHub(identifier)
 	if err != nil {
@@ -464,8 +467,8 @@ func (c *Client) IssueByIdentifier(ctx context.Context, identifier string) (stri
 	if err != nil {
 		return "", err
 	}
-	if code == http.StatusNotFound {
-		return "", fmt.Errorf("githubissues: no issue %s", key)
+	if code == http.StatusNotFound || code == http.StatusGone { // 410: deleted
+		return "", fmt.Errorf("githubissues: no issue %s (http %d): %w", key, code, tracker.ErrNoTicket)
 	}
 	if code != http.StatusOK {
 		return "", fmt.Errorf("githubissues: get issue %s: http %d: %s", key, code, c.bodyText(raw))
