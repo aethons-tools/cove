@@ -35,8 +35,8 @@ version and marketplace clone the image ships replaces the volume's copy, the
 image's entries in `installed_plugins.json` and `known_marketplaces.json`
 replace the volume's (other entries stay), and `settings.json` gains each
 image plugin missing from `enabledPlugins` and the image's
-`extraKnownMarketplaces` entries. Every other setting, the login and history
-stay. A plugin the user set to `false` stays disabled. A stamp of the image's
+`extraKnownMarketplaces` entries. Every other setting, the login, and history
+stay. A plugin the user set to `false` stays off. A stamp of the image's
 registries (`plugins/.jam-image-plugins`) makes a start on an unchanged image a
 no-op. A merge failure, such as an unparseable `settings.json`, is logged and
 leaves that file as it was. The merge only adds: a plugin removed from the
