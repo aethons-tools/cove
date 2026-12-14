@@ -31,7 +31,8 @@ deleting them). Pre-rename volumes are moved at serve start
 which removes only anonymous volumes, so these outlive it and re-attach when the
 session is set up again in a new studio (same session id). The image's entrypoint seeds
 `/agent-data` only once (its `.seeded` guard) and refreshes what the image's
-`.refresh` lists; a fresh workspace volume comes up agent-owned (Docker copies
+`.refresh` lists; jam-studio-agent then merges the image's plugins into it on
+each start ([](model-spec-harness.md#the-harness-layer)); a fresh workspace volume comes up agent-owned (Docker copies
 the image's agent-owned directory into an empty volume). The agent's stream log
 there (`agent-stream.jsonl`) is rotated to `.1` at start once over 16 MiB.
 

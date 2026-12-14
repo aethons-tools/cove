@@ -1,0 +1,267 @@
+package pluginsync
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+// writeImage lays out an image seed the way seed-plugins.sh leaves it: the
+// plugin cache, marketplace clones and registries (recording runtime paths
+// under data) and the seed settings enabling every plugin. plugins maps a
+// plugin name to its version; all are in marketplace mkt.
+func writeImage(t *testing.T, seed, data string, plugins map[string]string) {
+	t.Helper()
+	installed := map[string]any{}
+	enabled := map[string]any{}
+	for name, ver := range plugins {
+		id := name + "@mkt"
+		rel := filepath.Join("plugins", "cache", "mkt", name, ver)
+		mustWrite(t, filepath.Join(seed, rel, ".claude-plugin", "plugin.json"), `{"name":"`+name+`"}`)
+		installed[id] = []any{map[string]any{"scope": "user", "installPath": filepath.Join(data, rel), "version": ver}}
+		enabled[id] = true
+	}
+	mustWrite(t, filepath.Join(seed, "plugins", "marketplaces", "mkt", "marketplace.json"), mustJSON(t, plugins))
+	mustWrite(t, filepath.Join(seed, "plugins", installedFile), mustJSON(t, map[string]any{"version": 2, "plugins": installed}))
+	mustWrite(t, filepath.Join(seed, "plugins", knownFile), mustJSON(t, map[string]any{
+		"mkt": map[string]any{"source": map[string]any{"source": "github", "repo": "acme/mkt"}, "installLocation": filepath.Join(data, "plugins", "marketplaces", "mkt")},
+	}))
+	mustWrite(t, filepath.Join(seed, settingsFile), mustJSON(t, map[string]any{
+		"theme":                  "dark",
+		"enabledPlugins":         enabled,
+		"extraKnownMarketplaces": map[string]any{"mkt": map[string]any{"source": map[string]any{"source": "github", "repo": "acme/mkt"}}},
+	}))
+}
+
+// firstBoot mimics seed-agent-data.sh's first boot: copy the whole seed.
+func firstBoot(t *testing.T, seed, data string) {
+	t.Helper()
+	if err := copyTree(seed, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The ticket's definition of done: a volume seeded from an image with plugin
+// A, booted on an image with A and B, ends with both installed and enabled,
+// and its other settings unchanged.
+func TestSyncAddsNewImagePluginKeepingSettings(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	oldSeed := filepath.Join(dir, "old")
+	writeImage(t, oldSeed, data, map[string]string{"alpha": "1.0.0"})
+	firstBoot(t, oldSeed, data)
+
+	// The runtime's own state since first boot.
+	mustWrite(t, filepath.Join(data, settingsFile), mustJSON(t, map[string]any{
+		"theme":                  "light",
+		"model":                  "opus",
+		"enabledPlugins":         map[string]any{"alpha@mkt": true, "mine@other": false},
+		"extraKnownMarketplaces": map[string]any{"mkt": map[string]any{"source": map[string]any{"source": "github", "repo": "acme/mkt"}}},
+	}))
+	mustWrite(t, filepath.Join(data, ".credentials.json"), `{"token":"keep"}`)
+	mustWrite(t, filepath.Join(data, "plugins", "data", "alpha", "state"), "runtime")
+
+	newSeed := filepath.Join(dir, "new")
+	writeImage(t, newSeed, data, map[string]string{"alpha": "1.0.0", "beta": "2.0.0"})
+
+	changed, err := Sync(newSeed, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("Sync reported no change")
+	}
+
+	for _, p := range []string{
+		"plugins/cache/mkt/alpha/1.0.0/.claude-plugin/plugin.json",
+		"plugins/cache/mkt/beta/2.0.0/.claude-plugin/plugin.json",
+		"plugins/data/alpha/state",
+		".credentials.json",
+	} {
+		if _, err := os.Stat(filepath.Join(data, p)); err != nil {
+			t.Errorf("want %s: %v", p, err)
+		}
+	}
+	if got := read(t, filepath.Join(data, "plugins", "marketplaces", "mkt", "marketplace.json")); got != mustJSON(t, map[string]string{"alpha": "1.0.0", "beta": "2.0.0"}) {
+		t.Errorf("marketplace clone not refreshed: %s", got)
+	}
+
+	var inst struct {
+		Version int `json:"version"`
+		Plugins map[string][]struct {
+			InstallPath string `json:"installPath"`
+		} `json:"plugins"`
+	}
+	decode(t, filepath.Join(data, "plugins", installedFile), &inst)
+	if inst.Version != 2 {
+		t.Errorf("installed version = %d", inst.Version)
+	}
+	for id, path := range map[string]string{
+		"alpha@mkt": filepath.Join(data, "plugins/cache/mkt/alpha/1.0.0"),
+		"beta@mkt":  filepath.Join(data, "plugins/cache/mkt/beta/2.0.0"),
+	} {
+		if e := inst.Plugins[id]; len(e) != 1 || e[0].InstallPath != path {
+			t.Errorf("installed %s = %+v, want installPath %s", id, e, path)
+		}
+	}
+
+	var settings map[string]any
+	decode(t, filepath.Join(data, settingsFile), &settings)
+	want := map[string]any{
+		"theme":          "light",
+		"model":          "opus",
+		"enabledPlugins": map[string]any{"alpha@mkt": true, "beta@mkt": true, "mine@other": false},
+		"extraKnownMarketplaces": map[string]any{
+			"mkt": map[string]any{"source": map[string]any{"source": "github", "repo": "acme/mkt"}},
+		},
+	}
+	if !reflect.DeepEqual(settings, want) {
+		t.Errorf("settings = %v\nwant %v", settings, want)
+	}
+	if got := read(t, filepath.Join(data, ".credentials.json")); got != `{"token":"keep"}` {
+		t.Errorf("credentials changed: %s", got)
+	}
+
+	// A second start on the same image is a no-op.
+	if changed, err := Sync(newSeed, data); err != nil || changed {
+		t.Errorf("second Sync = %v, %v; want no change", changed, err)
+	}
+}
+
+// A plugin the user disabled stays disabled; a known marketplace or installed
+// entry for something the image doesn't ship is kept.
+func TestSyncKeepsUserDisableAndForeignEntries(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	mustWrite(t, filepath.Join(data, settingsFile), `{"enabledPlugins":{"alpha@mkt":false}}`)
+	mustWrite(t, filepath.Join(data, "plugins", installedFile), `{"version":2,"plugins":{"x@other":[{"installPath":"/x"}]}}`)
+	mustWrite(t, filepath.Join(data, "plugins", knownFile), `{"other":{"installLocation":"/o"}}`)
+
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		EnabledPlugins map[string]bool `json:"enabledPlugins"`
+	}
+	decode(t, filepath.Join(data, settingsFile), &settings)
+	if settings.EnabledPlugins["alpha@mkt"] {
+		t.Error("a user-disabled plugin was re-enabled")
+	}
+	var inst struct {
+		Plugins map[string]any `json:"plugins"`
+	}
+	decode(t, filepath.Join(data, "plugins", installedFile), &inst)
+	if inst.Plugins["x@other"] == nil || inst.Plugins["alpha@mkt"] == nil {
+		t.Errorf("installed plugins = %v; want x@other and alpha@mkt", inst.Plugins)
+	}
+	var known map[string]any
+	decode(t, filepath.Join(data, "plugins", knownFile), &known)
+	if known["other"] == nil || known["mkt"] == nil {
+		t.Errorf("known marketplaces = %v; want other and mkt", known)
+	}
+}
+
+// A symlink planted in the volume is replaced, never written through.
+func TestSyncNeverWritesThroughSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	outside := filepath.Join(dir, "outside")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	mustWrite(t, filepath.Join(outside, "settings.json"), `{"x":1}`)
+	if err := os.MkdirAll(filepath.Join(outside, "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(data, "plugins"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		filepath.Join(data, settingsFile):       filepath.Join(outside, "settings.json"),
+		filepath.Join(data, "plugins", "cache"): filepath.Join(outside, "cache"),
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(outside, "settings.json")); got != `{"x":1}` {
+		t.Errorf("wrote through the settings symlink: %s", got)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(outside, "cache")); len(entries) != 0 {
+		t.Errorf("wrote through the cache symlink: %v", entries)
+	}
+	for _, p := range []string{settingsFile, "plugins/cache"} {
+		if fi, err := os.Lstat(filepath.Join(data, p)); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s still a symlink (err %v)", p, err)
+		}
+	}
+}
+
+func TestSyncImageWithoutPluginsIsNoop(t *testing.T) {
+	dir := t.TempDir()
+	seed := filepath.Join(dir, "seed")
+	data := filepath.Join(dir, "data")
+	mustWrite(t, filepath.Join(seed, settingsFile), `{}`)
+	if changed, err := Sync(seed, data); err != nil || changed {
+		t.Fatalf("Sync = %v, %v; want no change", changed, err)
+	}
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Errorf("data dir touched: %v", err)
+	}
+}
+
+func TestSyncLeavesUnparseableSettings(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	mustWrite(t, filepath.Join(data, settingsFile), `{not json`)
+	if _, err := Sync(seed, data); err == nil {
+		t.Fatal("want an error for unparseable settings")
+	}
+	if got := read(t, filepath.Join(data, settingsFile)); got != `{not json` {
+		t.Errorf("settings rewritten: %s", got)
+	}
+}
+
+func mustWrite(t *testing.T, path, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func decode(t *testing.T, path string, v any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(read(t, path)), v); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+}
