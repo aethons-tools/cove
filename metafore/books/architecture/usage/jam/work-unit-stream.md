@@ -72,6 +72,8 @@ and a PR watcher event's is its `pr:` id;
 ([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
 
+:::mf-change{req=COV-766 id=1}
+
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
@@ -90,6 +92,8 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
 | `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes`, with the row's `id` |
 | `push.failed` | `jam` | `push`, `error`; id `push-failed:<row id>` | that row's echo dropped |
+
+:::
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
@@ -117,7 +121,7 @@ as today, a person moves the issue back to READY to dispatch it again.
 each setting only the fields its row lists.
 Projecting the same events again MUST give the same state.
 * **Status.** A unit's `status` is one of
-`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, and `unmapped`.
+:mf-change[`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, and `unmapped`.]{req=COV-766 id=2}
 A unit with `gone` set keeps its last status, and is never dispatched or shown on the board.
 An adapter maps a tracker's state to it as the status view's board roles do (`tracker.BoardRole`).
 Jam's events and observed ones both set it, and the later event wins.
