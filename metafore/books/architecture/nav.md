@@ -51,6 +51,7 @@
     * [](usage/jam/prompt-cache.md)
     * [](usage/jam/rail-api.md)
     * [](usage/jam/work-units.md)
+    * ::mf-insert{req=COV-744 id=26}
     * [](usage/jam/work-unit-stream.md)
     * ::mf-insert{req=COV-766 id=3}
     * [](usage/jam/tracker-adapters.md)

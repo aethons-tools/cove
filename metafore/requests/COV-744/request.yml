@@ -1,0 +1,273 @@
+title: "CI results in the unit of work's event stream, and GitLab merge requests watched"
+changelog: "The PR watcher, on its own page, reads a pull request's CI and appends ci.changed when its result changes; GitLab merge requests and pipelines are watched like GitHub pull requests; an alarm can wake on a unit's events with a `unit:` entry"
+slots:
+  1:
+    anchored: sha256:c1a580785724ab60098ea2434f135f06a0fc3ad5838f1e6cebaa1dd907d6e9b4
+    text: |
+      in the order first reported: URL, number, title, state (`open`, `merged`, or `closed`), its CI result ([pr-watcher](pr-watcher.md#the-ci-result)), and when it was first reported.
+      A PR is a GitHub pull request or a GitLab merge request.
+  2:
+    anchored: sha256:806da5e2fc420f10c7460fef5229ef13a5ab2b97fcd08f93721c18137f0ea2b0
+    text: |
+      See [](pr-watcher.md).
+  3:
+    anchored: sha256:e8cf3e47ed0300d6cebbe0846446d51138b9a76051cec852cb6d93d1c6727cb4
+    text: |
+      Each PR: `url`, `number`, `title`, `state`, `reportedAt`, and `ci`: its `result`, `sha`, `failed`, `link`, and `changedAt` ([pr-watcher](pr-watcher.md#the-ci-result)); `ci` is absent before the watcher has read the PR.
+  4:
+    anchored: sha256:c50f850802986271a8c3106e617cf362dec84aa603e2868239dd6919d9115323
+    text: |
+      and a PR watcher event's is its work-log entry's id ([pr-watcher](pr-watcher.md#what-it-posts)), and a `ci.changed`'s is fresh;
+  5:
+    anchored: sha256:bdd16ff7ebe33a9d4ff6076e1ecdd638c1a1bb8fe0b1fd3c1a627c0cbd25ff6e
+    text: |
+      | Kind | Source | Data | Sets |
+      | --- | --- | --- | --- |
+      | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
+      | `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `issue` (the tracker's id, which the first observation of a backfilled unit sets), `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
+      | `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `gone` (the reason); `status` unchanged |
+      | `issue.back` | adapter | none | `gone` cleared |
+      | `unit.moved` | adapter | `project`, `from` | `project`: the project whose tracker scope holds the issue now; `reference` cleared; the work log moves with it |
+      | `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim` (the session, the role, and when); `status` `in-progress` |
+      | `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
+      | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
+      | `worker.started` | `jam` | `session`, `label`; id `start:<session>` | a new worker, stopping the current one |
+      | `worker.stopped` | `jam` | `session`, `reason`: `ended` or `lost`; id `stop:<session>` | that worker's stop |
+      | `unit.reported` | `jam` | `state`, `summary`, `pr`, `session` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
+      | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
+      | `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
+      | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
+      | `ci.changed` | adapter | `url` (the PR's), `sha` (its head commit), `result`, `failed`, `link` (the checks page, or the pipeline) ([pr-watcher](pr-watcher.md#the-ci-result)) | that PR's `ci` |
+      | `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes`, with the row's `id` |
+      | `push.failed` | `jam` | `push`, `error`; id `push-failed:<row id>` | that row's echo dropped |
+  6:
+    anchored: sha256:8ad478dd2970c3d6c6e2c1c0e407a86947083fbf9b6fe289e49285d4e919225d
+    text: |
+      `claim`, `workers`, `prs` (each with its `ci`: `result`, `sha`, `failed`, `link`, and when it changed), `reported`
+  7:
+    anchored: sha256:92f570be75848522d7c1b50d707fd52b5f0a49c9bcddb920e63b0754b090ccca
+    text: |
+      A `github` or `gitlab` connection's adapter reads both its issues and the units' pull requests (on GitLab, merge requests):
+      the PR watcher is its pull request side.
+  8:
+    anchored: sha256:ef42972b6fe0d12f17c2972bf4c3f524873a242c56c63f3de8bfcfbcf2f63de8
+    text: |
+      The PR watcher is the pull request side of a `github` or `gitlab` connection's adapter
+      ([](pr-watcher.md)):
+      it appends `pr.observed`, `pr.reviewed`, and `ci.changed` events,
+      and posts a work-log entry for each `pr.reviewed`, and for a `pr.observed` that merges or closes a PR, with the same id;
+      a `ci.changed` posts none.
+  9:
+    anchored: sha256:c75140aba85aa22302692c5a96490e9ec3f8a76584521754e06286d9538194ed
+    text: |
+      ```yaml
+      # projects/donuts/project.yml
+      requisitioner:
+        role: jam-go              # required—a role in this project; raised coves get it (must grant anthropic + git)
+        max-concurrent: 3         # required, > 0—this project's cap (the role's roster max-ephemeral wins when set)
+        poll-interval: 30s        # optional; defaults to 30s
+        connection: linear-don    # a connection of the tracker's kind, `linear`, `github` or `gitlab` (connections/linear-don.yml: service: linear, cred: linear-don-bot)
+        pull-requests: gh-donuts  # optional; a `github` or `gitlab` connection the PR watcher reads units' pull requests with (unset: a GitHub or GitLab tracker's own connection; a Linear tracker has no PR watcher)
+        linear:                   # the Linear team + lifecycle-state map
+          team: DON
+          class-label-prefix: "class:"
+          dispatch-label-prefix: "dispatch:"   # only issues carrying a dispatch:* label are raised (default: dispatch:)
+          states: { ready: "Todo", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
+      ```
+  10:
+    anchored: sha256:681641d492123b7a74be2cfd00390d41292bf182b9cec5e8bf05b376d1716b64
+    text: |
+      (the tracker's for `connection`, `github` or `gitlab` for `pull-requests`),
+  11:
+    anchored: sha256:f4c9fc0fe5a4bc8e9690aecba594ac6441c9c662b5f0c040564dacdfa48d1d0e
+    text: |
+      A `github` or `gitlab` connection named as `pull-requests` may set one too.
+      Blocks whose GitLab tracker uses the same `gitlab` connection MUST agree on its `gitlab.url`;
+      a `gitlab` connection that blocks name only as `pull-requests` is on `https://gitlab.com`.
+  12:
+    anchored: sha256:6ca29753ab9a7dc5d45db74732f785e8eaaa36c91151018d495c853ad770e7a9
+    text: |
+      ```yaml
+      runtime:
+        requisitioner:
+          role: worker              # required—role raised coves get (must grant anthropic + git)
+          project: acme             # optional
+          max-concurrent: 5         # required, > 0—the backpressure cap (fallback: the role's roster max-ephemeral wins when set)
+          poll-interval: 30s        # optional; defaults to 30s
+          connection: linear-acme   # a connection of the tracker's kind, `linear`, `github` or `gitlab` (`connections/linear-acme.yml` in the config repo: `service: linear`, `cred: linear-bot`); its credential is demanded in credentials.adoc, never inline here
+          pull-requests: gh-acme    # optional; a `github` or `gitlab` connection the PR watcher reads units' pull requests with (unset: a GitHub or GitLab tracker's own connection; a Linear tracker has no PR watcher)
+          linear:                   # the Linear team + lifecycle-state map
+            team: AET
+            class-label-prefix: "class:"
+            dispatch-label-prefix: "dispatch:"   # only issues carrying a dispatch:* label are raised (default: dispatch:)
+            states: { ready: "Ready", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
+      ```
+  13:
+    anchored: sha256:43ff26a1af6129088e507b0b387f6c4243195aa4c23769c76c4f5610b8fe0f46
+    text: |
+      ```yaml
+      runtime:
+        requisitioner:
+          role: worker
+          max-concurrent: 5
+          connection: gl-acme       # connections/gl-acme.yml in the config repo: service: gitlab, cred: gitlab-bot
+          pull-requests: gh-acme    # optional; a github or gitlab connection for the PR watcher (unset: gl-acme)
+          gitlab:
+            url: https://gitlab.example.com   # optional; default https://gitlab.com
+            project: acme/sub/board # the project's full path
+            class-label-prefix: "class:"
+            dispatch-label-prefix: "dispatch:"   # default dispatch:
+            states: { ready: "status::ready", in-progress: "status::in-progress", in-review: "status::in-review", needs-input: "status::needs-input", blocked: "status::blocked" }
+      ```
+  14:
+    anchored: sha256:8ceaa0465720daf6c6f414ecf97f4cdb23cf67e56a746f05df6c48494a7d1f38
+    text: |
+      Its connections' tracker adapters bring the PR watcher, one per `github` or `gitlab` connection, which posts the reviews, merge, and close of a unit's pull requests to its work log
+      and records their CI
+      ([](pr-watcher.md)).
+  15:
+    anchored: sha256:c343d04e56a5af96d5637a42a6201ff4e09d77338ed4e749d32ce838c81e357d
+    text: |
+      **Pull requests.** The PR watcher reads the units' pull requests or merge requests, and their CI,
+      with the connection that `pull-requests` names (`github` or `gitlab`), else with the tracker's own
+      ([](pr-watcher.md)).
+  16:
+    anchored: sha256:396448080c5afbd31d3064ce6b49ec1bad0b328f14ca902232f7ddc744284ce9
+    text: |
+      `event` (`issues`, `issue_comment`, `merge_request`, or `pipeline`), `action` (`opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`; a comment's `created` or `edited`; a merge request's `opened`, `updated`, `approved`, `unapproved`, `merged`, `closed`, or `reopened`), `state` (`open` or `closed`, issues only); a merge request's and a pipeline's `mr` (the merge request's key, `acme/ops/app!7`; a pipeline's only when it ran for one), and a pipeline's `sha`, `ref`, and `status` (GitLab's pipeline status, which the `github` block has no field for)
+  17:
+    anchored: sha256:5022877a6d1f529cddce5e9271c27805ab69fc36638403a55d6c19e845d651c2
+    text: |
+      From GitLab, an `Issue Hook`, a `Note Hook` on an issue (a confidential one too), a `Merge Request Hook`, and a `Pipeline Hook` publish;
+      a note on a merge request, commit or snippet, and every other hook, publish nothing.
+      A merge request's or a pipeline's signal has no `issue` and no `number`,
+      so a `gitlab:<project>#<iid>` alarm entry matches issues only.
+      GitLab's merge request actions map as `open` to `opened`, `update` to `updated`, `approval` and `approved` to `approved`,
+      `unapproval` and `unapproved` to `unapproved`, `merge` to `merged`, `close` to `closed`, and `reopen` to `reopened`.
+  18:
+    anchored: sha256:f016d74e05b4942c0d18933861a877a436b53db1800c9f2b611cf70b420c58c5
+    text: |
+      `issue`, else `mr`, else `project` (`gitlab`)
+  19:
+    anchored: sha256:732dce6344b9ecc702a765bbf96b4ad61fbf18346218abdb7a3533d8e056da5c
+    text: |
+      `github` or `gitlab` naming a pull request it watches, or a CI signal on its head commit
+  20:
+    anchored: sha256:b96b0ef954cae9860f44ceff55cc8796122328b119f2e56084d92db44af0a28a
+    text: |
+      ([PR watcher](pr-watcher.md#when-it-reads))
+  21:
+    anchored: sha256:b7224724bd26953212b4f01532022f845b0ec30aabdae07dd028eabacbe6062c
+    text: |
+      the **PR watcher**, one per `github` or `gitlab` connection ([tracker-adapters](tracker-adapters.md)), which posts a unit's pull request reviews, merge, and close to its work log, once each ([](pr-watcher.md))
+  22:
+    anchored: sha256:342b3b9d8b02f945d5a0deb0bcb71d24df51f35e26b8798b46e8c7a498da2dd0
+    text: |
+      for **Issues events**, **Comments**, **Merge request events**, and **Pipeline events**,
+      and set its **Secret token** to the source's secret.
+      Add a webhook with these events, to the source of the connection that reads them, on each project whose merge requests the PR watcher reads,
+      so a review or a CI result reaches Jam at once ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
+  23:
+    anchored: sha256:ff67c4ea0e2bd05ac9c7749da311cebe5d0990f40541676bab844553a12b9243
+    text: |
+      An alarm's **`on`** lists the [signals](signal-format.md) that make it come due at once,
+      besides its `schedule`.
+      A PR-watch alarm can then check every hour and still wake within seconds of a review or a CI result:
+
+      ```
+      alarm_set(name: "pr", schedule: "@hourly",
+                gate: "./pr-gate.sh 812",
+                on: ["unit:COV-812 ci.changed,pr.reviewed", "github:aethons-tools/cove@main push"])
+      ```
+
+      To watch its own pull request, a session names its unit, as here:
+      the unit's events are what Jam made of the tracker's webhooks, each once,
+      and a CI result is one event however many check runs it took.
+      A `github` or `gitlab` entry that names a unit's PR still works.
+  24:
+    anchored: sha256:0210be96abea7b95dcd5fe2d84af957c23165d815516cb75baebdfc8f891a00a
+    text: |
+      * **The match.** Each entry is `<source>:<subject>[ <what>,…]`;
+      a signal matches the alarm when it matches any entry:
+
+        | Entry | Matches a signal whose |
+        | --- | --- |
+        | `github:<owner/repo>` | `repo` is it |
+        | `github:<owner/repo>#<n>` | `repo` is it, and `number` is `n` or `numbers` holds `n` |
+        | `github:<owner/repo>@<ref>` | `repo` is it, and `ref` is `ref` |
+        | `linear:<TEAM>`, `linear:<KEY-n>` | `team`, or `issue`, is it |
+        | `gitlab:<group/project>` | `project` (the full path, subgroups and all) is it |
+        | `gitlab:<group/project>#<iid>` | `project` is it, and `number` is `iid`: `gitlab:acme/ops/board#12` |
+        | `intercom:<channel>` | `channel` is it |
+        | `studio:<session>` | `session` is it |
+        | `gitlab:<group/project>!<iid>` | `project` is it, and `mr` is that merge request: `gitlab:acme/ops/app!7`, and its merge request pipelines; a branch pipeline names no merge request, so to wake on its CI, name the unit |
+        | `unit:<key>`, `unit:<wrk id>` | `unit` is that unit: by its issue's key (`unit:COV-812`, `unit:acme/app#12`) or its id |
+
+        The optional `<what>` list narrows an entry to those GitHub or GitLab `event` names
+        (`issues.labeled`, `issue_comment`),
+        Linear `type` names, `studio` activities, or unit event kinds (`unit:COV-812 ci.changed`),
+        optionally with `.<action>` (`pull_request_review.submitted`, `check_suite.completed`)
+        ([the blocks](signal-format.md#the-blocks)).
+        Matching is case-insensitive.
+        A `unit` entry's `<what>` is a whole event `kind`: `ci.changed` has no action part.
+  25:
+    anchored: sha256:041845170728b7d58f8be2f05800c8e29e0e1f835f7a9fb9b1e49ca274fac05a
+    text: |
+      a `gitlab` entry, the project of its GitLab Issues tracker,
+      or with `!<iid>`, any project on its `pull-requests` connection, as a `github` entry may;
+      a `unit` entry, a live unit in its own project;
+  26:
+    text: |
+      [](usage/jam/pr-watcher.md)
+  27:
+    anchored: sha256:4667492ec3684851e5cd22bcb27d360760550546ee47b9646ff2ae96b3a24648
+    text: |
+      **Pull requests**: the GitHub or GitLab connection Jam watches ticket agents' pull requests or merge requests with,
+      and their CI.
+  28:
+    anchored: sha256:2997eb1920b640ed536bcba79c0a91c5ecf01347c94b8cc6849927604a6fd8fa
+    text: |
+      Each pull request shows its number, its title,
+      whether it's open, merged, or closed,
+      and its CI for its latest commit:
+      **passing**, **failing** with the checks that failed, **running**, or **waiting** for someone to act,
+      and nothing when no CI ran.
+      It links to the pull request, and its CI result links to the checks or the pipeline.
+      A GitLab merge request shows the same way.
+  29:
+    anchored: sha256:6731ce7d14a99f5d9b6d9fb9da9b1d5cec2190a847efd8396936d389b7fef2d5
+    text: |
+      the agent reports its progress,
+      a pull request is reviewed or merged,
+      or its CI starts passing or failing.
+  30:
+    anchored: sha256:1b6b2282a482d52658f58877ad3a2681fff173e8bdaae02b43713f05e533e8e7
+    text: |
+      Optional `pull-requests` names a `github` or `gitlab` connection for the PR watcher (resolved the same way); unset, a GitHub or GitLab tracker's own connection reads its pull requests ([](pr-watcher.md)).
+  31:
+    anchored: sha256:eef7a6f4dadcb718eb75182fd3c1444fa6298bfa6b7f4d3291a69f0e88913aed
+    text: |
+      the GitHub repo's webhook (issues, issue comments, pull requests, pull request reviews, check suites, check runs, and statuses; media type `application/json`),
+      or the GitLab project's webhook (issues events, comments, merge request events, and pipeline events, with the secret token set) at it,
+      and, when the block's `pull-requests` names a connection, a webhook on each repository or project whose pull requests the [PR watcher](pr-watcher.md) reads
+      at that connection's own route, `/hooks/tracker/<pull-requests connection>`, signed with its `webhook-cred`.
+  32:
+    anchored: sha256:40e5ce703f84ee19b51bcf3b19559ae6670ac3e70cd0481f53bb8b9719324fdb
+    text: |
+      **The PR watcher** appends a unit's pull request events.
+  33:
+    anchored: sha256:4ab0ca2d463fc589ff276c89539994496a0f37fd3d1cc27657b9cac75bd23f4b
+    text: |
+      **Pull requests** lists each with its `#<n>` (the URL when `0`) linking to it, its title, its state as a chip,
+      and, when its `ci` has a `result` other than `none`, that result as a chip (**passing**, **failing**, **running** for `pending`, or **waiting**) linking to its `link`,
+      with a `failing` chip followed by the names in `failed`.
+  34:
+    anchored: sha256:ce719dc2de2a603d895af89f4d19b58eccbf917aa257ae074afd604766e3851c
+    text: |
+      This page is how Jam's own operations append the unit's events, and the unit's API and page;
+      the PR watcher has its own ([](pr-watcher.md)).
+  35:
+    anchored: sha256:577a3ee3e394cb04e86bbd98436002f28696bd7755e4cccef661cd2e219d95b8
+    text: |
+      A pull request or CI event counts for the connection that reads that repository's or project's pull requests,
+      whose PR watcher follows its webhook health ([PR watcher](../jam/pr-watcher.md#when-it-reads)).

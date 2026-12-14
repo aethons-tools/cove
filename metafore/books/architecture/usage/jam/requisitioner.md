@@ -103,8 +103,8 @@ the tracker must be able to reach it.
 It needs no admin session: the signature (GitLab's token) is its only check.
 It checks, reduces, and publishes the webhook as the receiver does ([signal-format](signal-format.md#from-a-webhook-to-a-signal)).
 Point the Linear workspace's webhook (issues and comments),
-the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`),
-or the GitLab project's webhook (issues events and comments, with the secret token set) at it.
+:mf-change[the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`),
+or the GitLab project's webhook (issues events and comments, with the secret token set) at it.]{req=COV-744 id=31}
 It answers **200**, **401** (bad or missing signature or token), **404** (unknown connection, or no `webhook-cred`), or **413** (over 5 MiB).
 * **The secret.** GitLab signs nothing:
 it sends its webhook's secret token as is, in `X-Gitlab-Token`,

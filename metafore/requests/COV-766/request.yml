@@ -1,14 +1,6 @@
 title: "Units of work are Jam's own: no external issue trackers"
 changelog: Any member or session creates and changes units in Jam, with a spec-change event and one event per state transition; open tracker issues are imported once, and Jam stops reading and writing issue trackers
 slots:
-  1:
-    anchored: sha256:bdd16ff7ebe33a9d4ff6076e1ecdd638c1a1bb8fe0b1fd3c1a627c0cbd25ff6e
-    text: |
-      Each event kind, its data, what it means, and when it can occur are in [](unit-events.md).
-  2:
-    anchored: sha256:3ad0391570f1545fda965fa4a87f37949b91af252f32faa470b7f6821c406119
-    text: |
-      `backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, and `canceled`.
   3:
     text: |
       [](usage/jam/unit-events.md)

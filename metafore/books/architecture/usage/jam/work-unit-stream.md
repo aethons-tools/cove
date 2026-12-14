@@ -67,12 +67,12 @@ Jam MUST keep the unit's log, and log a warning that names both channels.
 Appending an event whose `id` the unit already holds MUST be a no-op that returns the held event's `seq`,
 so a re-poll, a retried request, or a restart appends nothing twice.
 An `issue.observed` event's id names what was observed, `<connection>:<issue>:<updated>`,
-and a PR watcher event's is its `pr:` id;
+:mf-change[and a PR watcher event's is its `pr:` id;]{req=COV-744 id=4}
 `issue.gone`, `issue.back`, and `unit.moved` have fresh ids, and the adapter appends them only when they change the unit's state
 ([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
 
-:::mf-change{req=COV-766 id=1}
+:::mf-change{req=COV-744 id=5}
 
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
@@ -115,13 +115,13 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs`, `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), :mf-change[`claim`, `workers`, `prs`, `reported`]{req=COV-744 id=6} (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.
 Projecting the same events again MUST give the same state.
 * **Status.** A unit's `status` is one of
-:mf-change[`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, and `unmapped`.]{req=COV-766 id=2}
+`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, and `unmapped`.
 A unit with `gone` set keeps its last status, and is never dispatched or shown on the board.
 An adapter maps a tracker's state to it as the status view's board roles do (`tracker.BoardRole`).
 Jam's events and observed ones both set it, and the later event wins.
