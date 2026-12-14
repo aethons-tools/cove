@@ -34,6 +34,7 @@ const (
 	SourceIntercom Source = "intercom"
 	SourceStudio   Source = "studio"
 	SourceBoard    Source = "board"
+	SourceUnit     Source = "unit"
 )
 
 // Signal is one signal: the v1 envelope and exactly the block its Source
@@ -53,6 +54,7 @@ type Signal struct {
 	Intercom *Intercom `json:"intercom,omitempty"`
 	Studio   *Studio   `json:"studio,omitempty"`
 	Board    *Board    `json:"board,omitempty"`
+	Unit     *Unit     `json:"unit,omitempty"`
 }
 
 // GitHub is a GitHub webhook's block.
@@ -118,6 +120,24 @@ type Board struct {
 	Channel string `json:"channel,omitempty"`
 }
 
+// Unit is a unit of work's append's block (work-unit-stream.md#the-store):
+// the unit's wrk_ id, its project (or each project a reference unit
+// blocks), its issue's key when it has one, and the last event appended.
+type Unit struct {
+	Unit      string   `json:"unit"`
+	Projects  []string `json:"projects,omitempty"`
+	Key       string   `json:"key,omitempty"`
+	Kind      string   `json:"kind"`
+	Seq       int64    `json:"seq"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+// UnitID is a unit signal's id: the unit's id and the seq of the last event
+// appended.
+func UnitID(unit string, seq int64) string {
+	return "unit:" + unit + ":" + strconv.FormatInt(seq, 10)
+}
+
 var (
 	// ErrUnknownVersion is a signal whose v this Jam doesn't know: it is
 	// dropped.
@@ -144,6 +164,7 @@ func (s Signal) Validate() error {
 		SourceIntercom: s.Intercom != nil,
 		SourceStudio:   s.Studio != nil,
 		SourceBoard:    s.Board != nil,
+		SourceUnit:     s.Unit != nil,
 	}
 	has, ok := blocks[s.Source]
 	if !ok {
@@ -196,6 +217,10 @@ func (s Signal) clone() Signal {
 		st := *s.Studio
 		s.Studio = &st
 	}
+	if s.Unit != nil {
+		u := *s.Unit
+		s.Unit = &u
+	}
 	return s
 }
 
@@ -204,13 +229,15 @@ func (s Signal) clone() Signal {
 // cut. A signal has one block, and each block has at most one list.
 func (s *Signal) cut() bool {
 	n := func(l int) int { return min(l-1, l/2) }
-	switch g, c, st := s.GitHub, s.Intercom, s.Studio; {
+	switch g, c, st, u := s.GitHub, s.Intercom, s.Studio, s.Unit; {
 	case g != nil && len(g.Numbers) > 0:
 		g.Numbers, g.Truncated = g.Numbers[:n(len(g.Numbers))], true
 	case c != nil && len(c.Sessions) > 0:
 		c.Sessions, c.Truncated = c.Sessions[:n(len(c.Sessions))], true
 	case st != nil && len(st.Changed) > 0:
 		st.Changed, st.Truncated = st.Changed[:n(len(st.Changed))], true
+	case u != nil && len(u.Projects) > 0:
+		u.Projects, u.Truncated = u.Projects[:n(len(u.Projects))], true
 	default:
 		return false
 	}
@@ -243,7 +270,7 @@ func Decode(b []byte) (Signal, error) {
 // Subject is the value a consumer filters on first: the github block's
 // repo, the linear block's team, the gitlab block's issue (its ticket
 // key), the intercom block's channel, the studio
-// block's session, or the board block's board.
+// block's session, the board block's board, or the unit block's unit.
 func (s Signal) Subject() (key, value string) {
 	switch {
 	case s.GitHub != nil:
@@ -258,6 +285,8 @@ func (s Signal) Subject() (key, value string) {
 		return "session", s.Studio.Session
 	case s.Board != nil:
 		return "board", s.Board.Board
+	case s.Unit != nil:
+		return "unit", s.Unit.Unit
 	}
 	return "", ""
 }
