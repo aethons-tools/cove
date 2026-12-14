@@ -24,7 +24,7 @@ The trackers' side, reading them into events and writing Jam's transitions back,
 | --- | --- |
 | `id` | The unit's id, `wrk_` and an `ident` body (`ident.WorkUnit`), minted when the unit is created. It never changes. |
 | `project` | The project the unit belongs to; none for a reference unit. |
-| `ref` | The tracker issue behind the unit: its `connection`, its `key` (`AET-42`, `owner/repo#12`, `group/project#12`), the tracker's own `issue` id, and its `url`. The `issue` id MUST be unique within the connection across every repository, project, or team it reaches: Linear's issue id, GitHub's issue node id, or GitLab's global issue `id`, never a per-repository number such as a GitHub issue number or a GitLab `iid`. A unit has at most one; a **native** unit has none. Nothing creates a native unit yet: the model allows one, and a later change adds a way to make one. |
+| `ref` | The tracker issue behind the unit: its `connection`, by the connection's id (`con_…`), its `key` (`AET-42`, `owner/repo#12`, `group/project#12`), the tracker's own `issue` id, and its `url`. The `issue` id MUST be unique within the connection across every repository, project, or team it reaches: Linear's issue id, GitHub's issue node id, or GitLab's global issue `id`, never a per-repository number such as a GitHub issue number or a GitLab `iid`. A unit has at most one; a **native** unit has none. Nothing creates a native unit yet: the model allows one, and a later change adds a way to make one. |
 | `reference` | `true` for a unit outside every tracker scope of its connection's projects, imported only because a unit in scope is blocked by it ([](tracker-adapters.md#reference-units)). One reference unit serves every project whose units it blocks. |
 | `log` | The unit's work log, once it has one ([](intercom.md)). |
 
@@ -58,7 +58,7 @@ Jam MUST keep the unit's log, and log a warning that names both channels.
 | `seq` | The event's place in the unit's stream: `1` for the first, then one more for each, with no gaps. |
 | `id` | The event's id, unique within the unit. |
 | `kind` | One of the kinds below. |
-| `source` | `jam`, or the name of the connection whose adapter observed it. |
+| `source` | `jam`, or the id (`con_…`) of the connection whose adapter observed it, as in `ref`. |
 | `actor` | Who acted, when known: a session, a member, or a tracker account (`directory.author`'s form). |
 | `at` | When it happened, by its source. |
 | `recorded` | When Jam appended it. |

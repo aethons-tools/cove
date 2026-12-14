@@ -81,8 +81,13 @@ so a completed blocker that Linear archived on its own still satisfies its depen
 An issue with more relations than the adapter reads (50 on Linear) MUST be observed with `held` true,
 so the Requisitioner holds it, as dispatch does today,
 and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
-* **The cursor.** It MUST persist its cursor, the latest `updated` it has read, whether or not it appended anything, in `adapter_cursors`,
-and re-read from it after a restart;
+* **The cursor.** It MUST keep one cursor for each tracker scope that its connection's blocks name
+(a Linear team, a GitHub repository, or a GitLab project).
+A `Cursor` holds them by scope (`Cursor.Scopes`).
+It MUST persist each scope's cursor, the latest `updated` it has read in that scope, whether or not it appended anything,
+as one `adapter_cursors` row per connection and scope,
+and one row with an empty scope that holds the earliest of them,
+and re-read from them after a restart;
 re-reading an issue appends nothing, by the event's id.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
@@ -139,7 +144,13 @@ and its observation carries the new `key`, which updates the unit's `ref` and re
 ([identity](work-unit-stream.md#identity)).
 
 A block's change of scope or connection MUST start a resync at once, on each connection it named before and after the change,
-and an adapter whose connection no block names any longer MUST run one last resync before it stops.
+and an adapter whose connection no block names any longer MUST run one last resync before it stops,
+once the last ticket session of a removed block has ended ([how a change applies](requisitioner-config.md#how-a-change-applies)).
+A last resync runs for at most 10 minutes.
+Past that, the adapter stops it and logs `tracker adapter: last resync failed`:
+the units it didn't reach stay as they were until a later resync,
+and an adapter waiting to start on the connection starts, with its own resync.
+An adapter that starts again on a connection MUST wait for that connection's pending last resync before it imports.
 The Requisitioner lists only units on its block's connection and in its scope ([requisitioner](requisitioner.md#the-flow-per-poll)),
 so no unit left behind by a change is raised, even before the resync has run.
 
@@ -194,9 +205,9 @@ whether or not the tracker has the change yet ([turn-end](turn-end.md#reporting-
 The work-log entries that the comment relay mirrors to the issue keep the relay's own delivery queue ([intercom](intercom.md#enabling-it)).
 
 Migration `0034_units.sql` adds `unit_outbox`, one row per push
-(`id`, a sequence, which orders a unit's rows; `unit_id`, `seq`, `connection`, the `op`, `attempts`, `clock_from`, `held`, `next_at`, `done_at`, `failed_at`, `error`),
+(`id`, a sequence, which orders a unit's rows; `unit_id`, `seq`, `connection` by its id, the `op`, `attempts`, `clock_from`, `held`, `next_at`, `done_at`, `failed_at`, `error`),
 `unit_aliases`, one row per key a unit's `ref` held before (`connection`, `key`, `unit_id`),
-and `adapter_cursors`, which holds each connection's cursors.
+and `adapter_cursors`, one row per connection and tracker scope (`connection`, `scope`, the cursor), and one per connection with an empty `scope` that holds its earliest cursor.
 
 ## Rate limits
 
@@ -208,5 +219,5 @@ Pushes come first when it lifts, then import, then the PR watcher, then the rela
 ## Status
 
 The Requisitioner's status shows each adapter of its project:
-its cursor, its last read and its error, the time a rate limit lifts,
+its cursor for each scope, its last read and its error, the time a rate limit lifts,
 and its outbox's pending, held, and failed rows.
