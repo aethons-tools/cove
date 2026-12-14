@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -18,6 +19,7 @@ import (
 // unitStoreUnderTest is a UnitStore whose outbox rows a test can read.
 type unitStoreUnderTest interface {
 	UnitStore
+	UnitOutbox
 	OutboxRows(unit ident.ID) []OutboxRow
 }
 
@@ -231,6 +233,40 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("rows =\n%+v\nwant\n%+v", got, want)
+		}
+	})
+
+	t.Run("the adapter reads, saves and counts its outbox", func(t *testing.T) {
+		st, _, u := fixture(t)
+		appendOK(t, st, u.ID, claimed("ses_a"), raiseFailed())
+		open := st.OutboxOpen("linear")
+		if len(open) != 3 || open[0].Op.Status != tracker.RoleInProgress || open[2].Op.Status != tracker.RoleNeedsInput {
+			t.Fatalf("open = %+v", open)
+		}
+		if other := st.OutboxOpen("github"); len(other) != 0 {
+			t.Fatalf("another connection's rows: %+v", other)
+		}
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		done, held, failed := open[0], open[1], open[2]
+		done.Attempts, done.DoneAt = 1, now
+		held.Held, held.Attempts, held.NextAt, held.ClockFrom, held.Error = true, 2, now.Add(time.Hour), now, "unreachable"
+		failed.FailedAt, failed.Error = now, "gave up"
+		for _, r := range []OutboxRow{done, held, failed} {
+			if err := st.UpdateOutboxRow(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c := st.OutboxCounts("linear"); c != (OutboxCounts{Held: 1, Failed: 1}) {
+			t.Errorf("counts = %+v", c)
+		}
+		open = st.OutboxOpen("linear")
+		if len(open) != 1 || open[0].ID != held.ID || !open[0].Held || open[0].Attempts != 2 || !open[0].NextAt.Equal(held.NextAt) ||
+			!open[0].ClockFrom.Equal(now) || open[0].Error != "unreachable" {
+			t.Fatalf("open after the updates = %+v, want %+v", open, held)
+		}
+		held.ID = 1 << 40
+		if err := st.UpdateOutboxRow(ctx, held); !errors.Is(err, ErrNotFound) {
+			t.Errorf("updating a row that isn't there: %v", err)
 		}
 	})
 

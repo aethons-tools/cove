@@ -3,74 +3,17 @@ package main
 import (
 	"context"
 
-	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// ticketTracker is the slice of tracker.Tracker a ticket session's reports need.
-type ticketTracker interface {
-	IssueByIdentifier(ctx context.Context, identifier string) (string, error)
-	Transition(ctx context.Context, issueID string, role scheduler.Role) error
-	PostComment(ctx context.Context, issueID, body string) error
-}
-
-// trackerTicketer moves a ticket session's ticket on the Requisitioner's
-// tracker (Linear or GitHub) for POST /report
-// (jam.TicketReporter) and marks it blocked when wake-on ends the session
-// without a final report (wakeon.TicketCloser).
-type trackerTicketer struct{ t ticketTracker }
-
-// reportRole maps a report state to the tracker state it moves the ticket to.
-func reportRole(state string) (scheduler.Role, bool) {
-	switch state {
-	case jam.ReportInProgress:
-		return scheduler.RoleInProgress, true
-	case jam.ReportInReview:
-		return scheduler.RoleInReview, true
-	case jam.ReportNeedsInput:
-		return scheduler.RoleNeedsInput, true
-	case jam.ReportBlocked:
-		return scheduler.RoleBlocked, true
-	case jam.ReportDone:
-		return scheduler.RoleDone, true
-	}
-	return 0, false
-}
-
-// Report moves the ticket only: the handler posts the summary to the unit's
-// work log, which the tracker relay mirrors as a comment.
-func (l trackerTicketer) Report(ctx context.Context, inst jam.Instance, r jam.TicketReport) error {
-	role, _ := reportRole(r.State) // validated by the handler
-	id, err := l.t.IssueByIdentifier(ctx, inst.Unit)
-	if err != nil {
-		return err
-	}
-	return l.t.Transition(ctx, id, role)
-}
-
-func (l trackerTicketer) BlockUnfinished(ctx context.Context, inst jam.Instance, reason string) error {
-	if inst.Unit == "" || (inst.Report != nil && inst.Report.Terminal()) {
-		return nil
-	}
-	return l.move(ctx, inst.Unit, scheduler.RoleBlocked, "**blocked** — session ended without a final report: "+reason)
-}
-
-func (l trackerTicketer) move(ctx context.Context, unit string, role scheduler.Role, body string) error {
-	id, err := l.t.IssueByIdentifier(ctx, unit)
-	if err != nil {
-		return err
-	}
-	if err := l.t.Transition(ctx, id, role); err != nil {
-		return err
-	}
-	return l.t.PostComment(ctx, id, body)
-}
-
-// ticketHolder routes a ticket session's report and wake-on's block to the
-// tracker of the session's project (requisitioner.md#what-each-projects-requisitioner-owns): the
-// lookup's, draining or not, so a session outlives its project's block. A
-// session in a project with no tracker has no ticket: a report answers
-// jam.ErrNoTracker and a block is a no-op.
+// ticketHolder is a ticket session's POST /report reporter
+// (jam.TicketReporter). It moves nothing on the tracker itself: the report
+// handler appends unit.reported, and wake-on's block of an unfinished
+// session appends unit.blocked (jam.Intercom.UnitBlocker), and the unit's
+// tracker adapter pushes each to the tracker from the outbox
+// (tracker-adapters.md#the-outbox). It answers jam.ErrNoTracker for a
+// session in a project with no tracker: the lookup's, draining or not, so a
+// session outlives its project's block.
 type ticketHolder struct {
 	lookup *trackerLookup
 	store  interface {
@@ -78,34 +21,29 @@ type ticketHolder struct {
 	}
 }
 
-// get is the ticketer for a session in project (an id, or a name as an
-// older instance or a project not yet created holds it); nil = none.
-func (h *ticketHolder) get(project string) *trackerTicketer {
+// hasTracker reports whether project (an id, or a name as an older
+// instance or a project not yet created holds it) has a tracker.
+func (h *ticketHolder) hasTracker(project string) bool {
 	if h == nil || h.lookup == nil {
-		return nil
+		return false
 	}
-	pt, ok := h.lookup.forProject(project)
-	if !ok && h.store != nil {
+	if _, ok := h.lookup.forProject(project); ok {
+		return true
+	}
+	if h.store != nil {
 		if id, found := jam.ProjectIDOf(h.store, project); found {
-			pt, ok = h.lookup.forProject(string(id))
+			_, ok := h.lookup.forProject(string(id))
+			return ok
 		}
 	}
-	if !ok || pt.tracker == nil {
+	return false
+}
+
+// Report implements jam.TicketReporter: the unit's adapter moves the issue
+// from the outbox, so a report needs only its project's tracker.
+func (h *ticketHolder) Report(_ context.Context, inst jam.Instance, _ jam.TicketReport) error {
+	if h.hasTracker(inst.Project) {
 		return nil
 	}
-	return &trackerTicketer{pt.tracker}
-}
-
-func (h *ticketHolder) Report(ctx context.Context, inst jam.Instance, r jam.TicketReport) error {
-	if t := h.get(inst.Project); t != nil {
-		return t.Report(ctx, inst, r)
-	}
 	return jam.ErrNoTracker
-}
-
-func (h *ticketHolder) BlockUnfinished(ctx context.Context, inst jam.Instance, reason string) error {
-	if t := h.get(inst.Project); t != nil {
-		return t.BlockUnfinished(ctx, inst, reason)
-	}
-	return nil
 }

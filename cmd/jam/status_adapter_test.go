@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -14,39 +13,25 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/runner"
 	"github.com/aethons-tools/cove/internal/secret"
-	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// boardTracker is a tracker that lists its board.
-type boardTracker struct{ tracker.Tracker }
-
-func (boardTracker) ListBoard(context.Context, time.Time) ([]tracker.BoardIssue, error) {
-	return nil, nil
-}
-
-// plainTracker is a tracker that implements tracker.Tracker only: it has no
-// ListBoard.
-type plainTracker struct{ tracker.Tracker }
-
 // statusAdapterFixture is a store with project app, whose team site reads
-// with connection team-site, whose credential is cred; and a tracker lookup
-// with app's Linear tracker on team COV.
+// with connection team-site, whose credential is cred, and whose
+// requisitioner block reads Linear team COV; and an empty units store.
 func statusAdapterFixture(t *testing.T, cred string) (statusBoards, ident.ID) {
 	t.Helper()
 	st := jam.NewMemStore()
 	cid, pid := ident.New(ident.Connection), ident.New(ident.Project)
 	if err := st.ApplyConfig(jam.ConfigWrite{
 		Connections: []jam.Connection{{ID: cid, Kind: jam.AccessKind, Name: "team-site", CredName: cred, Status: jam.StatusLive}},
-		Projects:    []jam.Project{{ID: pid, Name: "app", TeamSite: &jam.TeamSite{URL: "https://team.example.com/", Connection: cid}}},
+		Projects: []jam.Project{{ID: pid, Name: "app", TeamSite: &jam.TeamSite{URL: "https://team.example.com/", Connection: cid},
+			Requisitioner: &jam.ProjectRequisitioner{Role: "worker", Linear: &kit.LinearTracker{Team: "COV"}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	trackers := newTrackerLookup(st, time.Minute)
-	trackers.set(projectTracker{project: string(pid), config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}})
-	return statusBoards{st: st, trackers: trackers,
+	return statusBoards{st: st, units: jam.NewMemUnitStore(nil, nil),
 		demanded: func(n string) bool { return n == "cf-token" },
 		creds:    jam.NewSecretResolver(runner.OS{}, map[string]secret.Spec{"cf-token": {Name: "cf-token", Value: "id-1:secret-1", Literal: true}}),
-		boards:   &boardCache{},
 	}, pid
 }
 
@@ -63,8 +48,8 @@ func TestStatusAdapterBoardAndTeamSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cb, ok := board.(cachedBoard); !ok || cb.board != (boardTracker{}) || own != "COV" {
-		t.Errorf("board %T, own team %q; want the project's tracker on COV", board, own)
+	if ub, ok := board.(unitBoard); !ok || ub.project != pid || own != "COV" {
+		t.Errorf("board %T, own team %q; want the project's units, on COV", board, own)
 	}
 	if s.URL != "https://team.example.com/" || s.Connection != "team-site" ||
 		s.Header.Get("CF-Access-Client-Id") != "id-1" || s.Header.Get("CF-Access-Client-Secret") != "secret-1" {
@@ -90,17 +75,16 @@ func TestStatusAdapterCredentialWithoutColon(t *testing.T) {
 	}
 }
 
+// A project whose requisitioner block was removed has no board.
 func TestStatusAdapterNoBoard(t *testing.T) {
-	for name, pt := range map[string]projectTracker{
-		"draining":     {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: boardTracker{}, draining: true},
-		"no ListBoard": {config: jam.ProjectRequisitioner{Linear: &kit.LinearTracker{Team: "COV"}}, tracker: plainTracker{}},
-	} {
-		b, pid := statusAdapterFixture(t, "cf-token")
-		pt.project = string(pid)
-		b.trackers.set(pt)
-		if _, _, _, err := b.Board(context.Background(), string(pid)); !errors.Is(err, userui.ErrNoBoard) {
-			t.Errorf("%s: err = %v; want ErrNoBoard", name, err)
-		}
+	b, pid := statusAdapterFixture(t, "cf-token")
+	p, _ := b.st.GetProject(string(pid))
+	p.Requisitioner = nil
+	if err := b.st.ApplyConfig(jam.ConfigWrite{Projects: []jam.Project{p}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.Board(context.Background(), string(pid)); !errors.Is(err, userui.ErrNoBoard) {
+		t.Errorf("err = %v; want ErrNoBoard", err)
 	}
 }
 

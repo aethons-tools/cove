@@ -61,8 +61,8 @@ type Deps struct {
 	// Status gives a project's board for the status view (nil: every
 	// project's view is not found).
 	Status StatusSource
-	// Units is the units of work's store, read by api/work before today's
-	// work_units record (nil: that record only).
+	// Units is the units of work's store, which api/work reads (nil: every
+	// unit is not found).
 	Units jam.UnitStore
 }
 

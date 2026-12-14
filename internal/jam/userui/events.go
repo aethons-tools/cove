@@ -18,7 +18,8 @@ type Option func(*handler)
 
 // WithSignals enables GET /app/user/events, the live-push stream, from the
 // signal hub's bus (signal-hub.md#what-consumes-a-signal): each `intercom` signal (the
-// log grew) is sent as a payload-free `changed` event, each `studio` signal
+// log grew) and each `unit` signal (a unit of work changed) is sent as a
+// payload-free `changed` event, each `studio` signal
 // (what a session's status card shows changed) as `presence`, under the same
 // throttle as a status change, and each `board` signal as `board` with the
 // board's id, to a viewer who may read it. The app refetches what it shows
@@ -48,7 +49,7 @@ const presenceGap = 250 * time.Millisecond
 // read a board before checking again.
 const boardAccessTTL = 30 * time.Second
 
-// events streams `changed` (the log grew) and `presence` (a session status,
+// events streams `changed` (the log grew, or a unit of work changed) and `presence` (a session status,
 // or what its status card shows, changed) to the participant until they disconnect. No message content or
 // status crosses this stream — only that something changed; the app refetches
 // through the API, which checks access again. The one exception is `notify`:
@@ -76,7 +77,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	var signals <-chan signal.Signal
 	if h.signals != nil {
-		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard}})
+		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard, signal.SourceUnit}})
 		defer cancel()
 		signals = ch
 	}
@@ -183,7 +184,7 @@ func burstOf(first signal.Signal, more <-chan signal.Signal) burst {
 	var b burst
 	add := func(s signal.Signal) {
 		switch {
-		case s.Intercom != nil:
+		case s.Intercom != nil, s.Unit != nil:
 			b.changed = true
 		case s.Studio != nil:
 			b.presence = true

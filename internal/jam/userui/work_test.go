@@ -39,51 +39,12 @@ func redispatched(t *testing.T, c *convEnv) (t0, t1, t2 time.Time) {
 	return t0, t1, t2
 }
 
-func TestWorkUnitAPI(t *testing.T) {
-	c := newConvEnv(t)
-	t0, t1, t2 := redispatched(t, c)
-	want := WorkUnit{
-		Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID), State: "in-review",
-		Workers: []UnitWorker{
-			{Session: "ses_01j9q3oldoldoldoldoldoldold", Label: "ses_01j9q3oldoldoldoldoldoldold", Started: &t0, Stopped: &t1},
-			{Session: c.spider.ActorID, Label: "spider", Started: &t1, Current: true},
-		},
-		PullRequests: []UnitPR{{URL: "https://github.com/acme/app/pull/9", Number: 9, State: "open", ReportedAt: t2}},
-	}
-	// A project member may read the log, so the unit; spider is a standing
-	// session, so only an operator may open its view.
-	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-1")); !reflect.DeepEqual(got, want) {
-		t.Errorf("work unit = %+v\nwant %+v", got, want)
-	}
-	want.Workers[1].View = "/app/user/s/" + c.spider.ActorID
-	if got := decodeAs[WorkUnit](t, workAs(c, c.p, true, "COV-1")); !reflect.DeepEqual(got, want) {
-		t.Errorf("work unit as an operator = %+v\nwant %+v", got, want)
-	}
-	// The rail's work row says the unit's state.
-	if r := railAs(t, c, false, ""); len(r.Work) != 1 || r.Work[0].State != "in-review" {
-		t.Errorf("work rows = %+v, want COV-1 in review", r.Work)
-	}
-}
-
-// Someone who may not read the log may not read the unit: the same 404 as a
-// key with no unit.
-func TestWorkUnitAPIRefusals(t *testing.T) {
+// The rail's work row says the unit's state.
+func TestWorkRowState(t *testing.T) {
 	c := newConvEnv(t)
 	redispatched(t, c)
-	carol := jam.Participant{UserID: ident.New(ident.User), Name: "carol", Projects: []string{"proj"}}
-	for name, rec := range map[string]*httptest.ResponseRecorder{
-		"outsider": workAs(c, carol, false, "COV-1"),
-		"no unit":  workAs(c, c.p, false, "COV-404"),
-	} {
-		if rec.Code != http.StatusNotFound {
-			t.Errorf("%s: status %d, want 404", name, rec.Code)
-		}
-	}
-	// A log with no record yet is a unit with no workers, state or PRs.
-	c2 := newConvEnv(t)
-	got := decodeAs[WorkUnit](t, workAs(c2, c2.p, false, "COV-1"))
-	if got.Key != "COV-1" || got.State != "" || got.Workers == nil || len(got.Workers) != 0 || got.PullRequests == nil {
-		t.Errorf("unrecorded unit = %#v", got)
+	if r := railAs(t, c, false, ""); len(r.Work) != 1 || r.Work[0].State != "in-review" {
+		t.Errorf("work rows = %+v, want COV-1 in review", r.Work)
 	}
 }
 
@@ -178,53 +139,19 @@ func TestWorkUnitAPINoLog(t *testing.T) {
 	}
 }
 
-// A key the units store doesn't hold falls back to today's record; one
-// neither holds is not found.
-func TestWorkUnitAPIFallback(t *testing.T) {
+// api/work reads only the units store: a unit only today's record holds,
+// and a key no unit has, are not found.
+func TestWorkUnitAPIReadsOnlyUnits(t *testing.T) {
 	c := newConvEnv(t)
 	redispatched(t, c)
 	c.Deps.Units = jam.NewMemUnitStore(nil, nil)
-	got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-1"))
-	if got.ID != "" || got.Status != "" || got.Title != "Fix the flaky login test" || got.State != "in-review" || len(got.Workers) != 2 {
-		t.Errorf("fallback = %+v", got)
-	}
-	if ev := decodeAs[WorkEvents](t, workAs(c, c.p, false, "COV-1/events")); ev.Events == nil || len(ev.Events) != 0 {
-		t.Errorf("fallback events = %#v, want none", ev)
-	}
-	for _, key := range []string{"COV-404", "COV-404/events"} {
+	for _, key := range []string{"COV-1", "COV-1/events", "COV-404", "COV-404/events"} {
 		if rec := workAs(c, c.p, false, key); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", key, rec.Code)
 		}
 	}
-}
-
-// GET api/work/{key}/events pages the unit's events, an issue.observed's
-// body left out, as the unit is read.
-func TestWorkUnitEvents(t *testing.T) {
-	c, cov1, _ := unitsEnv(t)
-	page := decodeAs[WorkEvents](t, workAs(c, c.p, false, "COV-1/events?after=1&limit=2"))
-	if len(page.Events) != 2 || page.Events[0].Seq != 2 || page.Events[1].Seq != 3 {
-		t.Fatalf("events after 1, 2 of them = %+v", page.Events)
-	}
-	obs := page.Events[0]
-	if obs.Kind != "issue.observed" || obs.Source != "linear" || obs.Data["title"] != "Fix the flaky login test" {
-		t.Errorf("observed = %+v", obs)
-	}
-	if _, ok := obs.Data["body"]; ok {
-		t.Errorf("observed data has its body: %v", obs.Data)
-	}
-	if w := page.Events[1]; w.Kind != "worker.started" || w.Source != "jam" || w.Data["label"] != "spider" {
-		t.Errorf("worker.started = %+v", w)
-	}
-	all := decodeAs[WorkEvents](t, workAs(c, c.p, false, string(cov1.ID)+"/events"))
-	if len(all.Events) != 4 || all.Events[0].Kind != "unit.created" || all.Events[3].Actor != c.spider.ActorID {
-		t.Errorf("all events = %+v", all.Events)
-	}
-	carol := jam.Participant{UserID: ident.New(ident.User), Name: "carol", Projects: []string{"proj"}}
-	if rec := workAs(c, carol, false, "COV-1/events"); rec.Code != http.StatusNotFound {
-		t.Errorf("carol reads COV-1's events: status %d, want 404", rec.Code)
-	}
-	if rec := workAs(c, c.p, false, "COV-1/events?after=x"); rec.Code != http.StatusBadRequest {
-		t.Errorf("after=x: status %d, want 400", rec.Code)
+	c.Deps.Units = nil
+	if rec := workAs(c, c.p, false, "COV-1"); rec.Code != http.StatusNotFound {
+		t.Errorf("no units store: status %d, want 404", rec.Code)
 	}
 }
