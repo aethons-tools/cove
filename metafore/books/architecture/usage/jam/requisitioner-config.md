@@ -28,7 +28,16 @@ with no restart:
 its role, cap, and poll interval,
 and its connection's tracker adapter, shared with every block that names the connection
 ([tracker-adapters](tracker-adapters.md)), starts a resync when its tracker scope or connection changed ([the resync](tracker-adapters.md#the-resync)).
-A connection's adapter starts when a block first names it, and stops when none does.
+A connection's adapter starts when a block first names it.
+It keeps running for a removed block until that block's last ticket session ends:
+it still pushes those sessions' reports and blocks to the block's scope, and its PR watcher still runs.
+The removed block's scope keeps only the units already in its project,
+and only while no running block reads that scope;
+when another project's block takes the scope over, the units move to that block at once.
+No unit moves into a removed block's project or is created there:
+a unit that leaves a running block's scope, or whose removed block's sessions have all ended, goes out of scope.
+When no block names the connection and the last of those sessions has ended,
+the adapter runs its last resync, for at most 10 minutes, and stops ([the resync](tracker-adapters.md#the-resync)).
 Its tracker relay restarts when its tracker or poll interval changed.
 * A removed block stops raising,
 and so does a block whose project is removed
@@ -155,10 +164,12 @@ runtime:
   dispatch:
     max-concurrent: 8         # optional—the Jam-wide cap on ticket sessions, > 0; unset: none
     backstop-interval: 10m    # optional—the poll interval while a tracker's webhooks are healthy; defaults to 10m
+    resync-interval: 6h       # optional—how often each tracker adapter resyncs; defaults to 6h
 ```
 
 Serve refuses to start on a `max-concurrent` of 0 or less,
-or a `backstop-interval` that isn't a positive duration.
+or a `backstop-interval` or `resync-interval` that isn't a positive duration.
+Each tracker adapter uses `resync-interval` ([the resync](tracker-adapters.md#the-resync)).
 Each Requisitioner uses `backstop-interval`
 ([requisitioner](requisitioner.md#webhooks-and-the-backstop-poll));
 `max-concurrent` caps the ticket sessions (ephemeral reservations) running across every project,
