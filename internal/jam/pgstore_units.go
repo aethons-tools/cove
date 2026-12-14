@@ -410,12 +410,14 @@ type pgxQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// decodeUnitState is a unit_state row's state, with its unit's work log.
+// decodeUnitState is a unit_state row's state, with its unit's work log:
+// the units row's, none once that channel is deleted.
 func decodeUnitState(doc []byte, log *string) (UnitState, error) {
 	var st UnitState
 	if err := json.Unmarshal(doc, &st); err != nil {
 		return UnitState{}, err
 	}
+	st.Log = ""
 	if log != nil {
 		st.Log = ident.ID(*log)
 	}

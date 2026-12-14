@@ -79,6 +79,37 @@ func TestPgUnitsBackfill(t *testing.T) {
 			t.Fatal(step)
 		}
 	}
+	// A session that is worker twice, and a worker whose start isn't known.
+	again, err := s.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceWork, Key: "con_x/ACME-2", Label: "ACME-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two logs of one key: the live one's unit keeps the ref.
+	old, err := s.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceWork, Key: "con_z/K-1", Label: "K-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartUnitWorker(old.ID, UnitWorker{Session: "ses_f", Started: t0}, UnitIssue{URL: "https://example.com/K-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ArchiveChannel(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceWork, Key: "con_z/K-1", Label: "K-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []error{
+		s.ReportUnit(again.ID, ReportInProgress, "", t0),
+		s.StartUnitWorker(again.ID, UnitWorker{Session: "ses_a", Started: t0.Add(5 * time.Hour)}, UnitIssue{}),
+		s.StartUnitWorker(again.ID, UnitWorker{Session: "ses_e"}, UnitIssue{}),
+		s.StartUnitWorker(again.ID, UnitWorker{Session: "ses_a", Started: t0.Add(7 * time.Hour)}, UnitIssue{}),
+		s.StartUnitWorker(live.ID, UnitWorker{Session: "ses_g", Started: t0}, UnitIssue{URL: "https://example.com/K-1"}),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
 	// Run 0034 again over these rows.
 	for _, stmt := range []string{
 		`DROP TABLE unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors`,
@@ -152,8 +183,55 @@ func TestPgUnitsBackfill(t *testing.T) {
 	if w, ok := g.CurrentWorker(); !ok || w.Session != "ses_c" || w.Label != "sea" || g.Status != UnitBacklog || g.Log != github.ID {
 		t.Errorf("unit = %+v", g)
 	}
-	if all := units.List(UnitFilter{Project: p.ID}); len(all) != 2 {
-		t.Errorf("List = %d units, want 2", len(all))
+	if all := units.List(UnitFilter{Project: p.ID}); len(all) != 5 {
+		t.Errorf("List = %d units, want 5", len(all))
+	}
+
+	// The session's last turn has the plain ids, so its live stop ends it.
+	r, ok := units.UnitByRef("con_x", "ACME-2")
+	if !ok {
+		t.Fatal("no unit for con_x ACME-2")
+	}
+	ids = nil
+	for _, ev := range units.Events(r.ID, 0, 0) {
+		if ev.Kind == KindWorkerStarted || ev.Kind == KindWorkerStopped {
+			ids = append(ids, ev.ID)
+		}
+	}
+	if want := []string{"start:ses_a:0", "stop:ses_a:0", "start:ses_e", "stop:ses_e", "start:ses_a"}; !slices.Equal(ids, want) {
+		t.Errorf("worker ids = %v, want %v", ids, want)
+	}
+	if w, ok := r.CurrentWorker(); !ok || w.Session != "ses_a" || len(r.Workers) != 3 {
+		t.Errorf("workers = %+v", r.Workers)
+	}
+	stop := NewUnitEvent(UnitSourceJam, t0.Add(8*time.Hour), WorkerStoppedData{Session: "ses_a", Reason: ReleaseEnded})
+	if r, err = units.Append(ctx, r.ID, stop); err != nil {
+		t.Fatal(err)
+	}
+	if w, ok := r.CurrentWorker(); ok {
+		t.Errorf("after ses_a's stop, current worker %+v", w)
+	}
+
+	// The archived log's unit is native, without the ref's URL.
+	k, ok := units.UnitByRef("con_z", "K-1")
+	if !ok || k.Log != live.ID {
+		t.Fatalf("con_z K-1 = %+v, %v", k, ok)
+	}
+	var native ident.ID
+	var url *string
+	if err := m.Pool().QueryRow(ctx, `SELECT id, url FROM units WHERE log_channel_id = $1 AND key IS NULL`, old.ID).Scan(&native, &url); err != nil {
+		t.Fatalf("archived log's unit: %v", err)
+	}
+	if url != nil {
+		t.Errorf("native unit url = %q", *url)
+	}
+
+	// A deleted log's unit has none.
+	if _, err := m.Pool().Exec(ctx, `DELETE FROM channels WHERE id = $1`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := units.Unit(native); !ok || n.Log != "" {
+		t.Errorf("after its log's deletion: log %q, %v", n.Log, ok)
 	}
 
 	// The adapter's first read sets the issue id, and it isn't out of date.
@@ -165,11 +243,11 @@ func TestPgUnitsBackfill(t *testing.T) {
 		t.Errorf("after the first read: %+v, %v", got, ok)
 	}
 	// Reopening projects nothing again.
-	again, err := NewPgUnitStore(ctx, m.Pool(), nil, nil, nil)
+	reopened, err := NewPgUnitStore(ctx, m.Pool(), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := again.Unit(u.ID); got.Status != UnitDone || got.Seq != 8 {
+	if got, _ := reopened.Unit(u.ID); got.Status != UnitDone || got.Seq != 8 {
 		t.Errorf("reopened: status %s, seq %d", got.Status, got.Seq)
 	}
 }

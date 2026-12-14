@@ -126,15 +126,33 @@ ALTER TABLE backfill_units ADD COLUMN unit_id text;
 UPDATE backfill_units SET unit_id = 'wrk_' || jam_ident_body(base);
 
 INSERT INTO units (id, project_id, connection, key, url, log_channel_id)
-SELECT unit_id, project_id, connection, key, NULLIF(url, ''), channel_id
+SELECT unit_id, project_id, connection, key, CASE WHEN key IS NOT NULL THEN NULLIF(url, '') END, channel_id
 FROM backfill_units
 ORDER BY base, channel_id;
+
+-- Each unit's workers, in their order (ord). A time the record doesn't
+-- know is base, and no worker's events are before an earlier worker's, so
+-- they keep that order. A session that was worker twice: its last turn's
+-- ids are the plain ones, which its live stop (worker.stopped) names, and
+-- its earlier turns' ids name their place.
+CREATE TEMP TABLE backfill_workers ON COMMIT DROP AS
+SELECT b.unit_id, x.ord, x.session_id, x.label, x.stopped,
+       COALESCE(x.started_at, b.base) AS start_at,
+       COALESCE(x.stopped_at, x.started_at, b.base) AS stop_at,
+       row_number() OVER (PARTITION BY x.channel_id, x.session_id ORDER BY x.ord DESC) AS later
+FROM backfill_units b
+JOIN work_unit_workers x ON x.channel_id = b.channel_id;
+
+UPDATE backfill_workers w SET start_at = GREATEST(w.start_at, p.prev_at)
+FROM (SELECT unit_id, ord, max(GREATEST(start_at, stop_at)) OVER (PARTITION BY unit_id ORDER BY ord ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_at
+      FROM backfill_workers) p
+WHERE p.unit_id = w.unit_id AND p.ord = w.ord AND p.prev_at > w.start_at;
+UPDATE backfill_workers SET stop_at = start_at WHERE stop_at < start_at;
 
 -- Its events, in time order (ties: in the order below, and the workers' in
 -- theirs): unit.created; an issue.observed of its title and URL whose
 -- updated is the zero time, so the adapter's first read isn't out of date;
--- each worker's start and stop (a session that was worker twice: its later
--- turns' ids name their place); its reported state; and each PR. A time the
+-- each worker's start and stop; its reported state; and each PR. A time the
 -- record doesn't know is base.
 CREATE TEMP TABLE backfill_events ON COMMIT DROP AS
 SELECT unit_id, base AS at, 0 AS rank, 0 AS ord, 0 AS sub, jam_ident_body(base) AS id, 'unit.created' AS kind,
@@ -149,22 +167,18 @@ SELECT unit_id, base, 1, 0, 0,
        jsonb_strip_nulls(jsonb_build_object('updated', '0001-01-01T00:00:00Z'::text, 'title', NULLIF(title, ''), 'url', NULLIF(url, '')))
 FROM backfill_units
 UNION ALL
-SELECT b.unit_id, COALESCE(x.started_at, b.base), 2, x.ord, 0,
-       'start:' || x.session_id || CASE WHEN x.turn > 1 THEN ':' || x.ord ELSE '' END,
+SELECT unit_id, start_at, 2, ord, 0,
+       'start:' || session_id || CASE WHEN later > 1 THEN ':' || ord ELSE '' END,
        'worker.started',
-       jsonb_build_object('session', x.session_id, 'label', x.label)
-FROM backfill_units b
-JOIN (SELECT *, row_number() OVER (PARTITION BY channel_id, session_id ORDER BY ord) AS turn FROM work_unit_workers) x
-  ON x.channel_id = b.channel_id
+       jsonb_build_object('session', session_id, 'label', label)
+FROM backfill_workers
 UNION ALL
-SELECT b.unit_id, COALESCE(x.stopped_at, x.started_at, b.base), 2, x.ord, 1,
-       'stop:' || x.session_id || CASE WHEN x.turn > 1 THEN ':' || x.ord ELSE '' END,
+SELECT unit_id, stop_at, 2, ord, 1,
+       'stop:' || session_id || CASE WHEN later > 1 THEN ':' || ord ELSE '' END,
        'worker.stopped',
-       jsonb_build_object('session', x.session_id, 'reason', 'ended'::text)
-FROM backfill_units b
-JOIN (SELECT *, row_number() OVER (PARTITION BY channel_id, session_id ORDER BY ord) AS turn FROM work_unit_workers) x
-  ON x.channel_id = b.channel_id
-WHERE x.stopped
+       jsonb_build_object('session', session_id, 'reason', 'ended'::text)
+FROM backfill_workers
+WHERE stopped
 UNION ALL
 SELECT unit_id, COALESCE(state_at, base), 3, 0, 0, jam_ident_body(COALESCE(state_at, base)), 'unit.reported',
        jsonb_build_object('state', state)
