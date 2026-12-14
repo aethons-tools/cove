@@ -719,6 +719,26 @@ type OutboxRow struct {
 	Error      string     `json:"error,omitempty"`
 }
 
+// OutboxCounts are a connection's outbox rows by where they stand, for its
+// adapter's status: Pending ones wait to be pushed, Held ones wait for their
+// unit's issue.back, and Failed ones were marked failed.
+type OutboxCounts struct {
+	Pending int `json:"pending"`
+	Held    int `json:"held"`
+	Failed  int `json:"failed"`
+}
+
+// UnitOutbox is the store's side of the outbox (tracker-adapters.md#the-outbox):
+// the rows that appends add, read and settled by the connection's adapter.
+type UnitOutbox interface {
+	// OutboxOpen lists connection's rows that are neither done nor failed, in id order.
+	OutboxOpen(connection string) []OutboxRow
+	// UpdateOutboxRow saves row's attempts, clock_from, held, next_at, done_at, failed_at and error.
+	UpdateOutboxRow(ctx context.Context, row OutboxRow) error
+	// OutboxCounts counts connection's rows.
+	OutboxCounts(connection string) OutboxCounts
+}
+
 // outboxOps are the changes ev asks of the issue of a unit in state s (the
 // state after ev), in the order they are pushed: one per change.
 func outboxOps(s UnitState, ev UnitEvent) []tracker.Op {

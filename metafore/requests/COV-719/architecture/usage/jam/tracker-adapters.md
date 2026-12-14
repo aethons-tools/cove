@@ -120,9 +120,10 @@ These events have fresh ids: what keeps a resync from repeating them is the comp
 and the observation after it carries whatever changed meanwhile.
 A `gone` unit is never dispatched, and the adapter holds its outbox rows, retrying none, until `issue.back`,
 when it pushes them, superseded check first.
-A row's 24-hour failure clock runs only while it isn't held (`clock_from` restarts it when a row is released).
+Releasing a row restarts its 24-hour failure clock:
+`clock_from` is set to the release, so the row has a full 24 hours from then, however long it retried before it was held.
 A unit `gone` as `deleted` has its held rows marked failed, appending `push.failed`,
-and so does a unit `gone` as `out-of-scope` or `unreadable` for 24 hours.
+and so does a unit `gone` as `out-of-scope` or `unreadable`, 24 hours after its latest `issue.gone`.
 A row dropped as superseded, or marked failed, drops its echo.
 A trashed blocker with no unit gets one, `gone` as `deleted`.
 
