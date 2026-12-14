@@ -31,7 +31,11 @@ type Adapter interface {
 // states and Blockers as keys.
 type Issue struct {
 	Key string // the ticket key: "AET-42", "owner/repo#12", "group/project#12"
-	ID  string // the tracker's own id: a Linear uuid, a GitHub issue number, a GitLab iid
+	// ID is the tracker's own id, unique within the connection across every
+	// team, repository or project it reaches: Linear's issue id, GitHub's
+	// issue node id, or GitLab's global issue id, never a per-repository
+	// number. Empty when the tracker doesn't say it (a deleted GitHub issue).
+	ID string
 	// PreviousKeys are keys the issue had before (Linear's previousIdentifiers),
 	// so a unit backfilled under an old key is still found.
 	PreviousKeys []string

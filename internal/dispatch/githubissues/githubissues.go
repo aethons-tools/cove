@@ -225,16 +225,11 @@ var blockerRef = regexp.MustCompile(`(?i)(?:depends on|blocked by)\s+([A-Za-z0-9
 // A cross-repo marker (owner/repo#N) is out of scope for v1 and is dropped with a
 // logged note (documented limitation); a self-reference is ignored.
 func (c *Client) parseBlockers(ctx context.Context, body string, self int) []int {
-	return parseBlockersIn(ctx, c.repo, body, self)
-}
-
-// parseBlockersIn is parseBlockers for an issue in repo.
-func parseBlockersIn(ctx context.Context, repo, body string, self int) []int {
 	var nums []int
 	for _, m := range blockerRef.FindAllStringSubmatch(body, -1) {
 		if m[1] != "" {
 			logging.From(ctx).Warn("ignoring cross-repo blocker reference (same-repo only in v1)",
-				slog.String("repo", repo), slog.Int("issue", self), slog.String("ref", m[1]+"#"+m[2]))
+				slog.String("repo", c.repo), slog.Int("issue", self), slog.String("ref", m[1]+"#"+m[2]))
 			continue
 		}
 		n, err := strconv.Atoi(m[2])

@@ -315,6 +315,31 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 	})
 
+	t.Run("two repositories' issue #3 are two units", func(t *testing.T) {
+		st := newStore(nil)
+		proj, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "gitlab", Key: "grp/proj#3", Issue: "1003"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := st.Create(ctx, "", &UnitRef{Connection: "gitlab", Key: "grp/other#3", Issue: "2003"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if proj.ID == other.ID {
+			t.Fatalf("grp/other#3 got grp/proj#3's unit %s", proj.ID)
+		}
+		for key, want := range map[string]ident.ID{"grp/proj#3": proj.ID, "grp/other#3": other.ID} {
+			if got, ok := st.UnitByRef("gitlab", key); !ok || got.ID != want {
+				t.Errorf("UnitByRef(%s) = %s, %v; want %s", key, got.ID, ok, want)
+			}
+		}
+		for issue, want := range map[string]ident.ID{"1003": proj.ID, "2003": other.ID} {
+			if got, ok := st.UnitByIssue("gitlab", issue); !ok || got.ID != want {
+				t.Errorf("UnitByIssue(%s) = %s, %v; want %s", issue, got.ID, ok, want)
+			}
+		}
+	})
+
 	t.Run("a backfilled unit's first observation sets its issue id", func(t *testing.T) {
 		st := newStore(nil)
 		u, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-42"}, false)

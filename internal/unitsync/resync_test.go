@@ -114,6 +114,22 @@ func TestResyncTrashedIssueRestored(t *testing.T) {
 	}
 }
 
+func TestResyncDeletedIssueReadWithoutItsID(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "acme/board"})
+	is := issue("acme/board#3", "acme/board", 1)
+	r.fake.put(is)
+	r.resync(false)
+	id := r.unit("acme/board#3").ID
+
+	// GitHub answers a deleted issue with a 410 that doesn't say its node id.
+	r.fake.put(tracker.Issue{Key: is.Key, Team: is.Team, Trashed: true})
+	r.resync(false)
+	st := r.unit("acme/board#3")
+	if st.ID != id || st.Gone != jam.GoneDeleted || st.Ref.Issue != is.ID {
+		t.Errorf("deleted = %s gone %q issue %q; want %s gone as deleted, its issue id kept", st.ID, st.Gone, st.Ref.Issue, id)
+	}
+}
+
 func TestResyncReferenceUnitComesIntoScope(t *testing.T) {
 	r := newRig(t, Project{ID: projP, Scope: "AET"})
 	r.fake.put(issue("OPS-3", "OPS", 0))
