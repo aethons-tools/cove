@@ -1,0 +1,255 @@
+package unitsync
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/tracker"
+)
+
+func TestImportCreatesUnitsAndPersistsCursor(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	r.fake.put(issue("AET-1", "AET", 1))
+	r.fake.put(issue("AET-2", "AET", 2))
+	r.importOnce()
+
+	st := r.unit("AET-1")
+	if st.Project != projP || st.Reference || st.Status != jam.UnitReady || st.Title != "Title of AET-1" || st.Ref.Issue != "id-AET-1" {
+		t.Fatalf("AET-1's unit = %+v", st)
+	}
+	if got, _ := r.cursors.Cursor(context.Background(), conn); !got.Updated.Equal(t0.Add(2 * time.Minute)) {
+		t.Errorf("cursor = %v, want the latest updated read", got.Updated)
+	}
+	ev := r.units.Events(st.ID, 1, 0)[0]
+	if ev.ID != jam.ObservedEventID(conn, "id-AET-1", t0.Add(time.Minute)) || ev.Source != conn {
+		t.Errorf("observation id %q source %q", ev.ID, ev.Source)
+	}
+}
+
+func TestImportAppendsOnlyChangedFields(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	is := issue("AET-1", "AET", 1)
+	r.fake.put(is)
+	r.importOnce()
+	id := r.unit("AET-1").ID
+	seq := r.unit("AET-1").Seq
+
+	// A comment bumps updated alone: nothing is appended, but the cursor moves.
+	is.Updated = t0.Add(5 * time.Minute)
+	r.fake.put(is)
+	r.importOnce()
+	if got := r.kinds(id, seq); len(got) != 0 {
+		t.Fatalf("an updated-only change appended %v", got)
+	}
+	if got, _ := r.cursors.Cursor(context.Background(), conn); !got.Updated.Equal(is.Updated) {
+		t.Errorf("cursor = %v, want %v even when nothing was appended", got.Updated, is.Updated)
+	}
+
+	// A title change carries the title, and no status.
+	is.Title, is.Updated = "New title", t0.Add(6*time.Minute)
+	r.fake.put(is)
+	r.importOnce()
+	evs := r.units.Events(id, seq, 0)
+	if len(evs) != 1 {
+		t.Fatalf("events = %v, want one observation", r.kinds(id, seq))
+	}
+	d := evs[0].Data.(jam.IssueObservedData)
+	if d.Title == nil || *d.Title != "New title" || d.Status != nil || d.Key != nil || d.Labels != nil {
+		t.Errorf("observation = %+v, want only the title", d)
+	}
+
+	// Reading the same issue again appends nothing.
+	if err := r.cursors.SetCursor(context.Background(), conn, tracker.Cursor{}); err != nil {
+		t.Fatal(err)
+	}
+	seq = r.unit("AET-1").Seq
+	r.importOnce()
+	if got := r.kinds(id, seq); len(got) != 0 {
+		t.Errorf("a re-read appended %v", got)
+	}
+}
+
+func TestImportKeepsJamsMoveWhenStatusUnchanged(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	is := issue("AET-1", "AET", 1)
+	r.fake.put(is)
+	r.importOnce()
+	st := r.unit("AET-1")
+	ctx := context.Background()
+	if _, err := r.units.Append(ctx, st.ID, jam.NewUnitEvent(jam.UnitSourceJam, t0, jam.UnitClaimedData{Session: "ses_1", Role: "coder"})); err != nil {
+		t.Fatal(err)
+	}
+	// The tracker still says ready, and someone edits the body.
+	is.Body, is.Updated = "more detail", t0.Add(3*time.Minute)
+	r.fake.put(is)
+	r.importOnce()
+	if got := r.unit("AET-1"); got.Status != jam.UnitInProgress || got.Body != "more detail" {
+		t.Errorf("status %q body %q: a read with an unchanged status must not undo Jam's move", got.Status, got.Body)
+	}
+}
+
+func TestImportBlockers(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	// AET-10 was done long ago and Linear archived it; OPS-3 is in no scope;
+	// GONE-1 the token can't read.
+	done := issue("AET-10", "AET", 0)
+	done.Status, done.DoneAt = tracker.RoleDone, t0.Add(-90*24*time.Hour)
+	r.fake.put(done)
+	r.fake.archived["AET-10"] = true
+	r.fake.put(issue("OPS-3", "OPS", 0))
+	blocked := issue("AET-50", "AET", 5)
+	blocked.Blockers = []string{"AET-10", "OPS-3", "GONE-1"}
+	blocked.Held = true
+	r.fake.put(blocked)
+	r.importOnce()
+
+	if calls := r.fake.takeCalls(); !slices.Contains(calls, "issues:AET-10,OPS-3,GONE-1,archived") {
+		t.Errorf("calls = %v, want the blockers read with archived issues included", calls)
+	}
+	aet10, ops3, gone1 := r.unit("AET-10"), r.unit("OPS-3"), r.unit("GONE-1")
+	if aet10.Project != projP || aet10.Reference || aet10.Status != jam.UnitDone || !jam.BlockerSatisfied(aet10, false) {
+		t.Errorf("archived in-scope blocker = %+v, want a done unit of P that satisfies", aet10)
+	}
+	if ops3.Project != "" || !ops3.Reference || ops3.Gone != "" {
+		t.Errorf("out-of-scope blocker = %+v, want a reference unit", ops3)
+	}
+	if !gone1.Reference || gone1.Status != jam.UnitUnmapped || gone1.Title != "GONE-1" {
+		t.Errorf("unreadable blocker = %+v, want an unmapped reference unit titled by its key", gone1)
+	}
+	st := r.unit("AET-50")
+	if want := []ident.ID{aet10.ID, ops3.ID, gone1.ID}; !slices.Equal(st.Blockers, want) {
+		t.Errorf("blockers = %v, want %v", st.Blockers, want)
+	}
+	if !st.Held {
+		t.Error("an issue with more relations than read must be held")
+	}
+
+	// Observing AET-50 again refreshes its reference blockers, and only those.
+	blocked.Title, blocked.Updated = "edited", t0.Add(7*time.Minute)
+	r.fake.put(blocked)
+	r.importOnce()
+	if calls := r.fake.takeCalls(); !slices.Equal(calls, []string{"changes", "issues:OPS-3,GONE-1,archived"}) {
+		t.Errorf("calls = %v, want the reference blockers refreshed", calls)
+	}
+}
+
+func TestImportTrashedBlockerGetsDeletedUnit(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	trashed := issue("AET-9", "AET", 0)
+	trashed.Trashed = true
+	r.fake.put(trashed)
+	blocked := issue("AET-50", "AET", 5)
+	blocked.Blockers = []string{"AET-9"}
+	r.fake.put(blocked)
+	r.importOnce()
+	if st := r.unit("AET-9"); st.Gone != jam.GoneDeleted || jam.BlockerSatisfied(st, true) {
+		t.Errorf("trashed blocker = %+v, want a unit gone as deleted", st)
+	}
+}
+
+func TestImportBlockerCycleEnds(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	a, b := issue("OPS-1", "OPS", 0), issue("OPS-2", "OPS", 0)
+	a.Blockers, b.Blockers = []string{"OPS-2"}, []string{"OPS-1"}
+	r.fake.put(a)
+	r.fake.put(b)
+	c := issue("AET-1", "AET", 1)
+	c.Blockers = []string{"OPS-1"}
+	r.fake.put(c)
+	r.importOnce()
+	if got := r.unit("OPS-1").Blockers; len(got) != 1 || got[0] != r.unit("OPS-2").ID {
+		t.Errorf("OPS-1 blockers = %v", got)
+	}
+}
+
+func TestImportLinearTeamMove(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"}, Project{ID: projP2, Scope: "BLD"})
+	r.fake.put(issue("AET-12", "AET", 1))
+	r.importOnce()
+	before := r.unit("AET-12")
+
+	// AET-12 moves to team BLD, which P2 uses, and becomes BLD-3; its
+	// Linear id stays.
+	r.fake.rekey("AET-12", "BLD-3", "BLD")
+	r.importOnce()
+	st, ok := r.units.UnitByIssue(conn, "id-AET-12")
+	if !ok || st.ID != before.ID {
+		t.Fatalf("the moved issue made a second unit")
+	}
+	if st.Ref.Key != "BLD-3" || st.Project != projP2 {
+		t.Errorf("unit after the move: key %q project %q, want BLD-3 in P2", st.Ref.Key, st.Project)
+	}
+	if got := r.kinds(st.ID, before.Seq); !slices.Equal(got, []jam.UnitEventKind{jam.KindUnitMoved, jam.KindIssueObserved}) {
+		t.Errorf("events = %v, want the move at once with the observation", got)
+	}
+	if alias, ok := r.units.UnitByRef(conn, "AET-12"); !ok || alias.ID != st.ID {
+		t.Error("the old key no longer finds the unit")
+	}
+	if n := len(r.units.List(jam.UnitFilter{Connection: conn})); n != 1 {
+		t.Errorf("%d units, want 1", n)
+	}
+}
+
+func TestImportFindsBackfilledUnitByPreviousKey(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	bf := r.backfill(projP, "AET-1")
+	r.fake.put(issue("AET-1", "AET", 0))
+	r.fake.rekey("AET-1", "AET-77", "AET")
+	r.importOnce()
+	st := r.unit("AET-77")
+	if st.ID != bf.ID || st.Ref.Issue != "id-AET-1" {
+		t.Errorf("unit = %s issue %q, want the backfilled %s given its tracker id", st.ID, st.Ref.Issue, bf.ID)
+	}
+}
+
+func TestRunImportsOnNudgeAndPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, Project{ID: projP, Scope: "AET"})
+		r.eng.cfg.PollInterval = func() time.Duration { return time.Minute }
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r.fake.put(issue("AET-1", "AET", 1))
+		r.eng.Nudge()
+		r.eng.Nudge() // a burst coalesces
+		done := make(chan struct{})
+		go func() { r.eng.Run(ctx); close(done) }()
+		synctest.Wait()
+		if calls := r.fake.takeCalls(); !slices.Equal(calls, []string{"snapshot", "changes"}) {
+			t.Fatalf("calls = %v, want the start's resync, then one Changes read", calls)
+		}
+		if _, ok := r.units.UnitByRef(conn, "AET-1"); !ok {
+			t.Fatal("no unit")
+		}
+
+		r.eng.Nudge()
+		synctest.Wait()
+		if calls := r.fake.takeCalls(); !slices.Equal(calls, []string{"changes"}) {
+			t.Fatalf("nudge: calls = %v, want one Changes read", calls)
+		}
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if calls := r.fake.takeCalls(); !slices.Equal(calls, []string{"changes"}) {
+			t.Fatalf("poll: calls = %v", calls)
+		}
+
+		r.eng.ScopeChanged()
+		synctest.Wait()
+		if calls := r.fake.takeCalls(); len(calls) == 0 || calls[0] != "snapshot" {
+			t.Fatalf("scope change: calls = %v, want a resync", calls)
+		}
+
+		time.Sleep(DefaultResyncInterval - time.Second)
+		synctest.Wait()
+		if calls := r.fake.takeCalls(); !slices.Contains(calls, "snapshot") {
+			t.Fatalf("resync interval: calls = %v, want a resync", calls)
+		}
+		cancel()
+		<-done
+	})
+}
