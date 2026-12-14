@@ -240,7 +240,9 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 		// blocks and pull requests, as its tracker stays open for them.
 		var pts []projectTracker
 		for _, r := range s.running {
-			pts = append(pts, r.pt)
+			pt := r.pt
+			pt.draining = r.disp == nil
+			pts = append(pts, pt)
 		}
 		if err := s.adapters.reconcile(ctx, pts); err != nil {
 			errs = append(errs, err)

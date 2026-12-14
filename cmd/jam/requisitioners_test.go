@@ -31,9 +31,10 @@ type fakeTracker struct {
 	scopes   []string
 	issues   map[string]tracker.Issue
 	clock    time.Time
-	pushed   []string // "<key> <status>", or "<key> comment: <text>"
-	snaps    int      // Snapshot reads
-	reads    int      // Changes reads
+	pushed   []string      // "<key> <status>", or "<key> comment: <text>"
+	snaps    int           // Snapshot reads
+	reads    int           // Changes reads
+	hold     chan struct{} // set: the next Snapshot waits until it is closed
 	comments map[string][]scheduler.Comment
 }
 
@@ -119,6 +120,13 @@ func (f *fakeTracker) Changes(_ context.Context, since tracker.Cursor) ([]tracke
 }
 
 func (f *fakeTracker) Snapshot(context.Context, time.Time) ([]tracker.Issue, error) {
+	f.mu.Lock()
+	hold := f.hold
+	f.hold = nil // it holds one read
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.snaps++

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -357,5 +359,106 @@ func TestUnitLabelSet(t *testing.T) {
 		if !u.Dispatch || u.Class != "go" {
 			t.Errorf("%s: dispatch %v, class %q", project, u.Dispatch, u.Class)
 		}
+	}
+}
+
+// A removed block's scope, while its sessions still run, stays a place for
+// its units only until another project's running block reads it: then its
+// units move there at once. Its client stays, for their pushes.
+func TestAdapterSetDrainingBlockYieldsItsScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newAdapterKit()
+		k.team("ACME").ready("ACME-1")
+		a := k.linear("pid_a", "ACME")
+		k.reconcile(t, a)
+		a.draining = true
+		k.reconcile(t, a)
+		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Project != "pid_a" || u.Gone != "" {
+			t.Fatalf("draining alone: %+v, want it kept in pid_a", u)
+		}
+		k.reconcile(t, a, k.linear("pid_b", "ACME"))
+		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Project != "pid_b" {
+			t.Fatalf("after pid_b took the scope: %+v, want it moved to pid_b", u)
+		}
+		if ps := k.s.running["con_lin"].importProjects(); len(ps) != 1 || ps[0].ID != "pid_b" {
+			t.Fatalf("places = %+v, want pid_b's alone", ps)
+		}
+		k.reconcile(t)
+		k.s.retired.Wait()
+	})
+}
+
+// A connection's import that starts again while its last resync still
+// runs waits for it: the stale resync can't mark the new import's units
+// out of scope.
+func TestAdapterSetRestartWaitsForTheLastResync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newAdapterKit()
+		trk := k.team("ACME")
+		trk.ready("ACME-1")
+		a := k.linear("pid_a", "ACME")
+		k.reconcile(t, a)
+		hold := make(chan struct{})
+		trk.mu.Lock()
+		trk.hold = hold
+		trk.mu.Unlock()
+		k.reconcile(t)    // the last resync waits in Snapshot
+		k.reconcile(t, a) // back again before it ends
+		close(hold)
+		k.s.retired.Wait()
+		synctest.Wait()
+		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Gone != "" || u.Project != "pid_a" {
+			t.Fatalf("after the restart: %+v, want it in pid_a, not gone", u)
+		}
+		k.reconcile(t)
+		k.s.retired.Wait()
+	})
+}
+
+// Two blocks reading one scope are warned about once when their states
+// differ, and not for settings each keeps (poll-interval, prefixes).
+func TestAdapterSetWarnsOnDifferentStates(t *testing.T) {
+	var logs []string
+	k := newAdapterKit()
+	k.s.log = slog.New(recordHandler{&logs})
+	k.s.runLoop = func(context.Context, loopRunner) {}
+	a, b := k.linear("pid_a", "ACME"), k.linear("pid_b", "ACME")
+	b.config.PollInterval = time.Minute
+	b.config.Linear = &kit.LinearTracker{Team: "ACME", DispatchLabelPrefix: "go:"}
+	k.s.wants([]projectTracker{a, b})
+	if slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "states") }) {
+		t.Fatalf("warned on settings each block keeps: %q", logs)
+	}
+	b.config.Linear = &kit.LinearTracker{Team: "ACME", States: kit.StateMap{Ready: "Todo"}}
+	k.s.wants([]projectTracker{a, b})
+	k.s.wants([]projectTracker{a, b})
+	n := 0
+	for _, l := range logs {
+		if strings.Contains(l, "different states") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("warnings = %q, want one on the states", logs)
+	}
+}
+
+// recordHandler records each log record's message.
+type recordHandler struct{ msgs *[]string }
+
+func (h recordHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h recordHandler) Handle(_ context.Context, r slog.Record) error {
+	*h.msgs = append(*h.msgs, r.Message)
+	return nil
+}
+func (h recordHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h recordHandler) WithGroup(string) slog.Handler      { return h }
+
+// Serve's PR watchers name their connection by its id in the events they
+// append, and read its signals by its name.
+func TestPRWatchersSource(t *testing.T) {
+	w := prWatchers(nil, nil, nil, nil, nil, nil, 0, nil)(jam.Connection{ID: "con_gh", Name: "gh"}, nil, nil, nil, nil).(*prWatcher)
+	if w.source != "con_gh" || w.conn != "gh" {
+		t.Fatalf("watcher source %q, conn %q", w.source, w.conn)
 	}
 }

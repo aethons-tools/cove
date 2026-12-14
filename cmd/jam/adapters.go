@@ -16,6 +16,7 @@ import (
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/unitsync"
@@ -57,7 +58,11 @@ type adapterSet struct {
 	mu      sync.Mutex
 	running map[ident.ID]*connAdapter // by connection id
 	retired sync.WaitGroup            // last resyncs under way
-	warned  map[string]bool           // the warnings wants logged, so each is logged once
+	// retiring is each connection's last resync, closed once it is done:
+	// an import that starts again on the connection waits for it, so a
+	// stale last resync can't mark the new import's units out of scope.
+	retiring map[ident.ID]chan struct{}
+	warned   map[string]bool // the warnings wants logged, so each is logged once
 }
 
 // loopRunner is something that runs until its context ends.
@@ -157,17 +162,22 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 		}
 		return w
 	}
-	slices.SortFunc(pts, func(a, b projectTracker) int { return strings.Compare(a.project, b.project) })
+	// The running blocks before the draining ones, so a scope's client and
+	// place are a running block's whenever one reads it.
+	slices.SortFunc(pts, func(a, b projectTracker) int {
+		return cmp.Or(cmp.Compare(boolRank(a.draining), boolRank(b.draining)), strings.Compare(a.project, b.project))
+	})
 	for _, pt := range pts {
 		if pt.tracker == nil || pt.conn.ID == "" {
 			continue
 		}
 		w := of(pt.conn)
 		scope := ownTeam(pt.config)
-		if first, ok := w.blocks[strings.ToLower(scope)]; ok {
-			if !sameTracker(first.config, pt.config) {
+		first, held := w.blocks[strings.ToLower(scope)]
+		if held {
+			if trackerStates(first.config) != trackerStates(pt.config) {
 				// One client reads a scope: the first block's, with its states.
-				s.warnOnce("tracker adapter: two blocks read one scope with different tracker settings; the first block's are used", "scope", scope, "project", first.project, "ignored", pt.project)
+				s.warnOnce("tracker adapter: two blocks read one scope with different states; the first block's are used", "scope", scope, "project", first.project, "ignored", pt.project)
 			}
 		} else {
 			if a, ok := adapterOf(pt.tracker, s.gates.For(string(pt.conn.ID))); ok {
@@ -178,8 +188,13 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 				continue
 			}
 		}
-		w.projects = append(w.projects, unitsync.Project{ID: ident.ID(pt.project), Scope: scope})
-		w.polls = append(w.polls, pt.config.Poll())
+		// A draining block's scope is a place for its units only while no
+		// running block reads it: a scope another project's block took over
+		// moves its units there at once. Its client still pushes their rows.
+		if !pt.draining || !held || first.draining {
+			w.projects = append(w.projects, unitsync.Project{ID: ident.ID(pt.project), Scope: scope})
+			w.polls = append(w.polls, pt.config.Poll())
+		}
 		// The PR watcher: on the block's pull-requests connection, else on a
 		// github tracker's own.
 		switch {
@@ -280,9 +295,19 @@ func (s *adapterSet) startImport(a *connAdapter) {
 	a.outbox = unitsync.NewOutbox(conn, a.adapter, s.units, s.outbox, a.gate, s.workLog, s.log)
 	ctx, cancel := context.WithCancel(a.runCtx)
 	wg := &sync.WaitGroup{}
-	engine, outbox := a.engine, a.outbox
-	wg.Go(func() { s.runLoop(ctx, engine) })
-	wg.Go(func() { s.runLoop(ctx, outbox) })
+	engine, outbox, last := a.engine, a.outbox, s.retiring[a.conn.ID]
+	run := func(r loopRunner) {
+		if last != nil {
+			select {
+			case <-last:
+			case <-ctx.Done():
+				return
+			}
+		}
+		s.runLoop(ctx, r)
+	}
+	wg.Go(func() { run(engine) })
+	wg.Go(func() { run(outbox) })
 	a.importCancel, a.importDone = cancel, wg
 }
 
@@ -301,7 +326,13 @@ func (s *adapterSet) stopImport(a *connAdapter) {
 	last := unitsync.New(s.engineConfig(a, clients, func() []unitsync.Project { return nil }))
 	done, conn := a.importDone, a.conn.Name
 	a.engine, a.outbox, a.importCancel, a.importDone = nil, nil, nil, nil
+	retired := make(chan struct{})
+	if s.retiring == nil {
+		s.retiring = map[ident.ID]chan struct{}{}
+	}
+	s.retiring[a.conn.ID] = retired
 	s.retired.Go(func() {
+		defer close(retired)
 		done.Wait()
 		if err := last.Retire(context.Background()); err != nil {
 			s.log.Warn("tracker adapter: last resync failed", "connection", conn, "err", err)
@@ -521,6 +552,28 @@ func sameProjects(a, b []unitsync.Project) bool {
 		return out
 	}
 	return slices.Equal(key(a), key(b))
+}
+
+// boolRank orders false before true.
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// trackerStates is a block's state map: what its scope's client maps a
+// tracker state to a status with.
+func trackerStates(r jam.ProjectRequisitioner) kit.StateMap {
+	switch {
+	case r.Linear != nil:
+		return r.Linear.States
+	case r.GitHub != nil:
+		return r.GitHub.States
+	case r.GitLab != nil:
+		return r.GitLab.States
+	}
+	return kit.StateMap{}
 }
 
 // adapterOf is a project's tracker client as its connection's adapter for

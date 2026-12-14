@@ -391,3 +391,16 @@ func reviewed(state string) string {
 
 // ghost is GitHub's own stand-in for an account it doesn't name.
 var ghost = githubissues.User{Login: "ghost", ID: 10137}
+
+// prWatchers is serve's adapterSet.prWatcher: a github connection's PR
+// watcher over units, posting to the work logs in st through ic as dir
+// names each author, its events' source the connection's id.
+func prWatchers(units jam.UnitStore, st jam.Store, dir *directory, ic *jam.Intercom, signals signal.Bus, health *signal.Health, backstop time.Duration, log *slog.Logger) func(jam.Connection, *tracker.Gate, pullReader, func() []ident.ID, func() time.Duration) loopRunner {
+	return func(c jam.Connection, gate *tracker.Gate, gh pullReader, projects func() []ident.ID, poll func() time.Duration) loopRunner {
+		if log != nil {
+			log.Info("Jam relay (pull requests): resident", "connection", c.Name)
+		}
+		return &prWatcher{conn: c.Name, source: string(c.ID), projects: projects, units: units, store: st, dir: dir, ic: ic, gh: gh, gate: gate,
+			pollFn: poll, log: log, signals: signals, health: health, backstop: backstop}
+	}
+}

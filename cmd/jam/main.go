@@ -2649,11 +2649,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		return githubissues.NewReader(tok, nil)
 	}
-	adapters.prWatcher = func(c jam.Connection, gate *tracker.Gate, gh pullReader, projects func() []ident.ID, poll func() time.Duration) loopRunner {
-		log.Info("Jam relay (pull requests): resident", "connection", c.Name)
-		return &prWatcher{conn: c.Name, source: string(c.ID), projects: projects, units: units, store: st, dir: dir, ic: ic, gh: gh, gate: gate,
-			pollFn: poll, log: log, signals: signalBus, health: trackers.health, backstop: backstop}
-	}
+	adapters.prWatcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
 	adapters.follow(context.Background(), signalBus)
 	reqs.adapters = adapters
 	// Each project's tracker relay, on each tracker its Requisitioner opens
