@@ -4,14 +4,14 @@ conventions: [labels-are-in-sentence-case]
 ---
 # Units of work
 
-A **unit of work** is one ticket from the project's tracker,
-seen from Jam:
-the issue,
-the session that works on it now,
+A **unit of work** is one piece of work, as Jam keeps it:
+usually a ticket from the project's tracker,
+with the session that works on it now,
 the sessions that worked on it before,
 the pull requests they reported,
 and its **work log**.
-It outlives the sessions that work on it.
+Jam keeps each unit itself, with the history of everything that happened to it,
+and it outlives the sessions that work on it.
 
 Jam starts a ticket agent when a ticket is ready and marked for dispatch
 ([Roles, agents and sessions](agent.md)).
@@ -54,6 +54,41 @@ and a comment written on the issue becomes an entry in the log.
 When the session reports its progress or a change of state, such as **in review**,
 the report is an entry in the log,
 so it shows on the issue as a comment.
+
+## Jam and the tracker
+
+Jam keeps a unit of work for every ticket in the project's tracker,
+from the moment it first sees the ticket,
+and not only for the tickets an agent works on.
+Each time something changes,
+Jam adds it to the unit's history:
+a person edits or moves the ticket,
+Jam starts an agent on it,
+the agent reports its progress,
+or a pull request is reviewed or merged.
+What Jam shows about the work,
+such as the project's status view and the unit's page,
+comes from that history,
+so Jam doesn't need to ask the tracker each time you look.
+
+The tracker and Jam stay in step both ways:
+
+* When someone changes a ticket in the tracker,
+Jam sees the change within a few seconds when the tracker sends Jam its changes,
+and within ten minutes when it doesn't.
+* When Jam changes the state of the work,
+for example when an agent reports that its work is in review,
+Jam moves the ticket in the tracker too.
+If the tracker doesn't accept the change at once,
+Jam tries again until it does,
+and says so in the work log if it gives up after a day.
+* If a person moves a ticket after Jam did,
+the person's move wins.
+
+A ticket from outside the project that blocks one of its tickets,
+such as one on another team,
+is kept as a unit too, so Jam knows when it's done.
+Jam never starts an agent on it.
 
 ## Reaching the work
 
@@ -141,6 +176,6 @@ the current worker's status comes from the rail's `WorkWorker.state`, since `Uni
 See `work-units.md#the-page`.
 In VS Code, a Work row still opens the work log.
 * Architecture pages: `metafore/books/architecture/usage/jam/comms-addressing.md` (targets and addressing),
-`intercom.md` (the channel log), `work-units.md` (the unit's record, its API, and its page).
+`intercom.md` (the channel log), `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
 
 :::

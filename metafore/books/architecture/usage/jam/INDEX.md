@@ -4,7 +4,7 @@ read_when: You are running or administering a Jam service — standing it up, si
 owns: the map of the jam operator/usage docs and how they relate
 prereqs: ../../OVERVIEW.md for the studio image and its security model
 tier: section
-updated: 2026-12-09
+updated: 2026-12-14
 ---
 # `jam`—operating the central service
 
@@ -87,7 +87,8 @@ five pillars), see the design history:
 | [vscode-hub.md](vscode-hub.md) | You are using or changing the VS Code rail or hub, or using several Jams—a rail click or double-click, ▣, the needs-you badge, Jam: Open Hub, the Jam Hub launcher, conversation tabs, the hub's views, the pending handoff—or a click went to the wrong window. |
 | [vscode-checklist.md](vscode-checklist.md) | You changed `web/vscode` or are cutting a release with it, and must build the `.vsix` or verify it by hand (VS Code can't run in CI). |
 | [previews.md](previews.md) | You want to open or script against a studio preview, set up previews on a Jam (`previews:`, DNS, wildcard cert), run your own web IDE in a studio, or a preview link returns 404, 403, 502, or 504. |
-| [requisitioner.md](requisitioner.md) | You are enabling Jam's always-on intake—polling a tracker (Linear or GitHub Issues) and raising a managed studio per ready ticket—tuning its concurrency cap / poll interval, or setting up tracker webhooks. |
+| [requisitioner.md](requisitioner.md) | You are enabling Jam's always-on intake—raising a managed studio per ready unit of work its tracker adapter imports (Linear, GitHub Issues or GitLab Issues)—tuning its concurrency cap / poll interval, or setting up tracker webhooks. |
+| [requisitioner-trackers](requisitioner-trackers.md) | You are pointing a Requisitioner at a Linear team, a GitHub repository, or a GitLab project (states, blockers, keys, token), still run the old `runtime.requisitioner` serve block, or a READY issue without a `dispatch:` label wasn't raised. |
 | [requisitioner-config.md](requisitioner-config.md) | You are writing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` beside a project's. |
 | [signal-index](signal-index.md) | You are running Jam where GitHub or a tracker can't reach it, setting up the signal hub's `jam-hub` receiver, or working on the signal hub: the bus, its sources and consumers, the signal format and receiver, or setting it up on Google Cloud. |
 | [ui-index](ui-index.md) | You are using, exposing or changing the Jam app in a browser—the `/app` login and routes, the admin console's pages, editing from the UI, attention badges, old links—the map of the UI docs. |

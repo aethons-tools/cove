@@ -216,14 +216,15 @@ func TestDispatchAPIStatus(t *testing.T) {
 	}
 	donuts, _ := seed.GetProject("donuts")
 	lin, _ := liveConnection(seed, "linear-don")
-	ch, err := seed.CreateChannel(jam.Channel{ProjectID: donuts.ID, Kind: jam.SourceWork, Key: string(lin.ID) + "/DON-14", Label: "DON-14"})
+	units := jam.NewMemUnitStore(nil, nil)
+	u, err := units.Create(t.Context(), donuts.ID, &jam.UnitRef{Connection: string(lin.ID), Key: "DON-14", URL: "https://linear.app/donuts/issue/DON-14"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := seed.StartUnitWorker(ch.ID, jam.UnitWorker{Session: "ses_1", Started: since}, jam.UnitIssue{Title: "Glaze picker", URL: "https://linear.app/donuts/issue/DON-14"}); err != nil {
+	if _, err := units.Append(t.Context(), u.ID, jam.NewUnitEvent(jam.UnitSourceJam, since, jam.WorkerStartedData{Session: "ses_1"})); err != nil {
 		t.Fatal(err)
 	}
-	h := adminui.Handler(seed, testLogger(), nil, nil, anyCred, nil, adminui.WithRequisitioners(status, 8))
+	h := adminui.Handler(seed, testLogger(), nil, nil, anyCred, nil, adminui.WithRequisitioners(status, 8), adminui.WithUnits(units))
 	var d adminui.ProjectDispatch
 	apiDo(t, h, "GET", dispatchPath, nil, &d)
 	want := adminui.DispatchStatus{PollInterval: "10m", LastPoll: "2026-11-30T09:00:00Z", LastResult: "ok", Webhooks: "healthy", Running: 2, Cap: 3}

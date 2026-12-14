@@ -8,7 +8,7 @@ import (
 )
 
 func TestNewHasKindPrefixAndParses(t *testing.T) {
-	for _, k := range []Kind{Project, User, Connection, Account, Session, Channel} {
+	for _, k := range []Kind{Project, User, Connection, Account, Session, Channel, WorkUnit} {
 		id := New(k)
 		if !strings.HasPrefix(string(id), string(k)+"_") {
 			t.Fatalf("New(%s) = %q, want prefix %s_", k, id, k)
@@ -23,6 +23,13 @@ func TestNewHasKindPrefixAndParses(t *testing.T) {
 		if id.Kind() != k {
 			t.Fatalf("%q.Kind() = %q, want %q", id, id.Kind(), k)
 		}
+	}
+}
+
+func TestBodyDropsTheKind(t *testing.T) {
+	id := New(WorkUnit)
+	if b := id.Body(); len(b) != 26 || string(id) != "wrk_"+b {
+		t.Fatalf("%q.Body() = %q", id, b)
 	}
 }
 

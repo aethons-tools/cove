@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
+	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -41,9 +43,14 @@ type trackerOpener func(project string, r jam.ProjectRequisitioner) (jam.Connect
 // block (requisitioner.md), the deprecated runtime.requisitioner block
 // counting as its project's. reconcile keeps it in step with the store: it
 // starts a project's Requisitioner when its block appears, has it use a
-// changed block from its next poll, and stops it when the block, its project
+// changed block from its next pass, and stops it when the block, its project
 // or the role it raises goes. A stopped one's tracker stays in the lookup,
 // draining, until the last session on one of its project's tickets ends.
+//
+// A Requisitioner works from the units' state (dispatcher.Units): the
+// tracker adapters, one per connection the running blocks name, read the
+// trackers into units and push its claims back (adapters), and reconcile
+// keeps them in step with the blocks too.
 //
 // It is also the Allocator's fallback policy: each block's max-concurrent
 // for its (project, role).
@@ -53,15 +60,24 @@ type requisitionerSet struct {
 	raiser dispatcher.Raiser
 	admit  dispatcher.Admitter
 	open   trackerOpener
-	// relays starts project's tracker relay and PR watcher on its tracker
-	// (nil: none) and returns their stop, which ends them and waits until
-	// they have. Each tracker reconcile opens gets its own; they restart
-	// when the block's pull-requests or poll-interval changes, and end when
-	// the block moves to another tracker or the project drops its tracker.
+	units  jam.UnitStore // the units the Requisitioners read
+	// signals carries the unit signals a Requisitioner makes a pass on (nil:
+	// its poll alone).
+	signals signal.Bus
+	// adapters are the connections' tracker adapters (nil: none run).
+	adapters *adapterSet
+	// labels is the units store's copy of the blocks' label prefixes, kept
+	// in step with the blocks (nil: none kept).
+	labels *unitLabelSet
+	// relays starts project's tracker relay on its tracker (nil: none) and
+	// returns its stop, which ends it and waits until it has. Each tracker
+	// reconcile opens gets its own; it restarts when the block's
+	// poll-interval changes, and ends when the block moves to another
+	// tracker or the project drops its tracker.
 	relays func(ctx context.Context, pt projectTracker) (stop func(), err error)
 	// run runs a started Requisitioner until ctx ends (go d.Run; a test's
-	// no-op, polling by hand).
-	run func(ctx context.Context, d *dispatcher.Dispatcher)
+	// no-op, passing by hand).
+	run func(ctx context.Context, d *dispatcher.Units)
 	log *slog.Logger
 	// legacy is the runtime.requisitioner block's project tracker, opened by
 	// serve at start (nil: none): a block reconcile neither reads from the
@@ -84,19 +100,19 @@ type requisitionerSet struct {
 // runs it.
 type projectRequisitioner struct {
 	pt     projectTracker
-	disp   *dispatcher.Dispatcher // nil while draining
+	disp   *dispatcher.Units // nil while draining
 	cancel context.CancelFunc
-	// endRelays ends the relays on pt's tracker (nil: none run).
+	// endRelays ends the relay on pt's tracker (nil: none runs).
 	endRelays func()
 }
 
-func newRequisitionerSet(st requisitionerStore, lookup *trackerLookup, raiser dispatcher.Raiser, admit dispatcher.Admitter, open trackerOpener, log *slog.Logger) *requisitionerSet {
+func newRequisitionerSet(st requisitionerStore, lookup *trackerLookup, units jam.UnitStore, raiser dispatcher.Raiser, admit dispatcher.Admitter, open trackerOpener, log *slog.Logger) *requisitionerSet {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	s := &requisitionerSet{
-		store: st, lookup: lookup, raiser: raiser, admit: admit, open: open, log: log,
-		run:     func(ctx context.Context, d *dispatcher.Dispatcher) { go d.Run(ctx) },
+		store: st, lookup: lookup, units: units, raiser: raiser, admit: admit, open: open, log: log,
+		run:     func(ctx context.Context, d *dispatcher.Units) { go d.Run(ctx) },
 		running: map[string]*projectRequisitioner{},
 		failed:  map[string]jam.ProjectRequisitioner{},
 		noRole:  map[string]string{},
@@ -183,6 +199,9 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	want := s.blocks()
+	if s.labels != nil {
+		s.labels.set(want)
+	}
 	var errs []error
 	fallback := allocator.StaticPolicy{}
 	for project, cfg := range want {
@@ -214,6 +233,19 @@ func (s *requisitionerSet) reconcile(ctx context.Context) error {
 	for project := range s.failed {
 		if _, ok := want[project]; !ok {
 			delete(s.failed, project)
+		}
+	}
+	if s.adapters != nil {
+		// A draining block's adapter runs on for its sessions' reports,
+		// blocks and pull requests, as its tracker stays open for them.
+		var pts []projectTracker
+		for _, r := range s.running {
+			pt := r.pt
+			pt.draining = r.disp == nil
+			pts = append(pts, pt)
+		}
+		if err := s.adapters.reconcile(ctx, pts); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -252,7 +284,7 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 		pt.conn, pt.tracker = conn, trk
 		opened = true
 	}
-	restart := relaysDown || r != nil && (r.pt.config.PullRequests != cfg.PullRequests || r.pt.config.PollInterval != cfg.PollInterval)
+	restart := relaysDown || r != nil && r.pt.config.PollInterval != cfg.PollInterval
 	if (opened || restart) && s.relays != nil {
 		if !opened && endRelays != nil {
 			// The same tracker and relay mark: the old relays stop first, so
@@ -264,7 +296,7 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 		stop, err := s.relays(ctx, pt)
 		if err != nil {
 			s.failed[project] = cfg
-			s.log.Warn("requisitioner: starting the project's tracker relay and PR watcher failed; its last good block (if any) raises, without them, until the block changes", "project", project, "err", err.Error())
+			s.log.Warn("requisitioner: starting the project's tracker relay failed; its last good block (if any) raises, without it, until the block changes", "project", project, "err", err.Error())
 			return err
 		}
 		if endRelays != nil {
@@ -275,22 +307,26 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	delete(s.failed, project)
 	s.lookup.set(pt)
 	jam.SetProjectTracker(ident.ID(project), pt.conn.ID) // its sessions' tickets are on it
-	dcfg := dispatcher.Config{
-		Role: cfg.Role, Project: project, PollInterval: cfg.Poll(),
+	// While the connection's webhooks are healthy it polls every backstop
+	// instead; a unit signal naming its project makes a pass at once.
+	ucfg := dispatcher.UnitsConfig{
+		Role: cfg.Role, Project: project, ProjectID: ident.ID(project), Connection: string(pt.conn.ID),
+		Tracker: cfg.TrackerKind(), Scope: ownTeam(cfg), PollInterval: cfg.Poll(),
 		Interval: func() time.Duration { return s.lookup.interval(project) },
 	}
 	if r != nil && r.disp != nil {
-		r.disp.Update(pt.tracker, dcfg)
+		r.disp.Update(ucfg)
 		r.pt, r.endRelays = pt, endRelays
-		s.log.Info("requisitioner: block changed; used from its next poll", "project", project, "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
+		s.log.Info("requisitioner: block changed; used from its next pass", "project", project, "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
 		return nil
 	}
-	// While the connection's webhooks are healthy it polls every backstop
-	// instead; a verified webhook polls at once.
-	d := dispatcher.New(pt.tracker, s.raiser, s.store, s.admit, dcfg, s.log)
+	var comments dispatcher.Commenter = noComments{}
+	if s.adapters != nil {
+		comments = s.adapters.commenter(pt.conn.ID)
+	}
+	d := dispatcher.NewUnits(s.units, comments, s.raiser, s.store, s.admit, s.signals, ucfg, s.log)
 	runCtx, cancel := context.WithCancel(ctx)
 	s.running[project] = &projectRequisitioner{pt: pt, disp: d, cancel: cancel, endRelays: endRelays}
-	s.lookup.addPoller(project, d)
 	s.lookup.setRequisitioner(project, d)
 	s.run(runCtx, d)
 	s.log.Info("requisitioner: resident", "project", project, "kind", cfg.TrackerKind(), "role", cfg.Role, "tracker", cfg.TrackerRef(), "max-concurrent", cfg.MaxConcurrent)
@@ -298,11 +334,10 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 }
 
 // stop stops project's Requisitioner (its block, project or role was
-// removed): it claims no more, a poll under way finishing the ticket it
+// removed): it claims no more, a pass under way finishing the unit it
 // claimed, and its tracker drains.
 func (s *requisitionerSet) stop(project string, r *projectRequisitioner) {
 	r.cancel()
-	s.lookup.removePoller(project, r.disp)
 	s.lookup.drain(project)
 	r.disp = nil
 	s.log.Info("requisitioner: stopped (its block, project or role was removed); sessions on its tickets keep running", "project", project)
@@ -334,6 +369,12 @@ func onProject(r interface {
 	return ok && string(id) == project
 }
 
+// noComments is the Commenter of a Requisitioner with no tracker adapter
+// to read comments through (a test's).
+type noComments struct{}
+
+func (noComments) Comments(context.Context, string) ([]scheduler.Comment, error) { return nil, nil }
+
 // sameTracker reports whether blocks a and b read the same tracker with the
 // same client: same connection, same tracker block.
 func sameTracker(a, b jam.ProjectRequisitioner) bool {
@@ -343,7 +384,7 @@ func sameTracker(a, b jam.ProjectRequisitioner) bool {
 // serveTrackerOpener is serve's trackerOpener: it resolves the block's
 // connection and credential (and its webhook-cred into the lookup), as
 // serve does for runtime.requisitioner, and opens the tracker.
-func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(string) bool, creds jam.CredResolver) trackerOpener {
+func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(string) bool, creds jam.CredResolver, gates *tracker.Gates) trackerOpener {
 	return func(project string, r jam.ProjectRequisitioner) (jam.Connection, tracker.Tracker, error) {
 		kind := r.TrackerKind()
 		c, ok := st.GetConnection(r.Connection)
@@ -373,6 +414,7 @@ func serveTrackerOpener(st jam.Store, lookup *trackerLookup, demanded func(strin
 		if err != nil {
 			return jam.Connection{}, nil, err
 		}
+		gateTracker(trk, gates.For(string(conn.ID)))
 		return conn, trk, nil
 	}
 }

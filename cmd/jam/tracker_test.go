@@ -67,23 +67,26 @@ func TestOpenTrackerNoBlockIsAnError(t *testing.T) {
 	}
 }
 
-func TestTicketerOnBothTrackers(t *testing.T) {
+// A Linear and a GitHub client, as their connection's adapter, move an
+// issue and comment on it: the outbox's pushes.
+func TestAdapterPushOnBothTrackers(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range trackertest.Both(t) {
 		t.Run(c.Kind, func(t *testing.T) {
-			err := trackerTicketer{c.Tracker}.Report(ctx, jam.Instance{Unit: c.Key},
-				jam.TicketReport{State: "in-review", Summary: "PR is up", PR: "https://github.com/acme/board/pull/9"})
-			if err != nil || c.State() != "in-review" || len(c.Posted()) != 0 {
-				t.Fatalf("report: state %q, posted %q, %v", c.State(), c.Posted(), err)
+			a, ok := adapterOf(c.Tracker, tracker.NewGate())
+			if !ok {
+				t.Fatalf("%T is no adapter", c.Tracker)
 			}
-			if err := (trackerTicketer{c.Tracker}).BlockUnfinished(ctx, jam.Instance{Unit: c.Key}, "wrapped up"); err != nil || c.State() != "blocked" {
+			if err := a.Push(ctx, tracker.Op{Key: c.Key, Status: tracker.RoleInReview}); err != nil || c.State() != "in-review" || len(c.Posted()) != 0 {
+				t.Fatalf("move: state %q, posted %q, %v", c.State(), c.Posted(), err)
+			}
+			if err := a.Push(ctx, tracker.Op{Key: c.Key, Comment: "Jam marked this issue blocked: wrapped up"}); err != nil || len(c.Posted()) != 1 {
+				t.Fatalf("comment: posted %q, %v", c.Posted(), err)
+			}
+			if err := a.Push(ctx, tracker.Op{Key: c.Key, Status: tracker.RoleBlocked}); err != nil || c.State() != "blocked" {
 				t.Fatalf("block: state %q, %v", c.State(), err)
 			}
 		})
-	}
-	gh := trackertest.Both(t)[1]
-	if err := (trackerTicketer{gh.Tracker}).Report(ctx, jam.Instance{Unit: "#1"}, jam.TicketReport{State: "done"}); err == nil || !strings.Contains(err.Error(), "github ticket key must be owner/repo#<n>") {
-		t.Fatalf("report on a bare #1 = %v", err)
 	}
 }
 
@@ -522,7 +525,7 @@ func TestServeTrackerOpenerOpensGitLab(t *testing.T) {
 	specs := map[string]secret.Spec{"gl-bot": {Name: "gl-bot", Value: "tok", Literal: true}}
 	b := glBlock()
 	b.Project = "Acme/Sub/Board"
-	got, trk, err := serveTrackerOpener(st, nil, serveConfig{}.demandSet(st), jam.NewSecretResolver(runner.OS{}, specs))("acme", jam.ProjectRequisitioner{Connection: conn.ID, GitLab: b})
+	got, trk, err := serveTrackerOpener(st, nil, serveConfig{}.demandSet(st), jam.NewSecretResolver(runner.OS{}, specs), &tracker.Gates{})("acme", jam.ProjectRequisitioner{Connection: conn.ID, GitLab: b})
 	if _, ok := trk.(*gitlabissues.Client); err != nil || !ok || got.ID != conn.ID {
 		t.Fatalf("open(gitlab) = %+v, %T, %v; want the GitLab client on gl-acme", got, trk, err)
 	}

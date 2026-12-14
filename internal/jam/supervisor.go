@@ -39,6 +39,9 @@ type RaiseSpec struct {
 	Project string
 	Role    string
 	Unit    string
+	// UnitID is the unit's wrk_ id (work-unit-stream.md#identity); "" = none.
+	// A re-raise carries it over.
+	UnitID ident.ID
 	// UnitTitle is the unit's issue title, as the Requisitioner read it (normalised on Raise); "" = none.
 	UnitTitle string
 	// UnitURL is the unit's issue URL, as the Requisitioner read it; "" = none.
@@ -351,12 +354,10 @@ func (s *Supervisor) SetTailReader(r tailReader) { s.tail = r }
 func (s *Supervisor) SetReleaser(r Releaser) { s.released = r }
 
 // SessionChannels follows sessions into and out of their channels: the
-// intercom joins a session set up on a ticket to the ticket's channel,
-// records its reports on the ticket's unit, and takes it out when the
-// session ends (teardown).
+// intercom joins a session set up on a ticket to the ticket's channel, and
+// takes it out when the session ends (teardown).
 type SessionChannels interface {
 	SetUp(inst Instance) error
-	Reported(inst Instance, r TicketReport) error
 	Ended(inst Instance) error
 }
 
@@ -571,7 +572,7 @@ func (s *Supervisor) Raise(ctx context.Context, spec RaiseSpec) (Instance, strin
 	}
 	now := s.now()
 	inst := Instance{
-		ActorID: spec.ActorID, Project: orDefaultProject(spec.Project), Role: spec.Role, Unit: spec.Unit, UnitTitle: NormalizeStatusLine(spec.UnitTitle), UnitURL: spec.UnitURL,
+		ActorID: spec.ActorID, Project: orDefaultProject(spec.Project), Role: spec.Role, Unit: spec.Unit, UnitID: spec.UnitID, UnitTitle: NormalizeStatusLine(spec.UnitTitle), UnitURL: spec.UnitURL,
 		Owner: spec.Owner, OwnerID: spec.OwnerID, Name: spec.Name, SessionKind: spec.SessionKind,
 		Mission:     NormalizeStatusLine(spec.Mission),
 		Recoverable: true, RaisePrompt: spec.Prompt,
@@ -1641,19 +1642,11 @@ func (s *Supervisor) ResolveGate(actorID, runID string, o GateOutcome) error {
 	return s.store.PutInstance(inst)
 }
 
-// SetReport stamps the session's last accepted ticket report, and records
-// it on its unit (best effort: a failure is logged).
+// SetReport stamps the session's last accepted ticket report (the report
+// handler appends it to the unit's stream: unit_events.go).
 func (s *Supervisor) SetReport(actorID string, r TicketReport) error {
-	inst, err := s.setReport(actorID, r)
-	if err != nil {
-		return err
-	}
-	if s.channels != nil {
-		if err := s.channels.Reported(inst, r); err != nil && s.log != nil {
-			s.log.Warn("report: recording it on the unit failed (non-fatal)", "id", actorID, "err", err.Error())
-		}
-	}
-	return nil
+	_, err := s.setReport(actorID, r)
+	return err
 }
 
 func (s *Supervisor) setReport(actorID string, r TicketReport) (Instance, error) {

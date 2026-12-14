@@ -1,0 +1,302 @@
+package gitlabissues
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
+	"github.com/aethons-tools/cove/internal/logging"
+	"github.com/aethons-tools/cove/internal/ticketkey"
+	"github.com/aethons-tools/cove/internal/tracker"
+)
+
+// Adapter is the client as its connection's tracker adapter
+// (tracker-adapters.md): it reads the project's issues as tracker.Issues
+// and pushes Jam's moves and comments, every call through the connection's
+// rate-limit gate. It is a type of its own because the adapter's Comments
+// takes a ticket key where tracker.Tracker's takes an iid.
+//
+// GitLab has no archive and no trash: Issues ignores archived and never
+// sets Trashed, and a deleted issue (404) is one it doesn't return. A moved
+// issue is closed and points at its copy in another project (moved_to_id),
+// which the token may not be able to name; Changes, Snapshot and Issues
+// leave it out, as an issue that left the project.
+type Adapter struct {
+	c    *Client
+	gate *tracker.Gate
+}
+
+// Adapter returns c as a tracker adapter whose calls go through gate, the
+// gate every caller on the connection shares; nil is a gate of its own.
+func (c *Client) Adapter(gate *tracker.Gate) *Adapter {
+	if gate == nil {
+		gate = tracker.NewGate()
+	}
+	return &Adapter{c: c, gate: gate}
+}
+
+// adapterIssue is the projection of an issue the adapter reads.
+type adapterIssue struct {
+	boardIssue
+	ID        int64     `json:"id"` // the issue's global id, unique across projects, which tracker.Issue.ID carries
+	CreatedAt time.Time `json:"created_at"`
+	MovedToID int64     `json:"moved_to_id"`
+}
+
+// issue is n, in project, as a tracker.Issue: its id the global id, its
+// status mapped as the board maps it, its blockers its description's markers.
+func (c *Client) issue(project string, n adapterIssue) tracker.Issue {
+	status, state := c.boardState(n.glIssue)
+	is := tracker.Issue{
+		Key: ticketkey.GitLab(project, n.IID), Team: project,
+		Title: n.Title, Body: n.Description, URL: n.WebURL, State: state, Status: status,
+		Labels: slices.Clone(n.Labels), Blockers: blockerKeys(project, n.Description, n.IID),
+		Created: n.CreatedAt, Updated: n.UpdatedAt,
+	}
+	if n.ID != 0 {
+		is.ID = strconv.FormatInt(n.ID, 10)
+	}
+	if status == tracker.RoleDone {
+		is.DoneAt = n.ClosedAt
+	}
+	return is
+}
+
+// blockerKeys is the keys of the blockers body's markers name (blockerRef),
+// in order and each once: a bare #N is project's, a path#N that path's.
+// Unlike parseBlockers it keeps another project's blocker, which the
+// adapter reads as a reference unit.
+func blockerKeys(project, body string, self int) []string {
+	var keys []string
+	for _, m := range blockerRef.FindAllStringSubmatch(body, -1) {
+		n, err := strconv.Atoi(m[2])
+		if err != nil || n < 1 {
+			continue
+		}
+		p := project
+		if m[1] != "" && !strings.EqualFold(m[1], project) {
+			if ticketkey.ValidProject(m[1]) != nil {
+				continue
+			}
+			p = m[1]
+		} else if n == self {
+			continue
+		}
+		if k := ticketkey.GitLab(p, n); !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+// list reads the project's issues matching q, 100 a page and at most
+// maxPages pages, and returns them as tracker.Issues, all but the moved
+// ones; latest is the last updated_at read, and more that the page cap left
+// pages unread.
+func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, latest time.Time, more bool, err error) {
+	q.Set("per_page", "100")
+	more, err = a.c.getPages(ctx, a.c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
+		var page []adapterIssue
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return err
+		}
+		for _, n := range page {
+			if n.UpdatedAt.After(latest) {
+				latest = n.UpdatedAt
+			}
+			if n.MovedToID == 0 {
+				out = append(out, a.c.issue(a.c.project, n))
+			}
+		}
+		return nil
+	})
+	return out, latest, more, err
+}
+
+// Changes reads the project's issues updated at or after since
+// (updated_after, oldest update first), 100 a page; a quiet poll is one
+// call. The cursor it returns is the latest updated_at it read, or since
+// when it read none. When the page cap leaves pages unread, the next call
+// goes on from there.
+func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
+	next = since
+	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+		q := url.Values{"order_by": {"updated_at"}, "sort": {"asc"}}
+		if !since.Updated.IsZero() {
+			q.Set("updated_after", since.Updated.UTC().Format(time.RFC3339Nano))
+		}
+		issues, latest, _, err := a.list(ctx, q)
+		if err != nil {
+			return err
+		}
+		out = issues
+		if latest.After(next.Updated) {
+			next.Updated = latest
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, since, err
+	}
+	return out, next, nil
+}
+
+// Snapshot reads the project's open issues and those closed at or after
+// doneSince. Each listing reads at most maxPages pages; one cut short is
+// logged, and the resync reads the units it left out with Issues.
+func (a *Adapter) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.Issue, error) {
+	var out []tracker.Issue
+	err := a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+		out = nil
+		for _, q := range []url.Values{
+			{"state": {"opened"}},
+			{"state": {"closed"}, "updated_after": {doneSince.UTC().Format(time.RFC3339Nano)}},
+		} {
+			issues, _, more, err := a.list(ctx, q)
+			if err != nil {
+				return err
+			}
+			if more {
+				logging.From(ctx).Warn("gitlab snapshot: more issues than the page cap reads; the resync reads the rest one by one",
+					slog.String("project", a.c.project), slog.String("state", q.Get("state")), slog.Int("pages", maxPages))
+			}
+			for _, is := range issues {
+				if is.Status != tracker.RoleDone || !is.DoneAt.Before(doneSince) {
+					out = append(out, is)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Issues reads each issue named by keys, in this project or another the
+// token can read, one call each. One GitLab doesn't have (404), or that was
+// moved, is left out. GitLab archives no issues, so archived changes nothing.
+func (a *Adapter) Issues(ctx context.Context, keys []string, archived bool) ([]tracker.Issue, error) {
+	var out []tracker.Issue
+	err := a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+		out = nil
+		var seen []string
+		for _, key := range keys {
+			project, iid, err := ticketkey.ParseGitLab(key)
+			if err != nil {
+				return fmt.Errorf("gitlabissues: issue %q: %w", key, err)
+			}
+			if strings.EqualFold(project, a.c.project) {
+				project = a.c.project
+			}
+			k := ticketkey.GitLab(project, iid)
+			if slices.Contains(seen, k) {
+				continue
+			}
+			seen = append(seen, k)
+			u := a.c.api + "/projects/" + url.PathEscape(project) + "/issues/" + strconv.Itoa(iid)
+			code, raw, err := a.c.do(ctx, http.MethodGet, u, nil)
+			if err != nil {
+				return err
+			}
+			if code == http.StatusNotFound {
+				continue
+			}
+			if code != http.StatusOK {
+				return fmt.Errorf("gitlabissues: GET %s: http %d: %s", u, code, a.c.bodyText(raw))
+			}
+			var n adapterIssue
+			if err := json.Unmarshal(raw, &n); err != nil {
+				return err
+			}
+			if n.MovedToID == 0 {
+				out = append(out, a.c.issue(project, n))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// iid is key's iid, when key is an issue of this project; else an error
+// (ticketkey.ErrOtherRepo for another project's).
+func (a *Adapter) iid(key string) (string, error) {
+	project, iid, err := ticketkey.ParseGitLab(key)
+	if err != nil {
+		return "", fmt.Errorf("gitlabissues: issue %q: %w", key, err)
+	}
+	if !strings.EqualFold(project, a.c.project) {
+		return "", fmt.Errorf("gitlabissues: ticket %s: %w (%s)", key, ticketkey.ErrOtherRepo, a.c.project)
+	}
+	return strconv.Itoa(iid), nil
+}
+
+// Comments lists the notes on the issue key names, as Client.Comments does.
+// The key must be this project's.
+func (a *Adapter) Comments(ctx context.Context, key string) ([]scheduler.Comment, error) {
+	iid, err := a.iid(key)
+	if err != nil {
+		return nil, err
+	}
+	var out []scheduler.Comment
+	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
+		cs, err := a.c.Comments(ctx, iid)
+		out = cs
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// pushRoles maps each status a push moves an issue to onto its role.
+var pushRoles = map[tracker.BoardRole]scheduler.Role{
+	tracker.RoleReady:      scheduler.RoleReady,
+	tracker.RoleInProgress: scheduler.RoleInProgress,
+	tracker.RoleInReview:   scheduler.RoleInReview,
+	tracker.RoleNeedsInput: scheduler.RoleNeedsInput,
+	tracker.RoleBlocked:    scheduler.RoleBlocked,
+	tracker.RoleDone:       scheduler.RoleDone,
+}
+
+// Push makes op's one change to the issue its key names, which must be this
+// project's: a move, in one edit (Transition: done closes the issue, any
+// other status swaps the status labels), or a note (PostComment).
+func (a *Adapter) Push(ctx context.Context, op tracker.Op) error {
+	if op.IsMove() == (op.Comment != "") {
+		return errors.New("gitlabissues: a push is a move or a comment, exactly one")
+	}
+	iid, err := a.iid(op.Key)
+	if err != nil {
+		return err
+	}
+	if !op.IsMove() {
+		return a.gate.Do(ctx, tracker.PriorityPush, func(ctx context.Context) error {
+			return a.c.PostComment(ctx, iid, op.Comment)
+		})
+	}
+	role, ok := pushRoles[op.Status]
+	if !ok {
+		return fmt.Errorf("gitlabissues: no move to status %q", op.Status)
+	}
+	return a.gate.Do(ctx, tracker.PriorityPush, func(ctx context.Context) error {
+		return a.c.Transition(ctx, iid, role)
+	})
+}
+
+// The client's tracker adapter.
+var _ tracker.Adapter = (*Adapter)(nil)

@@ -30,15 +30,15 @@ func (f fakeProjects) GetRole(project, name string) (jam.Role, bool) {
 }
 
 func TestRuntimeDispatchParsed(t *testing.T) {
-	cfg, err := parseServeConfig([]byte("runtime:\n  dispatch:\n    max-concurrent: 8\n    backstop-interval: 15m\n"))
+	cfg, err := parseServeConfig([]byte("runtime:\n  dispatch:\n    max-concurrent: 8\n    backstop-interval: 15m\n    resync-interval: 2h\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.validateDispatch(); err != nil {
 		t.Fatal(err)
 	}
-	if n, b := cfg.dispatch(); n != 8 || b != 15*time.Minute {
-		t.Errorf("dispatch = %d, %s", n, b)
+	if n, b := cfg.dispatch(); n != 8 || b != 15*time.Minute || cfg.resyncInterval() != 2*time.Hour {
+		t.Errorf("dispatch = %d, %s, resync %s", n, b, cfg.resyncInterval())
 	}
 	if u := unknownServeKeys([]byte("runtime:\n  dispatch: {}\n")); len(u) != 0 {
 		t.Errorf("unknown keys: %v", u)
@@ -53,8 +53,8 @@ func TestRuntimeDispatchParsed(t *testing.T) {
 		if err := cfg.validateDispatch(); err != nil {
 			t.Fatal(err)
 		}
-		if n, b := cfg.dispatch(); n != 0 || b != 10*time.Minute {
-			t.Errorf("%q: dispatch = %d, %s", y, n, b)
+		if n, b := cfg.dispatch(); n != 0 || b != 10*time.Minute || cfg.resyncInterval() != 0 {
+			t.Errorf("%q: dispatch = %d, %s, resync %s", y, n, b, cfg.resyncInterval())
 		}
 	}
 }
@@ -65,6 +65,8 @@ func TestRuntimeDispatchRefused(t *testing.T) {
 		"runtime:\n  dispatch: {max-concurrent: -1}\n":         "runtime.dispatch.max-concurrent must be > 0",
 		"runtime:\n  dispatch: {backstop-interval: soon}\n":    "runtime.dispatch.backstop-interval",
 		"runtime:\n  dispatch: {backstop-interval: \"-1m\"}\n": "runtime.dispatch.backstop-interval",
+		"runtime:\n  dispatch: {resync-interval: never}\n":     "runtime.dispatch.resync-interval",
+		"runtime:\n  dispatch: {resync-interval: 0s}\n":        "runtime.dispatch.resync-interval",
 	} {
 		cfg, err := parseServeConfig([]byte(y))
 		if err != nil {

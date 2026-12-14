@@ -8,38 +8,32 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
-// statusBoards is the app's userui.StatusSource: a project's tracker from
-// serve's lookup, and its team site with the Access service token's
-// headers, its credential resolved as serveTrackerOpener resolves a
-// tracker's, its board read through boards
+// statusBoards is the app's userui.StatusSource: a project's board listed
+// from Jam's units (unitBoard), never from its tracker, and its team site
+// with the Access service token's headers, its credential resolved as
+// serveTrackerOpener resolves a tracker's
 // (metafore/books/architecture/usage/jam/status-page.md).
 type statusBoards struct {
 	st       jam.Store
-	trackers *trackerLookup
+	units    jam.UnitStore
 	demanded func(string) bool // serve's full demand set (serveConfig.demandSet)
 	creds    jam.CredResolver  // read when the board is opened
-	boards   *boardCache       // each project's board answer, across requests
 }
 
 func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLister, site.Site, string, error) {
-	pt, ok := b.trackers.forProject(project)
-	if !ok || pt.draining {
-		return nil, site.Site{}, "", userui.ErrNoBoard
-	}
-	board, ok := pt.tracker.(tracker.BoardLister)
-	if !ok {
-		return nil, site.Site{}, "", userui.ErrNoBoard
+	board, own, err := newUnitBoard(b.st, b.units, project)
+	if err != nil {
+		return nil, site.Site{}, "", err
 	}
 	s, err := b.teamSite(project)
 	if err != nil {
 		return nil, site.Site{}, "", err
 	}
-	return b.boards.lister(project, board), s, ownTeam(pt.config), nil
+	return board, s, own, nil
 }
 
 // teamSite is project's team site with its Access headers; the zero Site

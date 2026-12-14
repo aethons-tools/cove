@@ -1,10 +1,10 @@
 ---
-summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve` with its board cache, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
-read_when: You are changing the status API's handler or how it reads the team site or caches the board, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
-owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board cache (`cmd/jam/status_board_cache.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
+summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve`, whose board reads the project's units from Jam's store (`unitBoard`) and isn't cached, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
+read_when: You are changing the status API's handler, how it reads the team site, or how `jam serve` lists a project's board from its units (`cmd/jam/status_units.go`), the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
+owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board over Jam's units (`cmd/jam/status_units.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 # The status page and its API
 
@@ -52,28 +52,25 @@ which runs on for the others when the viewer who started it goes away, for at mo
 | 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
 | any other failure | 502, `team site: …` |
 
-A failing tracker answers 502 with `tracker: …`, and a `ConnectionError` with `team site: connection <name>: …`.
+A `ConnectionError` answers 502 with `team site: connection <name>: …`.
 The view never shows an empty map for a failure.
 No error or log line carries the Access headers' values.
 
 In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
-It takes the project's tracker from the tracker lookup of `jam serve` (`trackerLookup.forProject`),
-the one its Requisitioner holds, and answers `ErrNoBoard` when there is none, its block was removed, or the tracker has no `ListBoard`.
-The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as the tracker names a blocker's team.
+Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
+([work-unit-stream](work-unit-stream.md#the-state)):
+each open unit that isn't `gone` or a reference unit, of the project now ([`unit.moved`](work-unit-stream.md#events)), and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
+with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
+It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
+The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
 The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
 Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
 and split at its first `:` into the two Access headers.
 
-The board answer is cached as the team-site files are.
-`statusBoards` wraps the tracker's `ListBoard` in its `boardCache` (`cmd/jam/status_board_cache.go`),
-which `jam serve` holds across requests, so every status request for a project goes through it.
-It reuses a project's answer, a failure included, for 60 seconds (`site.CacheTTL`),
-for a done window rounded down to the minute, so consecutive requests share it.
-On a cache miss, concurrent page loads share one `ListBoard` call,
-which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
-So a `changed` signal that refreshes every open status page reads the board from the tracker at most once a minute per project,
-which keeps the page from spending the tracker token's request budget that the Requisitioner and the tracker relay share.
+The board answer isn't cached: it reads Jam's store, not the tracker,
+so a `unit` signal's `changed` refresh shows the change at once,
+and a page load spends none of the tracker token's request budget.
 
 ## The page
 
@@ -82,7 +79,7 @@ Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows the API's error text (`team site: …`, `tracker: …`) in place of the map when it fails.
+and shows the API's error text (`team site: …`) in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
 | Part | File | Shows |

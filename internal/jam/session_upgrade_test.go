@@ -203,8 +203,8 @@ func TestSessionUpgradeRefusals(t *testing.T) {
 }
 
 // An upgraded ticket worker is the same session: its instance (so its
-// ticket and slot) stays through the restart, the unit's worker record gains
-// no turn, and a message sent while it restarts is read once it's back.
+// ticket and slot) stays through the restart, the unit's stream gains no
+// turn, and a message sent while it restarts is read once it's back.
 func TestSessionUpgradeKeepsTicketWorker(t *testing.T) {
 	f := newSqFixture(t, "user:*")
 	fl := &fakeLauncher{liveness: LivenessAlive}
@@ -212,6 +212,7 @@ func TestSessionUpgradeKeepsTicketWorker(t *testing.T) {
 	sup := NewSupervisor(f.store, fl, "holder-A", 60*time.Second, 30*time.Second,
 		func() time.Time { return clk }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	sup.SetSessionChannels(f.ic)
+	units, u := f.withUnits()
 	sup.spawn = func(fn func()) { fn() }
 	ctx := context.Background()
 	const id = "w-ticket"
@@ -258,7 +259,7 @@ func TestSessionUpgradeKeepsTicketWorker(t *testing.T) {
 	if got := read(fl.gotCreds.IdentityToken); !slices.Equal(got, []string{"during"}) {
 		t.Fatalf("read after the restart = %q, want the message sent during it", got)
 	}
-	unit, ok := f.store.WorkUnit(f.workLog().ID)
+	unit, ok := units.Unit(u.ID)
 	if !ok || len(unit.Workers) != 1 || unit.Workers[0].Session != ident.ID(id) || unit.Workers[0].Stopped {
 		t.Fatalf("unit's workers = %+v, want the one turn, still current", unit.Workers)
 	}

@@ -150,7 +150,8 @@ func participantKind(p ident.ID) string {
 	return string(ident.Session)
 }
 
-// putChannelTx upserts c and replaces its bindings.
+// putChannelTx upserts c and replaces its bindings. Its project changes only
+// when its unit moves (unit_logs.go).
 func putChannelTx(ctx context.Context, tx pgx.Tx, c Channel) error {
 	if err := insertParticipantTx(ctx, tx, c.ID); err != nil {
 		return err
@@ -161,7 +162,7 @@ func putChannelTx(ctx context.Context, tx pgx.Tx, c Channel) error {
 	}
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO channels (id, project_id, kind, key, status, doc) VALUES ($1,$2,$3,$4,$5,$6)
-		 ON CONFLICT (id) DO UPDATE SET key = EXCLUDED.key, status = EXCLUDED.status, doc = EXCLUDED.doc, updated_at = now()`,
+		 ON CONFLICT (id) DO UPDATE SET project_id = EXCLUDED.project_id, key = EXCLUDED.key, status = EXCLUDED.status, doc = EXCLUDED.doc, updated_at = now()`,
 		c.ID, c.ProjectID, string(c.Kind), c.Key, string(c.Status), doc); err != nil {
 		return err
 	}

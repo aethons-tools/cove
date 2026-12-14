@@ -115,13 +115,11 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 		}
 		return "/app/user/s/" + found[0], true
 	}
-	if ch, ok := ic.TicketChannelOf(inst); ok {
-		if u, ok := ic.store.WorkUnit(ch.ID); ok {
-			for _, pr := range slices.Backward(u.PRs) {
-				if pr.State == PROpen {
-					m.OwnPR = pr.URL
-					break
-				}
+	if u, ok := ic.unitOf(inst); ok {
+		for _, pr := range slices.Backward(u.PRs) {
+			if pr.State == PROpen {
+				m.OwnPR = pr.URL
+				break
 			}
 		}
 	}

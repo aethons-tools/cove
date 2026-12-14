@@ -61,7 +61,8 @@ type Intercom struct {
 	sources map[SourceKind]Source
 	onAsks  func(session ident.ID) // SetOnAsksChanged
 	links   *OutboundLinks         // SetLinks; nil: the links duty is off
-	now     func() time.Time       // when worker swaps are recorded (work_units.go)
+	now     func() time.Time       // when unit events are recorded (unit_events.go)
+	units   UnitStore              // SetUnits; nil: no unit events (unit_events.go)
 }
 
 // NewIntercom returns the intercom over store, appending to lg. tracker
@@ -261,10 +262,12 @@ func (ic *Intercom) wakeOf(ch, p ident.ID) (WakeMode, bool) {
 }
 
 // Ended withdraws an ended session's open asks and takes it out of its
-// unit's work log (the unit has no worker until it is dispatched again).
+// unit's work log (the unit has no worker until it is dispatched again),
+// appending its worker's stop and its claim's release to the unit's stream.
 // Its dms stay: Notify still reaches the person who started it.
 func (ic *Intercom) Ended(inst Instance) error {
 	ic.withdrawAsksOf(ident.ID(inst.ActorID))
+	ic.sessionEnded(inst)
 	if inst.Unit == "" {
 		return nil
 	}
@@ -280,13 +283,12 @@ func (ic *Intercom) Ended(inst Instance) error {
 			return err
 		}
 	}
-	ic.recordUnit("stopping the worker", ch, ic.store.StopUnitWorker(ch.ID, ident.ID(inst.ActorID), ic.now()))
 	return nil
 }
 
 // ownTicketChannel is the work log of inst's unit, created on demand, with
 // inst its worker: a new worker takes the old one's place in the members
-// and in the unit's record (a no-op while inst is the worker). A live worker
+// and in the unit's stream (a no-op while inst is the worker). A live worker
 // raised after inst keeps the unit, and inst is no member. ok=false when
 // inst has no ticket on the tracker.
 func (ic *Intercom) ownTicketChannel(inst Instance) (Channel, bool, error) {
@@ -315,30 +317,8 @@ func (ic *Intercom) ownTicketChannel(inst Instance) (Channel, bool, error) {
 	if err := ic.store.JoinChannel(ch.ID, self, ic.tail()); err != nil {
 		return Channel{}, false, err
 	}
-	w := UnitWorker{Session: self, Label: sessionLabel(inst), Started: ic.now()}
-	ic.recordUnit("starting the worker", ch, ic.store.StartUnitWorker(ch.ID, w, UnitIssue{Title: inst.UnitTitle, URL: inst.UnitURL}))
+	ic.workerStarted(inst)
 	return ch, true, nil
-}
-
-// recordUnit logs a failed write to a unit's record: the record is best
-// effort, so it never fails the swap that wrote it.
-func (ic *Intercom) recordUnit(what string, ch Channel, err error) {
-	if err != nil && ic.log != nil {
-		ic.log.Warn("intercom: recording the unit of work failed (non-fatal)", "what", what, "channel", string(ch.ID), "err", err.Error())
-	}
-}
-
-// Reported records a session's accepted report on its unit: its state and
-// its PR. A session with no unit's log records nothing.
-func (ic *Intercom) Reported(inst Instance, r TicketReport) error {
-	if inst.Unit == "" {
-		return nil
-	}
-	ch, ok, err := ic.ticketChannel(inst, false)
-	if err != nil || !ok {
-		return err
-	}
-	return ic.store.ReportUnit(ch.ID, r.State, r.PR, r.At)
 }
 
 // starter is the user who started a personal session (by id, or by name for
@@ -361,15 +341,20 @@ func (ic *Intercom) TicketChannelOf(inst Instance) (Channel, bool) {
 }
 
 // ticketChannel finds (or, with create, creates) the channel of inst's
-// ticket: keyed "<tracker connection>/<issue key>" in its project, on its
-// project's tracker, bound to the issue for ingress — taking the binding from
-// a room that holds it (takeRoomBinding). ok=false when its project has no
-// tracker connection, or inst's unit is no ticket key on it (a github
-// tracker's unit must be owner/repo#<n>; any other, say a manual raise's free
-// text, leaves the session with no log).
+// ticket. With units, it is the log of inst's unit, found through the unit
+// (unitTicketChannel), so it holds when the issue's key changes: keyed by
+// the unit's ref, or jam/<id> for a native unit (a manual raise's free text
+// has one). Without, it is keyed "<tracker connection>/<issue key>" in its
+// project, on its project's tracker, bound to the issue for ingress —
+// taking the binding from a room that holds it (takeRoomBinding); ok=false
+// when its project has no tracker connection, or inst's unit is no ticket
+// key on it (a github tracker's unit must be owner/repo#<n>).
 func (ic *Intercom) ticketChannel(inst Instance, create bool) (Channel, bool, error) {
 	if inst.Unit == "" {
 		return Channel{}, false, nil
+	}
+	if u, ok := ic.unitOf(inst); ok {
+		return ic.unitTicketChannel(inst, u, create)
 	}
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
 	if !ok {
@@ -745,15 +730,14 @@ func (ic *Intercom) lookupTicket(p Poster, project Project, ref string) (Channel
 
 // ownUnit reports whether ref names the poster's own unit's key on the
 // project's tracker (as written: a scoped or respelled ref is looked up
-// instead).
+// instead): with units, any key of its unit (isOwnKey).
 func (ic *Intercom) ownUnit(p Poster, project Project, ref string) bool {
 	tracker, ok := ic.tracker(project.ID)
 	if !ok {
 		return false
 	}
-	own, onTicket := TicketUnit(ic.store, tracker, p.Session.Unit)
 	key, isKey := TicketUnit(ic.store, tracker, ref)
-	return onTicket && isKey && own == key
+	return isKey && ic.isOwnKey(*p.Session, tracker, key)
 }
 
 // deliveredIn reports whether participant p was delivered a message in ch.
@@ -861,7 +845,7 @@ func (ic *Intercom) PlanWorkerDM(from ident.ID, key string) (Planned, error) {
 			continue
 		}
 		isKey = true
-		log, ok := ic.store.ChannelByKey(p.ID, SourceWork, string(tracker)+"/"+unit)
+		log, ok := ic.logByKey(p.ID, tracker, unit)
 		if !ok {
 			continue
 		}
@@ -1251,11 +1235,7 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 			}
 		}
 	}
-	ownUnit, onTicket := "", false
-	if hasTracker {
-		ownUnit, onTicket = TicketUnit(ic.store, tracker, p.Session.Unit)
-	}
-	own := isKey && onTicket && ownUnit == canon && connOK && connID == tracker
+	own := isKey && hasTracker && connOK && connID == tracker && ic.isOwnKey(*p.Session, tracker, canon)
 	if !own && !anyAllowed(forms, globs) && !allowsGitLabKey(bareGitLab, globs) {
 		return Channel{}, ErrSendDenied
 	}
@@ -1270,7 +1250,7 @@ func (ic *Intercom) resolveTicket(p Poster, project Project, ref string, globs [
 	case !isKey:
 		return Channel{}, fmt.Errorf("%w: %w", ErrSendUnresolved, malformed)
 	}
-	ch, ok := ic.store.ChannelByKey(project.ID, SourceWork, string(connID)+"/"+canon)
+	ch, ok := ic.logByKey(project.ID, connID, canon)
 	if !ok {
 		return Channel{}, errNoLog
 	}
@@ -1297,13 +1277,13 @@ func (ic *Intercom) gitLabKeyFirst(p Poster, project Project, tracker ident.ID, 
 	if _, err := ResolveRegistryRef(ic.store, ident.Connection, conn); err != nil {
 		return true
 	}
-	if own, ok := TicketUnit(ic.store, tracker, p.Session.Unit); ok && own == canon {
+	if ic.isOwnKey(*p.Session, tracker, canon) {
 		return true
 	}
 	if form := "ticket:" + canon; !anyAllowed([]string{form}, globs) && !allowsGitLabKey(form, globs) {
 		return false
 	}
-	_, ok = ic.store.ChannelByKey(project.ID, SourceWork, string(tracker)+"/"+canon)
+	_, ok = ic.logByKey(project.ID, tracker, canon)
 	return ok
 }
 

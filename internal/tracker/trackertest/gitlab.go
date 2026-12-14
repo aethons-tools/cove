@@ -27,6 +27,8 @@ type GLIssue struct {
 	Labels             []string
 	UpdatedAt          time.Time // its last edit; a note on it counts too (zero: none)
 	ClosedAt           time.Time // when it was closed (zero: closed_at is null)
+	CreatedAt          time.Time // its creation (zero: created_at is null)
+	MovedToID          int64     // the global id of its copy in another project (0: not moved)
 }
 
 // GLNote is one note (comment) on an issue in the fake project.
@@ -278,11 +280,17 @@ func (g *GitLab) issueJSON(i *GLIssue) map[string]any {
 	if i.Closed {
 		state = "closed"
 	}
-	var closedAt any
+	var closedAt, createdAt, movedTo any
 	if !i.ClosedAt.IsZero() {
 		closedAt = i.ClosedAt.Format(time.RFC3339Nano)
 	}
-	return map[string]any{"closed_at": closedAt, "id": 5000 + i.IID, "iid": i.IID, "title": i.Title, "description": i.Description,
+	if !i.CreatedAt.IsZero() {
+		createdAt = i.CreatedAt.Format(time.RFC3339Nano)
+	}
+	if i.MovedToID != 0 {
+		movedTo = i.MovedToID
+	}
+	return map[string]any{"closed_at": closedAt, "created_at": createdAt, "moved_to_id": movedTo, "id": 5000 + i.IID, "iid": i.IID, "title": i.Title, "description": i.Description,
 		"state": state, "labels": slices.Clone(i.Labels), "updated_at": g.updated(i).Format(time.RFC3339Nano),
 		"web_url": g.srv.URL + "/" + g.Project + "/-/issues/" + strconv.Itoa(i.IID)}
 }

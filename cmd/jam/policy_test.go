@@ -105,8 +105,8 @@ func legacyFallback(t *testing.T, st *jam.MemStore, dc *requisitionerConfig, pro
 		t.Fatal(err)
 	}
 	lookup := newTrackerLookup(st, time.Minute)
-	s := newRequisitionerSet(st, lookup, nil, nil, nil, nil)
-	s.run = func(context.Context, *dispatcher.Dispatcher) {}
+	s := newRequisitionerSet(st, lookup, nil, nil, nil, nil, nil)
+	s.run = func(context.Context, *dispatcher.Units) {}
 	s.legacy = &projectTracker{project: project, config: legacyRequisitioner(dc, "con_1", ""), tracker: &fakeTracker{}}
 	if err := s.reconcile(t.Context()); err != nil {
 		t.Fatal(err)

@@ -104,6 +104,35 @@ func TestBurstOfCoalesces(t *testing.T) {
 	}
 }
 
+// An append to a unit's stream publishes a unit signal, which refreshes an
+// open stream with `changed` (signal-hub.md#what-consumes-a-signal).
+func TestEventsStreamsChangedOnAUnitAppend(t *testing.T) {
+	e, p := fixture()
+	bus := signaltest.Bus(t)
+	units := jam.NewMemUnitStore(bus, nil)
+	srv := eventsServer(t, Handler(e.Deps, nil, WithSignals(bus)), p)
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+"/app/user/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	sc := bufio.NewScanner(resp.Body)
+	readUntil(t, sc, "retry: 3000")
+	if _, err := units.Create(t.Context(), e.room.ProjectID, &jam.UnitRef{Connection: "con_lin", Key: "AET-1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, sc, "event: changed")
+}
+
+// A unit signal (a unit of work changed) is a `changed`, as a log append is.
+func TestBurstOfUnitIsChanged(t *testing.T) {
+	s := signal.Signal{V: signal.Version, ID: "u1", Source: signal.SourceUnit, Unit: &signal.Unit{Unit: "wrk_1", Projects: []string{"prj_1"}, Kind: "unit.reported", Seq: 3}}
+	if b := burstOf(s, make(chan signal.Signal)); !b.changed || b.presence || len(b.boards) != 0 {
+		t.Fatalf("burst = %+v, want changed", b)
+	}
+}
+
 func TestEventsWithoutChangeSourceIs204(t *testing.T) {
 	// 204 tells EventSource to stop reconnecting; the page falls back to polling.
 	e, p := fixture()

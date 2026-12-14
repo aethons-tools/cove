@@ -100,7 +100,7 @@ func conversation(p jam.Participant, d Deps, channelID string) (Conversation, bo
 	}
 	if ch, ok := d.Store.GetChannel(ident.ID(channelID)); ok {
 		// A finished conversation reads as before, with no composer.
-		if conv.Finished = jam.Finished(d.Store, p.UserID, ch); conv.Finished != "" {
+		if conv.Finished = jam.Finished(d.Store, d.Units, p.UserID, ch); conv.Finished != "" {
 			conv.SendTo = ""
 		}
 	}

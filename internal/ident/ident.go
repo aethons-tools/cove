@@ -25,9 +25,10 @@ const (
 	Blob       Kind = "blb" // an attachment (intercom attachments)
 	Board      Kind = "brd" // a whiteboard (intercom whiteboards)
 	AppToken   Kind = "apt" // an app token (metafore/books/architecture/usage/jam/app-tokens.md)
+	WorkUnit   Kind = "wrk" // a unit of work (metafore/books/architecture/usage/jam/work-unit-stream.md)
 )
 
-var kinds = map[Kind]bool{Project: true, User: true, Connection: true, Account: true, Session: true, Channel: true, Blob: true, Board: true, AppToken: true}
+var kinds = map[Kind]bool{Project: true, User: true, Connection: true, Account: true, Session: true, Channel: true, Blob: true, Board: true, AppToken: true, WorkUnit: true}
 
 // alphabet is lowercase Crockford base32. Its characters ascend in ASCII, so
 // the text order of equal-length bodies is their numeric order — and, because
@@ -94,3 +95,10 @@ func (id ID) Kind() Kind {
 }
 
 func (id ID) String() string { return string(id) }
+
+// Body returns the id without its kind prefix: a fresh, unique, time-sortable
+// string for a record that needs no kind of its own, such as a unit event's id.
+func (id ID) Body() string {
+	_, body, _ := strings.Cut(string(id), "_")
+	return body
+}

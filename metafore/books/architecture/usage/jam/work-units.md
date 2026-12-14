@@ -1,56 +1,68 @@
 ---
-summary: The record Jam keeps for each unit of work—its issue, the sessions that have been its worker, the pull requests reported for it, and its last reported state—how worker swaps, reports, and the PR watcher write it, its tables (`work_units`, `work_unit_workers`, `work_unit_prs`) and backfill, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`).
-read_when: You are reading or changing what Jam records about a unit of work (`jam.WorkUnitStore`, `Intercom.Reported`, the worker swap in `ownTicketChannel`), its tables or migrations, the PR watcher that posts reviews, merges, and closes to the work log (`prWatcher`, `runtime.requisitioner.pull-requests`), the work API (`userui.apiWork`), the unit's page (`web/app/src/work/`), or the rail's `WorkRow.state`.
-owns: the unit of work's record (`jam.WorkUnit`), when it's written, the PR watcher, its storage, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`). Does NOT own the work log and its current worker (intercom.md), the `report` tool (turn-end.md), the rail (rail-api.md), or who may open a session view (session-view.md).
+summary: How Jam's own operations append a unit of work's events—a worker swap, a session's end, a report, an unfinished session's block—the PR watcher that appends a unit's pull request events and posts them to its work log, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`).
+read_when: You are changing which events Jam's own operations append to a unit (the worker swap in `ownTicketChannel`, `Intercom.Ended`, the report handler, wake-on's block), the PR watcher that posts reviews, merges, and closes to the work log (`prWatcher`, `runtime.requisitioner.pull-requests`), the work API (`userui.apiWork`), the unit's page (`web/app/src/work/`), or the rail's `WorkRow.state`.
+owns: when Jam's own operations append a unit's events, the PR watcher, `GET /app/user/api/work/\{key}`, and the unit's page in the Jam app (`/app/user/w/<key>`). Does NOT own the unit's events, its state, `jam.UnitStore` or its tables (work-unit-stream.md), the work log and its current worker (intercom.md), the `report` tool (turn-end.md), the rail (rail-api.md), or who may open a session view (session-view.md).
 prereqs: intercom.md for the work log and its worker; turn-end.md for `report`
 tier: leaf
-updated: 2026-12-04
+updated: 2026-12-14
 normative: true
 ---
 # Units of work: the record, its API, and its page
 
-A unit of work is one tracker issue as Jam sees it
+A unit of work is Jam's own record of one piece of work:
+an issue in the project's tracker, or a native unit with none
 (the Jam manual's **Units of work**).
+Its events and the state Jam projects from them are in [](work-unit-stream.md).
 Its log is a `work` channel, and the channel holds only its current worker
 ([intercom](intercom.md)).
-The **record** keeps the rest, keyed by the log's channel id (`jam.WorkUnit`):
+This page is how Jam's own operations append the unit's events, the PR watcher, and the unit's API and page.
+The unit's state holds:
 
-* **The issue:** its title and URL, as the Requisitioner raised a worker with them
-(`Instance.UnitTitle`, `Instance.UnitURL`: the `url` of a Linear issue, the `html_url` of a GitHub one).
+* **The issue:** its key, title, and URL, as the unit's tracker adapter last observed them, and the unit's projected status
+([](tracker-adapters.md)).
 * **Workers:** every session that has been the unit's worker,
 in the order they started, with its label, when it started, and when it stopped.
 * **Pull requests:** every PR reported for the unit,
 in the order first reported: URL, number, title, state (`open`, `merged`, or `closed`), and when it was first reported.
-* **State:** the unit's state as last reported
+* **Reported state:** the unit's state as last reported
 (`in-progress`, `in-review`, `needs-input`, `blocked`, or `done`), and when.
 
-The API below, the rail's `WorkRow.state`, and the [PR watcher](#the-pr-watcher) read it.
+The API below, the rail's `WorkRow.state`, the Requisitioner, and the [PR watcher](#the-pr-watcher) read it.
 
 ## Writes
 
 * **A worker swap.**
 When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
-Jam MUST record a new worker starting now, stopping the previous worker at the same time.
-Recording the current worker again MUST be a no-op,
-so a restart or an upgrade doesn't add a turn.
-The session's issue title and URL, when set, replace the unit's.
+Jam MUST append `worker.started`, which stops the previous worker at the same time.
+The event's id is `start:<session>`,
+so recording the current worker again is a no-op,
+and a restart or an upgrade doesn't add a turn.
 * **A session ends** (`Intercom.Ended`):
-its turn MUST stop now when it's the current worker.
-* **A report** (`Supervisor.SetReport`, from `report` or from wake-on's `blocked` for a session that ended without one):
-Jam MUST record the state, and the `pr` URL as a new `open` PR when the unit has no PR with that URL.
+Jam MUST append `worker.stopped` when it's the current worker,
+and `claim.released` when it holds the unit's claim.
+* **A report** (the `POST /report` handler, before it posts the report's entry to the log):
+Jam MUST append `unit.reported` with the state, the summary, and the `pr` URL
+([turn-end](turn-end.md#reporting-a-ticket)),
+except when the unit's last event that set its status is a `unit.reported` from the same session with the same state, summary, and `pr`:
+that is a retry, and Jam posts that event's entry again.
 The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
+* **An unfinished session ends** (wake-on's `blocked`, for a session that ended without a final report):
+Jam MUST append `unit.blocked`.
 * **The PR watcher** ([below](#the-pr-watcher)):
-it MUST record a PR's title and its state.
+it MUST append `pr.observed` when a PR's title or state changes.
 
-Every write is best effort: a failure is logged and MUST NOT fail the swap, the end, or the report.
-A record exists from its first write; every write needs the channel to be a `work` log.
+A failed append of a worker's start or stop is logged and MUST NOT fail the swap or the end.
+A failed append of a report fails the `report` ([turn-end](turn-end.md#reporting-a-ticket)).
+A unit exists before its first worker:
+its adapter creates it when it first observes the issue.
 
 ## The PR watcher
 
-The PR watcher (`cmd/jam/relay_prs.go`) is the GitHub relay's pull request side.
-It posts a unit's pull request reviews, merge, and close to the unit's work log.
-Each project with a Requisitioner has its own,
-which polls at its Requisitioner's `poll-interval` (a minute when unset).
+The PR watcher (`cmd/jam/relay_prs.go`) is the pull request side of a `github` connection's adapter ([](tracker-adapters.md)).
+It appends a unit's pull request reviews, merge, and close as events,
+and posts each to the unit's work log.
+Each `github` connection that a project names as its `pull-requests`, or as its tracker without a `pull-requests`, has one,
+which polls at the shortest `poll-interval` of those projects' blocks (a minute when none is set).
 
 * **On a signal.**
 A `github` [signal](signal-format.md) that names an open PR the watcher reads
@@ -61,8 +73,8 @@ While the signals of its `pull-requests` connection are healthy
 ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)),
 the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its `poll-interval`.
 * **What it reads.**
-Each poll, it MUST read every `open` PR of every live work log in its project,
-and no other project's,
+Each poll, it MUST read every `open` PR of every unit in the projects that read pull requests with its connection,
+and of no other unit,
 whose URL is a github.com pull request:
 the pull request, then its reviews (`githubissues.Client.PullRequest`, `PullReviews`).
 A `merged` or `closed` PR MUST NOT be read again.
@@ -105,33 +117,23 @@ which a GitHub Issues tracker shares with its own polls.
 
 ## Storage
 
-Migration `0028_work_units.sql` adds three tables, each removed with its log's channel:
-
-| Table | Holds |
-| --- | --- |
-| `work_units` | One row per unit: `channel_id`, the issue's `title` and `url`, `state` (`''` = none), `state_at`. |
-| `work_unit_workers` | One row per worker's turn, ordered by `ord`: `session_id`, `label`, `started_at`, `stopped`, `stopped_at`. A `NULL` time isn't known. |
-| `work_unit_prs` | One row per PR, ordered by `ord`, unique by `url`: `number`, `title`, `state`, `reported_at`. |
-
-A write rewrites the unit's rows in one transaction (`putWorkUnitTx`).
-
-The migration backfills workers from each `work` log's session members (`channel_members`):
-a past member (`left_seq` set) as a stopped worker,
-the log's current worker as the current one.
-A member's start is its instance's `raised_at` while the instance still exists, otherwise unknown;
-its stop time is unknown.
-A session called into a log isn't told apart from a worker.
+A unit's events and its state are in the `units`, `unit_events`, and `unit_state` tables,
+and their migration backfills them from the `work_units` tables that came before
+([work-unit-stream](work-unit-stream.md#storage)).
 
 ## API
 
-`GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with issue key `{key}`
-(a Linear key, or a GitHub `owner/repo#<n>` with `#` escaped)
+`GET /app/user/api/work/{key}` (`userui.WorkUnit`) returns the live unit with key `{key}`:
+its issue's key (a Linear key, or a GitHub `owner/repo#<n>` with `#` escaped),
+or its `wrk_` id,
 in the caller's projects.
 
-* Access MUST follow the work log's:
+* Access MUST follow the work log's when the unit has one:
 someone who may read the log (a project member, or a member of the log) may read the unit.
-Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`, the same answer.
-* A log with no record yet MUST return the unit with empty `workers` and `pullRequests`.
+A unit with no log yet MAY be read by its project's members.
+Anyone else, and a key with no live unit, MUST get `404` with `code: "not_found"`, the same answer.
+* A unit with no workers or pull requests yet MUST return empty `workers` and `pullRequests`,
+and a unit with no log an empty `log`.
 
 | Field | Holds |
 | --- | --- |
@@ -140,6 +142,11 @@ Anyone else, and a key with no live log, MUST get `404` with `code: "not_found"`
 | `state` | The last reported state; empty when none. |
 | `workers` | Each turn: `session`, `label`, `started` and `stopped` (absent when not known, or `stopped` while current), `current`, and `view`: the session view's path (`/app/user/s/<session>`) when the caller may open it ([session-view](session-view.md)), else empty. |
 | `pullRequests` | Each PR: `url`, `number`, `title`, `state`, `reportedAt`. |
+
+The answer also has `id`, the unit's `wrk_` id,
+`status`, its projected status, and `gone`, the reason its issue can't be read in scope, empty when it can ([work-unit-stream](work-unit-stream.md#the-state)).
+A native unit's `key` is its id, and its `url` is empty.
+The unit's events are `GET /app/user/api/work/{key}/events` ([work-unit-stream](work-unit-stream.md#events-api)).
 
 The [unit's page](#the-page) reads it.
 The rail's `WorkRow` carries the same `state`

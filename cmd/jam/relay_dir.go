@@ -36,6 +36,7 @@ type directory struct {
 	pushOn    bool            // runtime.push is set: Surfaces("push") lists devices
 	pushFocus *push.Focus     // who has which conversation open (nil: nobody's suppressed)
 	notifyOn  bool            // the user app is served: Surfaces("notify") lists recipients
+	units     jam.UnitStore   // a comment's unit, whose work log it goes to (nil: by the issue's binding only)
 }
 
 // trackerRelay is one project's tracker relay as its engine routes by: the
@@ -279,8 +280,7 @@ func (d *directory) Route(service, project string, e relay.Event) (relay.Routed,
 }
 
 // routeTracker drops Jam's own comments (its posts, echoed back on the feed),
-// then maps the issue to the channel holding its binding on the project's
-// tracker connection: a ticket's, or a room bound to it, in the project. A
+// then maps the issue to its channel in the project (channelFor). A
 // comment on an issue no channel of the project holds is unroutable.
 // On GitHub and GitLab it drops Jam's own by login or username, and any bot
 // account's comment; an unknown viewer (a GitHub App token's ErrNoViewer)
@@ -295,7 +295,7 @@ func (t *trackerRelay) routeTracker(service string, e relay.Event) (relay.Routed
 	} else if e.AuthorID == t.selfIdentity {
 		return relay.Routed{}, false
 	}
-	ch, ok := t.store.ChannelByBinding(t.conn, e.Surface)
+	ch, ok := t.channelFor(e.Surface)
 	if !ok || !t.owns(ch) {
 		return relay.Routed{}, false
 	}
@@ -308,6 +308,23 @@ func (t *trackerRelay) routeTracker(service string, e relay.Event) (relay.Routed
 		r.ReplyTo = "in:" + service + ":" + e.ReplyToForeign
 	}
 	return r, true
+}
+
+// channelFor is the channel a comment on issue ref goes to: the work log of
+// the unit ref names (its key, or a key it held before), found through the
+// unit (work-unit-stream.md#identity), so a comment on an issue's new key
+// reaches the log a session works in; else, when no unit has a live log,
+// the channel holding the issue's binding on the relay's connection (a
+// ticket's, or a room bound to it).
+func (t *trackerRelay) channelFor(ref string) (jam.Channel, bool) {
+	if t.units != nil {
+		if u, ok := t.units.UnitByRef(string(t.conn), ref); ok && u.Log != "" {
+			if ch, ok := t.store.GetChannel(u.Log); ok && ch.Status == jam.StatusLive {
+				return ch, true
+			}
+		}
+	}
+	return t.store.ChannelByBinding(t.conn, ref)
 }
 
 // routeDiscord maps a Discord message: a reply goes to the conversation of

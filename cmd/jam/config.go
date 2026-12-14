@@ -874,6 +874,9 @@ type dispatchConfig struct {
 	// BackstopInterval is the poll interval while a tracker's webhooks are
 	// healthy; "" = defaultBackstopInterval.
 	BackstopInterval string `yaml:"backstop-interval"`
+	// ResyncInterval is how often each tracker adapter resyncs
+	// (tracker-adapters.md#the-resync); "" = unitsync.DefaultResyncInterval.
+	ResyncInterval string `yaml:"resync-interval"`
 }
 
 // defaultBackstopInterval is runtime.dispatch.backstop-interval's default.
@@ -896,6 +899,16 @@ func (c serveConfig) dispatch() (maxConcurrent int, backstop time.Duration) {
 	return maxConcurrent, backstop
 }
 
+// resyncInterval is runtime.dispatch.resync-interval: 0 for the default.
+// validateDispatch has checked it.
+func (c serveConfig) resyncInterval() time.Duration {
+	if c.Runtime.Dispatch == nil {
+		return 0
+	}
+	v, _ := time.ParseDuration(c.Runtime.Dispatch.ResyncInterval)
+	return max(v, 0)
+}
+
 // validateDispatch checks runtime.dispatch when present: a set
 // max-concurrent is > 0, and backstop-interval is a positive duration.
 func (c serveConfig) validateDispatch() error {
@@ -909,6 +922,11 @@ func (c serveConfig) validateDispatch() error {
 	if d.BackstopInterval != "" {
 		if v, err := time.ParseDuration(d.BackstopInterval); err != nil || v <= 0 {
 			return fmt.Errorf("runtime.dispatch.backstop-interval %q is not a positive duration (e.g. 10m)", d.BackstopInterval)
+		}
+	}
+	if d.ResyncInterval != "" {
+		if v, err := time.ParseDuration(d.ResyncInterval); err != nil || v <= 0 {
+			return fmt.Errorf("runtime.dispatch.resync-interval %q is not a positive duration (e.g. 6h)", d.ResyncInterval)
 		}
 	}
 	return nil
