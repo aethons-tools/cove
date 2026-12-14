@@ -76,10 +76,13 @@ The `result` is the first of these that holds:
 `failed` names the checks, statuses, or jobs that failed.
 The watcher MUST append `ci.changed` when the `sha`, the `result`, or `failed` differs from the PR's `ci`,
 and only then,
-at the `seq` it read (`UnitStore.AppendAt`);
-when the unit has moved on (`ErrUnitMoved`), it MUST read the unit again and retry at once,
 so a burst of check runs that changes nothing appends nothing,
 and a re-poll or a restart that finds the same result appends nothing either.
+It appends at the `seq` it read (`UnitStore.AppendAt`);
+when the unit has moved on (`ErrUnitMoved`), it MUST read the unit again and compare its `ci` again,
+appending nothing when that now matches,
+up to 5 times, as the import does ([tracker-adapters](tracker-adapters.md#import)),
+then leave it to the next read.
 CI run again on the same commit appends each result that a read finds,
 so a commit that was `passing` and fails on a re-run appends `failing`,
 and `pending` first when a read finds it running.
@@ -92,14 +95,14 @@ a session wakes on it through a `unit:` alarm ([alarm signals](alarms.md#alarm-s
 ## What it posts
 
 For each submitted review (approved, changes requested, commented, or dismissed; never pending),
-each GitLab approval and removed approval,
+each GitLab approval and each removal of one,
 then for a merge or a close,
 it MUST post one entry to the work log:
 the outcome, and a markdown link to the review or the pull request,
 for example `approved pull request [#744: Title](…#pullrequestreview-1)`.
-On GitLab, the outcome is `approved merge request` or `unapproved merge request`, and the link is the merge request.
+On GitLab, the outcome is `approved merge request` or `removed approval of merge request`, and the link is the merge request.
 The watcher learns a GitLab approval or its removal by comparing the merge request's approvers with the unit's `pr.reviewed` events for it:
-a user whose last is `approved` has approved, so a restart finds the same approvers and posts nothing again.
+a user (named in the event's `review` id, `…:approval:<user id>:<k>`) whose last is an approval has approved, so a restart finds the same approvers and posts nothing again.
 The entry's author is the account that reviewed, approved, merged, or closed it,
 recorded as the tracker relay records a comment's author (`directory.author`):
 the member linked to that account, else the account
@@ -111,16 +114,16 @@ so the tracker relay MUST mirror it onto the issue (as `pass:c[<account>: ]`, a 
 and it wakes the unit's worker as a person's post does ([wake-on](wake-on.md)).
 * **The event.**
 A review, an approval, or its removal is a `pr.reviewed`:
-`review` is the entry's id, `outcome` is `approved`, `changes-requested`, `commented`, `dismissed`, or `unapproved`,
+`review` is the entry's id, `outcome` is `approved`, `changes-requested`, `commented`, `dismissed`, or `approval-removed`,
 and `link` is the entry's link.
 A change of the PR's title or state is a `pr.observed`;
 only one that merges or closes the PR posts an entry.
 * **Once.**
 The entry's id names the event:
 `pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;
-on GitLab, `mr:<group/project>!<iid>:approval:<user id>:<k>`, `mr:<group/project>!<iid>:unapproval:<user id>:<k>`,
+on GitLab, `mr:<group/project>!<iid>:approval:<user id>:<k>`, `mr:<group/project>!<iid>:approval-removed:<user id>:<k>`,
 `mr:<group/project>!<iid>:merged`, or `mr:<group/project>!<iid>:closed`,
-where `<k>` is 1 for that user's first approval of the merge request in the unit's events, 2 for the next, and so on, and an unapproval takes the `<k>` of the approval it removes,
+where `<k>` is 1 for that user's first approval of the merge request in the unit's events, 2 for the next, and so on, and a removal takes the `<k>` of the approval it removes,
 so an approval given again after its removal posts again.
 The event appended for it has the same id.
 The channel log refuses an id it already holds (`intercom.ErrDuplicateID`),

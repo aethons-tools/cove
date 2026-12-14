@@ -15,7 +15,7 @@ an issue in the project's tracker, or a native unit with none
 Its events and the state Jam projects from them are in [](work-unit-stream.md).
 Its log is a `work` channel, and the channel holds only its current worker
 ([intercom](intercom.md)).
-This page is how Jam's own operations append the unit's events, the PR watcher, and the unit's API and page.
+:mf-change[This page is how Jam's own operations append the unit's events, the PR watcher, and the unit's API and page.]{req=COV-744 id=34}
 The unit's state holds:
 
 * **The issue:** its key, title, and URL, as the unit's tracker adapter last observed them, and the unit's projected status
@@ -48,7 +48,7 @@ that is a retry, and Jam posts that event's entry again.
 The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
 * **An unfinished session ends** (wake-on's `blocked`, for a session that ended without a final report):
 Jam MUST append `unit.blocked`.
-:mf-change[* **The PR watcher** ([below](#the-pr-watcher)):
+* :mf-change[**The PR watcher** ([below](#the-pr-watcher)):
 it MUST append `pr.observed` when a PR's title or state changes.]{req=COV-744 id=32}
 
 A failed append of a worker's start or stop is logged and MUST NOT fail the swap or the end.
