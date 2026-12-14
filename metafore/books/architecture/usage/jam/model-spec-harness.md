@@ -4,7 +4,7 @@ read_when: You are changing a model-spec's version or plugins and want to know w
 owns: the model-spec → image harness layer (install, plugin seed and enablement, managed settings, rebuild timing), the managed-settings vs. preference classification, and the one-time model-spec store migration (marker, steps, rules, warnings)
 prereqs: model-specs.md for the spec schema and validation
 tier: leaf
-updated: 2026-10-26
+updated: 2026-12-14
 ---
 # Model-spec harness layer and migration
 
@@ -25,6 +25,22 @@ the seed enables exactly the installed plugins in the first-boot user settings
 (for interactive sessions), and each episode's `--settings` enables the spec's
 plugins ([What a cove applies](model-specs.md#what-a-cove-applies)); the managed settings enable none. `plugins: []`
 installs and enables nothing, so nothing is auto-installed at runtime.
+
+**An upgraded session gets the new image's plugins (COV-745).** The seed
+reaches `/agent-data` whole only on first boot, so a standing session upgraded
+in place would keep its first image's plugins. Instead, each start of
+jam-studio-agent (`internal/pluginsync`, as the agent, before any `claude`
+runs) merges the image seed's plugin set into the volume: each plugin cache
+version and marketplace clone the image ships replaces the volume's copy, the
+image's entries in `installed_plugins.json` and `known_marketplaces.json`
+replace the volume's (other entries stay), and `settings.json` gains each
+image plugin missing from `enabledPlugins` and the image's
+`extraKnownMarketplaces` entries. Every other setting, the login, and history
+stay. A plugin the user set to `false` stays off. A stamp of the image's
+registries (`plugins/.jam-image-plugins`) makes a start on an unchanged image a
+no-op. A merge failure, such as an unparseable `settings.json`, is logged and
+leaves that file as it was. The merge only adds: a plugin removed from the
+spec stays in an upgraded volume.
 
 ## Managed settings vs. preferences (COV-245)
 

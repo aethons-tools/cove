@@ -163,15 +163,19 @@ func (s *trackerSurface) Deliver(ctx context.Context, d relay.Delivery, m interc
 		return "", fmt.Errorf("%s deliver: rate limited until %s", s.Service(), until.UTC().Format(time.RFC3339))
 	}
 	issueID, err := s.poster.IssueByIdentifier(ctx, d.Address)
-	if errors.Is(err, ticketkey.ErrOtherRepo) || errors.Is(err, ticketkey.ErrGitHub) || errors.Is(err, ticketkey.ErrGitLab) {
-		// Never deliverable (another repo's or project's ticket, or no ticket key): the
-		// engine skips it rather than holding egress behind it forever.
+	if errors.Is(err, ticketkey.ErrOtherRepo) || errors.Is(err, ticketkey.ErrGitHub) || errors.Is(err, ticketkey.ErrGitLab) || errors.Is(err, tracker.ErrNoTicket) {
+		// Never deliverable (another repo's or project's ticket, no ticket key, or a
+		// missing or deleted ticket): the engine skips it rather than holding egress
+		// behind it forever.
 		return "", fmt.Errorf("%s deliver: resolve %q: %w: %w", s.Service(), d.Address, relay.ErrPermanent, err)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s deliver: resolve %q: %w", s.Service(), d.Address, s.limited(err))
 	}
-	if err := s.poster.PostComment(ctx, issueID, d.BodyPrefix+deliveredBody(m, intercom.FlavorCommonMark)); err != nil {
+	if err := s.poster.PostComment(ctx, issueID, d.BodyPrefix+deliveredBody(m, intercom.FlavorCommonMark)); errors.Is(err, tracker.ErrNoTicket) {
+		// Deleted since it resolved: as permanent as a resolve that finds none.
+		return "", fmt.Errorf("%s deliver: post to %q: %w: %w", s.Service(), d.Address, relay.ErrPermanent, err)
+	} else if err != nil {
 		return "", fmt.Errorf("%s deliver: post to %q: %w", s.Service(), d.Address, s.limited(err))
 	}
 	return "", nil

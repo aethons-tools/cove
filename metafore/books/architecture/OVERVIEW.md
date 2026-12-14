@@ -242,6 +242,7 @@ internal/dispatch/{linear,githubissues,gitlabissues}/  Jam's trackers (Linear Gr
 internal/dispatch/scheduler/   tracker vocabulary: Role, Issue, Comment, ClassifyLabels, AssembleBrief
 internal/assemble/             the studio build context: harness stage + embedded sealed hardening layer + egress lists + key
 internal/harnessinstall/       the harness layer: a model-spec's CLI install (exact version) + plugin seed
+internal/pluginsync/           jam-studio-agent's start-up merge of the image's plugin seed into /agent-data (upgraded sessions)
 internal/install/              the assembly identity (AssemblyIdentity) that keys studio image tags
 internal/studioagentbin/       the embedded linux jam-studio-agent binaries
 internal/backend/{,colima/}    the docker surfaces a Studio Manager drives (run/dial/pause/remove, volumes, egress, SSH CA, kit builds) and their Colima implementation
