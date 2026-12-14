@@ -90,8 +90,8 @@ for **Issues**, **Comments**, and **Issue labels**,
 and set its signing secret to the source's secret.
 * **GitLab:** in the project's **Settings > Webhooks**,
 add a webhook to `https://<receiver>/hooks/<source>` (a `gitlab` source in `JAM_HUB_SOURCES`)
-for **Issues events** and **Comments**,
-and set its **Secret token** to the source's secret.
+:mf-change[for **Issues events** and **Comments**,
+and set its **Secret token** to the source's secret.]{req=COV-744 id=22}
 
 ## Connect the Jam
 
@@ -132,8 +132,8 @@ then pull the signal it published
 3. Once the Jam is connected,
 comment on an issue on a Requisitioner's tracker
 (a Linear issue, or an issue in a GitHub Issues tracker's repository).
-A pull request event counts only for a GitHub Issues tracker on that repository,
-since the PR watcher doesn't track webhook health yet.
+:mf-change[A pull request event counts only for a GitHub Issues tracker on that repository,
+since the PR watcher doesn't track webhook health yet.]{req=COV-744 id=35}
 Within a few seconds,
 Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
 and the status of each Requisitioner on that tracker's connection

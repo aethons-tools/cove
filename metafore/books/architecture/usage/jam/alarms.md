@@ -58,6 +58,8 @@ flight. `alarm_list` shows the latest gate result (`pass`, `failed`,
 
 ## Alarm signals (`on`)
 
+:::mf-change{req=COV-744 id=23}
+
 An alarm's **`on`** lists the [signals](signal-format.md) that make it come due at once,
 besides its `schedule`.
 A PR-watch alarm can then check every hour and still wake within seconds of a review:
@@ -67,6 +69,10 @@ alarm_set(name: "pr", schedule: "@hourly",
           gate: "./pr-gate.sh 812",
           on: ["github:aethons-tools/cove#812", "github:aethons-tools/cove@main push"])
 ```
+
+:::
+
+:::mf-change{req=COV-744 id=24}
 
 * **The match.** Each entry is `<source>:<subject>[ <what>,…]`;
 a signal matches the alarm when it matches any entry:
@@ -88,6 +94,8 @@ a signal matches the alarm when it matches any entry:
   optionally with `.<action>` (`pull_request_review.submitted`, `check_suite.completed`)
   ([the blocks](signal-format.md#the-blocks)).
   Matching is case-insensitive.
+
+:::
 * **What a match does.** The alarm comes due now:
 it waits for the turn to end, then its gate runs,
 and the alarm fires only if the gate passes.
@@ -108,7 +116,7 @@ An entry that doesn't parse is a `400`, and nothing is stored.
 on one of its project's connections (its Requisitioner's tracker or `pull-requests`):
 a `pull-requests` connection names no repositories, so any repository is on it,
 and a GitHub Issues tracker without one is on its own repository only;
-a `gitlab` entry, the project of its GitLab Issues tracker;
+:mf-change[a `gitlab` entry, the project of its GitLab Issues tracker;]{req=COV-744 id=25}
 an `intercom` entry, a channel the session is a member of, :mf-change[by its id (`chn_…`);
 a `studio` entry, a live session in its own project, by its id]{req=COV-555 id=3}.
 Anything else is a `400`.
