@@ -66,6 +66,8 @@ The fields are the old block's
 without `project`
 and without the wake and escalation fallbacks:
 
+:::mf-change{req=COV-744 id=9}
+
 ```yaml
 # projects/donuts/project.yml
 requisitioner:
@@ -80,6 +82,8 @@ requisitioner:
     dispatch-label-prefix: "dispatch:"   # only issues carrying a dispatch:* label are raised (default: dispatch:)
     states: { ready: "Todo", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
 ```
+
+:::
 
 A GitHub Issues block sets `github:` instead,
 with the same fields as the old block's
@@ -117,7 +121,7 @@ or its own `poll-interval`
 * `role` must be a role in the same project.
 * The `connection` and `pull-requests` connections must exist
 and be of the right kind
-(the tracker's for `connection`, `github` for `pull-requests`),
+:mf-change[(the tracker's for `connection`, `github` for `pull-requests`),]{req=COV-744 id=10}
 and their credentials (`cred`, and `webhook-cred` when set)
 must be supplied by a [secret store](secret-stores.md).
 A connection a block names can't be deleted.
@@ -148,7 +152,7 @@ that no [secret store](secret-stores.md) supplies.
 Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 ([requisitioner](requisitioner.md#webhooks-and-the-backstop-poll)).
-A `github` connection named as `pull-requests` may set one too.
+:mf-change[A `github` connection named as `pull-requests` may set one too.]{req=COV-744 id=11}
 A `gitlab` connection's is checked the same way ([GitLab Issues](requisitioner-config.md)).
 With a [signal hub](signal-hub.md),
 the receiver holds the secret, under the connection's name,

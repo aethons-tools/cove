@@ -90,8 +90,8 @@ for **Issues**, **Comments**, and **Issue labels**,
 and set its signing secret to the source's secret.
 * **GitLab:** in the project's **Settings > Webhooks**,
 add a webhook to `https://<receiver>/hooks/<source>` (a `gitlab` source in `JAM_HUB_SOURCES`)
-for **Issues events** and **Comments**,
-and set its **Secret token** to the source's secret.
+:mf-change[for **Issues events** and **Comments**,
+and set its **Secret token** to the source's secret.]{req=COV-744 id=22}
 
 ## Connect the Jam
 

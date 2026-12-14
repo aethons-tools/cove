@@ -23,7 +23,7 @@ The unit's state holds:
 * **Workers:** every session that has been the unit's worker,
 in the order they started, with its label, when it started, and when it stopped.
 * **Pull requests:** every PR reported for the unit,
-in the order first reported: URL, number, title, state (`open`, `merged`, or `closed`), and when it was first reported.
+:mf-change[in the order first reported: URL, number, title, state (`open`, `merged`, or `closed`), and when it was first reported.]{req=COV-744 id=1}
 * **Reported state:** the unit's state as last reported
 (`in-progress`, `in-review`, `needs-input`, `blocked`, or `done`), and when.
 
@@ -57,6 +57,8 @@ A unit exists before its first worker:
 its adapter creates it when it first observes the issue.
 
 ## The PR watcher
+
+:::mf-change{req=COV-744 id=2}
 
 The PR watcher (`cmd/jam/relay_prs.go`) is the pull request side of a `github` connection's adapter ([](tracker-adapters.md)).
 It appends a unit's pull request reviews, merge, and close as events,
@@ -115,6 +117,7 @@ A rate limit ends the poll, and the watcher makes no calls until GitHub's `Retry
 Each open PR costs two calls a poll (three when it's closed) on that token's hourly budget,
 which a GitHub Issues tracker shares with its own polls.
 
+:::
 ## Storage
 
 A unit's events and its state are in the `units`, `unit_events`, and `unit_state` tables,
@@ -141,7 +144,7 @@ and a unit with no log an empty `log`.
 | `log` | The work log's channel id. |
 | `state` | The last reported state; empty when none. |
 | `workers` | Each turn: `session`, `label`, `started` and `stopped` (absent when not known, or `stopped` while current), `current`, and `view`: the session view's path (`/app/user/s/<session>`) when the caller may open it ([session-view](session-view.md)), else empty. |
-| `pullRequests` | Each PR: `url`, `number`, `title`, `state`, `reportedAt`. |
+| `pullRequests` | :mf-change[Each PR: `url`, `number`, `title`, `state`, `reportedAt`.]{req=COV-744 id=3} |
 
 The answer also has `id`, the unit's `wrk_` id,
 `status`, its projected status, and `gone`, the reason its issue can't be read in scope, empty when it can ([work-unit-stream](work-unit-stream.md#the-state)).
