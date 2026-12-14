@@ -41,7 +41,7 @@ type Adapter interface {
 ```
 
 `tracker.Issue` is an issue normalized for `issue.observed`:
-its key, the tracker's id, and the event's fields,
+its key, the tracker's id (unique within the connection: [identity](work-unit-stream.md#identity)), and the event's fields,
 with `status` mapped from the block's `states` and blockers as keys,
 and `Trashed` set for a Linear issue in the trash.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
