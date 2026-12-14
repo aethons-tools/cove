@@ -81,16 +81,47 @@ func (m *MemUnitStore) KeepLogs(store *MemStore, log *slog.Logger) {
 
 var _ UnitLogs = (*MemUnitStore)(nil)
 
-// SetUnitLog implements UnitLogs.
+// SetUnitLog implements UnitLogs. With KeepLogs, it brings the log in step
+// with its unit, in case it was made from the unit as it was before a
+// re-key or a move.
 func (m *MemUnitStore) SetUnitLog(_ context.Context, unit, log ident.ID) error {
+	if m.logs != nil {
+		m.logs.mu.Lock()
+		defer m.logs.mu.Unlock()
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	u, ok := m.units[unit]
 	if !ok {
+		m.mu.Unlock()
 		return fmt.Errorf("unit %s: %w", unit, ErrNotFound)
 	}
 	u.state.Log = log
+	var warns []logWarning
+	if m.logs != nil {
+		var chans []Channel
+		chans, warns = m.logs.unitLogChanges(UnitState{}, u.state, m.heldKeys(unit, u.state.Ref, nil))
+		for _, c := range chans {
+			m.logs.applyPutChannel(c)
+		}
+	}
+	m.mu.Unlock()
+	logWarnings(m.log, warns)
 	return nil
+}
+
+// heldKeys is the keys on ref's connection that unit's ref held before ref
+// (its aliases), and oldKeys. The caller holds m.mu.
+func (m *MemUnitStore) heldKeys(unit ident.ID, ref *UnitRef, oldKeys []string) []string {
+	if ref == nil {
+		return nil
+	}
+	held := slices.Clone(oldKeys)
+	for k, id := range m.aliases {
+		if id == unit && k.connection == ref.Connection {
+			held = append(held, k.key)
+		}
+	}
+	return held
 }
 
 // append appends evs to unit's stream, only while it is at seq when seq >= 0.
@@ -160,7 +191,7 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 	var warns []logWarning
 	if logs != nil {
 		var chans []Channel
-		chans, warns = logs.unitLogChanges(u.state, st)
+		chans, warns = logs.unitLogChanges(u.state, st, m.heldKeys(unit, st.Ref, oldKeys))
 		for _, c := range chans {
 			logs.applyPutChannel(c)
 		}

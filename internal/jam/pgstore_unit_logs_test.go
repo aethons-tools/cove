@@ -116,4 +116,34 @@ func TestPgUnitLogFollowsItsUnit(t *testing.T) {
 	if w := warned.String(); !strings.Contains(w, string(log.ID)) || !strings.Contains(w, string(holder.ID)) {
 		t.Fatalf("warning = %q", w)
 	}
+
+	// A clean re-key after the conflict binds the log to the new key alone.
+	last, key3 := later.Add(time.Second), "OPS-10"
+	obs3 := NewUnitEvent("linear", last, IssueObservedData{Updated: last, Key: &key3})
+	obs3.ID = ObservedEventID(string(conn.ID), "iss-7", last)
+	if _, err := units.Append(ctx, u.ID, obs3); err != nil {
+		t.Fatal(err)
+	}
+	if ch, _ := s.GetChannel(log.ID); ch.Key != string(conn.ID)+"/OPS-10" ||
+		!slices.Equal(ch.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-10", Mode: BindBoth}}) {
+		t.Fatalf("log after a clean re-key = %+v", ch)
+	}
+
+	// A log recorded on its unit is brought in step with it: one made from
+	// the unit as it was before its re-keys takes its key and binding.
+	stale, err := s.CreateChannel(Channel{ProjectID: ops.ID, Kind: SourceWork, Key: string(conn.ID) + "/ACME-7", Label: "ACME-7",
+		Bindings: []Binding{{ConnectionID: conn.ID, Ref: "ACME-7", Mode: BindBoth}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ArchiveChannel(log.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := units.SetUnitLog(ctx, u.ID, stale.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ch, _ := s.GetChannel(stale.ID); ch.Key != string(conn.ID)+"/OPS-10" ||
+		!slices.Equal(ch.Bindings, []Binding{{ConnectionID: conn.ID, Ref: "OPS-10", Mode: BindBoth}}) {
+		t.Fatalf("log set from a stale unit = %+v", ch)
+	}
 }

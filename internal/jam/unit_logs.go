@@ -64,23 +64,26 @@ func unitLogKey(u UnitState) (key, label string) {
 // unitLogChanges is the channels an append that takes a unit from prev to
 // next rewrites, in the order they are written (a room before the log, so
 // an issue's ingress binding is never held twice), and the warnings to log
-// once it commits. The caller holds m.mu for writing until the channels are
-// applied.
+// once it commits. held is every other key the unit's ref has held (its
+// aliases, including prev's key). A prev with no ref is a log new to its
+// unit (SetUnitLog), made perhaps from a unit read before a re-key. The
+// caller holds m.mu for writing until the channels are applied.
 //
 //   - A move (next's project isn't the log's): the log moves to next's
 //     project. When that project has a live work log with the log's key,
 //     the log stays where it is.
-//   - A new key: the log, keyed by the old one, takes the new key, and the
-//     new key's binding in place of the old one's. A room that holds the
-//     old key's binding holds the new key's instead, and a room keeps
-//     posting to the new key (BindEgress) while the log gets its replies,
-//     as takeRoomBinding does. When another live channel holds the new
-//     key's ingress binding (only a unit of the same issue's can), the unit
-//     keeps its log, keyed by the new key when that is free, and the log
-//     keeps the old key's binding, so its posts still reach the issue (a
-//     tracker answers to an issue's old key); the issue's comments reach it
-//     through the unit, as the relay finds a log.
-func (m *memState) unitLogChanges(prev, next UnitState) ([]Channel, []logWarning) {
+//   - A new key: the log, keyed by a key the unit held, takes the new key,
+//     and the new key's binding in place of every binding of a key the
+//     unit held, so the log is bound to one key of its issue. A room that
+//     holds a held key's binding holds the new key's instead, and a room
+//     keeps posting to the new key (BindEgress) while the log gets its
+//     replies, as takeRoomBinding does. When another live channel holds the
+//     new key's ingress binding (only a unit of the same issue's can), the
+//     unit keeps its log, keyed by the new key when that is free, and the
+//     log keeps one held key's binding, prev's when it has it, so its posts
+//     still reach the issue (a tracker answers to an issue's old key); the
+//     issue's comments reach it through the unit, as the relay finds a log.
+func (m *memState) unitLogChanges(prev, next UnitState, held []string) ([]Channel, []logWarning) {
 	if next.Log == "" {
 		return nil, nil
 	}
@@ -103,9 +106,17 @@ func (m *memState) unitLogChanges(prev, next UnitState) ([]Channel, []logWarning
 			ch.ProjectID = next.Project
 		}
 	}
-	if prev.Ref != nil && next.Ref != nil && prev.Ref.Connection == next.Ref.Connection && prev.Ref.Key != next.Ref.Key {
+	newRef := next.Ref != nil && (prev.Ref == nil || prev.Ref.Connection == next.Ref.Connection && prev.Ref.Key != next.Ref.Key)
+	if newRef {
 		conn := ident.ID(next.Ref.Connection)
-		oldKey, newKey := prev.Ref.Key, next.Ref.Key
+		newKey := next.Ref.Key
+		old := map[string]bool{}
+		for _, k := range held {
+			old[k] = k != newKey
+		}
+		if prev.Ref != nil {
+			old[prev.Ref.Key] = true
+		}
 		newB := Binding{ConnectionID: conn, Ref: newKey, Mode: BindBoth}
 		holder, taken := m.ingressHolder(newB)
 		conflict := taken && holder.ID != ch.ID && holder.Kind != SourceRoom
@@ -113,7 +124,7 @@ func (m *memState) unitLogChanges(prev, next UnitState) ([]Channel, []logWarning
 			if c.Status != StatusLive || c.Kind != SourceRoom || c.ID == ch.ID {
 				continue
 			}
-			bs := rebind(c.Bindings, conn, oldKey, newKey)
+			bs := rebind(c.Bindings, conn, old, newKey)
 			if !slices.Equal(bs, c.Bindings) {
 				c = copyChannel(c)
 				c.Bindings = bs
@@ -121,14 +132,22 @@ func (m *memState) unitLogChanges(prev, next UnitState) ([]Channel, []logWarning
 			}
 		}
 		slices.SortFunc(rooms, func(a, b Channel) int { return strings.Compare(string(a.ID), string(b.ID)) })
+		keep := "" // the held key whose binding the log keeps on a conflict
+		if conflict {
+			for _, b := range ch.Bindings {
+				if b.ConnectionID == conn && old[b.Ref] && (keep == "" || prev.Ref != nil && b.Ref == prev.Ref.Key) {
+					keep = b.Ref
+				}
+			}
+		}
+		ch.Bindings = slices.DeleteFunc(ch.Bindings, func(b Binding) bool {
+			return b.ConnectionID == conn && b.Ref != keep && (old[b.Ref] || !conflict && b.Ref == newKey)
+		})
 		if !conflict {
-			ch.Bindings = slices.DeleteFunc(ch.Bindings, func(b Binding) bool {
-				return b.ConnectionID == conn && (b.Ref == oldKey || b.Ref == newKey)
-			})
 			ch.Bindings = append(ch.Bindings, newB)
 		}
 		key, label := unitLogKey(next)
-		if ch.Key == string(conn)+"/"+oldKey {
+		if k, ok := strings.CutPrefix(ch.Key, string(conn)+"/"); ok && old[k] {
 			if o, taken := m.liveChannelByKey(ch.ProjectID, SourceWork, key); taken && o.ID != ch.ID {
 				warns = append(warns, logWarning{"units: work log keeps its old key; another live work log has its new key",
 					[]any{"unit", string(next.ID), "log", string(ch.ID), "holder", string(o.ID), "key", key}})
@@ -147,23 +166,23 @@ func (m *memState) unitLogChanges(prev, next UnitState) ([]Channel, []logWarning
 	return append(rooms, ch), warns
 }
 
-// rebind is a room's bindings bs with the binding of oldKey on conn on
-// newKey instead, only rendering (BindEgress): the new key's ingress is the
-// unit's log's, or the channel's that holds it.
-func rebind(bs []Binding, conn ident.ID, oldKey, newKey string) []Binding {
+// rebind is a room's bindings bs with the binding of each old key on conn
+// on newKey instead, only rendering (BindEgress): the new key's ingress is
+// the unit's log's, or the channel's that holds it.
+func rebind(bs []Binding, conn ident.ID, old map[string]bool, newKey string) []Binding {
 	out := slices.Clone(bs)
 	for i := range out {
 		if out[i].ConnectionID != conn {
 			continue
 		}
-		if out[i].Ref == oldKey {
+		if old[out[i].Ref] {
 			out[i].Ref = newKey
 		}
 		if out[i].Ref == newKey {
 			out[i].Mode = BindEgress
 		}
 	}
-	// The old key's binding and the new key's may now be one.
+	// The old keys' bindings and the new key's may now be one.
 	var dedup []Binding
 	for _, b := range out {
 		if !slices.ContainsFunc(dedup, func(x Binding) bool { return x.ConnectionID == b.ConnectionID && x.Ref == b.Ref }) {

@@ -237,6 +237,16 @@ func TestUnitLogMovesWithItsUnit(t *testing.T) {
 	if got := f.log.ChannelBefore(log.ID, 0, 10); len(got) != 1 || got[0].Body != "hello" {
 		t.Fatalf("history = %+v", got)
 	}
+	// Other sessions find the log by its unit's keys in its new project
+	// only.
+	for _, key := range []string{"ACME-7", "OPS-3"} {
+		if ch, ok := f.ic.logByKey(ops.ID, f.tracker.ID, key); !ok || ch.ID != log.ID {
+			t.Fatalf("logByKey(ops, %s) = %+v %v", key, ch, ok)
+		}
+		if ch, ok := f.ic.logByKey(f.project.ID, f.tracker.ID, key); ok {
+			t.Fatalf("logByKey(acme, %s) = %s, want none: the log is on ops", key, ch.ID)
+		}
+	}
 	// The session, still on acme with its old key, works in the same log.
 	if ch, ok := f.ic.TicketChannelOf(f.ticket); !ok || ch.ID != log.ID {
 		t.Fatalf("TicketChannelOf = %+v %v", ch, ok)
@@ -305,6 +315,84 @@ func TestUnitLogBindingConflict(t *testing.T) {
 }
 
 // A room that holds the new key's ingress binding keeps posting to it while
+// After a binding conflict, a clean re-key binds the log to the new key
+// alone: the key it kept from the conflict goes, so its posts reach the
+// issue once and a comment never comes back onto it.
+func TestUnitLogConflictThenACleanReKey(t *testing.T) {
+	f := newLogsFixture(t)
+	log := f.setUp()
+	conn := f.tracker.ID
+	if _, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceWork, Key: "stray", Label: "stray",
+		Bindings: []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.observeKey("OPS-3", "")
+	f.observeKey("OPS-4", "")
+
+	got := f.channel(log.ID)
+	if got.Key != string(conn)+"/OPS-4" || !slices.Equal(got.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-4", Mode: BindBoth}}) {
+		t.Fatalf("log = %+v, want keyed by and bound to OPS-4 alone", got)
+	}
+	if ch, ok := f.store.ChannelByBinding(conn, "ACME-7"); ok {
+		t.Fatalf("ACME-7's binding is still %s's", ch.ID)
+	}
+}
+
+// A log made from the unit as it was before a re-key and a move (a set-up
+// that raced them) is brought in step with the unit as it is recorded: it
+// takes the unit's key, its binding and its project, and a later re-key
+// binds it to one key.
+func TestUnitLogMadeFromAStaleUnit(t *testing.T) {
+	f := newLogsFixture(t)
+	conn := f.tracker.ID
+	f.must(f.store.CreateProject("ops"))
+	ops, _ := f.store.GetProject("ops")
+	stale := f.unit
+	f.observeKey("OPS-3", ops.ID)
+
+	log, ok, err := f.ic.unitTicketChannel(f.ticket, stale, true)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	got := f.channel(log.ID)
+	if got.ProjectID != ops.ID || got.Key != string(conn)+"/OPS-3" ||
+		!slices.Equal(got.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-3", Mode: BindBoth}}) {
+		t.Fatalf("log = %+v, want it on ops, keyed by and bound to OPS-3", got)
+	}
+	f.observeKey("OPS-4", "")
+	if got := f.channel(log.ID); !slices.Equal(got.Bindings, []Binding{{ConnectionID: conn, Ref: "OPS-4", Mode: BindBoth}}) {
+		t.Fatalf("log after a re-key = %+v, want bound to OPS-4 alone", got)
+	}
+}
+
+// A move into a project that has a live work log with the log's key leaves
+// the log where it is, with a warning naming both.
+func TestUnitLogMoveCollision(t *testing.T) {
+	f := newLogsFixture(t)
+	log := f.setUp()
+	f.must(f.store.CreateProject("ops"))
+	ops, _ := f.store.GetProject("ops")
+	other, err := f.store.CreateChannel(Channel{ProjectID: ops.ID, Kind: SourceWork, Key: log.Key, Label: log.Label})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	moved := NewUnitEvent("linear", time.Now(), UnitMovedData{Project: ops.ID, From: f.project.ID})
+	st, err := f.units.Append(context.Background(), f.unit.ID, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Project != ops.ID {
+		t.Fatalf("unit's project = %s", st.Project)
+	}
+	if got := f.channel(log.ID); got.ProjectID != f.project.ID {
+		t.Fatalf("log moved to %s onto %s's key", got.ProjectID, other.ID)
+	}
+	if w := f.warned.String(); !strings.Contains(w, string(log.ID)) || !strings.Contains(w, string(other.ID)) {
+		t.Fatalf("warning = %q, want one naming both logs", w)
+	}
+}
+
 // the re-keyed log gets its replies, as when a log is made.
 func TestUnitLogTakesTheNewKeyFromARoom(t *testing.T) {
 	f := newLogsFixture(t)

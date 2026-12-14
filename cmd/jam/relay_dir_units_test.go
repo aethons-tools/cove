@@ -91,3 +91,23 @@ func TestRouteLinearBindingConflict(t *testing.T) {
 		t.Fatalf("routed to %+v %v, want the unit's log, not %s", r, ok, holder.ID)
 	}
 }
+
+// Once the unit's log has ended, the issue's comments go to the channel
+// holding its binding, as before units.
+func TestRouteLinearPastAnEndedLog(t *testing.T) {
+	k := newRelayKit(t)
+	_, _, log := k.withUnits()
+	if err := k.st.ArchiveChannel(log.ID); err != nil {
+		t.Fatal(err)
+	}
+	acme, _ := jam.ProjectIDOf(k.st, "acme")
+	next, err := k.st.CreateChannel(jam.Channel{ProjectID: acme, Kind: jam.SourceRoom, Key: "eng", Label: "eng",
+		Bindings: []jam.Binding{{ConnectionID: k.linear.ID, Ref: "ACME-7", Mode: jam.BindBoth}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := relay.Event{ForeignID: "c1", Surface: "ACME-7", Author: "Ann", AuthorID: "lin-ann", Body: "hi"}
+	if r, ok := k.trk.Route("linear", "acme", ev); !ok || r.Channel != next.ID {
+		t.Fatalf("routed to %+v %v, want %s, not the ended log", r, ok, next.ID)
+	}
+}

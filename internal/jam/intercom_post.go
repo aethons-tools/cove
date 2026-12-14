@@ -365,14 +365,14 @@ func (ic *Intercom) TicketChannelOf(inst Instance) (Channel, bool) {
 }
 
 // ticketChannel finds (or, with create, creates) the channel of inst's
-// ticket: keyed "<tracker connection>/<issue key>" in its project, on its
-// project's tracker, bound to the issue for ingress — taking the binding from
-// a room that holds it (takeRoomBinding). ok=false when its project has no
-// tracker connection, or inst's unit is no ticket key on it (a github
-// tracker's unit must be owner/repo#<n>; any other, say a manual raise's free
-// text, leaves the session with no log). With units, the log of inst's unit
-// is found through the unit (unitTicketChannel), so it holds when the
-// issue's key changes; by its key only for a ticket no unit holds.
+// ticket. With units, it is the log of inst's unit, found through the unit
+// (unitTicketChannel), so it holds when the issue's key changes: keyed by
+// the unit's ref, or jam/<id> for a native unit (a manual raise's free text
+// has one). Without, it is keyed "<tracker connection>/<issue key>" in its
+// project, on its project's tracker, bound to the issue for ingress —
+// taking the binding from a room that holds it (takeRoomBinding); ok=false
+// when its project has no tracker connection, or inst's unit is no ticket
+// key on it (a github tracker's unit must be owner/repo#<n>).
 func (ic *Intercom) ticketChannel(inst Instance, create bool) (Channel, bool, error) {
 	if inst.Unit == "" {
 		return Channel{}, false, nil
