@@ -178,8 +178,8 @@ func TestChangesMapsStatusAndBlockers(t *testing.T) {
 		!slices.Equal(one.Labels, []string{"dispatch:go", "status:ready"}) || one.Held || one.Priority != 0 || !one.DoneAt.IsZero() {
 		t.Errorf("#1 = %+v", one)
 	}
-	if want := []string{"acme/board#7", "acme/board#8", "other/repo#9"}; !slices.Equal(one.Blockers, want) {
-		t.Errorf("#1 blockers = %v; want %v (as keys, another repo's too, no self-reference)", one.Blockers, want)
+	if want := []string{"acme/board#7", "acme/board#8"}; !slices.Equal(one.Blockers, want) {
+		t.Errorf("#1 blockers = %v; want %v (same repo, no self-reference)", one.Blockers, want)
 	}
 	if done := m["acme/board#7"]; !done.DoneAt.Equal(time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC)) {
 		t.Errorf("#7 DoneAt = %v; want its closed_at", done.DoneAt)
@@ -486,12 +486,15 @@ func TestCommentsByNumberSkipsTheGate(t *testing.T) {
 }
 
 // serveIssue3s serves issue #3 of acme/board and of acme/other, each with
-// its own node id; acme/board#3 is blocked by acme/other#3.
+// its own node id, and acme/board#4, which is blocked by #3 of its repo.
 func serveIssue3s(mux *http.ServeMux) {
-	board := `{"number":3,"node_id":"I_board3","title":"Board 3","state":"open","body":"Blocked by acme/other#3","updated_at":"2026-12-10T00:00:00Z",
+	board3 := `{"number":3,"node_id":"I_board3","title":"Board 3","state":"open","updated_at":"2026-12-10T00:00:00Z",
+	 "repository_url":"https://api.github.com/repos/acme/board"}`
+	board4 := `{"number":4,"node_id":"I_board4","title":"Board 4","state":"open","body":"Blocked by #3","updated_at":"2026-12-10T00:01:00Z",
 	 "repository_url":"https://api.github.com/repos/acme/board","labels":[{"name":"status:ready"}]}`
-	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "["+board+"]") })
-	mux.HandleFunc("GET /repos/acme/board/issues/3", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, board) })
+	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "["+board4+"]") })
+	mux.HandleFunc("GET /repos/acme/board/issues/3", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, board3) })
+	mux.HandleFunc("GET /repos/acme/board/issues/4", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, board4) })
 	mux.HandleFunc("GET /repos/acme/other/issues/3", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"number":3,"node_id":"I_other3","title":"Other 3","state":"open","updated_at":"2026-12-10T00:00:00Z",
 		 "repository_url":"https://api.github.com/repos/acme/other"}`)
@@ -512,27 +515,37 @@ func TestIssueNumberInTwoReposHasTwoIDs(t *testing.T) {
 	}
 }
 
-func TestCrossRepoBlockerResolvesToItsRepositorysUnit(t *testing.T) {
+// GitHub blockers name issues in the blocked issue's repo only, so the
+// collision shows when another repo's #3 already has a unit on the
+// connection: acme/board#4's blocker #3 must resolve to acme/board#3's own
+// unit, not to acme/other#3's.
+func TestBlockerResolvesToItsRepositorysUnit(t *testing.T) {
 	mux := http.NewServeMux()
 	serveIssue3s(mux)
+	c := newJamClient(t, mux)
 	units := jam.NewMemUnitStore(nil, nil)
+	got, err := c.Issues(context.Background(), []string{"acme/other#3"}, false)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Issues = %+v, %v", got, err)
+	}
+	other, err := units.Create(context.Background(), "", &jam.UnitRef{Connection: "github", Key: got[0].Key, Issue: got[0].ID}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	eng := unitsync.New(unitsync.Config{
-		Connection: "github", Adapter: newJamClient(t, mux), Units: units, Cursors: &unitsync.MemCursors{},
+		Connection: "github", Adapter: c, Units: units, Cursors: &unitsync.MemCursors{},
 		Projects: func() []unitsync.Project { return []unitsync.Project{{ID: "prj_P", Scope: "acme/board"}} },
 		Now:      func() time.Time { return time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC) },
 	})
 	if err := eng.Import(context.Background()); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
-	board, ok := units.UnitByRef("github", "acme/board#3")
-	if !ok {
-		t.Fatal("no unit for acme/board#3")
+	board3, ok := units.UnitByRef("github", "acme/board#3")
+	if !ok || board3.ID == other.ID || board3.Ref.Issue != "I_board3" {
+		t.Fatalf("acme/board#3 = %+v, %v; want a unit of its own, with its node id", board3, ok)
 	}
-	other, ok := units.UnitByRef("github", "acme/other#3")
-	if !ok || other.ID == board.ID || other.Ref.Issue != "I_other3" || !other.Reference {
-		t.Fatalf("acme/other#3 = %+v, %v; want a reference unit of its own, with its node id", other, ok)
-	}
-	if !slices.Equal(board.Blockers, []ident.ID{other.ID}) {
-		t.Errorf("acme/board#3 blockers = %v; want acme/other#3's unit %s", board.Blockers, other.ID)
+	board4, _ := units.UnitByRef("github", "acme/board#4")
+	if !slices.Equal(board4.Blockers, []ident.ID{board3.ID}) {
+		t.Errorf("acme/board#4 blockers = %v; want acme/board#3's unit %s, not acme/other#3's %s", board4.Blockers, board3.ID, other.ID)
 	}
 }

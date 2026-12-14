@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,47 +55,23 @@ func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
 }
 
 // trackerIssue normalizes n for an issue.observed event. Its id is the
-// issue's node id, and its blockers the body's markers (blockerKeys).
-func (c *Client) trackerIssue(n adapterIssue) tracker.Issue {
+// issue's node id, and its blockers are the body's same-repo markers
+// (parseBlockers), as keys in the repo that holds n.
+func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue {
 	repo := c.repoOf(n)
 	status, state := c.adapterStatus(n)
 	is := tracker.Issue{
 		Key: ticketkey.GitHub(repo, n.Number), ID: n.NodeID, Team: repo,
 		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: status,
-		Labels: labelNames(n.ghIssue), Blockers: blockerKeys(repo, n.Body, n.Number),
-		Created: n.CreatedAt, Updated: n.UpdatedAt,
+		Labels: labelNames(n.ghIssue), Created: n.CreatedAt, Updated: n.UpdatedAt,
+	}
+	for _, b := range parseBlockersIn(ctx, repo, n.Body, n.Number) {
+		is.Blockers = append(is.Blockers, ticketkey.GitHub(repo, b))
 	}
 	if status == tracker.RoleDone {
 		is.DoneAt = n.ClosedAt
 	}
 	return is
-}
-
-// blockerKeys is the keys of the blockers body's markers name (blockerRef),
-// in order and each once: a bare #N is repo's, an owner/repo#N that repo's.
-// Unlike parseBlockers it keeps another repo's blocker, which the adapter
-// reads as a reference unit.
-func blockerKeys(repo, body string, self int) []string {
-	var keys []string
-	for _, m := range blockerRef.FindAllStringSubmatch(body, -1) {
-		n, err := strconv.Atoi(m[2])
-		if err != nil || n < 1 {
-			continue
-		}
-		r := repo
-		if m[1] != "" && !strings.EqualFold(m[1], repo) {
-			if ticketkey.ValidRepo(m[1]) != nil {
-				continue
-			}
-			r = m[1]
-		} else if n == self {
-			continue
-		}
-		if k := ticketkey.GitHub(r, n); !slices.Contains(keys, k) {
-			keys = append(keys, k)
-		}
-	}
-	return keys
 }
 
 // Changes reads the repo's issues updated at or after since, oldest update
@@ -127,7 +102,7 @@ func (c *Client) Changes(ctx context.Context, since tracker.Cursor) (out []track
 					next.Updated = n.UpdatedAt
 				}
 				if n.PullRequest == nil {
-					out = append(out, c.trackerIssue(n))
+					out = append(out, c.trackerIssue(ctx, n))
 				}
 			}
 			u = nextPage(link)
@@ -157,11 +132,11 @@ func (c *Client) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.I
 			return err
 		}
 		for _, n := range open {
-			out = append(out, c.trackerIssue(n))
+			out = append(out, c.trackerIssue(ctx, n))
 		}
 		for _, n := range closed {
 			if !n.ClosedAt.Before(doneSince) {
-				out = append(out, c.trackerIssue(n))
+				out = append(out, c.trackerIssue(ctx, n))
 			}
 		}
 		return nil
@@ -245,7 +220,7 @@ func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tr
 			if got.RepositoryURL == "" {
 				got.RepositoryURL = api + "/repos/" + repo
 			}
-			is := c.trackerIssue(got)
+			is := c.trackerIssue(ctx, got)
 			if is.Key != key {
 				is.PreviousKeys = []string{key}
 			}

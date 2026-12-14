@@ -339,3 +339,20 @@ func TestImportBlockerNamedByIDOfExistingUnit(t *testing.T) {
 		t.Error("a second unit was made for AET-9")
 	}
 }
+
+func TestImportIssueReadWithoutItsIDKeepsTheUnits(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "acme/board"})
+	is := issue("acme/board#3", "acme/board", 1)
+	r.fake.put(is)
+	r.importOnce()
+	id := r.unit("acme/board#3").ID
+
+	edited := is
+	edited.ID, edited.Title, edited.Updated = "", "edited", is.Updated.Add(time.Minute)
+	r.fake.put(edited)
+	r.importOnce()
+	st := r.unit("acme/board#3")
+	if st.ID != id || st.Title != "edited" || st.Ref.Issue != is.ID || st.Observed.Issue != is.ID {
+		t.Errorf("unit = %s title %q issue %q observed %q; want %s edited, its issue id kept", st.ID, st.Title, st.Ref.Issue, st.Observed.Issue, id)
+	}
+}
