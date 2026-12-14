@@ -462,3 +462,56 @@ func TestPRWatchersSource(t *testing.T) {
 		t.Fatalf("watcher source %q, conn %q", w.source, w.conn)
 	}
 }
+
+// A draining block's scope keeps only the units already in its project: it
+// is never where a moved or new unit lands.
+func TestAdapterSetDrainingBlockTakesNoUnitsIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newAdapterKit()
+		k.team("ACME").ready("ACME-1")
+		a, b := k.linear("pid_a", "ACME"), k.linear("pid_b", "ACME")
+		k.reconcile(t, a)
+		a.draining = true
+		k.reconcile(t, a, b) // pid_b takes ACME, and ACME-1
+		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Project != "pid_b" {
+			t.Fatalf("after pid_b took the scope: %+v", u)
+		}
+		// pid_b's block moves to BETA: ACME-1 goes out of scope, and stays
+		// in pid_b; it doesn't move to the draining pid_a.
+		bb := k.linear("pid_b", "BETA")
+		k.reconcile(t, a, bb)
+		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Project != "pid_b" || u.Gone != jam.GoneOutOfScope {
+			t.Fatalf("after pid_b left the scope: %+v, want it out of scope in pid_b", u)
+		}
+		// A new issue on the scope gets no unit in the draining pid_a.
+		k.team("ACME").ready("ACME-2")
+		if err := k.s.running["con_lin"].engine.Import(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if u, ok := k.s.units.UnitByRef("con_lin", "ACME-2"); ok && u.Project == "pid_a" {
+			t.Fatalf("a new issue landed in the draining pid_a: %+v", u)
+		}
+		k.reconcile(t)
+		k.s.retired.Wait()
+	})
+}
+
+// Two draining blocks on one scope: when one's drain ends, its units go out
+// of scope, not to the other.
+func TestAdapterSetDrainEndsOutOfScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newAdapterKit()
+		k.team("ACME").ready("ACME-1")
+		a, c := k.linear("pid_a", "ACME"), k.linear("pid_c", "ACME")
+		k.reconcile(t, c)
+		k.reconcile(t, a, c)
+		a.draining, c.draining = true, true
+		k.reconcile(t, a, c)
+		k.reconcile(t, a)
+		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Project != "pid_c" || u.Gone != jam.GoneOutOfScope {
+			t.Fatalf("after pid_c's drain ended: %+v, want it out of scope in pid_c", u)
+		}
+		k.reconcile(t)
+		k.s.retired.Wait()
+	})
+}

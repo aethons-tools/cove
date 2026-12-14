@@ -148,7 +148,8 @@ func (p *pass) create(ctx context.Context, is tracker.Issue) (jam.UnitState, err
 }
 
 // scopeOf is the project on the connection whose scope is team: current
-// when its scope is, else the first (ok=false: none).
+// when its scope is, else the first that takes units in (not Keeps;
+// ok=false: none).
 func (p *pass) scopeOf(team string, current ident.ID) (ident.ID, bool) {
 	var first ident.ID
 	for _, pr := range p.projects {
@@ -158,7 +159,9 @@ func (p *pass) scopeOf(team string, current ident.ID) (ident.ID, bool) {
 		if pr.ID == current {
 			return current, true
 		}
-		first = cmp.Or(first, pr.ID)
+		if !pr.Keeps {
+			first = cmp.Or(first, pr.ID)
+		}
 	}
 	return first, first != ""
 }

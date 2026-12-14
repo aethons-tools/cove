@@ -26,6 +26,10 @@ import (
 type Project struct {
 	ID    ident.ID
 	Scope string
+	// Keeps: the project holds only the units already in it, and is never
+	// where a moved or new unit lands (a removed block whose sessions
+	// still run).
+	Keeps bool
 }
 
 // CursorStore keeps each connection's import cursor (adapter_cursors).

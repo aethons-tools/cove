@@ -600,6 +600,32 @@ func TestRequisitionersFollowTheirBlocks(t *testing.T) {
 	}
 }
 
+// A removed block whose sessions still run is draining for the adapters:
+// when another project's block reads its team, the units are that block's.
+func TestRequisitionersPassDrainingToTheAdapters(t *testing.T) {
+	f := newReqFixture(t)
+	alpha := f.project(t, "alpha", "a-worker")
+	bravo := f.project(t, "bravo", "b-worker")
+	f.block(t, "alpha", linearBlock("a-worker", "ALP", 2))
+	f.team("ALP").ready("ALP-1")
+	f.reconcile(t)
+	f.poll(t, alpha) // a live session on ALP-1
+	f.block(t, "alpha", nil)
+	f.block(t, "bravo", linearBlock("b-worker", "ALP", 2))
+	f.reconcile(t)
+	ps := f.adapters.runningAdapter("con_lin").importProjects()
+	if len(ps) != 1 || ps[0].ID != ident.ID(bravo) {
+		t.Fatalf("places = %+v, want bravo's alone", ps)
+	}
+	f.adapters.runningAdapter("con_lin").engine.ScopeChanged()
+	if err := f.adapters.runningAdapter("con_lin").engine.Resync(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := f.units.UnitByRef("con_lin", "ALP-1"); u.Project != ident.ID(bravo) {
+		t.Fatalf("ALP-1 = %+v, want it in bravo", u)
+	}
+}
+
 // A block whose tracker doesn't open is refused, logged once, and retried
 // once the block changes; the other projects run meanwhile.
 func TestRequisitionersTrackerThatDoesNotOpen(t *testing.T) {

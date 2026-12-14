@@ -65,6 +65,10 @@ type adapterSet struct {
 	warned   map[string]bool // the warnings wants logged, so each is logged once
 }
 
+// lastResyncTimeout bounds a connection's last resync: an import that
+// starts again on the connection waits for it.
+const lastResyncTimeout = 10 * time.Minute
+
 // loopRunner is something that runs until its context ends.
 type loopRunner interface{ Run(ctx context.Context) }
 
@@ -188,11 +192,13 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 				continue
 			}
 		}
-		// A draining block's scope is a place for its units only while no
-		// running block reads it: a scope another project's block took over
-		// moves its units there at once. Its client still pushes their rows.
+		// A draining block's scope keeps the units already in its project,
+		// and only while no running block reads it: a scope another
+		// project's block took over moves its units there at once. It is
+		// never where a moved or new unit lands. Its client still pushes
+		// their rows.
 		if !pt.draining || !held || first.draining {
-			w.projects = append(w.projects, unitsync.Project{ID: ident.ID(pt.project), Scope: scope})
+			w.projects = append(w.projects, unitsync.Project{ID: ident.ID(pt.project), Scope: scope, Keeps: pt.draining})
 			w.polls = append(w.polls, pt.config.Poll())
 		}
 		// The PR watcher: on the block's pull-requests connection, else on a
@@ -334,7 +340,9 @@ func (s *adapterSet) stopImport(a *connAdapter) {
 	s.retired.Go(func() {
 		defer close(retired)
 		done.Wait()
-		if err := last.Retire(context.Background()); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), lastResyncTimeout)
+		defer cancel()
+		if err := last.Retire(ctx); err != nil {
 			s.log.Warn("tracker adapter: last resync failed", "connection", conn, "err", err)
 		}
 	})
