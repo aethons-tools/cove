@@ -1,0 +1,387 @@
+package dispatcher
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/allocator"
+	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/signal"
+)
+
+// Units is a project's Requisitioner working from the units' state
+// (metafore/books/architecture/usage/jam/requisitioner.md#the-flow-per-poll,
+// as request COV-719 changes it): a pass reads only the UnitStore, and the
+// tracker adapter only for the comments of a unit it raises. A claim and a
+// raise failure are events on the unit, which the adapter pushes to the
+// tracker.
+type Units struct {
+	units    jam.UnitStore
+	comments Commenter
+	raiser   Raiser
+	registry Registry
+	admitter Admitter
+	signals  signal.Bus // nil: the poll alone
+	log      *slog.Logger
+	now      func() time.Time // the clock (a test's fake)
+	settle   time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
+
+	mu         sync.Mutex
+	cfg        UnitsConfig
+	lastPoll   time.Time // when the last pass started; zero before the first
+	lastResult string    // "ok", or why the last pass failed
+}
+
+// Commenter reads an issue's comments, for a ticket session's brief
+// (satisfied by tracker.Adapter).
+type Commenter interface {
+	Comments(ctx context.Context, key string) ([]scheduler.Comment, error)
+}
+
+// UnitsConfig is a project's requisitioner block, as Units reads it.
+type UnitsConfig struct {
+	Role       string   // role raised coves get (must grant anthropic + git)
+	Project    string   // the project, as a raise and the Allocator name it
+	ProjectID  ident.ID // the project, as its units name it
+	Connection string   // the block's tracker connection, as the units' refs name it
+	// Tracker is the block's tracker kind: linear, github or gitlab.
+	Tracker string
+	// Scope is the block's tracker scope: the Linear team, the GitHub repo,
+	// or the GitLab project's path.
+	Scope        string
+	PollInterval time.Duration // default 30s if <= 0
+	// Interval, when set, is read before each wait instead of PollInterval;
+	// a result <= 0 falls back to PollInterval.
+	Interval func() time.Duration
+}
+
+// claimLostAfter is how old a claim with no live or recovering session
+// must be before a pass releases it as lost (work-unit-stream.md#events).
+const claimLostAfter = 5 * time.Minute
+
+// unitSignalSettle is how long a burst of unit signals gathers into one pass.
+const unitSignalSettle = 200 * time.Millisecond
+
+// NewUnits returns a project's Requisitioner over units. signals, when set,
+// carries the unit signals that make it pass at once.
+func NewUnits(units jam.UnitStore, c Commenter, r Raiser, reg Registry, adm Admitter, signals signal.Bus, cfg UnitsConfig, log *slog.Logger) *Units {
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(discard{}, nil))
+	}
+	return &Units{units: units, comments: c, raiser: r, registry: reg, admitter: adm, signals: signals, log: log, now: time.Now, cfg: unitsDefaults(cfg)}
+}
+
+func unitsDefaults(cfg UnitsConfig) UnitsConfig {
+	if cfg.PollInterval <= 0 {
+		cfg.PollInterval = defaultPollInterval
+	}
+	return cfg
+}
+
+// Update has the Requisitioner use cfg from its next pass (a changed
+// requisitioner block); a pass under way finishes with the old one.
+func (u *Units) Update(cfg UnitsConfig) {
+	u.mu.Lock()
+	u.cfg = unitsDefaults(cfg)
+	u.mu.Unlock()
+}
+
+// LastPoll is when the last pass started and its result: "ok", or why it
+// failed. Zero and "" before the first.
+func (u *Units) LastPoll() (time.Time, string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.lastPoll, u.lastResult
+}
+
+// Run makes passes until ctx is cancelled: one at once, one on each burst
+// of unit signals naming its project, and one each interval after the last.
+func (u *Units) Run(ctx context.Context) {
+	var batches <-chan []signal.Signal
+	if u.signals != nil {
+		ch, cancel := u.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit}})
+		batches = signal.Coalesce(ch, cmp.Or(u.settle, unitSignalSettle))
+		drain := batches
+		defer func() {
+			cancel()
+			for range drain { // Coalesce closes it once ch closes
+			}
+		}()
+	}
+	for {
+		u.Pass(ctx)
+		t := time.NewTimer(u.interval())
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+				break wait
+			case b, ok := <-batches:
+				if !ok {
+					batches = nil
+					continue
+				}
+				if slices.ContainsFunc(b, u.names) {
+					t.Stop()
+					break wait
+				}
+			}
+		}
+	}
+}
+
+// names reports whether s is a unit signal for the Requisitioner's project.
+func (u *Units) names(s signal.Signal) bool {
+	if s.Unit == nil {
+		return false
+	}
+	if s.Unit.Truncated {
+		return true // the project may be among those cut
+	}
+	u.mu.Lock()
+	project := string(u.cfg.ProjectID)
+	u.mu.Unlock()
+	return slices.Contains(s.Unit.Projects, project)
+}
+
+func (u *Units) interval() time.Duration {
+	u.mu.Lock()
+	cfg := u.cfg
+	u.mu.Unlock()
+	if cfg.Interval != nil {
+		if v := cfg.Interval(); v > 0 {
+			return v
+		}
+	}
+	return cfg.PollInterval
+}
+
+// unitsPass is one pass: the config it started with.
+type unitsPass struct {
+	*Units
+	cfg UnitsConfig
+}
+
+// Pass makes one pass now: sweep → list ready → gate → dedup → cap → claim
+// → raise.
+func (u *Units) Pass(ctx context.Context) {
+	u.mu.Lock()
+	u.lastPoll = u.now()
+	p := unitsPass{Units: u, cfg: u.cfg}
+	u.mu.Unlock()
+	p.run(ctx)
+}
+
+func (u *Units) result(r string) {
+	u.mu.Lock()
+	u.lastResult = r
+	u.mu.Unlock()
+}
+
+func (p unitsPass) run(ctx context.Context) {
+	p.result("ok")
+	live := p.liveSessions()
+	p.sweep(ctx, live)
+	busy := p.busyUnits(live)
+	for _, unit := range p.ready() {
+		if !unit.Dispatch {
+			continue // not tagged for dispatch — never claimed, counted, or raised
+		}
+		if unit.Claim != nil || busy[unit.ID] {
+			continue // claimed, or a session is already on it (dedup)
+		}
+		if ctx.Err() != nil {
+			return // stopped: it claims nothing more
+		}
+		// From the grant on, the unit is raised or released even if the
+		// Requisitioner is stopped meanwhile.
+		ctx := context.WithoutCancel(ctx)
+		// Each dispatch starts a new session (a re-dispatch is a new one too).
+		session := ident.New(ident.Session)
+		granted, err := p.admitter.Grant(ctx, allocator.Request{
+			Project: p.cfg.Project, Role: p.cfg.Role, ReservationID: string(session), Kind: allocator.SessionEphemeral,
+		})
+		if err != nil {
+			p.log.Warn("requisitioner: grant failed", "actor", session, "err", err.Error())
+			p.result("grant failed: " + err.Error())
+			return // store trouble — back off this pass
+		}
+		if !granted {
+			p.log.Info("requisitioner: at capacity, deferring", "project", p.cfg.Project, "role", p.cfg.Role)
+			return // backpressure — the rest wait for a slot
+		}
+		// slot reserved — any failure from here must release it (compensation)
+		if !p.raise(ctx, unit, session) {
+			p.release(ctx, session)
+		}
+	}
+}
+
+// ready lists the project's ready units on the block's connection and in
+// its scope, whose blockers are all satisfied and that aren't held, in
+// priority order: urgent to low, then none, the oldest issue first within
+// a priority.
+func (p unitsPass) ready() []jam.UnitState {
+	no := false
+	units := p.units.List(jam.UnitFilter{
+		Project: p.cfg.ProjectID, Connection: p.cfg.Connection, Statuses: []jam.UnitStatus{jam.UnitReady},
+		Reference: &no, Gone: &no,
+	})
+	units = slices.DeleteFunc(units, func(s jam.UnitState) bool {
+		return s.Held || !p.inScope(s.Ref.Key) || !p.unblocked(s)
+	})
+	slices.SortStableFunc(units, func(a, b jam.UnitState) int {
+		return cmp.Or(cmp.Compare(priorityRank(a.Priority), priorityRank(b.Priority)), a.Created.Compare(b.Created))
+	})
+	return units
+}
+
+// priorityRank orders priorities: 1 (urgent) to 4 (low), then 0 (none).
+func priorityRank(p int) int {
+	if p <= 0 {
+		return 5
+	}
+	return p
+}
+
+// inScope reports whether key is an issue in the block's tracker scope: a
+// Linear key's team, or a GitHub or GitLab key's path, is the scope.
+func (p unitsPass) inScope(key string) bool {
+	sep := "#"
+	if p.cfg.Tracker == "linear" {
+		sep = "-"
+	}
+	i := strings.LastIndex(key, sep)
+	return i > 0 && strings.EqualFold(key[:i], p.cfg.Scope)
+}
+
+// unblocked reports whether every blocker of s is satisfied: done, or
+// canceled on GitHub and GitLab, where any closed issue satisfies.
+func (p unitsPass) unblocked(s jam.UnitState) bool {
+	for _, id := range s.Blockers {
+		b, ok := p.units.Unit(id)
+		if !ok || !jam.BlockerSatisfied(b, p.cfg.Tracker != "linear") {
+			return false
+		}
+	}
+	return true
+}
+
+// liveSessions are the sessions with a live or recovering Instance: any
+// not yet gone.
+func (p unitsPass) liveSessions() map[ident.ID]jam.Instance {
+	live := map[ident.ID]jam.Instance{}
+	for _, inst := range p.registry.ListInstances() {
+		if inst.Phase != jam.PhaseGone {
+			live[ident.ID(inst.ActorID)] = inst
+		}
+	}
+	return live
+}
+
+// busyUnits are the units a live or recovering session is on: by its
+// UnitID, or, for a session without one (raised before units, or by hand),
+// by the unit its key names on the block's connection.
+func (p unitsPass) busyUnits(live map[ident.ID]jam.Instance) map[ident.ID]bool {
+	busy := map[ident.ID]bool{}
+	for _, inst := range live {
+		switch {
+		case inst.UnitID != "":
+			busy[inst.UnitID] = true
+		case inst.Unit != "":
+			if s, ok := p.units.UnitByRef(p.cfg.Connection, inst.Unit); ok {
+				busy[s.ID] = true
+			}
+		}
+	}
+	return busy
+}
+
+// sweep releases the project's lost claims (older than claimLostAfter, their
+// session with no live or recovering Instance) and stops its lost workers.
+func (p unitsPass) sweep(ctx context.Context, live map[ident.ID]jam.Instance) {
+	now := p.now()
+	for _, s := range p.units.List(jam.UnitFilter{Project: p.cfg.ProjectID}) {
+		var evs []jam.UnitEvent
+		if c := s.Claim; c != nil && now.Sub(c.At) > claimLostAfter {
+			if _, ok := live[c.Session]; !ok {
+				evs = append(evs, jam.NewUnitEvent(jam.UnitSourceJam, now, jam.ClaimReleasedData{Session: c.Session, Reason: jam.ReleaseLost}))
+			}
+		}
+		if w, ok := s.CurrentWorker(); ok {
+			if _, ok := live[w.Session]; !ok {
+				evs = append(evs, jam.NewUnitEvent(jam.UnitSourceJam, now, jam.WorkerStoppedData{Session: w.Session, Reason: jam.ReleaseLost}))
+			}
+		}
+		if len(evs) == 0 {
+			continue
+		}
+		if _, err := p.units.Append(ctx, s.ID, evs...); err != nil {
+			p.log.Warn("requisitioner: releasing a lost session failed", "unit", s.ID, "err", err.Error())
+			continue
+		}
+		p.log.Info("requisitioner: released a lost session", "unit", s.ID, "events", len(evs))
+	}
+}
+
+// raise claims unit for session, while its stream is where the list read
+// it, then raises the session. It reports whether the session was raised;
+// on a raise failure it appends raise.failed.
+func (p unitsPass) raise(ctx context.Context, unit jam.UnitState, session ident.ID) bool {
+	key := unit.Ref.Key
+	claim := jam.NewUnitEvent(jam.UnitSourceJam, p.now(), jam.UnitClaimedData{Session: session, Role: p.cfg.Role})
+	if _, err := p.units.AppendAt(ctx, unit.ID, unit.Seq, claim); err != nil {
+		if errors.Is(err, jam.ErrUnitMoved) {
+			p.log.Info("requisitioner: unit changed since the list; skipped", "issue", key)
+		} else {
+			p.log.Warn("requisitioner: claim failed", "issue", key, "error", err.Error())
+		}
+		return false
+	}
+	err := p.raiseClaimed(ctx, unit, session)
+	if err == nil {
+		p.log.Info("requisitioner: raised cove", "issue", key, "actor", session)
+		return true
+	}
+	p.log.Warn("requisitioner: raise failed", "issue", key, "error", err.Error())
+	failed := jam.NewUnitEvent(jam.UnitSourceJam, p.now(), jam.RaiseFailedData{Session: session, Role: p.cfg.Role, Error: err.Error()})
+	if _, err := p.units.Append(ctx, unit.ID, failed); err != nil {
+		p.log.Warn("requisitioner: recording the raise failure failed", "issue", key, "error", err.Error())
+	}
+	return false
+}
+
+// raiseClaimed builds the brief for unit and raises session on it.
+func (p unitsPass) raiseClaimed(ctx context.Context, unit jam.UnitState, session ident.ID) error {
+	key := unit.Ref.Key
+	comments, err := p.comments.Comments(ctx, key)
+	if err != nil {
+		return fmt.Errorf("comments: %w", err)
+	}
+	iss := scheduler.Issue{ID: unit.Ref.Issue, Identifier: key, Title: unit.Title, URL: unit.URL, Description: unit.Body, Class: unit.Class, DispatchLabeled: true}
+	prompt := scheduler.AssembleBrief(iss, comments) + "\n\n" + fmt.Sprintf(logHistory, key) + "\n\n" + turnEndProtocol
+	_, _, _, err = p.raiser.Raise(ctx, jam.RaiseSpec{
+		ActorID: string(session), Role: p.cfg.Role, Project: p.cfg.Project, Unit: key, UnitID: unit.ID,
+		UnitTitle: unit.Title, UnitURL: unit.URL, Mission: unit.Title, Prompt: prompt,
+	})
+	return err
+}
+
+// release compensates a reserved-but-not-raised slot (best-effort).
+func (p unitsPass) release(ctx context.Context, session ident.ID) {
+	if err := p.admitter.RecordRelease(ctx, p.cfg.Project, p.cfg.Role, string(session)); err != nil {
+		p.log.Warn("requisitioner: compensating release failed", "actor", session, "err", err.Error())
+	}
+}
