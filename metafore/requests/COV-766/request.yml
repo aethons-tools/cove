@@ -4,33 +4,11 @@ slots:
   1:
     anchored: sha256:bdd16ff7ebe33a9d4ff6076e1ecdd638c1a1bb8fe0b1fd3c1a627c0cbd25ff6e
     text: |
-      | Kind | Source | Data | Sets |
-      | --- | --- | --- | --- |
-      | `unit.created` | the actor | `project`, `key`, and the spec fields it starts with | identity; the spec; `status` `backlog` |
-      | `unit.specified` | the actor | the spec fields that changed among `title`, `body`, `priority`, `labels`, `dispatch`, `class`, `blockers` (unit ids) | those fields |
-      | `unit.readied` | the actor | none | `status` `ready`, from `backlog` |
-      | `unit.shelved` | the actor | none | `status` `backlog`, from `ready` or any open status |
-      | `unit.completed` | the actor | none | `status` `done`, and `done_at` |
-      | `unit.canceled` | the actor | `reason` | `status` `canceled`, and `done_at` |
-      | `unit.reopened` | the actor | none | `status` `backlog`, from `done` or `canceled`; `done_at` cleared |
-      | `unit.claimed` | `jam` | `session`, `role`; id `claim:<session>` | `claim` (the session, the role, and when); `status` `in-progress` |
-      | `claim.released` | `jam` | `session`, `reason`: `ended` or `lost`; id `release:<session>` | `claim` cleared, when that session holds it |
-      | `raise.failed` | `jam` | `session`, `role`, `error` | `claim` cleared; `status` `needs-input` |
-      | `worker.started` | `jam` | `session`, `label`; id `start:<session>` | a new worker, stopping the current one |
-      | `worker.stopped` | `jam` | `session`, `reason`: `ended` or `lost`; id `stop:<session>` | that worker's stop |
-      | `unit.reported` | the session | `state`, `summary`, `pr` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
-      | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
-      | `pr.observed` | the code host's adapter | `url`, `number`, `title`, `state` | that PR's fields |
-      | `pr.reviewed` | the code host's adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
-
-      A unit's spec is what it asks for: `title`, `body`, `priority`, `labels`, `dispatch`, `class`, and `blockers`.
-      One `unit.specified` carries every spec field that one save changed.
-      Each move from one status to another is its own kind,
-      so an alarm or a view can name the move it wants (`unit:COV-812 unit.readied`).
-      Every event's `actor` is the member, the session, or `jam` that made it,
-      and the work log shows each one with its actor.
-      Any member of the unit's project, and any session in it, MAY append any of the actor's events.
+      Each event kind, its data, what it means, and when it can occur are in [](unit-events.md).
   2:
     anchored: sha256:3ad0391570f1545fda965fa4a87f37949b91af252f32faa470b7f6821c406119
     text: |
       `backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, and `canceled`.
+  3:
+    text: |
+      [](usage/jam/unit-events.md)

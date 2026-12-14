@@ -52,6 +52,7 @@
     * [](usage/jam/rail-api.md)
     * [](usage/jam/work-units.md)
     * [](usage/jam/work-unit-stream.md)
+    * ::mf-insert{req=COV-766 id=3}
     * [](usage/jam/tracker-adapters.md)
     * [](usage/jam/intercom.md)
     * [](usage/jam/kits-directory.md)
