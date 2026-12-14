@@ -72,6 +72,10 @@ type FeedComment struct {
 // relies on dropping bot authors rather than treating it as an outage.
 var ErrNoViewer = errors.New("tracker: the token has no viewer identity")
 
+// ErrNoTicket is a tracker's answer for a ticket that does not exist (never
+// did, or was deleted): asking again will not find it.
+var ErrNoTicket = errors.New("tracker: no such ticket")
+
 // RateLimitError is a tracker's refusal to answer until RetryAfter has
 // passed. Callers back off rather than retry at once.
 type RateLimitError struct {
