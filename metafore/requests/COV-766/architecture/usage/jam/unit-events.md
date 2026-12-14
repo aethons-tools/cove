@@ -121,45 +121,72 @@ It clears `claim`; a `failed` one sets the status `needs-input`.
 
 | Data | Holds |
 | --- | --- |
-| `pr` | The pull request the commits are on. |
-| `sha` | The head commit after the push. |
+| `repo` | The repository or project on the code host. |
+| `branch` | The branch pushed to. |
+| `before`, `after` | The branch's head commit before and after the push; `before` is empty for a new branch. |
+| `commits` | How many commits the push added. |
 
-New commits reached the unit's pull request.
-It can occur while the PR is open, and again after `changes_requested` or `merge_failed`.
-It sets the PR's head commit, and clears its checks.
+Commits reached one of the unit's branches in source control.
+A branch is the unit's when a session of the unit pushed it, or one of its PRs has it as its head.
+It can occur at any time while the unit is open, and again after `changes_requested` or `merge_failed`.
+It sets the branch's head; for each open PR on that branch, the PR's head commit, and clears its checks.
 
 ## `push_failed`
 
 | Data | Holds |
 | --- | --- |
-| `pr` | The pull request. |
-| `error` | Why the push was refused. |
+| `repo`, `branch` | As in `pushed`. |
+| `error` | Why the code host refused the push. |
 
-A push to the unit's pull request was refused.
-It can occur where `pushed` can.
-It sets nothing but the PR's last push error.
+A session's push to one of the unit's branches was refused.
+Only a session that pushed can see it, so its worker appends it.
+It sets nothing but the branch's last push error.
+
+## `pr_opened`
+
+| Data | Holds |
+| --- | --- |
+| `pr` | The pull request or merge request: its URL, number, and title. |
+| `branch`, `base` | The branch it merges, and the branch it merges into. |
+
+A pull request (on GitLab, a merge request) for the unit was opened, by a session's report or on the code host.
+It can occur after a `pushed` to its branch.
+It adds the PR, `open`, to the unit's `prs`.
+
+## `pr_closed`
+
+| Data | Holds |
+| --- | --- |
+| `pr` | The pull request. |
+
+The PR was closed without merging.
+It can occur while the PR is open.
+It sets the PR `closed`.
 
 ## `check_started`
 
 | Data | Holds |
 | --- | --- |
-| `pr`, `sha` | The pull request and the commit it checks. |
-| `check` | The check's name (a check run, a commit status, or a pipeline job), and its `link`. |
+| `sha` | The commit it checks. |
+| `check` | The check: its `name`, its `type` (`check-run` or `status` on GitHub, `job` on GitLab), its `group` (a GitHub check suite's app, or a GitLab pipeline and stage), whether it is `required` (a failure fails the PR; GitLab's `allow_failure` makes a job not required), and its `link`. |
 
-CI started a check on the PR's head commit.
-It can occur after `pushed`, for that commit.
-It sets the check `running`.
+CI started a check on one of the unit's commits.
+A GitHub commit status has no start: its first `pending` state is its start.
+It can occur after the `pushed` that brought the commit.
+It sets the check `running` on that commit.
 
 ## `check_ended`
 
 | Data | Holds |
 | --- | --- |
-| `pr`, `sha`, `check` | As in `check_started`. |
+| `sha`, `check` | As in `check_started`. |
 | `result` | `passed`, `failed`, `waiting` (for a person to act), or `skipped`. |
+| `summary` | The check's own one-line summary, when it gives one (a check run's output title, a status's description). |
 
-A check on the PR's head commit ended.
-It can occur after that check's `check_started`.
+A check on one of the unit's commits ended.
+It can occur after that check's `check_started`, and again when the check runs again.
 It sets the check's result.
+A PR's checks pass when every `required` check of its head commit `passed` or was `skipped`.
 
 ## `review_requested`
 
