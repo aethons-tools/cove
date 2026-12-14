@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -385,6 +387,49 @@ type UnitClaim struct {
 	At      time.Time `json:"at"`
 }
 
+// UnitWorker is one session's turn as a unit's worker. Started is zero when
+// it is not known (a worker from before the stream, backfilled); Stopped
+// reports that the turn ended, at StoppedAt (zero when not known).
+type UnitWorker struct {
+	Session   ident.ID  `json:"session"`
+	Label     string    `json:"label"`
+	Started   time.Time `json:"started,omitzero"`
+	Stopped   bool      `json:"stopped,omitempty"`
+	StoppedAt time.Time `json:"stopped_at,omitzero"`
+}
+
+// PRState is a unit's pull request's state.
+type PRState string
+
+const (
+	PROpen   PRState = "open"
+	PRMerged PRState = "merged"
+	PRClosed PRState = "closed"
+)
+
+// UnitPR is a pull request reported for a unit: Number is parsed from the
+// URL (0 when it has none), Title is "" until something reads it.
+type UnitPR struct {
+	URL        string    `json:"url"`
+	Number     int       `json:"number,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	State      PRState   `json:"state"`
+	ReportedAt time.Time `json:"reported_at"`
+}
+
+// prNumber matches a pull (or merge) request's number in its URL.
+var prNumber = regexp.MustCompile(`/(?:pull|pulls|merge_requests)/(\d+)(?:[/?#]|$)`)
+
+// PRNumber is the pull request number in url (0 when it has none).
+func PRNumber(url string) int {
+	m := prNumber.FindStringSubmatch(url)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
 // UnitReport is a unit's state as last reported, and when.
 type UnitReport struct {
 	State string    `json:"state"`
@@ -697,6 +742,7 @@ type UnitStore interface {
 	Unit(id ident.ID) (UnitState, bool)
 	UnitByRef(connection, key string) (UnitState, bool)
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
+	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)
 	List(f UnitFilter) []UnitState                            // by project, connection, statuses, dispatch, reference, gone, and updated since
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }

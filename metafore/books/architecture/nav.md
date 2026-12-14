@@ -51,8 +51,8 @@
     * [](usage/jam/prompt-cache.md)
     * [](usage/jam/rail-api.md)
     * [](usage/jam/work-units.md)
-    * ::mf-insert{req=COV-719 id=41}
-    * ::mf-insert{req=COV-719 id=42}
+    * [](usage/jam/work-unit-stream.md)
+    * [](usage/jam/tracker-adapters.md)
     * [](usage/jam/intercom.md)
     * [](usage/jam/kits-directory.md)
     * [](usage/jam/kits-drafts-ui.md)
@@ -83,6 +83,7 @@
     * [](usage/jam/renamed-from-harbor.md)
     * [](usage/jam/requisitioner.md)
     * [](usage/jam/requisitioner-config.md)
+    * [](usage/jam/requisitioner-trackers.md)
     * [](usage/jam/signal-index.md)
     * [](usage/jam/signal-hub.md)
     * [](usage/jam/signal-format.md)

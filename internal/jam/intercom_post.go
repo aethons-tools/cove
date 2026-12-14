@@ -61,7 +61,7 @@ type Intercom struct {
 	sources map[SourceKind]Source
 	onAsks  func(session ident.ID) // SetOnAsksChanged
 	links   *OutboundLinks         // SetLinks; nil: the links duty is off
-	now     func() time.Time       // when worker swaps are recorded (work_units.go)
+	now     func() time.Time       // when unit events are recorded (unit_events.go)
 	units   UnitStore              // SetUnits; nil: no unit events (unit_events.go)
 }
 
@@ -283,13 +283,12 @@ func (ic *Intercom) Ended(inst Instance) error {
 			return err
 		}
 	}
-	ic.recordUnit("stopping the worker", ch, ic.store.StopUnitWorker(ch.ID, ident.ID(inst.ActorID), ic.now()))
 	return nil
 }
 
 // ownTicketChannel is the work log of inst's unit, created on demand, with
 // inst its worker: a new worker takes the old one's place in the members
-// and in the unit's record and stream (a no-op while inst is the worker). A live worker
+// and in the unit's stream (a no-op while inst is the worker). A live worker
 // raised after inst keeps the unit, and inst is no member. ok=false when
 // inst has no ticket on the tracker.
 func (ic *Intercom) ownTicketChannel(inst Instance) (Channel, bool, error) {
@@ -318,31 +317,8 @@ func (ic *Intercom) ownTicketChannel(inst Instance) (Channel, bool, error) {
 	if err := ic.store.JoinChannel(ch.ID, self, ic.tail()); err != nil {
 		return Channel{}, false, err
 	}
-	w := UnitWorker{Session: self, Label: sessionLabel(inst), Started: ic.now()}
-	ic.recordUnit("starting the worker", ch, ic.store.StartUnitWorker(ch.ID, w, UnitIssue{Title: inst.UnitTitle, URL: inst.UnitURL}))
 	ic.workerStarted(inst)
 	return ch, true, nil
-}
-
-// recordUnit logs a failed write to a unit's record: the record is best
-// effort, so it never fails the swap that wrote it.
-func (ic *Intercom) recordUnit(what string, ch Channel, err error) {
-	if err != nil && ic.log != nil {
-		ic.log.Warn("intercom: recording the unit of work failed (non-fatal)", "what", what, "channel", string(ch.ID), "err", err.Error())
-	}
-}
-
-// Reported records a session's accepted report on its unit: its state and
-// its PR. A session with no unit's log records nothing.
-func (ic *Intercom) Reported(inst Instance, r TicketReport) error {
-	if inst.Unit == "" {
-		return nil
-	}
-	ch, ok, err := ic.ticketChannel(inst, false)
-	if err != nil || !ok {
-		return err
-	}
-	return ic.store.ReportUnit(ch.ID, r.State, r.PR, r.At)
 }
 
 // starter is the user who started a personal session (by id, or by name for

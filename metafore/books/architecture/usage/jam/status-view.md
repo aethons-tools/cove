@@ -1,10 +1,10 @@
 ---
-summary: "The metafore status view's model: the tracker's board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
+summary: "The metafore status view's model: the board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), which `ListBoard` lists from the project's units in Jam's store, the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the `map.json` and `requests.json` files the team site publishes, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
 read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`).
-owns: "the board types in `internal/tracker/board.go`, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, and the `Status*` API types. Does NOT own the status API, its team-site fetcher or the status page in the Jam app (status-page.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+owns: "the board types in `internal/tracker/board.go` and what `ListBoard` lists from Jam's units, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, and the `Status*` API types. Does NOT own the status API, its team-site fetcher or the status page in the Jam app (status-page.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 # The status view
 
@@ -28,9 +28,9 @@ type BoardLister interface {
 }
 ```
 
-:mf-change[`ListBoard` returns the team's open tickets, not only those with a `dispatch:` label,
-plus the tickets done since `doneSince`.
-It never returns a canceled ticket.]{req=COV-719 id=21}
+In `jam serve`, `ListBoard` lists the project's units from Jam's store ([status-page](status-page.md)): its open units, not only those with a `dispatch:` label,
+plus the units done since `doneSince`, and never a canceled one.
+A tracker adapter reads the tracker into units as the rest of this section says ([tracker-adapters](tracker-adapters.md#import)).
 
 A `BoardIssue` carries the ticket's `Identifier`, `Title`, `URL`,
 the tracker's state name (`State`), its `Role`, its tracker team key or repository (`Team`),
@@ -57,18 +57,17 @@ a completed Linear issue satisfies its dependents, and a canceled one still bloc
 a closed GitHub or GitLab issue satisfies them.
 When the token can't read a blocker (another team, or a deleted issue),
 its `State` is `unknown` and its `Team` is empty; the ticket still waits ([Statuses](#statuses)).
-:mf-change[For Linear, `ListBoard` resolves blockers by id in a separate lookup, as dispatch does,
-and the relation carries only the blocker's id,
+A tracker adapter reads each blocker into a unit, archived issues included
+([reference units](tracker-adapters.md#reference-units)),
+and `ListBoard` takes the blocker from its unit.
+For Linear, the relation carries only the blocker's id,
 so an unreadable Linear blocker's `Identifier` is its Linear issue id.
-The lookup, dispatch's included, takes archived issues too,
-so a completed blocker that Linear archived on its own still satisfies its dependents.
 GitHub and GitLab blockers come from the `Blocked by #N` convention in the issue body,
 so they name issues in the same repository only.
-A blocker that `ListBoard` has already listed is taken from the listing; any other is read on its own.
 A GitHub blocker transferred to another repository is read through GitHub's redirect,
-and its `Team` and `Identifier` name the repository it is in now.]{req=COV-719 id=23}
+and its `Team` and `Identifier` name the repository it is in now.
 
-:mf-change[`ListBoard` reads a bounded board:]{req=COV-719 id=22}
+A tracker's `Snapshot` reads a bounded board:
 
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
@@ -76,7 +75,7 @@ and its `Team` and `Identifier` name the repository it is in now.]{req=COV-719 i
 | Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
-:mf-change[Dispatch's `ListReady` reads the same 50 relations per issue, and holds an issue with more.]{req=COV-719 id=24}
+A tracker adapter reads the same 50 relations per issue, and marks an issue with more `held`, so the Requisitioner holds it ([tracker-adapters](tracker-adapters.md#import)).
 The 50 count relations of every type, `related` and `duplicate` as well as `blocks`, because Linear can't filter an issue's `inverseRelations` by type:
 an issue with more than 50 incoming relations is held, and shows `more relations than read`, even when none of them blocks it.
 

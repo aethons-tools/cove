@@ -121,7 +121,7 @@ func (h *ParticipantSendHandler) Send(p Participant, req SendRequest) (intercom.
 		return intercom.Squawk{}, sendErr(http.StatusServiceUnavailable, "unavailable", "messaging not configured")
 	}
 	pl, err := h.plan(p, req.To)
-	if errors.Is(err, ErrRemoved) && isChannelID(req.To) || err == nil && Finished(h.store, p.UserID, pl.Channel) != "" {
+	if errors.Is(err, ErrRemoved) && isChannelID(req.To) || err == nil && Finished(h.store, h.ic.Units(), p.UserID, pl.Channel) != "" {
 		return intercom.Squawk{}, sendErr(http.StatusConflict, "finished", "this conversation is finished; nothing was sent")
 	}
 	switch {

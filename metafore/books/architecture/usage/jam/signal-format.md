@@ -1,10 +1,10 @@
 ---
-summary: "The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`), the Pub/Sub attributes, and how a webhook is reduced to a signal. The `jam-hub` receiver is in jam-hub/receiver.adoc."
+summary: "The signal format — the JSON record every signal on the hub carries (its envelope and one block per source: `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`, `unit`), the Pub/Sub attributes, and how a webhook is reduced to a signal. The `jam-hub` receiver is in jam-hub/receiver.adoc."
 read_when: You are publishing or consuming a signal, writing an alarm's `on` filter and need what a signal names, or changing how a GitHub, Linear or GitLab webhook becomes a signal. For the `jam-hub` receiver, read jam-hub/receiver.adoc.
 owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, and the webhook-to-signal reduction. Does NOT own the `jam-hub` receiver (jam-hub/receiver.adoc), what consumers do with a signal or the serve config (signal-hub.md), or the Google Cloud setup (jam-hub/gcp.adoc).
 prereqs: signal-hub.md for the bus and its consumers
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-14
 normative: true
 ---
 # Signal format
@@ -41,7 +41,7 @@ the webhook's delivery id (`X-GitHub-Delivery`, `Linear-Delivery`, GitLab's `Ide
 or, for Jam's own signals, the squawk id, the session id and a sequence, or the board id and a sequence.
 Consumers MAY use it to drop a duplicate.
 * `at` is when the source says the change happened, in UTC.
-* :mf-change[`source` is one of `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`,]{req=COV-719 id=25}
+* `source` is one of `github`, `linear`, `gitlab`, `intercom`, `studio`, `board`, `unit`,
 and exactly the block of that name MUST be present.
 * `connection` is the connection the webhook was verified under
 (`github`, `linear` and `gitlab` only).
@@ -65,7 +65,8 @@ A list that would exceed it is cut, and the block gets `"truncated": true`.
 | `studio` | `session`, `project`, `role`, `phase`, `activity`, `unit` (when the session has one), `changed` (what changed: some of `phase`, `activity`, `mission`, `focus`, `asks`, `alarms`, `previews`, `kept`) |
 | `board` | `board`, `channel` (when the board is posted in one) |
 
-::mf-insert{req=COV-719 id=26}
+The `unit` block is `unit` (the unit's `wrk_` id), `projects` (its project, or each project a reference unit blocks), `key` (its issue's key, when it has one), and `kind` and `seq` (the last event appended; [work-unit-stream](work-unit-stream.md#the-store)).
+Its `id` is the unit id and that `seq`.
 
 A field that doesn't apply is left out, never `null`.
 
@@ -73,7 +74,7 @@ A field that doesn't apply is left out, never `null`.
 
 Each message also carries the attributes `source`, `v`,
 and the subject a consumer filters on first:
-`repo` (`github`), `team` (`linear`), `issue` (`gitlab`), `channel` (`intercom`), :mf-change[`session` (`studio`), `board` (`board`).]{req=COV-719 id=31}
+`repo` (`github`), `team` (`linear`), `issue` (`gitlab`), `channel` (`intercom`), `session` (`studio`), `board` (`board`), `unit` (`unit`).
 The body is the source of truth;
 the attributes only let a subscription filter, later, without parsing it.
 

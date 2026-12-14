@@ -80,7 +80,7 @@ func UnreadTotal(store Store, ic *Intercom, lg intercom.Store, u ident.ID) int {
 	}
 	total := 0
 	for id, n := range unreadByChannel(store, lg, u) {
-		if ch, ok := store.GetChannel(id); ok && ic.CanSee(u, ch) && InMe(store, u, ch) {
+		if ch, ok := store.GetChannel(id); ok && ic.CanSee(u, ch) && InMe(store, ic.Units(), u, ch) {
 			total += n
 		}
 	}
@@ -91,12 +91,12 @@ func UnreadTotal(store Store, ic *Intercom, lg intercom.Store, u ident.ID) int {
 // live conversations (metafore/books/architecture/usage/jam/rail-api.md): u
 // is a member of it and it hasn't finished (Finished), so a dm with a
 // session leaves when the session ends, and a work log when its unit is done.
-func InMe(store Store, u ident.ID, ch Channel) bool {
+func InMe(store Store, units UnitStore, u ident.ID, ch Channel) bool {
 	if ch.Kind == SourceSession {
 		return false
 	}
 	member := slices.ContainsFunc(store.ChannelMembers(ch.ID), func(m ChannelMember) bool { return m.ParticipantID == u })
-	return member && Finished(store, u, ch) == ""
+	return member && Finished(store, units, u, ch) == ""
 }
 
 // Why a conversation finished (rail-api.md#looking-up).
@@ -109,7 +109,7 @@ const (
 // Finished says why ch is a finished conversation for user u, "" while it
 // is live: it was archived; it is a dm or a group with no person or active
 // session besides u; or it is the log of a unit whose state is done.
-func Finished(store Store, u ident.ID, ch Channel) string {
+func Finished(store Store, units UnitStore, u ident.ID, ch Channel) string {
 	switch {
 	case ch.Status != StatusLive:
 		return FinishedArchived
@@ -125,7 +125,10 @@ func Finished(store Store, u ident.ID, ch Channel) string {
 		}
 		return FinishedEnded
 	case ch.Kind == SourceWork:
-		if unit, ok := store.WorkUnit(ch.ID); ok && unit.State == ReportDone {
+		if units == nil {
+			break
+		}
+		if unit, ok := units.UnitByLog(ch.ID); ok && unit.Reported != nil && unit.Reported.State == ReportDone {
 			return FinishedDone
 		}
 	}

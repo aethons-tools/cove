@@ -54,13 +54,26 @@ func newLookupEnv(t *testing.T) *lookupEnv {
 	}
 	proj, _ := c.st.GetProject("proj")
 	spider := ident.ID(c.spider.ActorID)
+	units := jam.NewMemUnitStore(nil, nil)
+	c.Deps.Units = units
+	c.Intercom.SetUnits(units)
+	// done records the unit of key, logged in log, as reported done at at.
+	done := func(project ident.ID, key string, log ident.ID, title string, at time.Time) {
+		t.Helper()
+		u, err := units.Create(t.Context(), project, &jam.UnitRef{Connection: "linear", Key: key}, false)
+		must(err)
+		must(units.SetUnitLog(t.Context(), u.ID, log))
+		_, err = units.Append(t.Context(), u.ID,
+			jam.NewUnitEvent("linear", at, jam.IssueObservedData{Updated: at, Title: &title}),
+			jam.NewUnitEvent(jam.UnitSourceJam, at, jam.UnitReportedData{State: jam.ReportDone, Session: spider}))
+		must(err)
+	}
 
 	// alice's: the dm with spider, COV-1's log, her personal session's dm,
 	// and the release room.
 	say(get(c.agentDM), c.p.UserID, "Is the login fix ready for review?")
-	must(c.st.StartUnitWorker(c.work.ID, jam.UnitWorker{Session: spider, Label: "spider"}, jam.UnitIssue{Title: "Fix the flaky login test"}))
 	say(c.work, spider, "Replacing the sleep with a poll.")
-	must(c.st.ReportUnit(c.work.ID, jam.ReportDone, "", lookupT0.Add(2*time.Minute)))
+	done(proj.ID, "COV-1", c.work.ID, "Fix the flaky login test", lookupT0.Add(2*time.Minute))
 	l.personalDM = c.homeOf(t, c.personal)
 	say(get(ident.ID(l.personalDM)), ident.ID(c.personal.ActorID), "Ran the checkout test 200 times.")
 	release, err := c.st.CreateChannel(jam.Channel{ID: ident.New(ident.Channel), ProjectID: proj.ID, Kind: jam.SourceRoom, Key: "release", Label: "release"})
@@ -91,7 +104,7 @@ func newLookupEnv(t *testing.T) *lookupEnv {
 	work, err := c.st.CreateChannel(jam.Channel{ID: ident.New(ident.Channel), ProjectID: other.ID, Kind: jam.SourceWork, Key: "linear/OTH-1", Label: "OTH-1"})
 	must(err)
 	say(work, carol, "login, elsewhere")
-	must(c.st.ReportUnit(work.ID, jam.ReportDone, "", lookupT0))
+	done(other.ID, "OTH-1", work.ID, "", lookupT0)
 	l.otherWork = work.ID
 
 	// Spider and alice's personal session end.

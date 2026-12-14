@@ -498,10 +498,7 @@ func (s *PostgresStore) ensureProjectIDs(ctx context.Context) error {
 	if err := s.loadManagers(ctx); err != nil {
 		return err
 	}
-	if err := s.loadChannels(ctx); err != nil {
-		return err
-	}
-	return s.loadWorkUnits(ctx)
+	return s.loadChannels(ctx)
 }
 
 // loadLegacyAliases fills the frozen legacy_human_aliases map. load's part; no lock.

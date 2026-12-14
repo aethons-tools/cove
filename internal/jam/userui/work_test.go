@@ -20,51 +20,12 @@ func workAs(c *convEnv, p jam.Participant, admin bool, key string) *httptest.Res
 	return rec
 }
 
-// redispatched gives COV-1 a past worker that ended, spider as its current
-// worker, and a reported PR.
-func redispatched(t *testing.T, c *convEnv) (t0, t1, t2 time.Time) {
-	t.Helper()
-	t0 = time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
-	t1, t2 = t0.Add(time.Hour), t0.Add(2*time.Hour)
-	issue := jam.UnitIssue{Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1"}
-	if err := c.st.StartUnitWorker(c.work.ID, jam.UnitWorker{Session: "ses_01j9q3oldoldoldoldoldoldold", Label: "ses_01j9q3oldoldoldoldoldoldold", Started: t0}, issue); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.st.StartUnitWorker(c.work.ID, jam.UnitWorker{Session: ident.ID(c.spider.ActorID), Label: "spider", Started: t1}, jam.UnitIssue{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.st.ReportUnit(c.work.ID, jam.ReportInReview, "https://github.com/acme/app/pull/9", t2); err != nil {
-		t.Fatal(err)
-	}
-	return t0, t1, t2
-}
-
 // The rail's work row says the unit's state.
 func TestWorkRowState(t *testing.T) {
-	c := newConvEnv(t)
-	redispatched(t, c)
+	c, _, _ := unitsEnv(t)
 	if r := railAs(t, c, false, ""); len(r.Work) != 1 || r.Work[0].State != "in-review" {
 		t.Errorf("work rows = %+v, want COV-1 in review", r.Work)
 	}
-}
-
-// loggedUnits is a units store whose units have the work logs logs gives
-// (the in-memory store keeps none; jam serve's does).
-type loggedUnits struct {
-	*jam.MemUnitStore
-	logs map[ident.ID]ident.ID
-}
-
-func (u loggedUnits) withLog(st jam.UnitState, ok bool) (jam.UnitState, bool) {
-	st.Log = u.logs[st.ID]
-	return st, ok
-}
-
-func (u loggedUnits) Unit(id ident.ID) (jam.UnitState, bool) {
-	return u.withLog(u.MemUnitStore.Unit(id))
-}
-func (u loggedUnits) UnitByRef(connection, key string) (jam.UnitState, bool) {
-	return u.withLog(u.MemUnitStore.UnitByRef(connection, key))
 }
 
 // unitsEnv is newConvEnv with a units store holding COV-1, logged in
@@ -74,13 +35,15 @@ func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 	t.Helper()
 	c = newConvEnv(t)
 	ctx := t.Context()
-	units := loggedUnits{MemUnitStore: jam.NewMemUnitStore(nil, nil), logs: map[ident.ID]ident.ID{}}
+	units := jam.NewMemUnitStore(nil, nil)
 	proj, _ := c.st.GetProject("proj")
 	cov1, err := units.Create(ctx, proj.ID, &jam.UnitRef{Connection: "linear", Key: "COV-1", URL: "https://linear.app/acme/issue/COV-1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	units.logs[cov1.ID] = c.work.ID
+	if err := units.SetUnitLog(ctx, cov1.ID, c.work.ID); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	title, body := "Fix the flaky login test", "the secret plan"
 	if _, err := units.Append(ctx, cov1.ID,
@@ -139,11 +102,10 @@ func TestWorkUnitAPINoLog(t *testing.T) {
 	}
 }
 
-// api/work reads only the units store: a unit only today's record holds,
-// and a key no unit has, are not found.
+// api/work reads only the units store: a key no unit has is not found,
+// though its work log is there.
 func TestWorkUnitAPIReadsOnlyUnits(t *testing.T) {
 	c := newConvEnv(t)
-	redispatched(t, c)
 	c.Deps.Units = jam.NewMemUnitStore(nil, nil)
 	for _, key := range []string{"COV-1", "COV-1/events", "COV-404", "COV-404/events"} {
 		if rec := workAs(c, c.p, false, key); rec.Code != http.StatusNotFound {

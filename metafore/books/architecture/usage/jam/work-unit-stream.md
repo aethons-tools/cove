@@ -1,10 +1,10 @@
 ---
 summary: The unit of work as Jam's own record—its id (`wrk_…`), its tracker reference, its event stream (the kinds, who appends each, idempotent ids), the state Jam projects from the stream, the `UnitStore` interface, its tables and backfill, and `GET /app/user/api/work/\{key}/events`.
-read_when: You are adding or changing a kind of unit event, how the unit's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migration that backfills them from `work_units`, or anything in Jam that reads a unit's state in place of asking a tracker.
+read_when: You are adding or changing a kind of unit event, how the unit's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migrations that backfill them from the old `work_units` tables and then drop those, or anything in Jam that reads a unit's state in place of asking a tracker.
 owns: the unit's identity and reference, the event kinds and their fields, the projection rules and normalized statuses, `jam.UnitStore`, the `units`, `unit_events`, and `unit_state` tables and their backfill, and the events API. Does NOT own the adapters that observe trackers and push to them (tracker-adapters.md), the Requisitioner's use of the state (requisitioner.md), the work log (intercom.md), or the unit's other API and page (work-units.md).
 prereqs: work-units.md for the unit's API and page; tracker-adapters.md for where observed events come from
 tier: leaf
-updated: 2026-12-13
+updated: 2026-12-14
 normative: true
 ---
 # The unit of work's event stream
@@ -39,6 +39,8 @@ and its report, its own-ticket checks, its log, and its teardown find the unit b
 so they hold when the issue's key changes while it runs.
 A key the `ref` held before is an alias: `UnitByRef` MUST find the unit by it too (`unit_aliases`),
 so a target or a session that still names the old key reaches the same unit.
+A display of a session's ticket key (`Instance.Unit`), such as the session header's ticket, the admin console's agent lists, or an escalation's subject,
+shows the key the session was raised with after the key changes, and that old key stays valid wherever Jam takes a unit's key.
 A native unit's work log is keyed `jam/<id>` within its project,
 and a tracker-backed unit's `<connection>/<key>`, by the `ref`'s current key:
 when the key changes, Jam MUST re-key the log and re-bind it to the issue's new key
@@ -157,6 +159,7 @@ type UnitStore interface {
 	Unit(id ident.ID) (UnitState, bool)
 	UnitByRef(connection, key string) (UnitState, bool)
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
+	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log; the newest unit's, should two hold it
 	List(f UnitFilter) []UnitState // by project, connection, statuses, dispatch, reference, gone, and updated since
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
@@ -184,7 +187,8 @@ its `unit.created`, with the `ref` from the work log's key,
 an `issue.observed` with the issue's title and URL and no `updated` (the zero time), so the adapter's first read isn't out of date,
 then a `worker.started` and `worker.stopped` for each worker's turn,
 a `unit.reported` for its state, and a `pr.observed` for each PR, in time order.
-Migration `0035_drop_work_units.sql` then drops the `work_units`, `work_unit_workers`, and `work_unit_prs` tables.
+Migration `0035_drop_work_units.sql` then drops the `work_units`, `work_unit_workers`, and `work_unit_prs` tables,
+and indexes `units` by `log_channel_id` for `UnitByLog`, which the rail's views of a work log read ([rail-api](rail-api.md)).
 
 ## Events API
 

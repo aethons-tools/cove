@@ -550,6 +550,11 @@ func (s *PgUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool) 
 	return s.unitWhere("UnitByIssue", `u.connection = $1 AND u.issue_id = $2`, connection, issueID)
 }
 
+// UnitByLog implements UnitStore.
+func (s *PgUnitStore) UnitByLog(log ident.ID) (UnitState, bool) {
+	return s.unitWhere("UnitByLog", `u.id = (SELECT id FROM units WHERE log_channel_id = $1 ORDER BY n DESC LIMIT 1)`, log)
+}
+
 // List implements UnitStore, oldest unit first.
 func (s *PgUnitStore) List(f UnitFilter) []UnitState {
 	var where []string
@@ -701,4 +706,20 @@ func unitTxErr(op string, err error) error {
 		}
 	}
 	return fmt.Errorf("pgstore: units: %s: %w", op, err)
+}
+
+// nullTime is t for a nullable timestamptz: NULL when zero.
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+// utcOf is a loaded nullable timestamptz: zero for NULL, else in UTC.
+func utcOf(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }
