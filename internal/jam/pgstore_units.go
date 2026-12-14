@@ -28,9 +28,30 @@ type PgUnitStore struct {
 	labels UnitLabels
 	log    *slog.Logger
 	now    func() time.Time
+	logs   *PostgresStore // KeepLogs; nil: the units' work logs aren't kept
 }
 
 var _ UnitStore = (*PgUnitStore)(nil)
+
+// KeepLogs has the store keep its units' work logs, channels of store, in
+// step with them (unit_logs.go): an append that changes a unit's key or
+// project writes its log's change in the append's transaction. store must
+// be on the same database. Call before using the store.
+func (s *PgUnitStore) KeepLogs(store *PostgresStore) { s.logs = store }
+
+var _ UnitLogs = (*PgUnitStore)(nil)
+
+// SetUnitLog implements UnitLogs.
+func (s *PgUnitStore) SetUnitLog(ctx context.Context, unit, log ident.ID) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE units SET log_channel_id = $2 WHERE id = $1`, unit, log)
+	if err != nil {
+		return fmt.Errorf("pgstore: units: set log: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("unit %s: %w", unit, ErrNotFound)
+	}
+	return nil
+}
 
 // NewPgUnitStore returns the store on pool (migrated: NewPostgresStore),
 // publishing on pub (nil: none) and classifying labels by labels (nil: the
@@ -98,16 +119,27 @@ func (s *PgUnitStore) AppendAt(ctx context.Context, unit ident.ID, seq int64, ev
 }
 
 // append appends evs to unit's stream, only while it is at seq when seq >= 0.
+// An append that may change the unit's work log holds the channel registry's
+// lock, taken before the unit's row lock, until the log's change is applied
+// to the registry once the transaction commits.
 func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs []UnitEvent) (UnitState, error) {
 	for _, ev := range evs {
 		if err := ev.checkAppend(); err != nil {
 			return UnitState{}, err
 		}
 	}
+	var logs *PostgresStore
+	if s.logs != nil && changesLog(evs) {
+		logs = s.logs
+		logs.mu.Lock()
+		defer logs.mu.Unlock()
+	}
 	var st UnitState
 	var sig *signal.Signal
+	var chans []Channel
+	var warns []logWarning
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		sig = nil
+		sig, chans, warns = nil, nil, nil
 		prev, err := lockUnitTx(ctx, tx, unit)
 		if err != nil {
 			return err
@@ -150,6 +182,14 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 		if err := putUnitRowTx(ctx, tx, st, oldKeys); err != nil {
 			return err
 		}
+		if logs != nil {
+			chans, warns = logs.unitLogChanges(prev, st)
+			for _, c := range chans {
+				if err := putChannelTx(ctx, tx, c); err != nil {
+					return err
+				}
+			}
+		}
 		for _, ev := range fresh {
 			if err := insertUnitEventTx(ctx, tx, ev); err != nil {
 				return err
@@ -180,6 +220,10 @@ func (s *PgUnitStore) append(ctx context.Context, unit ident.ID, seq int64, evs 
 		}
 		return UnitState{}, unitTxErr("append", err)
 	}
+	for _, c := range chans {
+		logs.applyPutChannel(c)
+	}
+	logWarnings(s.log, warns)
 	s.publish(sig)
 	return st, nil
 }
