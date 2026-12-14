@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,6 +49,7 @@ const prSignalSettle = time.Second
 // one.
 type prWatcher struct {
 	conn     string               // the github connection's name, which its signals carry
+	source   string               // the connection's id, its events' source ("": conn)
 	projects func() []ident.ID    // the projects that read pull requests with conn
 	units    jam.UnitStore        // the units, and their PRs
 	store    jam.Store            // the work logs' channels
@@ -318,7 +320,7 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 	// The title changed while the PR is open: an event with a fresh id,
 	// appended only while the unit's PR has another title, so a re-poll
 	// appends nothing.
-	_, err = w.units.Append(ctx, u.ID, jam.NewUnitEvent(w.conn, time.Time{}, obs))
+	_, err = w.units.Append(ctx, u.ID, jam.NewUnitEvent(cmp.Or(w.source, w.conn), time.Time{}, obs))
 	return err
 }
 
@@ -340,7 +342,7 @@ func (w *prWatcher) record(ctx context.Context, unit ident.ID, ch jam.Channel, i
 	if err != nil && !errors.Is(err, intercom.ErrDuplicateID) {
 		return err
 	}
-	ev := jam.NewUnitEvent(w.conn, time.Time{}, d)
+	ev := jam.NewUnitEvent(cmp.Or(w.source, w.conn), time.Time{}, d)
 	ev.ID, ev.Actor = id, string(from)
 	_, err = w.units.Append(ctx, unit, ev)
 	return err

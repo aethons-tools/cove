@@ -112,7 +112,7 @@ func (k *prKit) watcher() *prWatcher {
 	if err != nil {
 		k.t.Fatal(err)
 	}
-	return &prWatcher{conn: "gh-acme", projects: func() []ident.ID { return []ident.ID{k.acme} },
+	return &prWatcher{conn: "gh-acme", source: "con_ghacme", projects: func() []ident.ID { return []ident.ID{k.acme} },
 		units: k.units, store: k.st, dir: k.dir, ic: k.ic, gh: gh, gate: k.gate}
 }
 
@@ -158,8 +158,8 @@ func (k *prKit) wantOnce(ids ...string) {
 	var got []string
 	var evs []jam.UnitEvent
 	for _, ev := range k.events() {
-		if ev.Source != "gh-acme" {
-			k.t.Fatalf("event %s from %q, want gh-acme", ev.ID, ev.Source)
+		if ev.Source != "con_ghacme" {
+			k.t.Fatalf("event %s from %q, want con_ghacme", ev.ID, ev.Source)
 		}
 		if strings.HasPrefix(ev.ID, "pr:") { // not a title's
 			got, evs = append(got, ev.ID), append(evs, ev)

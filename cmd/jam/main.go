@@ -2651,7 +2651,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	adapters.prWatcher = func(c jam.Connection, gate *tracker.Gate, gh pullReader, projects func() []ident.ID, poll func() time.Duration) loopRunner {
 		log.Info("Jam relay (pull requests): resident", "connection", c.Name)
-		return &prWatcher{conn: c.Name, projects: projects, units: units, store: st, dir: dir, ic: ic, gh: gh, gate: gate,
+		return &prWatcher{conn: c.Name, source: string(c.ID), projects: projects, units: units, store: st, dir: dir, ic: ic, gh: gh, gate: gate,
 			pollFn: poll, log: log, signals: signalBus, health: trackers.health, backstop: backstop}
 	}
 	adapters.follow(context.Background(), signalBus)
