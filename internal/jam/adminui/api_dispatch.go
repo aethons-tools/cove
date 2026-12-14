@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
 )
@@ -24,11 +25,18 @@ func WithRequisitioners(status func(ctx context.Context, project string) (jam.Re
 	return func(o *options) { o.reqStatus, o.jamWideMax = status, jamWideMax }
 }
 
+// WithUnits has a project's Dispatch page link each ticket to its issue,
+// from the units of work's state (nil, the default: no links).
+func WithUnits(units jam.UnitStore) Option {
+	return func(o *options) { o.units = units }
+}
+
 // dispatchAPI is what the Dispatch page reads besides the store.
 type dispatchAPI struct {
 	status     func(ctx context.Context, project string) (jam.RequisitionerStatus, bool) // nil: none known
 	jamWideMax int
 	credExists func(string) bool
+	units      jam.UnitStore // nil: no ticket links
 }
 
 // statusOf is serve's status of p's Requisitioner.
@@ -191,7 +199,7 @@ func projectDispatchOf(ctx context.Context, store jam.Store, d dispatchAPI, proj
 		if !st.Status.LastPoll.IsZero() {
 			out.Status.LastPoll = st.Status.LastPoll.UTC().Format(time.RFC3339)
 		}
-		urls := ticketURLs(store)
+		urls := ticketURLs(d.units, p.ID)
 		for _, t := range st.Tickets {
 			out.Tickets = append(out.Tickets, DispatchTicket{Ticket: t.Ticket, Title: t.Title, URL: urls[t.Agent], Agent: t.Agent,
 				Role: st.Config.Role, Since: t.Since})
@@ -213,12 +221,16 @@ func projectDispatchOf(ctx context.Context, store jam.Store, d dispatchAPI, proj
 	return out, true
 }
 
-// ticketURLs is each current unit worker's issue URL, by session.
-func ticketURLs(store jam.Store) map[string]string {
+// ticketURLs is the issue URL of each current worker of project's units,
+// by session.
+func ticketURLs(units jam.UnitStore, project ident.ID) map[string]string {
 	out := map[string]string{}
-	for _, u := range store.ListWorkUnits() {
-		if w, ok := u.CurrentWorker(); ok && u.Issue.URL != "" {
-			out[string(w.Session)] = u.Issue.URL
+	if units == nil {
+		return out
+	}
+	for _, u := range units.List(jam.UnitFilter{Project: project}) {
+		if w, ok := u.CurrentWorker(); ok && u.URL != "" {
+			out[string(w.Session)] = u.URL
 		}
 	}
 	return out

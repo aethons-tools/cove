@@ -4,7 +4,7 @@ read_when: You are writing or changing a project's `requisitioner` block, settin
 owns: the `requisitioner` block in `project.yml` and its validation, the `runtime.dispatch` block, a connection's `webhook-cred`, and the mapping of the deprecated `runtime.requisitioner` block onto its project
 prereqs: requisitioner.md for what each project's Requisitioner does; projects.md for `project.yml`; config-git.md for how the config repo applies
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-14
 ---
 # Requisitioner config
 
@@ -26,9 +26,10 @@ with no restart:
 (`requisitioner: resident`), which polls at once.
 * A changed block is used from its next poll:
 its role, cap, and poll interval,
-:mf-change[and a new tracker client when its connection or tracker block changed.
-Its tracker relay and PR watcher restart when its tracker,
-pull-requests, or poll interval changed.]{req=COV-719 id=35}
+and its connection's tracker adapter, shared with every block that names the connection
+([tracker-adapters](tracker-adapters.md)), starts a resync when its tracker scope or connection changed ([the resync](tracker-adapters.md#the-resync)).
+A connection's adapter starts when a block first names it, and stops when none does.
+Its tracker relay restarts when its tracker or poll interval changed.
 * A removed block stops raising,
 and so does a block whose project is removed
 or whose role is no longer in the project
@@ -73,11 +74,11 @@ requisitioner:
 
 A GitHub Issues block sets `github:` instead,
 with the same fields as the old block's
-([GitHub Issues](requisitioner.md#github-issues-github)):
+([GitHub Issues](requisitioner-trackers.md#github-issues-github)):
 `repo: owner/name` and its five status labels.
 
 A GitLab Issues block sets `gitlab:` on a `gitlab` connection
-([GitLab Issues](requisitioner.md#gitlab-issues-gitlab)).
+([GitLab Issues](requisitioner-trackers.md#gitlab-issues-gitlab)).
 It holds `url` (optional, default `https://gitlab.com`), `project` (the full path, `acme/sub/donuts`),
 the two label prefixes, and five status labels in `states`, as GitHub's: a closed issue is done.
 Its ticket keys are the lowercased path and the issue `iid`, `acme/sub/donuts#12`.

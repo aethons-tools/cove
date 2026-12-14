@@ -333,6 +333,22 @@ func (m *MemUnitStore) UnitByIssue(connection, issueID string) (UnitState, bool)
 	return m.units[id].state.Clone(), true
 }
 
+// UnitByLog implements UnitStore.
+func (m *MemUnitStore) UnitByLog(log ident.ID) (UnitState, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var found *memUnit
+	for _, u := range m.units {
+		if log != "" && u.state.Log == log && (found == nil || u.n > found.n) {
+			found = u
+		}
+	}
+	if found == nil {
+		return UnitState{}, false
+	}
+	return found.state.Clone(), true
+}
+
 // List implements UnitStore, oldest unit first.
 func (m *MemUnitStore) List(f UnitFilter) []UnitState {
 	m.mu.Lock()

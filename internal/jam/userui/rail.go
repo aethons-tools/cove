@@ -45,7 +45,7 @@ func (h *handler) railSections(req *http.Request, p jam.Participant, chs, legacy
 func (h *handler) meChannels(p jam.Participant, chs []jam.ChannelView) []jam.ChannelView {
 	var out []jam.ChannelView
 	for _, ch := range chs {
-		if c, ok := h.d.Store.GetChannel(ident.ID(ch.ID)); ok && jam.InMe(h.d.Store, p.UserID, c) {
+		if c, ok := h.d.Store.GetChannel(ident.ID(ch.ID)); ok && jam.InMe(h.d.Store, h.d.Units, p.UserID, c) {
 			out = append(out, ch)
 		}
 	}
@@ -75,8 +75,10 @@ func (h *handler) workRows(p jam.Participant, followed map[string]int) []WorkRow
 			}
 			row := WorkRow{Key: workKey(ch), Title: inst.UnitTitle, Log: string(ch.ID),
 				Worker: WorkWorker{ID: inst.ActorID, Label: card.Name, State: card.State}}
-			if u, ok := h.d.Store.WorkUnit(ch.ID); ok {
-				row.State = u.State
+			if h.d.Units != nil {
+				if u, ok := h.d.Units.UnitByLog(ch.ID); ok && u.Reported != nil {
+					row.State = u.Reported.State
+				}
 			}
 			if n, ok := followed[string(ch.ID)]; ok {
 				row.Unread = &n

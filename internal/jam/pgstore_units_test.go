@@ -51,7 +51,8 @@ func TestPgUnitStore(t *testing.T) {
 // Migration 0034 backfills a unit for each work_units row: unit.created
 // with the ref from the work log's key, an issue.observed of its title and
 // URL with the zero updated, then its workers, its reported state and its
-// PRs in time order; the store projects their state when it opens.
+// PRs in time order; the store projects their state when it opens. 0035
+// then drops the work_units tables.
 func TestPgUnitsBackfill(t *testing.T) {
 	s := openPgForUnits(t)
 	ctx := context.Background()
@@ -67,19 +68,6 @@ func TestPgUnitsBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t0 := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
-	pr := "https://github.com/acme/app/pull/7"
-	for _, step := range []error{
-		s.StartUnitWorker(linear.ID, UnitWorker{Session: "ses_a", Label: "ay", Started: t0}, UnitIssue{Title: "Fix it", URL: "https://linear.app/acme/issue/ACME-1"}),
-		s.StartUnitWorker(linear.ID, UnitWorker{Session: "ses_b", Label: "bee", Started: t0.Add(time.Hour)}, UnitIssue{}),
-		s.ReportUnit(linear.ID, ReportInReview, pr, t0.Add(2*time.Hour)),
-		s.SetUnitPR(linear.ID, pr, PRStatus{Title: "Fix it", State: PRMerged}),
-		s.StartUnitWorker(github.ID, UnitWorker{Session: "ses_c", Label: "sea"}, UnitIssue{}),
-	} {
-		if step != nil {
-			t.Fatal(step)
-		}
-	}
 	// A session that is worker twice, and a worker whose start isn't known.
 	again, err := s.CreateChannel(Channel{ProjectID: p.ID, Kind: SourceWork, Key: "con_x/ACME-2", Label: "ACME-2"})
 	if err != nil {
@@ -90,9 +78,6 @@ func TestPgUnitsBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.StartUnitWorker(old.ID, UnitWorker{Session: "ses_f", Started: t0}, UnitIssue{URL: "https://example.com/K-1"}); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.ArchiveChannel(old.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -100,24 +85,38 @@ func TestPgUnitsBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []error{
-		s.ReportUnit(again.ID, ReportInProgress, "", t0),
-		s.StartUnitWorker(again.ID, UnitWorker{Session: "ses_a", Started: t0.Add(5 * time.Hour)}, UnitIssue{}),
-		s.StartUnitWorker(again.ID, UnitWorker{Session: "ses_e"}, UnitIssue{}),
-		s.StartUnitWorker(again.ID, UnitWorker{Session: "ses_a", Started: t0.Add(7 * time.Hour)}, UnitIssue{}),
-		s.StartUnitWorker(live.ID, UnitWorker{Session: "ses_g", Started: t0}, UnitIssue{URL: "https://example.com/K-1"}),
-	} {
-		if step != nil {
-			t.Fatal(step)
-		}
+	t0 := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	h := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Hour) }
+	pr := "https://github.com/acme/app/pull/7"
+	// Run 0034 and 0035 again over work_units rows, as 0028 made the tables.
+	steps := []struct {
+		sql  string
+		args []any
+	}{
+		{sql: `DROP TABLE unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors`},
+		{sql: `DELETE FROM schema_migrations WHERE version IN (34, 35)`},
+		{sql: `CREATE TABLE work_units (channel_id text PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+			title text NOT NULL DEFAULT '', url text NOT NULL DEFAULT '', state text NOT NULL DEFAULT '', state_at timestamptz)`},
+		{sql: `CREATE TABLE work_unit_workers (channel_id text NOT NULL REFERENCES work_units(channel_id) ON DELETE CASCADE,
+			ord integer NOT NULL, session_id text NOT NULL, label text NOT NULL, started_at timestamptz,
+			stopped boolean NOT NULL DEFAULT false, stopped_at timestamptz, PRIMARY KEY (channel_id, ord))`},
+		{sql: `CREATE TABLE work_unit_prs (channel_id text NOT NULL REFERENCES work_units(channel_id) ON DELETE CASCADE,
+			ord integer NOT NULL, url text NOT NULL, number integer NOT NULL DEFAULT 0, title text NOT NULL DEFAULT '',
+			state text NOT NULL, reported_at timestamptz NOT NULL, PRIMARY KEY (channel_id, ord))`},
+		{`INSERT INTO work_units VALUES ($1, 'Fix it', 'https://linear.app/acme/issue/ACME-1', 'in-review', $2)`, []any{linear.ID, h(2)}},
+		{`INSERT INTO work_unit_workers VALUES ($1, 0, 'ses_a', 'ay', $2, true, $3), ($1, 1, 'ses_b', 'bee', $3, false, NULL)`, []any{linear.ID, t0, h(1)}},
+		{`INSERT INTO work_unit_prs VALUES ($1, 0, $2, 7, 'Fix it', 'merged', $3)`, []any{linear.ID, pr, h(2)}},
+		{`INSERT INTO work_units (channel_id) VALUES ($1)`, []any{github.ID}},
+		{`INSERT INTO work_unit_workers VALUES ($1, 0, 'ses_c', 'sea', NULL, false, NULL)`, []any{github.ID}},
+		{`INSERT INTO work_units VALUES ($1, '', '', 'in-progress', $2)`, []any{again.ID, t0}},
+		{`INSERT INTO work_unit_workers VALUES ($1, 0, 'ses_a', '', $2, true, NULL), ($1, 1, 'ses_e', '', NULL, true, $3), ($1, 2, 'ses_a', '', $3, false, NULL)`,
+			[]any{again.ID, h(5), h(7)}},
+		{`INSERT INTO work_units (channel_id, url) VALUES ($1, 'https://example.com/K-1'), ($2, 'https://example.com/K-1')`, []any{old.ID, live.ID}},
+		{`INSERT INTO work_unit_workers VALUES ($1, 0, 'ses_f', '', $3, false, NULL), ($2, 0, 'ses_g', '', $3, false, NULL)`, []any{old.ID, live.ID, t0}},
 	}
-	// Run 0034 again over these rows.
-	for _, stmt := range []string{
-		`DROP TABLE unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors`,
-		`DELETE FROM schema_migrations WHERE version = 34`,
-	} {
-		if _, err := s.Pool().Exec(ctx, stmt); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
+	for _, step := range steps {
+		if _, err := s.Pool().Exec(ctx, step.sql, step.args...); err != nil {
+			t.Fatalf("%s: %v", step.sql, err)
 		}
 	}
 	m, err := NewPostgresStore(ctx, os.Getenv("JAM_TEST_POSTGRES_DSN"), nil)
@@ -146,12 +145,21 @@ func TestPgUnitsBackfill(t *testing.T) {
 	if u.Status != UnitInReview || u.Reported == nil || *u.Reported != (UnitReport{State: ReportInReview, At: t0.Add(2 * time.Hour)}) {
 		t.Errorf("status %s, reported %+v", u.Status, u.Reported)
 	}
-	want, _ := m.WorkUnit(linear.ID)
-	if !reflect.DeepEqual(u.Workers, want.Workers) {
-		t.Errorf("workers =\n%+v\nwant\n%+v", u.Workers, want.Workers)
+	wantWorkers := []UnitWorker{{Session: "ses_a", Label: "ay", Started: t0, Stopped: true, StoppedAt: h(1)}, {Session: "ses_b", Label: "bee", Started: h(1)}}
+	if !reflect.DeepEqual(u.Workers, wantWorkers) {
+		t.Errorf("workers =\n%+v\nwant\n%+v", u.Workers, wantWorkers)
 	}
-	if !reflect.DeepEqual(u.PRs, want.PRs) {
-		t.Errorf("PRs =\n%+v\nwant\n%+v", u.PRs, want.PRs)
+	wantPRs := []UnitPR{{URL: pr, Number: 7, Title: "Fix it", State: PRMerged, ReportedAt: h(2)}}
+	if !reflect.DeepEqual(u.PRs, wantPRs) {
+		t.Errorf("PRs =\n%+v\nwant\n%+v", u.PRs, wantPRs)
+	}
+	// 0035 dropped the old tables.
+	var gone bool
+	if err := m.Pool().QueryRow(ctx, `SELECT to_regclass('work_units') IS NULL AND to_regclass('work_unit_workers') IS NULL AND to_regclass('work_unit_prs') IS NULL`).Scan(&gone); err != nil || !gone {
+		t.Errorf("work_units tables dropped = %v, %v", gone, err)
+	}
+	if got, ok := units.UnitByLog(linear.ID); !ok || got.ID != u.ID {
+		t.Errorf("UnitByLog = %s, %v", got.ID, ok)
 	}
 	evs := units.Events(u.ID, 0, 0)
 	var kinds []UnitEventKind

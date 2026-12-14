@@ -1,10 +1,10 @@
 ---
-summary: 'The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, and whiteboard changes, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what publishes a signal, what each consumer does with it, the backstops, and health.'
+summary: 'The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, whiteboard changes, and appends to a unit''s event stream, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what publishes a signal, what each consumer does with it, the backstops, and health.'
 read_when: You are running Jam where GitHub or a tracker can't reach it (a local machine, behind NAT), setting up or debugging the signal hub, changing a component that publishes or consumes signals, or asking why an alarm, a wake, the live refresh, a notify event, or a dispatch was slow.
 owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, what publishes a signal, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format (signal-format.md), the receiver's routes (jam-hub/receiver.adoc), setting up the hub on Google Cloud (jam-hub/gcp.adoc), or why Pub/Sub (../../decisions/0002-signal-hub.md).
 prereqs: requisitioner.md for webhooks today; turn-end.md for alarms; wake-on.md for how a session wakes; intercom-ui.md for the live refresh
 tier: leaf
-updated: 2026-12-09
+updated: 2026-12-14
 ---
 # The signal hub
 
@@ -50,8 +50,6 @@ The format is in [signal-format](signal-format.md).
 
 ## What publishes a signal
 
-:::mf-change{req=COV-719 id=30}
-
 | Source | Publishes when |
 | --- | --- |
 | `github` | the receiver, or Jam's own webhook route, verifies a GitHub webhook |
@@ -60,8 +58,7 @@ The format is in [signal-format](signal-format.md).
 | `intercom` | an append to the channel log succeeds (every writer: an agent's `send`, a relay, the user area, Jam's notices) |
 | `studio` | anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes |
 | `board` | a whiteboard changes |
-
-:::
+| `unit` | an append to a unit's event stream succeeds ([work-unit-stream](work-unit-stream.md#the-store)) |
 
 Session events (an agent's tool calls and text) are not signals:
 they carry content and arrive many times a second,
@@ -77,19 +74,16 @@ works the same with or without a hub
 
 ## What consumes a signal
 
-:::mf-change{req=COV-719 id=27}
-
 | Consumer | Takes | Does |
 | --- | --- | --- |
-| Requisitioner | `github`, `linear`, `gitlab` on its connection | polls its tracker at once ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)) |
+| Tracker adapter | `github`, `linear`, `gitlab` on its connection | reads the tracker's changes at once ([import](tracker-adapters.md#import)) |
+| Requisitioner | `unit` naming its project | makes a pass at once ([requisitioner](requisitioner.md#the-flow-per-poll)) |
 | Tracker relay | `github`, `linear`, `gitlab` on its connection | reads the comment feed at once |
 | PR watcher | `github` naming a pull request it watches | reads that pull request at once ([PR watcher](work-units.md#the-pr-watcher)) |
 | Alarms | every source | an alarm whose `on` filter matches comes due at once, and Jam runs its gate ([alarm signals](alarms.md#alarm-signals-on)) |
 | Wake-on engine | `intercom`, `studio` | runs its check about 200 ms later ([wake-on](wake-on.md)) |
-| The app's live refresh | `intercom`, `studio`, `board` | sends `changed`, `presence`, or `board` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |
+| The app's live refresh | `intercom`, `studio`, `board`, `unit` | sends `changed`, `presence`, or `board` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |
 | Notify relay | `intercom` | publishes the recipient's `notify` event ([push-delivery](push-delivery.md)) |
-
-:::
 
 A consumer never trusts a signal beyond "look now":
 a forged or replayed signal costs one read, or one gate run, and nothing more.
@@ -118,8 +112,7 @@ Every consumer keeps a backstop that works with no signals at all,
 so a hub that is down makes Jam slower,
 never wrong:
 
-* :mf-change[the Requisitioner, the tracker relay, and the PR watcher poll every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`);
-while they aren't, the Requisitioner and the PR watcher poll every `poll-interval` ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force;]{req=COV-719 id=28}
+* the tracker adapters, with their PR watchers, and the tracker relay read every `runtime.dispatch.backstop-interval` (default `10m`) while their connection's signals are healthy (a signal on it within the last `backstop-interval`); while they aren't, an adapter reads at its poll interval ([import](tracker-adapters.md#import)), and the tracker relay reads the comment feed every 15 s, as it does after a read that failed or while a rate limit is in force; the Requisitioner makes a pass every `poll-interval`, reading Jam's store;
 * an alarm fires on its `schedule`;
 * the wake-on engine sweeps every `runtime.wake.poll-interval`;
 * the notify relay reads the log every 2 s;

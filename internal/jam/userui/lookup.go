@@ -75,7 +75,7 @@ func (h *handler) lookupConversations(p jam.Participant, q string) []LookupConve
 		if !ok || !h.d.Intercom.CanSee(p.UserID, ch) {
 			continue
 		}
-		if why := jam.Finished(h.d.Store, p.UserID, ch); why != "" {
+		if why := jam.Finished(h.d.Store, h.d.Units, p.UserID, ch); why != "" {
 			cands = append(cands, h.finishedConv(ch, why))
 		}
 	}
@@ -113,11 +113,11 @@ func (h *handler) lookupConversations(p jam.Participant, q string) []LookupConve
 // archive, which keeps no time) its last message.
 func (h *handler) finishedConv(ch jam.Channel, why string) finishedConv {
 	c := finishedConv{ch: ch, why: why}
-	if ch.Kind == jam.SourceWork {
-		if u, ok := h.d.Store.WorkUnit(ch.ID); ok {
-			c.title = u.Issue.Title
-			if why == jam.FinishedDone {
-				c.at = u.StateAt
+	if ch.Kind == jam.SourceWork && h.d.Units != nil {
+		if u, ok := h.d.Units.UnitByLog(ch.ID); ok {
+			c.title = u.Title
+			if why == jam.FinishedDone && u.Reported != nil {
+				c.at = u.Reported.At
 			}
 		}
 	}

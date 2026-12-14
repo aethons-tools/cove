@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -269,11 +270,13 @@ func TestLinkMap(t *testing.T) {
 
 func TestLinkMapOwnPR(t *testing.T) {
 	f := newLinksFixture(t)
-	ch, err := f.ic.resolveTicket(f.poster(f.ticket), f.project, f.ticket.Unit, anyGlobs)
+	units, u := f.withUnits()
+	f.ticket.UnitID = u.ID
+	_, err := units.Append(context.Background(), u.ID,
+		NewUnitEvent(UnitSourceJam, f.now, UnitReportedData{State: ReportInReview, PR: "https://github.com/acme/app/pull/3"}),
+		NewUnitEvent(UnitSourceJam, f.now, UnitReportedData{State: ReportInReview, PR: "https://github.com/acme/app/pull/4"}),
+		NewUnitEvent(UnitSourceJam, f.now, PRObservedData{URL: "https://github.com/acme/app/pull/4", State: PRMerged}))
 	must(t, err)
-	must(t, f.store.ReportUnit(ch.ID, ReportInReview, "https://github.com/acme/app/pull/3", f.now))
-	must(t, f.store.ReportUnit(ch.ID, ReportInReview, "https://github.com/acme/app/pull/4", f.now))
-	must(t, f.store.SetUnitPR(ch.ID, "https://github.com/acme/app/pull/4", PRStatus{State: PRMerged}))
 	m := f.ic.LinkMap(f.ticket)
 	if m.OwnPR != "https://github.com/acme/app/pull/3" || m.Tracker == nil || m.Tracker.Kind != "linear" || m.Tracker.Cred != "lin" {
 		t.Fatalf("map %+v", m)

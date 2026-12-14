@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -472,5 +473,53 @@ func TestUnitFilterMatch(t *testing.T) {
 	}
 	if (UnitFilter{Connection: "linear"}).Match(UnitState{}) {
 		t.Error("a native unit matched a connection")
+	}
+}
+
+func TestPRNumber(t *testing.T) {
+	for url, want := range map[string]int{
+		"https://github.com/acme/app/pull/42":              42,
+		"https://github.com/acme/app/pull/42/files":        42,
+		"https://gitlab.com/acme/app/-/merge_requests/7":   7,
+		"https://example.com/acme/app/pull/x":              0,
+		"https://github.com/acme/app/issues/3":             0,
+		"https://github.com/acme/app/pull/42#discussion_r": 42,
+	} {
+		if got := PRNumber(url); got != want {
+			t.Errorf("PRNumber(%q) = %d, want %d", url, got, want)
+		}
+	}
+}
+
+// UnitByLog finds a unit by its work log, the newest unit's should two hold it.
+func TestMemUnitByLog(t *testing.T) {
+	ctx := context.Background()
+	units := NewMemUnitStore(nil, nil)
+	const log = ident.ID("chn_01j9q3aaaaaaaaaaaaaaaaaaaa")
+	a, err := units.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "A-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := units.UnitByLog(log); ok {
+		t.Fatal("UnitByLog before any unit has the log: want none")
+	}
+	if err := units.SetUnitLog(ctx, a.ID, log); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := units.UnitByLog(log); !ok || got.ID != a.ID || got.Log != log {
+		t.Fatalf("UnitByLog = %+v, %v", got, ok)
+	}
+	b, err := units.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "A-2"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := units.SetUnitLog(ctx, b.ID, log); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := units.UnitByLog(log); got.ID != b.ID {
+		t.Fatalf("UnitByLog = %s, want the newest unit %s", got.ID, b.ID)
+	}
+	if _, ok := units.UnitByLog(""); ok {
+		t.Fatal(`UnitByLog("") found a unit`)
 	}
 }

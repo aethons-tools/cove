@@ -17,6 +17,9 @@ import (
 // Call before serving.
 func (ic *Intercom) SetUnits(units UnitStore) { ic.units = units }
 
+// Units is the store SetUnits set (nil: none).
+func (ic *Intercom) Units() UnitStore { return ic.units }
+
 // unitOf is the unit inst works on: by its UnitID, or, when it has none, by
 // its project's tracker connection and its ticket key. ok=false when the
 // intercom has no units, or inst no unit.

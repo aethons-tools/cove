@@ -181,12 +181,6 @@ func TestUnitLogFollowsKeyChange(t *testing.T) {
 	if got := f.log.ChannelBefore(log.ID, 0, 10); len(got) != 1 || got[0].ID != ReportEntryID(f.unit.ID, evs[0].ID) {
 		t.Fatalf("the report's entry isn't in the log: %+v", got)
 	}
-	if err := f.ic.Reported(f.ticket, TicketReport{State: ReportInProgress, At: f.now}); err != nil {
-		t.Fatal(err)
-	}
-	if wu, ok := f.store.WorkUnit(log.ID); !ok || wu.State != ReportInProgress {
-		t.Fatalf("work unit record = %+v %v", wu, ok)
-	}
 
 	// Its end takes it out of the same log.
 	if err := f.ic.Ended(f.ticket); err != nil {
