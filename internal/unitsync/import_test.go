@@ -299,3 +299,43 @@ func TestImportSkipsIssuesNoProjectScopes(t *testing.T) {
 		t.Error("an issue in no project's scope got a unit")
 	}
 }
+
+func TestImportOutOfScopeBlockerReadEarlierInPass(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	// The adapter reads team COV, which no project lists; Changes returns
+	// COV-1 before AET-2, which it blocks.
+	r.fake.setScopes("AET", "COV")
+	r.fake.put(issue("COV-1", "COV", 1))
+	blocked := issue("AET-2", "AET", 2)
+	blocked.Blockers = []string{"COV-1"}
+	r.fake.put(blocked)
+	r.importOnce()
+	cov := r.unit("COV-1")
+	if !cov.Reference {
+		t.Errorf("COV-1 = %+v, want a reference unit", cov)
+	}
+	if got := r.unit("AET-2").Blockers; !slices.Equal(got, []ident.ID{cov.ID}) {
+		t.Errorf("AET-2 blockers = %v, want [%s]", got, cov.ID)
+	}
+}
+
+func TestImportBlockerNamedByIDOfExistingUnit(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	r.fake.put(issue("AET-9", "AET", 1))
+	r.importOnce()
+	aet9 := r.unit("AET-9")
+
+	// The token can't read AET-9 any more, and a new dependent names it by
+	// its id.
+	r.fake.remove("AET-9")
+	blocked := issue("AET-2", "AET", 2)
+	blocked.Blockers = []string{"id-AET-9"}
+	r.fake.put(blocked)
+	r.importOnce()
+	if got := r.unit("AET-2").Blockers; !slices.Equal(got, []ident.ID{aet9.ID}) {
+		t.Errorf("AET-2 blockers = %v, want AET-9's unit %s", got, aet9.ID)
+	}
+	if _, ok := r.units.UnitByRef(conn, "id-AET-9"); ok {
+		t.Error("a second unit was made for AET-9")
+	}
+}

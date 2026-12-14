@@ -113,6 +113,11 @@ func (f *fakeAdapter) Issues(_ context.Context, keys []string, archived bool) ([
 		if now, ok := f.renamed[k]; ok {
 			k = now
 		}
+		for key, is := range f.issues {
+			if is.ID == k {
+				k = key // Linear's Issues reads an issue by its id too
+			}
+		}
 		is, ok := f.issues[k]
 		if ok && (archived || !f.archived[k]) {
 			out = append(out, is)

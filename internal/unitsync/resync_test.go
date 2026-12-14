@@ -268,3 +268,24 @@ func TestRetireCreatesNoUnits(t *testing.T) {
 		t.Errorf("AET-1 gone %q, want out-of-scope", st.Gone)
 	}
 }
+
+func TestRetireCreatesNoBlockerUnits(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	is := issue("AET-1", "AET", 1)
+	r.fake.put(is)
+	r.importOnce()
+	// AET-1 gains a new blocker after the last read.
+	r.fake.put(issue("AET-5", "AET", 2))
+	is.Blockers, is.Updated = []string{"AET-5"}, t0.Add(3*time.Minute)
+	r.fake.put(is)
+	r.projects = nil
+	if err := r.eng.Retire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.units.UnitByRef(conn, "AET-5"); ok {
+		t.Error("Retire created a unit for a blocker")
+	}
+	if st := r.unit("AET-1"); st.Gone != jam.GoneOutOfScope {
+		t.Errorf("AET-1 gone %q, want out-of-scope", st.Gone)
+	}
+}

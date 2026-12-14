@@ -67,9 +67,10 @@ const (
 // the observation. It returns the unit's id ("" = none: the policy made
 // none, or another unit holds the issue's ref, which is logged).
 func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) (ident.ID, error) {
-	p.read[is.Key] = true
 	st, ok := p.unitFor(is)
 	if !ok {
+		// Not marked read: an issue this pass makes no unit for may still be
+		// a blocker, which gets one.
 		if create == createNever || create == createInScope && !p.inScope(is) {
 			return "", nil
 		}
@@ -78,10 +79,16 @@ func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) 
 			return "", err
 		}
 	}
+	p.read[is.Key] = true
 	p.seen[st.ID] = true
-	blockers, err := p.blockers(ctx, is)
-	if err != nil {
-		return "", err
+	// A connection no project uses any more makes no units: its last resync
+	// keeps each unit's blockers as they are.
+	blockers := st.Observed.Blockers
+	if len(p.projects) > 0 {
+		var err error
+		if blockers, err = p.blockers(ctx, is); err != nil {
+			return "", err
+		}
 	}
 	if err := p.settle(ctx, st.ID, &is, blockers); err != nil {
 		if errors.Is(err, jam.ErrUnitRefTaken) {
@@ -164,13 +171,12 @@ func (p *pass) blockers(ctx context.Context, is tracker.Issue) ([]ident.ID, erro
 	if len(is.Blockers) == 0 {
 		return nil, nil
 	}
-	conn := p.e.cfg.Connection
 	var toRead []string
 	for _, k := range is.Blockers {
 		if p.read[k] {
 			continue
 		}
-		if st, ok := p.e.cfg.Units.UnitByRef(conn, k); !ok || st.Reference {
+		if st, ok := p.unitByKey(k); !ok || st.Reference {
 			toRead = append(toRead, k)
 			p.read[k] = true // before the read, so a cycle of blockers ends
 		}
@@ -194,7 +200,7 @@ func (p *pass) blockers(ctx context.Context, is tracker.Issue) ([]ident.ID, erro
 			if _, ok := resolved[k]; ok {
 				continue
 			}
-			if _, ok := p.e.cfg.Units.UnitByRef(conn, k); !ok {
+			if _, ok := p.unitByKey(k); !ok {
 				if err := p.unreadableBlocker(ctx, k); err != nil {
 					return nil, err
 				}
@@ -205,7 +211,7 @@ func (p *pass) blockers(ctx context.Context, is tracker.Issue) ([]ident.ID, erro
 	for _, k := range is.Blockers {
 		id := resolved[k]
 		if id == "" {
-			if st, ok := p.e.cfg.Units.UnitByRef(conn, k); ok {
+			if st, ok := p.unitByKey(k); ok {
 				id = st.ID
 			}
 		}
@@ -214,6 +220,15 @@ func (p *pass) blockers(ctx context.Context, is tracker.Issue) ([]ident.ID, erro
 		}
 	}
 	return ids, nil
+}
+
+// unitByKey finds a blocker's unit by the key an issue names it by: its
+// tracker key, or its tracker id when the adapter can't read it.
+func (p *pass) unitByKey(k string) (jam.UnitState, bool) {
+	if st, ok := p.e.cfg.Units.UnitByRef(p.e.cfg.Connection, k); ok {
+		return st, true
+	}
+	return p.e.cfg.Units.UnitByIssue(p.e.cfg.Connection, k)
 }
 
 // unreadableBlocker makes the reference unit of a blocker the token can't
