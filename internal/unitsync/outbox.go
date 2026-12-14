@@ -23,7 +23,7 @@ const (
 	pushTimeout    = time.Minute     // one push call
 	outboxPoll     = time.Minute     // a pass with nothing due sooner
 	outboxUnits    = 8               // units pushed at once
-	startedTries   = 5               // superseded checks raced by appends, before a row backs off
+	startedTries   = 5               // superseded checks raced by appends, before a try counts as failed
 )
 
 // WorkLogPoster posts an entry in a unit's work log.
@@ -135,23 +135,32 @@ func (o *Outbox) Pass(ctx context.Context) time.Time {
 func (o *Outbox) pushUnit(ctx context.Context, unit ident.ID, rows []jam.OutboxRow) time.Time {
 	st, ok := o.units.Unit(unit)
 	if !ok {
-		o.log.Warn("outbox: rows for a unit the store doesn't hold", "connection", o.connection, "unit", unit)
+		// No stream to append push.failed to, nor work log to post in: the
+		// rows are only marked failed.
+		o.log.Warn("outbox: rows for a unit the store doesn't hold; marking them failed", "connection", o.connection, "unit", unit)
+		for _, r := range rows {
+			r.FailedAt, r.Error = o.now(), "the unit is not in the store"
+			o.save(ctx, r)
+		}
 		return time.Time{}
 	}
 	if st.Gone != "" {
 		return o.hold(ctx, st, rows)
 	}
-	for _, r := range rows {
-		if ctx.Err() != nil {
-			return time.Time{}
-		}
+	for i, r := range rows {
 		if r.Held {
-			// The unit is back: the row's 24-hour clock starts again now.
+			// The unit is back: each held row's 24-hour clock starts again now.
 			now := o.now()
 			r.Held, r.ClockFrom, r.NextAt = false, now, now
 			if !o.save(ctx, r) {
 				return now.Add(pushBackoffMin)
 			}
+			rows[i] = r
+		}
+	}
+	for _, r := range rows {
+		if ctx.Err() != nil {
+			return time.Time{}
 		}
 		if r.NextAt.After(o.now()) {
 			return r.NextAt
@@ -208,9 +217,12 @@ func (o *Outbox) goneAt(st jam.UnitState) time.Time {
 // first try. It reports whether r is settled (pushed, skipped, or failed),
 // and if not, when it is next due.
 func (o *Outbox) pushRow(ctx context.Context, r jam.OutboxRow) (time.Time, bool) {
-	var st jam.UnitState
+	var (
+		st  jam.UnitState
+		chk rowCheck
+	)
 	for try := 0; ; try++ {
-		chk := o.check(r)
+		chk = o.check(r)
 		st = chk.state
 		if chk.supersededBy != 0 {
 			// A person's move in the tracker after the row's event wins: skip
@@ -227,8 +239,9 @@ func (o *Outbox) pushRow(ctx context.Context, r jam.OutboxRow) (time.Time, bool)
 			break
 		}
 		if !errors.Is(err, jam.ErrUnitMoved) || try+1 >= startedTries {
-			o.log.Warn("outbox: appending push.started", "connection", o.connection, "unit", r.Unit, "row", r.ID, "err", err)
-			return o.retry(ctx, r, false), false
+			// The try fails before the push: it backs off, and counts
+			// toward the row's 24 hours, as a failed push does.
+			return o.tryFailed(ctx, st, r, chk.backAt, fmt.Errorf("appending push.started: %w", err))
 		}
 	}
 
@@ -249,18 +262,35 @@ func (o *Outbox) pushRow(ctx context.Context, r jam.OutboxRow) (time.Time, bool)
 		r.DoneAt, r.Error = o.now(), ""
 		return time.Time{}, o.save(ctx, r)
 	}
-	r.Error = err.Error()
 	if _, limited := errors.AsType[*tracker.RateLimitError](err); limited {
 		// The gate holds the next try until the limit lifts, and lets pushes
 		// go first then; a rate limit isn't the tracker refusing the push.
+		r.Error = err.Error()
 		return o.retry(ctx, r, false), false
 	}
+	return o.tryFailed(ctx, st, r, chk.backAt, err)
+}
+
+// tryFailed counts a failed try of r: it marks r failed once 24 hours have
+// passed since its clock started, or since the unit last came back if that's
+// later, and otherwise saves r due again after its backoff.
+func (o *Outbox) tryFailed(ctx context.Context, st jam.UnitState, r jam.OutboxRow, backAt time.Time, err error) (time.Time, bool) {
 	r.Attempts++
-	if !o.now().Before(r.ClockFrom.Add(pushGiveUp)) {
+	r.Error = err.Error()
+	// A unit that went and came back between passes had its rows released
+	// without a pass holding them: its issue.back restarts their clock too.
+	if !o.now().Before(maxTime(r.ClockFrom, backAt).Add(pushGiveUp)) {
 		return time.Time{}, o.fail(ctx, st, r, err.Error())
 	}
 	o.log.Info("outbox: push failed; retrying", "connection", o.connection, "unit", r.Unit, "row", r.ID, "attempts", r.Attempts, "err", err)
 	return o.retry(ctx, r, true), false
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // retry saves r due again after its backoff (backoff false: at once) and
@@ -328,12 +358,14 @@ func (o *Outbox) save(ctx context.Context, r jam.OutboxRow) bool {
 }
 
 // rowCheck is what a row's unit stream says about it: the unit's state,
-// whether the row's push.started is in it, and the seq of the issue.observed
-// that supersedes the row (0: none does).
+// whether the row's push.started is in it, the seq of the issue.observed
+// that supersedes the row (0: none does), and when the unit last came back
+// (zero: never).
 type rowCheck struct {
 	state        jam.UnitState
 	started      bool
 	supersededBy int64
+	backAt       time.Time
 }
 
 // check makes r's superseded check: a move is superseded when an
@@ -346,6 +378,8 @@ func (o *Outbox) check(r jam.OutboxRow) rowCheck {
 		switch d := ev.Data.(type) {
 		case jam.PushStartedData:
 			c.started = c.started || d.Push == r.ID
+		case jam.IssueBackData:
+			c.backAt = ev.At
 		case jam.IssueObservedData:
 			if ev.Seq > r.Seq && c.supersededBy == 0 && r.Op.IsMove() && setsStatus(c.state, d) {
 				c.supersededBy = ev.Seq

@@ -609,3 +609,141 @@ func TestOutboxRunNudge(t *testing.T) {
 		t.Errorf("pushed %s", got)
 	}
 }
+
+// brokenStore is a MemUnitStore whose AppendAt answers with appendAt's
+// error, and which doesn't hold the unit hidden.
+type brokenStore struct {
+	*jam.MemUnitStore
+	appendAt func() error
+	hidden   ident.ID
+}
+
+func (s *brokenStore) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	if s.appendAt != nil {
+		if err := s.appendAt(); err != nil {
+			return jam.UnitState{}, err
+		}
+	}
+	return s.MemUnitStore.AppendAt(ctx, unit, seq, evs...)
+}
+
+func (s *brokenStore) Unit(id ident.ID) (jam.UnitState, bool) {
+	if id == s.hidden {
+		return jam.UnitState{}, false
+	}
+	return s.MemUnitStore.Unit(id)
+}
+
+// broken makes r's outbox read units through a brokenStore.
+func (r *outboxRig) broken() *brokenStore {
+	s := &brokenStore{MemUnitStore: r.store}
+	now := r.outbox.now
+	r.outbox = NewOutbox("linear", r.adapter, s, r.store, tracker.NewGate(), r.outbox.workLog, nil)
+	r.outbox.now = now
+	return s
+}
+
+// A row whose push.started can't be appended backs off, counts its tries,
+// and is marked failed after 24 hours, as a failed push is.
+func TestOutboxStartedAppendFails(t *testing.T) {
+	for name, err := range map[string]error{"store error": errors.New("db down"), "lost every race": jam.ErrUnitMoved} {
+		t.Run(name, func(t *testing.T) {
+			r := newOutboxRig(t)
+			s := r.broken()
+			calls := 0
+			s.appendAt = func() error { calls++; return err }
+			u := r.unit("AET-20")
+			r.claim(u, "ses_1")
+
+			start := r.now
+			next := r.outbox.Pass(r.ctx)
+			if want := start.Add(2 * time.Second); !next.Equal(want) {
+				t.Fatalf("next %v, want 2 s after the try", next.Sub(start))
+			}
+			if row := r.store.OutboxRows(u)[0]; row.Attempts != 1 || !strings.Contains(row.Error, "push.started") {
+				t.Errorf("row %+v, want one try counted, with the error", row)
+			}
+			for passes := 0; !next.IsZero(); passes++ {
+				if passes > 1000 {
+					t.Fatal("the row never failed")
+				}
+				r.now = next
+				next = r.outbox.Pass(r.ctx)
+			}
+			if row := r.store.OutboxRows(u)[0]; row.FailedAt.IsZero() || row.FailedAt.Before(start.Add(24*time.Hour)) {
+				t.Errorf("row %+v, want failed after 24 hours", row)
+			}
+			if len(r.adapter.ops()) != 0 || len(r.posted) != 1 {
+				t.Errorf("pushed %d, posted %q; want no push and one work-log entry", len(r.adapter.ops()), r.posted)
+			}
+			if calls > 1000*startedTries {
+				t.Errorf("%d AppendAt calls", calls)
+			}
+		})
+	}
+}
+
+// A unit that comes back has all its held rows released at once, not only
+// the first.
+func TestOutboxReleasesEveryHeldRow(t *testing.T) {
+	r := newOutboxRig(t)
+	u := r.unit("AET-21")
+	r.claim(u, "ses_1")
+	r.append(u, jam.RaiseFailedData{Session: "ses_1", Role: "coder", Error: "boom"})
+	r.append(u, jam.IssueGoneData{Reason: jam.GoneOutOfScope})
+	r.outbox.Pass(r.ctx)
+	n := len(r.store.OutboxRows(u))
+	if c := r.outbox.Counts(); n < 2 || c != (jam.OutboxCounts{Held: n}) {
+		t.Fatalf("counts %+v, want all %d rows held", c, n)
+	}
+
+	r.append(u, jam.IssueBackData{})
+	r.adapter.fail = func(tracker.Op) error { return errors.New("down") }
+	r.outbox.Pass(r.ctx)
+	if c := r.outbox.Counts(); c != (jam.OutboxCounts{Pending: n}) {
+		t.Errorf("counts %+v, want all %d rows pending", c, n)
+	}
+}
+
+// A unit that goes and comes back between passes restarts its rows' clocks
+// at its issue.back.
+func TestOutboxBackBetweenPassesRestartsTheClock(t *testing.T) {
+	r := newOutboxRig(t)
+	u := r.unit("AET-22")
+	r.adapter.fail = func(tracker.Op) error { return errors.New("down") }
+	r.claim(u, "ses_1")
+	r.outbox.Pass(r.ctx)
+	r.advance(23 * time.Hour)
+	r.append(u, jam.IssueGoneData{Reason: jam.GoneUnreadable})
+	r.append(u, jam.IssueBackData{})
+	r.advance(2 * time.Hour)
+
+	r.outbox.Pass(r.ctx)
+	if row := r.store.OutboxRows(u)[0]; !row.FailedAt.IsZero() {
+		t.Errorf("row %+v failed 2 hours after its unit came back", row)
+	}
+	r.advance(22 * time.Hour)
+	r.outbox.Pass(r.ctx)
+	if row := r.store.OutboxRows(u)[0]; row.FailedAt.IsZero() {
+		t.Errorf("row %+v, want failed 24 hours after its unit came back", row)
+	}
+}
+
+// Rows for a unit the store doesn't hold are marked failed, not left pending.
+func TestOutboxRowsForAMissingUnit(t *testing.T) {
+	r := newOutboxRig(t)
+	s := r.broken()
+	u := r.unit("AET-23")
+	r.claim(u, "ses_1")
+	s.hidden = u
+
+	if next := r.outbox.Pass(r.ctx); !next.IsZero() {
+		t.Errorf("next %v, want none", next)
+	}
+	if c := r.outbox.Counts(); c != (jam.OutboxCounts{Failed: 1}) {
+		t.Errorf("counts %+v, want the row failed", c)
+	}
+	if len(r.adapter.ops()) != 0 {
+		t.Errorf("pushed %v", r.adapter.ops())
+	}
+}

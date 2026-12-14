@@ -121,7 +121,8 @@ and the observation after it carries whatever changed meanwhile.
 A `gone` unit is never dispatched, and the adapter holds its outbox rows, retrying none, until `issue.back`,
 when it pushes them, superseded check first.
 Releasing a row restarts its 24-hour failure clock:
-`clock_from` is set to the release, so the row has a full 24 hours from then, however long it retried before it was held.
+`clock_from` is set to the release, so the row has a full 24 hours from then, however long it retried before it was held;
+a row whose unit went and came back before the adapter held it counts its 24 hours from that `issue.back`.
 A unit `gone` as `deleted` has its held rows marked failed, appending `push.failed`,
 and so does a unit `gone` as `out-of-scope` or `unreadable`, 24 hours after its latest `issue.gone`.
 A row dropped as superseded, or marked failed, drops its echo.
