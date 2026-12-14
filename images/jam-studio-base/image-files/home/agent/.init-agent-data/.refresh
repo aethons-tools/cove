@@ -2,7 +2,9 @@
 # authoritative; a directory is replaced whole), so a rebuilt image's updated
 # docs and skills reach an existing sandbox. Everything else is seeded once on
 # first boot and then left to the runtime (settings.json, .claude.json,
-# plugins/, COLLABORATOR.md, the saved login). One top-level name per line.
+# plugins/, COLLABORATOR.md, the saved login; jam-studio-agent merges the
+# image's plugins into plugins/ and settings.json on start, COV-745). One
+# top-level name per line.
 # Read by the sealed /usr/local/lib/jam/seed-agent-data.sh.
 CLAUDE.md
 PROGRESSIVE_DISCLOSURE.md

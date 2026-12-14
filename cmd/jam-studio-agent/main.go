@@ -34,6 +34,7 @@ import (
 	"github.com/aethons-tools/cove/internal/agentrun"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/jam/snippet"
+	"github.com/aethons-tools/cove/internal/pluginsync"
 	"github.com/aethons-tools/cove/internal/studioagent"
 )
 
@@ -126,6 +127,14 @@ func run(getenv func(string) string, stderr *os.File) int {
 	if err != nil {
 		fmt.Fprintln(stderr, "jam-studio-agent:", err)
 		return 2
+	}
+	// Bring /agent-data's plugins in line with this image's before any claude
+	// runs: a standing session upgraded in place keeps its volume (COV-745).
+	// A failure costs only the new plugins, so it is logged, not fatal.
+	if changed, err := pluginsync.Sync(pluginsync.SeedDir, pluginsync.DataDir); err != nil {
+		log.Warn("plugin sync from the image failed", "err", err)
+	} else if changed {
+		log.Info("synced the image's plugins into /agent-data")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

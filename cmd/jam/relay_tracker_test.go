@@ -4,20 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
 	"github.com/aethons-tools/cove/internal/dispatch/linear"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/ticketkey"
+	"github.com/aethons-tools/cove/internal/tracker/trackertest"
 )
 
 // fakeFeeder is a fake commentFeeder recording the `since` it was called
@@ -531,5 +538,104 @@ func TestFileMarkersAdoptLegacyTrackerMark(t *testing.T) {
 	}
 	if reopened.Egress(key).LastSeq != 50 || reopened.has("linear") {
 		t.Fatal("the relay's mark is not kept under its key")
+	}
+}
+
+// ticketDirectory routes every message to one GitHub ticket, for driving the
+// egress engine over a trackerSurface.
+type ticketDirectory struct{ address string }
+
+func (ticketDirectory) Projects(string) []string { return nil }
+func (d ticketDirectory) Surfaces(service string, _ intercom.Squawk) []relay.Delivery {
+	return []relay.Delivery{{Service: service, Address: d.address}}
+}
+func (ticketDirectory) Route(string, string, relay.Event) (relay.Routed, bool) {
+	return relay.Routed{}, false
+}
+func (ticketDirectory) Post(relay.Routed, intercom.Squawk) error { return nil }
+
+// COV-722: a message to a ticket GitHub answers 404 (missing) or 410
+// (deleted) for, on the resolve or on the post, is dropped as permanent, and
+// the service's egress moves past it; any other failure stays retryable.
+func TestDeliverMissingTicketIsPermanentAndEgressAdvances(t *testing.T) {
+	for _, step := range []string{"resolve", "post"} {
+		for _, code := range []int{http.StatusNotFound, http.StatusGone} {
+			t.Run(fmt.Sprintf("%s %d", step, code), func(t *testing.T) {
+				var mu sync.Mutex
+				calls := 0
+				mux := http.NewServeMux()
+				mux.HandleFunc("GET /repos/acme/board/issues/7", func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					calls++
+					mu.Unlock()
+					if step == "resolve" {
+						w.WriteHeader(code)
+						io.WriteString(w, `{"message":"gone"}`)
+						return
+					}
+					io.WriteString(w, `{"number":7,"state":"open"}`)
+				})
+				mux.HandleFunc("POST /repos/acme/board/issues/7/comments", func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(code)
+					io.WriteString(w, `{"message":"gone"}`)
+				})
+				srv := httptest.NewServer(mux)
+				t.Cleanup(srv.Close)
+				gh, err := githubissues.NewJam(kit.GitHubTracker{Repo: "acme/board", States: trackertest.GitHubStates()}, trackertest.Token, trackertest.Rewrite(srv))
+				if err != nil {
+					t.Fatal(err)
+				}
+				surf := &trackerSurface{service: "github", poster: gh}
+				d := relay.Delivery{Service: "github", Address: "acme/board#7"}
+				if _, err := surf.Deliver(context.Background(), d, intercom.Squawk{Body: "x"}); !errors.Is(err, relay.ErrPermanent) {
+					t.Fatalf("Deliver = %v; want ErrPermanent", err)
+				}
+
+				lg := intercom.NewMemLog(nil)
+				var last intercom.Squawk
+				for range 2 {
+					if last, err = lg.Append(intercom.Squawk{Channel: "chn_01j9q3aaaaaaaaaaaaaaaaaaaa", From: "ses_01j9q3aaaaaaaaaaaaaaaaaaaa", Body: "hi"}, nil); err != nil {
+						t.Fatal(err)
+					}
+				}
+				markers := newMemMarkers("github", relay.EgressMark{})
+				eng := relay.New(surf, lg, markers, noCursors{}, ticketDirectory{address: d.Address}, relay.Config{EgressEnabled: true, EgressPoll: 5 * time.Millisecond, IngressPoll: time.Hour}, nil)
+				ctx, cancel := context.WithCancel(context.Background())
+				done := make(chan struct{})
+				go func() { eng.Run(ctx); close(done) }()
+				deadline := time.Now().Add(5 * time.Second)
+				for markers.Egress("github").LastSeq < last.Seq {
+					if time.Now().After(deadline) {
+						cancel()
+						<-done
+						t.Fatalf("github egress stuck at %d, want %d", markers.Egress("github").LastSeq, last.Seq)
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				time.Sleep(50 * time.Millisecond) // ticks enough to retry, were it retried
+				cancel()
+				<-done
+				mu.Lock()
+				defer mu.Unlock()
+				if calls != 3 { // the direct Deliver, then once per message
+					t.Fatalf("GitHub asked for the ticket %d times; want 3 (no retries)", calls)
+				}
+			})
+		}
+	}
+	// Any other status stays retryable.
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/board/issues/7", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	gh, err := githubissues.NewJam(kit.GitHubTracker{Repo: "acme/board", States: trackertest.GitHubStates()}, trackertest.Token, trackertest.Rewrite(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	surf := &trackerSurface{service: "github", poster: gh}
+	if _, err := surf.Deliver(context.Background(), relay.Delivery{Service: "github", Address: "acme/board#7"}, intercom.Squawk{Body: "x"}); err == nil || errors.Is(err, relay.ErrPermanent) {
+		t.Fatalf("Deliver on a 502 = %v; want retryable", err)
 	}
 }
