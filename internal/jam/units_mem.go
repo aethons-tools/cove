@@ -311,6 +311,54 @@ func (m *MemUnitStore) OutboxRows(unit ident.ID) []OutboxRow {
 	return out
 }
 
+var _ UnitOutbox = (*MemUnitStore)(nil)
+
+// OutboxOpen implements UnitOutbox.
+func (m *MemUnitStore) OutboxOpen(connection string) []OutboxRow {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []OutboxRow
+	for _, r := range m.outbox {
+		if r.Connection == connection && r.DoneAt.IsZero() && r.FailedAt.IsZero() {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// UpdateOutboxRow implements UnitOutbox.
+func (m *MemUnitStore) UpdateOutboxRow(_ context.Context, row OutboxRow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := slices.IndexFunc(m.outbox, func(r OutboxRow) bool { return r.ID == row.ID })
+	if i < 0 {
+		return fmt.Errorf("outbox row %d: %w", row.ID, ErrNotFound)
+	}
+	r := &m.outbox[i]
+	r.Attempts, r.ClockFrom, r.Held, r.NextAt = row.Attempts, row.ClockFrom, row.Held, row.NextAt
+	r.DoneAt, r.FailedAt, r.Error = row.DoneAt, row.FailedAt, row.Error
+	return nil
+}
+
+// OutboxCounts implements UnitOutbox.
+func (m *MemUnitStore) OutboxCounts(connection string) OutboxCounts {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var c OutboxCounts
+	for _, r := range m.outbox {
+		switch {
+		case r.Connection != connection, !r.DoneAt.IsZero():
+		case !r.FailedAt.IsZero():
+			c.Failed++
+		case r.Held:
+			c.Held++
+		default:
+			c.Pending++
+		}
+	}
+	return c
+}
+
 // signalLocked is the `unit` signal for st after ev, its last event: it
 // names st's project, or, for a reference unit, each project whose units it
 // blocks. The caller holds m.mu.
