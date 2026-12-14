@@ -33,9 +33,9 @@ type projectTracker struct {
 // (*dispatcher.Dispatcher).
 type lastPoller interface{ LastPoll() (time.Time, string) }
 
-// poller is a poll loop a webhook signal runs at once: a project's
-// Requisitioner (*dispatcher.Dispatcher) and its tracker relay's comment feed
-// (*relay.Engine).
+// poller is a poll loop a webhook signal runs at once: a project's tracker
+// relay's comment feed (*relay.Engine). The connection's tracker adapter
+// follows the signals itself (adapterSet.follow).
 type poller interface{ Kick() }
 
 // trackerHook is a connection's webhook on Jam's own route: its kind (which
@@ -47,17 +47,17 @@ type trackerHook struct {
 }
 
 // trackerLookup is serve's per-project tracker lookup: what the
-// Requisitioner, ticketHolder, the relay directory, the PR watcher and
-// icTracker ask for a project's tracker, by project, or by connection for a
-// webhook signal. It holds the tracker of every project serve runs a
+// Requisitioner, ticketHolder, the relay directory and icTracker ask for a
+// project's tracker, by project, or by connection for a webhook signal. It holds the tracker of every project serve runs a
 // Requisitioner for (requisitionerSet keeps it current), and of every
 // project whose block was removed while sessions it raised still run.
 //
 // It follows the bus's github, linear and gitlab signals (follow): each nudges the
-// Requisitioners and tracker relays on its connection, and keeps that
-// connection's health (requisitioner.md#webhooks-and-the-backstop-poll). A connection is healthy
+// tracker relays on its connection, and keeps that connection's health
+// (requisitioner.md#webhooks-and-the-backstop-poll). A connection is healthy
 // once a signal on it arrived within the last backstop, and its
-// Requisitioners then poll every backstop instead of their poll-interval.
+// Requisitioners and tracker adapter then poll every backstop instead of
+// their poll-interval.
 type trackerLookup struct {
 	roles    roleReader       // a role's max-ephemeral, for a status's cap
 	backstop time.Duration    // runtime.dispatch.backstop-interval
@@ -171,8 +171,8 @@ func (l *trackerLookup) follow(ctx context.Context, bus signal.Bus) {
 }
 
 // nudge runs at once the polls of every project on the connection named
-// conn: its Requisitioner and its tracker relay's comment feed. It returns
-// how many projects it nudged.
+// conn: its tracker relay's comment feed. It returns how many projects it
+// nudged.
 func (l *trackerLookup) nudge(conn string) int {
 	l.mu.RLock()
 	var ps []poller
@@ -271,8 +271,7 @@ func (l *trackerLookup) forProject(project string) (projectTracker, bool) {
 	return pt, ok
 }
 
-// onConnection is every project's tracker on connection conn, by project:
-// the Requisitioners a signal on conn polls.
+// onConnection is every project's tracker on connection conn, by project.
 func (l *trackerLookup) onConnection(conn ident.ID) []projectTracker {
 	l.mu.RLock()
 	defer l.mu.RUnlock()

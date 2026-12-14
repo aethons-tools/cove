@@ -12,8 +12,7 @@ import (
 
 // A unit of work's record and its events, read by its issue key or its id
 // (metafore/books/architecture/usage/jam/work-units.md#api and
-// work-unit-stream.md#events-api). The units store answers for the units it
-// holds; today's work_units record answers for the rest.
+// work-unit-stream.md#events-api), from the units store alone.
 
 const (
 	eventsDefault = 100
@@ -40,25 +39,17 @@ func (h *handler) apiWork(w http.ResponseWriter, r *http.Request) {
 		h.apiWorkEvents(w, r, p, key)
 		return
 	}
-	if st, held := h.heldUnit(p, key); held {
-		if !h.mayReadUnit(p, st) {
-			writeAPIError(w, http.StatusNotFound, "not_found", "no such unit of work")
-			return
-		}
-		writeJSON(w, http.StatusOK, h.unitAnswer(r, p, st))
-		return
-	}
-	log, ok := h.workLog(p, key)
-	if !ok {
+	st, held := h.heldUnit(p, key)
+	if !held || !h.mayReadUnit(p, st) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such unit of work")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.workUnit(r, p, log))
+	writeJSON(w, http.StatusOK, h.unitAnswer(r, p, st))
 }
 
 // apiWorkEvents is GET api/work/{key}/events?after=&limit=: the unit's
 // events after seq after, oldest first, at most limit (default 100, at most
-// 500), read as the unit is. A unit only in today's record has none.
+// 500), read as the unit is.
 func (h *handler) apiWorkEvents(w http.ResponseWriter, r *http.Request, p jam.Participant, key string) {
 	q := r.URL.Query()
 	after, err := intParam(q.Get("after"))
@@ -77,21 +68,14 @@ func (h *handler) apiWorkEvents(w http.ResponseWriter, r *http.Request, p jam.Pa
 	case limit > eventsMax:
 		limit = eventsMax
 	}
-	out := WorkEvents{Events: []WorkEvent{}}
 	st, held := h.heldUnit(p, key)
-	switch {
-	case held && h.mayReadUnit(p, st):
-		for _, ev := range h.d.Units.Events(st.ID, after, int(limit)) {
-			out.Events = append(out.Events, workEvent(ev))
-		}
-	case held:
+	if !held || !h.mayReadUnit(p, st) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such unit of work")
 		return
-	default:
-		if _, ok := h.workLog(p, key); !ok {
-			writeAPIError(w, http.StatusNotFound, "not_found", "no such unit of work")
-			return
-		}
+	}
+	out := WorkEvents{Events: []WorkEvent{}}
+	for _, ev := range h.d.Units.Events(st.ID, after, int(limit)) {
+		out.Events = append(out.Events, workEvent(ev))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -166,25 +150,6 @@ func (h *handler) inProjects(p jam.Participant, id ident.ID) bool {
 	return false
 }
 
-// workLog is the live work log of issue key in p's projects that p may read.
-func (h *handler) workLog(p jam.Participant, key string) (jam.Channel, bool) {
-	if h.d.Intercom == nil || key == "" {
-		return jam.Channel{}, false
-	}
-	for _, name := range p.Projects {
-		proj, ok := h.d.Store.GetProject(name)
-		if !ok {
-			continue
-		}
-		for _, ch := range h.d.Store.ListChannels(proj.ID, jam.SourceWork) {
-			if workKey(ch) == key && h.d.Intercom.CanSee(p.UserID, ch) {
-				return ch, true
-			}
-		}
-	}
-	return jam.Channel{}, false
-}
-
 // unitAnswer is unit st as viewer p sees it. A native unit's key is its id.
 // The title falls back to the current worker's issue title.
 func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitState) WorkUnit {
@@ -204,20 +169,6 @@ func (h *handler) unitAnswer(r *http.Request, p jam.Participant, st jam.UnitStat
 		}
 	}
 	u.Workers, u.PullRequests = h.unitRows(r, p, st.Workers, st.PRs)
-	return u
-}
-
-// workUnit is log's unit, from today's record, as viewer p sees it. The
-// title falls back to the current worker's issue title.
-func (h *handler) workUnit(r *http.Request, p jam.Participant, log jam.Channel) WorkUnit {
-	rec, _ := h.d.Store.WorkUnit(log.ID)
-	u := WorkUnit{Key: workKey(log), Title: rec.Issue.Title, URL: rec.Issue.URL, Log: string(log.ID), State: rec.State}
-	if u.Title == "" && log.Worker != "" {
-		if inst, ok := h.d.Store.GetInstance(string(log.Worker)); ok {
-			u.Title = inst.UnitTitle
-		}
-	}
-	u.Workers, u.PullRequests = h.unitRows(r, p, rec.Workers, rec.PRs)
 	return u
 }
 

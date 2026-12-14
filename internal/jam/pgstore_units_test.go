@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // openPgForUnits opens the Postgres store at JAM_TEST_POSTGRES_DSN, emptied
@@ -249,5 +250,38 @@ func TestPgUnitsBackfill(t *testing.T) {
 	}
 	if got, _ := reopened.Unit(u.ID); got.Status != UnitDone || got.Seq != 8 {
 		t.Errorf("reopened: status %s, seq %d", got.Status, got.Seq)
+	}
+}
+
+// The adapters' cursors: each connection's, with each of its scopes', kept
+// across a restart; a scope the next save doesn't name keeps its own.
+func TestPgAdapterCursors(t *testing.T) {
+	s := openPgForUnits(t)
+	ctx := context.Background()
+	c := NewPgAdapterCursors(s.Pool())
+	if got, err := c.Cursor(ctx, "con_lin"); err != nil || !reflect.DeepEqual(got, tracker.Cursor{}) {
+		t.Fatalf("no cursor = %+v, %v", got, err)
+	}
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	cur := tracker.Cursor{Updated: at, Scopes: map[string]time.Time{"ACME": at.Add(time.Minute), "OPS": at}}
+	if err := c.SetCursor(ctx, "con_lin", cur); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetCursor(ctx, "con_gh", tracker.Cursor{Updated: at.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NewPgAdapterCursors(s.Pool()).Cursor(ctx, "con_lin"); err != nil || !reflect.DeepEqual(got, cur) {
+		t.Fatalf("read back = %+v, %v; want %+v", got, err, cur)
+	}
+	next := tracker.Cursor{Updated: at.Add(2 * time.Minute), Scopes: map[string]time.Time{"OPS": at.Add(2 * time.Minute)}}
+	if err := c.SetCursor(ctx, "con_lin", next); err != nil {
+		t.Fatal(err)
+	}
+	want := tracker.Cursor{Updated: at.Add(2 * time.Minute), Scopes: map[string]time.Time{"ACME": at.Add(time.Minute), "OPS": at.Add(2 * time.Minute)}}
+	if got, _ := c.Cursor(ctx, "con_lin"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a save = %+v, want %+v", got, want)
+	}
+	if got, _ := c.Cursor(ctx, "con_gh"); !reflect.DeepEqual(got, tracker.Cursor{Updated: at.Add(time.Hour)}) {
+		t.Fatalf("another connection's = %+v", got)
 	}
 }

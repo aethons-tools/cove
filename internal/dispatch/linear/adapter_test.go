@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +84,7 @@ func TestChangesQuietPoll(t *testing.T) {
 	since := tracker.Cursor{Updated: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
 	c, seen := boardClient(t, func(gqlReq) string { return boardPage("", false, "") })
 	issues, next, err := c.Changes(context.Background(), since)
-	if err != nil || len(issues) != 0 || next != since || len(*seen) != 1 {
+	if err != nil || len(issues) != 0 || !reflect.DeepEqual(next, since) || len(*seen) != 1 {
 		t.Fatalf("Changes = %v, %v, %v after %d calls; want nothing, the same cursor, one call", issues, next, err, len(*seen))
 	}
 }
@@ -135,7 +136,7 @@ func TestChangesError(t *testing.T) {
 	since := tracker.Cursor{Updated: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
 	c, _ := boardClient(t, func(gqlReq) string { return `{"errors":[{"message":"boom"}]}` })
 	_, next, err := c.Changes(context.Background(), since)
-	if err == nil || next != since {
+	if err == nil || !reflect.DeepEqual(next, since) {
 		t.Fatalf("Changes = %v, %v; want an error and the cursor unmoved", next, err)
 	}
 }

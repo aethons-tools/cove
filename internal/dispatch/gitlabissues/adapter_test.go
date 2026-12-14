@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -137,7 +138,7 @@ func TestAdapterChangesCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Changes: %v", err)
 	}
-	if k := keys(got); !slices.Equal(k, []string{"acme/board#2"}) || next != cur {
+	if k := keys(got); !slices.Equal(k, []string{"acme/board#2"}) || !reflect.DeepEqual(next, cur) {
 		t.Errorf("Changes(cursor) = %q, %v; want the issue at the cursor again, and the same cursor", k, next)
 	}
 	r := rec.take()
@@ -157,7 +158,7 @@ func TestAdapterChangesCursor(t *testing.T) {
 	quiet := tracker.Cursor{Updated: t0.Add(2 * time.Hour)}
 	rec.take()
 	got, next, err = a.Changes(ctx, quiet)
-	if err != nil || len(got) != 0 || next != quiet {
+	if err != nil || len(got) != 0 || !reflect.DeepEqual(next, quiet) {
 		t.Errorf("quiet Changes = %q, %v, %v; want nothing and the same cursor", keys(got), next, err)
 	}
 	if r := rec.take(); len(r) != 1 {

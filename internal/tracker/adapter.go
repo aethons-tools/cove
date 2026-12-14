@@ -58,9 +58,13 @@ type Issue struct {
 }
 
 // Cursor is where an adapter's next Changes read starts: the latest updated
-// time it has read. The zero Cursor reads from the start.
+// time it has read. The zero Cursor reads from the start. An adapter that
+// reads several scopes (a connection that two projects' blocks name with
+// different teams) keeps each scope's in Scopes, and Updated is the
+// earliest of them.
 type Cursor struct {
-	Updated time.Time `json:"updated,omitzero"`
+	Updated time.Time            `json:"updated,omitzero"`
+	Scopes  map[string]time.Time `json:"scopes,omitempty"`
 }
 
 // Op is one change an adapter pushes to an issue: a move to Status, or a

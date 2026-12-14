@@ -18,12 +18,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
-	"github.com/aethons-tools/cove/internal/dispatcher"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/webhook"
+	"github.com/aethons-tools/cove/internal/unitsync"
 )
 
 // kickCounter is a poller that counts its kicks; safe for concurrent use.
@@ -409,71 +408,47 @@ func TestWebhooksOffOrNotHeardFrom(t *testing.T) {
 	}
 }
 
-// readyCounter is a dispatcher.Tracker with no ready tickets that counts
-// its polls.
-type readyCounter struct {
-	mu    sync.Mutex
-	polls int
-}
-
-func (r *readyCounter) ListReady(context.Context) ([]scheduler.Issue, error) {
-	r.mu.Lock()
-	r.polls++
-	r.mu.Unlock()
-	return nil, nil
-}
-func (*readyCounter) Comments(context.Context, string) ([]scheduler.Comment, error) { return nil, nil }
-func (*readyCounter) Transition(context.Context, string, scheduler.Role) error      { return nil }
-func (*readyCounter) PostComment(context.Context, string, string) error             { return nil }
-
-func (r *readyCounter) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.polls
-}
-
-// chanBus is a signal.Bus whose one subscriber reads ch.
-type chanBus <-chan signal.Signal
-
-func (chanBus) Publish(signal.Signal) {}
-func (b chanBus) Subscribe(signal.Filter) (<-chan signal.Signal, func()) {
-	return b, func() {}
-}
-
-// A Requisitioner polls at once on a signal, every backstop while its
-// connection is healthy, and at its poll-interval again once signals stop.
-func TestRequisitionerBackstopPoll(t *testing.T) {
+// A connection's tracker adapter reads the tracker's changes at once on a
+// signal, every backstop while the connection is healthy, and at its
+// blocks' poll-interval again once signals stop.
+func TestAdapterBackstopPoll(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newTrackerLookup(nil, 10*time.Minute) // time.Now: the bubble's fake clock
-		l.set(projectTracker{project: "pid_a", conn: jam.Connection{ID: "con_1", Name: "c1", WebhookCred: "hook"}, config: jam.ProjectRequisitioner{PollInterval: time.Minute}})
-		signals := make(chan signal.Signal)
-		l.follow(t.Context(), chanBus(signals))
-		tr := &readyCounter{}
-		d := dispatcher.New(tr, nil, nil, nil, dispatcher.Config{PollInterval: time.Minute, Interval: func() time.Duration { return l.interval("pid_a") }}, nil)
-		l.addPoller("pid_a", d)
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		go d.Run(ctx)
-
+		units := jam.NewMemUnitStore(nil, nil)
+		s := newAdapterSet(units, units, &unitsync.MemCursors{}, nil, nil)
+		s.health, s.backstop = l.health, l.backstop
+		trk := &fakeTracker{}
+		b := linearBlock("impl", "ACME", 1)
+		b.PollInterval = time.Minute
+		pt := projectTracker{project: "pid_a", conn: jam.Connection{ID: "con_1", Name: "c1", WebhookCred: "hook"}, config: *b, tracker: trk}
+		if err := s.reconcile(t.Context(), []projectTracker{pt}); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			_ = s.reconcile(context.Background(), nil)
+			s.retired.Wait()
+		}()
 		step := func(d time.Duration, want int, when string) {
 			t.Helper()
 			time.Sleep(d)
 			synctest.Wait()
-			if n := tr.count(); n != want {
-				t.Fatalf("%s: %d polls, want %d", when, n, want)
+			if n := trk.changeReads(); n != want {
+				t.Fatalf("%s: %d reads, want %d", when, n, want)
 			}
 		}
-		step(0, 1, "at start")
-		step(time.Minute, 2, "after the poll-interval")
-		signals <- linearSignal("c1")
-		step(0, 3, "on a signal")
-		step(9*time.Minute, 3, "9m into the backstop")
-		step(time.Minute, 4, "after the backstop")
-		// At that poll the signal is exactly backstop old, still within it
+		step(0, 0, "at start (a resync)")
+		step(time.Minute, 1, "after the poll-interval")
+		sig := linearSignal("c1")
+		l.health.Observe(sig)
+		s.nudge(sig.Connection)
+		step(0, 2, "on a signal")
+		step(9*time.Minute, 2, "9m into the backstop")
+		step(time.Minute, 3, "after the backstop")
+		// At that read the signal is exactly backstop old, still within it
 		// (signal.Health): one more backstop.
-		step(9*time.Minute, 4, "9m into the second backstop")
-		step(time.Minute, 5, "after the second backstop")
-		step(time.Minute, 6, "a poll-interval after signals stopped")
+		step(9*time.Minute, 3, "9m into the second backstop")
+		step(time.Minute, 4, "after the second backstop")
+		step(time.Minute, 5, "a poll-interval after signals stopped")
 	})
 }
 

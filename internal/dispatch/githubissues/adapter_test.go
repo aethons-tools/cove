@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -133,7 +134,7 @@ func TestChangesErrorKeepsTheCursor(t *testing.T) {
 	})
 	since := tracker.Cursor{Updated: changesFrom}
 	got, next, err := newJamClient(t, mux).Changes(context.Background(), since)
-	if err == nil || got != nil || next != since {
+	if err == nil || got != nil || !reflect.DeepEqual(next, since) {
 		t.Errorf("Changes = %v, %v, %v; want an error and the cursor kept", got, next, err)
 	}
 }

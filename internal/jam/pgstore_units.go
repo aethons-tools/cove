@@ -663,28 +663,10 @@ func unitEventsTx(ctx context.Context, q pgxQuerier, unit ident.ID, afterSeq int
 
 // OutboxRows lists unit's outbox rows, in order.
 func (s *PgUnitStore) OutboxRows(unit ident.ID) []OutboxRow {
-	rows, err := s.pool.Query(context.Background(), `SELECT id, unit_id, seq, connection, op, attempts, clock_from, held, next_at, done_at, failed_at, error
-		FROM unit_outbox WHERE unit_id = $1 ORDER BY id`, unit)
+	out, err := s.outboxWhere(`unit_id = $1`, unit)
 	if err != nil {
 		s.log.Error("pgstore: units: outbox failed", "unit", unit, "err", err)
 		return nil
-	}
-	defer rows.Close()
-	var out []OutboxRow
-	for rows.Next() {
-		var r OutboxRow
-		var op []byte
-		var done, failed *time.Time
-		if err := rows.Scan(&r.ID, &r.Unit, &r.Seq, &r.Connection, &op, &r.Attempts, &r.ClockFrom, &r.Held, &r.NextAt, &done, &failed, &r.Error); err != nil {
-			s.log.Error("pgstore: units: outbox failed", "unit", unit, "err", err)
-			return nil
-		}
-		if err := json.Unmarshal(op, &r.Op); err != nil {
-			s.log.Error("pgstore: units: outbox failed", "unit", unit, "err", err)
-			return nil
-		}
-		r.ClockFrom, r.NextAt, r.DoneAt, r.FailedAt = r.ClockFrom.UTC(), r.NextAt.UTC(), utcOf(done), utcOf(failed)
-		out = append(out, r)
 	}
 	return out
 }
