@@ -2,7 +2,8 @@
 // (NewJam), at parity with internal/dispatch/linear. Lifecycle states are
 // status labels (status:ready, status:in-progress, …) and Done is an issue
 // being closed; blocker gating is a body convention (Depends on #N / Blocked
-// by #N, same-repo). Live calls are exercised by the integration-tagged test.
+// by #N, same-repo). The Client is also its connection's tracker.Adapter
+// (adapter.go). Live calls are exercised by the integration-tagged test.
 package githubissues
 
 import (
@@ -36,6 +37,7 @@ type Client struct {
 	prefix         string                    // class label prefix, e.g. "class:"
 	dispatchPrefix string                    // dispatch label prefix: only issues with a label under it are dispatchable
 	labels         map[scheduler.Role]string // role → status label
+	gate           *tracker.Gate             // the adapter's rate-limit gate (SetGate)
 }
 
 // NewJam builds the Client Jam uses. Ticket keys are "owner/repo#N", the
@@ -55,7 +57,7 @@ func NewJam(gt kit.GitHubTracker, token string, httpc *http.Client) (*Client, er
 		httpc = http.DefaultClient
 	}
 	return &Client{
-		http: httpc, token: token, repo: repo,
+		http: httpc, token: token, repo: repo, gate: tracker.NewGate(),
 		prefix:         cmp.Or(gt.ClassLabelPrefix, "class:"),
 		dispatchPrefix: cmp.Or(gt.DispatchLabelPrefix, "dispatch:"),
 		labels: map[scheduler.Role]string{
@@ -414,16 +416,22 @@ func (c *Client) PostComment(ctx context.Context, issueID, body string) error {
 }
 
 // Comments lists an issue's comments as scheduler.Comment{Author, Body}. issueID
-// is the numeric issue number (as set on Issue.ID).
+// is the numeric issue number (as set on Issue.ID), or, as the tracker adapter
+// passes it, the issue's key in this repo ("owner/repo#N"). The read goes
+// through the adapter's rate-limit gate.
 func (c *Client) Comments(ctx context.Context, issueID string) ([]scheduler.Comment, error) {
-	u := api + "/repos/" + c.repo + "/issues/" + issueID + "/comments"
+	num, err := c.issueNumber(issueID)
+	if err != nil {
+		return nil, err
+	}
+	u := api + "/repos/" + c.repo + "/issues/" + num + "/comments"
 	var out []struct {
 		Body string `json:"body"`
 		User struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if err := c.getJSON(ctx, u, &out); err != nil {
+	if err := c.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error { return c.getJSON(ctx, u, &out) }); err != nil {
 		return nil, err
 	}
 	cs := make([]scheduler.Comment, 0, len(out))
