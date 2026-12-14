@@ -39,6 +39,9 @@ type RaiseSpec struct {
 	Project string
 	Role    string
 	Unit    string
+	// UnitID is the unit's wrk_ id (work-unit-stream.md#identity); "" = none.
+	// A re-raise carries it over.
+	UnitID ident.ID
 	// UnitTitle is the unit's issue title, as the Requisitioner read it (normalised on Raise); "" = none.
 	UnitTitle string
 	// UnitURL is the unit's issue URL, as the Requisitioner read it; "" = none.
@@ -571,7 +574,7 @@ func (s *Supervisor) Raise(ctx context.Context, spec RaiseSpec) (Instance, strin
 	}
 	now := s.now()
 	inst := Instance{
-		ActorID: spec.ActorID, Project: orDefaultProject(spec.Project), Role: spec.Role, Unit: spec.Unit, UnitTitle: NormalizeStatusLine(spec.UnitTitle), UnitURL: spec.UnitURL,
+		ActorID: spec.ActorID, Project: orDefaultProject(spec.Project), Role: spec.Role, Unit: spec.Unit, UnitID: spec.UnitID, UnitTitle: NormalizeStatusLine(spec.UnitTitle), UnitURL: spec.UnitURL,
 		Owner: spec.Owner, OwnerID: spec.OwnerID, Name: spec.Name, SessionKind: spec.SessionKind,
 		Mission:     NormalizeStatusLine(spec.Mission),
 		Recoverable: true, RaisePrompt: spec.Prompt,

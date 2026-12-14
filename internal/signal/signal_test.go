@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,8 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		{V: 1, ID: "ses_1:4", At: time.Unix(3, 0).UTC(), Source: SourceStudio,
 			Studio: &Studio{Session: "ses_1", Project: "jam", Role: "coder", Phase: "running", Changed: []string{"phase", "focus"}}},
 		{V: 1, ID: "brd_1:2", At: time.Unix(4, 0).UTC(), Source: SourceBoard, Board: &Board{Board: "brd_1", Channel: "chn_2"}},
+		{V: 1, ID: UnitID("wrk_1", 7), At: time.Unix(6, 0).UTC(), Source: SourceUnit,
+			Unit: &Unit{Unit: "wrk_1", Projects: []string{"prj_1"}, Key: "COV-1", Kind: "unit.reported", Seq: 7}},
 	} {
 		b, err := Encode(s)
 		if err != nil {
@@ -96,6 +99,28 @@ func TestEncodeTruncates(t *testing.T) {
 	}
 }
 
+// A reference unit's projects are the unit block's list: they are what is cut.
+func TestEncodeTruncatesUnitProjects(t *testing.T) {
+	s := Signal{V: 1, ID: UnitID("wrk_1", 3), At: time.Unix(0, 0), Source: SourceUnit, Unit: &Unit{Unit: "wrk_1", Kind: "issue.observed", Seq: 3}}
+	for i := range 500 {
+		s.Unit.Projects = append(s.Unit.Projects, "prj_01j9q3zzzzzzzzzzzzzzzz"+strconv.Itoa(i))
+	}
+	b, err := Encode(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Unit.Truncated || len(got.Unit.Projects) == 0 || len(got.Unit.Projects) >= 500 {
+		t.Errorf("kept %d projects, truncated %v; want some, truncated", len(got.Unit.Projects), got.Unit.Truncated)
+	}
+	if len(s.Unit.Projects) != 500 || s.Unit.Truncated {
+		t.Error("Encode changed its argument")
+	}
+}
+
 func TestEncodeFitsWithoutTruncating(t *testing.T) {
 	b, err := Encode(prSignal())
 	if err != nil {
@@ -121,6 +146,7 @@ func TestValidate(t *testing.T) {
 		"source":      func(s *Signal) { s.Source = "slack" },
 		"no block":    func(s *Signal) { s.GitHub = nil },
 		"extra block": func(s *Signal) { s.Board = &Board{Board: "brd_1"} },
+		"unit block":  func(s *Signal) { s.Unit = &Unit{Unit: "wrk_1"} },
 	}
 	for name, mutate := range cases {
 		s := prSignal()
@@ -170,6 +196,7 @@ func TestAttributes(t *testing.T) {
 		{Signal{V: 1, Source: SourceIntercom, Intercom: &Intercom{Channel: "chn_1"}}, map[string]string{"source": "intercom", "v": "1", "channel": "chn_1"}},
 		{Signal{V: 1, Source: SourceStudio, Studio: &Studio{Session: "ses_1"}}, map[string]string{"source": "studio", "v": "1", "session": "ses_1"}},
 		{Signal{V: 1, Source: SourceBoard, Board: &Board{Board: "brd_1"}}, map[string]string{"source": "board", "v": "1", "board": "brd_1"}},
+		{Signal{V: 1, Source: SourceUnit, Unit: &Unit{Unit: "wrk_1", Kind: "unit.created", Seq: 1}}, map[string]string{"source": "unit", "v": "1", "unit": "wrk_1"}},
 	}
 	for _, c := range cases {
 		if got := c.s.Attributes(); !reflect.DeepEqual(got, c.want) {

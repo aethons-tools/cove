@@ -259,7 +259,7 @@ internal/colimacmd/            jam-colima's `colima setup-docker|check-docker` v
 internal/colimacfg/            pure colima.yaml edit: Sysbox provision hook + sysbox-runc runtime
 internal/studioagent/          jam-studio-agent's Attach-stream client: activity up, control down
 internal/agentrun/             jam-studio-agent's agent wrapper: runs the agent headless as episodes
-internal/tracker/              the one tracker contract (Tracker) the trackers implement
+internal/tracker/              the one tracker contract (Tracker) the trackers implement, the tracker adapters' contract (Adapter), and a connection's shared rate-limit gate (Gate)
 internal/signal/               the signal hub's format (Signal), bus (Bus; Hub: mem://, plus gcppubsub:// with a hub), coalescing and connection health
 internal/signal/webhook/       verifies a GitHub, Linear or GitLab webhook and reduces it to one signal
 internal/signal/filter/        an alarm's on filter: parses its entries, checks their limits, and matches a signal (Match)

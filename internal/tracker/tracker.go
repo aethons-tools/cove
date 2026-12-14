@@ -2,6 +2,9 @@
 // Requisitioner, ticket reports, wake-on close and the comment relay use.
 // *linear.Client, *githubissues.Client and *gitlabissues.Client implement it; serve builds
 // one from runtime.requisitioner and hands the same value to all four.
+// Adapter is the tracker adapters' contract (tracker-adapters.md), which
+// units of work are read through, and Gate a connection's rate-limit gate,
+// shared by every caller on the connection.
 package tracker
 
 import (

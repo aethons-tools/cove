@@ -51,6 +51,7 @@ type Instance struct {
 	Project          string    `json:"project"`
 	Role             string    `json:"role"`
 	Unit             string    `json:"unit,omitempty"`
+	UnitID           ident.ID  `json:"unit_id,omitempty"`      // the unit's wrk_ id, set at the raise (work-unit-stream.md#identity); "" = none (a manual raise, or one from before units)
 	UnitTitle        string    `json:"unit_title,omitempty"`   // the unit's issue title, as the Requisitioner raised it with; "" = none (a manual raise)
 	UnitURL          string    `json:"unit_url,omitempty"`     // the unit's issue URL, as the Requisitioner raised it with; "" = none
 	Owner            string    `json:"owner,omitempty"`        // personal session: the owning user's name; "" otherwise
