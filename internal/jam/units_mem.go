@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -25,6 +26,8 @@ type MemUnitStore struct {
 	pub    UnitPublisher // nil: no signals
 	labels UnitLabels
 	now    func() time.Time
+	logs   *memState    // KeepLogs; nil: the units' work logs aren't kept
+	log    *slog.Logger // KeepLogs; nil: no warnings
 
 	mu      sync.Mutex
 	units   map[ident.ID]*memUnit
@@ -68,8 +71,69 @@ func (m *MemUnitStore) AppendAt(_ context.Context, unit ident.ID, seq int64, evs
 	return m.append(unit, seq, evs)
 }
 
+// KeepLogs has the store keep its units' work logs, channels of store, in
+// step with them (unit_logs.go): an append that changes a unit's key or
+// project changes its log too, in the same step. Warnings go to log (nil:
+// none). Call before using the store.
+func (m *MemUnitStore) KeepLogs(store *MemStore, log *slog.Logger) {
+	m.logs, m.log = store.memState, log
+}
+
+var _ UnitLogs = (*MemUnitStore)(nil)
+
+// SetUnitLog implements UnitLogs. With KeepLogs, it brings the log in step
+// with its unit, in case it was made from the unit as it was before a
+// re-key or a move.
+func (m *MemUnitStore) SetUnitLog(_ context.Context, unit, log ident.ID) error {
+	if m.logs != nil {
+		m.logs.mu.Lock()
+		defer m.logs.mu.Unlock()
+	}
+	m.mu.Lock()
+	u, ok := m.units[unit]
+	if !ok {
+		m.mu.Unlock()
+		return fmt.Errorf("unit %s: %w", unit, ErrNotFound)
+	}
+	u.state.Log = log
+	var warns []logWarning
+	if m.logs != nil {
+		var chans []Channel
+		chans, warns = m.logs.unitLogChanges(UnitState{}, u.state, m.heldKeys(unit, u.state.Ref, nil))
+		for _, c := range chans {
+			m.logs.applyPutChannel(c)
+		}
+	}
+	m.mu.Unlock()
+	logWarnings(m.log, warns)
+	return nil
+}
+
+// heldKeys is the keys on ref's connection that unit's ref held before ref
+// (its aliases), and oldKeys. The caller holds m.mu.
+func (m *MemUnitStore) heldKeys(unit ident.ID, ref *UnitRef, oldKeys []string) []string {
+	if ref == nil {
+		return nil
+	}
+	held := slices.Clone(oldKeys)
+	for k, id := range m.aliases {
+		if id == unit && k.connection == ref.Connection {
+			held = append(held, k.key)
+		}
+	}
+	return held
+}
+
 // append appends evs to unit's stream, only while it is at seq when seq >= 0.
+// An append that may change the unit's work log holds the channel registry's
+// lock, taken before the store's, until the log's change is applied.
 func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitState, error) {
+	var logs *memState
+	if m.logs != nil && changesLog(evs) {
+		logs = m.logs
+		logs.mu.Lock()
+		defer logs.mu.Unlock()
+	}
 	m.mu.Lock()
 	u, ok := m.units[unit]
 	if !ok {
@@ -124,6 +188,14 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 		m.mu.Unlock()
 		return UnitState{}, err
 	}
+	var warns []logWarning
+	if logs != nil {
+		var chans []Channel
+		chans, warns = logs.unitLogChanges(u.state, st, m.heldKeys(unit, st.Ref, oldKeys))
+		for _, c := range chans {
+			logs.applyPutChannel(c)
+		}
+	}
 	m.indexRef(unit, u.state.Ref, st.Ref, oldKeys)
 	for i := range rows {
 		m.lastRow++
@@ -137,6 +209,7 @@ func (m *MemUnitStore) append(unit ident.ID, seq int64, evs []UnitEvent) (UnitSt
 	u.state = st
 	sig := m.signalLocked(st, fresh[len(fresh)-1], now)
 	m.mu.Unlock()
+	logWarnings(m.log, warns)
 	m.publish(sig)
 	return st.Clone(), nil
 }
