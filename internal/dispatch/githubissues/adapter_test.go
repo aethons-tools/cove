@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
+	"github.com/aethons-tools/cove/internal/unitsync"
 )
 
 var changesFrom = time.Date(2026, 12, 9, 12, 0, 0, 500_000_000, time.UTC)
@@ -139,7 +142,7 @@ func TestChangesMapsStatusAndBlockers(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `[
-		 {"number":1,"title":"Ready","body":"Blocked by #7 and depends on #8.\nDepends on other/repo#9. Blocked by #1.","state":"open",
+		 {"number":1,"node_id":"I_kwDOA1","title":"Ready","body":"Blocked by #7 and depends on #8.\nDepends on other/repo#9. Blocked by #1.","state":"open",
 		  "html_url":"https://github.com/acme/board/issues/1","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-10T00:00:00Z",
 		  "labels":[{"name":"dispatch:go"},{"name":"status:ready"}]},
 		 {"number":2,"state":"open","labels":[{"name":"status:in-progress"}]},
@@ -170,7 +173,7 @@ func TestChangesMapsStatusAndBlockers(t *testing.T) {
 		}
 	}
 	one := m["acme/board#1"]
-	if one.ID != "1" || one.Team != "acme/board" || one.Title != "Ready" || one.URL != "https://github.com/acme/board/issues/1" ||
+	if one.ID != "I_kwDOA1" || one.Team != "acme/board" || one.Title != "Ready" || one.URL != "https://github.com/acme/board/issues/1" ||
 		!one.Created.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) || !one.Updated.Equal(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)) ||
 		!slices.Equal(one.Labels, []string{"dispatch:go", "status:ready"}) || one.Held || one.Priority != 0 || !one.DoneAt.IsZero() {
 		t.Errorf("#1 = %+v", one)
@@ -248,7 +251,7 @@ func TestIssuesReadsMovedTrashedAndMissing(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			t.Errorf("redirected read lost its token")
 		}
-		io.WriteString(w, `{"number":17,"title":"Moved","state":"closed","state_reason":"completed","body":"Blocked by #3","repository_url":"https://api.github.com/repos/Acme/Elsewhere"}`)
+		io.WriteString(w, `{"number":17,"node_id":"I_kwDOB17","title":"Moved","state":"closed","state_reason":"completed","body":"Blocked by #3","repository_url":"https://api.github.com/repos/Acme/Elsewhere"}`)
 	})
 	mux.HandleFunc("GET /repos/off/repo/issues/1", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusGone)
@@ -273,12 +276,12 @@ func TestIssuesReadsMovedTrashedAndMissing(t *testing.T) {
 		t.Errorf("#1 = %+v", one)
 	}
 	moved := m["acme/elsewhere#17"]
-	if moved.ID != "17" || moved.Team != "acme/elsewhere" || moved.Status != tracker.RoleDone ||
+	if moved.ID != "I_kwDOB17" || moved.Team != "acme/elsewhere" || moved.Status != tracker.RoleDone ||
 		!slices.Equal(moved.PreviousKeys, []string{"acme/board#5"}) || !slices.Equal(moved.Blockers, []string{"acme/elsewhere#3"}) {
 		t.Errorf("moved = %+v; want its key in acme/elsewhere, the old key in PreviousKeys, blockers in its repo", moved)
 	}
-	if gone := m["acme/board#6"]; !gone.Trashed || gone.ID != "6" {
-		t.Errorf("#6 = %+v; want Trashed", gone)
+	if gone := m["acme/board#6"]; !gone.Trashed || gone.ID != "" {
+		t.Errorf("#6 = %+v; want Trashed, with no ID: GitHub doesn't say a deleted issue's node id", gone)
 	}
 	if other := m["other/repo#9"]; other.Team != "other/repo" || other.PreviousKeys != nil {
 		t.Errorf("other/repo#9 = %+v", other)
@@ -479,5 +482,70 @@ func TestCommentsByNumberSkipsTheGate(t *testing.T) {
 	// The legacy dispatcher's read by number fails fast, as before the adapter.
 	if _, err := c.Comments(context.Background(), "4"); err != nil || calls != 2 {
 		t.Errorf("Comments(4) under a closed gate = %v after %d calls; want it to reach GitHub", err, calls)
+	}
+}
+
+// serveIssue3s serves issue #3 of acme/board and of acme/other, each with
+// its own node id, and acme/board#4, which is blocked by #3 of its repo.
+func serveIssue3s(mux *http.ServeMux) {
+	board3 := `{"number":3,"node_id":"I_board3","title":"Board 3","state":"open","updated_at":"2026-12-10T00:00:00Z",
+	 "repository_url":"https://api.github.com/repos/acme/board"}`
+	board4 := `{"number":4,"node_id":"I_board4","title":"Board 4","state":"open","body":"Blocked by #3","updated_at":"2026-12-10T00:01:00Z",
+	 "repository_url":"https://api.github.com/repos/acme/board","labels":[{"name":"status:ready"}]}`
+	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "["+board4+"]") })
+	mux.HandleFunc("GET /repos/acme/board/issues/3", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, board3) })
+	mux.HandleFunc("GET /repos/acme/board/issues/4", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, board4) })
+	mux.HandleFunc("GET /repos/acme/other/issues/3", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"number":3,"node_id":"I_other3","title":"Other 3","state":"open","updated_at":"2026-12-10T00:00:00Z",
+		 "repository_url":"https://api.github.com/repos/acme/other"}`)
+	})
+}
+
+func TestIssueNumberInTwoReposHasTwoIDs(t *testing.T) {
+	mux := http.NewServeMux()
+	serveIssue3s(mux)
+	got, err := newJamClient(t, mux).Issues(context.Background(), []string{"acme/board#3", "acme/other#3"}, false)
+	if err != nil {
+		t.Fatalf("Issues: %v", err)
+	}
+	m := byKey(t, got)
+	board, other := m["acme/board#3"], m["acme/other#3"]
+	if board.ID != "I_board3" || other.ID != "I_other3" {
+		t.Errorf("IDs = %q, %q; want each issue's node id, so the two #3s differ", board.ID, other.ID)
+	}
+}
+
+// GitHub blockers name issues in the blocked issue's repo only, so the
+// collision shows when another repo's #3 already has a unit on the
+// connection: acme/board#4's blocker #3 must resolve to acme/board#3's own
+// unit, not to acme/other#3's.
+func TestBlockerResolvesToItsRepositorysUnit(t *testing.T) {
+	mux := http.NewServeMux()
+	serveIssue3s(mux)
+	c := newJamClient(t, mux)
+	units := jam.NewMemUnitStore(nil, nil)
+	got, err := c.Issues(context.Background(), []string{"acme/other#3"}, false)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Issues = %+v, %v", got, err)
+	}
+	other, err := units.Create(context.Background(), "", &jam.UnitRef{Connection: "github", Key: got[0].Key, Issue: got[0].ID}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := unitsync.New(unitsync.Config{
+		Connection: "github", Adapter: c, Units: units, Cursors: &unitsync.MemCursors{},
+		Projects: func() []unitsync.Project { return []unitsync.Project{{ID: "prj_P", Scope: "acme/board"}} },
+		Now:      func() time.Time { return time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC) },
+	})
+	if err := eng.Import(context.Background()); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	board3, ok := units.UnitByRef("github", "acme/board#3")
+	if !ok || board3.ID == other.ID || board3.Ref.Issue != "I_board3" {
+		t.Fatalf("acme/board#3 = %+v, %v; want a unit of its own, with its node id", board3, ok)
+	}
+	board4, _ := units.UnitByRef("github", "acme/board#4")
+	if !slices.Equal(board4.Blockers, []ident.ID{board3.ID}) {
+		t.Errorf("acme/board#4 blockers = %v; want acme/board#3's unit %s, not acme/other#3's %s", board4.Blockers, board3.ID, other.ID)
 	}
 }

@@ -47,19 +47,23 @@ func (c *Client) Adapter(gate *tracker.Gate) *Adapter {
 // adapterIssue is the projection of an issue the adapter reads.
 type adapterIssue struct {
 	boardIssue
+	ID        int64     `json:"id"` // the issue's global id, unique across projects, which tracker.Issue.ID carries
 	CreatedAt time.Time `json:"created_at"`
 	MovedToID int64     `json:"moved_to_id"`
 }
 
-// issue is n, in project, as a tracker.Issue: its status mapped as the
-// board maps it, its blockers its description's markers.
+// issue is n, in project, as a tracker.Issue: its id the global id, its
+// status mapped as the board maps it, its blockers its description's markers.
 func (c *Client) issue(project string, n adapterIssue) tracker.Issue {
 	status, state := c.boardState(n.glIssue)
 	is := tracker.Issue{
-		Key: ticketkey.GitLab(project, n.IID), ID: strconv.Itoa(n.IID), Team: project,
+		Key: ticketkey.GitLab(project, n.IID), Team: project,
 		Title: n.Title, Body: n.Description, URL: n.WebURL, State: state, Status: status,
 		Labels: slices.Clone(n.Labels), Blockers: blockerKeys(project, n.Description, n.IID),
 		Created: n.CreatedAt, Updated: n.UpdatedAt,
+	}
+	if n.ID != 0 {
+		is.ID = strconv.FormatInt(n.ID, 10)
 	}
 	if status == tracker.RoleDone {
 		is.DoneAt = n.ClosedAt

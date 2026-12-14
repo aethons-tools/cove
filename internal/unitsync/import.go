@@ -108,13 +108,15 @@ func (p *pass) inScope(is tracker.Issue) bool {
 	return ok && !is.Trashed
 }
 
-// unitFor finds is's unit: by its ref, then by the tracker's id, then, for
-// a unit that no observation has given the tracker's id yet, by the id as
-// its key (a blocker the token couldn't read, which the adapter named by
-// its id) or by a key the issue had before (a backfilled unit).
+// unitFor finds is's unit: by its ref (whatever the unit's tracker id, when
+// is has none, as a deleted GitHub issue has none), then by the tracker's
+// id, then, for a unit that no observation has given the tracker's id yet,
+// by the id as its key (a blocker the token couldn't read, which the
+// adapter named by its id) or by a key the issue had before (a backfilled
+// unit).
 func (p *pass) unitFor(is tracker.Issue) (jam.UnitState, bool) {
 	conn := p.e.cfg.Connection
-	if st, ok := p.e.cfg.Units.UnitByRef(conn, is.Key); ok && (st.Ref.Issue == "" || st.Ref.Issue == is.ID) {
+	if st, ok := p.e.cfg.Units.UnitByRef(conn, is.Key); ok && (st.Ref.Issue == "" || is.ID == "" || st.Ref.Issue == is.ID) {
 		return st, true
 	}
 	if is.ID != "" {
@@ -296,7 +298,9 @@ func (p *pass) observation(st jam.UnitState, is tracker.Issue, blockers []ident.
 		}
 	}
 	diff(&d.Key, o.Key, is.Key)
-	diff(&d.Issue, o.Issue, is.ID)
+	if is.ID != "" { // an issue read without its id keeps the one the unit has
+		diff(&d.Issue, o.Issue, is.ID)
+	}
 	diff(&d.Title, o.Title, is.Title)
 	diff(&d.Body, o.Body, is.Body)
 	diff(&d.URL, o.URL, is.URL)

@@ -31,6 +31,7 @@ func (c *Client) SetGate(g *tracker.Gate) { c.gate = g }
 // adapterIssue is the projection of an issue the adapter reads.
 type adapterIssue struct {
 	boardIssue
+	NodeID        string    `json:"node_id"` // the issue's id across every repo, which tracker.Issue.ID carries
 	CreatedAt     time.Time `json:"created_at"`
 	RepositoryURL string    `json:"repository_url"` // api.github.com/repos/{owner}/{repo}
 }
@@ -53,14 +54,14 @@ func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
 	return c.boardState(n.ghIssue)
 }
 
-// trackerIssue normalizes n for an issue.observed event. Its blockers are
-// the body's same-repo markers (parseBlockers), as keys in the repo that
-// holds n.
+// trackerIssue normalizes n for an issue.observed event. Its id is the
+// issue's node id, and its blockers are the body's same-repo markers
+// (parseBlockers), as keys in the repo that holds n.
 func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue {
 	repo := c.repoOf(n)
 	status, state := c.adapterStatus(n)
 	is := tracker.Issue{
-		Key: ticketkey.GitHub(repo, n.Number), ID: strconv.Itoa(n.Number), Team: repo,
+		Key: ticketkey.GitHub(repo, n.Number), ID: n.NodeID, Team: repo,
 		Title: n.Title, Body: n.Body, URL: n.HTMLURL, State: state, Status: status,
 		Labels: labelNames(n.ghIssue), Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}
@@ -176,7 +177,8 @@ func (c *Client) listAdapterIssues(ctx context.Context, q url.Values) ([]adapter
 // GitHub archives no issues, so archived changes nothing. An issue
 // transferred to another repo is read through GitHub's redirect, and
 // returned under its key there, with the key asked for in PreviousKeys. A
-// deleted issue (410 "This issue was deleted") is returned with Trashed set.
+// deleted issue (410 "This issue was deleted") is returned with Trashed set,
+// and with no ID: GitHub doesn't say a deleted issue's node id.
 // A key the token can't read (403, 404, or a 410 for a repo with issues
 // turned off), that names a pull request, or that isn't a GitHub key is left
 // out. A rate limit, or any other failed read, fails the call.
@@ -200,7 +202,7 @@ func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tr
 			case http.StatusOK:
 			case http.StatusGone:
 				if bytes.Contains(bytes.ToLower(raw), []byte("issue was deleted")) {
-					out = append(out, tracker.Issue{Key: key, ID: strconv.Itoa(n), Team: repo, Trashed: true})
+					out = append(out, tracker.Issue{Key: key, Team: repo, Trashed: true})
 				}
 				continue
 			case http.StatusForbidden, http.StatusNotFound:

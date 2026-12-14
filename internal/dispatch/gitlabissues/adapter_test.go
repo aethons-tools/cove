@@ -3,7 +3,9 @@ package gitlabissues_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -12,10 +14,13 @@ import (
 
 	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
+	"github.com/aethons-tools/cove/internal/unitsync"
 )
 
 // recorder records each request it passes on, as "METHOD path?query".
@@ -77,15 +82,15 @@ func TestAdapterChangesMapsIssues(t *testing.T) {
 		t.Fatalf("Changes: %v", err)
 	}
 	want := []tracker.Issue{
-		{Key: "acme/board#1", ID: "1", Team: "acme/board", Title: "Fix it", Body: "Red.\nBlocked by #2", URL: gl.URL() + "/acme/board/-/issues/1",
+		{Key: "acme/board#1", ID: "5001", Team: "acme/board", Title: "Fix it", Body: "Red.\nBlocked by #2", URL: gl.URL() + "/acme/board/-/issues/1",
 			State: "status:in-review", Status: tracker.RoleInReview, Labels: []string{"status:in-review", "class:impl"},
 			Blockers: []string{"acme/board#2"}, Created: t0.Add(-time.Hour), Updated: t0},
-		{Key: "acme/board#2", ID: "2", Team: "acme/board", Title: "Base", URL: gl.URL() + "/acme/board/-/issues/2",
+		{Key: "acme/board#2", ID: "5002", Team: "acme/board", Title: "Base", URL: gl.URL() + "/acme/board/-/issues/2",
 			State: "closed", Status: tracker.RoleDone, Labels: []string{}, Updated: t0.Add(time.Minute), DoneAt: t0.Add(time.Minute)},
-		{Key: "acme/board#3", ID: "3", Team: "acme/board", Title: "Idea", URL: gl.URL() + "/acme/board/-/issues/3",
+		{Key: "acme/board#3", ID: "5003", Team: "acme/board", Title: "Idea", URL: gl.URL() + "/acme/board/-/issues/3",
 			State: "opened", Status: tracker.RoleUnmapped, Labels: []string{"bug"}, Updated: t0.Add(2 * time.Minute)},
 		// The status labels are matched in the states' order, as the board does.
-		{Key: "acme/board#4", ID: "4", Team: "acme/board", Title: "Two labels", URL: gl.URL() + "/acme/board/-/issues/4",
+		{Key: "acme/board#4", ID: "5004", Team: "acme/board", Title: "Two labels", URL: gl.URL() + "/acme/board/-/issues/4",
 			State: "status:ready", Status: tracker.RoleReady, Labels: []string{"status:blocked", "status:ready"}, Updated: t0.Add(3 * time.Minute)},
 	}
 	if len(got) != len(want) {
@@ -416,5 +421,62 @@ func TestAdapterRateLimitClosesGate(t *testing.T) {
 	}
 	if r := slices.Concat(rec.take(), rec2.take()); len(r) != 0 {
 		t.Errorf("requests while the gate is closed = %q; want none", r)
+	}
+}
+
+// issue3s is an adapter on grp/proj over a GitLab that holds issue #3 of
+// grp/proj and of grp/other, each with its own global id; grp/proj#3 is
+// blocked by grp/other#3.
+func issue3s(t *testing.T) *gitlabissues.Adapter {
+	t.Helper()
+	proj := `{"id":1003,"iid":3,"title":"Proj 3","state":"opened","description":"Blocked by grp/other#3","updated_at":"2026-12-10T08:00:00Z","labels":["status:ready"]}`
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v4/projects/grp%2Fproj/issues", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "["+proj+"]") })
+	mux.HandleFunc("GET /api/v4/projects/grp%2Fproj/issues/3", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, proj) })
+	mux.HandleFunc("GET /api/v4/projects/grp%2Fother/issues/3", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"id":2003,"iid":3,"title":"Other 3","state":"opened","updated_at":"2026-12-10T08:00:00Z","labels":[]}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c, err := gitlabissues.NewJam(kit.GitLabTracker{URL: srv.URL, Project: "grp/proj", States: trackertest.GitHubStates()}, trackertest.Token, srv.Client())
+	if err != nil {
+		t.Fatalf("NewJam: %v", err)
+	}
+	return c.Adapter(nil)
+}
+
+func TestAdapterIIDInTwoProjectsHasTwoIDs(t *testing.T) {
+	got, err := issue3s(t).Issues(context.Background(), []string{"grp/proj#3", "grp/other#3"}, false)
+	if err != nil {
+		t.Fatalf("Issues: %v", err)
+	}
+	if len(got) != 2 || got[0].Key != "grp/proj#3" || got[1].Key != "grp/other#3" {
+		t.Fatalf("Issues = %q; want grp/proj#3 and grp/other#3", keys(got))
+	}
+	if got[0].ID != "1003" || got[1].ID != "2003" {
+		t.Errorf("IDs = %q, %q; want each issue's global id, so the two #3s differ", got[0].ID, got[1].ID)
+	}
+}
+
+func TestAdapterCrossProjectBlockerResolvesToItsProjectsUnit(t *testing.T) {
+	units := jam.NewMemUnitStore(nil, nil)
+	eng := unitsync.New(unitsync.Config{
+		Connection: "gitlab", Adapter: issue3s(t), Units: units, Cursors: &unitsync.MemCursors{},
+		Projects: func() []unitsync.Project { return []unitsync.Project{{ID: "prj_P", Scope: "grp/proj"}} },
+		Now:      func() time.Time { return t0.Add(24 * time.Hour) },
+	})
+	if err := eng.Import(context.Background()); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	proj, ok := units.UnitByRef("gitlab", "grp/proj#3")
+	if !ok {
+		t.Fatal("no unit for grp/proj#3")
+	}
+	other, ok := units.UnitByRef("gitlab", "grp/other#3")
+	if !ok || other.ID == proj.ID || other.Ref.Issue != "2003" || !other.Reference {
+		t.Fatalf("grp/other#3 = %+v, %v; want a reference unit of its own, with its global id", other, ok)
+	}
+	if !slices.Equal(proj.Blockers, []ident.ID{other.ID}) {
+		t.Errorf("grp/proj#3 blockers = %v; want grp/other#3's unit %s", proj.Blockers, other.ID)
 	}
 }
