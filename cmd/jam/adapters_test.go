@@ -275,6 +275,35 @@ func TestAdapterSetRunsPRWatchers(t *testing.T) {
 	})
 }
 
+// A block's gitlab pull-requests connection runs no PR watcher yet: the
+// reconcile neither opens a client on it nor fails, and a github tracker
+// naming it doesn't fall back to its own connection.
+func TestAdapterSetSkipsAGitLabPullRequestsConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		k := newAdapterKit()
+		conns := map[ident.ID]jam.Connection{"con_gl": {ID: "con_gl", Name: "gl", Kind: "gitlab", Status: jam.StatusLive}}
+		k.s.getConn = func(id ident.ID) (jam.Connection, bool) { c, ok := conns[id]; return c, ok }
+		k.s.openPRs = func(c jam.Connection) (pullReader, error) {
+			k.opened = append(k.opened, c.Name)
+			return nil, errors.New("a gitlab connection, want github")
+		}
+		gh := &fakeGitHubTracker{fakeTracker: &fakeTracker{}}
+		repo := projectTracker{project: "pid_r", conn: jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"},
+			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", PullRequests: "con_gl", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: gh}
+		lin := k.linear("pid_a", "ACME")
+		lin.config.PullRequests = "con_gl"
+		k.reconcile(t, repo, lin)
+		if s := k.starts(); len(s) != 0 || len(k.opened) != 0 {
+			t.Fatalf("PR watchers = %+v, opened %v; want none", s, k.opened)
+		}
+		if _, ok := k.s.running["con_gl"]; ok {
+			t.Errorf("a gitlab pull-requests connection runs an adapter")
+		}
+		k.reconcile(t)
+		k.s.retired.Wait()
+	})
+}
+
 // fakeGitHubTracker is a github tracker client that reads pull requests.
 type fakeGitHubTracker struct{ *fakeTracker }
 

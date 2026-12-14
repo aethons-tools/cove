@@ -133,7 +133,7 @@ function Tracker({ d, c }: { d: ProjectDispatch; c: DispatchConfig }) {
         ["Running", running],
         ["Poll", poll],
         ["Webhooks", hooks, unknown],
-        ["Pull requests", c.pullRequests ? <Text span ff="monospace" size="sm">{c.pullRequests}</Text> : null, github ? `the tracker's, ${c.connection}` : "none"],
+        ["Pull requests", c.pullRequests ? <Text span ff="monospace" size="sm">{c.pullRequests}</Text> : null, c.connectionKind !== "linear" ? `the tracker's, ${c.connection}` : "none"],
         ["Labels", <Group gap={6}>
           <Badge variant="light" color="gray">{c.dispatchLabel || "dispatch:"}</Badge><Text span size="sm">gates ·</Text>
           {c.classLabel ? <><Badge variant="light" color="gray">{c.classLabel}</Badge><Text span size="sm">class</Text></> : <Text span size="sm" c="dimmed">no class label</Text>}
@@ -238,7 +238,7 @@ function DispatchForm({ d, onSave, onCancel }: { d: ProjectDispatch; onSave: (b:
           description="the role's Max ephemeral wins when it is set" />
         <TextInput label="Poll interval" {...small} placeholder={c?.defaultPoll ?? "30s"} value={poll} onChange={(e) => setPoll(e.currentTarget.value)} />
         <NativeSelect label="Pull requests" {...narrow} value={prs} onChange={(e) => setPrs(e.currentTarget.value)}
-          data={[{ value: "", label: github ? "— the tracker's —" : "— none —" }, ...d.connections.filter((x) => x.kind === "github").map((x) => ({ value: x.name, label: `${x.name} (github)` }))]} />
+          data={[{ value: "", label: kind !== "linear" ? "— the tracker's —" : "— none —" }, ...d.connections.filter((x) => x.kind === "github" || x.kind === "gitlab").map((x) => ({ value: x.name, label: `${x.name} (${x.kind})` }))]} />
         <TextInput label="Dispatch label" maw={200} value={dispatchLabel} onChange={(e) => setDispatchLabel(e.currentTarget.value)} />
         <TextInput label="Class label" maw={200} value={classLabel} onChange={(e) => setClassLabel(e.currentTarget.value)} />
         {STATE_ROWS.filter(([k]) => !(github && k === "done")).map(([k, , label]) => (

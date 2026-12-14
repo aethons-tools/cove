@@ -106,6 +106,23 @@ describe("project dispatch", () => {
       expect(sent[0]).toMatchObject({ connection: "gh-donuts", repo: "acme/donuts", maxConcurrent: 3, pollInterval: "10m", dispatchLabel: dispatchConfig.dispatchLabel });
     });
 
+    it("offers GitHub and GitLab connections for pull requests", async () => {
+      tree();
+      const d = { ...dispatchOn, connections: [...dispatchOn.connections, { name: "gl-donuts", kind: "gitlab" }] };
+      serve(d);
+      const sent: DispatchSave[] = [];
+      server.use(http.put(api, async ({ request }) => { sent.push(await request.json() as DispatchSave); return HttpResponse.json(d); }));
+      const user = userEvent.setup();
+      renderAdmin(adminBoot, at);
+      await user.click(await screen.findByText("Edit"));
+      const prs = screen.getByLabelText("Pull requests");
+      expect(within(prs).getAllByRole("option").map((o) => o.textContent)).toEqual(["— none —", "gh-donuts (github)", "gl-donuts (gitlab)"]);
+      await user.selectOptions(prs, "gl-donuts");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText("2 of 3");
+      expect(sent[0]).toMatchObject({ connection: "linear-don", pullRequests: "gl-donuts" });
+    });
+
     it("turns dispatch off after a confirm", async () => {
       tree();
       serve(dispatchOn);
