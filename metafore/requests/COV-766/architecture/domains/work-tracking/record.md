@@ -105,7 +105,7 @@ from [its API](#api), in the [Jam app](../../usage/jam/intercom-ui.md).
 A Work row in the rail and a ticket session's ticket in the session header open it.
 
 * **Header:** the key and title, each linking to the issue's `url`;
-the state as a chip (`in-progress`, `in-review`, `needs-input`, `blocked`, `done`; none when empty);
+the status as a chip (**Waiting**, **Working**, **Done**, or **Canceled**), then one chip per blocker (**depends on COV-812**, **needs input**, **hold**, **needs planning**, **broken**) whose tooltip is its question or reason;
 the tracker's name (**Linear**, **GitHub**, else the URL's host) linking to the issue;
 and the work log's **Needs you**, **Call in**, **Join**, and **Leave**, as a conversation header's.
 * **The log:** the work log as the conversation view shows it (`ConversationView` with a `frame`):

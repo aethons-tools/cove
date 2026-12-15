@@ -87,8 +87,8 @@ On the same pass, the Requisitioner MUST append `worker.stopped`, with `reason` 
 for a current worker whose session has no live or recovering Instance,
 such as one whose stop failed to append when it ended.
 
-A released claim leaves the work item's `status` as it is:
-as today, a person moves the issue back to READY to dispatch it again.
+A released claim sets the work item Waiting with a `broken` blocker ([`claim_released`](events.md#claim_released)),
+so a person removes the blocker to dispatch it again.
 
 ## The state
 
@@ -99,31 +99,11 @@ as today, a person moves the issue back to READY to dispatch it again.
 * **Order.** Jam MUST apply a work item's events in `seq` order,
 each setting only the fields its row lists.
 Projecting the same events again MUST give the same state.
-* **Status.** A work item's `status` is one of
-`backlog`, `ready`, `in-progress`, `in-review`, `needs-input`, `blocked`, `done`, `canceled`, and `unmapped`.
-A work item with `gone` set keeps its last status, and is never dispatched or shown on the board.
-An adapter maps a tracker's state to it as the status view's board roles do (`tracker.BoardRole`).
-Jam's events and observed ones both set it, and the later event wins.
-An `issue.observed` carries `status` only when the tracker's status changed since the adapter last observed it
-([import](../../usage/jam/tracker-adapters.md#import)).
-An `issue.observed` whose `updated` is earlier than the work item's `updated` is out of date, and MUST set nothing.
-When one carries a `status` that is in `echoes`, it is Jam's own move coming back:
-it MUST drop the newest echo with that status and every echo before it, and MUST NOT set the work item's `status`.
-The moves after it are still on their way, so their echoes stay.
-When it carries a `status` that isn't in `echoes`, it is a person's move:
-it MUST clear `echoes` and set the work item's `status`.
-So a person who moves an issue in the tracker after Jam claimed it moves the work item,
-an issue read again for another change, or Jam's own move coming back, doesn't,
-and a person's later move back to a status Jam pushed is a move, because that echo was already used up.
-* **Blockers.** A blocker is satisfied when its work item's `status` is `done`,
-or `canceled` on GitHub (closed as not planned):
-as today, any closed GitHub or GitLab issue satisfies its dependents, and a canceled Linear issue still blocks.
-A blocker whose work item is `gone` as `deleted` or `unreadable` is never satisfied, and shows the state `unknown` and an empty `Team`,
-as a blocker the token can't read does today ([status-view](../../usage/jam/status-view.md));
-one `gone` as `out-of-scope` is judged by its status.
-The adapter creates a blocker's work item before it records the blocked issue's `blockers`
-([reference work items](../../usage/jam/tracker-adapters.md#reference-units)),
-so every blocker has a work item to judge.
+* **Status.** A work item's `status` is Waiting, Working, Done, or Canceled,
+derived from its events ([status and blockers](events.md#status-and-blockers)).
+* **Blockers.** `blockers` holds each blocker with its `id`, `kind`, and data, in the order they were added.
+A `depends-on` blocker whose work item is Done is removed by an event ([`blockers_removed`](events.md#blockers_removed)),
+not judged at read time, so the stream alone says what blocks a work item.
 * **Priority.** A Linear issue's priority, `1` (urgent) to `4` (low), and `0` for none;
 always `0` on GitHub and GitLab.
 * **Dispatch and class.** `dispatch` is true when a label starts with the project's `dispatch-label-prefix`;

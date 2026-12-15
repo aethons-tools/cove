@@ -19,9 +19,10 @@ For each open issue in the project's tracker scope, and each done or canceled is
 the import MUST append to a native work item:
 
 * `created`, with the issue's key, title, body, priority, labels, `dispatch` and `class` (from the label prefixes), as the issue had them;
-* `blockers_added`, once every work item it names exists;
+* `blockers_added`: a `depends-on` blocker for each issue it is blocked by, once every work item it names exists,
+and a `needs-planning` blocker when the issue is in a backlog or triage state;
 * each comment, as a work-log entry whose actor is the comment's author (`directory.author`), at the comment's time;
-* `work_ended` for a done or canceled blocker.
+* `completed` or `canceled` for a done or canceled blocker.
 
 An issue that already has a work item (a tracker-backed one) becomes native in place:
 its `ref` is dropped, and its events and log are kept.

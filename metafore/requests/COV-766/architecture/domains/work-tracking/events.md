@@ -1,7 +1,7 @@
 ---
-summary: The events of a work item—one section each, with its data, what it means, and when it can occur—in the order a work item's work usually takes, from `created` to `work_ended`.
+summary: The events of a work item—one section each, with its data, what it means, and when it can occur—in the order a work item's work usually takes, from `created` to `completed` or `canceled`—and the status and blockers Jam derives from them.
 read_when: You are appending a work item event, projecting one into the work item's state, matching one in an alarm or a view, or adding or changing an event kind.
-owns: each work item event kind, its data, its meaning, when it can occur, and what it sets in the work item's state. Does NOT own the event envelope, the store, or the projection rules (stream.md), or the PR watcher that observes the code host (pr-watcher.md).
+owns: each work item event kind, its data, its meaning, when it can occur, and what it sets in the work item's state; the work item's status and its blocker kinds. Does NOT own the event envelope, the store, or the projection rules (stream.md), or the PR watcher that observes the code host (pr-watcher.md).
 prereqs: stream.md for the envelope every event has
 tier: leaf
 updated: 2026-12-14
@@ -19,6 +19,34 @@ Each section below gives one `kind`: its `data`, what it means, when it can occu
 A work item's events usually come in the order of the sections,
 but work loops: a `changes_requested` leads to another `pushed`, and a `merge_failed` to another check.
 
+## Status and blockers
+
+Nothing sets a work item's status directly.
+Jam derives it from the work item's last event of these kinds:
+
+| Status | Last of these events |
+| --- | --- |
+| **Waiting** | `created` or `claim_released` |
+| **Working** | `claimed` |
+| **Done** | `completed` |
+| **Canceled** | `canceled` |
+
+A work item also holds a list of blockers, which layer onto its status:
+a Waiting work item with blockers is not dispatched, and a Working one with blockers shows them,
+such as "Working, needs input".
+`blockers_added` and `blockers_removed` are the only events that change the list.
+Each blocker has an `id`, unique within the work item, and one of these kinds:
+
+| Kind | Data | Means |
+| --- | --- | --- |
+| `depends-on` | `item`: a work item's id | That work item must be Done first. |
+| `needs-input` | `question` | A person must answer the question. |
+| `hold` | `reason` | A person holds the work item back. |
+| `needs-planning` | none | The work item's spec isn't ready to work on. |
+| `broken` | `reason` | Its work stopped and a person must look at it. |
+
+A work item is *ready*—the Requisitioner can claim it—when it is Waiting, has `dispatch`, and has no blockers.
+
 ## `created`
 
 | Data | Holds |
@@ -29,7 +57,9 @@ but work loops: a `changes_requested` leads to another `pushed`, and a `merge_fa
 
 A member, a session, or the import creates a work item.
 It is always the work item's first event, and no other can come before it.
-It sets the work item's identity and spec, and its status `backlog`.
+It sets the work item's identity and spec, and its status Waiting.
+A work item whose spec isn't ready is created with a `needs-planning` blocker:
+the `created` and a `blockers_added` in one append.
 
 ## `spec_set`
 
@@ -46,20 +76,26 @@ It sets those fields.
 
 | Data | Holds |
 | --- | --- |
-| `blockers` | The work items that now block this one, by id. |
+| `blockers` | The blockers added, each with its `id`, its `kind`, and its kind's data ([status and blockers](#status-and-blockers)). |
 
-Another work item must be done before this one can be dispatched.
-It can occur at any time after `created`.
-It adds the work items to `blockers`.
+Something now stands in the way of the work item's work.
+It can occur at any time after `created`, while the work item is Waiting or Working.
+It adds the blockers to `blockers`.
+A `depends-on` blocker MUST name another work item of the same project,
+and MUST NOT make a work item depend on itself through its blockers.
 
-## `blocker_removed`
+## `blockers_removed`
 
 | Data | Holds |
 | --- | --- |
-| `blocker` | The work item that no longer blocks this one. |
+| `blockers` | The ids of the blockers removed. |
+| `note` | Why, in a line, when the actor gives one: the answer to a `needs-input` question, say. |
 
-It can occur whenever the work item has that blocker.
-It removes it from `blockers`.
+What stood in the way is gone.
+It can occur whenever the work item has those blockers.
+It removes them from `blockers`.
+When a work item becomes Done, Jam MUST append `blockers_removed` to each work item with a `depends-on` blocker that names it.
+A Canceled work item still blocks: a person removes the blocker or cancels its dependents.
 
 ## `reported`
 
@@ -71,7 +107,15 @@ It removes it from `blockers`.
 
 The work item's worker reported its progress (the `report` tool, [turn-end](../../usage/jam/turn-end.md#reporting-a-ticket)).
 It can occur while the work item has a worker.
-It sets `reported` and the work item's status to `state`, and adds `pr` as an `open` PR when the work item has none with its URL.
+It sets `reported`, and adds `pr` as an `open` PR when the work item has none with its URL.
+It doesn't set the status. In the same append, Jam MUST add the event that `state` stands for:
+
+| `state` | Also appends |
+| --- | --- |
+| `in-progress`, `in-review` | Nothing. |
+| `needs-input` | `blockers_added`, a `needs-input` blocker whose `question` is the summary. |
+| `blocked` | `blockers_added`, a `hold` blocker whose `reason` is the summary. |
+| `done` | `completed`. |
 
 ## `report_edited`
 
@@ -92,9 +136,9 @@ It sets that report's summary; the status stays.
 | `role` | Its role. |
 
 The Requisitioner took a ready work item to raise a ticket session on it.
-It can occur while the work item is `ready` and has no claim, at the `seq` the Requisitioner read,
+It can occur while the work item is ready ([status and blockers](#status-and-blockers)) and has no claim, at the `seq` the Requisitioner read,
 so two claims of one work item can't both succeed.
-It sets `claim`, and the status `in-progress`.
+It sets `claim`, and the status Working.
 
 ## `session_assigned`
 
@@ -114,8 +158,10 @@ It starts that worker, and stops the one before it.
 | `session` | The session whose claim ends. |
 | `reason` | `ended` (its session ended), `lost` (the Requisitioner found no session), or `failed` (the raise failed, with its `error`). |
 
-It can occur while that session holds the claim.
-It clears `claim`; a `failed` one sets the status `needs-input`.
+It can occur while that session holds the claim, and the work item is Working.
+It clears `claim`, and sets the status Waiting.
+In the same append, Jam MUST add a `broken` blocker whose `reason` is the claim's reason (and a `failed` one's `error`),
+so the work item isn't dispatched again until a person removes it.
 
 ## `pushed`
 
@@ -246,13 +292,22 @@ It sets the PR `merged`.
 
 It can occur after `work_approved`; a `pushed` or another check usually follows.
 
-## `work_ended`
+## `completed`
 
 | Data | Holds |
 | --- | --- |
-| `outcome` | `done` or `canceled`. |
+| `note` | What was done, in a line, when the actor gives one. |
+
+The work item's work is done.
+It can occur while the work item is Waiting or Working, and is its last event.
+It sets the status Done, `done_at`, and clears `claim`.
+
+## `canceled`
+
+| Data | Holds |
+| --- | --- |
 | `reason` | Why, in a line. |
 
-The work item's work is over.
-It can occur at any time after `created`, and is the last event of the work item until it is reopened.
-It sets the status to `outcome`, and `done_at`.
+The work item's work won't be done.
+It can occur while the work item is Waiting or Working, and is its last event.
+It sets the status Canceled, `done_at`, and clears `claim`.
