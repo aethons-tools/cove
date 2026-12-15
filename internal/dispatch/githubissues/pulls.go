@@ -13,8 +13,10 @@ import (
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
 
-// Pull requests, as the PR watcher reads them (metafore/books/architecture/usage/jam/work-units.md#the-pr-watcher):
-// any repo the token can read, not only the tracker's.
+// Pull requests and their head commit's CI, as the PR watcher reads them
+// (metafore/books/architecture/usage/jam/pr-watcher.md#what-it-reads, as
+// request COV-744 adds it): any repo the token can read, not only the
+// tracker's.
 
 // ErrNoPullRequest is a pull request GitHub doesn't show the token: none
 // with that number, or a repo it can't read.
@@ -35,13 +37,31 @@ type User struct {
 }
 
 // PullRequest is a pull request's state: open, merged or closed, and By who
-// merged or closed it (zero while open).
+// merged or closed it (zero while open). Head is its head commit's sha.
 type PullRequest struct {
 	Number  int
 	Title   string
 	State   string
 	By      User
 	HTMLURL string
+	Head    string
+}
+
+// CheckRun is one check run on a commit: Status queued, in_progress,
+// completed (or waiting, requested, pending), and its Conclusion once
+// completed (success, failure, neutral, cancelled, skipped, timed_out,
+// action_required, startup_failure or stale).
+type CheckRun struct {
+	Name       string
+	Status     string
+	Conclusion string
+}
+
+// CommitStatus is a commit status's latest State for its Context: error,
+// failure, pending or success.
+type CommitStatus struct {
+	Context string
+	State   string
 }
 
 // Review is one submitted review of a pull request (State APPROVED,
@@ -109,11 +129,14 @@ func (c *Client) PullRequest(ctx context.Context, repo string, n int) (PullReque
 		Merged   bool    `json:"merged"`
 		MergedBy *ghUser `json:"merged_by"`
 		HTMLURL  string  `json:"html_url"`
+		Head     struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
 	}
 	if _, err := c.getPull(ctx, base+"/pulls/"+strconv.Itoa(n), &pr); err != nil {
 		return PullRequest{}, err
 	}
-	out := PullRequest{Number: pr.Number, Title: pr.Title, State: PullOpen, HTMLURL: pr.HTMLURL}
+	out := PullRequest{Number: pr.Number, Title: pr.Title, State: PullOpen, HTMLURL: pr.HTMLURL, Head: pr.Head.SHA}
 	switch {
 	case pr.Merged:
 		out.State, out.By = PullMerged, pr.MergedBy.user()
@@ -156,4 +179,86 @@ func (c *Client) PullReviews(ctx context.Context, repo string, n int) ([]Review,
 		u = nextPage(link)
 	}
 	return out, nil
+}
+
+// CheckRuns lists the check runs on commit sha of repo, the latest of each
+// name (GitHub's filter=latest, so a re-run replaces the run it re-runs),
+// following Link rel="next" for at most maxFeedPages pages.
+func (c *Client) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error) {
+	u, err := commitURL(repo, sha, "check-runs", url.Values{"per_page": {"100"}, "filter": {"latest"}})
+	if err != nil {
+		return nil, err
+	}
+	var out []CheckRun
+	for pages := 0; u != "" && pages < maxFeedPages; pages++ {
+		var page struct {
+			CheckRuns []struct {
+				Name       string `json:"name"`
+				Status     string `json:"status"`
+				Conclusion string `json:"conclusion"`
+			} `json:"check_runs"`
+		}
+		link, err := c.getPull(ctx, u, &page)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page.CheckRuns {
+			out = append(out, CheckRun{Name: r.Name, Status: r.Status, Conclusion: r.Conclusion})
+		}
+		u = nextPage(link)
+	}
+	return out, nil
+}
+
+// CommitStatuses lists commit sha's statuses in repo, the latest for each
+// context (GitHub's combined status), following Link rel="next" for at
+// most maxFeedPages pages.
+func (c *Client) CommitStatuses(ctx context.Context, repo, sha string) ([]CommitStatus, error) {
+	u, err := commitURL(repo, sha, "status", url.Values{"per_page": {"100"}})
+	if err != nil {
+		return nil, err
+	}
+	var out []CommitStatus
+	for pages := 0; u != "" && pages < maxFeedPages; pages++ {
+		var page struct {
+			Statuses []struct {
+				Context string `json:"context"`
+				State   string `json:"state"`
+			} `json:"statuses"`
+		}
+		link, err := c.getPull(ctx, u, &page)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range page.Statuses {
+			out = append(out, CommitStatus{Context: s.Context, State: s.State})
+		}
+		u = nextPage(link)
+	}
+	return out, nil
+}
+
+// commitURL is the API URL of what (check-runs, status) on commit sha of
+// repo, with q.
+func commitURL(repo, sha, what string, q url.Values) (string, error) {
+	if err := ticketkey.ValidRepo(repo); err != nil {
+		return "", fmt.Errorf("githubissues: %w", err)
+	}
+	if !validSHA(sha) {
+		return "", fmt.Errorf("githubissues: invalid commit sha %q", sha)
+	}
+	return api + "/repos/" + repo + "/commits/" + sha + "/" + what + "?" + q.Encode(), nil
+}
+
+// validSHA reports whether sha is a hex commit sha.
+func validSHA(sha string) bool {
+	if len(sha) < 7 || len(sha) > 64 {
+		return false
+	}
+	for _, r := range sha {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'A' <= r && r <= 'F') {
+			return false
+		}
+	}
+	return true
 }

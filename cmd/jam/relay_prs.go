@@ -25,26 +25,32 @@ import (
 type pullReader interface {
 	PullRequest(ctx context.Context, repo string, n int) (githubissues.PullRequest, error)
 	PullReviews(ctx context.Context, repo string, n int) ([]githubissues.Review, error)
+	CheckRuns(ctx context.Context, repo, sha string) ([]githubissues.CheckRun, error)
+	CommitStatuses(ctx context.Context, repo, sha string) ([]githubissues.CommitStatus, error)
 }
 
 // prSignalSettle is how long a burst of signals gathers before the read.
 const prSignalSettle = time.Second
 
 // prWatcher is the pull request side of a github connection's tracker
-// adapter (metafore/books/architecture/usage/jam/work-units.md#the-pr-watcher,
-// as request COV-719 changes it): each poll it reads every open pull
-// request of every unit in the projects that read pull requests with its
-// connection, and of no other unit. For each new review, and for a merge
-// or a close, it appends a unit event (pr.reviewed, pr.observed) and posts
-// the work-log entry for it, both with the event's pr: id, so the stream
-// and the log each refuse it a second time. A title that changed while the
-// PR is open is a pr.observed with no entry.
+// adapter (metafore/books/architecture/usage/jam/pr-watcher.md, as request
+// COV-744 adds it): each poll it reads every open pull request of every
+// unit in the projects that read pull requests with its connection, and of
+// no other unit. For each new review, and for a merge or a close, it
+// appends a unit event (pr.reviewed, pr.observed) and posts the work-log
+// entry for it, both with the event's pr: id, so the stream and the log
+// each refuse it a second time. A title that changed while the PR is open
+// is a pr.observed with no entry. Its head commit's CI, reduced to one
+// result, is a ci.changed when it differs from the PR's ci, with no entry.
+// It appends each event on its own, so each append's unit signal names its
+// kind.
 //
 // Its calls go through the connection's rate-limit gate, which every other
 // caller on the connection shares. A github signal on its connection that
-// names a PR it reads makes it read that PR at once, a burst coalesced into
-// one read; while those signals are healthy, the full poll runs every
-// backstop instead of every poll interval. Every submitted review is
+// names a PR it reads, or a CI signal on the head commit its ci names,
+// makes it read that PR at once, a burst coalesced into one read; while
+// those signals are healthy, the full poll runs every backstop instead of
+// every poll interval. Every submitted review is
 // offered each poll, not those past a mark: a review keeps the id it got
 // when it was started, so one left pending can be submitted after a later
 // one.
@@ -66,7 +72,7 @@ type prWatcher struct {
 	settle   time.Duration        // how long a burst of signals gathers; 0: prSignalSettle
 
 	mu      sync.Mutex
-	held    map[string]bool            // prKeys signals named that a rate limit kept from a read
+	held    map[string]bool            // prKeys and shaKeys signals named that a rate limit kept from a read
 	skipped map[string]bool            // PR URLs already warned unreadable
 	posted  map[string]map[string]bool // unit and open PR URL (unitPRKey) → event ids appended and posted
 }
@@ -161,8 +167,10 @@ func (w *prWatcher) heldUntil() (time.Time, bool) {
 }
 
 // Signaled observes a batch of its connection's signals and reads, once
-// each, the open PRs of its units that their github blocks name. A signal
-// never appends or posts by itself: what is appended is what the read finds.
+// each, the open PRs of its units that their github blocks name: by repo
+// and number, or, for a CI signal, by the sha of the head commit whose CI
+// the PR's ci holds. A signal never appends or posts by itself: what is
+// appended is what the read finds.
 func (w *prWatcher) Signaled(ctx context.Context, batch []signal.Signal) error {
 	named := map[string]bool{}
 	for _, s := range batch {
@@ -177,6 +185,9 @@ func (w *prWatcher) Signaled(ctx context.Context, batch []signal.Signal) error {
 			if n > 0 {
 				named[prKey(g.Repo, n)] = true
 			}
+		}
+		if ciSignal(g.Event) && g.SHA != "" {
+			named[shaKey(g.SHA)] = true
 		}
 	}
 	if len(named) == 0 {
@@ -194,7 +205,8 @@ func (w *prWatcher) Tick(ctx context.Context) error {
 }
 
 // read reads the open pull requests of its units, as Tick says: every one
-// when named is nil, else those named (prKeys) and those still held. A
+// when named is nil, else those named (prKeys, or the shaKey of their ci's
+// sha) and those still held. A
 // rate limit holds the named ones for the read Run makes once it passes,
 // so a signal isn't lost to it.
 func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
@@ -224,10 +236,8 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 					continue
 				}
 				read[unitPRKey(u.ID, pr.URL)] = true
-				if named != nil {
-					if repo, n, err := githubPR(pr.URL); err != nil || !w.held[prKey(repo, n)] {
-						continue
-					}
+				if named != nil && !w.heldPR(pr) {
+					continue
 				}
 				err := w.watch(ctx, u, ch, pr)
 				var rl *tracker.RateLimitError
@@ -249,6 +259,14 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 	return errors.Join(errs...)
 }
 
+// heldPR reports whether held names p, by its number or its ci's sha.
+func (w *prWatcher) heldPR(p jam.UnitPR) bool {
+	if repo, n, err := githubPR(p.URL); err == nil && w.held[prKey(repo, n)] {
+		return true
+	}
+	return p.CI != nil && p.CI.SHA != "" && w.held[shaKey(p.CI.SHA)]
+}
+
 func (w *prWatcher) skip(url string, err error) {
 	if w.skipped == nil {
 		w.skipped = map[string]bool{}
@@ -267,8 +285,10 @@ func (w *prWatcher) call(ctx context.Context, f func(context.Context) error) err
 // unitPRKey names a unit's PR in posted.
 func unitPRKey(unit ident.ID, url string) string { return string(unit) + " " + url }
 
-// watch appends and posts p's new reviews, then its merge or close, or a
-// title it hasn't recorded.
+// watch appends and posts p's new reviews, then appends its CI when it
+// changed, then its merge or close, or a title it hasn't recorded. A CI
+// read that fails for any reason but a rate limit still lets the merge or
+// close through, and is watch's error after it.
 func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, p jam.UnitPR) error {
 	repo, n, err := githubPR(p.URL)
 	if err != nil {
@@ -304,6 +324,21 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 		}
 		posted[id] = true
 	}
+	var ciErr error
+	if pr.Head != "" {
+		d, err := w.readCI(ctx, repo, pr, p.URL)
+		var rl *tracker.RateLimitError
+		switch {
+		case errors.As(err, &rl):
+			return err
+		case err != nil:
+			ciErr = fmt.Errorf("read CI: %w", err)
+		default:
+			if err := w.recordCI(ctx, u.ID, d); err != nil {
+				return err
+			}
+		}
+	}
 	obs := jam.PRObservedData{URL: p.URL, Number: n, Title: pr.Title, State: jam.PROpen}
 	var body string
 	switch pr.State {
@@ -317,16 +352,18 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 			return err
 		}
 		delete(w.posted, pk) // no longer read
-		return nil
+		return ciErr
 	}
 	if pr.Title == p.Title {
-		return nil
+		return ciErr
 	}
 	// The title changed while the PR is open: an event with a fresh id,
 	// appended only while the unit's PR has another title, so a re-poll
 	// appends nothing.
-	_, err = w.units.Append(ctx, u.ID, jam.NewUnitEvent(cmp.Or(w.source, w.conn), time.Time{}, obs))
-	return err
+	if _, err := w.units.Append(ctx, u.ID, jam.NewUnitEvent(cmp.Or(w.source, w.conn), time.Time{}, obs)); err != nil {
+		return err
+	}
+	return ciErr
 }
 
 // record posts body to the work log as by's account (or the person it is

@@ -25,6 +25,8 @@ type loggedUnits struct {
 	mu    sync.Mutex
 	logs  map[ident.ID]ident.ID
 	fails int // appends left to fail
+	moves int // AppendAts left to move the unit on first, so they find it moved
+	ats   int // AppendAts made
 }
 
 func (u *loggedUnits) withLog(s jam.UnitState) jam.UnitState {
@@ -58,6 +60,22 @@ func (u *loggedUnits) Append(ctx context.Context, unit ident.ID, evs ...jam.Unit
 	}
 	u.mu.Unlock()
 	return u.MemUnitStore.Append(ctx, unit, evs...)
+}
+
+func (u *loggedUnits) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	u.mu.Lock()
+	u.ats++
+	move := u.moves > 0
+	if move {
+		u.moves--
+	}
+	u.mu.Unlock()
+	if move {
+		if _, err := u.MemUnitStore.Append(ctx, unit, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview})); err != nil {
+			return jam.UnitState{}, err
+		}
+	}
+	return u.MemUnitStore.AppendAt(ctx, unit, seq, evs...)
 }
 
 // prKit is relayKit's ticket session on ACME-7, whose unit in project
