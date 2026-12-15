@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Scope picker prototype</title>
+<style>
+body{margin:0;font:14px system-ui,sans-serif;background:#f6f7f9;color:#1d2330}
+.bar{display:flex;align-items:center;gap:14px;height:48px;padding:0 16px;background:#fff;border-bottom:1px solid #dde1e7}
+.name{font-weight:600}
+.scope{position:relative}
+.scope>button{display:flex;align-items:center;gap:6px;border:1px solid #cfd5de;background:#fff;border-radius:6px;padding:4px 10px;font:inherit;cursor:pointer}
+.scope>button .dot{width:8px;height:8px;border-radius:50%;background:#e8590c;display:none}
+.scope.hidden-needs>button .dot{display:inline-block}
+.menu{position:absolute;top:36px;left:0;width:240px;background:#fff;border:1px solid #cfd5de;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:8px 0}
+.menu[hidden]{display:none}
+.menu label{display:flex;align-items:center;gap:8px;padding:6px 14px;cursor:pointer}
+.menu label:hover{background:#f1f3f6}
+.menu .sep{border-top:1px solid #eceff3;margin:6px 0}
+.menu .hint{color:#69707d;font-size:12px;padding:2px 14px 4px}
+.menu .nd{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#e8590c}
+.menu .row{display:flex;gap:8px;padding:4px 14px}
+.menu .row button{border:none;background:none;color:#1c6dd0;font:inherit;cursor:pointer;padding:0}
+.tabs{display:flex;gap:4px;margin-left:8px}
+.tabs span{padding:6px 10px;border-radius:6px;color:#4a5160}
+.tabs span.on{background:#e7efff;color:#1c4fa8;font-weight:600}
+.right{margin-left:auto;display:flex;gap:10px;align-items:center;color:#4a5160}
+.avatar{width:28px;height:28px;border-radius:50%;background:#3b5bdb;color:#fff;display:grid;place-items:center;font-weight:600}
+</style></head><body>
+<div class="bar">
+  <span class="name">Acme Jam</span>
+  <div class="scope hidden-needs" id="scope">
+    <button id="toggle" aria-haspopup="true" aria-expanded="true"><span id="summary">Common, cove</span> <span class="dot" title="Something outside your scope needs you"></span> ▾</button>
+    <div class="menu" id="menu">
+      <div class="hint">Show</div>
+      <label><input type="checkbox" data-k="Common" checked> Common</label>
+      <div class="sep"></div>
+      <label><input type="checkbox" data-k="cove" checked> cove</label>
+      <label><input type="checkbox" data-k="jam"> jam <span class="nd" title="Needs you"></span></label>
+      <label><input type="checkbox" data-k="website"> website</label>
+      <div class="sep"></div>
+      <div class="row"><button id="all">Show all</button></div>
+    </div>
+  </div>
+  <nav class="tabs"><span class="on">Inbox</span><span>Status</span><span>Dashboard</span><span>Config</span><span>Agents</span><span>Health</span></nav>
+  <div class="right"><span>◐</span><span>?</span><span class="avatar">A</span></div>
+</div>
+<script>
+const boxes=[...document.querySelectorAll('#menu input')];
+function sum(){const on=boxes.filter(b=>b.checked).map(b=>b.dataset.k);
+ document.getElementById('summary').textContent=on.length===boxes.length?'All projects':on.length?on.join(', '):'Nothing';
+ document.getElementById('scope').classList.toggle('hidden-needs',!boxes.find(b=>b.dataset.k==='jam').checked);}
+boxes.forEach(b=>b.onchange=sum);
+document.getElementById('all').onclick=()=>{boxes.forEach(b=>b.checked=true);sum()};
+document.getElementById('toggle').onclick=e=>{const m=document.getElementById('menu');m.hidden=!m.hidden;e.currentTarget.setAttribute('aria-expanded',!m.hidden)};
+</script></body></html>

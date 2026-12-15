@@ -76,6 +76,8 @@ Your order of **`Me`** and **Agents** is saved for you,
 so the Jam app and VS Code show the same order,
 on any device.
 
+::mf-insert{req=COV-800 id=4}
+
 The rail plays a sound when a conversation starts to need you
 or gets new messages.
 You can change the sounds under **Sounds…** in your account menu.
