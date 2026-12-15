@@ -356,3 +356,45 @@ func TestImportIssueReadWithoutItsIDKeepsTheUnits(t *testing.T) {
 		t.Errorf("unit = %s title %q issue %q observed %q; want %s edited, its issue id kept", st.ID, st.Title, st.Ref.Issue, st.Observed.Issue, id)
 	}
 }
+
+// A Keeps project keeps the units already in it, but is never where a
+// moved or new unit lands: those go to a project that takes units in on
+// the scope, else out of scope.
+func TestImportKeepsProjectTakesNoUnitsIn(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"}, Project{ID: projP2, Scope: "BLD"})
+	r.fake.put(issue("AET-1", "AET", 1))
+	r.fake.put(issue("BLD-1", "BLD", 1))
+	r.fake.put(issue("BLD-2", "BLD", 1))
+	r.importOnce()
+
+	// P keeps AET, and Q, after it, takes AET's units in.
+	r.setProjects(Project{ID: projP, Scope: "AET", Keeps: true}, Project{ID: projQ, Scope: "AET"}, Project{ID: projP2, Scope: "BLD"})
+	r.fake.put(issue("AET-2", "AET", 2))
+	r.fake.rekey("BLD-1", "AET-3", "AET")
+	r.importOnce()
+	if st := r.unit("AET-1"); st.Project != projP || st.Gone != "" {
+		t.Errorf("AET-1 = %+v, want it kept in P", st)
+	}
+	if st := r.unit("AET-2"); st.Project != projQ || st.Reference {
+		t.Errorf("new AET-2 = %+v, want it in Q, not the Keeps P", st)
+	}
+	if st := r.unit("AET-3"); st.Project != projQ || st.Gone != "" {
+		t.Errorf("moved AET-3 = %+v, want it moved to Q, not the Keeps P", st)
+	}
+
+	// P alone keeps AET: a new issue gets a reference unit, and a moved one
+	// goes out of scope where it was.
+	r.setProjects(Project{ID: projP, Scope: "AET", Keeps: true}, Project{ID: projP2, Scope: "BLD"})
+	r.fake.put(issue("AET-4", "AET", 3))
+	r.fake.rekey("BLD-2", "AET-5", "AET")
+	r.importOnce()
+	if st := r.unit("AET-1"); st.Project != projP || st.Gone != "" {
+		t.Errorf("AET-1 = %+v, want it still kept in P", st)
+	}
+	if st, ok := r.units.UnitByRef(conn, "AET-4"); ok && st.Project == projP {
+		t.Errorf("new AET-4 = %+v, want it in no project, not the Keeps P", st)
+	}
+	if st := r.unit("AET-5"); st.Project != projP2 || st.Gone != jam.GoneOutOfScope {
+		t.Errorf("moved AET-5 = %+v, want it out of scope in P2, not moved to the Keeps P", st)
+	}
+}

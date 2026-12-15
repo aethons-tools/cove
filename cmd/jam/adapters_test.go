@@ -184,6 +184,18 @@ func (k *adapterKit) reconcile(t *testing.T, pts ...projectTracker) {
 	synctest.Wait()
 }
 
+// stopOnCleanup stops k's adapters, and waits for their last resyncs, when
+// t ends: inside a synctest bubble, so a test that fails part way still
+// ends its bubble with no goroutine left blocked.
+func (k *adapterKit) stopOnCleanup(t *testing.T) {
+	t.Cleanup(func() {
+		if err := k.s.reconcile(context.Background(), nil); err != nil {
+			t.Error(err)
+		}
+		k.s.retired.Wait()
+	})
+}
+
 func (k *adapterKit) starts() []prStart {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -197,6 +209,7 @@ func (k *adapterKit) starts() []prStart {
 func TestAdapterSetFollowsBlocks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		snaps := func() int { return k.teams["ACME"].snapsRead() }
 		k.team("ACME").ready("ACME-1")
 		k.reconcile(t, k.linear("pid_a", "ACME"))
@@ -236,6 +249,7 @@ func TestAdapterSetFollowsBlocks(t *testing.T) {
 func TestAdapterSetRunsPRWatchers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		gh := &fakeGitHubTracker{fakeTracker: &fakeTracker{}}
 		repo := projectTracker{project: "pid_r", conn: jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"},
 			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: gh}
@@ -270,8 +284,6 @@ func TestAdapterSetRunsPRWatchers(t *testing.T) {
 		if byConn["gh"].ctx.Err() == nil || byConn["repo"].ctx.Err() != nil {
 			t.Errorf("after pull-requests is dropped: gh ended %v, repo ended %v", byConn["gh"].ctx.Err() != nil, byConn["repo"].ctx.Err() != nil)
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
@@ -281,6 +293,7 @@ func TestAdapterSetRunsPRWatchers(t *testing.T) {
 func TestAdapterSetSkipsAGitLabPullRequestsConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		conns := map[ident.ID]jam.Connection{"con_gl": {ID: "con_gl", Name: "gl", Kind: "gitlab", Status: jam.StatusLive}}
 		k.s.getConn = func(id ident.ID) (jam.Connection, bool) { c, ok := conns[id]; return c, ok }
 		k.s.openPRs = func(c jam.Connection) (pullReader, error) {
@@ -299,8 +312,6 @@ func TestAdapterSetSkipsAGitLabPullRequestsConnection(t *testing.T) {
 		if _, ok := k.s.running["con_gl"]; ok {
 			t.Errorf("a gitlab pull-requests connection runs an adapter")
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
@@ -322,6 +333,7 @@ func (fakeGitHubTracker) PullReviews(context.Context, string, int) ([]githubissu
 func TestAdapterSetRetiresTheImportBesideAPRWatcher(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		k.s.getConn = func(id ident.ID) (jam.Connection, bool) {
 			return jam.Connection{ID: id, Name: string(id), Kind: "github", Status: jam.StatusLive}, true
 		}
@@ -344,8 +356,6 @@ func TestAdapterSetRetiresTheImportBesideAPRWatcher(t *testing.T) {
 		if u, _ := k.s.units.UnitByRef("con_repo", "acme/app#1"); u.Gone != jam.GoneOutOfScope {
 			t.Fatalf("after the last resync: %+v, want out of scope", u)
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
@@ -397,6 +407,7 @@ func TestUnitLabelSet(t *testing.T) {
 func TestAdapterSetDrainingBlockYieldsItsScope(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		k.team("ACME").ready("ACME-1")
 		a := k.linear("pid_a", "ACME")
 		k.reconcile(t, a)
@@ -412,8 +423,6 @@ func TestAdapterSetDrainingBlockYieldsItsScope(t *testing.T) {
 		if ps := k.s.running["con_lin"].importProjects(); len(ps) != 1 || ps[0].ID != "pid_b" {
 			t.Fatalf("places = %+v, want pid_b's alone", ps)
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
@@ -423,24 +432,25 @@ func TestAdapterSetDrainingBlockYieldsItsScope(t *testing.T) {
 func TestAdapterSetRestartWaitsForTheLastResync(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		trk := k.team("ACME")
 		trk.ready("ACME-1")
 		a := k.linear("pid_a", "ACME")
 		k.reconcile(t, a)
 		hold := make(chan struct{})
+		release := sync.OnceFunc(func() { close(hold) })
+		t.Cleanup(release) // before stopOnCleanup's, which waits on the resync
 		trk.mu.Lock()
 		trk.hold = hold
 		trk.mu.Unlock()
 		k.reconcile(t)    // the last resync waits in Snapshot
 		k.reconcile(t, a) // back again before it ends
-		close(hold)
+		release()
 		k.s.retired.Wait()
 		synctest.Wait()
 		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Gone != "" || u.Project != "pid_a" {
 			t.Fatalf("after the restart: %+v, want it in pid_a, not gone", u)
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
@@ -497,6 +507,7 @@ func TestPRWatchersSource(t *testing.T) {
 func TestAdapterSetDrainingBlockTakesNoUnitsIn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		k.team("ACME").ready("ACME-1")
 		a, b := k.linear("pid_a", "ACME"), k.linear("pid_b", "ACME")
 		k.reconcile(t, a)
@@ -520,8 +531,6 @@ func TestAdapterSetDrainingBlockTakesNoUnitsIn(t *testing.T) {
 		if u, ok := k.s.units.UnitByRef("con_lin", "ACME-2"); ok && u.Project == "pid_a" {
 			t.Fatalf("a new issue landed in the draining pid_a: %+v", u)
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
@@ -530,6 +539,7 @@ func TestAdapterSetDrainingBlockTakesNoUnitsIn(t *testing.T) {
 func TestAdapterSetDrainEndsOutOfScope(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
+		k.stopOnCleanup(t)
 		k.team("ACME").ready("ACME-1")
 		a, c := k.linear("pid_a", "ACME"), k.linear("pid_c", "ACME")
 		k.reconcile(t, c)
@@ -540,8 +550,6 @@ func TestAdapterSetDrainEndsOutOfScope(t *testing.T) {
 		if u, _ := k.s.units.UnitByRef("con_lin", "ACME-1"); u.Project != "pid_c" || u.Gone != jam.GoneOutOfScope {
 			t.Fatalf("after pid_c's drain ended: %+v, want it out of scope in pid_c", u)
 		}
-		k.reconcile(t)
-		k.s.retired.Wait()
 	})
 }
 
