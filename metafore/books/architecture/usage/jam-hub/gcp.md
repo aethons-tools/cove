@@ -2,7 +2,7 @@
 summary: How to stand up a Jam's signal hub on Google Cloud — the Pub/Sub topic and the Jam's subscription, the `jam-hub` receiver on Cloud Run with its secrets, the two service accounts, the GitHub, Linear and GitLab webhooks pointed at it, the Jam's serve config and egress, and how to check it end to end.
 read_when: You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a GitHub, Linear or GitLab source to it, or rotating a webhook secret or the Jam's key.
 owns: the Google Cloud setup runbook for the signal hub (topic, subscription, receiver, service accounts, secrets, webhooks, the check). Does NOT own the hub model or `runtime.signal-hub` (jam/signal-hub.adoc), or the receiver's routes and variables (receiver.md).
-prereqs: jam/signal-hub.adoc for what the hub is; receiver.md for the receiver's config
+prereqs: ../jam/signal-hub.md for what the hub is; receiver.md for the receiver's config
 tier: leaf
 updated: 2026-12-09
 ---

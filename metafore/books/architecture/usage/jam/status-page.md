@@ -109,7 +109,7 @@ The [prototype of the seven statuses](../../attachments/status-statuses-prototyp
 
 `StatusView.agents` is the agent chats' list:
 the sessions of the rail's Agents section in the viewed project, less the ticket sessions (the current workers of units of work), in the rail's order.
-An admin's rail lists every project's sessions; the chats, **Ask the editor**, and the board keep to the viewed project's.
+The rail can list several projects' sessions (an admin's, or a person's own personal sessions in several projects); the chats, **Ask the editor**, and the board keep to the viewed project's.
 
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,

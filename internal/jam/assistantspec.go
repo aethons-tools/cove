@@ -28,10 +28,11 @@ var ErrAssistantSpecInUse = errors.New("assistant spec is still referenced")
 
 // ValidateAssistantSpec checks an assistant spec at write time with the one
 // validator (assistantspec.Validate), giving the principal Jam's meaning:
-// credExists resolves a serve-config credential name; neither PoolPrincipal
-// nor poolCred (the pool's cred-name; "" = no pool, or unknown) is accepted,
-// as the pool holds Claude Code subscriptions, not API keys. Refusals are 400
-// WriteErrors and never echo an env value.
+// credExists checks a credential name against the secret stores (a name the
+// config repo names is a demand by itself: credentials.md#demand-and-supply);
+// neither PoolPrincipal nor poolCred (the pool's cred-name; "" = no pool, or
+// unknown) is accepted, as the pool holds Claude Code subscriptions, not API
+// keys. Refusals are 400 WriteErrors and never echo an env value.
 func ValidateAssistantSpec(a AssistantSpec, credExists func(string) bool, poolCred string) error {
 	bad := func(format string, args ...any) error { return writeErr(http.StatusBadRequest, format, args...) }
 	err := assistantspec.Validate(a, func(p AssistantPrincipal) error {

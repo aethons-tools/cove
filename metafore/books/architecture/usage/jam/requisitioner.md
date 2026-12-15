@@ -25,7 +25,7 @@ which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outb
 that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
 whose blockers are all satisfied, and that isn't `held`
 ([the state](work-unit-stream.md#the-state)).
-The list is in **priority order**, and the Requisitioner claims ready units in that order:
+On Linear, the list is in **priority order**, and the Requisitioner claims ready units in that order:
 Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
 GitHub and GitLab issues have no priority field, so their units are oldest first.
 2. **Gate on the dispatch label**—skip any unit whose `dispatch` is false:
@@ -37,7 +37,7 @@ alone. Presence-only—the value after the prefix is unused.
 starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
 one ended does not inherit its inbox.
 4. **Cap**—ask Jam's Allocator for an ephemeral reservation; stop raising
-once it denies; the rest, the lower-priority units, wait for the next pass. A raise needs room under both caps:
+once it denies; the rest (on Linear, the lower-priority units) wait for the next pass. A raise needs room under both caps:
 the project's—the role's roster `max-ephemeral`
 ([Roles](roster.md#roles)), falling back to `max-concurrent` when the role
 sets none—and the Jam-wide one, `runtime.dispatch.max-concurrent`: ticket sessions

@@ -47,8 +47,7 @@ and what any replacement must keep ([](../manual.md), [](../manual-books.md)):
 A book is Markdown: CommonMark with GitHub's tables,
 YAML front matter, definition lists, and directives
 ([The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)).
-Jam's book build (`manual/bookbuild/`, now protophor's `src/bookbuild/`; [](../protophor.md)) turns a repository's books into a team site and a customer site
-([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
+Jam's book build (`manual/bookbuild/`, now protophor's `src/bookbuild/`; [](../protophor.md)) turns a repository's books into a team site and a customer site ([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
 It ships in the `spec-board` skill, so any installation can build, preview, and check Markdown books,
 and Jam's `page` links read the index it writes.
 It is a set of unified plugins over `remark` and `rehype`,
@@ -70,8 +69,7 @@ and retiring the spec board's AsciiDoc support when no book needs it.
 The customer manual's policy moves from `script-src 'none'` to the Jam app's `script-src 'self'`:
 a layout can load script files from Jam's origin,
 such as `book.js` for the theme switch and the collapsible nav,
-and no page has inline script or inline style
-([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)).
+and no page has inline script or inline style ([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)).
 
 ## Options weighed
 
@@ -87,7 +85,7 @@ and no page has inline script or inline style
 ## Consequences
 
 * **Two formats in the spec board for a while.**
-It keeps its AsciiDoc path, with Antora, until that support is retired.
+It kept its AsciiDoc path, with Antora, until COV-666 retired that support.
 New editing features, such as part A's editor, come to Markdown books only.
 * **The shared standards.** The book build's plugins ship with Jam, not in jam-config's `standards/`.
 Once cove's books move, cove stops loading `standards/extensions/` and `standards/ui/`,
@@ -95,12 +93,12 @@ which stay in its copy, unchanged, for the gate's check.
 It keeps `standards/vale/` and `standards/scripts/`,
 and two shared scripts learn about Markdown in aethons-tools/jam-config ([](../manual-vale.md)).
 * **The conversion** of cove's books uses a one-time tool
-(`manual/tools/adoc-to-md.js`, removed once `goal` was frozen),
+(`manual/tools/adoc-to-md.js`, removed once `goal` was [frozen](../manual-books.md#goals-changes)),
 and each page is reviewed rendered.
 The plan was that, once it merged into `main`, the editor would convert `goal`'s pages with the same tool before the next sync,
 so the sync would compare Markdown with Markdown,
 and that a spec board topic still open then would be proposed or converted first.
-`goal` was frozen instead (COV-586), so its pages were never converted.
+`goal` was frozen instead ([Goal's changes](../manual-books.md#goals-changes)), so its pages were never converted.
 * **The team site's look** changes: the Spring UI bundle is an Antora theme,
 so the book build has a style sheet of its own, which both sites and the preview use.
 * **Anchors** are the headings' GitHub slugs.

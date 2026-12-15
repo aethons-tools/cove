@@ -15,7 +15,7 @@
       "enabled": false
     },
     {
-      "description": "One PR for every minor, patch, pin and digest update. First in the list so the named groups below (ubuntu noble base, docker engine) override its groupName and stay separate; majors keep their own PRs.",
+      "description": "One PR for every minor, patch, pin and digest update. Before the named groups below (ubuntu noble base, docker engine), so they override its groupName and stay separate; majors keep their own PRs.",
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "all non-major dependencies",
       "groupSlug": "all-non-major"

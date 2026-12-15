@@ -2,7 +2,7 @@
 summary: "The `jam-hub` receiver—the signal hub's webhook endpoint on Cloud Run: its routes, its answers to a webhook, and the environment it reads its sources and secrets from."
 read_when: You are building, deploying, or debugging the `jam-hub` receiver, adding a source to it, or reading why GitHub, Linear or GitLab shows a failed delivery.
 owns: the `jam-hub` receiver's routes, status codes, and environment (`JAM_HUB_TOPIC`, `JAM_HUB_SOURCES`, `JAM_HUB_SECRET_<NAME>`, `PORT`). Does NOT own the signal it publishes or how a webhook becomes one (jam/signal-format.adoc), the hub model (jam/signal-hub.adoc), or the Google Cloud setup (gcp.md).
-prereqs: jam/signal-format.adoc for the signal record and the reduction
+prereqs: ../jam/signal-format.md for the signal record and the reduction
 tier: leaf
 updated: 2026-12-09
 normative: true

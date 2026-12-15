@@ -85,7 +85,7 @@ for each caller:
 | `just manual-check` | `manual-books.sh check`: the working tree's team and customer builds |
 | `just request <command>` | `node third_party/protophor/bookbuild/requests/cli.js <command>` |
 
-`npm ci` installs the copy's packages from its lockfile, once per job, as it does `manual/`'s today.
+`npm ci` installs the copy's packages from its lockfile, once per job.
 
 ## Where the pages went
 

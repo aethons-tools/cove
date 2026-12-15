@@ -114,7 +114,7 @@ The screen has four parts, as in the mockup:
 - **The top bar** shows the project's name, one meter per status with its count, and **Books**. Clicking a meter hides or shows that status's markers. *(proposal)*
 - **The map** fills the middle. Districts are blocks; Jam's own parts are one color, the books another, and outside systems are grey and low. The `links` are dashed lines between districts. *(proposal)*
 - **Markers** stand on each district's top, one per ticket: a pin for blocked, in review, in progress, ready, ready but blocked, and needs planning, each in its own color, and a small dot for done. In-progress pins pulse. *(proposal)*
-- **The left HUD** lists the tickets by status, in the order of the morning: done, in review, in progress, ready, ready but blocked, blocked, needs planning. Hovering a row highlights its marker. A blocked row shows what it waits on, in the same line. *(proposal)*
+- **The left HUD** lists the tickets by status, in the order of the morning: done, in review, in progress, ready, ready but blocked, blocked, needs planning. Hovering a row highlights its marker. A blocked row and a ready-but-blocked row show what they wait on, in the same line. *(proposal)*
 - **The right HUD** holds the standing agents' chats as tabs: the editor, the PM, and the reviewer. Each message you send carries what you're pointing at: the last district or ticket you clicked. *(user: chats on this screen; the pointing is the book-as-home design's "each conversation can point at a passage")*
 
 **The statuses** come from the tracker *(proposal)*.
