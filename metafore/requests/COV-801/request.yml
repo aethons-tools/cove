@@ -13,16 +13,9 @@ slots:
   2:
     anchored: sha256:1909a04dd4302a8c5024b9f69596ef980dcffaa01d0555b939f68de338aca224
     text: |-
-      a composer is in **quick** mode, the default, or **document** mode.
-      In quick mode, Enter sends;
-      in document mode, Enter inserts a newline and the box is taller.
-      **⌘⇧↵** (Ctrl+Shift+Enter), **Insert** on a keyboard that has one, or the mode button at the composer's lower left switches modes and keeps the text.
-      A hint line beside the mode button names the current mode's keys;
-      the placeholder no longer lists them, and **Send** no longer shows its shortcut.
-      Document mode doesn't change the box's left edge, which shows the session's color in a session's conversation ([session-colors](session-colors.md)).
-      The mode is kept in `localStorage` (`jam-composer-mode`), so one mode holds for every composer in that browser.
-      In VS Code, each webview kind (`jam.rail`, `jam.conversationTab`, `jam.sessionTab`) has storage of its own, so each keeps its own mode.
-      No key event with `isComposing` set (an input method editor's) sends or switches modes.
+      in **quick** mode, the default, Enter sends;
+      in **document** mode, Enter inserts a newline
+      ([Modes](#modes)).
       In both modes, **⌘↵** (Ctrl+Enter off a Mac) sends and Shift+Enter inserts
   4:
     anchored: sha256:84c69ce00f9eb55cd24b3a473bbc41fb8a0ca9d15b59e899a5290ad1ad05eb5d
@@ -67,4 +60,28 @@ slots:
       The composer's mode is in `localStorage` (`jam-composer-mode`), per browser; in VS Code, per webview kind.
   7:
     text: |-
-      It also keeps the composer's mode, quick or document, in `localStorage` (`jam-composer-mode`; [intercom-composer](usage/jam/intercom-composer.md)).
+      `src/composer/` also keeps the composer's mode, quick or document, in `localStorage` (`jam-composer-mode`; [intercom-composer](usage/jam/intercom-composer.md)).
+  8:
+    text: |
+      ## Modes
+
+      A composer is in **quick** mode, its default, or **document** mode,
+      where the box is taller.
+      **⌘⇧↵** (Ctrl+Shift+Enter), **Insert** on a keyboard that has one,
+      or the mode button at the composer's lower left
+      switches modes and keeps the text.
+      The mode button reads **Quick** or **Document**,
+      and is highlighted in document mode.
+      A hint line beside it names the current mode's keys,
+      and **Send** shows no shortcut.
+      Document mode doesn't change the box's left edge,
+      which shows the session's color in a session's conversation
+      ([session-colors](session-colors.md)).
+
+      The mode is kept in `localStorage` (`jam-composer-mode`),
+      so one mode holds for every composer in that browser.
+      In VS Code, each webview kind
+      (`jam.rail`, `jam.conversationTab`, `jam.sessionTab`)
+      has storage of its own, so each keeps its own mode.
+      No key event with `isComposing` set (an input method editor's)
+      sends or switches modes.

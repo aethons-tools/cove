@@ -44,3 +44,5 @@ progress and ✕; Send waits until they finish, then sends their refs (the text
 may be empty). A refused upload says why on its chip. In the stream, images
 show as thumbnails that open full size; other files as a download chip.
 New message attaches files too.
+
+::mf-insert{req=COV-801 id=8}
