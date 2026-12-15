@@ -42,7 +42,8 @@ and the config objects that name it.
 One list's lookups share one 30-second deadline (`jam.StoreLookupTimeout`),
 so a `gcp` store whose calls hang holds the page up for 30 seconds at most, not 30 seconds per name.
 The deadline doesn't stop a [`command:` source](credentials.md#sources), which runs to its end:
-one that hangs, in a `file` store's entry or as a `gcp` store's `cred`, holds the page up for as long as it hangs.
+one that hangs as a `gcp` store's `cred` holds the page up for as long as it hangs.
+A `file` store is only planned here, so its `command:` sources don't run.
 The response also lists the stores,
 each with its `name`, `kind`, `writable`,
 its open `secret-store` condition, if any,
