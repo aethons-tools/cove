@@ -125,7 +125,8 @@ func (a *Alarm) signalRan(done time.Time) {
 // SignalLabel names a signal by its source and subject, and its event, type
 // or activity: what an alarm's wake and alarm_list show of it
 // (github:aethons-tools/cove#812 pull_request_review.submitted). A GitLab
-// pipeline adds its status (gitlab:acme/app!7 pipeline success).
+// pipeline adds its status (gitlab:acme/app!7 pipeline success); a unit is
+// named by its issue's key, else its id (unit:COV-812 ci.changed).
 func SignalLabel(s signal.Signal) string {
 	what := func(name, action string) string {
 		if action != "" {
@@ -134,7 +135,7 @@ func SignalLabel(s signal.Signal) string {
 		return name
 	}
 	var subject, w string
-	switch g, l, gl, c, st := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio; {
+	switch g, l, gl, c, st, u := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio, s.Unit; {
 	case g != nil:
 		subject, w = g.Repo, what(g.Event, g.Action)
 		switch {
@@ -163,6 +164,11 @@ func SignalLabel(s signal.Signal) string {
 		subject = c.Channel
 	case st != nil:
 		subject, w = st.Session, st.Activity
+	case u != nil:
+		subject, w = u.Unit, u.Kind
+		if u.Key != "" {
+			subject = u.Key
+		}
 	default:
 		_, subject = s.Subject()
 	}
@@ -308,11 +314,18 @@ func parseCron(s string) (cron.Schedule, error) {
 	return sched, nil
 }
 
+// alarmUnits looks up the units an alarm's unit entry names: UnitStore's
+// lookups.
+type alarmUnits interface {
+	Unit(id ident.ID) (UnitState, bool)
+	UnitByRef(connection, key string) (UnitState, bool)
+}
+
 // checkAlarmOn parses inst's alarm on list and checks it names only what the
 // session may (alarms.md#alarm-signals-on): a github repo, a linear team or
-// a gitlab project on its project's connections, a channel it is a member of, or a session
-// of its own project.
-func checkAlarmOn(store Store, inst Instance, on []string) error {
+// a gitlab project on its project's connections, a channel it is a member of, a session
+// of its own project, or a live unit of its own project (units nil: none).
+func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) error {
 	entries, err := filter.ParseList(on)
 	if err != nil {
 		return err
@@ -322,7 +335,7 @@ func checkAlarmOn(store Store, inst Instance, on []string) error {
 		req = p.Requisitioner
 	}
 	for i, e := range entries {
-		if err := alarmOnScope(store, inst, req, e); err != nil {
+		if err := alarmOnScope(store, units, inst, req, e); err != nil {
 			return fmt.Errorf("on entry %q: %w", on[i], err)
 		}
 	}
@@ -331,7 +344,7 @@ func checkAlarmOn(store Store, inst Instance, on []string) error {
 
 // alarmOnScope refuses an entry naming what inst may not. req is its
 // project's Requisitioner (nil = none).
-func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filter.Entry) error {
+func alarmOnScope(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, e filter.Entry) error {
 	switch e.Source {
 	case signal.SourceGitHub:
 		// A pull-requests connection names no repos: any repo it delivers
@@ -351,7 +364,14 @@ func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filte
 			return errors.New("the team is not the project's Linear tracker's")
 		}
 	case signal.SourceGitLab:
-		if req == nil || req.GitLab == nil || !strings.EqualFold(req.GitLab.Project, e.Subject) {
+		// A merge request may be on any project of a gitlab pull-requests
+		// connection, as a github entry's repo may.
+		switch {
+		case req != nil && req.GitLab != nil && strings.EqualFold(req.GitLab.Project, e.Subject):
+		case e.MR != 0 && req != nil && req.PullRequests != "" && connKind(store, req.PullRequests) == "gitlab":
+		case e.MR != 0:
+			return errors.New("the project is not the project's GitLab tracker's, nor on a gitlab pull-requests connection")
+		default:
 			return errors.New("the project is not the project's GitLab tracker's")
 		}
 	case signal.SourceIntercom:
@@ -367,21 +387,42 @@ func alarmOnScope(store Store, inst Instance, req *ProjectRequisitioner, e filte
 		if !ok || other.Phase == PhaseGone || !SameProject(store, other.Project, inst.Project) {
 			return errors.New("not a session in this session's project")
 		}
+	case signal.SourceUnit:
+		if !ownProjectUnit(store, units, inst, req, e.Subject) {
+			return errors.New("not a live unit in this session's project")
+		}
 	}
 	return nil
+}
+
+// ownProjectUnit reports whether key, a unit's wrk_ id or its issue's key
+// on the project's tracker, names a live unit of inst's project.
+func ownProjectUnit(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, key string) bool {
+	if units == nil {
+		return false
+	}
+	var u UnitState
+	var ok bool
+	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
+		u, ok = units.Unit(id)
+	} else if req != nil && req.Connection != "" {
+		u, ok = units.UnitByRef(string(req.Connection), key)
+	}
+	p, live := store.GetProject(orDefaultProject(inst.Project))
+	return ok && live && u.Project == p.ID
 }
 
 // alarmSignalMatch reports whether signal s matches one of a's on entries
 // that inst may still name: Jam checks the scope again when a signal
 // matches (a channel the session has left no longer counts), and a github,
 // linear or gitlab signal counts only on one of the project's connections.
-func alarmSignalMatch(store Store, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal) bool {
+func alarmSignalMatch(store Store, units alarmUnits, inst Instance, req *ProjectRequisitioner, a Alarm, s signal.Signal) bool {
 	entries, err := filter.ParseList(a.On)
 	if err != nil {
 		return false
 	}
 	for _, e := range entries {
-		if filter.Match(e, s) && alarmOnScope(store, inst, req, e) == nil && onProjectConnection(store, req, s) {
+		if filter.Match(e, s) && alarmOnScope(store, units, inst, req, e) == nil && onProjectConnection(store, req, s) {
 			return true
 		}
 	}

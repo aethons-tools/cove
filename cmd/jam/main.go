@@ -2216,6 +2216,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	units.KeepLogs(pgStore)
 	ic.SetUnits(units)
+	sup.SetUnits(units) // an alarm's unit entries name units
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
 	// swept hourly.
 	var blobMax int64
