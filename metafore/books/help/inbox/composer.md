@@ -103,8 +103,7 @@ New message is `web/app/src/compose` (`RecipientPicker`, `NewMessage`, route `/a
 * A send is `POST /app/user/api/messages`
 (`to`: a channel id, `user:<id>`, `chat:user:<id>,user:<id>…`, `session:<actor>`, or `worker:<key>`);
 uploads are `POST /app/user/uploads`.
-* Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys).
-* :mf-insert{req=COV-801 id=6}
+* Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys). :mf-insert{req=COV-801 id=6}
 * Architecture pages: `metafore/books/architecture/usage/jam/intercom-ui.md` (the composer)
 and `attachments.md`.
 
