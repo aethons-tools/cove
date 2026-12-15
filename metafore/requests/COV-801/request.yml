@@ -46,7 +46,11 @@ slots:
       in **document** mode, **⌘↵** (Ctrl+Enter off a Mac) sends, and Enter and Shift+Enter insert
   3:
     text: |-
-      **Modes:** a composer is in **quick** or **document** mode.
+      **Modes:** a composer is in **quick** or **document** mode:
+      Quick mode
+      : Enter sends the message; Shift-Enter inserts a newline.
+      Document mode
+      : Enter or Shift-Enter inserts a newline; Cmd-Enter sends the message.
       **Insert**, **⌘⇧↵** (Ctrl+Shift+Enter), or the mode button at the composer's lower left switches modes and keeps the text.
       The mode is stored in the browser's local storage (`me-composer-mode`), so it holds for every composer on the device:
       a conversation's, New message's, a session view's, and the VS Code rail's.
