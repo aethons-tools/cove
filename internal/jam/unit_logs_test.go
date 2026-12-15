@@ -308,7 +308,6 @@ func TestUnitLogBindingConflict(t *testing.T) {
 	}
 }
 
-// A room that holds the new key's ingress binding keeps posting to it while
 // After a binding conflict, a clean re-key binds the log to the new key
 // alone: the key it kept from the conflict goes, so its posts reach the
 // issue once and a comment never comes back onto it.
@@ -387,6 +386,7 @@ func TestUnitLogMoveCollision(t *testing.T) {
 	}
 }
 
+// A room that holds the new key's ingress binding keeps posting to it while
 // the re-keyed log gets its replies, as when a log is made.
 func TestUnitLogTakesTheNewKeyFromARoom(t *testing.T) {
 	f := newLogsFixture(t)

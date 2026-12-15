@@ -244,3 +244,37 @@ func TestUnitKey(t *testing.T) {
 		}
 	}
 }
+
+// A removed project's tombstone keeps its block but has no board.
+func TestUnitBoardRemovedProject(t *testing.T) {
+	f := newUnitBoardFixture(t)
+	if err := f.st.RemoveProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := f.st.GetProject(string(f.acme))
+	if !ok || p.Status != jam.StatusRemoved || p.Requisitioner == nil {
+		t.Fatalf("acme = %+v, %v; want its tombstone with its block", p, ok)
+	}
+	if _, _, err := newUnitBoard(f.st, f.units, string(f.acme)); !errors.Is(err, userui.ErrNoBoard) {
+		t.Errorf("removed project: err = %v; want ErrNoBoard", err)
+	}
+}
+
+// A blocker gone as unreadable shows the state unknown and no team, even
+// with the state it was last observed in.
+func TestUnitBoardUnreadableBlocker(t *testing.T) {
+	f := newUnitBoardFixture(t)
+	gone := f.unit(t, "", "OTH-20", observed("Now unreadable", "In Progress", jam.UnitInProgress), jam.IssueGoneData{Reason: jam.GoneUnreadable})
+	if u, _ := f.units.Unit(gone); u.State == "" || u.Gone != jam.GoneUnreadable {
+		t.Fatalf("blocker = %+v; want it unreadable with a state", u)
+	}
+	open := observed("Open", "Todo", jam.UnitReady)
+	open.Blockers = &[]ident.ID{gone}
+	f.unit(t, f.acme, "COV-1", open)
+
+	got, _ := f.list(t, string(f.acme))
+	want := tracker.BoardBlocker{Identifier: "OTH-20", Title: "Now unreadable", URL: "https://linear.app/x/issue/OTH-20", State: "unknown"}
+	if b := got["COV-1"].Blockers; len(b) != 1 || b[0] != want {
+		t.Errorf("COV-1 blockers = %+v; want [%+v]", b, want)
+	}
+}

@@ -268,6 +268,8 @@ func TestLinkMap(t *testing.T) {
 	}
 }
 
+// The session's own pull request is its unit's newest open one: not a
+// merged one, nor an older open one.
 func TestLinkMapOwnPR(t *testing.T) {
 	f := newLinksFixture(t)
 	units, u := f.withUnits()
@@ -275,10 +277,11 @@ func TestLinkMapOwnPR(t *testing.T) {
 	_, err := units.Append(context.Background(), u.ID,
 		NewUnitEvent(UnitSourceJam, f.now, UnitReportedData{State: ReportInReview, PR: "https://github.com/acme/app/pull/3"}),
 		NewUnitEvent(UnitSourceJam, f.now, UnitReportedData{State: ReportInReview, PR: "https://github.com/acme/app/pull/4"}),
-		NewUnitEvent(UnitSourceJam, f.now, PRObservedData{URL: "https://github.com/acme/app/pull/4", State: PRMerged}))
+		NewUnitEvent(UnitSourceJam, f.now, UnitReportedData{State: ReportInReview, PR: "https://github.com/acme/app/pull/5"}),
+		NewUnitEvent(UnitSourceJam, f.now, PRObservedData{URL: "https://github.com/acme/app/pull/5", State: PRMerged}))
 	must(t, err)
 	m := f.ic.LinkMap(f.ticket)
-	if m.OwnPR != "https://github.com/acme/app/pull/3" || m.Tracker == nil || m.Tracker.Kind != "linear" || m.Tracker.Cred != "lin" {
+	if m.OwnPR != "https://github.com/acme/app/pull/4" || m.Tracker == nil || m.Tracker.Kind != "linear" || m.Tracker.Cred != "lin" {
 		t.Fatalf("map %+v", m)
 	}
 }

@@ -17,12 +17,23 @@ import (
 // The UnitStore conformance suite: every store runs it, the in-memory one
 // (TestMemUnitStore) and the one on Postgres (TestPgUnitStore, under the
 // integration build tag).
-// unitStoreUnderTest is a UnitStore whose outbox rows a test can read.
+// unitStoreUnderTest is a UnitStore whose outbox rows a test can read, and
+// whose units a test can give a work log.
 type unitStoreUnderTest interface {
 	UnitStore
 	UnitOutbox
+	UnitLogs
 	OutboxRows(unit ident.ID) []OutboxRow
+	// newLog is a new work log's channel id, one the store's units may
+	// record (Postgres's units reference a channel).
+	newLog(t *testing.T) ident.ID
 }
+
+// memUnitsUnderTest is a MemUnitStore under the conformance suite: its
+// units may record any channel id.
+type memUnitsUnderTest struct{ *MemUnitStore }
+
+func (memUnitsUnderTest) newLog(*testing.T) ident.ID { return ident.New(ident.Channel) }
 
 // unitSignals records the signals a store publishes.
 type unitSignals struct {
@@ -548,6 +559,36 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 		if got := st.Events("wrk_none", 0, 0); got != nil {
 			t.Errorf("no unit = %v", got)
+		}
+	})
+
+	t.Run("UnitByLog finds the newest unit holding a log", func(t *testing.T) {
+		st, _, a := fixture(t)
+		log := st.newLog(t)
+		if _, ok := st.UnitByLog(log); ok {
+			t.Fatal("UnitByLog before any unit has the log: want none")
+		}
+		if _, ok := st.UnitByLog(""); ok {
+			t.Fatal(`UnitByLog("") found a unit without a log`)
+		}
+		if err := st.SetUnitLog(ctx, a.ID, log); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := st.UnitByLog(log); !ok || got.ID != a.ID || got.Log != log {
+			t.Fatalf("UnitByLog = %+v, %v", got, ok)
+		}
+		b, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-43"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetUnitLog(ctx, b.ID, log); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := st.UnitByLog(log); got.ID != b.ID {
+			t.Fatalf("UnitByLog = %s, want the newest unit %s", got.ID, b.ID)
+		}
+		if got, _ := st.UnitByLog(st.newLog(t)); got.ID != "" {
+			t.Fatalf("UnitByLog of another log = %s, want none", got.ID)
 		}
 	})
 
