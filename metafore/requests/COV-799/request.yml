@@ -34,7 +34,8 @@ slots:
            whether or not the plugin changed.
 
       So each check costs one shallow fetch per marketplace,
-      and one `git ls-remote` per plugin whose source names a repository.
+      and a second one, which reads `marketplace.json`, when the marketplace's tip has moved;
+      and one `git ls-remote` per plugin whose source names a repository and pins no `sha`.
       The commit a plugin resolves to is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
 
       Jam stores each plugin's latest resolution, so a restart keeps it,
@@ -94,7 +95,7 @@ slots:
       Defaults are `60s` / `30s` / `15m`. `reconcile-interval` must be strictly less than
       `lease-ttl` so a live owner always renews before its own lease expires.
       `plugin-check-interval` sets how soon a [plugin release](model-spec-harness.md#plugin-releases) marks studios `stale`.
-      It must be at least `1m`, since each check runs one shallow fetch per marketplace and one `git ls-remote` per plugin repository ([plugin releases](model-spec-harness.md#plugin-releases)).
+      It must be at least `1m`, since each check runs one or two shallow fetches per marketplace and one `git ls-remote` per plugin repository ([plugin releases](model-spec-harness.md#plugin-releases)).
   7:
     anchored: sha256:8e0d601bacb169cc3bb3e70a8e2c67ffc37e7fa4826d3be6348262f0d79e9eb8
     text: |
@@ -150,15 +151,14 @@ slots:
           warm-timeout: 5m
       ```
   8:
-    text: |
-      | `runtime.plugin-check-interval` | no | How often Jam resolves model-spec plugins again, so a [plugin release](model-spec-harness.md#plugin-releases) marks studios `image=stale` (default `15m`, at least `1m`). See [coves](coves.md#tuning-the-supervisor-runtime). |
+    anchored: sha256:65daa742d5633e512c9b5699c72714c542b6929a066bb1335cbe7c81c6e40d0b
+    text: |-
+      `runtime.lease-ttl` / `runtime.reconcile-interval` / `runtime.plugin-check-interval`
   9:
     anchored: sha256:0928a7634150083f9cf63bf591ad5e77f44c26e32518a97ec2cce65bc48a53a3
     text: |-
-      The version and the plugins are part of the studio image,
-      and so is the release each plugin is at.
-      Jam checks for plugin releases every 15 minutes, unless your Jam is set up otherwise.
-      After a release, the role's sessions show **stale** until you upgrade them.
+      The version, the plugins, and the release each plugin is at are part of the studio image
+      ([When a change takes effect](kit.md#when-a-change-takes-effect)).
   10:
     anchored: sha256:2825e2e2941bd0163d23430046dac47e3045ced819458b8db7cee451a19ecb0d
     text: |-
@@ -169,3 +169,7 @@ slots:
       at the commit of the `plugin` branch that Jam last resolved
       ([plugin releases](usage/jam/model-spec-harness.md#plugin-releases)),
       so a release marks studios that use the plugin `image=stale`.
+  15:
+    anchored: sha256:83ab36703e79c0de54ce2073eac1b8d17a8bc2e48c04a9eec682475580fcf377
+    text: |-
+      Managed-cove supervisor timing (defaults `60s` / `30s`; the reconcile interval must be less than the lease TTL), and how often Jam resolves model-spec plugins again, so a [plugin release](model-spec-harness.md#plugin-releases) marks studios `image=stale` (default `15m`, at least `1m`).
