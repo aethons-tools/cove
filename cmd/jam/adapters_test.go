@@ -315,6 +315,14 @@ func (fakeGitHubTracker) PullReviews(context.Context, string, int) ([]githubissu
 	return nil, nil
 }
 
+func (fakeGitHubTracker) CheckRuns(context.Context, string, string) ([]githubissues.CheckRun, error) {
+	return nil, nil
+}
+
+func (fakeGitHubTracker) CommitStatuses(context.Context, string, string) ([]githubissues.CommitStatus, error) {
+	return nil, nil
+}
+
 // A connection whose last tracker block goes, while a block still reads
 // pull requests with it, stops importing after a last resync, through the
 // clients it read with, that finds its units out of scope; its PR watcher

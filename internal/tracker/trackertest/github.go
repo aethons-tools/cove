@@ -63,6 +63,18 @@ type GHPull struct {
 	Merged   bool
 	MergedBy GHUser
 	ClosedBy GHUser
+	Head     string // its head commit's sha
+}
+
+// GHCheckRun is one check run on a commit in the fake repo: Status
+// (queued, in_progress, completed) and, once completed, Conclusion.
+type GHCheckRun struct {
+	Name, Status, Conclusion string
+}
+
+// GHStatus is a commit status in the fake repo.
+type GHStatus struct {
+	Context, State string
 }
 
 // GHReview is one review of a pull request in the fake repo.
@@ -93,6 +105,8 @@ type GitHub struct {
 	comments []GHComment
 	pulls    map[int]*GHPull
 	reviews  []GHReview
+	checks   map[string][]GHCheckRun // by sha, the latest of each name
+	statuses map[string][]GHStatus   // by sha, the latest of each context
 	seq      int64
 }
 
@@ -134,6 +148,36 @@ func (g *GitHub) AddPull(p GHPull) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.pulls[p.Number] = &p
+}
+
+// SetCheckRun sets the check run on commit sha named r.Name: a re-run
+// replaces the run it re-runs, as GitHub's filter=latest lists them.
+func (g *GitHub) SetCheckRun(sha string, r GHCheckRun) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.checks == nil {
+		g.checks = map[string][]GHCheckRun{}
+	}
+	g.checks[sha] = setBy(g.checks[sha], r, func(c GHCheckRun) bool { return c.Name == r.Name })
+}
+
+// SetStatus sets commit sha's status for s.Context.
+func (g *GitHub) SetStatus(sha string, s GHStatus) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.statuses == nil {
+		g.statuses = map[string][]GHStatus{}
+	}
+	g.statuses[sha] = setBy(g.statuses[sha], s, func(c GHStatus) bool { return c.Context == s.Context })
+}
+
+// setBy replaces the element of xs that same matches with x, else appends x.
+func setBy[T any](xs []T, x T, same func(T) bool) []T {
+	if i := slices.IndexFunc(xs, same); i >= 0 {
+		xs[i] = x
+		return xs
+	}
+	return append(xs, x)
 }
 
 // AddReview adds a review, assigning its id when 0 (ids only grow).
@@ -207,6 +251,8 @@ func (g *GitHub) serve(w http.ResponseWriter, r *http.Request) {
 		g.feed(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, prefix+"/pulls/"):
 		g.pull(w, r, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/pulls/"), "/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, prefix+"/commits/"):
+		g.commit(w, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/commits/"), "/"))
 	case strings.HasPrefix(r.URL.Path, prefix+"/issues/"):
 		g.issue(w, r, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/issues/"), "/"))
 	default:
@@ -313,13 +359,39 @@ func (g *GitHub) pull(w http.ResponseWriter, r *http.Request, seg []string) {
 	}
 }
 
+// commit serves GET /repos/{r}/commits/{sha}/check-runs and its combined
+// /status, one page each.
+func (g *GitHub) commit(w http.ResponseWriter, seg []string) {
+	switch {
+	case len(seg) == 2 && seg[1] == "check-runs":
+		runs := []map[string]any{}
+		for _, c := range g.checks[seg[0]] {
+			var concl any
+			if c.Status == "completed" {
+				concl = c.Conclusion
+			}
+			runs = append(runs, map[string]any{"name": c.Name, "status": c.Status, "conclusion": concl})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": len(runs), "check_runs": runs})
+	case len(seg) == 2 && seg[1] == "status":
+		sts := []map[string]any{}
+		for _, s := range g.statuses[seg[0]] {
+			sts = append(sts, map[string]any{"context": s.Context, "state": s.State})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sha": seg[0], "statuses": sts})
+	default:
+		writeJSON(w, http.StatusNotFound, msg("Not Found"))
+	}
+}
+
 func (g *GitHub) pullJSON(p *GHPull) map[string]any {
 	state := "open"
 	if p.Closed || p.Merged {
 		state = "closed"
 	}
 	out := map[string]any{"number": p.Number, "title": p.Title, "state": state, "merged": p.Merged,
-		"html_url": "https://github.com/" + g.Repo + "/pull/" + strconv.Itoa(p.Number), "merged_by": nil}
+		"html_url": "https://github.com/" + g.Repo + "/pull/" + strconv.Itoa(p.Number), "merged_by": nil,
+		"head": map[string]any{"sha": p.Head}}
 	if p.Merged {
 		out["merged_by"] = p.MergedBy.json()
 	}
