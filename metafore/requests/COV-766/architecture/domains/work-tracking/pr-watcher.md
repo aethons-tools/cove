@@ -12,7 +12,7 @@ normative: true
 The PR watcher (`cmd/jam/relay_prs.go`) is the pull request side of a `github` or `gitlab` connection's tracker adapter
 ([](../../usage/jam/tracker-adapters.md)).
 It appends a work item's pull request reviews, merge, close, and CI result as events
-([work-work item-stream](stream.md#events)),
+([stream](stream.md#events)),
 and posts each review, merge, and close to the work item's work log.
 On GitLab, a pull request is a merge request, and a review is an approval.
 Each `github` or `gitlab` connection that a project names as its `pull-requests`, or as its tracker without a `pull-requests`, has one,

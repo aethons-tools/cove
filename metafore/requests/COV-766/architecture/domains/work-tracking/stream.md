@@ -1,7 +1,7 @@
 ---
 summary: The work item as Jam's own record—its id (`wrk_…`), its tracker reference, its event stream (the kinds, who appends each, idempotent ids), the state Jam projects from the stream, the `UnitStore` interface, its tables and backfill, and `GET /app/user/api/work/\{key}/events`.
 read_when: You are adding or changing a kind of work item event, how the work item's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migrations that backfill them from the old `work_units` tables and then drop those, or anything in Jam that reads a work item's state in place of asking a tracker.
-owns: the work item's identity and reference, the event kinds and their fields, the projection rules and normalized statuses, `jam.UnitStore`, the `units`, `unit_events`, and `unit_state` tables and their backfill, and the events API. Does NOT own the adapters that observe trackers and push to them (tracker-adapters.md), the Requisitioner's use of the state (requisitioner.md), the work log (intercom.md), or the work item's other API and page (work-units.md).
+owns: the work item's identity and reference, the event kinds and their fields, the projection rules and normalized statuses, `jam.UnitStore`, the `units`, `unit_events`, and `unit_state` tables and their backfill, and the events API. Does NOT own the adapters that observe trackers and push to them (tracker-adapters.md), the Requisitioner's use of the state (requisitioner.md), the work log (intercom.md), or the work item's other API and page (record.md).
 prereqs: record.md for the work item's API and page; events.md for each event kind
 tier: leaf
 updated: 2026-12-14

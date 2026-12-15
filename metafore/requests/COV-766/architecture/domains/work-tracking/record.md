@@ -65,7 +65,7 @@ See [](pr-watcher.md).
 
 A work item's events and its state are in the `units`, `unit_events`, and `unit_state` tables,
 and their migration backfills them from the `work_units` tables that came before
-([work-work item-stream](stream.md#storage)).
+([stream](stream.md#storage)).
 
 ## API
 
@@ -90,9 +90,9 @@ and a work item with no log an empty `log`.
 | `pullRequests` | Each PR: `url`, `number`, `title`, `state`, `reportedAt`, and `ci`: its `result`, `sha`, `failed`, `link`, and `changedAt` ([pr-watcher](pr-watcher.md#the-ci-result)); `ci` is absent before the watcher has read the PR. |
 
 The answer also has `id`, the work item's `wrk_` id,
-`status`, its projected status, and `gone`, the reason its issue can't be read in scope, empty when it can ([work-work item-stream](stream.md#the-state)).
+`status`, its projected status, and `gone`, the reason its issue can't be read in scope, empty when it can ([stream](stream.md#the-state)).
 A native work item's `key` is its id, and its `url` is empty.
-The work item's events are `GET /app/user/api/work/{key}/events` ([work-work item-stream](stream.md#events-api)).
+The work item's events are `GET /app/user/api/work/{key}/events` ([stream](stream.md#events-api)).
 
 The [work item's page](#the-page) reads it.
 The rail's `WorkRow` carries the same `state`
