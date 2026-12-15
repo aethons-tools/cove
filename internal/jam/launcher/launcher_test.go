@@ -17,6 +17,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/runner"
+	"github.com/aethons-tools/cove/internal/sshargs"
 	"github.com/aethons-tools/cove/internal/studio"
 )
 
@@ -1033,5 +1034,75 @@ func TestLocalNamesUnchanged(t *testing.T) {
 	}
 	if ops.runName != "jam-studio-w1" || len(ops.runMounts) != 2 || ops.runMounts[0].Volume != "jam-studio-w1-agent-data" || ops.runMounts[1].Volume != "jam-studio-w1-workspace" {
 		t.Fatalf("name = %q mounts = %v", ops.runName, ops.runMounts)
+	}
+}
+
+// lateSSHRunner is a runner.Fake whose ssh probes fail, writing stderr, until
+// the injected clock reaches ready (never, when ready is 0).
+type lateSSHRunner struct {
+	runner.Fake
+	clock  *time.Duration
+	ready  time.Duration
+	probes int
+}
+
+func (r *lateSSHRunner) RunIO(stdin io.Reader, stdout, stderr io.Writer, name string, args ...string) error {
+	if name != "ssh" || args[len(args)-1] != "true" {
+		return r.Fake.RunIO(stdin, stdout, stderr, name, args...)
+	}
+	r.probes++
+	if r.ready > 0 && *r.clock >= r.ready {
+		return nil
+	}
+	if stderr != nil {
+		_, _ = io.WriteString(stderr, "kex_exchange_identification: read: Connection reset by peer\nConnection closed by 127.0.0.1 port 32956\n")
+	}
+	return &runner.ExitError{Code: 255}
+}
+
+func newSSHWaitLauncher(r *lateSSHRunner) *Launcher {
+	return New(Config{
+		Ops: &fakeOps{}, Runner: r, JamHost: "h", RuntimeAddr: "h:443",
+		IdentityFile: "k", KnownHostsDir: "/kh", Inventory: readyInv(),
+		sleep: func(d time.Duration) {
+			if d > 5*time.Second {
+				panic("waitForSSH backoff exceeds 5s")
+			}
+			*r.clock += d
+		},
+	})
+}
+
+// An sshd that answers only after more than 30 one-second probes' worth of
+// time still lets the wait succeed (COV-784).
+func TestWaitForSSHLateSSHD(t *testing.T) {
+	var clock time.Duration
+	r := &lateSSHRunner{clock: &clock, ready: 90 * time.Second}
+	if err := newSSHWaitLauncher(r).waitForSSH(sshargs.Target{Host: "127.0.0.1", User: "agent", Port: 32956}); err != nil {
+		t.Fatalf("late sshd: %v", err)
+	}
+	if clock < 90*time.Second {
+		t.Fatalf("waited %v, want >= 90s", clock)
+	}
+}
+
+// An sshd that never answers fails after about two minutes, and the error
+// carries the last probe's stderr, not just ssh's exit status (COV-784).
+func TestWaitForSSHNeverAnswersReportsStderr(t *testing.T) {
+	var clock time.Duration
+	r := &lateSSHRunner{clock: &clock}
+	err := newSSHWaitLauncher(r).waitForSSH(sshargs.Target{Host: "127.0.0.1", User: "agent", Port: 32956})
+	if err == nil {
+		t.Fatal("want an error from a never-answering sshd")
+	}
+	if clock < 2*time.Minute || clock > 2*time.Minute+5*time.Second {
+		t.Fatalf("waited %v, want about 2m", clock)
+	}
+	if !strings.Contains(err.Error(), "Connection closed by 127.0.0.1 port 32956") || !strings.Contains(err.Error(), "status 255") {
+		t.Fatalf("error lacks the probe's stderr or exit status: %v", err)
+	}
+	var ee *runner.ExitError
+	if !errors.As(err, &ee) {
+		t.Fatalf("error no longer wraps the exit status: %v", err)
 	}
 }

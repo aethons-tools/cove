@@ -5,6 +5,7 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -515,20 +516,49 @@ func (l *Launcher) Unpause(ctx context.Context, inst jam.Instance) error {
 	return l.cfg.Ops.Unpause(inst.Location)
 }
 
-// waitForSSH polls sshd with a trivial command until it answers or attempts run out.
+// sshWait bounds waitForSSH: it probes for at least sshWaitBudget of backoff,
+// starting at sshWaitStep and growing by it to at most sshWaitMaxStep. A
+// cold container can take well over 30s to bring sshd up (COV-784).
+const (
+	sshWaitBudget  = 2 * time.Minute
+	sshWaitStep    = time.Second
+	sshWaitMaxStep = 5 * time.Second
+)
+
+// waitForSSH polls sshd with a trivial command until it answers or the wait
+// budget runs out. A failure carries the last probe's stderr, so the cause
+// reaches the ticket and not just ssh's exit status.
 func (l *Launcher) waitForSSH(tgt sshargs.Target) error {
-	const attempts = 30
 	probe := append(sshargs.Base(tgt), "true")
+	var stderr bytes.Buffer
 	var err error
-	for i := 0; i < attempts; i++ {
-		if err = l.cfg.Runner.Run("ssh", probe...); err == nil {
+	var waited time.Duration
+	for step := sshWaitStep; ; step = min(step+sshWaitStep, sshWaitMaxStep) {
+		stderr.Reset()
+		if err = l.cfg.Runner.RunIO(nil, nil, &stderr, "ssh", probe...); err == nil {
 			return nil
 		}
-		if i < attempts-1 {
-			l.cfg.sleep(time.Second)
+		if waited >= sshWaitBudget {
+			break
 		}
+		l.cfg.sleep(step)
+		waited += step
+	}
+	if tail := lastLines(stderr.String(), 3); tail != "" {
+		return fmt.Errorf("%w: %s", err, tail)
 	}
 	return err
+}
+
+// lastLines returns s's last n non-blank lines, trimmed and joined by "; ".
+func lastLines(s string, n int) string {
+	var lines []string
+	for _, ln := range strings.Split(s, "\n") {
+		if ln = strings.TrimSpace(ln); ln != "" {
+			lines = append(lines, ln)
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-n):], "; ")
 }
 
 type discard struct{}
