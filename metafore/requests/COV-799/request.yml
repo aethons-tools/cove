@@ -1,0 +1,2 @@
+title: A plugin release makes a studio stale
+changelog: A plugin release changes the image's build digest, so studios that use the plugin show image=stale
