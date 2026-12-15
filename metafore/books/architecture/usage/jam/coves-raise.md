@@ -34,6 +34,11 @@ a domain outside the ceiling, the raise fails (the error names the domain), the
 container is removed and the identity revoked. It never falls back to the wider kit
 default. A role with no policy skips the step and keeps the kit's list.
 
+The wait for sshd probes with backoff (1 s, growing to 5 s) for about two
+minutes, since a cold container can take well over 30 s to start sshd. If sshd
+never answers, the raise error carries the last probe's ssh stderr, not just its
+exit status.
+
 ## The StudioKit and its kit-prepare protocol
 
 The real launcher raises from a **[StudioKit](kits.md#the-studiokit)**—the

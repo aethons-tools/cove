@@ -82,14 +82,20 @@ type Linear struct {
 
 // GitLab is a GitLab webhook's block: an issue or a note on one, in the
 // github block's shape (Event issues or issue_comment, GitHub's actions and
-// states).
+// states), or a merge request or a pipeline (Event merge_request or
+// pipeline), which has no Issue and no Number and names its merge request
+// by MR (a pipeline only when it ran for one).
 type GitLab struct {
 	Project string `json:"project"`
-	Issue   string `json:"issue"`
-	Number  int    `json:"number"`
+	Issue   string `json:"issue,omitempty"`
+	Number  int    `json:"number,omitempty"`
+	MR      string `json:"mr,omitempty"`
 	Event   string `json:"event"`
 	Action  string `json:"action,omitempty"`
 	State   string `json:"state,omitempty"`
+	SHA     string `json:"sha,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Status  string `json:"status,omitempty"`
 }
 
 // Intercom is a channel-log append's block.
@@ -268,8 +274,8 @@ func Decode(b []byte) (Signal, error) {
 }
 
 // Subject is the value a consumer filters on first: the github block's
-// repo, the linear block's team, the gitlab block's issue (its ticket
-// key), the intercom block's channel, the studio
+// repo, the linear block's team, the gitlab block's issue (its ticket key),
+// else its mr, else its project, the intercom block's channel, the studio
 // block's session, the board block's board, or the unit block's unit.
 func (s Signal) Subject() (key, value string) {
 	switch {
@@ -278,7 +284,14 @@ func (s Signal) Subject() (key, value string) {
 	case s.Linear != nil:
 		return "team", s.Linear.Team
 	case s.GitLab != nil:
-		return "issue", s.GitLab.Issue
+		switch g := s.GitLab; {
+		case g.Issue != "":
+			return "issue", g.Issue
+		case g.MR != "":
+			return "mr", g.MR
+		default:
+			return "project", g.Project
+		}
 	case s.Intercom != nil:
 		return "channel", s.Intercom.Channel
 	case s.Studio != nil:

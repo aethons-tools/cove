@@ -889,11 +889,14 @@ func (p *planner) resolveRequisitioner(f *RequisitionerFile) (*ProjectRequisitio
 // against the planned state — changed or not, so a role, connection or
 // credential the block needs can't go from under it: its role is a role of
 // the project; its connections are live, of the right kind, with
-// credentials a secret store has; no two projects name the same tracker; and the serve
-// config's deprecated runtime.requisitioner doesn't set the same project's.
+// credentials a secret store has; no two projects name the same tracker;
+// blocks whose GitLab trackers share a connection agree on its gitlab.url;
+// and the serve config's deprecated runtime.requisitioner doesn't set the
+// same project's.
 func (p *planner) checkRequisitioners() {
 	refs := p.reqRefs()
-	claimed := map[string]string{} // TrackerRef → project
+	claimed := map[string]string{}   // TrackerRef → project
+	gitlabs := map[ident.ID]string{} // a GitLab tracker's connection → the first project using it
 	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
 		proj := p.m.projects[n]
 		r := proj.Requisitioner
@@ -910,6 +913,16 @@ func (p *planner) checkRequisitioners() {
 			continue
 		}
 		claimed[ref] = n
+		if r.GitLab == nil {
+			continue
+		}
+		if other, ok := gitlabs[r.Connection]; ok {
+			if err := gitlabURLConflict(*r, *p.m.projects[other].Requisitioner, other, p.m.connections[r.Connection].Name); err != nil {
+				p.refuse("%s: %s", path, err)
+			}
+			continue
+		}
+		gitlabs[r.Connection] = n
 	}
 }
 

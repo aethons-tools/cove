@@ -187,7 +187,11 @@ func (h *handler) unitRows(r *http.Request, p jam.Participant, workers []jam.Uni
 		ws = append(ws, row)
 	}
 	for _, pr := range prs {
-		ps = append(ps, UnitPR{URL: pr.URL, Number: pr.Number, Title: pr.Title, State: string(pr.State), ReportedAt: pr.ReportedAt})
+		row := UnitPR{URL: pr.URL, Number: pr.Number, Title: pr.Title, State: string(pr.State), ReportedAt: pr.ReportedAt}
+		if ci := pr.CI; ci != nil {
+			row.CI = &UnitCI{Result: string(ci.Result), SHA: ci.SHA, Failed: append([]string{}, ci.Failed...), Link: ci.Link, ChangedAt: ci.ChangedAt}
+		}
+		ps = append(ps, row)
 	}
 	return ws, ps
 }
