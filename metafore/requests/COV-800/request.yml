@@ -87,4 +87,4 @@ slots:
       A client limits the rail to the person's [scope](app-scope.md) with it.
   14:
     text: |-
-      Above them, the scope picker limits **`Me`**, **Work**, and **Agents** to the person's scope ([app-scope](app-scope.md#the-picker)).
+      At the top of the view, the scope picker limits **`Me`**, **Work**, and **Agents** to the person's scope ([app-scope](app-scope.md#the-picker)).

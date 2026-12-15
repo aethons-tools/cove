@@ -54,7 +54,7 @@ so the scope never hides what needs a person.
 
 | Part | Filters |
 | --- | --- |
-| The rail (`web/app/src/rail/RailSections.tsx`), in the Jam app and VS Code | The `me`, `work`, and `agents` rows out of scope. The `history` rows and the lookup aren't filtered. What the rail shows when the scope hides every row is in [rail-api](rail-api.md#how-the-clients-show-it). |
+| The rail (`web/app/src/rail/RailSections.tsx`) of the Jam app and of VS Code | The `me`, `work`, and `agents` rows out of scope. The `history` rows and the lookup aren't filtered. What the rail shows when the scope hides every row is in [rail-api](rail-api.md#how-the-clients-show-it). |
 | The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of. When no project in scope is theirs, it opens their first project. |
 | The admin **Agents** list | Agents whose role is in a project out of scope. |
 | The **Config** tree | The **Projects** group's projects out of scope. **Tracking**, **Users**, **Kits**, **Destinations**, **Credentials**, and **Model Specs** always show. |
@@ -73,4 +73,4 @@ and goes back to the saved scope, with a notification, when the save fails.
 
 The picker shows a dot when a rail row out of scope has `needsYou`,
 and the row's project gets one in the list.
-The VS Code rail shows the same picker above its sections ([vscode-hub](vscode-hub.md#the-rail)).
+The VS Code rail shows the same picker at the top of its sections ([vscode-hub](vscode-hub.md#the-rail)).
