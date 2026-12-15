@@ -1,7 +1,7 @@
 import { Anchor, Badge, Group, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { CardState, UnitWorker, WorkUnit, WorkWorker } from "../api/types";
+import type { CardState, UnitCI, UnitWorker, WorkUnit, WorkWorker } from "../api/types";
 
 // when is a worker's start or stop: a local date and time of day.
 export const when = (iso: string) =>
@@ -11,6 +11,13 @@ export const when = (iso: string) =>
 const STATUS_COLOR: Record<CardState, string> = { thinking: "blue", working: "green", waiting: "yellow", idle: "gray", sleeping: "dark" };
 // PR_COLOR is a pull request state's chip colour.
 const PR_COLOR: Record<string, string> = { open: "green", merged: "violet", closed: "red" };
+// CI_CHIP is a CI result's chip: its label and colour; none has no chip.
+const CI_CHIP: Record<string, { label: string; color: string }> = {
+  passing: { label: "passing", color: "green" },
+  failing: { label: "failing", color: "red" },
+  pending: { label: "running", color: "blue" },
+  waiting: { label: "waiting", color: "yellow" },
+};
 
 // WorkPanel is a unit of work's Agents and Pull requests. Agents lists the
 // current worker first, with its status (status: the rail's, when the rail
@@ -47,12 +54,29 @@ export function WorkPanel({ unit: u, status }: { unit: WorkUnit; status?: WorkWo
                   <Anchor href={p.url} target="_blank" rel="noreferrer" inherit>{p.number ? `#${p.number}` : p.url}</Anchor>
                   {p.title && ` ${p.title}`}
                 </Text>
+                {p.ci && <CI ci={p.ci} />}
               </Item>
             ))}
           </List>
         )}
       <Text size="xs" c="dimmed" mt="sm">Reviews, merges, and closes also post to the log.</Text>
     </>
+  );
+}
+
+// CI is a pull request's CI result as a chip linked to its checks, a
+// failing one followed by the checks that failed; nothing for none.
+function CI({ ci }: { ci: UnitCI }) {
+  const chip = CI_CHIP[ci.result];
+  if (!chip) return null;
+  const badge = <Badge size="xs" variant="light" tt="none" color={chip.color} style={{ cursor: ci.link ? "pointer" : undefined }}>{chip.label}</Badge>;
+  return (
+    <Group gap={6} wrap="nowrap" mt={2}>
+      {ci.link
+        ? <Anchor href={ci.link} target="_blank" rel="noreferrer" title="Open its checks" lh={1}>{badge}</Anchor>
+        : badge}
+      {ci.result === "failing" && ci.failed.length > 0 && <Text size="xs" c="dimmed" truncate>{ci.failed.join(", ")}</Text>}
+    </Group>
   );
 }
 
