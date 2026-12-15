@@ -25,7 +25,8 @@ A finished conversation has no composer, and a post to it is `409`
 as a relayed reply does ([wake-on](wake-on.md)).
 Messages are markdown; tick **Plain text** to send one as `text/plain`. A
 message is trimmed at both ends.
-* **Keys:** **⌘↵** (Ctrl+Enter off a Mac) sends; Enter and Shift+Enter insert
+* :mf-insert{req=COV-801 id=3}
+* **Keys:** :mf-change[**⌘↵** (Ctrl+Enter off a Mac) sends; Enter and Shift+Enter insert]{req=COV-801 id=2}
 a newline. **⌘⇧V** (Ctrl+Shift+V) pastes as a fenced code block on its own
 lines, its fence longer than any backtick run in the text; it rides the
 browser's own paste-as-plain-text shortcut, so no permission prompt. VS

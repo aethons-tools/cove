@@ -43,9 +43,11 @@ If your Jam lets you start your own sessions,
 
 ## Sending
 
+:::mf-change{req=COV-801 id=1}
 Type your message and press **Ctrl+Enter** (**⌘↵** on a Mac),
 or click **Send**.
 Enter starts a new line.
+:::
 
 Messages are markdown, so `**bold**`, lists, links, and code blocks show formatted.
 To send text exactly as typed, such as a log,
