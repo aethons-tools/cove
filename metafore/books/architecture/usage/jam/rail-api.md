@@ -21,6 +21,8 @@ Its sections are the rail the Jam app and the VS Code rail show ([How the client
 | `history` | The legacy log's conversations, read-only, newest first. |
 | `unreadTotal` | The sum of `unread` over `me` and `history`: the app badge. A push sets the badge to the same sum (`jam.UnreadTotal`, which counts the conversations `jam.InMe` keeps), so the two never disagree. |
 
+::mf-insert{req=COV-800 id=13}
+
 `?c=` marks the open conversation `selected` and read in `me` and `history`,
 and zeroes its `work` row's count.
 
@@ -47,7 +49,7 @@ and an **unread** badge when the row has `unread`.
 * **History (before the upgrade):** collapsed under its heading at the bottom.
 
 Work, Agents, and History show only when they have rows;
-with none of the four, the rail says "No conversations yet."
+:mf-change[with none of the four, the rail says "No conversations yet."]{req=COV-800 id=12}
 In the Jam app, the chimes ([push](push.md#sounds)) follow the `me` and `history` rows,
 the ones `unreadTotal` counts.
 

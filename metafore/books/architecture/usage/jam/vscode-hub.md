@@ -15,6 +15,7 @@ A rail click opens the conversation's hub tab; a double-click opens the session'
 
 The **Conversations** view, first in the Jam container in **every** window, shows the rail's sections (`RailSections`, from `GET /app/user/api/rail`; [rail-api](rail-api.md)):
 **`Me`**, **Work**, **Agents**, and, when the Jam has any, **History (before the upgrade)**, collapsed under its heading.
+:mf-insert{req=COV-800 id=14}
 At the top of the view, **New message** picks whom to write to and opens a small composer; once sent, the new conversation opens in its hub tab. **New session** (when you may start one) starts it and opens its conversation in the hub.
 
 * **`Me`** rows show the label, the session's card state (for an agent `dm`) or the conversation kind, a dot when the row `needsYou`, and its unread count.

@@ -1,7 +1,7 @@
 ---
 summary: "A person's scope: the projects and Common that the Jam app shows them. The scope API (`GET`/`PUT /app/user/api/scope`), how it's stored, the `project` on rail rows, and what each client filters on it."
 read_when: You are building a client that shows a person's scope, changing the scope picker, or changing what a scope limits.
-owns: the scope API, its store, the rail rows' `project`, and which parts of the Jam app a scope limits
+owns: the scope API, its store, the scope picker, and which parts of the Jam app a scope limits
 prereqs: rail-api.md for the rail's sections
 tier: leaf
 updated: 2026-12-15
@@ -43,12 +43,9 @@ A project rename updates the names in every scope,
 and a deleted project's name is dropped from every scope.
 A `changed` signal tells the person's other clients to read it again.
 
-## Rows carry their project
+## The rail stays whole
 
-Each rail row carries its `project` ([rail-api](rail-api.md#sections)), so a client filters without asking the server:
-`ChannelRow` has it,
-and `WorkRow` and `AgentItem` gain it.
-An empty `project` is Common.
+A client filters the rail on its rows' `project` ([rail-api](rail-api.md#sections)), without asking the server again.
 The rail response stays the whole rail:
 `unreadTotal`, the badge, and the chimes ([push](push.md#sounds)) still count rows out of scope,
 so the scope never hides what needs a person.
@@ -57,10 +54,10 @@ so the scope never hides what needs a person.
 
 | Part | Filters |
 | --- | --- |
-| The rail (`web/app/src/rail/RailSections.tsx`), in the Jam app and VS Code | `me`, `work`, and `agents` rows out of scope; `history` isn't filtered. "No conversations yet" shows only when the whole rail is empty; when only the scope hides rows, the rail says so and links to the picker. |
-| The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of, or their first project when none is. |
+| The rail (`web/app/src/rail/RailSections.tsx`), in the Jam app and VS Code | The `me`, `work`, and `agents` rows out of scope. The `history` rows and the lookup aren't filtered. What the rail shows when the scope hides every row is in [rail-api](rail-api.md#how-the-clients-show-it). |
+| The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of. When no project in scope is theirs, it opens their first project. |
 | The admin **Agents** list | Agents whose role is in a project out of scope. |
-| The **Config** tree | The **Projects** group's projects out of scope. Users, kits, destinations, credentials, and model specs always show. |
+| The **Config** tree | The **Projects** group's projects out of scope. **Tracking**, **Users**, **Kits**, **Destinations**, **Credentials**, and **Model Specs** always show. |
 
 Search, the dashboard, **Health**, and direct links to a page or conversation ignore the scope.
 
@@ -76,4 +73,4 @@ and goes back to the saved scope, with a notification, when the save fails.
 
 The picker shows a dot when a rail row out of scope has `needsYou`,
 and the row's project gets one in the list.
-The VS Code rail shows the same picker over its sections ([vscode-hub](vscode-hub.md#the-rail)).
+The VS Code rail shows the same picker above its sections ([vscode-hub](vscode-hub.md#the-rail)).
