@@ -213,6 +213,21 @@ func TestIntercomReplyNeedsNoAddressing(t *testing.T) {
 	}
 }
 
+// channel: has no reply case: the room's lookup is the same either way, so a
+// missing room stays 404, whatever the session was delivered.
+func TestIntercomReplyToMissingRoom(t *testing.T) {
+	f := newICFixture(t, "channel:*")
+	if err := f.store.JoinChannel(f.room.ID, ident.ID(f.standing.ActorID), f.tail); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ic.PostTrusted(f.room, intercom.Squawk{From: f.alice.ID, Body: "for you"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.plan(f.standing, "channel:gone"); !errors.Is(err, ErrSendUnresolved) {
+		t.Fatalf("channel:gone = %v, want ErrSendUnresolved", err)
+	}
+}
+
 func TestListTargetsWork(t *testing.T) {
 	f := newICFixture(t, "ticket:ACME-*")
 	if err := f.ic.SetUp(f.ticket); err != nil {

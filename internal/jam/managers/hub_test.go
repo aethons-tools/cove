@@ -695,7 +695,7 @@ func TestHubLateResultOnReplacedStream(t *testing.T) {
 	hello(b)
 	// The hub sends Welcome before it routes m1 to B, so B's Welcome alone
 	// does not mean B is attached. A ends only once B has replaced it.
-	recvUntilErr(t, a)
+	wantCode(t, recvUntilErr(t, a), codes.Aborted)
 
 	type res struct {
 		lv  jam.Liveness

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -468,6 +469,41 @@ func TestCompactDuringCompactIgnored(t *testing.T) {
 	p.in.waitClosed(t) // no second /compact
 	if !hasCommand(h, "compact", "Ann") || commandCount(h) != 2 {
 		t.Fatalf("want one record per press in %+v", h.eventList())
+	}
+}
+
+// The interrupted turn ends right after the loop read busy: the loop acts on
+// that one read, so the ack still comes (when the turn end's signal brings it
+// back), rather than a second read finding the agent idle and closing stdin
+// (COV-603).
+func TestInterruptTurnEndsAfterBusyRead(t *testing.T) {
+	dir := t.TempDir()
+	s := newStreamSpawner()
+	w := streamWL(t, dir, s, func(c *Config) { c.Resident = true })
+	var proc atomic.Pointer[streamProc]
+	var fired atomic.Bool
+	w.afterBusy = func() {
+		// The first read after the interrupt is written: the turn ends.
+		if p := proc.Load(); p != nil && p.in.ctrlsSent.Load() > 0 && fired.CompareAndSwap(false, true) {
+			p.emit(lnToolRes, lnResult)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runAsync(ctx, w, &recordHandle{})
+	t.Cleanup(func() { cancel(); <-done })
+	p := s.next(t)
+	proc.Store(p)
+	p.in.next(t)
+	p.emit(lnInit)
+	interrupt(w, "Ann")
+	if got := p.in.nextCtrl(t); got != "interrupt" {
+		t.Fatalf("control request = %q", got)
+	}
+	if got := p.in.next(t); !strings.Contains(got, "Ann pressed **Interrupt**") {
+		t.Fatalf("acknowledge prompt = %q", got)
+	}
+	if !fired.Load() {
+		t.Fatal("the turn never ended after a busy read")
 	}
 }
 
