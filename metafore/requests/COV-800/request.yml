@@ -1,5 +1,7 @@
 title: Choose which projects the Jam app shows
 changelog: A scope picker in the title bar limits the Inbox rail, Status, the Agents list and the Config tree to the projects you check
+after:
+  - COV-555
 slots:
   1:
     text: |-
