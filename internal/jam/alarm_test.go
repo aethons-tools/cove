@@ -155,11 +155,13 @@ func TestAlarmsOnUnit(t *testing.T) {
 		}
 	}
 	for _, on := range []string{
-		"unit:COV-813",             // no such unit
-		"unit:COV-900",             // another project's
-		"unit:" + string(other.ID), // another project's, by id
-		"unit:" + string(ident.New(ident.WorkUnit)), // no such unit
-		"unit:COV", // doesn't parse
+		// No such unit, another project's (by key and by id), no such id,
+		// and entries that don't parse.
+		"unit:COV-813",
+		"unit:COV-900",
+		"unit:" + string(other.ID),
+		"unit:" + string(ident.New(ident.WorkUnit)),
+		"unit:COV",
 		"unit:COV-812 ci.changed.x",
 	} {
 		if rec := putOn(h, tok, on); rec.Code != 400 {
