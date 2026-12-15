@@ -1,5 +1,5 @@
 title: Quick and document modes in the composer
-changelog: The composer sends on Enter in quick mode, its default, and adds a newline on Enter in document mode; Ins or Cmd+Shift+Enter switches
+changelog: The composer sends on Enter in quick mode, its default, and adds a newline on Enter in document mode; Insert or ⌘⇧↵ (Ctrl+Shift+Enter) switches
 slots:
   1:
     anchored: sha256:09f6429fce8e88b73a2723cba127798d6bb01b5035b05c04532793a3694cf8b7
@@ -7,52 +7,67 @@ slots:
       Type your message and press **Enter**,
       or click **Send**.
       To start a new line, press **Shift+Enter**.
-
+      That's the composer's quick mode;
+      for a longer message, switch to document mode
+      ([Quick and document modes](#quick-and-document-modes)).
+  2:
+    anchored: sha256:1909a04dd4302a8c5024b9f69596ef980dcffaa01d0555b939f68de338aca224
+    text: |-
+      in **quick** mode, the default, Enter sends;
+      in **document** mode, Enter inserts a newline.
+      In both modes, **⌘↵** (Ctrl+Enter off a Mac) sends and Shift+Enter inserts
+  3:
+    text: |-
+      **Modes:** a composer is in **quick** mode or **document** mode (the keys are under **Keys**).
+        **Insert**, **⌘⇧↵** (Ctrl+Shift+Enter), or the mode button at the composer's lower left switches modes and keeps the text;
+        Mac keyboards have no Insert key, so there it's **⌘⇧↵** or the button.
+        Document mode shows a taller box, and its mode button is highlighted and says **Document**;
+        it doesn't change the box's left edge, which shows the session's color in a session's conversation ([session-colors](session-colors.md)).
+        The mode is kept in `localStorage` (`jam-composer-mode`), so one mode holds for every composer in that browser:
+        a conversation's, New message's, and a session view's.
+        The VS Code rail's webview has storage of its own, so VS Code keeps its own mode.
+        A key event with `isComposing` set (an input method editor's) never sends and never switches modes.
+  4:
+    anchored: sha256:84c69ce00f9eb55cd24b3a473bbc41fb8a0ca9d15b59e899a5290ad1ad05eb5d
+    text: |-
       ![The composer in quick mode](../images/composer-quick-mode.png)
-
+  5:
+    text: |
       ### Quick and document modes
 
       The composer has two modes.
-      The button at its lower left shows which one you're in:
+      The button at its lower left shows which one you're in,
+      and the line next to it names the keys:
 
       Quick
       : **Enter** sends, and **Shift+Enter** starts a new line.
       The composer starts in this mode.
 
       Document
-      : **Enter** starts a new line,
-      and **Ctrl+Enter** (**⌘↵** on a Mac) sends.
-      The box is taller, with a colored left edge,
+      : **Enter** starts a new line.
+      The box is taller,
       so you can write a longer message with lists and code blocks.
 
-      To switch modes, press **Insert**,
-      press **Ctrl+Shift+Enter** (**⌘⇧↵** on a Mac),
+      In both modes, **Ctrl+Enter** (**⌘↵** on a Mac) sends.
+
+      To switch modes, press **Ctrl+Shift+Enter** (**⌘⇧↵** on a Mac),
+      press **Insert** if your keyboard has one,
       or click the mode button.
       What you've typed stays in the box.
-      Your browser remembers your mode on this device,
-      for every conversation.
+      Your browser remembers your mode for every conversation,
+      and VS Code remembers its own.
 
       ![The composer in document mode](../images/composer-document-mode.png)
 
       While you type in an input method editor,
       such as for Japanese or Chinese,
-      **Enter** picks the word you're composing and never sends.
+      **Enter** picks the word you're composing:
+      it never sends and never switches modes.
 
       Try the [composer modes prototype](../attachments/composer-modes-prototype.html).
-  2:
-    anchored: sha256:1909a04dd4302a8c5024b9f69596ef980dcffaa01d0555b939f68de338aca224
+  6:
     text: |-
-      In **quick** mode, the default, Enter sends and Shift+Enter inserts a newline;
-      in **document** mode, **⌘↵** (Ctrl+Enter off a Mac) sends, and Enter and Shift+Enter insert
-  3:
+      The composer's mode is in `localStorage` (`jam-composer-mode`), per browser; the VS Code webview keeps its own.
+  7:
     text: |-
-      **Modes:** a composer is in **quick** or **document** mode:
-      Quick mode
-      : Enter sends the message; Shift-Enter inserts a newline.
-      Document mode
-      : Enter or Shift-Enter inserts a newline; Cmd-Enter sends the message.
-      **Insert**, **⌘⇧↵** (Ctrl+Shift+Enter), or the mode button at the composer's lower left switches modes and keeps the text.
-      The mode is stored in the browser's local storage (`me-composer-mode`), so it holds for every composer on the device:
-      a conversation's, New message's, a session view's, and the VS Code rail's.
-      Document mode shows a taller box with a colored left edge, and the mode button names the mode.
-      A key event with `isComposing` set (an input method editor's) never sends or switches.
+      `src/composer/` also keeps the composer's mode, quick or document, in `localStorage` (`jam-composer-mode`; [intercom-composer](usage/jam/intercom-composer.md)).
