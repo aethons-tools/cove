@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/kit"
@@ -127,7 +129,7 @@ type adapterKit struct {
 // projects, until ctx ends.
 type prStart struct {
 	conn     string
-	gh       pullReader
+	prs      prReader
 	projects func() []ident.ID
 	ctx      context.Context
 }
@@ -151,12 +153,12 @@ func newAdapterKit() *adapterKit {
 	k.s = newAdapterSet(units, units, &unitsync.MemCursors{}, nil, nil)
 	conns := map[ident.ID]jam.Connection{"con_gh": {ID: "con_gh", Name: "gh", Kind: "github", Status: jam.StatusLive}}
 	k.s.getConn = func(id ident.ID) (jam.Connection, bool) { c, ok := conns[id]; return c, ok }
-	k.s.openPRs = func(c jam.Connection) (pullReader, error) {
+	k.s.openPRs = func(c jam.Connection, _ string) (prReader, error) {
 		k.opened = append(k.opened, c.Name)
 		return &githubissues.Client{}, nil
 	}
-	k.s.prWatcher = func(c jam.Connection, _ *tracker.Gate, gh pullReader, projects func() []ident.ID, _ func() time.Duration) loopRunner {
-		return prRunner{k: k, start: prStart{conn: c.Name, gh: gh, projects: projects}}
+	k.s.prWatcher = func(c jam.Connection, _ *tracker.Gate, prs prReader, projects func() []ident.ID, _ func() time.Duration) loopRunner {
+		return prRunner{k: k, start: prStart{conn: c.Name, prs: prs, projects: projects}}
 	}
 	return k
 }
@@ -264,7 +266,7 @@ func TestAdapterSetRunsPRWatchers(t *testing.T) {
 		for _, p := range s {
 			byConn[p.conn] = p
 		}
-		if p := byConn["repo"]; p.gh != pullReader(gh) || !slices.Equal(p.projects(), []ident.ID{"pid_r"}) {
+		if p := byConn["repo"]; p.prs != prReader(gh) || !slices.Equal(p.projects(), []ident.ID{"pid_r"}) {
 			t.Errorf("the repo's watcher = %+v", p)
 		}
 		if p := byConn["gh"]; !slices.Equal(p.projects(), []ident.ID{"pid_a"}) {
@@ -287,32 +289,84 @@ func TestAdapterSetRunsPRWatchers(t *testing.T) {
 	})
 }
 
-// A block's gitlab pull-requests connection runs no PR watcher yet: the
-// reconcile neither opens a client on it nor fails, and a github tracker
-// naming it doesn't fall back to its own connection.
-func TestAdapterSetSkipsAGitLabPullRequestsConnection(t *testing.T) {
+// A gitlab connection runs a PR watcher: a GitLab tracker's own client
+// reads its merge requests, and a block's gitlab pull-requests connection
+// is opened on its tracker blocks' gitlab.url, else on gitlab.com.
+func TestAdapterSetGitLabPullRequests(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := newAdapterKit()
 		k.stopOnCleanup(t)
-		conns := map[ident.ID]jam.Connection{"con_gl": {ID: "con_gl", Name: "gl", Kind: "gitlab", Status: jam.StatusLive}}
+		conns := map[ident.ID]jam.Connection{
+			"con_gl":  {ID: "con_gl", Name: "gl", Kind: "gitlab", Status: jam.StatusLive},
+			"con_gl2": {ID: "con_gl2", Name: "gl2", Kind: "gitlab", Status: jam.StatusLive},
+		}
 		k.s.getConn = func(id ident.ID) (jam.Connection, bool) { c, ok := conns[id]; return c, ok }
-		k.s.openPRs = func(c jam.Connection) (pullReader, error) {
-			k.opened = append(k.opened, c.Name)
-			return nil, errors.New("a gitlab connection, want github")
+		urls := map[string]string{}
+		k.s.openPRs = func(c jam.Connection, gitlabURL string) (prReader, error) {
+			k.opened, urls[c.Name] = append(k.opened, c.Name), gitlabURL
+			return gitlabissues.NewReader(cmp.Or(gitlabURL, "https://gitlab.com"), "tok", nil)
 		}
-		gh := &fakeGitHubTracker{fakeTracker: &fakeTracker{}}
-		repo := projectTracker{project: "pid_r", conn: jam.Connection{ID: "con_repo", Name: "repo", Kind: "github"},
-			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_repo", PullRequests: "con_gl", GitHub: &kit.GitHubTracker{Repo: "acme/app"}}, tracker: gh}
+		gl := &fakeGitLabTracker{fakeTracker: k.team("acme/board")}
+		board := projectTracker{project: "pid_b", conn: jam.Connection{ID: "con_gl", Name: "gl", Kind: "gitlab"},
+			config: jam.ProjectRequisitioner{Role: "impl", Connection: "con_gl", GitLab: &kit.GitLabTracker{URL: "https://gitlab.example.com", Project: "acme/board"}}, tracker: gl}
 		lin := k.linear("pid_a", "ACME")
-		lin.config.PullRequests = "con_gl"
-		k.reconcile(t, repo, lin)
-		if s := k.starts(); len(s) != 0 || len(k.opened) != 0 {
-			t.Fatalf("PR watchers = %+v, opened %v; want none", s, k.opened)
+		lin.config.PullRequests = "con_gl2"
+		k.reconcile(t, board, lin)
+		byConn := map[string]prStart{}
+		for _, p := range k.starts() {
+			byConn[p.conn] = p
 		}
-		if _, ok := k.s.running["con_gl"]; ok {
-			t.Errorf("a gitlab pull-requests connection runs an adapter")
+		if p := byConn["gl"]; p.prs != prReader(gl) || !slices.Equal(p.projects(), []ident.ID{"pid_b"}) {
+			t.Errorf("the GitLab tracker's watcher = %+v, want its own client", p)
+		}
+		if p := byConn["gl2"]; p.prs == nil || !slices.Equal(p.projects(), []ident.ID{"pid_a"}) || urls["gl2"] != "" {
+			t.Errorf("the pull-requests connection's watcher = %+v, opened on %q", p, urls["gl2"])
+		}
+		if r, ok := byConn["gl2"].prs.(mrReader); !ok || r.WebURL() != "https://gitlab.com" {
+			t.Errorf("gl2's client = %T, want a merge request reader on gitlab.com", byConn["gl2"].prs)
+		}
+		if !slices.Equal(k.opened, []string{"gl2"}) {
+			t.Errorf("opened %v, want gl2 only", k.opened)
+		}
+
+		// A block whose pull-requests is a gitlab connection that another
+		// block's GitLab tracker uses: opened on that block's gitlab.url.
+		k2 := newAdapterKit()
+		k2.stopOnCleanup(t)
+		k2.s.getConn = k.s.getConn
+		k2.s.openPRs = k.s.openPRs
+		other := board
+		other.config.PullRequests = "con_gl2"
+		other.conn = jam.Connection{ID: "con_gl2", Name: "gl2", Kind: "gitlab"}
+		other.config.Connection = "con_gl2"
+		lin2 := k2.linear("pid_a", "ACME")
+		lin2.config.PullRequests = "con_gl2"
+		k2.reconcile(t, lin2, other)
+		if urls["gl2"] != "https://gitlab.example.com" {
+			t.Errorf("gl2 opened on %q, want its tracker block's gitlab.url", urls["gl2"])
 		}
 	})
+}
+
+// fakeGitLabTracker is a gitlab tracker client that reads merge requests.
+type fakeGitLabTracker struct{ *fakeTracker }
+
+func (fakeGitLabTracker) WebURL() string { return "https://gitlab.example.com" }
+
+func (fakeGitLabTracker) MergeRequest(context.Context, string, int) (gitlabissues.MergeRequest, error) {
+	return gitlabissues.MergeRequest{}, nil
+}
+
+func (fakeGitLabTracker) MergeRequestApprovers(context.Context, string, int) ([]gitlabissues.User, error) {
+	return nil, nil
+}
+
+func (fakeGitLabTracker) Pipeline(context.Context, string, int64) (gitlabissues.Pipeline, error) {
+	return gitlabissues.Pipeline{}, nil
+}
+
+func (fakeGitLabTracker) PipelineJobs(context.Context, string, int64) ([]gitlabissues.Job, error) {
+	return nil, nil
 }
 
 // fakeGitHubTracker is a github tracker client that reads pull requests.

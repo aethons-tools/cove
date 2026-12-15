@@ -49,8 +49,10 @@ type GLNote struct {
 // covers what gitlabissues calls: the issue list (labels, state,
 // updated_after, ordered by iid or updated_at, paginated with X-Next-Page),
 // one issue and its edit (state_event, add_labels, remove_labels), its notes
-// (listed, created), /user and /users/:id. The project is routed only by its URL-escaped
-// full path, as GitLab takes it.
+// (listed, created), /user and /users/:id; and a merge request, its
+// approvals, and a pipeline and its jobs (gitlab_mrs.go). The issues are
+// routed only by the project's URL-escaped full path, as GitLab takes it;
+// merge requests and pipelines by its numeric id (GLProjectID) too.
 type GitLab struct {
 	Project, Username string
 	PerPage           int // page size override (0: the request's per_page)
@@ -66,6 +68,10 @@ type GitLab struct {
 	writes []string // "METHOD path" of each write served
 	// UserLookups counts the GET /users/:id requests served.
 	UserLookups int
+
+	mrs       map[int]*GLMergeRequest
+	approvers map[int][]GLUser
+	pipelines map[int64]*GLPipeline
 }
 
 func NewGitLab(t testing.TB, project, username string) *GitLab {
@@ -192,6 +198,10 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 		g.list(w, r)
 	case strings.HasPrefix(path, prefix+"/"):
 		g.issue(w, r, strings.Split(strings.TrimPrefix(path, prefix+"/"), "/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(g.route(path), "merge_requests/"):
+		g.mergeRequest(w, strings.Split(strings.TrimPrefix(g.route(path), "merge_requests/"), "/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(g.route(path), "pipelines/"):
+		g.pipeline(w, r, strings.Split(strings.TrimPrefix(g.route(path), "pipelines/"), "/"))
 	default:
 		writeJSON(w, http.StatusNotFound, msg("404 Project Not Found"))
 	}

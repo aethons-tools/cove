@@ -15,7 +15,8 @@ import (
 
 // The CI result (metafore/books/architecture/usage/jam/pr-watcher.md#the-ci-result,
 // as request COV-744 adds it): a PR's head commit's check runs and commit
-// statuses, each counted as one of these, reduced to one jam.CIResult.
+// statuses, or its GitLab pipeline, each counted as one of these, reduced to
+// one jam.CIResult.
 type ciCount int
 
 const (
@@ -72,11 +73,16 @@ func githubCI(runs []githubissues.CheckRun, statuses []githubissues.CommitStatus
 	for _, s := range statuses {
 		count(commitStatusCount(s), s.Context)
 	}
-	slices.Sort(failed)
-	failed = slices.Compact(failed)
+	return ciResult(worst, failed)
+}
+
+// ciResult is the result of CI whose worst count is worst, with the names
+// of those that failed, sorted and each once (nil unless failing).
+func ciResult(worst ciCount, failed []string) (jam.CIResult, []string) {
 	switch worst {
 	case ciFailed:
-		return jam.CIFailing, failed
+		slices.Sort(failed)
+		return jam.CIFailing, slices.Compact(failed)
 	case ciWaiting:
 		return jam.CIWaiting, nil
 	case ciRunning:
