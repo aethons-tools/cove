@@ -154,7 +154,7 @@ justfile's header.
 * **Not** gated: `just integration` (real-ssh) and `just test-browser` (headless
 Chrome).
 * A third job, **`race`**, runs `go test -race` on `./internal/jam/managers`, and
-`TestHubLateResultOnReplacedStream` 200 times under it: the race detector needs cgo,
+`TestHubLateResultOnReplacedStream` 200 times under it: the race detector needs a C toolchain,
 which a studio lacks. It reports its own check; `gate` doesn't wait for it.
 * CI leaves `GOPROXY`/`GOSUMDB` at their defaults. The earlier `direct`/`off` settings
 are a workaround for _this sandbox's_ egress lock; a runner has open
