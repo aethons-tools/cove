@@ -159,6 +159,8 @@ slots:
     text: |-
       The version, the plugins, and the release each plugin is at are part of the studio image
       ([When a change takes effect](kit.md#when-a-change-takes-effect)).
+      After a release of one of its plugins, the role's sessions show **image stale**
+      until they're upgraded or next raised.
   10:
     anchored: sha256:2825e2e2941bd0163d23430046dac47e3045ced819458b8db7cee451a19ecb0d
     text: |-
