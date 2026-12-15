@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -179,6 +181,62 @@ func TestPRWatcherGitLabApprovalRemovedAndGivenAgain(t *testing.T) {
 	if got := k.ic.PartyOf(k.entryFrom(glApproval2)).Label; got != "ann" {
 		t.Fatalf("approved again by %q, want ann", got)
 	}
+}
+
+// A restart after an approval, its removal and the approval given again
+// reads all three from the unit's events: a removal after it posts the
+// removal of the second, by the approver, and an approval after that the
+// third.
+func TestPRWatcherGitLabRestartReadsARemoval(t *testing.T) {
+	k := newGLKit(t)
+	k.gl.SetApprovers(7, glAnn)
+	k.tick()
+	k.gl.SetApprovers(7)
+	k.tick()
+	k.gl.SetApprovers(7, glAnn)
+	k.w = k.watcher()
+	k.tick()
+	k.wantOnce(glApproval1, glRemoved1, glApproval2)
+
+	k.gl.SetApprovers(7)
+	k.w = k.watcher()
+	k.tick()
+	removed2 := "mr:acme/ops/app!7:approval-removed:7:2"
+	k.wantOnce(glApproval1, glRemoved1, glApproval2, removed2)
+	if got := k.ic.PartyOf(k.entryFrom(removed2)).Label; got != "ann" {
+		t.Fatalf("removal after a restart by %q, want ann", got)
+	}
+	k.gl.SetApprovers(7, glAnn)
+	k.w = k.watcher()
+	k.tick()
+	k.wantOnce(glApproval1, glRemoved1, glApproval2, removed2, "mr:acme/ops/app!7:approval:7:3")
+}
+
+// noPipeline is a reader that can't read any pipeline (a fork's).
+type noPipeline struct{ mrReader }
+
+func (noPipeline) Pipeline(context.Context, string, int64) (gitlabissues.Pipeline, error) {
+	return gitlabissues.Pipeline{}, fmt.Errorf("gitlabissues: GET …: %w", gitlabissues.ErrNoPipeline)
+}
+
+// A pipeline the token can't read is a poll error each read, as a GitHub
+// CI read's is: the merge request is still watched, its approvals posted.
+func TestPRWatcherGitLabUnreadablePipeline(t *testing.T) {
+	k := newGLKit(t)
+	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
+	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
+	k.gl.SetApprovers(7, glAnn)
+	k.w.gl = noPipeline{k.w.gl}
+	for range 2 {
+		if err := k.w.Tick(context.Background()); !errors.Is(err, gitlabissues.ErrNoPipeline) {
+			t.Fatalf("Tick = %v, want the pipeline's error", err)
+		}
+	}
+	if k.w.skipped[k.url] {
+		t.Fatal("the merge request is skipped for its pipeline")
+	}
+	k.wantOnce(glApproval1)
+	k.wantCI()
 }
 
 // entryFrom is who posted the work log's entry id.

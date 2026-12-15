@@ -143,7 +143,8 @@ func (w *prWatcher) approvalsOf(unit ident.ID, pk, key string) map[int64]*mrAppr
 		return a
 	}
 	out := map[int64]*mrApproval{}
-	for _, ev := range w.units.Events(unit, 0, 0) {
+	evs := w.units.Events(unit, 0, 0)
+	for _, ev := range evs {
 		if ev.Kind != jam.KindPRReviewed {
 			continue
 		}
@@ -169,6 +170,11 @@ func (w *prWatcher) approvalsOf(unit ident.ID, pk, key string) map[int64]*mrAppr
 		case what == "approval-removed" && k == st.k:
 			st.approved = false
 		}
+	}
+	if len(evs) == 0 {
+		// A unit always holds its unit.created: none is a failed read, so
+		// the next read reads them again rather than keep this.
+		return out
 	}
 	if w.approvals == nil {
 		w.approvals = map[string]map[int64]*mrApproval{}

@@ -35,6 +35,9 @@ type GLMergeRequest struct {
 	By       GLUser
 	SHA      string
 	Pipeline int64
+	// OldMerge names who merged it in merged_by only, as a GitLab older
+	// than merge_user does.
+	OldMerge bool
 }
 
 // GLJob is one job of a pipeline in the fake project.
@@ -112,7 +115,10 @@ func (g *GitLab) mergeRequest(w http.ResponseWriter, seg []string) {
 			"sha": m.SHA, "merge_user": nil, "merged_by": nil, "closed_by": nil, "head_pipeline": nil}
 		switch m.State {
 		case "merged":
-			out["merge_user"], out["merged_by"] = m.By.json(), m.By.json()
+			out["merged_by"] = m.By.json()
+			if !m.OldMerge {
+				out["merge_user"] = m.By.json()
+			}
 		case "closed":
 			out["closed_by"] = m.By.json()
 		}

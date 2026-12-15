@@ -84,6 +84,10 @@ func TestMergeRequests(t *testing.T) {
 	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != gitlabissues.MergeRequestMerged || mr.By.Username != "ann" || mr.Pipeline != nil {
 		t.Fatalf("merged = %+v, %v", mr, err)
 	}
+	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "merged", By: ann, OldMerge: true})
+	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.By.Username != "ann" {
+		t.Fatalf("merged, by merged_by only = %+v, %v", mr, err)
+	}
 	g.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix", State: "closed", By: ann})
 	if mr, err = c.MergeRequest(ctx, "acme/ops/app", 7); err != nil || mr.State != gitlabissues.MergeRequestClosed || mr.By.ID != 7 {
 		t.Fatalf("closed = %+v, %v", mr, err)
@@ -99,6 +103,10 @@ func TestMergeRequestMissingAndLimited(t *testing.T) {
 	c := mrReader(t, g)
 	if _, err := c.MergeRequest(t.Context(), "acme/ops/app", 9); !errors.Is(err, gitlabissues.ErrNoMergeRequest) {
 		t.Fatalf("a missing merge request = %v, want ErrNoMergeRequest", err)
+	}
+	// A pipeline it can't read is its own error: the merge request still is.
+	if _, err := c.Pipeline(t.Context(), "acme/ops/app", 99); !errors.Is(err, gitlabissues.ErrNoPipeline) || errors.Is(err, gitlabissues.ErrNoMergeRequest) {
+		t.Fatalf("a missing pipeline = %v, want ErrNoPipeline only", err)
 	}
 	if _, err := c.MergeRequest(t.Context(), "acme/../x", 9); err == nil {
 		t.Fatal("an invalid project: want an error")

@@ -20,9 +20,14 @@ import (
 // request COV-744 adds it): any project on the instance the token can
 // read, not only the tracker's.
 
-// ErrNoMergeRequest is a merge request or pipeline GitLab doesn't show the
-// token: none with that iid or id, or a project it can't read.
+// ErrNoMergeRequest is a merge request GitLab doesn't show the token: none
+// with that iid, or a project it can't read.
 var ErrNoMergeRequest = errors.New("gitlabissues: no such merge request")
+
+// ErrNoPipeline is a pipeline GitLab doesn't show the token: none with that
+// id, or a project it can't read (a fork's, say). Unlike ErrNoMergeRequest,
+// the merge request is still readable.
+var ErrNoPipeline = errors.New("gitlabissues: no such pipeline")
 
 // The states of a merge request; GitLab's opened and locked are open.
 const (
@@ -112,8 +117,8 @@ func (p glPipeline) pipeline() Pipeline {
 	return Pipeline{ID: p.ID, ProjectID: p.ProjectID, SHA: p.SHA, Status: p.Status, WebURL: p.WebURL}
 }
 
-// getMR GETs u into out, a 404 as ErrNoMergeRequest.
-func (c *Client) getMR(ctx context.Context, u string, out any) error {
+// getMR GETs u into out, a 404 as missing.
+func (c *Client) getMR(ctx context.Context, u string, missing error, out any) error {
 	code, h, raw, err := c.send(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
@@ -122,7 +127,7 @@ func (c *Client) getMR(ctx context.Context, u string, out any) error {
 		return rl
 	}
 	if code == http.StatusNotFound {
-		return fmt.Errorf("gitlabissues: GET %s: %w", u, ErrNoMergeRequest)
+		return fmt.Errorf("gitlabissues: GET %s: %w", u, missing)
 	}
 	if code != http.StatusOK {
 		return fmt.Errorf("gitlabissues: GET %s: http %d: %s", u, code, c.bodyText(raw))
@@ -156,7 +161,7 @@ func (c *Client) MergeRequest(ctx context.Context, project string, iid int) (Mer
 		ClosedBy     *glUser     `json:"closed_by"`
 		HeadPipeline *glPipeline `json:"head_pipeline"`
 	}
-	if err := c.getMR(ctx, u, &mr); err != nil {
+	if err := c.getMR(ctx, u, ErrNoMergeRequest, &mr); err != nil {
 		return MergeRequest{}, err
 	}
 	out := MergeRequest{IID: mr.IID, Title: mr.Title, State: MergeRequestOpen, WebURL: mr.WebURL, SHA: mr.SHA}
@@ -188,7 +193,7 @@ func (c *Client) MergeRequestApprovers(ctx context.Context, project string, iid 
 			User *glUser `json:"user"`
 		} `json:"approved_by"`
 	}
-	if err := c.getMR(ctx, u, &a); err != nil {
+	if err := c.getMR(ctx, u, ErrNoMergeRequest, &a); err != nil {
 		return nil, err
 	}
 	var out []User
@@ -218,7 +223,7 @@ func (c *Client) Pipeline(ctx context.Context, project string, id int64) (Pipeli
 		return Pipeline{}, err
 	}
 	var p glPipeline
-	if err := c.getMR(ctx, u, &p); err != nil {
+	if err := c.getMR(ctx, u, ErrNoPipeline, &p); err != nil {
 		return Pipeline{}, err
 	}
 	return p.pipeline(), nil
