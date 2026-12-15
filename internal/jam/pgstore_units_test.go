@@ -44,8 +44,32 @@ func TestPgUnitStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return st
+		return pgUnitsUnderTest{PgUnitStore: st, s: s}
 	})
+}
+
+// pgUnitsUnderTest is a PgUnitStore under the conformance suite: a work log
+// it records is a channel made in s.
+type pgUnitsUnderTest struct {
+	*PgUnitStore
+	s *PostgresStore
+}
+
+func (p pgUnitsUnderTest) newLog(t *testing.T) ident.ID {
+	t.Helper()
+	proj, _ := p.s.GetProject("units")
+	if proj.ID == "" {
+		if err := p.s.CreateProject("units"); err != nil {
+			t.Fatal(err)
+		}
+		proj, _ = p.s.GetProject("units")
+	}
+	key := string(ident.New(ident.Channel))
+	ch, err := p.s.CreateChannel(Channel{ProjectID: proj.ID, Kind: SourceWork, Key: key, Label: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch.ID
 }
 
 // Migration 0034 backfills a unit for each work_units row: unit.created
