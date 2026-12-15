@@ -210,6 +210,12 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 				s.warnOnce("tracker adapter: the block's pull-requests connection is not in Jam; its pull requests aren't read", "project", pt.project, "connection", pt.config.PullRequests)
 				continue
 			}
+			if c.Kind != tracker.KindGitHub {
+				// Only GitHub has a PR watcher yet: a gitlab one is accepted
+				// in config, but its pull requests aren't read.
+				s.warnOnce("tracker adapter: no PR watcher for the block's pull-requests connection's kind; its pull requests aren't read", "project", pt.project, "connection", c.Name, "kind", c.Kind)
+				continue
+			}
 			pw := of(c)
 			pw.prProjects, pw.prPolls = append(pw.prProjects, ident.ID(pt.project)), append(pw.prPolls, pt.config.Poll())
 		case pt.config.TrackerKind() == tracker.KindGitHub:

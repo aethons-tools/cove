@@ -193,6 +193,8 @@ func TestAttributes(t *testing.T) {
 		{Signal{V: 1, Source: SourceLinear, Linear: &Linear{Team: "COV", Type: "Issue"}}, map[string]string{"source": "linear", "v": "1", "team": "COV"}},
 		{Signal{V: 1, Source: SourceLinear, Linear: &Linear{Type: "IssueLabel"}}, map[string]string{"source": "linear", "v": "1"}},
 		{Signal{V: 1, Source: SourceGitLab, GitLab: &GitLab{Project: "acme/ops/board", Issue: "acme/ops/board#12", Number: 12, Event: "issues"}}, map[string]string{"source": "gitlab", "v": "1", "issue": "acme/ops/board#12"}},
+		{Signal{V: 1, Source: SourceGitLab, GitLab: &GitLab{Project: "acme/ops/app", MR: "acme/ops/app!7", Event: "merge_request"}}, map[string]string{"source": "gitlab", "v": "1", "mr": "acme/ops/app!7"}},
+		{Signal{V: 1, Source: SourceGitLab, GitLab: &GitLab{Project: "acme/ops/app", Event: "pipeline", SHA: "def456"}}, map[string]string{"source": "gitlab", "v": "1", "project": "acme/ops/app"}},
 		{Signal{V: 1, Source: SourceIntercom, Intercom: &Intercom{Channel: "chn_1"}}, map[string]string{"source": "intercom", "v": "1", "channel": "chn_1"}},
 		{Signal{V: 1, Source: SourceStudio, Studio: &Studio{Session: "ses_1"}}, map[string]string{"source": "studio", "v": "1", "session": "ses_1"}},
 		{Signal{V: 1, Source: SourceBoard, Board: &Board{Board: "brd_1"}}, map[string]string{"source": "board", "v": "1", "board": "brd_1"}},

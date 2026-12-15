@@ -101,14 +101,15 @@ func TestPlanRequisitionerRoundTrips(t *testing.T) {
 	}
 }
 
-// A GitLab block applies and is stored, with or without a github
-// pull-requests connection (without one there is no PR watcher).
+// A GitLab block applies and is stored, with or without a github or gitlab
+// pull-requests connection.
 func TestPlanRequisitionerGitLab(t *testing.T) {
-	for _, prs := range []string{"", "  pull-requests: gh-acme\n"} {
+	for _, prs := range []string{"", "  pull-requests: gh-acme\n", "  pull-requests: gl-acme\n", "  pull-requests: gl-prs\n"} {
 		st := NewMemStore()
 		files := map[string]string{
 			"connections/gl-acme.yml": "kind: connection\nversion: 1\nservice: gitlab\ncred: gitlab-bot\n",
 			"connections/gh-acme.yml": "kind: connection\nversion: 1\nservice: github\ncred: github-bot\n",
+			"connections/gl-prs.yml":  "kind: connection\nversion: 1\nservice: gitlab\ncred: gitlab-prs\n",
 			"projects/acme/project.yml": "kind: project\nversion: 1\nrequisitioner:\n  role: worker\n  max-concurrent: 5\n  connection: gl-acme\n" + prs +
 				"  gitlab:\n    url: https://gl.example.com\n    project: acme/sub/board\n" +
 				"    states: {ready: status::ready, in-progress: status::in-progress, in-review: status::in-review, needs-input: status::needs-input, blocked: status::blocked}\n",
@@ -120,6 +121,40 @@ func TestPlanRequisitionerGitLab(t *testing.T) {
 		if r == nil || r.GitLab == nil || r.GitLab.Project != "acme/sub/board" || r.TrackerKind() != "gitlab" || (r.PullRequests != "") != (prs != "") {
 			t.Fatalf("pull-requests %q: stored = %+v", prs, r)
 		}
+	}
+}
+
+// Blocks whose GitLab trackers share a gitlab connection apply when they
+// agree on its instance, however each spells gitlab.url; SetRequisitioner
+// (the admin console's write) refuses one that disagrees.
+func TestRequisitionerGitLabSharedConnection(t *testing.T) {
+	const states = "    states: {ready: status::ready, in-progress: status::in-progress, in-review: status::in-review, needs-input: status::needs-input, blocked: status::blocked}\n"
+	block := func(role, url, project string) string {
+		return "kind: project\nversion: 1\nrequisitioner:\n  role: " + role + "\n  max-concurrent: 1\n  connection: gl-acme\n  gitlab:\n" + url + "    project: " + project + "\n" + states
+	}
+	files := map[string]string{
+		"connections/gl-acme.yml":        "kind: connection\nversion: 1\nservice: gitlab\ncred: gitlab-bot\n",
+		"projects/acme/project.yml":      block("worker", "", "acme/board"),
+		"projects/acme/roles/worker.yml": "kind: role\nversion: 1\n",
+		"projects/zoo/project.yml":       block("ic", "    url: https://GitLab.com/\n", "acme/zoo"),
+		"projects/zoo/roles/ic.yml":      "kind: role\nversion: 1\n",
+		"projects/elm/roles/ic.yml":      "kind: role\nversion: 1\n",
+		"projects/elm/project.yml":       "kind: project\nversion: 1\n",
+	}
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	if p, _ := st.GetProject("zoo"); p.Requisitioner == nil {
+		t.Fatal("zoo's block not stored")
+	}
+	f := &RequisitionerFile{Role: "ic", MaxConcurrent: 1, Connection: "gl-acme", GitLab: &kit.GitLabTracker{URL: "https://gl.example.com", Project: "acme/elm",
+		States: kit.StateMap{Ready: "r", InProgress: "p", InReview: "v", NeedsInput: "n", Blocked: "b"}}}
+	err := SetRequisitioner(st, "elm", f, func(string) bool { return true })
+	if err == nil || !strings.Contains(err.Error(), "requisitioner.gitlab.url https://gl.example.com: project acme's GitLab tracker uses connection gl-acme on https://gitlab.com") {
+		t.Fatalf("SetRequisitioner = %v", err)
+	}
+	f.GitLab.URL = "https://gitlab.com"
+	if err := SetRequisitioner(st, "elm", f, func(string) bool { return true }); err != nil {
+		t.Fatalf("SetRequisitioner agreeing = %v", err)
 	}
 }
 
@@ -203,7 +238,7 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		}, want: "projects/donuts/project.yml: requisitioner.connection: gh-don is a github connection, want linear"},
 		{name: "pull-requests kind", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  pull-requests: linear-don\n" + linear)
-		}, want: "projects/donuts/project.yml: requisitioner.pull-requests: linear-don is a linear connection, want github"},
+		}, want: "projects/donuts/project.yml: requisitioner.pull-requests: linear-don is a linear connection, want github or gitlab"},
 		{name: "connection cred in no store", creds: []string{"gh-don-bot", "linear-don-hook"},
 			want: "connections/linear-don.yml: credential linear-don-bot: no secret store has it"},
 		{name: "pull-requests cred in no store", creds: []string{"linear-don-bot", "linear-don-hook"},
@@ -220,10 +255,12 @@ func TestPlanRequisitionerRefusals(t *testing.T) {
 		{name: "tracker poll-interval", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + "  linear: {team: DON, poll-interval: 1m}\n")
 		}, want: "projects/donuts/project.yml: requisitioner.linear.poll-interval is not read; set requisitioner.poll-interval"},
-		{name: "gitlab pull-requests kind", edit: func(f map[string]string) {
+		{name: "gitlab url disagrees", edit: func(f map[string]string) {
 			f["connections/gl-don.yml"] = glConn
-			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n  pull-requests: gl-don\n" + gitlab)
-		}, want: "projects/donuts/project.yml: requisitioner.pull-requests: gl-don is a gitlab connection, want github"},
+			f["projects/donuts/project.yml"] = block("  role: jam-go\n  max-concurrent: 3\n  connection: gl-don\n" + gitlab)
+			f["projects/zoo/project.yml"] = block("  role: ic\n  max-concurrent: 1\n  connection: gl-don\n  gitlab: {url: \"https://gl.example.com\", project: acme/zoo, states: " + glStates + "}\n")
+			f["projects/zoo/roles/ic.yml"] = "kind: role\nversion: 1\n"
+		}, want: "projects/zoo/project.yml: requisitioner.gitlab.url https://gl.example.com: project donuts's GitLab tracker uses connection gl-don on https://gitlab.com; blocks sharing a gitlab connection must agree on gitlab.url"},
 		{name: "linear and gitlab", edit: func(f map[string]string) {
 			f["projects/donuts/project.yml"] = block(head + linear + gitlab)
 		}, want: "projects/donuts/project.yml: requisitioner: set exactly one of linear, github or gitlab"},

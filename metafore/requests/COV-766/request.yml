@@ -14,3 +14,6 @@ slots:
   2:
     text: |
       | [domains/work-tracking/](domains/work-tracking/INDEX.md) | You are changing how Jam records, changes, or observes a unit of work: its events and state, its API and page, the PR watcher, or the import from an issue tracker. |
+  3:
+    text: |-
+      [](domains/work-tracking/zz-test.md)
