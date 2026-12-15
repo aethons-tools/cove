@@ -124,7 +124,8 @@ func (a *Alarm) signalRan(done time.Time) {
 
 // SignalLabel names a signal by its source and subject, and its event, type
 // or activity: what an alarm's wake and alarm_list show of it
-// (github:aethons-tools/cove#812 pull_request_review.submitted).
+// (github:aethons-tools/cove#812 pull_request_review.submitted). A GitLab
+// pipeline adds its status (gitlab:acme/app!7 pipeline success).
 func SignalLabel(s signal.Signal) string {
 	what := func(name, action string) string {
 		if action != "" {
@@ -150,7 +151,14 @@ func SignalLabel(s signal.Signal) string {
 			subject = l.Issue
 		}
 	case gl != nil:
-		subject, w = gl.Issue, what(gl.Event, gl.Action)
+		_, subject = s.Subject()
+		w = what(gl.Event, gl.Action)
+		if gl.Issue == "" && gl.MR == "" && gl.Ref != "" {
+			subject += "@" + gl.Ref
+		}
+		if gl.Status != "" {
+			w += " " + gl.Status
+		}
 	case c != nil:
 		subject = c.Channel
 	case st != nil:

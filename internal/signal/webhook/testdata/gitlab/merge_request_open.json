@@ -1,0 +1,19 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": {"id": 1, "name": "secret author", "username": "secret"},
+  "project": {"id": 43, "name": "App", "path_with_namespace": "Acme/Ops/App"},
+  "object_attributes": {
+    "id": 99,
+    "iid": 7,
+    "title": "secret title",
+    "description": "secret description",
+    "state": "opened",
+    "action": "open",
+    "source_branch": "feature",
+    "target_branch": "main",
+    "last_commit": {"id": "abc123", "message": "secret commit"},
+    "updated_at": "2026-12-03 21:30:00 UTC"
+  },
+  "labels": [{"id": 1, "title": "secret label"}]
+}

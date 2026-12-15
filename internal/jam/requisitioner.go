@@ -3,6 +3,8 @@ package jam
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +24,9 @@ type ProjectRequisitioner struct {
 	MaxConcurrent int           `json:"max_concurrent"`
 	PollInterval  time.Duration `json:"poll_interval,omitempty"` // 0 = DefaultRequisitionerPoll
 	// Connection is the tracker's connection (kind linear, github or gitlab, as the
-	// tracker block); PullRequests the github connection the PR watcher
-	// reads with ("" = a GitHub tracker's own; a Linear tracker has none).
+	// tracker block); PullRequests the github or gitlab connection the PR
+	// watcher reads with ("" = a GitHub or GitLab tracker's own; a Linear
+	// tracker has none).
 	Connection   ident.ID           `json:"connection"`
 	PullRequests ident.ID           `json:"pull_requests,omitempty"`
 	Linear       *kit.LinearTracker `json:"linear,omitempty"`
@@ -218,14 +221,14 @@ func (e requisitionerRefs) check(proj Project, r ProjectRequisitioner) error {
 		return err
 	}
 	if r.PullRequests != "" {
-		return e.checkConnection("pull-requests", r.PullRequests, "github")
+		return e.checkConnection("pull-requests", r.PullRequests, "github", "gitlab")
 	}
 	return nil
 }
 
 // checkConnection checks a requisitioner block's connection (field): live,
-// of kind, and its credentials in a secret store.
-func (e requisitionerRefs) checkConnection(field string, id ident.ID, kind string) error {
+// of one of kinds, and its credentials in a secret store.
+func (e requisitionerRefs) checkConnection(field string, id ident.ID, kinds ...string) error {
 	c, ok := e.conn(id)
 	if !ok || c.Status != StatusLive {
 		name := string(id)
@@ -236,8 +239,8 @@ func (e requisitionerRefs) checkConnection(field string, id ident.ID, kind strin
 	}
 	cred := func(n string) bool { return e.credExists != nil && e.credExists(n) }
 	switch {
-	case c.Kind != kind:
-		return fmt.Errorf("requisitioner.%s: %s is a %s connection, want %s", field, c.Name, c.Kind, kind)
+	case !slices.Contains(kinds, c.Kind):
+		return fmt.Errorf("requisitioner.%s: %s is a %s connection, want %s", field, c.Name, c.Kind, strings.Join(kinds, " or "))
 	case c.CredName == "":
 		return fmt.Errorf("requisitioner.%s: %s has no cred", field, c.Name)
 	case !cred(c.CredName):
@@ -259,6 +262,28 @@ func trackerClaimed(r ProjectRequisitioner, other string) error {
 		val = r.Linear.Team
 	}
 	return fmt.Errorf("requisitioner.%s %s is also project %s's tracker; one tracker, one project", field, val, other)
+}
+
+// gitlabInstance is a GitLab tracker's instance as blocks sharing its
+// connection compare it: the scheme, the host as Host has it, and the path
+// without a trailing slash.
+func gitlabInstance(g kit.GitLabTracker) string {
+	u, err := url.Parse(g.BaseURL())
+	if err != nil {
+		return g.BaseURL()
+	}
+	return strings.ToLower(u.Scheme) + "://" + g.Host() + strings.TrimRight(u.Path, "/")
+}
+
+// gitlabURLConflict is the refusal for block r when project other's block o
+// has a GitLab tracker on the same gitlab connection on another instance
+// (nil: they agree, or don't share one). connName names the connection.
+func gitlabURLConflict(r, o ProjectRequisitioner, other, connName string) error {
+	if r.GitLab == nil || o.GitLab == nil || r.Connection != o.Connection || gitlabInstance(*r.GitLab) == gitlabInstance(*o.GitLab) {
+		return nil
+	}
+	return fmt.Errorf("requisitioner.gitlab.url %s: project %s's GitLab tracker uses connection %s on %s; blocks sharing a gitlab connection must agree on gitlab.url",
+		r.GitLab.BaseURL(), other, connName, o.GitLab.BaseURL())
 }
 
 // SetRequisitioner sets project's requisitioner block to f, or removes it
@@ -317,8 +342,14 @@ func SetRequisitioner(store Store, project string, f *RequisitionerFile, credExi
 	}
 	for _, n := range store.ListProjects() {
 		o, ok := store.GetProject(n)
-		if ok && o.ID != p.ID && o.Status != StatusRemoved && o.Requisitioner != nil && o.Requisitioner.TrackerRef() == r.TrackerRef() {
+		if !ok || o.ID == p.ID || o.Status == StatusRemoved || o.Requisitioner == nil {
+			continue
+		}
+		if o.Requisitioner.TrackerRef() == r.TrackerRef() {
 			return trackerClaimed(*r, o.Name)
+		}
+		if err := gitlabURLConflict(*r, *o.Requisitioner, o.Name, f.Connection); err != nil {
+			return err
 		}
 	}
 	return store.SetProjectRequisitioner(project, r)
