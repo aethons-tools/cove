@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
@@ -364,6 +365,67 @@ func TestUnitsRaiseFailure(t *testing.T) {
 	}
 }
 
+// cancelOnClaimStore is a UnitStore whose claim (the append at a seq)
+// cancels the pass's context once it lands, as a Requisitioner stopped
+// mid-pass.
+type cancelOnClaimStore struct {
+	*jam.MemUnitStore
+	cancel context.CancelFunc
+}
+
+func (s cancelOnClaimStore) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	st, err := s.MemUnitStore.AppendAt(ctx, unit, seq, evs...)
+	s.cancel()
+	return st, err
+}
+
+// A Requisitioner stopped mid-pass raises the unit it already claimed,
+// never leaving it claimed with no session, and claims no other.
+func TestUnitsStoppedMidPassFinishesItsClaim(t *testing.T) {
+	rig := newUnitsRig(t, linearUnitsConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rig.u.units = cancelOnClaimStore{MemUnitStore: rig.store, cancel: cancel}
+	rig.u.raiser = ctxRaiser{rig.r}
+	first := rig.unit("AET-1", priority(1))
+	second := rig.unit("AET-2", priority(2))
+	rig.u.Pass(ctx)
+
+	if got, want := rig.raised(), []string{"AET-1"}; !slices.Equal(got, want) {
+		t.Fatalf("raised %v, want %v", got, want)
+	}
+	if st := rig.state(first.ID); st.Claim == nil || st.Status != jam.UnitInProgress {
+		t.Fatalf("the claimed unit: claim %+v, status %s; want claimed and in-progress", st.Claim, st.Status)
+	}
+	if st := rig.state(second.ID); st.Claim != nil || st.Status != jam.UnitReady {
+		t.Fatalf("the next unit: claim %+v, status %s; want unclaimed and ready", st.Claim, st.Status)
+	}
+	if len(rig.adm.granted) != 1 || len(rig.adm.released) != 0 {
+		t.Fatalf("granted %v, released %v", rig.adm.granted, rig.adm.released)
+	}
+}
+
+// A raise failing after the Requisitioner is stopped mid-pass still records
+// raise.failed and releases the slot.
+func TestUnitsStoppedMidPassRecordsARaiseFailure(t *testing.T) {
+	rig := newUnitsRig(t, linearUnitsConfig())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rig.u.units = cancelOnClaimStore{MemUnitStore: rig.store, cancel: cancel}
+	rig.r.err = errors.New("boom")
+	u := rig.unit("AET-1")
+	rig.u.Pass(ctx)
+
+	evs := rig.store.Events(u.ID, 0, 0)
+	d, ok := evs[len(evs)-1].Data.(jam.RaiseFailedData)
+	if !ok || d.Error != "boom" || !slices.Equal(rig.adm.released, []string{string(d.Session)}) {
+		t.Fatalf("last event %+v, released %v; want raise.failed boom and its slot released", evs[len(evs)-1], rig.adm.released)
+	}
+	if st := rig.state(u.ID); st.Claim != nil || st.Status != jam.UnitNeedsInput {
+		t.Fatalf("claim %+v, status %s; want none and needs-input", st.Claim, st.Status)
+	}
+}
+
 func TestUnitsSweepReleasesLostClaims(t *testing.T) {
 	rig := newUnitsRig(t, linearUnitsConfig())
 	lost := rig.unit("AET-1", status(jam.UnitInProgress))
@@ -516,6 +578,39 @@ func TestUnitsRunPassesOnAUnitSignal(t *testing.T) {
 	}
 	bus.Publish(signal.Signal{Source: signal.SourceUnit, Unit: &signal.Unit{Unit: "wrk_x", Projects: []string{string(projAcme)}}})
 	waitPass("on the project's signal")
+}
+
+// A truncated unit signal makes a pass even when the projects it lists
+// don't include the Requisitioner's: its project may be among those cut.
+func TestUnitsRunPassesOnATruncatedUnitSignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newUnitsRig(t, linearUnitsConfig())
+		bus := &fakeBus{ch: make(chan signal.Signal, 4)}
+		cfg := linearUnitsConfig()
+		cfg.PollInterval = time.Hour
+		rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, bus, cfg, nil)
+		rig.u.settle = time.Second
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { rig.u.Run(ctx); close(done) }()
+		defer func() { cancel(); <-done }()
+		synctest.Wait()
+		start, _ := rig.u.LastPoll()
+
+		bus.Publish(signal.Signal{Source: signal.SourceUnit, Unit: &signal.Unit{Unit: "wrk_x", Projects: []string{string(projOther)}}})
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if last, _ := rig.u.LastPoll(); !last.Equal(start) {
+			t.Fatalf("a pass at %v on another project's signal", last)
+		}
+
+		bus.Publish(signal.Signal{Source: signal.SourceUnit, Unit: &signal.Unit{Unit: "wrk_x", Projects: []string{string(projOther)}, Truncated: true}})
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if last, _ := rig.u.LastPoll(); !last.Equal(time.Now()) {
+			t.Fatalf("last pass at %v, want one on the truncated signal at %v", last, time.Now())
+		}
+	})
 }
 
 func ptr[T any](v T) *T { return &v }
