@@ -2614,7 +2614,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		var prConn ident.ID
 		if dc.PullRequests != "" {
-			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests) // resolved (and refused) with the PR watcher below
+			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests) // checked with the PR watcher below: adapterSet.wants skips a non-github one
 		}
 		// The legacy block runs through the same per-project path as a
 		// project.yml block, on the tracker opened here.

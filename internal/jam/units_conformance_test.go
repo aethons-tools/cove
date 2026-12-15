@@ -539,15 +539,21 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		st, _, u := fixture(t)
 		labels := []string{"a"}
 		appendOK(t, st, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Labels: &labels}))
-		labels[0] = "changed"
+		failed := []string{"gate"}
+		appendOK(t, st, u.ID, NewUnitEvent("github", minute(2), CIChangedData{URL: "https://github.com/acme/app/pull/12", SHA: "a", Result: CIFailing, Failed: failed}))
+		labels[0], failed[0] = "changed", "changed"
 		*st.Events(u.ID, 1, 1)[0].Data.(IssueObservedData).Labels = nil
 		st.Events(u.ID, 0, 1)[0].Data.(UnitCreatedData).Ref.Key = "changed"
+		st.Events(u.ID, 2, 1)[0].Data.(CIChangedData).Failed[0] = "changed"
 		evs := st.Events(u.ID, 0, 0)
 		if got := *evs[1].Data.(IssueObservedData).Labels; !slices.Equal(got, []string{"a"}) {
 			t.Errorf("stored labels = %v, want [a]", got)
 		}
 		if got := evs[0].Data.(UnitCreatedData).Ref.Key; got != "AET-42" {
 			t.Errorf("stored key = %q, want AET-42", got)
+		}
+		if got := evs[2].Data.(CIChangedData).Failed; !slices.Equal(got, []string{"gate"}) {
+			t.Errorf("stored failed = %v, want [gate]", got)
 		}
 	})
 
