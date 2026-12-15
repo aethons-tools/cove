@@ -1,0 +1,79 @@
+---
+summary: "A person's scope: the projects and Common that the Jam app shows them. The scope API (`GET`/`PUT /app/user/api/scope`), how it's stored, the `project` on rail rows, and what each client filters on it."
+read_when: You are building a client that shows a person's scope, changing the scope picker, or changing what a scope limits.
+owns: the scope API, its store, the rail rows' `project`, and which parts of the Jam app a scope limits
+prereqs: rail-api.md for the rail's sections
+tier: leaf
+updated: 2026-12-15
+---
+# The app scope
+
+A person's **scope** is the set of projects, and **Common**, that the Jam app shows them.
+**Common** is what belongs to no project: DMs and groups, rooms with no project, and sessions with no project.
+The manual's `start/signing-in.md` (**Choosing which projects you see**) is the person's view of it.
+
+## The API
+
+`GET /app/user/api/scope` returns the person's scope:
+
+```json
+{"common": true, "hidden": ["website"], "projects": ["cove", "jam", "website"]}
+```
+
+`common`
+: Whether **Common** is checked.
+
+`hidden`
+: The projects the person cleared, by name.
+A project is in scope unless it's here,
+so a project added later starts in scope.
+
+`projects`
+: Every project the person can see, sorted by name: the picker's list.
+
+`PUT /app/user/api/scope` with `{"common": bool, "hidden": [...]}` replaces the scope (`204`).
+It keeps only the names of projects the person can see, once each.
+It refuses `400` for a body without `common`.
+
+The scope is stored per user in the store's `app_scopes` table (`jam.ScopeStore`),
+so every client and device shares it,
+and a person with no row has everything in scope.
+It's kept when the person is removed, as their [rail order](rail-api.md#the-saved-order) is.
+A project rename updates the names in every scope,
+and a deleted project's name is dropped from every scope.
+A `changed` signal tells the person's other clients to read it again.
+
+## Rows carry their project
+
+Each rail row carries its `project` ([rail-api](rail-api.md#sections)), so a client filters without asking the server:
+`ChannelRow` has it,
+and `WorkRow` and `AgentItem` gain it.
+An empty `project` is Common.
+The rail response stays the whole rail:
+`unreadTotal`, the badge, and the chimes ([push](push.md#sounds)) still count rows out of scope,
+so the scope never hides what needs a person.
+
+## What a scope limits
+
+| Part | Filters |
+| --- | --- |
+| The rail (`web/app/src/rail/RailSections.tsx`), in the Jam app and VS Code | `me`, `work`, and `agents` rows out of scope; `history` isn't filtered. "No conversations yet" shows only when the whole rail is empty; when only the scope hides rows, the rail says so and links to the picker. |
+| The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of, or their first project when none is. |
+| The admin **Agents** list | Agents whose role is in a project out of scope. |
+| The **Config** tree | The **Projects** group's projects out of scope. Users, kits, destinations, credentials, and model specs always show. |
+
+Search, the dashboard, **Health**, and direct links to a page or conversation ignore the scope.
+
+## The picker
+
+`web/app/src/shell/ScopePicker.tsx`, in `TitleBar.tsx` after the Jam's name, shows the scope:
+**All projects** when nothing is cleared,
+otherwise the checked names, with **Common** first.
+Its list has **Common**, then `projects`, each with a checkbox,
+and **Show all**, which clears `hidden` and checks **Common**.
+A change saves at once with `PUT`,
+and goes back to the saved scope, with a notification, when the save fails.
+
+The picker shows a dot when a rail row out of scope has `needsYou`,
+and the row's project gets one in the list.
+The VS Code rail shows the same picker over its sections ([vscode-hub](vscode-hub.md#the-rail)).

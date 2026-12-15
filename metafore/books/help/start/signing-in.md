@@ -74,11 +74,12 @@ Every page starts with the same title bar.
 From left to right it shows:
 
 * The Jam's name, such as **Acme Jam**.
+* :mf-insert{req=COV-800 id=1}
 * The tabs you may use:
 **Inbox** and **Status** if you are a member,
 and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
 The tab you are on is highlighted.
-**Status** shows your first project's tickets by status, on a map of the project.
+:mf-change[**Status** shows your first project's tickets by status, on a map of the project.]{req=COV-800 id=2}
 An admin's tabs can carry a red or amber count of things that need attention
 ([Attention badges](../configuration/dashboard.md#attention-badges)).
 * In the admin console, the search box
@@ -98,6 +99,8 @@ except for a local admin who did not sign in.
 
 On a narrow screen,
 the **Config** pages put their tree behind the ☰ button.
+
+::mf-insert{req=COV-800 id=3}
 
 ## Installing the app
 
