@@ -128,7 +128,7 @@ tagged `plugin-v<version>`.
 `plugin.json`'s `version` is the tag's version.
 
 A studio gets the plugin when its image is built ([](usage/jam/model-spec-harness.md)),
-from the `plugin` branch as it is then.
+:mf-change[from the `plugin` branch as it is then.]{req=COV-799 id=11}
 A repository's gate and site build don't run a plugin:
 they run a pinned copy of `src/` ([](protophor.md)).
 A release that changes a format,

@@ -8,45 +8,60 @@ slots:
       A plugin id such as `protophor@aethons-tools` names a plugin, not a revision of it,
       so Jam resolves each plugin a model-spec names to a commit,
       and the image's build digest includes those commits.
-      A plugin release changes the digest,
-      and every studio whose model-spec names that plugin shows `image=stale`.
+      When the commit a plugin resolves to changes,
+      every studio whose model-spec names that plugin shows `image=stale`.
       Nothing upgrades the studio on its own:
       an operator [upgrades](standing-upgrade.md) it.
 
-      Jam resolves a plugin to the commit `claude plugin install` would install,
-      with `git ls-remote` and no clone:
+      Jam resolves the plugins in two steps:
 
-      * The marketplace's `marketplace.json` is read at the tip of the marketplace repository's default branch.
-      * A plugin whose `source` is a path in the marketplace resolves to that tip.
-      * A plugin whose `source` is another repository resolves to the commit its `ref` names,
-        or to its `sha` when the source pins one.
+      1. For each marketplace, Jam fetches the tip of the marketplace repository's default branch
+      into a cache of its own, with a shallow fetch that skips the files' contents
+      (`git fetch --depth 1 --filter=blob:none`),
+      and reads the marketplace's `.claude-plugin/marketplace.json` from it.
+      2. For each plugin, Jam reads the plugin's `source` in that file:
+         * A source that names a repository (`github`, `url`, or `git-subdir`) resolves to its `sha` when it pins one.
+           Otherwise, it resolves to the commit its `ref` names,
+           or to the tip of the repository's default branch when it has no `ref`,
+           with `git ls-remote`.
+           `protophor@aethons-tools` is this kind:
+           its source is the `plugin/` folder at the `plugin` branch of `aethons-tools/protophor`
+           ([](../../protophor-plugin.md)),
+           so it resolves to the tip of that branch.
+         * A source that's a path in the marketplace repository resolves to the marketplace's tip.
+           Every commit to the marketplace's default branch changes that tip,
+           so the studios that use such a plugin show `image=stale` after any commit to the marketplace,
+           whether or not the plugin changed.
 
-      That commit is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
+      So each check costs one shallow fetch per marketplace,
+      and one `git ls-remote` per plugin whose source names a repository.
+      The commit a plugin resolves to is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
 
       Jam stores each plugin's latest resolution, so a restart keeps it,
       and resolves every plugin again each `runtime.plugin-check-interval`
       ([](coves.md#tuning-the-supervisor-runtime)).
-      A raise, an image status, and the image a build installs all use the stored resolution.
-      An [upgrade request](standing-upgrade.md#the-requests) resolves its session's plugins again first,
-      so an upgrade right after a release doesn't wait for the next check.
+      A raise, an image status, and a build all use the stored resolution.
+      An [upgrade request](standing-upgrade.md#the-requests) also resolves its session's plugins again.
       When Jam can't resolve a plugin,
       because its repository doesn't answer or its marketplace no longer lists it,
       the plugin keeps its last resolution,
       and Jam logs a warning that names the plugin.
-      A plugin Jam has never resolved adds no commit to the digest,
-      and its build installs the tip, as before this change.
+      A plugin Jam has never resolved adds no commit to the digest.
 
-      The harness layer installs exactly the stored commits.
-      After `claude plugin install`, the plugin seed compares each plugin's `gitCommitSha` with its stored commit.
+      `claude plugin install` installs a plugin's current commit and can't be told which one,
+      so the plugin seed checks what it installed:
+      after the install, it compares each plugin's `gitCommitSha` with the stored commit.
       A plugin that moved between the check and the build fails the build,
       with a message that names the plugin and both commits.
       Jam then resolves that plugin again,
       so the next attempt builds the new commit.
+      A plugin Jam has never resolved isn't checked.
 
       :::note
       The first resolution after this change ships adds commits to every image's digest,
       so every studio shows `image=stale` once.
       :::
+
   2:
     anchored: sha256:d78a7c039cf24fe8fbe0db754945c5cfb7af731027f05d97506a61dde329b145
     text: |-
@@ -62,7 +77,7 @@ slots:
   5:
     anchored: sha256:2b41349a63d3a5fd11667449d554542e0122143821516e09815a2b4082ec52b8
     text: |-
-      A request only records intent and answers at once.
+      A request records intent and answers at once, without waiting for a build.
       Before it answers, it resolves the session's model-spec plugins again
       ([plugin releases](model-spec-harness.md#plugin-releases)),
       so a request right after a plugin release finds the image `stale`.
@@ -79,4 +94,78 @@ slots:
       Defaults are `60s` / `30s` / `15m`. `reconcile-interval` must be strictly less than
       `lease-ttl` so a live owner always renews before its own lease expires.
       `plugin-check-interval` sets how soon a [plugin release](model-spec-harness.md#plugin-releases) marks studios `stale`.
-      It must be at least `1m`, since each check runs one `git ls-remote` per marketplace and plugin repository.
+      It must be at least `1m`, since each check runs one shallow fetch per marketplace and one `git ls-remote` per plugin repository ([plugin releases](model-spec-harness.md#plugin-releases)).
+  7:
+    anchored: sha256:8e0d601bacb169cc3bb3e70a8e2c67ffc37e7fa4826d3be6348262f0d79e9eb8
+    text: |
+      ```yaml
+      display-name: Aethon           # optional; the admin UI's title bar reads "Aethon Jam"
+      listen: ":443"                 # broker listener (coves connect here; TLS in prod)
+      admin-listen: "127.0.0.1:8081" # admin API listener (operator surface)
+      ui-hosts:                      # optional; extra Host values the browser UI accepts on loopback
+        - jam.local.example       # a custom name that DNS-binds to 127.0.0.1
+      ui-origins:                    # optional; extra origins the UI's write (CSRF) check accepts
+        - http://localhost:8090      # e.g. a proxy fronting the admin listener
+      tls:                           # broker server cert (required for a real :443)
+        cert: /etc/jam/tls/fullchain.pem
+        key:  /etc/jam/tls/privkey.pem
+      admin-tls:                     # optional; admin-API cert. Falls back to tls: if unset
+        cert: /etc/jam/tls/admin-fullchain.pem
+        key:  /etc/jam/tls/admin-privkey.pem
+      store-postgres:                  # REQUIRED — the live data (identities, roles, kits, destinations, squawks, session events)
+        host: db.internal
+        database: jam
+        user: jam
+        sslmode: verify-full
+        password-cred: jam-db
+      state-dir: /var/lib/jam/state    # optional; relay cursors/markers/receipts (default shown in the key table)
+      credentials-file: /home/jam/.config/jam/credentials.yml  # optional; the XDG default shown
+      credentials:                        # name-only DEMANDS — strategies live in the credentials file
+        anthropic-key:
+        git-pat:
+        discord-bot:
+        linear-bot:
+      pool:                               # optional — subscription-OAuth account pool (see below)
+        store: /var/lib/jam/pool.json     # host-side pool file (accounts + identity→account bindings)
+        cred-name: anthropic-sub          # the anthropic destination cred this pool serves
+        refresh-interval: 5m              # optional (default 5m)
+        refresh-margin: 15m               # optional (default 15m) — refresh when within this of expiry
+      operator-auth:                      # see operators.md — omit for loopback-only admin
+        oidc:
+          issuer:   https://YOUR_TENANT.us.auth0.com/
+          audience: https://jam.example.com/admin
+          require-scope: jam:admin
+          device-client-id: "…"
+          device-scope: "openid profile"
+      runtime:                            # optional — supervisor lease/reconcile timing
+        lease-ttl: 60s
+        reconcile-interval: 30s           # must be < lease-ttl
+        plugin-check-interval: 15m        # how often Jam resolves model-spec plugins again
+        listen: "127.0.0.1:9090"          # OPTIONAL plaintext Attach gRPC dev listener; prod uses the :443 mux
+        discord:
+          connection: discord-main        # a `jam connection` of kind discord
+        requisitioner:
+          connection: linear-acme         # a `jam connection` of kind linear or github (the tracker block's)
+        wake:                             # optional — wake-on engine timing (see intercom.adoc)
+          warm-timeout: 5m
+      ```
+  8:
+    text: |
+      | `runtime.plugin-check-interval` | no | How often Jam resolves model-spec plugins again, so a [plugin release](model-spec-harness.md#plugin-releases) marks studios `image=stale` (default `15m`, at least `1m`). See [coves](coves.md#tuning-the-supervisor-runtime). |
+  9:
+    anchored: sha256:0928a7634150083f9cf63bf591ad5e77f44c26e32518a97ec2cce65bc48a53a3
+    text: |-
+      The version and the plugins are part of the studio image,
+      and so is the release each plugin is at.
+      Jam checks for plugin releases every 15 minutes, unless your Jam is set up otherwise.
+      After a release, the role's sessions show **stale** until you upgrade them.
+  10:
+    anchored: sha256:2825e2e2941bd0163d23430046dac47e3045ced819458b8db7cee451a19ecb0d
+    text: |-
+      the harness (type, version, plugins, and the commit each plugin resolves to).
+  11:
+    anchored: sha256:be720efd6f4015cbed1f30a70b43fbb6a9f163349566197dbc487448eccc8c9d
+    text: |-
+      at the commit of the `plugin` branch that Jam last resolved
+      ([plugin releases](usage/jam/model-spec-harness.md#plugin-releases)),
+      so a release marks studios that use the plugin `image=stale`.
