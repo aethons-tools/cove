@@ -544,3 +544,21 @@ func TestAdapterSetDrainEndsOutOfScope(t *testing.T) {
 		k.s.retired.Wait()
 	})
 }
+
+func TestSameProjects(t *testing.T) {
+	running := []unitsync.Project{{ID: "prj_a", Scope: "AET"}, {ID: "prj_b", Scope: "COV"}}
+	for _, tc := range []struct {
+		name string
+		b    []unitsync.Project
+		want bool
+	}{
+		{"same, other order", []unitsync.Project{{ID: "prj_b", Scope: "COV"}, {ID: "prj_a", Scope: "AET"}}, true},
+		{"scope changed", []unitsync.Project{{ID: "prj_a", Scope: "OPS"}, {ID: "prj_b", Scope: "COV"}}, false},
+		{"draining", []unitsync.Project{{ID: "prj_a", Scope: "AET", Keeps: true}, {ID: "prj_b", Scope: "COV"}}, false},
+		{"one gone", []unitsync.Project{{ID: "prj_a", Scope: "AET"}}, false},
+	} {
+		if got := sameProjects(running, tc.b); got != tc.want {
+			t.Errorf("%s: sameProjects = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

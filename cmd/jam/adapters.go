@@ -555,12 +555,12 @@ func (a *connAdapter) prPollIntervals() []time.Duration {
 }
 
 // sameProjects reports whether a and b hold the same projects with the
-// same scopes, in any order.
+// same scopes and Keeps, in any order.
 func sameProjects(a, b []unitsync.Project) bool {
 	key := func(ps []unitsync.Project) []string {
 		out := make([]string, len(ps))
 		for i, p := range ps {
-			out[i] = string(p.ID) + " " + p.Scope
+			out[i] = fmt.Sprintf("%s %s %t", p.ID, p.Scope, p.Keeps)
 		}
 		slices.Sort(out)
 		return out

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"strconv"
 	"strings"
@@ -211,6 +212,7 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 		return nil
 	}
 	var errs []error
+	read := map[string]bool{} // unitPRKeys in scope
 	for _, p := range w.projects() {
 		for _, u := range w.units.List(jam.UnitFilter{Project: p}) {
 			ch, ok := w.store.GetChannel(u.Log)
@@ -221,6 +223,7 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 				if pr.State != jam.PROpen {
 					continue
 				}
+				read[unitPRKey(u.ID, pr.URL)] = true
 				if named != nil {
 					if repo, n, err := githubPR(pr.URL); err != nil || !w.held[prKey(repo, n)] {
 						continue
@@ -241,6 +244,8 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 		}
 	}
 	clear(w.held)
+	// A PR that left the scope while open is read no longer.
+	maps.DeleteFunc(w.posted, func(pk string, _ map[string]bool) bool { return !read[pk] })
 	return errors.Join(errs...)
 }
 

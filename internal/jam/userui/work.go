@@ -97,7 +97,8 @@ func workEvent(ev jam.UnitEvent) WorkEvent {
 }
 
 // heldUnit is the unit the units store holds by key: by its id, or by its
-// ref's key (or one it held before) among the units of p's projects.
+// ref's key (or one it held before) among the units of p's projects. Each
+// project's tracker connection is tried first, without reading its units.
 func (h *handler) heldUnit(p jam.Participant, key string) (jam.UnitState, bool) {
 	if h.d.Units == nil || key == "" {
 		return jam.UnitState{}, false
@@ -105,13 +106,25 @@ func (h *handler) heldUnit(p jam.Participant, key string) (jam.UnitState, bool) 
 	if id, err := ident.Parse(key); err == nil && id.Kind() == ident.WorkUnit {
 		return h.d.Units.Unit(id)
 	}
+	var projs []jam.Project
 	for _, name := range p.Projects {
-		proj, ok := h.d.Store.GetProject(name)
-		if !ok {
-			continue
+		if proj, ok := h.d.Store.GetProject(name); ok {
+			projs = append(projs, proj)
 		}
-		// UnitByRef needs the connection: try each one the project's units have.
-		tried := map[string]bool{}
+	}
+	tried := map[ident.ID]map[string]bool{}
+	for _, proj := range projs {
+		tried[proj.ID] = map[string]bool{}
+		if c, ok := jam.ProjectTracker(h.d.Store, proj.ID); ok {
+			tried[proj.ID][string(c.ID)] = true
+			if u, ok := h.d.Units.UnitByRef(string(c.ID), key); ok && u.Project == proj.ID {
+				return u, true
+			}
+		}
+	}
+	for _, proj := range projs {
+		// UnitByRef needs the connection: try each other one the project's units have.
+		tried := tried[proj.ID]
 		for _, st := range h.d.Units.List(jam.UnitFilter{Project: proj.ID}) {
 			if st.Ref == nil || tried[st.Ref.Connection] {
 				continue
