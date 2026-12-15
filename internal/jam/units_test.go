@@ -417,7 +417,8 @@ func TestUnitEventJSONRoundTrip(t *testing.T) {
 		RaiseFailedData{Session: "ses_a", Role: "coder", Error: "boom"}, WorkerStartedData{Session: "ses_a", Label: "ant"},
 		WorkerStoppedData{Session: "ses_a", Reason: ReleaseEnded}, UnitReportedData{State: ReportDone, Summary: "ok", PR: "https://x/pull/1", Session: "ses_a"},
 		UnitBlockedData{Session: "ses_a", Reason: "ended"}, PRObservedData{URL: "u", Number: 1, Title: "t", State: PROpen},
-		PRReviewedData{URL: "u", Review: "r", Outcome: "approved", Link: "l"}, PushStartedData{Push: 3, Status: UnitDone}, PushFailedData{Push: 3, Error: "e"},
+		PRReviewedData{URL: "u", Review: "r", Outcome: "approved", Link: "l"},
+		CIChangedData{URL: "u", SHA: "s", Result: CIFailing, Failed: []string{"gate"}, Link: "l"}, PushStartedData{Push: 3, Status: UnitDone}, PushFailedData{Push: 3, Error: "e"},
 	}
 	if len(datas) != len(unitDataDecoders) {
 		t.Fatalf("%d kinds tested, %d known", len(datas), len(unitDataDecoders))

@@ -29,7 +29,8 @@ func TestWorkRowState(t *testing.T) {
 }
 
 // unitsEnv is newConvEnv with a units store holding COV-1, logged in
-// c.work, whose stream has spider's turn, a body, and a report with a PR;
+// c.work, whose stream has spider's turn, a body, a report with a PR, and a
+// second PR whose CI is failing;
 // and COV-2, which has no log yet.
 func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 	t.Helper()
@@ -50,6 +51,8 @@ func unitsEnv(t *testing.T) (c *convEnv, cov1, cov2 jam.UnitState) {
 		jam.UnitEvent{Kind: jam.KindIssueObserved, Source: "linear", At: at, Data: jam.IssueObservedData{Updated: at, Title: &title, Body: &body}},
 		jam.UnitEvent{Kind: jam.KindWorkerStarted, At: at.Add(time.Minute), Data: jam.WorkerStartedData{Session: ident.ID(c.spider.ActorID), Label: "spider"}},
 		jam.UnitEvent{Kind: jam.KindUnitReported, Actor: c.spider.ActorID, At: at.Add(time.Hour), Data: jam.UnitReportedData{State: jam.ReportInReview, PR: "https://github.com/acme/app/pull/9"}},
+		jam.UnitEvent{Kind: jam.KindPRObserved, Source: "github", At: at.Add(2 * time.Hour), Data: jam.PRObservedData{URL: "https://github.com/acme/app/pull/10", Number: 10, Title: "Follow-up", State: jam.PROpen}},
+		jam.UnitEvent{Kind: jam.KindCIChanged, Source: "github", At: at.Add(3 * time.Hour), Data: jam.CIChangedData{URL: "https://github.com/acme/app/pull/10", SHA: "abc", Result: jam.CIFailing, Failed: []string{"gate"}, Link: "https://github.com/acme/app/pull/10/checks"}},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +73,12 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 	want := WorkUnit{
 		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID),
 		State: "in-review", Status: "in-review",
-		Workers:      []UnitWorker{{Session: c.spider.ActorID, Label: "spider", Started: &started, Current: true}},
-		PullRequests: []UnitPR{{URL: "https://github.com/acme/app/pull/9", Number: 9, State: "open", ReportedAt: reported}},
+		Workers: []UnitWorker{{Session: c.spider.ActorID, Label: "spider", Started: &started, Current: true}},
+		PullRequests: []UnitPR{
+			{URL: "https://github.com/acme/app/pull/9", Number: 9, State: "open", ReportedAt: reported},
+			{URL: "https://github.com/acme/app/pull/10", Number: 10, Title: "Follow-up", State: "open", ReportedAt: at.Add(2 * time.Hour),
+				CI: &UnitCI{Result: "failing", SHA: "abc", Failed: []string{"gate"}, Link: "https://github.com/acme/app/pull/10/checks", ChangedAt: at.Add(3 * time.Hour)}},
+		},
 	}
 	for _, key := range []string{"COV-1", string(cov1.ID)} {
 		if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, key)); !reflect.DeepEqual(got, want) {

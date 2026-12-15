@@ -160,6 +160,22 @@ export interface UnitPR {
   title: string; // "" = not known
   state: string; // open | merged | closed
   reportedAt: string;
+  /**
+   * CI is its head commit's CI; absent before the PR watcher has read
+   * the PR.
+   */
+  ci?: UnitCI;
+}
+/**
+ * UnitCI is a pull request's CI result
+ * (metafore/books/architecture/usage/jam/pr-watcher.md#the-ci-result).
+ */
+export interface UnitCI {
+  result: string; // pending | waiting | passing | failing | none
+  sha: string; // the head commit it is for
+  failed: string[]; // the checks, statuses or jobs that failed
+  link: string; // the checks page, or the pipeline; "" = none
+  changedAt: string;
 }
 /**
  * WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the
