@@ -1,10 +1,10 @@
 ---
-summary: One-time upgrade notes for a Jam's data — moving to project ids (migrations `0013`/`0014`), moving the intercom onto the channel log (intercompg `0004`), and moving the relay files into `state-dir` — with what is lost if you skip a step.
-read_when: You are upgrading a Jam across the project-id or channel-log release, or a release that moved the relay files (`relay-cursors.json`, `relay-markers.json`, `relay-receipts.json`) into `state-dir`, and need the steps and what breaks if you skip one.
-owns: the project-id, channel-log and relay-state upgrade notes
+summary: One-time upgrade notes for a Jam's data — moving to project ids (migrations `0013`/`0014`), moving the intercom onto the channel log (intercompg `0004`), moving the relay files into `state-dir`, and the IAM permission a `gcp` secret store needs once the config plan probes it — with what is lost if you skip a step.
+read_when: You are upgrading a Jam across the project-id or channel-log release, or a release that moved the relay files (`relay-cursors.json`, `relay-markers.json`, `relay-receipts.json`) into `state-dir`, or a release whose config plan probes `gcp` secret stores, and need the steps and what breaks if you skip one.
+owns: the project-id, channel-log, relay-state and `gcp` probe upgrade notes
 prereqs: serve-store.md for the Postgres store; serve.md for `state-dir`
 tier: leaf
-updated: 2026-11-13
+updated: 2026-12-15
 ---
 # Upgrading a Jam's store and relay state
 
@@ -48,3 +48,14 @@ downtime are never ingested.
 * Discord ingress re-reads recent messages (deduped).
 * Discord replies to posts made before the upgrade no longer route to their
 studio (receipts lost).
+
+## Upgrading to the `gcp` probe
+
+From the release with COV-706, the config plan checks that a `gcp` store has a secret
+without reading it, with `versions.get`, which needs `secretmanager.versions.get`.
+`roles/secretmanager.secretAccessor` doesn't grant it.
+Before you upgrade a Jam with a `gcp` store, give the store's service account
+the custom role that [Setting up Google Secret Manager](secret-stores.md#setting-up-google-secret-manager) describes,
+with the same IAM condition as its `secretAccessor`.
+If you don't, the plan refuses every name the store would supply,
+with the store's `PERMISSION_DENIED`, so no config change that names one applies.

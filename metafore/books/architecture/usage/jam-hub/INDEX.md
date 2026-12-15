@@ -2,7 +2,7 @@
 summary: Section index for `jam-hub`, the stateless receiver on Cloud Run that checks GitHub and Linear webhooks, reduces each to a signal, and publishes it to a Jam's signal hub.
 read_when: You are deploying, configuring, or debugging `jam-hub`, and need the map of its docs.
 owns: the map of the `jam-hub` docs
-prereqs: jam/signal-index.adoc for the signal hub as a whole
+prereqs: ../jam/signal-index.md for the signal hub as a whole
 tier: section
 updated: 2026-12-04
 ---

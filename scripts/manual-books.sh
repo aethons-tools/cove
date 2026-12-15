@@ -86,7 +86,10 @@ case "${1:-}" in
   customer)
     out="${2:?customer needs an output folder}"
     bookbuild "$out" --customer --strict --tree released
-    # Search is for the team site only: its index holds internal content.
+    # Search is for the team site only: Pagefind runs WebAssembly, which the
+    # CSP on /app/manual/ (script-src 'self', no 'wasm-unsafe-eval':
+    # internal/jam/appui/manual.go) blocks. See protophor's book-build.md, "The site":
+    # https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site
     if [ -e "$out/pagefind" ]; then
       echo "manual-books: the customer manual must not have search (Pagefind)" >&2
       exit 1

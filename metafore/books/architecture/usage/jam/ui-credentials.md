@@ -40,7 +40,9 @@ which a new version reaches only after a restart.
 `used_by` lists the serve-config keys
 and the config objects that name it.
 One list's lookups share one 30-second deadline (`jam.StoreLookupTimeout`),
-so a store that hangs holds the page up for 30 seconds at most, not 30 seconds per name.
+so a `gcp` store whose calls hang holds the page up for 30 seconds at most, not 30 seconds per name.
+The deadline doesn't stop a [`command:` source](credentials.md#sources), which runs to its end:
+one that hangs, in a `file` store's entry or as a `gcp` store's `cred`, holds the page up for as long as it hangs.
 The response also lists the stores,
 each with its `name`, `kind`, `writable`,
 its open `secret-store` condition, if any,
