@@ -1,6 +1,6 @@
 ---
-summary: The PR watcher—the pull request side of a `github` or `gitlab` connection's tracker adapter—which reads a unit's pull requests (GitLab merge requests), their reviews or approvals, and the CI of their head commit, appends `pr.observed`, `pr.reviewed`, and `ci.changed`, and posts reviews, merges, and closes to the unit's work log.
-read_when: You are changing how Jam watches a unit's pull requests or merge requests, how it reads their CI and reduces it to one result, what it posts to the work log, or what it costs a connection's rate limit (`prWatcher`, `cmd/jam/relay_prs.go`).
+summary: The PR watcher—the pull request side of a `github` or `gitlab` connection's tracker adapter—which reads a work item's pull requests (GitLab merge requests), their reviews or approvals, and the CI of their head commit, appends `pr.observed`, `pr.reviewed`, and `ci.changed`, and posts reviews, merges, and closes to the work item's work log.
+read_when: You are changing how Jam watches a work item's pull requests or merge requests, how it reads their CI and reduces it to one result, what it posts to the work log, or what it costs a connection's rate limit (`prWatcher`, `cmd/jam/relay_prs.go`).
 owns: the PR watcher, its reads, the CI result and its reduction, its work-log entries and their ids, and its calls. Does NOT own the events and the state they project (events.md, stream.md), the `pull-requests` setting (requisitioner-config.md), or the signals that trigger a read (signal-format.md).
 prereqs: events.md for the events it appends
 tier: leaf
@@ -11,9 +11,9 @@ normative: true
 
 The PR watcher (`cmd/jam/relay_prs.go`) is the pull request side of a `github` or `gitlab` connection's tracker adapter
 ([](../../usage/jam/tracker-adapters.md)).
-It appends a unit's pull request reviews, merge, close, and CI result as events
-([work-unit-stream](stream.md#events)),
-and posts each review, merge, and close to the unit's work log.
+It appends a work item's pull request reviews, merge, close, and CI result as events
+([work-work item-stream](stream.md#events)),
+and posts each review, merge, and close to the work item's work log.
 On GitLab, a pull request is a merge request, and a review is an approval.
 Each `github` or `gitlab` connection that a project names as its `pull-requests`, or as its tracker without a `pull-requests`, has one,
 which polls at the shortest `poll-interval` of those projects' blocks (a minute when none is set).
@@ -36,8 +36,8 @@ the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its
 
 ## What it reads
 
-Each poll, it MUST read every `open` PR of every unit in the projects that read pull requests with its connection,
-and of no other unit,
+Each poll, it MUST read every `open` PR of every work item in the projects that read pull requests with its connection,
+and of no other work item,
 whose URL is a pull request on its connection's host:
 the pull request, its reviews, and the CI of its head commit.
 On GitHub, that is `PullRequest`, `PullReviews`, and the head commit's check runs and commit statuses;
@@ -79,7 +79,7 @@ and only then,
 so a burst of check runs that changes nothing appends nothing,
 and a re-poll or a restart that finds the same result appends nothing either.
 It appends at the `seq` it read (`UnitStore.AppendAt`);
-when the unit has moved on (`ErrUnitMoved`), it MUST read the unit again and compare its `ci` again,
+when the work item has moved on (`ErrUnitMoved`), it MUST read the work item again and compare its `ci` again,
 appending nothing when that now matches,
 up to 5 times,
 then leave it to the next read.
@@ -101,7 +101,7 @@ it MUST post one entry to the work log:
 the outcome, and a markdown link to the review or the pull request,
 for example `approved pull request [#744: Title](…#pullrequestreview-1)`.
 On GitLab, the outcome is `approved merge request` or `removed approval of merge request`, and the link is the merge request.
-The watcher learns a GitLab approval or its removal by comparing the merge request's approvers with the unit's `pr.reviewed` events for it:
+The watcher learns a GitLab approval or its removal by comparing the merge request's approvers with the work item's `pr.reviewed` events for it:
 a user (named in the event's `review` id, `…:approval:<user id>:<k>` or `…:approval-removed:<user id>:<k>`) whose last is an approval has approved, so a restart finds the same approvers and posts nothing again.
 The entry's author is the account that reviewed, approved, merged, or closed it,
 recorded as the tracker relay records a comment's author (`directory.author`):
@@ -111,7 +111,7 @@ the member linked to that account, else the account
 * **Like any entry.**
 The entry has no origin,
 so the tracker relay MUST mirror it onto the issue (as `pass:c[<account>: ]`, a person's prefix),
-and it wakes the unit's worker as a person's post does ([wake-on](../../usage/jam/wake-on.md)).
+and it wakes the work item's worker as a person's post does ([wake-on](../../usage/jam/wake-on.md)).
 * **The event.**
 A review, an approval, or its removal is a `pr.reviewed`:
 `review` is the entry's id, `outcome` is `approved`, `changes-requested`, `commented`, `dismissed`, or `approval-removed`,
@@ -123,7 +123,7 @@ The entry's id names the event:
 `pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;
 on GitLab, `mr:<group/project>!<iid>:approval:<user id>:<k>`, `mr:<group/project>!<iid>:approval-removed:<user id>:<k>`,
 `mr:<group/project>!<iid>:merged`, or `mr:<group/project>!<iid>:closed`,
-where `<k>` is 1 for that user's first approval of the merge request in the unit's events, 2 for the next, and so on, and a removal takes the `<k>` of the approval it removes,
+where `<k>` is 1 for that user's first approval of the merge request in the work item's events, 2 for the next, and so on, and a removal takes the `<k>` of the approval it removes,
 so an approval given again after its removal posts again.
 The event appended for it has the same id.
 The channel log refuses an id it already holds (`intercom.ErrDuplicateID`),

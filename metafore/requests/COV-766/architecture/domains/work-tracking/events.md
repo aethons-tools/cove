@@ -1,35 +1,35 @@
 ---
-summary: The events of a unit of work—one section each, with its data, what it means, and when it can occur—in the order a unit's work usually takes, from `created` to `work_ended`.
-read_when: You are appending a unit event, projecting one into the unit's state, matching one in an alarm or a view, or adding or changing an event kind.
-owns: each unit event kind, its data, its meaning, when it can occur, and what it sets in the unit's state. Does NOT own the event envelope, the store, or the projection rules (stream.md), or the PR watcher that observes the code host (pr-watcher.md).
+summary: The events of a work item—one section each, with its data, what it means, and when it can occur—in the order a work item's work usually takes, from `created` to `work_ended`.
+read_when: You are appending a work item event, projecting one into the work item's state, matching one in an alarm or a view, or adding or changing an event kind.
+owns: each work item event kind, its data, its meaning, when it can occur, and what it sets in the work item's state. Does NOT own the event envelope, the store, or the projection rules (stream.md), or the PR watcher that observes the code host (pr-watcher.md).
 prereqs: stream.md for the envelope every event has
 tier: leaf
 updated: 2026-12-14
 normative: true
 ---
-# Unit events
+# Work item events
 
-Every event has the envelope in [the unit's stream](stream.md#events):
+Every event has the envelope in [the work item's stream](stream.md#events):
 its `unit`, `seq`, `id`, `kind`, `actor`, `at`, `recorded`, and `data`.
 `actor` is the member, the session, or `jam` that appended it,
 and the work log shows each event with its actor.
-Any member of the unit's project, and any session in it, MAY append any event that an actor appends.
+Any member of the work item's project, and any session in it, MAY append any event that an actor appends.
 Each section below gives one `kind`: its `data`, what it means, when it can occur, and what it sets.
 
-A unit's events usually come in the order of the sections,
+A work item's events usually come in the order of the sections,
 but work loops: a `changes_requested` leads to another `pushed`, and a `merge_failed` to another check.
 
 ## `created`
 
 | Data | Holds |
 | --- | --- |
-| `project` | The project the unit belongs to. |
+| `project` | The project the work item belongs to. |
 | `key` | Its key: the project's prefix and the next number (`COV-812`), or an imported issue's key. |
 | `spec` | Its spec, as `spec_set` sets it. |
 
-A member, a session, or the import creates a unit.
-It is always the unit's first event, and no other can come before it.
-It sets the unit's identity and spec, and its status `backlog`.
+A member, a session, or the import creates a work item.
+It is always the work item's first event, and no other can come before it.
+It sets the work item's identity and spec, and its status `backlog`.
 
 ## `spec_set`
 
@@ -37,28 +37,28 @@ It sets the unit's identity and spec, and its status `backlog`.
 | --- | --- |
 | `title`, `body`, `priority`, `labels`, `dispatch`, `class` | The fields that changed, and only those. |
 
-What the unit asks for changed.
+What the work item asks for changed.
 One save appends one `spec_set`, whatever it changed.
-It can occur at any time after `created`, while the unit is open.
+It can occur at any time after `created`, while the work item is open.
 It sets those fields.
 
 ## `blockers_added`
 
 | Data | Holds |
 | --- | --- |
-| `blockers` | The units that now block this one, by id. |
+| `blockers` | The work items that now block this one, by id. |
 
-Another unit must be done before this one can be dispatched.
+Another work item must be done before this one can be dispatched.
 It can occur at any time after `created`.
-It adds the units to `blockers`.
+It adds the work items to `blockers`.
 
 ## `blocker_removed`
 
 | Data | Holds |
 | --- | --- |
-| `blocker` | The unit that no longer blocks this one. |
+| `blocker` | The work item that no longer blocks this one. |
 
-It can occur whenever the unit has that blocker.
+It can occur whenever the work item has that blocker.
 It removes it from `blockers`.
 
 ## `reported`
@@ -69,9 +69,9 @@ It removes it from `blockers`.
 | `summary` | What changed, as the session wrote it. |
 | `pr` | A pull request URL, when the report names one. |
 
-The unit's worker reported its progress (the `report` tool, [turn-end](../../usage/jam/turn-end.md#reporting-a-ticket)).
-It can occur while the unit has a worker.
-It sets `reported` and the unit's status to `state`, and adds `pr` as an `open` PR when the unit has none with its URL.
+The work item's worker reported its progress (the `report` tool, [turn-end](../../usage/jam/turn-end.md#reporting-a-ticket)).
+It can occur while the work item has a worker.
+It sets `reported` and the work item's status to `state`, and adds `pr` as an `open` PR when the work item has none with its URL.
 
 ## `report_edited`
 
@@ -88,23 +88,23 @@ It sets that report's summary; the status stays.
 
 | Data | Holds |
 | --- | --- |
-| `session` | The session the Requisitioner is raising for the unit. |
+| `session` | The session the Requisitioner is raising for the work item. |
 | `role` | Its role. |
 
-The Requisitioner took a ready unit to raise a ticket session on it.
-It can occur while the unit is `ready` and has no claim, at the `seq` the Requisitioner read,
-so two claims of one unit can't both succeed.
+The Requisitioner took a ready work item to raise a ticket session on it.
+It can occur while the work item is `ready` and has no claim, at the `seq` the Requisitioner read,
+so two claims of one work item can't both succeed.
 It sets `claim`, and the status `in-progress`.
 
 ## `session_assigned`
 
 | Data | Holds |
 | --- | --- |
-| `session` | The session that is the unit's worker now. |
+| `session` | The session that is the work item's worker now. |
 | `label` | Its label. |
 
-A session became the unit's worker, at its raise or when it starts serving.
-It can occur after `claimed`, or when a member gives the unit to a session.
+A session became the work item's worker, at its raise or when it starts serving.
+It can occur after `claimed`, or when a member gives the work item to a session.
 It starts that worker, and stops the one before it.
 
 ## `claim_released`
@@ -126,9 +126,9 @@ It clears `claim`; a `failed` one sets the status `needs-input`.
 | `before`, `after` | The branch's head commit before and after the push; `before` is empty for a new branch. |
 | `commits` | How many commits the push added. |
 
-Commits reached one of the unit's branches in source control.
-A branch is the unit's when a session of the unit pushed it, or one of its PRs has it as its head.
-It can occur at any time while the unit is open, and again after `changes_requested` or `merge_failed`.
+Commits reached one of the work item's branches in source control.
+A branch is the work item's when a session of the work item pushed it, or one of its PRs has it as its head.
+It can occur at any time while the work item is open, and again after `changes_requested` or `merge_failed`.
 It sets the branch's head; for each open PR on that branch, the PR's head commit, and clears its checks.
 
 ## `push_failed`
@@ -138,7 +138,7 @@ It sets the branch's head; for each open PR on that branch, the PR's head commit
 | `repo`, `branch` | As in `pushed`. |
 | `error` | Why the code host refused the push. |
 
-A session's push to one of the unit's branches was refused.
+A session's push to one of the work item's branches was refused.
 Only a session that pushed can see it, so its worker appends it.
 It sets nothing but the branch's last push error.
 
@@ -149,9 +149,9 @@ It sets nothing but the branch's last push error.
 | `pr` | The pull request or merge request: its URL, number, and title. |
 | `branch`, `base` | The branch it merges, and the branch it merges into. |
 
-A pull request (on GitLab, a merge request) for the unit was opened, by a session's report or on the code host.
+A pull request (on GitLab, a merge request) for the work item was opened, by a session's report or on the code host.
 It can occur after a `pushed` to its branch.
-It adds the PR, `open`, to the unit's `prs`.
+It adds the PR, `open`, to the work item's `prs`.
 
 ## `pr_closed`
 
@@ -170,7 +170,7 @@ It sets the PR `closed`.
 | `sha` | The commit it checks. |
 | `check` | The check: its `name`, its `type` (`check-run` or `status` on GitHub, `job` on GitLab), its `group` (a GitHub check suite's app, or a GitLab pipeline and stage), whether it is `required` (a failure fails the PR; GitLab's `allow_failure` makes a job not required), and its `link`. |
 
-CI started a check on one of the unit's commits.
+CI started a check on one of the work item's commits.
 A GitHub commit status has no start: its first `pending` state is its start.
 It can occur after the `pushed` that brought the commit.
 It sets the check `running` on that commit.
@@ -183,7 +183,7 @@ It sets the check `running` on that commit.
 | `result` | `passed`, `failed`, `waiting` (for a person to act), or `skipped`. |
 | `summary` | The check's own one-line summary, when it gives one (a check run's output title, a status's description). |
 
-A check on one of the unit's commits ended.
+A check on one of the work item's commits ended.
 It can occur after that check's `check_started`, and again when the check runs again.
 It sets the check's result.
 A PR's checks pass when every `required` check of its head commit `passed` or was `skipped`.
@@ -195,7 +195,7 @@ A PR's checks pass when every `required` check of its head commit `passed` or wa
 | `pr` | The pull request. |
 | `reviewer` | Who is asked: a member, a session, or a code host account. |
 
-Someone was asked to review the unit's work.
+Someone was asked to review the work item's work.
 It can occur while the PR is open.
 
 ## `review_started`
@@ -233,7 +233,7 @@ It can occur after `review_started`; a `pushed` usually follows.
 | `pr` | The pull request. |
 | `sha` | The merge commit. |
 
-The unit's pull request merged.
+The work item's pull request merged.
 It can occur after `work_approved`.
 It sets the PR `merged`.
 
@@ -253,6 +253,6 @@ It can occur after `work_approved`; a `pushed` or another check usually follows.
 | `outcome` | `done` or `canceled`. |
 | `reason` | Why, in a line. |
 
-The unit's work is over.
-It can occur at any time after `created`, and is the last event of the unit until it is reopened.
+The work item's work is over.
+It can occur at any time after `created`, and is the last event of the work item until it is reopened.
 It sets the status to `outcome`, and `done_at`.

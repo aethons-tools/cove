@@ -1,5 +1,5 @@
-title: "Units of work are Jam's own: no external issue trackers"
-changelog: Any member or session creates and changes units in Jam, with a spec-change event and one event per state transition; open tracker issues are imported once, and Jam stops reading and writing issue trackers
+title: "Work items are Jam's own: no external issue trackers"
+changelog: Any member or session creates and changes work items in Jam, with a spec-change event and one event per state transition; open tracker issues are imported once, and Jam stops reading and writing issue trackers
 after:
   - COV-744
 slots:
