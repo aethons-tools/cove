@@ -19,7 +19,8 @@ const B = "ses_1abcdefghjkmnpqrstvwxyz012";
 const CHN_A = "chn_0abcdefghjkmnpqrstvwxyz012";
 const CHN_B = "chn_1abcdefghjkmnpqrstvwxyz012";
 const BRD = "brd_0abcdefghjkmnpqrstvwxyz012";
-const SIGNED_IN: Session = { url: JAM, token: "tok", user: "u", expiresAt: "" };
+// "_" can't occur in a pane's base64 nonce, so a check for the token can't match the nonce.
+const SIGNED_IN: Session = { url: JAM, token: "tok_1", user: "u", expiresAt: "" };
 const known: Record<string, SessionTarget> = {
   [A]: { session: A, label: "alpha", channel: CHN_A },
   [B]: { session: B, label: "beta", channel: CHN_B },
@@ -119,7 +120,7 @@ describe("SessionPaneProvider: the slice-3 Conversation cases", () => {
     expect(v.webview.html).toContain(`data-pane="conversation"`);
     const nonce = /nonce="([^"]+)"/.exec(v.webview.html)![1]!;
     expect(v.webview.html).toContain(`'nonce-${nonce}'`);
-    expect(v.webview.html).not.toContain("tok");
+    expect(v.webview.html).not.toContain("tok_1");
   });
 
   it("each render has a new nonce", () => {
@@ -133,7 +134,7 @@ describe("SessionPaneProvider: the slice-3 Conversation cases", () => {
     v.receive({ type: "ready", pane: "conversation" });
     await vi.waitFor(() => expect(lastState(v)).toEqual({ signedIn: true, target: known[A] }));
     // no message to the pane carries the token or the Jam URL
-    expect(JSON.stringify(v.posted)).not.toMatch(/tok|jam\.example/);
+    expect(JSON.stringify(v.posted)).not.toMatch(/tok_1|jam\.example/);
   });
 
   it("no window session: no target", async () => {
@@ -182,7 +183,7 @@ describe("SessionPaneProvider: the slice-3 Conversation cases", () => {
     await vi.waitFor(() => expect(v.posted).toContainEqual({ type: "response", id: 1, res: { kind: "http", status: 200, contentType: "application/json", json: { ok: true } } }));
     const [url, init] = s.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${JAM}/app/user/api/bootstrap`);
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok_1");
     v.receive({ type: "request", id: 2, req: { method: "POST", path: "/me/studios/ses_x/ssh/cert" } });
     await vi.waitFor(() => expect(v.posted).toContainEqual(expect.objectContaining({ type: "response", id: 2, res: expect.objectContaining({ kind: "refused" }) })));
     expect(s.fetch).toHaveBeenCalledTimes(1);

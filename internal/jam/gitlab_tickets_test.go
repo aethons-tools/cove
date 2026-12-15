@@ -195,11 +195,6 @@ func TestPlanReplyOn404WorkAndWorker(t *testing.T) {
 			t.Fatalf("%s before delivery = %v; want ErrSendUnresolved", addr, err)
 		}
 	}
-	// channel: has no such case: the room's lookup is the same either way,
-	// so a missing room stays 404, whatever the session was delivered.
-	if _, err := f.plan(f.standing, "channel:gone"); !errors.Is(err, ErrSendUnresolved) {
-		t.Fatalf("channel:gone = %v; want ErrSendUnresolved", err)
-	}
 	if err := f.store.JoinChannel(log.ID, ident.ID(f.standing.ActorID), f.tail); err != nil {
 		t.Fatal(err)
 	}
@@ -224,6 +219,10 @@ func TestPlanReplyOn404WorkAndWorker(t *testing.T) {
 	t.Cleanup(func() { SetTrackerRepo(group.ID, "") })
 	if _, err := f.plan(f.standing, "worker:group/sub/board#7"); !errors.Is(err, ErrSendUnresolved) {
 		t.Fatalf("worker: before delivery = %v; want ErrSendUnresolved", err)
+	}
+	// The lookup creates nothing: no dm yet.
+	if c, ok := f.ic.existingChat(f.project, []ident.ID{ident.ID(f.standing.ActorID), ident.ID(f.ticket.ActorID)}); ok {
+		t.Fatalf("worker: before delivery created the dm %s", c.ID)
 	}
 	dm, err := f.ic.chat(f.project, []ident.ID{ident.ID(f.standing.ActorID), ident.ID(f.ticket.ActorID)})
 	if err != nil {

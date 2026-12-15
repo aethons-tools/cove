@@ -10,7 +10,8 @@ import { fakeWebviewPanel, mock, Uri } from "./vscode";
 const JAM = "https://jam.example.com";
 const BRD = "brd_0abcdefghjkmnpqrstvwxyz012";
 const BRD2 = "brd_1abcdefghjkmnpqrstvwxyz012";
-const SIGNED_IN: Session = { url: JAM, token: "tok", user: "u", expiresAt: "" };
+// "_" can't occur in a pane's base64 nonce, so a check for the token can't match the nonce.
+const SIGNED_IN: Session = { url: JAM, token: "tok_1", user: "u", expiresAt: "" };
 const CDN = "https://x.vscode-cdn.net";
 
 function setup() {
@@ -66,7 +67,7 @@ describe("BoardPanels", () => {
       `default-src 'none'; script-src 'nonce-${nonce}' ${CDN}; style-src ${CDN} 'unsafe-inline'; font-src ${CDN}; img-src ${CDN} blob: data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`,
     );
     expect(p.webview.html).toContain(`data-pane="board" data-board="${BRD}"`);
-    expect(p.webview.html).not.toContain("tok");
+    expect(p.webview.html).not.toContain("tok_1");
   });
 
   it("the assets URL ends in a slash", () => {

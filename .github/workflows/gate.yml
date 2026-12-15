@@ -181,6 +181,25 @@ jobs:
           name: jam-vscode
           path: web/vscode/dist/jam.vsix
 
+  # The race detector (needs cgo, so not in a studio) on the managers hub,
+  # with the stream-replacement test repeated: a lost race there is rare. Its
+  # own check; `gate` doesn't wait for it.
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: test -race
+        run: |
+          go test -race ./internal/jam/managers
+          go test -race -count=200 -run TestHubLateResultOnReplacedStream ./internal/jam/managers
+
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
   # on waiting for a check that no longer reports — so only rename it together

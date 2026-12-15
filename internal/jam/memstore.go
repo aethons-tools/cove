@@ -130,6 +130,14 @@ func (fs *MemStore) RenameProject(ref, name string) error {
 		return err
 	}
 	fs.applyRenameProject(p, name)
+	// A branch's workspace (a MemStore, where config edits happen) keeps the
+	// project config-managed under its new name, so checkNotListedByRepo
+	// still finds it as a lister.
+	if mk, ok := fs.marks[ConfigKey{ConfigKindProject, p.Name}]; ok {
+		delete(fs.marks, mk.Key())
+		mk.Name = name
+		fs.marks[mk.Key()] = mk
+	}
 	return nil
 }
 

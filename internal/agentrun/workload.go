@@ -178,6 +178,8 @@ type Workload struct {
 	// streamOut is the stream log every episode's stdout is appended to; nil =
 	// unavailable (events only). Set once at Run start.
 	streamOut io.Writer
+	// afterBusy is every episode's idleTracker.afterBusy (tests only).
+	afterBusy func()
 	// contextCore is the written CORE.md path; "" = no context in effect.
 	contextCore string
 	// ctxr refreshes the context; nil = no live refresh.
@@ -545,6 +547,7 @@ func (w *Workload) compactIdle(ctx context.Context, h studioagent.Handle, turn u
 func (w *Workload) spawn(ctx context.Context, h studioagent.Handle, turn uint32, continued bool) (Process, *idleTracker, *lineSplitter, error) {
 	split := &lineSplitter{max: maxEventLine, emit: func(line []byte, dropped uint64) { h.Event(turn, line, dropped) }}
 	tr := newIdleTracker(w.cfg.Harness.ParseEvent, func(msg string, a ...any) { w.log.Warn(msg, a...) })
+	tr.afterBusy = w.afterBusy
 	// A reply means a conversation exists: one to continue after a restart,
 	// and (fresh) the one a pending Clear asked for.
 	onReply := []func(){w.markConversation}
