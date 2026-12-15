@@ -131,6 +131,19 @@ type UnitPR struct {
 	Title      string    `json:"title"`  // "" = not known
 	State      string    `json:"state"`  // open | merged | closed
 	ReportedAt time.Time `json:"reportedAt"`
+	// CI is its head commit's CI; absent before the PR watcher has read
+	// the PR.
+	CI *UnitCI `json:"ci,omitempty"`
+}
+
+// UnitCI is a pull request's CI result
+// (metafore/books/architecture/usage/jam/pr-watcher.md#the-ci-result).
+type UnitCI struct {
+	Result    string    `json:"result"` // pending | waiting | passing | failing | none
+	SHA       string    `json:"sha"`    // the head commit it is for
+	Failed    []string  `json:"failed"` // the checks, statuses or jobs that failed
+	Link      string    `json:"link"`   // the checks page, or the pipeline; "" = none
+	ChangedAt time.Time `json:"changedAt"`
 }
 
 // WorkEvents is GET /app/user/api/work/{key}/events?after=&limit=: the

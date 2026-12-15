@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -168,6 +169,62 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		// A retry of events the unit holds succeeds, wherever the stream is.
 		if s, err := st.AppendAt(ctx, u.ID, 2, claimed("ses_a")); err != nil || s.Seq != 3 {
 			t.Fatalf("a retried AppendAt = %d, %v", s.Seq, err)
+		}
+	})
+
+	t.Run("ci.changed sets its PR's ci", func(t *testing.T) {
+		st, _, u := fixture(t)
+		const pr = "https://github.com/acme/app/pull/12"
+		appendOK(t, st, u.ID, NewUnitEvent(UnitSourceJam, minute(1), UnitReportedData{State: ReportInReview, PR: pr, Session: "ses_a"}))
+		// ciAt appends d as the PR watcher does: at the seq it read, and
+		// only when d changes the PR's ci.
+		ciAt := func(n int, d CIChangedData) (UnitState, bool) {
+			t.Helper()
+			s, _ := st.Unit(u.ID)
+			if !s.PRs[0].CI.Changes(d) {
+				return s, false
+			}
+			s, err := st.AppendAt(ctx, u.ID, s.Seq, NewUnitEvent("github", minute(n), d))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s, true
+		}
+		if s, _ := st.Unit(u.ID); s.PRs[0].CI != nil {
+			t.Fatalf("ci before any ci.changed = %+v", s.PRs[0].CI)
+		}
+		d := CIChangedData{URL: pr, SHA: "aaa", Result: CIPending, Link: "https://github.com/acme/app/pull/12/checks"}
+		s, ok := ciAt(2, d)
+		want := UnitCI{Result: CIPending, SHA: "aaa", Link: d.Link, ChangedAt: minute(2)}
+		if !ok || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("ci = %+v, %v; want %+v", s.PRs[0].CI, ok, want)
+		}
+		// A new result.
+		d.Result, d.Failed = CIFailing, []string{"gate", "lint"}
+		s, ok = ciAt(3, d)
+		want = UnitCI{Result: CIFailing, SHA: "aaa", Failed: []string{"gate", "lint"}, Link: d.Link, ChangedAt: minute(3)}
+		if !ok || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("ci = %+v, %v; want %+v", s.PRs[0].CI, ok, want)
+		}
+		// The same result appends nothing.
+		n := len(st.Events(u.ID, 0, 0))
+		if _, ok := ciAt(4, d); ok || len(st.Events(u.ID, 0, 0)) != n {
+			t.Fatalf("the same result appended: %d events, want %d", len(st.Events(u.ID, 0, 0)), n)
+		}
+		// A new sha, with the same result.
+		d.SHA = "bbb"
+		s, ok = ciAt(5, d)
+		want = UnitCI{Result: CIFailing, SHA: "bbb", Failed: []string{"gate", "lint"}, Link: d.Link, ChangedAt: minute(5)}
+		if !ok || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("ci = %+v, %v; want %+v", s.PRs[0].CI, ok, want)
+		}
+		if got, _ := st.Unit(u.ID); !reflect.DeepEqual(*got.PRs[0].CI, want) {
+			t.Fatalf("stored ci = %+v, want %+v", got.PRs[0].CI, want)
+		}
+		// One for a PR the unit doesn't have sets nothing.
+		s = appendOK(t, st, u.ID, NewUnitEvent("github", minute(6), CIChangedData{URL: "https://github.com/acme/app/pull/99", SHA: "c", Result: CIPassing}))
+		if len(s.PRs) != 1 || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("PRs = %+v", s.PRs)
 		}
 	})
 
