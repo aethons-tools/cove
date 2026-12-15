@@ -147,3 +147,4 @@
     * [](usage/jam-hub/gcp.md)
   * [](usage/build-tools/INDEX.md)
     * [](usage/build-tools/tools.md)
+* ::mf-insert{req=COV-766 id=3}
