@@ -147,7 +147,7 @@ each of the role's sessions takes the change
 at the start of its next turn.
 Until then, the session's connector shows **stale**.
 
-The version and the plugins are part of the studio image.
+:mf-change[The version and the plugins are part of the studio image.]{req=COV-799 id=9}
 A change to them builds a new image the next time a session of the role starts.
 A session that runs now keeps its image.
 If the new version is outside its version constraint,
