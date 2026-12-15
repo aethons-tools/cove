@@ -1,0 +1,29 @@
+title: jam login keeps a sign-in that is still valid
+changelog: jam login skips sign-in when the profile's sign-in is still valid; --force signs in anyway
+slots:
+  1:
+    anchored: sha256:882549a1f677dbb9973854614f2bc3dac662620a84b09fba949aacfe7d0513c5
+    text: |
+      ```text
+      jam login [--app <profile>] [--admin-url <url>] [--participant] [--force]
+      jam logout [--app <profile>] [--participant]
+      jam whoami [--app <profile>]
+      ```
+  2:
+    anchored: sha256:af4291f89edf4bdc92ac67e77d7fcaf25642e9105bd9f499449fd20fe62f274f
+    text: |-
+      Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it. If the profile already has a sign-in to that Jam that's valid for at least 5 more minutes, `login` keeps it and says who you're signed in as and until when. To sign in again anyway, add `--force`.
+  3:
+    text: |
+      `login` first reads the profile's cache for the sign-in it would make:
+      `{app}-admin-token.json`, or `{app}-participant-token.json` with `--participant`.
+      When the cached sign-in's `admin_url` is the Jam this `login` targets,
+      and its `expiry` is at least 5 minutes away,
+      `login` doesn't run the device flow.
+      It prints `already signed in as <sub> until <expiry>; use --force to sign in again`
+      and exits 0, without calling Jam.
+      A cache for another Jam, an expired one, one with less than 5 minutes left, or one that can't be read
+      starts the device flow as before, and the new sign-in replaces it.
+      `--force` always starts the device flow.
+      The check reads only the cache, so a token Jam has stopped accepting, such as one revoked at the identity provider,
+      still counts as valid: sign in with `--force` to replace it.
