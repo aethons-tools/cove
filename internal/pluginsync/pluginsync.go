@@ -14,7 +14,8 @@
 //     replaces the volume's copy; other entries in the volume are kept;
 //   - installed_plugins.json and known_marketplaces.json take the image's
 //     entries (they already record runtime /agent-data paths) and keep the
-//     volume's other entries and keys;
+//     volume's other entries and keys, except that installed_plugins.json
+//     takes the image's "version";
 //   - settings.json gains each image plugin missing from enabledPlugins (a
 //     plugin the user set false stays false) and the image's marketplaces in
 //     extraKnownMarketplaces; every other key is kept.
@@ -252,12 +253,14 @@ func copyFile(src, dst string, mode fs.FileMode) error {
 // mergeFile merges the image's JSON object img into the volume's file at path
 // with merge, and writes the result in place of the file. A missing or empty
 // file merges into {}; an unparseable one is an error and is left untouched.
-func mergeFile(path string, img []byte, merge func(cur, img map[string]json.RawMessage) error) error {
-	var imgObj map[string]json.RawMessage
-	if err := json.Unmarshal(img, &imgObj); err != nil {
+// The rewrite keeps the file's key order and doesn't HTML-escape, so a
+// hand-edited file changes only where the merge changed it.
+func mergeFile(path string, img []byte, merge func(cur, img *object) error) error {
+	imgObj := &object{}
+	if err := json.Unmarshal(img, imgObj); err != nil {
 		return fmt.Errorf("pluginsync: image %s: %w", filepath.Base(path), err)
 	}
-	cur := map[string]json.RawMessage{}
+	cur := &object{}
 	mode := fs.FileMode(0o644)
 	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
 		mode = fi.Mode().Perm()
@@ -266,45 +269,46 @@ func mergeFile(path string, img []byte, merge func(cur, img map[string]json.RawM
 			return err
 		}
 		if len(bytes.TrimSpace(b)) > 0 {
-			if err := json.Unmarshal(b, &cur); err != nil {
+			if err := json.Unmarshal(b, cur); err != nil { // null is {}
 				return fmt.Errorf("pluginsync: %s: %w", path, err)
 			}
 		}
 	}
-	if cur == nil { // the file held null
-		cur = map[string]json.RawMessage{}
-	}
 	if err := merge(cur, imgObj); err != nil {
 		return fmt.Errorf("pluginsync: %s: %w", path, err)
 	}
-	out, err := json.MarshalIndent(cur, "", "  ")
-	if err != nil {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(cur); err != nil {
 		return err
 	}
-	return writeReplace(path, append(out, '\n'), mode)
+	return writeReplace(path, out.Bytes(), mode)
 }
 
-// mergeInstalled takes the image's plugins entries over the volume's.
-func mergeInstalled(cur, img map[string]json.RawMessage) error {
-	for k, v := range img {
-		if _, ok := cur[k]; !ok {
-			cur[k] = v // e.g. the registry's "version"
+// mergeInstalled takes the image's plugins entries over the volume's, and the
+// image's "version" (the registry's format, which its entries are in).
+func mergeInstalled(cur, img *object) error {
+	for _, k := range img.keys {
+		if _, ok := cur.vals[k]; !ok || k == "version" {
+			cur.set(k, img.vals[k])
 		}
 	}
 	return mergeKey(cur, img, "plugins", true)
 }
 
 // mergeKnown takes the image's marketplaces over the volume's.
-func mergeKnown(cur, img map[string]json.RawMessage) error {
-	for k, v := range img {
-		cur[k] = v
+func mergeKnown(cur, img *object) error {
+	for _, k := range img.keys {
+		cur.set(k, img.vals[k])
 	}
 	return nil
 }
 
 // mergeSettings adds the image's plugins the volume doesn't mention to
 // enabledPlugins and takes the image's extraKnownMarketplaces entries.
-func mergeSettings(cur, img map[string]json.RawMessage) error {
+func mergeSettings(cur, img *object) error {
 	if err := mergeKey(cur, img, "enabledPlugins", false); err != nil {
 		return err
 	}
@@ -313,36 +317,102 @@ func mergeSettings(cur, img map[string]json.RawMessage) error {
 
 // mergeKey merges the object img[key] into the object cur[key]: an image entry
 // replaces the volume's when override is set, else only fills a missing one.
-func mergeKey(cur, img map[string]json.RawMessage, key string, override bool) error {
-	raw, ok := img[key]
+func mergeKey(cur, img *object, key string, override bool) error {
+	raw, ok := img.vals[key]
 	if !ok {
 		return nil
 	}
-	var from map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &from); err != nil {
+	from := &object{}
+	if err := json.Unmarshal(raw, from); err != nil {
 		return fmt.Errorf("image %s: %w", key, err)
 	}
-	into := map[string]json.RawMessage{}
-	if b, ok := cur[key]; ok {
-		if err := json.Unmarshal(b, &into); err != nil {
+	into := &object{}
+	if b, ok := cur.vals[key]; ok {
+		if err := json.Unmarshal(b, into); err != nil {
 			return fmt.Errorf("%s: %w", key, err)
 		}
-		if into == nil {
-			into = map[string]json.RawMessage{}
-		}
 	}
-	for k, v := range from {
-		if _, ok := into[k]; ok && !override {
+	for _, k := range from.keys {
+		if _, ok := into.vals[k]; ok && !override {
 			continue
 		}
-		into[k] = v
+		into.set(k, from.vals[k])
 	}
-	b, err := json.Marshal(into)
+	b, err := into.MarshalJSON() // not json.Marshal, which would HTML-escape it
 	if err != nil {
 		return err
 	}
-	cur[key] = b
+	cur.set(key, b)
 	return nil
+}
+
+// object is a JSON object that keeps its keys in order; null decodes as {}.
+type object struct {
+	keys []string
+	vals map[string]json.RawMessage
+}
+
+// set sets k to v, adding a new key at the end.
+func (o *object) set(k string, v json.RawMessage) {
+	if o.vals == nil {
+		o.vals = map[string]json.RawMessage{}
+	}
+	if _, ok := o.vals[k]; !ok {
+		o.keys = append(o.keys, k)
+	}
+	o.vals[k] = v
+}
+
+// UnmarshalJSON implements json.Unmarshaler. A repeated key keeps its first
+// place and its last value, as encoding/json would.
+func (o *object) UnmarshalJSON(b []byte) error {
+	*o = object{}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok == nil {
+		return nil
+	}
+	if tok != json.Delim('{') {
+		return fmt.Errorf("not an object: %s", bytes.TrimSpace(b))
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+		o.set(tok.(string), v)
+	}
+	_, err = dec.Token() // the closing }
+	return err
+}
+
+// MarshalJSON implements json.Marshaler, in key order and without HTML
+// escaping.
+func (o object) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	out := []byte{'{'}
+	for i, k := range o.keys {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		buf.Reset()
+		if err := enc.Encode(k); err != nil {
+			return nil, err
+		}
+		out = append(out, bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})...)
+		out = append(out, ':')
+		out = append(out, o.vals[k]...)
+	}
+	return append(out, '}'), nil
 }
 
 // writeReplace writes b to a temp file beside path and renames it over path,

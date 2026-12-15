@@ -237,6 +237,8 @@ func TestSignalLabel(t *testing.T) {
 			"gitlab:a/b/c!7 pipeline failed"},
 		{signal.Signal{Source: signal.SourceGitLab, GitLab: &signal.GitLab{Project: "a/b/c", Event: "pipeline", SHA: "s", Ref: "main", Status: "success"}},
 			"gitlab:a/b/c@main pipeline success"},
+		{signal.Signal{Source: signal.SourceGitLab, GitLab: &signal.GitLab{Project: "a/b/c", Event: "pipeline", SHA: "s", Status: "running"}},
+			"gitlab:a/b/c pipeline running"},
 		{signal.Signal{Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "chn_1", Message: "m"}}, "intercom:chn_1"},
 		{signal.Signal{Source: signal.SourceStudio, Studio: &signal.Studio{Session: "w2", Activity: "waiting", Changed: []string{"activity"}}},
 			"studio:w2 waiting"},

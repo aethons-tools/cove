@@ -291,7 +291,8 @@ func (ev *UnitEvent) UnmarshalJSON(b []byte) error {
 // NewUnitEvent is an event with data d: its kind is d's, and its id the one
 // work-unit-stream.md#events gives the kind ("" = a fresh one at append;
 // an issue.observed's is ObservedEventID, and a PR watcher event's its pr: id,
-// which their callers set).
+// which their callers set; but a ci.changed's is fresh, so a CI result that
+// comes back, say failed after passed after failed, is appended each time).
 func NewUnitEvent(source string, at time.Time, d any) UnitEvent {
 	ev := UnitEvent{Kind: unitEventKindOf(d), Source: source, At: at, Data: d}
 	switch d := d.(type) {
@@ -338,6 +339,9 @@ func cloneUnitData(d any) any {
 		// once the copy has its own.
 		d.Key, d.Issue, d.Title, d.Body, d.URL, d.State = clonePtr(d.Key), clonePtr(d.Issue), clonePtr(d.Title), clonePtr(d.Body), clonePtr(d.URL), clonePtr(d.State)
 		d.Status, d.Priority, d.Held, d.Created, d.DoneAt = clonePtr(d.Status), clonePtr(d.Priority), clonePtr(d.Held), clonePtr(d.Created), clonePtr(d.DoneAt)
+		return d
+	case CIChangedData:
+		d.Failed = slices.Clone(d.Failed)
 		return d
 	}
 	return d

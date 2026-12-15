@@ -838,8 +838,9 @@ type requisitionerConfig struct {
 	// which binds the implicit connection named "linear".
 	Connection       string `yaml:"connection"`
 	TrackerTokenCred string `yaml:"tracker-token-cred"`
-	// PullRequests names the github connection the PR watcher reads units'
-	// pull requests with (relay_prs.go). Unset: a github tracker's own
+	// PullRequests names the connection the PR watcher reads units' pull
+	// requests with (relay_prs.go): github, or gitlab, which is accepted but
+	// not watched yet (no GitLab PR watcher). Unset: a github tracker's own
 	// connection; with a Linear or GitLab tracker, no PR watcher.
 	PullRequests string `yaml:"pull-requests"`
 	// DeprecatedTrackerToken detects the removed inline form (see discordConfig).
