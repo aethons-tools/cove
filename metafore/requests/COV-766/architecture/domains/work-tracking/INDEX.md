@@ -6,13 +6,22 @@ prereqs: none
 tier: section
 updated: 2026-12-14
 ---
-# Work tracking
+# Work Tracking
 
-A **work item** is Jam's own record of one piece of work.
-Any member or session creates and changes it in Jam,
+A **work item** is Jam's own record of one unit of work.
+Any member or session can create and update its **spec** in Jam,
 and everything that happens to it is an event in its stream:
-its spec, its moves, its sessions and their reports, and its code's pushes, checks, reviews, and merges.
-Jam keeps no issue tracker: code hosts (GitHub, GitLab) are where its code lives, and their pull requests and CI are observed as events.
+
+* its spec (what needs to be done)
+* state changes
+* assigned session(s) and their reports
+* code pushes
+* CI checks
+* code reviews
+* merges
+* process failures
+
+Jam does not observe an external issue tracker: code hosts (GitHub, GitLab) are where its code lives, and their pull requests and CI are observed as events.
 
 | Page | Read when |
 | --- | --- |
