@@ -588,6 +588,9 @@ func (s *PgUnitStore) List(f UnitFilter) []UnitState {
 	if !f.UpdatedSince.IsZero() {
 		arg("s.updated >= $%d", f.UpdatedSince)
 	}
+	if f.Busy {
+		where = append(where, `(s.state ? 'claim' OR EXISTS (SELECT 1 FROM jsonb_array_elements(s.state->'workers') w WHERE NOT coalesce((w->>'stopped')::boolean, false)))`)
+	}
 	sql := `SELECT s.state, u.log_channel_id FROM units u JOIN unit_state s ON s.unit_id = u.id`
 	if len(where) > 0 {
 		sql += ` WHERE ` + strings.Join(where, ` AND `)

@@ -164,7 +164,7 @@ type UnitStore interface {
 	UnitByRef(connection, key string) (UnitState, bool)
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
 	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log; the newest unit's, should two hold it
-	List(f UnitFilter) []UnitState // by project, connection, statuses, dispatch, reference, gone, and updated since
+	List(f UnitFilter) []UnitState // by project, connection, statuses, dispatch, reference, gone, updated since, and busy (a claim or a current worker)
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
 ```

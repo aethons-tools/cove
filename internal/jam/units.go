@@ -761,6 +761,7 @@ type UnitFilter struct {
 	Reference    *bool
 	Gone         *bool // whether the unit is gone, for any reason
 	UpdatedSince time.Time
+	Busy         bool // only units with a claim or a current worker
 }
 
 // Match reports whether f selects s.
@@ -774,6 +775,10 @@ func (f UnitFilter) Match(s UnitState) bool {
 		f.Gone != nil && (s.Gone != "") != *f.Gone,
 		!f.UpdatedSince.IsZero() && s.Updated.Before(f.UpdatedSince):
 		return false
+	}
+	if f.Busy {
+		_, working := s.CurrentWorker()
+		return s.Claim != nil || working
 	}
 	return true
 }
@@ -799,7 +804,7 @@ type UnitStore interface {
 	UnitByRef(connection, key string) (UnitState, bool)
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
 	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)
-	List(f UnitFilter) []UnitState                            // by project, connection, statuses, dispatch, reference, gone, and updated since
+	List(f UnitFilter) []UnitState                            // by project, connection, statuses, dispatch, reference, gone, updated since, and busy
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
 
@@ -855,7 +860,7 @@ func outboxOps(s UnitState, ev UnitEvent) []tracker.Op {
 		return []tracker.Op{move(string(UnitInProgress))}
 	case RaiseFailedData:
 		return []tracker.Op{
-			comment(fmt.Sprintf("Jam couldn't raise a session for this issue (project %s, role %s): %s", s.Project, d.Role, d.Error)),
+			comment(fmt.Sprintf("Jam couldn't raise a session for this issue (project `%s`, role `%s`):\n\n```\n%s\n```\n\nFix the cause, then move the ticket back to ready.", s.Project, d.Role, d.Error)),
 			move(string(UnitNeedsInput)),
 		}
 	case UnitReportedData:

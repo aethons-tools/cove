@@ -282,7 +282,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		comment := func(s string) tracker.Op { o := op; o.Comment = s; return o }
 		want := []row{
 			{2, move(tracker.RoleInProgress)},
-			{3, comment("Jam couldn't raise a session for this issue (project prj_a, role coder): no capacity")},
+			{3, comment("Jam couldn't raise a session for this issue (project `prj_a`, role `coder`):\n\n```\nno capacity\n```\n\nFix the cause, then move the ticket back to ready.")},
 			{3, move(tracker.RoleNeedsInput)},
 			{4, move(tracker.RoleInReview)},
 			{5, comment("Jam marked this issue blocked: its session ended unfinished")},
@@ -496,6 +496,31 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 			if got := ids(c.f); !slices.Equal(got, c.want) {
 				t.Errorf("%s: List = %v, want %v", c.name, got, c.want)
 			}
+		}
+	})
+
+	t.Run("List busy", func(t *testing.T) {
+		st := newStore(nil)
+		mk := func(key string, evs ...UnitEvent) ident.ID {
+			u, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: key}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(evs) > 0 {
+				appendOK(t, st, u.ID, evs...)
+			}
+			return u.ID
+		}
+		mk("AET-1", observed(1, UnitReady))
+		claim := mk("AET-2", observed(1, UnitReady), claimed("ses_a"))
+		worker := mk("AET-3", observed(1, UnitInProgress), jamEv(WorkerStartedData{Session: "ses_b"}))
+		mk("AET-4", observed(1, UnitDone), jamEv(WorkerStartedData{Session: "ses_c"}), jamEv(WorkerStoppedData{Session: "ses_c", Reason: ReleaseEnded}))
+		var got []ident.ID
+		for _, s := range st.List(UnitFilter{Project: "prj_a", Busy: true}) {
+			got = append(got, s.ID)
+		}
+		if want := []ident.ID{claim, worker}; !slices.Equal(got, want) {
+			t.Errorf("List busy = %v, want %v", got, want)
 		}
 	})
 

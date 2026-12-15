@@ -209,3 +209,38 @@ func TestUnitBoardNoBoard(t *testing.T) {
 		t.Errorf("block removed: err = %v; want ErrNoBoard", err)
 	}
 }
+
+func TestUnitDoneAt(t *testing.T) {
+	t0 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		u    jam.UnitState
+		want time.Time
+	}{
+		{"tracker's", jam.UnitState{DoneAt: t0, Updated: t0.Add(time.Hour), Reported: &jam.UnitReport{At: t0.Add(2 * time.Hour)}}, t0},
+		{"reported after observed", jam.UnitState{Updated: t0.Add(-72 * time.Hour), Reported: &jam.UnitReport{At: t0}}, t0},
+		{"observed after reported", jam.UnitState{Updated: t0, Reported: &jam.UnitReport{At: t0.Add(-time.Hour)}}, t0},
+		{"reported only", jam.UnitState{Reported: &jam.UnitReport{At: t0}}, t0},
+		{"observed only", jam.UnitState{Updated: t0}, t0},
+	} {
+		if got := unitDoneAt(tc.u); !got.Equal(tc.want) {
+			t.Errorf("%s: unitDoneAt = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestUnitKey(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		u    jam.UnitState
+		want string
+	}{
+		{"key", jam.UnitState{ID: "wrk_1", Ref: &jam.UnitRef{Key: "COV-1", Issue: "uuid-1"}}, "COV-1"},
+		{"no key: the tracker's id", jam.UnitState{ID: "wrk_1", Ref: &jam.UnitRef{Issue: "uuid-1"}}, "uuid-1"},
+		{"native", jam.UnitState{ID: "wrk_1"}, "wrk_1"},
+	} {
+		if got := unitKey(tc.u); got != tc.want {
+			t.Errorf("%s: unitKey = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
