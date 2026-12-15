@@ -43,6 +43,8 @@ no-op. A merge failure, such as an unparseable `settings.json`, is logged and
 leaves that file as it was. The merge only adds: a plugin removed from the
 spec stays in an upgraded volume.
 
+::mf-insert{req=COV-799 id=1}
+
 ## Managed settings vs. preferences (COV-245)
 
 Claude Code's **managed settings** (`/etc/claude-code/managed-settings.json`,

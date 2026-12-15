@@ -10,7 +10,7 @@ updated: 2026-12-02
 
 A studio keeps the image it was raised on.
 When [`studio list`](coves.md#the-studio-verbs), `standing list`, or the role page shows `image=stale`—after a new Jam
-build, a build-changing kit edit, or a [model-spec](model-specs.md) change—an operator queues an **upgrade**.
+build, :mf-change[a build-changing kit edit, or a [model-spec](model-specs.md) change]{req=COV-799 id=4}—an operator queues an **upgrade**.
 
 ## The requests
 
@@ -25,7 +25,7 @@ which names a declared standing session;
 ([ui-projects](ui-projects.md)),
 highlighted when the session's image is `stale`.
 
-A request only records intent and answers at once.
+:mf-change[A request only records intent and answers at once.]{req=COV-799 id=5}
 It MUST answer:
 
 * **202** `{"pending":true,"state":"queued"}` when it queues one.

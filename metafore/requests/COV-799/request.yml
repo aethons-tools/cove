@@ -1,2 +1,82 @@
 title: A plugin release makes a studio stale
 changelog: A plugin release changes the image's build digest, so studios that use the plugin show image=stale
+slots:
+  1:
+    text: |
+      ### Plugin releases
+
+      A plugin id such as `protophor@aethons-tools` names a plugin, not a revision of it,
+      so Jam resolves each plugin a model-spec names to a commit,
+      and the image's build digest includes those commits.
+      A plugin release changes the digest,
+      and every studio whose model-spec names that plugin shows `image=stale`.
+      Nothing upgrades the studio on its own:
+      an operator [upgrades](standing-upgrade.md) it.
+
+      Jam resolves a plugin to the commit `claude plugin install` would install,
+      with `git ls-remote` and no clone:
+
+      * The marketplace's `marketplace.json` is read at the tip of the marketplace repository's default branch.
+      * A plugin whose `source` is a path in the marketplace resolves to that tip.
+      * A plugin whose `source` is another repository resolves to the commit its `ref` names,
+        or to its `sha` when the source pins one.
+
+      That commit is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
+
+      Jam stores each plugin's latest resolution, so a restart keeps it,
+      and resolves every plugin again each `runtime.plugin-check-interval`
+      ([](coves.md#tuning-the-supervisor-runtime)).
+      A raise, an image status, and the image a build installs all use the stored resolution.
+      An [upgrade request](standing-upgrade.md#the-requests) resolves its session's plugins again first,
+      so an upgrade right after a release doesn't wait for the next check.
+      When Jam can't resolve a plugin,
+      because its repository doesn't answer or its marketplace no longer lists it,
+      the plugin keeps its last resolution,
+      and Jam logs a warning that names the plugin.
+      A plugin Jam has never resolved adds no commit to the digest,
+      and its build installs the tip, as before this change.
+
+      The harness layer installs exactly the stored commits.
+      After `claude plugin install`, the plugin seed compares each plugin's `gitCommitSha` with its stored commit.
+      A plugin that moved between the check and the build fails the build,
+      with a message that names the plugin and both commits.
+      Jam then resolves that plugin again,
+      so the next attempt builds the new commit.
+
+      :::note
+      The first resolution after this change ships adds commits to every image's digest,
+      so every studio shows `image=stale` once.
+      :::
+  2:
+    anchored: sha256:d78a7c039cf24fe8fbe0db754945c5cfb7af731027f05d97506a61dde329b145
+    text: |-
+      type, exact command-line tool version, plugins, and the [commit each plugin resolves to](model-spec-harness.md#plugin-releases))
+  3:
+    anchored: sha256:afc7475317492d99e3b2fd794e8eb0c6442c8df2fac240c1942b16ca1db61496
+    text: |-
+      harness changes (command-line tool version, plugins, or a [plugin release](model-spec-harness.md#plugin-releases))
+  4:
+    anchored: sha256:bf6833df256503dfdfc4c5e5444e7a15a3d5fbd16d1362313ae600c1c6118a08
+    text: |-
+      a build-changing kit edit, a [model-spec](model-specs.md) change, or a [release](model-spec-harness.md#plugin-releases) of a plugin the model-spec names
+  5:
+    anchored: sha256:2b41349a63d3a5fd11667449d554542e0122143821516e09815a2b4082ec52b8
+    text: |-
+      A request only records intent and answers at once.
+      Before it answers, it resolves the session's model-spec plugins again
+      ([plugin releases](model-spec-harness.md#plugin-releases)),
+      so a request right after a plugin release finds the image `stale`.
+  6:
+    anchored: sha256:fe542ab1986e05452df580f0dc1e13b64e1e101029ae4fa43447ef2c72e524c8
+    text: |
+      ```yaml
+      runtime:
+        lease-ttl: 60s              # how long a lease is valid without renewal
+        reconcile-interval: 30s     # reconcile + renew cadence (must be < lease-ttl)
+        plugin-check-interval: 15m  # how often Jam resolves model-spec plugins again
+      ```
+
+      Defaults are `60s` / `30s` / `15m`. `reconcile-interval` must be strictly less than
+      `lease-ttl` so a live owner always renews before its own lease expires.
+      `plugin-check-interval` sets how soon a [plugin release](model-spec-harness.md#plugin-releases) marks studios `stale`.
+      It must be at least `1m`, since each check runs one `git ls-remote` per marketplace and plugin repository.
