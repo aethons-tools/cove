@@ -1,5 +1,5 @@
 ---
-summary: The events of a work item—one section each, with its data, what it means, and when it can occur—in the order a work item's work usually takes, from `created` to `completed` or `canceled`—and the status and blockers Jam derives from them.
+summary: The events of a work item—one section each, with its data, what it means, and when it can occur—in the order a work item's work usually takes, from `created` to `completed`, `canceled`, or `reopened`—and the status and blockers Jam derives from them.
 read_when: You are appending a work item event, projecting one into the work item's state, matching one in an alarm or a view, or adding or changing an event kind.
 owns: each work item event kind, its data, its meaning, when it can occur, and what it sets in the work item's state; the work item's status and its blocker kinds. Does NOT own the event envelope, the store, or the projection rules (stream.md), or the PR watcher that observes the code host (pr-watcher.md).
 prereqs: stream.md for the envelope every event has
@@ -26,7 +26,7 @@ Jam derives it from the work item's last event of these kinds:
 
 | Status | Last of these events |
 | --- | --- |
-| **Waiting** | `created` or `claim_released` |
+| **Waiting** | `created`, `claim_released`, or `reopened` |
 | **Working** | `claimed` |
 | **Done** | `completed` |
 | **Canceled** | `canceled` |
@@ -299,7 +299,7 @@ It can occur after `work_approved`; a `pushed` or another check usually follows.
 | `note` | What was done, in a line, when the actor gives one. |
 
 The work item's work is done.
-It can occur while the work item is Waiting or Working, and is its last event.
+It can occur while the work item is Waiting or Working, and is its last event: Done is final.
 It sets the status Done, `done_at`, and clears `claim`.
 
 ## `canceled`
@@ -309,5 +309,17 @@ It sets the status Done, `done_at`, and clears `claim`.
 | `reason` | Why, in a line. |
 
 The work item's work won't be done.
-It can occur while the work item is Waiting or Working, and is its last event.
+It can occur while the work item is Waiting or Working.
 It sets the status Canceled, `done_at`, and clears `claim`.
+Only a `reopened` can follow it.
+
+## `reopened`
+
+| Data | Holds |
+| --- | --- |
+| `reason` | Why, in a line. |
+
+The work item's work is wanted again after all.
+It can occur while the work item is Canceled.
+It sets the status Waiting, and clears `done_at`; its blockers are as they were when it was canceled.
+A Done work item can't be reopened: its dependents' blockers are already removed, so new work is a new work item.
