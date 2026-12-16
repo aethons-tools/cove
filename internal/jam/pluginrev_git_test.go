@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 )
 
 // gitRepo is a local bare repository a test pushes commits to, standing in
@@ -188,6 +191,7 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"cred":    map[string]any{"source": "url", "url": "https://x:secret-token@example.com/r.git"},
 		"badcred": map[string]any{"source": "url", "url": "https://x:secret-token@example.com/r%zz.git"},
 		"ext":     map[string]any{"source": "url", "url": "ext::sh -c touch% /tmp/pwned"},
+		"helper":  map[string]any{"source": "url", "url": "https::https://x:secret-token@example.com/r.git"},
 		"option":  map[string]any{"source": "url", "url": "--upload-pack=touch /tmp/pwned"},
 		"npm":     map[string]any{"source": "npm", "package": "x"},
 		"listed":  "./p",
@@ -199,7 +203,8 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"noref@aethons-tools":       "no ref no-such-branch",
 		"cred@aethons-tools":        "credential",
 		"badcred@aethons-tools":     "doesn't parse",
-		"ext@aethons-tools":         "ls-remote",
+		"ext@aethons-tools":         "doesn't parse",
+		"helper@aethons-tools":      "doesn't parse",
 		"option@aethons-tools":      "not a URL",
 		"npm@aethons-tools":         "names no git repository",
 		"unlisted@aethons-tools":    "no longer lists plugin unlisted",
@@ -299,7 +304,9 @@ func TestGitPluginResolverTimeoutStopsAStalledHost(t *testing.T) {
 		if err == nil {
 			t.Fatal("ls-remote of a stalled host succeeded")
 		}
-	case <-time.After(15 * time.Second):
+	case <-time.After(gitWaitDelay):
+		// WaitDelay alone would end the wait only here: the group kill must
+		// end git-remote-http with git.
 		t.Fatal("ls-remote of a stalled host outlived its timeout")
 	}
 }
@@ -313,8 +320,28 @@ func TestGitPluginResolverIgnoresHostGitConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	// The same rule through git's environment.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file:///nonexistent/.insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", plug.url())
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'url.file:///nonexistent/.insteadof'='"+plug.url()+"'")
 	g := &GitPluginResolver{AllowProtocols: "file"}
 	if c, err := g.lsRemote(context.Background(), plug.url(), ""); err != nil || c != tip {
 		t.Fatalf("ls-remote under a host insteadOf = %q, %v; want %s", c, err, tip)
+	}
+}
+
+func TestGitPluginResolverWaitHonoursContext(t *testing.T) {
+	g := &GitPluginResolver{}
+	g.once.Do(func() { g.sem = semaphore.NewWeighted(1) })
+	if err := g.sem.Acquire(context.Background(), 1); err != nil { // a resolution in flight
+		t.Fatal(err)
+	}
+	defer g.sem.Release(1)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	commits, errs := g.Resolve(ctx, []string{"a@aethons-tools"})
+	if len(commits) != 0 || !errors.Is(errs["a@aethons-tools"], context.DeadlineExceeded) {
+		t.Fatalf("Resolve behind another = %v, %v; want a@aethons-tools failed with the deadline", commits, errs)
 	}
 }

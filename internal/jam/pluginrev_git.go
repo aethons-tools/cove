@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
 )
 
@@ -47,7 +49,8 @@ type GitPluginResolver struct {
 	// DefaultPluginGitTimeout.
 	Timeout time.Duration
 
-	mu    sync.Mutex                   // serializes resolutions: they share the cache
+	once  sync.Once
+	sem   *semaphore.Weighted          // serializes resolutions (they share the cache); waits honour ctx
 	known map[string]pluginMarketplace // per marketplace: the last tip read
 }
 
@@ -104,11 +107,18 @@ func (g *GitPluginResolver) ResolveAll(ctx context.Context) (map[string]string, 
 }
 
 // Resolve resolves plugins: one shallow fetch per marketplace, and one git
-// ls-remote per repository and ref a source names without a sha.
+// ls-remote per repository and ref a source names without a sha. Waiting on
+// another resolution stops with ctx: every plugin then fails with ctx's error.
 func (g *GitPluginResolver) Resolve(ctx context.Context, plugins []string) (map[string]string, map[string]error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	commits, errs := map[string]string{}, map[string]error{}
+	g.once.Do(func() { g.sem = semaphore.NewWeighted(1) })
+	if err := g.sem.Acquire(ctx, 1); err != nil {
+		for _, p := range plugins {
+			errs[p] = err
+		}
+		return commits, errs
+	}
+	defer g.sem.Release(1)
 	byMarket := map[string][]string{}
 	for _, p := range plugins {
 		if err := modelspec.CheckClaudePlugin(p); err != nil {
@@ -322,9 +332,11 @@ func (g *GitPluginResolver) git(ctx context.Context, dir string, args ...string)
 	if protocols == "" {
 		protocols = "https"
 	}
-	// The repositories come from marketplace data: the host's credential
-	// helpers and insteadOf rules don't apply to them.
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+protocols,
+	// The repositories come from marketplace data: the host's git config and
+	// git environment (credential helpers, insteadOf rules, GIT_CONFIG_COUNT
+	// and GIT_CONFIG_PARAMETERS) don't apply to them.
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+protocols,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 	cmd.WaitDelay = gitWaitDelay
 	gitInOwnGroup(cmd)
@@ -358,15 +370,17 @@ func (g *GitPluginResolver) githubURL(repo string) string {
 }
 
 // checkRepoURL refuses a repository URL git could read as an option, one
-// that doesn't parse, or one that carries a credential (it would reach git's argv and its messages).
+// that doesn't parse as scheme://host/path (git's transport::address form
+// hides the address from the parse), or one that carries a credential (it
+// would reach git's argv and its messages). It quotes none of them: each may
+// carry a credential.
 func checkRepoURL(u string) error {
 	if u == "" || strings.HasPrefix(u, "-") {
-		return fmt.Errorf("repository %q is not a URL", u)
+		return errors.New("repository URL is not a URL; Jam refuses it")
 	}
 	p, err := url.Parse(u)
-	if err != nil {
-		// Don't quote it: it may carry a credential the parse couldn't find.
-		return errors.New("repository URL doesn't parse; Jam refuses it")
+	if err != nil || strings.Contains(u, "::") || p.Opaque != "" || p.Host == "" && p.Scheme != "file" {
+		return errors.New("repository URL doesn't parse as scheme://host/path; Jam refuses it")
 	}
 	if p.User != nil {
 		return errors.New("repository URL carries a credential; Jam refuses it")
