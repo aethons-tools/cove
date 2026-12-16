@@ -46,9 +46,8 @@ A `merged` or `closed` PR MUST NOT be read again.
 A PR on another host, or one the token can't read, is skipped with one warning per serve.
 
 A `github` connection's host is `github.com`.
-A `gitlab` connection's is the `gitlab.url` of the blocks that name it as their tracker,
-which MUST agree ([requisitioner-config](requisitioner-config.md)),
-else `https://gitlab.com`.
+A `gitlab` connection's is set by its blocks' `gitlab.url`
+([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)).
 
 ## The CI result
 
