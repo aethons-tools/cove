@@ -154,3 +154,11 @@ slots:
     anchored: sha256:2784cb4147668ac62540eb0bff91af46a18d35672f87fed4da671cc705716b25
     text: |-
       [pr-watcher](../../domains/work-tracking/pr-watcher.md)
+  38:
+    anchored: sha256:55087cc2462a55bfcdfc4564ed5b15a63ab4d32bb12a3764ed42086ba67ac68b
+    text: |-
+      `domains/work-tracking/record.md#the-page`
+  39:
+    anchored: sha256:927bfb4bd081a4f09449acb08b90499bbe6917a8e32f656bee02efa0c0065345
+    text: |-
+      `domains/work-tracking/record.md` (the work item's API, and its page), `stream.md` and `events.md` (its events and its status)

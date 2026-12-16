@@ -178,9 +178,9 @@ From the Inbox, no worker is `409` with `code: "no-worker"`.
 * A unit of work's page is `/app/user/w/<key>` in the web app (COV-408),
 built on `GET /app/user/api/work/{key}` (COV-405);
 the current worker's status comes from the rail's `WorkWorker.state`, since `UnitWorker` has none.
-See `work-units.md#the-page`.
+See :mf-change[`work-units.md#the-page`]{req=COV-766 id=38}.
 In VS Code, a Work row still opens the work log.
 * Architecture pages: `metafore/books/architecture/usage/jam/comms-addressing.md` (targets and addressing),
-`intercom.md` (the channel log), `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
+`intercom.md` (the channel log), :mf-change[`work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state)]{req=COV-766 id=39}, and `tracker-adapters.md` (reading the tracker and writing to it).
 
 :::
