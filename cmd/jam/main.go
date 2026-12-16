@@ -1820,6 +1820,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
+	if _, err := cfg.pluginCheckInterval(); err != nil {
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
+		return 1
+	}
 	if err := cfg.validateMetrics(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1

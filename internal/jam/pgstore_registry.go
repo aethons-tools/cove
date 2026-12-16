@@ -492,6 +492,9 @@ func (s *PostgresStore) ensureProjectIDs(ctx context.Context) error {
 	if err := s.loadSessionColors(ctx); err != nil {
 		return err
 	}
+	if err := s.loadPluginRevs(ctx); err != nil {
+		return err
+	}
 	if err := s.loadEndedSessions(ctx); err != nil {
 		return err
 	}

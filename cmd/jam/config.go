@@ -157,6 +157,9 @@ type serveConfig struct {
 		Listen            string `yaml:"listen"`
 		LeaseTTL          string `yaml:"lease-ttl"`
 		ReconcileInterval string `yaml:"reconcile-interval"`
+		// PluginCheckInterval is how often Jam resolves model-spec plugins
+		// again (pluginCheckInterval).
+		PluginCheckInterval string `yaml:"plugin-check-interval"`
 		// Launcher only detects the removed runtime.launcher block, which
 		// parseServeConfig refuses (errRuntimeLauncherRemoved).
 		Launcher       yaml.Node       `yaml:"launcher"`
@@ -1308,6 +1311,32 @@ func (c serveConfig) runtimeDurations() (ttl, reconcile time.Duration, err error
 		return 0, 0, fmt.Errorf("runtime.reconcile-interval (%s) must be less than lease-ttl (%s)", reconcile, ttl)
 	}
 	return ttl, reconcile, nil
+}
+
+// defaultPluginCheckInterval and minPluginCheckInterval are
+// runtime.plugin-check-interval's default and floor: each check runs a shallow
+// fetch or two per marketplace and a git ls-remote per plugin repository.
+const (
+	defaultPluginCheckInterval = 15 * time.Minute
+	minPluginCheckInterval     = time.Minute
+)
+
+// pluginCheckInterval resolves runtime.plugin-check-interval: how often Jam
+// resolves model-spec plugins again (COV-799). Default 15m; under 1m is an
+// error.
+func (c serveConfig) pluginCheckInterval() (time.Duration, error) {
+	v := c.Runtime.PluginCheckInterval
+	if v == "" {
+		return defaultPluginCheckInterval, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("runtime.plugin-check-interval: %w", err)
+	}
+	if d < minPluginCheckInterval {
+		return 0, fmt.Errorf("runtime.plugin-check-interval %q: must be at least %s", v, minPluginCheckInterval)
+	}
+	return d, nil
 }
 
 // errRuntimeLauncherRemoved refuses a config that still has runtime.launcher:
