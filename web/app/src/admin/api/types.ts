@@ -89,6 +89,7 @@ export interface Created {
  */
 export interface AccountRow {
   id: string;
+  shortId: string; // such as acc_aa0042 (ids.md)
   connection: string; // the connection's name
   serviceUid: string;
   handle: string;
@@ -398,6 +399,7 @@ export interface SquawkRow {
   agentId: string; // the author's agent, else ""
   channel: string;
   channelId: string;
+  channelShortId: string; // such as chn_aa0042; "" = it has none (ids.md)
   project: string;
   body: string; // squawkrender's sanitized HTML
   plain: boolean;
@@ -457,6 +459,7 @@ export interface AttnFlag {
  */
 export interface CoveRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   name: string;
   project: string;
   role: string;
@@ -475,6 +478,7 @@ export interface CoveRow {
  */
 export interface AgentRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   name: string;
   kind: string;
   unit: string;
@@ -537,6 +541,7 @@ export interface StandingRow {
   name: string;
   prompt: string;
   actorId: string;
+  shortId: string; // the agent's, such as ses_aa1032; "" = it has none (ids.md)
   status: string; // "" = not running
   image: string;
   upgrade: string; // a pending upgrade's state; "" = none
@@ -546,6 +551,7 @@ export interface StandingRow {
  */
 export interface HolderRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   override: boolean; // the grant replaces part of the role's scope
 }
 /**
@@ -1227,6 +1233,7 @@ export interface DraftResult {
  */
 export interface AgentListRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   name: string;
   kind: string;
   project: string;
@@ -1328,6 +1335,7 @@ export interface StreamRow {
  */
 export interface AgentDetail {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   running: boolean;
   status: string;
   kind: string;

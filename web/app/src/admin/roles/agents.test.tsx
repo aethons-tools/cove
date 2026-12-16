@@ -28,6 +28,7 @@ describe("a project's agents", () => {
     renderAdmin(adminBoot, at);
     expect((await screen.findAllByRole("link", { name: /^coder/ }))[0]).toHaveAttribute("href", at + "/coder");
     expect(screen.getByRole("link", { name: "ic" })).toHaveAttribute("href", ADMIN + "agents/ses_1");
+    expect(screen.getByText("ses_aa0001")).toBeInTheDocument(); // its short id beside its name
     expect(screen.getByRole("link", { name: "web" })).toHaveAttribute("href", ADMIN + "config/kits/web");
     expect(screen.getByText("gh → gh-pat")).toBeInTheDocument();
     expect(screen.getByTitle("role coder: kit web not found")).toBeInTheDocument();

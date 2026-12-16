@@ -10,6 +10,7 @@ import { adminApi, nodeHref } from "../paths";
 import { ConfirmAction } from "../ui/ConfirmAction";
 import { DataTable } from "../ui/DataTable";
 import { EditForm } from "../ui/EditForm";
+import { CopyId } from "../ui/Ids";
 import { Section } from "../ui/Section";
 import { useAdminMutation } from "../ui/useAdminMutation";
 import { AppTokens } from "./AppTokens";
@@ -60,7 +61,8 @@ function UserBody({ d, refKey, byName }: { d: UserDetail; refKey: unknown[]; byN
       <Group justify="space-between" wrap="wrap">
         <Group gap="sm" align="baseline">
           <Title order={2} ff="monospace">{u.name}</Title>
-          <Text size="sm" c="dimmed" ff="monospace">{u.id}{d.removed && " · removed"}</Text>
+          <CopyId id={u.id} />
+          {d.removed && <Text size="sm" c="dimmed">removed</Text>}
         </Group>
         {!d.removed && <ConfirmAction label="Remove user" onConfirm={() => remove.mutateAsync(undefined)}
           confirm={`Remove user ${u.name}? They leave every project; history keeps showing them as removed.`} />}
@@ -104,7 +106,7 @@ function UserBody({ d, refKey, byName }: { d: UserDetail; refKey: unknown[]; byN
             { key: "c", label: "Connection", render: (a) => a.connection },
             { key: "uid", label: "User id", render: (a) => <Text size="sm" ff="monospace">{a.serviceUid || "—"}</Text> },
             { key: "h", label: "Handle", render: (a) => <Text size="sm" ff="monospace">{a.handle ? `@${a.handle}` : "—"}</Text> },
-            { key: "id", label: "Account", render: (a) => <Text size="sm" ff="monospace">{a.id}</Text> },
+            { key: "id", label: "Account", render: (a) => <Text size="sm" ff="monospace">{a.shortId || a.id}</Text> },
             { key: "x", label: "", render: (a) => <ConfirmAction live label="Unlink" confirm={`Unlink this ${a.connection} account from ${u.name}?`}
               onConfirm={() => write.mutateAsync({ path: `${base}/accounts/${enc(a.id)}`, body: undefined, del: true })} /> },
           ]} />

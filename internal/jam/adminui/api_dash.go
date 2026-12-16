@@ -147,7 +147,7 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 			Stats: DashStats{Studios: s.Studios, Running: s.Running, Waiting: s.Waiting, SettingUp: s.SettingUp, Idled: s.Idled, Attention: s.Attention,
 				Projects: s.Projects, Agents: s.Agents, Users: s.Users, Specs: s.Specs},
 			Attention: attnRowsOf(inScope(items, "", "")), JamContext: jamContext(), JamNotes: operatorNotesOf(store.GetJamNotes()),
-			HasManagers: da.managers != nil, Managers: []ManagerRow{}, Coves: coveRows(jam.CoveSummaries(store, da.sup), items),
+			HasManagers: da.managers != nil, Managers: []ManagerRow{}, Coves: coveRows(newShortIDs(r.Context(), store), jam.CoveSummaries(store, da.sup), items),
 		}
 		if da.managers != nil {
 			d.Managers = managerRowsOf(da.managers(), time.Now())
@@ -167,7 +167,12 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 		data.Legacy = q.Get("log") == "legacy"
 		out := ChannelLog{Configured: msgs != nil, Legacy: data.Legacy, Rows: []SquawkRow{}}
 		if msgs != nil {
-			t := filterSquawks(msgs, parseSquawkQuery(q, &data), 0)
+			f := parseSquawkQuery(q, &data)
+			if err := resolveParticipant(r.Context(), store, &f); err != nil {
+				writeAPIError(w, http.StatusInternalServerError, "internal", "looking up participant "+f.Participant+": "+err.Error())
+				return
+			}
+			t := filterSquawks(msgs, f, 0)
 			out.Rows = squawkRowsOf(t)
 			// A bad date still counts as filtering, as on the old page.
 			out.Filtered, out.BadDate = t.Filtered || data.Since != "" || data.Until != "", data.BadDate

@@ -9,7 +9,7 @@ import type { AgentListRow, AgentsResponse } from "../api/types";
 
 const at = ADMIN + "agents";
 const filters = [{ key: "", value: "All" }, { key: "running", value: "Running" }, { key: "waiting", value: "Waiting" }];
-const row = (r: Partial<AgentListRow> = {}): AgentListRow => ({ id: "ses_1", name: "ic", kind: "standing", project: "acme", role: "coder", unit: "", status: "running", connector: "ok", image: "ok", lastSeen: "Oct 28 10:00:00", moreGrants: 0, hasStudio: true, attn: null, ...r });
+const row = (r: Partial<AgentListRow> = {}): AgentListRow => ({ id: "ses_1", shortId: "ses_aa0001", name: "ic", kind: "standing", project: "acme", role: "coder", unit: "", status: "running", connector: "ok", image: "ok", lastSeen: "Oct 28 10:00:00", moreGrants: 0, hasStudio: true, attn: null, ...r });
 const list = (l: Partial<AgentsResponse> = {}): AgentsResponse => ({ agents: [row()], filters, status: "", canEdit: true, ...l });
 const base = (l: AgentsResponse = list()) => server.use(
   http.get("/app/admin/api/agents", ({ request }) => HttpResponse.json({ ...l, status: new URL(request.url).searchParams.get("status") ?? "" })),
@@ -21,6 +21,7 @@ describe("the Agents list", () => {
     base();
     renderAdmin(adminBoot, at);
     expect(await screen.findByRole("link", { name: "ic" })).toHaveAttribute("href", at + "/ses_1");
+    expect(screen.getByText("ses_aa0001")).toBeInTheDocument(); // its short id beside its name
     expect(screen.getByRole("link", { name: "acme" })).toHaveAttribute("href", ADMIN + "config/projects/acme");
     expect(screen.getByRole("link", { name: "coder" })).toHaveAttribute("href", ADMIN + "config/projects/acme/agents/coder");
     expect(screen.getByRole("link", { name: "Running" })).toHaveAttribute("href", at + "?status=running");
@@ -68,7 +69,7 @@ describe("the Agents list", () => {
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
     await user.click(await screen.findByRole("button", { name: "Teardown" }));
-    expect(await screen.findByText("Tear down ses_1?")).toBeInTheDocument();
+    expect(await screen.findByText("Tear down ic?")).toBeInTheDocument();
     const before = gets;
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Teardown" }));
     await waitFor(() => expect(gets).toBeGreaterThan(before));

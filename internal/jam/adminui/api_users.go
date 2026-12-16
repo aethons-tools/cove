@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,24 +16,24 @@ import (
 // The users JSON API: the users list and a user's page with their writes —
 // the same store and jam calls as the HTML pages (users.go).
 
-func userRow(store jam.Store, u jam.User) UserRow {
+func userRow(store jam.Store, ids *shortIDs, u jam.User) UserRow {
 	v := jam.NewUserView(store, u)
 	row := UserRow{ID: string(u.ID), Name: u.Name, Logins: []string{}, Accounts: []AccountRow{}, Projects: []string{}}
 	row.Logins = append(row.Logins, u.Logins...)
 	row.Projects = append(row.Projects, v.Projects...)
 	for _, a := range v.Accounts {
-		row.Accounts = append(row.Accounts, AccountRow{ID: string(a.ID), Connection: a.Connection, ServiceUID: a.ServiceUID, Handle: a.Handle})
+		row.Accounts = append(row.Accounts, AccountRow{ID: string(a.ID), ShortID: ids.of(string(a.ID)), Connection: a.Connection, ServiceUID: a.ServiceUID, Handle: a.Handle})
 	}
 	return row
 }
 
-func userDetailOf(store jam.Store, ref string) (UserDetail, bool) {
+func userDetailOf(ctx context.Context, store jam.Store, ref string) (UserDetail, bool) {
 	d, ok := buildUserDetail(store, ref)
 	if !ok {
 		return UserDetail{}, false
 	}
 	u, _ := store.GetUser(d.User.ID)
-	out := UserDetail{User: userRow(store, u), Removed: d.Removed, LoginSpec: d.LoginSpec, OIDCSpec: d.OIDCSpec, Connections: []ConnectionChoice{},
+	out := UserDetail{User: userRow(store, newShortIDs(ctx, store), u), Removed: d.Removed, LoginSpec: d.LoginSpec, OIDCSpec: d.OIDCSpec, Connections: []ConnectionChoice{},
 		AppTokens: appTokenRows(store, u.ID), Notes: operatorNotesOf(u.OperatorNotes)}
 	for _, c := range d.Connections {
 		out.Connections = append(out.Connections, ConnectionChoice{Name: c.Name, Kind: c.Kind})
@@ -60,8 +61,9 @@ func apiUsers(api *http.ServeMux, src frameSource, log *slog.Logger) {
 		us := store.ListUsers()
 		slices.SortFunc(us, func(a, b jam.User) int { return cmp.Compare(a.Name, b.Name) })
 		out := UsersResponse{Users: []UserRow{}}
+		ids := newShortIDs(r.Context(), store)
 		for _, u := range us {
-			out.Users = append(out.Users, userRow(store, u))
+			out.Users = append(out.Users, userRow(store, ids, u))
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
@@ -84,7 +86,7 @@ func apiUsers(api *http.ServeMux, src frameSource, log *slog.Logger) {
 		writeJSON(w, http.StatusCreated, Created{ID: string(u.ID), Path: "config/users/" + url.PathEscape(string(u.ID))})
 	})
 	api.HandleFunc("GET "+apiPrefix+"users/{user}", func(w http.ResponseWriter, r *http.Request) {
-		d, ok := userDetailOf(store, r.PathValue("user"))
+		d, ok := userDetailOf(r.Context(), store, r.PathValue("user"))
 		if !ok {
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such user")
 			return
@@ -110,7 +112,7 @@ func apiUsers(api *http.ServeMux, src frameSource, log *slog.Logger) {
 				return
 			}
 			log.Info("ui user "+what, "operator", jam.OperatorID(r), "user", id)
-			d, _ := userDetailOf(store, string(id))
+			d, _ := userDetailOf(r.Context(), store, string(id))
 			writeJSON(w, http.StatusOK, d)
 		}
 	}

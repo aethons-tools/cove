@@ -82,6 +82,7 @@ type Created struct {
 // AccountRow is one of a user's accounts on a connected service.
 type AccountRow struct {
 	ID         string `json:"id"`
+	ShortID    string `json:"shortId"`    // such as acc_aa0042 (ids.md)
 	Connection string `json:"connection"` // the connection's name
 	ServiceUID string `json:"serviceUid"`
 	Handle     string `json:"handle"`
@@ -352,16 +353,17 @@ type ChainRow struct {
 
 // SquawkRow is one logged message.
 type SquawkRow struct {
-	At        string   `json:"at"`
-	From      string   `json:"from"`
-	FromID    string   `json:"fromId"`
-	AgentID   string   `json:"agentId"` // the author's agent, else ""
-	Channel   string   `json:"channel"`
-	ChannelID string   `json:"channelId"`
-	Project   string   `json:"project"`
-	Body      string   `json:"body"` // squawkrender's sanitized HTML
-	Plain     bool     `json:"plain"`
-	To        []ToCell `json:"to"` // a legacy squawk's recipients
+	At             string   `json:"at"`
+	From           string   `json:"from"`
+	FromID         string   `json:"fromId"`
+	AgentID        string   `json:"agentId"` // the author's agent, else ""
+	Channel        string   `json:"channel"`
+	ChannelID      string   `json:"channelId"`
+	ChannelShortID string   `json:"channelShortId"` // such as chn_aa0042; "" = it has none (ids.md)
+	Project        string   `json:"project"`
+	Body           string   `json:"body"` // squawkrender's sanitized HTML
+	Plain          bool     `json:"plain"`
+	To             []ToCell `json:"to"` // a legacy squawk's recipients
 }
 
 // ToCell is a legacy squawk's recipient and its reach.
@@ -410,6 +412,7 @@ type AttnFlag struct {
 // CoveRow is one running studio (the studio table).
 type CoveRow struct {
 	ID          string    `json:"id"`
+	ShortID     string    `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Name        string    `json:"name"`
 	Project     string    `json:"project"`
 	Role        string    `json:"role"`
@@ -427,6 +430,7 @@ type CoveRow struct {
 // AgentRow is one agent of a project: running in it or holding a grant into it.
 type AgentRow struct {
 	ID       string    `json:"id"`
+	ShortID  string    `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Name     string    `json:"name"`
 	Kind     string    `json:"kind"`
 	Unit     string    `json:"unit"`
@@ -483,7 +487,8 @@ type StandingRow struct {
 	Name    string `json:"name"`
 	Prompt  string `json:"prompt"`
 	ActorID string `json:"actorId"`
-	Status  string `json:"status"` // "" = not running
+	ShortID string `json:"shortId"` // the agent's, such as ses_aa1032; "" = it has none (ids.md)
+	Status  string `json:"status"`  // "" = not running
 	Image   string `json:"image"`
 	Upgrade string `json:"upgrade"` // a pending upgrade's state; "" = none
 }
@@ -491,6 +496,7 @@ type StandingRow struct {
 // HolderRow is an agent holding a grant on the role.
 type HolderRow struct {
 	ID       string `json:"id"`
+	ShortID  string `json:"shortId"`  // such as ses_aa1032; "" = it has none (ids.md)
 	Override bool   `json:"override"` // the grant replaces part of the role's scope
 }
 
@@ -1114,6 +1120,7 @@ type DraftResult struct {
 // studio, or both.
 type AgentListRow struct {
 	ID         string    `json:"id"`
+	ShortID    string    `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Name       string    `json:"name"`
 	Kind       string    `json:"kind"`
 	Project    string    `json:"project"`
@@ -1205,6 +1212,7 @@ type StreamRow struct {
 // and its session's audit trail.
 type AgentDetail struct {
 	ID                 string      `json:"id"`
+	ShortID            string      `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Running            bool        `json:"running"`
 	Status             string      `json:"status"`
 	Kind               string      `json:"kind"`

@@ -10,6 +10,7 @@ import { ConfirmAction } from "../ui/ConfirmAction";
 import { DataTable } from "../ui/DataTable";
 import { EditForm } from "../ui/EditForm";
 import { Facts } from "../ui/Facts";
+import { CopyId } from "../ui/Ids";
 import { Section } from "../ui/Section";
 import { SetupView } from "../ui/SetupView";
 import { SquawkTable } from "../ui/SquawkTable";
@@ -38,7 +39,12 @@ export function AgentPage() {
   return <Agent key={data.id} d={data} />;
 }
 
+// shownAgent is how the page names its agent in prose: its name, else its
+// short id, else (an enrolled identity) its id.
+const shownAgent = (d: AgentDetail) => d.name || d.shortId || d.id;
+
 function Agent({ d }: { d: AgentDetail }) {
+  const shown = shownAgent(d);
   const client = useQueryClient();
   const navigate = useNavigate();
   const set = (x: AgentDetail) => client.setQueryData(["admin", "agent", d.id], x);
@@ -51,7 +57,8 @@ function Agent({ d }: { d: AgentDetail }) {
     <Stack>
       <Group justify="space-between" wrap="wrap">
         <Group gap="sm" align="baseline" wrap="wrap">
-          <Title order={2} ff="monospace">{d.id}</Title>
+          <Title order={2} ff="monospace">{d.shortId || d.id}</Title>
+          <CopyId id={d.id} />
           {d.running ? (
             <>
               <StatusBadge status={d.status} />
@@ -66,8 +73,8 @@ function Agent({ d }: { d: AgentDetail }) {
         </Group>
         <Group gap="xs">
           {d.sessionsEnabled && <Button component={Link} to={nodeHref(`agents/${enc(d.id)}/session`)} size="xs" variant="light">Open live timeline</Button>}
-          {d.running && d.canEdit && <ConfirmAction live label="Teardown" confirm={`Tear down ${d.id}?`} onConfirm={() => teardown.mutateAsync(undefined)} />}
-          {d.hasActor && <ConfirmAction live label="Revoke" confirm={`Revoke ${d.id}? This invalidates its token.`} onConfirm={() => revoke.mutateAsync(undefined)} />}
+          {d.running && d.canEdit && <ConfirmAction live label="Teardown" confirm={`Tear down ${shown}?`} onConfirm={() => teardown.mutateAsync(undefined)} />}
+          {d.hasActor && <ConfirmAction live label="Revoke" confirm={`Revoke ${shown}? This invalidates its token.`} onConfirm={() => revoke.mutateAsync(undefined)} />}
         </Group>
       </Group>
       {!d.running && (
@@ -108,7 +115,7 @@ function Agent({ d }: { d: AgentDetail }) {
         ) : <Text size="sm" c="dimmed">Session capture is not configured on this Jam.</Text>}
       </Section>
       <Section title="Squawks" sub="in its conversations, newest first"
-        actions={d.squawksConfigured ? <Anchor component={Link} to={nodeHref(`health/intercom?participant=${enc(d.id)}`)} size="sm">{d.squawksMore && "all "}in Intercom</Anchor> : undefined}>
+        actions={d.squawksConfigured ? <Anchor component={Link} to={nodeHref(`health/intercom?participant=${enc(d.shortId || d.id)}`)} size="sm">{d.squawksMore && "all "}in Intercom</Anchor> : undefined}>
         {d.squawksConfigured ? <SquawkTable rows={d.squawks} /> : <Text size="sm" c="dimmed">Squawk log not configured.</Text>}
       </Section>
       {d.setupEnabled && <SetupCard path={`agents/${enc(d.id)}/setup`} />}
@@ -117,6 +124,7 @@ function Agent({ d }: { d: AgentDetail }) {
 }
 
 function Identity({ d, onGrant, onRemove }: { d: AgentDetail; onGrant: (b: unknown) => Promise<unknown>; onRemove: (p: string, r: string) => Promise<unknown> }) {
+  const shown = shownAgent(d);
   const [g, setG] = useState({ role: "", project: "default", destinations: "" });
   const set = (k: keyof typeof g) => (v: string) => setG({ ...g, [k]: v });
   return (
@@ -128,7 +136,7 @@ function Identity({ d, onGrant, onRemove }: { d: AgentDetail; onGrant: (b: unkno
             {d.grants.map((x) => (
               <Badge key={`${x.project}/${x.role}`} variant="light" color="gray" tt="none" title={x.destinations.length ? `destinations: ${x.destinations.join(", ")}` : "no destinations"}
                 rightSection={<ConfirmAction live label="Remove" trigger="×" ariaLabel={`Remove grant ${x.project}/${x.role}`} variant="subtle" size="compact-xs"
-                  confirm={`Remove ${x.role} grant on ${x.project} from ${d.id}?`} onConfirm={() => onRemove(x.project, x.role)} />}>
+                  confirm={`Remove ${x.role} grant on ${x.project} from ${shown}?`} onConfirm={() => onRemove(x.project, x.role)} />}>
                 <Anchor component={Link} to={roleHref(x.project, x.role)} inherit>{x.project}/{x.role}</Anchor>
               </Badge>
             ))}
@@ -151,6 +159,7 @@ function Identity({ d, onGrant, onRemove }: { d: AgentDetail; onGrant: (b: unkno
 }
 
 function Access({ d, onUnshare }: { d: AgentDetail; onUnshare: (user: string) => Promise<unknown> }) {
+  const shown = shownAgent(d);
   const a = d.access;
   return (
     <Section title="Access" sub="who can reach this studio, and why">
@@ -166,7 +175,7 @@ function Access({ d, onUnshare }: { d: AgentDetail; onUnshare: (user: string) =>
             { key: "r", label: "Rights", render: (s) => s.rights.join(", ") },
             { key: "e", label: "Expires", render: (s) => <>{s.expired && <Text span c="dimmed">expired </Text>}{s.expiresAt}</> },
             { key: "g", label: "Granted by", render: (s) => mono(s.grantedBy) },
-            { key: "x", label: "", render: (s) => <ConfirmAction live label="Unshare" confirm={`Unshare ${d.id} from ${s.user}? Their open SSH connections close unless they have access another way.`} onConfirm={() => onUnshare(s.userId)} /> },
+            { key: "x", label: "", render: (s) => <ConfirmAction live label="Unshare" confirm={`Unshare ${shown} from ${s.user}? Their open SSH connections close unless they have access another way.`} onConfirm={() => onUnshare(s.userId)} /> },
           ]} />
           <Table>
             <Table.Thead><Table.Tr><Table.Th>Connected</Table.Th><Table.Th>Right</Table.Th><Table.Th>Since</Table.Th></Table.Tr></Table.Thead>

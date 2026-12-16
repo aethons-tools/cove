@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -36,10 +37,10 @@ func statusText(phase, activity string, hasStudio bool) string {
 	return string(jam.StatusOf(jam.Phase(phase), jam.Activity(activity), hasStudio))
 }
 
-func coveRows(cs []jam.CoveSummary, items []attnItem) []CoveRow {
+func coveRows(ids *shortIDs, cs []jam.CoveSummary, items []attnItem) []CoveRow {
 	out := []CoveRow{}
 	for _, c := range cs {
-		row := CoveRow{ID: c.ID, Name: c.Name, Project: c.Project, Role: c.Role, Unit: c.Unit, Status: statusText(c.Phase, c.Activity, true),
+		row := CoveRow{ID: c.ID, ShortID: ids.of(c.ID), Name: c.Name, Project: c.Project, Role: c.Role, Unit: c.Unit, Status: statusText(c.Phase, c.Activity, true),
 			Connector: c.Connector, Image: c.Image, Manager: c.Manager, LeaseHolder: c.LeaseHolder, RaisedAt: c.RaisedAt.Format("Jan 2 15:04"),
 			Attn: attnFlag(items, "agents", c.ID)}
 		if !c.LastSeen.IsZero() {
@@ -50,7 +51,7 @@ func coveRows(cs []jam.CoveSummary, items []attnItem) []CoveRow {
 	return out
 }
 
-func projectAgentsOf(store jam.Store, img jam.ImageResolver, items []attnItem, project string, canRequest bool) ProjectAgents {
+func projectAgentsOf(ctx context.Context, store jam.Store, img jam.ImageResolver, items []attnItem, project string, canRequest bool) ProjectAgents {
 	out := ProjectAgents{Project: project, Roles: []RoleRow{}, Agents: []AgentRow{}, CanRequest: canRequest}
 	for _, r := range roleRows(store) {
 		if r.Project != project {
@@ -62,8 +63,9 @@ func projectAgentsOf(store jam.Store, img jam.ImageResolver, items []attnItem, p
 		}
 		out.Roles = append(out.Roles, row)
 	}
+	ids := newShortIDs(ctx, store)
 	for _, a := range projectAgents(store, img, project) {
-		row := AgentRow{ID: a.ID, Name: a.Name, Kind: a.Kind, Unit: a.Unit, Status: string(a.Status), Image: a.Image,
+		row := AgentRow{ID: a.ID, ShortID: ids.of(a.ID), Name: a.Name, Kind: a.Kind, Unit: a.Unit, Status: string(a.Status), Image: a.Image,
 			Roles: append([]string{}, a.Roles...), Attn: attnFlag(items, "agents", a.ID)}
 		if !a.LastSeen.IsZero() {
 			row.LastSeen = a.LastSeen.Format("Jan 2 15:04:05")
@@ -73,16 +75,17 @@ func projectAgentsOf(store jam.Store, img jam.ImageResolver, items []attnItem, p
 	return out
 }
 
-func roleDetailOf(store jam.Store, img jam.ImageResolver, items []attnItem, project, name string, canRequest, setupOn bool) (RoleDetail, bool) {
+func roleDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver, items []attnItem, project, name string, canRequest, setupOn bool) (RoleDetail, bool) {
 	d, ok := buildRoleDetail(store, img, project, name)
 	if !ok {
 		return RoleDetail{}, false
 	}
 	r := d.Role
+	ids := newShortIDs(ctx, store)
 	out := RoleDetail{Project: d.Project, Name: name, Kit: r.Kit,
 		ModelSpec: r.ModelSpecName(), ModelSpecDefault: r.ModelSpec == "", TTL: ttlText(r.Scope.TTL), Dests: []DestRow{},
 		Addressing: append([]string{}, r.Scope.Addressing...), Rooms: []RoleRoomRow{}, Observes: r.Scope.Observes(), EgressManaged: d.EgressManaged, EgressDomains: []string{},
-		Allocation: []Setting{}, Cache: []Setting{}, Standing: []StandingRow{}, Holders: []HolderRow{}, Running: coveRows(d.Coves, items),
+		Allocation: []Setting{}, Cache: []Setting{}, Standing: []StandingRow{}, Holders: []HolderRow{}, Running: coveRows(ids, d.Coves, items),
 		Form: RoleForm{Destinations: d.Form.Destinations, Addressing: d.Form.Addressing, TTL: d.Form.TTL, Kit: r.Kit, ModelSpec: r.ModelSpec,
 			MaxEphemeral: d.Form.MaxEphemeral, MaxPersonal: d.Form.MaxPersonal, MaxPersonalPerOwner: d.Form.MaxPersonalPerOwner,
 			IdleAfter: d.Form.IdleAfter, NagEvery: d.Form.NagEvery, ReclaimAfter: d.Form.ReclaimAfter, Egress: d.Form.Egress},
@@ -104,14 +107,14 @@ func roleDetailOf(store jam.Store, img jam.ImageResolver, items []attnItem, proj
 		out.Cache = append(out.Cache, Setting{Label: s.Label, Value: s.Value, Unset: s.Unset})
 	}
 	for _, s := range d.Standing {
-		row := StandingRow{Name: s.Name, Prompt: s.Prompt, ActorID: s.ActorID, Image: s.Image, Upgrade: s.Upgrade}
+		row := StandingRow{Name: s.Name, Prompt: s.Prompt, ActorID: s.ActorID, ShortID: ids.of(s.ActorID), Image: s.Image, Upgrade: s.Upgrade}
 		if s.Phase != "" {
 			row.Status = statusText(s.Phase, s.Activity, true)
 		}
 		out.Standing = append(out.Standing, row)
 	}
 	for _, h := range d.Holders {
-		out.Holders = append(out.Holders, HolderRow{ID: h.ID, Override: h.Override})
+		out.Holders = append(out.Holders, HolderRow{ID: h.ID, ShortID: ids.of(h.ID), Override: h.Override})
 	}
 	return out, true
 }
@@ -155,7 +158,7 @@ func apiRoles(api *http.ServeMux, src frameSource, ra roleAPI, log *slog.Logger)
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such project")
 			return
 		}
-		writeJSON(w, http.StatusOK, projectAgentsOf(store, src.img, src.items(), p, canRequest))
+		writeJSON(w, http.StatusOK, projectAgentsOf(r.Context(), store, src.img, src.items(), p, canRequest))
 	})
 	api.HandleFunc("POST "+apiPrefix+"projects/{project}/roles", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
@@ -171,7 +174,7 @@ func apiRoles(api *http.ServeMux, src frameSource, ra roleAPI, log *slog.Logger)
 		writeJSON(w, http.StatusCreated, Created{ID: name, Path: "config/projects/" + url.PathEscape(orDefaultProject(project)) + "/agents/" + url.PathEscape(name)})
 	})
 	api.HandleFunc("GET "+apiPrefix+"projects/{project}/roles/{role}", func(w http.ResponseWriter, r *http.Request) {
-		d, ok := roleDetailOf(store, src.img, src.items(), r.PathValue("project"), r.PathValue("role"), canRequest, ra.setup != nil)
+		d, ok := roleDetailOf(r.Context(), store, src.img, src.items(), r.PathValue("project"), r.PathValue("role"), canRequest, ra.setup != nil)
 		if !ok {
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such role")
 			return
@@ -212,7 +215,7 @@ func apiRoles(api *http.ServeMux, src frameSource, ra roleAPI, log *slog.Logger)
 				return
 			}
 			log.Info("ui role "+what, "operator", jam.OperatorID(r), "project", orDefaultProject(project), "role", name)
-			d, ok := roleDetailOf(store, src.img, src.items(), project, name, canRequest, ra.setup != nil)
+			d, ok := roleDetailOf(r.Context(), store, src.img, src.items(), project, name, canRequest, ra.setup != nil)
 			if !ok {
 				writeAPIError(w, http.StatusNotFound, "not_found", "role no longer exists")
 				return
