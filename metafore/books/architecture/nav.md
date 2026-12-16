@@ -52,7 +52,7 @@
     * [](usage/jam/rail-api.md)
     * ::mf-insert{req=COV-800 id=7}
     * [](usage/jam/work-units.md)
-    * ::mf-insert{req=COV-744 id=26}
+    * [](usage/jam/pr-watcher.md)
     * [](usage/jam/work-unit-stream.md)
     * [](usage/jam/tracker-adapters.md)
     * [](usage/jam/intercom.md)

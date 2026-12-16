@@ -67,12 +67,10 @@ Jam MUST keep the unit's log, and log a warning that names both channels.
 Appending an event whose `id` the unit already holds MUST be a no-op that returns the held event's `seq`,
 so a re-poll, a retried request, or a restart appends nothing twice.
 An `issue.observed` event's id names what was observed, `<connection>:<issue>:<updated>`,
-:mf-change[and a PR watcher event's is its `pr:` id;]{req=COV-744 id=4}
+and a PR watcher event's is its work-log entry's id ([pr-watcher](pr-watcher.md#what-it-posts)), and a `ci.changed`'s is fresh;
 `issue.gone`, `issue.back`, and `unit.moved` have fresh ids, and the adapter appends them only when they change the unit's state
 ([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
-
-:::mf-change{req=COV-744 id=5}
 
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
@@ -90,10 +88,9 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
 | `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
+| `ci.changed` | adapter | `url` (the PR's), `sha` (its head commit), `result`, `failed`, `link` (the checks page, or the pipeline) ([pr-watcher](pr-watcher.md#the-ci-result)) | that PR's `ci` |
 | `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes`, with the row's `id` |
 | `push.failed` | `jam` | `push`, `error`; id `push-failed:<row id>` | that row's echo dropped |
-
-:::
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
@@ -115,7 +112,7 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), :mf-change[`claim`, `workers`, `prs`, `reported`]{req=COV-744 id=6} (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs` (each with its `ci`: `result`, `sha`, `failed`, `link`, and when it changed), `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.

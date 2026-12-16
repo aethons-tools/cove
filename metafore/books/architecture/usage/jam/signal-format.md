@@ -60,7 +60,7 @@ A list that would exceed it is cut, and the block gets `"truncated": true`.
 | --- | --- |
 | `github` | `repo` (`owner/name`), `event` (the `X-GitHub-Event` header), `action` (when the event has one), `number` (the issue or pull request, when one is named), `numbers` (`check_suite`, `check_run`, `status`: the open pull requests it covers), `ref` (the branch or tag, without `refs/heads/`), `sha`, `state` or `conclusion` (when the event has one) |
 | `linear` | `team` (the key), `issue` (the key, such as `COV-470`), `type` (`Issue`, `Comment`, `IssueLabel`), `action` (`create`, `update`, `remove`), `state` (the issue's state name, when it has one) |
-| `gitlab` | `project` (the full path, lowercased), `issue` (the ticket key, `acme/ops/board#12`), `number` (the issue's `iid`), and, in the `github` block's shape, :mf-change[`event` (`issues` or `issue_comment`), `action` (`opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`; a comment's `created` or `edited`), `state` (`open` or `closed`, issues only)]{req=COV-744 id=16} |
+| `gitlab` | `project` (the full path, lowercased), `issue` (the ticket key, `acme/ops/board#12`), `number` (the issue's `iid`), and, in the `github` block's shape, `event` (`issues`, `issue_comment`, `merge_request`, or `pipeline`), `action` (`opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`; a comment's `created` or `edited`; a merge request's `opened`, `updated`, `approved`, `unapproved`, `merged`, `closed`, or `reopened`), `state` (`open` or `closed`, issues only); a merge request's and a pipeline's `mr` (the merge request's key, `acme/ops/app!7`; a pipeline's only when it ran for one), and a pipeline's `sha`, `ref`, and `status` (GitLab's pipeline status, which the `github` block has no field for) |
 | `intercom` | `channel`, `message` (the squawk id), `kind` (the channel's kind), `sessions` (the sessions among the message's audience), `unit` (a work log's unit, when it is one) |
 | `studio` | `session`, `project`, `role`, `phase`, `activity`, `unit` (when the session has one), `changed` (what changed: some of `phase`, `activity`, `mission`, `focus`, `asks`, `alarms`, `previews`, `kept`) |
 | `board` | `board`, `channel` (when the board is posted in one) |
@@ -74,7 +74,7 @@ A field that doesn't apply is left out, never `null`.
 
 Each message also carries the attributes `source`, `v`,
 and the subject a consumer filters on first:
-`repo` (`github`), `team` (`linear`), :mf-change[`issue` (`gitlab`)]{req=COV-744 id=18}, `channel` (`intercom`), `session` (`studio`), `board` (`board`), `unit` (`unit`).
+`repo` (`github`), `team` (`linear`), `issue`, else `mr`, else `project` (`gitlab`), `channel` (`intercom`), `session` (`studio`), `board` (`board`), `unit` (`unit`).
 The body is the source of truth;
 the attributes only let a subscription filter, later, without parsing it.
 
@@ -91,9 +91,12 @@ GitLab signs nothing: its `X-Gitlab-Token` header MUST equal the secret, compare
 3. Publish one signal.
 An event that names nothing a block can hold
 (GitHub's `ping`, for example) publishes nothing and is still answered `200`.
-:mf-change[From GitLab, only an `Issue Hook` and a `Note Hook` on an issue publish
-(a confidential one too);
-a note on a merge request, commit or snippet, and every other hook, publish nothing.]{req=COV-744 id=17}
+From GitLab, an `Issue Hook`, a `Note Hook` on an issue (a confidential one too), a `Merge Request Hook`, and a `Pipeline Hook` publish;
+a note on a merge request, commit or snippet, and every other hook, publish nothing.
+A merge request's or a pipeline's signal has no `issue` and no `number`,
+so a `gitlab:<project>#<iid>` alarm entry matches issues only.
+GitLab's merge request actions map as `open` to `opened`, `update` to `updated`, `approval` and `approved` to `approved`,
+`unapproval` and `unapproved` to `unapproved`, `merge` to `merged`, `close` to `closed`, and `reopen` to `reopened`.
 GitLab reports a label change as one update, so it is `labeled` when any label was added, else `unlabeled`:
 a label swapped for another is only `labeled`, where GitHub sends both.
 

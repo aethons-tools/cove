@@ -1,10 +1,10 @@
 ---
-summary: Tracker adapters—one per tracker connection, the only code that calls Linear, GitHub Issues, GitLab Issues, or GitHub pull requests—how each imports its tracker as unit events (changes since a cursor, the resync, reference units), pushes Jam's transitions back through the outbox, carries the comment relay, and keeps to its connection's rate limit.
+summary: Tracker adapters—one per tracker connection, the only code that calls Linear, GitHub Issues, GitLab Issues, or GitHub or GitLab pull requests—how each imports its tracker as unit events (changes since a cursor, the resync, reference units), pushes Jam's transitions back through the outbox, carries the comment relay, and keeps to its connection's rate limit.
 read_when: You are changing how Jam reads a tracker or writes to one, the `tracker.Adapter` interface or one of its implementations, the outbox (`unit_outbox`) and its retries, the adapter's cursor or resync, reference units, or what a tracker's rate limit holds up.
 owns: "`tracker.Adapter` and its implementations, import (cursor, resync, reference units), the outbox and its push rules, the adapter's rate-limit handling, and its status. Does NOT own the events and the state they project (work-unit-stream.md), the Requisitioner (requisitioner.md), the webhook route and the backstop's health check (requisitioner.md#webhooks-and-the-backstop-poll), or the comment relay's mapping of comments to entries (intercom.md)."
 prereqs: work-unit-stream.md for the events an adapter appends; requisitioner-config.md for the connections and state maps
 tier: leaf
-updated: 2026-12-13
+updated: 2026-12-16
 normative: true
 ---
 # Tracker adapters
@@ -15,8 +15,8 @@ as its tracker or as its `pull-requests`.
 It reads the tracker into unit events ([](work-unit-stream.md)),
 pushes Jam's transitions back,
 and carries the comment relay's calls.
-:mf-change[A `github` connection's adapter reads both the repo's issues and the units' pull requests:
-the PR watcher is its pull request side.]{req=COV-744 id=7}
+A `github` or `gitlab` connection's adapter reads both its issues and the units' pull requests (on GitLab, merge requests):
+the PR watcher is its pull request side.
 Everything else in Jam reads the units' state,
 except a raise, which reads the issue's comments through the adapter for the session's brief.
 So each connection has one adapter, on one rate limit,
@@ -46,10 +46,11 @@ with `status` mapped from the block's `states` and blockers as keys,
 and `Trashed` set for a Linear issue in the trash.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
 and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
-:mf-change[The PR watcher is the pull request side of a `github` connection's adapter
-([work-units](work-units.md#the-pr-watcher)):
-it appends `pr.observed` and `pr.reviewed` events,
-and posts its work-log entries from them, with the same ids.]{req=COV-744 id=8}
+The PR watcher is the pull request side of a `github` or `gitlab` connection's adapter
+([](pr-watcher.md)):
+it appends `pr.observed`, `pr.reviewed`, and `ci.changed` events,
+and posts a work-log entry for each `pr.reviewed`, and for a `pr.observed` that merges or closes a PR, with the same id;
+a `ci.changed` posts none.
 
 The scope is the connection's tracker scope in each project that uses it:
 the Linear `team`, the GitHub `repo`, or the GitLab `project`.
