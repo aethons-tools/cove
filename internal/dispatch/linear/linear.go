@@ -125,6 +125,7 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, ou
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {
 			Message    string `json:"message"`
+			Path       []any  `json:"path"`
 			Extensions struct {
 				Code string `json:"code"`
 			} `json:"extensions"`
@@ -145,7 +146,22 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, ou
 		return decodeErr
 	}
 	if len(envelope.Errors) > 0 {
-		return &apiError{Message: envelope.Errors[0].Message}
+		err := &apiError{Message: envelope.Errors[0].Message}
+		var paths [][]any
+		for _, e := range envelope.Errors {
+			if !slices.Contains(e.Path, any("inverseRelations")) {
+				return err
+			}
+			paths = append(paths, e.Path)
+		}
+		// Every error is on a relation: the rest of data may still be read.
+		err.RelationPaths = paths
+		if out != nil && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
+			if jerr := json.Unmarshal(envelope.Data, out); jerr != nil {
+				return jerr
+			}
+		}
+		return err
 	}
 	if out != nil {
 		return json.Unmarshal(envelope.Data, out)
@@ -153,27 +169,42 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, ou
 	return nil
 }
 
-// apiError is an error the Linear API answered a query with.
-type apiError struct{ Message string }
+// apiError is an error the Linear API answered a query with. When every
+// error is on an issue's relations (RelationPaths, each a GraphQL error
+// path through "inverseRelations", such as a blocker the token can't read),
+// post still decodes the rest of data into out, so a caller can read the
+// issues and hold the ones whose relations it didn't (relationsUnread).
+type apiError struct {
+	Message       string
+	RelationPaths [][]any
+}
 
 func (e *apiError) Error() string { return "linear: " + e.Message }
 
 // rateLimit reads when a Linear rate limit lifts: the latest reset (a Unix
 // time in milliseconds) of the request and complexity limits it has used
-// up, else Retry-After in seconds, else a minute; at least a second.
+// up, else Retry-After in seconds, else the complexity limit's reset (Linear
+// refuses a costly query before that limit reaches 0), else a minute; at
+// least a second.
 func rateLimit(h http.Header, now time.Time) *tracker.RateLimitError {
+	resetOf := func(kind string) (time.Duration, bool) {
+		ms, err := strconv.ParseInt(h.Get("X-RateLimit-"+kind+"-Reset"), 10, 64)
+		return time.UnixMilli(ms).Sub(now), err == nil
+	}
 	wait, reset := time.Duration(0), false
 	for _, kind := range []string{"Requests", "Complexity"} {
 		if h.Get("X-RateLimit-"+kind+"-Remaining") != "0" {
 			continue
 		}
-		if ms, err := strconv.ParseInt(h.Get("X-RateLimit-"+kind+"-Reset"), 10, 64); err == nil {
-			wait, reset = max(wait, time.UnixMilli(ms).Sub(now)), true
+		if d, ok := resetOf(kind); ok {
+			wait, reset = max(wait, d), true
 		}
 	}
 	if !reset {
 		if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil && s >= 0 {
 			wait = time.Duration(s) * time.Second
+		} else if d, ok := resetOf("Complexity"); ok {
+			wait = d
 		} else {
 			wait = time.Minute
 		}

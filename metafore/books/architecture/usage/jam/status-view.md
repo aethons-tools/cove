@@ -4,7 +4,7 @@ read_when: You are implementing or changing a tracker's `ListBoard`, the status 
 owns: "the board types in `internal/tracker/board.go` and what `ListBoard` lists from Jam's units, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of `map.json` and `requests.json` as Jam reads them, and the `Status*` API types. Does NOT own the status API, its team-site fetcher or the status page in the Jam app (status-page.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 # The status view
 
@@ -72,10 +72,11 @@ A tracker's `Snapshot` reads a bounded board:
 | Tracker | Reads at most | Past the cap |
 | --- | --- | --- |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
-| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits |
+| Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits. A tracker adapter's `Changes` reads on past the cap while its cursor would otherwise stick ([tracker-adapters](tracker-adapters.md#import)) |
 
 Paging on Linear also ends when Linear gives no cursor, or the same cursor twice.
 A tracker adapter reads the same 50 relations per issue, and marks an issue with more `held`, so the Requisitioner holds it ([tracker-adapters](tracker-adapters.md#import)).
+It also marks `held` an issue whose relations Linear answers with an error, such as a blocker the token can't read.
 The 50 count relations of every type, `related` and `duplicate` as well as `blocks`, because Linear can't filter an issue's `inverseRelations` by type:
 an issue with more than 50 incoming relations is held, and shows `more relations than read`, even when none of them blocks it.
 
