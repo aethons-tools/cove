@@ -1859,7 +1859,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	if _, err := cfg.pluginCheckInterval(); err != nil {
+	pluginInterval, err := cfg.pluginCheckInterval()
+	if err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
@@ -2311,6 +2312,16 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			ic.ReconcileAsks()
 		}
 	}()
+	// Model-spec plugins resolve to commits now and every
+	// runtime.plugin-check-interval, with git on this host
+	// (model-spec-harness.md#plugin-releases).
+	pluginCache, err := cfg.stateDir()
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	pluginResolver := &jam.GitPluginResolver{Specs: st.ListModelSpecs, CacheDir: filepath.Join(pluginCache, "plugin-marketplaces")}
+	go jam.RunPluginChecks(context.Background(), pluginResolver, st, pluginInterval, log)
 
 	// Session events (metafore/books/architecture/usage/jam/session-events.md): stored in the shared
 	// control-plane Postgres.

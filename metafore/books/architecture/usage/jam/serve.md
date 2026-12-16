@@ -44,7 +44,7 @@ store-postgres:                  # REQUIRED — the live data (identities, roles
   user: jam
   sslmode: verify-full
   password-cred: jam-db
-state-dir: /var/lib/jam/state    # optional; relay cursors/markers/receipts (default shown in the key table)
+state-dir: /var/lib/jam/state    # optional; relay files, plugin marketplace cache (default shown in the key table)
 credentials-file: /home/jam/.config/jam/credentials.yml  # optional; the XDG default shown
 credentials:                        # name-only DEMANDS — strategies live in the credentials file
   anthropic-key:
@@ -95,7 +95,7 @@ reach the Attach stream at all. `runtime.listen` is now only an **optional plain
 | `tls.cert` / `tls.key` | for a real broker | The broker's own server certificate (it serves its own TLS per connector—no MITM CA). |
 | `admin-tls.cert` / `admin-tls.key` | no | A separate cert for the admin API; falls back to `tls:` when unset. |
 | `store-postgres` | **yes** | The Postgres store: control plane, squawk Log, session events, allocation ledger. A block of `host`, `port`, `database`, `user`, `sslmode`, and `password-cred`. `serve` refuses to start without it. See [](serve-store.md). |
-| `state-dir` | no | Directory for the relay engines' small local files: `relay-cursors.json`, `relay-markers.json`, `relay-receipts.json`. Default `$XDG_STATE_HOME/jam`, else `~/.local/state/jam`; created `0700` when a relay needs it. Must resolve to an **absolute** path: with `HOME` unset, a relative `XDG_STATE_HOME`, or a relative `state-dir`, `serve` fails at startup rather than write under the working directory. See [Upgrading relay state](serve-upgrades.md#upgrading-relay-state). |
+| `state-dir` | no | Directory for the relay engines' small local files (`relay-cursors.json`, `relay-markers.json`, `relay-receipts.json`) and for `plugin-marketplaces/`, the cache of plugin marketplaces Jam fetches to resolve model-spec plugins to commits (one bare, shallow, blob-less repository per marketplace; deleting it is always safe). Default `$XDG_STATE_HOME/jam`, else `~/.local/state/jam`; created `0700` when needed. Must resolve to an **absolute** path: with `HOME` unset, a relative `XDG_STATE_HOME`, or a relative `state-dir`, `serve` fails at startup rather than write under the working directory. See [Upgrading relay state](serve-upgrades.md#upgrading-relay-state). |
 | `session-events-retention` | no | How long session events are kept (`<N>d` or a Go duration; empty keeps forever); see [](session-events.md). |
 | `credentials-file` | no | Path to the protected file that supplies credentials, Jam's one `file` store when `secret-stores` is unset. Default `${XDG_CONFIG_HOME:-~/.config}/jam/credentials.yml`. See [credentials](credentials.md). With `secret-stores` set, serve refuses it: give the `file` store a `path` there instead. |
 | `credentials.<name>` | as needed | The credentials the broker injects, **named only** (an empty entry); strategies live in the credentials file—see [credentials](credentials.md). Referenced by a destination's `cred-name`. Values are resolved on the host, in memory—never written to the store. A name listed here that no [secret store](secret-stores.md) supplies aborts `serve`. A credential that only the config repo names needs no entry here ([demand and supply](credentials.md#demand-and-supply)). |
