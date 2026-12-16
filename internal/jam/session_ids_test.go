@@ -59,7 +59,8 @@ func TestReplyToNamesPeopleAndSessions(t *testing.T) {
 }
 
 // A read entry shows short ids: from.id, the channel's id and an
-// attachment's ref; an account's label is its short id.
+// attachment's ref; a session with no label, and an account, are labelled
+// by their short id, in from and in a dm's member list.
 func TestSquawksReadShowsShortIDs(t *testing.T) {
 	f := newSqFixture(t, "session:*")
 	f.h.SetAttachments(NewAttachments(f.log, blobstore.NewMem(), f.ic, 1<<20))
@@ -77,10 +78,12 @@ func TestSquawksReadShowsShortIDs(t *testing.T) {
 	got := r.Squawks[len(r.Squawks)-1]
 	short := f.shortOf(f.personal.ActorID)
 	switch {
-	case got.From == nil || got.From.ID != ident.ID(short) || got.From.Label != f.personal.ActorID:
-		t.Errorf("from = %+v, want id %s", got.From, short)
+	case got.From == nil || got.From.ID != ident.ID(short) || got.From.Label != short || got.Author != short:
+		t.Errorf("from = %+v, author %q; want id and label %s", got.From, got.Author, short)
 	case got.Channel == nil || got.Channel.ID != ident.ID(f.shortOf(string(dm.ID))):
 		t.Errorf("channel = %+v, want the dm's short id", got.Channel)
+	case strings.Contains(got.Channel.Label, f.personal.ActorID) || !strings.Contains(got.Channel.Label, short):
+		t.Errorf("channel label = %q, want %s for the unlabelled member", got.Channel.Label, short)
 	case len(got.Parts) != 1 || got.Parts[0].Ref != f.shortOf(ref):
 		t.Errorf("parts = %+v, want ref %s", got.Parts, f.shortOf(ref))
 	case got.ReplyTo != "chat:session:"+short:

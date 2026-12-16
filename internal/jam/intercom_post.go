@@ -698,11 +698,14 @@ func (ic *Intercom) sessionRef(self Instance, id string) string {
 	if !ok {
 		return ic.shortOf(ident.ID(id))
 	}
-	name := ic.shortOf(ident.ID(id))
+	name := ""
 	if label := sessionLabel(inst); label != id {
 		if named, ok := ic.sessionNamed(p, label); ok && named.ActorID == id {
 			name = label
 		}
+	}
+	if name == "" {
+		name = ic.shortOf(ident.ID(id))
 	}
 	if SameProject(ic.store, inst.Project, self.Project) {
 		return name

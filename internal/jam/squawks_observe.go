@@ -451,10 +451,10 @@ func (h *SquawksHandler) observeActivity(w http.ResponseWriter, r *http.Request,
 	out := observedActivity{Messages: []ObservedSquawk{}}
 	for _, m := range msgs {
 		at := m.At
-		from := h.ic.PartyOf(m.From)
-		sq := Squawk{ID: m.ID, Author: from.Label, Body: m.Body, At: &at, ContentType: m.ContentType, From: &from, Parts: m.Parts}
+		from := h.ic.SessionParty(h.ic.PartyOf(m.From))
+		sq := Squawk{ID: m.ID, Author: from.Label, Body: m.Body, At: &at, ContentType: m.ContentType, From: &from, Parts: h.ic.sessionParts(m.Parts)}
 		if m.Channel != "" {
-			ch := h.ic.ChannelParty(m.Channel)
+			ch := h.ic.SessionParty(h.ic.ChannelParty(m.Channel))
 			sq.Channel = &ch
 		}
 		out.Messages = append(out.Messages, ObservedSquawk{Squawk: sq, Out: m.From == self})

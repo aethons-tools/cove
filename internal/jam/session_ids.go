@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -35,13 +36,34 @@ func (ic *Intercom) shortOf(id ident.ID) string {
 }
 
 // SessionParty is p as a session sees it: its id as its short id, and an
-// account, whose handle is the service's, labelled by its short id.
+// account, whose handle is the service's, labelled by its short id. A full
+// id in its label (a session with no label, or one in a dm's or group's
+// member list) shows as its short id too.
 func (ic *Intercom) SessionParty(p Party) Party {
 	p.ID = ident.ID(ic.shortOf(p.ID))
 	if p.Kind == "account" {
 		p.Label = string(p.ID)
+		return p
 	}
+	p.Label = ic.shortLabel(p.Label)
 	return p
+}
+
+// shortLabel is label with each ", "-separated name that is a full id
+// replaced by its short id; " (archived)" stays at its end.
+func (ic *Intercom) shortLabel(label string) string {
+	base, archived := strings.CutSuffix(label, " (archived)")
+	names := strings.Split(base, ", ")
+	for i, n := range names {
+		if id, err := ident.Parse(n); err == nil && ident.HasShort(id.Kind()) {
+			names[i] = ic.shortOf(id)
+		}
+	}
+	out := strings.Join(names, ", ")
+	if archived {
+		out += " (archived)"
+	}
+	return out
 }
 
 // sessionParts is parts as a session sees them: each attachment's ref as its
