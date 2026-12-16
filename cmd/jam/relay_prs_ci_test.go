@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"log/slog"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,12 +238,75 @@ func TestPRWatcherReadsACISignalBySHA(t *testing.T) {
 	if r.total() != 0 {
 		t.Fatalf("reads = %v, want none for another commit's CI or a push", r.reads)
 	}
-	burst := []signal.Signal{sig("s2", "status", headA), sig("s3", "check_run", "ABC1234ABC1234ABC1234ABC1234ABC1234ABC12"), sig("s4", "check_suite", headA)}
-	if err := k.w.Signaled(context.Background(), burst); err != nil {
+	// An uppercase sha on its own names the PR too: shas compare
+	// lowercased.
+	if err := k.w.Signaled(context.Background(), []signal.Signal{sig("s2", "check_run", strings.ToUpper(headA))}); err != nil {
 		t.Fatal(err)
 	}
 	if r.total() != 1 {
-		t.Fatalf("reads = %v, want one of #5", r.reads)
+		t.Fatalf("reads = %v, want one of #5 for its sha in uppercase", r.reads)
 	}
 	k.wantCI("none@abc", "failing@abc")
+	burst := []signal.Signal{sig("s3", "status", headA), sig("s4", "check_run", headA), sig("s5", "check_suite", headA)}
+	if err := k.w.Signaled(context.Background(), burst); err != nil {
+		t.Fatal(err)
+	}
+	if r.total() != 2 {
+		t.Fatalf("reads = %v, want one more of #5 for the burst", r.reads)
+	}
+}
+
+// A CI read that fails still lets a merge or a close through, and is the
+// read's error after it.
+func TestPRWatcherMergesWhenTheCIReadFails(t *testing.T) {
+	ann := trackertest.GHUser{Login: "ann", ID: 7}
+	for _, pr := range []trackertest.GHPull{
+		{Number: 5, Title: "Fix the thing", Head: headA, Merged: true, MergedBy: ann, ClosedBy: ann},
+		{Number: 5, Title: "Fix the thing", Head: headA, Closed: true, ClosedBy: ann},
+	} {
+		k := newPRKit(t)
+		k.gh.AddPull(pr)
+		k.gh.CIStatus = http.StatusInternalServerError
+		if err := k.w.Tick(context.Background()); err == nil || !strings.Contains(err.Error(), "read CI") {
+			t.Fatalf("Tick = %v, want the CI read's error", err)
+		}
+		want := jam.PRMerged
+		if !pr.Merged {
+			want = jam.PRClosed
+		}
+		k.wantOnce("pr:acme/app#5:" + string(want))
+		if p := k.pr(); p.State != want {
+			t.Fatalf("PR = %+v, want %s", p, want)
+		}
+		k.wantCI()
+	}
+}
+
+// A PR whose CI the token can't read (a 403: no Checks or Commit statuses
+// read; a 404) is still watched, warned once, and is no poll's error: its
+// CI is read once it can be, and its merge goes through.
+func TestPRWatcherWatchesAPRWithUnreadableCI(t *testing.T) {
+	for _, code := range []int{http.StatusForbidden, http.StatusNotFound} {
+		k := newPRKit(t)
+		var logs strings.Builder
+		k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
+		k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+		k.gh.CIStatus = code
+		k.tick()
+		k.tick()
+		k.wantCI()
+		if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != 1 || strings.Contains(logs.String(), "not watching") {
+			t.Fatalf("%d: logged %q, want the CI warning once, and the PR still watched", code, logs.String())
+		}
+
+		k.gh.CIStatus = 0
+		k.gh.SetCheckRun(headA, trackertest.GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+		k.tick()
+		k.wantCI("passing@abc")
+
+		k.gh.CIStatus = code
+		k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA, Merged: true, MergedBy: trackertest.GHUser{Login: "ann", ID: 7}})
+		k.tick()
+		k.wantOnce("pr:acme/app#5:merged")
+	}
 }

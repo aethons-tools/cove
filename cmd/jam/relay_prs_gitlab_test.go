@@ -212,6 +212,25 @@ func TestPRWatcherGitLabRestartReadsARemoval(t *testing.T) {
 	k.wantOnce(glApproval1, glRemoved1, glApproval2, removed2, "mr:acme/ops/app!7:approval:7:3")
 }
 
+// A restart after a removal whose first read of the unit's events finds
+// none (a failed read) doesn't keep them: the next read reads them again,
+// so an approval given again is the second.
+func TestPRWatcherGitLabRereadsApprovalsAfterAFailedRead(t *testing.T) {
+	k := newGLKit(t)
+	k.gl.SetApprovers(7, glAnn)
+	k.tick()
+	k.gl.SetApprovers(7)
+	k.tick()
+	k.w = k.watcher()
+	k.units.reads = 1
+	k.tick()
+	k.wantOnce(glApproval1, glRemoved1)
+
+	k.gl.SetApprovers(7, glAnn)
+	k.tick()
+	k.wantOnce(glApproval1, glRemoved1, glApproval2)
+}
+
 // noPipeline is a reader that can't read any pipeline (a fork's).
 type noPipeline struct{ mrReader }
 

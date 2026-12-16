@@ -2636,7 +2636,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		var prConn ident.ID
 		if dc.PullRequests != "" {
-			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests) // checked with the PR watcher below: adapterSet.wants skips one neither github nor gitlab
+			// An unknown name is dropped here: prConn stays "", so a GitHub
+			// or GitLab tracker's own connection reads its pull requests. A
+			// known one neither github nor gitlab is skipped, with a warning,
+			// in adapterSet.wants.
+			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests)
 		}
 		// The legacy block runs through the same per-project path as a
 		// project.yml block, on the tracker opened here.
