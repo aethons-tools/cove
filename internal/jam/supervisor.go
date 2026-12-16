@@ -1446,10 +1446,11 @@ func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string, on []s
 	if err != nil {
 		return Alarm{}, err
 	}
-	if err := checkAlarmOn(s.store, s.units, inst, on); err != nil {
+	on, err = checkAlarmOn(s.store, s.units, inst, on)
+	if err != nil {
 		return Alarm{}, err
 	}
-	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: slices.Clone(on)}
+	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: on}
 	alarms := slices.Clone(inst.Alarms)
 	if i := slices.IndexFunc(alarms, func(x Alarm) bool { return x.Name == name }); i >= 0 {
 		alarms[i] = a

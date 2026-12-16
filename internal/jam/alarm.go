@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -325,21 +326,52 @@ type alarmUnits interface {
 // session may (alarms.md#alarm-signals-on): a github repo, a linear team or
 // a gitlab project on its project's connections, a channel it is a member of, a session
 // of its own project, or a live unit of its own project (units nil: none).
-func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) error {
+// It returns the list to store: an intercom or studio entry's short id
+// becomes the full id (ids.md#where-a-short-id-works), which signals carry.
+func checkAlarmOn(store Store, units alarmUnits, inst Instance, on []string) ([]string, error) {
 	entries, err := filter.ParseList(on)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var req *ProjectRequisitioner
 	if p, ok := store.GetProject(orDefaultProject(inst.Project)); ok {
 		req = p.Requisitioner
 	}
+	out := slices.Clone(on)
 	for i, e := range entries {
+		if out[i], e.Subject, err = alarmOnFullID(store, on[i], e); err != nil {
+			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
+		}
 		if err := alarmOnScope(store, units, inst, req, e); err != nil {
-			return fmt.Errorf("on entry %q: %w", on[i], err)
+			return nil, fmt.Errorf("on entry %q: %w", on[i], err)
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// alarmOnFullID is entry s, parsed as e, and its subject, with an intercom
+// entry's channel or a studio entry's session short id read as the full id.
+// A short id no thing has stays as written, so alarmOnScope refuses it as it
+// does a thing the session may not name.
+func alarmOnFullID(store Store, s string, e filter.Entry) (string, string, error) {
+	kind := map[signal.Source]ident.Kind{signal.SourceIntercom: ident.Channel, signal.SourceStudio: ident.Session}[e.Source]
+	if k, _, err := ident.ParseShort(e.Subject); kind == "" || err != nil || k != kind {
+		return s, e.Subject, nil
+	}
+	id, err := store.ResolveID(context.Background(), e.Subject)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return s, e.Subject, nil
+	case err != nil:
+		return "", "", err
+	}
+	head, whats, _ := strings.Cut(strings.TrimSpace(s), " ")
+	src, _, _ := strings.Cut(head, ":")
+	s = src + ":" + string(id)
+	if whats != "" {
+		s += " " + whats
+	}
+	return s, string(id), nil
 }
 
 // alarmOnScope refuses an entry naming what inst may not. req is its

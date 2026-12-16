@@ -2,6 +2,7 @@ package jam
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1383,15 +1384,16 @@ func (ic *Intercom) sessionTarget(p Poster, own Project, ref string, globs []str
 	return inst, true, allowed
 }
 
-// sessionNamed is the live session of project with id ref, else the only
-// one labelled ref (two sharing a label: neither).
+// sessionNamed is the live session of project with id or short id ref,
+// else the only one labelled ref (two sharing a label: neither).
 func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
+	id := ic.fullID(ref, ident.Session)
 	var byLabel []Instance
 	for _, inst := range ic.store.ListInstances() {
 		if inst.Phase == PhaseGone || !SameProject(ic.store, inst.Project, string(project.ID)) {
 			continue
 		}
-		if inst.ActorID == ref {
+		if inst.ActorID == id {
 			return inst, true
 		}
 		if sessionLabel(inst) == ref {
@@ -1402,6 +1404,24 @@ func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
 		return byLabel[0], true
 	}
 	return Instance{}, false
+}
+
+// fullID is ref's full id when ref is a short id of kind k that names a
+// thing (ResolveID, ids.md#where-a-short-id-works), else ref as written: the
+// caller looks it up as before, so a short id no thing has answers as a
+// missing full id does.
+func (ic *Intercom) fullID(ref string, k ident.Kind) string {
+	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k {
+		return ref
+	}
+	id, err := ic.store.ResolveID(context.Background(), ref)
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) && ic.log != nil {
+			ic.log.Warn("intercom: resolving a short id failed", "ref", ref, "err", err.Error())
+		}
+		return ref
+	}
+	return string(id)
 }
 
 // ---- the sources ----
