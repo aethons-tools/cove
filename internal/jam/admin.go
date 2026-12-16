@@ -844,6 +844,7 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 	registerContext(mux, store, log)
 	registerUsers(mux, store, log)
 	registerRooms(mux, store, log)
+	registerIDs(mux, store)
 
 	am := &adminMux{ServeMux: mux}
 	for _, o := range opts {

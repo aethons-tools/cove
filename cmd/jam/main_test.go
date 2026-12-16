@@ -249,7 +249,8 @@ func TestProjectMemberAndRoomCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"room", "list", "--admin-url", ts.URL, "acme"}, "linear-acme\tref=ACME-1"},
-		{[]string{"project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\tusr_"},
+		{[]string{"project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\n"},
+		{[]string{"--full-ids", "project", "member", "list", "--admin-url", ts.URL, "acme"}, "member\talice\tusr_"},
 	}
 	for _, st := range steps {
 		out.Reset()
@@ -570,8 +571,8 @@ func TestStudioCommandsRoundTrip(t *testing.T) {
 	}
 	// Only label, session id and phase may be printed — proves the minted
 	// identity token never reaches stdout.
-	if !regexp.MustCompile(`^raised w1 as session ses_[0-9a-z]{26} \(phase=live\)\n$`).MatchString(out.String()) {
-		t.Fatalf("studio raise output = %q, want \"raised w1 as session <ses_id> (phase=live)\" (must not leak the identity token)", out.String())
+	if !regexp.MustCompile(`^raised w1 as session ses_aa0001 \(phase=live\)\n$`).MatchString(out.String()) {
+		t.Fatalf("studio raise output = %q, want \"raised w1 as session <short id> (phase=live)\" (must not leak the identity token)", out.String())
 	}
 
 	// studio list reflects the raised cove
@@ -580,19 +581,19 @@ func TestStudioCommandsRoundTrip(t *testing.T) {
 	if code := run([]string{"studio", "list", "--admin-url", ts.URL}, getenv, &out, &errb); code != 0 {
 		t.Fatalf("studio list: exit=%d stderr=%s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "w1") || !strings.Contains(out.String(), "role=guest") || !strings.Contains(out.String(), "phase=live") {
+	if !strings.HasPrefix(out.String(), "ses_aa0001\tname=w1\t") || !strings.Contains(out.String(), "role=guest") || !strings.Contains(out.String(), "phase=live") {
 		t.Fatalf("studio list output missing expected fields:\n%s", out.String())
 	}
 
-	// studio status
+	// studio status, naming the studio by its short id
 	out.Reset()
 	errb.Reset()
 	if code := run([]string{
-		"studio", "status", "--admin-url", ts.URL, "--id", "w1", "--activity", "waiting",
+		"studio", "status", "--admin-url", ts.URL, "--id", "ses_aa0001", "--activity", "waiting",
 	}, getenv, &out, &errb); code != 0 {
 		t.Fatalf("studio status: exit=%d stderr=%s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "reported w1 activity=waiting") {
+	if !strings.Contains(out.String(), "reported ses_aa0001 activity=waiting") {
 		t.Fatalf("studio status output missing expected text:\n%s", out.String())
 	}
 
@@ -695,13 +696,14 @@ func TestSessionCommandsRoundTrip(t *testing.T) {
 	if code := run([]string{"session", "list", "--admin-url", ts.URL, "--project", "acme"}, getenv, &out, &errb); code != 0 {
 		t.Fatalf("session list: exit=%d stderr=%s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), id) || !strings.Contains(out.String(), "role=pair") || !strings.Contains(out.String(), "phase=live") {
+	// The list shows the session's short id, and release takes it.
+	if !strings.HasPrefix(out.String(), "ses_aa0001\t") || !strings.Contains(out.String(), "role=pair") || !strings.Contains(out.String(), "phase=live") {
 		t.Fatalf("session list output:\n%s", out.String())
 	}
 
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"session", "release", "--admin-url", ts.URL, id}, getenv, &out, &errb); code != 0 {
+	if code := run([]string{"session", "release", "--admin-url", ts.URL, "ses_aa0001"}, getenv, &out, &errb); code != 0 {
 		t.Fatalf("session release: exit=%d stderr=%s", code, errb.String())
 	}
 	if _, ok := store.GetInstance(id); ok {
