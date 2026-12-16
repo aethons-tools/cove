@@ -297,8 +297,11 @@ func (m *memState) prepareRemoveUser(id ident.ID) (User, []Account, error) {
 
 // ---- apply (caller holds mu.Lock) ----
 
-func (m *memState) applyPutUser(u User)       { m.users[u.ID] = copyUser(u) }
-func (m *memState) applyPutAccount(a Account) { m.accounts[a.ID] = a }
+func (m *memState) applyPutUser(u User) { m.users[u.ID] = copyUser(u) }
+func (m *memState) applyPutAccount(a Account) {
+	m.accounts[a.ID] = a
+	m.shorts.assign(a.ID, ident.Account)
+}
 
 func copyUser(u User) User {
 	u.Logins = slices.Clone(u.Logins)

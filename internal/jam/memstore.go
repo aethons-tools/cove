@@ -17,7 +17,11 @@ type MemStore struct {
 var _ Store = (*MemStore)(nil)
 
 // NewMemStore returns an empty in-memory store.
-func NewMemStore() *MemStore { return &MemStore{memState: newMemState()} }
+func NewMemStore() *MemStore {
+	m := newMemState()
+	m.shorts = newShortIDs()
+	return &MemStore{memState: m}
+}
 
 // ---- mutators: Lock; validate/compute via memState; apply ----
 

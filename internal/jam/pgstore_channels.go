@@ -77,7 +77,7 @@ func (s *PostgresStore) JoinChannel(ch, p ident.ID, seq int64) error {
 		return err
 	}
 	if err := s.registryTx("JoinChannel", func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO participants (id, kind) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, p, participantKind(p)); err != nil {
+		if err := insertParticipantAsTx(ctx, tx, p, ident.Kind(participantKind(p))); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx,

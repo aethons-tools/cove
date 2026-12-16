@@ -41,6 +41,7 @@ func RunConformance(t *testing.T, newStore func(t *testing.T) jam.Store) {
 	runKitDraftConformance(t, newStore)
 	runConfigConformance(t, newStore)
 	runRenameMigrationConformance(t, newStore)
+	runShortIDConformance(t, newStore)
 
 	// newStoreWithAcme returns a fresh store holding the (empty) project "acme",
 	// which most subtests write into.

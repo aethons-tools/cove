@@ -61,11 +61,16 @@ past that, *k* − 484 takes three letters (`aaa` to `zzz`), and so on.
 `internal/ident` turns a number into its short id and back (`FormatShort`, `ParseShort`).
 
 Jam's store assigns a short id when it inserts the thing,
-from one counter for each kind,
+from one counter for each kind (the `short_id_seq` table),
 in the same transaction as the insert.
 A short id is never reused, even after its thing is deleted.
 The migration that adds short ids assigns them to the things already stored,
 in the order of their ids, which is their creation order.
+The store keeps the number, and `internal/ident` writes it as the short id.
+A channel's, a session's, or an account's is on its `participants` row,
+because a session has no table of its own;
+an app token's is on `app_tokens`.
+The intercom's store numbers attachments and whiteboards (`blobs`, `boards`) the same way.
 
 Jam shows a short id in lowercase.
 It reads one in any case, and reads `0` for `o` and `1` for `i` or `l` in its digits.
@@ -88,9 +93,10 @@ Jam takes a short id anywhere it takes a full id:
 * an argument or flag of `jam` that takes an id;
 * the console's filters, such as the Channel log's **Participant** ([ui-console](ui-console.md#channel-log)).
 
-Every one of these goes through one resolver, `Store.ResolveID`,
+Every one of these goes through one resolver, `jam.ResolveID`,
 which takes a full id or a short id and returns the full id,
-or `404` when there is none.
+or `404` when no thing has the short id.
+It returns a full id as it is, and the lookup by it answers `404` for a thing that doesn't exist.
 Jam then works with the full id only:
 it stores, logs, and compares full ids.
 The Channel log's **Participant** filter also takes a bare name, with no kind prefix.
@@ -134,10 +140,13 @@ The file names they lead to use them too: `~/attachments/<ref>-<name>`, `~/board
 The build's first issue lands these, and changes nothing that Jam shows:
 
 * `internal/ident`: `FormatShort(Kind, n uint64) string`, `ParseShort(string) (Kind, uint64, error)`, and `IsShort(string) bool`.
-* The store: a `short_id` column, `NOT NULL` and unique, on each table of a kind with short ids,
-a `short_id_seq (kind, next)` table,
-and a migration that fills both for the things already stored.
-* `Store.ResolveID(ctx, s string) (ident.ID, error)`: a full id or a short id, of any kind, to the full id.
-* `Store.ShortID(ctx, id ident.ID) (string, error)`: the other way.
+* The store: a `short_id` column, unique and required for each kind with short ids,
+on `participants` (channels, sessions and accounts), `app_tokens`, `blobs` and `boards`;
+a `short_id_seq (kind, next)` table;
+and migrations that fill both for the things already stored.
+* `jam.ResolveID(ctx, store, log, s string) (ident.ID, error)`: a full id or a short id, of any kind, to the full id.
+It asks `Store.ResolveID` for the kinds Jam's store holds,
+and the intercom's store (`intercom.ShortIDs`) for attachments and whiteboards.
+* `jam.ShortID(ctx, store, log, id ident.ID) (string, error)`: the other way, through `Store.ShortID` and `intercom.ShortIDs` alike.
 
 Later issues move each input to `ResolveID`, and each display to the rule in [Names on screen](#names-on-screen).
