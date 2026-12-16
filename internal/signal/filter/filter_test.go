@@ -8,6 +8,8 @@ import (
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
+const wrk = "wrk_01m9x24essn2bjxx9xcy82mct7"
+
 func TestParse(t *testing.T) {
 	for _, c := range []struct {
 		in   string
@@ -23,6 +25,13 @@ func TestParse(t *testing.T) {
 		{"linear:COV-470 Comment.create", Entry{Source: "linear", Subject: "COV-470", Issue: true, What: []What{{"Comment", "create"}}}},
 		{"gitlab:acme/board", Entry{Source: "gitlab", Subject: "acme/board"}},
 		{"gitlab:Acme/Ops/Board#12 issues.labeled", Entry{Source: "gitlab", Subject: "Acme/Ops/Board", Number: 12, What: []What{{"issues", "labeled"}}}},
+		{"gitlab:Acme/Ops/App!7 merge_request.approved,pipeline", Entry{Source: "gitlab", Subject: "Acme/Ops/App", MR: 7,
+			What: []What{{"merge_request", "approved"}, {Name: "pipeline"}}}},
+		{"unit:COV-812 ci.changed,pr.reviewed", Entry{Source: "unit", Subject: "COV-812", What: []What{{Name: "ci.changed"}, {Name: "pr.reviewed"}}}},
+		{"unit:cov-812", Entry{Source: "unit", Subject: "COV-812"}},
+		{"unit:Acme/App#012", Entry{Source: "unit", Subject: "acme/app#12"}},
+		{"unit:acme/ops/board#3", Entry{Source: "unit", Subject: "acme/ops/board#3"}},
+		{"unit:" + wrk, Entry{Source: "unit", Subject: wrk}},
 		{"intercom:chn_01abc", Entry{Source: "intercom", Subject: "chn_01abc"}},
 		{"studio:w1 waiting,holding", Entry{Source: "studio", Subject: "w1", What: []What{{Name: "waiting"}, {Name: "holding"}}}},
 	} {
@@ -31,7 +40,7 @@ func TestParse(t *testing.T) {
 			t.Fatalf("Parse(%q): %v", c.in, err)
 		}
 		if got.Source != c.want.Source || got.Subject != c.want.Subject || got.Issue != c.want.Issue ||
-			got.Number != c.want.Number || got.Ref != c.want.Ref || len(got.What) != len(c.want.What) {
+			got.Number != c.want.Number || got.MR != c.want.MR || got.Ref != c.want.Ref || len(got.What) != len(c.want.What) {
 			t.Fatalf("Parse(%q) = %+v, want %+v", c.in, got, c.want)
 		}
 		for i := range got.What {
@@ -47,6 +56,8 @@ func TestParseRefuses(t *testing.T) {
 		"", "github", "github:", "github:cove", "github:a/b/c", "github:a/b#", "github:a/b#0", "github:a/b#x", "github:a/b#-1",
 		"github:a/b@", "github:a/*", "github:a/b@x,y", "github:a/b@x#1", "github:a/b@feat/*", "github:a/b push.x.y", "github:a/b push,", "linear:COV-", "linear:C/V",
 		"gitlab:board", "gitlab:acme/board#", "gitlab:acme/board#0", "gitlab:acme//board", "gitlab:acme/../board#1", "gitlab:acme/board@main",
+		"gitlab:acme/board!", "gitlab:acme/board!0", "gitlab:acme/board!+1", "gitlab:acme/board!x", "gitlab:board!1", "gitlab:acme/board!1#2", "gitlab:acme/board#1!2",
+		"unit:", "unit:COV", "unit:wrk_1", "unit:ses_01m9x24essn2bjxx9xcy82mct7", "unit:acme/app!7", "unit:COV-812 ci.changed.x", "unit:COV-812 ci-changed",
 		"intercom:chn_1 push", "studio:w1 waiting.now", "board:brd_1", "slack:x", "intercom:" + strings.Repeat("x", MaxEntryBytes),
 	} {
 		if _, err := Parse(in); !errors.Is(err, ErrInvalid) {
@@ -91,6 +102,18 @@ func TestMatch(t *testing.T) {
 		Project: "acme/ops/board", Issue: "acme/ops/board#12", Number: 12, Event: "issue_comment", Action: "created"}}
 	msg := signal.Signal{V: 1, ID: "x", Source: signal.SourceIntercom, Intercom: &signal.Intercom{Channel: "chn_01abc"}}
 	card := signal.Signal{V: 1, ID: "x", Source: signal.SourceStudio, Studio: &signal.Studio{Session: "w1", Activity: "waiting"}}
+	gl := func(g signal.GitLab) signal.Signal {
+		return signal.Signal{V: 1, ID: "x", Source: signal.SourceGitLab, GitLab: &g}
+	}
+	approved := gl(signal.GitLab{Project: "acme/ops/app", MR: "acme/ops/app!7", Event: "merge_request", Action: "approved"})
+	mrPipeline := gl(signal.GitLab{Project: "acme/ops/app", MR: "acme/ops/app!7", Event: "pipeline", SHA: "abc", Ref: "feat", Status: "success"})
+	branchPipeline := gl(signal.GitLab{Project: "acme/ops/app", Event: "pipeline", SHA: "abc", Ref: "feat", Status: "success"})
+	otherMR := gl(signal.GitLab{Project: "acme/ops/app", MR: "acme/ops/app!70", Event: "merge_request", Action: "approved"})
+	unit := func(kind string) signal.Signal {
+		return signal.Signal{V: 1, ID: "x", Source: signal.SourceUnit, Unit: &signal.Unit{Unit: wrk, Key: "COV-812", Kind: kind, Seq: 4}}
+	}
+	ghUnit := signal.Signal{V: 1, ID: "x", Source: signal.SourceUnit, Unit: &signal.Unit{Unit: wrk, Key: "acme/app#12", Kind: "pr.observed"}}
+	native := signal.Signal{V: 1, ID: "x", Source: signal.SourceUnit, Unit: &signal.Unit{Unit: wrk, Kind: "unit.created"}}
 	for _, c := range []struct {
 		entry string
 		sig   signal.Signal
@@ -127,6 +150,29 @@ func TestMatch(t *testing.T) {
 		{"gitlab:acme/ops/board#12 issues", note, false},
 		{"github:acme/board", note, false},
 		{"gitlab:acme/board", gh(signal.GitHub{Repo: "acme/board", Event: "issues"}), false},
+		{"gitlab:acme/ops/app!7", approved, true},
+		{"gitlab:Acme/Ops/App!7 merge_request.approved", approved, true},
+		{"gitlab:acme/ops/app!7 merge_request.merged", approved, false},
+		{"gitlab:acme/ops/app!7 pipeline", mrPipeline, true}, // its merge request pipelines
+		{"gitlab:acme/ops/app!7", branchPipeline, false},     // a branch pipeline names none
+		{"gitlab:acme/ops/app!7", otherMR, false},
+		{"gitlab:acme/ops/app!7", note, false},
+		{"gitlab:acme/ops/board!12", note, false},  // an issue is no merge request
+		{"gitlab:acme/ops/app#7", approved, false}, // #<iid> matches issues only
+		{"gitlab:acme/ops/app", branchPipeline, true},
+		{"unit:COV-812", unit("ci.changed"), true},
+		{"unit:cov-812 ci.changed", unit("ci.changed"), true}, // the whole kind
+		{"unit:COV-812 CI.Changed", unit("ci.changed"), true},
+		{"unit:COV-812 ci", unit("ci.changed"), false}, // no name and action split
+		{"unit:COV-812 ci.changed", unit("pr.reviewed"), false},
+		{"unit:COV-812 ci.changed,pr.reviewed", unit("pr.reviewed"), true},
+		{"unit:COV-813", unit("ci.changed"), false},
+		{"unit:" + wrk, unit("ci.changed"), true},
+		{"unit:Acme/App#12 pr.observed", ghUnit, true},
+		{"unit:" + wrk + " unit.created", native, true},
+		{"unit:COV-812", native, false},
+		{"linear:COV-812", unit("ci.changed"), false}, // another source
+		{"unit:COV-812", issue, false},
 		{"intercom:chn_01abc", msg, true},
 		{"intercom:chn_01abd", msg, false},
 		{"studio:w1", card, true},

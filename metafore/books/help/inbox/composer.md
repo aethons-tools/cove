@@ -7,7 +7,7 @@ conventions: [labels-are-in-sentence-case]
 You write in the **composer**, the box at the bottom of a conversation.
 To start a new conversation, click **New message** at the top of the rail.
 
-![The composer](../images/composer-box.png)
+:mf-change[![The composer](../images/composer-box.png)]{req=COV-801 id=4}
 
 ## Starting a conversation
 
@@ -43,9 +43,11 @@ If your Jam lets you start your own sessions,
 
 ## Sending
 
+:::mf-change{req=COV-801 id=1}
 Type your message and press **Ctrl+Enter** (**⌘↵** on a Mac),
 or click **Send**.
 Enter starts a new line.
+:::
 
 Messages are markdown, so `**bold**`, lists, links, and code blocks show formatted.
 To send text exactly as typed, such as a log,
@@ -57,6 +59,8 @@ press **Ctrl+Shift+V** (**⇧⌘V** on a Mac).
 If the send fails,
 your text stays in the box and a note says why.
 A message to a session that waits for an answer wakes the session.
+
+::mf-insert{req=COV-801 id=5}
 
 ## Drafts
 
@@ -99,7 +103,7 @@ New message is `web/app/src/compose` (`RecipientPicker`, `NewMessage`, route `/a
 * A send is `POST /app/user/api/messages`
 (`to`: a channel id, `user:<id>`, `chat:user:<id>,user:<id>…`, `session:<actor>`, or `worker:<key>`);
 uploads are `POST /app/user/uploads`.
-* Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys).
+* Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys). :mf-insert{req=COV-801 id=6}
 * Architecture pages: `metafore/books/architecture/usage/jam/intercom-ui.md` (the composer)
 and `attachments.md`.
 

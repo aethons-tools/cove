@@ -65,6 +65,7 @@ func TestPlace(t *testing.T) {
 		{"no page label", "COV", tracker.BoardIssue{Team: "COV", Labels: []string{"bug"}}, Unplaced},
 		{"no match", "COV", tracker.BoardIssue{Team: "COV", Labels: []string{"page:arch/nowhere"}}, Unplaced},
 		{"own team named by a district", "AET", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
+		{"own team in another case", "aet", tracker.BoardIssue{Team: "AET", Labels: []string{"page:arch/book-build"}}, "b"},
 	} {
 		if got := Place(m, tc.own, tc.i); got != tc.want {
 			t.Errorf("%s: Place = %q, want %q", tc.name, got, tc.want)
@@ -85,6 +86,9 @@ func TestPlaceBlocker(t *testing.T) {
 	}
 	if got := PlaceBlocker(m, "AET", tracker.BoardBlocker{Team: "AET"}); got != "" {
 		t.Errorf("own team named by a district: %q, want empty", got)
+	}
+	if got := PlaceBlocker(m, "aet", tracker.BoardBlocker{Team: "AET"}); got != "" {
+		t.Errorf("own team in another case: %q, want empty", got)
 	}
 }
 

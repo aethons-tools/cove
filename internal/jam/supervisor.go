@@ -252,6 +252,7 @@ type Supervisor struct {
 	released  Releaser
 	channels  SessionChannels
 	tickets   TicketBlocker // nil = teardown leaves tickets as they are
+	units     alarmUnits    // nil = an alarm may name no unit (SetUnits)
 	// defaultStudioKit is the studio kit a raise runs from when its role names no
 	// kit (its light reference). nil leaves such a raise with no kit (hermetic
 	// tests, no kit wiring). Set once at wiring via SetDefaultStudioKit; the full
@@ -376,6 +377,10 @@ const ticketBlockTimeout = 15 * time.Second
 // report first mark its ticket blocked, and record that as its report. Call
 // before serving.
 func (s *Supervisor) SetTicketBlocker(t TicketBlocker) { s.tickets = t }
+
+// SetUnits has alarms look up the units their unit entries name
+// (alarms.md#alarm-signals-on). Call before serving.
+func (s *Supervisor) SetUnits(u UnitStore) { s.units = u }
 
 // blockUnfinished marks inst's ticket blocked before it is torn down
 // (best-effort, time-bounded: a failure is logged and the teardown goes
@@ -1441,7 +1446,7 @@ func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string, on []s
 	if err != nil {
 		return Alarm{}, err
 	}
-	if err := checkAlarmOn(s.store, inst, on); err != nil {
+	if err := checkAlarmOn(s.store, s.units, inst, on); err != nil {
 		return Alarm{}, err
 	}
 	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: slices.Clone(on)}
@@ -1537,7 +1542,7 @@ func (s *Supervisor) SignalAlarms(actorID string, sig signal.Signal, now time.Ti
 	alarms := slices.Clone(inst.Alarms)
 	changed, due := false, false
 	for i, a := range alarms {
-		if len(a.On) == 0 || (a.OneShot() && !a.FiredAt.IsZero()) || !alarmSignalMatch(s.store, inst, req, a, sig) {
+		if len(a.On) == 0 || (a.OneShot() && !a.FiredAt.IsZero()) || !alarmSignalMatch(s.store, s.units, inst, req, a, sig) {
 			continue
 		}
 		a.signalMatched(SignalLabel(sig), now)

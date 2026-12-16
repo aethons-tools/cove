@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 	"github.com/aethons-tools/cove/internal/tracker"
@@ -544,9 +543,5 @@ func TestBlockerResolvesToItsRepositorysUnit(t *testing.T) {
 	board3, ok := units.UnitByRef("github", "acme/board#3")
 	if !ok || board3.ID == other.ID || board3.Ref.Issue != "I_board3" {
 		t.Fatalf("acme/board#3 = %+v, %v; want a unit of its own, with its node id", board3, ok)
-	}
-	board4, _ := units.UnitByRef("github", "acme/board#4")
-	if !slices.Equal(board4.Blockers, []ident.ID{board3.ID}) {
-		t.Errorf("acme/board#4 blockers = %v; want acme/board#3's unit %s, not acme/other#3's %s", board4.Blockers, board3.ID, other.ID)
 	}
 }

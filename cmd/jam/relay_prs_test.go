@@ -25,6 +25,8 @@ type loggedUnits struct {
 	mu    sync.Mutex
 	logs  map[ident.ID]ident.ID
 	fails int // appends left to fail
+	moves int // AppendAts left to move the unit on first, so they find it moved
+	ats   int // AppendAts made
 }
 
 func (u *loggedUnits) withLog(s jam.UnitState) jam.UnitState {
@@ -58,6 +60,22 @@ func (u *loggedUnits) Append(ctx context.Context, unit ident.ID, evs ...jam.Unit
 	}
 	u.mu.Unlock()
 	return u.MemUnitStore.Append(ctx, unit, evs...)
+}
+
+func (u *loggedUnits) AppendAt(ctx context.Context, unit ident.ID, seq int64, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	u.mu.Lock()
+	u.ats++
+	move := u.moves > 0
+	if move {
+		u.moves--
+	}
+	u.mu.Unlock()
+	if move {
+		if _, err := u.MemUnitStore.Append(ctx, unit, jam.NewUnitEvent(jam.UnitSourceJam, time.Now(), jam.UnitReportedData{State: jam.ReportInReview})); err != nil {
+			return jam.UnitState{}, err
+		}
+	}
+	return u.MemUnitStore.AppendAt(ctx, unit, seq, evs...)
 }
 
 // prKit is relayKit's ticket session on ACME-7, whose unit in project
@@ -474,3 +492,54 @@ func waitFor(t *testing.T, ok func() bool) {
 }
 
 const prURL = "https://github.com/acme/app/pull/5"
+
+// limitingReader is a reader whose first read lets another caller on the
+// connection hit a rate limit, mid-poll.
+type limitingReader struct {
+	*countingReader
+	gate *tracker.Gate
+	once sync.Once
+}
+
+func (r *limitingReader) PullRequest(ctx context.Context, repo string, n int) (githubissues.PullRequest, error) {
+	r.once.Do(func() {
+		_ = r.gate.Do(ctx, tracker.PriorityImport, func(context.Context) error {
+			return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
+		})
+	})
+	return r.countingReader.PullRequest(ctx, repo, n)
+}
+
+// Another caller's rate limit in the middle of a poll holds the watcher's
+// next call in the gate: it makes none until the limit lifts or the
+// poll's context ends.
+func TestPRWatcherWaitsForARateLimitMidPoll(t *testing.T) {
+	k := newPRKit(t)
+	k.addUnit(k.acme, "ACME-8", k.log.ID, "https://github.com/acme/app/pull/6")
+	k.gh.AddPull(trackertest.GHPull{Number: 6, Title: "Another"})
+	r := &limitingReader{countingReader: &countingReader{pullReader: k.w.gh}, gate: k.gate}
+	k.w.gh = r
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := k.w.Tick(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Tick = %v, want the poll's context to end it", err)
+	}
+	if n := r.total(); n != 1 {
+		t.Fatalf("reads = %v, want only the one before the rate limit", r.reads)
+	}
+}
+
+// A PR that leaves the watcher's scope while open is forgotten at the next
+// read.
+func TestPRWatcherForgetsAPROutOfScope(t *testing.T) {
+	k := newPRKit(t)
+	k.tick()
+	if len(k.w.posted) != 1 {
+		t.Fatalf("posted = %v, want #5's entry", k.w.posted)
+	}
+	k.w.projects = func() []ident.ID { return nil }
+	k.tick()
+	if len(k.w.posted) != 0 {
+		t.Fatalf("posted = %v after #5 left the scope, want none", k.w.posted)
+	}
+}

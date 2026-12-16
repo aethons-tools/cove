@@ -88,10 +88,13 @@ func (b unitBoard) blocker(id ident.ID) tracker.BoardBlocker {
 	return bb
 }
 
-// unitKey is u's issue key, or its id for a native unit.
+// unitKey is u's issue key, else its tracker id (an unreadable blocker's),
+// else its unit id (a native unit).
 func unitKey(u jam.UnitState) string {
-	if u.Ref != nil && u.Ref.Key != "" {
-		return u.Ref.Key
+	if u.Ref != nil {
+		if k := cmp.Or(u.Ref.Key, u.Ref.Issue); k != "" {
+			return k
+		}
 	}
 	return string(u.ID)
 }
@@ -113,14 +116,14 @@ func unitTeam(u jam.UnitState) string {
 	return ""
 }
 
-// unitDoneAt is when done unit u was done: its tracker's, else when it was
-// last observed or reported.
+// unitDoneAt is when done unit u was done: its tracker's, else the later of
+// when it was last observed and when it was reported.
 func unitDoneAt(u jam.UnitState) time.Time {
-	var reported time.Time
-	if u.Reported != nil {
-		reported = u.Reported.At
+	last := u.Updated
+	if u.Reported != nil && u.Reported.At.After(last) {
+		last = u.Reported.At
 	}
-	return cmp.Or(u.DoneAt, u.Updated, reported)
+	return cmp.Or(u.DoneAt, last)
 }
 
 // boardRoleOf is the board role of a unit's status: the status view's roles

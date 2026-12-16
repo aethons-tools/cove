@@ -7,6 +7,7 @@ conventions: [labels-are-in-sentence-case]
 The **spec board** is where you and an agent write a change to your product's docs together.
 You see each page as your docs site shows it, with the change in place:
 changed text in orange, added text in green, and removed text struck through in red.
+A page a request adds shows on the board right away, all in green, in its place among your docs' pages.
 You select text and type to change it,
 and you both edit at once.
 Your docs keep each change as a *request*:

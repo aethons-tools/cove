@@ -3,6 +3,7 @@ package trackertest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
@@ -59,6 +60,45 @@ func TestPullRequestReads(t *testing.T) {
 	}{{"acme/app", 99}, {"other/repo", 5}} {
 		if _, err := c.PullRequest(ctx, at.repo, at.n); !errors.Is(err, githubissues.ErrNoPullRequest) {
 			t.Errorf("PullRequest(%s#%d) = %v, want ErrNoPullRequest", at.repo, at.n, err)
+		}
+	}
+}
+
+// TestCommitCIReads pins the PR watcher's CI reads against the fake: a pull
+// request's head sha, its head commit's check runs (a re-run replacing the
+// run it re-runs, no conclusion while running) and its statuses, and a
+// sha that isn't one refused before any call.
+func TestCommitCIReads(t *testing.T) {
+	ctx := context.Background()
+	gh := NewGitHub(t, "acme/app", "jam-bot")
+	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
+	gh.AddPull(GHPull{Number: 8, Title: "Open", Head: sha})
+	gh.SetCheckRun(sha, GHCheckRun{Name: "gate", Status: "completed", Conclusion: "failure"})
+	gh.SetCheckRun(sha, GHCheckRun{Name: "lint", Status: "in_progress", Conclusion: "success"})
+	gh.SetCheckRun(sha, GHCheckRun{Name: "gate", Status: "completed", Conclusion: "success"})
+	gh.SetStatus(sha, GHStatus{Context: "deploy", State: "pending"})
+	c, err := githubissues.NewReader(Token, gh.HTTPClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := c.PullRequest(ctx, "acme/app", 8); err != nil || p.Head != sha {
+		t.Fatalf("PR = %+v, %v: want its head sha", p, err)
+	}
+	runs, err := c.CheckRuns(ctx, "acme/app", sha)
+	want := []githubissues.CheckRun{{Name: "gate", Status: "completed", Conclusion: "success"}, {Name: "lint", Status: "in_progress"}}
+	if err != nil || !slices.Equal(runs, want) {
+		t.Fatalf("check runs = %+v, %v: want %+v", runs, err, want)
+	}
+	sts, err := c.CommitStatuses(ctx, "acme/app", sha)
+	if err != nil || !slices.Equal(sts, []githubissues.CommitStatus{{Context: "deploy", State: "pending"}}) {
+		t.Fatalf("statuses = %+v, %v", sts, err)
+	}
+	if runs, err := c.CheckRuns(ctx, "acme/app", "def5678"); err != nil || len(runs) != 0 {
+		t.Fatalf("a commit with none = %+v, %v", runs, err)
+	}
+	for _, bad := range []string{"", "main", "../../x", "abc"} {
+		if _, err := c.CheckRuns(ctx, "acme/app", bad); err == nil {
+			t.Errorf("CheckRuns(%q) = nil error, want refused", bad)
 		}
 	}
 }

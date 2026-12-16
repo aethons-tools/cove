@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -323,5 +324,26 @@ func TestResyncRereadsStandInByID(t *testing.T) {
 	}
 	if n := len(r.units.List(jam.UnitFilter{Connection: conn})); n != 2 {
 		t.Errorf("%d units, want 2", n)
+	}
+}
+
+func TestImportWithNoProjectsReadsBlockers(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	is := issue("AET-1", "AET", 1)
+	r.fake.put(is)
+	r.importOnce()
+	// AET-1 gains a blocker while Projects briefly returns nothing: only
+	// Retire keeps the blockers it had.
+	r.fake.put(issue("AET-5", "AET", 2))
+	is.Blockers, is.Updated = []string{"AET-5"}, t0.Add(3*time.Minute)
+	r.fake.put(is)
+	r.projects = nil
+	r.importOnce()
+	blocker, ok := r.units.UnitByRef(conn, "AET-5")
+	if !ok {
+		t.Fatal("no unit for the blocker AET-5")
+	}
+	if got := r.unit("AET-1").Observed.Blockers; !slices.Equal(got, []ident.ID{blocker.ID}) {
+		t.Errorf("AET-1 blockers %v, want [%s]", got, blocker.ID)
 	}
 }

@@ -53,9 +53,11 @@ func ClaudeProviders() []string { return modelspec.ClaudeProviders() }
 
 // ValidateModelSpec checks a model-spec at write time with the one shared
 // validator (modelspec.Validate — the kit's model-spec: block uses it too),
-// giving the principal Jam's meaning: credExists resolves a serve-config
-// credential name; poolConfigured says whether the PoolPrincipal keyword is
-// available; the header rules are checked (validatePrincipalHeaders).
+// giving the principal Jam's meaning: credExists checks a credential name
+// against the secret stores (a name the config repo names is a demand by
+// itself: credentials.md#demand-and-supply); poolConfigured says whether the
+// PoolPrincipal keyword is available; the header rules are checked
+// (validatePrincipalHeaders).
 // Refusals are 400 WriteErrors and never echo an env value.
 func ValidateModelSpec(m ModelSpec, credExists func(string) bool, poolConfigured bool) error {
 	bad := func(format string, a ...any) error { return writeErr(http.StatusBadRequest, format, a...) }

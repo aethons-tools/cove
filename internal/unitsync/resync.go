@@ -20,12 +20,15 @@ const issuesBatch = 50
 // block's change, or the last resync), and applies the place rules to each
 // (tracker-adapters.md#the-resync). A unit Issues doesn't return is
 // unreadable.
-func (e *Engine) Resync(ctx context.Context, all bool) error {
+func (e *Engine) Resync(ctx context.Context, all bool) error { return e.resync(ctx, all, false) }
+
+// resync is Resync; retire marks the connection's last (Retire).
+func (e *Engine) resync(ctx context.Context, all, retire bool) error {
 	issues, err := e.cfg.Adapter.Snapshot(ctx, e.cfg.Now().Add(-SnapshotWindow))
 	if err != nil {
 		return fmt.Errorf("snapshot: %w", err)
 	}
-	p := e.newPass()
+	p := e.newPass(retire)
 	for _, is := range issues {
 		if _, err := p.sync(ctx, is, createInScope); err != nil {
 			return err

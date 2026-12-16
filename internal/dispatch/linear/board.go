@@ -14,8 +14,11 @@ import (
 // Linear's query complexity cap.
 const boardPageSize = 25
 
-// maxBoardPages caps the pages ListBoard reads (1,000 issues), so a cursor
-// Linear doesn't advance can't loop it forever.
+// maxBoardPages caps the pages one paged read takes: ListBoard's and
+// ListReady's (readyNodes; 1,000 issues each), and the tracker adapter's
+// Changes and Snapshot (adapterPages; 2,000), so a cursor Linear doesn't
+// advance can't loop one forever. Changes reads on past it only while its
+// own cursor would otherwise stick.
 const maxBoardPages = 40
 
 // nestedFirst is how many relations and labels a query reads per issue,

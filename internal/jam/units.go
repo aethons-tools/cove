@@ -72,6 +72,7 @@ const (
 	KindUnitBlocked   UnitEventKind = "unit.blocked"
 	KindPRObserved    UnitEventKind = "pr.observed"
 	KindPRReviewed    UnitEventKind = "pr.reviewed"
+	KindCIChanged     UnitEventKind = "ci.changed"
 	KindPushStarted   UnitEventKind = "push.started"
 	KindPushFailed    UnitEventKind = "push.failed"
 )
@@ -170,6 +171,13 @@ type (
 		Outcome string `json:"outcome,omitempty"`
 		Link    string `json:"link,omitempty"`
 	}
+	CIChangedData struct {
+		URL    string   `json:"url"` // the PR's
+		SHA    string   `json:"sha"` // its head commit
+		Result CIResult `json:"result"`
+		Failed []string `json:"failed,omitempty"` // the checks, statuses or jobs that failed
+		Link   string   `json:"link,omitempty"`   // the checks page, or the pipeline
+	}
 	PushStartedData struct {
 		Push   int64      `json:"push"`             // the outbox row's id
 		Status UnitStatus `json:"status,omitempty"` // a move's status; "" for a comment
@@ -217,6 +225,8 @@ func unitEventKindOf(d any) UnitEventKind {
 		return KindPRObserved
 	case PRReviewedData:
 		return KindPRReviewed
+	case CIChangedData:
+		return KindCIChanged
 	case PushStartedData:
 		return KindPushStarted
 	case PushFailedData:
@@ -241,6 +251,7 @@ var unitDataDecoders = map[UnitEventKind]func(json.RawMessage) (any, error){
 	KindUnitBlocked:   decodeUnitData[UnitBlockedData],
 	KindPRObserved:    decodeUnitData[PRObservedData],
 	KindPRReviewed:    decodeUnitData[PRReviewedData],
+	KindCIChanged:     decodeUnitData[CIChangedData],
 	KindPushStarted:   decodeUnitData[PushStartedData],
 	KindPushFailed:    decodeUnitData[PushFailedData],
 }
@@ -280,7 +291,8 @@ func (ev *UnitEvent) UnmarshalJSON(b []byte) error {
 // NewUnitEvent is an event with data d: its kind is d's, and its id the one
 // work-unit-stream.md#events gives the kind ("" = a fresh one at append;
 // an issue.observed's is ObservedEventID, and a PR watcher event's its pr: id,
-// which their callers set).
+// which their callers set; but a ci.changed's is fresh, so a CI result that
+// comes back, say failed after passed after failed, is appended each time).
 func NewUnitEvent(source string, at time.Time, d any) UnitEvent {
 	ev := UnitEvent{Kind: unitEventKindOf(d), Source: source, At: at, Data: d}
 	switch d := d.(type) {
@@ -327,6 +339,9 @@ func cloneUnitData(d any) any {
 		// once the copy has its own.
 		d.Key, d.Issue, d.Title, d.Body, d.URL, d.State = clonePtr(d.Key), clonePtr(d.Issue), clonePtr(d.Title), clonePtr(d.Body), clonePtr(d.URL), clonePtr(d.State)
 		d.Status, d.Priority, d.Held, d.Created, d.DoneAt = clonePtr(d.Status), clonePtr(d.Priority), clonePtr(d.Held), clonePtr(d.Created), clonePtr(d.DoneAt)
+		return d
+	case CIChangedData:
+		d.Failed = slices.Clone(d.Failed)
 		return d
 	}
 	return d
@@ -408,13 +423,43 @@ const (
 )
 
 // UnitPR is a pull request reported for a unit: Number is parsed from the
-// URL (0 when it has none), Title is "" until something reads it.
+// URL (0 when it has none), Title is "" until something reads it, CI is nil
+// until the PR watcher has read its CI.
 type UnitPR struct {
 	URL        string    `json:"url"`
 	Number     int       `json:"number,omitempty"`
 	Title      string    `json:"title,omitempty"`
 	State      PRState   `json:"state"`
 	ReportedAt time.Time `json:"reported_at"`
+	CI         *UnitCI   `json:"ci,omitempty"`
+}
+
+// CIResult is a PR's head commit's CI reduced to one result
+// (pr-watcher.md#the-ci-result).
+type CIResult string
+
+const (
+	CIFailing CIResult = "failing" // any failed
+	CIWaiting CIResult = "waiting" // any waits for a person to act
+	CIPending CIResult = "pending" // any is running
+	CIPassing CIResult = "passing" // at least one passed
+	CINone    CIResult = "none"    // nothing ran, or everything was neither
+)
+
+// UnitCI is a PR's CI as its last ci.changed gave it, and when.
+type UnitCI struct {
+	Result    CIResult  `json:"result"`
+	SHA       string    `json:"sha"`
+	Failed    []string  `json:"failed,omitempty"`
+	Link      string    `json:"link,omitempty"`
+	ChangedAt time.Time `json:"changed_at"`
+}
+
+// Changes reports whether d differs from ci (nil: none read yet) in its
+// sha, its result or its failed checks: the PR watcher appends a
+// ci.changed only then (pr-watcher.md#the-ci-result).
+func (ci *UnitCI) Changes(d CIChangedData) bool {
+	return ci == nil || ci.SHA != d.SHA || ci.Result != d.Result || !slices.Equal(ci.Failed, d.Failed)
 }
 
 // prNumber matches a pull (or merge) request's number in its URL.
@@ -500,6 +545,13 @@ func (s UnitState) Clone() UnitState {
 	s.Echoes = slices.Clone(s.Echoes)
 	s.Workers = slices.Clone(s.Workers)
 	s.PRs = slices.Clone(s.PRs)
+	for i, pr := range s.PRs {
+		if pr.CI != nil {
+			ci := *pr.CI
+			ci.Failed = slices.Clone(ci.Failed)
+			s.PRs[i].CI = &ci
+		}
+	}
 	return s
 }
 
@@ -593,6 +645,10 @@ func ApplyUnitEvent(s UnitState, ev UnitEvent, labels UnitLabels) UnitState {
 		pr.Number, pr.Title, pr.State = cmp.Or(d.Number, pr.Number, PRNumber(d.URL)), d.Title, d.State
 	case PRReviewedData:
 		// Nothing: the PR watcher's work-log entry.
+	case CIChangedData:
+		if i := slices.IndexFunc(s.PRs, func(p UnitPR) bool { return p.URL == d.URL }); i >= 0 {
+			s.PRs[i].CI = &UnitCI{Result: d.Result, SHA: d.SHA, Failed: slices.Clone(d.Failed), Link: d.Link, ChangedAt: ev.At}
+		}
 	case PushStartedData:
 		if d.Status != "" {
 			s.Echoes = append(s.Echoes, UnitEcho{Push: d.Push, Status: d.Status})
@@ -705,6 +761,7 @@ type UnitFilter struct {
 	Reference    *bool
 	Gone         *bool // whether the unit is gone, for any reason
 	UpdatedSince time.Time
+	Busy         bool // only units with a claim or a current worker
 }
 
 // Match reports whether f selects s.
@@ -718,6 +775,10 @@ func (f UnitFilter) Match(s UnitState) bool {
 		f.Gone != nil && (s.Gone != "") != *f.Gone,
 		!f.UpdatedSince.IsZero() && s.Updated.Before(f.UpdatedSince):
 		return false
+	}
+	if f.Busy {
+		_, working := s.CurrentWorker()
+		return s.Claim != nil || working
 	}
 	return true
 }
@@ -743,7 +804,7 @@ type UnitStore interface {
 	UnitByRef(connection, key string) (UnitState, bool)
 	UnitByIssue(connection, issueID string) (UnitState, bool) // by the tracker's own id
 	UnitByLog(log ident.ID) (UnitState, bool)                 // by its work log's channel id (the newest unit's, should two hold it)
-	List(f UnitFilter) []UnitState                            // by project, connection, statuses, dispatch, reference, gone, and updated since
+	List(f UnitFilter) []UnitState                            // by project, connection, statuses, dispatch, reference, gone, updated since, and busy
 	Events(unit ident.ID, afterSeq int64, limit int) []UnitEvent
 }
 
@@ -799,7 +860,7 @@ func outboxOps(s UnitState, ev UnitEvent) []tracker.Op {
 		return []tracker.Op{move(string(UnitInProgress))}
 	case RaiseFailedData:
 		return []tracker.Op{
-			comment(fmt.Sprintf("Jam couldn't raise a session for this issue (project %s, role %s): %s", s.Project, d.Role, d.Error)),
+			comment(fmt.Sprintf("Jam couldn't raise a session for this issue (project `%s`, role `%s`):\n\n```\n%s\n```\n\nFix the cause, then move the ticket back to ready.", s.Project, d.Role, d.Error)),
 			move(string(UnitNeedsInput)),
 		}
 	case UnitReportedData:

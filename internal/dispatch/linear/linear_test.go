@@ -476,8 +476,11 @@ func TestListReadyPagesAndOrdersAcrossPages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListReady: %v", err)
 	}
-	if len(got) != boardPageSize+1 || got[0].ID != "urgent" {
-		t.Fatalf("ListReady = %d issues, first %+v; want %d with the Urgent one from page 2 first", len(got), got[0], boardPageSize+1)
+	if len(got) != boardPageSize+1 {
+		t.Fatalf("ListReady = %d issues; want %d", len(got), boardPageSize+1)
+	}
+	if got[0].ID != "urgent" {
+		t.Fatalf("ListReady first = %+v; want the Urgent one from page 2", got[0])
 	}
 	if len(vars) != 2 || vars[0]["first"] != float64(boardPageSize) || vars[0]["after"] != nil || vars[1]["after"] != "c1" {
 		t.Fatalf("page variables = %v; want first %d, then after c1", vars, boardPageSize)

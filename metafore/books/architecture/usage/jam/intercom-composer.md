@@ -25,7 +25,7 @@ A finished conversation has no composer, and a post to it is `409`
 as a relayed reply does ([wake-on](wake-on.md)).
 Messages are markdown; tick **Plain text** to send one as `text/plain`. A
 message is trimmed at both ends.
-* **Keys:** **⌘↵** (Ctrl+Enter off a Mac) sends; Enter and Shift+Enter insert
+* **Keys:** :mf-change[**⌘↵** (Ctrl+Enter off a Mac) sends; Enter and Shift+Enter insert]{req=COV-801 id=2}
 a newline. **⌘⇧V** (Ctrl+Shift+V) pastes as a fenced code block on its own
 lines, its fence longer than any backtick run in the text; it rides the
 browser's own paste-as-plain-text shortcut, so no permission prompt. VS
@@ -44,3 +44,5 @@ progress and ✕; Send waits until they finish, then sends their refs (the text
 may be empty). A refused upload says why on its chip. In the stream, images
 show as thumbnails that open full size; other files as a download chip.
 New message attaches files too.
+
+::mf-insert{req=COV-801 id=8}

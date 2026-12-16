@@ -224,6 +224,15 @@ func TestDispatchAPIStatus(t *testing.T) {
 	if _, err := units.Append(t.Context(), u.ID, jam.NewUnitEvent(jam.UnitSourceJam, since, jam.WorkerStartedData{Session: "ses_1"})); err != nil {
 		t.Fatal(err)
 	}
+	// Another project's unit worked by ses_2 lends DON-17 no URL.
+	other, _ := seed.GetProject("other")
+	o, err := units.Create(t.Context(), other.ID, &jam.UnitRef{Connection: string(lin.ID), Key: "OTH-3", URL: "https://linear.app/other/issue/OTH-3"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := units.Append(t.Context(), o.ID, jam.NewUnitEvent(jam.UnitSourceJam, since, jam.WorkerStartedData{Session: "ses_2"})); err != nil {
+		t.Fatal(err)
+	}
 	h := adminui.Handler(seed, testLogger(), nil, nil, anyCred, nil, adminui.WithRequisitioners(status, 8), adminui.WithUnits(units))
 	var d adminui.ProjectDispatch
 	apiDo(t, h, "GET", dispatchPath, nil, &d)

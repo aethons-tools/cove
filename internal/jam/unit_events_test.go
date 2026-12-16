@@ -274,6 +274,50 @@ func TestReportRetryComparesTheLastStatusChange(t *testing.T) {
 	}
 }
 
+// An out-of-date issue.observed between a report and its retry sets no status,
+// so the retry still matches the report: nothing appended, nothing posted.
+func TestReportRetryIgnoresAnOutOfDateObservation(t *testing.T) {
+	f := newSqFixture(t)
+	units, u := f.withUnits()
+	ctx := context.Background()
+	// The issue was last seen updated now.
+	seen := NewUnitEvent("linear", f.now, IssueObservedData{Updated: f.now})
+	seen.ID = "obs-0"
+	if _, err := units.Append(ctx, u.ID, seen); err != nil {
+		t.Fatal(err)
+	}
+	h := NewReportHandler(f.store, &fakeReporter{}, &fakeReportSetter{}, func() time.Time { return f.now }, testLogger())
+	h.SetIntercom(f.ic)
+	const body = `{"state":"in-progress","summary":"on it"}`
+	if rec := reportVia(h, f, body); rec.Code != http.StatusNoContent {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	first := reports(units, u.ID, 0)
+	if len(first) != 1 {
+		t.Fatalf("reports = %+v", first)
+	}
+	// An observation older than the last one arrives late.
+	moved := UnitNeedsInput
+	stale := NewUnitEvent("linear", f.now, IssueObservedData{Updated: f.now.Add(-time.Hour), Status: &moved})
+	stale.ID = "obs-stale"
+	if _, err := units.Append(ctx, u.ID, stale); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := units.Unit(u.ID); st.Status != UnitInProgress {
+		t.Fatalf("the stale observation set the status: %+v", st)
+	}
+	posted := len(f.log.ChannelBefore(f.workLog().ID, 0, 10))
+	if rec := reportVia(h, f, body); rec.Code != http.StatusNoContent {
+		t.Fatalf("retry: %d %s", rec.Code, rec.Body)
+	}
+	if got := reports(units, u.ID, first[0].Seq); len(got) != 0 {
+		t.Fatalf("retry after a stale observation appended %+v", got)
+	}
+	if got := len(f.log.ChannelBefore(f.workLog().ID, 0, 10)); got != posted {
+		t.Fatalf("retry after a stale observation posted: %d entries, want %d", got, posted)
+	}
+}
+
 // A failed append fails the report (502, retry), before its entry is posted.
 func TestReportUnitAppendFailureIs502(t *testing.T) {
 	f := newSqFixture(t)

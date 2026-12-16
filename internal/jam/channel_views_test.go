@@ -287,3 +287,41 @@ func TestUnreadTotalCountsMe(t *testing.T) {
 		t.Fatalf("UnreadTotal = %d, want 1 (the room): not the ended session's dm or the archived room", got)
 	}
 }
+
+// A work log is in Me, and counts in UnreadTotal, until its unit reports
+// done: in review it is not finished yet.
+func TestUnreadTotalCountsAWorkLogUntilItsUnitIsDone(t *testing.T) {
+	f := newICFixture(t)
+	units, u := f.withUnits()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceWork, Key: string(f.tracker.ID) + "/ACME-7", Label: "ACME-7"})
+	must(err)
+	must(units.SetUnitLog(t.Context(), u.ID, log.ID))
+	must(f.store.JoinChannel(log.ID, f.alice.ID, 0))
+	must(f.store.JoinChannel(log.ID, f.bob.ID, 0))
+	_, err = f.ic.PostTrusted(log, intercom.Squawk{ID: "w1", From: f.bob.ID, Body: "PR is up"})
+	must(err)
+
+	_, err = units.Append(t.Context(), u.ID, reported(ReportInReview))
+	must(err)
+	if got := Finished(f.store, units, f.alice.ID, log); got != "" {
+		t.Fatalf("Finished in review = %q, want not finished", got)
+	}
+	if got := UnreadTotal(f.store, f.ic, f.log, f.alice.ID); got != 1 {
+		t.Fatalf("UnreadTotal = %d, want 1: the in-review unit's log is in Me", got)
+	}
+
+	_, err = units.Append(t.Context(), u.ID, reported(ReportDone))
+	must(err)
+	if got := Finished(f.store, units, f.alice.ID, log); got != FinishedDone {
+		t.Fatalf("Finished once done = %q, want %q", got, FinishedDone)
+	}
+	if got := UnreadTotal(f.store, f.ic, f.log, f.alice.ID); got != 0 {
+		t.Fatalf("UnreadTotal = %d, want 0: the done unit's log left Me", got)
+	}
+}

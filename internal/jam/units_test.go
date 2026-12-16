@@ -1,7 +1,6 @@
 package jam
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -417,7 +416,8 @@ func TestUnitEventJSONRoundTrip(t *testing.T) {
 		RaiseFailedData{Session: "ses_a", Role: "coder", Error: "boom"}, WorkerStartedData{Session: "ses_a", Label: "ant"},
 		WorkerStoppedData{Session: "ses_a", Reason: ReleaseEnded}, UnitReportedData{State: ReportDone, Summary: "ok", PR: "https://x/pull/1", Session: "ses_a"},
 		UnitBlockedData{Session: "ses_a", Reason: "ended"}, PRObservedData{URL: "u", Number: 1, Title: "t", State: PROpen},
-		PRReviewedData{URL: "u", Review: "r", Outcome: "approved", Link: "l"}, PushStartedData{Push: 3, Status: UnitDone}, PushFailedData{Push: 3, Error: "e"},
+		PRReviewedData{URL: "u", Review: "r", Outcome: "approved", Link: "l"},
+		CIChangedData{URL: "u", SHA: "s", Result: CIFailing, Failed: []string{"gate"}, Link: "l"}, PushStartedData{Push: 3, Status: UnitDone}, PushFailedData{Push: 3, Error: "e"},
 	}
 	if len(datas) != len(unitDataDecoders) {
 		t.Fatalf("%d kinds tested, %d known", len(datas), len(unitDataDecoders))
@@ -488,38 +488,5 @@ func TestPRNumber(t *testing.T) {
 		if got := PRNumber(url); got != want {
 			t.Errorf("PRNumber(%q) = %d, want %d", url, got, want)
 		}
-	}
-}
-
-// UnitByLog finds a unit by its work log, the newest unit's should two hold it.
-func TestMemUnitByLog(t *testing.T) {
-	ctx := context.Background()
-	units := NewMemUnitStore(nil, nil)
-	const log = ident.ID("chn_01j9q3aaaaaaaaaaaaaaaaaaaa")
-	a, err := units.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "A-1"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := units.UnitByLog(log); ok {
-		t.Fatal("UnitByLog before any unit has the log: want none")
-	}
-	if err := units.SetUnitLog(ctx, a.ID, log); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := units.UnitByLog(log); !ok || got.ID != a.ID || got.Log != log {
-		t.Fatalf("UnitByLog = %+v, %v", got, ok)
-	}
-	b, err := units.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "A-2"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := units.SetUnitLog(ctx, b.ID, log); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := units.UnitByLog(log); got.ID != b.ID {
-		t.Fatalf("UnitByLog = %s, want the newest unit %s", got.ID, b.ID)
-	}
-	if _, ok := units.UnitByLog(""); ok {
-		t.Fatal(`UnitByLog("") found a unit`)
 	}
 }

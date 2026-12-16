@@ -2,7 +2,7 @@
 summary: How to stand up a Jam's signal hub on Google Cloud — the Pub/Sub topic and the Jam's subscription, the `jam-hub` receiver on Cloud Run with its secrets, the two service accounts, the GitHub, Linear and GitLab webhooks pointed at it, the Jam's serve config and egress, and how to check it end to end.
 read_when: You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, adding a GitHub, Linear or GitLab source to it, or rotating a webhook secret or the Jam's key.
 owns: the Google Cloud setup runbook for the signal hub (topic, subscription, receiver, service accounts, secrets, webhooks, the check). Does NOT own the hub model or `runtime.signal-hub` (jam/signal-hub.adoc), or the receiver's routes and variables (receiver.md).
-prereqs: jam/signal-hub.adoc for what the hub is; receiver.md for the receiver's config
+prereqs: ../jam/signal-hub.md for what the hub is; receiver.md for the receiver's config
 tier: leaf
 updated: 2026-12-09
 ---
@@ -90,8 +90,10 @@ for **Issues**, **Comments**, and **Issue labels**,
 and set its signing secret to the source's secret.
 * **GitLab:** in the project's **Settings > Webhooks**,
 add a webhook to `https://<receiver>/hooks/<source>` (a `gitlab` source in `JAM_HUB_SOURCES`)
-:mf-change[for **Issues events** and **Comments**,
-and set its **Secret token** to the source's secret.]{req=COV-744 id=22}
+for **Issues events**, **Comments**, **Merge request events**, and **Pipeline events**,
+and set its **Secret token** to the source's secret.
+Add a webhook with these events, to the source of the connection that reads them, on each project whose merge requests the PR watcher reads,
+so a review or a CI result reaches Jam at once ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
 
 ## Connect the Jam
 
@@ -132,8 +134,8 @@ then pull the signal it published
 3. Once the Jam is connected,
 comment on an issue on a Requisitioner's tracker
 (a Linear issue, or an issue in a GitHub Issues tracker's repository).
-:mf-change[A pull request event counts only for a GitHub Issues tracker on that repository,
-since the PR watcher doesn't track webhook health yet.]{req=COV-744 id=35}
+A pull request or CI event counts for the connection that reads that repository's or project's pull requests,
+whose PR watcher follows its webhook health ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
 Within a few seconds,
 Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
 and the status of each Requisitioner on that tracker's connection

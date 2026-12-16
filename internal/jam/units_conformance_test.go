@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -16,12 +17,23 @@ import (
 // The UnitStore conformance suite: every store runs it, the in-memory one
 // (TestMemUnitStore) and the one on Postgres (TestPgUnitStore, under the
 // integration build tag).
-// unitStoreUnderTest is a UnitStore whose outbox rows a test can read.
+// unitStoreUnderTest is a UnitStore whose outbox rows a test can read, and
+// whose units a test can give a work log.
 type unitStoreUnderTest interface {
 	UnitStore
 	UnitOutbox
+	UnitLogs
 	OutboxRows(unit ident.ID) []OutboxRow
+	// newLog is a new work log's channel id, one the store's units may
+	// record (Postgres's units reference a channel).
+	newLog(t *testing.T) ident.ID
 }
+
+// memUnitsUnderTest is a MemUnitStore under the conformance suite: its
+// units may record any channel id.
+type memUnitsUnderTest struct{ *MemUnitStore }
+
+func (memUnitsUnderTest) newLog(*testing.T) ident.ID { return ident.New(ident.Channel) }
 
 // unitSignals records the signals a store publishes.
 type unitSignals struct {
@@ -171,6 +183,62 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 	})
 
+	t.Run("ci.changed sets its PR's ci", func(t *testing.T) {
+		st, _, u := fixture(t)
+		const pr = "https://github.com/acme/app/pull/12"
+		appendOK(t, st, u.ID, NewUnitEvent(UnitSourceJam, minute(1), UnitReportedData{State: ReportInReview, PR: pr, Session: "ses_a"}))
+		// ciAt appends d as the PR watcher does: at the seq it read, and
+		// only when d changes the PR's ci.
+		ciAt := func(n int, d CIChangedData) (UnitState, bool) {
+			t.Helper()
+			s, _ := st.Unit(u.ID)
+			if !s.PRs[0].CI.Changes(d) {
+				return s, false
+			}
+			s, err := st.AppendAt(ctx, u.ID, s.Seq, NewUnitEvent("github", minute(n), d))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s, true
+		}
+		if s, _ := st.Unit(u.ID); s.PRs[0].CI != nil {
+			t.Fatalf("ci before any ci.changed = %+v", s.PRs[0].CI)
+		}
+		d := CIChangedData{URL: pr, SHA: "aaa", Result: CIPending, Link: "https://github.com/acme/app/pull/12/checks"}
+		s, ok := ciAt(2, d)
+		want := UnitCI{Result: CIPending, SHA: "aaa", Link: d.Link, ChangedAt: minute(2)}
+		if !ok || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("ci = %+v, %v; want %+v", s.PRs[0].CI, ok, want)
+		}
+		// A new result.
+		d.Result, d.Failed = CIFailing, []string{"gate", "lint"}
+		s, ok = ciAt(3, d)
+		want = UnitCI{Result: CIFailing, SHA: "aaa", Failed: []string{"gate", "lint"}, Link: d.Link, ChangedAt: minute(3)}
+		if !ok || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("ci = %+v, %v; want %+v", s.PRs[0].CI, ok, want)
+		}
+		// The same result appends nothing.
+		n := len(st.Events(u.ID, 0, 0))
+		if _, ok := ciAt(4, d); ok || len(st.Events(u.ID, 0, 0)) != n {
+			t.Fatalf("the same result appended: %d events, want %d", len(st.Events(u.ID, 0, 0)), n)
+		}
+		// A new sha, with the same result.
+		d.SHA = "bbb"
+		s, ok = ciAt(5, d)
+		want = UnitCI{Result: CIFailing, SHA: "bbb", Failed: []string{"gate", "lint"}, Link: d.Link, ChangedAt: minute(5)}
+		if !ok || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("ci = %+v, %v; want %+v", s.PRs[0].CI, ok, want)
+		}
+		if got, _ := st.Unit(u.ID); !reflect.DeepEqual(*got.PRs[0].CI, want) {
+			t.Fatalf("stored ci = %+v, want %+v", got.PRs[0].CI, want)
+		}
+		// One for a PR the unit doesn't have sets nothing.
+		s = appendOK(t, st, u.ID, NewUnitEvent("github", minute(6), CIChangedData{URL: "https://github.com/acme/app/pull/99", SHA: "c", Result: CIPassing}))
+		if len(s.PRs) != 1 || !reflect.DeepEqual(*s.PRs[0].CI, want) {
+			t.Fatalf("PRs = %+v", s.PRs)
+		}
+	})
+
 	t.Run("an append is checked", func(t *testing.T) {
 		st, _, u := fixture(t)
 		if _, err := st.Append(ctx, "wrk_none", claimed("ses_a")); !errors.Is(err, ErrNotFound) {
@@ -225,7 +293,7 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		comment := func(s string) tracker.Op { o := op; o.Comment = s; return o }
 		want := []row{
 			{2, move(tracker.RoleInProgress)},
-			{3, comment("Jam couldn't raise a session for this issue (project prj_a, role coder): no capacity")},
+			{3, comment("Jam couldn't raise a session for this issue (project `prj_a`, role `coder`):\n\n```\nno capacity\n```\n\nFix the cause, then move the ticket back to ready.")},
 			{3, move(tracker.RoleNeedsInput)},
 			{4, move(tracker.RoleInReview)},
 			{5, comment("Jam marked this issue blocked: its session ended unfinished")},
@@ -442,6 +510,31 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 	})
 
+	t.Run("List busy", func(t *testing.T) {
+		st := newStore(nil)
+		mk := func(key string, evs ...UnitEvent) ident.ID {
+			u, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: key}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(evs) > 0 {
+				appendOK(t, st, u.ID, evs...)
+			}
+			return u.ID
+		}
+		mk("AET-1", observed(1, UnitReady))
+		claim := mk("AET-2", observed(1, UnitReady), claimed("ses_a"))
+		worker := mk("AET-3", observed(1, UnitInProgress), jamEv(WorkerStartedData{Session: "ses_b"}))
+		mk("AET-4", observed(1, UnitDone), jamEv(WorkerStartedData{Session: "ses_c"}), jamEv(WorkerStoppedData{Session: "ses_c", Reason: ReleaseEnded}))
+		var got []ident.ID
+		for _, s := range st.List(UnitFilter{Project: "prj_a", Busy: true}) {
+			got = append(got, s.ID)
+		}
+		if want := []ident.ID{claim, worker}; !slices.Equal(got, want) {
+			t.Errorf("List busy = %v, want %v", got, want)
+		}
+	})
+
 	t.Run("Events pages", func(t *testing.T) {
 		st, _, u := fixture(t)
 		appendOK(t, st, u.ID, observed(1, UnitReady), claimed("ses_a"), reported(ReportInReview), reported(ReportDone))
@@ -469,6 +562,36 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		}
 	})
 
+	t.Run("UnitByLog finds the newest unit holding a log", func(t *testing.T) {
+		st, _, a := fixture(t)
+		log := st.newLog(t)
+		if _, ok := st.UnitByLog(log); ok {
+			t.Fatal("UnitByLog before any unit has the log: want none")
+		}
+		if _, ok := st.UnitByLog(""); ok {
+			t.Fatal(`UnitByLog("") found a unit without a log`)
+		}
+		if err := st.SetUnitLog(ctx, a.ID, log); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := st.UnitByLog(log); !ok || got.ID != a.ID || got.Log != log {
+			t.Fatalf("UnitByLog = %+v, %v", got, ok)
+		}
+		b, err := st.Create(ctx, "prj_a", &UnitRef{Connection: "linear", Key: "AET-43"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetUnitLog(ctx, b.ID, log); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := st.UnitByLog(log); got.ID != b.ID {
+			t.Fatalf("UnitByLog = %s, want the newest unit %s", got.ID, b.ID)
+		}
+		if got, _ := st.UnitByLog(st.newLog(t)); got.ID != "" {
+			t.Fatalf("UnitByLog of another log = %s, want none", got.ID)
+		}
+	})
+
 	t.Run("the state is a copy", func(t *testing.T) {
 		st, _, u := fixture(t)
 		s := appendOK(t, st, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Labels: ptrTo([]string{"a"})}))
@@ -482,15 +605,21 @@ func testUnitStore(t *testing.T, newStore func(pub UnitPublisher) unitStoreUnder
 		st, _, u := fixture(t)
 		labels := []string{"a"}
 		appendOK(t, st, u.ID, NewUnitEvent("linear", minute(1), IssueObservedData{Updated: minute(1), Labels: &labels}))
-		labels[0] = "changed"
+		failed := []string{"gate"}
+		appendOK(t, st, u.ID, NewUnitEvent("github", minute(2), CIChangedData{URL: "https://github.com/acme/app/pull/12", SHA: "a", Result: CIFailing, Failed: failed}))
+		labels[0], failed[0] = "changed", "changed"
 		*st.Events(u.ID, 1, 1)[0].Data.(IssueObservedData).Labels = nil
 		st.Events(u.ID, 0, 1)[0].Data.(UnitCreatedData).Ref.Key = "changed"
+		st.Events(u.ID, 2, 1)[0].Data.(CIChangedData).Failed[0] = "changed"
 		evs := st.Events(u.ID, 0, 0)
 		if got := *evs[1].Data.(IssueObservedData).Labels; !slices.Equal(got, []string{"a"}) {
 			t.Errorf("stored labels = %v, want [a]", got)
 		}
 		if got := evs[0].Data.(UnitCreatedData).Ref.Key; got != "AET-42" {
 			t.Errorf("stored key = %q, want AET-42", got)
+		}
+		if got := evs[2].Data.(CIChangedData).Failed; !slices.Equal(got, []string{"gate"}) {
+			t.Errorf("stored failed = %v, want [gate]", got)
 		}
 	})
 

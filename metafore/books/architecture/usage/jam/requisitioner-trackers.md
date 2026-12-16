@@ -17,8 +17,6 @@ and refuses to start when that project's `project.yml` sets one too
 [Studio Manager](studio-managers.md) to raise real studios
 (without `runtime.studio-managers` it exercises intake only).
 
-:::mf-change{req=COV-744 id=12}
-
 ```yaml
 runtime:
   requisitioner:
@@ -27,15 +25,13 @@ runtime:
     max-concurrent: 5         # required, > 0—the backpressure cap (fallback: the role's roster max-ephemeral wins when set)
     poll-interval: 30s        # optional; defaults to 30s
     connection: linear-acme   # a connection of the tracker's kind, `linear`, `github` or `gitlab` (`connections/linear-acme.yml` in the config repo: `service: linear`, `cred: linear-bot`); its credential is demanded in credentials.adoc, never inline here
-    pull-requests: gh-acme    # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear or GitLab tracker has no PR watcher)
+    pull-requests: gh-acme    # optional; a `github` or `gitlab` connection the PR watcher reads units' pull requests with (unset: a GitHub or GitLab tracker's own connection; a Linear tracker has no PR watcher)
     linear:                   # the Linear team + lifecycle-state map
       team: AET
       class-label-prefix: "class:"
       dispatch-label-prefix: "dispatch:"   # only issues carrying a dispatch:* label are raised (default: dispatch:)
       states: { ready: "Ready", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
 ```
-
-:::
 
 Set **exactly one** of `linear:`, `github:` or `gitlab:`; serve refuses to start otherwise
 (`runtime.requisitioner: set exactly one of linear, github or gitlab`). `poll-interval` falls back
@@ -49,12 +45,9 @@ wins when set—see [wake-on](wake-on.md) and
 [escalation](escalation.md). The Requisitioner also brings the tracker relay (Linear or GitHub comments, GitLab notes), which
 needs its tracker; the intercom itself (`/squawks`, wake-on, escalation, the Discord
 relay) runs without a Requisitioner.
-:mf-change[Its connections' tracker adapters bring the PR watcher, one per `github` connection, which posts the reviews, merge, and close of a unit's pull requests to its work log
-([work-units](work-units.md#the-pr-watcher)).
-Its token needs Pull requests read on the repos the units' pull requests are in.
-Each open PR costs two GitHub calls a poll,
-so many open PRs at a short `poll-interval` use a noticeable share of the token's hourly limit;
-with a GitHub tracker, that's the tracker's own token.]{req=COV-744 id=14}
+Its connections' tracker adapters bring the PR watcher, one per `github` or `gitlab` connection, which posts the reviews, merge, and close of a unit's pull requests to its work log
+and records their CI
+([](pr-watcher.md)).
 
 ## GitHub Issues (`github:`)
 
@@ -85,15 +78,13 @@ drops and how it waits out rate limits is in [intercom](intercom.md#enabling-it)
 
 ## GitLab Issues (`gitlab:`)
 
-:::mf-change{req=COV-744 id=13}
-
 ```yaml
 runtime:
   requisitioner:
     role: worker
     max-concurrent: 5
     connection: gl-acme       # connections/gl-acme.yml in the config repo: service: gitlab, cred: gitlab-bot
-    pull-requests: gh-acme    # optional; a github connection for the PR watcher (unset: none)
+    pull-requests: gh-acme    # optional; a github or gitlab connection for the PR watcher (unset: gl-acme)
     gitlab:
       url: https://gitlab.example.com   # optional; default https://gitlab.com
       project: acme/sub/board # the project's full path
@@ -101,8 +92,6 @@ runtime:
       dispatch-label-prefix: "dispatch:"   # default dispatch:
       states: { ready: "status::ready", in-progress: "status::in-progress", in-review: "status::in-review", needs-input: "status::needs-input", blocked: "status::blocked" }
 ```
-
-:::
 
 * **States are status labels**, as on GitHub. Jam moves an issue between them
 in one edit, adding the new label and removing the others,
@@ -121,9 +110,9 @@ Inbound, it reads the notes on each issue updated since its last poll,
 skips system notes (label and state changes) and internal notes,
 and drops Jam's own notes (by its username) and any bot user's
 (an access token's bot, or a user GitLab marks as a bot; Jam looks each author up once).
-* :mf-change[**Pull requests.** GitLab merge requests aren't watched.
-`pull-requests` may name a `github` connection whose pull requests the PR watcher reads;
-unset, there's no PR watcher.]{req=COV-744 id=15}
+* **Pull requests.** The PR watcher reads the units' pull requests or merge requests, and their CI,
+with the connection that `pull-requests` names (`github` or `gitlab`), else with the tracker's own
+([](pr-watcher.md)).
 
 The role must grant the `anthropic` and `git` destinations so the raised studio's
 agent can reach them ([](roster.md)).

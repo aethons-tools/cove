@@ -100,15 +100,17 @@ func blockerKeys(project, body string, self int) []string {
 
 // list reads the project's issues matching q, 100 a page and at most
 // maxPages pages, and returns them as tracker.Issues, all but the moved
-// ones; latest is the last updated_at read, and more that the page cap left
-// pages unread.
-func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, latest time.Time, more bool, err error) {
+// ones; latest is the last updated_at read, firstPage the last on the first
+// page, and more that the page cap left pages unread.
+func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, latest, firstPage time.Time, more bool, err error) {
 	q.Set("per_page", "100")
+	pages := 0
 	more, err = a.c.getPages(ctx, a.c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
 		var page []adapterIssue
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
 		}
+		pages++
 		for _, n := range page {
 			if n.UpdatedAt.After(latest) {
 				latest = n.UpdatedAt
@@ -117,9 +119,12 @@ func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, 
 				out = append(out, a.c.issue(a.c.project, n))
 			}
 		}
+		if pages == 1 {
+			firstPage = latest
+		}
 		return nil
 	})
-	return out, latest, more, err
+	return out, latest, firstPage, more, err
 }
 
 // Changes reads the project's issues updated at or after since
@@ -127,6 +132,14 @@ func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, 
 // call. The cursor it returns is the latest updated_at it read, or since
 // when it read none. When the page cap leaves pages unread, the next call
 // goes on from there.
+//
+// GitLab pages by offset, so an issue on the first page updated during the
+// read moves to the end and shifts the later pages by one, skipping an
+// issue. So when it reads more than one page, the cursor goes no further
+// than the first page's last updated_at, and the next call reads the later
+// pages again. When that would leave the cursor at since (the whole first
+// page shares since's updated_at), it moves to the latest read instead, so
+// the cursor can't stick.
 func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
 	next = since
 	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -134,11 +147,14 @@ func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []trac
 		if !since.Updated.IsZero() {
 			q.Set("updated_after", since.Updated.UTC().Format(time.RFC3339Nano))
 		}
-		issues, latest, _, err := a.list(ctx, q)
+		issues, latest, firstPage, _, err := a.list(ctx, q)
 		if err != nil {
 			return err
 		}
 		out = issues
+		if firstPage.After(since.Updated) {
+			latest = firstPage
+		}
 		if latest.After(next.Updated) {
 			next.Updated = latest
 		}
@@ -161,7 +177,7 @@ func (a *Adapter) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.
 			{"state": {"opened"}},
 			{"state": {"closed"}, "updated_after": {doneSince.UTC().Format(time.RFC3339Nano)}},
 		} {
-			issues, _, more, err := a.list(ctx, q)
+			issues, _, _, more, err := a.list(ctx, q)
 			if err != nil {
 				return err
 			}
@@ -184,8 +200,8 @@ func (a *Adapter) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.
 }
 
 // Issues reads each issue named by keys, in this project or another the
-// token can read, one call each. One GitLab doesn't have (404), or that was
-// moved, is left out. GitLab archives no issues, so archived changes nothing.
+// token can read, one call each. One GitLab doesn't have (404), the token
+// can't read (403), or that was moved, is left out. GitLab archives no issues, so archived changes nothing.
 func (a *Adapter) Issues(ctx context.Context, keys []string, archived bool) ([]tracker.Issue, error) {
 	var out []tracker.Issue
 	err := a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -209,7 +225,7 @@ func (a *Adapter) Issues(ctx context.Context, keys []string, archived bool) ([]t
 			if err != nil {
 				return err
 			}
-			if code == http.StatusNotFound {
+			if code == http.StatusNotFound || code == http.StatusForbidden {
 				continue
 			}
 			if code != http.StatusOK {

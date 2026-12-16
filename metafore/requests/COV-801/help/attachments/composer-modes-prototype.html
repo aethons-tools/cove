@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Composer modes prototype</title>
+<style>
+body{margin:0;font:14px system-ui,sans-serif;background:#f6f7f9;color:#1d2330;padding:16px}
+.log{max-width:860px;margin:0 auto}
+.msg{background:#fff;border:1px solid #e3e6eb;border-radius:8px;padding:8px 12px;margin:6px 0;white-space:pre-wrap}
+.composer{max-width:860px;margin:0 auto;background:#fff;border:1px solid #cfd5de;border-radius:8px;padding:8px}
+textarea{width:100%;box-sizing:border-box;border:none;outline:none;resize:none;font:inherit;height:44px}
+.composer.doc textarea{height:150px}
+.row{display:flex;align-items:center;gap:10px;color:#69707d;font-size:12px}
+.mode{border:1px solid #cfd5de;background:#fff;border-radius:12px;padding:2px 10px;font:inherit;font-size:12px;cursor:pointer}
+.composer.doc .mode{background:#f0ebff;border-color:#b197fc;color:#5f3dc4;font-weight:600}
+.hint{flex:1}
+.send{background:#1c6dd0;color:#fff;border:none;border-radius:6px;padding:6px 14px;font:inherit;cursor:pointer}
+label{display:flex;gap:4px;align-items:center}
+</style></head><body>
+<div class="log" id="log"></div>
+<div class="composer" id="c">
+  <textarea id="t" placeholder="Message ops"></textarea>
+  <div class="row">
+    <button class="mode" id="mode" title="Switch mode (Ctrl+Shift+Enter, or Insert)">Quick</button>
+    <span class="hint" id="hint">Enter sends · Shift+Enter adds a line</span>
+    <label><input type="checkbox"> Plain text</label><span>📎</span>
+    <button class="send" id="send">Send</button>
+  </div>
+</div>
+<script>
+const c=document.getElementById('c'),t=document.getElementById('t'),m=document.getElementById('mode'),h=document.getElementById('hint');
+let doc=new URLSearchParams(location.search).has('doc');
+function show(){c.classList.toggle('doc',doc);m.textContent=doc?'Document':'Quick';
+ h.textContent=(doc?'Enter adds a line · Ctrl+Enter sends':'Enter sends · Shift+Enter adds a line')+' · Ctrl+Shift+V pastes as code · Ctrl+↓ sets a draft aside';}
+function send(){if(!t.value.trim())return;const d=document.createElement('div');d.className='msg';d.textContent=t.value.trim();document.getElementById('log').append(d);t.value='';}
+function toggle(){doc=!doc;show();t.focus();}
+t.addEventListener('keydown',e=>{
+ if(e.isComposing)return;
+ if(e.key==='Insert'||(e.key==='Enter'&&e.shiftKey&&(e.ctrlKey||e.metaKey))){e.preventDefault();toggle();return}
+ if(e.key!=='Enter')return;
+ if(e.ctrlKey||e.metaKey){e.preventDefault();send();return}
+ if(!doc&&!e.shiftKey){e.preventDefault();send()}});
+m.onclick=toggle;document.getElementById('send').onclick=send;
+if(doc)t.value='## Plan\n\n1. Draft the request.\n2. Review it on the board.';
+show();
+</script></body></html>

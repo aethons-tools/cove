@@ -228,7 +228,7 @@ func ticketURLs(units jam.UnitStore, project ident.ID) map[string]string {
 	if units == nil {
 		return out
 	}
-	for _, u := range units.List(jam.UnitFilter{Project: project}) {
+	for _, u := range units.List(jam.UnitFilter{Project: project, Busy: true}) {
 		if w, ok := u.CurrentWorker(); ok && u.URL != "" {
 			out[string(w.Session)] = u.URL
 		}

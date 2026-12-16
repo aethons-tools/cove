@@ -153,7 +153,7 @@ func (e *Engine) Run(ctx context.Context) {
 // Retire is the last resync of a connection no block names any longer: it
 // reads every unit, so each is marked out of scope or moved where it
 // belongs.
-func (e *Engine) Retire(ctx context.Context) error { return e.Resync(ctx, true) }
+func (e *Engine) Retire(ctx context.Context) error { return e.resync(ctx, true, true) }
 
 func (e *Engine) pollInterval() time.Duration {
 	if e.cfg.PollInterval != nil {

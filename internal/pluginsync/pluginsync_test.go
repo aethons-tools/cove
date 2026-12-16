@@ -165,6 +165,70 @@ func TestSyncKeepsUserDisableAndForeignEntries(t *testing.T) {
 	}
 }
 
+// The image's installed_plugins.json "version" wins: its entries are in that
+// format (COV-787).
+func TestSyncTakesImageInstalledVersion(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	mustWrite(t, filepath.Join(data, "plugins", installedFile), `{"version":1,"plugins":{}}`)
+
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	var inst struct {
+		Version int `json:"version"`
+	}
+	decode(t, filepath.Join(data, "plugins", installedFile), &inst)
+	if inst.Version != 2 {
+		t.Errorf("installed version = %d; want the image's 2", inst.Version)
+	}
+}
+
+// A rewritten settings.json keeps the file's key order and doesn't HTML-escape
+// (COV-787): a hand-edited file changes only where the merge changed it.
+func TestSyncKeepsSettingsKeyOrderAndText(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "agent-data")
+	seed := filepath.Join(dir, "seed")
+	writeImage(t, seed, data, map[string]string{"alpha": "1.0.0"})
+	mustWrite(t, filepath.Join(data, settingsFile), `{
+  "zeta": "a < b && c > d",
+  "enabledPlugins": {
+    "z@other": true,
+    "a@other": false
+  },
+  "alpha": 1
+}
+`)
+
+	if _, err := Sync(seed, data); err != nil {
+		t.Fatal(err)
+	}
+	want := `{
+  "zeta": "a < b && c > d",
+  "enabledPlugins": {
+    "z@other": true,
+    "a@other": false,
+    "alpha@mkt": true
+  },
+  "alpha": 1,
+  "extraKnownMarketplaces": {
+    "mkt": {
+      "source": {
+        "repo": "acme/mkt",
+        "source": "github"
+      }
+    }
+  }
+}
+`
+	if got := read(t, filepath.Join(data, settingsFile)); got != want {
+		t.Errorf("settings.json =\n%s\nwant\n%s", got, want)
+	}
+}
+
 // A symlink planted in the volume is replaced, never written through.
 func TestSyncNeverWritesThroughSymlinks(t *testing.T) {
 	dir := t.TempDir()

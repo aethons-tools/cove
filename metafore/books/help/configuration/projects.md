@@ -219,7 +219,8 @@ or `off`.
 While webhooks are healthy,
 Jam checks the tracker less often,
 but still starts a ticket within seconds of it becoming ready.
-* :mf-change[**Pull requests**: the GitHub connection Jam watches ticket agents' pull requests with.]{req=COV-744 id=27}
+* **Pull requests**: the GitHub or GitLab connection Jam watches ticket agents' pull requests or merge requests with,
+and their CI.
 * **Labels**: the label prefix that marks a ticket for dispatch,
 and the one that gives it a class.
 
