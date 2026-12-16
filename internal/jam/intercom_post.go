@@ -634,10 +634,11 @@ func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (
 }
 
 // ReplyTo is the send address that replies in channel chID for the session
-// self ("" when none answers to it): a dm or group chat: its other members
-// (a session of another project than self's as session:<project>/<label>,
-// or /<ses_id> when its label is shared there), a room channel:<name>, a
-// work log work:<key>. An archived session channel
+// self ("" when none answers to it): a dm or group chat: its other members,
+// by name (ids.md#names-on-screen: user:<name>, session:<label>, a session
+// of another project than self's as session:<project>/<label>, and a session
+// whose label another live session shares by its short id), a room
+// channel:<name>, a work log work:<key>. An archived session channel
 // an older Jam made takes no replies. A reply needs no addressing
 // (replyChannel), so the session can always use it.
 func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
@@ -660,7 +661,7 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 			switch {
 			case m == self.ActorID || m == "":
 			case participantKind(ident.ID(m)) == string(ident.User):
-				refs = append(refs, "user:"+m)
+				refs = append(refs, "user:"+ic.userRef(ident.ID(m)))
 			default:
 				refs = append(refs, "session:"+ic.sessionRef(self, m))
 			}
@@ -673,26 +674,38 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 	return ""
 }
 
-// sessionRef is how session self names session id in a send: its id, or
-// for a session of another project <project>/<label>, or <project>/<id>
-// when its label is shared there.
+// userRef is how a session names user id in a send: their name, else
+// their id.
+func (ic *Intercom) userRef(id ident.ID) string {
+	if u, ok := ic.store.GetUser(id); ok && u.Name != "" {
+		return u.Name
+	}
+	return string(id)
+}
+
+// sessionRef is how session self names session id in a send: its label,
+// when no other live session of its project has it, else its short id
+// (sessionNamed resolves either back to id); for a session of another
+// project, <project>/ and that.
 func (ic *Intercom) sessionRef(self Instance, id string) string {
 	inst, ok := ic.store.GetInstance(id)
 	if !ok {
 		if inst, ok = ic.store.EndedSession(id); !ok {
-			return id
+			return ic.shortOf(ident.ID(id))
 		}
-	}
-	if SameProject(ic.store, inst.Project, self.Project) {
-		return id
 	}
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
 	if !ok {
-		return id
+		return ic.shortOf(ident.ID(id))
 	}
-	name := id
-	if inst.Phase != PhaseGone {
-		name = sessionAddressName(ic.store, inst)
+	name := ic.shortOf(ident.ID(id))
+	if label := sessionLabel(inst); label != id {
+		if named, ok := ic.sessionNamed(p, label); ok && named.ActorID == id {
+			name = label
+		}
+	}
+	if SameProject(ic.store, inst.Project, self.Project) {
+		return name
 	}
 	return p.Name + "/" + name
 }
@@ -1411,10 +1424,10 @@ func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
 // caller looks it up as before, so a short id no thing has answers as a
 // missing full id does.
 func (ic *Intercom) fullID(ref string, k ident.Kind) string {
-	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k {
+	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k || ic == nil || ic.lg == nil && intercomShortKind(k) {
 		return ref
 	}
-	id, err := ic.store.ResolveID(context.Background(), ref)
+	id, err := ResolveID(context.Background(), ic.store, ic.lg, ref)
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) && ic.log != nil {
 			ic.log.Warn("intercom: resolving a short id failed", "ref", ref, "err", err.Error())

@@ -502,8 +502,8 @@ func TestReplyToRoundTrips(t *testing.T) {
 		ch   Channel
 		want string
 	}{
-		{f.standing, home, "chat:user:" + string(f.alice.ID)},
-		{f.standing, dm, "chat:session:" + f.personal.ActorID},
+		{f.standing, home, "chat:user:alice"},
+		{f.standing, dm, "chat:session:" + f.shortOf(f.personal.ActorID)},
 		{f.ticket, log, "work:ACME-7"},
 	} {
 		to := f.ic.ReplyTo(c.inst, c.ch.ID)

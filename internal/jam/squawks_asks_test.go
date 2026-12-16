@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 )
 
@@ -20,7 +21,7 @@ func TestSquawksAskLifecycle(t *testing.T) {
 		Version int    `json:"version"`
 		Channel Party  `json:"channel"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &asked); err != nil || asked.AskID == "" || asked.Version != 1 || asked.Channel.ID != home.ID {
+	if err := json.Unmarshal(rec.Body.Bytes(), &asked); err != nil || asked.AskID == "" || asked.Version != 1 || asked.Channel.ID != ident.ID(f.shortOf(string(home.ID))) {
 		t.Fatalf("ask response %s (%v)", rec.Body, err)
 	}
 	rec = f.do(http.MethodPost, "/squawks/ask/amend", f.standing, `{"ask_id":"`+asked.AskID+`","question":"Merge PR #12 now?"}`)

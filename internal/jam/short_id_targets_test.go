@@ -14,7 +14,7 @@ import (
 // shortOf is id's short id in f's store, failing the test when it has none.
 func (f *icFixture) shortOf(id string) string {
 	f.t.Helper()
-	s, err := f.store.ShortID(context.Background(), ident.ID(id))
+	s, err := ShortID(context.Background(), f.store, f.log, ident.ID(id))
 	if err != nil {
 		f.t.Fatal(err)
 	}
