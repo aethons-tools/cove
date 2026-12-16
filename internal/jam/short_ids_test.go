@@ -53,3 +53,23 @@ func TestResolveIDAsksTheStoreThatOwnsTheKind(t *testing.T) {
 		t.Errorf("ShortID(unknown blob) = %q, %v; want ErrNotFound", got, err)
 	}
 }
+
+// failingShortIDs is an intercom store whose lookups fail.
+type failingShortIDs struct{ err error }
+
+func (f failingShortIDs) ResolveID(context.Context, string) (ident.ID, error) { return "", f.err }
+func (f failingShortIDs) ShortID(context.Context, ident.ID) (string, error)   { return "", f.err }
+
+// TestResolveIDKeepsTheIntercomsFailure: a failed lookup in the intercom's
+// store is that failure, not ErrNotFound.
+func TestResolveIDKeepsTheIntercomsFailure(t *testing.T) {
+	ctx := context.Background()
+	down := errors.New("database down")
+	lg := failingShortIDs{down}
+	if _, err := jam.ResolveID(ctx, jam.NewMemStore(), lg, "brd_aa0001"); !errors.Is(err, down) || errors.Is(err, jam.ErrNotFound) {
+		t.Errorf("ResolveID = %v; want the intercom's failure", err)
+	}
+	if _, err := jam.ShortID(ctx, jam.NewMemStore(), lg, ident.New(ident.Blob)); !errors.Is(err, down) || errors.Is(err, jam.ErrNotFound) {
+		t.Errorf("ShortID = %v; want the intercom's failure", err)
+	}
+}

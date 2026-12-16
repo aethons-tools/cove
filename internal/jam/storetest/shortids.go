@@ -109,10 +109,14 @@ func runShortIDConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		if err := s.JoinChannel(eng.ID, s3, 1); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.PutInstance(jam.Instance{ActorID: string(s3), Phase: jam.PhaseLive}); err != nil {
-			t.Fatal(err)
+		s4 := ident.New(ident.Session)
+		for _, id := range []ident.ID{s4, s3} {
+			if err := s.PutInstance(jam.Instance{ActorID: string(id), Phase: jam.PhaseLive}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		wantShort(t, s, s3, "ses_aa0003")
+		wantShort(t, s, s4, "ses_aa0004")
 		// An ended session keeps it.
 		if err := s.EndInstance(string(s1)); err != nil {
 			t.Fatal(err)

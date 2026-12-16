@@ -2,6 +2,7 @@ package jam
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -32,10 +33,7 @@ type ShortIDStore interface {
 func ResolveID(ctx context.Context, store ShortIDStore, lg intercom.ShortIDs, s string) (ident.ID, error) {
 	if k, _, err := ident.ParseShort(s); err == nil && intercomShortKind(k) {
 		id, err := lg.ResolveID(ctx, s)
-		if err != nil {
-			return "", fmt.Errorf("%w: %v", ErrNotFound, err)
-		}
-		return id, nil
+		return id, intercomShortErr(err)
 	}
 	return store.ResolveID(ctx, s)
 }
@@ -45,12 +43,18 @@ func ResolveID(ctx context.Context, store ShortIDStore, lg intercom.ShortIDs, s 
 func ShortID(ctx context.Context, store ShortIDStore, lg intercom.ShortIDs, id ident.ID) (string, error) {
 	if intercomShortKind(id.Kind()) {
 		s, err := lg.ShortID(ctx, id)
-		if err != nil {
-			return "", fmt.Errorf("%w: %v", ErrNotFound, err)
-		}
-		return s, nil
+		return s, intercomShortErr(err)
 	}
 	return store.ShortID(ctx, id)
+}
+
+// intercomShortErr is err from the intercom's store, ErrNotFound as well when
+// it found nothing: a failed lookup stays an error of its own.
+func intercomShortErr(err error) error {
+	if errors.Is(err, intercom.ErrNoShortID) {
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
+	}
+	return err
 }
 
 // intercomShortKind reports whether the intercom's store numbers kind k.
@@ -129,6 +133,24 @@ func (s *shortIDs) assign(id ident.ID, k ident.Kind) {
 	s.byNum[k][n] = id
 }
 
+// thing is the thing with kind k's number n; none on a nil receiver.
+func (s *shortIDs) thing(k ident.Kind, n uint64) (ident.ID, bool) {
+	if s == nil {
+		return "", false
+	}
+	id, ok := s.byNum[k][n]
+	return id, ok
+}
+
+// ref is id's kind and number; none on a nil receiver.
+func (s *shortIDs) ref(id ident.ID) (shortRef, bool) {
+	if s == nil {
+		return shortRef{}, false
+	}
+	r, ok := s.byID[id]
+	return r, ok
+}
+
 // forget drops a deleted thing's short id; its number stays used. Only an app
 // token is deleted with its short id: the others' stay on participants.
 func (s *shortIDs) forget(id ident.ID) {
@@ -146,18 +168,19 @@ func (fs *MemStore) ResolveID(_ context.Context, s string) (ident.ID, error) {
 	defer fs.mu.RUnlock()
 	return resolveID(s,
 		func(k ident.Kind, n uint64) (ident.ID, bool, error) {
-			id, ok := fs.shorts.byNum[k][n]
+			id, ok := fs.shorts.thing(k, n)
 			return id, ok, nil
 		},
 		func(id ident.ID) (bool, error) {
-			return fs.shorts.byID[id].kind == ident.Session, nil
+			r, _ := fs.shorts.ref(id)
+			return r.kind == ident.Session, nil
 		})
 }
 
 func (fs *MemStore) ShortID(_ context.Context, id ident.ID) (string, error) {
 	fs.mu.RLock()
 	defer fs.mu.RUnlock()
-	r, ok := fs.shorts.byID[id]
+	r, ok := fs.shorts.ref(id)
 	if !ok {
 		return "", fmt.Errorf("%w: no short id for %q", ErrNotFound, id)
 	}

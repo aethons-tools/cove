@@ -104,6 +104,7 @@ func TestParseShortRejects(t *testing.T) {
 		"wrk_aa0001", // nor units
 		"xyz_aa0001", // no such kind
 		"chn_" + strings.Repeat("z", 20) + "9999", // past 2⁶⁴
+		"chn_cckbsskexcsx1897",                    // 2⁶⁴ exactly
 		string(New(Channel)),                      // a full id
 	} {
 		if IsShort(s) {
