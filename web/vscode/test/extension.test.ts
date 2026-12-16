@@ -838,9 +838,9 @@ describe("session windows", () => {
       expect(openFolderCalls()[0]).toEqual(["vscode.openFolder", expect.objectContaining({ fsPath: `${ctx.globalStorageUri.path}/studios/jam-${SES}.code-workspace` }), { forceNewWindow: true }]);
       expect(mock.output.join("\n")).toContain(`[${SES}] ssh ready: alias jam-${SES}`);
       // \b: the log holds a random temp path (jamstore-XXXXXX), which may contain "t2".
-      // \b misses a percent-encoded leak (token%3Dt2), so check that form too.
+      // \b misses a percent-encoded leak (token%3Dt2, %22t2%22), so check any %XX before t2 too.
       expect(mock.output.join("\n")).not.toMatch(/\bt2\b|Bearer/);
-      expect(mock.output.join("\n")).not.toMatch(/%3Dt2/i);
+      expect(mock.output.join("\n")).not.toMatch(/%[0-9a-f]{2}t2(?![0-9a-z])/i);
       await expect(stat(path.join(ctx.globalStorageUri.fsPath, "sessions"))).rejects.toThrow();
     } finally {
       getExt.mockImplementation(() => undefined);
