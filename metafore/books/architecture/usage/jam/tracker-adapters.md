@@ -87,7 +87,7 @@ and the status view shows it waiting on `more relations than read` ([status-view
 * **The cursor.** It MUST keep one cursor for each tracker scope that its connection's blocks name
 (a Linear team, a GitHub repository, or a GitLab project).
 A `Cursor` holds them by scope (`Cursor.Scopes`).
-It MUST persist each scope's cursor, the latest `updated` it has read in that scope, whether or not it appended anything,
+It MUST persist each scope's cursor (the latest `updated` it has read in that scope, but on GitLab as below), whether or not it appended anything,
 as one `adapter_cursors` row per connection and scope,
 and one row with an empty scope that holds the earliest of them,
 and re-read from them after a restart;
@@ -97,7 +97,7 @@ since an issue updated during the read shifts the later pages and one is skipped
 the next read reads the later pages again.
 A cursor MUST NOT stick where it was while there are later updates:
 when every issue Linear reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up,
-and when GitLab's whole first page does, the cursor MUST move to the earliest `updated` read after it instead, so the next read reads the later pages again.
+and when GitLab's whole first page does while it read a later one, the cursor MUST move one millisecond past it instead (GitLab's `updated_at` is in milliseconds), so the next read reads every later issue again, the skipped one too.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.

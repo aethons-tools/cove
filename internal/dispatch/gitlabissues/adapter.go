@@ -100,9 +100,9 @@ func blockerKeys(project, body string, self int) []string {
 
 // list reads the project's issues matching q, 100 a page and at most
 // maxPages pages, and returns them as tracker.Issues, all but the moved
-// ones; earliest is the earliest updated_at read after after, firstPage the
-// last on the first page, and more that the page cap left pages unread.
-func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out []tracker.Issue, earliest, firstPage time.Time, more bool, err error) {
+// ones; later is that it read an updated_at after after, firstPage the last
+// updated_at on the first page, and more that the page cap left pages unread.
+func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out []tracker.Issue, later bool, firstPage time.Time, more bool, err error) {
 	q.Set("per_page", "100")
 	pages := 0
 	more, err = a.c.getPages(ctx, a.c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
@@ -112,8 +112,8 @@ func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out 
 		}
 		pages++
 		for _, n := range page {
-			if n.UpdatedAt.After(after) && (earliest.IsZero() || n.UpdatedAt.Before(earliest)) {
-				earliest = n.UpdatedAt
+			if n.UpdatedAt.After(after) {
+				later = true
 			}
 			if n.MovedToID == 0 {
 				out = append(out, a.c.issue(a.c.project, n))
@@ -124,7 +124,7 @@ func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out 
 		}
 		return nil
 	})
-	return out, earliest, firstPage, more, err
+	return out, later, firstPage, more, err
 }
 
 // Changes reads the project's issues updated at or after since
@@ -138,9 +138,9 @@ func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out 
 // issue. So the cursor goes no further than the first page's last
 // updated_at, and the next call reads the later pages again. When that
 // would leave the cursor at since (the whole first page shares since's
-// updated_at), it moves to the earliest updated_at read after since
-// instead, so the cursor can't stick and the next call reads the later
-// pages again from there.
+// updated_at) while it read a later one, it moves to since + 1ms instead
+// (GitLab's updated_at is in milliseconds), so the cursor can't stick and
+// the next call reads every issue updated after since again.
 func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
 	next = since
 	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -148,17 +148,16 @@ func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []trac
 		if !since.Updated.IsZero() {
 			q.Set("updated_after", since.Updated.UTC().Format(time.RFC3339Nano))
 		}
-		issues, earliest, firstPage, _, err := a.list(ctx, q, since.Updated)
+		issues, later, firstPage, _, err := a.list(ctx, q, since.Updated)
 		if err != nil {
 			return err
 		}
 		out = issues
-		cur := earliest
-		if firstPage.After(since.Updated) {
-			cur = firstPage
-		}
-		if cur.After(next.Updated) {
-			next.Updated = cur
+		switch {
+		case firstPage.After(since.Updated):
+			next.Updated = firstPage
+		case later:
+			next.Updated = since.Updated.Add(time.Millisecond)
 		}
 		return nil
 	})
