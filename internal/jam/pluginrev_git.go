@@ -90,6 +90,9 @@ var (
 	fullSHA     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	githubRepo  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	gitRefChars = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+	// gitTransport matches git's transport::address form, as git tells it
+	// apart: unreserved characters, then "::".
+	gitTransport = regexp.MustCompile(`^[A-Za-z0-9._~-]+::`)
 )
 
 // ResolveAll resolves every plugin a stored model-spec names.
@@ -379,7 +382,7 @@ func checkRepoURL(u string) error {
 		return errors.New("repository URL is not a URL; Jam refuses it")
 	}
 	p, err := url.Parse(u)
-	if err != nil || strings.Contains(u, "::") || p.Opaque != "" || p.Host == "" && p.Scheme != "file" {
+	if err != nil || gitTransport.MatchString(u) || p.Opaque != "" || p.Host == "" && p.Scheme != "file" {
 		return errors.New("repository URL doesn't parse as scheme://host/path; Jam refuses it")
 	}
 	if p.User != nil {

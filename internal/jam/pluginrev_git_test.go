@@ -193,6 +193,8 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"ext":     map[string]any{"source": "url", "url": "ext::sh -c touch% /tmp/pwned"},
 		"helper":  map[string]any{"source": "url", "url": "https::https://x:secret-token@example.com/r.git"},
 		"option":  map[string]any{"source": "url", "url": "--upload-pack=touch /tmp/pwned"},
+		"opaque":  map[string]any{"source": "url", "url": "ssh:x@example.com/r.git"},
+		"nohost":  map[string]any{"source": "url", "url": "https:///r.git"},
 		"npm":     map[string]any{"source": "npm", "package": "x"},
 		"listed":  "./p",
 		"badspec": 7,
@@ -206,6 +208,8 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"ext@aethons-tools":         "doesn't parse",
 		"helper@aethons-tools":      "doesn't parse",
 		"option@aethons-tools":      "not a URL",
+		"opaque@aethons-tools":      "doesn't parse",
+		"nohost@aethons-tools":      "doesn't parse",
 		"npm@aethons-tools":         "names no git repository",
 		"unlisted@aethons-tools":    "no longer lists plugin unlisted",
 		"badspec@aethons-tools":     "source",
@@ -231,6 +235,14 @@ func TestGitPluginResolverFailures(t *testing.T) {
 	}
 	if _, err := os.Stat("/tmp/pwned"); err == nil {
 		t.Fatal("a plugin source ran a command")
+	}
+}
+
+func TestCheckRepoURLAcceptsIPv6Hosts(t *testing.T) {
+	for _, u := range []string{"https://[::1]/r.git", "https://[2001:db8::1]:8443/o/r.git"} {
+		if err := checkRepoURL(u); err != nil {
+			t.Errorf("checkRepoURL(%s) = %v; want nil", u, err)
+		}
 	}
 }
 
