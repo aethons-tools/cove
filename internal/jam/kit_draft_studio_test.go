@@ -61,7 +61,7 @@ func TestDraftStudioRaise(t *testing.T) {
 		t.Fatalf("launcher got %+v, prepared %d", fl.gotSpec.DraftImage, fl.prepareCalls)
 	}
 	def := fb.defs[0]
-	if def.Chain[2].Kit.Prompt != "draft prompt" || !reflect.DeepEqual(def.Harness, harnessFor(fl.gotSpec)) || def.Ref != inst.Kit {
+	if def.Chain[2].Kit.Prompt != "draft prompt" || !reflect.DeepEqual(def.Harness, sup.harnessFor(fl.gotSpec)) || def.Ref != inst.Kit {
 		t.Fatalf("built %+v under %+v", def.Ref, def.Harness)
 	}
 	c := fl.gotSpec.Context
