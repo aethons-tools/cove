@@ -12,7 +12,7 @@ normative: true
 A **tracker adapter** is the one piece of Jam that talks to a tracker.
 `jam serve` runs one per connection that some project's `requisitioner` block names,
 as its tracker or as its `pull-requests`.
-It reads the tracker into unit events ([](work-unit-stream.md)),
+It reads the tracker into unit events (:mf-change[[](work-unit-stream.md)]{req=COV-766 id=27}),
 pushes Jam's transitions back,
 and carries the comment relay's calls.
 A `github` or `gitlab` connection's adapter reads both its issues and the units' pull requests (on GitLab, merge requests):
@@ -41,13 +41,13 @@ type Adapter interface {
 ```
 
 `tracker.Issue` is an issue normalized for `issue.observed`:
-its key, the tracker's id (unique within the connection: [identity](work-unit-stream.md#identity)), and the event's fields,
+its key, the tracker's id (unique within the connection: :mf-change[[identity](work-unit-stream.md#identity)]{req=COV-766 id=28}), and the event's fields,
 with `status` mapped from the block's `states` and blockers as keys,
 and `Trashed` set for a Linear issue in the trash.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
 and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
 The PR watcher is the pull request side of a `github` or `gitlab` connection's adapter
-([](pr-watcher.md)):
+(:mf-change[[](pr-watcher.md)]{req=COV-766 id=29}):
 it appends `pr.observed`, `pr.reviewed`, and `ci.changed` events,
 and posts a work-log entry for each `pr.reviewed`, and for a `pr.observed` that merges or closes a PR, with the same id;
 a `ci.changed` posts none.
@@ -74,7 +74,7 @@ An issue that leaves every scope isn't in `Changes`, so only the resync finds it
 So a comment that bumps an issue's `updated` appends nothing,
 and a read that finds the status unchanged carries no `status`,
 so it can't undo one of Jam's moves.
-Whether an observed status moves the unit, or is Jam's own move coming back, is the projection's ([the state](work-unit-stream.md#the-state)).
+Whether an observed status moves the unit, or is Jam's own move coming back, is the projection's (:mf-change[[the state](work-unit-stream.md#the-state)]{req=COV-766 id=30}).
 * **Blockers.** Before it appends an issue's `blockers`,
 the adapter MUST make sure each blocker has a unit,
 reading any that has none with `Issues`, archived issues included, and observing it, in scope or not ([reference units](#reference-units)),
@@ -150,7 +150,7 @@ and its current worker stays its worker until the worker's session ends.
 A Linear issue moved between teams keeps its Linear id and gets a new key:
 the adapter MUST find its unit by the tracker's id (`UnitStore.UnitByIssue`) before it makes a new one,
 and its observation carries the new `key`, which updates the unit's `ref` and re-keys and re-binds its log
-([identity](work-unit-stream.md#identity)).
+(:mf-change[[identity](work-unit-stream.md#identity)]{req=COV-766 id=31}).
 
 A block's change of scope or connection MUST start a resync at once, on each connection it named before and after the change,
 and an adapter whose connection no block names any longer MUST run one last resync before it stops,
@@ -196,7 +196,7 @@ and MAY push different units' rows at once.
 * **Started.** Before it first tries a row, the adapter MUST make the superseded check below
 and append `push.started`, naming the row, in one step:
 `UnitStore.AppendAt` at the `seq` the check read, checking again when the unit has moved.
-So the move's echo is recorded whether or not the tracker answers ([the state](work-unit-stream.md#the-state)),
+So the move's echo is recorded whether or not the tracker answers (:mf-change[[the state](work-unit-stream.md#the-state)]{req=COV-766 id=32}),
 and no observation comes between the check and the echo.
 A retry of the row appends nothing more, by the event's id.
 * **Retries.** A failed push MUST be retried with backoff, from 2 s doubling to 5 min,

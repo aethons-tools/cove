@@ -1,7 +1,11 @@
 title: "Work items are Jam's own: no external issue trackers"
 changelog: Any member or session creates and changes work items in Jam, with a spec-change event and one event per state transition; open tracker issues are imported once, and Jam stops reading and writing issue trackers
 after:
-  - COV-744
+  - COV-555
+removes:
+  architecture/usage/jam/work-units.md: sha256:fe77d6b045fc52d7cc44a8f067c1ac1b2d8c5648120ca9f2e053b2975fa400c8
+  architecture/usage/jam/work-unit-stream.md: sha256:b909e8b055eb921304aafedce4166ca3999d5d0c0b425eee09ca448f76b9071e
+  architecture/usage/jam/pr-watcher.md: sha256:a8323d0030d145fa971434d525aa10a3887cf6e25a955b7fb0cd65c8b3d7a51a
 slots:
   1:
     text: |
@@ -15,5 +19,138 @@ slots:
     text: |
       | [domains/work-tracking/](domains/work-tracking/INDEX.md) | You are changing how Jam records, changes, or observes a unit of work: its events and state, its API and page, the PR watcher, or the import from an issue tracker. |
   3:
+    anchored: sha256:32e8cd568d67fe1de7a6c3bb0f90de7a4497d0fd3643480f6df11d1e4a9beac3
     text: |-
-      [](domains/work-tracking/zz-test.md)
+      [record](domains/work-tracking/record.md#the-page)
+  4:
+    anchored: sha256:e25281f3aaf404325f9f5397d4ec4ea3302d2c0b3c19b548d2a972801f974fd1
+    text: |-
+      [PR watcher](../../domains/work-tracking/pr-watcher.md#when-it-reads)
+  5:
+    anchored: sha256:e25281f3aaf404325f9f5397d4ec4ea3302d2c0b3c19b548d2a972801f974fd1
+    text: |-
+      [PR watcher](../../domains/work-tracking/pr-watcher.md#when-it-reads)
+  6:
+    anchored: sha256:d751943ba24bfe38f0db10f6ca6f770f222ceab18ef6eb7798b74e95732e9e03
+    text: |-
+      [](../../domains/work-tracking/pr-watcher.md)
+  7:
+    anchored: sha256:d751943ba24bfe38f0db10f6ca6f770f222ceab18ef6eb7798b74e95732e9e03
+    text: |-
+      [](../../domains/work-tracking/pr-watcher.md)
+  8:
+    anchored: sha256:b205b0dcf6b68d724e139860fff87f69f68cf159c64ef3a19eaf7825c53d3b23
+    text: |-
+      [stream](../../domains/work-tracking/stream.md#the-state)
+  9:
+    anchored: sha256:491d3599aeb5789fc5c494e91ea1484c71aef20cc05cabda727e0ccaeac640da
+    text: |-
+      [`unit.moved`](../../domains/work-tracking/stream.md#events)
+  10:
+    anchored: sha256:2304692022c00085192ad14fce34f3b16f2dafbbece29117b741500619b61984
+    text: |-
+      [](../../domains/work-tracking/stream.md)
+  11:
+    anchored: sha256:35f8cbdb020af57147c667229254d1e727a4f86ab14027bc518fda1c0d850b87
+    text: |-
+      [the state](../../domains/work-tracking/stream.md#the-state)
+  12:
+    anchored: sha256:cfff6a03545dfcb0677759d63ba6e88e5f7dc114c6bfaa46fc95dd059085fe8a
+    text: |-
+      [identity](../../domains/work-tracking/stream.md#identity)
+  13:
+    anchored: sha256:0bb3d55428c9b546478c0d13420508d1d6c49d4f728d130e76d0036dea63e223
+    text: |-
+      [PR watcher](../../domains/work-tracking/pr-watcher.md)
+  14:
+    anchored: sha256:b83a9453db5ce8ba05503caafa0f98e12d8c6872379dbbdfb0f0e78f256eaf41
+    text: |-
+      [record](../../domains/work-tracking/record.md#writes)
+  15:
+    anchored: sha256:c777952f0d50047b7d41ec090fb8fd27a1992d2a952bda23dadf0b4c6d956ce2
+    text: |-
+      [record](../../domains/work-tracking/record.md)
+  16:
+    anchored: sha256:f29b6368994fc7304a877f7680e394bca79364b88a7d849b1ead9d874d41574a
+    text: |-
+      [record](../../domains/work-tracking/record.md#the-page)
+  17:
+    anchored: sha256:b7218579f3317570502e9d1a43fff481403c5c50dc77d0ec892da89fd0ffd9fc
+    text: |-
+      [unit of work's page](../../domains/work-tracking/record.md#the-page)
+  18:
+    anchored: sha256:d751943ba24bfe38f0db10f6ca6f770f222ceab18ef6eb7798b74e95732e9e03
+    text: |-
+      [](../../domains/work-tracking/pr-watcher.md)
+  19:
+    anchored: sha256:c777952f0d50047b7d41ec090fb8fd27a1992d2a952bda23dadf0b4c6d956ce2
+    text: |-
+      [record](../../domains/work-tracking/record.md)
+  20:
+    anchored: sha256:cd1d95fd4f66183db45e3438d593f151d9311ef4c71aae406b69b310a40585ad
+    text: |-
+      [stream](../../domains/work-tracking/stream.md#the-store)
+  21:
+    anchored: sha256:b7218579f3317570502e9d1a43fff481403c5c50dc77d0ec892da89fd0ffd9fc
+    text: |-
+      [unit of work's page](../../domains/work-tracking/record.md#the-page)
+  22:
+    anchored: sha256:491d3599aeb5789fc5c494e91ea1484c71aef20cc05cabda727e0ccaeac640da
+    text: |-
+      [`unit.moved`](../../domains/work-tracking/stream.md#events)
+  23:
+    anchored: sha256:cfff6a03545dfcb0677759d63ba6e88e5f7dc114c6bfaa46fc95dd059085fe8a
+    text: |-
+      [identity](../../domains/work-tracking/stream.md#identity)
+  24:
+    anchored: sha256:d751943ba24bfe38f0db10f6ca6f770f222ceab18ef6eb7798b74e95732e9e03
+    text: |-
+      [](../../domains/work-tracking/pr-watcher.md)
+  25:
+    anchored: sha256:cd1d95fd4f66183db45e3438d593f151d9311ef4c71aae406b69b310a40585ad
+    text: |-
+      [stream](../../domains/work-tracking/stream.md#the-store)
+  26:
+    anchored: sha256:9193300f69cba3a56a030af26797795db1dddcbe9b29dab693594dd73e131c41
+    text: |-
+      [PR watcher](../../domains/work-tracking/pr-watcher.md#when-it-reads)
+  27:
+    anchored: sha256:2304692022c00085192ad14fce34f3b16f2dafbbece29117b741500619b61984
+    text: |-
+      [](../../domains/work-tracking/stream.md)
+  28:
+    anchored: sha256:cfff6a03545dfcb0677759d63ba6e88e5f7dc114c6bfaa46fc95dd059085fe8a
+    text: |-
+      [identity](../../domains/work-tracking/stream.md#identity)
+  29:
+    anchored: sha256:d751943ba24bfe38f0db10f6ca6f770f222ceab18ef6eb7798b74e95732e9e03
+    text: |-
+      [](../../domains/work-tracking/pr-watcher.md)
+  30:
+    anchored: sha256:35f8cbdb020af57147c667229254d1e727a4f86ab14027bc518fda1c0d850b87
+    text: |-
+      [the state](../../domains/work-tracking/stream.md#the-state)
+  31:
+    anchored: sha256:cfff6a03545dfcb0677759d63ba6e88e5f7dc114c6bfaa46fc95dd059085fe8a
+    text: |-
+      [identity](../../domains/work-tracking/stream.md#identity)
+  32:
+    anchored: sha256:35f8cbdb020af57147c667229254d1e727a4f86ab14027bc518fda1c0d850b87
+    text: |-
+      [the state](../../domains/work-tracking/stream.md#the-state)
+  33:
+    anchored: sha256:b9baaad037420d444858f59e9353defe927ccba04c138008ee714c74306a1de4
+  34:
+    anchored: sha256:bae4868d3059c0de97a96dab5d564622b1770e0ac05ed6a4fbba6ef60f059227
+    text: ''
+  35:
+    anchored: sha256:1c4852795d789db01bc94b8997807fe5b462010c4c6d7646839ad87c2375e0c2
+    text: ''
+  36:
+    anchored: sha256:c777952f0d50047b7d41ec090fb8fd27a1992d2a952bda23dadf0b4c6d956ce2
+    text: |-
+      [record](../../domains/work-tracking/record.md)
+  37:
+    anchored: sha256:2784cb4147668ac62540eb0bff91af46a18d35672f87fed4da671cc705716b25
+    text: |-
+      [pr-watcher](../../domains/work-tracking/pr-watcher.md)

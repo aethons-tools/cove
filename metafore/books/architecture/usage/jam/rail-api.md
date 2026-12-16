@@ -16,7 +16,7 @@ Its sections are the rail the Jam app and the VS Code rail show ([How the client
 | Field | Holds |
 | --- | --- |
 | `me` | The live conversations the person is a member of, as `ChannelRow`s: rooms, the work logs they follow, and the `dm`s and `group`s with a person or an active session besides them. A finished conversation ([Looking up](#looking-up)) never shows: a `dm` with a session leaves when the session ends, and a work log when its unit is done. |
-| `work` | A `WorkRow` for every unit of work in the person's projects with a current worker, by key: `key`, `title` (the issue title the Requisitioner raised the worker with, `Instance.UnitTitle`; empty for a manual raise), `log`, `worker` (`id`, `label`, and its status card's `state`), and `state`, the unit's last reported state ([work-units](work-units.md); empty when none). `unread` is present only when the person follows the log. |
+| `work` | A `WorkRow` for every unit of work in the person's projects with a current worker, by key: `key`, `title` (the issue title the Requisitioner raised the worker with, `Instance.UnitTitle`; empty for a manual raise), `log`, `worker` (`id`, `label`, and its status card's `state`), and `state`, the unit's last reported state (:mf-change[[work-units](work-units.md)]{req=COV-766 id=15}; empty when none). `unread` is present only when the person follows the log. |
 | `agents` | An `AgentItem` (`session`, `ssh`, `card`) for every live, starting, paused, or recovering session whose view the person may open ([session-view](session-view.md)). |
 | `history` | The legacy log's conversations, read-only, newest first. |
 | `unreadTotal` | The sum of `unread` over `me` and `history`: the app badge. A push sets the badge to the same sum (`jam.UnreadTotal`, which counts the conversations `jam.InMe` keeps), so the two never disagree. |
@@ -32,7 +32,7 @@ and zeroes its `work` row's count.
 ([vscode-hub](vscode-hub.md#the-rail), which owns that rail's clicks and ▣).
 The caller makes each item open something.
 In the Jam app, a `Me` or History row is a link to its conversation,
-a Work row to its unit of work's page (`/app/user/w/<key>`, [work-units](work-units.md#the-page)), marked while it's open,
+a Work row to its unit of work's page (`/app/user/w/<key>`, :mf-change[[work-units](work-units.md#the-page)]{req=COV-766 id=16}), marked while it's open,
 and a card and a Work row's worker are links to the session view (`/app/user/s/<session>`).
 
 * **`Me`:** one compact row per conversation:

@@ -52,9 +52,11 @@
     * [](usage/jam/prompt-cache.md)
     * [](usage/jam/rail-api.md)
     * ::mf-insert{req=COV-800 id=7}
+:::mf-delete{req=COV-766 id=33}
     * [](usage/jam/work-units.md)
     * [](usage/jam/pr-watcher.md)
     * [](usage/jam/work-unit-stream.md)
+:::
     * [](usage/jam/tracker-adapters.md)
     * [](usage/jam/intercom.md)
     * [](usage/jam/kits-directory.md)
@@ -148,4 +150,3 @@
     * [](usage/jam-hub/gcp.md)
   * [](usage/build-tools/INDEX.md)
     * [](usage/build-tools/tools.md)
-* ::mf-insert{req=COV-766 id=3}

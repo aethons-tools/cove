@@ -26,7 +26,7 @@ and the page keeps only the activity, saying the session has ended in place of t
 
 One line, refreshed on push and every 30 seconds (`GET /app/user/api/sessions/{id}`):
 
-* **Identity:** the name (or actor id), kind (standing, personal, ticket, session), ticket (a link to its [unit of work's page](work-units.md#the-page)), role, project, and owner. Under them, the session's [mission](intercom.md#what-the-tools-do) (one truncated line), when it has one.
+* **Identity:** the name (or actor id), kind (standing, personal, ticket, session), ticket (a link to its :mf-change[[unit of work's page](work-units.md#the-page)]{req=COV-766 id=17}), role, project, and owner. Under them, the session's [mission](intercom.md#what-the-tools-do) (one truncated line), when it has one.
 * **State:** the same status as the [status strip](intercom-ui.md#session-status), how
 long it has been in that state, and open asks.
 * **Cost:** the total and the latest turn's cost, including the session assistant's calls ([session-assistant](session-assistant.md#cost-and-audit)). The tooltip shows input and output tokens.

@@ -65,7 +65,7 @@ A list that would exceed it is cut, and the block gets `"truncated": true`.
 | `studio` | `session`, `project`, `role`, `phase`, `activity`, `unit` (when the session has one), `changed` (what changed: some of `phase`, `activity`, `mission`, `focus`, `asks`, `alarms`, `previews`, `kept`) |
 | `board` | `board`, `channel` (when the board is posted in one) |
 
-The `unit` block is `unit` (the unit's `wrk_` id), `projects` (its project, or each project a reference unit blocks), `key` (its issue's key, when it has one), and `kind` and `seq` (the last event appended; [work-unit-stream](work-unit-stream.md#the-store)).
+The `unit` block is `unit` (the unit's `wrk_` id), `projects` (its project, or each project a reference unit blocks), `key` (its issue's key, when it has one), and `kind` and `seq` (the last event appended; :mf-change[[work-unit-stream](work-unit-stream.md#the-store)]{req=COV-766 id=20}).
 Its `id` is the unit id and that `seq`.
 
 A field that doesn't apply is left out, never `null`.

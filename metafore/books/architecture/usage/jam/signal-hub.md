@@ -58,7 +58,7 @@ The format is in [signal-format](signal-format.md).
 | `intercom` | an append to the channel log succeeds (every writer: an agent's `send`, a relay, the user area, Jam's notices) |
 | `studio` | anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes |
 | `board` | a whiteboard changes |
-| `unit` | an append to a unit's event stream succeeds ([work-unit-stream](work-unit-stream.md#the-store)) |
+| `unit` | an append to a unit's event stream succeeds (:mf-change[[work-unit-stream](work-unit-stream.md#the-store)]{req=COV-766 id=25}) |
 
 Session events (an agent's tool calls and text) are not signals:
 they carry content and arrive many times a second,
@@ -79,7 +79,7 @@ works the same with or without a hub
 | Tracker adapter | `github`, `linear`, `gitlab` on its connection | reads the tracker's changes at once ([import](tracker-adapters.md#import)) |
 | Requisitioner | `unit` naming its project | makes a pass at once ([requisitioner](requisitioner.md#the-flow-per-poll)) |
 | Tracker relay | `github`, `linear`, `gitlab` on its connection | reads the comment feed at once |
-| PR watcher | `github` or `gitlab` naming a pull request it watches, or a CI signal on its head commit | reads that pull request at once ([PR watcher](pr-watcher.md#when-it-reads)) |
+| PR watcher | `github` or `gitlab` naming a pull request it watches, or a CI signal on its head commit | reads that pull request at once (:mf-change[[PR watcher](pr-watcher.md#when-it-reads)]{req=COV-766 id=26}) |
 | Alarms | every source | an alarm whose `on` filter matches comes due at once, and Jam runs its gate ([alarm signals](alarms.md#alarm-signals-on)) |
 | Wake-on engine | `intercom`, `studio` | runs its check about 200 ms later ([wake-on](wake-on.md)) |
 | The app's live refresh | `intercom`, `studio`, `board`, `unit` | sends `changed`, `presence`, or `board` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |

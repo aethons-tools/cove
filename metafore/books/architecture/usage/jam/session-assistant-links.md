@@ -100,7 +100,7 @@ Jam picks the first of these that applies:
 2. A commit hash the same message names (7 to 40 hex digits, not all of them digits).
 3. The head commit of a pull request the same message names.
 4. The head commit of the session's own open pull request
-([work-units](work-units.md) records it).
+(:mf-change[[work-units](work-units.md)]{req=COV-766 id=19} records it).
 5. The head of the repo's default branch when the message is sent.
 
 A step whose commit isn't in the first repo is skipped, and Jam moves on to the next step.

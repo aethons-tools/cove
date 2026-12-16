@@ -93,7 +93,7 @@ add a webhook to `https://<receiver>/hooks/<source>` (a `gitlab` source in `JAM_
 for **Issues events**, **Comments**, **Merge request events**, and **Pipeline events**,
 and set its **Secret token** to the source's secret.
 Add a webhook with these events, to the source of the connection that reads them, on each project whose merge requests the PR watcher reads,
-so a review or a CI result reaches Jam at once ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
+so a review or a CI result reaches Jam at once (:mf-change[[PR watcher](../jam/pr-watcher.md#when-it-reads)]{req=COV-766 id=4}).
 
 ## Connect the Jam
 
@@ -135,7 +135,7 @@ then pull the signal it published
 comment on an issue on a Requisitioner's tracker
 (a Linear issue, or an issue in a GitHub Issues tracker's repository).
 A pull request or CI event counts for the connection that reads that repository's or project's pull requests,
-whose PR watcher follows its webhook health ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
+whose PR watcher follows its webhook health (:mf-change[[PR watcher](../jam/pr-watcher.md#when-it-reads)]{req=COV-766 id=5}).
 Within a few seconds,
 Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
 and the status of each Requisitioner on that tracker's connection

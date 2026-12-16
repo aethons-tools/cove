@@ -14,7 +14,7 @@ to `jam studio raise` ([coves](coves.md)); the supervisor + Launcher
 own everything after the raise (run → report → teardown).
 Jam runs **one Requisitioner per project** that sets one up—a `requisitioner` block in its `project.yml`
 ([requisitioner-config](requisitioner-config.md)), `runtime.requisitioner` counting as its project's—each with its own tracker, role, cap, and poll.
-It reads the units' state ([](work-unit-stream.md)),
+It reads the units' state (:mf-change[[](work-unit-stream.md)]{req=COV-766 id=10}),
 and calls its tracker only through the adapter, to read a raised session's comments for its brief:
 a claim, a raise failure, a session's `report`, and wake-on's block of an unfinished ticket are events on the unit,
 which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outbox)).
@@ -24,7 +24,7 @@ which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outb
 1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
 that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
 whose blockers are all satisfied, and that isn't `held`
-([the state](work-unit-stream.md#the-state)).
+(:mf-change[[the state](work-unit-stream.md#the-state)]{req=COV-766 id=11}).
 On Linear, the list is in **priority order**, and the Requisitioner claims ready units in that order:
 Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
 GitHub and GitLab issues have no priority field, so their units are oldest first.
@@ -58,7 +58,7 @@ branch and PR through merge, keep the ticket current with `report`, `end` only
 once the work has landed, and wait for people rather than exit when stuck—
 see [Reporting a ticket](turn-end.md#reporting-a-ticket)) and call the supervisor's raise
 with the block's `role`, the block's project, `unit = <ticket key>` (`AET-42`; GitHub
-`owner/repo#<n>`; GitLab `group/project#<iid>`), and `UnitID`, the unit's `wrk_` id, which the session's report, own-ticket checks, log, and teardown resolve the unit by ([identity](work-unit-stream.md#identity)). On a raise
+`owner/repo#<n>`; GitLab `group/project#<iid>`), and `UnitID`, the unit's `wrk_` id, which the session's report, own-ticket checks, log, and teardown resolve the unit by (:mf-change[[identity](work-unit-stream.md#identity)]{req=COV-766 id=12}). On a raise
 failure, the Requisitioner appends `raise.failed` with the raise error and the block's `role`,
 which moves the unit to NEEDS INPUT (surfaced, not silently retried),
 and the adapter comments the error, with the Requisitioner's project and role, and moves the issue.
@@ -105,7 +105,7 @@ It checks, reduces, and publishes the webhook as the receiver does ([signal-form
 Point the Linear workspace's webhook (issues and comments),
 the GitHub repo's webhook (issues, issue comments, pull requests, pull request reviews, check suites, check runs, and statuses; media type `application/json`),
 or the GitLab project's webhook (issues events, comments, merge request events, and pipeline events, with the secret token set) at it,
-and, when the block's `pull-requests` names a connection, a webhook on each repository or project whose pull requests the [PR watcher](pr-watcher.md) reads
+and, when the block's `pull-requests` names a connection, a webhook on each repository or project whose pull requests the :mf-change[[PR watcher](pr-watcher.md)]{req=COV-766 id=13} reads
 at that connection's own route, `/hooks/tracker/<pull-requests connection>`, signed with its `webhook-cred`.
 It answers **200**, **401** (bad or missing signature or token), **404** (unknown connection, or no `webhook-cred`), or **413** (over 5 MiB).
 * **The secret.** GitLab signs nothing:

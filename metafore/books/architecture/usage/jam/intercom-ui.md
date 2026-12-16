@@ -23,7 +23,7 @@ tested: [web-app](../../web-app.md).
 | `/app/user/` | the rail, no conversation open |
 | `/app/user/c/<channel>` | a conversation (a session's conversation adds its header and pane, [session-view.md](session-view.md)) |
 | `/app/user/s/<session>` | a [session view](session-view.md): its header, its pane, and its activity in every conversation |
-| `/app/user/w/<key>` | a [unit of work's page](work-units.md#the-page) (`<key>` URL-escaped, so a GitHub `owner/repo#<n>` is one segment) |
+| `/app/user/w/<key>` | a :mf-change[[unit of work's page](work-units.md#the-page)]{req=COV-766 id=21} (`<key>` URL-escaped, so a GitHub `owner/repo#<n>` is one segment) |
 | `/app/user/new` | New message |
 | `/app/user/boards/<id>` | a [whiteboard](whiteboards.md) |
 | `/app/user/p/<project>/status` | a project's [status view](status-page.md#the-page): its tickets by status on the project's map (`/app/user/p/<project>` redirects to it) |

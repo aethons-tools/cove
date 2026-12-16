@@ -47,7 +47,7 @@ needs its tracker; the intercom itself (`/squawks`, wake-on, escalation, the Dis
 relay) runs without a Requisitioner.
 Its connections' tracker adapters bring the PR watcher, one per `github` or `gitlab` connection, which posts the reviews, merge, and close of a unit's pull requests to its work log
 and records their CI
-([](pr-watcher.md)).
+(:mf-change[[](pr-watcher.md)]{req=COV-766 id=6}).
 
 ## GitHub Issues (`github:`)
 
@@ -112,7 +112,7 @@ and drops Jam's own notes (by its username) and any bot user's
 (an access token's bot, or a user GitLab marks as a bot; Jam looks each author up once).
 * **Pull requests.** The PR watcher reads the units' pull requests or merge requests, and their CI,
 with the connection that `pull-requests` names (`github` or `gitlab`), else with the tracker's own
-([](pr-watcher.md)).
+(:mf-change[[](pr-watcher.md)]{req=COV-766 id=7}).
 
 The role must grant the `anthropic` and `git` destinations so the raised studio's
 agent can reach them ([](roster.md)).

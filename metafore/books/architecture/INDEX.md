@@ -24,9 +24,13 @@ open only that doc, and stop when you have enough.
 | [](manual-vale.md) | Vale fails the gate or reports on a page you changed, you are adding a term to the word list or changing a Jam rule, or you are bumping the Vale or Google pin. |
 | [](usage/jam/status-view.md) | You are implementing or changing `ListBoard`, which lists a project's board from its units in Jam's store, the status rules, placement on the map, the shape of `map.json` or `requests.json` as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`). |
 | [](usage/jam/status-page.md) | You are changing the status API's handler or how it reads the team site, the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board. |
+:::mf-change{req=COV-766 id=34}
 | [](usage/jam/work-unit-stream.md) | You are adding or changing a kind of unit event, how a unit's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), or anything in Jam that reads a unit's state in place of asking a tracker. |
+:::
 | [](usage/jam/tracker-adapters.md) | You are changing how Jam reads a tracker or writes to one, the `tracker.Adapter` interface or one of its implementations, the outbox (`unit_outbox`) and its retries, the adapter's cursor or resync, reference units, or what a tracker's rate limit holds up. |
+:::mf-change{req=COV-766 id=35}
 | [](usage/jam/pr-watcher.md) | You are changing how Jam watches a unit's pull requests or merge requests, how it reads their CI and reduces it to one result, what it posts to the work log, or what it costs a connection's rate limit (`prWatcher`, `cmd/jam/relay_prs.go`). |
+:::
 | [](usage/INDEX.md) | You are running one of the executables this repo ships and need the section that covers it. |
 ::mf-insert{req=COV-766 id=2}
 | [usage/jam/](usage/jam/INDEX.md) | You are running or administering a Jam (`jam serve`, the `jam` command line, operators, the roster, kits, studios, the intercom). |

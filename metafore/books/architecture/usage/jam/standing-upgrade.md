@@ -84,7 +84,7 @@ Its instance stays through the restart,
 so the [Requisitioner](requisitioner.md) never sees the ticket as free;
 * its place as the unit's current worker.
 The re-raise records the same worker again,
-which adds no turn to the unit's record ([work-units](work-units.md#writes));
+which adds no turn to the unit's record (:mf-change[[work-units](work-units.md#writes)]{req=COV-766 id=14});
 * its work log, its channels, and the messages that arrive while it restarts,
 which its `read` returns once it's back.
 
