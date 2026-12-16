@@ -20,7 +20,7 @@ function mount(to = "chn_a", onSent = vi.fn()) {
   return { ...r, box: screen.getByRole("textbox") as HTMLTextAreaElement, onSent };
 }
 
-beforeEach(() => { sessionStorage.clear(); vi.spyOn(keys, "isMac").mockReturnValue(false); });
+beforeEach(() => { sessionStorage.clear(); localStorage.clear(); vi.spyOn(keys, "isMac").mockReturnValue(false); });
 
 describe("Composer", () => {
   it("sends on Ctrl+Enter, clears, and reports where it went", async () => {
@@ -55,16 +55,73 @@ describe("Composer", () => {
     expect(onSent).not.toHaveBeenCalled();
   });
 
-  it("newlines on Enter / Shift+Enter, never sends mid-composition or on an empty box", async () => {
+  it("in quick mode, sends on Enter and newlines on Shift+Enter", async () => {
+    const bodies: unknown[] = [];
+    server.use(http.post("/app/user/api/messages", async ({ request }) => { bodies.push(await request.json()); return HttpResponse.json({ channel: "chn_a", seq: 1 }, { status: 201 }); }));
+    const { box } = mount();
+    expect(screen.getByRole("button", { name: "Quick" })).toBeInTheDocument();
+    expect(screen.getByText(/^Enter sends · Shift\+Enter adds a line/)).toBeInTheDocument();
+    await userEvent.type(box, "a{Shift>}{Enter}{/Shift}b{Enter}");
+    await waitFor(() => expect(bodies).toEqual([{ to: "chn_a", body: "a\nb" }]));
+    await waitFor(() => expect(box.value).toBe(""));
+  });
+
+  it("in document mode, newlines on Enter and sends on Ctrl+Enter", async () => {
+    localStorage.setItem("jam-composer-mode", "document");
     let posts = 0;
     server.use(http.post("/app/user/api/messages", () => { posts++; return HttpResponse.json({ channel: "chn_a", seq: 1 }, { status: 201 }); }));
     const { box } = mount();
-    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true }); // empty
+    expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+    expect(screen.getByText(/^Enter adds a line · Ctrl\+Enter sends/)).toBeInTheDocument();
     await userEvent.type(box, "a{Enter}b{Shift>}{Enter}{/Shift}c");
     expect(box.value).toBe("a\nb\nc");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(posts).toBe(1));
+  });
+
+  it("never sends mid-composition or on an empty box", async () => {
+    let posts = 0;
+    server.use(http.post("/app/user/api/messages", () => { posts++; return HttpResponse.json({ channel: "chn_a", seq: 1 }, { status: 201 }); }));
+    const { box } = mount();
+    fireEvent.keyDown(box, { key: "Enter" }); // empty
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true }); // empty
+    fireEvent.change(box, { target: { value: "にほ" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, isComposing: true });
     await new Promise((r) => setTimeout(r, 30));
     expect(posts).toBe(0);
+    expect(box.value).toBe("にほ");
+  });
+
+  it("switches modes on Ctrl+Shift+Enter, Insert, or the button, keeping the text and the mode", async () => {
+    const { box, unmount } = mount();
+    fireEvent.change(box, { target: { value: "keep" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+    expect(localStorage.getItem("jam-composer-mode")).toBe("document");
+    fireEvent.keyDown(box, { key: "Insert" });
+    expect(screen.getByRole("button", { name: "Quick" })).toBeInTheDocument();
+    expect(localStorage.getItem("jam-composer-mode")).toBe("quick");
+    await userEvent.click(screen.getByRole("button", { name: "Quick" }));
+    expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+    expect(box.value).toBe("keep");
+    unmount();
+    mount("chn_b"); // every composer shares the mode
+    expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+  });
+
+  it("never switches modes mid-composition", () => {
+    const { box } = mount();
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, shiftKey: true, isComposing: true });
+    fireEvent.keyDown(box, { key: "Insert", isComposing: true });
+    expect(screen.getByRole("button", { name: "Quick" })).toBeInTheDocument();
+    expect(localStorage.getItem("jam-composer-mode")).toBeNull();
+  });
+
+  it("lists no keys in the placeholder or on Send", () => {
+    const { box } = mount();
+    expect(box.placeholder).toBe("Message eng…");
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
   });
 
   it("pastes as code after Shift+Ctrl+V, a plain paste stays plain", () => {
