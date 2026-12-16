@@ -3,11 +3,13 @@ package jam
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gitRepo is a local bare repository a test pushes commits to, standing in
@@ -142,6 +144,7 @@ func TestGitPluginResolverRepositorySources(t *testing.T) {
 		"gh":        map[string]any{"source": "github", "repo": "aethons-tools/protophor"},
 		"byurl":     map[string]any{"source": "url", "url": plug.url(), "ref": "plugin"},
 		"tagged":    map[string]any{"source": "url", "url": plug.url(), "ref": "v1.0.0"},
+		"fulltag":   map[string]any{"source": "url", "url": plug.url(), "ref": "refs/tags/v1.0.0"},
 		"protophor": map[string]any{"source": "git-subdir", "url": plug.url(), "path": "plugin", "ref": "plugin"},
 		"shorthand": map[string]any{"source": "git-subdir", "url": "aethons-tools/protophor", "path": "plugin"},
 	}))
@@ -150,6 +153,7 @@ func TestGitPluginResolverRepositorySources(t *testing.T) {
 		"gh@aethons-tools":        mainTip,   // no ref: the default branch's tip
 		"byurl@aethons-tools":     branchTip, // ref names a branch
 		"tagged@aethons-tools":    branchTip, // an annotated tag peels to its commit
+		"fulltag@aethons-tools":   branchTip, // so does its full ref name
 		"protophor@aethons-tools": branchTip, // the worked example: plugin/ at the plugin branch
 		"shorthand@aethons-tools": mainTip,
 	} {
@@ -182,6 +186,7 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"gone":    map[string]any{"source": "github", "repo": "o/missing"},
 		"noref":   map[string]any{"source": "url", "url": mkt.url(), "ref": "no-such-branch"},
 		"cred":    map[string]any{"source": "url", "url": "https://x:secret-token@example.com/r.git"},
+		"badcred": map[string]any{"source": "url", "url": "https://x:secret-token@example.com/r%zz.git"},
 		"ext":     map[string]any{"source": "url", "url": "ext::sh -c touch% /tmp/pwned"},
 		"option":  map[string]any{"source": "url", "url": "--upload-pack=touch /tmp/pwned"},
 		"npm":     map[string]any{"source": "npm", "package": "x"},
@@ -193,6 +198,7 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"gone@aethons-tools":        "o/missing",
 		"noref@aethons-tools":       "no ref no-such-branch",
 		"cred@aethons-tools":        "credential",
+		"badcred@aethons-tools":     "doesn't parse",
 		"ext@aethons-tools":         "ls-remote",
 		"option@aethons-tools":      "not a URL",
 		"npm@aethons-tools":         "names no git repository",
@@ -246,5 +252,69 @@ func TestGitPluginResolverResolveAllCoversStoredSpecs(t *testing.T) {
 	commits, errs := g.ResolveAll(context.Background())
 	if len(errs) != 0 || len(commits) != 2 || commits["a@aethons-tools"] != tip || commits["b@aethons-tools"] != tip {
 		t.Fatalf("ResolveAll = %v, %v; want a and b at %s", commits, errs, tip)
+	}
+}
+
+func TestGitPluginResolverAllowsOnlyItsProtocols(t *testing.T) {
+	plug := newGitRepo(t, "plug")
+	plug.commit("main", map[string]string{"a": "1"})
+	g := &GitPluginResolver{} // https only
+	if _, err := g.lsRemote(context.Background(), plug.url(), ""); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("ls-remote over file:// = %v; want the transport refused", err)
+	}
+}
+
+func TestGitPluginResolverTimeoutStopsAStalledHost(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	for _, v := range []string{"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"} {
+		t.Setenv(v, "")
+	}
+	t.Setenv("no_proxy", "*")
+	// The host accepts and never answers: git-remote-http, git's child,
+	// waits on it with git's pipes open.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	g := &GitPluginResolver{AllowProtocols: "http", Timeout: 500 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() {
+		_, err := g.lsRemote(context.Background(), "http://"+ln.Addr().String()+"/r.git", "")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("ls-remote of a stalled host succeeded")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("ls-remote of a stalled host outlived its timeout")
+	}
+}
+
+func TestGitPluginResolverIgnoresHostGitConfig(t *testing.T) {
+	plug := newGitRepo(t, "plug")
+	tip := plug.commit("main", map[string]string{"a": "1"})
+	// A host rule that would send the repository's URL elsewhere.
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(cfg, []byte("[url \"file:///nonexistent/\"]\n\tinsteadOf = "+plug.url()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	g := &GitPluginResolver{AllowProtocols: "file"}
+	if c, err := g.lsRemote(context.Background(), plug.url(), ""); err != nil || c != tip {
+		t.Fatalf("ls-remote under a host insteadOf = %q, %v; want %s", c, err, tip)
 	}
 }

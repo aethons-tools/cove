@@ -43,7 +43,8 @@ type GitPluginResolver struct {
 	// is a marketplace's data, so it may not pick a transport that runs a
 	// command (ext::). "" = https.
 	AllowProtocols string
-	// Timeout bounds each git run; 0 = DefaultPluginGitTimeout.
+	// Timeout bounds each git run, its transport children included; 0 =
+	// DefaultPluginGitTimeout.
 	Timeout time.Duration
 
 	mu    sync.Mutex                   // serializes resolutions: they share the cache
@@ -54,6 +55,9 @@ var _ PluginResolver = (*GitPluginResolver)(nil)
 
 // DefaultPluginGitTimeout bounds one git run of a plugin resolution.
 const DefaultPluginGitTimeout = 60 * time.Second
+
+// gitWaitDelay is how long a git run that timed out has to release its pipes.
+const gitWaitDelay = 2 * time.Second
 
 // marketplaceFile is where a marketplace lists its plugins.
 const marketplaceFile = ".claude-plugin/marketplace.json"
@@ -283,8 +287,9 @@ func (g *GitPluginResolver) lsRemote(ctx context.Context, repo, ref string) (str
 	}
 	want := []string{"HEAD"}
 	if ref != "" {
-		// A tag's peeled commit is the one Claude Code installs.
-		want = []string{ref, "refs/heads/" + ref, "refs/tags/" + ref + "^{}", "refs/tags/" + ref}
+		// A tag's peeled commit is the one Claude Code installs, so each ^{}
+		// comes before its tag.
+		want = []string{ref + "^{}", ref, "refs/heads/" + ref, "refs/tags/" + ref + "^{}", "refs/tags/" + ref}
 	}
 	for _, w := range want {
 		if c, ok := refs[w]; ok {
@@ -297,8 +302,11 @@ func (g *GitPluginResolver) lsRemote(ctx context.Context, repo, ref string) (str
 	return "", fmt.Errorf("%s has no ref %s", repo, ref)
 }
 
-// git runs git in dir (none when ""), without a terminal prompt and with only
-// AllowProtocols, and returns its stdout. The error carries git's stderr.
+// git runs git in dir (none when ""), without a terminal prompt, with only
+// AllowProtocols and without the host's git config, and returns its stdout.
+// The error carries git's stderr. At the timeout it kills git's process group
+// (a transport child, git-remote-https, would keep the pipes open), and stops
+// waiting for the pipes gitWaitDelay later.
 func (g *GitPluginResolver) git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	timeout := g.Timeout
 	if timeout == 0 {
@@ -314,7 +322,12 @@ func (g *GitPluginResolver) git(ctx context.Context, dir string, args ...string)
 	if protocols == "" {
 		protocols = "https"
 	}
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+protocols)
+	// The repositories come from marketplace data: the host's credential
+	// helpers and insteadOf rules don't apply to them.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+protocols,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.WaitDelay = gitWaitDelay
+	gitInOwnGroup(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -344,13 +357,18 @@ func (g *GitPluginResolver) githubURL(repo string) string {
 	return "https://github.com/" + repo + ".git"
 }
 
-// checkRepoURL refuses a repository URL git could read as an option, or one
-// that carries a credential (it would reach git's argv and its messages).
+// checkRepoURL refuses a repository URL git could read as an option, one
+// that doesn't parse, or one that carries a credential (it would reach git's argv and its messages).
 func checkRepoURL(u string) error {
 	if u == "" || strings.HasPrefix(u, "-") {
 		return fmt.Errorf("repository %q is not a URL", u)
 	}
-	if p, err := url.Parse(u); err == nil && p.User != nil {
+	p, err := url.Parse(u)
+	if err != nil {
+		// Don't quote it: it may carry a credential the parse couldn't find.
+		return errors.New("repository URL doesn't parse; Jam refuses it")
+	}
+	if p.User != nil {
 		return errors.New("repository URL carries a credential; Jam refuses it")
 	}
 	return nil
