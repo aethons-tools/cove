@@ -246,6 +246,10 @@ func parseBlockersIn(ctx context.Context, repo, body string, self int) []int {
 	return nums
 }
 
+// issueGone reports whether an issue read answered code because the issue
+// isn't there: 404 (missing, or the token can't read it) or 410 (deleted).
+func issueGone(code int) bool { return code == http.StatusNotFound || code == http.StatusGone }
+
 // closedBlockers resolves the given issue numbers in one pass and returns the set
 // that is closed — the authoritative satisfied-dependency check (mirrors Linear's
 // doneBlockers). A number that can't be resolved (404 missing, 410 deleted) is treated as NOT
@@ -257,7 +261,7 @@ func (c *Client) closedBlockers(ctx context.Context, nums map[int]struct{}) (map
 		if err != nil {
 			return nil, err
 		}
-		if code == http.StatusNotFound || code == http.StatusGone {
+		if issueGone(code) {
 			continue // unresolved blocker → treated as still blocking
 		}
 		if code != http.StatusOK {
@@ -389,15 +393,15 @@ func (c *Client) addLabel(ctx context.Context, issueID, label string) error {
 }
 
 // removeLabel removes one label from an issue. Removing a label the issue does not
-// carry returns 404 — a no-op for the "never two status labels" invariant, so it
-// is treated as success.
+// carry returns 404, and removing one from a deleted issue 410 — a no-op for the
+// "never two status labels" invariant, so both are treated as success.
 func (c *Client) removeLabel(ctx context.Context, issueID, label string) error {
 	u := api + "/repos/" + c.repo + "/issues/" + issueID + "/labels/" + url.PathEscape(label)
 	code, raw, err := c.do(ctx, http.MethodDelete, u, nil)
 	if err != nil {
 		return err
 	}
-	if code == http.StatusOK || code == http.StatusNotFound {
+	if code == http.StatusOK || issueGone(code) {
 		return nil
 	}
 	return fmt.Errorf("githubissues: DELETE %s: http %d: %s", u, code, c.bodyText(raw))
@@ -414,7 +418,7 @@ func (c *Client) PostComment(ctx context.Context, issueID, body string) error {
 	if err != nil {
 		return err
 	}
-	if code == http.StatusNotFound || code == http.StatusGone {
+	if issueGone(code) {
 		return fmt.Errorf("githubissues: POST %s: http %d: %w", u, code, tracker.ErrNoTicket)
 	}
 	if code != http.StatusCreated && code != http.StatusOK {
@@ -467,7 +471,7 @@ func (c *Client) IssueByIdentifier(ctx context.Context, identifier string) (stri
 	if err != nil {
 		return "", err
 	}
-	if code == http.StatusNotFound || code == http.StatusGone { // 410: deleted
+	if issueGone(code) {
 		return "", fmt.Errorf("githubissues: no issue %s (http %d): %w", key, code, tracker.ErrNoTicket)
 	}
 	if code != http.StatusOK {

@@ -132,6 +132,92 @@ func TestChangesPageCap(t *testing.T) {
 	}
 }
 
+// If every issue read by the page cap shares the cursor's update, the
+// cursor wouldn't move, so Changes reads on past the cap until a later
+// update turns up, and logs the stuck timestamp.
+func TestChangesReadsPastCapWhenStuck(t *testing.T) {
+	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	page := 0
+	c, seen := boardClient(t, func(gqlReq) string {
+		page++
+		at := since
+		if page == maxBoardPages+2 {
+			at = since.Add(time.Minute)
+		}
+		return boardPage(adapterNodeJSON(fmt.Sprintf("i%d", page), fmt.Sprintf("AET-%d", page), "Todo", "unstarted", at.Format(time.RFC3339Nano), "", "", false), true, fmt.Sprintf("p%d", page))
+	})
+	var logged strings.Builder
+	lg, err := logging.New(logging.Options{Mode: logging.Unattended, Stderr: &logged})
+	if err != nil {
+		t.Fatalf("logging.New: %v", err)
+	}
+	issues, next, err := c.Changes(logging.Into(context.Background(), lg), tracker.Cursor{Updated: since})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if len(*seen) != maxBoardPages+2 || len(issues) != maxBoardPages+2 {
+		t.Fatalf("read %d pages, %d issues; want %d of each: on past the cap to the later update", len(*seen), len(issues), maxBoardPages+2)
+	}
+	if !next.Updated.Equal(since.Add(time.Minute)) {
+		t.Errorf("next = %v; want the later update, %v", next.Updated, since.Add(time.Minute))
+	}
+	if !strings.Contains(logged.String(), "shares the cursor's update") || !strings.Contains(logged.String(), "2026-12-01T00:00:00Z") {
+		t.Errorf("log = %q; want the stuck timestamp logged", logged.String())
+	}
+}
+
+// relationError is a partial answer: data, with an error on the relation at
+// path, as Linear might answer a blocker the token can't read.
+func relationError(data, path string) string {
+	return `{"data":` + data + `,"errors":[{"message":"Entity not found: Issue","path":` + path + `,"extensions":{"code":"INPUT_ERROR"}}]}`
+}
+
+// An error on one issue's relations holds that issue rather than failing
+// the page; the rest of the page reads as usual.
+func TestChangesRelationErrorHoldsIssue(t *testing.T) {
+	unreadable := `{"type":"blocks","issue":null,"relatedIssue":{"id":"i1","identifier":"AET-1"}}`
+	page := `{"issues":{"nodes":[` +
+		adapterNodeJSON("i1", "AET-1", "Todo", "unstarted", "2026-12-10T10:00:00.000Z", "", unreadable, false) + `,` +
+		adapterNodeJSON("i2", "AET-2", "Todo", "unstarted", "2026-12-10T11:00:00.000Z", "", "", false) +
+		`],"pageInfo":{"hasNextPage":false,"endCursor":"p1"}}}`
+	c, _ := boardClient(t, func(gqlReq) string {
+		return relationError(page, `["issues","nodes",0,"inverseRelations","nodes",0,"issue"]`)
+	})
+	issues, _, err := c.Changes(context.Background(), tracker.Cursor{})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if len(issues) != 2 || !issues[0].Held || issues[1].Held {
+		t.Fatalf("issues = %+v; want both, AET-1 held, AET-2 not", issues)
+	}
+	for _, tc := range []struct{ name, data, path string }{
+		{"not on a relation", page, `["issues","nodes",0,"title"]`},
+		{"no such issue", page, `["issues","nodes",5,"inverseRelations"]`},
+		{"no data", "null", `["issues","nodes",0,"inverseRelations"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := boardClient(t, func(gqlReq) string { return relationError(tc.data, tc.path) })
+			if _, _, err := c.Changes(context.Background(), tracker.Cursor{}); err == nil {
+				t.Fatal("Changes = nil error; want the error")
+			}
+		})
+	}
+}
+
+// Issues holds an issue whose relations Linear answered with an error, not
+// leaving it out as not found.
+func TestIssuesRelationErrorHoldsIssue(t *testing.T) {
+	unreadable := `{"type":"blocks","issue":null,"relatedIssue":{"id":"i1","identifier":"AET-1"}}`
+	c, _ := boardClient(t, func(gqlReq) string {
+		return relationError(`{"issue":`+adapterNodeJSON("i1", "AET-1", "Todo", "unstarted", "2026-12-10T10:00:00.000Z", "", unreadable, false)+`}`,
+			`["issue","inverseRelations","nodes",0,"issue"]`)
+	})
+	issues, err := c.Issues(context.Background(), []string{"AET-1"}, false)
+	if err != nil || len(issues) != 1 || !issues[0].Held {
+		t.Fatalf("Issues = %+v, %v; want AET-1, held", issues, err)
+	}
+}
+
 func TestChangesError(t *testing.T) {
 	since := tracker.Cursor{Updated: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
 	c, _ := boardClient(t, func(gqlReq) string { return `{"errors":[{"message":"boom"}]}` })
@@ -420,6 +506,10 @@ func TestRateLimit(t *testing.T) {
 		}, rateLimited, 80 * time.Second, 90 * time.Second},
 		"reset passed":    {http.StatusBadRequest, http.Header{"X-Ratelimit-Requests-Remaining": {"0"}, "X-Ratelimit-Requests-Reset": {"1000"}}, rateLimited, time.Second, time.Second},
 		"429 retry-after": {http.StatusTooManyRequests, http.Header{"Retry-After": {"7"}}, "", 7 * time.Second, 7 * time.Second},
+		"complexity refused, not used up": {http.StatusBadRequest, http.Header{
+			"X-Ratelimit-Requests-Remaining": {"4000"}, "X-Ratelimit-Requests-Reset": {strconv.FormatInt(reset.Add(time.Hour).UnixMilli(), 10)},
+			"X-Ratelimit-Complexity-Remaining": {"1200"}, "X-Ratelimit-Complexity-Reset": {strconv.FormatInt(reset.UnixMilli(), 10)},
+		}, rateLimited, 80 * time.Second, 90 * time.Second},
 		"no hint":         {http.StatusBadRequest, http.Header{}, rateLimited, time.Minute, time.Minute},
 		"in a 200 errors": {http.StatusOK, http.Header{}, rateLimited, time.Minute, time.Minute},
 	} {

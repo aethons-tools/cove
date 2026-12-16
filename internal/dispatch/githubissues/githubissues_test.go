@@ -202,9 +202,11 @@ func TestListReadyHoldsOnMissingBlocker(t *testing.T) {
 
 func TestListReadyHoldsOnDeletedBlocker(t *testing.T) {
 	const search = `{"items":[
-	 {"number":6,"title":"deleted blocker","body":"Blocked by #98","labels":[{"name":"status:ready"},{"name":"dispatch:go"}]}
+	 {"number":6,"title":"deleted blocker","body":"Blocked by #98","labels":[{"name":"status:ready"},{"name":"dispatch:go"}]},
+	 {"number":7,"title":"unblocked","body":"","labels":[{"name":"status:ready"},{"name":"dispatch:go"}]}
 	]}`
-	// GitHub answers 410 Gone for a deleted issue: #98 must hold #6, not fail the poll.
+	// GitHub answers 410 Gone for a deleted issue: #98 must hold #6, not fail
+	// the poll, and hold only #6.
 	rt := rtFunc(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Path {
 		case "/search/issues":
@@ -218,8 +220,8 @@ func TestListReadyHoldsOnDeletedBlocker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListReady: %v", err)
 	}
-	if len(got) != 0 {
-		t.Fatalf("ListReady = %+v; want none (blocker #98 deleted)", got)
+	if len(got) != 1 || got[0].ID != "7" {
+		t.Fatalf("ListReady = %+v; want only #7 (#6's blocker #98 is deleted)", got)
 	}
 }
 
@@ -325,6 +327,14 @@ func TestTransitionIsIdempotent(t *testing.T) {
 	}
 	if err := c.Transition(context.Background(), "42", scheduler.RoleInReview); err != nil {
 		t.Fatalf("Transition InReview (siblings absent): %v", err)
+	}
+}
+
+// Removing a label from a deleted issue (410) is a no-op too.
+func TestRemoveLabelToleratesDeletedIssue(t *testing.T) {
+	rec := &recorder{status: func(string, string) int { return http.StatusGone }}
+	if err := newTestClient(t, rec).removeLabel(context.Background(), "42", "status:ready"); err != nil {
+		t.Fatalf("removeLabel on a deleted issue: %v", err)
 	}
 }
 

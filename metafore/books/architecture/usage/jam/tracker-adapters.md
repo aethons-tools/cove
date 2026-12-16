@@ -79,7 +79,9 @@ Whether an observed status moves the unit, or is Jam's own move coming back, is 
 the adapter MUST make sure each blocker has a unit,
 reading any that has none with `Issues`, archived issues included, and observing it, in scope or not ([reference units](#reference-units)),
 so a completed blocker that Linear archived on its own still satisfies its dependents, as today.
-An issue with more relations than the adapter reads (50 on Linear) MUST be observed with `held` true,
+An issue with more relations than the adapter reads (50 on Linear),
+or whose relations Linear answers with an error (a blocker the token can't read, say), MUST be observed with `held` true,
+and an error on one issue's relations MUST NOT fail the rest of the read,
 so the Requisitioner holds it, as dispatch does today,
 and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
 * **The cursor.** It MUST keep one cursor for each tracker scope that its connection's blocks name
@@ -90,6 +92,12 @@ as one `adapter_cursors` row per connection and scope,
 and one row with an empty scope that holds the earliest of them,
 and re-read from them after a restart;
 re-reading an issue appends nothing, by the event's id.
+On GitLab, which pages by offset, a read of more than one page MUST move the cursor no further than the first page's latest `updated`,
+since an issue updated during the read shifts the later pages and one is skipped;
+the next read reads the later pages again.
+A cursor MUST NOT stick where it was while there are later updates:
+when every issue Linear reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up,
+and when GitLab's whole first page does, the cursor MUST move to the latest `updated` read instead.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.
@@ -215,6 +223,9 @@ and `adapter_cursors`, one row per connection and tracker scope (`connection`, `
 A `tracker.RateLimitError` MUST stop every call on the connection,
 import, resync, pushes, the PR watcher's reads, the relay's, and a raise's read of comments,
 until its `RetryAfter` has passed.
+On Linear, `RetryAfter` MUST be the reset of the limit used up,
+else `Retry-After`,
+else, when Linear refuses a costly query before either limit reaches 0, the complexity limit's reset.
 Pushes come first when it lifts, then import, then the PR watcher, then the relay.
 
 ## Status

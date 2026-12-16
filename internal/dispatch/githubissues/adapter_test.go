@@ -545,8 +545,10 @@ func TestBlockerResolvesToItsRepositorysUnit(t *testing.T) {
 	if !ok || board3.ID == other.ID || board3.Ref.Issue != "I_board3" {
 		t.Fatalf("acme/board#3 = %+v, %v; want a unit of its own, with its node id", board3, ok)
 	}
+	// On their own, the blockers match board3's unit even when the old ids
+	// merge it into acme/other#3's, so check other's unit is not among them.
 	board4, _ := units.UnitByRef("github", "acme/board#4")
-	if !slices.Equal(board4.Blockers, []ident.ID{board3.ID}) {
+	if !slices.Equal(board4.Blockers, []ident.ID{board3.ID}) || slices.Contains(board4.Blockers, other.ID) {
 		t.Errorf("acme/board#4 blockers = %v; want acme/board#3's unit %s, not acme/other#3's %s", board4.Blockers, board3.ID, other.ID)
 	}
 }

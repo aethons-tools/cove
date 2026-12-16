@@ -57,6 +57,53 @@ type adapterNode struct {
 			HasNextPage bool `json:"hasNextPage"`
 		} `json:"pageInfo"`
 	} `json:"inverseRelations"`
+	// relationsUnread is set when Linear answered an error on the issue's
+	// relations (markRelationsUnread): its blockers weren't all read.
+	relationsUnread bool
+}
+
+// markRelationsUnread takes a partial answer err of a query whose nodes
+// were read: when every error it carries is on the relations of an issue in
+// nodes (a blocker the token can't read, say), it marks those issues and
+// reports true, and the caller goes on with them held. In a page, a path
+// is issues.nodes.<i>.inverseRelations…; for one issue (list false), it is
+// issue.inverseRelations….
+func markRelationsUnread(ctx context.Context, err error, nodes []adapterNode, list bool) bool {
+	apiErr, ok := errors.AsType[*apiError](err)
+	if !ok || len(apiErr.RelationPaths) == 0 {
+		return false
+	}
+	var marks []int
+	for _, p := range apiErr.RelationPaths {
+		i, at := 0, 1
+		if list {
+			f, ok := pathAt(p, 2).(float64)
+			if pathAt(p, 0) != "issues" || pathAt(p, 1) != "nodes" || !ok {
+				return false
+			}
+			i, at = int(f), 3
+		} else if pathAt(p, 0) != "issue" {
+			return false
+		}
+		if pathAt(p, at) != "inverseRelations" || i < 0 || i >= len(nodes) || nodes[i].ID == "" {
+			return false
+		}
+		marks = append(marks, i)
+	}
+	for _, i := range marks {
+		nodes[i].relationsUnread = true
+		logging.From(ctx).Warn("linear: holding an issue whose relations Linear answered with an error",
+			slog.String("issue", nodes[i].Identifier), slog.String("error", apiErr.Message))
+	}
+	return true
+}
+
+// pathAt is p[i], or nil past its end.
+func pathAt(p []any, i int) any {
+	if i < len(p) {
+		return p[i]
+	}
+	return nil
 }
 
 // relationEnd is one end of an issue relation.
@@ -83,10 +130,28 @@ func (c *Client) call(ctx context.Context, p tracker.Priority, query string, var
 // oldest update first, adapterPageSize a page, and the cursor to pass next:
 // the latest update read, or since when there is none. It reads at most
 // maxBoardPages pages; the cursor then stops at the last issue read, so the
-// next call goes on from there. A quiet poll costs one call.
+// next call goes on from there. If every issue read by the cap shares
+// since's update, that cursor wouldn't move, and each poll would read the
+// same issues again; so it reads on past the cap, by endCursor, until an
+// issue updated later turns up or the pages run out, logging the timestamp.
+// A quiet poll costs one call.
 func (c *Client) Changes(ctx context.Context, since tracker.Cursor) ([]tracker.Issue, tracker.Cursor, error) {
 	const q = `query($key:String!,$since:DateTimeOrDuration!,$first:Int!,$nested:Int!,$after:String){issues(first:$first,after:$after,filter:{team:{key:{eq:$key}},updatedAt:{gte:$since}},sort:[{updatedAt:{order:Ascending}}]){nodes{` + adapterFields + `} pageInfo{hasNextPage endCursor}}}`
-	nodes, err := c.adapterPages(ctx, q, map[string]any{"since": stamp(since.Updated)}, "linear changes: more updated issues than the page cap reads; the next read goes on from the last")
+	logged := false
+	stuck := func(nodes []adapterNode) bool {
+		for _, n := range nodes {
+			if n.UpdatedAt.After(since.Updated) {
+				return false
+			}
+		}
+		if !logged {
+			logged = true
+			logging.From(ctx).Warn("linear changes: every issue the page cap reads shares the cursor's update; reading on past the cap",
+				slog.String("team", c.team), slog.String("updated", stamp(since.Updated)))
+		}
+		return true
+	}
+	nodes, err := c.adapterPages(ctx, q, map[string]any{"since": stamp(since.Updated)}, stuck, "linear changes: more updated issues than the page cap reads; the next read goes on from the last")
 	if err != nil {
 		return nil, since, err
 	}
@@ -106,7 +171,7 @@ func (c *Client) Changes(ctx context.Context, since tracker.Cursor) ([]tracker.I
 // An issue past the cap is left out, so the resync reads it with Issues.
 func (c *Client) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.Issue, error) {
 	const q = `query($key:String!,$since:DateTimeOrDuration!,$first:Int!,$nested:Int!,$after:String){issues(first:$first,after:$after,filter:{team:{key:{eq:$key}},or:[{completedAt:{null:true},canceledAt:{null:true}},{completedAt:{gte:$since}},{canceledAt:{gte:$since}}]}){nodes{` + adapterFields + `} pageInfo{hasNextPage endCursor}}}`
-	nodes, err := c.adapterPages(ctx, q, map[string]any{"since": stamp(doneSince)}, "linear snapshot: more issues than the page cap reads; the rest are read one by one")
+	nodes, err := c.adapterPages(ctx, q, map[string]any{"since": stamp(doneSince)}, nil, "linear snapshot: more issues than the page cap reads; the rest are read one by one")
 	if err != nil {
 		return nil, err
 	}
@@ -118,13 +183,17 @@ func (c *Client) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.I
 }
 
 // adapterPages reads every page of an issues query over the team, through
-// the gate, stopping at maxBoardPages with capped logged.
-func (c *Client) adapterPages(ctx context.Context, q string, vars map[string]any, capped string) ([]adapterNode, error) {
+// the gate, stopping at maxBoardPages with capped logged; unless past, when
+// set, says of the issues read by then to read on, a page at a time, until
+// it says no more or the pages run out.
+func (c *Client) adapterPages(ctx context.Context, q string, vars map[string]any, past func([]adapterNode) bool, capped string) ([]adapterNode, error) {
 	vars["key"], vars["first"], vars["nested"] = c.team, adapterPageSize, nestedFirst
 	var nodes []adapterNode
 	for pages := 0; ; pages++ {
-		if pages == maxBoardPages {
-			logging.From(ctx).Warn(capped, slog.String("team", c.team), slog.Int("pages", maxBoardPages))
+		if pages >= maxBoardPages && (past == nil || !past(nodes)) {
+			if pages == maxBoardPages {
+				logging.From(ctx).Warn(capped, slog.String("team", c.team), slog.Int("pages", maxBoardPages))
+			}
 			break
 		}
 		var out struct {
@@ -136,7 +205,7 @@ func (c *Client) adapterPages(ctx context.Context, q string, vars map[string]any
 				} `json:"pageInfo"`
 			} `json:"issues"`
 		}
-		if err := c.call(ctx, tracker.PriorityImport, q, vars, &out); err != nil {
+		if err := c.call(ctx, tracker.PriorityImport, q, vars, &out); err != nil && !markRelationsUnread(ctx, err, out.Issues.Nodes, true) {
 			return nil, err
 		}
 		nodes = append(nodes, out.Issues.Nodes...)
@@ -164,11 +233,18 @@ func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tr
 			Issue *adapterNode `json:"issue"`
 		}
 		err := c.call(ctx, tracker.PriorityImport, q, map[string]any{"id": key, "nested": nestedFirst}, &out)
-		if apiErr, ok := errors.AsType[*apiError](err); ok && strings.Contains(apiErr.Message, "not found") {
+		if apiErr, ok := errors.AsType[*apiError](err); ok && apiErr.RelationPaths == nil && strings.Contains(apiErr.Message, "not found") {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			if out.Issue == nil {
+				return nil, err
+			}
+			one := []adapterNode{*out.Issue}
+			if !markRelationsUnread(ctx, err, one, false) {
+				return nil, err
+			}
+			out.Issue = &one[0]
 		}
 		n := out.Issue
 		if n == nil || seen[n.ID] {
@@ -237,7 +313,7 @@ var pushRoles = map[tracker.BoardRole]scheduler.Role{
 // adapterIssue normalizes n for issue.observed: its status mapped through
 // the block's states as the board maps it (a canceled state is
 // RoleCanceled), its "blocks" blockers as keys, and Held when it has more
-// relations than nestedFirst.
+// relations than nestedFirst or Linear answered an error on them.
 func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 	status, _ := c.boardRole(n.State.Name, n.State.Type)
 	labels := make([]string, len(n.Labels.Nodes))
@@ -248,7 +324,7 @@ func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 		Key: n.Identifier, ID: n.ID, PreviousKeys: n.PreviousIdentifiers,
 		Team: n.Team.Key, Title: n.Title, Body: n.Description, URL: n.URL,
 		State: n.State.Name, Status: status, Priority: int(n.Priority), Labels: labels,
-		Held:    n.InverseRelations.PageInfo.HasNextPage,
+		Held:    n.InverseRelations.PageInfo.HasNextPage || n.relationsUnread,
 		Trashed: n.Trashed != nil && *n.Trashed,
 		Created: n.CreatedAt, Updated: n.UpdatedAt,
 	}

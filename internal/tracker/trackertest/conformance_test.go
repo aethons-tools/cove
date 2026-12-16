@@ -16,6 +16,9 @@ func TestTrackersShareTheInterface(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range Both(t) {
 		t.Run(c.Kind, func(t *testing.T) {
+			if c.Linear != nil {
+				c.Linear.PerPage = 1 // each ready issue on its own page: ListReady must read them all
+			}
 			ready, err := c.Tracker.ListReady(ctx)
 			// Linear lists the unlabeled ready issue too (flagged); GitHub
 			// and GitLab gate on the dispatch label before resolving

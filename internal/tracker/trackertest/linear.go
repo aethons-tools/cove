@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,7 +22,7 @@ type LinIssue struct {
 	State                              string // workflow state name (LinearStates)
 	Labels                             []string
 	Priority                           int       // 0 No priority, 1 Urgent … 4 Low
-	CreatedAt                          time.Time // zero: the epoch
+	CreatedAt                          time.Time // zero: time.Time's zero, 0001-01-01
 }
 
 // LinComment is one comment on the fake team.
@@ -32,10 +33,13 @@ type LinComment struct {
 
 // Linear is a fake Linear GraphQL API for one team. It answers the queries
 // *linear.Client sends, matched by distinctive substrings: workflow states,
-// the ready list, blocker lookup, issue lookup, updates, comments, the team
-// comment feed and the viewer.
+// the ready list (paged by first and after), blocker lookup, issue lookup,
+// updates, comments, the team comment feed and the viewer.
 type Linear struct {
 	Team, Viewer string
+	// PerPage, when set, caps the ready list's page below the query's first,
+	// so a test can make ListReady read more than one page.
+	PerPage int
 
 	srv      *httptest.Server
 	mu       sync.Mutex
@@ -201,11 +205,34 @@ func (l *Linear) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(q, "filter:{id:{in"):
 		data = map[string]any{"issues": map[string]any{"nodes": []any{}}} // fake issues have no blockers
 	case strings.Contains(q, "state:{name:{eq:$state}}"):
-		nodes := []map[string]any{}
-		for _, i := range l.issues {
-			if i.State != str("state") {
+		// The cursor is the index of the last issue on the page before.
+		first, _ := req.Variables["first"].(float64)
+		size := int(first)
+		if size <= 0 {
+			size = len(l.issues)
+		}
+		if l.PerPage > 0 {
+			size = min(size, l.PerPage)
+		}
+		start := 0
+		if a := str("after"); a != "" {
+			n, err := strconv.Atoi(a)
+			if err != nil {
+				gqlError(w, http.StatusOK, "trackertest: bad cursor")
+				return
+			}
+			start = n + 1
+		}
+		nodes, last, more := []map[string]any{}, -1, false
+		for k, i := range l.issues {
+			if i.State != str("state") || k < start {
 				continue
 			}
+			if len(nodes) == size {
+				more = true
+				break
+			}
+			last = k
 			labels := []map[string]string{}
 			for _, n := range i.Labels {
 				labels = append(labels, map[string]string{"name": n})
@@ -214,7 +241,11 @@ func (l *Linear) serve(w http.ResponseWriter, r *http.Request) {
 				"priority": i.Priority, "createdAt": i.CreatedAt.UTC().Format(time.RFC3339Nano),
 				"labels": map[string]any{"nodes": labels}, "inverseRelations": map[string]any{"nodes": []any{}}})
 		}
-		data = map[string]any{"issues": map[string]any{"nodes": nodes}}
+		pageInfo := map[string]any{"hasNextPage": more, "endCursor": nil}
+		if last >= 0 {
+			pageInfo["endCursor"] = strconv.Itoa(last)
+		}
+		data = map[string]any{"issues": map[string]any{"nodes": nodes, "pageInfo": pageInfo}}
 	default:
 		gqlError(w, http.StatusOK, "trackertest: unsupported query")
 		return

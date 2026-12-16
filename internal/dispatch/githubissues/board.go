@@ -167,7 +167,7 @@ func (c *Client) boardBlockers(ctx context.Context, nums map[int]struct{}, liste
 			if err != nil {
 				return nil, err
 			}
-			if code == http.StatusNotFound || code == http.StatusGone {
+			if issueGone(code) {
 				out[n] = b
 				continue
 			}
