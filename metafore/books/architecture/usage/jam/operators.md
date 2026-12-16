@@ -64,6 +64,8 @@ user code to approve in a browser), and caches the resulting operator token at
 `~/.config/jam/{app}-admin-token.json` (mode `0600`).
 An expired cache triggers a fresh `login` on the next verb.
 
+::mf-insert{req=COV-802 id=3}
+
 `whoami` reads the profile's cached sign-ins, without calling Jam,
 and prints one line for each it has: `operator` from `{app}-admin-token.json`
 and `member` from `{app}-participant-token.json`

@@ -164,15 +164,17 @@ Each subcommand reads its one secret from the environment, except that `mint git
 
 ## `login`, `logout`, and `whoami`
 
+:::mf-change{req=COV-802 id=1}
 ```text
 jam login [--app <profile>] [--admin-url <url>] [--participant]
 jam logout [--app <profile>] [--participant]
 jam whoami [--app <profile>]
 ```
+:::
 
 | Command | What it does |
 | --- | --- |
-| `login` | Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it. |
+| `login` | :mf-change[Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it.]{req=COV-802 id=2} |
 | `logout` | Forget the profile's sign-in. |
 | `whoami` | Show who the profile is signed in as: its operator sign-in, its member sign-in, or both, each with when it expires. |
 
