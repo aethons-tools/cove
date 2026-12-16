@@ -66,6 +66,9 @@ type memState struct {
 	// sessionColors is each session id's color (session_colors.go); never
 	// dropped, so an ended session's messages keep it.
 	sessionColors map[string]string
+	// pluginRevs is each plugin's latest resolution (plugin_revs.go); never
+	// dropped.
+	pluginRevs map[string]PluginRev
 	// ended is the ended sessions' records by actor id (ended_sessions.go);
 	// never dropped.
 	ended map[string]Instance
@@ -128,6 +131,7 @@ func newMemState() *memState {
 		appTokens:       map[ident.ID]AppToken{},
 		appTokenByHash:  map[string]ident.ID{},
 		sessionColors:   map[string]string{},
+		pluginRevs:      map[string]PluginRev{},
 		ended:           map[string]Instance{},
 		railOrders:      map[ident.ID]map[RailSection][]string{},
 		addedCreds:      map[string]bool{},

@@ -1076,3 +1076,37 @@ func TestPostgresAcceptSessionsFromMigration(t *testing.T) {
 		}
 	}
 }
+
+// TestPostgresPluginRevsPersist: each plugin's latest resolution survives a
+// reopen (model-spec-harness.md#plugin-releases).
+func TestPostgresPluginRevsPersist(t *testing.T) {
+	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set JAM_TEST_POSTGRES_DSN to run the Postgres store integration tests")
+	}
+	ctx := context.Background()
+	s, err := jam.NewPostgresStore(ctx, dsn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.TruncateAllForTest(ctx); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	if err := s.PutPluginRev(jam.PluginRev{Plugin: "protophor@aethons-tools", Commit: "aaaa", ResolvedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutPluginRev(jam.PluginRev{Plugin: "protophor@aethons-tools", Commit: "bbbb", ResolvedAt: at.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := jam.NewPostgresStore(ctx, dsn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	want := []jam.PluginRev{{Plugin: "protophor@aethons-tools", Commit: "bbbb", ResolvedAt: at.Add(time.Minute)}}
+	if got := r.PluginRevs(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after reopen: %+v; want %+v", got, want)
+	}
+}

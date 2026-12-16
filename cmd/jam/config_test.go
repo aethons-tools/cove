@@ -219,6 +219,35 @@ func TestRuntimeDurationsParsedAndValidated(t *testing.T) {
 	}
 }
 
+func TestPluginCheckIntervalDefaultAndFloor(t *testing.T) {
+	for cfg, want := range map[string]time.Duration{
+		"": 15 * time.Minute,
+		"runtime:\n  plugin-check-interval: 1m\n": time.Minute,
+		"runtime:\n  plugin-check-interval: 2h\n": 2 * time.Hour,
+		"runtime:\n  lease-ttl: 2m\n":             15 * time.Minute,
+	} {
+		c, err := parseServeConfig([]byte(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.pluginCheckInterval(); err != nil || got != want {
+			t.Errorf("%q: pluginCheckInterval = %s, %v; want %s", cfg, got, err, want)
+		}
+	}
+	for _, v := range []string{"59s", "0s", "-5m", "soon"} {
+		c, err := parseServeConfig([]byte("runtime:\n  plugin-check-interval: " + v + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.pluginCheckInterval(); err == nil || !strings.Contains(err.Error(), "runtime.plugin-check-interval") {
+			t.Errorf("%s: err = %v; want a runtime.plugin-check-interval error", v, err)
+		}
+	}
+	if got := unknownServeKeys([]byte("runtime:\n  plugin-check-interval: 15m\n")); len(got) != 0 {
+		t.Fatalf("unknown keys = %v, want none", got)
+	}
+}
+
 func TestRuntimeIsAKnownServeKey(t *testing.T) {
 	// runtime: must not be reported as an unknown key.
 	if got := unknownServeKeys([]byte("runtime:\n  lease-ttl: 1m\n")); len(got) != 0 {

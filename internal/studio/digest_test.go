@@ -191,3 +191,51 @@ func TestChainDigestGolden(t *testing.T) {
 		t.Fatalf("chain digest without build contexts changed: %s", got)
 	}
 }
+
+// TestDigestPluginCommits: an install without plugin commits (nil or empty)
+// keeps the goldens above; a commit, or a change of one, keys the digest of a
+// kit and of a chain (model-spec-harness.md#plugin-releases, COV-799).
+func TestDigestPluginCommits(t *testing.T) {
+	sk := StudioKit{Kind: Kind, Base: Base{Image: "r"}, Egress: []string{"b.com", "a.com"}, BuildArgs: map[string]string{"X": "1"}}
+	parent := StudioKit{Kind: Kind, Base: Base{Image: "ghcr.io/x/base@sha256:1"}, Egress: []string{"a.com"}}
+	child := StudioKit{Kind: Kind, Base: Base{Kit: "parent@v2"}, Egress: []string{"b.com"}, BuildArgs: map[string]string{"X": "1"}, Prompt: "p"}
+	chain := []StudioKit{parent, child}
+	for _, tc := range []struct {
+		version, kit, chain string
+	}{
+		{"2.1.319", "ee6d23b2c2716946ee09e7e8f8d593ded96da66ee486fe313f6eb7ea59837540", ""},
+		{"2.1.287", "", "5193a80c02de89a5b182de1ddb7a5651c28058dca78ee1e0181ea5fecc52c919"},
+	} {
+		for name, commits := range map[string]map[string]string{"nil": nil, "empty": {}} {
+			h := harnessinstall.Install{Type: "claude", Version: tc.version, Plugins: []string{"superpowers@claude-plugins-official"}, PluginCommits: commits}
+			if got := BuildDigest(sk, h); tc.kit != "" && got != tc.kit {
+				t.Errorf("%s commits: kit digest %s, want %s", name, got, tc.kit)
+			}
+			if got := ChainDigest(chain, h); tc.chain != "" && got != tc.chain {
+				t.Errorf("%s commits: chain digest %s, want %s", name, got, tc.chain)
+			}
+		}
+	}
+
+	h := harnessinstall.Install{Type: "claude", Version: "2.1.319", Plugins: []string{"superpowers@claude-plugins-official"}}
+	one := h
+	one.PluginCommits = map[string]string{"superpowers@claude-plugins-official": "aaaa"}
+	moved := h
+	moved.PluginCommits = map[string]string{"superpowers@claude-plugins-official": "bbbb"}
+	for name, digest := range map[string]func(harnessinstall.Install) string{
+		"kit":   func(h harnessinstall.Install) string { return BuildDigest(sk, h) },
+		"chain": func(h harnessinstall.Install) string { return ChainDigest(chain, h) },
+	} {
+		if digest(one) == digest(h) {
+			t.Errorf("%s: a plugin commit must change the digest", name)
+		}
+		if digest(moved) == digest(one) {
+			t.Errorf("%s: a moved plugin commit must change the digest", name)
+		}
+		again := h
+		again.PluginCommits = map[string]string{"superpowers@claude-plugins-official": "aaaa"}
+		if digest(again) != digest(one) {
+			t.Errorf("%s: equal plugin commits must hash equal", name)
+		}
+	}
+}

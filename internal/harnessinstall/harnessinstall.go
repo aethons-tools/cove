@@ -40,12 +40,18 @@ const ContextDir = "harness"
 
 // Install is everything the harness layer bakes into an image — and so part of
 // the image's identity (internal/studio.BuildDigest): the harness type, its
-// exact CLI version, and its plugins. Plugins are sorted and de-duplicated by
-// FromSpec so equal installs compare and hash equal.
+// exact CLI version, its plugins, and the commit each plugin resolves to.
+// Plugins are sorted and de-duplicated by FromSpec so equal installs hash
+// equal.
 type Install struct {
 	Type    modelspec.HarnessType `json:"type"`
 	Version string                `json:"version"`
 	Plugins []string              `json:"plugins"`
+	// PluginCommits maps a plugin id to the commit Jam resolved it to
+	// (model-spec-harness.md#plugin-releases). A plugin Jam has never resolved
+	// has no entry. Omitted from the JSON when empty, so an install without
+	// commits hashes as it did before the field existed.
+	PluginCommits map[string]string `json:"pluginCommits,omitempty"`
 }
 
 // Default is the install of claude-default: the one a raise uses when its
