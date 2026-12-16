@@ -26,8 +26,12 @@ func TestAPIBoard(t *testing.T) {
 	checkJSONHeaders(t, rec)
 	var info BoardInfo
 	_ = json.Unmarshal(rec.Body.Bytes(), &info)
-	if info != (BoardInfo{ID: string(b.ID), Title: "Arch", Channel: engID, ReadOnly: false}) {
+	if info != (BoardInfo{ID: string(b.ID), ShortID: e.short(t, string(b.ID)), Title: "Arch", Channel: engID, ShortChannel: e.short(t, engID), ReadOnly: false}) {
 		t.Errorf("board = %+v", info)
+	}
+	// Its short id opens it too.
+	if rec := apiGet(t, h, &p, "/app/user/api/boards/"+info.ShortID); rec.Code != 200 || decodeAs[BoardInfo](t, rec).ID != string(b.ID) {
+		t.Errorf("board by short id %s = %d %s", info.ShortID, rec.Code, rec.Body)
 	}
 	// Unseen and missing answer alike; so does whiteboards off.
 	bob, err := e.st.CreateUser(jam.User{Name: "bob"})

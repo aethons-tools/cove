@@ -6,6 +6,7 @@ import { SessionCard } from "../session/card/SessionCard";
 import { moveTo } from "./order";
 import { useRailOrder } from "./useRail";
 import "./rail.css";
+import { sameId } from "../paths";
 
 // RailSections is the rail's Me, Work, and Agents sections and the History
 // below them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it),
@@ -39,7 +40,7 @@ export function RailSections({ rail, active, activeSession, activeWork, rowProps
   const row = (r: ChannelRow) => (
     <NavLink
       {...rowProps(r)}
-      active={r.id === active}
+      active={sameId(active, r.id, r.short_id)}
       label={r.label}
       py={4}
       rightSection={
@@ -76,7 +77,7 @@ export function RailSections({ rail, active, activeSession, activeWork, rowProps
                 <li key={w.log}>
                   <NavLink
                     {...workProps(w)}
-                    active={w.log === active || w.key === activeWork}
+                    active={sameId(active, w.log, w.short_log) || w.key === activeWork}
                     py={4}
                     label={<Text size="sm" truncate><b>{w.key}</b> {w.title}</Text>}
                     rightSection={unreadBadge(w.unread)}
@@ -96,7 +97,7 @@ export function RailSections({ rail, active, activeSession, activeWork, rowProps
               {rail.agents.map((a) => (
                 <li key={a.session} {...agentSort.item(a.session)}>
                   {agentSort.grip(a.session, (
-                    <UnstyledButton {...cardProps(a)} w="100%" aria-label={a.card.name} data-active={a.session === activeSession || undefined} className="rail-card">
+                    <UnstyledButton {...cardProps(a)} w="100%" aria-label={a.card.name} data-active={sameId(activeSession, a.session, a.short_session) || undefined} className="rail-card">
                       <Group gap={4} wrap="nowrap" align="flex-start">
                         <div style={{ flex: 1, minWidth: 0 }}><SessionCard card={a.card} compact /></div>
                         {marker?.(a.session)}

@@ -11,7 +11,7 @@ import { RailSections } from "./RailSections";
 import { LookupBox, LookupResults } from "./Lookup";
 import { useAppBadge } from "../push/useAppBadge";
 import { Problem } from "../Problem";
-import { APP, workPath } from "../paths";
+import { workPath, conversationPath, sessionPath } from "../paths";
 
 export function Rail() {
   const { channel, session, key } = useParams();
@@ -46,9 +46,9 @@ export function Rail() {
   }
   return frame(
     <RailSections rail={data} active={channel} activeSession={session} activeWork={key}
-      rowProps={(r) => ({ component: RouterLink, to: `${APP}c/${encodeURIComponent(r.id)}` })}
+      rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}
       workProps={(w) => ({ component: RouterLink, to: workPath(w.key) })}
-      cardProps={(a) => ({ component: RouterLink, to: `${APP}s/${encodeURIComponent(a.session)}` })}
-      onWorker={(w) => nav(`${APP}s/${encodeURIComponent(w.worker.id)}`)} />,
+      cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })}
+      onWorker={(w) => nav(sessionPath(w.worker.id, w.worker.short_id))} />,
   );
 }

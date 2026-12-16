@@ -6,7 +6,7 @@ import { NavLink as RouterLink, useLocation } from "react-router";
 import { apiGet, type ApiError } from "../api/client";
 import type { LookupConversation, LookupMatch, LookupResponse, LookupSession } from "../api/types";
 import { kindLabel } from "../conversation/ConversationHeader";
-import { APP } from "../paths";
+import { conversationPath, sessionPath, sameId } from "../paths";
 import { Problem } from "../Problem";
 import { Heading, List } from "./RailSections";
 
@@ -70,7 +70,7 @@ export function LookupResults({ q, active, activeSession }: { q: string; active?
               <List label="Finished conversations">
                 {convs.map((c) => (
                   <li key={c.row.id}>
-                    <Result to={`${APP}c/${encodeURIComponent(c.row.id)}`} active={c.row.id === active} words={words}
+                    <Result to={conversationPath(c.row.id, c.row.short_id)} active={sameId(active, c.row.id, c.row.short_id)} words={words}
                       name={c.row.label} kind={kindLabel[c.row.kind] ?? c.row.kind} sub={c.title} match={c.match}
                       why={whyLabel(c)} when={c.finished} />
                   </li>
@@ -84,7 +84,7 @@ export function LookupResults({ q, active, activeSession }: { q: string; active?
               <List label="Ended sessions">
                 {sessions.map((s: LookupSession) => (
                   <li key={s.session}>
-                    <Result to={`${APP}s/${encodeURIComponent(s.session)}`} active={s.session === activeSession} words={words}
+                    <Result to={sessionPath(s.session, s.short_session)} active={sameId(activeSession, s.session, s.short_session)} words={words}
                       name={s.label} kind={sessionKind[s.kind] ?? s.kind} sub={s.mission} match={s.match} why="ended" when={s.ended} />
                   </li>
                 ))}

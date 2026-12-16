@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { apiGet, apiPost, type ApiError } from "../api/client";
 import type { SessionRolesResponse, SessionStarted, StartProgress, StartSessionRequest } from "../api/types";
-import { APP } from "../paths";
+import { conversationPath } from "../paths";
 
 // NewSession starts a personal session: pick one of the roles the viewer may
 // start (grouped by project; a full one is shown but can't be picked), add an
@@ -42,7 +42,7 @@ export function NewSession({ opened, onClose, onStarted }: { opened: boolean; on
       void client.invalidateQueries({ queryKey: ["session-roles"] });
       close();
       if (onStarted) onStarted(s);
-      else void go(`${APP}c/${encodeURIComponent(s.channel)}`);
+      else void go(conversationPath(s.channel, s.short_channel));
     } catch (e) {
       notifications.show({ color: "red", message: (e as ApiError).message });
     } finally {

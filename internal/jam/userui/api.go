@@ -98,7 +98,7 @@ func (h *handler) apiBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	writeJSON(w, http.StatusOK, b)
+	h.writeJSON(w, r, http.StatusOK, b)
 }
 
 func (h *handler) apiRail(w http.ResponseWriter, r *http.Request) {
@@ -108,10 +108,10 @@ func (h *handler) apiRail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ?c= is the open conversation, counted as read (it is being read).
-	sel := r.URL.Query().Get("c")
+	sel := h.fullID(r.Context(), r.URL.Query().Get("c"))
 	chs := jam.UserChannels(h.d.Store, h.d.Intercom, h.d.Log, p.UserID)
 	legacy := legacyChannels(p, h.d)
-	writeJSON(w, http.StatusOK, h.railSections(r, p, chs, legacy, sel))
+	h.writeJSON(w, r, http.StatusOK, h.railSections(r, p, chs, legacy, sel))
 }
 
 // railSessions fills each row's head session and the viewer's SSH access to it.

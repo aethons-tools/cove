@@ -197,13 +197,23 @@ func (a *Attachments) mayRead(viewer ident.ID, b intercom.Blob) bool {
 // inlineTypes render in the browser; anything else downloads.
 var inlineTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
-// Serve streams blob id to viewer, or 404 alike for missing and forbidden.
+// Serve streams blob id (its full id or short ref) to viewer, or 404 alike
+// for missing and forbidden.
 // It never lets a file run as Jam's origin: nosniff, a sandbox CSP, and
 // inline only for raster images.
 func (a *Attachments) Serve(w http.ResponseWriter, r *http.Request, viewer, id ident.ID) {
 	if !a.Enabled() {
 		http.Error(w, "attachments are off", http.StatusServiceUnavailable)
 		return
+	}
+	if ident.IsShort(string(id)) { // a short ref, such as blb_aa1032 (ids.md)
+		full, err := a.lg.ResolveID(r.Context(), string(id))
+		if err != nil && !errors.Is(err, intercom.ErrNoShortID) {
+			a.log.Error("attachments: short ref lookup failed", "ref", string(id), "err", err.Error())
+		}
+		if err == nil {
+			id = full
+		}
 	}
 	b, ok := a.lg.GetBlob(id)
 	if !ok || !a.mayRead(viewer, b) {

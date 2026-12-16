@@ -9,6 +9,7 @@ import { loadDrafts, loadReply, saveDrafts, saveReply } from "./drafts";
 import * as keys from "./keys";
 import { AttachmentChips, type Pending } from "./AttachmentChips";
 import { upload } from "./upload";
+import { invalidateConversation } from "../conversation/useConversation";
 
 // Composer is the reply box for `to` (a channel id, or user:/session: for a
 // new message). Text is kept per recipient (drafts.ts); a failed send keeps
@@ -125,7 +126,7 @@ export function Composer({ to, label, attachMax, onSent, ref, autoFocus, accent 
       setFiles([]);
       setReplyTo(null);
       pop("");
-      void client.invalidateQueries({ queryKey: ["conversation", sent.channel] });
+      void invalidateConversation(client, sent.channel, sent.short_channel);
       void client.invalidateQueries({ queryKey: ["rail"] });
       onSent?.(sent);
     } catch (e) {

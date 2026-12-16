@@ -16,6 +16,9 @@ describe("intentAction", () => {
     { kind: "board", id: "../x" },
     { kind: "board", id: CHN },
     { kind: "conversation", channel: BRD },
+    { kind: "board", id: "chn_aa0007" },
+    { kind: "conversation", channel: "brd_aa0042" },
+    { kind: "conversation", channel: "chn_aa42" },
     { kind: "web", path: "/me/studios/x" },
     { kind: "web", path: "/app/user/../../me" },
     { kind: "nope" } as unknown as OpenIntent,
@@ -52,6 +55,9 @@ describe("intentAction", () => {
     expect(intentAction({ kind: "external", url: "mailto:a@b.example" }, JAM)).toEqual({ openExternal: "mailto:a@b.example" });
     expect(intentAction({ kind: "board", id: BRD }, JAM)).toEqual({ openBoard: BRD });
     expect(intentAction({ kind: "conversation", channel: CHN }, JAM)).toEqual({ openExternal: `${JAM}/app/user/c/${CHN}` });
+    // The app links by short id (internal/ident's FormatShort).
+    expect(intentAction({ kind: "board", id: "brd_aa0007" }, JAM)).toEqual({ openBoard: "brd_aa0007" });
+    expect(intentAction({ kind: "conversation", channel: "chn_aa0042" }, JAM)).toEqual({ openExternal: `${JAM}/app/user/c/chn_aa0042` });
     expect(intentAction({ kind: "web", path: "/app/user/settings" }, JAM)).toEqual({ openExternal: `${JAM}/app/user/settings` });
     expect(intentAction({ kind: "focusSession" } as never, JAM)).toEqual(new Error("Unknown intent."));
   });

@@ -431,7 +431,7 @@ func TestAPIRailRowSessionAndSSH(t *testing.T) {
 			t.Errorf("row %s = %+v, want no session", id, r)
 		}
 	}
-	if !strings.Contains(rec.Body.String(), `"session":"`+personal.ActorID+`","ssh":true`) {
+	if !strings.Contains(rec.Body.String(), `"session":"`+personal.ActorID+`","short_session":"`+e.short(t, personal.ActorID)+`","ssh":true`) {
 		t.Errorf("rail JSON lacks session/ssh: %s", rec.Body)
 	}
 }

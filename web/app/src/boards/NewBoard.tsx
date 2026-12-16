@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { apiPost, type ApiError } from "../api/client";
 import type { NewBoardResponse } from "../api/types";
-import { APP } from "../paths";
+import { boardPath } from "../paths";
 
 // NewBoard is New whiteboard: a title, then the new board, opened.
 export function NewBoard({ channel }: { channel: string }) {
@@ -17,7 +17,7 @@ export function NewBoard({ channel }: { channel: string }) {
     try {
       const b = await apiPost<NewBoardResponse>("boards", { channel, title: title.trim() });
       setOpen(false);
-      void go(`${APP}boards/${encodeURIComponent(b.board)}`);
+      void go(boardPath(b.board, b.short_board));
     } catch (e) {
       notifications.show({ color: "red", message: (e as ApiError).message });
     } finally {

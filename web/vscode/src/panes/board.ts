@@ -3,7 +3,7 @@
 // window reload from the {board} state the pane saves with setState.
 import * as vscode from "vscode";
 import type { Auth } from "../auth";
-import { ID_RE } from "../bridge/router";
+import { ID_RE, SHORT_RE } from "../bridge/router";
 import { paneHtml, wirePane } from "./port";
 import type { Port, PortDeps } from "./port";
 
@@ -32,7 +32,7 @@ export class BoardPanels {
 
   // open reveals the tab for id, else makes a new one in the active column.
   open(id: string): void {
-    if (typeof id !== "string" || !ID_RE.brd.test(id)) return;
+    if (typeof id !== "string" || !(ID_RE.brd.test(id) || SHORT_RE.brd.test(id))) return;
     const have = this.panels.get(id);
     if (have) return have.reveal();
     const panel = this.d.createPanel(BoardPanels.viewType, tabTitle(""), vscode.ViewColumn.Active, {
@@ -51,7 +51,7 @@ export class BoardPanels {
   // the open one is revealed, so the user's click still lands on the board.
   restore(panel: vscode.WebviewPanel, state: unknown): void {
     const id = state && typeof state === "object" ? (state as { board?: unknown }).board : undefined;
-    if (typeof id !== "string" || !ID_RE.brd.test(id)) return panel.dispose();
+    if (typeof id !== "string" || !(ID_RE.brd.test(id) || SHORT_RE.brd.test(id))) return panel.dispose();
     const have = this.panels.get(id);
     if (have) {
       panel.dispose();

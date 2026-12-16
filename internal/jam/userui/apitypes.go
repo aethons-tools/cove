@@ -11,6 +11,9 @@ import (
 // this file (tygo.yaml) to generate web/app/src/api/types.ts: keep JSON types
 // here, give every field a json tag, and run `go generate ./internal/jam/userui/`
 // after a change. Lists are never nil in a response (types.ts says T[]).
+// A field tagged short:"<Field>" is the short id of Field, an id beside it
+// (metafore/books/architecture/usage/jam/ids.md): the handler fills it as it
+// writes the response (handler.writeJSON), and the app links with it.
 
 // APIError is every /app/user/api error body.
 type APIError struct {
@@ -74,10 +77,11 @@ type RailResponse struct {
 
 // WorkRow is one unit of work in the rail's Work section.
 type WorkRow struct {
-	Key    string     `json:"key"`   // the issue key
-	Title  string     `json:"title"` // the issue title; "" = not known (a manual raise)
-	Log    string     `json:"log"`   // the work log's channel id
-	Worker WorkWorker `json:"worker"`
+	Key      string     `json:"key"`                             // the issue key
+	Title    string     `json:"title"`                           // the issue title; "" = not known (a manual raise)
+	Log      string     `json:"log"`                             // the work log's channel id
+	ShortLog string     `json:"short_log,omitempty" short:"Log"` // the short id of log (absent = none)
+	Worker   WorkWorker `json:"worker"`
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
 	State string `json:"state"`
@@ -89,11 +93,12 @@ type WorkRow struct {
 // WorkUnit is GET /app/user/api/work/{key}: a unit of work's record
 // (metafore/books/architecture/usage/jam/work-units.md).
 type WorkUnit struct {
-	ID    string `json:"id"`    // the unit's wrk_ id; "" = not in the units store yet
-	Key   string `json:"key"`   // the issue key; a native unit's id
-	Title string `json:"title"` // the issue title; "" = not known
-	URL   string `json:"url"`   // the issue's page on the tracker; "" = not known
-	Log   string `json:"log"`   // the work log's channel id
+	ID       string `json:"id"`                              // the unit's wrk_ id; "" = not in the units store yet
+	Key      string `json:"key"`                             // the issue key; a native unit's id
+	Title    string `json:"title"`                           // the issue title; "" = not known
+	URL      string `json:"url"`                             // the issue's page on the tracker; "" = not known
+	Log      string `json:"log"`                             // the work log's channel id
+	ShortLog string `json:"short_log,omitempty" short:"Log"` // the short id of log (absent = none)
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
 	State string `json:"state"`
@@ -114,11 +119,12 @@ type WorkUnit struct {
 
 // UnitWorker is one session's turn as a unit's worker.
 type UnitWorker struct {
-	Session string     `json:"session"`           // session id
-	Label   string     `json:"label"`             // its name, else its id
-	Started *time.Time `json:"started,omitempty"` // absent = not known
-	Stopped *time.Time `json:"stopped,omitempty"` // absent = current, or not known
-	Current bool       `json:"current"`           // it is the unit's worker now
+	Session      string     `json:"session"`                                 // session id
+	ShortSession string     `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
+	Label        string     `json:"label"`                                   // its name, else its id
+	Started      *time.Time `json:"started,omitempty"`                       // absent = not known
+	Stopped      *time.Time `json:"stopped,omitempty"`                       // absent = current, or not known
+	Current      bool       `json:"current"`                                 // it is the unit's worker now
 	// View is the session's view in the app, when the viewer may open it;
 	// "" = not theirs to open.
 	View string `json:"view"`
@@ -166,14 +172,16 @@ type WorkEvent struct {
 
 // WorkWorker is a unit's current worker.
 type WorkWorker struct {
-	ID    string    `json:"id"`    // session id
-	Label string    `json:"label"` // its name, else its id
-	State CardState `json:"state"` // its status card's state
+	ID      string    `json:"id"`                            // session id
+	ShortID string    `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Label   string    `json:"label"`                         // its name, else its id
+	State   CardState `json:"state"`                         // its status card's state
 }
 
 // AgentItem is one session in the rail's Agents section.
 type AgentItem struct {
-	Session string `json:"session"`
+	Session      string `json:"session"`
+	ShortSession string `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
 	// SSH reports whether the viewer may SSH into the session's studio.
 	SSH  bool        `json:"ssh"`
 	Card SessionCard `json:"card"`
@@ -208,11 +216,12 @@ type LookupConversation struct {
 // LookupSession is an ended session whose view the viewer may open. Kind is
 // the session header's: standing, personal, ticket, or session.
 type LookupSession struct {
-	Session string    `json:"session"`
-	Label   string    `json:"label"`
-	Kind    string    `json:"kind"`
-	Mission string    `json:"mission"`
-	Ended   time.Time `json:"ended"`
+	Session      string    `json:"session"`
+	ShortSession string    `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
+	Label        string    `json:"label"`
+	Kind         string    `json:"kind"`
+	Mission      string    `json:"mission"`
+	Ended        time.Time `json:"ended"`
 	// Match is the newest message of its activity that matched; nil when
 	// its name or mission did.
 	Match *LookupMatch `json:"match" tstype:"LookupMatch | null,required"`
@@ -229,6 +238,7 @@ type LookupMatch struct {
 // the viewer's perspective.
 type ChannelRow struct {
 	ID       string `json:"id"`
+	ShortID  string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
 	Label    string `json:"label"`
 	Project  string `json:"project"`
 	Kind     string `json:"kind"` // the conversation kind: dm | group | room | work | session (an archived session channel an older Jam made)
@@ -242,7 +252,8 @@ type ChannelRow struct {
 	// Session is the actor id of the session this channel is the
 	// conversation of, when the viewer may see it ("" = none), as
 	// api/conversations reports it.
-	Session string `json:"session"`
+	Session      string `json:"session"`
+	ShortSession string `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
 	// SSH reports whether the viewer may SSH into Session's studio.
 	SSH bool `json:"ssh"`
 	// Card is the status card of the session the row stands for (a dm's
@@ -252,7 +263,8 @@ type ChannelRow struct {
 	// SessionView is the conversation that is the card's session view (its
 	// session's conversation for the viewer), when the viewer may open it
 	// ("" = none).
-	SessionView string `json:"sessionView"`
+	SessionView      string `json:"sessionView"`
+	ShortSessionView string `json:"short_sessionView,omitempty" short:"SessionView"` // the short id of sessionView (absent = none)
 	// cardSession is the actor whose card stands for the row (jam.ChannelView.CardSession).
 	cardSession string
 }
@@ -272,16 +284,17 @@ const (
 // 2026-10-30-session-status-card-design.md): the rail row of a session
 // channel, and the extension's Session Status pane.
 type SessionCard struct {
-	Session string      `json:"session"` // actor id
-	Name    string      `json:"name"`
-	State   CardState   `json:"state"`
-	Pill    string      `json:"pill"`               // the pill's text: "working", "needs you", "paused"…
-	Tool    string      `json:"tool"`               // the tool in progress while working; "" otherwise
-	Mission string      `json:"mission"`            // the end goal or standing order; "" = none
-	Focus   string      `json:"focus"`              // what the session is on right now; "" = none
-	FocusBy string      `json:"focus_by,omitempty"` // who set the focus: "assistant" (the session assistant) or "" (the session)
-	Counts  CardCounts  `json:"counts"`
-	Context CardContext `json:"context"`
+	Session      string      `json:"session"`                                 // actor id
+	ShortSession string      `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
+	Name         string      `json:"name"`
+	State        CardState   `json:"state"`
+	Pill         string      `json:"pill"`               // the pill's text: "working", "needs you", "paused"…
+	Tool         string      `json:"tool"`               // the tool in progress while working; "" otherwise
+	Mission      string      `json:"mission"`            // the end goal or standing order; "" = none
+	Focus        string      `json:"focus"`              // what the session is on right now; "" = none
+	FocusBy      string      `json:"focus_by,omitempty"` // who set the focus: "assistant" (the session assistant) or "" (the session)
+	Counts       CardCounts  `json:"counts"`
+	Context      CardContext `json:"context"`
 	// Inits is how many system/init events Jam has seen for the session since
 	// it started; the app marks its sparkline where this goes up.
 	Inits int `json:"inits"`
@@ -339,10 +352,11 @@ type MessageRow struct {
 
 // FileChip is one attachment of a message: an inline image or a download.
 type FileChip struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Size  string `json:"size"`
-	Image bool   `json:"image"`
+	ID      string `json:"id"`
+	ShortID string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Name    string `json:"name"`
+	Size    string `json:"size"`
+	Image   bool   `json:"image"`
 }
 
 // AskRef points a reply at the ask it discusses.
@@ -353,13 +367,14 @@ type AskRef struct {
 
 // Conversation is the right-pane view of one open channel.
 type Conversation struct {
-	ChannelID string `json:"channelId"`
-	Label     string `json:"label"`
-	Kind      string `json:"kind"` // as ChannelRow.Kind
-	Project   string `json:"project"`
-	Phase     string `json:"phase"`
-	NeedsYou  bool   `json:"needsYou"`
-	SendTo    string `json:"sendTo"` // the composer's POST api/messages "to" ("" = read-only: History, or finished)
+	ChannelID      string `json:"channelId"`
+	ShortChannelID string `json:"short_channelId,omitempty" short:"ChannelID"` // the short id of channelId (absent = none)
+	Label          string `json:"label"`
+	Kind           string `json:"kind"` // as ChannelRow.Kind
+	Project        string `json:"project"`
+	Phase          string `json:"phase"`
+	NeedsYou       bool   `json:"needsYou"`
+	SendTo         string `json:"sendTo"` // the composer's POST api/messages "to" ("" = read-only: History, or finished)
 	// Finished says why the conversation finished (jam.Finished: ended,
 	// archived, or done; "" while it is live): it reads, but takes no posts.
 	Finished string       `json:"finished"`
@@ -386,16 +401,18 @@ type Conversation struct {
 	// Session is the actor id of the session this channel is the
 	// conversation of, when the viewer may see it ("" = none): the app's session header and
 	// pane read api/sessions/{session}.
-	Session string `json:"session"`
+	Session      string `json:"session"`
+	ShortSession string `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
 	// Color is that session's color, the composer's accent ("" = none).
 	Color string `json:"color,omitempty"`
 }
 
 // MemberRow is one member of a room. Kind is person or agent.
 type MemberRow struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
+	ID      string `json:"id"`
+	ShortID string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Label   string `json:"label"`
+	Kind    string `json:"kind"`
 }
 
 // NewMessageOption is one recipient offered in the New Message picker (or
@@ -449,8 +466,9 @@ type SendMessageRequest struct {
 // MessageSent is POST api/messages's answer: where the message went (a new
 // message's new conversation) and its seq.
 type MessageSent struct {
-	Channel string `json:"channel"`
-	Seq     int64  `json:"seq"`
+	Channel      string `json:"channel"`
+	ShortChannel string `json:"short_channel,omitempty" short:"Channel"` // the short id of channel (absent = none)
+	Seq          int64  `json:"seq"`
 }
 
 // RecipientsResponse is GET api/recipients: whom the viewer may start a
@@ -486,21 +504,23 @@ type AnswerRequest struct {
 
 // SessionHead is a session's header (GET api/sessions/{id}).
 type SessionHead struct {
-	ID       string     `json:"id"`
-	Label    string     `json:"label"`
-	Channel  string     `json:"channel"`         // the session's conversation for the viewer: its unit's log, else their dm with it ("" = none; /app/user/c/<channel>)
-	Kind     string     `json:"kind"`            // standing | personal | ticket | session
-	Color    string     `json:"color,omitempty"` // the session's color (#rrggbb; "" = none)
-	Ticket   string     `json:"ticket"`
-	Role     string     `json:"role"`
-	Project  string     `json:"project"`
-	Owner    string     `json:"owner"`
-	State    SessionRow `json:"state"`
-	Since    string     `json:"since"` // time in the current state
-	OpenAsks int        `json:"openAsks"`
-	Cost     string     `json:"cost"` // "" = no turn yet
-	TurnCost string     `json:"turnCost"`
-	Tokens   string     `json:"tokens"`
+	ID           string     `json:"id"`
+	ShortID      string     `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Label        string     `json:"label"`
+	Channel      string     `json:"channel"`                                 // the session's conversation for the viewer: its unit's log, else their dm with it ("" = none; /app/user/c/<channel>)
+	ShortChannel string     `json:"short_channel,omitempty" short:"Channel"` // the short id of channel (absent = none)
+	Kind         string     `json:"kind"`                                    // standing | personal | ticket | session
+	Color        string     `json:"color,omitempty"`                         // the session's color (#rrggbb; "" = none)
+	Ticket       string     `json:"ticket"`
+	Role         string     `json:"role"`
+	Project      string     `json:"project"`
+	Owner        string     `json:"owner"`
+	State        SessionRow `json:"state"`
+	Since        string     `json:"since"` // time in the current state
+	OpenAsks     int        `json:"openAsks"`
+	Cost         string     `json:"cost"` // "" = no turn yet
+	TurnCost     string     `json:"turnCost"`
+	Tokens       string     `json:"tokens"`
 	// Context is the context window's use, short; ContextTip exact; "" = no model call yet.
 	Context    string      `json:"context"`
 	ContextTip string      `json:"contextTip"`
@@ -525,6 +545,7 @@ type SessionHead struct {
 // SessionPane is one tab of a session's pane (GET api/sessions/{id}/pane/{tab}).
 type SessionPane struct {
 	ID       string        `json:"id"`
+	ShortID  string        `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
 	Tab      string        `json:"tab"`
 	Previews []PreviewLink `json:"previews"`
 	// PreviewsOff: this jam serves no previews (or the viewer may not open them).
@@ -551,9 +572,11 @@ type PreviewLink struct {
 
 // PaneBoard is a whiteboard started in the session's conversation.
 type PaneBoard struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Channel string `json:"channel"`
+	ID           string `json:"id"`
+	ShortID      string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Title        string `json:"title"`
+	Channel      string `json:"channel"`
+	ShortChannel string `json:"short_channel,omitempty" short:"Channel"` // the short id of channel (absent = none)
 }
 
 // PaneAsk is an ask posted in the session's conversation, with its state.
@@ -642,7 +665,8 @@ type SessionActivity struct {
 	// DMChannel is the viewer's dm with the session, the conversation SendTo
 	// posts into ("" while there is none yet); VS Code reports it as the
 	// open conversation while the session's tab is active.
-	DMChannel string `json:"dmChannel"`
+	DMChannel      string `json:"dmChannel"`
+	ShortDMChannel string `json:"short_dmChannel,omitempty" short:"DMChannel"` // the short id of dmChannel (absent = none)
 }
 
 // ActivityRow is one message of a session's activity: the message as a
@@ -658,9 +682,10 @@ type ActivityRow struct {
 // ConversationRef names a conversation: its id, kind (dm, group, room,
 // work, or session), and label.
 type ConversationRef struct {
-	ID    string `json:"id"`
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
+	ID      string `json:"id"`
+	ShortID string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Kind    string `json:"kind"`
+	Label   string `json:"label"`
 }
 
 // TurnFold is one turn of the session's thinking, folded between its
@@ -699,17 +724,20 @@ type FrameURL struct {
 
 // BoardCard is a board's card in its conversation (MessageRow.Board).
 type BoardCard struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID      string `json:"id"`
+	ShortID string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Title   string `json:"title"`
 }
 
 // BoardInfo is GET api/boards/{id}: the board the app's board route opens,
 // its conversation, and whether the viewer may only look.
 type BoardInfo struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Channel  string `json:"channel"`
-	ReadOnly bool   `json:"readOnly"`
+	ID           string `json:"id"`
+	ShortID      string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Title        string `json:"title"`
+	Channel      string `json:"channel"`
+	ShortChannel string `json:"short_channel,omitempty" short:"Channel"` // the short id of channel (absent = none)
+	ReadOnly     bool   `json:"readOnly"`
 }
 
 // NewBoardRequest is POST api/boards: a whiteboard in a conversation the
@@ -721,8 +749,10 @@ type NewBoardRequest struct {
 
 // NewBoardResponse is the new board and its conversation.
 type NewBoardResponse struct {
-	Board   string `json:"board"`
-	Channel string `json:"channel"`
+	Board        string `json:"board"`
+	ShortBoard   string `json:"short_board,omitempty" short:"Board"` // the short id of board (absent = none)
+	Channel      string `json:"channel"`
+	ShortChannel string `json:"short_channel,omitempty" short:"Channel"` // the short id of channel (absent = none)
 }
 
 // SessionRolesResponse is GET api/session-roles: the roles the viewer may
@@ -752,9 +782,11 @@ type StartSessionRequest struct {
 // SessionStarted is POST api/sessions's answer: the new session and the
 // starter's dm with it.
 type SessionStarted struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Channel string `json:"channel"`
+	ID           string `json:"id"`
+	ShortID      string `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
+	Name         string `json:"name"`
+	Channel      string `json:"channel"`
+	ShortChannel string `json:"short_channel,omitempty" short:"Channel"` // the short id of channel (absent = none)
 }
 
 // StartProgress is GET api/sessions/start-progress: the kit image build a
@@ -771,6 +803,7 @@ type StartProgress struct {
 // AppTokenRow is one of the viewer's app tokens (Connected apps).
 type AppTokenRow struct {
 	ID       string    `json:"id"`
+	ShortID  string    `json:"short_id,omitempty" short:"ID"` // the short id of id (absent = none)
 	Label    string    `json:"label"`
 	Created  time.Time `json:"created"`
 	LastUsed time.Time `json:"lastUsed"`
