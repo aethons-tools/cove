@@ -64,8 +64,9 @@ Each time something changes,
 Jam adds it to the unit's history:
 a person edits or moves the ticket,
 Jam starts an agent on it,
-:mf-change[the agent reports its progress,
-or a pull request is reviewed or merged.]{req=COV-744 id=29}
+the agent reports its progress,
+a pull request is reviewed or merged,
+or its CI starts passing or failing.
 What Jam shows about the work,
 such as the project's status view and the unit's page,
 comes from that history,
@@ -144,9 +145,13 @@ then the agents that worked on it before,
 with the dates they worked when Jam knows them.
 Click an agent to open its session view,
 if you may open it.
-:mf-change[Each pull request shows its number, its title,
-and whether it's open, merged, or closed,
-and links to it.]{req=COV-744 id=28}
+Each pull request shows its number, its title,
+whether it's open, merged, or closed,
+and its CI for its latest commit:
+**passing**, **failing** with the checks that failed, **running**, or **waiting** for someone to act,
+and nothing when no CI ran.
+It links to the pull request, and its CI result links to the checks or the pipeline.
+A GitLab merge request shows the same way.
 Click **Hide** to fold the panel away.
 
 On a narrow screen,

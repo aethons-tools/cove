@@ -58,21 +58,20 @@ flight. `alarm_list` shows the latest gate result (`pass`, `failed`,
 
 ## Alarm signals (`on`)
 
-:::mf-change{req=COV-744 id=23}
-
 An alarm's **`on`** lists the [signals](signal-format.md) that make it come due at once,
 besides its `schedule`.
-A PR-watch alarm can then check every hour and still wake within seconds of a review:
+A PR-watch alarm can then check every hour and still wake within seconds of a review or a CI result:
 
 ```
 alarm_set(name: "pr", schedule: "@hourly",
           gate: "./pr-gate.sh 812",
-          on: ["github:aethons-tools/cove#812", "github:aethons-tools/cove@main push"])
+          on: ["unit:COV-812 ci.changed,pr.reviewed", "github:aethons-tools/cove@main push"])
 ```
 
-:::
-
-:::mf-change{req=COV-744 id=24}
+To watch its own pull request, a session names its unit, as here:
+the unit's events are what Jam made of the tracker's webhooks, each once,
+and a CI result is one event however many check runs it took.
+A `github` or `gitlab` entry that names a unit's PR still works.
 
 * **The match.** Each entry is `<source>:<subject>[ <what>,…]`;
 a signal matches the alarm when it matches any entry:
@@ -87,15 +86,16 @@ a signal matches the alarm when it matches any entry:
   | `gitlab:<group/project>#<iid>` | `project` is it, and `number` is `iid`: `gitlab:acme/ops/board#12` |
   | `intercom:<channel>` | `channel` is it |
   | `studio:<session>` | `session` is it |
+  | `gitlab:<group/project>!<iid>` | `project` is it, and `mr` is that merge request: `gitlab:acme/ops/app!7`, and its merge request pipelines; a branch pipeline names no merge request, so to wake on its CI, name the unit |
+  | `unit:<key>`, `unit:<wrk id>` | `unit` is that unit: by its issue's key (`unit:COV-812`, `unit:acme/app#12`) or its id |
 
   The optional `<what>` list narrows an entry to those GitHub or GitLab `event` names
   (`issues.labeled`, `issue_comment`),
-  Linear `type` names, or `studio` activities,
+  Linear `type` names, `studio` activities, or unit event kinds (`unit:COV-812 ci.changed`),
   optionally with `.<action>` (`pull_request_review.submitted`, `check_suite.completed`)
   ([the blocks](signal-format.md#the-blocks)).
   Matching is case-insensitive.
-
-:::
+  A `unit` entry's `<what>` is a whole event `kind`: `ci.changed` has no action part.
 * **What a match does.** The alarm comes due now:
 it waits for the turn to end, then its gate runs,
 and the alarm fires only if the gate passes.
@@ -116,7 +116,9 @@ An entry that doesn't parse is a `400`, and nothing is stored.
 on one of its project's connections (its Requisitioner's tracker or `pull-requests`):
 a `pull-requests` connection names no repositories, so any repository is on it,
 and a GitHub Issues tracker without one is on its own repository only;
-:mf-change[a `gitlab` entry, the project of its GitLab Issues tracker;]{req=COV-744 id=25}
+a `gitlab` entry, the project of its GitLab Issues tracker,
+or with `!<iid>`, any project on its `pull-requests` connection, as a `github` entry may;
+a `unit` entry, a live unit in its own project;
 an `intercom` entry, a channel the session is a member of, :mf-change[by its id (`chn_…`);
 a `studio` entry, a live session in its own project, by its id]{req=COV-555 id=3}.
 Anything else is a `400`.
