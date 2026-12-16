@@ -131,6 +131,11 @@ func UpgradeStanding(ctx context.Context, store Store, sup *Supervisor, project,
 	if id == "" {
 		return UpgradeResult{Reason: "not started yet; its first raise runs the current image"}, nil
 	}
+	// QueueUpgrade's refusals come first, so a refused request doesn't wait
+	// for the resolve.
+	if err := sup.standingUpgradeTarget(id); err != nil {
+		return UpgradeResult{}, standingUpgradeErr(err)
+	}
 	if inst, ok := store.GetInstance(id); ok {
 		sup.resolveSessionPlugins(ctx, inst)
 		if !force && ImageStatus(sup, inst) == "ok" {
@@ -138,19 +143,26 @@ func UpgradeStanding(ctx context.Context, store Store, sup *Supervisor, project,
 		}
 	}
 	if err := sup.QueueUpgrade(id, force); err != nil {
-		switch {
-		case errors.Is(err, ErrStandingNotDeclared):
-			return UpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
-		case errors.Is(err, ErrStandingResetPending):
-			return UpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
-		}
-		return UpgradeResult{}, err
+		return UpgradeResult{}, standingUpgradeErr(err)
 	}
 	st := sup.UpgradeState(id)
 	if st == "" {
 		st = UpgradeQueued
 	}
 	return UpgradeResult{Pending: true, State: st}, nil
+}
+
+// standingUpgradeErr is QueueUpgrade's refusal of a standing session as a
+// *WriteError: 404 when the name was dismissed, 409 while a reset of it is
+// pending; any other error as is.
+func standingUpgradeErr(err error) error {
+	switch {
+	case errors.Is(err, ErrStandingNotDeclared):
+		return writeErr(http.StatusNotFound, "%s", err.Error())
+	case errors.Is(err, ErrStandingResetPending):
+		return writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
+	}
+	return err
 }
 
 // writeStandingResult answers a per-name standing operation: its error with

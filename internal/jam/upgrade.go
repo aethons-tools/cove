@@ -80,10 +80,6 @@ func (u *pendingUpgrade) status() string {
 // standing upgrades unavailable (503).
 func (s *Supervisor) SetStandingUpgrades(u StandingUpgrades) { s.standingUp = u }
 
-// SetPluginResolver gives the supervisor the resolver an upgrade request
-// resolves its session's plugins with (resolveSessionPlugins).
-func (s *Supervisor) SetPluginResolver(r PluginResolver) { s.plugins = r }
-
 // SetKitActivity lets a preparing upgrade's state show its kit build's step
 // ("preparing: building step 7/12"): managers.Hub.KitActivity. Call before
 // serving, like SetStandingUpgrades.
@@ -195,16 +191,19 @@ func UpgradeSession(ctx context.Context, store Store, sup *Supervisor, id string
 	return UpgradeResult{Pending: true, State: st}, nil
 }
 
-// pluginResolveTimeout bounds an upgrade request's plugin resolve, so a slow
-// git host never holds the request up for long.
-const pluginResolveTimeout = 10 * time.Second
+// pluginResolveTimeout bounds how long an upgrade request waits for its
+// plugin resolve, so a slow git host, or a resolver busy with its own check,
+// never holds the request up for long. A var so tests can shorten it.
+var pluginResolveTimeout = 10 * time.Second
 
 // resolveSessionPlugins resolves the plugins of inst's role's model-spec again
 // and stores each commit, before an upgrade request decides whether the image
 // is current: a request right after a plugin release finds it stale
-// (standing-upgrade.md#the-requests). A plugin it can't resolve, within
-// pluginResolveTimeout, keeps its last resolution (the resolver logs it), and
-// the request still answers. Without a resolver it does nothing.
+// (standing-upgrade.md#the-requests). It waits at most pluginResolveTimeout,
+// even for a resolver that ignores its context: past that the request goes on
+// with the stored resolutions, and the resolve finishes on its own. A plugin
+// it can't resolve keeps its last resolution, with a warning naming it. Without
+// a resolver it does nothing.
 func (s *Supervisor) resolveSessionPlugins(ctx context.Context, inst Instance) {
 	if s.plugins == nil {
 		return
@@ -219,11 +218,31 @@ func (s *Supervisor) resolveSessionPlugins(ctx context.Context, inst Instance) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, pluginResolveTimeout)
 	defer cancel()
-	commits, _ := s.plugins.Resolve(ctx, h.Plugins)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		commits, errs := s.plugins.Resolve(ctx, h.Plugins)
+		s.storePluginResolutions(commits, errs)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		s.logWarn("upgrade: plugin resolve did not finish in time; going on with the stored resolutions",
+			"id", inst.ActorID, "plugins", h.Plugins, "timeout", pluginResolveTimeout)
+	}
+}
+
+// storePluginResolutions stores each resolved commit and warns, naming the
+// plugin, for each plugin that couldn't be resolved (it keeps its last
+// resolution).
+func (s *Supervisor) storePluginResolutions(commits map[string]string, errs map[string]error) {
 	for p, c := range commits {
 		if err := s.store.PutPluginRev(PluginRev{Plugin: p, Commit: c, ResolvedAt: s.now()}); err != nil {
 			s.logWarn("upgrade: could not store a plugin's resolution", "plugin", p, "error", err)
 		}
+	}
+	for p, err := range errs {
+		s.logWarn("upgrade: could not resolve a plugin; keeping its last resolution", "plugin", p, "error", err)
 	}
 }
 

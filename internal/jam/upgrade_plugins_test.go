@@ -1,10 +1,13 @@
 package jam
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +101,8 @@ func TestSessionUpgradeResolvesPluginsFirst(t *testing.T) {
 func TestUpgradeResolveFailureStillAnswers(t *testing.T) {
 	h, store, sup, res, id := pluginUpgradeKit(t)
 	res.Errs = map[string]error{upgradePlugin: errors.New("git host unreachable")}
+	var logs bytes.Buffer
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
 	code, got, body := postUpgrade(t, h, upgradePath)
 	if code != http.StatusOK || got.Pending || got.Reason != "already current" {
 		t.Fatalf("upgrade = %d %s, want 200 already current", code, body)
@@ -108,40 +113,79 @@ func TestUpgradeResolveFailureStillAnswers(t *testing.T) {
 	if _, ok := sup.upgrades[id]; ok {
 		t.Fatal("an already-current session must not be queued")
 	}
+	if l := logs.String(); !strings.Contains(l, "level=WARN") || !strings.Contains(l, upgradePlugin) || !strings.Contains(l, "git host unreachable") {
+		t.Fatalf("logs = %q, want a warning naming the plugin and its error", l)
+	}
 }
 
-// slowResolver blocks until its context ends, recording the deadline it had.
-type slowResolver struct{ deadline time.Duration }
+// stuckResolver holds every Resolve, ignoring its context, until release is
+// closed — a resolver busy with its own plugin check behind a lock.
+type stuckResolver struct {
+	release  chan struct{}
+	returned chan struct{}
+}
 
-func (r *slowResolver) ResolveAll(ctx context.Context) (map[string]string, map[string]error) {
+func (r *stuckResolver) ResolveAll(ctx context.Context) (map[string]string, map[string]error) {
 	return r.Resolve(ctx, nil)
 }
 
-func (r *slowResolver) Resolve(ctx context.Context, plugins []string) (map[string]string, map[string]error) {
-	if d, ok := ctx.Deadline(); ok {
-		r.deadline = time.Until(d)
-	}
-	<-ctx.Done()
-	errs := map[string]error{}
-	for _, p := range plugins {
-		errs[p] = ctx.Err()
-	}
-	return nil, errs
+func (r *stuckResolver) Resolve(context.Context, []string) (map[string]string, map[string]error) {
+	defer close(r.returned)
+	<-r.release
+	return map[string]string{upgradePlugin: commitAfter}, nil
 }
 
-// The resolve is bounded by pluginResolveTimeout: a slow git host gives up
-// and the request answers.
+// The request waits for the resolve at most pluginResolveTimeout, even when
+// the resolver ignores its context, then answers from the stored resolution;
+// the resolve still stores its commit when it finishes.
 func TestUpgradeResolveIsBounded(t *testing.T) {
 	_, store, sup, _, id := pluginUpgradeKit(t)
-	slow := &slowResolver{}
-	sup.SetPluginResolver(slow)
-	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(10*time.Millisecond, cancel) // stands in for the timeout
-	got, err := UpgradeSession(ctx, store, sup, id, false)
-	if err != nil || got.Reason != "already current" {
-		t.Fatalf("upgrade = %+v, %v; want already current", got, err)
+	defer func(d time.Duration) { pluginResolveTimeout = d }(pluginResolveTimeout)
+	pluginResolveTimeout = 50 * time.Millisecond
+	stuck := &stuckResolver{release: make(chan struct{}), returned: make(chan struct{})}
+	sup.SetPluginResolver(stuck)
+	type answer struct {
+		res UpgradeResult
+		err error
 	}
-	if slow.deadline <= 0 || slow.deadline > pluginResolveTimeout {
-		t.Fatalf("resolve deadline in %v, want within %v", slow.deadline, pluginResolveTimeout)
+	answered := make(chan answer, 1)
+	go func() {
+		res, err := UpgradeSession(context.Background(), store, sup, id, false)
+		answered <- answer{res, err}
+	}()
+	select {
+	case a := <-answered:
+		if a.err != nil || a.res.Reason != "already current" {
+			t.Fatalf("upgrade = %+v, %v; want already current", a.res, a.err)
+		}
+	case <-time.After(5 * time.Second):
+		close(stuck.release)
+		t.Fatal("the upgrade request waited on a stuck resolve past its timeout")
+	}
+	close(stuck.release)
+	<-stuck.returned
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if c, _ := store.PluginRev(upgradePlugin); c == commitAfter {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the late resolve's commit was never stored")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A standing request the supervisor would refuse is refused before the
+// resolve, so it doesn't wait for it.
+func TestStandingUpgradeRefusedBeforeResolve(t *testing.T) {
+	h, _, sup, res, _ := pluginUpgradeKit(t)
+	sup.standingUp.(*fakeStanding).err = ErrStandingResetPending
+	code, _, body := postUpgrade(t, h, upgradePath)
+	if code != http.StatusConflict {
+		t.Fatalf("upgrade = %d %s, want 409", code, body)
+	}
+	if calls := res.Calls(); len(calls) != 0 {
+		t.Fatalf("resolver calls = %v, want none for a refused request", calls)
 	}
 }
