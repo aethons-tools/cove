@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,10 +13,11 @@ import (
 )
 
 // ParticipantSendHandler is a person's send from the /app/user inbox (POST
-// /app/user/send): into a conversation they're in ({"to": "<channel id>"}), or a
-// new one ({"to": "user:<id|name>"} or "chat:user:<id|name>,…": a dm or a
-// group with them; "session:<id|label>": a dm with the session). The sender
-// is the gate's participant, never the body; the intercom
+// /app/user/send): into a conversation they're in ({"to": "<channel id>"},
+// full or short), or a new one ({"to": "user:<id|name>"} or
+// "chat:user:<id|name>,…": a dm or a group with them; "session:<id|short
+// id|label>": a dm with the session). The sender is the gate's participant,
+// never the body; the intercom
 // decides whether they may post there and who hears it. Implements
 // http.Handler.
 type ParticipantSendHandler struct {
@@ -120,8 +122,12 @@ func (h *ParticipantSendHandler) Send(p Participant, req SendRequest) (intercom.
 	if h.ic == nil {
 		return intercom.Squawk{}, sendErr(http.StatusServiceUnavailable, "unavailable", "messaging not configured")
 	}
-	pl, err := h.plan(p, req.To)
-	if errors.Is(err, ErrRemoved) && isChannelID(req.To) || err == nil && Finished(h.store, h.ic.Units(), p.UserID, pl.Channel) != "" {
+	to, err := h.channelTo(req.To)
+	if err != nil {
+		return intercom.Squawk{}, err
+	}
+	pl, err := h.plan(p, to)
+	if errors.Is(err, ErrRemoved) && isChannelID(to) || err == nil && Finished(h.store, h.ic.Units(), p.UserID, pl.Channel) != "" {
 		return intercom.Squawk{}, sendErr(http.StatusConflict, "finished", "this conversation is finished; nothing was sent")
 	}
 	switch {
@@ -193,6 +199,25 @@ func (h *ParticipantSendHandler) user(ref string) (ident.ID, bool) {
 		return id, true
 	}
 	return h.store.LookupName(ident.User, ref)
+}
+
+// channelTo is to with a channel's short id read as its full id
+// (ids.md#where-a-short-id-works). A short id no channel has is refused as
+// one the sender may not post in is (PlanChannel), so a refusal never tells
+// whether a channel exists.
+func (h *ParticipantSendHandler) channelTo(to string) (string, error) {
+	if k, _, err := ident.ParseShort(to); err != nil || k != ident.Channel {
+		return to, nil
+	}
+	id, err := h.store.ResolveID(context.Background(), to)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return "", sendErr(http.StatusForbidden, "forbidden", "not allowed")
+	case err != nil:
+		h.log.Error("participant send: resolving a short id failed", "to", to, "error", err.Error())
+		return "", sendErr(http.StatusInternalServerError, "internal", "send failed")
+	}
+	return string(id), nil
 }
 
 // isChannelID reports whether a send's to is a channel id.
