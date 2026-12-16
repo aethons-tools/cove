@@ -27,6 +27,8 @@ describe("keys", () => {
     expect(isSendKey(k({ key: "Enter", keyCode: 229 }), false, "quick")).toBe(false);
     expect(isModeKey(k({ key: "Enter", ctrlKey: true, shiftKey: true, isComposing: true }), false)).toBe(false);
     expect(isModeKey(k({ key: "Insert", isComposing: true }), false)).toBe(false);
+    expect(isModeKey(k({ key: "Help", code: "Insert", isComposing: true }), true)).toBe(false);
+    expect(isModeKey(k({ key: "Help", code: "Insert", keyCode: 229 }), true)).toBe(false);
   });
   it("switches modes on Cmd+Shift+Enter (Mac) / Ctrl+Shift+Enter (elsewhere) or Insert", () => {
     expect(isModeKey(k({ key: "Enter", metaKey: true, shiftKey: true }), true)).toBe(true);
@@ -35,6 +37,15 @@ describe("keys", () => {
     expect(isModeKey(k({ key: "Enter", shiftKey: true }), false)).toBe(false);
     expect(isModeKey(k({ key: "Insert" }), false)).toBe(true);
     expect(isModeKey(k({ key: "Insert", shiftKey: true }), false)).toBe(false); // Shift+Insert pastes
+  });
+  it("switches modes on a Mac's Ins key, reported as Help or by its code", () => {
+    expect(isModeKey(k({ key: "Help", code: "Insert" }), true)).toBe(true);
+    expect(isModeKey(k({ key: "Help" }), true)).toBe(true);
+    expect(isModeKey(k({ key: "Unidentified", code: "Insert" }), true)).toBe(true);
+    for (const mod of ["shiftKey", "metaKey", "ctrlKey", "altKey"] as const) {
+      expect(isModeKey(k({ key: "Help", code: "Insert", [mod]: true }), true)).toBe(false);
+      expect(isModeKey(k({ key: "Unidentified", code: "Insert", [mod]: true }), true)).toBe(false);
+    }
   });
   it("keeps the mode in localStorage, quick unless saved otherwise", () => {
     localStorage.clear();

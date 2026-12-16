@@ -19,10 +19,11 @@ export function isSendKey(e: Keyish, mac: boolean, mode: Mode): boolean {
 }
 
 // isModeKey: Cmd+Shift+Enter on a Mac, Ctrl+Shift+Enter elsewhere, or a bare
-// Insert; never mid-composition.
+// Insert (a Mac browser reports that key as "Help", with code "Insert"); never
+// mid-composition.
 export function isModeKey(e: Keyish, mac: boolean): boolean {
   if (composing(e) || e.altKey) return false;
-  if (e.key === "Insert") return !e.shiftKey && !e.metaKey && !e.ctrlKey;
+  if (e.key === "Insert" || e.key === "Help" || e.code === "Insert") return !e.shiftKey && !e.metaKey && !e.ctrlKey;
   const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   return e.key === "Enter" && e.shiftKey && mod;
 }
