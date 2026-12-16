@@ -173,6 +173,9 @@ and one reference unit serves every project whose units it blocks.
 The adapter MUST refresh reference units at each resync,
 and when it observes a unit that they block.
 A blocker the token can't read is a reference unit with `status` `unmapped` and the key as its title.
+On GitLab, `Issues` leaves out a key answered 403 as one answered 404.
+A token without the scope to read issues gets that 403 too, so it reads no blockers at all;
+`Changes` still fails on the 403, so a connection with such a token still shows its error.
 
 ## The outbox
 

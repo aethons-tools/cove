@@ -218,6 +218,19 @@ func TestIssuesRelationErrorHoldsIssue(t *testing.T) {
 	}
 }
 
+func TestIssuesRelationErrorWithNoIssueSkipsKey(t *testing.T) {
+	c, _ := boardClient(t, func(r gqlReq) string {
+		if r.Variables["id"] == "AET-2" {
+			return `{"data":{"issue":` + adapterNodeJSON("i2", "AET-2", "Todo", "unstarted", "2026-12-10T10:00:00.000Z", "", "", false) + `}}`
+		}
+		return `{"data":{"issue":null},"errors":[{"message":"Entity not found: Issue","path":["issue","inverseRelations","nodes",0,"issue"]}]}`
+	})
+	issues, err := c.Issues(context.Background(), []string{"AET-1", "AET-2"}, false)
+	if err != nil || len(issues) != 1 || issues[0].Key != "AET-2" {
+		t.Fatalf("Issues = %+v, %v; want AET-1 left out and AET-2 read", issues, err)
+	}
+}
+
 func TestChangesError(t *testing.T) {
 	since := tracker.Cursor{Updated: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
 	c, _ := boardClient(t, func(gqlReq) string { return `{"errors":[{"message":"boom"}]}` })

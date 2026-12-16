@@ -233,11 +233,14 @@ func (c *Client) Issues(ctx context.Context, keys []string, archived bool) ([]tr
 			Issue *adapterNode `json:"issue"`
 		}
 		err := c.call(ctx, tracker.PriorityImport, q, map[string]any{"id": key, "nested": nestedFirst}, &out)
-		if apiErr, ok := errors.AsType[*apiError](err); ok && apiErr.RelationPaths == nil && strings.Contains(apiErr.Message, "not found") {
-			continue
-		}
 		if err != nil {
+			// With no issue read, the key is left out as before, whether or
+			// not the error is on a relation: Linear's non-null relations
+			// can null the whole issue for one unreadable blocker.
 			if out.Issue == nil {
+				if apiErr, ok := errors.AsType[*apiError](err); ok && strings.Contains(apiErr.Message, "not found") {
+					continue
+				}
 				return nil, err
 			}
 			one := []adapterNode{*out.Issue}
