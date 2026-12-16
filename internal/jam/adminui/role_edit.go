@@ -187,8 +187,8 @@ func resetStandingMsg(ctx context.Context, store jam.Store, sup *jam.Supervisor,
 }
 
 // upgradeStandingMsg queues a standing upgrade (never forced from the UI).
-func upgradeStandingMsg(store jam.Store, sup *jam.Supervisor, project, name, session string) (string, error) {
-	res, err := jam.UpgradeStanding(store, sup, project, name, session, false)
+func upgradeStandingMsg(ctx context.Context, store jam.Store, sup *jam.Supervisor, project, name, session string) (string, error) {
+	res, err := jam.UpgradeStanding(ctx, store, sup, project, name, session, false)
 	switch {
 	case err != nil:
 		return "", err

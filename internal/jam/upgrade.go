@@ -150,12 +150,13 @@ func (s *Supervisor) UpgradeState(sessionID string) string {
 }
 
 // UpgradeSession queues an upgrade of session id, of any kind, with the
-// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). A session
+// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). It first
+// resolves the session's plugins again (resolveSessionPlugins); then a session
 // already on the current image (status ok) is left alone unless force. Errors
 // are *WriteError: 404 for no such session or one that ended, 409 when it
 // asked to end, a reset of it is pending, or it is not restartable, 503
 // without a supervisor (or, for a standing session, its reconciler).
-func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (UpgradeResult, error) {
+func UpgradeSession(ctx context.Context, store Store, sup *Supervisor, id string, force bool) (UpgradeResult, error) {
 	if sup == nil {
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "runtime supervisor not configured")
 	}
@@ -168,6 +169,7 @@ func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (Upgrad
 	case inst.SessionKind == SessionKindStanding && sup.standingUp == nil:
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "standing reconciler not running")
 	}
+	sup.resolveSessionPlugins(ctx, inst)
 	if !force && ImageStatus(sup, inst) == "ok" {
 		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
@@ -187,6 +189,61 @@ func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (Upgrad
 		st = UpgradeQueued
 	}
 	return UpgradeResult{Pending: true, State: st}, nil
+}
+
+// pluginResolveTimeout bounds how long an upgrade request waits for its
+// plugin resolve, so a slow git host, or a resolver busy with its own check,
+// never holds the request up for long. A var so tests can shorten it.
+var pluginResolveTimeout = 10 * time.Second
+
+// resolveSessionPlugins resolves the plugins of inst's role's model-spec again
+// and stores each commit, before an upgrade request decides whether the image
+// is current: a request right after a plugin release finds it stale
+// (standing-upgrade.md#the-requests). It waits at most pluginResolveTimeout,
+// even for a resolver that ignores its context: past that the request goes on
+// with the stored resolutions, and the resolve finishes on its own. A plugin
+// it can't resolve keeps its last resolution, with a warning naming it. Without
+// a resolver it does nothing.
+func (s *Supervisor) resolveSessionPlugins(ctx context.Context, inst Instance) {
+	if s.plugins == nil {
+		return
+	}
+	role, ok := s.store.GetRole(inst.Project, inst.Role)
+	if !ok {
+		return
+	}
+	h, err := s.raiseHarness(inst.Project, role)
+	if err != nil || len(h.Plugins) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, pluginResolveTimeout)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		commits, errs := s.plugins.Resolve(ctx, h.Plugins)
+		s.storePluginResolutions(commits, errs)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		s.logWarn("upgrade: plugin resolve did not finish in time; going on with the stored resolutions",
+			"id", inst.ActorID, "plugins", h.Plugins, "timeout", pluginResolveTimeout)
+	}
+}
+
+// storePluginResolutions stores each resolved commit and warns, naming the
+// plugin, for each plugin that couldn't be resolved (it keeps its last
+// resolution).
+func (s *Supervisor) storePluginResolutions(commits map[string]string, errs map[string]error) {
+	for p, c := range commits {
+		if err := s.store.PutPluginRev(PluginRev{Plugin: p, Commit: c, ResolvedAt: s.now()}); err != nil {
+			s.logWarn("upgrade: could not store a plugin's resolution", "plugin", p, "error", err)
+		}
+	}
+	for p, err := range errs {
+		s.logWarn("upgrade: could not resolve a plugin; keeping its last resolution", "plugin", p, "error", err)
+	}
 }
 
 // standingUpgradeTarget is the standing reconciler's check that sessionID is

@@ -290,8 +290,9 @@ type Supervisor struct {
 	// draftBuilds runs kit draft test builds, and the images draft studios
 	// run (SetKitDraftBuilds); nil → both are unavailable (503).
 	draftBuilds *KitDraftBuilds
-	// plugins resolves model-spec plugins again when a build finds one moved
-	// (SetPluginResolver); nil → the plugin keeps its stored resolution.
+	// plugins resolves model-spec plugins again when a build finds one moved,
+	// and a session's when an upgrade is requested (SetPluginResolver); nil →
+	// the plugin keeps its stored resolution.
 	plugins  PluginResolver
 	notifyMu sync.Mutex // orders sink deliveries (see notifyExposures)
 	// idleSink hears a session's idle timeout and deadline change: the
@@ -339,7 +340,8 @@ func (s *Supervisor) SetTunnelCloser(c TunnelCloser) { s.tunnels = c }
 func (s *Supervisor) SetKitDraftBuilds(b *KitDraftBuilds) { s.draftBuilds = b }
 
 // SetPluginResolver wires the resolver a build that finds a plugin moved
-// resolves it again with (model-spec-harness.md#plugin-releases). Set once at
+// resolves it again with (model-spec-harness.md#plugin-releases), and an
+// upgrade request its session's plugins (resolveSessionPlugins). Set once at
 // wiring, before serving.
 func (s *Supervisor) SetPluginResolver(r PluginResolver) { s.plugins = r }
 

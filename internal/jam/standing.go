@@ -118,11 +118,12 @@ func UpgradeBusy(inst Instance) string {
 // until the session is idle (UpgradeBusy; force skips the wait), tear its
 // cove down keeping its state, and the standing reconciler raises it again on
 // that image, resuming its conversation and workspace. A session already on
-// the current image (status ok) is left alone unless force. Nothing slow
-// happens here. Errors are *WriteError: standingTarget's 404/503/409, 409
+// the current image (status ok) is left alone unless force; it resolves the
+// session's plugins again first (resolveSessionPlugins), the one bounded wait
+// here. Nothing else slow happens here. Errors are *WriteError: standingTarget's 404/503/409, 409
 // while a reset of the name is pending, 404 if the name was dismissed
 // meanwhile.
-func UpgradeStanding(store Store, sup *Supervisor, project, roleName, name string, force bool) (UpgradeResult, error) {
+func UpgradeStanding(ctx context.Context, store Store, sup *Supervisor, project, roleName, name string, force bool) (UpgradeResult, error) {
 	id, err := standingTarget(store, project, roleName, name, sup != nil && sup.standingUp != nil)
 	if err != nil {
 		return UpgradeResult{}, err
@@ -130,24 +131,38 @@ func UpgradeStanding(store Store, sup *Supervisor, project, roleName, name strin
 	if id == "" {
 		return UpgradeResult{Reason: "not started yet; its first raise runs the current image"}, nil
 	}
-	if inst, ok := store.GetInstance(id); ok && !force &&
-		ImageStatus(sup, inst) == "ok" {
-		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
+	// QueueUpgrade's refusals come first, so a refused request doesn't wait
+	// for the resolve.
+	if err := sup.standingUpgradeTarget(id); err != nil {
+		return UpgradeResult{}, standingUpgradeErr(err)
+	}
+	if inst, ok := store.GetInstance(id); ok {
+		sup.resolveSessionPlugins(ctx, inst)
+		if !force && ImageStatus(sup, inst) == "ok" {
+			return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
+		}
 	}
 	if err := sup.QueueUpgrade(id, force); err != nil {
-		switch {
-		case errors.Is(err, ErrStandingNotDeclared):
-			return UpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
-		case errors.Is(err, ErrStandingResetPending):
-			return UpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
-		}
-		return UpgradeResult{}, err
+		return UpgradeResult{}, standingUpgradeErr(err)
 	}
 	st := sup.UpgradeState(id)
 	if st == "" {
 		st = UpgradeQueued
 	}
 	return UpgradeResult{Pending: true, State: st}, nil
+}
+
+// standingUpgradeErr is QueueUpgrade's refusal of a standing session as a
+// *WriteError: 404 when the name was dismissed, 409 while a reset of it is
+// pending; any other error as is.
+func standingUpgradeErr(err error) error {
+	switch {
+	case errors.Is(err, ErrStandingNotDeclared):
+		return writeErr(http.StatusNotFound, "%s", err.Error())
+	case errors.Is(err, ErrStandingResetPending):
+		return writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
+	}
+	return err
 }
 
 // writeStandingResult answers a per-name standing operation: its error with
@@ -201,7 +216,7 @@ func registerStanding(mux *http.ServeMux, store Store, sup *Supervisor, log *slo
 	mux.HandleFunc("POST /admin/roles/{project}/{role}/standing/{name}/upgrade", func(w http.ResponseWriter, r *http.Request) {
 		project, roleName, name := r.PathValue("project"), r.PathValue("role"), r.PathValue("name")
 		force := r.URL.Query().Get("force") == "true"
-		res, err := UpgradeStanding(store, sup, project, roleName, name, force)
+		res, err := UpgradeStanding(r.Context(), store, sup, project, roleName, name, force)
 		if err == nil {
 			log.Info("admin standing session upgrade", "operator", OperatorID(r), "project", project, "role", roleName, "name", name,
 				"force", force, "pending", res.Pending, "state", res.State, "reason", res.Reason)

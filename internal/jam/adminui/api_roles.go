@@ -265,7 +265,7 @@ func apiRoles(api *http.ServeMux, src frameSource, ra roleAPI, log *slog.Logger)
 		return resetStandingMsg(r.Context(), store, ra.sup, project, name, r.PathValue("session"))
 	}))
 	api.HandleFunc("POST "+base+"standing/{session}/upgrade", edit("standing upgrade", func(r *http.Request, project, name string, _ map[string]string) (string, error) {
-		return upgradeStandingMsg(store, ra.sup, project, name, r.PathValue("session"))
+		return upgradeStandingMsg(r.Context(), store, ra.sup, project, name, r.PathValue("session"))
 	}))
 	api.HandleFunc("GET "+base+"setup", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

@@ -27,7 +27,7 @@ type SessionOps interface {
 	Teardown(ctx context.Context, actorID string) error
 	// Upgrade queues a session's upgrade to the current image, returning its
 	// state (standing-upgrade.md).
-	Upgrade(inst jam.Instance) (string, error)
+	Upgrade(ctx context.Context, inst jam.Instance) (string, error)
 	// UpgradeState is a session's pending upgrade ("" none).
 	UpgradeState(inst jam.Instance) string
 	// Restart restarts a session's studio, keeping the session (a standing
@@ -248,7 +248,7 @@ func (h *handler) sessionOutcome(r *http.Request, p jam.Participant, inst jam.In
 		if !op {
 			return http.StatusForbidden, "forbidden", "operators only"
 		}
-		_, err = h.d.Ops.Upgrade(inst)
+		_, err = h.d.Ops.Upgrade(r.Context(), inst)
 	case string(jam.CmdInterrupt), string(jam.CmdCompact), string(jam.CmdClear):
 		c := jam.SessionCommand(action)
 		if a := jam.CommandActivity(inst); !jam.CommandAllowed(c, a) {
