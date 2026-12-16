@@ -39,7 +39,16 @@ slots:
       So each check costs one ref listing per marketplace,
       and a read of `marketplace.json` when the marketplace's tip has moved;
       and one ref listing per plugin whose source names a repository and pins no `sha`.
-      Jam sends no credential: the repositories must be public.
+
+      The check needs outbound HTTPS from the Jam host
+      to `github.com`, to `raw.githubusercontent.com`,
+      and to any other host a plugin's source names.
+      Jam sends no credential, so every repository must be public.
+      When a host doesn't answer or a repository is private,
+      the check skips each plugin it can't resolve:
+      the plugin keeps its last resolution,
+      and Jam logs a warning that names the plugin and the reason.
+      Studios that use the plugin don't show `image=stale` for its releases until the check resolves it again.
       The commit a plugin resolves to is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
 
       Jam stores each plugin's latest resolution, so a restart keeps it,
