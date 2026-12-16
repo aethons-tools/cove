@@ -8,7 +8,7 @@ import { ADMIN } from "../paths";
 import type { AppTokenRow, UserDetail, UserRow } from "../api/types";
 import { setBranch } from "../branch/branch";
 
-const alice: UserRow = { id: "usr_1", name: "alice", logins: ["a@x"], accounts: [{ id: "acc_1", connection: "discord", serviceUid: "42", handle: "ali" }], projects: ["acme"] };
+const alice: UserRow = { id: "usr_1", name: "alice", logins: ["a@x"], accounts: [{ id: "acc_1", shortId: "acc_aa0001", connection: "discord", serviceUid: "42", handle: "ali" }], projects: ["acme"] };
 const detail = (u: Partial<UserRow> = {}, d: Partial<UserDetail> = {}): UserDetail =>
   ({ user: { ...alice, ...u }, removed: false, loginSpec: "a@x", oidcSpec: "", connections: [{ name: "discord", kind: "discord" }], appTokens: [], notes: { markdown: "", html: "" }, ...d });
 
@@ -87,6 +87,19 @@ describe("a user's page", () => {
     await user.type(name, "alicia");
     await user.click(screen.getByRole("button", { name: "Rename" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(ADMIN + "config/users/usr_1"));
+  });
+
+  it("heads the page with the user's name, copies their full id, and shows accounts by short id", async () => {
+    tree();
+    server.use(http.get("/app/admin/api/users/usr_1", () => HttpResponse.json(detail())));
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, ADMIN + "config/users/usr_1");
+    expect(await screen.findByRole("heading", { name: "alice" })).toBeInTheDocument();
+    expect(screen.queryByText("usr_1")).toBeNull();
+    expect(screen.getByText("acc_aa0001")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy id" }));
+    expect(await navigator.clipboard.readText()).toBe("usr_1");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
   it("is read-only for a removed user", async () => {

@@ -11,6 +11,7 @@ import { ConfirmAction } from "../ui/ConfirmAction";
 import { StateCell } from "../ui/CovesTable";
 import { DataTable } from "../ui/DataTable";
 import { EditForm } from "../ui/EditForm";
+import { AgentName } from "../ui/Ids";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TypeAhead } from "../ui/TypeAhead";
 import { useAdminMutation } from "../ui/useAdminMutation";
@@ -54,12 +55,10 @@ function Agents({ d }: { d: AgentsResponse }) {
       </Group>
       <DataTable rows={d.agents} rowKey={(a) => a.id} empty={d.status ? "No agents with this status." : "No agents."} columns={[
         { key: "a", label: "Agent", render: (a) => (
-          <Group gap={6}>
-            <Anchor component={Link} to={nodeHref("agents/" + enc(a.id))} fw={600} ff="monospace" size="sm">{a.name || a.id}</Anchor>
-            {a.name && <Text size="xs" c="dimmed" ff="monospace">{a.id}</Text>}
+          <AgentName a={a}>
             {a.unit && <Text size="xs" c="dimmed" ff="monospace">{a.unit}</Text>}
             <AttnFlag flag={a.attn} />
-          </Group>
+          </AgentName>
         ) },
         { key: "k", label: "Kind", render: (a) => <Badge size="sm" variant="light" color="gray">{a.kind}</Badge> },
         { key: "p", label: "Project", render: (a) => a.project ? <Anchor component={Link} to={nodeHref("config/projects/" + enc(a.project))} size="sm">{a.project}</Anchor> : <Text c="dimmed" size="sm">—</Text> },
@@ -71,7 +70,7 @@ function Agents({ d }: { d: AgentsResponse }) {
         { key: "i", label: "Image", render: (a) => <StateCell v={a.image} title="raised on an older image than its role would run now" /> },
         { key: "l", label: "Last seen", render: (a) => a.lastSeen || <Text span c="dimmed">—</Text> },
         ...(d.canEdit ? [{ key: "x", label: "", render: (a: AgentsResponse["agents"][number]) => a.hasStudio && (
-          <ConfirmAction live label="Teardown" confirm={`Tear down ${a.id}?`} onConfirm={() => remove.mutateAsync(a.id)} />
+          <ConfirmAction live label="Teardown" confirm={`Tear down ${a.name || a.shortId || a.id}?`} onConfirm={() => remove.mutateAsync(a.id)} />
         ) }] : []),
       ]} />
     </Stack>

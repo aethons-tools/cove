@@ -10,6 +10,7 @@ import { ConfirmAction } from "../ui/ConfirmAction";
 import { DataTable } from "../ui/DataTable";
 import { EditForm } from "../ui/EditForm";
 import { Facts } from "../ui/Facts";
+import { CopyId } from "../ui/Ids";
 import { Section } from "../ui/Section";
 import { SetupView } from "../ui/SetupView";
 import { SquawkTable } from "../ui/SquawkTable";
@@ -51,7 +52,8 @@ function Agent({ d }: { d: AgentDetail }) {
     <Stack>
       <Group justify="space-between" wrap="wrap">
         <Group gap="sm" align="baseline" wrap="wrap">
-          <Title order={2} ff="monospace">{d.id}</Title>
+          <Title order={2} ff="monospace">{d.shortId || d.id}</Title>
+          <CopyId id={d.id} />
           {d.running ? (
             <>
               <StatusBadge status={d.status} />

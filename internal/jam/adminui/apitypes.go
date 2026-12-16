@@ -82,6 +82,7 @@ type Created struct {
 // AccountRow is one of a user's accounts on a connected service.
 type AccountRow struct {
 	ID         string `json:"id"`
+	ShortID    string `json:"shortId"`    // such as acc_aa0042 (ids.md)
 	Connection string `json:"connection"` // the connection's name
 	ServiceUID string `json:"serviceUid"`
 	Handle     string `json:"handle"`
@@ -410,6 +411,7 @@ type AttnFlag struct {
 // CoveRow is one running studio (the studio table).
 type CoveRow struct {
 	ID          string    `json:"id"`
+	ShortID     string    `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Name        string    `json:"name"`
 	Project     string    `json:"project"`
 	Role        string    `json:"role"`
@@ -427,6 +429,7 @@ type CoveRow struct {
 // AgentRow is one agent of a project: running in it or holding a grant into it.
 type AgentRow struct {
 	ID       string    `json:"id"`
+	ShortID  string    `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Name     string    `json:"name"`
 	Kind     string    `json:"kind"`
 	Unit     string    `json:"unit"`
@@ -1114,6 +1117,7 @@ type DraftResult struct {
 // studio, or both.
 type AgentListRow struct {
 	ID         string    `json:"id"`
+	ShortID    string    `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Name       string    `json:"name"`
 	Kind       string    `json:"kind"`
 	Project    string    `json:"project"`
@@ -1205,6 +1209,7 @@ type StreamRow struct {
 // and its session's audit trail.
 type AgentDetail struct {
 	ID                 string      `json:"id"`
+	ShortID            string      `json:"shortId"` // such as ses_aa1032; "" = it has none (ids.md)
 	Running            bool        `json:"running"`
 	Status             string      `json:"status"`
 	Kind               string      `json:"kind"`

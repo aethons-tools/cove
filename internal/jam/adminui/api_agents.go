@@ -67,7 +67,7 @@ func agentDetailOf(store jam.Store, a agentAPI, id string) (AgentDetail, bool) {
 		return AgentDetail{}, false
 	}
 	in := d.Inst
-	out := AgentDetail{ID: id, Running: d.Running, Kind: d.Kind, HasActor: d.HasActor, Grants: []GrantRow{}, Access: accessCardOf(d.Access),
+	out := AgentDetail{ID: id, ShortID: shortIDOf(store, id), Running: d.Running, Kind: d.Kind, HasActor: d.HasActor, Grants: []GrantRow{}, Access: accessCardOf(d.Access),
 		SessionsEnabled: d.SessionsEnabled, Streams: []StreamRow{}, SquawksConfigured: d.SquawksConfigured, Squawks: []SquawkRow{}, SquawksMore: d.SquawksMore,
 		CanEdit: d.CanEdit, SetupEnabled: a.setup != nil && d.Running && in.Phase != jam.PhaseGone}
 	if d.Running {
@@ -122,7 +122,7 @@ func apiAgents(api *http.ServeMux, src frameSource, a agentAPI, log *slog.Logger
 			out.Filters = append(out.Filters, KV{Key: f.Key, Value: f.Label})
 		}
 		for _, x := range data.Agents {
-			row := AgentListRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Project: x.Project, Role: x.Role, Unit: x.Unit, Status: string(x.Status),
+			row := AgentListRow{ID: x.ID, ShortID: shortIDOf(store, x.ID), Name: x.Name, Kind: x.Kind, Project: x.Project, Role: x.Role, Unit: x.Unit, Status: string(x.Status),
 				Connector: x.Connector, Image: x.Image, LastSeen: timeOr(x.LastSeen, "Jan 2 15:04:05"), HasStudio: x.HasStudio, Attn: attnFlag(items, "agents", x.ID)}
 			if len(x.Grants) > 1 {
 				row.MoreGrants = len(x.Grants) - 1

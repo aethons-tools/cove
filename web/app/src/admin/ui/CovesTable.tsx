@@ -1,9 +1,10 @@
-import { Anchor, Badge, Group, Text } from "@mantine/core";
+import { Anchor, Badge, Text } from "@mantine/core";
 import { Link } from "react-router";
 import type { CoveRow } from "../api/types";
 import { nodeHref } from "../paths";
 import { AttnFlag } from "./AttnFlag";
 import { DataTable } from "./DataTable";
+import { AgentName } from "./Ids";
 import { StatusBadge } from "./StatusBadge";
 
 const enc = encodeURIComponent;
@@ -23,12 +24,10 @@ export function CovesTable({ rows }: { rows: CoveRow[] }) {
   return (
     <DataTable rows={rows} rowKey={(c) => c.id} empty="No agents running." columns={[
       { key: "a", label: "Agent", render: (c) => (
-        <Group gap={6} wrap="nowrap">
-          <Anchor component={Link} to={nodeHref("agents/" + enc(c.id))} fw={600} ff="monospace" size="sm">{c.name || c.id}</Anchor>
-          {c.name && <Text size="xs" c="dimmed" ff="monospace">{c.id}</Text>}
+        <AgentName a={c}>
           <AttnFlag flag={c.attn} />
           <Anchor component={Link} to={nodeHref(`agents/${enc(c.id)}/session`)} size="xs" title="Live session timeline">timeline</Anchor>
-        </Group>
+        </AgentName>
       ) },
       { key: "s", label: "Status", render: (c) => <StatusBadge status={c.status} /> },
       { key: "c", label: "Connector", render: (c) => <StateCell v={c.connector} /> },

@@ -89,6 +89,7 @@ export interface Created {
  */
 export interface AccountRow {
   id: string;
+  shortId: string; // such as acc_aa0042 (ids.md)
   connection: string; // the connection's name
   serviceUid: string;
   handle: string;
@@ -457,6 +458,7 @@ export interface AttnFlag {
  */
 export interface CoveRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   name: string;
   project: string;
   role: string;
@@ -475,6 +477,7 @@ export interface CoveRow {
  */
 export interface AgentRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   name: string;
   kind: string;
   unit: string;
@@ -1227,6 +1230,7 @@ export interface DraftResult {
  */
 export interface AgentListRow {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   name: string;
   kind: string;
   project: string;
@@ -1328,6 +1332,7 @@ export interface StreamRow {
  */
 export interface AgentDetail {
   id: string;
+  shortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   running: boolean;
   status: string;
   kind: string;

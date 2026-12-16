@@ -106,19 +106,19 @@ const github = dest({
 // The manual's agents and roles (ROOT/configuration/roles and
 // ROOT/configuration/agents): acme's coder and reviewer roles, a standing
 // reviewer, alice's personal session, a ticket session and an enrolled bot.
-const agentRow = (r: Partial<AgentListRow>): AgentListRow => ({ id: "", name: "", kind: "manual", project: "acme", role: "coder", unit: "", status: "running",
+const agentRow = (r: Partial<AgentListRow>): AgentListRow => ({ id: "", shortId: "", name: "", kind: "manual", project: "acme", role: "coder", unit: "", status: "running",
   connector: "ok", image: "ok", lastSeen: "Nov 12 10:42:07", moreGrants: 0, hasStudio: true, attn: null, ...r });
 const agentRows: AgentListRow[] = [
   agentRow({ id: "ci-bot", kind: "enrolled", role: "reviewer", status: "pending", connector: "", image: "", lastSeen: "", hasStudio: false }),
-  agentRow({ id: "ses_01jc2b8k4m", name: "reviewer-bot", kind: "standing", role: "reviewer", status: "waiting", image: "stale" }),
-  agentRow({ id: "ses_01jc3d9q7r", name: "coder-01", kind: "personal", status: "running" }),
-  agentRow({ id: "ses_01jc4f2t6w", name: "acme-42", kind: "ticket", unit: "ACME-42", status: "idled", lastSeen: "Nov 12 09:15:31" }),
-  agentRow({ id: "ses_01jc5h3v8y", name: "acme-57", kind: "ticket", unit: "ACME-57", status: "setting up", connector: "", lastSeen: "" }),
+  agentRow({ id: "ses_01jc2b8k4m", shortId: "ses_aa0001", name: "reviewer-bot", kind: "standing", role: "reviewer", status: "waiting", image: "stale" }),
+  agentRow({ id: "ses_01jc3d9q7r", shortId: "ses_aa0002", name: "coder-01", kind: "personal", status: "running" }),
+  agentRow({ id: "ses_01jc4f2t6w", shortId: "ses_aa0003", name: "acme-42", kind: "ticket", unit: "ACME-42", status: "idled", lastSeen: "Nov 12 09:15:31" }),
+  agentRow({ id: "ses_01jc5h3v8y", shortId: "ses_aa0004", name: "acme-57", kind: "ticket", unit: "ACME-57", status: "setting up", connector: "", lastSeen: "" }),
 ];
 const agentFilters = [{ key: "", value: "All" }, { key: "running", value: "Running" }, { key: "waiting", value: "Waiting" },
   { key: "setting-up", value: "Setting up" }, { key: "idled", value: "Idled" }, { key: "attention", value: "Lost / terminating" }];
 const agentList: AgentsResponse = { agents: agentRows, filters: agentFilters, status: "", canEdit: true };
-const coveRow = (a: AgentListRow): CoveRow => ({ id: a.id, name: a.name, project: a.project, role: a.role, unit: a.unit, status: a.status, connector: a.connector,
+const coveRow = (a: AgentListRow): CoveRow => ({ id: a.id, shortId: a.shortId, name: a.name, project: a.project, role: a.role, unit: a.unit, status: a.status, connector: a.connector,
   image: a.image, manager: "default", leaseHolder: "jam-1", raisedAt: "Nov 12 08:30", lastSeen: a.lastSeen.slice(7), attn: null });
 const reviewerBot = agentRows[1]!;
 const roleContext = { ...emptyContext, scope: "role", showResources: false, budget: 1200, empty: false, coreBytes: 92,
@@ -151,11 +151,11 @@ const acmeAgents = projectAgents({
     { name: "coder", destinations: [{ name: "anthropic", cred: "" }, { name: "github", cred: "" }], ttl: "24h", kit: "", attn: null },
     { name: "reviewer", destinations: [{ name: "anthropic", cred: "" }, { name: "github", cred: "github-review" }], ttl: "24h", kit: "review-kit", attn: null },
   ],
-  agents: agentRows.map((a) => ({ id: a.id, name: a.name, kind: a.kind, unit: a.unit, status: a.status, image: a.image,
+  agents: agentRows.map((a) => ({ id: a.id, shortId: a.shortId, name: a.name, kind: a.kind, unit: a.unit, status: a.status, image: a.image,
     lastSeen: a.lastSeen, roles: [a.role], attn: null })),
 });
 const coder01: AgentDetail = {
-  id: "ses_01jc3d9q7r", running: true, status: "running", kind: "personal", owner: "alice", ownerId: "usr_1", name: "coder-01", project: "acme", role: "coder", unit: "",
+  id: "ses_01jc3d9q7r", shortId: "ses_aa0002", running: true, status: "running", kind: "personal", owner: "alice", ownerId: "usr_1", name: "coder-01", project: "acme", role: "coder", unit: "",
   hasActor: true, grants: [{ project: "acme", role: "coder", destinations: ["anthropic", "github"] }], tokenExpiry: "Nov 13 08:30",
   raised: "Nov 12 08:30", lastSeen: "Nov 12 10:42:07", lease: "jam-1", backend: "docker", location: "default", waitingSince: "", waitSeq: 0,
   escalationTier: 0, tierPingedAt: "", escalationCategory: "", nags: 0, lastNagAt: "", commitSeq: 18, egressId: "kit:9f3a1c", egressKnown: true, egressFailures: 0,
@@ -491,11 +491,11 @@ const acmeSquawks = [
 const projectList: ProjectsResponse = { projects: [{ name: "acme", members: 3, roles: 2, rooms: 2 }, { name: "default", members: 0, roles: 0, rooms: 0 },
   { name: "website", members: 1, roles: 1, rooms: 0 }] };
 const userRow = (id: string, name: string, logins: string[], accounts: UserRow["accounts"], projects: string[]): UserRow => ({ id, name, logins, accounts, projects });
-const aliceUser = userRow("usr_1", "alice", ["auth0|6512a9e0"], [{ id: "acc_1", connection: "acme-linear", serviceUid: "", handle: "alice" },
-  { id: "acc_2", connection: "disc", serviceUid: "801234567890123456", handle: "" }], ["acme", "website"]);
+const aliceUser = userRow("usr_1", "alice", ["auth0|6512a9e0"], [{ id: "acc_1", shortId: "acc_aa0001", connection: "acme-linear", serviceUid: "", handle: "alice" },
+  { id: "acc_2", shortId: "acc_aa0002", connection: "disc", serviceUid: "801234567890123456", handle: "" }], ["acme", "website"]);
 const userList: UsersResponse = { users: [aliceUser,
-  userRow("usr_2", "bob", ["auth0|6512aa14"], [{ id: "acc_3", connection: "acme-linear", serviceUid: "", handle: "bob" }], ["acme"]),
-  userRow("usr_3", "carol", [], [{ id: "acc_4", connection: "acme-linear", serviceUid: "", handle: "carol" }], ["acme"])] };
+  userRow("usr_2", "bob", ["auth0|6512aa14"], [{ id: "acc_3", shortId: "acc_aa0003", connection: "acme-linear", serviceUid: "", handle: "bob" }], ["acme"]),
+  userRow("usr_3", "carol", [], [{ id: "acc_4", shortId: "acc_aa0004", connection: "acme-linear", serviceUid: "", handle: "carol" }], ["acme"])] };
 const aliceDetail: UserDetail = { user: aliceUser, removed: false, loginSpec: aliceUser.logins.join("\n"),
   oidcSpec: "https://acme.eu.auth0.com/:auth0|6512a9e0", connections: [{ name: "acme-linear", kind: "linear" }, { name: "disc", kind: "discord" }],
   appTokens: [], // none: a token's "last used" is relative to now, so the shot would drift

@@ -10,7 +10,7 @@ import type { AgentDetail, SetupResponse } from "../api/types";
 const at = ADMIN + "agents/ses_1";
 const api = "/app/admin/api/agents/ses_1";
 const agent = (a: Partial<AgentDetail> = {}): AgentDetail => ({
-  id: "ses_1", running: true, status: "waiting", kind: "personal", owner: "alice", ownerId: "usr_1", name: "", project: "acme", role: "coder", unit: "",
+  id: "ses_1", shortId: "ses_aa0001", running: true, status: "waiting", kind: "personal", owner: "alice", ownerId: "usr_1", name: "", project: "acme", role: "coder", unit: "",
   hasActor: true, grants: [{ project: "acme", role: "coder", destinations: ["gh"] }], tokenExpiry: "",
   raised: "Oct 28 09:00", lastSeen: "Oct 28 10:00:00", lease: "", backend: "docker", location: "", waitingSince: "", waitSeq: 0, escalationTier: 0, tierPingedAt: "",
   escalationCategory: "", nags: 0, lastNagAt: "", commitSeq: 4, egressId: "abc", egressKnown: true, egressFailures: 0,
@@ -30,11 +30,26 @@ describe("an agent's page", () => {
   it("shows its facts and links", async () => {
     base();
     renderAdmin(adminBoot, at);
-    expect(await screen.findByRole("heading", { name: "ses_1" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "ses_aa0001" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "alice" })[0]).toHaveAttribute("href", ADMIN + "config/users/usr_1");
     expect(screen.getAllByRole("link", { name: "coder" })[0]).toHaveAttribute("href", ADMIN + "config/projects/acme/agents/coder");
     expect(screen.getByRole("link", { name: "Open live timeline" })).toHaveAttribute("href", at + "/session");
     expect(screen.getByRole("link", { name: "0123456789ab" })).toHaveAttribute("href", at + "/session?stream=0123456789abcdef");
+  });
+
+  it("heads the page with its short id, and copies its full id", async () => {
+    base();
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    expect(await screen.findByRole("heading", { name: "ses_aa0001" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy id" }));
+    expect(await navigator.clipboard.readText()).toBe("ses_1");
+  });
+
+  it("heads an agent without a short id with its id", async () => {
+    base(agent({ shortId: "" }));
+    renderAdmin(adminBoot, at);
+    expect(await screen.findByRole("heading", { name: "ses_1" })).toBeInTheDocument();
   });
 
   it("removes a grant after confirming, and adds one", async () => {

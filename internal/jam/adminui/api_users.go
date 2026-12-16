@@ -21,7 +21,7 @@ func userRow(store jam.Store, u jam.User) UserRow {
 	row.Logins = append(row.Logins, u.Logins...)
 	row.Projects = append(row.Projects, v.Projects...)
 	for _, a := range v.Accounts {
-		row.Accounts = append(row.Accounts, AccountRow{ID: string(a.ID), Connection: a.Connection, ServiceUID: a.ServiceUID, Handle: a.Handle})
+		row.Accounts = append(row.Accounts, AccountRow{ID: string(a.ID), ShortID: shortIDOf(store, string(a.ID)), Connection: a.Connection, ServiceUID: a.ServiceUID, Handle: a.Handle})
 	}
 	return row
 }

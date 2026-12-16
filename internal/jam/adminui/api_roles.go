@@ -36,10 +36,10 @@ func statusText(phase, activity string, hasStudio bool) string {
 	return string(jam.StatusOf(jam.Phase(phase), jam.Activity(activity), hasStudio))
 }
 
-func coveRows(cs []jam.CoveSummary, items []attnItem) []CoveRow {
+func coveRows(store jam.ShortIDStore, cs []jam.CoveSummary, items []attnItem) []CoveRow {
 	out := []CoveRow{}
 	for _, c := range cs {
-		row := CoveRow{ID: c.ID, Name: c.Name, Project: c.Project, Role: c.Role, Unit: c.Unit, Status: statusText(c.Phase, c.Activity, true),
+		row := CoveRow{ID: c.ID, ShortID: shortIDOf(store, c.ID), Name: c.Name, Project: c.Project, Role: c.Role, Unit: c.Unit, Status: statusText(c.Phase, c.Activity, true),
 			Connector: c.Connector, Image: c.Image, Manager: c.Manager, LeaseHolder: c.LeaseHolder, RaisedAt: c.RaisedAt.Format("Jan 2 15:04"),
 			Attn: attnFlag(items, "agents", c.ID)}
 		if !c.LastSeen.IsZero() {
@@ -63,7 +63,7 @@ func projectAgentsOf(store jam.Store, img jam.ImageResolver, items []attnItem, p
 		out.Roles = append(out.Roles, row)
 	}
 	for _, a := range projectAgents(store, img, project) {
-		row := AgentRow{ID: a.ID, Name: a.Name, Kind: a.Kind, Unit: a.Unit, Status: string(a.Status), Image: a.Image,
+		row := AgentRow{ID: a.ID, ShortID: shortIDOf(store, a.ID), Name: a.Name, Kind: a.Kind, Unit: a.Unit, Status: string(a.Status), Image: a.Image,
 			Roles: append([]string{}, a.Roles...), Attn: attnFlag(items, "agents", a.ID)}
 		if !a.LastSeen.IsZero() {
 			row.LastSeen = a.LastSeen.Format("Jan 2 15:04:05")
@@ -82,7 +82,7 @@ func roleDetailOf(store jam.Store, img jam.ImageResolver, items []attnItem, proj
 	out := RoleDetail{Project: d.Project, Name: name, Kit: r.Kit,
 		ModelSpec: r.ModelSpecName(), ModelSpecDefault: r.ModelSpec == "", TTL: ttlText(r.Scope.TTL), Dests: []DestRow{},
 		Addressing: append([]string{}, r.Scope.Addressing...), Rooms: []RoleRoomRow{}, Observes: r.Scope.Observes(), EgressManaged: d.EgressManaged, EgressDomains: []string{},
-		Allocation: []Setting{}, Cache: []Setting{}, Standing: []StandingRow{}, Holders: []HolderRow{}, Running: coveRows(d.Coves, items),
+		Allocation: []Setting{}, Cache: []Setting{}, Standing: []StandingRow{}, Holders: []HolderRow{}, Running: coveRows(store, d.Coves, items),
 		Form: RoleForm{Destinations: d.Form.Destinations, Addressing: d.Form.Addressing, TTL: d.Form.TTL, Kit: r.Kit, ModelSpec: r.ModelSpec,
 			MaxEphemeral: d.Form.MaxEphemeral, MaxPersonal: d.Form.MaxPersonal, MaxPersonalPerOwner: d.Form.MaxPersonalPerOwner,
 			IdleAfter: d.Form.IdleAfter, NagEvery: d.Form.NagEvery, ReclaimAfter: d.Form.ReclaimAfter, Egress: d.Form.Egress},

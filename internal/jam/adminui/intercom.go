@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"html/template"
 	"net/url"
 	"sort"
@@ -19,6 +20,7 @@ type Logged struct {
 	At          time.Time
 	From        string // label
 	FromID      string // participant id; for a legacy squawk its kind:ref
+	FromName    string // a person's name or a session's label, live or ended ("" for an account)
 	AgentID     string // the author's agent id when it is one (links its page), else ""
 	Channel     string // the channel's label and kind ("" for a legacy squawk)
 	ChannelID   string
@@ -72,7 +74,7 @@ func (r logReader) Squawks(legacy bool) []Logged {
 			for _, t := range m.To {
 				to = append(to, toCell{Target: t.String(), External: intercom.Classify(t) == intercom.External})
 			}
-			out = append(out, Logged{At: m.At, From: m.From.String(), FromID: m.From.String(), AgentID: legacyAgentID(m.From), Project: m.Project, To: to,
+			out = append(out, Logged{At: m.At, From: m.From.String(), FromID: m.From.String(), FromName: legacyName(m.From), AgentID: legacyAgentID(m.From), Project: m.Project, To: to,
 				Body: m.Body, ContentType: m.ContentType, Legacy: true})
 		}
 		return out
@@ -87,7 +89,8 @@ func (r logReader) Squawks(legacy bool) []Logged {
 	}
 	for _, m := range r.log.ListSince(0, 0) {
 		ch := r.ic.ChannelParty(m.Channel)
-		l := Logged{At: m.At, From: r.ic.PartyOf(m.From).Label, FromID: string(m.From), Channel: ch.Label + " · " + ch.Kind,
+		from := r.ic.PartyOf(m.From)
+		l := Logged{At: m.At, From: from.Label, FromID: string(m.From), FromName: r.nameOf(from), Channel: ch.Label + " · " + ch.Kind,
 			ChannelID: string(m.Channel), Body: m.Body, ContentType: m.ContentType}
 		if _, live := r.store.GetInstance(string(m.From)); live || agents[string(m.From)] {
 			l.AgentID = string(m.From)
@@ -103,6 +106,30 @@ func (r logReader) Squawks(legacy bool) []Logged {
 		out = append(out, l)
 	}
 	return out
+}
+
+// nameOf is the name a bare Participant filter matches an author by: a
+// person's name (without a removed user's suffix) or a session's label; ""
+// for an account, which has no name of its own.
+func (r logReader) nameOf(p jam.Party) string {
+	switch p.Kind {
+	case "user":
+		if e, ok := r.store.Resolve(p.ID); ok {
+			return e.Name
+		}
+		return p.Label
+	case "session":
+		return p.Label
+	}
+	return ""
+}
+
+// legacyName is a legacy author's name: a person's, human:<name>; else "".
+func legacyName(t intercom.Target) string {
+	if t.Kind == "human" {
+		return t.Ref
+	}
+	return ""
 }
 
 // legacyAgentID is the agent id of a legacy author actor:<id>, else "".
@@ -139,11 +166,12 @@ type squawkRow struct {
 // squawkFilter selects log entries; a zero field matches everything. Until
 // is exclusive.
 type squawkFilter struct {
-	Legacy       bool
-	Project      string
-	Participant  string
-	Q            string
-	Since, Until time.Time
+	Legacy        bool
+	Project       string
+	Participant   string
+	ParticipantID string // Participant's full id, when it is a short id (resolveParticipant)
+	Q             string
+	Since, Until  time.Time
 }
 
 // squawkTable is what the squawk-table template renders.
@@ -164,7 +192,7 @@ func filterSquawks(msgs SquawkReader, f squawkFilter, limit int) squawkTable {
 		case f.Project != "" && m.Project != f.Project,
 			!f.Since.IsZero() && m.At.Before(f.Since),
 			!f.Until.IsZero() && !m.At.Before(f.Until),
-			f.Participant != "" && !matchesParticipant(m, f.Participant),
+			f.Participant != "" && !matchesFilter(m, f),
 			needle != "" && !strings.Contains(strings.ToLower(m.Body), needle):
 			continue
 		}
@@ -226,6 +254,32 @@ func parseSquawkQuery(q url.Values, data *squawksData) squawkFilter {
 		}
 	}
 	return f
+}
+
+// resolveParticipant fills f.ParticipantID when f.Participant is a short id
+// of an agent, an account or a conversation (ids.md#where-a-short-id-works).
+// One no thing has matches no squawk.
+func resolveParticipant(ctx context.Context, store jam.ShortIDStore, f *squawkFilter) {
+	if !ident.IsShort(f.Participant) {
+		return
+	}
+	if id, err := store.ResolveID(ctx, f.Participant); err == nil {
+		f.ParticipantID = string(id)
+	}
+}
+
+// matchesFilter reports whether m is f's participant's: its id (a short
+// id resolved), its kind:ref, or a bare name — a person's name or the label
+// of any session, live or ended, that had it.
+func matchesFilter(m Logged, f squawkFilter) bool {
+	switch p := f.Participant; {
+	case f.ParticipantID != "":
+		return matchesParticipant(m, f.ParticipantID)
+	case ident.IsShort(p):
+		return false
+	default:
+		return matchesParticipant(m, p) || m.FromName != "" && m.FromName == p
+	}
 }
 
 // matchesParticipant reports whether p is m's author or channel (a legacy
