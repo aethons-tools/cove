@@ -80,7 +80,7 @@ type prWatcher struct {
 
 	mu      sync.Mutex
 	held    map[string]bool            // prKeys and shaKeys signals named that a rate limit kept from a read
-	skipped map[string]bool            // PR URLs already warned unreadable
+	skipped map[string]bool            // PR URLs already warned unreadable, and "ci "+URL their CI
 	posted  map[string]map[string]bool // unit and open PR URL (unitPRKey) → event ids appended and posted
 	// approvals is, by unitPRKey, each user's approvals of an open merge
 	// request as the unit's events hold them, by GitLab user id.
@@ -218,8 +218,10 @@ func (w *prWatcher) Signaled(ctx context.Context, batch []signal.Signal) error {
 }
 
 // Tick reads every open pull request of its units once. A PR it can't read
-// (another host, a repo the token can't see) is skipped, warned once; a
-// rate limit ends the tick, and the gate holds every call on the connection
+// (another host, a repo the token can't see) is skipped, warned once; a PR
+// whose CI it can't read (a token without Checks or Commit statuses read,
+// too many to read) is still watched, warned once; a rate limit ends the
+// tick, and the gate holds every call on the connection
 // until it passes.
 func (w *prWatcher) Tick(ctx context.Context) error {
 	return w.read(ctx, nil)
@@ -266,6 +268,8 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 				case err == nil:
 				case errors.As(err, &rl):
 					return err // the gate is closed; held stays for the read after it
+				case errors.Is(err, githubissues.ErrCIUnreadable):
+					w.warnOnce("ci "+pr.URL, "pr watcher: can't read a pull request's CI; still watching it", pr.URL, err)
 				case errors.Is(err, githubissues.ErrNoPullRequest), errors.Is(err, errNotGitHubPR),
 					errors.Is(err, gitlabissues.ErrNoMergeRequest), errors.Is(err, errNotGitLabMR):
 					w.skip(pr.URL, err)
@@ -296,13 +300,19 @@ func (w *prWatcher) heldPR(p jam.UnitPR) bool {
 }
 
 func (w *prWatcher) skip(url string, err error) {
+	w.warnOnce(url, "pr watcher: not watching a pull request", url, err)
+}
+
+// warnOnce logs msg about PR url's err the first time it is called with
+// key.
+func (w *prWatcher) warnOnce(key, msg, url string, err error) {
 	if w.skipped == nil {
 		w.skipped = map[string]bool{}
 	}
-	if !w.skipped[url] && w.log != nil {
-		w.log.Warn("pr watcher: not watching a pull request", "connection", w.conn, "pr", url, "err", err.Error())
+	if !w.skipped[key] && w.log != nil {
+		w.log.Warn(msg, "connection", w.conn, "pr", url, "err", err.Error())
 	}
-	w.skipped[url] = true
+	w.skipped[key] = true
 }
 
 // call makes one call on the connection through its gate.

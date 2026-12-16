@@ -4,7 +4,7 @@ read_when: You are changing how Jam watches a unit's pull requests or merge requ
 owns: the PR watcher, its reads, the CI result and its reduction, its work-log entries and their ids, and its calls. Does NOT own the events and the state they project (work-unit-stream.md), the tracker adapter it belongs to (tracker-adapters.md), the `pull-requests` setting (requisitioner-config.md), or the signals that trigger a read (signal-format.md).
 prereqs: work-unit-stream.md for the events it appends; tracker-adapters.md for the adapter it is part of
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-16
 normative: true
 ---
 # The PR watcher
@@ -44,6 +44,10 @@ On GitHub, that is `PullRequest`, `PullReviews`, and the head commit's check run
 on GitLab, the merge request, its approvals, its head pipeline, and that pipeline's jobs when it failed.
 A `merged` or `closed` PR MUST NOT be read again.
 A PR on another host, or one the token can't read, is skipped with one warning per serve.
+On GitHub, a PR whose head commit's CI the token can't read in full is still watched:
+its reviews, merge, and close are still read, and its `ci` is left as it was, with one warning per serve.
+That is a 404 or a 403 on the check runs or commit statuses (a token without Checks or Commit statuses read),
+or more of either than 10 pages of 100, where one on a page it didn't read could have failed.
 
 A `github` connection's host is `github.com`.
 A `gitlab` connection's is the `gitlab.url` of the blocks that name it as their tracker,

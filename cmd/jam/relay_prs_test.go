@@ -25,6 +25,7 @@ type loggedUnits struct {
 	mu    sync.Mutex
 	logs  map[ident.ID]ident.ID
 	fails int // appends left to fail
+	reads int // Events reads left to fail, reading none
 	moves int // AppendAts left to move the unit on first, so they find it moved
 	ats   int // AppendAts made
 }
@@ -47,6 +48,17 @@ func (u *loggedUnits) List(f jam.UnitFilter) []jam.UnitState {
 func (u *loggedUnits) Unit(id ident.ID) (jam.UnitState, bool) {
 	s, ok := u.MemUnitStore.Unit(id)
 	return u.withLog(s), ok
+}
+
+func (u *loggedUnits) Events(unit ident.ID, afterSeq int64, limit int) []jam.UnitEvent {
+	u.mu.Lock()
+	if u.reads > 0 {
+		u.reads--
+		u.mu.Unlock()
+		return nil
+	}
+	u.mu.Unlock()
+	return u.MemUnitStore.Events(unit, afterSeq, limit)
 }
 
 var errAppendFailed = errors.New("append failed")
@@ -494,20 +506,27 @@ func waitFor(t *testing.T, ok func() bool) {
 const prURL = "https://github.com/acme/app/pull/5"
 
 // limitingReader is a reader whose first read lets another caller on the
-// connection hit a rate limit, mid-poll.
+// connection hit a rate limit, mid-poll, and closes read once it is made.
 type limitingReader struct {
 	*countingReader
 	gate *tracker.Gate
 	once sync.Once
+	read chan struct{}
 }
 
 func (r *limitingReader) PullRequest(ctx context.Context, repo string, n int) (githubissues.PullRequest, error) {
+	first := false
 	r.once.Do(func() {
+		first = true
 		_ = r.gate.Do(ctx, tracker.PriorityImport, func(context.Context) error {
 			return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Hour}
 		})
 	})
-	return r.countingReader.PullRequest(ctx, repo, n)
+	pr, err := r.countingReader.PullRequest(ctx, repo, n)
+	if first {
+		close(r.read)
+	}
+	return pr, err
 }
 
 // Another caller's rate limit in the middle of a poll holds the watcher's
@@ -517,11 +536,25 @@ func TestPRWatcherWaitsForARateLimitMidPoll(t *testing.T) {
 	k := newPRKit(t)
 	k.addUnit(k.acme, "ACME-8", k.log.ID, "https://github.com/acme/app/pull/6")
 	k.gh.AddPull(trackertest.GHPull{Number: 6, Title: "Another"})
-	r := &limitingReader{countingReader: &countingReader{pullReader: k.w.gh}, gate: k.gate}
+	r := &limitingReader{countingReader: &countingReader{pullReader: k.w.gh}, gate: k.gate, read: make(chan struct{})}
 	k.w.gh = r
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := k.w.Tick(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	done := make(chan error, 1)
+	go func() { done <- k.w.Tick(ctx) }()
+	select {
+	case <-r.read:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the first read")
+	}
+	// The poll is held in the gate: it doesn't end until its context does.
+	select {
+	case err := <-done:
+		t.Fatalf("Tick = %v while the gate is closed, want it held", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Tick = %v, want the poll's context to end it", err)
 	}
 	if n := r.total(); n != 1 {

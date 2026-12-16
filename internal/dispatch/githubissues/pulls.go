@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,6 +22,12 @@ import (
 // ErrNoPullRequest is a pull request GitHub doesn't show the token: none
 // with that number, or a repo it can't read.
 var ErrNoPullRequest = errors.New("githubissues: no such pull request")
+
+// ErrCIUnreadable is a commit's CI the token can't read in full: a 404 or
+// a 403 (a token without Checks or Commit statuses read), or more check
+// runs or statuses than maxFeedPages pages hold, where one on a later page
+// could have failed.
+var ErrCIUnreadable = errors.New("githubissues: can't read the commit's CI")
 
 // The states of a pull request.
 const (
@@ -99,6 +106,17 @@ func (u *ghUser) user() User {
 
 // getPull is getJSON with a 404 as ErrNoPullRequest.
 func (c *Client) getPull(ctx context.Context, u string, out any) (string, error) {
+	return c.getRead(ctx, u, out, ErrNoPullRequest, http.StatusNotFound)
+}
+
+// getCI is getJSON with a 404 or a 403 as ErrCIUnreadable.
+func (c *Client) getCI(ctx context.Context, u string, out any) (string, error) {
+	return c.getRead(ctx, u, out, ErrCIUnreadable, http.StatusNotFound, http.StatusForbidden)
+}
+
+// getRead is getJSON with a rate limit as a *tracker.RateLimitError and the
+// codes as unreadable, and the response's Link header.
+func (c *Client) getRead(ctx context.Context, u string, out any, unreadable error, codes ...int) (string, error) {
 	code, h, raw, err := c.send(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return "", err
@@ -106,8 +124,8 @@ func (c *Client) getPull(ctx context.Context, u string, out any) (string, error)
 	if rl := rateLimit(code, h, raw, time.Now()); rl != nil {
 		return "", rl
 	}
-	if code == http.StatusNotFound {
-		return "", fmt.Errorf("githubissues: GET %s: %w", u, ErrNoPullRequest)
+	if slices.Contains(codes, code) {
+		return "", fmt.Errorf("githubissues: GET %s: http %d: %w", u, code, unreadable)
 	}
 	if code != http.StatusOK {
 		return "", fmt.Errorf("githubissues: GET %s: http %d: %s", u, code, c.bodyText(raw))
@@ -183,7 +201,8 @@ func (c *Client) PullReviews(ctx context.Context, repo string, n int) ([]Review,
 
 // CheckRuns lists the check runs on commit sha of repo, the latest of each
 // name (GitHub's filter=latest, so a re-run replaces the run it re-runs),
-// following Link rel="next" for at most maxFeedPages pages.
+// following Link rel="next" for at most maxFeedPages pages: ErrCIUnreadable
+// past them.
 func (c *Client) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, error) {
 	u, err := commitURL(repo, sha, "check-runs", url.Values{"per_page": {"100"}, "filter": {"latest"}})
 	if err != nil {
@@ -198,7 +217,7 @@ func (c *Client) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, e
 				Conclusion string `json:"conclusion"`
 			} `json:"check_runs"`
 		}
-		link, err := c.getPull(ctx, u, &page)
+		link, err := c.getCI(ctx, u, &page)
 		if err != nil {
 			return nil, err
 		}
@@ -207,12 +226,15 @@ func (c *Client) CheckRuns(ctx context.Context, repo, sha string) ([]CheckRun, e
 		}
 		u = nextPage(link)
 	}
+	if u != "" {
+		return nil, ciTruncated(repo, sha, "check runs")
+	}
 	return out, nil
 }
 
 // CommitStatuses lists commit sha's statuses in repo, the latest for each
 // context (GitHub's combined status), following Link rel="next" for at
-// most maxFeedPages pages.
+// most maxFeedPages pages: ErrCIUnreadable past them.
 func (c *Client) CommitStatuses(ctx context.Context, repo, sha string) ([]CommitStatus, error) {
 	u, err := commitURL(repo, sha, "status", url.Values{"per_page": {"100"}})
 	if err != nil {
@@ -226,7 +248,7 @@ func (c *Client) CommitStatuses(ctx context.Context, repo, sha string) ([]Commit
 				State   string `json:"state"`
 			} `json:"statuses"`
 		}
-		link, err := c.getPull(ctx, u, &page)
+		link, err := c.getCI(ctx, u, &page)
 		if err != nil {
 			return nil, err
 		}
@@ -235,7 +257,16 @@ func (c *Client) CommitStatuses(ctx context.Context, repo, sha string) ([]Commit
 		}
 		u = nextPage(link)
 	}
+	if u != "" {
+		return nil, ciTruncated(repo, sha, "statuses")
+	}
 	return out, nil
+}
+
+// ciTruncated is the error of commit sha of repo's CI, what of which run
+// past maxFeedPages pages.
+func ciTruncated(repo, sha, what string) error {
+	return fmt.Errorf("githubissues: %s@%s: %s past %d pages: %w", repo, sha, what, maxFeedPages, ErrCIUnreadable)
 }
 
 // commitURL is the API URL of what (check-runs, status) on commit sha of

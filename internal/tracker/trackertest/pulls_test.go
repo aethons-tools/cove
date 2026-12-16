@@ -3,6 +3,8 @@ package trackertest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"slices"
 	"testing"
 
@@ -99,6 +101,50 @@ func TestCommitCIReads(t *testing.T) {
 	for _, bad := range []string{"", "main", "../../x", "abc"} {
 		if _, err := c.CheckRuns(ctx, "acme/app", bad); err == nil {
 			t.Errorf("CheckRuns(%q) = nil error, want refused", bad)
+		}
+	}
+}
+
+// TestCommitCIReadsPages pins the CI reads' paging against the fake: check
+// runs and statuses read across pages, and ErrCIUnreadable past the 10
+// pages a read follows, or on a 403 or a 404, so a failure on a page it
+// didn't read never reads as passing.
+func TestCommitCIReadsPages(t *testing.T) {
+	ctx := context.Background()
+	gh := NewGitHub(t, "acme/app", "jam-bot")
+	gh.PerPage = 1
+	const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
+	for i := range 10 {
+		gh.SetCheckRun(sha, GHCheckRun{Name: fmt.Sprint("c", i), Status: "completed", Conclusion: "success"})
+		gh.SetStatus(sha, GHStatus{Context: fmt.Sprint("s", i), State: "success"})
+	}
+	c, err := githubissues.NewReader(Token, gh.HTTPClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs, err := c.CheckRuns(ctx, "acme/app", sha); err != nil || len(runs) != 10 || runs[9].Name != "c9" {
+		t.Fatalf("10 pages of check runs = %+v, %v: want all 10", runs, err)
+	}
+	if sts, err := c.CommitStatuses(ctx, "acme/app", sha); err != nil || len(sts) != 10 || sts[9].Context != "s9" {
+		t.Fatalf("10 pages of statuses = %+v, %v: want all 10", sts, err)
+	}
+
+	gh.SetCheckRun(sha, GHCheckRun{Name: "c10", Status: "completed", Conclusion: "failure"})
+	gh.SetStatus(sha, GHStatus{Context: "s10", State: "failure"})
+	if runs, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) {
+		t.Errorf("11 pages of check runs = %+v, %v: want ErrCIUnreadable", runs, err)
+	}
+	if sts, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) {
+		t.Errorf("11 pages of statuses = %+v, %v: want ErrCIUnreadable", sts, err)
+	}
+
+	for _, code := range []int{http.StatusForbidden, http.StatusNotFound} {
+		gh.CIStatus = code
+		if _, err := c.CheckRuns(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) || errors.Is(err, githubissues.ErrNoPullRequest) {
+			t.Errorf("check runs on a %d = %v, want ErrCIUnreadable alone", code, err)
+		}
+		if _, err := c.CommitStatuses(ctx, "acme/app", sha); !errors.Is(err, githubissues.ErrCIUnreadable) || errors.Is(err, githubissues.ErrNoPullRequest) {
+			t.Errorf("statuses on a %d = %v, want ErrCIUnreadable alone", code, err)
 		}
 	}
 }
