@@ -1,18 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { hint, isDraftKey, isPasteAsCodeKey, isSendKey } from "./keys";
+import { hint, isDraftKey, isModeKey, isPasteAsCodeKey, isSendKey, loadMode, saveMode } from "./keys";
 
-const k = (o: Partial<{ key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; isComposing: boolean }>) =>
+const k = (o: Partial<{ key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; isComposing: boolean; keyCode: number }>) =>
   ({ key: "", code: "", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, isComposing: false, ...o });
 
 describe("keys", () => {
-  it("sends on Cmd+Enter (Mac) / Ctrl+Enter (elsewhere) only", () => {
-    expect(isSendKey(k({ key: "Enter", metaKey: true }), true)).toBe(true);
-    expect(isSendKey(k({ key: "Enter", ctrlKey: true }), true)).toBe(false);
-    expect(isSendKey(k({ key: "Enter", ctrlKey: true }), false)).toBe(true);
-    expect(isSendKey(k({ key: "Enter", metaKey: true }), false)).toBe(false);
-    expect(isSendKey(k({ key: "Enter" }), false)).toBe(false);
-    expect(isSendKey(k({ key: "Enter", ctrlKey: true, shiftKey: true }), false)).toBe(false);
-    expect(isSendKey(k({ key: "Enter", ctrlKey: true, isComposing: true }), false)).toBe(false);
+  it("sends on Cmd+Enter (Mac) / Ctrl+Enter (elsewhere) in both modes", () => {
+    for (const mode of ["quick", "document"] as const) {
+      expect(isSendKey(k({ key: "Enter", metaKey: true }), true, mode)).toBe(true);
+      expect(isSendKey(k({ key: "Enter", ctrlKey: true }), true, mode)).toBe(false);
+      expect(isSendKey(k({ key: "Enter", ctrlKey: true }), false, mode)).toBe(true);
+      expect(isSendKey(k({ key: "Enter", metaKey: true }), false, mode)).toBe(false);
+      expect(isSendKey(k({ key: "Enter", ctrlKey: true, shiftKey: true }), false, mode)).toBe(false);
+      expect(isSendKey(k({ key: "Enter", ctrlKey: true, isComposing: true }), false, mode)).toBe(false);
+    }
+  });
+  it("sends on a bare Enter in quick mode only, never Shift+Enter", () => {
+    expect(isSendKey(k({ key: "Enter" }), false, "quick")).toBe(true);
+    expect(isSendKey(k({ key: "Enter" }), true, "quick")).toBe(true);
+    expect(isSendKey(k({ key: "Enter" }), false, "document")).toBe(false);
+    expect(isSendKey(k({ key: "Enter", shiftKey: true }), false, "quick")).toBe(false);
+    expect(isSendKey(k({ key: "Enter", altKey: true }), false, "quick")).toBe(false);
+  });
+  it("never sends or switches mid-composition", () => {
+    expect(isSendKey(k({ key: "Enter", isComposing: true }), false, "quick")).toBe(false);
+    expect(isSendKey(k({ key: "Enter", keyCode: 229 }), false, "quick")).toBe(false);
+    expect(isModeKey(k({ key: "Enter", ctrlKey: true, shiftKey: true, isComposing: true }), false)).toBe(false);
+    expect(isModeKey(k({ key: "Insert", isComposing: true }), false)).toBe(false);
+  });
+  it("switches modes on Cmd+Shift+Enter (Mac) / Ctrl+Shift+Enter (elsewhere) or Insert", () => {
+    expect(isModeKey(k({ key: "Enter", metaKey: true, shiftKey: true }), true)).toBe(true);
+    expect(isModeKey(k({ key: "Enter", ctrlKey: true, shiftKey: true }), false)).toBe(true);
+    expect(isModeKey(k({ key: "Enter", ctrlKey: true, shiftKey: true }), true)).toBe(false);
+    expect(isModeKey(k({ key: "Enter", shiftKey: true }), false)).toBe(false);
+    expect(isModeKey(k({ key: "Insert" }), false)).toBe(true);
+    expect(isModeKey(k({ key: "Insert", shiftKey: true }), false)).toBe(false); // Shift+Insert pastes
+  });
+  it("keeps the mode in localStorage, quick unless saved otherwise", () => {
+    localStorage.clear();
+    expect(loadMode()).toBe("quick");
+    saveMode("document");
+    expect(localStorage.getItem("jam-composer-mode")).toBe("document");
+    expect(loadMode()).toBe("document");
+    localStorage.setItem("jam-composer-mode", "fancy");
+    expect(loadMode()).toBe("quick");
   });
   it("pastes as code on Shift+Cmd+V / Shift+Ctrl+V", () => {
     expect(isPasteAsCodeKey(k({ code: "KeyV", shiftKey: true, metaKey: true }), true)).toBe(true);
@@ -26,7 +57,9 @@ describe("keys", () => {
     expect(isDraftKey(k({ key: "ArrowUp", ctrlKey: true, shiftKey: true }), false)).toBeNull();
   });
   it("labels the keys for the platform", () => {
-    expect(hint(true)).toBe("⌘↵ to send · ⇧⌘V pastes as code · ⌘↓ stacks a draft");
-    expect(hint(false)).toBe("Ctrl+↵ to send · ⇧Ctrl+V pastes as code · Ctrl+↓ stacks a draft");
+    expect(hint(true, "quick")).toBe("↵ sends · ⇧↵ adds a line · ⇧⌘V pastes as code · ⌘↓ stacks a draft");
+    expect(hint(true, "document")).toBe("↵ adds a line · ⌘↵ sends · ⇧⌘V pastes as code · ⌘↓ stacks a draft");
+    expect(hint(false, "quick")).toBe("Enter sends · Shift+Enter adds a line · ⇧Ctrl+V pastes as code · Ctrl+↓ stacks a draft");
+    expect(hint(false, "document")).toBe("Enter adds a line · Ctrl+Enter sends · ⇧Ctrl+V pastes as code · Ctrl+↓ stacks a draft");
   });
 });
