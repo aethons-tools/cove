@@ -157,5 +157,9 @@ and migrations that fill both for the things already stored.
 It asks `Store.ResolveID` for the kinds Jam's store holds,
 and the intercom's store (`intercom.ShortIDs`) for attachments and whiteboards.
 * `jam.ShortID(ctx, store, log, id ident.ID) (string, error)`: the other way, through `Store.ShortID` and `intercom.ShortIDs` alike.
+* The admin API, for `jam`: `GET /admin/ids/{id}` resolves a full id or a short id to `{id, short_id}`
+(`404` for a short id no thing has),
+and `POST /admin/ids/short` takes `{ids}` and answers `{short_ids}`, a map from each id that has a short id to it.
+Both ask Jam's store only: `jam` shows no attachment or whiteboard.
 
 Later issues move each input to `ResolveID`, and each display to the rule in [Names on screen](#names-on-screen).
