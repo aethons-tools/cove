@@ -382,8 +382,8 @@ func TestImportKeepsProjectTakesNoUnitsIn(t *testing.T) {
 		t.Errorf("moved AET-3 = %+v, want it moved to Q, not the Keeps P", st)
 	}
 
-	// P alone keeps AET: a new issue gets a reference unit, and a moved one
-	// goes out of scope where it was.
+	// P alone keeps AET: a new issue gets no unit, and a moved one goes out
+	// of scope where it was.
 	r.setProjects(Project{ID: projP, Scope: "AET", Keeps: true}, Project{ID: projP2, Scope: "BLD"})
 	r.fake.put(issue("AET-4", "AET", 3))
 	r.fake.rekey("BLD-2", "AET-5", "AET")
@@ -391,8 +391,8 @@ func TestImportKeepsProjectTakesNoUnitsIn(t *testing.T) {
 	if st := r.unit("AET-1"); st.Project != projP || st.Gone != "" {
 		t.Errorf("AET-1 = %+v, want it still kept in P", st)
 	}
-	if st, ok := r.units.UnitByRef(conn, "AET-4"); ok && st.Project == projP {
-		t.Errorf("new AET-4 = %+v, want it in no project, not the Keeps P", st)
+	if st, ok := r.units.UnitByRef(conn, "AET-4"); ok {
+		t.Errorf("new AET-4 = %+v, want no unit, not one in the Keeps P", st)
 	}
 	if st := r.unit("AET-5"); st.Project != projP2 || st.Gone != jam.GoneOutOfScope {
 		t.Errorf("moved AET-5 = %+v, want it out of scope in P2, not moved to the Keeps P", st)

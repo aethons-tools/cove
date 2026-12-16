@@ -100,9 +100,9 @@ func blockerKeys(project, body string, self int) []string {
 
 // list reads the project's issues matching q, 100 a page and at most
 // maxPages pages, and returns them as tracker.Issues, all but the moved
-// ones; latest is the last updated_at read, firstPage the last on the first
-// page, and more that the page cap left pages unread.
-func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, latest, firstPage time.Time, more bool, err error) {
+// ones; earliest is the earliest updated_at read after after, firstPage the
+// last on the first page, and more that the page cap left pages unread.
+func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out []tracker.Issue, earliest, firstPage time.Time, more bool, err error) {
 	q.Set("per_page", "100")
 	pages := 0
 	more, err = a.c.getPages(ctx, a.c.projectURL("/issues?"+q.Encode()), func(raw []byte) error {
@@ -112,34 +112,35 @@ func (a *Adapter) list(ctx context.Context, q url.Values) (out []tracker.Issue, 
 		}
 		pages++
 		for _, n := range page {
-			if n.UpdatedAt.After(latest) {
-				latest = n.UpdatedAt
+			if n.UpdatedAt.After(after) && (earliest.IsZero() || n.UpdatedAt.Before(earliest)) {
+				earliest = n.UpdatedAt
 			}
 			if n.MovedToID == 0 {
 				out = append(out, a.c.issue(a.c.project, n))
 			}
 		}
-		if pages == 1 {
-			firstPage = latest
+		if pages == 1 && len(page) > 0 {
+			firstPage = page[len(page)-1].UpdatedAt
 		}
 		return nil
 	})
-	return out, latest, firstPage, more, err
+	return out, earliest, firstPage, more, err
 }
 
 // Changes reads the project's issues updated at or after since
 // (updated_after, oldest update first), 100 a page; a quiet poll is one
-// call. The cursor it returns is the latest updated_at it read, or since
+// call. The cursor it returns is the first page's last updated_at, or since
 // when it read none. When the page cap leaves pages unread, the next call
 // goes on from there.
 //
 // GitLab pages by offset, so an issue on the first page updated during the
 // read moves to the end and shifts the later pages by one, skipping an
-// issue. So when it reads more than one page, the cursor goes no further
-// than the first page's last updated_at, and the next call reads the later
-// pages again. When that would leave the cursor at since (the whole first
-// page shares since's updated_at), it moves to the latest read instead, so
-// the cursor can't stick.
+// issue. So the cursor goes no further than the first page's last
+// updated_at, and the next call reads the later pages again. When that
+// would leave the cursor at since (the whole first page shares since's
+// updated_at), it moves to the earliest updated_at read after since
+// instead, so the cursor can't stick and the next call reads the later
+// pages again from there.
 func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
 	next = since
 	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -147,16 +148,17 @@ func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []trac
 		if !since.Updated.IsZero() {
 			q.Set("updated_after", since.Updated.UTC().Format(time.RFC3339Nano))
 		}
-		issues, latest, firstPage, _, err := a.list(ctx, q)
+		issues, earliest, firstPage, _, err := a.list(ctx, q, since.Updated)
 		if err != nil {
 			return err
 		}
 		out = issues
+		cur := earliest
 		if firstPage.After(since.Updated) {
-			latest = firstPage
+			cur = firstPage
 		}
-		if latest.After(next.Updated) {
-			next.Updated = latest
+		if cur.After(next.Updated) {
+			next.Updated = cur
 		}
 		return nil
 	})
@@ -177,7 +179,7 @@ func (a *Adapter) Snapshot(ctx context.Context, doneSince time.Time) ([]tracker.
 			{"state": {"opened"}},
 			{"state": {"closed"}, "updated_after": {doneSince.UTC().Format(time.RFC3339Nano)}},
 		} {
-			issues, _, _, more, err := a.list(ctx, q)
+			issues, _, _, more, err := a.list(ctx, q, time.Time{})
 			if err != nil {
 				return err
 			}

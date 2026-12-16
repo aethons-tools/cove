@@ -88,13 +88,11 @@ func (b unitBoard) blocker(id ident.ID) tracker.BoardBlocker {
 	return bb
 }
 
-// unitKey is u's issue key, else its tracker id (an unreadable blocker's),
+// unitKey is u's issue key (an unreadable blocker's is its tracker id),
 // else its unit id (a native unit).
 func unitKey(u jam.UnitState) string {
-	if u.Ref != nil {
-		if k := cmp.Or(u.Ref.Key, u.Ref.Issue); k != "" {
-			return k
-		}
+	if u.Ref != nil && u.Ref.Key != "" {
+		return u.Ref.Key
 	}
 	return string(u.ID)
 }

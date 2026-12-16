@@ -97,7 +97,7 @@ since an issue updated during the read shifts the later pages and one is skipped
 the next read reads the later pages again.
 A cursor MUST NOT stick where it was while there are later updates:
 when every issue Linear reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up,
-and when GitLab's whole first page does, the cursor MUST move to the latest `updated` read instead.
+and when GitLab's whole first page does, the cursor MUST move to the earliest `updated` read after it instead, so the next read reads the later pages again.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.
