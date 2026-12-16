@@ -186,6 +186,7 @@ func cmdLogin(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	app := fs.String("app", defaultApp, "settings/token profile (from ~/.config/jam/settings.yml)")
 	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL; persisted to the app's settings when given")
 	participant := fs.Bool("participant", false, "sign in as a participant (a Jam user, not an operator) and cache the OIDC ID token for the /me routes")
+	force := fs.Bool("force", false, "sign in again even when the profile's cached sign-in is still valid")
 	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
 	if !ok {
 		return code
@@ -208,6 +209,21 @@ func cmdLogin(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if err := saveSettings(*app, s); err != nil {
 			fmt.Fprintln(stderr, "jam login: could not save settings:", err)
 			return 1
+		}
+	}
+	if !*force {
+		path := tokenPath(*app)
+		kind := ""
+		if *participant {
+			path, kind = participantTokenPath(*app), "participant "
+		}
+		if t, ok := keptLogin(path, adminURL, time.Now()); ok {
+			exp := "never"
+			if !t.Expiry.IsZero() {
+				exp = t.Expiry.Format(time.RFC3339)
+			}
+			fmt.Fprintf(stdout, "already logged in as %s%s; token expires %s; use --force to log in again\n", kind, t.Sub, exp)
+			return 0
 		}
 	}
 	lc, err := adminclient.New(adminURL, "").LoginConfig()
