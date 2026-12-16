@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
@@ -84,10 +85,11 @@ func FromSpec(s *modelspec.Spec) Install {
 }
 
 // Validate refuses an install the harness layer cannot render safely: an
-// unknown type, a version that is not an exact X.Y.Z, or a plugin id outside
-// the shell-inert grammar or naming an unknown marketplace. Every value
-// reaches a Dockerfile RUN line, so this is re-checked at build regardless of
-// Jam's write-time validation.
+// unknown type, a version that is not an exact X.Y.Z, a plugin id outside
+// the shell-inert grammar or naming an unknown marketplace, or a plugin
+// commit that is not 40 lowercase hex characters or is for a plugin the
+// install doesn't name. Every value reaches a Dockerfile RUN line, so this is
+// re-checked at build regardless of Jam's write-time validation.
 func (in Install) Validate() error {
 	switch in.Type {
 	case modelspec.HarnessClaude:
@@ -102,8 +104,40 @@ func (in Install) Validate() error {
 			return fmt.Errorf("harness layer: %w", err)
 		}
 	}
+	for p, c := range in.PluginCommits {
+		if !slices.Contains(in.Plugins, p) {
+			return fmt.Errorf("harness layer: commit for plugin %q, which the install doesn't name", p)
+		}
+		if !commitRE.MatchString(c) {
+			return fmt.Errorf("harness layer: plugin %s: commit %q is not 40 lowercase hex characters", p, c)
+		}
+	}
 	return nil
 }
+
+// commitRE is a full git commit id, the shell-inert grammar of a plugin commit.
+var commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// movedRE matches the line seed-plugins.sh fails a build with when a plugin
+// installed another commit than the one Jam expected.
+var movedRE = regexp.MustCompile(`seed-plugins\.sh: plugin (\S+) moved: expected [0-9a-f]{40}, installed \S+`)
+
+// MovedPlugins returns the plugins a build's output (or the error carrying
+// it) reports as moved by the plugin seed's commit check, sorted and
+// de-duplicated: Jam resolves them again so the next attempt builds their
+// new commit (model-spec-harness.md#plugin-releases).
+func MovedPlugins(out string) []string {
+	var plugins []string
+	for _, m := range movedRE.FindAllStringSubmatch(out, -1) {
+		plugins = append(plugins, m[1])
+	}
+	slices.Sort(plugins)
+	return slices.Compact(plugins)
+}
+
+// MovedPluginLines returns the lines of a build's output that report a moved
+// plugin (MovedPlugins), so a build error can carry them.
+func MovedPluginLines(out string) []string { return movedRE.FindAllString(out, -1) }
 
 // Stage stages in's payload into buildDir/ContextDir and returns the harness
 // stage's Dockerfile text: it declares ARG BASE, starts `FROM ${BASE} AS

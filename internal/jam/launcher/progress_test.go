@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -135,6 +136,22 @@ func TestPrepareKitReportsProgress(t *testing.T) {
 		"step building|step 1/2", "step building|step 2/2", "done"}
 	if strings.Join(r.log, ",") != strings.Join(want, ",") {
 		t.Fatalf("progress = %q\nwant %q", r.log, want)
+	}
+}
+
+// A build the plugin seed's commit check fails carries the moved-plugin
+// line in its error and status, so Jam can resolve that plugin again.
+func TestPrepareKitBuildErrorCarriesMovedPlugin(t *testing.T) {
+	line := "seed-plugins.sh: plugin p@m moved: expected " + strings.Repeat("a", 40) + ", installed " + strings.Repeat("b", 40)
+	ops := &outputOps{output: "#9 [harness 4/6] RUN bash /tmp/cove-seed/seed-plugins.sh\n#9 1.2 " + line + "\n"}
+	ops.buildErr = errors.New("exit status 1")
+	l := newPrepareLauncher(ops, &fakeInv{}, noAsm)
+	st, err := l.PrepareKit(context.Background(), studioKitDef("web", 2, studio.StudioKit{Kind: studio.Kind}))
+	if err == nil || !strings.Contains(err.Error(), line) || !strings.Contains(st.Err, line) {
+		t.Fatalf("PrepareKit = %+v, %v; want the error to carry %q", st, err, line)
+	}
+	if got := harnessinstall.MovedPlugins(err.Error()); len(got) != 1 || got[0] != "p@m" {
+		t.Fatalf("MovedPlugins = %q", got)
 	}
 }
 

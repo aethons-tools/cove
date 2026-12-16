@@ -58,6 +58,14 @@ func TestValidateRefuses(t *testing.T) {
 		"injection":   {Type: modelspec.HarnessClaude, Version: "2.1.0;id"},
 		"plugin":      {Type: modelspec.HarnessClaude, Version: "2.1.0", Plugins: []string{"x';id;'@claude-plugins-official"}},
 		"marketplace": {Type: modelspec.HarnessClaude, Version: "2.1.0", Plugins: []string{"x@elsewhere"}},
+		"commit injection": {Type: modelspec.HarnessClaude, Version: "2.1.0", Plugins: []string{"x@claude-plugins-official"},
+			PluginCommits: map[string]string{"x@claude-plugins-official": "abc';id;'"}},
+		"short commit": {Type: modelspec.HarnessClaude, Version: "2.1.0", Plugins: []string{"x@claude-plugins-official"},
+			PluginCommits: map[string]string{"x@claude-plugins-official": "abc123"}},
+		"uppercase commit": {Type: modelspec.HarnessClaude, Version: "2.1.0", Plugins: []string{"x@claude-plugins-official"},
+			PluginCommits: map[string]string{"x@claude-plugins-official": strings.Repeat("A", 40)}},
+		"commit for an unnamed plugin": {Type: modelspec.HarnessClaude, Version: "2.1.0", Plugins: []string{"x@claude-plugins-official"},
+			PluginCommits: map[string]string{"y@claude-plugins-official": strings.Repeat("a", 40)}},
 	} {
 		if err := in.Validate(); err == nil {
 			t.Errorf("%s: %+v accepted", name, in)
@@ -99,6 +107,38 @@ func TestStageClaude(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(dir, ContextDir, "seed-plugins.sh")); err != nil || fi.Mode()&0o100 == 0 {
 		t.Fatalf("seed-plugins.sh not staged executable: %v", err)
+	}
+}
+
+// A plugin with a stored commit is passed to the seed as -c ID=COMMIT, which
+// checks it installed that commit; a plugin without one isn't.
+func TestStageClaudePluginCommits(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	in := Install{Type: modelspec.HarnessClaude, Version: "2.1.100",
+		Plugins:       []string{"a@claude-plugins-official", "b@claude-plugins-official"},
+		PluginCommits: map[string]string{"b@claude-plugins-official": commit}}
+	df, err := Stage(t.TempDir(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "-p 'a@claude-plugins-official' -p 'b@claude-plugins-official' -c 'b@claude-plugins-official=" + commit + "' \\\n"
+	if !strings.Contains(df, want) || strings.Contains(df, "-c 'a@") {
+		t.Fatalf("stage lacks %q (and only it):\n%s", want, df)
+	}
+}
+
+// MovedPlugins reads the plugins the seed's commit check reports, wherever
+// the line sits in a build's output, sorted and de-duplicated.
+func TestMovedPlugins(t *testing.T) {
+	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	out := "#12 3.4 seed-plugins.sh: plugin z@m moved: expected " + a + ", installed " + b + "\n" +
+		"#12 3.4 seed-plugins.sh: plugin y@m moved: expected " + a + ", installed none\n" +
+		"build: exit status 1; seed-plugins.sh: plugin z@m moved: expected " + a + ", installed " + b
+	if got := MovedPlugins(out); !slices.Equal(got, []string{"y@m", "z@m"}) {
+		t.Fatalf("MovedPlugins = %q", got)
+	}
+	if got := MovedPlugins("exit status 1"); got != nil {
+		t.Fatalf("MovedPlugins without a moved line = %q", got)
 	}
 }
 

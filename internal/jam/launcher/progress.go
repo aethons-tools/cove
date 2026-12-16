@@ -3,9 +3,11 @@ package launcher
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 
+	"github.com/aethons-tools/cove/internal/harnessinstall"
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
@@ -60,7 +62,8 @@ const maxBuildLine = 64 << 10
 
 // buildSteps is an io.Writer over a build's docker output that reports
 // ("building", "step k/m") to p: the highest step seen of the stage
-// building now (a new stage starts over). Safe for concurrent writes.
+// building now (a new stage starts over). It also keeps the lines the plugin
+// seed's commit check fails with (Moved). Safe for concurrent writes.
 type buildSteps struct {
 	p Progress
 
@@ -69,6 +72,7 @@ type buildSteps struct {
 	dropping bool // the current line overflowed maxBuildLine
 	stage    string
 	k        int
+	moved    []string
 }
 
 func newBuildSteps(p Progress) *buildSteps { return &buildSteps{p: p} }
@@ -105,8 +109,18 @@ func (b *buildSteps) add(part []byte) {
 	b.buf = append(b.buf, part...)
 }
 
-// line reports one complete output line's step, if it advances. b.mu is held.
+// Moved returns the output lines that report a plugin the seed's commit
+// check found moved (harnessinstall.MovedPlugins), in order.
+func (b *buildSteps) Moved() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.moved)
+}
+
+// line reports one complete output line's step, if it advances, and keeps
+// a moved-plugin line. b.mu is held.
 func (b *buildSteps) line(s string) {
+	b.moved = append(b.moved, harnessinstall.MovedPluginLines(s)...)
 	stage, k, m, ok := parseBuildStep(s)
 	if !ok {
 		return
