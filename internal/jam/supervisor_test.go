@@ -61,10 +61,17 @@ type fakeLauncher struct {
 	prepareErr   error
 
 	asm string // ImageTag's assembly half, like the real launcher's fingerprint
+	// asmFn, when set, computes the assembly half instead of asm.
+	asmFn func() string
 }
 
 // ImageTag names an image like the real launcher: kit digest + assembly fingerprint.
-func (f *fakeLauncher) ImageTag(ref KitRef) string { return "jam-kit:" + ref.Digest + "-" + f.asm }
+func (f *fakeLauncher) ImageTag(ref KitRef) string {
+	if f.asmFn != nil {
+		return "jam-kit:" + ref.Digest + "-" + f.asmFn()
+	}
+	return "jam-kit:" + ref.Digest + "-" + f.asm
+}
 
 func (f *fakeLauncher) Raise(_ context.Context, spec RaiseSpec, creds LaunchCreds) (string, error) {
 	f.gotSpec, f.gotCreds = spec, creds

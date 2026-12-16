@@ -171,7 +171,7 @@ func TestSessionOpsUpgradeBySessionID(t *testing.T) {
 		if err := store.PutInstance(inst); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := o.Upgrade(inst); err != nil || got != jam.UpgradeQueued {
+		if got, err := o.Upgrade(context.Background(), inst); err != nil || got != jam.UpgradeQueued {
 			t.Fatalf("%q Upgrade = %q, %v; want %q", kind, got, err, jam.UpgradeQueued)
 		}
 		if st := o.UpgradeState(inst); st != jam.UpgradeQueued {
@@ -182,7 +182,7 @@ func TestSessionOpsUpgradeBySessionID(t *testing.T) {
 	if err := store.PutInstance(gone); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.Upgrade(gone); err == nil {
+	if _, err := o.Upgrade(context.Background(), gone); err == nil {
 		t.Error("Upgrade of an ended session succeeded")
 	}
 	if st := o.UpgradeState(gone); st != "" {

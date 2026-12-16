@@ -283,6 +283,9 @@ type Supervisor struct {
 	// kits finds a manager's build of a kit, for a preparing upgrade's state
 	// (SetKitActivity; nil: none shown).
 	kits KitActivityFunc
+	// plugins resolves a session's model-spec plugins again when an upgrade
+	// is requested (SetPluginResolver; nil: the stored resolution stands).
+	plugins PluginResolver
 	// exposureSink hears a session's exposed ports change (SetExposureSink).
 	exposureSink ExposureSink
 	// previews: studio previews are enabled on this Jam (SetPreviewsEnabled).

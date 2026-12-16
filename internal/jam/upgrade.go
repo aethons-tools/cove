@@ -80,6 +80,10 @@ func (u *pendingUpgrade) status() string {
 // standing upgrades unavailable (503).
 func (s *Supervisor) SetStandingUpgrades(u StandingUpgrades) { s.standingUp = u }
 
+// SetPluginResolver gives the supervisor the resolver an upgrade request
+// resolves its session's plugins with (resolveSessionPlugins).
+func (s *Supervisor) SetPluginResolver(r PluginResolver) { s.plugins = r }
+
 // SetKitActivity lets a preparing upgrade's state show its kit build's step
 // ("preparing: building step 7/12"): managers.Hub.KitActivity. Call before
 // serving, like SetStandingUpgrades.
@@ -150,12 +154,13 @@ func (s *Supervisor) UpgradeState(sessionID string) string {
 }
 
 // UpgradeSession queues an upgrade of session id, of any kind, with the
-// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). A session
+// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). It first
+// resolves the session's plugins again (resolveSessionPlugins); then a session
 // already on the current image (status ok) is left alone unless force. Errors
 // are *WriteError: 404 for no such session or one that ended, 409 when it
 // asked to end, a reset of it is pending, or it is not restartable, 503
 // without a supervisor (or, for a standing session, its reconciler).
-func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (UpgradeResult, error) {
+func UpgradeSession(ctx context.Context, store Store, sup *Supervisor, id string, force bool) (UpgradeResult, error) {
 	if sup == nil {
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "runtime supervisor not configured")
 	}
@@ -168,6 +173,7 @@ func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (Upgrad
 	case inst.SessionKind == SessionKindStanding && sup.standingUp == nil:
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "standing reconciler not running")
 	}
+	sup.resolveSessionPlugins(ctx, inst)
 	if !force && ImageStatus(sup, inst) == "ok" {
 		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
@@ -187,6 +193,38 @@ func UpgradeSession(store Store, sup *Supervisor, id string, force bool) (Upgrad
 		st = UpgradeQueued
 	}
 	return UpgradeResult{Pending: true, State: st}, nil
+}
+
+// pluginResolveTimeout bounds an upgrade request's plugin resolve, so a slow
+// git host never holds the request up for long.
+const pluginResolveTimeout = 10 * time.Second
+
+// resolveSessionPlugins resolves the plugins of inst's role's model-spec again
+// and stores each commit, before an upgrade request decides whether the image
+// is current: a request right after a plugin release finds it stale
+// (standing-upgrade.md#the-requests). A plugin it can't resolve, within
+// pluginResolveTimeout, keeps its last resolution (the resolver logs it), and
+// the request still answers. Without a resolver it does nothing.
+func (s *Supervisor) resolveSessionPlugins(ctx context.Context, inst Instance) {
+	if s.plugins == nil {
+		return
+	}
+	role, ok := s.store.GetRole(inst.Project, inst.Role)
+	if !ok {
+		return
+	}
+	h, err := s.raiseHarness(inst.Project, role)
+	if err != nil || len(h.Plugins) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, pluginResolveTimeout)
+	defer cancel()
+	commits, _ := s.plugins.Resolve(ctx, h.Plugins)
+	for p, c := range commits {
+		if err := s.store.PutPluginRev(PluginRev{Plugin: p, Commit: c, ResolvedAt: s.now()}); err != nil {
+			s.logWarn("upgrade: could not store a plugin's resolution", "plugin", p, "error", err)
+		}
+	}
 }
 
 // standingUpgradeTarget is the standing reconciler's check that sessionID is
