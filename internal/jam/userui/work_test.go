@@ -72,9 +72,9 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	started, reported := at.Add(time.Minute), at.Add(time.Hour)
 	want := WorkUnit{
-		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID),
+		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID), ShortLog: c.short(t, string(c.work.ID)),
 		State: "in-review", Status: "in-review",
-		Workers: []UnitWorker{{Session: c.spider.ActorID, Label: "spider", Started: &started, Current: true}},
+		Workers: []UnitWorker{{Session: c.spider.ActorID, ShortSession: c.short(t, c.spider.ActorID), Label: "spider", Started: &started, Current: true}},
 		PullRequests: []UnitPR{
 			{URL: "https://github.com/acme/app/pull/9", Number: 9, State: "open", ReportedAt: reported},
 			{URL: "https://github.com/acme/app/pull/10", Number: 10, Title: "Follow-up", State: "open", ReportedAt: at.Add(2 * time.Hour),

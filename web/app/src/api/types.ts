@@ -87,6 +87,7 @@ export interface WorkRow {
   key: string; // the issue key
   title: string; // the issue title; "" = not known (a manual raise)
   log: string; // the work log's channel id
+  short_log?: string; // the short id of log (absent = none)
   worker: WorkWorker;
   /**
    * State is the unit's state as last reported: in-progress, in-review,
@@ -109,6 +110,7 @@ export interface WorkUnit {
   title: string; // the issue title; "" = not known
   url: string; // the issue's page on the tracker; "" = not known
   log: string; // the work log's channel id
+  short_log?: string; // the short id of log (absent = none)
   /**
    * State is the unit's state as last reported: in-progress, in-review,
    * needs-input, blocked or done; "" = none reported.
@@ -141,6 +143,7 @@ export interface WorkUnit {
  */
 export interface UnitWorker {
   session: string; // session id
+  short_session?: string; // the short id of session (absent = none)
   label: string; // its name, else its id
   started?: string; // absent = not known
   stopped?: string; // absent = current, or not known
@@ -202,6 +205,7 @@ export interface WorkEvent {
  */
 export interface WorkWorker {
   id: string; // session id
+  short_id?: string; // the short id of id (absent = none)
   label: string; // its name, else its id
   state: CardState; // its status card's state
 }
@@ -210,6 +214,7 @@ export interface WorkWorker {
  */
 export interface AgentItem {
   session: string;
+  short_session?: string; // the short id of session (absent = none)
   /**
    * SSH reports whether the viewer may SSH into the session's studio.
    */
@@ -253,6 +258,7 @@ export interface LookupConversation {
  */
 export interface LookupSession {
   session: string;
+  short_session?: string; // the short id of session (absent = none)
   label: string;
   kind: string;
   mission: string;
@@ -277,6 +283,7 @@ export interface LookupMatch {
  */
 export interface ChannelRow {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   label: string;
   project: string;
   kind: string; // the conversation kind: dm | group | room | work | session (an archived session channel an older Jam made)
@@ -293,6 +300,7 @@ export interface ChannelRow {
    * api/conversations reports it.
    */
   session: string;
+  short_session?: string; // the short id of session (absent = none)
   /**
    * SSH reports whether the viewer may SSH into Session's studio.
    */
@@ -309,6 +317,7 @@ export interface ChannelRow {
    * ("" = none).
    */
   sessionView: string;
+  short_sessionView?: string; // the short id of sessionView (absent = none)
 }
 /**
  * CardState is a status card's state: its sparkline level and pill colour.
@@ -326,6 +335,7 @@ export const CardSleeping: CardState = "sleeping"; // the studio is paused
  */
 export interface SessionCard {
   session: string; // actor id
+  short_session?: string; // the short id of session (absent = none)
   name: string;
   state: CardState;
   pill: string; // the pill's text: "working", "needs you", "paused"…
@@ -415,6 +425,7 @@ export interface MessageRow {
  */
 export interface FileChip {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   name: string;
   size: string;
   image: boolean;
@@ -431,6 +442,7 @@ export interface AskRef {
  */
 export interface Conversation {
   channelId: string;
+  short_channelId?: string; // the short id of channelId (absent = none)
   label: string;
   kind: string; // as ChannelRow.Kind
   project: string;
@@ -478,6 +490,7 @@ export interface Conversation {
    * pane read api/sessions/{session}.
    */
   session: string;
+  short_session?: string; // the short id of session (absent = none)
   /**
    * Color is that session's color, the composer's accent ("" = none).
    */
@@ -488,6 +501,7 @@ export interface Conversation {
  */
 export interface MemberRow {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   label: string;
   kind: string;
 }
@@ -553,6 +567,7 @@ export interface SendMessageRequest {
  */
 export interface MessageSent {
   channel: string;
+  short_channel?: string; // the short id of channel (absent = none)
   seq: number /* int64 */;
 }
 /**
@@ -594,8 +609,10 @@ export interface AnswerRequest {
  */
 export interface SessionHead {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   label: string;
   channel: string; // the session's conversation for the viewer: its unit's log, else their dm with it ("" = none; /app/user/c/<channel>)
+  short_channel?: string; // the short id of channel (absent = none)
   kind: string; // standing | personal | ticket | session
   color?: string; // the session's color (#rrggbb; "" = none)
   ticket: string;
@@ -637,6 +654,7 @@ export interface SessionHead {
  */
 export interface SessionPane {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   tab: string;
   previews: PreviewLink[];
   /**
@@ -670,8 +688,10 @@ export interface PreviewLink {
  */
 export interface PaneBoard {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   title: string;
   channel: string;
+  short_channel?: string; // the short id of channel (absent = none)
 }
 /**
  * PaneAsk is an ask posted in the session's conversation, with its state.
@@ -780,6 +800,7 @@ export interface SessionActivity {
    * open conversation while the session's tab is active.
    */
   dmChannel: string;
+  short_dmChannel?: string; // the short id of dmChannel (absent = none)
 }
 /**
  * ActivityRow is one message of a session's activity: the message as a
@@ -797,6 +818,7 @@ export interface ActivityRow extends MessageRow {
  */
 export interface ConversationRef {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   kind: string;
   label: string;
 }
@@ -843,6 +865,7 @@ export interface FrameURL {
  */
 export interface BoardCard {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   title: string;
 }
 /**
@@ -851,8 +874,10 @@ export interface BoardCard {
  */
 export interface BoardInfo {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   title: string;
   channel: string;
+  short_channel?: string; // the short id of channel (absent = none)
   readOnly: boolean;
 }
 /**
@@ -868,7 +893,9 @@ export interface NewBoardRequest {
  */
 export interface NewBoardResponse {
   board: string;
+  short_board?: string; // the short id of board (absent = none)
   channel: string;
+  short_channel?: string; // the short id of channel (absent = none)
 }
 /**
  * SessionRolesResponse is GET api/session-roles: the roles the viewer may
@@ -905,8 +932,10 @@ export interface StartSessionRequest {
  */
 export interface SessionStarted {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   name: string;
   channel: string;
+  short_channel?: string; // the short id of channel (absent = none)
 }
 /**
  * StartProgress is GET api/sessions/start-progress: the kit image build a
@@ -925,6 +954,7 @@ export interface StartProgress {
  */
 export interface AppTokenRow {
   id: string;
+  short_id?: string; // the short id of id (absent = none)
   label: string;
   created: string;
   lastUsed: string;

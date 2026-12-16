@@ -6,6 +6,7 @@ import { apiPost, ApiError } from "../api/client";
 import type { Conversation } from "../api/types";
 import { useBoot } from "../BootContext";
 import { NewBoard } from "../boards/NewBoard";
+import { invalidateConversation } from "./useConversation";
 
 // kindLabel is how the header names a conversation's kind (a session's own
 // channel reads "agent").
@@ -38,7 +39,7 @@ export function ConversationActions({ c }: { c: Conversation }) {
   const act = useMutation<void, ApiError, { path: string; body: unknown }>({
     mutationFn: ({ path, body }) => apiPost(`conversations/${encodeURIComponent(c.channelId)}/${path}`, body),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["conversation", c.channelId] });
+      void invalidateConversation(client, c.channelId, c.short_channelId);
       void client.invalidateQueries({ queryKey: ["rail"] });
     },
     onError: (e) => notifications.show({ color: "red", message: e.message }),

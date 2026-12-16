@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { apiPost, type ApiError } from "../api/client";
 import type { SessionHead } from "../api/types";
 import { copyText } from "../conversation/copy";
-import { APP, workPath } from "../paths";
+import { workPath, sessionPath } from "../paths";
 import { PANE_TABS, TAB_LABEL, type PaneTab } from "./layout";
 import { vscodeLink, vscodiumLink } from "./vscode";
 
@@ -53,7 +53,7 @@ export function SessionHeader({ head: h, tab, onTab, linked }: { head: SessionHe
       <Stack gap={0} maw={360}>
         <Group gap={6} wrap="nowrap">
           {linked
-            ? <Anchor component={Link} to={`${APP}s/${encodeURIComponent(h.id)}`} fw={700} size="sm" c="inherit" underline="hover">{h.label}</Anchor>
+            ? <Anchor component={Link} to={sessionPath(h.id, h.short_id)} fw={700} size="sm" c="inherit" underline="hover">{h.label}</Anchor>
             : <Text fw={700} size="sm">{h.label}</Text>}
           <Badge size="xs" variant="light">{h.kind}</Badge>
           {h.ticket && <Badge component={Link} to={workPath(h.ticket)} size="xs" variant="outline" style={{ cursor: "pointer" }}

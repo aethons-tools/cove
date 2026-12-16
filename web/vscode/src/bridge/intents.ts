@@ -1,7 +1,7 @@
 // Open intents from a pane become an action the extension host performs.
 // Everything here treats the intent as untrusted input.
 import type { OpenIntent } from "../../../app/src/bridge/protocol.js" with { "resolution-mode": "import" };
-import { checkPath, ID_RE } from "./router.js";
+import { checkPath, ID_RE, SHORT_RE } from "./router.js";
 
 export const ANCHOR_RE = /^ask-[A-Za-z0-9_-]{1,80}$/;
 // LEGACY_RE is a History row's channel id (userui's legacyPrefix): read-only, never a session's.
@@ -22,10 +22,10 @@ const EXTERNAL_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 export function intentAction(i: OpenIntent, jamUrl: string, windowStudio?: string): IntentAction | Error {
   switch (i.kind) {
     case "board":
-      if (typeof i.id !== "string" || !ID_RE.brd.test(i.id)) return new Error("Not a board id.");
+      if (typeof i.id !== "string" || !(ID_RE.brd.test(i.id) || SHORT_RE.brd.test(i.id))) return new Error("Not a board id.");
       return { openBoard: i.id };
     case "conversation":
-      if (typeof i.channel !== "string" || !ID_RE.chn.test(i.channel)) return new Error("Not a conversation id.");
+      if (typeof i.channel !== "string" || !(ID_RE.chn.test(i.channel) || SHORT_RE.chn.test(i.channel))) return new Error("Not a conversation id.");
       return { openExternal: `${jamUrl}/app/user/c/${i.channel}` };
     case "web": {
       if (typeof i.path !== "string") return new Error("Not a path.");

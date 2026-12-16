@@ -58,7 +58,7 @@ func (h *handler) apiSessionRoles(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	writeJSON(w, http.StatusOK, SessionRolesResponse{Roles: sessionRoles(p, h.d)})
+	h.writeJSON(w, r, http.StatusOK, SessionRolesResponse{Roles: sessionRoles(p, h.d)})
 }
 
 // startPrompt is a New session's first prompt: open the conversation, or
@@ -131,7 +131,7 @@ func (h *handler) apiStartSession(w http.ResponseWriter, r *http.Request) {
 			h.lg.Warn("userui api start session: first message not posted", "session", res.ID, "error", err.Error())
 		}
 	}
-	writeJSON(w, http.StatusCreated, SessionStarted{ID: res.ID, Name: res.Name, Channel: string(ch.ID)})
+	h.writeJSON(w, r, http.StatusCreated, SessionStarted{ID: res.ID, Name: res.Name, Channel: string(ch.ID)})
 }
 
 // startable finds the project and role p may start a personal session of,
@@ -179,7 +179,7 @@ func (h *handler) apiStartProgress(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	h.writeJSON(w, r, http.StatusOK, out)
 }
 
 // statusCode is the APIError code for a refusal's HTTP status.

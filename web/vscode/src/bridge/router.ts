@@ -11,6 +11,14 @@ export const ID_RE: Record<"ses" | "chn" | "brd" | "blb", RegExp> = {
   blb: new RegExp(`^blb${ID_BODY}`),
 };
 
+// SHORT_RE is a short id (internal/ident's FormatShort, such as chn_aa0042),
+// which the app links by; Jam takes one wherever it takes the full id.
+const SHORT_BODY = "_[a-hjkmnp-tv-z]{2,8}[0-9]{4}$";
+export const SHORT_RE: Record<"chn" | "brd", RegExp> = {
+  chn: new RegExp(`^chn${SHORT_BODY}`),
+  brd: new RegExp(`^brd${SHORT_BODY}`),
+};
+
 const PREFIX = "/app/user/";
 const MAX_PATH = 2048;
 // eslint-disable-next-line no-control-regex

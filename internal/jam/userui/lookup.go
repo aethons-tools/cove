@@ -39,7 +39,7 @@ func (h *handler) apiLookup(w http.ResponseWriter, r *http.Request) {
 		resp.Conversations = h.lookupConversations(p, q)
 		resp.Sessions = h.lookupSessions(r, p, q)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	h.writeJSON(w, r, http.StatusOK, resp)
 }
 
 // finishedConv is a finished conversation the viewer may read, before

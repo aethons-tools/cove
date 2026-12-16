@@ -34,7 +34,7 @@ func (h *handler) openSession(w http.ResponseWriter, r *http.Request) (jam.Parti
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return p, jam.Instance{}, "", false
 	}
-	inst, conv, ok := h.sessionFor(r, p, r.PathValue("id"))
+	inst, conv, ok := h.sessionFor(r, p, h.pathID(r, "id"))
 	if !ok {
 		noSession(w)
 		return p, jam.Instance{}, "", false
@@ -47,7 +47,7 @@ func (h *handler) apiSessionHead(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, h.sessionHead(r, p, inst, conv))
+	h.writeJSON(w, r, http.StatusOK, h.sessionHead(r, p, inst, conv))
 }
 
 func (h *handler) apiSessionPane(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +60,7 @@ func (h *handler) apiSessionPane(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such tab")
 		return
 	}
-	writeJSON(w, http.StatusOK, paneLists(h.buildPane(r, p, inst, conv, tab)))
+	h.writeJSON(w, r, http.StatusOK, paneLists(h.buildPane(r, p, inst, conv, tab)))
 }
 
 // apiSessionAction runs a session action (see sessionOutcome); the app
@@ -96,7 +96,7 @@ func (h *handler) openThinking(w http.ResponseWriter, r *http.Request) (jam.Inst
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return jam.Instance{}, "", false
 	}
-	inst, ok := h.viewedSession(r, p, r.PathValue("id"))
+	inst, ok := h.viewedSession(r, p, h.pathID(r, "id"))
 	if !ok {
 		noSession(w)
 		return inst, "", false
@@ -154,7 +154,7 @@ func (h *handler) apiThinkingPage(w http.ResponseWriter, r *http.Request) {
 	for _, v := range evs {
 		page.Events = append(page.Events, thinkingEventOf(v))
 	}
-	writeJSON(w, http.StatusOK, page)
+	h.writeJSON(w, r, http.StatusOK, page)
 }
 
 // apiThinkingRaw is one event's raw JSON (the Thinking tab's Raw format).
@@ -175,7 +175,7 @@ func (h *handler) apiThinkingRaw(w http.ResponseWriter, r *http.Request) {
 	case !found:
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such event")
 	default:
-		writeJSON(w, http.StatusOK, ThinkingRaw{Raw: raw, Truncated: cut})
+		h.writeJSON(w, r, http.StatusOK, ThinkingRaw{Raw: raw, Truncated: cut})
 	}
 }
 
@@ -200,5 +200,5 @@ func (h *handler) apiFrame(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, status, code, msg)
 		return
 	}
-	writeJSON(w, http.StatusOK, fu)
+	h.writeJSON(w, r, http.StatusOK, fu)
 }

@@ -4,7 +4,7 @@ read_when: You are adding a kind of id, showing an id or a name to a person or a
 owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and the resolver every id input goes through. Does NOT own the target space (comms-addressing.md), the inbox entry's header line (structured-turn-end.md), or each kind's own routes (attachments.md, whiteboards.md, app-tokens.md).
 prereqs: comms-addressing.md for targets; serve-store.md for the store
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-16
 ---
 # Ids and short ids
 
@@ -131,7 +131,16 @@ Its `from.label` is the author's name:
 a person's name, a session's label, or, for an account, its short id.
 The file names they lead to use them too: `~/attachments/<ref>-<name>`, `~/boards/<board_id>-<seq>.png`.
 * The Jam app's links use short ids: `/app/user/c/chn_aa0042`, `/app/user/boards/brd_aa0007`.
+A thing without a short id, such as a History conversation, keeps its full id in its link.
+The app matches a route's id against both of a thing's ids,
+so it marks the open conversation however its link named it.
+The VS Code extension opens a conversation or a board by either id.
 * A route's JSON keeps each `id` (and `ref`) as the full id, and adds `short_id` (and `short_ref`) beside it.
+Any other field that holds an id of a kind with short ids gets one too, its name with `short_` before it,
+such as `short_channel` beside `channel`.
+A short field is absent when its thing has no short id.
+In `/app/user/api`, a field tagged `short:"<Field>"` in `apitypes.go` is one,
+and the handler fills it as it writes the response.
 * `jam`'s tables show names and short ids;
 `--full-ids` shows full ids instead.
 

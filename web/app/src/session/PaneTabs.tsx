@@ -5,7 +5,7 @@ import type { PaneTab } from "./layout";
 import { Link } from "react-router";
 import { usePaneTab } from "./useSession";
 import { FrameView } from "./frames/FrameView";
-import { APP } from "../paths";
+import { boardPath, blobPath } from "../paths";
 import { BlobImage } from "../BlobImage";
 import { HostContext } from "../host";
 
@@ -58,7 +58,7 @@ function Artifacts({ p, onAsk }: { p: SessionPane; onAsk: (id: string) => void }
       {p.boards.length > 0 && <Section title="Whiteboards">
         <SimpleGrid cols={2} spacing="xs">
           {p.boards.map((b) => (
-            <Anchor key={b.id} component={Link} to={`${APP}boards/${enc(b.id)}`} size="xs">
+            <Anchor key={b.id} component={Link} to={boardPath(b.id, b.short_id)} size="xs">
               <BlobImage loading="lazy" path={`/app/user/boards/${enc(b.id)}/thumb.png`} alt="" radius="sm" fit="contain" h={90} bg="white" />
               {b.title}
             </Anchor>
@@ -67,8 +67,8 @@ function Artifacts({ p, onAsk }: { p: SessionPane; onAsk: (id: string) => void }
       </Section>}
       {p.files.length > 0 && <Section title="Files">
         {p.files.map((f) => f.image
-          ? <Anchor key={f.id} href={`/app/user/blobs/${enc(f.id)}`} target="_blank" rel="noopener"><BlobImage loading="lazy" path={`/app/user/blobs/${enc(f.id)}`} alt={f.name} mah={120} w="auto" fit="contain" /></Anchor>
-          : <Anchor key={f.id} href={`/app/user/blobs/${enc(f.id)}`} download size="sm">📄 {f.name} <Text span size="xs" c="dimmed">{f.size}</Text></Anchor>)}
+          ? <Anchor key={f.id} href={blobPath(f.id, f.short_id)} target="_blank" rel="noopener"><BlobImage loading="lazy" path={`/app/user/blobs/${enc(f.id)}`} alt={f.name} mah={120} w="auto" fit="contain" /></Anchor>
+          : <Anchor key={f.id} href={blobPath(f.id, f.short_id)} download size="sm">📄 {f.name} <Text span size="xs" c="dimmed">{f.size}</Text></Anchor>)}
       </Section>}
       {p.asks.length > 0 && <Section title="Asks">
         {p.asks.map((a) => (

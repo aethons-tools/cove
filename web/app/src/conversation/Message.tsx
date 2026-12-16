@@ -2,7 +2,7 @@ import { Anchor, Group, Image, Paper, Text, UnstyledButton } from "@mantine/core
 import { notifications } from "@mantine/notifications";
 import { useRef } from "react";
 import { Link } from "react-router";
-import { APP } from "../paths";
+import { APP, blobPath } from "../paths";
 import type { AskCard, MessageRow } from "../api/types";
 import { AskCardView } from "../asks/AskCard";
 import { BoardCard } from "../boards/BoardCard";
@@ -59,8 +59,8 @@ export function Message({ m, channel, onDiscuss }: { m: MessageRow; channel: str
       {m.files && (
         <Group gap="xs" mt={4}>
           {m.files.map((f) => f.image
-            ? <Anchor key={f.id} href={`/app/user/blobs/${f.id}`} target="_blank" rel="noopener"><FileImage id={f.id} name={f.name} /></Anchor>
-            : <Anchor key={f.id} href={`/app/user/blobs/${f.id}`} download size="sm">📄 {f.name} <Text span size="xs" c="dimmed">{f.size}</Text></Anchor>)}
+            ? <Anchor key={f.id} href={blobPath(f.id, f.short_id)} target="_blank" rel="noopener"><FileImage id={f.id} name={f.name} /></Anchor>
+            : <Anchor key={f.id} href={blobPath(f.id, f.short_id)} download size="sm">📄 {f.name} <Text span size="xs" c="dimmed">{f.size}</Text></Anchor>)}
         </Group>
       )}
     </Paper>

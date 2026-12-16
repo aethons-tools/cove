@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { ActivityRow } from "../api/types";
 import { Message } from "../conversation/Message";
 import { dayLabel, sameDay } from "../conversation/days";
-import { APP } from "../paths";
+import { conversationPath } from "../paths";
 import { TurnFold } from "./TurnFold";
 import type { Entry } from "./useActivity";
 
@@ -57,7 +57,7 @@ export function ActivityList({ id, entries, earlier, loadingEarlier, onEarlier, 
               {(!before || !sameDay(before.time, m.time)) && <Divider my="xs" label={dayLabel(m.time)} labelPosition="center" />}
               <div data-activity={e.key}>
                 <Text size="xs" c="dimmed" ta={m.mine ? "right" : "left"} mt={6}>
-                  in <Anchor component={Link} to={`${APP}c/${encodeURIComponent(m.conversation.id)}`} size="xs">{m.conversation.label}</Anchor>
+                  in <Anchor component={Link} to={conversationPath(m.conversation.id, m.conversation.short_id)} size="xs">{m.conversation.label}</Anchor>
                 </Text>
                 <Message m={m} channel={m.conversation.id} />
               </div>

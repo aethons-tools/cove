@@ -75,6 +75,8 @@ type handler struct {
 	appTokenRevoke func(ident.ID) // ends a revoked app token's requests (nil: none)
 
 	teamSite *site.Fetcher // reads the status view's files from team sites
+
+	shorts sync.Map // id → its short id, once looked up (shortID)
 }
 
 // upload stores the viewer's file as a pending attachment (see
@@ -105,7 +107,7 @@ func (h *handler) boardElements(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "whiteboards unavailable", http.StatusNotFound)
 		return
 	}
-	h.d.Boards.HandleElements(w, r, p.UserID, ident.ID(r.PathValue("id")))
+	h.d.Boards.HandleElements(w, r, p.UserID, ident.ID(h.pathID(r, "id")))
 }
 
 // boardThumb is a board's server-rendered thumbnail (the card's).
@@ -120,5 +122,5 @@ func (h *handler) boardThumb(w http.ResponseWriter, r *http.Request) {
 		q.Set("size", "480")
 		r.URL.RawQuery = q.Encode()
 	}
-	h.d.Boards.ServeSnapshot(w, r, p.UserID, ident.ID(r.PathValue("id")))
+	h.d.Boards.ServeSnapshot(w, r, p.UserID, ident.ID(h.pathID(r, "id")))
 }

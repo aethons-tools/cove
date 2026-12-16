@@ -68,7 +68,7 @@ func (h *handler) apiSessionActivity(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	inst, ok := h.viewedSession(r, p, r.PathValue("id"))
+	inst, ok := h.viewedSession(r, p, h.pathID(r, "id"))
 	if !ok || h.d.Log == nil || h.d.Intercom == nil {
 		noSession(w)
 		return
@@ -138,7 +138,7 @@ func (h *handler) apiSessionActivity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, a)
+	h.writeJSON(w, r, http.StatusOK, a)
 }
 
 // turnFolds are actor's turns that start in [from, until) (a zero bound:

@@ -8,3 +8,25 @@ export const workPath = (key: string) => `${APP}w/${encodeURIComponent(key)}`;
 
 // statusPath is the status view of the project named project.
 export const statusPath = (project: string) => `${APP}p/${encodeURIComponent(project)}/status`;
+
+// The app links by short id, such as chn_aa0042, and falls back to the full
+// id for a thing without one (metafore/books/architecture/usage/jam/ids.md).
+// A route takes either: sameId matches a route's id against a thing's.
+const linkId = (id: string, short?: string) => encodeURIComponent(short || id);
+
+// conversationPath is the conversation with channel id (short its short id).
+export const conversationPath = (id: string, short?: string) => `${APP}c/${linkId(id, short)}`;
+
+// sessionPath is the view of the session with id (short its short id).
+export const sessionPath = (id: string, short?: string) => `${APP}s/${linkId(id, short)}`;
+
+// boardPath is the whiteboard with id (short its short id).
+export const boardPath = (id: string, short?: string) => `${APP}boards/${linkId(id, short)}`;
+
+// blobPath is the attachment with id (short its short ref).
+export const blobPath = (id: string, short?: string) => `${APP}blobs/${linkId(id, short)}`;
+
+// sameId reports whether route, an id from a route (full or short), names
+// the thing with id and short id short. A short id reads in any case.
+export const sameId = (route: unknown, id: string, short?: string): boolean =>
+  typeof route === "string" && route !== "" && (route === id || (!!short && route.toLowerCase() === short));

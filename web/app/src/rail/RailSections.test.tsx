@@ -115,6 +115,17 @@ describe("RailSections", () => {
     expect(at("Work", "chn_ACME-42")).not.toHaveAttribute("data-active");
   });
 
+  it("marks the open conversation and session when the route names them by short id", () => {
+    const r = rail();
+    r.me[1] = { ...r.me[1]!, short_id: "chn_aa0002" };
+    r.agents[1] = { ...r.agents[1]!, short_session: "ses_aa0007" };
+    show(r, { active: "CHN_AA0002", activeSession: "ses_aa0007" });
+    expect(at("Me", "chn_ops")).toHaveAttribute("data-active", "true");
+    expect(at("Me", "chn_bob")).not.toHaveAttribute("data-active");
+    expect(at("Agents", "ses_rb")).toHaveAttribute("data-active");
+    expect(at("Agents", "ses_ed")).not.toHaveAttribute("data-active");
+  });
+
   it("shows Agents as status cards, the open one marked", () => {
     show(rail(), { activeSession: "ses_rb" });
     expect(ids("Agents")).toEqual(["ses_ed", "ses_rb"]);
