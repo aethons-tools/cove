@@ -251,7 +251,7 @@ func TestCrossProjectReplyIntoGroupWithPeople(t *testing.T) {
 		t.Fatal(err)
 	}
 	to := f.ic.ReplyTo(f.editor, group.Channel.ID)
-	if want := "chat:session:acme/" + f.personal.ActorID + ",user:" + string(f.alice.ID); !slices.Equal(splitChat(to), splitChat(want)) {
+	if want := "chat:session:acme/" + f.shortOf(f.personal.ActorID) + ",user:alice"; !slices.Equal(splitChat(to), splitChat(want)) {
 		t.Fatalf("ReplyTo = %q, want %q", to, want)
 	}
 	pl, err := f.planAsJam(f.editor, to)
@@ -290,8 +290,9 @@ func TestCrossProjectOneConversationPerMemberSet(t *testing.T) {
 }
 
 // reply_to names a session of another project with its project: by label,
-// or by id when another live session of that project shares the label.
-// Sessions of the receiver's own project keep their id.
+// or by short id when another live session of that project shares the label
+// (ids.md#names-on-screen). A session of the receiver's own project is named
+// the same way, without the project.
 func TestCrossProjectReplyToForms(t *testing.T) {
 	f := newCrossFixture(t, []string{"acme"}, "session:*", "session:jam/*")
 	dm := f.mustPlan(f.standing, "session:jam/j.editor").Channel
@@ -303,12 +304,13 @@ func TestCrossProjectReplyToForms(t *testing.T) {
 	}
 	twin := Instance{ActorID: string(ident.New(ident.Session)), Project: "jam", Role: "impl", Name: "j.editor", Phase: PhaseLive}
 	f.must(f.store.PutInstance(twin))
-	if got, want := f.ic.ReplyTo(f.standing, dm.ID), "chat:session:jam/"+f.editor.ActorID; got != want {
+	if got, want := f.ic.ReplyTo(f.standing, dm.ID), "chat:session:jam/"+f.shortOf(f.editor.ActorID); got != want {
 		t.Fatalf("shared label: ReplyTo = %q, want %q", got, want)
 	}
-	// Two sessions of one project in a dm name each other by id, as before.
+	// Two sessions of one project in a dm: one with no label is named by its
+	// short id.
 	own := f.mustPlan(f.personal, "session:spider").Channel
-	if got, want := f.ic.ReplyTo(f.standing, own.ID), "chat:session:"+f.personal.ActorID; got != want {
+	if got, want := f.ic.ReplyTo(f.standing, own.ID), "chat:session:"+f.shortOf(f.personal.ActorID); got != want {
 		t.Fatalf("same project: ReplyTo = %q, want %q", got, want)
 	}
 	// The receiver answers with it, with no addressing of its own.
