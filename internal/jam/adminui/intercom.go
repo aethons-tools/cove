@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/url"
 	"sort"
@@ -17,18 +18,19 @@ import (
 // Logged is one squawk as the admin UI shows it, from the channel log or the
 // frozen legacy log (Legacy: it has recipients instead of a channel).
 type Logged struct {
-	At          time.Time
-	From        string // label
-	FromID      string // participant id; for a legacy squawk its kind:ref
-	FromName    string // a person's name or a session's label, live or ended ("" for an account)
-	AgentID     string // the author's agent id when it is one (links its page), else ""
-	Channel     string // the channel's label and kind ("" for a legacy squawk)
-	ChannelID   string
-	Project     string
-	To          []toCell // a legacy squawk's recipients
-	Body        string
-	ContentType string
-	Legacy      bool
+	At           time.Time
+	From         string // label
+	FromID       string // participant id; for a legacy squawk its kind:ref
+	FromName     string // what a bare Participant filter matches: a person's name, a session's label, live or ended, or an account's handle
+	AgentID      string // the author's agent id when it is one (links its page), else ""
+	Channel      string // the channel's label and kind ("" for a legacy squawk)
+	ChannelID    string
+	ChannelShort string // the channel's short id ("" when it has none)
+	Project      string
+	To           []toCell // a legacy squawk's recipients
+	Body         string
+	ContentType  string
+	Legacy       bool
 }
 
 // SquawkReader is the admin UI's read-only view of the intercom: every squawk
@@ -87,15 +89,21 @@ func (r logReader) Squawks(legacy bool) []Logged {
 	for _, a := range r.store.ListActors() {
 		agents[a.ID] = true
 	}
+	// The reader has no request to answer to: SquawkReader is the store's
+	// synchronous read side, as its other lookups here are.
+	ids := newShortIDs(context.Background(), r.store)
 	for _, m := range r.log.ListSince(0, 0) {
 		ch := r.ic.ChannelParty(m.Channel)
 		from := r.ic.PartyOf(m.From)
-		l := Logged{At: m.At, From: from.Label, FromID: string(m.From), FromName: r.nameOf(from), Channel: ch.Label + " · " + ch.Kind,
-			ChannelID: string(m.Channel), Body: m.Body, ContentType: m.ContentType}
+		l := Logged{At: m.At, From: shownParty(from, ids), FromID: string(m.From), FromName: r.nameOf(from), Channel: ch.Label + " · " + ch.Kind,
+			ChannelID: string(m.Channel), ChannelShort: ids.of(string(m.Channel)), Body: m.Body, ContentType: m.ContentType}
 		if _, live := r.store.GetInstance(string(m.From)); live || agents[string(m.From)] {
 			l.AgentID = string(m.From)
 		}
 		if c, ok := r.store.GetChannel(m.Channel); ok {
+			if c.Kind == jam.SourceDM || c.Kind == jam.SourceGroup {
+				l.Channel = chatLabel(r.ic, c, ids) + " · " + ch.Kind
+			}
 			if _, ok := projects[c.ProjectID]; !ok {
 				if e, ok := r.store.Resolve(c.ProjectID); ok {
 					projects[c.ProjectID] = e.Name
@@ -109,19 +117,15 @@ func (r logReader) Squawks(legacy bool) []Logged {
 }
 
 // nameOf is the name a bare Participant filter matches an author by: a
-// person's name (without a removed user's suffix) or a session's label; ""
-// for an account, which has no name of its own.
+// person's name (without a removed user's suffix), a session's label, or an
+// account's handle, as the From column shows it.
 func (r logReader) nameOf(p jam.Party) string {
-	switch p.Kind {
-	case "user":
+	if p.Kind == "user" {
 		if e, ok := r.store.Resolve(p.ID); ok {
 			return e.Name
 		}
-		return p.Label
-	case "session":
-		return p.Label
 	}
-	return ""
+	return p.Label
 }
 
 // legacyName is a legacy author's name: a person's, human:<name>; else "".
@@ -151,16 +155,17 @@ type toCell struct {
 
 // squawkRow is one message flattened for the template.
 type squawkRow struct {
-	At        string
-	From      string
-	FromID    string
-	AgentID   string // the author's agent id when it is one
-	Channel   string
-	ChannelID string
-	To        []toCell
-	Project   string
-	Body      template.HTML // rendered per the squawk's content type (squawkrender)
-	Plain     bool          // text/plain: shown literally, badged
+	At           string
+	From         string
+	FromID       string
+	AgentID      string // the author's agent id when it is one
+	Channel      string
+	ChannelID    string
+	ChannelShort string
+	To           []toCell
+	Project      string
+	Body         template.HTML // rendered per the squawk's content type (squawkrender)
+	Plain        bool          // text/plain: shown literally, badged
 }
 
 // squawkFilter selects log entries; a zero field matches everything. Until
@@ -258,14 +263,20 @@ func parseSquawkQuery(q url.Values, data *squawksData) squawkFilter {
 
 // resolveParticipant fills f.ParticipantID when f.Participant is a short id
 // of an agent, an account or a conversation (ids.md#where-a-short-id-works).
-// One no thing has matches no squawk.
-func resolveParticipant(ctx context.Context, store jam.ShortIDStore, f *squawkFilter) {
+// One no thing has matches no squawk; a failed lookup is an error.
+func resolveParticipant(ctx context.Context, store jam.ShortIDStore, f *squawkFilter) error {
 	if !ident.IsShort(f.Participant) {
-		return
+		return nil
 	}
-	if id, err := store.ResolveID(ctx, f.Participant); err == nil {
-		f.ParticipantID = string(id)
+	id, err := store.ResolveID(ctx, f.Participant)
+	switch {
+	case errors.Is(err, jam.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
 	}
+	f.ParticipantID = string(id)
+	return nil
 }
 
 // matchesFilter reports whether m is f's participant's: its id (a short
@@ -278,7 +289,7 @@ func matchesFilter(m Logged, f squawkFilter) bool {
 	case ident.IsShort(p):
 		return false
 	default:
-		return matchesParticipant(m, p) || m.FromName != "" && m.FromName == p
+		return matchesParticipant(m, p) || m.FromName != "" && strings.EqualFold(m.FromName, p)
 	}
 }
 
@@ -302,15 +313,16 @@ func matchesParticipant(m Logged, p string) bool {
 
 func toRow(m Logged) squawkRow {
 	return squawkRow{
-		At:        m.At.Format("2006-01-02 15:04:05"),
-		From:      m.From,
-		FromID:    m.FromID,
-		AgentID:   m.AgentID,
-		Channel:   m.Channel,
-		ChannelID: m.ChannelID,
-		To:        m.To,
-		Project:   m.Project,
-		Body:      squawkrender.Body(m.ContentType, m.Body),
-		Plain:     squawkrender.IsPlain(m.ContentType),
+		At:           m.At.Format("2006-01-02 15:04:05"),
+		From:         m.From,
+		FromID:       m.FromID,
+		AgentID:      m.AgentID,
+		Channel:      m.Channel,
+		ChannelID:    m.ChannelID,
+		ChannelShort: m.ChannelShort,
+		To:           m.To,
+		Project:      m.Project,
+		Body:         squawkrender.Body(m.ContentType, m.Body),
+		Plain:        squawkrender.IsPlain(m.ContentType),
 	}
 }

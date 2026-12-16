@@ -62,7 +62,7 @@ describe("an agent's page", () => {
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
     await user.click(await screen.findByRole("button", { name: "Remove grant acme/coder" }));
-    expect(await screen.findByText("Remove coder grant on acme from ses_1?")).toBeInTheDocument();
+    expect(await screen.findByText("Remove coder grant on acme from ses_aa0001?")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("no grants")).toBeInTheDocument();
     await user.click(screen.getByText("+ Grant", { selector: "summary" }));
@@ -77,7 +77,7 @@ describe("an agent's page", () => {
     const user = userEvent.setup();
     const { router } = renderAdmin(adminBoot, at);
     await user.click(await screen.findByRole("button", { name: "Revoke" }));
-    expect(await screen.findByText("Revoke ses_1? This invalidates its token.")).toBeInTheDocument();
+    expect(await screen.findByText("Revoke ses_aa0001? This invalidates its token.")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(ADMIN + "agents"));
   });
@@ -96,7 +96,7 @@ describe("an agent's page", () => {
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
     await user.click(await screen.findByRole("button", { name: "Unshare" }));
-    expect(await screen.findByText("Unshare ses_1 from carol? Their open SSH connections close unless they have access another way.")).toBeInTheDocument();
+    expect(await screen.findByText("Unshare ses_aa0001 from carol? Their open SSH connections close unless they have access another way.")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Unshare" }));
     expect(await screen.findByText(/Not shared with anyone/)).toBeInTheDocument();
   });

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
 )
@@ -77,5 +78,59 @@ func TestSuggestUnknownKindAndEmpty(t *testing.T) {
 	plain := adminui.Handler(newStore(t), testLogger(), nil, nil, anyCred, nil)
 	if got := suggestions(t, plain, "kind=credentials"); len(got) != 0 {
 		t.Errorf("credentials without names = %v", got)
+	}
+}
+
+// The Participant type-ahead offers names and short ids, never a full id: a
+// person's name, sessions' labels, live and ended, and short ids, and
+// accounts' and channels' short ids.
+func TestSuggestParticipantsNamesAndShortIDs(t *testing.T) {
+	ctx := t.Context()
+	store := jam.NewMemStore()
+	if err := store.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	acme, _ := store.GetProject("acme")
+	eng, err := store.CreateChannel(jam.Channel{ProjectID: acme.ID, Kind: jam.SourceRoom, Key: "eng", Label: "eng"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := store.CreateConnection(jam.Connection{Kind: "linear", Name: "linear"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := store.UpsertAccount(jam.Account{ConnectionID: conn.ID, ServiceUID: "u-1", Status: jam.StatusLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, label := range map[string]string{"ses-live": "j.coder", "ses-old": "j.reviewer"} {
+		if err := store.PutInstance(jam.Instance{ActorID: id, Name: label, Project: "acme", Phase: jam.PhaseLive}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.EndInstance("ses-old"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"alice", "j.coder", "j.reviewer", "channel:eng"}
+	for _, id := range []string{"ses-live", "ses-old", string(acc.ID), string(eng.ID)} {
+		s, err := store.ShortID(ctx, ident.ID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, s)
+	}
+	got := suggestions(t, adminui.Handler(store, testLogger(), nil, nil, anyCred, nil), "kind=participants")
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			t.Errorf("participants missing %q: %v", w, got)
+		}
+	}
+	for _, full := range []string{string(eng.ID), string(acc.ID)} {
+		if slices.Contains(got, full) {
+			t.Errorf("participants offer the full id %q: %v", full, got)
+		}
 	}
 }

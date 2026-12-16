@@ -1,7 +1,6 @@
 package adminui
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -77,26 +76,34 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 			return out
 		},
 		// participants: who a squawk can be from and where it can be — people
-		// and sessions, live or ended, by name, sessions and channels by short
-		// id (the channel log; ids.md#names-on-screen), and the legacy log's
-		// kind:ref forms.
-		"participants": func(context.Context, string) []string {
+		// and sessions, live or ended, by name, sessions, accounts and channels
+		// by short id (the channel log; ids.md#names-on-screen), and the legacy
+		// log's kind:ref forms.
+		"participants": func(ctx context.Context, _ string) []string {
 			var out []string
+			ids := newShortIDs(ctx, store)
 			for _, u := range store.ListUsers() {
 				out = append(out, u.Name)
 			}
 			for _, i := range store.ListInstances() {
 				out = append(out, "actor:"+i.ActorID)
-				out = appendSession(out, store, i)
+				out = appendSession(out, ids, i)
 			}
 			for _, i := range store.ListEndedSessions() {
-				out = appendSession(out, store, i)
+				out = appendSession(out, ids, i)
+			}
+			for _, c := range store.ListConnections() {
+				for _, a := range store.ListAccounts(c.ID) {
+					if s := ids.of(string(a.ID)); s != "" {
+						out = append(out, s)
+					}
+				}
 			}
 			for _, name := range store.ListProjects() {
 				p, _ := store.GetProject(name)
 				for _, k := range []jam.SourceKind{jam.SourceWork, jam.SourceRoom, jam.SourceDM, jam.SourceGroup} {
 					for _, c := range store.ListChannels(p.ID, k) {
-						if s := shortIDOf(store, string(c.ID)); s != "" {
+						if s := ids.of(string(c.ID)); s != "" {
 							out = append(out, s)
 						}
 					}
@@ -125,11 +132,11 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 
 // appendSession adds session i's label and short id (or its id, when it has
 // none) to out.
-func appendSession(out []string, store jam.ShortIDStore, i jam.Instance) []string {
+func appendSession(out []string, ids *shortIDs, i jam.Instance) []string {
 	if i.Name != "" {
 		out = append(out, i.Name)
 	}
-	return append(out, cmp.Or(shortIDOf(store, i.ActorID), i.ActorID))
+	return append(out, ids.orID(i.ActorID))
 }
 
 func registerSuggest(mux *http.ServeMux, store jam.Store, credNames func(context.Context) []string) {

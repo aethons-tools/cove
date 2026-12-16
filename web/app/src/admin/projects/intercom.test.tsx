@@ -11,7 +11,7 @@ import { setBranch } from "../branch/branch";
 
 const tree = () => server.use(http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })));
 const at = ADMIN + "config/projects/acme/intercom";
-const sq = (s: Partial<SquawkRow>): SquawkRow => ({ at: "Oct 28 10:00", from: "alice", fromId: "usr_1", agentId: "", channel: "eng", channelId: "chn_1", project: "acme", body: "", plain: false, to: [], ...s });
+const sq = (s: Partial<SquawkRow>): SquawkRow => ({ at: "Oct 28 10:00", from: "alice", fromId: "usr_1", agentId: "", channel: "eng", channelId: "chn_1", channelShortId: "chn_aa0001", project: "acme", body: "", plain: false, to: [], ...s });
 
 // The config edits show on a branch.
 beforeEach(() => setBranch("jam/test"));
@@ -91,6 +91,8 @@ describe("project intercom", () => {
     expect((await screen.findByText("bold")).tagName).toBe("STRONG");
     expect(screen.getByText("<script>alert(1)</script>")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Full log" })).toHaveAttribute("href", ADMIN + "health/intercom?project=acme");
+    // A channel filters the log by its short id, not its full id.
+    expect(screen.getAllByRole("link", { name: "eng" })[0]).toHaveAttribute("href", ADMIN + "health/intercom?participant=chn_aa0001");
   });
 
   it("says when the log is unavailable", async () => {

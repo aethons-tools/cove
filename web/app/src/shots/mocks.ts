@@ -139,8 +139,8 @@ const reviewer = role({
     { label: "On idle", value: "wake", unset: false },
     { label: "Alarm time zone", value: "UTC", unset: false },
   ],
-  standing: [{ name: "reviewer-bot", prompt: "Review every pull request on acme/app as it opens.", actorId: reviewerBot.id, status: "waiting", image: "stale", upgrade: "" }],
-  holders: [{ id: "ci-bot", override: false }, { id: reviewerBot.id, override: false }],
+  standing: [{ name: "reviewer-bot", prompt: "Review every pull request on acme/app as it opens.", actorId: reviewerBot.id, shortId: reviewerBot.shortId, status: "waiting", image: "stale", upgrade: "" }],
+  holders: [{ id: "ci-bot", shortId: "", override: false }, { id: reviewerBot.id, shortId: reviewerBot.shortId, override: false }],
   running: [coveRow(reviewerBot)],
   form: { destinations: "anthropic,github=github-review", addressing: "user:*,channel:eng", ttl: "24h", kit: "review-kit", modelSpec: "",
     maxEphemeral: "4", maxPersonal: "3", maxPersonalPerOwner: "1", idleAfter: "", nagEvery: "", reclaimAfter: "72h", egress: "registry.npmjs.org\n.golang.org" },
@@ -166,9 +166,9 @@ const coder01: AgentDetail = {
   sessionsEnabled: true, streams: [{ streamId: "3c7e1a90b2d44f6e", started: "Nov 12 08:31", lastEvent: "Nov 12 10:42:07", events: 412 }],
   squawksConfigured: true, squawksMore: false, canEdit: true, setupEnabled: true,
   squawks: [
-    { at: "Nov 12 10:40", from: "coder-01", fromId: "ses_01jc3d9q7r", agentId: "ses_01jc3d9q7r", channel: "coder-01", channelId: "chn_7", project: "acme",
+    { at: "Nov 12 10:40", from: "coder-01", fromId: "ses_01jc3d9q7r", agentId: "ses_01jc3d9q7r", channel: "coder-01", channelId: "chn_7", channelShortId: "chn_aa0007", project: "acme",
       body: "<p>The login form is fixed; the preview <code>web</code> shows it. Shall I open the PR?</p>", plain: false, to: [] },
-    { at: "Nov 12 08:31", from: "alice", fromId: "usr_1", agentId: "", channel: "coder-01", channelId: "chn_7", project: "acme",
+    { at: "Nov 12 08:31", from: "alice", fromId: "usr_1", agentId: "", channel: "coder-01", channelId: "chn_7", channelShortId: "chn_aa0007", project: "acme",
       body: "<p>The login form loses its focus after an error. Please fix it.</p>", plain: false, to: [] },
   ],
 };
@@ -481,7 +481,7 @@ const acmeProject = project({ chatService: "disc", context: filledContext, membe
     { name: "ops", connection: "acme-linear", kind: "linear", ref: "ACME-1", postOnly: false }],
   escalation: acmeChains, defaultChain: acmeDefaultChain, inUseBy: "3 member(s)", acceptSessionsFrom: ["executive"] });
 const squawk = (at: string, from: string, fromId: string, channel: string, body: string): SquawkRow => ({ at, from, fromId,
-  agentId: fromId.startsWith("ses_") ? fromId : "", channel, channelId: "chn_" + channel, project: "acme", body, plain: false, to: [] });
+  agentId: fromId.startsWith("ses_") ? fromId : "", channel, channelId: "chn_" + channel, channelShortId: "", project: "acme", body, plain: false, to: [] });
 const acmeSquawks = [
   squawk("Nov 12 10:44", "acme-42", "ses_01jc4f2t6w", "acme-42", "<p>Needs input from acme-42 on ACME-42 — called in alice, bob (escalation tier 0).</p>"),
   squawk("Nov 12 10:42", "acme-42", "ses_01jc4f2t6w", "acme-42", "<p>The migration needs a maintenance window. Which night suits you?</p>"),

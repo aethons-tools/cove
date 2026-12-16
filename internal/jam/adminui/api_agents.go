@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"cmp"
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -61,13 +62,13 @@ func accessCardOf(c accessCard) AccessCard {
 	return out
 }
 
-func agentDetailOf(store jam.Store, a agentAPI, id string) (AgentDetail, bool) {
+func agentDetailOf(ctx context.Context, store jam.Store, a agentAPI, id string) (AgentDetail, bool) {
 	d, ok := buildAgentDetail(store, a.msgs, a.sess, a.acc, id, a.sup != nil)
 	if !ok {
 		return AgentDetail{}, false
 	}
 	in := d.Inst
-	out := AgentDetail{ID: id, ShortID: shortIDOf(store, id), Running: d.Running, Kind: d.Kind, HasActor: d.HasActor, Grants: []GrantRow{}, Access: accessCardOf(d.Access),
+	out := AgentDetail{ID: id, ShortID: newShortIDs(ctx, store).of(id), Running: d.Running, Kind: d.Kind, HasActor: d.HasActor, Grants: []GrantRow{}, Access: accessCardOf(d.Access),
 		SessionsEnabled: d.SessionsEnabled, Streams: []StreamRow{}, SquawksConfigured: d.SquawksConfigured, Squawks: []SquawkRow{}, SquawksMore: d.SquawksMore,
 		CanEdit: d.CanEdit, SetupEnabled: a.setup != nil && d.Running && in.Phase != jam.PhaseGone}
 	if d.Running {
@@ -90,7 +91,7 @@ func agentDetailOf(store jam.Store, a agentAPI, id string) (AgentDetail, bool) {
 		out.Streams = append(out.Streams, StreamRow{StreamID: s.StreamID, Started: s.FirstAt.Format("Jan 2 15:04"), LastEvent: s.LastAt.Format("Jan 2 15:04:05"), Events: s.Events})
 	}
 	for _, r := range d.Squawks {
-		out.Squawks = append(out.Squawks, SquawkRow{At: r.At, From: r.From, FromID: r.FromID, AgentID: r.AgentID, Channel: r.Channel, ChannelID: r.ChannelID,
+		out.Squawks = append(out.Squawks, SquawkRow{At: r.At, From: r.From, FromID: r.FromID, AgentID: r.AgentID, Channel: r.Channel, ChannelID: r.ChannelID, ChannelShortID: r.ChannelShort,
 			Project: r.Project, Body: string(r.Body), Plain: r.Plain})
 	}
 	return out, true
@@ -106,8 +107,8 @@ func apiAgents(api *http.ServeMux, src frameSource, a agentAPI, log *slog.Logger
 		writeAPIError(w, http.StatusServiceUnavailable, "internal", "runtime supervisor not configured")
 		return true
 	}
-	detail := func(w http.ResponseWriter, id string) {
-		d, ok := agentDetailOf(store, a, id)
+	detail := func(w http.ResponseWriter, r *http.Request, id string) {
+		d, ok := agentDetailOf(r.Context(), store, a, id)
 		if !ok {
 			writeAPIError(w, http.StatusNotFound, "not_found", "nothing is known about agent "+id)
 			return
@@ -117,12 +118,13 @@ func apiAgents(api *http.ServeMux, src frameSource, a agentAPI, log *slog.Logger
 	api.HandleFunc("GET "+apiPrefix+"agents", func(w http.ResponseWriter, r *http.Request) {
 		data := newAgentsData(store, src.img, statusFilter(r), canEdit)
 		items := src.items()
+		ids := newShortIDs(r.Context(), store)
 		out := AgentsResponse{Agents: []AgentListRow{}, Filters: []KV{}, Status: data.Status, CanEdit: canEdit}
 		for _, f := range agentFilters {
 			out.Filters = append(out.Filters, KV{Key: f.Key, Value: f.Label})
 		}
 		for _, x := range data.Agents {
-			row := AgentListRow{ID: x.ID, ShortID: shortIDOf(store, x.ID), Name: x.Name, Kind: x.Kind, Project: x.Project, Role: x.Role, Unit: x.Unit, Status: string(x.Status),
+			row := AgentListRow{ID: x.ID, ShortID: ids.of(x.ID), Name: x.Name, Kind: x.Kind, Project: x.Project, Role: x.Role, Unit: x.Unit, Status: string(x.Status),
 				Connector: x.Connector, Image: x.Image, LastSeen: timeOr(x.LastSeen, "Jan 2 15:04:05"), HasStudio: x.HasStudio, Attn: attnFlag(items, "agents", x.ID)}
 			if len(x.Grants) > 1 {
 				row.MoreGrants = len(x.Grants) - 1
@@ -194,7 +196,7 @@ func apiAgents(api *http.ServeMux, src frameSource, a agentAPI, log *slog.Logger
 			return
 		}
 		log.Info("ui grant added", "operator", jam.OperatorID(r), "id", id, "project", orDefaultProject(project), "role", role)
-		detail(w, id)
+		detail(w, r, id)
 	})
 	api.HandleFunc("DELETE "+apiPrefix+"agents/{id}/grants/{project}/{role}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -203,7 +205,7 @@ func apiAgents(api *http.ServeMux, src frameSource, a agentAPI, log *slog.Logger
 			return
 		}
 		log.Info("ui grant removed", "operator", jam.OperatorID(r), "id", id, "project", r.PathValue("project"), "role", r.PathValue("role"))
-		detail(w, id)
+		detail(w, r, id)
 	})
 	if a.acc.live != nil {
 		api.HandleFunc("DELETE "+apiPrefix+"agents/{id}/shares/{user}", func(w http.ResponseWriter, r *http.Request) {
@@ -211,10 +213,10 @@ func apiAgents(api *http.ServeMux, src frameSource, a agentAPI, log *slog.Logger
 				apiFail(w, err, http.StatusInternalServerError)
 				return
 			}
-			detail(w, r.PathValue("id"))
+			detail(w, r, r.PathValue("id"))
 		})
 	}
-	api.HandleFunc("GET "+apiPrefix+"agents/{id}", func(w http.ResponseWriter, r *http.Request) { detail(w, r.PathValue("id")) })
+	api.HandleFunc("GET "+apiPrefix+"agents/{id}", func(w http.ResponseWriter, r *http.Request) { detail(w, r, r.PathValue("id")) })
 	api.HandleFunc("GET "+apiPrefix+"agents/{id}/setup", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		id := r.PathValue("id")
