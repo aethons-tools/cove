@@ -1,69 +1,74 @@
 package jam
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/storage/memory"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
 )
 
 // GitPluginResolver is the PluginResolver serve runs: it resolves model-spec
-// plugins with the git CLI on the Jam host, with the host's network
-// (model-spec-harness.md#plugin-releases). For each marketplace it fetches the
-// tip of the default branch into its own cache (a shallow fetch without the
-// files' contents) and reads .claude-plugin/marketplace.json; each plugin then
-// resolves from its source there. It never passes a credential: the
-// repositories are public, and a URL with userinfo is refused.
+// plugins in process with go-git and plain HTTP, on the Jam host, with the
+// host's network (model-spec-harness.md#plugin-releases); Jam has no git
+// binary. For each marketplace it lists the repository's refs for the tip of
+// its default branch, and reads .claude-plugin/marketplace.json again only
+// when that tip moved: from raw.githubusercontent.com for a GitHub
+// marketplace, else from a depth-1 clone in memory. Each plugin then resolves
+// from its source there. It never sends a credential: the repositories are
+// public, and a URL with userinfo is refused.
 type GitPluginResolver struct {
 	// Specs lists the stored model-specs (ResolveAll covers every plugin
 	// they name).
 	Specs func() []ModelSpec
-	// CacheDir holds one bare repository per marketplace; it is created when
-	// missing.
-	CacheDir string
-	// MarketplaceURL maps a marketplace name to its repository URL; nil uses
-	// modelspec.ClaudeMarketplaceSource on GitHub (GitHubURL).
-	MarketplaceURL func(name string) (string, bool)
+	// MarketplaceSource maps a marketplace name to its repository: GitHub's
+	// owner/repo, or another host's URL. nil = modelspec.ClaudeMarketplaceSource.
+	MarketplaceSource func(name string) (string, bool)
 	// GitHubURL maps a GitHub owner/repo to its clone URL; nil uses
 	// https://github.com/<owner/repo>.git.
 	GitHubURL func(repo string) string
-	// AllowProtocols is GIT_ALLOW_PROTOCOL for every git run: a plugin source
-	// is a marketplace's data, so it may not pick a transport that runs a
-	// command (ext::). "" = https.
+	// GitHubRawBase serves a GitHub repository's files at a commit, as
+	// <base>/<owner/repo>/<commit>/<path>; "" = https://raw.githubusercontent.com.
+	GitHubRawBase string
+	// HTTPClient reads GitHubRawBase; nil = http.DefaultClient.
+	HTTPClient *http.Client
+	// AllowProtocols lists, colon-separated, the URL schemes a repository may
+	// use: a plugin source is a marketplace's data. "" = https.
 	AllowProtocols string
-	// Timeout bounds each git run, its transport children included; 0 =
-	// DefaultPluginGitTimeout.
+	// Timeout bounds each network operation (a ref listing, a clone, a GET);
+	// 0 = DefaultPluginGitTimeout.
 	Timeout time.Duration
 
 	once  sync.Once
-	sem   *semaphore.Weighted          // serializes resolutions (they share the cache); waits honour ctx
+	sem   *semaphore.Weighted          // serializes resolutions (they share known); waits honour ctx
 	known map[string]pluginMarketplace // per marketplace: the last tip read
 }
 
 var _ PluginResolver = (*GitPluginResolver)(nil)
 
-// DefaultPluginGitTimeout bounds one git run of a plugin resolution.
+// DefaultPluginGitTimeout bounds one network operation of a plugin resolution.
 const DefaultPluginGitTimeout = 60 * time.Second
-
-// gitWaitDelay is how long a git run that timed out has to release its pipes.
-const gitWaitDelay = 2 * time.Second
 
 // marketplaceFile is where a marketplace lists its plugins.
 const marketplaceFile = ".claude-plugin/marketplace.json"
+
+// maxMarketplaceFile caps the marketplace.json Jam reads.
+const maxMarketplaceFile = 4 << 20
 
 // pluginMarketplace is a marketplace's tip and the plugins it lists there.
 type pluginMarketplace struct {
@@ -109,8 +114,9 @@ func (g *GitPluginResolver) ResolveAll(ctx context.Context) (map[string]string, 
 	return g.Resolve(ctx, slices.Compact(plugins))
 }
 
-// Resolve resolves plugins: one shallow fetch per marketplace, and one git
-// ls-remote per repository and ref a source names without a sha. Waiting on
+// Resolve resolves plugins: one ref listing per marketplace (and a read of
+// its marketplace.json when its tip moved), and one ref listing per
+// repository and ref a source names without a sha. Waiting on
 // another resolution stops with ctx: every plugin then fails with ctx's error.
 func (g *GitPluginResolver) Resolve(ctx context.Context, plugins []string) (map[string]string, map[string]error) {
 	commits, errs := map[string]string{}, map[string]error{}
@@ -153,7 +159,7 @@ func (g *GitPluginResolver) Resolve(ctx context.Context, plugins []string) (map[
 	return commits, errs
 }
 
-// remoteResult memoizes one ls-remote answer.
+// remoteResult memoizes one ref lookup.
 type remoteResult struct {
 	commit string
 	err    error
@@ -196,7 +202,7 @@ func (g *GitPluginResolver) plugin(ctx context.Context, m pluginMarketplace, mkt
 		}
 		return src.SHA, nil
 	}
-	if err := checkRepoURL(repo); err != nil {
+	if err := g.checkRepoURL(repo); err != nil {
 		return "", fmt.Errorf("marketplace %s: plugin %s: %w", mkt, name, err)
 	}
 	if fullSHA.MatchString(src.Ref) {
@@ -208,7 +214,7 @@ func (g *GitPluginResolver) plugin(ctx context.Context, m pluginMarketplace, mkt
 	key := [2]string{repo, src.Ref}
 	r, ok := remote[key]
 	if !ok {
-		r.commit, r.err = g.lsRemote(ctx, repo, src.Ref)
+		r.commit, r.err = g.resolveRef(ctx, repo, src.Ref)
 		remote[key] = r
 	}
 	if r.err != nil {
@@ -217,40 +223,46 @@ func (g *GitPluginResolver) plugin(ctx context.Context, m pluginMarketplace, mkt
 	return r.commit, nil
 }
 
-// marketplace fetches the tip of mkt's default branch into the cache and
-// reads its plugins, again only when the tip moved.
+// marketplace resolves the tip of mkt's default branch and reads its
+// plugins, again only when the tip moved.
 func (g *GitPluginResolver) marketplace(ctx context.Context, mkt string) (pluginMarketplace, error) {
-	u, ok := g.marketplaceURL(mkt)
+	src, ok := g.marketplaceSource(mkt)
 	if !ok {
 		return pluginMarketplace{}, fmt.Errorf("marketplace %s is not a known marketplace", mkt)
 	}
-	if err := checkRepoURL(u); err != nil {
+	u := src
+	if githubRepo.MatchString(src) {
+		u = g.githubURL(src)
+	}
+	if err := g.checkRepoURL(u); err != nil {
 		return pluginMarketplace{}, fmt.Errorf("marketplace %s: %w", mkt, err)
 	}
-	dir := filepath.Join(g.CacheDir, mkt+".git")
-	if err := g.ensureCache(ctx, dir, u); err != nil {
-		return pluginMarketplace{}, fmt.Errorf("marketplace %s: cache: %w", mkt, err)
-	}
-	if _, err := g.git(ctx, dir, "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", "HEAD"); err != nil {
-		return pluginMarketplace{}, fmt.Errorf("marketplace %s: fetching %s: %w", mkt, u, err)
-	}
-	out, err := g.git(ctx, dir, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	tip, err := g.resolveRef(ctx, u, "")
 	if err != nil {
 		return pluginMarketplace{}, fmt.Errorf("marketplace %s: %w", mkt, err)
 	}
-	tip := strings.TrimSpace(string(out))
 	if m, ok := g.known[mkt]; ok && m.tip == tip {
 		return m, nil
 	}
-	// Reading the file fetches its one blob (the cache is a partial clone).
-	out, err = g.git(ctx, dir, "cat-file", "blob", tip+":"+marketplaceFile)
+	var body []byte
+	if githubRepo.MatchString(src) {
+		body, err = g.githubFile(ctx, src, tip, marketplaceFile)
+	} else {
+		// The clone's tip may have moved past the listing's: read at the
+		// clone's, which the file came from.
+		var cloned string
+		cloned, body, err = g.cloneFile(ctx, u, marketplaceFile)
+		if cloned != "" {
+			tip = cloned
+		}
+	}
 	if err != nil {
 		return pluginMarketplace{}, fmt.Errorf("marketplace %s: reading %s at %s: %w", mkt, marketplaceFile, short(tip), err)
 	}
 	var doc struct {
 		Plugins []marketplacePlugin `json:"plugins"`
 	}
-	if err := json.Unmarshal(out, &doc); err != nil {
+	if err := json.Unmarshal(body, &doc); err != nil {
 		return pluginMarketplace{}, fmt.Errorf("marketplace %s: %s at %s: %w", mkt, marketplaceFile, short(tip), err)
 	}
 	m := pluginMarketplace{tip: tip, plugins: doc.Plugins}
@@ -261,41 +273,29 @@ func (g *GitPluginResolver) marketplace(ctx context.Context, mkt string) (plugin
 	return m, nil
 }
 
-// ensureCache makes dir a bare repository whose origin is u.
-func (g *GitPluginResolver) ensureCache(ctx context.Context, dir, u string) error {
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
-		if _, err := g.git(ctx, dir, "init", "--quiet", "--bare"); err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	if _, err := g.git(ctx, dir, "remote", "set-url", "origin", u); err != nil {
-		if _, err := g.git(ctx, dir, "remote", "add", "origin", u); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// lsRemote resolves ref (a branch or tag; "" = the default branch) in repo.
-func (g *GitPluginResolver) lsRemote(ctx context.Context, repo, ref string) (string, error) {
-	patterns := []string{"HEAD"}
-	if ref != "" {
-		patterns = []string{ref, ref + "^{}"} // a pattern matches whole trailing components
-	}
-	out, err := g.git(ctx, "", append([]string{"ls-remote", "--", repo}, patterns...)...)
+// resolveRef resolves ref (a branch or tag; "" = the default branch) in repo
+// from its ref listing, as git ls-remote would.
+func (g *GitPluginResolver) resolveRef(ctx context.Context, repo, ref string) (string, error) {
+	ctx, cancel := g.withTimeout(ctx)
+	defer cancel()
+	r := git.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: git.DefaultRemoteName, URLs: []string{repo}})
+	list, err := r.ListContext(ctx, &git.ListOptions{PeelingOption: git.AppendPeeled})
 	if err != nil {
-		return "", fmt.Errorf("git ls-remote %s: %w", repo, err)
+		return "", fmt.Errorf("listing the refs of %s: %w", repo, err)
 	}
 	refs := map[string]string{}
-	for line := range strings.Lines(string(out)) {
-		sha, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if ok {
-			refs[name] = sha
+	var head plumbing.ReferenceName // HEAD's branch, when the server names it
+	for _, r := range list {
+		switch {
+		case r.Name() == plumbing.HEAD && r.Type() == plumbing.SymbolicReference:
+			head = r.Target()
+		case r.Type() == plumbing.HashReference:
+			refs[r.Name().String()] = r.Hash().String()
+		}
+	}
+	if head != "" {
+		if c, ok := refs[head.String()]; ok {
+			refs["HEAD"] = c
 		}
 	}
 	want := []string{"HEAD"}
@@ -315,54 +315,85 @@ func (g *GitPluginResolver) lsRemote(ctx context.Context, repo, ref string) (str
 	return "", fmt.Errorf("%s has no ref %s", repo, ref)
 }
 
-// git runs git in dir (none when ""), without a terminal prompt, with only
-// AllowProtocols and without the host's git config, and returns its stdout.
-// The error carries git's stderr. At the timeout it kills git's process group
-// (a transport child, git-remote-https, would keep the pipes open), and stops
-// waiting for the pipes gitWaitDelay later.
-func (g *GitPluginResolver) git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+// githubFile reads the file at path in GitHub's repo at commit, with one GET.
+func (g *GitPluginResolver) githubFile(ctx context.Context, repo, commit, path string) ([]byte, error) {
+	ctx, cancel := g.withTimeout(ctx)
+	defer cancel()
+	base := g.GitHubRawBase
+	if base == "" {
+		base = "https://raw.githubusercontent.com"
+	}
+	u := strings.TrimSuffix(base, "/") + "/" + repo + "/" + commit + "/" + path
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	c := g.HTTPClient
+	if c == nil {
+		c = http.DefaultClient
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %s", u, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMarketplaceFile+1))
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", u, err)
+	}
+	if len(body) > maxMarketplaceFile {
+		return nil, fmt.Errorf("GET %s: over %d bytes", u, maxMarketplaceFile)
+	}
+	return body, nil
+}
+
+// cloneFile clones the tip of repo's default branch at depth 1 into memory
+// and returns that tip and the file at path there.
+func (g *GitPluginResolver) cloneFile(ctx context.Context, repo, path string) (string, []byte, error) {
+	ctx, cancel := g.withTimeout(ctx)
+	defer cancel()
+	r, err := git.CloneContext(ctx, memory.NewStorage(), nil, &git.CloneOptions{
+		URL: repo, Depth: 1, SingleBranch: true, Tags: git.NoTags,
+	})
+	if err != nil {
+		return "", nil, fmt.Errorf("cloning %s: %w", repo, err)
+	}
+	head, err := r.Head()
+	if err != nil {
+		return "", nil, err
+	}
+	tip := head.Hash().String()
+	c, err := r.CommitObject(head.Hash())
+	if err != nil {
+		return tip, nil, err
+	}
+	f, err := c.File(path)
+	if err != nil {
+		return tip, nil, err
+	}
+	if f.Size > maxMarketplaceFile {
+		return tip, nil, fmt.Errorf("over %d bytes", maxMarketplaceFile)
+	}
+	body, err := f.Contents()
+	return tip, []byte(body), err
+}
+
+func (g *GitPluginResolver) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
 	timeout := g.Timeout
 	if timeout == 0 {
 		timeout = DefaultPluginGitTimeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	if dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	protocols := g.AllowProtocols
-	if protocols == "" {
-		protocols = "https"
-	}
-	// The repositories come from marketplace data: the host's git config and
-	// git environment (credential helpers, insteadOf rules, GIT_CONFIG_COUNT
-	// and GIT_CONFIG_PARAMETERS) don't apply to them.
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
-	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+protocols,
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
-	cmd.WaitDelay = gitWaitDelay
-	gitInOwnGroup(cmd)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("%w: %s", err, clipString(msg, 300))
-		}
-		return nil, err
-	}
-	return stdout.Bytes(), nil
+	return context.WithTimeout(ctx, timeout)
 }
 
-func (g *GitPluginResolver) marketplaceURL(name string) (string, bool) {
-	if g.MarketplaceURL != nil {
-		return g.MarketplaceURL(name)
+func (g *GitPluginResolver) marketplaceSource(name string) (string, bool) {
+	if g.MarketplaceSource != nil {
+		return g.MarketplaceSource(name)
 	}
-	src, ok := modelspec.ClaudeMarketplaceSource(name)
-	if !ok {
-		return "", false
-	}
-	return g.githubURL(src), true
+	return modelspec.ClaudeMarketplaceSource(name)
 }
 
 func (g *GitPluginResolver) githubURL(repo string) string {
@@ -372,12 +403,12 @@ func (g *GitPluginResolver) githubURL(repo string) string {
 	return "https://github.com/" + repo + ".git"
 }
 
-// checkRepoURL refuses a repository URL git could read as an option, one
-// that doesn't parse as scheme://host/path (git's transport::address form
-// hides the address from the parse), or one that carries a credential (it
-// would reach git's argv and its messages). It quotes none of them: each may
-// carry a credential.
-func checkRepoURL(u string) error {
+// checkRepoURL refuses a repository URL that doesn't parse as
+// scheme://host/path (git's transport::address form hides the address from
+// the parse), whose scheme AllowProtocols doesn't list, or that carries a
+// credential (it would reach go-git and its messages). It quotes none of
+// them: each may carry a credential.
+func (g *GitPluginResolver) checkRepoURL(u string) error {
 	if u == "" || strings.HasPrefix(u, "-") {
 		return errors.New("repository URL is not a URL; Jam refuses it")
 	}
@@ -388,6 +419,13 @@ func checkRepoURL(u string) error {
 	if p.User != nil {
 		return errors.New("repository URL carries a credential; Jam refuses it")
 	}
+	protocols := g.AllowProtocols
+	if protocols == "" {
+		protocols = "https"
+	}
+	if !slices.Contains(strings.Split(protocols, ":"), p.Scheme) {
+		return fmt.Errorf("repository URL scheme %s is not allowed (want %s); Jam refuses it", p.Scheme, protocols)
+	}
 	return nil
 }
 
@@ -397,12 +435,4 @@ func short(c string) string {
 		return c[:12]
 	}
 	return c
-}
-
-// clipString shortens s to at most n bytes for a message.
-func clipString(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }

@@ -13,17 +13,20 @@ slots:
       Nothing upgrades the studio on its own:
       an operator [upgrades](standing-upgrade.md) it.
 
-      Jam resolves the plugins in two steps:
+      Jam resolves the plugins in two steps, in process with go-git and plain HTTP
+      (the Jam host has no git binary), on the Jam host's network:
 
-      1. For each marketplace, Jam fetches the tip of the marketplace repository's default branch
-      into a cache of its own, with a shallow fetch that skips the files' contents
-      (`git fetch --depth 1 --filter=blob:none`),
-      and reads the marketplace's `.claude-plugin/marketplace.json` from it.
+      1. For each marketplace, Jam lists the marketplace repository's refs
+      (one request, like `git ls-remote`) for the tip of its default branch.
+      When that tip has moved since Jam last read it,
+      Jam reads the marketplace's `.claude-plugin/marketplace.json` at the tip:
+      for a marketplace on GitHub, with one request to `raw.githubusercontent.com`;
+      for one on another host, from a shallow clone (depth 1) that Jam keeps only in memory.
       2. For each plugin, Jam reads the plugin's `source` in that file:
          * A source that names a repository (`github`, `url`, or `git-subdir`) resolves to its `sha` when it pins one.
            Otherwise, it resolves to the commit its `ref` names,
            or to the tip of the repository's default branch when it has no `ref`,
-           with `git ls-remote`.
+           from a listing of the repository's refs.
            `protophor@aethons-tools` is this kind:
            its source is the `plugin/` folder at the `plugin` branch of `aethons-tools/protophor`
            ([](../../protophor-plugin.md)),
@@ -33,9 +36,10 @@ slots:
            so the studios that use such a plugin show `image=stale` after any commit to the marketplace,
            whether or not the plugin changed.
 
-      So each check costs one shallow fetch per marketplace,
-      and a second one, which reads `marketplace.json`, when the marketplace's tip has moved;
-      and one `git ls-remote` per plugin whose source names a repository and pins no `sha`.
+      So each check costs one ref listing per marketplace,
+      and a read of `marketplace.json` when the marketplace's tip has moved;
+      and one ref listing per plugin whose source names a repository and pins no `sha`.
+      Jam sends no credential: the repositories must be public.
       The commit a plugin resolves to is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
 
       Jam stores each plugin's latest resolution, so a restart keeps it,
@@ -95,7 +99,7 @@ slots:
       Defaults are `60s` / `30s` / `15m`. `reconcile-interval` must be strictly less than
       `lease-ttl` so a live owner always renews before its own lease expires.
       `plugin-check-interval` sets how soon a [plugin release](model-spec-harness.md#plugin-releases) marks studios `stale`.
-      It must be at least `1m`, since each check runs one or two shallow fetches per marketplace and one `git ls-remote` per plugin repository ([plugin releases](model-spec-harness.md#plugin-releases)).
+      It must be at least `1m`, since each check lists the refs of each marketplace and plugin repository ([plugin releases](model-spec-harness.md#plugin-releases)).
   7:
     anchored: sha256:8e0d601bacb169cc3bb3e70a8e2c67ffc37e7fa4826d3be6348262f0d79e9eb8
     text: |

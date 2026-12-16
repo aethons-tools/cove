@@ -2313,14 +2313,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 	}()
 	// Model-spec plugins resolve to commits now and every
-	// runtime.plugin-check-interval, with git on this host
+	// runtime.plugin-check-interval, with go-git on this host
 	// (model-spec-harness.md#plugin-releases).
-	pluginCache, err := cfg.stateDir()
-	if err != nil {
-		fmt.Fprintln(stderr, "jam:", err)
-		return 1
-	}
-	pluginResolver := &jam.GitPluginResolver{Specs: st.ListModelSpecs, CacheDir: filepath.Join(pluginCache, "plugin-marketplaces")}
+	pluginResolver := &jam.GitPluginResolver{Specs: st.ListModelSpecs}
 	go jam.RunPluginChecks(context.Background(), pluginResolver, st, pluginInterval, log)
 
 	// Session events (metafore/books/architecture/usage/jam/session-events.md): stored in the shared

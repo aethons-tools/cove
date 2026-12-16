@@ -5,77 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/sync/semaphore"
+
+	"github.com/aethons-tools/cove/internal/jam/gitsource/gittest"
 )
-
-// gitRepo is a local bare repository a test pushes commits to, standing in
-// for a marketplace or plugin repository (no network).
-type gitRepo struct {
-	t          *testing.T
-	work, bare string
-}
-
-func newGitRepo(t *testing.T, name string) *gitRepo {
-	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
-	dir := t.TempDir()
-	r := &gitRepo{t: t, work: filepath.Join(dir, name), bare: filepath.Join(dir, name+".git")}
-	r.git("", "init", "-q", "--bare", "-b", "main", r.bare)
-	r.git(r.bare, "config", "uploadpack.allowFilter", "true")
-	r.git("", "init", "-q", "-b", "main", r.work)
-	return r
-}
-
-// url is the repository's file:// URL.
-func (r *gitRepo) url() string { return "file://" + r.bare }
-
-func (r *gitRepo) git(dir string, args ...string) string {
-	r.t.Helper()
-	if dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	cmd := exec.Command("git", args...)
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		r.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// commit writes files on branch, pushes it, and returns the new commit.
-func (r *gitRepo) commit(branch string, files map[string]string) string {
-	r.t.Helper()
-	if r.git(r.work, "branch", "--show-current") != branch {
-		if r.git(r.work, "branch", "--list", branch) == "" {
-			r.git(r.work, "checkout", "-q", "-b", branch)
-		} else {
-			r.git(r.work, "checkout", "-q", branch)
-		}
-	}
-	for p, body := range files {
-		full := filepath.Join(r.work, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			r.t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
-			r.t.Fatal(err)
-		}
-	}
-	r.git(r.work, "add", "-A")
-	r.git(r.work, "commit", "-q", "--allow-empty", "-m", "update")
-	r.git(r.work, "push", "-q", r.bare, branch)
-	return r.git(r.work, "rev-parse", "HEAD")
-}
 
 // marketplaceJSON renders a marketplace.json listing plugins (name → source).
 func marketplaceJSON(t *testing.T, plugins map[string]any) map[string]string {
@@ -91,25 +33,56 @@ func marketplaceJSON(t *testing.T, plugins map[string]any) map[string]string {
 	return map[string]string{marketplaceFile: string(b)}
 }
 
-// testResolver resolves marketplace "aethons-tools" from mkt and GitHub
-// owner/repo names from repos, over file:// only.
-func testResolver(t *testing.T, mkt *gitRepo, repos map[string]*gitRepo) *GitPluginResolver {
+// missingRepos answers 404 for every repository: a host that has none.
+func missingRepos(t *testing.T) string {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// testResolver resolves marketplace "aethons-tools" from the repository
+// mktURL serves (a depth-1 clone: not GitHub) and GitHub owner/repo names
+// from repos (a 404 for the rest), over http to the loopback only.
+func testResolver(t *testing.T, mktURL string, repos map[string]string) *GitPluginResolver {
+	missing := missingRepos(t)
 	return &GitPluginResolver{
-		CacheDir: filepath.Join(t.TempDir(), "cache"),
-		MarketplaceURL: func(name string) (string, bool) {
+		MarketplaceSource: func(name string) (string, bool) {
 			if name != "aethons-tools" {
 				return "", false
 			}
-			return mkt.url(), true
+			return mktURL, true
 		},
 		GitHubURL: func(repo string) string {
-			if r, ok := repos[repo]; ok {
-				return r.url()
+			if u, ok := repos[repo]; ok {
+				return u
 			}
-			return "file:///nonexistent/" + repo
+			return missing + "/" + repo + ".git"
 		},
-		AllowProtocols: "file",
+		AllowProtocols: "http",
 	}
+}
+
+// githubResolver is testResolver with marketplace "aethons-tools" on GitHub,
+// as aethons-tools/mkt: its refs from mktURL, its files from a raw server
+// that counts the GETs it answers.
+func githubResolver(t *testing.T, mktURL string) (*GitPluginResolver, *atomic.Int32) {
+	var gets atomic.Int32
+	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		repo, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/aethons-tools/"), "/")
+		commit, path, _ := strings.Cut(rest, "/")
+		body, ok := gittest.Show(t, mktURL, commit, path)
+		if repo != "mkt" || !ok {
+			http.NotFound(w, r)
+			return
+		}
+		gets.Add(1)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(raw.Close)
+	g := testResolver(t, "", map[string]string{"aethons-tools/mkt": mktURL})
+	g.MarketplaceSource = func(name string) (string, bool) { return "aethons-tools/mkt", name == "aethons-tools" }
+	g.GitHubRawBase = raw.URL
+	return g, &gets
 }
 
 func resolveOne(t *testing.T, g *GitPluginResolver, plugin string) (string, error) {
@@ -122,36 +95,53 @@ func resolveOne(t *testing.T, g *GitPluginResolver, plugin string) (string, erro
 }
 
 func TestGitPluginResolverPathSourceFollowsMarketplaceTip(t *testing.T) {
-	mkt := newGitRepo(t, "mkt")
-	tip := mkt.commit("main", marketplaceJSON(t, map[string]any{"local": "./plugins/local"}))
-	g := testResolver(t, mkt, nil)
-	if c, err := resolveOne(t, g, "local@aethons-tools"); err != nil || c != tip {
-		t.Fatalf("path source = %q, %v; want the marketplace tip %s", c, err, tip)
+	mkt, tip, update := gittest.Serve(t, marketplaceJSON(t, map[string]any{"local": "./plugins/local"}))
+	gh, gets := githubResolver(t, mkt)
+	for name, g := range map[string]*GitPluginResolver{"clone": testResolver(t, mkt, nil), "github": gh} {
+		if c, err := resolveOne(t, g, "local@aethons-tools"); err != nil || c != tip {
+			t.Fatalf("%s: path source = %q, %v; want the marketplace tip %s", name, c, err, tip)
+		}
+	}
+	// The tip hasn't moved: marketplace.json isn't read again.
+	if _, err := resolveOne(t, gh, "local@aethons-tools"); err != nil || gets.Load() != 1 {
+		t.Fatalf("an unmoved tip = %v, %d raw GETs; want 1", err, gets.Load())
 	}
 	// Any commit to the marketplace moves it.
-	tip2 := mkt.commit("main", map[string]string{"README.md": "x"})
-	if c, err := resolveOne(t, g, "local@aethons-tools"); err != nil || c != tip2 {
-		t.Fatalf("after a marketplace commit = %q, %v; want %s", c, err, tip2)
+	tip2 := update(map[string]string{"README.md": "x"})
+	for name, g := range map[string]*GitPluginResolver{"clone": testResolver(t, mkt, nil), "github": gh} {
+		if c, err := resolveOne(t, g, "local@aethons-tools"); err != nil || c != tip2 {
+			t.Fatalf("%s: after a marketplace commit = %q, %v; want %s", name, c, err, tip2)
+		}
+	}
+	if gets.Load() != 2 {
+		t.Fatalf("raw GETs = %d; want 2 (one per tip)", gets.Load())
+	}
+}
+
+func TestGitPluginResolverGitHubMarketplaceFileMissing(t *testing.T) {
+	mkt, _, _ := gittest.Serve(t, map[string]string{"README.md": "no marketplace here"})
+	g, _ := githubResolver(t, mkt)
+	if _, err := resolveOne(t, g, "local@aethons-tools"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("a marketplace without %s = %v; want the GET's 404", marketplaceFile, err)
 	}
 }
 
 func TestGitPluginResolverRepositorySources(t *testing.T) {
-	plug := newGitRepo(t, "protophor")
-	mainTip := plug.commit("main", map[string]string{"a": "1"})
-	branchTip := plug.commit("plugin", map[string]string{"plugin/p": "1"})
-	plug.git(plug.work, "tag", "-a", "-m", "v1", "v1.0.0")
-	plug.git(plug.work, "push", "-q", plug.bare, "v1.0.0")
+	plug, _, update := gittest.Serve(t, map[string]string{"a": "1"})
+	branchTip := update(map[string]string{"plugin/p": "1"})
+	gittest.Git(t, plug, "branch", "plugin", branchTip)
+	gittest.Git(t, plug, "tag", "-a", "-m", "v1.0.0", "v1.0.0", "plugin")
+	mainTip := update(map[string]string{"a": "2"})
 
-	mkt := newGitRepo(t, "mkt")
-	mkt.commit("main", marketplaceJSON(t, map[string]any{
+	mkt, _, _ := gittest.Serve(t, marketplaceJSON(t, map[string]any{
 		"gh":        map[string]any{"source": "github", "repo": "aethons-tools/protophor"},
-		"byurl":     map[string]any{"source": "url", "url": plug.url(), "ref": "plugin"},
-		"tagged":    map[string]any{"source": "url", "url": plug.url(), "ref": "v1.0.0"},
-		"fulltag":   map[string]any{"source": "url", "url": plug.url(), "ref": "refs/tags/v1.0.0"},
-		"protophor": map[string]any{"source": "git-subdir", "url": plug.url(), "path": "plugin", "ref": "plugin"},
+		"byurl":     map[string]any{"source": "url", "url": plug, "ref": "plugin"},
+		"tagged":    map[string]any{"source": "url", "url": plug, "ref": "v1.0.0"},
+		"fulltag":   map[string]any{"source": "url", "url": plug, "ref": "refs/tags/v1.0.0"},
+		"protophor": map[string]any{"source": "git-subdir", "url": plug, "path": "plugin", "ref": "plugin"},
 		"shorthand": map[string]any{"source": "git-subdir", "url": "aethons-tools/protophor", "path": "plugin"},
 	}))
-	g := testResolver(t, mkt, map[string]*gitRepo{"aethons-tools/protophor": plug})
+	g := testResolver(t, mkt, map[string]string{"aethons-tools/protophor": plug})
 	for plugin, want := range map[string]string{
 		"gh@aethons-tools":        mainTip,   // no ref: the default branch's tip
 		"byurl@aethons-tools":     branchTip, // ref names a branch
@@ -168,10 +158,9 @@ func TestGitPluginResolverRepositorySources(t *testing.T) {
 
 func TestGitPluginResolverPinnedSHA(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
-	mkt := newGitRepo(t, "mkt")
-	mkt.commit("main", marketplaceJSON(t, map[string]any{
-		// The repository doesn't exist: a pinned sha needs no ls-remote.
-		"pinned": map[string]any{"source": "git-subdir", "url": "file:///nonexistent/repo.git", "path": "p", "ref": "plugin", "sha": sha},
+	mkt, _, _ := gittest.Serve(t, marketplaceJSON(t, map[string]any{
+		// The repository doesn't exist: a pinned sha needs no ref listing.
+		"pinned": map[string]any{"source": "git-subdir", "url": "http://127.0.0.1:1/repo.git", "path": "p", "ref": "plugin", "sha": sha},
 		"short":  map[string]any{"source": "github", "repo": "o/r", "sha": "0123abc"},
 	}))
 	g := testResolver(t, mkt, nil)
@@ -184,17 +173,18 @@ func TestGitPluginResolverPinnedSHA(t *testing.T) {
 }
 
 func TestGitPluginResolverFailures(t *testing.T) {
-	mkt := newGitRepo(t, "mkt")
-	mkt.commit("main", marketplaceJSON(t, map[string]any{
+	other, _, _ := gittest.Serve(t, nil)
+	mkt, _, _ := gittest.Serve(t, marketplaceJSON(t, map[string]any{
 		"gone":    map[string]any{"source": "github", "repo": "o/missing"},
-		"noref":   map[string]any{"source": "url", "url": mkt.url(), "ref": "no-such-branch"},
-		"cred":    map[string]any{"source": "url", "url": "https://x:secret-token@example.com/r.git"},
-		"badcred": map[string]any{"source": "url", "url": "https://x:secret-token@example.com/r%zz.git"},
+		"noref":   map[string]any{"source": "url", "url": other, "ref": "no-such-branch"},
+		"cred":    map[string]any{"source": "url", "url": "http://x:secret-token@127.0.0.1/r.git"},
+		"badcred": map[string]any{"source": "url", "url": "http://x:secret-token@127.0.0.1/r%zz.git"},
 		"ext":     map[string]any{"source": "url", "url": "ext::sh -c touch% /tmp/pwned"},
-		"helper":  map[string]any{"source": "url", "url": "https::https://x:secret-token@example.com/r.git"},
+		"helper":  map[string]any{"source": "url", "url": "http::http://x:secret-token@127.0.0.1/r.git"},
 		"option":  map[string]any{"source": "url", "url": "--upload-pack=touch /tmp/pwned"},
 		"opaque":  map[string]any{"source": "url", "url": "ssh:x@example.com/r.git"},
-		"nohost":  map[string]any{"source": "url", "url": "https:///r.git"},
+		"nohost":  map[string]any{"source": "url", "url": "http:///r.git"},
+		"scheme":  map[string]any{"source": "url", "url": "ssh://example.com/r.git"},
 		"npm":     map[string]any{"source": "npm", "package": "x"},
 		"listed":  "./p",
 		"badspec": 7,
@@ -210,6 +200,7 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"option@aethons-tools":      "not a URL",
 		"opaque@aethons-tools":      "doesn't parse",
 		"nohost@aethons-tools":      "doesn't parse",
+		"scheme@aethons-tools":      "scheme ssh is not allowed",
 		"npm@aethons-tools":         "names no git repository",
 		"unlisted@aethons-tools":    "no longer lists plugin unlisted",
 		"badspec@aethons-tools":     "source",
@@ -239,16 +230,26 @@ func TestGitPluginResolverFailures(t *testing.T) {
 }
 
 func TestCheckRepoURLAcceptsIPv6Hosts(t *testing.T) {
+	g := &GitPluginResolver{}
 	for _, u := range []string{"https://[::1]/r.git", "https://[2001:db8::1]:8443/o/r.git"} {
-		if err := checkRepoURL(u); err != nil {
+		if err := g.checkRepoURL(u); err != nil {
 			t.Errorf("checkRepoURL(%s) = %v; want nil", u, err)
 		}
 	}
 }
 
+func TestGitPluginResolverAllowsOnlyItsProtocols(t *testing.T) {
+	g := &GitPluginResolver{} // https only
+	if err := g.checkRepoURL("http://127.0.0.1/r.git"); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("checkRepoURL(http) = %v; want the scheme refused", err)
+	}
+	if err := g.checkRepoURL("https://example.com/r.git"); err != nil {
+		t.Fatalf("checkRepoURL(https) = %v; want nil", err)
+	}
+}
+
 func TestGitPluginResolverMarketplaceDown(t *testing.T) {
-	mkt := newGitRepo(t, "mkt")
-	g := testResolver(t, mkt, nil) // the marketplace has no commits: the fetch fails
+	g := testResolver(t, missingRepos(t)+"/mkt.git", nil)
 	_, errs := g.Resolve(context.Background(), []string{"a@aethons-tools", "b@aethons-tools"})
 	if len(errs) != 2 || !strings.Contains(errs["a@aethons-tools"].Error(), "marketplace aethons-tools") {
 		t.Fatalf("errs = %v; want both plugins failed with the marketplace", errs)
@@ -256,8 +257,7 @@ func TestGitPluginResolverMarketplaceDown(t *testing.T) {
 }
 
 func TestGitPluginResolverResolveAllCoversStoredSpecs(t *testing.T) {
-	mkt := newGitRepo(t, "mkt")
-	tip := mkt.commit("main", marketplaceJSON(t, map[string]any{"a": "./a", "b": "./b", "c": "./c"}))
+	mkt, tip, _ := gittest.Serve(t, marketplaceJSON(t, map[string]any{"a": "./a", "b": "./b", "c": "./c"}))
 	g := testResolver(t, mkt, nil)
 	g.Specs = func() []ModelSpec {
 		return []ModelSpec{
@@ -272,25 +272,8 @@ func TestGitPluginResolverResolveAllCoversStoredSpecs(t *testing.T) {
 	}
 }
 
-func TestGitPluginResolverAllowsOnlyItsProtocols(t *testing.T) {
-	plug := newGitRepo(t, "plug")
-	plug.commit("main", map[string]string{"a": "1"})
-	g := &GitPluginResolver{} // https only
-	if _, err := g.lsRemote(context.Background(), plug.url(), ""); err == nil || !strings.Contains(err.Error(), "not allowed") {
-		t.Fatalf("ls-remote over file:// = %v; want the transport refused", err)
-	}
-}
-
 func TestGitPluginResolverTimeoutStopsAStalledHost(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
-	for _, v := range []string{"http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"} {
-		t.Setenv(v, "")
-	}
-	t.Setenv("no_proxy", "*")
-	// The host accepts and never answers: git-remote-http, git's child,
-	// waits on it with git's pipes open.
+	// The host accepts and never answers.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -308,38 +291,35 @@ func TestGitPluginResolverTimeoutStopsAStalledHost(t *testing.T) {
 	g := &GitPluginResolver{AllowProtocols: "http", Timeout: 500 * time.Millisecond}
 	done := make(chan error, 1)
 	go func() {
-		_, err := g.lsRemote(context.Background(), "http://"+ln.Addr().String()+"/r.git", "")
+		_, err := g.resolveRef(context.Background(), "http://"+ln.Addr().String()+"/r.git", "")
 		done <- err
 	}()
 	select {
 	case err := <-done:
 		if err == nil {
-			t.Fatal("ls-remote of a stalled host succeeded")
+			t.Fatal("listing a stalled host's refs succeeded")
 		}
-	case <-time.After(gitWaitDelay):
-		// WaitDelay alone would end the wait only here: the group kill must
-		// end git-remote-http with git.
-		t.Fatal("ls-remote of a stalled host outlived its timeout")
+	case <-time.After(5 * time.Second):
+		t.Fatal("listing a stalled host's refs outlived its timeout")
 	}
 }
 
 func TestGitPluginResolverIgnoresHostGitConfig(t *testing.T) {
-	plug := newGitRepo(t, "plug")
-	tip := plug.commit("main", map[string]string{"a": "1"})
+	plug, tip, _ := gittest.Serve(t, map[string]string{"a": "1"})
 	// A host rule that would send the repository's URL elsewhere.
-	cfg := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(cfg, []byte("[url \"file:///nonexistent/\"]\n\tinsteadOf = "+plug.url()+"\n"), 0o600); err != nil {
-		t.Fatal(err)
+	rule := "[url \"http://127.0.0.1:1/\"]\n\tinsteadOf = " + plug + "\n"
+	home := t.TempDir()
+	for _, p := range []string{filepath.Join(home, ".gitconfig"), filepath.Join(home, "global")} {
+		if err := os.WriteFile(p, []byte(rule), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
-	// The same rule through git's environment.
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file:///nonexistent/.insteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", plug.url())
-	t.Setenv("GIT_CONFIG_PARAMETERS", "'url.file:///nonexistent/.insteadof'='"+plug.url()+"'")
-	g := &GitPluginResolver{AllowProtocols: "file"}
-	if c, err := g.lsRemote(context.Background(), plug.url(), ""); err != nil || c != tip {
-		t.Fatalf("ls-remote under a host insteadOf = %q, %v; want %s", c, err, tip)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "global"))
+	g := &GitPluginResolver{AllowProtocols: "http"}
+	if c, err := g.resolveRef(context.Background(), plug, ""); err != nil || c != tip {
+		t.Fatalf("resolving under a host insteadOf = %q, %v; want %s", c, err, tip)
 	}
 }
 
