@@ -52,11 +52,9 @@ func NewJam(gt kit.GitLabTracker, token string, httpc *http.Client) (*Client, er
 	if err := ticketkey.ValidProject(project); err != nil {
 		return nil, fmt.Errorf("gitlabissues: %w", err)
 	}
-	base, err := url.Parse(gt.BaseURL())
-	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") || base.User != nil {
-		// Not the URL itself: it can carry a user and password, which would
-		// otherwise ride along in every request error.
-		return nil, fmt.Errorf("gitlabissues: url is not an http(s) GitLab instance without credentials")
+	api, err := apiURL(gt.BaseURL())
+	if err != nil {
+		return nil, err
 	}
 	if token == "" {
 		return nil, fmt.Errorf("gitlabissues: empty tracker token")
@@ -65,8 +63,7 @@ func NewJam(gt kit.GitLabTracker, token string, httpc *http.Client) (*Client, er
 		httpc = http.DefaultClient
 	}
 	return &Client{
-		http: httpc, token: token, project: project,
-		api:            strings.TrimRight(base.String(), "/") + "/api/v4",
+		http: httpc, token: token, project: project, api: api,
 		prefix:         cmp.Or(gt.ClassLabelPrefix, "class:"),
 		dispatchPrefix: cmp.Or(gt.DispatchLabelPrefix, "dispatch:"),
 		labels: map[scheduler.Role]string{
@@ -77,6 +74,17 @@ func NewJam(gt kit.GitLabTracker, token string, httpc *http.Client) (*Client, er
 			scheduler.RoleBlocked:    gt.States.Blocked,
 		},
 	}, nil
+}
+
+// apiURL is the REST v4 API URL of the GitLab instance at base.
+func apiURL(base string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
+		// Not the URL itself: it can carry a user and password, which would
+		// otherwise ride along in every request error.
+		return "", fmt.Errorf("gitlabissues: url is not an http(s) GitLab instance without credentials")
+	}
+	return strings.TrimRight(u.String(), "/") + "/api/v4", nil
 }
 
 // projectURL is the API URL of path under this project

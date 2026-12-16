@@ -334,3 +334,97 @@ func TestWhoamiShowsCachedSignins(t *testing.T) {
 		})
 	}
 }
+
+func TestLoginKeepsValidSignin(t *testing.T) {
+	soon := time.Now().Add(4 * time.Minute).UTC().Truncate(time.Second)
+	later := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	cases := []struct {
+		name        string
+		participant bool
+		force       bool
+		cache       *cachedToken // admin_url "JAM" is replaced by the test Jam's URL
+		flagSuffix  string       // appended to --admin-url
+		wantKept    string       // the kept line's "as ..." part; empty: the device flow runs
+	}{
+		{name: "operator kept", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"},
+			wantKept: "already logged in as auth0|old; token expires " + later.Format(time.RFC3339) + "; use --force to log in again"},
+		{name: "participant kept", participant: true, cache: &cachedToken{IDToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"},
+			wantKept: "already logged in as participant auth0|old; token expires " + later.Format(time.RFC3339) + "; use --force to log in again"},
+		{name: "trailing slash", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM/"},
+			wantKept: "already logged in as auth0|old"},
+		{name: "trailing slash on flag", flagSuffix: "/", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"},
+			wantKept: "already logged in as auth0|old"},
+		{name: "zero expiry", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", AdminURL: "JAM"},
+			wantKept: "already logged in as auth0|old; token expires never; use --force to log in again"},
+		{name: "no cache"},
+		{name: "another Jam", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "http://other.test"}},
+		{name: "empty admin_url", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later}},
+		{name: "expires within 5 minutes", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: soon, AdminURL: "JAM"}},
+		{name: "no sub", cache: &cachedToken{AccessToken: "OLD", Expiry: later, AdminURL: "JAM"}},
+		{name: "operator force", force: true, cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
+		{name: "participant force", participant: true, force: true, cache: &cachedToken{IDToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
+		{name: "other kind's sign-in", participant: true, cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			idp := fakeAuth0(t, "auth0|new")
+			hb := jamWithLogin(t, idp.URL)
+			calls := 0
+			counting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				hb.Config.Handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(counting.Close)
+
+			path := tokenPath("default")
+			if tc.participant {
+				path = participantTokenPath("default")
+			}
+			if tc.cache != nil {
+				c := *tc.cache
+				c.AdminURL = strings.Replace(c.AdminURL, "JAM", counting.URL, 1)
+				cachePath := path
+				if tc.name == "other kind's sign-in" {
+					cachePath = tokenPath("default")
+				}
+				if err := saveTokenAt(cachePath, c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"login", "--admin-url", counting.URL + tc.flagSuffix}
+			if tc.participant {
+				args = append(args, "--participant")
+			}
+			if tc.force {
+				args = append(args, "--force")
+			}
+			var out, errb bytes.Buffer
+			if code := run(args, func(string) string { return "" }, &out, &errb); code != 0 {
+				t.Fatalf("login exit = %d, stdout=%q stderr=%q", code, out.String(), errb.String())
+			}
+			if s := loadSettings("default"); s.AdminURL != counting.URL+tc.flagSuffix {
+				t.Fatalf("login did not persist admin-url: %+v", s)
+			}
+			got, _ := readCachedToken(path)
+			if tc.wantKept != "" {
+				if !strings.Contains(out.String(), tc.wantKept) || strings.Contains(out.String(), "USER-CODE-1") {
+					t.Fatalf("output = %q, want %q and no device flow", out.String(), tc.wantKept)
+				}
+				if calls != 0 {
+					t.Fatalf("a kept sign-in called Jam %d times", calls)
+				}
+				if got.Sub != "auth0|old" {
+					t.Fatalf("cached token = %+v, want the kept one", got)
+				}
+				return
+			}
+			if !strings.Contains(out.String(), "USER-CODE-1") || strings.Contains(out.String(), "already logged in") {
+				t.Fatalf("output = %q, want the device flow", out.String())
+			}
+			if got.Sub != "auth0|new" {
+				t.Fatalf("cached token = %+v, want the new sign-in", got)
+			}
+		})
+	}
+}

@@ -25,7 +25,7 @@ which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outb
 that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
 whose blockers are all satisfied, and that isn't `held`
 ([the state](work-unit-stream.md#the-state)).
-The list is in **priority order**, and the Requisitioner claims ready units in that order:
+On Linear, the list is in **priority order**, and the Requisitioner claims ready units in that order:
 Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
 GitHub and GitLab issues have no priority field, so their units are oldest first.
 2. **Gate on the dispatch label**—skip any unit whose `dispatch` is false:
@@ -37,7 +37,7 @@ alone. Presence-only—the value after the prefix is unused.
 starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
 one ended does not inherit its inbox.
 4. **Cap**—ask Jam's Allocator for an ephemeral reservation; stop raising
-once it denies; the rest, the lower-priority units, wait for the next pass. A raise needs room under both caps:
+once it denies; the rest (on Linear, the lower-priority units) wait for the next pass. A raise needs room under both caps:
 the project's—the role's roster `max-ephemeral`
 ([Roles](roster.md#roles)), falling back to `max-concurrent` when the role
 sets none—and the Jam-wide one, `runtime.dispatch.max-concurrent`: ticket sessions
@@ -103,8 +103,10 @@ the tracker must be able to reach it.
 It needs no admin session: the signature (GitLab's token) is its only check.
 It checks, reduces, and publishes the webhook as the receiver does ([signal-format](signal-format.md#from-a-webhook-to-a-signal)).
 Point the Linear workspace's webhook (issues and comments),
-:mf-change[the GitHub repo's webhook (issues, issue comments, and pull requests; media type `application/json`),
-or the GitLab project's webhook (issues events and comments, with the secret token set) at it.]{req=COV-744 id=31}
+the GitHub repo's webhook (issues, issue comments, pull requests, pull request reviews, check suites, check runs, and statuses; media type `application/json`),
+or the GitLab project's webhook (issues events, comments, merge request events, and pipeline events, with the secret token set) at it,
+and, when the block's `pull-requests` names a connection, a webhook on each repository or project whose pull requests the [PR watcher](pr-watcher.md) reads
+at that connection's own route, `/hooks/tracker/<pull-requests connection>`, signed with its `webhook-cred`.
 It answers **200**, **401** (bad or missing signature or token), **404** (unknown connection, or no `webhook-cred`), or **413** (over 5 MiB).
 * **The secret.** GitLab signs nothing:
 it sends its webhook's secret token as is, in `X-Gitlab-Token`,

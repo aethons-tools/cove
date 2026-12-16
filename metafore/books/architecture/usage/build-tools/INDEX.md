@@ -2,7 +2,7 @@
 summary: "Section index for the three build tools in `cmd/` that the team runs while building and releasing Jam: `adopt-base`, `gen-blessed`, and `gen-icons`."
 read_when: You are building or releasing Jam and need what one of the build tools does, or which page owns it.
 owns: the map of the build-tool docs
-prereqs: ../DEVELOPMENT.adoc for the build and release process
+prereqs: ../../DEVELOPMENT.md for the build and release process
 tier: section
 updated: 2026-12-04
 ---

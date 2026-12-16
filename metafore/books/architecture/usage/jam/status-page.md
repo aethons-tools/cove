@@ -76,7 +76,7 @@ and a page load spends none of the tracker token's request budget.
 
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
 Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
-The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project; a principal who is no member has no such tab.
+The title bar's **Status** tab (`appui.TitlebarFor`) :mf-change[opens the status view of the member's first project;]{req=COV-800 id=5} a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
 and shows the API's error text (`team site: …`) in place of the map when it fails.
@@ -109,7 +109,7 @@ The [prototype of the seven statuses](../../attachments/status-statuses-prototyp
 
 `StatusView.agents` is the agent chats' list:
 the sessions of the rail's Agents section in the viewed project, less the ticket sessions (the current workers of units of work), in the rail's order.
-An admin's rail lists every project's sessions; the chats, **Ask the editor**, and the board keep to the viewed project's.
+The rail can list several projects' sessions (an admin's, or a person's own personal sessions in several projects); the chats, **Ask the editor**, and the board keep to the viewed project's.
 
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,

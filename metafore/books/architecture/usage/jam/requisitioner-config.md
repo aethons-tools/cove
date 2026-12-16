@@ -66,8 +66,6 @@ The fields are the old block's
 without `project`
 and without the wake and escalation fallbacks:
 
-:::mf-change{req=COV-744 id=9}
-
 ```yaml
 # projects/donuts/project.yml
 requisitioner:
@@ -75,15 +73,13 @@ requisitioner:
   max-concurrent: 3         # required, > 0—this project's cap (the role's roster max-ephemeral wins when set)
   poll-interval: 30s        # optional; defaults to 30s
   connection: linear-don    # a connection of the tracker's kind, `linear`, `github` or `gitlab` (connections/linear-don.yml: service: linear, cred: linear-don-bot)
-  pull-requests: gh-donuts  # optional; a `github` connection the PR watcher reads units' pull requests with (unset: a GitHub tracker's own connection; a Linear or GitLab tracker has no PR watcher)
+  pull-requests: gh-donuts  # optional; a `github` or `gitlab` connection the PR watcher reads units' pull requests with (unset: a GitHub or GitLab tracker's own connection; a Linear tracker has no PR watcher)
   linear:                   # the Linear team + lifecycle-state map
     team: DON
     class-label-prefix: "class:"
     dispatch-label-prefix: "dispatch:"   # only issues carrying a dispatch:* label are raised (default: dispatch:)
     states: { ready: "Todo", in-progress: "In Progress", in-review: "In Review", done: "Done", needs-input: "Needs Input", blocked: "Blocked" }
 ```
-
-:::
 
 A GitHub Issues block sets `github:` instead,
 with the same fields as the old block's
@@ -121,7 +117,7 @@ or its own `poll-interval`
 * `role` must be a role in the same project.
 * The `connection` and `pull-requests` connections must exist
 and be of the right kind
-:mf-change[(the tracker's for `connection`, `github` for `pull-requests`),]{req=COV-744 id=10}
+(the tracker's for `connection`, `github` or `gitlab` for `pull-requests`),
 and their credentials (`cred`, and `webhook-cred` when set)
 must be supplied by a [secret store](secret-stores.md).
 A connection a block names can't be deleted.
@@ -152,7 +148,9 @@ that no [secret store](secret-stores.md) supplies.
 Serve resolves it when it starts the connection
 and checks webhooks to Jam's own route with it
 ([requisitioner](requisitioner.md#webhooks-and-the-backstop-poll)).
-:mf-change[A `github` connection named as `pull-requests` may set one too.]{req=COV-744 id=11}
+A `github` or `gitlab` connection named as `pull-requests` may set one too.
+Blocks whose GitLab tracker uses the same `gitlab` connection MUST agree on its `gitlab.url`;
+a `gitlab` connection that blocks name only as `pull-requests` is on `https://gitlab.com`.
 A `gitlab` connection's is checked the same way ([GitLab Issues](requisitioner-config.md)).
 With a [signal hub](signal-hub.md),
 the receiver holds the secret, under the connection's name,

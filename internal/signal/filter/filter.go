@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
@@ -29,13 +30,16 @@ var ErrInvalid = errors.New("invalid on entry")
 type Entry struct {
 	Source signal.Source
 	// Subject is the repo (github), the team or issue key (linear), the
-	// project path (gitlab), the channel (intercom), or the session
-	// (studio), as written.
+	// project path (gitlab), the channel (intercom), the session (studio),
+	// as written, or the unit's issue key or wrk_ id (unit), a GitHub or
+	// GitLab key canonical.
 	Subject string
 	// Issue reports that a linear Subject is an issue key, not a team.
 	Issue bool
 	// Number is a github entry's #<n>, or a gitlab entry's #<iid>; 0 = none.
 	Number int
+	// MR is a gitlab entry's !<iid>, a merge request; 0 = none.
+	MR int
 	// Ref is a github entry's @<ref>; "" = none.
 	Ref string
 	// What narrows the entry to these events, types or activities; empty =
@@ -44,7 +48,8 @@ type Entry struct {
 }
 
 // What is one <what>: a GitHub or GitLab event, a Linear type or a studio
-// activity, optionally with an action.
+// activity, optionally with an action, or a unit event's whole kind
+// (ci.changed: Name only).
 type What struct {
 	Name   string
 	Action string // "" = any
@@ -115,7 +120,13 @@ func Parse(s string) (Entry, error) {
 		e.Subject = repo
 	case signal.SourceGitLab:
 		project := subject
-		if p, n, ok := strings.Cut(subject, "#"); ok {
+		if p, n, ok := strings.Cut(subject, "!"); ok {
+			num, err := strconv.Atoi(n)
+			if err != nil || num <= 0 || n[0] == '+' {
+				return bad("want gitlab:<group/project>!<iid>")
+			}
+			project, e.MR = p, num
+		} else if p, n, ok := strings.Cut(subject, "#"); ok {
 			num, err := strconv.Atoi(n)
 			if err != nil || num <= 0 || n[0] == '+' {
 				return bad("want gitlab:<group/project>#<iid>")
@@ -133,12 +144,25 @@ func Parse(s string) (Entry, error) {
 		case !teamRe.MatchString(subject):
 			return bad("want linear:<TEAM> or linear:<KEY-n>")
 		}
+	case signal.SourceUnit:
+		if id, err := ident.Parse(subject); err == nil && id.Kind() == ident.WorkUnit {
+			break
+		}
+		if issueRe.MatchString(subject) {
+			e.Subject = strings.ToUpper(subject) // a Linear key
+			break
+		}
+		key, err := ticketkey.Canonical(subject)
+		if err != nil {
+			return bad("want unit:<key> or unit:<wrk id>")
+		}
+		e.Subject = key
 	case signal.SourceIntercom, signal.SourceStudio:
 		if !nameRe.MatchString(subject) {
 			return bad(fmt.Sprintf("want %s:<%s>", e.Source, map[signal.Source]string{signal.SourceIntercom: "channel", signal.SourceStudio: "session"}[e.Source]))
 		}
 	default:
-		return bad("source must be github, linear, gitlab, intercom or studio")
+		return bad("source must be github, linear, gitlab, intercom, studio or unit")
 	}
 	if whats = strings.TrimSpace(whats); whats != "" {
 		if e.Source == signal.SourceIntercom {
@@ -152,6 +176,11 @@ func Parse(s string) (Entry, error) {
 			}
 			if !re.MatchString(w) {
 				return bad(fmt.Sprintf("bad <what> %q", w))
+			}
+			if e.Source == signal.SourceUnit {
+				// A unit event's kind is whole: ci.changed has no action.
+				e.What = append(e.What, What{Name: w})
+				continue
 			}
 			name, action, _ := strings.Cut(w, ".")
 			e.What = append(e.What, What{Name: name, Action: action})
@@ -167,7 +196,7 @@ func Match(e Entry, s signal.Signal) bool {
 	if !eq(string(e.Source), string(s.Source)) {
 		return false
 	}
-	switch g, l, gl, c, st := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio; {
+	switch g, l, gl, c, st, u := s.GitHub, s.Linear, s.GitLab, s.Intercom, s.Studio, s.Unit; {
 	case g != nil:
 		return eq(e.Subject, g.Repo) &&
 			(e.Number == 0 || g.Number == e.Number || slices.Contains(g.Numbers, e.Number)) &&
@@ -182,13 +211,27 @@ func Match(e Entry, s signal.Signal) bool {
 	case gl != nil:
 		return eq(e.Subject, gl.Project) &&
 			(e.Number == 0 || gl.Number == e.Number) &&
+			(e.MR == 0 || e.isMR(gl.MR)) &&
 			e.matchWhat(gl.Event, gl.Action)
 	case c != nil:
 		return eq(e.Subject, c.Channel)
 	case st != nil:
 		return eq(e.Subject, st.Session) && e.matchWhat(st.Activity, "")
+	case u != nil:
+		return (eq(e.Subject, u.Unit) || u.Key != "" && eq(e.Subject, u.Key)) && e.matchWhat(u.Kind, "")
 	}
 	return false
+}
+
+// isMR reports whether mr, a gitlab signal's merge request key
+// (acme/ops/app!7), is the one e names.
+func (e Entry) isMR(mr string) bool {
+	i := strings.LastIndex(mr, "!")
+	if i < 0 {
+		return false
+	}
+	n, err := strconv.Atoi(mr[i+1:])
+	return err == nil && n == e.MR && strings.EqualFold(mr[:i], e.Subject)
 }
 
 // matchWhat reports whether name (and action) is one of e's whats; true

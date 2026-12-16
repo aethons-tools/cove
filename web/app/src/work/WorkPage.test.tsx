@@ -108,6 +108,26 @@ describe("a unit of work's page", () => {
     expect(within(items[1]!).getByText("open")).toBeInTheDocument();
   });
 
+  it("shows each pull request's CI as a chip linked to its checks, with a failing one's failed checks", async () => {
+    const ci = (result: string, failed: string[] = []) => ({ result, sha: "abc123", failed, link: `https://ci.example/${result}`, changedAt: "2026-11-16T12:30:00Z" });
+    const pr = (n: number, c?: ReturnType<typeof ci>) => ({ url: `https://github.com/acme/web/pull/${n}`, number: n, title: `PR ${n}`, state: "open", reportedAt: "2026-11-16T12:00:00Z", ...(c && { ci: c }) });
+    serve(unit({ pullRequests: [
+      pr(1, ci("passing")), pr(2, ci("failing", ["lint", "test (ubuntu)"])), pr(3, ci("pending")), pr(4, ci("waiting")), pr(5, ci("none")), pr(6),
+    ] }));
+    renderApp(boot, "/app/user/w/ACME-42");
+    const items = within(await screen.findByRole("list", { name: "Pull requests" })).getAllByRole("listitem");
+    const chip = (i: number, name: string) => within(items[i]!).getByRole("link", { name });
+    expect(chip(0, "passing")).toHaveAttribute("href", "https://ci.example/passing");
+    expect(chip(1, "failing")).toHaveAttribute("href", "https://ci.example/failing");
+    expect(within(items[1]!).getByText("lint, test (ubuntu)")).toBeInTheDocument();
+    expect(chip(2, "running")).toHaveAttribute("href", "https://ci.example/pending");
+    expect(chip(3, "waiting")).toHaveAttribute("href", "https://ci.example/waiting");
+    for (const i of [4, 5]) {
+      expect(within(items[i]!).getAllByRole("link")).toHaveLength(1);
+      expect(items[i]).not.toHaveTextContent(/none|passing|failing|running|waiting/);
+    }
+  });
+
   it("folds the panel away with Hide, and back with Show", async () => {
     serve();
     const user = userEvent.setup();

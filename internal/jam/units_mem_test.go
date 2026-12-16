@@ -6,7 +6,7 @@ import (
 )
 
 func TestMemUnitStore(t *testing.T) {
-	testUnitStore(t, func(pub UnitPublisher) unitStoreUnderTest { return NewMemUnitStore(pub, nil) })
+	testUnitStore(t, func(pub UnitPublisher) unitStoreUnderTest { return memUnitsUnderTest{NewMemUnitStore(pub, nil)} })
 }
 
 // The raise-failure comment names the error, the project and the role.

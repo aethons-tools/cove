@@ -27,7 +27,8 @@ import (
 // (metafore/books/architecture/usage/jam/tracker-adapters.md, as request
 // COV-719 states it). A tracker connection's adapter imports its scopes
 // into units (unitsync.Engine) and pushes the outbox (unitsync.Outbox); a
-// github connection's also runs the PR watcher, its pull request side.
+// github or gitlab connection's also runs the PR watcher, its pull request
+// side.
 // Every call on a connection goes through the connection's rate-limit gate.
 //
 // reconcile keeps it in step with the running blocks: it starts a
@@ -46,10 +47,11 @@ type adapterSet struct {
 	resync   time.Duration                         // runtime.dispatch.resync-interval; 0: the default
 	workLog  unitsync.WorkLogPoster                // the outbox's failure entries; nil: none
 	getConn  func(ident.ID) (jam.Connection, bool) // a pull-requests connection, by id
-	// openPRs opens a pull-requests connection's GitHub client.
-	openPRs func(conn jam.Connection) (pullReader, error)
-	// prWatcher makes a github connection's PR watcher; nil: none runs.
-	prWatcher func(conn jam.Connection, gate *tracker.Gate, gh pullReader, projects func() []ident.ID, poll func() time.Duration) loopRunner
+	// openPRs opens a pull-requests connection's GitHub or GitLab client,
+	// a gitlab one on the instance at gitlabURL ("": gitlab.com).
+	openPRs func(conn jam.Connection, gitlabURL string) (prReader, error)
+	// prWatcher makes a github or gitlab connection's PR watcher; nil: none runs.
+	prWatcher func(conn jam.Connection, gate *tracker.Gate, prs prReader, projects func() []ident.ID, poll func() time.Duration) loopRunner
 	log       *slog.Logger
 	// runLoop runs an import, an outbox or a PR watcher until ctx ends
 	// (r.Run; a test's no-op, driving their passes by hand).
@@ -79,7 +81,7 @@ type connAdapter struct {
 	adapter *scopedAdapter
 	engine  *unitsync.Engine // nil: no block reads issues from the connection
 	outbox  *unitsync.Outbox // with engine
-	prs     pullReader       // the PR watcher's client; nil: none runs
+	prs     prReader         // the PR watcher's client; nil: none runs
 
 	mu         sync.Mutex
 	projects   []unitsync.Project // the projects whose blocks read issues from it, with their scopes
@@ -116,7 +118,8 @@ type connWant struct {
 	blocks     map[string]projectTracker  // the block whose client reads the scope, by lower-cased scope
 	projects   []unitsync.Project
 	polls      []time.Duration
-	prs        pullReader
+	prs        prReader
+	gitlabURL  string // the gitlab.url of the blocks whose GitLab tracker it is
 	prProjects []ident.ID
 	prPolls    []time.Duration
 	err        error // its PR client didn't open
@@ -176,6 +179,9 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 			continue
 		}
 		w := of(pt.conn)
+		if g := pt.config.GitLab; g != nil && w.gitlabURL == "" {
+			w.gitlabURL = g.BaseURL() // the blocks on a connection agree on it
+		}
 		scope := ownTeam(pt.config)
 		first, held := w.blocks[strings.ToLower(scope)]
 		if held {
@@ -202,7 +208,7 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 			w.polls = append(w.polls, pt.config.Poll())
 		}
 		// The PR watcher: on the block's pull-requests connection, else on a
-		// github tracker's own.
+		// github or gitlab tracker's own.
 		switch {
 		case pt.config.PullRequests != "":
 			c, ok := s.connection(pt.config.PullRequests)
@@ -210,17 +216,15 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 				s.warnOnce("tracker adapter: the block's pull-requests connection is not in Jam; its pull requests aren't read", "project", pt.project, "connection", pt.config.PullRequests)
 				continue
 			}
-			if c.Kind != tracker.KindGitHub {
-				// Only GitHub has a PR watcher yet: a gitlab one is accepted
-				// in config, but its pull requests aren't read.
+			if c.Kind != tracker.KindGitHub && c.Kind != tracker.KindGitLab {
 				s.warnOnce("tracker adapter: no PR watcher for the block's pull-requests connection's kind; its pull requests aren't read", "project", pt.project, "connection", c.Name, "kind", c.Kind)
 				continue
 			}
 			pw := of(c)
 			pw.prProjects, pw.prPolls = append(pw.prProjects, ident.ID(pt.project)), append(pw.prPolls, pt.config.Poll())
-		case pt.config.TrackerKind() == tracker.KindGitHub:
-			if gh, ok := pt.tracker.(pullReader); ok && w.prs == nil {
-				w.prs = gh
+		case pt.config.TrackerKind() == tracker.KindGitHub || pt.config.TrackerKind() == tracker.KindGitLab:
+			if r, ok := ownPRReader(pt.tracker); ok && w.prs == nil {
+				w.prs = r
 			}
 			w.prProjects, w.prPolls = append(w.prProjects, ident.ID(pt.project)), append(w.prPolls, pt.config.Poll())
 		}
@@ -237,7 +241,7 @@ func (s *adapterSet) wants(pts []projectTracker) map[ident.ID]*connWant {
 			w.prs = a.prs // already open
 			continue
 		}
-		gh, err := s.openPRs(w.conn)
+		gh, err := s.openPRs(w.conn, w.gitlabURL)
 		if err != nil {
 			w.err = fmt.Errorf("connection %s: pull requests: %w", w.conn.Name, err)
 			continue
@@ -364,8 +368,20 @@ func (a *connAdapter) stopPRs() {
 	a.prCancel, a.prDone = nil, nil
 }
 
+// ownPRReader is a tracker's client as its PR watcher's: a GitHub client
+// reads pull requests, a GitLab one merge requests on its instance.
+func ownPRReader(trk tracker.Tracker) (prReader, bool) {
+	switch r := trk.(type) {
+	case pullReader:
+		return r, true
+	case mrReader:
+		return r, true
+	}
+	return nil, false
+}
+
 // startPRs starts a's PR watcher on gh, when there is one to run.
-func (s *adapterSet) startPRs(a *connAdapter, gh pullReader) {
+func (s *adapterSet) startPRs(a *connAdapter, gh prReader) {
 	a.prs = gh
 	if gh == nil || s.prWatcher == nil || len(a.prProjectIDs()) == 0 {
 		a.prs = nil
@@ -555,12 +571,12 @@ func (a *connAdapter) prPollIntervals() []time.Duration {
 }
 
 // sameProjects reports whether a and b hold the same projects with the
-// same scopes, in any order.
+// same scopes and Keeps, in any order.
 func sameProjects(a, b []unitsync.Project) bool {
 	key := func(ps []unitsync.Project) []string {
 		out := make([]string, len(ps))
 		for i, p := range ps {
-			out[i] = string(p.ID) + " " + p.Scope
+			out[i] = fmt.Sprintf("%s %s %t", p.ID, p.Scope, p.Keeps)
 		}
 		slices.Sort(out)
 		return out

@@ -52,9 +52,13 @@ only the OIDC **ID token** (audience = `device-client-id`, so `device-scope`
 must include `openid`) in `~/.config/jam/{app}-participant-token.json`,
 never touching the operator token. Your IdP login must be linked to a Jam user
 ([roster.md](roster.md)). `logout --participant` clears it.
+`login --participant`, like an operator `login`, keeps a participant sign-in that is still valid,
+unless you add `--force` ([operators.md](operators.md)).
 
 ID tokens are short-lived—their lifetime is set by your IdP, typically
 about 1 h—and the device flow gives no refresh, so when one expires (a 401), run `jam login --participant` again.
+If Jam refuses a sign-in that hasn't expired, such as one revoked at your IdP,
+run `jam login --participant --force`.
 
 The participant routes (`/me/studios/{id}/ssh*`) take an
 [app token](app-tokens.md) or a `login --participant` ID token. Jam mounts them
@@ -152,7 +156,7 @@ covered in [previews.md](previews.md).
 
 | You see | Meaning / fix |
 | --- | --- |
-| 401 / "participant sign-in is missing or expired" | Run `jam login --participant` again (the ID token's lifetime is your IdP's). |
+| 401 / "participant sign-in is missing or expired" | Run `jam login --participant` again (the ID token's lifetime is your IdP's). If it says you're already logged in, the cached sign-in hasn't expired but Jam refuses it: run `jam login --participant --force`. |
 | 403 "not linked to a Jam user" | Ask an operator to link your IdP login to your Jam user. |
 | 403 "you don't have SSH access" | No rule allows you; ask for a share (`jam studio share`). |
 | 404 | No such studio, or `ssh:` is not configured on this Jam. |

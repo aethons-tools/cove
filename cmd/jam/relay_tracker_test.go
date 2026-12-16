@@ -603,22 +603,31 @@ func TestDeliverMissingTicketIsPermanentAndEgressAdvances(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				done := make(chan struct{})
 				go func() { eng.Run(ctx); close(done) }()
-				deadline := time.Now().Add(5 * time.Second)
-				for markers.Egress("github").LastSeq < last.Seq {
-					if time.Now().After(deadline) {
-						cancel()
-						<-done
-						t.Fatalf("github egress stuck at %d, want %d", markers.Egress("github").LastSeq, last.Seq)
+				waitEgress := func(seq int64) {
+					t.Helper()
+					deadline := time.Now().Add(5 * time.Second)
+					for markers.Egress("github").LastSeq < seq {
+						if time.Now().After(deadline) {
+							cancel()
+							<-done
+							t.Fatalf("github egress stuck at %d, want %d", markers.Egress("github").LastSeq, seq)
+						}
+						time.Sleep(5 * time.Millisecond)
 					}
-					time.Sleep(5 * time.Millisecond)
 				}
-				time.Sleep(50 * time.Millisecond) // ticks enough to retry, were it retried
+				waitEgress(last.Seq)
+				// A later message: once egress is past it, a tick ran after the
+				// first two were skipped, and would have retried them.
+				if last, err = lg.Append(intercom.Squawk{Channel: "chn_01j9q3aaaaaaaaaaaaaaaaaaaa", From: "ses_01j9q3aaaaaaaaaaaaaaaaaaaa", Body: "hi"}, nil); err != nil {
+					t.Fatal(err)
+				}
+				waitEgress(last.Seq)
 				cancel()
 				<-done
 				mu.Lock()
 				defer mu.Unlock()
-				if calls != 3 { // the direct Deliver, then once per message
-					t.Fatalf("GitHub asked for the ticket %d times; want 3 (no retries)", calls)
+				if calls != 4 { // the direct Deliver, then once per message
+					t.Fatalf("GitHub asked for the ticket %d times; want 4 (no retries)", calls)
 				}
 			})
 		}

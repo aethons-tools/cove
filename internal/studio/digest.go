@@ -15,7 +15,8 @@ import (
 // build context's tree hash (when a Dockerfile sits next to kit.yml), egress
 // (order-normalized), build args, mcp-servers (baked into the image) and the
 // harness layer (type, exact CLI version, plugins: the role's model-spec,
-// COV-242) — so a raise-time edit (prompt, secret demands) reuses the cached
+// COV-242; and, when any are known, the commit each plugin resolves to,
+// COV-799) — so a raise-time edit (prompt, secret demands) reuses the cached
 // image, while any build input change yields a fresh image. Deterministic: sorted egress + JSON
 // with sorted map keys. Nil and empty slices/maps are normalized to empty
 // non-nil so they hash identically.
@@ -79,7 +80,8 @@ func normBuildArgs(in map[string]string) map[string]string {
 
 // normHarness sorts and compacts plugins (nil becomes empty non-nil). The
 // harness is always hashed: adding it (COV-242) changed every kit's digest
-// once, unavoidably.
+// once, unavoidably. Plugin commits are hashed only when there are any (the
+// JSON omits an empty map), so an install without them keeps its digest.
 func normHarness(h harnessinstall.Install) harnessinstall.Install {
 	plugins := slices.Clone(h.Plugins)
 	slices.Sort(plugins)

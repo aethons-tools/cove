@@ -313,7 +313,7 @@ func (p unitsPass) busyUnits(live map[ident.ID]jam.Instance) map[ident.ID]bool {
 // session with no live or recovering Instance) and stops its lost workers.
 func (p unitsPass) sweep(ctx context.Context, live map[ident.ID]jam.Instance) {
 	now := p.now()
-	for _, s := range p.units.List(jam.UnitFilter{Project: p.cfg.ProjectID}) {
+	for _, s := range p.units.List(jam.UnitFilter{Project: p.cfg.ProjectID, Busy: true}) {
 		var evs []jam.UnitEvent
 		if c := s.Claim; c != nil && now.Sub(c.At) > claimLostAfter {
 			if _, ok := live[c.Session]; !ok {

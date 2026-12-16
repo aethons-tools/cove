@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -122,5 +123,168 @@ func TestWorkUnitAPIReadsOnlyUnits(t *testing.T) {
 	c.Deps.Units = nil
 	if rec := workAs(c, c.p, false, "COV-1"); rec.Code != http.StatusNotFound {
 		t.Errorf("no units store: status %d, want 404", rec.Code)
+	}
+}
+
+// removedStore is a store whose GetUser says user gone is removed, though
+// its memberships stand (a real removal drops them too).
+type removedStore struct {
+	*jam.MemStore
+	gone ident.ID
+}
+
+func (s removedStore) GetUser(id ident.ID) (jam.User, bool) {
+	u, ok := s.MemStore.GetUser(id)
+	if ok && id == s.gone {
+		u.Status = jam.StatusRemoved
+	}
+	return u, ok
+}
+
+// A unit with no log is not for a live user who is not a member of its
+// project, nor for a member who is not live.
+func TestWorkUnitAPINoLogMembership(t *testing.T) {
+	c, _, cov2 := unitsEnv(t)
+	dave, err := c.st.CreateUser(jam.User{Name: "dave"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jam.AddPerson(c.st, "proj", jam.Human{Name: "eve"}); err != nil {
+		t.Fatal(err)
+	}
+	eveID, _ := c.st.LookupName(ident.User, "eve")
+	eve := jam.Participant{UserID: eveID, Name: "eve", Projects: []string{"proj"}}
+	// eve, live, reads it: what keeps her out below is her status alone.
+	if rec := workAs(c, eve, false, "COV-2"); rec.Code != http.StatusOK {
+		t.Fatalf("eve, a live member, reads COV-2: status %d, want 200", rec.Code)
+	}
+	nonMember := jam.Participant{UserID: dave.ID, Name: "dave", Projects: []string{"proj"}}
+	for _, key := range []string{"COV-2", string(cov2.ID)} {
+		if rec := workAs(c, nonMember, false, key); rec.Code != http.StatusNotFound {
+			t.Errorf("dave, live but not a member, reads %s: status %d, want 404", key, rec.Code)
+		}
+	}
+	c.Deps.Store = removedStore{MemStore: c.st, gone: eveID}
+	for _, key := range []string{"COV-2", string(cov2.ID)} {
+		if rec := workAs(c, eve, false, key); rec.Code != http.StatusNotFound {
+			t.Errorf("eve, a member but removed, reads %s: status %d, want 404", key, rec.Code)
+		}
+	}
+}
+
+// A unit in a project that is not one of the viewer's is not found by its
+// id, with a log or without, though the viewer is a member of that project
+// and may see its log.
+func TestWorkUnitAPIOtherProject(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	ctx := t.Context()
+	if err := c.st.CreateProject("other"); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := c.st.GetProject("other")
+	if err := c.st.AddMember(other.ID, c.p.UserID); err != nil {
+		t.Fatal(err)
+	}
+	units := c.Deps.Units.(*jam.MemUnitStore)
+	noLog, err := units.Create(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged, err := units.Create(ctx, other.ID, &jam.UnitRef{Connection: "linear", Key: "OTH-2"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := c.st.CreateChannel(jam.Channel{ID: ident.New(ident.Channel), ProjectID: other.ID, Kind: jam.SourceWork, Key: "linear/OTH-2", Label: "OTH-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := units.SetUnitLog(ctx, logged.ID, log.ID); err != nil {
+		t.Fatal(err)
+	}
+	// With other among her projects, alice reads both: what keeps her out
+	// below is the project alone.
+	both := c.p
+	both.Projects = []string{"proj", "other"}
+	for _, st := range []jam.UnitState{noLog, logged} {
+		if rec := workAs(c, both, false, string(st.ID)); rec.Code != http.StatusOK {
+			t.Fatalf("alice in proj and other reads %s: status %d, want 200", st.ID, rec.Code)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		st   jam.UnitState
+	}{{"no log", noLog}, {"with a log", logged}} {
+		for _, key := range []string{string(tc.st.ID), string(tc.st.ID) + "/events"} {
+			if rec := workAs(c, c.p, false, key); rec.Code != http.StatusNotFound {
+				t.Errorf("unit in other, %s: alice in proj reads %s: status %d, want 404", tc.name, key, rec.Code)
+			}
+		}
+	}
+}
+
+// A native unit, one with no ref, is keyed by its id and has no URL, even
+// one observed.
+func TestWorkUnitAPINative(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	ctx := t.Context()
+	proj, _ := c.st.GetProject("proj")
+	units := c.Deps.Units.(*jam.MemUnitStore)
+	native, err := units.Create(ctx, proj.ID, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	title, url := "Tidy the docs", "https://example.com/native"
+	if _, err := units.Append(ctx, native.ID, jam.UnitEvent{Kind: jam.KindIssueObserved, Source: "jam", At: at,
+		Data: jam.IssueObservedData{Updated: at, Title: &title, URL: &url}}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := units.Unit(native.ID); st.URL != url {
+		t.Fatalf("native unit's URL in the store = %q, want %q", st.URL, url)
+	}
+	want := WorkUnit{ID: string(native.ID), Key: string(native.ID), Title: title, Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}}
+	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, string(native.ID))); !reflect.DeepEqual(got, want) {
+		t.Errorf("native unit = %+v\nwant %+v", got, want)
+	}
+}
+
+// A unit's events come at most limit at a time: 100 when limit is not
+// given or not positive, and never more than 500.
+func TestWorkUnitEventsLimit(t *testing.T) {
+	c, cov1, _ := unitsEnv(t)
+	units := c.Deps.Units.(*jam.MemUnitStore)
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	evs := make([]jam.UnitEvent, 600)
+	for i := range evs {
+		title := fmt.Sprintf("title %d", i)
+		evs[i] = jam.UnitEvent{Kind: jam.KindIssueObserved, Source: "linear", At: at.Add(time.Duration(i) * time.Second),
+			Data: jam.IssueObservedData{Updated: at.Add(time.Duration(i) * time.Second), Title: &title}}
+	}
+	if _, err := units.Append(t.Context(), cov1.ID, evs...); err != nil {
+		t.Fatal(err)
+	}
+	total := len(units.Events(cov1.ID, 0, 0))
+	if total <= 500 {
+		t.Fatalf("COV-1 has %d events, want more than 500", total)
+	}
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"", 100},
+		{"?limit=0", 100},
+		{"?limit=-3", 100},
+		{"?limit=7", 7},
+		{"?limit=500", 500},
+		{"?limit=501", 500},
+		{"?limit=100000", 500},
+		{"?after=10", 100},
+		{"?after=10&limit=100000", 500},
+		{fmt.Sprintf("?after=%d&limit=100000", total-3), 3},
+	} {
+		got := decodeAs[WorkEvents](t, workAs(c, c.p, false, "COV-1/events"+tc.query))
+		if len(got.Events) != tc.want {
+			t.Errorf("events%s: %d events, want %d", tc.query, len(got.Events), tc.want)
+		}
 	}
 }

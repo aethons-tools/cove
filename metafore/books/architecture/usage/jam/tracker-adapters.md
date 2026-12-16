@@ -1,10 +1,10 @@
 ---
-summary: Tracker adapters—one per tracker connection, the only code that calls Linear, GitHub Issues, GitLab Issues, or GitHub pull requests—how each imports its tracker as unit events (changes since a cursor, the resync, reference units), pushes Jam's transitions back through the outbox, carries the comment relay, and keeps to its connection's rate limit.
+summary: Tracker adapters—one per tracker connection, the only code that calls Linear, GitHub Issues, GitLab Issues, or GitHub or GitLab pull requests—how each imports its tracker as unit events (changes since a cursor, the resync, reference units), pushes Jam's transitions back through the outbox, carries the comment relay, and keeps to its connection's rate limit.
 read_when: You are changing how Jam reads a tracker or writes to one, the `tracker.Adapter` interface or one of its implementations, the outbox (`unit_outbox`) and its retries, the adapter's cursor or resync, reference units, or what a tracker's rate limit holds up.
 owns: "`tracker.Adapter` and its implementations, import (cursor, resync, reference units), the outbox and its push rules, the adapter's rate-limit handling, and its status. Does NOT own the events and the state they project (work-unit-stream.md), the Requisitioner (requisitioner.md), the webhook route and the backstop's health check (requisitioner.md#webhooks-and-the-backstop-poll), or the comment relay's mapping of comments to entries (intercom.md)."
 prereqs: work-unit-stream.md for the events an adapter appends; requisitioner-config.md for the connections and state maps
 tier: leaf
-updated: 2026-12-13
+updated: 2026-12-16
 normative: true
 ---
 # Tracker adapters
@@ -15,8 +15,8 @@ as its tracker or as its `pull-requests`.
 It reads the tracker into unit events ([](work-unit-stream.md)),
 pushes Jam's transitions back,
 and carries the comment relay's calls.
-:mf-change[A `github` connection's adapter reads both the repo's issues and the units' pull requests:
-the PR watcher is its pull request side.]{req=COV-744 id=7}
+A `github` or `gitlab` connection's adapter reads both its issues and the units' pull requests (on GitLab, merge requests):
+the PR watcher is its pull request side.
 Everything else in Jam reads the units' state,
 except a raise, which reads the issue's comments through the adapter for the session's brief.
 So each connection has one adapter, on one rate limit,
@@ -46,10 +46,11 @@ with `status` mapped from the block's `states` and blockers as keys,
 and `Trashed` set for a Linear issue in the trash.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
 and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
-:mf-change[The PR watcher is the pull request side of a `github` connection's adapter
-([work-units](work-units.md#the-pr-watcher)):
-it appends `pr.observed` and `pr.reviewed` events,
-and posts its work-log entries from them, with the same ids.]{req=COV-744 id=8}
+The PR watcher is the pull request side of a `github` or `gitlab` connection's adapter
+([](pr-watcher.md)):
+it appends `pr.observed`, `pr.reviewed`, and `ci.changed` events,
+and posts a work-log entry for each `pr.reviewed`, and for a `pr.observed` that merges or closes a PR, with the same id;
+a `ci.changed` posts none.
 
 The scope is the connection's tracker scope in each project that uses it:
 the Linear `team`, the GitHub `repo`, or the GitLab `project`.
@@ -78,7 +79,9 @@ Whether an observed status moves the unit, or is Jam's own move coming back, is 
 the adapter MUST make sure each blocker has a unit,
 reading any that has none with `Issues`, archived issues included, and observing it, in scope or not ([reference units](#reference-units)),
 so a completed blocker that Linear archived on its own still satisfies its dependents, as today.
-An issue with more relations than the adapter reads (50 on Linear) MUST be observed with `held` true,
+An issue with more relations than the adapter reads (50 on Linear),
+or whose relations Linear answers with an error (a blocker the token can't read, say), MUST be observed with `held` true,
+and an error on one issue's relations MUST NOT fail the rest of the read,
 so the Requisitioner holds it, as dispatch does today,
 and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
 * **The cursor.** It MUST keep one cursor for each tracker scope that its connection's blocks name
@@ -89,6 +92,12 @@ as one `adapter_cursors` row per connection and scope,
 and one row with an empty scope that holds the earliest of them,
 and re-read from them after a restart;
 re-reading an issue appends nothing, by the event's id.
+On GitLab, which pages by offset, a read of more than one page MUST move the cursor no further than the first page's latest `updated`,
+since an issue updated during the read shifts the later pages and one is skipped;
+the next read reads the later pages again.
+A cursor MUST NOT stick where it was while there are later updates:
+when every issue Linear reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up,
+and when GitLab's whole first page does, the cursor MUST move to the latest `updated` read instead.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.
@@ -164,6 +173,9 @@ and one reference unit serves every project whose units it blocks.
 The adapter MUST refresh reference units at each resync,
 and when it observes a unit that they block.
 A blocker the token can't read is a reference unit with `status` `unmapped` and the key as its title.
+On GitLab, `Issues` leaves out a key answered 403 as one answered 404.
+A token without the scope to read issues gets that 403 too, so it reads no blockers at all;
+`Changes` still fails on the 403, so a connection with such a token still shows its error.
 
 ## The outbox
 
@@ -214,6 +226,9 @@ and `adapter_cursors`, one row per connection and tracker scope (`connection`, `
 A `tracker.RateLimitError` MUST stop every call on the connection,
 import, resync, pushes, the PR watcher's reads, the relay's, and a raise's read of comments,
 until its `RetryAfter` has passed.
+On Linear, `RetryAfter` MUST be the reset of the limit used up,
+else `Retry-After`,
+else, when Linear refuses a costly query before either limit reaches 0, the complexity limit's reset.
 Pushes come first when it lifts, then import, then the PR watcher, then the relay.
 
 ## Status

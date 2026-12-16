@@ -57,6 +57,9 @@ type idleTracker struct {
 	changed  chan struct{} // cap 1; signalled on every state change from Observe
 	parse    func(line []byte) (Event, error)
 	warn     func(msg string, args ...any)
+	// afterBusy, if set, runs after each Busy read, outside mu (a test seam:
+	// the agent's state may change between a read and the next).
+	afterBusy func()
 }
 
 // newIdleTracker builds a tracker that maps stdout lines to Events with parse
@@ -182,8 +185,12 @@ func (t *idleTracker) MarkBusy() {
 // Busy reports whether a turn is in flight.
 func (t *idleTracker) Busy() bool {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.busy
+	busy := t.busy
+	t.mu.Unlock()
+	if t.afterBusy != nil {
+		t.afterBusy()
+	}
+	return busy
 }
 
 // Deliver does what Next's actDeliverWake does, for a caller that writes a

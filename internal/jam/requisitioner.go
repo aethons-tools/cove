@@ -24,9 +24,10 @@ type ProjectRequisitioner struct {
 	MaxConcurrent int           `json:"max_concurrent"`
 	PollInterval  time.Duration `json:"poll_interval,omitempty"` // 0 = DefaultRequisitionerPoll
 	// Connection is the tracker's connection (kind linear, github or gitlab, as the
-	// tracker block); PullRequests the github or gitlab connection the PR
-	// watcher reads with ("" = a GitHub or GitLab tracker's own; a Linear
-	// tracker has none).
+	// tracker block); PullRequests the github connection the PR watcher reads
+	// with ("" = a GitHub tracker's own; a Linear or GitLab tracker has none).
+	// A gitlab PullRequests is accepted, but not watched yet: there is no
+	// GitLab PR watcher.
 	Connection   ident.ID           `json:"connection"`
 	PullRequests ident.ID           `json:"pull_requests,omitempty"`
 	Linear       *kit.LinearTracker `json:"linear,omitempty"`

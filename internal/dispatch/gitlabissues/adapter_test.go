@@ -166,6 +166,8 @@ func TestAdapterChangesCursor(t *testing.T) {
 	}
 }
 
+// A read of more than one page moves the cursor only to the first page's
+// last update, so the next call reads the later pages again.
 func TestAdapterChangesPages(t *testing.T) {
 	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
 	gl.PerPage = 2
@@ -177,20 +179,67 @@ func TestAdapterChangesPages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Changes: %v", err)
 	}
-	if len(got) != 5 || !cur.Updated.Equal(t0.Add(5*time.Minute)) {
-		t.Errorf("Changes = %q, %v; want every page's issues", keys(got), cur)
+	if len(got) != 5 || !cur.Updated.Equal(t0.Add(2*time.Minute)) {
+		t.Errorf("Changes = %q, %v; want every page's issues, and the first page's last update", keys(got), cur)
 	}
 	if r := rec.take(); len(r) != 3 || !strings.Contains(r[2], "page=3") {
 		t.Errorf("requests = %q; want three pages", r)
 	}
 }
 
-// When the page cap leaves pages unread, the cursor stops at the last
-// update read, and the next call goes on from there.
+// An issue on the first page updated during the read moves to the end and
+// shifts the later pages, so the read skips one; the cursor stops at the
+// first page, so the next call reads the skipped issue.
+func TestAdapterChangesShiftedPage(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.PerPage = 2
+	for n := 1; n <= 5; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0.Add(time.Duration(n) * time.Minute)})
+	}
+	a, rec := adapter(t, gl, nil)
+	inner := rec.rt
+	rec.rt = rtFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("page") == "2" {
+			gl.AddIssue(trackertest.GLIssue{IID: 1, UpdatedAt: t0.Add(time.Hour)})
+		}
+		return inner.RoundTrip(r)
+	})
+	got, cur, err := a.Changes(context.Background(), tracker.Cursor{})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if slices.Contains(keys(got), "acme/board#3") || !cur.Updated.Equal(t0.Add(2*time.Minute)) {
+		t.Fatalf("Changes = %q, %v; want #3 skipped by the shift, and the cursor at the first page's last update", keys(got), cur)
+	}
+	rec.rt = inner
+	got, _, err = a.Changes(context.Background(), cur)
+	if err != nil || !slices.Contains(keys(got), "acme/board#3") {
+		t.Errorf("Changes(cursor) = %q, %v; want the skipped #3 read", keys(got), err)
+	}
+}
+
+// When the whole first page shares since's update, the cursor moves to the
+// latest update read instead, so it can't stick.
+func TestAdapterChangesFirstPageAtCursor(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.PerPage = 2
+	for n := 1; n <= 3; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0})
+	}
+	gl.AddIssue(trackertest.GLIssue{IID: 4, UpdatedAt: t0.Add(time.Minute)})
+	a, _ := adapter(t, gl, nil)
+	_, cur, err := a.Changes(context.Background(), tracker.Cursor{Updated: t0})
+	if err != nil || !cur.Updated.Equal(t0.Add(time.Minute)) {
+		t.Errorf("Changes = %v, %v; want the cursor moved to the latest update", cur, err)
+	}
+}
+
+// When the page cap leaves pages unread, the cursor stops at the first
+// page's last update, and the next call goes on from there.
 func TestAdapterChangesPageCap(t *testing.T) {
 	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
-	gl.PerPage = 1
-	for n := 1; n <= 12; n++ {
+	gl.PerPage = 2
+	for n := 1; n <= 24; n++ {
 		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0.Add(time.Duration(n) * time.Minute)})
 	}
 	a, _ := adapter(t, gl, nil)
@@ -198,17 +247,47 @@ func TestAdapterChangesPageCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Changes: %v", err)
 	}
-	if len(got) != 10 || !cur.Updated.Equal(t0.Add(10*time.Minute)) {
-		t.Fatalf("Changes = %d issues, %v; want the 10 pages the cap reads, up to the 10th", len(got), cur)
+	if len(got) != 20 || !cur.Updated.Equal(t0.Add(2*time.Minute)) {
+		t.Fatalf("Changes = %d issues, %v; want the 10 pages the cap reads, the cursor at the first page's last", len(got), cur)
 	}
-	got, cur, err = a.Changes(context.Background(), cur)
+	got, _, err = a.Changes(context.Background(), cur)
 	if err != nil {
 		t.Fatalf("Changes: %v", err)
 	}
-	if k := keys(got); !slices.Equal(k, []string{"acme/board#10", "acme/board#11", "acme/board#12"}) || !cur.Updated.Equal(t0.Add(12*time.Minute)) {
-		t.Errorf("Changes(cursor) = %q, %v; want the rest", k, cur)
+	if k := keys(got); len(k) != 20 || k[0] != "acme/board#2" || k[19] != "acme/board#21" {
+		t.Errorf("Changes(cursor) = %q; want the 20 issues from #2", k)
 	}
 }
+
+// A blocker in another project the token can't read (403) is left out, as
+// a missing one is; any other refusal still fails the read.
+func TestAdapterIssuesForbidden(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.AddIssue(trackertest.GLIssue{IID: 1, Title: "Open"})
+	a, rec := adapter(t, gl, nil)
+	inner := rec.rt
+	rec.rt = rtFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case strings.Contains(r.URL.EscapedPath(), "secret%2Frepo"):
+			return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"message":"403 Forbidden"}`)), Request: r}, nil
+		case strings.Contains(r.URL.EscapedPath(), "broken%2Frepo"):
+			return &http.Response{StatusCode: http.StatusBadGateway, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`bad gateway`)), Request: r}, nil
+		}
+		return inner.RoundTrip(r)
+	})
+	got, err := a.Issues(context.Background(), []string{"secret/repo#3", "acme/board#1"}, false)
+	if err != nil || !slices.Equal(keys(got), []string{"acme/board#1"}) {
+		t.Errorf("Issues = %q, %v; want the forbidden blocker left out and the rest read", keys(got), err)
+	}
+	if _, err := a.Issues(context.Background(), []string{"broken/repo#3", "acme/board#1"}, false); err == nil || !strings.Contains(err.Error(), "http 502") {
+		t.Errorf("Issues = %v; want the 502 to fail the read", err)
+	}
+}
+
+// rtFunc is a func as an http.RoundTripper.
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A moved issue is left out, but its update still moves the cursor.
 func TestAdapterChangesSkipsMoved(t *testing.T) {

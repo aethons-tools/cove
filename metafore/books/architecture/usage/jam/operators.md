@@ -64,6 +64,31 @@ user code to approve in a browser), and caches the resulting operator token at
 `~/.config/jam/{app}-admin-token.json` (mode `0600`).
 An expired cache triggers a fresh `login` on the next verb.
 
+`login` first reads the profile's cache for the sign-in it would make:
+`{app}-admin-token.json`, or `{app}-participant-token.json` with `--participant`.
+It keeps that sign-in, without running the device flow or calling Jam, when all of these hold:
+
+* The cache holds a token, with a `sub`.
+  A sign-in whose identity provider issues opaque access tokens has no `sub`, so it's never kept.
+* Its `admin_url` is the Jam this `login` targets:
+  `--admin-url`, else the profile's `admin-url`, else `http://127.0.0.1:8081`.
+  The two compare equal after a trailing `/` is dropped from each.
+  An empty `admin_url` is another Jam.
+* Its `expiry` is at least 5 minutes away.
+  A zero `expiry` never expires, so it always counts.
+
+It then prints one line and exits 0:
+`already logged in as <sub>; token expires <expiry>; use --force to log in again`,
+with `participant` after `as` for a participant sign-in,
+`<expiry>` in RFC 3339, and `never` for a zero `expiry`.
+`--admin-url` is saved to the profile before the check, so the profile remembers the Jam either way.
+
+Any other cache, or one that can't be read,
+starts the device flow as before, and the new sign-in replaces it.
+`--force` always starts the device flow.
+The check reads only the cache, so a token Jam has stopped accepting, such as one revoked at the identity provider,
+still counts as valid: sign in with `--force` to replace it.
+
 `whoami` reads the profile's cached sign-ins, without calling Jam,
 and prints one line for each it has: `operator` from `{app}-admin-token.json`
 and `member` from `{app}-participant-token.json`

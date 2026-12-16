@@ -27,7 +27,7 @@ func (e *Engine) Import(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("changes: %w", err)
 	}
-	p := e.newPass()
+	p := e.newPass(false)
 	for _, is := range issues {
 		if _, err := p.sync(ctx, is, createInScope); err != nil {
 			return err
@@ -39,18 +39,19 @@ func (e *Engine) Import(ctx context.Context) error {
 	return nil
 }
 
-// pass is one Import or Resync: the projects as it started, and what it
-// has read, so a blocker or a reference unit is read once a pass however
-// many issues name it.
+// pass is one Import or Resync: the projects as it started, whether it is
+// the connection's last (Retire), and what it has read, so a blocker or a
+// reference unit is read once a pass however many issues name it.
 type pass struct {
 	e        *Engine
 	projects []Project
+	retire   bool
 	read     map[string]bool   // keys read with Issues, or asked for
 	seen     map[ident.ID]bool // units observed
 }
 
-func (e *Engine) newPass() *pass {
-	return &pass{e: e, projects: e.cfg.Projects(), read: map[string]bool{}, seen: map[ident.ID]bool{}}
+func (e *Engine) newPass(retire bool) *pass {
+	return &pass{e: e, projects: e.cfg.Projects(), retire: retire, read: map[string]bool{}, seen: map[ident.ID]bool{}}
 }
 
 // createPolicy is when sync creates a unit for an issue that has none.
@@ -84,7 +85,7 @@ func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) 
 	// A connection no project uses any more makes no units: its last resync
 	// keeps each unit's blockers as they are.
 	blockers := st.Observed.Blockers
-	if len(p.projects) > 0 {
+	if !p.retire {
 		var err error
 		if blockers, err = p.blockers(ctx, is); err != nil {
 			return "", err

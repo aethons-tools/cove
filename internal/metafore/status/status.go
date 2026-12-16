@@ -151,9 +151,10 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 // Place gives the district a ticket stands on: for a ticket from another team
 // than ownTeam (as for PlaceBlocker), the one whose teams name its team; else
 // the one its first matching page: label leads to; else Unplaced. A ticket is
-// never placed by its title.
+// never placed by its title. Teams compare without regard to case: an issue
+// key names a GitHub or GitLab repository in lowercase.
 func Place(m Map, ownTeam string, i tracker.BoardIssue) string {
-	if i.Team != ownTeam {
+	if !strings.EqualFold(i.Team, ownTeam) {
 		if d := byTeam(m, i.Team); d != "" {
 			return d
 		}
@@ -179,7 +180,7 @@ func Place(m Map, ownTeam string, i tracker.BoardIssue) string {
 // project's own (ownTeam: the requisitioner config's Team, Repo or Project),
 // unreadable, or named by no district; such a blocker isn't drawn on its own.
 func PlaceBlocker(m Map, ownTeam string, b tracker.BoardBlocker) string {
-	if b.Team == ownTeam {
+	if strings.EqualFold(b.Team, ownTeam) {
 		return ""
 	}
 	return byTeam(m, b.Team)

@@ -63,6 +63,18 @@ type GHPull struct {
 	Merged   bool
 	MergedBy GHUser
 	ClosedBy GHUser
+	Head     string // its head commit's sha
+}
+
+// GHCheckRun is one check run on a commit in the fake repo: Status
+// (queued, in_progress, completed) and, once completed, Conclusion.
+type GHCheckRun struct {
+	Name, Status, Conclusion string
+}
+
+// GHStatus is a commit status in the fake repo.
+type GHStatus struct {
+	Context, State string
 }
 
 // GHReview is one review of a pull request in the fake repo.
@@ -86,6 +98,7 @@ func (c GHComment) updated() time.Time {
 type GitHub struct {
 	Repo, Login string
 	PerPage     int // feed page size override (0: the request's per_page)
+	CIStatus    int // the HTTP status a commit's CI reads answer with, an error (0: 200)
 
 	srv      *httptest.Server
 	mu       sync.Mutex
@@ -93,6 +106,8 @@ type GitHub struct {
 	comments []GHComment
 	pulls    map[int]*GHPull
 	reviews  []GHReview
+	checks   map[string][]GHCheckRun // by sha, the latest of each name
+	statuses map[string][]GHStatus   // by sha, the latest of each context
 	seq      int64
 }
 
@@ -134,6 +149,36 @@ func (g *GitHub) AddPull(p GHPull) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.pulls[p.Number] = &p
+}
+
+// SetCheckRun sets the check run on commit sha named r.Name: a re-run
+// replaces the run it re-runs, as GitHub's filter=latest lists them.
+func (g *GitHub) SetCheckRun(sha string, r GHCheckRun) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.checks == nil {
+		g.checks = map[string][]GHCheckRun{}
+	}
+	g.checks[sha] = setBy(g.checks[sha], r, func(c GHCheckRun) bool { return c.Name == r.Name })
+}
+
+// SetStatus sets commit sha's status for s.Context.
+func (g *GitHub) SetStatus(sha string, s GHStatus) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.statuses == nil {
+		g.statuses = map[string][]GHStatus{}
+	}
+	g.statuses[sha] = setBy(g.statuses[sha], s, func(c GHStatus) bool { return c.Context == s.Context })
+}
+
+// setBy replaces the element of xs that same matches with x, else appends x.
+func setBy[T any](xs []T, x T, same func(T) bool) []T {
+	if i := slices.IndexFunc(xs, same); i >= 0 {
+		xs[i] = x
+		return xs
+	}
+	return append(xs, x)
 }
 
 // AddReview adds a review, assigning its id when 0 (ids only grow).
@@ -207,6 +252,8 @@ func (g *GitHub) serve(w http.ResponseWriter, r *http.Request) {
 		g.feed(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, prefix+"/pulls/"):
 		g.pull(w, r, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/pulls/"), "/"))
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, prefix+"/commits/"):
+		g.commit(w, r, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/commits/"), "/"))
 	case strings.HasPrefix(r.URL.Path, prefix+"/issues/"):
 		g.issue(w, r, strings.Split(strings.TrimPrefix(r.URL.Path, prefix+"/issues/"), "/"))
 	default:
@@ -286,22 +333,7 @@ func (g *GitHub) pull(w http.ResponseWriter, r *http.Request, seg []string) {
 			}
 		}
 		slices.SortStableFunc(all, func(a, b GHReview) int { return int(a.ID - b.ID) })
-		q := r.URL.Query()
-		per, _ := strconv.Atoi(q.Get("per_page"))
-		if g.PerPage > 0 {
-			per = g.PerPage
-		}
-		if per <= 0 {
-			per = 30
-		}
-		page, _ := strconv.Atoi(q.Get("page"))
-		page = max(page, 1)
-		lo := min((page-1)*per, len(all))
-		hi := min(lo+per, len(all))
-		if hi < len(all) {
-			q.Set("page", strconv.Itoa(page+1))
-			w.Header().Set("Link", "<"+api+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
-		}
+		lo, hi := g.page(w, r, len(all))
 		out := []map[string]any{}
 		for _, rv := range all[lo:hi] {
 			out = append(out, map[string]any{"id": rv.ID, "state": rv.State, "user": rv.User.json(),
@@ -313,13 +345,70 @@ func (g *GitHub) pull(w http.ResponseWriter, r *http.Request, seg []string) {
 	}
 }
 
+// page is the bounds of r's page (page, per_page; PerPage overrides it,
+// GitHub's default 30) of n, setting an absolute api.github.com Link
+// rel="next" when another follows.
+func (g *GitHub) page(w http.ResponseWriter, r *http.Request, n int) (lo, hi int) {
+	q := r.URL.Query()
+	per, _ := strconv.Atoi(q.Get("per_page"))
+	if g.PerPage > 0 {
+		per = g.PerPage
+	}
+	if per <= 0 {
+		per = 30
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	page = max(page, 1)
+	lo = min((page-1)*per, n)
+	hi = min(lo+per, n)
+	if hi < n {
+		q.Set("page", strconv.Itoa(page+1))
+		w.Header().Set("Link", "<"+api+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
+	}
+	return lo, hi
+}
+
+// commit serves GET /repos/{r}/commits/{sha}/check-runs and its combined
+// /status, paged, or CIStatus.
+func (g *GitHub) commit(w http.ResponseWriter, r *http.Request, seg []string) {
+	if g.CIStatus != 0 {
+		writeJSON(w, g.CIStatus, msg(http.StatusText(g.CIStatus)))
+		return
+	}
+	switch {
+	case len(seg) == 2 && seg[1] == "check-runs":
+		all := g.checks[seg[0]]
+		lo, hi := g.page(w, r, len(all))
+		runs := []map[string]any{}
+		for _, c := range all[lo:hi] {
+			var concl any
+			if c.Status == "completed" {
+				concl = c.Conclusion
+			}
+			runs = append(runs, map[string]any{"name": c.Name, "status": c.Status, "conclusion": concl})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": len(all), "check_runs": runs})
+	case len(seg) == 2 && seg[1] == "status":
+		all := g.statuses[seg[0]]
+		lo, hi := g.page(w, r, len(all))
+		sts := []map[string]any{}
+		for _, s := range all[lo:hi] {
+			sts = append(sts, map[string]any{"context": s.Context, "state": s.State})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sha": seg[0], "statuses": sts})
+	default:
+		writeJSON(w, http.StatusNotFound, msg("Not Found"))
+	}
+}
+
 func (g *GitHub) pullJSON(p *GHPull) map[string]any {
 	state := "open"
 	if p.Closed || p.Merged {
 		state = "closed"
 	}
 	out := map[string]any{"number": p.Number, "title": p.Title, "state": state, "merged": p.Merged,
-		"html_url": "https://github.com/" + g.Repo + "/pull/" + strconv.Itoa(p.Number), "merged_by": nil}
+		"html_url": "https://github.com/" + g.Repo + "/pull/" + strconv.Itoa(p.Number), "merged_by": nil,
+		"head": map[string]any{"sha": p.Head}}
 	if p.Merged {
 		out["merged_by"] = p.MergedBy.json()
 	}
@@ -398,17 +487,7 @@ func (g *GitHub) issue(w http.ResponseWriter, r *http.Request, seg []string) {
 // GitHub filters it: an old comment edited since comes back), oldest created
 // first, paged with an absolute api.github.com Link rel="next".
 func (g *GitHub) feed(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	since, _ := time.Parse(time.RFC3339, q.Get("since"))
-	per, _ := strconv.Atoi(q.Get("per_page"))
-	if g.PerPage > 0 {
-		per = g.PerPage
-	}
-	if per <= 0 {
-		per = 30
-	}
-	page, _ := strconv.Atoi(q.Get("page"))
-	page = max(page, 1)
+	since, _ := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
 	var all []GHComment
 	for _, c := range g.comments {
 		if !c.updated().Before(since) {
@@ -416,12 +495,7 @@ func (g *GitHub) feed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortStableFunc(all, func(a, b GHComment) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	lo := min((page-1)*per, len(all))
-	hi := min(lo+per, len(all))
-	if hi < len(all) {
-		q.Set("page", strconv.Itoa(page+1))
-		w.Header().Set("Link", "<"+api+r.URL.Path+"?"+q.Encode()+`>; rel="next"`)
-	}
+	lo, hi := g.page(w, r, len(all))
 	out := []map[string]any{}
 	for _, c := range all[lo:hi] {
 		out = append(out, g.commentJSON(c))

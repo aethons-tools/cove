@@ -39,6 +39,7 @@ import (
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/discord"
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/dispatch/gitlabissues"
 	"github.com/aethons-tools/cove/internal/escalate"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -72,6 +73,7 @@ import (
 	"github.com/aethons-tools/cove/internal/jam/sshca"
 	"github.com/aethons-tools/cove/internal/jam/userui"
 	"github.com/aethons-tools/cove/internal/jam/vscodeext"
+	"github.com/aethons-tools/cove/internal/kit"
 	"github.com/aethons-tools/cove/internal/mintcmd"
 	"github.com/aethons-tools/cove/internal/relay"
 	"github.com/aethons-tools/cove/internal/runner"
@@ -184,6 +186,7 @@ func cmdLogin(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	app := fs.String("app", defaultApp, "settings/token profile (from ~/.config/jam/settings.yml)")
 	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL; persisted to the app's settings when given")
 	participant := fs.Bool("participant", false, "sign in as a participant (a Jam user, not an operator) and cache the OIDC ID token for the /me routes")
+	force := fs.Bool("force", false, "sign in again even when the profile's cached sign-in is still valid")
 	pos, code, ok := cli.ParseFlags(fs, args, stdout, stderr)
 	if !ok {
 		return code
@@ -206,6 +209,21 @@ func cmdLogin(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		if err := saveSettings(*app, s); err != nil {
 			fmt.Fprintln(stderr, "jam login: could not save settings:", err)
 			return 1
+		}
+	}
+	if !*force {
+		path := tokenPath(*app)
+		kind := ""
+		if *participant {
+			path, kind = participantTokenPath(*app), "participant "
+		}
+		if t, ok := keptLogin(path, adminURL, time.Now()); ok {
+			exp := "never"
+			if !t.Expiry.IsZero() {
+				exp = t.Expiry.Format(time.RFC3339)
+			}
+			fmt.Fprintf(stdout, "already logged in as %s%s; token expires %s; use --force to log in again\n", kind, t.Sub, exp)
+			return 0
 		}
 	}
 	lc, err := adminclient.New(adminURL, "").LoginConfig()
@@ -1802,6 +1820,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
+	if _, err := cfg.pluginCheckInterval(); err != nil {
+		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
+		return 1
+	}
 	if err := cfg.validateMetrics(); err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
@@ -2216,6 +2238,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	units.KeepLogs(pgStore)
 	ic.SetUnits(units)
+	sup.SetUnits(units) // an alarm's unit entries name units
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
 	// swept hourly.
 	var blobMax int64
@@ -2613,7 +2636,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		var prConn ident.ID
 		if dc.PullRequests != "" {
-			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests) // resolved (and refused) with the PR watcher below
+			// An unknown name is dropped here: prConn stays "", so a GitHub
+			// or GitLab tracker's own connection reads its pull requests. A
+			// known one neither github nor gitlab is skipped, with a warning,
+			// in adapterSet.wants.
+			prConn, _ = st.LookupName(ident.Connection, dc.PullRequests)
 		}
 		// The legacy block runs through the same per-project path as a
 		// project.yml block, on the tracker opened here.
@@ -2622,30 +2649,38 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	// The tracker adapters, one per connection the running blocks name
 	// (tracker-adapters.md): each imports its tracker into units, pushes
-	// the outbox, and, on a github connection, runs the PR watcher.
+	// the outbox, and, on a github or gitlab connection, runs the PR watcher.
 	adapters := newAdapterSet(units, units, jam.NewPgAdapterCursors(pgPool), trackerGates, log)
 	adapters.health, adapters.backstop, adapters.resync = trackers.health, backstop, cfg.resyncInterval()
 	adapters.getConn = st.GetConnection
 	adapters.workLog = unitWorkLog(st, ic)
-	adapters.openPRs = func(c jam.Connection) (pullReader, error) {
+	adapters.openPRs = func(c jam.Connection, gitlabURL string) (prReader, error) {
 		field := "pull-requests connection " + c.Name
+		kind := tracker.KindGitHub
+		if c.Kind == tracker.KindGitLab {
+			kind = tracker.KindGitLab
+		}
 		if c.WebhookCred != "" { // its webhooks reach Jam's own route (requisitioner-config.md#a-connections-webhook-cred)
 			hook, err := storeCreds.Resolve(c.WebhookCred)
 			if err != nil {
 				return nil, fmt.Errorf("%s webhook-cred: %w", field, err)
 			}
-			if err := trackers.setWebhook(c.ID, tracker.KindGitHub, []byte(hook)); err != nil {
+			if err := trackers.setWebhook(c.ID, kind, []byte(hook)); err != nil {
 				return nil, fmt.Errorf("%s webhook-cred: %w", field, err)
 			}
 			log.Info("Jam relay (pull requests): webhooks on", "connection", c.Name, "route", trackerHooksPrefix+c.Name)
 		}
-		_, cred, err := resolveServeConnection(st, field, tracker.KindGitHub, c.Name, "", cfg.demandSet(st))
+		_, cred, err := resolveServeConnection(st, field, kind, c.Name, "", cfg.demandSet(st))
 		if err != nil {
 			return nil, err
 		}
 		tok, err := storeCreds.Resolve(cred)
 		if err != nil {
 			return nil, fmt.Errorf("%s credential: %w", field, err)
+		}
+		if kind == tracker.KindGitLab {
+			// On its tracker blocks' gitlab.url, else gitlab.com (pr-watcher.md#what-it-reads).
+			return gitlabissues.NewReader(kit.GitLabTracker{URL: gitlabURL}.BaseURL(), tok, nil)
 		}
 		return githubissues.NewReader(tok, nil)
 	}

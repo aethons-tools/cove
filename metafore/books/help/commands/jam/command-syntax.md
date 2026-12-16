@@ -17,7 +17,7 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 
 | Flag | Effect |
 | --- | --- |
-| `--dry-run` | Show what a command would do, without doing it. `update`, `config sync`, `studio teardown`, `revoke`, and `ssh-config --prune` support it. `ssh-config --prune` also takes [a `--dry-run` flag of its own](#ssh-ssh-config-and-ssh-proxy) after the command. |
+| `--dry-run` | Show what a command would do, without doing it. `update`, `config sync`, `studio teardown`, `revoke`, and `ssh-config --prune` support it. `ssh-config --prune` also takes [a `--dry-run` flag of its own](#ssh-ssh-config-and-ssh-proxy) after the command. `ssh-config --write` refuses it. |
 | `--log-mode attended\|unattended` | Choose how `jam` logs. By default, it works this out itself. |
 | `--log-level debug\|info\|warn\|error` | Set the lowest level of message that `jam` prints. The default is `info`. |
 | `--no-log-file` | Don't write the debug log file. By default, `jam` writes it to `~/.cache/jam/<profile>.log`, where `<profile>` is the profile that the command uses. |
@@ -165,14 +165,14 @@ Each subcommand reads its one secret from the environment, except that `mint git
 ## `login`, `logout`, and `whoami`
 
 ```text
-jam login [--app <profile>] [--admin-url <url>] [--participant]
+jam login [--app <profile>] [--admin-url <url>] [--participant] [--force]
 jam logout [--app <profile>] [--participant]
 jam whoami [--app <profile>]
 ```
 
 | Command | What it does |
 | --- | --- |
-| `login` | Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it. |
+| `login` | Sign in to a Jam in your browser, and save the sign-in under the profile. `--admin-url` names the Jam, and the profile remembers it. If the profile already has a sign-in of that kind to that Jam that's valid for at least 5 more minutes, `login` keeps it and says who you're signed in as and until when. To sign in again anyway, such as when Jam refuses a sign-in that hasn't expired, add `--force`. |
 | `logout` | Forget the profile's sign-in. |
 | `whoami` | Show who the profile is signed in as: its operator sign-in, its member sign-in, or both, each with when it expires. |
 
@@ -191,7 +191,7 @@ jam ssh-proxy [--participant|--operator] <studio>
 | Command | What it does |
 | --- | --- |
 | `ssh` | Open an SSH session in a studio. It renews the studio's SSH certificate if it needs to, then runs `ssh jam-<studio>` with any arguments that you add. |
-| `ssh-config` | Print the `Host jam-<studio>` block that lets `ssh` and your editor reach a studio. With `--write`, it adds the block to `~/.ssh/config` instead, in place of any earlier block for that studio. |
+| `ssh-config` | Print the `Host jam-<studio>` block that lets `ssh` and your editor reach a studio. With `--write`, it adds the block to `~/.ssh/config` instead, in place of any earlier block for that studio. `--write` has no dry run: with the global `--dry-run`, it refuses, writes nothing, and exits with status 2. |
 | `ssh-config --prune` | Remove the blocks, certificates, and saved host keys of studios that their Jam no longer has. It also removes any blocks written before the rename. With `--dry-run`, it only lists what it would remove. |
 | `ssh-proxy` | Connect `ssh` to a studio through Jam. The block that `ssh-config` writes runs it for you. It renews the studio's certificate when less than one hour is left, and the renewal applies from the next connection. |
 

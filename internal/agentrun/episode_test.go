@@ -26,6 +26,8 @@ type pipeInput struct {
 	// onWrite, when set, runs inside Write after a message is queued: a fake
 	// agent answering before Write returns.
 	onWrite atomic.Pointer[func(string)]
+	// ctrlsSent counts the control requests written, before they reach ctrls.
+	ctrlsSent atomic.Int32
 }
 
 func newPipeInput() *pipeInput {
@@ -52,6 +54,7 @@ func (p *pipeInput) Write(b []byte) (int, error) {
 		} `json:"message"`
 	}
 	if err := json.Unmarshal(b, &m); err == nil && m.Type == "control_request" && m.Request.Subtype != "" && len(b) > 0 && b[len(b)-1] == '\n' {
+		p.ctrlsSent.Add(1)
 		p.ctrls <- m.Request.Subtype
 		return len(b), nil
 	}

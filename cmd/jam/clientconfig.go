@@ -315,7 +315,8 @@ func saveSettings(app string, s clientSettings) error {
 }
 
 // cachedToken is one app's login-owned token, at ~/.config/jam/{app}-admin-token.json
-// (mode 0600). AdminURL records the Jam it was minted against, for display.
+// (mode 0600). AdminURL records the Jam it was minted against: `jam login`
+// keeps a valid sign-in only when it names the Jam the login targets (keptLogin).
 // A participant login lives in its own file (participantTokenPath) and holds
 // only IDToken, with Expiry the ID token's exp.
 type cachedToken struct {
@@ -402,6 +403,28 @@ func readCachedToken(path string) (cachedToken, bool) {
 	}
 	var t cachedToken
 	if err := json.Unmarshal(data, &t); err != nil {
+		return cachedToken{}, false
+	}
+	return t, true
+}
+
+// loginKeepMargin is how long a cached sign-in must still be valid for
+// `jam login` to keep it rather than sign in again.
+const loginKeepMargin = 5 * time.Minute
+
+// keptLogin returns the sign-in cached at path when `jam login` against
+// adminURL should keep it: it has a sub, it was minted against adminURL
+// (trailing "/" ignored; an empty admin_url never matches), and it expires no
+// sooner than loginKeepMargin after now (a zero expiry never expires).
+func keptLogin(path, adminURL string, now time.Time) (cachedToken, bool) {
+	t, ok := readCachedToken(path)
+	if !ok || t.Sub == "" || (t.AccessToken == "" && t.IDToken == "") || t.AdminURL == "" {
+		return cachedToken{}, false
+	}
+	if strings.TrimSuffix(t.AdminURL, "/") != strings.TrimSuffix(adminURL, "/") {
+		return cachedToken{}, false
+	}
+	if !t.Expiry.IsZero() && t.Expiry.Before(now.Add(loginKeepMargin)) {
 		return cachedToken{}, false
 	}
 	return t, true

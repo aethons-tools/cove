@@ -1075,3 +1075,20 @@ func TestRepoListedProjectRemoveRefused(t *testing.T) {
 		t.Fatalf("remove once unlisted: %v", err)
 	}
 }
+
+// Renaming the repo's lister (on a branch, where config edits happen) keeps
+// the early refusal: the mark moves with the project.
+func TestRenamedListerStillRefusesRemove(t *testing.T) {
+	st := NewMemStore()
+	if err := st.CreateProject("zed"); err != nil {
+		t.Fatal(err)
+	}
+	listing := treeOf(t, map[string]string{"projects/app/project.yml": "kind: project\nversion: 1\naccept-sessions-from: [zed]\n"})
+	applyPlan(t, st, planOn(t, st, listing))
+	if err := st.RenameProject("app", "app2"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if err := st.RemoveProject("zed"); !errors.Is(err, ErrProjectInUse) || !strings.Contains(err.Error(), "app2") {
+		t.Fatalf("remove: err = %v, want ErrProjectInUse naming app2", err)
+	}
+}
