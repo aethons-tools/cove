@@ -1,6 +1,7 @@
 package intercom
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -101,7 +102,23 @@ type Store interface {
 	// CutoverSeq is the first seq of the new log: legacy squawks are below it.
 	CutoverSeq() int64
 	Close() error
+	ShortIDs
 }
+
+// ShortIDs reads the short ids of blobs and boards
+// (metafore/books/architecture/usage/jam/ids.md#short-ids): CreateBlob and
+// CreateBoard number each in its kind, in the same step, and a number is
+// never reused. ResolveID takes a blob's or board's short id and returns its
+// full id; ShortID goes the other way. Either is ErrNoShortID when no blob or
+// board has it, whatever its kind.
+type ShortIDs interface {
+	ResolveID(ctx context.Context, s string) (ident.ID, error)
+	ShortID(ctx context.Context, id ident.ID) (string, error)
+}
+
+// ErrNoShortID reports that no blob or board has a short id or full id
+// (ShortIDs).
+var ErrNoShortID = errors.New("intercom: no blob or board with that id")
 
 // Prepare validates m and assigns an ID, At and ContentType when unset; both
 // backends call it.

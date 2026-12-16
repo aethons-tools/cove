@@ -24,8 +24,9 @@ func (s *PostgresStore) PutAppToken(t AppToken) ([]ident.ID, error) {
 			}
 		}
 		_, err := tx.Exec(ctx,
-			`INSERT INTO app_tokens (id, user_id, token_hash, label, operator_id, admin, created_at, last_used_at, expires_at)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			`WITH seq AS (`+nextShortSQL("'"+string(ident.AppToken)+"'", "")+`)
+			 INSERT INTO app_tokens (id, user_id, token_hash, label, operator_id, admin, created_at, last_used_at, expires_at, short_id)
+			 SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9, n FROM seq`,
 			t.ID, t.UserID, t.Hash, t.Label, t.OperatorID, t.Admin, t.CreatedAt, t.LastUsedAt, t.ExpiresAt)
 		return err
 	}); err != nil {

@@ -104,6 +104,9 @@ type memState struct {
 	marks map[ConfigKey]ConfigMark
 	// configSource is the tracked config source (config_marks.go); nil = none.
 	configSource *ConfigSource
+	// shorts numbers the things with short ids, for a MemStore only
+	// (short_ids.go); nil elsewhere.
+	shorts *shortIDs
 }
 
 func newMemState() *memState {
@@ -639,7 +642,10 @@ func (m *memState) applyRemoveKit(name string) bool {
 	return true
 }
 
-func (m *memState) applyPutInstance(i Instance) { m.instances[i.ActorID] = i }
+func (m *memState) applyPutInstance(i Instance) {
+	m.instances[i.ActorID] = i
+	m.shorts.assign(ident.ID(i.ActorID), ident.Session)
+}
 
 func (m *memState) applyRemoveInstance(actorID string) bool {
 	if _, ok := m.instances[actorID]; !ok {

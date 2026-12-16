@@ -112,12 +112,14 @@ func (m *memState) applyPutAppToken(t AppToken, evicted []ident.ID) {
 	}
 	m.appTokens[t.ID] = t
 	m.appTokenByHash[t.Hash] = t.ID
+	m.shorts.assign(t.ID, ident.AppToken)
 }
 
 func (m *memState) applyDeleteAppToken(id ident.ID) {
 	if t, ok := m.appTokens[id]; ok {
 		delete(m.appTokenByHash, t.Hash)
 		delete(m.appTokens, id)
+		m.shorts.forget(id)
 	}
 }
 

@@ -1,6 +1,7 @@
 package intercom
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,11 +25,17 @@ type Log struct {
 	blobs      map[ident.ID]Blob    // attachment metadata
 	boards     map[ident.ID]Board
 	elements   map[ident.ID]map[string]Element // board → element id → element
+	// shortLast is each kind's last short id number, shortNum each blob's
+	// and board's number, and shortID each kind's numbers' blobs and boards.
+	shortLast map[ident.Kind]uint64
+	shortNum  map[ident.ID]uint64
+	shortID   map[ident.Kind]map[uint64]ident.ID
 }
 
 // NewMemLog returns an empty channel log continuing legacy (nil: none).
 func NewMemLog(legacy LegacyStore) *Log {
-	l := &Log{legacy: legacy, cutover: 1, deliveries: map[int64][]ident.ID{}, asks: map[string]Ask{}, blobs: map[ident.ID]Blob{}, boards: map[ident.ID]Board{}, elements: map[ident.ID]map[string]Element{}}
+	l := &Log{legacy: legacy, cutover: 1, deliveries: map[int64][]ident.ID{}, asks: map[string]Ask{}, blobs: map[ident.ID]Blob{}, boards: map[ident.ID]Board{}, elements: map[ident.ID]map[string]Element{},
+		shortLast: map[ident.Kind]uint64{}, shortNum: map[ident.ID]uint64{}, shortID: map[ident.Kind]map[uint64]ident.ID{}}
 	if legacy != nil {
 		if tail, ok := legacy.TailSeq(); ok {
 			l.cutover = tail + 1
@@ -241,6 +248,7 @@ func (l *Log) CreateBlob(b Blob) error {
 	}
 	b.State = BlobPending
 	l.blobs[b.ID] = b
+	l.numberShort(b.ID)
 	return nil
 }
 
@@ -270,6 +278,8 @@ func (l *Log) DeleteBlob(id ident.ID) error {
 		return ErrBlobAttached
 	}
 	delete(l.blobs, id)
+	delete(l.shortID[ident.Blob], l.shortNum[id])
+	delete(l.shortNum, id)
 	return nil
 }
 
@@ -281,6 +291,7 @@ func (l *Log) CreateBoard(b Board) error {
 	}
 	b.Seq = 0
 	l.boards[b.ID] = b
+	l.numberShort(b.ID)
 	l.elements[b.ID] = map[string]Element{}
 	return nil
 }
@@ -364,4 +375,40 @@ func (l *Log) BoardsCreatedBy(p ident.ID) []Board {
 	}
 	slices.SortFunc(out, func(a, b Board) int { return a.Created.Compare(b.Created) })
 	return out
+}
+
+// numberShort gives id its kind's next short id number; the caller holds mu.
+func (l *Log) numberShort(id ident.ID) {
+	k := id.Kind()
+	l.shortLast[k]++
+	n := l.shortLast[k]
+	l.shortNum[id] = n
+	if l.shortID[k] == nil {
+		l.shortID[k] = map[uint64]ident.ID{}
+	}
+	l.shortID[k][n] = id
+}
+
+func (l *Log) ResolveID(_ context.Context, s string) (ident.ID, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k, n, err := ident.ParseShort(s)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrNoShortID, err)
+	}
+	id, ok := l.shortID[k][n]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", ErrNoShortID, s)
+	}
+	return id, nil
+}
+
+func (l *Log) ShortID(_ context.Context, id ident.ID) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n, ok := l.shortNum[id]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", ErrNoShortID, id)
+	}
+	return ident.FormatShort(id.Kind(), n), nil
 }
