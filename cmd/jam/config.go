@@ -1314,8 +1314,8 @@ func (c serveConfig) runtimeDurations() (ttl, reconcile time.Duration, err error
 }
 
 // defaultPluginCheckInterval and minPluginCheckInterval are
-// runtime.plugin-check-interval's default and floor: each check runs a shallow
-// fetch or two per marketplace and a git ls-remote per plugin repository.
+// runtime.plugin-check-interval's default and floor: each check lists the refs
+// of each marketplace and plugin repository.
 const (
 	defaultPluginCheckInterval = 15 * time.Minute
 	minPluginCheckInterval     = time.Minute
