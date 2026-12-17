@@ -2177,6 +2177,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if haveDefaultKit {
 		sup.SetDefaultStudioKit(defaultRef)
 	}
+	// Before Run: its first reconcile can re-raise a session whose build
+	// finds a plugin moved.
+	startPluginChecks(context.Background(), sup, st, pluginInterval, log)
 	// Before Run: session context (compiled from Run's goroutines) says
 	// whether the expose tools work.
 	sup.SetPreviewsEnabled(previewURL != nil)
@@ -2309,7 +2312,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			ic.ReconcileAsks()
 		}
 	}()
-	startPluginChecks(context.Background(), sup, st, pluginInterval, log)
 
 	// Session events (metafore/books/architecture/usage/jam/session-events.md): stored in the shared
 	// control-plane Postgres.

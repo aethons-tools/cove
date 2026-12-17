@@ -10,9 +10,10 @@ import (
 	"github.com/aethons-tools/cove/internal/jam"
 )
 
-// TestStartPluginChecksWiresSupervisor pins that `jam serve` gives the
-// supervisor the plugin resolver, so an upgrade request resolves its
-// session's plugins first (COV-828).
+// TestStartPluginChecksWiresSupervisor pins that startPluginChecks, which
+// `jam serve` calls before the supervisor runs, gives the supervisor the
+// plugin resolver, so an upgrade request resolves its session's plugins first
+// (COV-828).
 func TestStartPluginChecksWiresSupervisor(t *testing.T) {
 	store := jam.NewMemStore()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
