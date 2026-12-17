@@ -682,6 +682,7 @@ export const mocks: Record<string, unknown> = {
   "GET /app/admin/api/assistant-specs/haiku-assistant": haikuAssistant,
   "GET /app/user/api/bootstrap": userBoot,
   "GET /app/user/api/rail": rail,
+  "GET /app/user/api/scope": { common: true, hidden: [], projects: ["acme", "website"] },
   "GET /app/user/api/recipients": recipients,
   "GET /app/user/api/conversations/chn_ops": ops,
   "GET /app/user/api/conversations/chn_ops/presence": { sessions: [] },

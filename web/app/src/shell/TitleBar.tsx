@@ -9,6 +9,7 @@ import { SoundsSettings } from "../sounds/SoundsSettings";
 import { PushToggle } from "../push/PushToggle";
 import { usePush } from "../push/usePush";
 import { realEnv, signOutDevice } from "../push/push";
+import { ScopePicker } from "./ScopePicker";
 
 export type TitleBarProps = {
   brand: string;
@@ -21,12 +22,13 @@ export type TitleBarProps = {
   menu: ReactNode; // the principal menu's items
   start?: ReactNode; // before the brand (a narrow screen's navbar toggle)
   search?: ReactNode; // before the theme toggle
+  scope?: ReactNode; // after the brand (the user area's scope picker)
   manual?: boolean; // the ? button: the Jam serves the manual at /app/manual/
 };
 
-// TitleBar is both areas' header: brand, tabs, theme toggle, manual link,
-// principal menu.
-export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, search, manual }: TitleBarProps) {
+// TitleBar is both areas' header: brand, scope picker, tabs, theme toggle,
+// manual link, principal menu.
+export function TitleBar({ brand, tabs, mount, current, name, initial, roles, menu, start, search, scope, manual }: TitleBarProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const next = colorScheme === "dark" ? "light" : colorScheme === "light" ? "auto" : "dark";
   return (
@@ -34,6 +36,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
       <Group gap="lg" wrap="nowrap">
         {start}
         <Text fw={600}>{brand}</Text>
+        {scope}
         <Group gap="xs" component="nav" aria-label="Tabs" wrap="nowrap">
           {tabs.map((t) => {
             const inner = (
@@ -73,7 +76,7 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
   );
 }
 
-// UserTitleBar is the user area's: its menu has this device's Notifications
+// UserTitleBar is the user area's: it has the scope picker, and its menu has this device's Notifications
 // and Sounds, and Sign out unsubscribes the device from push first.
 export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   const { pathname } = useLocation();
@@ -94,7 +97,7 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} current={pathname.startsWith(`${APP}p/`) ? "status" : "inbox"} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} menu={
+      <TitleBar brand={boot.brand} tabs={boot.tabs} mount={APP} current={pathname.startsWith(`${APP}p/`) ? "status" : "inbox"} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>
