@@ -100,6 +100,13 @@ allows returns **403**—the send is denied without ever asking whether the targ
 exists. A target that _is_ authorized in form but isn't found in the target's
 project (for example `user:*` is allowed but no member `bob` exists) returns **404**. The target's project is the resolving grant's, or the project a `session:<project>/` target names. This
 ordering means a 403 never reveals whether a target would otherwise exist.
+A `session:` target that is a [short id](ids.md#short-ids) no session has
+counts as allowed only when a glob allows every session of its project:
+one whose part after `session:` and any `<project>/` is exactly `*`,
+such as `session:*`, `session:jam/*` or `session:*/*`.
+Under any other glob, such as `session:ses_aa*`, it returns **403**,
+the same as an existing short id the glob refuses,
+so a sender can't probe which short ids exist.
 
 ## Sessions in other projects
 

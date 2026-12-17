@@ -75,6 +75,13 @@ func TestIntercomUnresolvedShortIDIsDenied(t *testing.T) {
 			t.Errorf("Plan(%q) = %v, want ErrSendDenied (403)", addr, err)
 		}
 	}
+	// session:? matches the ref "*" as written but allows no real session.
+	f = newICFixture(t, "session:?")
+	for _, addr := range []string{"session:" + f.shortOf(f.standing.ActorID), "session:ses_aa9999"} {
+		if _, err := f.plan(f.personal, addr); !errors.Is(err, ErrSendDenied) {
+			t.Errorf("under session:?, Plan(%q) = %v, want ErrSendDenied (403)", addr, err)
+		}
+	}
 	f = newICFixture(t, "session:*")
 	if _, err := f.plan(f.personal, "session:ses_aa9999"); !errors.Is(err, ErrSendUnresolved) {
 		t.Errorf("under session:*, Plan = %v, want ErrSendUnresolved", err)
