@@ -4,12 +4,11 @@ read_when: You are running or administering a Jam service — standing it up, si
 owns: the map of the jam operator/usage docs and how they relate
 prereqs: ../../OVERVIEW.md for the studio image and its security model
 tier: section
-updated: 2026-12-14
+updated: 2026-12-17
 ---
 # `jam`—operating the central service
 
-`jam` is a **durable, always-on host service** that a fleet of hardened
-studios points at. It does three things for the studios it serves:
+`jam` is a **durable, always-on host service** that a fleet of hardened studios points at. It does three things for the studios it serves:
 
 * **Brokers credentials + egress**—a studio reaches Anthropic and git through
 Jam with only a scoped _identity token_; Jam holds the real credentials
@@ -58,6 +57,7 @@ five pillars), see the design history:
 | [kits-index](kits-index.md) | You are adding, changing, building on, importing from git or editing a kit, or a kit write, import or raise was refused—the map of the kit docs. |
 | [model-specs.md](model-specs.md) | You are authoring, listing, changing or deleting a model-spec, binding a role to one, a model-spec write or delete was refused, a cove failed its `claude` version check, you are bumping the harness command-line tool version or plugins, or you need to know which spec fields a cove actually applies and when an edit takes effect. |
 | [model-spec-harness.md](model-spec-harness.md) | You are changing a model-spec's version or plugins and want to know when coves get them, a plugin is missing or unexpectedly enabled in a cove, you need to know where a Claude setting (theme, remote control, permissions default) comes from, or Jam logged a model-spec migration warning after an upgrade. |
+| [plugin-releases.md](plugin-releases.md) | A plugin release left studios `image=stale` or didn't, a build failed with a plugin's moved commit, Jam logged a warning that it couldn't resolve a plugin, or you need what the Jam host must reach to resolve plugins. |
 | [model-spec-policy.md](model-spec-policy.md) | You are setting a model-spec's policy.mode / allow / deny, or a cove's agent was denied (or allowed) a tool and you need the `claude` flags it ran with. |
 | [model-spec-headers.md](model-spec-headers.md) | A model-spec's principal must send an extra upstream header (for example the `oauth-2025-04-20` beta for a subscription token outside the pool), a `principal.headers` write was refused, or a header rule isn't reaching the upstream. |
 | [backup](backup.md) | Backing up or restoring a Jam's config (actors, roles, kits, destinations, model-specs, assistant-specs, projects) with `jam export`/`import`—the file's scope, the refuse-unless-empty restore, and the token-hash sensitivity note. |

@@ -4,7 +4,7 @@ read_when: You are changing what the protophor plugin holds, releasing it, addin
 owns: the aethons-tools/protophor repository's layout, the aethons-tools marketplace, the plugin's skills and the protophor command's subcommands, the protophor.yml format and its defaults, book.yml's label, and the release (the plugin branch and its tags). Does NOT own the books' format, requests, the map, the book build or the spec board (their own pages, which move into this repository with this one), or how cove uses the plugin (protophor.md).
 prereqs: protophor.md for why protophor is a plugin and what cove keeps
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-17
 ---
 # The protophor plugin
 
@@ -129,7 +129,7 @@ tagged `plugin-v<version>`.
 
 A studio gets the plugin when its image is built ([](usage/jam/model-spec-harness.md)),
 at the commit of the `plugin` branch that Jam last resolved
-([plugin releases](usage/jam/model-spec-harness.md#plugin-releases)),
+([plugin releases](usage/jam/plugin-releases.md)),
 so a release marks studios that use the plugin `image=stale`.
 A repository's gate and site build don't run a plugin:
 they run a pinned copy of `src/` ([](protophor.md)).

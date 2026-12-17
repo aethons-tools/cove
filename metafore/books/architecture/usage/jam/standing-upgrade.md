@@ -10,7 +10,7 @@ updated: 2026-12-17
 
 A studio keeps the image it was raised on.
 When [`studio list`](coves.md#the-studio-verbs), `standing list`, or the role page shows `image=stale`—after a new Jam
-build, a build-changing kit edit, a [model-spec](model-specs.md) change, or a [release](model-spec-harness.md#plugin-releases) of a plugin the model-spec names—an operator queues an **upgrade**.
+build, a build-changing kit edit, a [model-spec](model-specs.md) change, or a [release](plugin-releases.md) of a plugin the model-spec names—an operator queues an **upgrade**.
 
 ## The requests
 
@@ -27,7 +27,7 @@ highlighted when the session's image is `stale`.
 
 A request records intent and answers at once, without waiting for a build.
 Before it answers, it resolves the session's model-spec plugins again
-([plugin releases](model-spec-harness.md#plugin-releases)),
+([plugin releases](plugin-releases.md)),
 so a request right after a plugin release finds the image `stale`.
 It waits at most 10 seconds for that:
 past that, it answers from the stored resolutions,

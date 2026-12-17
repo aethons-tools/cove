@@ -75,6 +75,7 @@
     * [](usage/jam/operators.md)
     * [](usage/jam/personal-idle-ladder.md)
     * [](usage/jam/personal-sessions.md)
+    * [](usage/jam/plugin-releases.md)
     * [](usage/jam/pool.md)
     * [](usage/jam/previews.md)
     * [](usage/jam/project-members.md)

@@ -4,7 +4,7 @@ read_when: You are adding or changing a kind of unit event, how the unit's state
 owns: the unit's identity and reference, the event kinds and their fields, the projection rules and normalized statuses, `jam.UnitStore`, the `units`, `unit_events`, and `unit_state` tables and their backfill, and the events API. Does NOT own the adapters that observe trackers and push to them (tracker-adapters.md), the Requisitioner's use of the state (requisitioner.md), the work log (intercom.md), or the unit's other API and page (work-units.md).
 prereqs: work-units.md for the unit's API and page; tracker-adapters.md for where observed events come from
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-17
 normative: true
 ---
 # The unit of work's event stream
