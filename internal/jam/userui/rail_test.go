@@ -89,6 +89,19 @@ func TestRailSections(t *testing.T) {
 	if r.History == nil || len(r.History) != 0 {
 		t.Errorf("history = %#v, want an empty list", r.History)
 	}
+	// Every row carries its project: a room's, a work log's and a session's;
+	// dms (with an agent or a person) belong to none.
+	for id, want := range map[string]string{engID: "proj", string(c.agentDM): "", string(c.bobDM): ""} {
+		if row, _ := meRow(r, id); row.Project != want {
+			t.Errorf("me row %s (%s) project = %q, want %q", id, row.Kind, row.Project, want)
+		}
+	}
+	if w.Project != "proj" {
+		t.Errorf("work row project = %q, want proj", w.Project)
+	}
+	if a := r.Agents[0]; a.Project != "proj" {
+		t.Errorf("agent item project = %q, want proj", a.Project)
+	}
 
 	// Following the log puts it in Me and gives its work row a count.
 	if err := c.st.JoinChannel(c.work.ID, c.p.UserID, 0); err != nil {

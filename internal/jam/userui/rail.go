@@ -73,7 +73,7 @@ func (h *handler) workRows(p jam.Participant, followed map[string]int) []WorkRow
 			if !ok {
 				continue // ending or gone: no current worker
 			}
-			row := WorkRow{Key: workKey(ch), Title: inst.UnitTitle, Log: string(ch.ID),
+			row := WorkRow{Key: workKey(ch), Title: inst.UnitTitle, Log: string(ch.ID), Project: proj.Name,
 				Worker: WorkWorker{ID: inst.ActorID, Label: card.Name, State: card.State}}
 			if h.d.Units != nil {
 				if u, ok := h.d.Units.UnitByLog(ch.ID); ok && u.Reported != nil {
@@ -117,7 +117,7 @@ func (h *handler) agentItems(req *http.Request, p jam.Participant) []AgentItem {
 			continue
 		}
 		_, ssh := collab.Decide(h.d.Store, now, cp, inst, collab.SSH)
-		items = append(items, AgentItem{Session: inst.ActorID, SSH: ssh, Card: card})
+		items = append(items, AgentItem{Session: inst.ActorID, Project: jam.ProjectName(h.d.Store, inst.Project), SSH: ssh, Card: card})
 	}
 	orderBy(items, h.d.Store.RailOrder(p.UserID, jam.RailAgents), func(a AgentItem) string { return a.Session })
 	return items

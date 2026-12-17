@@ -88,6 +88,7 @@ export interface WorkRow {
   title: string; // the issue title; "" = not known (a manual raise)
   log: string; // the work log's channel id
   short_log?: string; // the short id of log (absent = none)
+  project: string; // the work log's project's name
   worker: WorkWorker;
   /**
    * State is the unit's state as last reported: in-progress, in-review,
@@ -215,6 +216,7 @@ export interface WorkWorker {
 export interface AgentItem {
   session: string;
   short_session?: string; // the short id of session (absent = none)
+  project: string; // the session's project's name
   /**
    * SSH reports whether the viewer may SSH into the session's studio.
    */
