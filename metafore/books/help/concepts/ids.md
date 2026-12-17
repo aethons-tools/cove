@@ -10,7 +10,7 @@ A thing without a name,
 such as a conversation, an attachment, or a whiteboard,
 has a **short id** instead,
 such as `chn_aa0042`.
-You can type a name or a short id wherever Jam asks for one.
+You can type a name or a short id in most places where Jam asks for one.
 
 ## What a short id looks like
 

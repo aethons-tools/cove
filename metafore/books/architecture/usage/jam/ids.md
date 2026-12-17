@@ -1,7 +1,7 @@
 ---
 summary: "Jam's ids (`internal/ident`): the kinds and their format; short ids (`blb_aa1032`) for the kinds without a unique name, how Jam assigns them and where they are accepted; and which of name, short id or full id Jam shows where, including the reply line sessions see."
 read_when: You are adding a kind of id, showing an id or a name to a person or a session, taking an id as input in a route, tool or command, or a short id doesn't resolve.
-owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and the resolver every id input goes through. Does NOT own the target space (comms-addressing.md), the inbox entry's header line (structured-turn-end.md), or each kind's own routes (attachments.md, whiteboards.md, app-tokens.md).
+owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and how each id input resolves a short id. Does NOT own the target space (comms-addressing.md), the inbox entry's header line (structured-turn-end.md), or each kind's own routes (attachments.md, whiteboards.md, app-tokens.md).
 prereqs: comms-addressing.md for targets; serve-store.md for the store
 tier: leaf
 updated: 2026-12-17
@@ -37,6 +37,7 @@ The full id stays the one reference that Jam stores, logs, and exports.
 | `blb` | an attachment | its short id |
 | `brd` | a whiteboard | its short id: two boards can share a title |
 | `apt` | an app token | its short id: two tokens can share a label |
+| `wrk` | a unit of work | its issue's key, such as `COV-816` ([work-units](work-units.md)) |
 
 A new kind is added to `internal/ident` and to this table.
 A kind whose things have no unique name gets short ids.
@@ -65,7 +66,9 @@ from one counter for each kind (the `short_id_seq` table),
 in the same transaction as the insert.
 A short id is never reused, even after its thing is deleted.
 The migration that adds short ids assigns them to the things already stored,
-in the order of their ids, which is their creation order.
+in the text order of their ids (`COLLATE "C"`).
+For an id that `internal/ident` minted, that is its creation order;
+a grandfathered session id, from before `internal/ident`, sorts by its text only.
 The store keeps the number, and `internal/ident` writes it as the short id.
 A channel's, a session's, or an account's is on its `participants` row,
 because a session has no table of its own;
@@ -95,10 +98,16 @@ Jam takes a short id anywhere it takes a full id:
 and take what they took before);
 * the console's filters, such as the Channel log's **Participant** ([ui-console](ui-console.md#channel-log)).
 
-Every one of these goes through one resolver, `jam.ResolveID`,
-which takes a full id or a short id and returns the full id,
-or `404` when no thing has the short id.
-It returns a full id as it is, and the lookup by it answers `404` for a thing that doesn't exist.
+Each input reads a short id as its full id before anything else:
+a target or a tool's argument through `jam.ResolveID` (`Intercom.fullID`),
+an `/app/user` route through `jam.ResolveID` too (`userui/shortids.go`),
+and the others through `Store.ResolveID`, or the intercom's store for an attachment's ref.
+A full id passes through as it is.
+A short id no thing has is answered as an id the caller may not use:
+`404` in a route or a tool, as for a missing full id;
+`403` for a send to a channel (`me_send.go`), as for a channel the sender may not post in;
+refused by the scope check in an alarm's `on` entry, which keeps it as written;
+and no match in the console's **Participant** filter.
 Jam then works with the full id only:
 it stores, logs, and compares full ids.
 The Channel log's **Participant** filter also takes a bare name, with no kind prefix.
@@ -131,7 +140,7 @@ So:
 * The reply target on an inbox entry (`reply_to`) names people and sessions by name:
 `chat:user:alice`, `chat:user:alice,session:j.reviewer`.
 A session whose label another live session shares, or that has no label, is `session:ses_aa1032`;
-a session of another project is `session:<project>/<label>`, or `<project>/<short id>`.
+a session of another project carries its project ([comms-addressing](comms-addressing.md)).
 A user without a name is their full id.
 The header line that carries it is in [structured-turn-end](structured-turn-end.md#delivery-messages-in-the-wake).
 * An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
@@ -155,9 +164,8 @@ and the handler fills it as it writes the response.
 A table shows a full id for a thing with no short id, and every id when the Jam it talks to has no `/admin/ids` route.
 `jam session request` still prints the full id, because scripts read it.
 
-## Interfaces for the build
+## Interfaces
 
-The build's first issue lands these, and changes nothing that Jam shows:
 
 * `internal/ident`: `FormatShort(Kind, n uint64) string`, `ParseShort(string) (Kind, uint64, error)`, and `IsShort(string) bool`.
 * The store: a `short_id` column, unique and required for each kind with short ids,
@@ -172,5 +180,3 @@ and the intercom's store (`intercom.ShortIDs`) for attachments and whiteboards.
 (`404` for a short id no thing has),
 and `POST /admin/ids/short` takes `{ids}` and answers `{short_ids}`, a map from each id that has a short id to it.
 Both ask Jam's store only: `jam` shows no attachment or whiteboard.
-
-Later issues move each input to `ResolveID`, and each display to the rule in [Names on screen](#names-on-screen).
