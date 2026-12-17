@@ -74,12 +74,16 @@ Every page starts with the same title bar.
 From left to right it shows:
 
 * The Jam's name, such as **Acme Jam**.
-* :mf-insert{req=COV-800 id=1}
+* The scope picker,
+which shows what the app shows you, such as **All projects** or **Common, cove**
+([Choosing which projects you see](#choosing-which-projects-you-see)).
 * The tabs you may use:
 **Inbox** and **Status** if you are a member,
 and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
 The tab you are on is highlighted.
-:mf-change[**Status** shows your first project's tickets by status, on a map of the project.]{req=COV-800 id=2}
+**Status** shows a project's tickets by status, on a map of the project:
+the first project in your scope that you're a member of,
+or your first project when none in your scope is yours.
 An admin's tabs can carry a red or amber count of things that need attention
 ([Attention badges](../configuration/dashboard.md#attention-badges)).
 * In the admin console, the search box
@@ -100,7 +104,49 @@ except for a local admin who did not sign in.
 On a narrow screen,
 the **Config** pages put their tree behind the ☰ button.
 
-::mf-insert{req=COV-800 id=3}
+## Choosing which projects you see
+
+The scope picker, next to the Jam's name, chooses which projects the app shows you.
+Click it to open its list:
+**Common**, then each project you can see.
+Check what you want to see, and clear what you don't.
+**Show all** checks them all.
+
+![The scope picker, open, with Common and cove checked](../images/scope-picker.png)
+
+**Common** is everything that isn't in a project:
+your DMs and group DMs,
+rooms that belong to no project,
+and sessions that run in no project.
+
+Your scope limits these parts of the app:
+
+* In the Inbox, the rail's **`Me`**, **Work**, and **Agents** sections
+([The rail](../inbox/channels.md#the-rail)).
+* The **Status** tab, which opens the first project in your scope that you're a member of.
+* In the admin console, the **Agents** list and the **Projects** in the **Config** tree
+([The Config tree](../configuration/dashboard.md#the-config-tree)).
+
+Search, the dashboard, and **Health** always cover the whole Jam,
+and so does a link to a conversation or a page.
+**Tracking**, users, kits, destinations, credentials, and model specs belong to no project,
+so the **Config** tree always shows them.
+
+Your scope doesn't hide what needs you.
+A conversation outside it still plays its sound,
+still sends its notification,
+and still counts in the app's badge.
+While something outside your scope needs you,
+the picker shows an orange dot,
+and so does the project's row in its list.
+
+Your scope starts with everything checked.
+A project that's added later starts checked, too.
+Your scope is saved for you,
+so the Jam app and VS Code show the same scope,
+on any device.
+
+Try the [scope picker prototype](../attachments/scope-picker-prototype.html).
 
 ## Installing the app
 

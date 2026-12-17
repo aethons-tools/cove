@@ -1,7 +1,8 @@
 // The mock API that `just manual-shot` serves the app on
 // (vite.shot.config.ts, build/mockApi.ts; metafore/books/architecture/manual.md): each key is
 // "METHOD /path" (with its query, or without to match any), each value the
-// JSON answer, built from the tests' fixtures. A request with no entry
+// JSON answer, built from the tests' fixtures, or a function of the request's
+// body that returns it (build/mockApi.ts' Handler). A request with no entry
 // answers 404, is logged and fails the shot, naming what it still needs.
 import type { AssistantSpecRow, AssistantSpecsResponse, ConfigBranches, Plan, SpecListRow, SpecsResponse, Tracking, TreeNode, TreeResponse } from "../admin/api/types";
 import { adminBoot } from "../admin/fixtures";
@@ -11,7 +12,7 @@ import { assistant, assistantFields } from "../admin/assistants/fixtures";
 import type { AgentDetail, AgentListRow, AgentsResponse, CoveRow } from "../admin/api/types";
 import { agents as projectAgents, role } from "../admin/roles/fixtures";
 import { emptyContext } from "../admin/projects/fixtures";
-import type { AppTokensResponse, AskCard, Bootstrap, ChannelRow, LookupResponse, RailResponse, Conversation, MessageRow, SessionActivity, SessionHead, SessionPane, ThinkingEvent, WorkUnit } from "../api/types";
+import type { AppTokensResponse, AskCard, Bootstrap, ChannelRow, LookupResponse, RailResponse, Conversation, MessageRow, ScopeRequest, ScopeResponse, SessionActivity, SessionHead, SessionPane, ThinkingEvent, WorkUnit } from "../api/types";
 import type { EventStream } from "../../build/mockApi";
 import { card } from "../test/card";
 import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
@@ -221,19 +222,22 @@ const row = (over: Partial<ChannelRow>): ChannelRow => ({
   id: "", label: "", project: "acme", kind: "work", needsYou: false, phase: "", unread: 0, openAsks: 0,
   lastSeq: 0, selected: false, mission: "", session: "", ssh: false, sessionView: "", ...over,
 });
-const helperDM = row({ id: "chn_helperdm", label: "helper", kind: "dm", phase: "live", lastSeq: 88, sessionView: "chn_helper",
+const helperDM = row({ id: "chn_helperdm", label: "helper", kind: "dm", project: "", phase: "live", lastSeq: 88, sessionView: "chn_helper",
   card: card({ session: "ses_helper", name: "helper", mission: "Draft the 1.14 release notes", focus: "Reading the changelog" }) });
 const acme42Card = card({ session: "ses_acme42", name: "acme-42", state: "waiting", pill: "needs you", tool: "", mission: "Fix the flaky login test",
   focus: "Which test runner?", counts: { asks: 1, alarms: 0, previews: 0, processes: 0, subagents: 0 } });
 const acme51Card = card({ session: "ses_acme51", name: "acme-51", tool: "Edit", mission: "Add the release checklist", focus: "Writing the steps" });
+// scope is the viewer's scope; the picker's PUT changes it, so a shot can
+// --click its checkboxes.
+let scope: ScopeResponse = { common: true, hidden: [], projects: ["acme", "cove", "website"] };
 const rail: RailResponse = {
   unreadTotal: 3,
   me: [
     helperDM,
     row({ id: "chn_ops", label: "ops", kind: "room", lastSeq: 86, selected: true }),
-    row({ id: "chn_bob", label: "bob", kind: "dm", unread: 2, lastSeq: 84 }),
+    row({ id: "chn_bob", label: "bob", kind: "dm", project: "", unread: 2, lastSeq: 84 }),
     row({ id: "chn_acme42", label: "ACME-42", needsYou: true, phase: "live", openAsks: 1, unread: 1, lastSeq: 90, mission: "Fix the flaky login test" }),
-    row({ id: "chn_bobcoder", label: "bob, coder", kind: "group", phase: "live", lastSeq: 80, mission: "Review open pull requests" }),
+    row({ id: "chn_bobcoder", label: "bob, coder", kind: "group", project: "", phase: "live", lastSeq: 80, mission: "Review open pull requests" }),
   ],
   work: [
     { key: "ACME-42", title: "Fix the flaky login test", log: "chn_acme42", project: "acme", worker: { id: "ses_acme42", label: "acme-42", state: "waiting" }, state: "in-review", unread: 1 },
@@ -682,7 +686,8 @@ export const mocks: Record<string, unknown> = {
   "GET /app/admin/api/assistant-specs/haiku-assistant": haikuAssistant,
   "GET /app/user/api/bootstrap": userBoot,
   "GET /app/user/api/rail": rail,
-  "GET /app/user/api/scope": { common: true, hidden: [], projects: ["acme", "website"] },
+  "GET /app/user/api/scope": () => scope,
+  "PUT /app/user/api/scope": (s: unknown) => { scope = { ...scope, ...(s as ScopeRequest) }; return {}; },
   "GET /app/user/api/recipients": recipients,
   "GET /app/user/api/conversations/chn_ops": ops,
   "GET /app/user/api/conversations/chn_ops/presence": { sessions: [] },

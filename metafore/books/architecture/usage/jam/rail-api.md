@@ -4,7 +4,7 @@ read_when: You are building a client on the rail's sections, its saved order, or
 owns: "the rail response's sections and `unreadTotal`, how the clients show them (`RailSections`: the `Me` filter, reordering), the rail-order API, and its storage; the lookup API, the ended sessions' record (`ended_sessions`), what makes a conversation finished (`jam.Finished`), and the `409` on posting to one. Does NOT own the rest of the user area (intercom-ui.md), the VS Code rail's clicks (vscode-hub.md), the status card (session-card.md), or who may open a session view (session-view.md)."
 prereqs: intercom-ui.md for the user area; session-card.md for the card
 tier: leaf
-updated: 2026-12-02
+updated: 2026-12-17
 ---
 # The rail: sections and saved order
 
@@ -21,7 +21,10 @@ Its sections are the rail the Jam app and the VS Code rail show ([How the client
 | `history` | The legacy log's conversations, read-only, newest first. |
 | `unreadTotal` | The sum of `unread` over `me` and `history`: the app badge. A push sets the badge to the same sum (`jam.UnreadTotal`, which counts the conversations `jam.InMe` keeps), so the two never disagree. |
 
-::mf-insert{req=COV-800 id=13}
+Every `me`, `work`, and `agents` row (`ChannelRow`, `WorkRow`, and `AgentItem`)
+carries `project`, the name of the project it belongs to,
+and an empty `project` means it belongs to none.
+A client limits the rail to the person's [scope](app-scope.md) with it.
 
 `?c=` marks the open conversation `selected` and read in `me` and `history`,
 and zeroes its `work` row's count.
@@ -49,7 +52,9 @@ and an **unread** badge when the row has `unread`.
 * **History (before the upgrade):** collapsed under its heading at the bottom.
 
 Work, Agents, and History show only when they have rows;
-:mf-change[with none of the four, the rail says "No conversations yet."]{req=COV-800 id=12}
+with none of the four, the rail says "No conversations yet."
+When the rows are there but the person's [scope](app-scope.md) hides them all,
+the rail says "Nothing in your scope" instead, with a link that opens the scope picker.
 In the Jam app, the chimes ([push](push.md#sounds)) follow the `me` and `history` rows,
 the ones `unreadTotal` counts.
 

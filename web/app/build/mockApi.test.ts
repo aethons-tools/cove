@@ -1,22 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { mockApi } from "./mockApi";
 
-type Handler = (req: { method: string; url: string }, res: Res, next: () => void) => Promise<void>;
+type Middleware = (req: { method: string; url: string } & AsyncIterable<string>, res: Res, next: () => void) => Promise<void>;
 type Res = { statusCode: number; body: string | Buffer; headers: Record<string, string>; setHeader: (k: string, v: string) => void; end: (b: string | Buffer) => void };
 
 // serve feeds one request through the plugin's middleware, with mocks as the
 // module's, and answers the response.
-async function serve(plugin: ReturnType<typeof mockApi>, mocks: Record<string, unknown>, method: string, url: string) {
-  let handler: Handler | undefined;
+async function serve(plugin: ReturnType<typeof mockApi>, mocks: Record<string, unknown>, method: string, url: string, body = "") {
+  let handler: Middleware | undefined;
   const server = {
-    middlewares: { use: (h: Handler) => { handler = h; } },
+    middlewares: { use: (h: Middleware) => { handler = h; } },
     ssrLoadModule: () => Promise.resolve({ mocks }),
     config: { logger: { warn: vi.fn() } },
   };
   (plugin.configureServer as (s: unknown) => void)(server);
   const res: Res = { statusCode: 200, body: "", headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = b; } };
   const next = vi.fn();
-  await handler!({ method, url }, res, next);
+  const req = { method, url, async *[Symbol.asyncIterator]() { if (body) yield body; } };
+  await handler!(req, res, next);
   return { res, next, warn: server.config.logger.warn };
 }
 
@@ -35,6 +36,15 @@ describe("the mock API", () => {
     expect(res.statusCode).toBe(404);
     expect(warn).toHaveBeenCalledWith("mock-api: no mock for GET /app/admin/api/projects/zeta?section=intercom");
     expect(p.api.misses).toEqual(["GET /app/admin/api/projects/zeta?section=intercom"]);
+  });
+
+  it("answers a Handler mock with what it returns for the request's body", async () => {
+    const p = mockApi("/m.ts");
+    let saved: unknown = { n: 0 };
+    const mocks = { "GET /app/user/api/x": () => saved, "PUT /app/user/api/x": (b: unknown) => { saved = b; return {}; } };
+    expect((await serve(p, mocks, "PUT", "/app/user/api/x", '{"n":1}')).res.body).toBe("{}");
+    expect((await serve(p, mocks, "GET", "/app/user/api/x")).res.body).toBe('{"n":1}');
+    expect(p.api.misses).toEqual([]);
   });
 
   it("answers an EventStream mock as Server-Sent Events", async () => {

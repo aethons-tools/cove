@@ -4,7 +4,7 @@ read_when: You are changing anything a Jam user can see (its manual page changes
 owns: the metafore/books/help/ tree, its screenshots (just manual-shot, web/app/src/shots), its builds (just manual, manual-site and scripts/manual.sh), the branch-to-version model, and marking content internal (the two builds and the leak checks). Does NOT own the format (protophor's markdown-books.md) or the book build's code (protophor's book-build.md)
 prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for why the manual leads the work
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-17
 ---
 # The Jam manual (`metafore/books/help/`)
 
@@ -67,7 +67,9 @@ just manual-shot 'admin/config/projects/acme?branch=jam/docs' \
 * It serves the app with Vite on mock data (`web/app/vite.shot.config.ts`):
 the API answers from `web/app/src/shots/mocks.ts`, a map of
 `"METHOD /path"` (query optional) to JSON built from the tests'
-`fixtures.ts`. A request with no entry answers 404, is logged as
+`fixtures.ts`, or to a function of the request's JSON body that returns it,
+for state a `--click` changes, such as the scope the picker saves.
+A request with no entry answers 404, is logged as
 `mock-api: no mock for …` and fails the shot (non-zero exit, no PNG
 written): add the entry. `?branch=<name>` in the route
 opens a config branch, so edit controls show.
