@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/blobstore"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
@@ -520,6 +521,31 @@ func TestObserveActivity(t *testing.T) {
 	}
 	if code := f.get(f.standing, "/squawks/observe/sessions/"+f.ticket.ActorID+"/nothing", nil); code != http.StatusNotFound {
 		t.Errorf("unknown view = %d, want 404", code)
+	}
+}
+
+// A message the observed session sent shows as read shows it: from by the
+// unlabelled session's short id, and an attachment's ref by its short id.
+func TestObserveActivityShowsSessionSentShortIDs(t *testing.T) {
+	f := newObsFixture(t)
+	f.h.SetAttachments(NewAttachments(f.log, blobstore.NewMem(), f.ic, 1<<20))
+	ref := f.upload(f.ticket, "hello")
+	if code, _ := f.send(f.ticket, `{"to":"user:alice","body":"see this","attachments":["`+ref+`"]}`); code != http.StatusOK {
+		t.Fatalf("send = %d", code)
+	}
+	var a observedActivity
+	if code := f.get(f.standing, "/squawks/observe/sessions/"+f.ticket.ActorID+"/activity", &a); code != http.StatusOK || len(a.Messages) == 0 {
+		t.Fatalf("activity = %d, %+v", code, a)
+	}
+	m := a.Messages[len(a.Messages)-1]
+	short := f.shortOf(f.ticket.ActorID)
+	switch {
+	case !m.Out || m.Body != "see this":
+		t.Errorf("message = %+v, want the session's own send", m)
+	case m.From == nil || m.From.ID != ident.ID(short) || m.From.Label != short || m.Author != short:
+		t.Errorf("from = %+v, author %q; want id and label %s", m.From, m.Author, short)
+	case len(m.Parts) != 1 || m.Parts[0].Ref != f.shortOf(ref):
+		t.Errorf("parts = %+v, want ref %s", m.Parts, f.shortOf(ref))
 	}
 }
 
