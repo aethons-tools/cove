@@ -345,6 +345,9 @@ func (s *Supervisor) SetKitDraftBuilds(b *KitDraftBuilds) { s.draftBuilds = b }
 // wiring, before serving.
 func (s *Supervisor) SetPluginResolver(r PluginResolver) { s.plugins = r }
 
+// PluginResolver is the resolver SetPluginResolver wired; nil when none was.
+func (s *Supervisor) PluginResolver() PluginResolver { return s.plugins }
+
 // KitDraftBuilds is the registry SetKitDraftBuilds wired; nil when none was
 // (no launcher that builds images) or s is nil.
 func (s *Supervisor) KitDraftBuilds() *KitDraftBuilds {
