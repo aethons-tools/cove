@@ -253,6 +253,62 @@ func TestChannelLogAPIParticipantNamesAndShortIDs(t *testing.T) {
 	}
 }
 
+// An archived dm's or group's label, worked out again from its members, keeps
+// the " (archived)" suffix its stored label carries; a live one's has none.
+func TestChannelLogAPIArchivedChatLabel(t *testing.T) {
+	store := jam.NewMemStore()
+	if err := store.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alice", "bob", "carol"} {
+		if err := jam.AddPerson(store, "acme", jam.Human{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alice, _ := store.LookupName(ident.User, "alice")
+	bob, _ := store.LookupName(ident.User, "bob")
+	carol, _ := store.LookupName(ident.User, "carol")
+	acme, _ := store.GetProject("acme")
+	lg := intercom.NewMemLog(nil)
+	ic := jam.NewIntercom(store, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
+	chats := map[string]jam.Channel{}
+	for body, c := range map[string]jam.Channel{
+		"live dm":      {ProjectID: acme.ID, Kind: jam.SourceDM, Key: string(alice) + "," + string(bob), Label: "alice, bob"},
+		"archived dm":  {ProjectID: acme.ID, Kind: jam.SourceDM, Key: string(alice) + "," + string(carol), Label: "alice, carol"},
+		"archived grp": {ProjectID: acme.ID, Kind: jam.SourceGroup, Key: string(alice) + "," + string(bob) + "," + string(carol), Label: "alice, bob, carol"},
+	} {
+		ch, err := store.CreateChannel(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ic.PostTrusted(ch, intercom.Squawk{From: alice, Body: body, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		chats[body] = ch
+	}
+	for _, body := range []string{"archived dm", "archived grp"} {
+		if err := store.ArchiveChannel(chats[body].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := adminui.Handler(store, testLogger(), nil, nil, anyCred, adminui.NewSquawkReader(store, ic, lg, nil))
+	var l adminui.ChannelLog
+	apiDo(t, h, "GET", "/app/admin/api/intercom", nil, &l)
+	got := map[string]string{}
+	for _, r := range l.Rows {
+		got[rowText(r)] = r.Channel
+	}
+	for body, want := range map[string]string{
+		"live dm":      "alice, bob · dm",
+		"archived dm":  "alice, carol (archived) · dm",
+		"archived grp": "alice, bob, carol (archived) · group",
+	} {
+		if got[body] != want {
+			t.Errorf("%s's channel = %q, want %q", body, got[body], want)
+		}
+	}
+}
+
 // failingResolve is a store whose short-id lookups fail.
 type failingResolve struct{ jam.Store }
 

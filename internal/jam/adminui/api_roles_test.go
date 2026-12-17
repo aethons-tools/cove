@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/adminui"
 	"github.com/aethons-tools/cove/internal/jam/appui"
@@ -174,6 +175,26 @@ func TestRoleStandingResetPending(t *testing.T) {
 		t.Errorf("pending reset = %d %+v", rec.Code, res.Message)
 	}
 	wantErr(t, apiDo(t, h, "POST", "/app/admin/api/projects/acme/roles/review/standing/nobody/reset", nil, nil), 404, "not_found")
+}
+
+// A standing session's row carries its agent's short id beside its full id.
+func TestRoleStandingShortID(t *testing.T) {
+	store := seedRichRole(t)
+	sup := newSup(t, store)
+	id := jam.SeedStandingSession(store, "acme", "review", "nightly")
+	if _, _, _, err := sup.Raise(context.Background(), jam.RaiseSpec{ActorID: id, Project: "acme", Role: "review", Name: "nightly", SessionKind: jam.SessionKindStanding}); err != nil {
+		t.Fatal(err)
+	}
+	short, err := store.ShortID(t.Context(), ident.ID(id))
+	if err != nil || !strings.HasPrefix(short, "ses_") {
+		t.Fatalf("short id of %s = %q, %v", id, short, err)
+	}
+	h := adminui.Handler(store, testLogger(), sup, nil, credKnown, nil)
+	var d adminui.RoleDetail
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme/roles/review", nil, &d)
+	if len(d.Standing) != 1 || d.Standing[0].ActorID != id || d.Standing[0].ShortID != short {
+		t.Errorf("standing = %+v, want %s with short id %s", d.Standing, id, short)
+	}
 }
 
 // The role page shows scope.observe.

@@ -301,3 +301,24 @@ func TestSquawksReadLooksUpShortIDsAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// A label keeps an archived conversation's " (archived)" at its end and
+// still shortens its last member's id, and that id is among those looked up
+// at once (labelIDs).
+func TestShortLabelArchived(t *testing.T) {
+	f := newICFixture(t)
+	short := f.shortOf(f.ticket.ActorID)
+	ids := f.ic.sessionIDs(t.Context())
+	for label, want := range map[string]string{
+		"alice, " + f.ticket.ActorID:                 "alice, " + short,
+		"alice, " + f.ticket.ActorID + " (archived)": "alice, " + short + " (archived)",
+		"eng (archived)":                             "eng (archived)",
+	} {
+		if got := ids.label(label); got != want {
+			t.Errorf("label(%q) = %q, want %q", label, got, want)
+		}
+	}
+	if got := labelIDs("alice, " + f.ticket.ActorID + " (archived)"); !slices.Equal(got, []ident.ID{ident.ID(f.ticket.ActorID)}) {
+		t.Errorf("labelIDs of an archived dm = %v, want [%s]", got, f.ticket.ActorID)
+	}
+}
