@@ -135,7 +135,7 @@ New message is `web/app/src/compose` (`RecipientPicker`, `NewMessage`, route `/a
 * A send is `POST /app/user/api/messages`
 (`to`: a channel id, `user:<id>`, `chat:user:<id>,user:<id>…`, `session:<actor>`, or `worker:<key>`);
 uploads are `POST /app/user/uploads`.
-* Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys). The composer's mode and where it's kept: `metafore/books/architecture/usage/jam/intercom-composer.md#modes`.
+* Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys). For the composer's modes and where it keeps the mode, see `metafore/books/architecture/usage/jam/intercom-composer.md#modes`.
 * Architecture pages: `metafore/books/architecture/usage/jam/intercom-ui.md` (the composer)
 and `attachments.md`.
 

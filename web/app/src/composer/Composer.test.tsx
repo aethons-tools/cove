@@ -102,12 +102,28 @@ describe("Composer", () => {
     fireEvent.keyDown(box, { key: "Insert" });
     expect(screen.getByRole("button", { name: "Quick" })).toBeInTheDocument();
     expect(localStorage.getItem("jam-composer-mode")).toBe("quick");
+    fireEvent.keyDown(box, { key: "Help", code: "Insert" }); // a Mac's Ins key
+    expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: "Help", code: "Insert" });
+    expect(screen.getByRole("button", { name: "Quick" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Quick" }));
     expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
     expect(box.value).toBe("keep");
     unmount();
     mount("chn_b"); // every composer shares the mode
     expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+  });
+
+  it("follows a mode switched in another tab", () => {
+    mount();
+    localStorage.setItem("jam-composer-mode", "document");
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "jam-composer-mode", newValue: "document" })); });
+    expect(screen.getByRole("button", { name: "Document" })).toBeInTheDocument();
+  });
+
+  it("describes the box with the key hints", () => {
+    const { box } = mount();
+    expect(box).toHaveAccessibleDescription(/^Enter sends · Shift\+Enter adds a line/);
   });
 
   it("never switches modes mid-composition", () => {

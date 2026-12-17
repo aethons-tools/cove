@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Checkbox, CloseButton, Group, Paper, Text, Textarea } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useQueryClient } from "@tanstack/react-query";
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { apiPost, ApiError } from "../api/client";
 import type { MessageSent, SendMessageRequest } from "../api/types";
 import { asCodeBlock } from "./fence";
@@ -29,6 +29,8 @@ export function Composer({ to, label, attachMax, onSent, ref, autoFocus, accent 
   const [drafts, setDraftsState] = useState(() => loadDrafts(to));
   const [sending, setSending] = useState(false);
   const [mode, setModeState] = useState(keys.loadMode);
+  useEffect(() => keys.onModeChange(setModeState), []);
+  const hintId = useId();
   const [replyTo, setReplyTo] = useState<{ id: string; question: string } | null>(null);
   const [files, setFiles] = useState<Pending[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -155,6 +157,9 @@ export function Composer({ to, label, attachMax, onSent, ref, autoFocus, accent 
         </Button>
       )}
       <Textarea ref={box} autosize minRows={mode === "document" ? 8 : 2} maxRows={mode === "document" ? 24 : 12} aria-label={`Message ${label}`} data-autofocus={autoFocus || undefined}
+        // withAria off, or Mantine replaces aria-describedby with its own
+        // (none); Textarea passes it to InputBase but doesn't type it.
+        {...{ withAria: false }} aria-describedby={hintId}
         placeholder={`Message ${label}…`} value={text}
         onChange={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => {
@@ -202,7 +207,7 @@ export function Composer({ to, label, attachMax, onSent, ref, autoFocus, accent 
         <Button size="compact-xs" variant={mode === "document" ? "light" : "default"} title={`Switch mode (${keys.modeKeyLabel(mac)})`} onClick={switchMode}>
           {mode === "quick" ? "Quick" : "Document"}
         </Button>
-        <Text size="xs" c="dimmed" flex={1}>{keys.hint(mac, mode)}</Text>
+        <Text id={hintId} size="xs" c="dimmed" flex={1}>{keys.hint(mac, mode)}</Text>
         {attachMax > 0 && <>
           <input ref={fileInput} type="file" multiple hidden aria-label={`Attach files (or paste / drop them; max ${Math.round(attachMax / (1 << 20))} MB each)`}
             onChange={(e) => { if (e.currentTarget.files) attach(e.currentTarget.files); e.currentTarget.value = ""; }} />
