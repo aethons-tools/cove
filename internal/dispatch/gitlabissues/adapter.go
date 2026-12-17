@@ -141,6 +141,12 @@ func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out 
 // updated_at) while it read a later one, it moves to since + 1ms instead
 // (GitLab's updated_at is in milliseconds), so the cursor can't stick and
 // the next call reads every issue updated after since again.
+//
+// If every issue the page cap reads shares since's updated_at, that
+// cursor wouldn't move, and each poll would read the same pages again; so
+// it reads on past the cap (readPast) until an issue updated later turns
+// up or the pages run out, returning every issue it read, and moves the
+// cursor to since + 1ms.
 func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
 	next = since
 	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
@@ -148,11 +154,21 @@ func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []trac
 		if !since.Updated.IsZero() {
 			q.Set("updated_after", since.Updated.UTC().Format(time.RFC3339Nano))
 		}
-		issues, later, firstPage, _, err := a.list(ctx, q, since.Updated)
+		issues, later, firstPage, more, err := a.list(ctx, q, since.Updated)
 		if err != nil {
 			return err
 		}
 		out = issues
+		if more && !later {
+			logging.From(ctx).Warn("gitlab changes: every issue the page cap reads shares the cursor's update; reading on past the cap",
+				slog.String("project", a.c.project), slog.String("updated", since.Updated.UTC().Format(time.RFC3339Nano)))
+			past, err := a.readPast(ctx, q, since.Updated)
+			if err != nil {
+				return err
+			}
+			out = append(out, past...)
+			later = true
+		}
 		switch {
 		case firstPage.After(since.Updated):
 			next.Updated = firstPage
@@ -165,6 +181,46 @@ func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []trac
 		return nil, since, err
 	}
 	return out, next, nil
+}
+
+// readPast reads the pages of the listing q (as list left it, per_page
+// set) after the first maxPages, maxPages at a time, until a page holds an
+// updated_at after after or the pages run out, and returns their issues,
+// all but the moved ones.
+func (a *Adapter) readPast(ctx context.Context, q url.Values, after time.Time) ([]tracker.Issue, error) {
+	var out []tracker.Issue
+	base := a.c.projectURL("/issues?" + q.Encode())
+	for start := maxPages + 1; ; start += maxPages {
+		u, err := withPage(base, start)
+		if err != nil {
+			return nil, err
+		}
+		later := false
+		more, err := a.c.getPages(ctx, u, func(raw []byte) error {
+			var page []adapterIssue
+			if err := json.Unmarshal(raw, &page); err != nil {
+				return err
+			}
+			for _, n := range page {
+				if n.UpdatedAt.After(after) {
+					later = true
+				}
+				if n.MovedToID == 0 {
+					out = append(out, a.c.issue(a.c.project, n))
+				}
+			}
+			if later {
+				return errStop
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if later || !more {
+			return out, nil
+		}
+	}
 }
 
 // Snapshot reads the project's open issues and those closed at or after
