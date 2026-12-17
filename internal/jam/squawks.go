@@ -181,8 +181,13 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		full := ident.ID(h.ic.fullID(r.Context(), id, ident.Blob))
-		h.att.Serve(shortIDOnOK(w, h.ic.sessionIDs(r.Context()).of(full)), r, ident.ID(actor.ID), full)
+		full, err := h.ic.resolveRef(r.Context(), id, ident.Blob)
+		if err != nil {
+			h.log.Error("attachments: resolving a short ref failed", "ref", id, "error", err.Error())
+			http.Error(w, "could not look up the attachment", http.StatusInternalServerError)
+			return
+		}
+		h.att.Serve(shortIDOnOK(w, h.ic.sessionIDs(r.Context()).of(ident.ID(full))), r, ident.ID(actor.ID), ident.ID(full))
 		return
 	}
 

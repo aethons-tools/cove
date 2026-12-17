@@ -34,7 +34,11 @@ func (h *handler) openSession(w http.ResponseWriter, r *http.Request) (jam.Parti
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return p, jam.Instance{}, "", false
 	}
-	inst, conv, ok := h.sessionFor(r, p, h.pathID(r, "id"))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return p, jam.Instance{}, "", false
+	}
+	inst, conv, ok := h.sessionFor(r, p, id)
 	if !ok {
 		noSession(w)
 		return p, jam.Instance{}, "", false
@@ -96,7 +100,11 @@ func (h *handler) openThinking(w http.ResponseWriter, r *http.Request) (jam.Inst
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return jam.Instance{}, "", false
 	}
-	inst, ok := h.viewedSession(r, p, h.pathID(r, "id"))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return jam.Instance{}, "", false
+	}
+	inst, ok := h.viewedSession(r, p, id)
 	if !ok {
 		noSession(w)
 		return inst, "", false

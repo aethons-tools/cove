@@ -29,4 +29,11 @@ func TestMeUploadAndBlob(t *testing.T) {
 	if get.Code != http.StatusOK || get.Body.String() != "PNG" {
 		t.Fatalf("blob = %d %q", get.Code, get.Body)
 	}
+	// The route resolves a short ref (Serve takes only a full id).
+	short := e.short(t, ref)
+	get = httptest.NewRecorder()
+	h.ServeHTTP(get, jam.WithParticipant(httptest.NewRequest("GET", "/app/user/blobs/"+short, nil), p))
+	if get.Code != http.StatusOK || get.Body.String() != "PNG" {
+		t.Fatalf("blob by %s = %d %q", short, get.Code, get.Body)
+	}
 }

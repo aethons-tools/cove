@@ -23,9 +23,13 @@ func (h *handler) apiBoard(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	var b intercom.Board
 	if h.d.Boards != nil {
-		b, _, ok = h.d.Boards.CanRead(p.UserID, ident.ID(h.pathID(r, "id")))
+		b, _, ok = h.d.Boards.CanRead(p.UserID, ident.ID(id))
 	}
 	if h.d.Boards == nil || !ok {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such board")

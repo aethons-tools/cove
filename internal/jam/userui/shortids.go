@@ -19,31 +19,35 @@ import (
 
 // fullID is s as a full id: a short id resolved (jam.ResolveID), anything
 // else as it is. A short id no thing has stays as it is, so the lookup by it
-// answers 404 as for any id that doesn't exist. Short ids never change, so
-// each is resolved once; but for an app token's, which goes with its token.
-func (h *handler) fullID(ctx context.Context, s string) string {
+// answers 404 as for any id that doesn't exist. A lookup that fails otherwise
+// (the store's error) answers 500 and returns false: it says nothing of
+// whether the thing exists. Short ids never change, so each is resolved
+// once; but for an app token's, which goes with its token.
+func (h *handler) fullID(w http.ResponseWriter, r *http.Request, s string) (string, bool) {
 	if !ident.IsShort(s) {
-		return s
+		return s, true
 	}
 	if id, ok := h.fulls.Load(s); ok {
-		return id.(string)
+		return id.(string), true
 	}
-	id, err := jam.ResolveID(ctx, h.d.Store, h.shortLog(), s)
+	id, err := jam.ResolveID(r.Context(), h.d.Store, h.shortLog(), s)
+	if errors.Is(err, jam.ErrNotFound) {
+		return s, true
+	}
 	if err != nil {
-		if !errors.Is(err, jam.ErrNotFound) {
-			h.lg.Error("userui: short id lookup failed", "id", s, "error", err.Error())
-		}
-		return s
+		h.lg.Error("userui: short id lookup failed", "id", s, "error", err.Error())
+		writeAPIError(w, http.StatusInternalServerError, "internal", "could not look up the id")
+		return "", false
 	}
 	if id.Kind() != ident.AppToken {
 		h.fulls.Store(s, string(id))
 	}
-	return string(id)
+	return string(id), true
 }
 
 // pathID is the route's path value name as a full id (fullID).
-func (h *handler) pathID(r *http.Request, name string) string {
-	return h.fullID(r.Context(), r.PathValue(name))
+func (h *handler) pathID(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
+	return h.fullID(w, r, r.PathValue(name))
 }
 
 // shortID is id's short id; "" when its kind has none, or it has none.
@@ -202,4 +206,21 @@ func (h *handler) fillShort(ctx context.Context, v reflect.Value, none map[strin
 			h.fillShort(ctx, v.Field(i), none)
 		}
 	}
+}
+
+// sessionName is how the app names inst: its name, as the New message picker
+// does, else its short id (ids.md#names-on-screen), else its full id.
+func (h *handler) sessionName(ctx context.Context, inst jam.Instance) string {
+	if inst.Name != "" {
+		return inst.Name
+	}
+	if s := h.shortID(ctx, inst.ActorID); s != "" {
+		return s
+	}
+	return inst.ActorID
+}
+
+// sessionNamer is sessionName over ctx.
+func (h *handler) sessionNamer(ctx context.Context) func(jam.Instance) string {
+	return func(inst jam.Instance) string { return h.sessionName(ctx, inst) }
 }

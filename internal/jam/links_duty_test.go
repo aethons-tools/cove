@@ -1,10 +1,12 @@
 package jam
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -266,6 +268,33 @@ func TestLinkMap(t *testing.T) {
 		if got, _ := m.Session(label); got != want {
 			t.Errorf("session %s = %q, want %q", label, got, want)
 		}
+	}
+}
+
+// shortIDFailStore is a Store whose short id lookups fail.
+type shortIDFailStore struct{ Store }
+
+func (shortIDFailStore) ShortID(context.Context, ident.ID) (string, error) {
+	return "", errors.New("connection reset")
+}
+
+func (shortIDFailStore) ResolveID(context.Context, string) (ident.ID, error) {
+	return "", errors.New("connection reset")
+}
+
+// A short id lookup that fails, not for want of one, is logged, and the link
+// falls back to the session's full id.
+func TestLinkMapShortIDFailure(t *testing.T) {
+	st := NewMemStore()
+	must(t, st.CreateProject("app"))
+	must(t, st.PutInstance(Instance{ActorID: "s1", Name: "j.editor", Project: "app", Phase: PhaseLive}))
+	var logs bytes.Buffer
+	ic := NewIntercom(shortIDFailStore{st}, nil, intercom.NewMemLog(nil), func() int64 { return 0 }, slog.New(slog.NewTextHandler(&logs, nil)))
+	if got, _ := ic.LinkMap(Instance{ActorID: "s1", Project: "app"}).Session("j.editor"); got != "/app/user/s/s1" {
+		t.Errorf("session = %q, want the full id's link", got)
+	}
+	if !strings.Contains(logs.String(), "connection reset") {
+		t.Errorf("log = %q, want the lookup's error", logs.String())
 	}
 }
 

@@ -131,6 +131,9 @@ func TestEventsStreamsPresenceSignal(t *testing.T) {
 	readUntil(t, sc, "event: presence") // throttled, not dropped
 }
 
+// byID labels a session by its full id.
+func byID(i jam.Instance) string { return i.ActorID }
+
 // imagesFunc is an ImageResolver.
 type imagesFunc func(project, role, manager string) (jam.CurrentImage, error)
 
@@ -172,7 +175,7 @@ func TestPreparingKitRows(t *testing.T) {
 	nokit := jam.Instance{ActorID: "nokit", Role: "plain", Phase: jam.PhaseRaising}
 	insts := []jam.Instance{rec, elsewhere, raising, fallback, stale, live, nokit}
 	ids := []string{"rec", "far", "new", "gone", "stale", "live", "nokit"}
-	rows := sessionRows(ids, insts, nil, kp)
+	rows := sessionRows(ids, insts, nil, kp, byID)
 	busy := "is preparing its kit image — building step 7/12"
 	want := []SessionRow{
 		{"rec", busy, "", "busy"},
@@ -190,16 +193,16 @@ func TestPreparingKitRows(t *testing.T) {
 		t.Fatalf("lookups = %q", asked)
 	}
 	// No resolver: the recorded kit. No step yet. No lookup at all.
-	if rows := sessionRows([]string{"rec"}, []jam.Instance{rec}, nil, kitPrep{kits: kits}); rows[0].Text != "is recovering" {
+	if rows := sessionRows([]string{"rec"}, []jam.Instance{rec}, nil, kitPrep{kits: kits}, byID); rows[0].Text != "is recovering" {
 		t.Fatalf("no resolver: %+v", rows)
 	}
 	bare := func(jam.KitRef, string) (jam.ManagerActivity, bool) {
 		return jam.ManagerActivity{Kind: jam.ActivityPrepareKit}, true
 	}
-	if rows := sessionRows([]string{"rec"}, []jam.Instance{rec}, nil, kitPrep{kits: bare}); rows[0].Text != "is preparing its kit image" {
+	if rows := sessionRows([]string{"rec"}, []jam.Instance{rec}, nil, kitPrep{kits: bare}, byID); rows[0].Text != "is preparing its kit image" {
 		t.Fatalf("no step: %+v", rows)
 	}
-	if rows := sessionRows([]string{"rec"}, []jam.Instance{rec}, nil, kitPrep{}); rows[0].Text != "is recovering" {
+	if rows := sessionRows([]string{"rec"}, []jam.Instance{rec}, nil, kitPrep{}, byID); rows[0].Text != "is recovering" {
 		t.Fatalf("no lookup: %+v", rows)
 	}
 }

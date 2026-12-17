@@ -103,13 +103,11 @@ func (h *handler) sessionHead(r *http.Request, p jam.Participant, inst jam.Insta
 	op := pr.Admin
 	hd := SessionHead{ID: inst.ActorID, Label: inst.Name, Channel: conv, Kind: kindLabel(inst), Role: inst.Role, Project: jam.ProjectName(h.d.Store, inst.Project),
 		Ticket: inst.Unit, OpenAsks: inst.OpenAsks, Uptime: since(now, inst.RaisedAt), Mission: inst.Mission}
-	if hd.Label == "" {
-		hd.Label = inst.ActorID
-	}
+	hd.Label = h.sessionName(r.Context(), inst)
 	if inst.OwnerID != "" {
 		hd.Owner = h.d.Intercom.PartyOf(inst.OwnerID).Label
 	}
-	if rows := sessionRows([]string{inst.ActorID}, []jam.Instance{inst}, h.presence, h.kitPrep()); len(rows) == 1 {
+	if rows := sessionRows([]string{inst.ActorID}, []jam.Instance{inst}, h.presence, h.kitPrep(), h.sessionNamer(r.Context())); len(rows) == 1 {
 		hd.State = rows[0]
 	}
 	hd.Since = since(now, stateSince(inst))

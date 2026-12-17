@@ -38,7 +38,11 @@ func (h *handler) thinkingSession(w http.ResponseWriter, r *http.Request) (jam.P
 		http.Error(w, "no participant", http.StatusUnauthorized)
 		return p, jam.Instance{}, false
 	}
-	inst, _, ok := h.sessionFor(r, p, h.pathID(r, "id"))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return p, jam.Instance{}, false
+	}
+	inst, _, ok := h.sessionFor(r, p, id)
 	if !ok {
 		http.NotFound(w, r)
 		return p, inst, false
@@ -106,11 +110,10 @@ func (h *handler) thinkingEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		h.mu.Unlock()
 	}()
-	id := h.pathID(r, "id")
 	// Re-checked on each keep-alive: a viewer who loses the session (the
 	// session gone) stops receiving it.
 	allowed := func() bool {
-		again, _, ok := h.sessionFor(r, p, id)
+		again, _, ok := h.sessionFor(r, p, inst.ActorID)
 		return ok && again.ActorID == inst.ActorID
 	}
 	sessionview.Serve(w, r, sessionview.Source{Store: h.d.Events, Hub: h.d.Hub, ActorID: inst.ActorID,

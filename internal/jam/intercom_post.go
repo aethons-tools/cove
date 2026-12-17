@@ -1432,17 +1432,30 @@ func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
 // caller looks it up as before, so a short id no thing has answers as a
 // missing full id does.
 func (ic *Intercom) fullID(ctx context.Context, ref string, k ident.Kind) string {
-	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k || ic == nil || ic.lg == nil && intercomShortKind(k) {
-		return ref
-	}
-	id, err := ResolveID(ctx, ic.store, ic.lg, ref)
+	id, err := ic.resolveRef(ctx, ref, k)
 	if err != nil {
-		if !errors.Is(err, ErrNotFound) && ic.log != nil {
+		if ic.log != nil {
 			ic.log.Warn("intercom: resolving a short id failed", "ref", ref, "err", err.Error())
 		}
 		return ref
 	}
-	return string(id)
+	return id
+}
+
+// resolveRef is fullID, but for a lookup that failed for another reason than
+// no thing having the short id (the store's error), which it returns.
+func (ic *Intercom) resolveRef(ctx context.Context, ref string, k ident.Kind) (string, error) {
+	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k || ic == nil || ic.lg == nil && intercomShortKind(k) {
+		return ref, nil
+	}
+	id, err := ResolveID(ctx, ic.store, ic.lg, ref)
+	if errors.Is(err, ErrNotFound) {
+		return ref, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(id), nil
 }
 
 // ---- the sources ----

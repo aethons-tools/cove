@@ -11,10 +11,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // Attachments (metafore/books/architecture/usage/jam/attachments.md): send's `attach` uploads files
@@ -29,14 +30,21 @@ const maxAttach = 10
 // on a slow link), bounded by the tool call's context instead.
 var transfers = &http.Client{}
 
-// blobRef is an attachment's full id or short id (blb_aa1032), in any case:
-// Jam resolves it (metafore/books/architecture/usage/jam/ids.md).
-var blobRef = regexp.MustCompile(`(?i)^blb_[0-9a-z]{6,26}$`)
+// isRef reports whether s is a full id of kind k, or a short id of kind k
+// (blb_aa1032) in any case: Jam resolves either
+// (metafore/books/architecture/usage/jam/ids.md).
+func isRef(s string, k ident.Kind) bool {
+	if sk, _, err := ident.ParseShort(s); err == nil {
+		return sk == k
+	}
+	id, err := ident.Parse(s)
+	return err == nil && id.Kind() == k
+}
 
-// fileRef is the ref a downloaded file is named by: the short id Jam names
-// it by (its X-Short-Id header), else ref as given.
-func fileRef(resp *http.Response, ref string, valid *regexp.Regexp) string {
-	if s := resp.Header.Get("X-Short-Id"); valid.MatchString(s) {
+// fileRef is the ref a downloaded file of kind k is named by: the short id
+// Jam names it by (its X-Short-Id header), else ref as given.
+func fileRef(resp *http.Response, ref string, k ident.Kind) string {
+	if s := resp.Header.Get("X-Short-Id"); isRef(s, k) {
 		return s
 	}
 	return ref
@@ -115,7 +123,7 @@ type fetchOut struct {
 
 // fetch downloads ref into the studio and returns where it wrote it.
 func (c *messagingClient) fetch(ctx context.Context, in fetchIn) (fetchOut, error) {
-	if !blobRef.MatchString(in.Ref) {
+	if !isRef(in.Ref, ident.Blob) {
 		return fetchOut{}, fmt.Errorf("ref must be an attachment id (blb_…)")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/squawks/blobs/"+in.Ref, nil)
@@ -141,7 +149,7 @@ func (c *messagingClient) fetch(ctx context.Context, in fetchIn) (fetchOut, erro
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fetchOut{}, fmt.Errorf("fetch: %w", err)
 		}
-		path = filepath.Join(dir, fileRef(resp, in.Ref, blobRef)+"-"+name)
+		path = filepath.Join(dir, fileRef(resp, in.Ref, ident.Blob)+"-"+name)
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

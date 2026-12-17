@@ -2,6 +2,7 @@ package jam
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 
@@ -113,8 +114,12 @@ func (ic *Intercom) LinkMap(inst Instance) links.Map {
 		if len(found) != 1 {
 			return "", false
 		}
-		if short, err := ic.store.ShortID(context.Background(), ident.ID(found[0])); err == nil {
+		short, err := ic.store.ShortID(context.Background(), ident.ID(found[0]))
+		if err == nil {
 			return "/app/user/s/" + short, true // the app links by short id (ids.md)
+		}
+		if !errors.Is(err, ErrNotFound) && ic.log != nil {
+			ic.log.Warn("links: reading a session's short id failed", "session", found[0], "err", err.Error())
 		}
 		return "/app/user/s/" + found[0], true
 	}

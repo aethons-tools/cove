@@ -101,7 +101,11 @@ func (h *handler) blob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no participant", http.StatusUnauthorized)
 		return
 	}
-	h.d.Attachments.Serve(w, r, p.UserID, ident.ID(r.PathValue("id")))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.d.Attachments.Serve(w, r, p.UserID, ident.ID(id))
 }
 
 // boardElements reads (GET ?since=) or merges (POST) a board's elements.
@@ -111,7 +115,11 @@ func (h *handler) boardElements(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "whiteboards unavailable", http.StatusNotFound)
 		return
 	}
-	h.d.Boards.HandleElements(w, r, p.UserID, ident.ID(h.pathID(r, "id")))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.d.Boards.HandleElements(w, r, p.UserID, ident.ID(id))
 }
 
 // boardThumb is a board's server-rendered thumbnail (the card's).
@@ -126,5 +134,9 @@ func (h *handler) boardThumb(w http.ResponseWriter, r *http.Request) {
 		q.Set("size", "480")
 		r.URL.RawQuery = q.Encode()
 	}
-	h.d.Boards.ServeSnapshot(w, r, p.UserID, ident.ID(h.pathID(r, "id")))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.d.Boards.ServeSnapshot(w, r, p.UserID, ident.ID(id))
 }

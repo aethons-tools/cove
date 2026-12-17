@@ -228,6 +228,7 @@ Each row shows when the message was sent,
 who sent it,
 its channel and project,
 and the message.
+Point at a sender's name to see its short id.
 Click an agent's name to open its page,
 or a channel to see only its messages.
 
@@ -236,7 +237,9 @@ fill in any of the filters and click **Filter**:
 
 * **Project**.
 * **Participant**: the name of a person or of an agent, including agents that have ended,
+an account's handle,
 or the short id of an agent, an account, or a conversation ([](../concepts/ids.md)).
+As you type, the field suggests them.
 * **Body contains**: text in the message.
 * **Since** and **Until**: dates, taken as whole days in UTC.
 A date Jam cannot read is left out,
@@ -250,6 +253,8 @@ click **Refresh** to see new messages.
 
 If your Jam was upgraded from the old message log,
 choose **Legacy** under **Log** to read the messages from before the upgrade.
+There, **Participant** takes and suggests the old log's forms,
+such as `user:alice` or `actor:` and an agent's full id.
 
 :::internal
 

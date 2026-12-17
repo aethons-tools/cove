@@ -2,6 +2,7 @@ package jam
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -138,6 +139,19 @@ func (h *SquawksHandler) observeRoute(w http.ResponseWriter, r *http.Request, in
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	if ident.IsShort(id) { // a session's short id, such as ses_aa0042 (ids.md)
+		full, err := h.store.ResolveID(r.Context(), id)
+		if errors.Is(err, ErrNotFound) {
+			http.Error(w, "unknown session", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			h.log.Error("observe: resolving a short id failed", "id", id, "error", err.Error())
+			http.Error(w, "resolving the session's id failed", http.StatusInternalServerError)
+			return
+		}
+		id = string(full)
+	}
 	streams, err := h.events.Streams(id)
 	if err != nil {
 		h.observeFailed(w, "streams", id, err)
@@ -200,8 +214,14 @@ func (h *SquawksHandler) observeSessions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	out := observedSessions{Sessions: []ObservedSession{}}
+	shorts := h.ic.sessionIDs(r.Context())
+	want := make([]ident.ID, len(ids))
+	for i, id := range ids {
+		want[i] = ident.ID(id)
+	}
+	shorts.prefetch(want)
 	for _, id := range ids {
-		s, err := h.observedSession(id, since, until)
+		s, err := h.observedSession(shorts, id, since, until)
 		if err != nil {
 			h.observeFailed(w, "sessions", id, err)
 			return
@@ -215,9 +235,10 @@ func (h *SquawksHandler) observeSessions(w http.ResponseWriter, r *http.Request)
 
 // observedSession is id's listing entry: its streams' span, its newest
 // event's stamp, its intercom label, whether Jam runs it, and its totals over
-// its life and over [since, until].
-func (h *SquawksHandler) observedSession(id string, since, until time.Time) (ObservedSession, error) {
-	s := ObservedSession{ID: id}
+// its life and over [since, until]. It names the session by its short id, as
+// its label when it has none (ids.md#names-on-screen), looked up in shorts.
+func (h *SquawksHandler) observedSession(shorts *sessionIDs, id string, since, until time.Time) (ObservedSession, error) {
+	s := ObservedSession{ID: shorts.of(ident.ID(id))}
 	streams, err := h.events.Streams(id)
 	if err != nil {
 		return s, err
@@ -241,7 +262,7 @@ func (h *SquawksHandler) observedSession(id string, since, until time.Time) (Obs
 		}
 	}
 	if h.ic != nil {
-		s.Label = h.ic.PartyOf(ident.ID(id)).Label
+		s.Label = shorts.label(h.ic.PartyOf(ident.ID(id)).Label)
 	}
 	if inst, ok := h.store.GetInstance(id); ok {
 		s.Live = inst.Phase != PhaseGone

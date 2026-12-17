@@ -57,11 +57,19 @@ func TestSuggestKinds(t *testing.T) {
 			t.Errorf("%s = %v, want %v", query, got, want)
 		}
 	}
-	// participants: every roster human/channel plus the studios' actors
-	got := suggestions(t, h, "kind=participants")
-	for _, want := range []string{"alice", "user:alice", "channel:eng", "actor:studio-acme", "actor:studio-solo"} {
+	// legacy-participants: the legacy log's kind:ref forms — every roster
+	// human and room, and the live sessions' actors.
+	got := suggestions(t, h, "kind=legacy-participants")
+	for _, want := range []string{"user:alice", "channel:eng", "actor:studio-acme", "actor:studio-solo"} {
 		if !slices.Contains(got, want) {
-			t.Errorf("participants missing %q: %v", want, got)
+			t.Errorf("legacy-participants missing %q: %v", want, got)
+		}
+	}
+	// participants, the channel log's, offer none of them.
+	got = suggestions(t, h, "kind=participants")
+	for _, legacy := range []string{"user:alice", "channel:eng", "actor:studio-acme"} {
+		if slices.Contains(got, legacy) {
+			t.Errorf("participants offer the legacy %q: %v", legacy, got)
 		}
 	}
 }
@@ -82,8 +90,8 @@ func TestSuggestUnknownKindAndEmpty(t *testing.T) {
 }
 
 // The Participant type-ahead offers names and short ids, never a full id: a
-// person's name, sessions' labels, live and ended, and short ids, and
-// accounts' and channels' short ids.
+// person's name, sessions' labels, live and ended, and short ids, accounts'
+// handles, and accounts' and channels' short ids.
 func TestSuggestParticipantsNamesAndShortIDs(t *testing.T) {
 	ctx := t.Context()
 	store := jam.NewMemStore()
@@ -102,7 +110,7 @@ func TestSuggestParticipantsNamesAndShortIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acc, err := store.UpsertAccount(jam.Account{ConnectionID: conn.ID, ServiceUID: "u-1", Status: jam.StatusLive})
+	acc, err := store.UpsertAccount(jam.Account{ConnectionID: conn.ID, ServiceUID: "u-1", Handle: "bob-lin", Status: jam.StatusLive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +122,7 @@ func TestSuggestParticipantsNamesAndShortIDs(t *testing.T) {
 	if err := store.EndInstance("ses-old"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"alice", "j.coder", "j.reviewer", "channel:eng"}
+	want := []string{"alice", "j.coder", "j.reviewer", "bob-lin"}
 	for _, id := range []string{"ses-live", "ses-old", string(acc.ID), string(eng.ID)} {
 		s, err := store.ShortID(ctx, ident.ID(id))
 		if err != nil {
@@ -128,7 +136,7 @@ func TestSuggestParticipantsNamesAndShortIDs(t *testing.T) {
 			t.Errorf("participants missing %q: %v", w, got)
 		}
 	}
-	for _, full := range []string{string(eng.ID), string(acc.ID)} {
+	for _, full := range []string{string(eng.ID), string(acc.ID), "ses-live", "actor:ses-live"} {
 		if slices.Contains(got, full) {
 			t.Errorf("participants offer the full id %q: %v", full, got)
 		}
