@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -83,5 +84,52 @@ func TestSessionViewPathShortID(t *testing.T) {
 	other := ident.New(ident.Session)
 	if got, want := h.sessionViewPath(t.Context(), other), "/app/user/s/"+string(other); got != want {
 		t.Errorf("view of an unknown session = %q, want %q", got, want)
+	}
+}
+
+// shortCounter is a store that counts its short id lookups.
+type shortCounter struct {
+	jam.Store
+	resolve, one, many int
+}
+
+func (s *shortCounter) ResolveID(ctx context.Context, str string) (ident.ID, error) {
+	s.resolve++
+	return s.Store.ResolveID(ctx, str)
+}
+
+func (s *shortCounter) ShortID(ctx context.Context, id ident.ID) (string, error) {
+	s.one++
+	return s.Store.ShortID(ctx, id)
+}
+
+func (s *shortCounter) ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	s.many++
+	return s.Store.ShortIDs(ctx, ids)
+}
+
+// Short ids never change: the app's polls by a short id resolve it once, and
+// a response's short id fields are looked up together.
+func TestShortIDLookupsAreCachedAndBatched(t *testing.T) {
+	e, p := fixture()
+	short := e.short(t, engID)
+	st := &shortCounter{Store: e.Deps.Store}
+	e.Deps.Store = st
+	h := Handler(e.Deps, nil)
+
+	rail := decodeAs[RailResponse](t, apiGet(t, h, &p, "/app/user/api/rail"))
+	if len(rail.Me) == 0 || rail.Me[0].ShortID == "" {
+		t.Fatalf("rail me = %+v, want short ids", rail.Me)
+	}
+	if st.one != 0 || st.many != 1 {
+		t.Errorf("the first rail load made %d single and %d bulk short id lookups; want one bulk", st.one, st.many)
+	}
+	for range 5 {
+		if rec := apiGet(t, h, &p, "/app/user/api/conversations/"+short); rec.Code != 200 {
+			t.Fatalf("GET conversation %s = %d", short, rec.Code)
+		}
+	}
+	if st.resolve != 1 {
+		t.Errorf("5 polls by %s resolved it %d times; want once", short, st.resolve)
 	}
 }

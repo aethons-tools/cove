@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -180,8 +181,8 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		full := ident.ID(h.ic.fullID(id, ident.Blob))
-		h.att.Serve(shortIDOnOK(w, h.ic.shortOf(full)), r, ident.ID(actor.ID), full)
+		full := ident.ID(h.ic.fullID(r.Context(), id, ident.Blob))
+		h.att.Serve(shortIDOnOK(w, h.ic.sessionIDs(r.Context()).of(full)), r, ident.ID(actor.ID), full)
 		return
 	}
 
@@ -315,7 +316,7 @@ func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 	h.log.Info("intercom", "actor", actor.ID, "op", "send", "to", req.To, "channel", string(pl.Channel.ID), "audience", len(pl.Audience), "bytes", len(req.Body))
-	ch := h.ic.SessionParty(h.ic.ChannelParty(pl.Channel.ID))
+	ch := h.ic.sessionIDs(r.Context()).party(h.ic.ChannelParty(pl.Channel.ID))
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(struct {
 		ID      string `json:"id"`
@@ -473,7 +474,7 @@ func (h *SquawksHandler) handleGet(w http.ResponseWriter, r *http.Request, actor
 	since, before := func(seq int64) []intercom.Squawk { return h.inbox.Since(self, seq, limit) },
 		func(seq int64) []intercom.Squawk { return h.inbox.Before(self, seq, limit) }
 	if c := q.Get("channel"); c != "" {
-		log, ok := h.ownWorkLog(inst, c)
+		log, ok := h.ownWorkLog(r.Context(), inst, c)
 		if !ok {
 			http.Error(w, "channel: only your own unit's work log, as its current worker", http.StatusForbidden)
 			return
@@ -520,14 +521,15 @@ func (h *SquawksHandler) handleGet(w http.ResponseWriter, r *http.Request, actor
 	}
 
 	out := make([]Squawk, 0, len(msgs))
-	for _, m := range msgs {
+	ids, froms, chans := h.ic.sessionEntries(r.Context(), msgs, &inst)
+	for i, m := range msgs {
 		at := m.At
-		from := h.ic.SessionParty(h.ic.PartyOf(m.From))
-		sq := Squawk{ID: m.ID, Author: from.Label, Body: intercom.DeliveredBody(m.Body), At: &at, ContentType: m.ContentType, From: &from, Parts: h.ic.sessionParts(m.Parts)}
+		from := ids.party(froms[i])
+		sq := Squawk{ID: m.ID, Author: from.Label, Body: intercom.DeliveredBody(m.Body), At: &at, ContentType: m.ContentType, From: &from, Parts: ids.parts(m.Parts)}
 		if m.Channel != "" {
-			ch := h.ic.SessionParty(h.ic.ChannelParty(m.Channel))
+			ch := ids.party(chans[i])
 			sq.Channel = &ch
-			sq.ReplyTo = h.ic.ReplyTo(inst, m.Channel)
+			sq.ReplyTo = h.ic.replyTo(ids, inst, m.Channel)
 		}
 		if h.quiet != nil {
 			if reply, ok := h.quiet.Quiet(actor.ID, m.Seq); ok {
@@ -555,12 +557,12 @@ func (h *SquawksHandler) handleGet(w http.ResponseWriter, r *http.Request, actor
 // ownWorkLog resolves read's channel — a channel id, or work:<key> — to the
 // work log of inst's own unit, when inst is that log's current worker: the
 // one channel a session may page beyond its inbox (its unit's history).
-func (h *SquawksHandler) ownWorkLog(inst Instance, channel string) (Channel, bool) {
+func (h *SquawksHandler) ownWorkLog(ctx context.Context, inst Instance, channel string) (Channel, bool) {
 	log, ok := h.ic.TicketChannelOf(inst)
 	if !ok || log.Worker != ident.ID(inst.ActorID) {
 		return Channel{}, false
 	}
-	if h.ic.fullID(channel, ident.Channel) == string(log.ID) {
+	if h.ic.fullID(ctx, channel, ident.Channel) == string(log.ID) {
 		return log, true
 	}
 	key, isWork := strings.CutPrefix(channel, "work:")
@@ -587,7 +589,7 @@ func (h *SquawksHandler) handleCallIn(w http.ResponseWriter, r *http.Request, ac
 		http.Error(w, "who required", http.StatusBadRequest)
 		return
 	}
-	ch, who, err := h.ic.CallIn(Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor}, ident.ID(h.ic.fullID(req.Channel, ident.Channel)), req.Who)
+	ch, who, err := h.ic.CallIn(Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor}, ident.ID(h.ic.fullID(r.Context(), req.Channel, ident.Channel)), req.Who)
 	if !membershipError(w, err) {
 		if err != nil {
 			h.log.Error("intercom: call-in failed", "actor", actor.ID, "error", err.Error())
@@ -599,7 +601,7 @@ func (h *SquawksHandler) handleCallIn(w http.ResponseWriter, r *http.Request, ac
 	if err := json.NewEncoder(w).Encode(struct {
 		Channel Party `json:"channel"`
 		Member  Party `json:"member"`
-	}{Channel: h.ic.SessionParty(h.ic.ChannelParty(ch.ID)), Member: h.ic.SessionParty(h.ic.PartyOf(who))}); err != nil {
+	}{Channel: h.ic.sessionIDs(r.Context()).party(h.ic.ChannelParty(ch.ID)), Member: h.ic.sessionIDs(r.Context()).party(h.ic.PartyOf(who))}); err != nil {
 		h.log.Error("intercom: encode call-in response failed", "actor", actor.ID, "error", err.Error())
 	}
 }
@@ -614,7 +616,7 @@ func (h *SquawksHandler) handleLeave(w http.ResponseWriter, r *http.Request, act
 		http.Error(w, "channel required", http.StatusBadRequest)
 		return
 	}
-	err := h.ic.LeaveChannel(ident.ID(actor.ID), ident.ID(h.ic.fullID(req.Channel, ident.Channel)))
+	err := h.ic.LeaveChannel(ident.ID(actor.ID), ident.ID(h.ic.fullID(r.Context(), req.Channel, ident.Channel)))
 	if !membershipError(w, err) {
 		if err != nil {
 			h.log.Error("intercom: leave failed", "actor", actor.ID, "error", err.Error())

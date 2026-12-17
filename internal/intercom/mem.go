@@ -412,3 +412,15 @@ func (l *Log) ShortID(_ context.Context, id ident.ID) (string, error) {
 	}
 	return ident.FormatShort(id.Kind(), n), nil
 }
+
+func (l *Log) ShortIDs(_ context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[ident.ID]string{}
+	for _, id := range ids {
+		if n, ok := l.shortNum[id]; ok {
+			out[id] = ident.FormatShort(id.Kind(), n)
+		}
+	}
+	return out, nil
+}

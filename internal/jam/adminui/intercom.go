@@ -31,6 +31,13 @@ type Logged struct {
 	Body         string
 	ContentType  string
 	Legacy       bool
+
+	// What nameRows names with short ids, once the rows to show are kept:
+	// the author, and a dm's or group's members (Channel is set then).
+	fromParty   jam.Party
+	chatMembers []jam.Party
+	chatSuffix  string // what follows the members in Channel
+	unnamed     bool   // From, ChannelShort and a chat's Channel are still to fill
 }
 
 // SquawkReader is the admin UI's read-only view of the intercom: every squawk
@@ -89,20 +96,18 @@ func (r logReader) Squawks(legacy bool) []Logged {
 	for _, a := range r.store.ListActors() {
 		agents[a.ID] = true
 	}
-	// The reader has no request to answer to: SquawkReader is the store's
-	// synchronous read side, as its other lookups here are.
-	ids := newShortIDs(context.Background(), r.store)
+	// Short ids are looked up by nameRows, for the rows a page shows only.
 	for _, m := range r.log.ListSince(0, 0) {
 		ch := r.ic.ChannelParty(m.Channel)
 		from := r.ic.PartyOf(m.From)
-		l := Logged{At: m.At, From: shownParty(from, ids), FromID: string(m.From), FromName: r.nameOf(from), Channel: ch.Label + " · " + ch.Kind,
-			ChannelID: string(m.Channel), ChannelShort: ids.of(string(m.Channel)), Body: m.Body, ContentType: m.ContentType}
+		l := Logged{At: m.At, From: from.Label, FromID: string(m.From), FromName: r.nameOf(from), Channel: ch.Label + " · " + ch.Kind,
+			ChannelID: string(m.Channel), Body: m.Body, ContentType: m.ContentType, fromParty: from, unnamed: true}
 		if _, live := r.store.GetInstance(string(m.From)); live || agents[string(m.From)] {
 			l.AgentID = string(m.From)
 		}
 		if c, ok := r.store.GetChannel(m.Channel); ok {
 			if c.Kind == jam.SourceDM || c.Kind == jam.SourceGroup {
-				l.Channel = chatLabel(r.ic, c, ids) + " · " + ch.Kind
+				l.chatMembers, l.chatSuffix = chatMembers(r.ic, c), chatSuffix(c)+" · "+ch.Kind
 			}
 			if _, ok := projects[c.ProjectID]; !ok {
 				if e, ok := r.store.Resolve(c.ProjectID); ok {
@@ -186,9 +191,40 @@ type squawkTable struct {
 	Rows     []squawkRow
 }
 
+// nameRows fills in the short ids of rows (Logged.unnamed): the author's,
+// the channel's and a dm's or group's members', looked up at once.
+func nameRows(ctx context.Context, store jam.ShortIDStore, rows []Logged) {
+	var want []string
+	for _, m := range rows {
+		if !m.unnamed {
+			continue
+		}
+		want = append(want, m.ChannelID, partyShortSource(m.fromParty))
+		for _, p := range m.chatMembers {
+			want = append(want, partyShortSource(p))
+		}
+	}
+	if len(want) == 0 {
+		return
+	}
+	ids := newShortIDs(ctx, store)
+	ids.prefetch(want)
+	for i := range rows {
+		m := &rows[i]
+		if !m.unnamed {
+			continue
+		}
+		m.From, m.ChannelShort = shownParty(m.fromParty, ids), ids.of(m.ChannelID)
+		if m.chatMembers != nil {
+			m.Channel = chatLabel(m.chatMembers, ids) + m.chatSuffix
+		}
+		m.unnamed = false
+	}
+}
+
 // filterSquawks returns the log entries f selects, newest first, at most
-// limit of them (0 = all).
-func filterSquawks(msgs SquawkReader, f squawkFilter, limit int) squawkTable {
+// limit of them (0 = all), their short ids looked up on ctx (nameRows).
+func filterSquawks(ctx context.Context, store jam.ShortIDStore, msgs SquawkReader, f squawkFilter, limit int) squawkTable {
 	t := squawkTable{Legacy: f.Legacy, Filtered: f.Project != "" || f.Participant != "" || f.Q != "" || !f.Since.IsZero() || !f.Until.IsZero()}
 	needle := strings.ToLower(f.Q)
 	var kept []Logged
@@ -207,6 +243,7 @@ func filterSquawks(msgs SquawkReader, f squawkFilter, limit int) squawkTable {
 	if limit > 0 && len(kept) > limit {
 		kept = kept[:limit]
 	}
+	nameRows(ctx, store, kept)
 	t.Rows = make([]squawkRow, 0, len(kept))
 	for _, m := range kept {
 		t.Rows = append(t.Rows, toRow(m))

@@ -2,6 +2,7 @@ package adminui
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -62,12 +63,12 @@ func squawkRowsOf(t squawkTable) []SquawkRow {
 	return out
 }
 
-func projectDetailOf(store jam.Store, img jam.ImageResolver, msgs SquawkReader, name string, withLog bool) (ProjectDetail, bool) {
+func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver, msgs SquawkReader, name string, withLog bool) (ProjectDetail, bool) {
 	section := sectionOverview
 	if withLog {
 		section = sectionIntercom
 	}
-	d, ok := buildProjectDetail(store, img, msgs, name, section)
+	d, ok := buildProjectDetail(ctx, store, img, msgs, name, section)
 	if !ok {
 		return ProjectDetail{}, false
 	}
@@ -134,7 +135,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		writeJSON(w, http.StatusCreated, projectCreated(name))
 	})
 	api.HandleFunc("GET "+apiPrefix+"projects/{project}", func(w http.ResponseWriter, r *http.Request) {
-		d, ok := projectDetailOf(store, src.img, msgs, r.PathValue("project"), r.URL.Query().Get("section") == string(sectionIntercom))
+		d, ok := projectDetailOf(r.Context(), store, src.img, msgs, r.PathValue("project"), r.URL.Query().Get("section") == string(sectionIntercom))
 		if !ok {
 			writeAPIError(w, http.StatusNotFound, "not_found", "no such project")
 			return
@@ -188,7 +189,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 				return
 			}
 			log.Info("ui project "+what, "operator", jam.OperatorID(r), "project", project)
-			d, ok := projectDetailOf(store, src.img, msgs, project, r.URL.Query().Get("section") == string(sectionIntercom))
+			d, ok := projectDetailOf(r.Context(), store, src.img, msgs, project, r.URL.Query().Get("section") == string(sectionIntercom))
 			if !ok {
 				writeAPIError(w, http.StatusNotFound, "not_found", "project no longer exists")
 				return

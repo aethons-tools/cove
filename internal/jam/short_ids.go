@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
@@ -26,6 +27,9 @@ type ShortIDStore interface {
 	// ShortID is id's short id, such as "chn_aa0042"; ErrNotFound when the
 	// store holds no thing with id that has one.
 	ShortID(ctx context.Context, id ident.ID) (string, error)
+	// ShortIDs is ShortID of many ids at once: each id the store holds a
+	// short id for maps to it, and the others are left out.
+	ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error)
 }
 
 // ResolveID takes a full id or a short id of any kind and returns the full id
@@ -46,6 +50,38 @@ func ShortID(ctx context.Context, store ShortIDStore, lg intercom.ShortIDs, id i
 		return s, intercomShortErr(err)
 	}
 	return store.ShortID(ctx, id)
+}
+
+// ShortIDs is ShortID of many ids, of any kind, at once
+// (ShortIDStore.ShortIDs): one lookup in the store, and one in lg for
+// attachments and whiteboards. An id with no short id is left out; lg may be
+// nil when there are no attachments or whiteboards to name.
+func ShortIDs(ctx context.Context, store ShortIDStore, lg intercom.ShortIDs, ids []ident.ID) (map[ident.ID]string, error) {
+	var mine, its []ident.ID
+	for _, id := range ids {
+		switch _, err := ident.Parse(string(id)); {
+		case intercomShortKind(id.Kind()):
+			its = append(its, id)
+		case err != nil || ident.HasShort(id.Kind()): // a grandfathered session id, or a numbered kind
+			mine = append(mine, id)
+		}
+	}
+	out := map[ident.ID]string{}
+	if len(mine) > 0 {
+		got, err := store.ShortIDs(ctx, mine)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, got)
+	}
+	if len(its) > 0 && lg != nil {
+		got, err := lg.ShortIDs(ctx, its)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, got)
+	}
+	return out, nil
 }
 
 // intercomShortErr is err from the intercom's store, ErrNotFound as well when
@@ -185,4 +221,16 @@ func (fs *MemStore) ShortID(_ context.Context, id ident.ID) (string, error) {
 		return "", fmt.Errorf("%w: no short id for %q", ErrNotFound, id)
 	}
 	return ident.FormatShort(r.kind, r.n), nil
+}
+
+func (fs *MemStore) ShortIDs(_ context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	fs.mu.RLock()
+	defer fs.mu.RUnlock()
+	out := map[ident.ID]string{}
+	for _, id := range ids {
+		if r, ok := fs.shorts.ref(id); ok {
+			out[id] = ident.FormatShort(r.kind, r.n)
+		}
+	}
+	return out, nil
 }

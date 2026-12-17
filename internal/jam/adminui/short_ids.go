@@ -35,6 +35,27 @@ func (s *shortIDs) of(id string) string {
 	return v
 }
 
+// prefetch looks up the short ids of ids not seen yet, at once; an id with
+// none is seen as none. A failed lookup leaves of to look each up alone.
+func (s *shortIDs) prefetch(ids []string) {
+	var want []ident.ID
+	for _, id := range ids {
+		if _, ok := s.seen[id]; !ok && id != "" {
+			want = append(want, ident.ID(id))
+		}
+	}
+	if len(want) == 0 {
+		return
+	}
+	got, err := s.store.ShortIDs(s.ctx, want)
+	if err != nil {
+		return
+	}
+	for _, id := range want {
+		s.seen[string(id)] = got[id]
+	}
+}
+
 // orID is id's short id, else id itself.
 func (s *shortIDs) orID(id string) string {
 	if v := s.of(id); v != "" {
@@ -53,18 +74,43 @@ func shownParty(p jam.Party, ids *shortIDs) string {
 	return p.Label
 }
 
-// chatLabel is a dm's or group's label as the console shows it: its members,
-// named as shownParty names them. The label stored with the channel was
-// written when it was created, with a session's id for a session without a
-// label, so it is worked out again from the channel's key (its members' ids).
-func chatLabel(ic *jam.Intercom, ch jam.Channel, ids *shortIDs) string {
-	members := strings.Split(ch.Key, ",")
-	for i, m := range members {
-		members[i] = shownParty(ic.PartyOf(ident.ID(m)), ids)
+// partyShortSource is the id shownParty looks up the short id of for p;
+// "" when it names p by its label.
+func partyShortSource(p jam.Party) string {
+	if p.Kind == "session" && p.Label == string(p.ID) {
+		return p.Label
 	}
-	label := strings.Join(members, ", ")
+	return ""
+}
+
+// chatMembers is a dm's or group's members, from the channel's key (their
+// ids): the label stored with the channel was written when it was created,
+// with a session's id for a session without a label, so the console works it
+// out again (chatLabel).
+func chatMembers(ic *jam.Intercom, ch jam.Channel) []jam.Party {
+	keys := strings.Split(ch.Key, ",")
+	out := make([]jam.Party, len(keys))
+	for i, m := range keys {
+		out[i] = ic.PartyOf(ident.ID(m))
+	}
+	return out
+}
+
+// chatSuffix is what follows a dm's or group's members in its label: that it
+// is archived, if it is.
+func chatSuffix(ch jam.Channel) string {
 	if ch.Status != jam.StatusLive {
-		label += " (archived)"
+		return " (archived)"
 	}
-	return label
+	return ""
+}
+
+// chatLabel is a dm's or group's label as the console shows it: its members,
+// named as shownParty names them.
+func chatLabel(members []jam.Party, ids *shortIDs) string {
+	names := make([]string, len(members))
+	for i, p := range members {
+		names[i] = shownParty(p, ids)
+	}
+	return strings.Join(names, ", ")
 }
