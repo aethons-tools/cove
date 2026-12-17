@@ -163,6 +163,24 @@ func sessionAllowed(own bool, name string, id ident.ID, refs []string, globs []s
 	return false
 }
 
+// everySessionGlobs returns the session globs of globs whose ref part (after
+// "session:" and any "<project>/") is exactly "*": those that allow every
+// session of a project they reach. A glob such as session:? matches the ref
+// "*" as written, yet allows no session whose label is longer.
+func everySessionGlobs(globs []string) []string {
+	var out []string
+	for _, g := range globs {
+		rest, ok := strings.CutPrefix(g, "session:")
+		if _, ref, scoped := strings.Cut(rest, "/"); scoped {
+			rest = ref
+		}
+		if ok && rest == "*" {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // acceptsSessionsFrom reports whether project to takes new sends from the
 // sessions of project from: its own, or a project its accept-sessions-from
 // lists (stored by id, so never a later project with a listed one's old

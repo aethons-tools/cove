@@ -112,6 +112,8 @@ so they answer it as a short id no thing has.
 A short id no thing has is answered as an id the caller may not use:
 `404` in a route or a tool, as for a missing full id;
 `403` for a send to a channel (`me_send.go`), as for a channel the sender may not post in;
+`403` for a `session:` or `chat:session:` send unless the sender's addressing allows every session of the project
+([comms-addressing](comms-addressing.md#the-comms-access-graph) says which globs do), and `404` when it does;
 refused by the scope check in an alarm's `on` entry, which keeps it as written;
 and no match in the console's **Participant** filter.
 Jam then works with the full id only:
