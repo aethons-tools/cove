@@ -57,11 +57,24 @@ func TestRailSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	personalDM := c.homeOf(t, c.personal)
+	if err := jam.AddPerson(c.st, "proj", jam.Human{Name: "carol"}); err != nil {
+		t.Fatal(err)
+	}
+	carol, _ := c.st.LookupName(ident.User, "carol")
+	pl, err := c.Intercom.PlanPersonChat(c.p.UserID, c.bob, carol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := c.Intercom.Post(pl, intercom.Squawk{From: c.p.UserID, Body: "hi both"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := string(m.Channel)
 	r := railAs(t, c, false, "")
 
 	got := rowIDs(r.Me)
 	slices.Sort(got)
-	want := []string{string(c.agentDM), string(c.bobDM), engID, personalDM}
+	want := []string{string(c.agentDM), string(c.bobDM), group, engID, personalDM}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("me = %q, want %q (not the work log alice doesn't follow)", got, want)
@@ -90,8 +103,8 @@ func TestRailSections(t *testing.T) {
 		t.Errorf("history = %#v, want an empty list", r.History)
 	}
 	// Every row carries its project: a room's, a work log's and a session's;
-	// dms (with an agent or a person) belong to none.
-	for id, want := range map[string]string{engID: "proj", string(c.agentDM): "", string(c.bobDM): ""} {
+	// dms (with an agent or a person) and groups belong to none.
+	for id, want := range map[string]string{engID: "proj", string(c.agentDM): "", string(c.bobDM): "", group: ""} {
 		if row, _ := meRow(r, id); row.Project != want {
 			t.Errorf("me row %s (%s) project = %q, want %q", id, row.Kind, row.Project, want)
 		}
@@ -188,15 +201,22 @@ func mustChannel(t *testing.T, c *convEnv, id ident.ID) jam.Channel {
 func TestRailAgentsOperator(t *testing.T) {
 	c := newConvEnv(t)
 	starting := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "dev", Phase: jam.PhaseRaising, RaisedAt: time.Now()}
+	// gone names a project that no longer exists: it belongs to none.
+	gone := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "gone", Role: "dev", Phase: jam.PhaseLive, RaisedAt: time.Now().Add(time.Second)}
 	ended := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "proj", Role: "dev", Phase: jam.PhaseGone, RaisedAt: time.Now()}
-	for _, inst := range []jam.Instance{starting, ended} {
+	for _, inst := range []jam.Instance{starting, ended, gone} {
 		if err := c.st.PutInstance(inst); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r := railAs(t, c, true, "")
-	if got, want := agentIDs(r.Agents), []string{c.personal.ActorID, c.spider.ActorID, starting.ActorID}; !slices.Equal(got, want) {
+	if got, want := agentIDs(r.Agents), []string{c.personal.ActorID, c.spider.ActorID, starting.ActorID, gone.ActorID}; !slices.Equal(got, want) {
 		t.Errorf("operator's agents = %q, want %q (by start time)", got, want)
+	}
+	for _, a := range r.Agents {
+		if want := map[bool]string{true: "", false: "proj"}[a.Session == gone.ActorID]; a.Project != want {
+			t.Errorf("agent %s project = %q, want %q", a.Session, a.Project, want)
+		}
 	}
 }
 

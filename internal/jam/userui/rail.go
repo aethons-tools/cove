@@ -117,10 +117,18 @@ func (h *handler) agentItems(req *http.Request, p jam.Participant) []AgentItem {
 			continue
 		}
 		_, ssh := collab.Decide(h.d.Store, now, cp, inst, collab.SSH)
-		items = append(items, AgentItem{Session: inst.ActorID, Project: jam.ProjectName(h.d.Store, inst.Project), SSH: ssh, Card: card})
+		items = append(items, AgentItem{Session: inst.ActorID, Project: h.projectOf(inst), SSH: ssh, Card: card})
 	}
 	orderBy(items, h.d.Store.RailOrder(p.UserID, jam.RailAgents), func(a AgentItem) string { return a.Session })
 	return items
+}
+
+// projectOf is the name of inst's project; "" = none (it names no project).
+func (h *handler) projectOf(inst jam.Instance) string {
+	if p, ok := h.d.Store.GetProject(cmp.Or(inst.Project, jam.DefaultProject)); ok {
+		return p.Name
+	}
+	return ""
 }
 
 // sortNewest orders rows newest message first, then by id.

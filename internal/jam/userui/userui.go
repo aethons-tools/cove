@@ -171,15 +171,15 @@ func channelRow(ch jam.ChannelView, selectedID string) ChannelRow {
 		// count would otherwise linger in the rail and app badge.
 		ch.Unread = 0
 	}
-	kind, project := viewKind(ch), ch.Project
-	if kind == "dm" || kind == "group" {
+	project := ch.Project
+	if jam.IsChat(ch.Source) {
 		project = "" // a dm or group belongs to no project, whatever its channel's
 	}
 	return ChannelRow{
 		ID:          ch.ID,
 		Label:       ch.Label,
 		Project:     project,
-		Kind:        kind,
+		Kind:        viewKind(ch),
 		NeedsYou:    ch.NeedsYou,
 		Phase:       ch.Phase,
 		Unread:      ch.Unread,
