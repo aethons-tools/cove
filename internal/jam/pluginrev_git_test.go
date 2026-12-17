@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,6 +188,11 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"opaque":  map[string]any{"source": "url", "url": "ssh:x@example.com/r.git"},
 		"nohost":  map[string]any{"source": "url", "url": "http:///r.git"},
 		"scheme":  map[string]any{"source": "url", "url": "ssh://example.com/r.git"},
+		"query":   map[string]any{"source": "url", "url": other + "x?private_token=secret-token"},
+		"badref":  map[string]any{"source": "url", "url": other, "ref": "a b"},
+		"optref":  map[string]any{"source": "url", "url": other, "ref": "-x"},
+		"badgh":   map[string]any{"source": "github", "repo": "not a repo"},
+		"null":    nil,
 		"npm":     map[string]any{"source": "npm", "package": "x"},
 		"listed":  "./p",
 		"badspec": 7,
@@ -201,6 +209,11 @@ func TestGitPluginResolverFailures(t *testing.T) {
 		"opaque@aethons-tools":      "doesn't parse",
 		"nohost@aethons-tools":      "doesn't parse",
 		"scheme@aethons-tools":      "scheme ssh is not allowed",
+		"query@aethons-tools":       "r.gitx",
+		"badref@aethons-tools":      "is not a git ref",
+		"optref@aethons-tools":      "is not a git ref",
+		"badgh@aethons-tools":       "is not owner/repo",
+		"null@aethons-tools":        "has no source",
 		"npm@aethons-tools":         "names no git repository",
 		"unlisted@aethons-tools":    "no longer lists plugin unlisted",
 		"badspec@aethons-tools":     "source",
@@ -335,5 +348,135 @@ func TestGitPluginResolverWaitHonoursContext(t *testing.T) {
 	commits, errs := g.Resolve(ctx, []string{"a@aethons-tools"})
 	if len(commits) != 0 || !errors.Is(errs["a@aethons-tools"], context.DeadlineExceeded) {
 		t.Fatalf("Resolve behind another = %v, %v; want a@aethons-tools failed with the deadline", commits, errs)
+	}
+}
+
+// proxy serves target through a reverse proxy that calls before on each
+// request first, and returns the proxy's URL for target's path.
+func proxy(t *testing.T, target string, before func(r *http.Request)) string {
+	u, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: u.Scheme, Host: u.Host})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		before(r)
+		rp.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + u.Path
+}
+
+func isRefListing(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/info/refs") }
+
+func TestGitPluginResolverListsEachRepositoryRefOnce(t *testing.T) {
+	plug, tip, _ := gittest.Serve(t, map[string]string{"a": "1"})
+	var listings atomic.Int32
+	counted := proxy(t, plug, func(r *http.Request) {
+		if isRefListing(r) {
+			listings.Add(1)
+		}
+	})
+	mkt, _, _ := gittest.Serve(t, marketplaceJSON(t, map[string]any{
+		"one": map[string]any{"source": "url", "url": counted, "ref": "main"},
+		"two": map[string]any{"source": "git-subdir", "url": counted, "path": "p", "ref": "main"},
+	}))
+	commits, errs := testResolver(t, mkt, nil).Resolve(context.Background(), []string{"one@aethons-tools", "two@aethons-tools"})
+	if len(errs) != 0 || commits["one@aethons-tools"] != tip || commits["two@aethons-tools"] != tip {
+		t.Fatalf("Resolve = %v, %v; want both at %s", commits, errs, tip)
+	}
+	if n := listings.Load(); n != 1 {
+		t.Fatalf("ref listings = %d; want 1 for one repository and ref", n)
+	}
+}
+
+func TestGitPluginResolverBranchBeforeTag(t *testing.T) {
+	plug, tagged, update := gittest.Serve(t, map[string]string{"a": "1"})
+	gittest.Git(t, plug, "tag", "-a", "-m", "dup", "dup", tagged)
+	branch := update(map[string]string{"a": "2"})
+	gittest.Git(t, plug, "branch", "dup", branch)
+	g := &GitPluginResolver{AllowProtocols: "http"}
+	if c, err := g.resolveRef(context.Background(), plug, "dup"); err != nil || c != branch {
+		t.Fatalf("a ref both a branch and a tag = %q, %v; want the branch's %s", c, err, branch)
+	}
+}
+
+func TestGitPluginResolverReadsMarketplaceAtTheClonesTip(t *testing.T) {
+	mkt, _, update := gittest.Serve(t, marketplaceJSON(t, map[string]any{"local": "./p"}))
+	var listings atomic.Int32
+	var moved string
+	// A commit lands between the resolver's ref listing and its clone's.
+	racing := proxy(t, mkt, func(r *http.Request) {
+		if isRefListing(r) && listings.Add(1) == 2 {
+			moved = update(map[string]string{"README.md": "x"})
+		}
+	})
+	if c, err := resolveOne(t, testResolver(t, racing, nil), "local@aethons-tools"); err != nil || c != moved {
+		t.Fatalf("path source = %q, %v; want the clone's tip %s, which the file came from", c, err, moved)
+	}
+}
+
+func TestGitPluginResolverCapsMarketplaceFile(t *testing.T) {
+	big := map[string]string{marketplaceFile: `{"plugins":[]}` + strings.Repeat(" ", maxMarketplaceFile)}
+	mkt, _, _ := gittest.Serve(t, big)
+	gh, _ := githubResolver(t, mkt)
+	for name, g := range map[string]*GitPluginResolver{"clone": testResolver(t, mkt, nil), "github": gh} {
+		if _, err := resolveOne(t, g, "local@aethons-tools"); err == nil || !strings.Contains(err.Error(), "over 4194304 bytes") {
+			t.Errorf("%s: an oversize %s = %v; want it refused", name, marketplaceFile, err)
+		}
+	}
+}
+
+func TestGitPluginResolverBoundsAHostileHost(t *testing.T) {
+	const limit = 1 << 20
+	hostile := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/endless/") { // a ref listing that never ends
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			pkt := func(s string) []byte { return []byte(fmt.Sprintf("%04x", 4+len(s)) + s) }
+			ref := strings.Repeat("1", 40) + " refs/heads/x"
+			_, _ = w.Write([]byte("001e# service=git-upload-pack\n0000"))
+			_, _ = w.Write(pkt(ref + "\x00ofs-delta\n"))
+			line := pkt(ref + "\n")
+			for r.Context().Err() == nil {
+				if _, err := w.Write(line); err != nil {
+					return
+				}
+			}
+			return
+		}
+		w.WriteHeader(http.StatusNotFound) // an error page bigger than the limit
+		chunk := []byte(strings.Repeat("e", 64<<10))
+		for range 4 * limit / len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	defer hostile.Close()
+	for _, path := range []string{"/endless/r.git", "/big404/r.git"} {
+		mkt, _, _ := gittest.Serve(t, marketplaceJSON(t, map[string]any{
+			"p": map[string]any{"source": "url", "url": hostile.URL + path},
+		}))
+		g := testResolver(t, mkt, nil)
+		g.MaxBytes = limit
+		start := time.Now()
+		_, err := resolveOne(t, g, "p@aethons-tools")
+		if err == nil || !strings.Contains(err.Error(), "byte limit") {
+			t.Errorf("%s: err = %v; want the byte limit named", path, err)
+		}
+		if err != nil && len(err.Error()) > maxPluginErr+len("…") {
+			t.Errorf("%s: error text is %d bytes; want at most %d", path, len(err.Error()), maxPluginErr)
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Errorf("%s: took %s; want the limit, not the timeout, to stop it", path, time.Since(start))
+		}
+	}
+}
+
+func TestTidyErrorRedactsAndClips(t *testing.T) {
+	inner := errors.New("GET https://u:secret-token@h.example/r.git?private_token=secret-token: " + strings.Repeat("x", 2*maxPluginErr))
+	err := tidyError(inner)
+	if strings.Contains(err.Error(), "secret-token") || len(err.Error()) > maxPluginErr+len("…") || !errors.Is(err, inner) {
+		t.Fatalf("tidyError = %q (%d bytes); want no secret, at most %d bytes, and the original wrapped", err, len(err.Error()), maxPluginErr)
 	}
 }

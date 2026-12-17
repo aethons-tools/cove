@@ -20,6 +20,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/memory"
 	"golang.org/x/sync/semaphore"
 
+	"github.com/aethons-tools/cove/internal/jam/gitsource"
 	"github.com/aethons-tools/cove/internal/jam/modelspec"
 )
 
@@ -53,6 +54,10 @@ type GitPluginResolver struct {
 	// Timeout bounds each network operation (a ref listing, a clone, a GET);
 	// 0 = DefaultPluginGitTimeout.
 	Timeout time.Duration
+	// MaxBytes bounds the response bytes of each ref listing or clone: a
+	// plugin's host is a third party, and go-git reads into Jam's memory.
+	// 0 = DefaultPluginMaxBytes.
+	MaxBytes int64
 
 	once  sync.Once
 	sem   *semaphore.Weighted          // serializes resolutions (they share known); waits honour ctx
@@ -63,6 +68,13 @@ var _ PluginResolver = (*GitPluginResolver)(nil)
 
 // DefaultPluginGitTimeout bounds one network operation of a plugin resolution.
 const DefaultPluginGitTimeout = 60 * time.Second
+
+// DefaultPluginMaxBytes bounds the response bytes of one ref listing or clone.
+const DefaultPluginMaxBytes = 16 << 20
+
+// maxPluginErr bounds an error's text: a host's error page reaches it, and
+// the error reaches the log.
+const maxPluginErr = 500
 
 // marketplaceFile is where a marketplace lists its plugins.
 const marketplaceFile = ".claude-plugin/marketplace.json"
@@ -156,7 +168,26 @@ func (g *GitPluginResolver) Resolve(ctx context.Context, plugins []string) (map[
 			}
 		}
 	}
+	for p, err := range errs {
+		errs[p] = tidyError(err)
+	}
 	return commits, errs
+}
+
+// pluginError is an error with its text tidied for the log; it unwraps to
+// the original.
+type pluginError struct {
+	msg string
+	err error
+}
+
+func (e *pluginError) Error() string { return e.msg }
+func (e *pluginError) Unwrap() error { return e.err }
+
+// tidyError strips the userinfo, query and fragment from every URL in err's
+// text and clips it to maxPluginErr bytes.
+func tidyError(err error) error {
+	return &pluginError{msg: clipString(gitsource.Redact(err.Error()), maxPluginErr), err: err}
 }
 
 // remoteResult memoizes one ref lookup.
@@ -172,6 +203,9 @@ func (g *GitPluginResolver) plugin(ctx context.Context, m pluginMarketplace, mkt
 		return "", fmt.Errorf("marketplace %s no longer lists plugin %s (at %s)", mkt, name, short(m.tip))
 	}
 	raw := m.plugins[i].Source
+	if raw == nil || string(raw) == "null" {
+		return "", fmt.Errorf("marketplace %s: plugin %s has no source", mkt, name)
+	}
 	var path string
 	if json.Unmarshal(raw, &path) == nil {
 		// A path in the marketplace: it moves with the marketplace's tip.
@@ -276,12 +310,12 @@ func (g *GitPluginResolver) marketplace(ctx context.Context, mkt string) (plugin
 // resolveRef resolves ref (a branch or tag; "" = the default branch) in repo
 // from its ref listing, as git ls-remote would.
 func (g *GitPluginResolver) resolveRef(ctx context.Context, repo, ref string) (string, error) {
-	ctx, cancel := g.withTimeout(ctx)
+	ctx, cancel, over := g.limit(ctx)
 	defer cancel()
 	r := git.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: git.DefaultRemoteName, URLs: []string{repo}})
 	list, err := r.ListContext(ctx, &git.ListOptions{PeelingOption: git.AppendPeeled})
 	if err != nil {
-		return "", fmt.Errorf("listing the refs of %s: %w", repo, err)
+		return "", fmt.Errorf("listing the refs of %s: %w", repo, g.overErr(over, err))
 	}
 	refs := map[string]string{}
 	var head plumbing.ReferenceName // HEAD's branch, when the server names it
@@ -353,13 +387,13 @@ func (g *GitPluginResolver) githubFile(ctx context.Context, repo, commit, path s
 // cloneFile clones the tip of repo's default branch at depth 1 into memory
 // and returns that tip and the file at path there.
 func (g *GitPluginResolver) cloneFile(ctx context.Context, repo, path string) (string, []byte, error) {
-	ctx, cancel := g.withTimeout(ctx)
+	ctx, cancel, over := g.limit(ctx)
 	defer cancel()
 	r, err := git.CloneContext(ctx, memory.NewStorage(), nil, &git.CloneOptions{
 		URL: repo, Depth: 1, SingleBranch: true, Tags: git.NoTags,
 	})
 	if err != nil {
-		return "", nil, fmt.Errorf("cloning %s: %w", repo, err)
+		return "", nil, fmt.Errorf("cloning %s: %w", repo, g.overErr(over, err))
 	}
 	head, err := r.Head()
 	if err != nil {
@@ -387,6 +421,29 @@ func (g *GitPluginResolver) withTimeout(ctx context.Context) (context.Context, c
 		timeout = DefaultPluginGitTimeout
 	}
 	return context.WithTimeout(ctx, timeout)
+}
+
+// limit is withTimeout plus MaxBytes on go-git's HTTP responses (through
+// gitsource's transport); over reports whether a response ran past it.
+func (g *GitPluginResolver) limit(ctx context.Context) (context.Context, context.CancelFunc, func() bool) {
+	ctx, over := gitsource.LimitBytes(ctx, g.maxBytes())
+	ctx, cancel := g.withTimeout(ctx)
+	return ctx, cancel, over
+}
+
+func (g *GitPluginResolver) maxBytes() int64 {
+	if g.MaxBytes > 0 {
+		return g.MaxBytes
+	}
+	return DefaultPluginMaxBytes
+}
+
+// overErr names the byte limit when a response ran past it; else err.
+func (g *GitPluginResolver) overErr(over func() bool, err error) error {
+	if over() {
+		return fmt.Errorf("the response ran past the %d-byte limit", g.maxBytes())
+	}
+	return err
 }
 
 func (g *GitPluginResolver) marketplaceSource(name string) (string, bool) {
@@ -435,4 +492,12 @@ func short(c string) string {
 		return c[:12]
 	}
 	return c
+}
+
+// clipString shortens s to at most n bytes for a message.
+func clipString(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "…"
 }

@@ -72,3 +72,26 @@ func TestRunPluginChecksInterval(t *testing.T) {
 		<-done
 	})
 }
+
+// stoppingResolver stops the checks while it resolves, as serve's shutdown
+// would, and reports a failure.
+type stoppingResolver struct{ stop context.CancelFunc }
+
+func (r stoppingResolver) ResolveAll(ctx context.Context) (map[string]string, map[string]error) {
+	r.stop()
+	return map[string]string{"a@m": "aaaa"}, map[string]error{"b@m": ctx.Err()}
+}
+
+func (r stoppingResolver) Resolve(ctx context.Context, _ []string) (map[string]string, map[string]error) {
+	return r.ResolveAll(ctx)
+}
+
+func TestRunPluginChecksStoresNothingOnceStopped(t *testing.T) {
+	st := NewMemStore()
+	var logs bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	RunPluginChecks(ctx, stoppingResolver{cancel}, st, time.Minute, slog.New(slog.NewTextHandler(&logs, nil)))
+	if got := st.PluginRevs(); len(got) != 0 || logs.Len() != 0 {
+		t.Fatalf("after a stop mid-check: stored %v, logged %q; want neither", got, logs.String())
+	}
+}

@@ -382,6 +382,15 @@ func init() {
 
 type budgetKey struct{}
 
+// LimitBytes returns ctx with a response-byte budget of max for the go-git
+// HTTP requests made with it: the transfer limit, redirect policy and scheme
+// check a Fetcher's own fetches get. over reports whether a request ran past
+// max (its read then failed).
+func LimitBytes(ctx context.Context, max int64) (_ context.Context, over func() bool) {
+	b := &budget{max: max}
+	return context.WithValue(ctx, budgetKey{}, b), b.exceeded.Load
+}
+
 // budget counts the response bytes of one fetch.
 type budget struct {
 	max      int64
