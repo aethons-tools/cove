@@ -129,7 +129,7 @@ host-side, never on argv)—required by the real launcher; see [coves-raise](cov
 * `studio teardown` tears the studio down and revokes its identity (idempotent).
 * `studio upgrade` restarts any session on the current image, keeping its state: [](standing-upgrade.md).
 * `connector` (in `studio list` and the admin UI Agents list) is `ok` when the studio's latest agent episode (agent process) started with its role's current connector, `stale` when a destination or grant changed since (it refreshes at the next episode—a wake delivered into a live episode does not refresh it), `unknown` when it never reported (an image built before the per-spawn refresh—re-raise it), `error` when Jam cannot compute the current connector to compare against (the studio's actor is no longer on the roster, or its role's destinations conflict). Because the git route is part of the fingerprint, a studio whose git-config rewrite failed reports the route actually in effect, so it shows `stale` until the rewrite lands on a later episode.
-* `image` (in `studio list`, [`standing list`](standing-sessions.md#declaring-one), the admin UI Agents list and the role page's standing rows) is `ok` when the studio runs the image a raise for its role would run now, and `stale` when that image has changed since the raise. The comparison is against the current tag on the studio's own manager (a legacy record with no manager means `local`). The image changes when the role's kit changes a build-affecting field, its [model-spec](model-specs.md) :mf-change[harness changes (command-line tool version, plugins)]{req=COV-799 id=3}, the manager's build inputs change (a new jam-colima binary, Jam host or the manager's identity key—its assembly fingerprint), or the role stops raising a kit at all. Each Instance records the tag it was raised on (`image_tag`) and its kit ref (`kit`); the current tag is resolved by the same code a raise uses and cached per kit version and harness. Without both tags (a studio raised before tags were recorded, or a launcher that cannot name images) Jam compares the recorded kit: a different kit or build digest is `stale`, the same one `unknown`. It is also `unknown` when the role's current kit or model-spec does not resolve; the listing never fails on it, and the reason is logged at debug level (once per role per minute). Terminating, lost and gone studios show `-`. A stale studio keeps its old image until it is torn down and raised again; an [upgrade](standing-upgrade.md) (`studio upgrade`, or `standing upgrade` for a standing session) moves any session to the current image. `GET /admin/coves?project=&role=` lists one role's studios. `jam role images <project>/<role>` (admin `GET /admin/roles/{project}/{role}/images` → `{"images":[{manager,kit,has_kit,tag}]}`) shows the role's current image on every connected manager, one `<manager>\t<kit>\t<tag|->` line each; 404 for a missing role, 422 for an unresolvable setup, 503 without a supervisor.
+* `image` (in `studio list`, [`standing list`](standing-sessions.md#declaring-one), the admin UI Agents list and the role page's standing rows) is `ok` when the studio runs the image a raise for its role would run now, and `stale` when that image has changed since the raise. The comparison is against the current tag on the studio's own manager (a legacy record with no manager means `local`). The image changes when the role's kit changes a build-affecting field, its [model-spec](model-specs.md) harness changes (command-line tool version, plugins, or a [plugin release](model-spec-harness.md#plugin-releases)), the manager's build inputs change (a new jam-colima binary, Jam host or the manager's identity key—its assembly fingerprint), or the role stops raising a kit at all. Each Instance records the tag it was raised on (`image_tag`) and its kit ref (`kit`); the current tag is resolved by the same code a raise uses and cached per kit version and harness. Without both tags (a studio raised before tags were recorded, or a launcher that cannot name images) Jam compares the recorded kit: a different kit or build digest is `stale`, the same one `unknown`. It is also `unknown` when the role's current kit or model-spec does not resolve; the listing never fails on it, and the reason is logged at debug level (once per role per minute). Terminating, lost and gone studios show `-`. A stale studio keeps its old image until it is torn down and raised again; an [upgrade](standing-upgrade.md) (`studio upgrade`, or `standing upgrade` for a standing session) moves any session to the current image. `GET /admin/coves?project=&role=` lists one role's studios. `jam role images <project>/<role>` (admin `GET /admin/roles/{project}/{role}/images` → `{"images":[{manager,kit,has_kit,tag}]}`) shows the role's current image on every connected manager, one `<manager>\t<kit>\t<tag|->` line each; 404 for a missing role, 422 for an unresolvable setup, 503 without a supervisor.
 
 Raising a real studio on a Studio Manager—the raise sequence, kit-prepare and egress drift: [coves-raise](coves-raise.md).
 
@@ -150,17 +150,17 @@ see [operators.md](operators.md).
 
 Optional serve-config block (see [serve.md](serve.md) for the whole config):
 
-:::mf-change{req=COV-799 id=6}
-
 ```yaml
 runtime:
-  lease-ttl: 60s            # how long a lease is valid without renewal
-  reconcile-interval: 30s   # reconcile + renew cadence (must be < lease-ttl)
+  lease-ttl: 60s              # how long a lease is valid without renewal
+  reconcile-interval: 30s     # reconcile + renew cadence (must be < lease-ttl)
+  plugin-check-interval: 15m  # how often Jam resolves model-spec plugins again
 ```
 
-Defaults are `60s` / `30s`. `reconcile-interval` must be strictly less than
+Defaults are `60s` / `30s` / `15m`. `reconcile-interval` must be strictly less than
 `lease-ttl` so a live owner always renews before its own lease expires.
-:::
+`plugin-check-interval` sets how soon a [plugin release](model-spec-harness.md#plugin-releases) marks studios `stale`.
+It must be at least `1m`, since each check lists the refs of each marketplace and plugin repository ([plugin releases](model-spec-harness.md#plugin-releases)).
 
 Design rationale (the identity/runtime split, the lease/steal model, the
 reconciler) lives in

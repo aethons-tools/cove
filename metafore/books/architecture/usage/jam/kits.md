@@ -73,7 +73,7 @@ resolves the role's model-spec _before_ it looks for (or builds) the image.
 The image is tagged by a **build-digest** over only the build-affecting fields
 (`base` + the build context's tree hash + `egress` + `build-args` + `mcp-servers`
 
-* the **harness**: :mf-change[type, exact command-line tool version, plugins)]{req=COV-799 id=2}: a prompt-, notes- or
+* the **harness**: type, exact command-line tool version, plugins, and the [commit each plugin resolves to](model-spec-harness.md#plugin-releases)): a prompt-, notes- or
 secrets-only edit reuses the cached image (the build context is the
 [kit directory](kits-directory.md#the-directory)), while the same kit version raised by roles on different model-specs
 builds one image per harness. Adding the harness (COV-242) changed every kit's

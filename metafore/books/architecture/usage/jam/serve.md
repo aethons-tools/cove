@@ -22,8 +22,6 @@ jam serve --config /etc/jam/jam.yml
 
 ## The serve config
 
-:::mf-change{req=COV-799 id=7}
-
 ```yaml
 display-name: Aethon           # optional; the admin UI's title bar reads "Aethon Jam"
 listen: ":443"                 # broker listener (coves connect here; TLS in prod)
@@ -66,6 +64,7 @@ operator-auth:                      # see operators.md — omit for loopback-onl
 runtime:                            # optional — supervisor lease/reconcile timing
   lease-ttl: 60s
   reconcile-interval: 30s           # must be < lease-ttl
+  plugin-check-interval: 15m        # how often Jam resolves model-spec plugins again
   listen: "127.0.0.1:9090"          # OPTIONAL plaintext Attach gRPC dev listener; prod uses the :443 mux
   discord:
     connection: discord-main        # a `jam connection` of kind discord
@@ -74,7 +73,6 @@ runtime:                            # optional — supervisor lease/reconcile ti
   wake:                             # optional — wake-on engine timing (see intercom.adoc)
     warm-timeout: 5m
 ```
-:::
 
 The cove-facing `listen:`/`tls:` endpoint serves **both** the HTTP broker and the
 [Attach](../jam-studio-agent/attach.md#the-attach-stream) gRPC stream on the one :443 TLS port: Jam
@@ -109,7 +107,7 @@ reach the Attach stream at all. `runtime.listen` is now only an **optional plain
 | `previews` | no | Enables [studio previews](previews.md), served on the admin listener at `<name>--<label>.<domain>`, with login at `jam.<domain>`. `domain` (required) is a lowercase DNS name of at least two labels, for example, `jam-previews.example`: use a registrable domain apart from the admin host's, against cookie tossing (framing works either way; serve warns when they share one; [Setting up previews (operator)](previews.md#setting-up-previews-operator)). `tls.cert` / `tls.key` (required) is a wildcard certificate covering `*.<domain>`, served by SNI next to the admin cert. serve fails at startup if it does not cover the domain. Point DNS `*.<domain>` at the Jam host. Requires the admin listener on TLS (`admin-listen` plus `admin-tls`, or off-loopback with `tls:`) and `operator-auth.oidc.browser-client-id`. Every request for `<domain>` or a name under it goes to the preview handler (404 unless it is a preview or the login host), so reach the admin API and UI at a name outside `<domain>`: not `jam.<domain>`. serve refuses an `admin-listen` host or `ui-hosts` entry under it. Register `https://jam.<domain>/__jam/auth/callback` as a redirect URI with the IdP. Unset ⇒ previews off. |
 | `destinations` | no | The destinations domain: endpoints with a `subdomain` are reached at `<subdomain>.<domain>` on the broker listener. `domain` (required) is a lowercase DNS name of at least two labels; `tls.cert` / `tls.key` (required) is a wildcard certificate covering `*.<domain>`. Neither is, holds nor lies under `previews.domain`. See [The destinations domain](destinations.md#the-destinations-domain). Unset ⇒ no endpoint may have a subdomain. A `destinations:` **list** (destination definitions, as serve configs once held them) is ignored with a warning: those live in the config repo. |
 | `operator-auth.oidc` | to gate the admin API | OIDC operator identity—see [](operators.md). Omitted ⇒ the admin API trusts loopback only. |
-| :mf-change[`runtime.lease-ttl` / `runtime.reconcile-interval`]{req=COV-799 id=8} | no | :mf-change[Managed-cove supervisor timing (defaults `60s` / `30s`; the reconcile interval must be less than the lease TTL).]{req=COV-799 id=15} See [coves](coves.md). |
+| `runtime.lease-ttl` / `runtime.reconcile-interval` / `runtime.plugin-check-interval` | no | Managed-cove supervisor timing (defaults `60s` / `30s`; the reconcile interval must be less than the lease TTL), and how often Jam resolves model-spec plugins again, so a [plugin release](model-spec-harness.md#plugin-releases) marks studios `image=stale` (default `15m`, at least `1m`). See [coves](coves.md). |
 | `runtime.listen` | no | Optional **plaintext** Attach gRPC dev listener (no TLS), for local testing. Omit in production—the Attach gRPC is multiplexed on `:443` alongside the broker. |
 | `runtime.studio-managers` | no | `true` lets remote Studio Managers connect and registers the `manager` admin verbs. Studios run on Studio Managers only; the old `runtime.launcher` block is removed and refused at startup (see [Retiring the in-process launcher](studio-managers.md#retiring-the-in-process-launcher)). See [](studio-managers.md). |
 | `runtime.dispatch` | no | What is Jam-wide about the per-project Requisitioner blocks: the cap on ticket sessions across every project, and the intervals of the backstop poll and the tracker adapters' resync. Serve refuses a bad value. See [requisitioner-config](requisitioner-config.md#config-runtimedispatch). |

@@ -239,7 +239,7 @@ A role names its kit with `kit: <name>` in `projects/<p>/roles/<r>.yml`; the con
 * A kit's `prompt` is at most 800 bytes and it has at most 20 notes, both counted on the merged chain;
 `kit/tools.md` is generated from `build-args`.
 * Directory limits: regular files only, modes `0644`/`0755`, at most 2000 files, 4 MiB a file, 64 MiB in total; a root `.dockerignore` filters what is stored.
-* The image is tagged by a build digest over `base`, the build context's tree hash, `egress`, `build-args`, `mcp-servers` and :mf-change[the harness (type, version, plugins).]{req=COV-799 id=10}
+* The image is tagged by a build digest over `base`, the build context's tree hash, `egress`, `build-args`, `mcp-servers` and the harness (type, version, plugins, and the commit each plugin resolves to).
 The admin console shows the digest under `claude-default`'s harness.
 * Per-demand injection of `secrets` into the session is not wired yet: the field is declarative.
 * Git credentials for private kit repos are `kits.git` in the serve config.
