@@ -39,7 +39,8 @@ A message's attachments are its `parts` with a `ref`: `{type, ref, name, size}`�
 them with the message. The bytes leave the studio only through Jam—no
 extra egress.
 * **`fetch(ref, path?)`** downloads an attachment into the studio—by default
-:mf-change[`~/attachments/<ref>-<name>`]{req=COV-555 id=4}—and returns the path; it never overwrites a
+`~/attachments/<ref>-<name>`,
+with the short id as `<ref>` ([ids](ids.md))—and returns the path; it never overwrites a
 file.
 
 ## Safety
