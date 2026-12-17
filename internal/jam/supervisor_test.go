@@ -61,10 +61,17 @@ type fakeLauncher struct {
 	prepareErr   error
 
 	asm string // ImageTag's assembly half, like the real launcher's fingerprint
+	// asmFn, when set, computes the assembly half instead of asm.
+	asmFn func() string
 }
 
 // ImageTag names an image like the real launcher: kit digest + assembly fingerprint.
-func (f *fakeLauncher) ImageTag(ref KitRef) string { return "jam-kit:" + ref.Digest + "-" + f.asm }
+func (f *fakeLauncher) ImageTag(ref KitRef) string {
+	if f.asmFn != nil {
+		return "jam-kit:" + ref.Digest + "-" + f.asmFn()
+	}
+	return "jam-kit:" + ref.Digest + "-" + f.asm
+}
 
 func (f *fakeLauncher) Raise(_ context.Context, spec RaiseSpec, creds LaunchCreds) (string, error) {
 	f.gotSpec, f.gotCreds = spec, creds
@@ -2329,7 +2336,8 @@ func TestRaiseHandsDestinationHostsToTheLauncher(t *testing.T) {
 }
 
 // An alarm's on filter is parsed, scoped to what the session may name, and
-// stored as written; a refused one stores nothing.
+// stored as written (but for short ids: TestSetAlarmOnShortIDs); a refused
+// one stores nothing.
 func TestSetAlarmOn(t *testing.T) {
 	sup, store, now := raiseWithTurnEnd(t, TurnEndPolicy{})
 	*now = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
@@ -2397,6 +2405,65 @@ func TestSetAlarmOn(t *testing.T) {
 	}
 	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || len(inst.Alarms[0].On) != len(on) {
 		t.Fatalf("a refused set changed the alarm: %+v", inst.Alarms)
+	}
+}
+
+// An intercom or studio entry takes a short id (ids.md#where-a-short-id-works),
+// stored as the full id signals carry. A short id no thing has is refused as
+// one the session may not name is.
+func TestSetAlarmOnShortIDs(t *testing.T) {
+	ctx := context.Background()
+	sup, store, _ := raiseWithTurnEnd(t, TurnEndPolicy{})
+	p, _ := store.GetProject("default")
+	mine, err := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "ops", Label: "ops", Status: StatusLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := store.CreateChannel(Channel{ID: ident.New(ident.Channel), ProjectID: p.ID, Kind: SourceRoom, Key: "qa", Label: "qa", Status: StatusLive})
+	if err := store.JoinChannel(mine.ID, "w1", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := sup.Raise(ctx, RaiseSpec{ActorID: "w2", Project: "default", Role: "te"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateProject("elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutRole("elsewhere", Role{Name: "te", Scope: Scope{Destinations: []string{"anthropic"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := sup.Raise(ctx, RaiseSpec{ActorID: "x1", Project: "elsewhere", Role: "te"}); err != nil {
+		t.Fatal(err)
+	}
+	short := func(id ident.ID) string {
+		t.Helper()
+		s, err := store.ShortID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	a, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{"intercom:" + strings.ToUpper(short(mine.ID)), "studio:" + short("w2") + " waiting"})
+	if want := []string{"intercom:" + string(mine.ID), "studio:w2 waiting"}; err != nil || !slices.Equal(a.On, want) {
+		t.Fatalf("SetAlarm = %+v, %v; want on %q", a, err, want)
+	}
+	if inst, _ := store.GetInstance("w1"); len(inst.Alarms) != 1 || !slices.Equal(inst.Alarms[0].On, a.On) {
+		t.Fatalf("stored alarms = %+v", inst.Alarms)
+	}
+	for _, c := range []struct {
+		on   string
+		want string
+	}{
+		{"intercom:" + short(other.ID), "member"}, // not a member
+		{"intercom:chn_zz9999", "member"},         // no such channel
+		{"intercom:" + short("w2"), "member"},     // a session's short id is no channel
+		{"studio:" + short("x1"), "project"},      // another project's
+		{"studio:ses_zz9999", "project"},          // no such session
+	} {
+		if _, err := sup.SetAlarm("w1", "pr", "@hourly", "", "", []string{c.on}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("on %q: err = %v, want %q", c.on, err, c.want)
+		}
 	}
 }
 

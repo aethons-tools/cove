@@ -1,6 +1,8 @@
 package adminui_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,6 +43,7 @@ func TestChannelLogAPILegacyFilters(t *testing.T) {
 		"?log=legacy&participant=actor:cove-1":              "please HOLD|deploy started", // its sent and received
 		"?log=legacy&participant=human:bob":                 "beta status",
 		"?log=legacy&participant=user:bob":                  "beta status", // human:'s successor
+		"?log=legacy&participant=alice":                     "please HOLD", // a bare name: its author
 		"?log=legacy&participant=human:nobody":              "",
 		"?log=legacy&project=acme&q=deploy":                 "deploy started",
 		"?log=legacy&since=2026-09-11&until=2026-09-11":     "please HOLD",
@@ -144,5 +147,192 @@ func TestChannelLogAPIChannelLog(t *testing.T) {
 	apiDo(t, h, "GET", "/app/admin/api/intercom?log=legacy", nil, &legacy)
 	if !legacy.Configured || !legacy.Legacy || len(legacy.Rows) != 0 {
 		t.Errorf("legacy without a legacy log = %+v", legacy)
+	}
+}
+
+// The Participant filter takes a name as the From column shows it — a
+// person's (a removed one's too), a session's label (every session, live or
+// ended, that had it) or an account's handle, in any case — or a short id of
+// an agent, an account or a conversation (ids.md#where-a-short-id-works).
+func TestChannelLogAPIParticipantNamesAndShortIDs(t *testing.T) {
+	ctx := t.Context()
+	store := jam.NewMemStore()
+	if err := store.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alice", "carol"} {
+		if err := jam.AddPerson(store, "acme", jam.Human{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alice, _ := store.LookupName(ident.User, "alice")
+	carol, _ := store.LookupName(ident.User, "carol")
+	acme, _ := store.GetProject("acme")
+	eng, err := store.CreateChannel(jam.Channel{ProjectID: acme.ID, Kind: jam.SourceRoom, Key: "eng", Label: "eng"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A dm's stored label names an unlabelled session by its full id.
+	dm, err := store.CreateChannel(jam.Channel{ProjectID: acme.ID, Kind: jam.SourceDM, Key: "ses-anon," + string(alice), Label: "ses-anon, alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := store.CreateConnection(jam.Connection{Kind: "linear", Name: "linear"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := store.UpsertAccount(jam.Account{ConnectionID: conn.ID, ServiceUID: "u-1", Handle: "Bob", Status: jam.StatusLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, label := range map[string]string{"ses-old": "j.reviewer", "ses-new": "j.reviewer", "ses-other": "j.coder", "ses-anon": ""} {
+		if err := store.PutInstance(jam.Instance{ActorID: id, Name: label, Project: "acme", Phase: jam.PhaseLive}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lg := intercom.NewMemLog(nil)
+	ic := jam.NewIntercom(store, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
+	for _, c := range []struct {
+		ch   jam.Channel
+		from ident.ID
+		body string
+	}{{eng, alice, "by alice"}, {eng, carol, "by carol"}, {eng, "ses-old", "by old reviewer"}, {eng, "ses-new", "by new reviewer"},
+		{eng, "ses-other", "by coder"}, {eng, acc.ID, "by account"}, {dm, "ses-anon", "by anon"}} {
+		if _, err := ic.PostTrusted(c.ch, intercom.Squawk{From: c.from, Body: c.body, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.EndInstance("ses-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RemoveUser(carol); err != nil {
+		t.Fatal(err)
+	}
+	short := func(id ident.ID) string {
+		t.Helper()
+		s, err := store.ShortID(ctx, id)
+		if err != nil {
+			t.Fatalf("short id of %s: %v", id, err)
+		}
+		return s
+	}
+	h := adminui.Handler(store, testLogger(), nil, nil, anyCred, adminui.NewSquawkReader(store, ic, lg, nil))
+
+	// An unlabelled session is shown by its short id, as its author and in a
+	// dm's label; a channel row carries the channel's short id.
+	var l adminui.ChannelLog
+	apiDo(t, h, "GET", "/app/admin/api/intercom?participant="+short("ses-anon"), nil, &l)
+	if len(l.Rows) != 1 {
+		t.Fatalf("anon's rows = %+v", l.Rows)
+	}
+	if r := l.Rows[0]; r.From != short("ses-anon") || r.Channel != short("ses-anon")+", alice · dm" || r.ChannelShortID != short(dm.ID) || r.FromID != "ses-anon" {
+		t.Errorf("anon's row = %+v, want it named by its short id %s", r, short("ses-anon"))
+	}
+
+	all := []string{"by alice", "by carol", "by old reviewer", "by new reviewer", "by coder", "by account"}
+	for query, want := range map[string][]string{
+		"?participant=alice":                                  {"by alice"},
+		"?participant=ALICE":                                  {"by alice"},
+		"?participant=carol":                                  {"by carol"},                           // removed: her name, not "carol (removed)"
+		"?participant=j.reviewer":                             {"by old reviewer", "by new reviewer"}, // an ended session's label too
+		"?participant=j.coder":                                {"by coder"},
+		"?participant=bob":                                    {"by account"}, // an account's handle
+		"?participant=" + short("ses-old"):                    {"by old reviewer"},
+		"?participant=" + strings.ToUpper(short("ses-other")): {"by coder"}, // any case
+		"?participant=" + short(acc.ID):                       {"by account"},
+		"?participant=" + short(eng.ID):                       all,
+		"?participant=ses_zz9999":                             {""}, // no thing has it
+		"?participant=" + string(acc.ID):                      {"by account"},
+		"?participant=nobody":                                 {""},
+	} {
+		got := strings.Split(logBodies(t, h, query), "|")
+		if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+			t.Errorf("%s = %v, want %v", query, got, want)
+		}
+	}
+}
+
+// failingResolve is a store whose short-id lookups fail.
+type failingResolve struct{ jam.Store }
+
+func (failingResolve) ResolveID(context.Context, string) (ident.ID, error) {
+	return "", errors.New("database is down")
+}
+
+// A short id the store fails to look up is an error, not an empty log.
+func TestChannelLogAPIParticipantLookupFails(t *testing.T) {
+	store := failingResolve{jam.NewMemStore()}
+	lg := intercom.NewMemLog(nil)
+	ic := jam.NewIntercom(store, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
+	h := adminui.Handler(store, testLogger(), nil, nil, anyCred, adminui.NewSquawkReader(store, ic, lg, nil))
+	if rec := apiDo(t, h, "GET", "/app/admin/api/intercom?participant=ses_aa0001", nil, nil); rec.Code != http.StatusInternalServerError {
+		t.Errorf("a failed lookup = %d %s, want 500", rec.Code, rec.Body)
+	}
+}
+
+// Agent rows and an agent's page carry the agent's short id beside its full
+// id, and a user's accounts theirs.
+func TestAgentAndAccountShortIDs(t *testing.T) {
+	store := jam.NewMemStore()
+	if err := store.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutRole("acme", jam.Role{Name: "coder"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddActor(jam.Actor{ID: "ses-1", TokenHash: "h", Grants: []jam.Grant{{Project: "acme", Role: "coder"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutInstance(jam.Instance{ActorID: "ses-1", Name: "j.coder", Project: "acme", Role: "coder", Phase: jam.PhaseLive}); err != nil {
+		t.Fatal(err)
+	}
+	if err := jam.AddPerson(store, "acme", jam.Human{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	alice, _ := store.LookupName(ident.User, "alice")
+	conn, err := store.CreateConnection(jam.Connection{Kind: "linear", Name: "linear"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := store.UpsertAccount(jam.Account{ConnectionID: conn.ID, ServiceUID: "u-1", UserID: alice, Status: jam.StatusLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, _ := store.ShortID(t.Context(), "ses-1")
+	accShort, _ := store.ShortID(t.Context(), acc.ID)
+	if !strings.HasPrefix(ses, "ses_") || !strings.HasPrefix(accShort, "acc_") {
+		t.Fatalf("short ids = %q, %q", ses, accShort)
+	}
+	h := adminui.Handler(store, testLogger(), nil, nil, anyCred, nil)
+
+	var list adminui.AgentsResponse
+	apiDo(t, h, "GET", "/app/admin/api/agents", nil, &list)
+	if len(list.Agents) != 1 || list.Agents[0].ShortID != ses {
+		t.Errorf("agents = %+v, want short id %s", list.Agents, ses)
+	}
+	var pa adminui.ProjectAgents
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme/agents", nil, &pa)
+	if len(pa.Agents) != 1 || pa.Agents[0].ShortID != ses {
+		t.Errorf("project agents = %+v, want short id %s", pa.Agents, ses)
+	}
+	var dash adminui.Dashboard
+	apiDo(t, h, "GET", "/app/admin/api/dashboard", nil, &dash)
+	if len(dash.Coves) != 1 || dash.Coves[0].ShortID != ses {
+		t.Errorf("dashboard studios = %+v, want short id %s", dash.Coves, ses)
+	}
+	var role adminui.RoleDetail
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme/roles/coder", nil, &role)
+	if len(role.Running) != 1 || role.Running[0].ShortID != ses || len(role.Holders) != 1 || role.Holders[0].ShortID != ses {
+		t.Errorf("role's studios %+v and holders %+v, want short id %s", role.Running, role.Holders, ses)
+	}
+	var d adminui.AgentDetail
+	apiDo(t, h, "GET", "/app/admin/api/agents/ses-1", nil, &d)
+	if d.ID != "ses-1" || d.ShortID != ses {
+		t.Errorf("agent = %s (%s), want ses-1 (%s)", d.ID, d.ShortID, ses)
+	}
+	var u adminui.UserDetail
+	apiDo(t, h, "GET", "/app/admin/api/users/"+string(alice), nil, &u)
+	if len(u.User.Accounts) != 1 || u.User.Accounts[0].ShortID != accShort {
+		t.Errorf("accounts = %+v, want short id %s", u.User.Accounts, accShort)
 	}
 }

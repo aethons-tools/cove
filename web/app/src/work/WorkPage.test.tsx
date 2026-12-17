@@ -112,7 +112,9 @@ describe("a unit of work's page", () => {
     const ci = (result: string, failed: string[] = []) => ({ result, sha: "abc123", failed, link: `https://ci.example/${result}`, changedAt: "2026-11-16T12:30:00Z" });
     const pr = (n: number, c?: ReturnType<typeof ci>) => ({ url: `https://github.com/acme/web/pull/${n}`, number: n, title: `PR ${n}`, state: "open", reportedAt: "2026-11-16T12:00:00Z", ...(c && { ci: c }) });
     serve(unit({ pullRequests: [
-      pr(1, ci("passing")), pr(2, ci("failing", ["lint", "test (ubuntu)"])), pr(3, ci("pending")), pr(4, ci("waiting")), pr(5, ci("none")), pr(6),
+      // A passing chip with failed checks: only a failing chip shows them.
+      pr(1, ci("passing", ["flaky"])), pr(2, ci("failing", ["lint", "test (ubuntu)"])), pr(3, ci("pending")), pr(4, ci("waiting")), pr(5, ci("none")), pr(6),
+      pr(7, { ...ci("failing"), link: "" }),
     ] }));
     renderApp(boot, "/app/user/w/ACME-42");
     const items = within(await screen.findByRole("list", { name: "Pull requests" })).getAllByRole("listitem");
@@ -126,6 +128,17 @@ describe("a unit of work's page", () => {
       expect(within(items[i]!).getAllByRole("link")).toHaveLength(1);
       expect(items[i]).not.toHaveTextContent(/none|passing|failing|running|waiting/);
     }
+    // Each chip's colour, from its badge's CSS variables.
+    const colour = (i: number, name: string) => within(items[i]!).getByText(name).closest(".mantine-Badge-root")!.getAttribute("style");
+    expect(colour(0, "passing")).toContain("--mantine-color-green-");
+    expect(colour(1, "failing")).toContain("--mantine-color-red-");
+    expect(colour(2, "running")).toContain("--mantine-color-blue-");
+    expect(colour(3, "waiting")).toContain("--mantine-color-yellow-");
+    expect(items[0]).not.toHaveTextContent("flaky");
+    // An empty link: the chip, but not linked.
+    expect(colour(6, "failing")).not.toContain("cursor");
+    expect(within(items[6]!).queryByTitle("Open its checks")).toBeNull();
+    expect(within(items[0]!).getByTitle("Open its checks")).toBeInTheDocument();
   });
 
   it("folds the panel away with Hide, and back with Show", async () => {

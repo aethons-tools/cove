@@ -1,10 +1,10 @@
 ---
 summary: "Jam's ids (`internal/ident`): the kinds and their format; short ids (`blb_aa1032`) for the kinds without a unique name, how Jam assigns them and where they are accepted; and which of name, short id or full id Jam shows where, including the reply line sessions see."
 read_when: You are adding a kind of id, showing an id or a name to a person or a session, taking an id as input in a route, tool or command, or a short id doesn't resolve.
-owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and the resolver every id input goes through. Does NOT own the target space (comms-addressing.md), the inbox entry's header line (structured-turn-end.md), or each kind's own routes (attachments.md, whiteboards.md, app-tokens.md).
+owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and how each id input resolves a short id. Does NOT own the target space (comms-addressing.md), the inbox entry's header line (structured-turn-end.md), or each kind's own routes (attachments.md, whiteboards.md, app-tokens.md).
 prereqs: comms-addressing.md for targets; serve-store.md for the store
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-17
 ---
 # Ids and short ids
 
@@ -37,6 +37,7 @@ The full id stays the one reference that Jam stores, logs, and exports.
 | `blb` | an attachment | its short id |
 | `brd` | a whiteboard | its short id: two boards can share a title |
 | `apt` | an app token | its short id: two tokens can share a label |
+| `wrk` | a unit of work | its issue's key, such as `COV-816` ([work-units](work-units.md)) |
 
 A new kind is added to `internal/ident` and to this table.
 A kind whose things have no unique name gets short ids.
@@ -61,11 +62,18 @@ past that, *k* − 484 takes three letters (`aaa` to `zzz`), and so on.
 `internal/ident` turns a number into its short id and back (`FormatShort`, `ParseShort`).
 
 Jam's store assigns a short id when it inserts the thing,
-from one counter for each kind,
+from one counter for each kind (the `short_id_seq` table),
 in the same transaction as the insert.
 A short id is never reused, even after its thing is deleted.
 The migration that adds short ids assigns them to the things already stored,
-in the order of their ids, which is their creation order.
+in the text order of their ids (`COLLATE "C"`).
+For an id that `internal/ident` minted, that is its creation order;
+a grandfathered session id, from before `internal/ident`, sorts by its text only.
+The store keeps the number, and `internal/ident` writes it as the short id.
+A channel's, a session's, or an account's is on its `participants` row,
+because a session has no table of its own;
+an app token's is on `app_tokens`.
+The intercom's store numbers attachments and whiteboards (`blobs`, `boards`) the same way.
 
 Jam shows a short id in lowercase.
 It reads one in any case, and reads `0` for `o` and `1` for `i` or `l` in its digits.
@@ -85,12 +93,21 @@ Jam takes a short id anywhere it takes a full id:
 * an id or ref in a route, such as `GET /squawks/blobs/{ref}` or `/app/user/c/{id}`;
 * a tool's argument, such as `fetch`'s `ref` or `board_read`'s `board_id`;
 * an alarm's `on` entry, such as `intercom:chn_aa0042` ([alarms](alarms.md));
-* an argument or flag of `jam` that takes an id;
+* an argument or flag of `jam` that takes an id through the admin API
+(`jam ssh` and `jam studio share`, `unshare` and `access` go to the participant plane,
+and take what they took before);
 * the console's filters, such as the Channel log's **Participant** ([ui-console](ui-console.md#channel-log)).
 
-Every one of these goes through one resolver, `Store.ResolveID`,
-which takes a full id or a short id and returns the full id,
-or `404` when there is none.
+Each input reads a short id as its full id before anything else:
+a target or a tool's argument through `jam.ResolveID` (`Intercom.fullID`),
+an `/app/user` route through `jam.ResolveID` too (`userui/shortids.go`),
+and the others through `Store.ResolveID`, or the intercom's store for an attachment's ref.
+A full id passes through as it is.
+A short id no thing has is answered as an id the caller may not use:
+`404` in a route or a tool, as for a missing full id;
+`403` for a send to a channel (`me_send.go`), as for a channel the sender may not post in;
+refused by the scope check in an alarm's `on` entry, which keeps it as written;
+and no match in the console's **Participant** filter.
 Jam then works with the full id only:
 it stores, logs, and compares full ids.
 The Channel log's **Participant** filter also takes a bare name, with no kind prefix.
@@ -108,7 +125,12 @@ Wherever Jam shows a thing to a person or a session, it shows, in this order of 
 
 1. its name, when the thing has a unique name (the **What people use** column in [Kinds](#kinds));
 2. otherwise its short id;
-3. for a session, its label and its short id together, such as `j.reviewer (ses_aa1032)`.
+3. for a session, its label, with its short id beside it where sessions are listed
+(the console's agent rows, `jam`'s tables).
+
+A thing that has no short id, such as an enrolled agent, shows its full id instead.
+To a person, the Jam app shows a conversation, an attachment, a whiteboard, or an app token
+by its title, label, or filename, and uses its short id in its links only.
 
 It shows a full id only where the reader needs the stable reference:
 in logs, in exports, and behind the console's **Copy id**.
@@ -117,27 +139,44 @@ So:
 
 * The reply target on an inbox entry (`reply_to`) names people and sessions by name:
 `chat:user:alice`, `chat:user:alice,session:j.reviewer`.
-A session whose label another live session shares is `session:ses_aa1032`.
+A session whose label another live session shares, or that has no label, is `session:ses_aa1032`;
+a session of another project carries its project ([comms-addressing](comms-addressing.md)).
+A user without a name is their full id.
 The header line that carries it is in [structured-turn-end](structured-turn-end.md#delivery-messages-in-the-wake).
 * An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
-and so is a `read` entry's `from.id`.
+and so is a `read` entry's `from.id`, except a user's, which has no short id.
 Its `from.label` is the author's name:
-a person's name, a session's label, or, for an account, its short id.
+a person's name, a session's label, or, for an account or a session without a label, its short id.
 The file names they lead to use them too: `~/attachments/<ref>-<name>`, `~/boards/<board_id>-<seq>.png`.
 * The Jam app's links use short ids: `/app/user/c/chn_aa0042`, `/app/user/boards/brd_aa0007`.
+A thing without a short id, such as a History conversation, keeps its full id in its link.
+The app matches a route's id against both of a thing's ids,
+so it marks the open conversation however its link named it.
+The VS Code extension opens a conversation or a board by either id.
 * A route's JSON keeps each `id` (and `ref`) as the full id, and adds `short_id` (and `short_ref`) beside it.
+Any other field that holds an id of a kind with short ids gets one too, its name with `short_` before it,
+such as `short_channel` beside `channel`.
+A short field is absent when its thing has no short id.
+In `/app/user/api`, a field tagged `short:"<Field>"` in `apitypes.go` is one,
+and the handler fills it as it writes the response.
 * `jam`'s tables show names and short ids;
 `--full-ids` shows full ids instead.
+A table shows a full id for a thing with no short id, and every id when the Jam it talks to has no `/admin/ids` route.
+`jam session request` still prints the full id, because scripts read it.
 
-## Interfaces for the build
+## Interfaces
 
-The build's first issue lands these, and changes nothing that Jam shows:
 
 * `internal/ident`: `FormatShort(Kind, n uint64) string`, `ParseShort(string) (Kind, uint64, error)`, and `IsShort(string) bool`.
-* The store: a `short_id` column, `NOT NULL` and unique, on each table of a kind with short ids,
-a `short_id_seq (kind, next)` table,
-and a migration that fills both for the things already stored.
-* `Store.ResolveID(ctx, s string) (ident.ID, error)`: a full id or a short id, of any kind, to the full id.
-* `Store.ShortID(ctx, id ident.ID) (string, error)`: the other way.
-
-Later issues move each input to `ResolveID`, and each display to the rule in [Names on screen](#names-on-screen).
+* The store: a `short_id` column, unique and required for each kind with short ids,
+on `participants` (channels, sessions and accounts), `app_tokens`, `blobs` and `boards`;
+a `short_id_seq (kind, next)` table;
+and migrations that fill both for the things already stored.
+* `jam.ResolveID(ctx, store, log, s string) (ident.ID, error)`: a full id or a short id, of any kind, to the full id.
+It asks `Store.ResolveID` for the kinds Jam's store holds,
+and the intercom's store (`intercom.ShortIDs`) for attachments and whiteboards.
+* `jam.ShortID(ctx, store, log, id ident.ID) (string, error)`: the other way, through `Store.ShortID` and `intercom.ShortIDs` alike.
+* The admin API, for `jam`: `GET /admin/ids/{id}` resolves a full id or a short id to `{id, short_id}`
+(`404` for a short id no thing has),
+and `POST /admin/ids/short` takes `{ids}` and answers `{short_ids}`, a map from each id that has a short id to it.
+Both ask Jam's store only: `jam` shows no attachment or whiteboard.

@@ -114,7 +114,7 @@ func (f *fakeOps) Restart(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeOps) Upgrade(inst jam.Instance) (string, error) {
+func (f *fakeOps) Upgrade(_ context.Context, inst jam.Instance) (string, error) {
 	f.upgraded = append(f.upgraded, inst.ActorID)
 	return "queued", nil
 }

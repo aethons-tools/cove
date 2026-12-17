@@ -817,7 +817,7 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 	mux.HandleFunc("POST /admin/coves/{id}/upgrade", func(w http.ResponseWriter, r *http.Request) {
 		id := ResolveSession(store, r.PathValue("id"))
 		force := r.URL.Query().Get("force") == "true"
-		res, err := UpgradeSession(store, sup, id, force)
+		res, err := UpgradeSession(r.Context(), store, sup, id, force)
 		if err == nil {
 			log.Info("admin cove upgrade", "operator", OperatorID(r), "id", id, "force", force,
 				"pending", res.Pending, "state", res.State, "reason", res.Reason)
@@ -844,6 +844,7 @@ func NewAdminHandler(store Store, sup *Supervisor, alloc SessionAllocator, auth 
 	registerContext(mux, store, log)
 	registerUsers(mux, store, log)
 	registerRooms(mux, store, log)
+	registerIDs(mux, store)
 
 	am := &adminMux{ServeMux: mux}
 	for _, o := range opts {

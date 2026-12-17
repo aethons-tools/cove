@@ -290,7 +290,11 @@ type Supervisor struct {
 	// draftBuilds runs kit draft test builds, and the images draft studios
 	// run (SetKitDraftBuilds); nil → both are unavailable (503).
 	draftBuilds *KitDraftBuilds
-	notifyMu    sync.Mutex // orders sink deliveries (see notifyExposures)
+	// plugins resolves model-spec plugins again when a build finds one moved,
+	// and a session's when an upgrade is requested (SetPluginResolver); nil →
+	// the plugin keeps its stored resolution.
+	plugins  PluginResolver
+	notifyMu sync.Mutex // orders sink deliveries (see notifyExposures)
 	// idleSink hears a session's idle timeout and deadline change: the
 	// control sink, when it implements IdleSink (SetControlSink).
 	idleSink IdleSink
@@ -334,6 +338,21 @@ func (s *Supervisor) SetTunnelCloser(c TunnelCloser) { s.tunnels = c }
 // admin build routes and a draft studio's raise both use. Set once at
 // wiring, before serving.
 func (s *Supervisor) SetKitDraftBuilds(b *KitDraftBuilds) { s.draftBuilds = b }
+
+// SetPluginResolver wires the resolver a build that finds a plugin moved
+// resolves it again with (model-spec-harness.md#plugin-releases), and an
+// upgrade request its session's plugins (resolveSessionPlugins). Set once at
+// wiring, before serving.
+func (s *Supervisor) SetPluginResolver(r PluginResolver) { s.plugins = r }
+
+// PluginResolver is the resolver SetPluginResolver wired; nil when none was
+// or s is nil.
+func (s *Supervisor) PluginResolver() PluginResolver {
+	if s == nil {
+		return nil
+	}
+	return s.plugins
+}
 
 // KitDraftBuilds is the registry SetKitDraftBuilds wired; nil when none was
 // (no launcher that builds images) or s is nil.
@@ -727,7 +746,71 @@ func (s *Supervisor) raiseHarness(project string, role Role) (harnessinstall.Ins
 	if err != nil {
 		return harnessinstall.Install{}, err
 	}
-	return harnessinstall.FromSpec(ms), nil
+	return s.withPluginCommits(harnessinstall.FromSpec(ms)), nil
+}
+
+// withPluginCommits is in with the commit each of its plugins last resolved
+// to (PluginRevStore), so a plugin release changes the image's build digest
+// (model-spec-harness.md#plugin-releases). A plugin Jam has never resolved
+// adds nothing.
+func (s *Supervisor) withPluginCommits(in harnessinstall.Install) harnessinstall.Install {
+	in.PluginCommits = nil
+	for _, p := range in.Plugins {
+		if c, ok := s.store.PluginRev(p); ok {
+			if in.PluginCommits == nil {
+				in.PluginCommits = map[string]string{}
+			}
+			in.PluginCommits[p] = c
+		}
+	}
+	return in
+}
+
+// resolveMovedPlugins resolves again, and stores, each plugin a failed build
+// err reports as moved by the plugin seed's commit check, so the next attempt
+// builds its new commit. A plugin that doesn't resolve keeps its stored
+// resolution, with a warning.
+func (s *Supervisor) resolveMovedPlugins(ctx context.Context, err error) {
+	if err == nil || s.plugins == nil {
+		return
+	}
+	moved := harnessinstall.MovedPlugins(err.Error())
+	if len(moved) == 0 {
+		return
+	}
+	commits, errs := s.plugins.Resolve(ctx, moved)
+	now := s.now()
+	for _, p := range moved {
+		c, ok := commits[p]
+		if !ok {
+			if s.log != nil {
+				s.log.Warn("plugin moved during a build, and resolving it again failed", "plugin", p, "error", fmt.Sprint(errs[p]))
+			}
+			continue
+		}
+		if perr := s.store.PutPluginRev(PluginRev{Plugin: p, Commit: c, ResolvedAt: now}); perr != nil && s.log != nil {
+			s.log.Warn("plugin moved during a build: storing its new resolution failed", "plugin", p, "error", perr.Error())
+		} else if s.log != nil {
+			s.log.Info("plugin moved during a build; resolved it again", "plugin", p, "commit", c)
+		}
+	}
+}
+
+// prepareKitOn asks the launcher to prepare def, on manager when it is a
+// PlacingLauncher and manager is set. A build that finds a plugin moved
+// resolves it again (resolveMovedPlugins).
+func (s *Supervisor) prepareKitOn(ctx context.Context, manager string, def KitDefinition) (KitStatus, error) {
+	var st KitStatus
+	var err error
+	if pl, ok := s.launcher.(PlacingLauncher); ok && manager != "" {
+		st, err = pl.PrepareKitOn(ctx, manager, def)
+	} else {
+		st, err = s.launcher.PrepareKit(ctx, def)
+	}
+	if err != nil {
+		s.resolveMovedPlugins(ctx, err)
+	}
+	return st, err
 }
 
 // raiseKit is THE resolution of what a raise for project/role builds its image
@@ -826,7 +909,7 @@ func (s *Supervisor) currentKitRef(project string, role Role) (KitRef, bool, err
 		}
 		return def.Ref, true, nil
 	}
-	key := kitRefKey{ref: src.ref, content: src.ver.Key(), chain: chain, harness: fmt.Sprintf("%s|%s|%s", h.Type, h.Version, strings.Join(h.Plugins, ","))}
+	key := kitRefKey{ref: src.ref, content: src.ver.Key(), chain: chain, harness: harnessKey(h)}
 	if ref, ok := s.kitRefs.get(key); ok {
 		return ref, true, nil
 	}
@@ -836,6 +919,16 @@ func (s *Supervisor) currentKitRef(project string, role Role) (KitRef, bool, err
 	}
 	s.kitRefs.put(key, def.Ref)
 	return def.Ref, true, nil
+}
+
+// harnessKey identifies h for kitRefKey: its type, version, and each plugin
+// with the commit it resolves to, so a plugin release misses the cache.
+func harnessKey(h harnessinstall.Install) string {
+	plugins := make([]string, len(h.Plugins))
+	for i, p := range h.Plugins {
+		plugins[i] = p + "=" + h.PluginCommits[p]
+	}
+	return fmt.Sprintf("%s|%s|%s", h.Type, h.Version, strings.Join(plugins, ","))
 }
 
 type kitRefKey struct {
@@ -1027,7 +1120,7 @@ func (s *Supervisor) prepareKitAndRetry(ctx context.Context, manager string, spe
 	if resolved != nil && resolved.Ref == spec.Kit {
 		def = *resolved
 	} else {
-		d, ok, err := ResolveKitDefinition(s.store, spec.Kit, harnessFor(*spec))
+		d, ok, err := ResolveKitDefinition(s.store, spec.Kit, s.harnessFor(*spec))
 		if err != nil {
 			return Placed{}, KitDefinition{}, err
 		}
@@ -1047,14 +1140,7 @@ func (s *Supervisor) prepareKitAndRetry(ctx context.Context, manager string, spe
 		}
 		def = d
 	}
-	var status KitStatus
-	var err error
-	pl, placing := s.launcher.(PlacingLauncher)
-	if placing && manager != "" {
-		status, err = pl.PrepareKitOn(ctx, manager, def)
-	} else {
-		status, err = s.launcher.PrepareKit(ctx, def)
-	}
+	status, err := s.prepareKitOn(ctx, manager, def)
 	if err != nil {
 		return Placed{}, KitDefinition{}, fmt.Errorf("prepare kit %s: %w", spec.Kit, err)
 	}
@@ -1068,7 +1154,7 @@ func (s *Supervisor) prepareKitAndRetry(ctx context.Context, manager string, spe
 		s.log.Info("kit prepared; retrying raise", "id", spec.ActorID, "kit", spec.Kit.String())
 	}
 	retry := *spec
-	if placing && manager != "" {
+	if _, placing := s.launcher.(PlacingLauncher); placing && manager != "" {
 		retry.Placement = Placement{Managers: []string{manager}}
 	}
 	placed, err := s.raiseOn(ctx, retry, creds)
@@ -1088,12 +1174,13 @@ func (s *Supervisor) logContextWarnings(actorID string, b sessionctx.Bundle) {
 
 // harnessFor is the harness layer a raise's image installs: its role's
 // model-spec (delivered in the connector Raise resolved), or claude-default's
-// install when none is (harnessinstall.FromSpec(nil)).
-func harnessFor(spec RaiseSpec) harnessinstall.Install {
+// install when none is (harnessinstall.FromSpec(nil)), with its plugins'
+// commits.
+func (s *Supervisor) harnessFor(spec RaiseSpec) harnessinstall.Install {
 	if spec.Connector == nil {
-		return harnessinstall.Default()
+		return s.withPluginCommits(harnessinstall.Default())
 	}
-	return harnessinstall.FromSpec(spec.Connector.ModelSpec)
+	return s.withPluginCommits(harnessinstall.FromSpec(spec.Connector.ModelSpec))
 }
 
 // RecordConnector records the connector fingerprint a cove reports having
@@ -1446,10 +1533,11 @@ func (s *Supervisor) SetAlarm(actorID, name, schedule, note, gate string, on []s
 	if err != nil {
 		return Alarm{}, err
 	}
-	if err := checkAlarmOn(s.store, s.units, inst, on); err != nil {
+	on, err = checkAlarmOn(s.store, s.units, inst, on)
+	if err != nil {
 		return Alarm{}, err
 	}
-	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: slices.Clone(on)}
+	a := Alarm{Name: name, Schedule: schedule, Note: note, NextAt: next, Gate: gate, On: on}
 	alarms := slices.Clone(inst.Alarms)
 	if i := slices.IndexFunc(alarms, func(x Alarm) bool { return x.Name == name }); i >= 0 {
 		alarms[i] = a
@@ -1989,12 +2077,7 @@ func (s *Supervisor) PrepareImage(ctx context.Context, project, role, manager st
 	}
 	manager = s.imageManager(manager)
 	cur := CurrentImage{Kit: def.Ref, HasKit: true, Tag: s.imageTagOn(manager, def.Ref)}
-	var st KitStatus
-	if pl, ok := s.launcher.(PlacingLauncher); ok && manager != "" {
-		st, err = pl.PrepareKitOn(ctx, manager, def)
-	} else {
-		st, err = s.launcher.PrepareKit(ctx, def)
-	}
+	st, err := s.prepareKitOn(ctx, manager, def)
 	return cur, st, err
 }
 

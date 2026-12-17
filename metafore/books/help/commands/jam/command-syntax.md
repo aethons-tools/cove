@@ -10,6 +10,7 @@ jam [global flags] <command> [<subcommand>] [flags] [args]
 Global flags go before the command.
 A command's own flags and arguments go after it, in any order.
 A flag takes one dash or two: `-app` and `--app` are the same flag.
+An argument or flag that takes the id of an account, a room, or a session also takes its short id, such as `ses_aa1032`.
 `jam help` lists the commands, and `jam <command> [<subcommand>] -h` lists a command's flags.
 `jam version` prints the version, and so does `jam --version`.
 
@@ -21,6 +22,7 @@ A flag takes one dash or two: `-app` and `--app` are the same flag.
 | `--log-mode attended\|unattended` | Choose how `jam` logs. By default, it works this out itself. |
 | `--log-level debug\|info\|warn\|error` | Set the lowest level of message that `jam` prints. The default is `info`. |
 | `--no-log-file` | Don't write the debug log file. By default, `jam` writes it to `~/.cache/jam/<profile>.log`, where `<profile>` is the profile that the command uses. |
+| `--full-ids` | Show full ids, such as `acc_01m4bc9ffp1qfb6n7etm099k4k`, where `jam` shows a name or a short id, such as `acc_aa0042`. By default, a list shows a person, a project, or a connection by its name, and an account, a room, or a session by its short id. |
 
 ## Choose a Jam
 

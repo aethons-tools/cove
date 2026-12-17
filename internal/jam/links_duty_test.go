@@ -261,7 +261,8 @@ func TestLinkMap(t *testing.T) {
 	if len(m.Repos) != 2 || m.Repos[0] != (links.Repo{Name: "aethons-tools/cove", Cred: "gh-pat"}) || m.DocsSite != "https://docs.example.com/" || m.Tracker != nil {
 		t.Fatalf("map %+v", m)
 	}
-	for label, want := range map[string]string{"j.editor": "/app/user/s/s1", "j.gone": "", "j.other": ""} {
+	// The app links a session by its short id: s1 is the first, ses_aa0001.
+	for label, want := range map[string]string{"j.editor": "/app/user/s/ses_aa0001", "j.gone": "", "j.other": ""} {
 		if got, _ := m.Session(label); got != want {
 			t.Errorf("session %s = %q, want %q", label, got, want)
 		}

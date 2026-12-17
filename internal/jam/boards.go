@@ -224,6 +224,17 @@ const maxBoardRequest = 8 << 20
 // HandleCreate is the create route: {channel (a person) | to (a session), title}
 // → 201 {board_id, channel}.
 func (b *Boards) HandleCreate(w http.ResponseWriter, r *http.Request, p Poster, now time.Time) {
+	if bd, ok := b.create(w, r, p, now); ok {
+		writeJSON(w, http.StatusCreated, struct {
+			BoardID ident.ID `json:"board_id"`
+			Channel ident.ID `json:"channel"`
+		}{bd.ID, bd.Channel})
+	}
+}
+
+// create is the create route's board, made from r's body; false when it
+// wrote a refusal instead.
+func (b *Boards) create(w http.ResponseWriter, r *http.Request, p Poster, now time.Time) (intercom.Board, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBoardRequest)
 	var req struct {
 		Channel string `json:"channel"`
@@ -232,20 +243,14 @@ func (b *Boards) HandleCreate(w http.ResponseWriter, r *http.Request, p Poster, 
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
-		return
+		return intercom.Board{}, false
 	}
 	target := req.Channel
 	if p.Session != nil {
 		target = req.To
 	}
 	bd, err := b.Create(p, target, req.Title, now)
-	if !boardError(w, err) {
-		return
-	}
-	writeJSON(w, http.StatusCreated, struct {
-		BoardID ident.ID `json:"board_id"`
-		Channel ident.ID `json:"channel"`
-	}{bd.ID, bd.Channel})
+	return bd, boardError(w, err)
 }
 
 // HandleElements is the elements route: GET ?since= → {seq, elements};

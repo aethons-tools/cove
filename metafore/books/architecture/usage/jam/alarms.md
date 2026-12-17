@@ -119,8 +119,8 @@ and a GitHub Issues tracker without one is on its own repository only;
 a `gitlab` entry, the project of its GitLab Issues tracker,
 or with `!<iid>`, any project on its `pull-requests` connection, as a `github` entry may;
 a `unit` entry, a live unit in its own project;
-an `intercom` entry, a channel the session is a member of, :mf-change[by its id (`chn_…`);
-a `studio` entry, a live session in its own project, by its id]{req=COV-555 id=3}.
+an `intercom` entry, a channel the session is a member of, by its id or short id (`chn_aa0042`);
+a `studio` entry, a live session in its own project: its id or short id.
 Anything else is a `400`.
 Jam checks membership again when a signal matches,
 so a session that has left a channel no longer wakes on it,

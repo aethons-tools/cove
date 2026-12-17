@@ -95,7 +95,7 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		v.Agents[i] = inst.ActorID
 	}
 	v.Board = h.statusBoard(r, p, agents)
-	writeJSON(w, http.StatusOK, v)
+	h.writeJSON(w, r, http.StatusOK, v)
 }
 
 // specboardPreview is the name the editor exposes the spec board under.

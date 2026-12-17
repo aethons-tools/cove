@@ -67,7 +67,7 @@ Jam MUST keep the unit's log, and log a warning that names both channels.
 Appending an event whose `id` the unit already holds MUST be a no-op that returns the held event's `seq`,
 so a re-poll, a retried request, or a restart appends nothing twice.
 An `issue.observed` event's id names what was observed, `<connection>:<issue>:<updated>`,
-and a PR watcher event's is its work-log entry's id ([pr-watcher](pr-watcher.md#what-it-posts)), and a `ci.changed`'s is fresh;
+and a `pr.observed`'s or `pr.reviewed`'s is its work-log entry's id ([pr-watcher](pr-watcher.md#what-it-posts)), and a `ci.changed`'s is fresh;
 `issue.gone`, `issue.back`, and `unit.moved` have fresh ids, and the adapter appends them only when they change the unit's state
 ([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.

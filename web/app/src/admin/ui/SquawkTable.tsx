@@ -19,7 +19,7 @@ export function SquawkTable({ rows, filtered = false, legacy = false }: { rows: 
         legacy ? { key: "c", label: "To", render: (r) => (r.to ?? []).map((t) => (
           <div key={t.target}><Text span size="sm" ff="monospace">{t.target}</Text> <Badge size="xs" variant="light" color={t.external ? "blue" : "gray"}>{t.external ? "external" : "internal"}</Badge></div>
         )) } : { key: "c", label: "Channel", render: (r) => r.channelId
-          ? <Anchor component={Link} to={nodeHref("health/intercom?participant=" + encodeURIComponent(r.channelId))} ff="monospace" size="sm" title={r.channelId}>{r.channel}</Anchor>
+          ? <Anchor component={Link} to={nodeHref("health/intercom?participant=" + encodeURIComponent(r.channelShortId || r.channelId))} ff="monospace" size="sm">{r.channel}</Anchor>
           : <Text size="sm" ff="monospace">{r.channel}</Text> },
         { key: "p", label: "Project", render: (r) => r.project },
         { key: "b", label: "Body", render: (r) => <div style={{ maxWidth: 560 }}><MessageBody html={r.body} plain={r.plain} />{r.plain && <Badge size="xs" variant="light" color="gray">text/plain</Badge>}</div> },

@@ -2,6 +2,7 @@ package jam
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -61,6 +62,15 @@ func (f *sqFixture) send(inst Instance, body string) (int, sendResp) {
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
 			f.t.Fatalf("decode send: %v", err)
+		}
+		// The wire's channel id is its short id (TestSquawksReadShowsShortIDs);
+		// the tests compare full ids.
+		if r.Channel.ID != "" {
+			full, err := ResolveID(context.Background(), f.store, f.log, string(r.Channel.ID))
+			if err != nil {
+				f.t.Fatalf("send's channel %q: %v", r.Channel.ID, err)
+			}
+			r.Channel.ID = full
 		}
 	}
 	return rec.Code, r
@@ -262,7 +272,7 @@ func TestSquawksReadIsTheInbox(t *testing.T) {
 		s.Channel == nil || s.Channel.Kind != "dm" || s.At == nil || s.ContentType != intercom.ContentMarkdown {
 		t.Fatalf("entry = %+v (from %+v, channel %+v)", s, s.From, s.Channel)
 	}
-	if s.ReplyTo != "chat:user:"+string(f.alice.ID) {
+	if s.ReplyTo != "chat:user:alice" {
 		t.Fatalf("reply_to = %q, want the dm with alice", s.ReplyTo)
 	}
 	if r.PageFirst != m1.ID {
@@ -617,7 +627,7 @@ func TestSquawksReadWorkLogHistory(t *testing.T) {
 		if got := strings.Join(bodiesOf(r.Squawks), ","); got != want {
 			t.Fatalf("read %q = %q, want %q", q, got, want)
 		}
-		if r.Squawks[0].Channel == nil || r.Squawks[0].Channel.ID != log.ID {
+		if r.Squawks[0].Channel == nil || r.Squawks[0].Channel.ID != ident.ID(f.shortOf(string(log.ID))) {
 			t.Fatalf("read %q entry channel = %+v", q, r.Squawks[0].Channel)
 		}
 	}

@@ -218,8 +218,8 @@ func TestAdapterChangesShiftedPage(t *testing.T) {
 	}
 }
 
-// When the whole first page shares since's update, the cursor moves to the
-// latest update read instead, so it can't stick.
+// When the whole first page shares since's update, the cursor moves 1ms
+// past since instead, so it can't stick.
 func TestAdapterChangesFirstPageAtCursor(t *testing.T) {
 	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
 	gl.PerPage = 2
@@ -227,10 +227,46 @@ func TestAdapterChangesFirstPageAtCursor(t *testing.T) {
 		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0})
 	}
 	gl.AddIssue(trackertest.GLIssue{IID: 4, UpdatedAt: t0.Add(time.Minute)})
+	gl.AddIssue(trackertest.GLIssue{IID: 5, UpdatedAt: t0.Add(2 * time.Minute)})
 	a, _ := adapter(t, gl, nil)
 	_, cur, err := a.Changes(context.Background(), tracker.Cursor{Updated: t0})
-	if err != nil || !cur.Updated.Equal(t0.Add(time.Minute)) {
-		t.Errorf("Changes = %v, %v; want the cursor moved to the latest update", cur, err)
+	if err != nil || !cur.Updated.Equal(t0.Add(time.Millisecond)) {
+		t.Errorf("Changes = %v, %v; want the cursor moved 1ms past since", cur, err)
+	}
+}
+
+// When the whole first page shares since's update and an issue on it is
+// updated during the read, the shift skips the first issue of the second
+// page, whose update is earlier than any read after since; the cursor
+// moves only 1ms past since, so the next call reads the skipped issue.
+func TestAdapterChangesShiftedPageAtCursor(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.PerPage = 2
+	for n := 1; n <= 2; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0})
+	}
+	gl.AddIssue(trackertest.GLIssue{IID: 3, UpdatedAt: t0.Add(time.Second)})
+	gl.AddIssue(trackertest.GLIssue{IID: 4, UpdatedAt: t0.Add(time.Minute)})
+	gl.AddIssue(trackertest.GLIssue{IID: 5, UpdatedAt: t0.Add(2 * time.Minute)})
+	a, rec := adapter(t, gl, nil)
+	inner := rec.rt
+	rec.rt = rtFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("page") == "2" {
+			gl.AddIssue(trackertest.GLIssue{IID: 1, UpdatedAt: t0.Add(time.Hour)})
+		}
+		return inner.RoundTrip(r)
+	})
+	got, cur, err := a.Changes(context.Background(), tracker.Cursor{Updated: t0})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if slices.Contains(keys(got), "acme/board#3") || !cur.Updated.Equal(t0.Add(time.Millisecond)) {
+		t.Fatalf("Changes = %q, %v; want #3 skipped by the shift, and the cursor 1ms past since", keys(got), cur)
+	}
+	rec.rt = inner
+	got, _, err = a.Changes(context.Background(), cur)
+	if err != nil || !slices.Contains(keys(got), "acme/board#3") {
+		t.Errorf("Changes(cursor) = %q, %v; want the skipped #3 read", keys(got), err)
 	}
 }
 

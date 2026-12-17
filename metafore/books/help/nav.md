@@ -3,7 +3,7 @@
 * [Glossary](glossary.md)
 * Concepts
   * [Projects](concepts/project.md)
-  * ::mf-insert{req=COV-555 id=12}
+  * [Names and short ids](concepts/ids.md)
   * [Roles, agents, and sessions](concepts/agent.md)
   * [Intercom: conversations, messages, and asks](concepts/intercom.md)
   * [Units of work](concepts/work.md)

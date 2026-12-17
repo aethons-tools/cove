@@ -184,7 +184,7 @@ func TestSessionUpgradeRefusals(t *testing.T) {
 		if err := sup.QueueUpgrade(id, false); !errors.Is(err, tc.want) {
 			t.Fatalf("queue = %v, want %v", err, tc.want)
 		}
-		if _, err := UpgradeSession(store, sup, id, true); WriteStatus(err, 0) != map[error]int{ErrEnding: 409, ErrNotRestartable: 409, ErrNoSession: 404}[tc.want] {
+		if _, err := UpgradeSession(context.Background(), store, sup, id, true); WriteStatus(err, 0) != map[error]int{ErrEnding: 409, ErrNotRestartable: 409, ErrNoSession: 404}[tc.want] {
 			t.Fatalf("UpgradeSession (%v) = %v", tc.want, err)
 		}
 		if err := store.PutInstance(was); err != nil {
@@ -194,7 +194,7 @@ func TestSessionUpgradeRefusals(t *testing.T) {
 	if err := sup.QueueUpgrade("nobody", false); !errors.Is(err, ErrStandingNotDeclared) {
 		t.Fatalf("unknown = %v", err)
 	}
-	if _, err := UpgradeSession(store, sup, "nobody", true); WriteStatus(err, 0) != 404 {
+	if _, err := UpgradeSession(context.Background(), store, sup, "nobody", true); WriteStatus(err, 0) != 404 {
 		t.Fatalf("unknown UpgradeSession = %v", err)
 	}
 	if len(sup.upgrades) != 0 {

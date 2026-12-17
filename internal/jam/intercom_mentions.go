@@ -24,8 +24,8 @@ var ErrMentionUnresolved = errors.New("intercom: a mention names no session memb
 // address isn't a mention).
 var atLabel = regexp.MustCompile(`(?:^|[^\w@])@([\w][\w.-]*)`)
 
-// ResolveMentions resolves send's mentions — session:<label|id> targets — to
-// the session members of ch they name.
+// ResolveMentions resolves send's mentions — session:<label|id|short id>
+// targets — to the session members of ch they name.
 func (ic *Intercom) ResolveMentions(ch Channel, targets []string) ([]ident.ID, error) {
 	var out []ident.ID
 	for _, t := range targets {
@@ -34,6 +34,9 @@ func (ic *Intercom) ResolveMentions(ch Channel, targets []string) ([]ident.ID, e
 			return nil, ErrMentionUnresolved
 		}
 		id, ok := ic.memberNamed(ch, ref, true)
+		if full := ic.fullID(ref, ident.Session); !ok && full != ref {
+			id, ok = ic.memberNamed(ch, full, true)
+		}
 		if !ok {
 			return nil, ErrMentionUnresolved
 		}

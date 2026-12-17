@@ -57,7 +57,8 @@ describe("a role's page", () => {
     expect(screen.getByText("TTL 1h")).toBeInTheDocument();
     expect(screen.getByText("unregistered")).toBeInTheDocument();
     expect(screen.getByText("role mapping")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "ses_9" })).toHaveAttribute("href", ADMIN + "agents/ses_9");
+    expect(screen.getByRole("link", { name: "ses_aa0009" })).toHaveAttribute("href", ADMIN + "agents/ses_9"); // a holder by its short id
+    expect(screen.getByText("ses_aa0002")).toBeInTheDocument(); // the standing agent's short id
     expect(screen.getByText("ops · wake all")).toBeInTheDocument();
     expect(screen.getByText("No — its agents read only their own sessions.")).toBeInTheDocument();
   });

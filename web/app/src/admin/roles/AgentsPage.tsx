@@ -12,6 +12,7 @@ import { AttnFlag } from "../ui/AttnFlag";
 import { StateCell } from "../ui/CovesTable";
 import { DataTable } from "../ui/DataTable";
 import { EditForm } from "../ui/EditForm";
+import { AgentName } from "../ui/Ids";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TypeAhead } from "../ui/TypeAhead";
 import { useAdminMutation } from "../ui/useAdminMutation";
@@ -85,12 +86,10 @@ function Agents({ d }: { d: ProjectAgents }) {
       <Title order={3}>Agents</Title>
       <DataTable rows={d.agents} rowKey={(a) => a.id} empty="No agents in this project." columns={[
         { key: "a", label: "Agent", render: (a) => (
-          <Group gap={6}>
-            <Anchor component={Link} to={nodeHref("agents/" + enc(a.id))} fw={600} ff="monospace" size="sm">{a.name || a.id}</Anchor>
-            {a.name && <Text size="xs" c="dimmed" ff="monospace">{a.id}</Text>}
+          <AgentName a={a}>
             {a.unit && <Text size="xs" c="dimmed" ff="monospace">{a.unit}</Text>}
             <AttnFlag flag={a.attn} />
-          </Group>
+          </AgentName>
         ) },
         { key: "k", label: "Kind", render: (a) => <Badge size="sm" variant="light" color="gray">{a.kind}</Badge> },
         { key: "r", label: "Roles", render: (a) => <Group gap={4}>{a.roles.map((r) => <Anchor key={r} component={Link} to={nodeHref(`config/projects/${enc(p)}/agents/${enc(r)}`)} size="sm">{r}</Anchor>)}</Group> },

@@ -72,9 +72,9 @@ func TestWorkUnitAPIFromUnits(t *testing.T) {
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	started, reported := at.Add(time.Minute), at.Add(time.Hour)
 	want := WorkUnit{
-		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID),
+		ID: string(cov1.ID), Key: "COV-1", Title: "Fix the flaky login test", URL: "https://linear.app/acme/issue/COV-1", Log: string(c.work.ID), ShortLog: c.short(t, string(c.work.ID)),
 		State: "in-review", Status: "in-review",
-		Workers: []UnitWorker{{Session: c.spider.ActorID, Label: "spider", Started: &started, Current: true}},
+		Workers: []UnitWorker{{Session: c.spider.ActorID, ShortSession: c.short(t, c.spider.ActorID), Label: "spider", Started: &started, Current: true}},
 		PullRequests: []UnitPR{
 			{URL: "https://github.com/acme/app/pull/9", Number: 9, State: "open", ReportedAt: reported},
 			{URL: "https://github.com/acme/app/pull/10", Number: 10, Title: "Follow-up", State: "open", ReportedAt: at.Add(2 * time.Hour),
@@ -286,5 +286,42 @@ func TestWorkUnitEventsLimit(t *testing.T) {
 		if len(got.Events) != tc.want {
 			t.Errorf("events%s: %d events, want %d", tc.query, len(got.Events), tc.want)
 		}
+	}
+}
+
+// noListUnits is a units store whose List fails the test.
+type noListUnits struct {
+	jam.UnitStore
+	t *testing.T
+}
+
+func (s noListUnits) List(jam.UnitFilter) []jam.UnitState {
+	s.t.Error("units store listed: want the project's tracker tried first")
+	return nil
+}
+
+// A unit on its project's tracker connection is read by key from that
+// connection, without listing the project's units.
+func TestWorkUnitAPIByProjectTracker(t *testing.T) {
+	c, _, _ := unitsEnv(t)
+	conn, err := c.st.CreateConnection(jam.Connection{Kind: "linear", Name: "linear-acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, _ := c.st.GetProject("proj")
+	if got, ok := jam.ProjectTracker(c.st, proj.ID); !ok || got.ID != conn.ID {
+		t.Fatalf("project tracker = %+v, %v; want %s", got, ok, conn.ID)
+	}
+	cov9, err := c.Deps.Units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: string(conn.ID), Key: "COV-9"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Deps.Units = noListUnits{c.Deps.Units, t}
+	want := WorkUnit{ID: string(cov9.ID), Key: "COV-9", Status: "backlog", Workers: []UnitWorker{}, PullRequests: []UnitPR{}}
+	if got := decodeAs[WorkUnit](t, workAs(c, c.p, false, "COV-9")); !reflect.DeepEqual(got, want) {
+		t.Errorf("COV-9 = %+v\nwant %+v", got, want)
+	}
+	if rec := workAs(c, c.p, false, "COV-9/events"); rec.Code != http.StatusOK {
+		t.Errorf("COV-9 events: status %d, want 200", rec.Code)
 	}
 }

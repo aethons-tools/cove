@@ -74,7 +74,8 @@ jam connection list
 jam room list <project>
 ```
 
-A `<user>` is a name (its filename) or a `usr_` id. Removing a user's file
+A `<user>` is a name (its filename) or a `usr_` id. An `<account>` is an `acc_` id or its short id, such as `acc_aa0042`;
+the lists show an account's short id, and a user or a connection by name (`jam --full-ids` adds their ids). Removing a user's file
 tombstones the user; the plan refuses it while the user owns a live personal
 session, is in an escalation tier or is a project member. The admin API
 behind the verbs is `/admin/users`, `/admin/projects/{p}/members`,

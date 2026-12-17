@@ -507,11 +507,15 @@ func (m *memState) prepareSetChannelWake(ch, p ident.ID, w WakeMode) error {
 
 // ---- apply ----
 
-func (m *memState) applyPutChannel(c Channel) { m.channels[c.ID] = copyChannel(c) }
+func (m *memState) applyPutChannel(c Channel) {
+	m.channels[c.ID] = copyChannel(c)
+	m.shorts.assign(c.ID, ident.Channel)
+}
 
 // applyJoinChannel opens a membership; a row that joined at the same seq
 // (left and rejoined with nothing between) is reopened instead.
 func (m *memState) applyJoinChannel(ch, p ident.ID, seq int64) {
+	m.shorts.assign(p, ident.Kind(participantKind(p)))
 	for i, ms := range m.chanMembers[ch] {
 		if ms.ParticipantID == p && ms.JoinedSeq == seq {
 			m.chanMembers[ch][i].Left, m.chanMembers[ch][i].LeftSeq = false, 0

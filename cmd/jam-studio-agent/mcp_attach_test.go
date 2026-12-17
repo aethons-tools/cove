@@ -17,6 +17,8 @@ type attachJam struct {
 	uploads []string // X-Filename of each upload
 	bodies  []string
 	send    map[string]any
+	short   string // the X-Short-Id a download answers with ("": none)
+	path    string // the last download's path
 }
 
 func (j *attachJam) env(t *testing.T) func(string) string {
@@ -32,6 +34,10 @@ func (j *attachJam) env(t *testing.T) func(string) string {
 			_ = json.NewDecoder(r.Body).Decode(&j.send)
 			_, _ = io.WriteString(w, `{"id":"s1","channel":{"id":"chn_x"}}`)
 		case strings.HasPrefix(r.URL.Path, "/squawks/blobs/"):
+			j.path = r.URL.Path
+			if j.short != "" {
+				w.Header().Set("X-Short-Id", j.short)
+			}
 			w.Header().Set("Content-Type", "text/plain")
 			w.Header().Set("Content-Disposition", `attachment; filename="../build.log"`)
 			_, _ = io.WriteString(w, "log lines\n")
@@ -88,5 +94,27 @@ func TestMCPFetchWritesOnce(t *testing.T) {
 	}
 	if res, err := sess.CallTool(context.Background(), mcpParams("fetch", map[string]any{"ref": "../etc"})); err == nil && !res.IsError {
 		t.Fatal("a non-blob ref should fail")
+	}
+}
+
+// fetch takes a short id, in any case, and names the file by the short id
+// Jam answers with, whichever id it was given; a header that isn't an
+// attachment id is ignored.
+func TestMCPFetchShortID(t *testing.T) {
+	j := &attachJam{short: "blb_aa0001"}
+	getenv := j.env(t)
+	sess := connectMCP(t, getenv)
+	dir := filepath.Join(getenv("HOME"), "attachments")
+	out := callTool(t, sess, "fetch", map[string]any{"ref": "BLB_AA0001"})
+	if p, want := out["path"], filepath.Join(dir, "blb_aa0001-build.log"); p != want || j.path != "/squawks/blobs/BLB_AA0001" {
+		t.Fatalf("path = %v (GET %s), want %s", p, j.path, want)
+	}
+	j.short = "blb_aa0002"
+	if p, want := callTool(t, sess, "fetch", map[string]any{"ref": "blb_01j9q3aaaaaaaaaaaaaaaaaaaa"})["path"], filepath.Join(dir, "blb_aa0002-build.log"); p != want {
+		t.Fatalf("by full id: path = %v, want %s", p, want)
+	}
+	j.short = "../escape"
+	if p, want := callTool(t, sess, "fetch", map[string]any{"ref": "blb_aa0003"})["path"], filepath.Join(dir, "blb_aa0003-build.log"); p != want {
+		t.Fatalf("a bad header: path = %v, want %s", p, want)
 	}
 }

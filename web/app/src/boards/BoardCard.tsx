@@ -2,7 +2,7 @@ import { Anchor, Image, Paper, Text } from "@mantine/core";
 import { Link } from "react-router";
 import type { MessageRow } from "../api/types";
 import { timeOf } from "../conversation/days";
-import { APP } from "../paths";
+import { boardPath } from "../paths";
 import { useBlobUrl } from "../blobs";
 
 // BoardCard is a board's card where it was started: its thumbnail (the
@@ -10,7 +10,7 @@ import { useBlobUrl } from "../blobs";
 export function BoardCard({ m }: { m: MessageRow }) {
   const b = m.board!;
   const thumb = useBlobUrl(`/app/user/boards/${encodeURIComponent(b.id)}/thumb.png`);
-  const href = `${APP}boards/${encodeURIComponent(b.id)}`;
+  const href = boardPath(b.id, b.short_id);
   return (
     <Paper data-seq={m.seq} data-board={b.id} withBorder p="xs" my={4} maw={360}>
       <Text size="sm" fw={600}>🖍 {b.title} <Text span size="xs" c="dimmed" fw={400}>{m.mine ? "you" : m.from} · {timeOf(m.time)}</Text></Text>

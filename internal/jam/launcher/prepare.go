@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/aethons-tools/cove/internal/assemble"
@@ -69,11 +70,17 @@ func (l *Launcher) PrepareKit(ctx context.Context, def KitDefinition) (KitStatus
 	// the Dockerfile's FROM ${BASE} resolves. See backend.KitImageBuilder / COV-217.
 	// A backend.TeedKitBuilder also hands its output to the step parser.
 	prog.Step("building", "")
+	// The error carries the plugin seed's moved-plugin lines, so Jam resolves
+	// those plugins again (harnessinstall.MovedPlugins).
 	var ops backend.KitImageBuilder = l.cfg.Ops
+	steps := newBuildSteps(prog)
 	if tb, ok := l.cfg.Ops.(backend.TeedKitBuilder); ok {
-		ops = tb.WithBuildOutput(newBuildSteps(prog))
+		ops = tb.WithBuildOutput(steps)
 	}
 	if _, err := ops.BuildKitImage(buildDir, l.imageTag(ref), base, def.Kit.BuildArgs, false); err != nil {
+		if moved := steps.Moved(); len(moved) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.Join(moved, "; "))
+		}
 		return KitStatus{State: KitPreparing, Err: err.Error()}, fmt.Errorf("prepare kit %s: build: %w", ref, err)
 	}
 	_, excluded := studioEgress(def.Kit, l.cfg.JamHost, l.cfg.DestinationsDomain)

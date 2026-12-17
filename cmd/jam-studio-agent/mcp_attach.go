@@ -29,7 +29,18 @@ const maxAttach = 10
 // on a slow link), bounded by the tool call's context instead.
 var transfers = &http.Client{}
 
-var blobRef = regexp.MustCompile(`^blb_[0-9a-z]{26}$`)
+// blobRef is an attachment's full id or short id (blb_aa1032), in any case:
+// Jam resolves it (metafore/books/architecture/usage/jam/ids.md).
+var blobRef = regexp.MustCompile(`(?i)^blb_[0-9a-z]{6,26}$`)
+
+// fileRef is the ref a downloaded file is named by: the short id Jam names
+// it by (its X-Short-Id header), else ref as given.
+func fileRef(resp *http.Response, ref string, valid *regexp.Regexp) string {
+	if s := resp.Header.Get("X-Short-Id"); valid.MatchString(s) {
+		return s
+	}
+	return ref
+}
 
 // uploadAll uploads each path and returns the refs, in order.
 func (c *messagingClient) uploadAll(ctx context.Context, paths []string) ([]string, error) {
@@ -92,7 +103,7 @@ func (c *messagingClient) upload(ctx context.Context, path string) (string, erro
 }
 
 type fetchIn struct {
-	Ref  string `json:"ref" jsonschema:"the attachment's ref (blb_…), from a read entry's parts"`
+	Ref  string `json:"ref" jsonschema:"the attachment's ref (blb_…, a short id such as blb_aa1032), from a read entry's parts"`
 	Path string `json:"path,omitempty" jsonschema:"optional file path to write; default ~/attachments/<ref>-<name>. An existing file is never overwritten"`
 }
 
@@ -130,7 +141,7 @@ func (c *messagingClient) fetch(ctx context.Context, in fetchIn) (fetchOut, erro
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fetchOut{}, fmt.Errorf("fetch: %w", err)
 		}
-		path = filepath.Join(dir, in.Ref+"-"+name)
+		path = filepath.Join(dir, fileRef(resp, in.Ref, blobRef)+"-"+name)
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

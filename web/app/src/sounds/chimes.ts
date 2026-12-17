@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { ChannelRow, RailResponse } from "../api/types";
+import { sameId } from "../paths";
 import { play } from "./sounds";
 
 export type Snap = Map<string, { u: number; n: boolean }>;
@@ -12,7 +13,7 @@ export function chimeFor(prev: Snap | null, rows: ChannelRow[], open: string | u
   if (!prev) return "";
   let kind: "needs" | "messages" | "" = "";
   for (const r of rows) {
-    if (looking && r.id === open) continue;
+    if (looking && sameId(open, r.id, r.short_id)) continue;
     const p = prev.get(r.id);
     if (r.needsYou && !p?.n) kind = "needs";
     else if (r.unread > (p?.u ?? 0) && kind !== "needs") kind = "messages";

@@ -132,6 +132,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 		VersionNote: basedigest.VersionNote(),
 		// Bare, for image tags: $(jam version).
 		BareVersion: true,
+		FullIDsFlag: true,
 		Commands: []cli.Command{
 			{Name: "serve", Brief: "run the broker + loopback admin API", Run: cmdServe},
 			{Name: "enroll", Brief: "enroll an identity (via the admin API) and print its snippet", Run: cmdEnroll},
@@ -589,7 +590,7 @@ func cmdRole(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 // cmdProjectEscalation: `project escalation list`. Chat-service
 // subcommands nest under "chat-service" and are handled by
 // cmdProjectChatService: `project chat-service show`.
-func cmdProject(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdProject(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "jam project: expected list, member list, escalation list, or chat-service show (a project's channels are rooms: jam room)")
 		return 2
@@ -602,7 +603,7 @@ func cmdProject(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	case "chat-service":
 		return cmdProjectChatService(args[1:], stdout, stderr)
 	case "member":
-		return cmdProjectMember(args[1:], stdout, stderr)
+		return cmdProjectMember(args[1:], g, stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "jam project: unknown subcommand %q (want list|member|escalation|chat-service)\n", args[0])
 	return 2
@@ -1116,6 +1117,19 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	}
 	adminURL := firstNonEmpty(*adminURLFlag, loadSettings(*app).AdminURL, defaultAdminURL)
 	c := adminclient.New(adminURL, resolveToken(*app, *token, stderr))
+	if sub == "teardown" && *id == "" && len(pos) == 1 {
+		*id = pos[0]
+	}
+	// raise's --id is the new studio's label; the others name a studio by
+	// its label, id or short id, and target is it with a short id resolved.
+	target := *id
+	if sub != "raise" && *id != "" {
+		var err error
+		if target, err = resolveIDArg(c, *id); err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+	}
 	switch sub {
 	case "raise":
 		if *id == "" || *role == "" {
@@ -1136,23 +1150,34 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", textesc.Escape(err.Error(), false))
 			return 1
 		}
-		fmt.Fprintf(stdout, "raised %s as session %s (phase=%s)\n", res.Label, res.ID, res.Phase)
+		// The change has succeeded: a failed lookup shows the full id.
+		ids, _ := newIDShower(c, g, res.ID)
+		fmt.Fprintf(stdout, "raised %s as session %s (phase=%s)\n", res.Label, ids.id(res.ID), res.Phase)
 	case "list":
 		coves, err := c.ListCoves()
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		coveIDs := make([]string, len(coves))
+		for i, cv := range coves {
+			coveIDs[i] = cv.ID
+		}
+		ids, err := newIDShower(c, g, coveIDs...)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
 		for _, cv := range coves {
 			fmt.Fprintf(stdout, "%s\tname=%s\trole=%s\tunit=%s\tphase=%s\tactivity=%s\tholder=%s\tconnector=%s\timage=%s%s%s\n",
-				cv.ID, cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager), upgradeCol(cv.Upgrade))
+				ids.id(cv.ID), cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager), upgradeCol(cv.Upgrade))
 		}
 	case "upgrade":
 		if *id == "" {
 			fmt.Fprintln(stderr, "jam studio upgrade: --id is required")
 			return 2
 		}
-		res, err := c.UpgradeCove(*id, *force)
+		res, err := c.UpgradeCove(target, *force)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
@@ -1165,34 +1190,30 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "upgrade of studio %s queued (%s); watch `jam studio list`\n", *id, res.State)
 			break
 		}
-		return waitCoveUpgrade(c, *id, *waitTimeout, stdout, stderr)
+		return waitCoveUpgrade(c, target, *waitTimeout, stdout, stderr)
 	case "status":
 		if *id == "" || *activity == "" {
 			fmt.Fprintln(stderr, "jam studio status: --id and --activity are required")
 			return 2
 		}
-		if err := c.ReportCoveStatus(*id, *activity); err != nil {
+		if err := c.ReportCoveStatus(target, *activity); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
 		fmt.Fprintf(stdout, "reported %s activity=%s\n", *id, *activity)
 	case "teardown":
-		name := *id
-		if name == "" && len(pos) == 1 {
-			name = pos[0]
-		}
-		if name == "" {
+		if *id == "" {
 			fmt.Fprintln(stderr, "jam studio teardown: --id (or a positional id) is required")
 			return 2
 		}
 		if g.DryRun {
-			return teardownDryRun(c, name, stdout, stderr)
+			return teardownDryRun(c, target, stdout, stderr)
 		}
-		if err := c.TeardownCove(name); err != nil {
+		if err := c.TeardownCove(target); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "tore down", name)
+		fmt.Fprintln(stdout, "tore down", *id)
 	default:
 		fmt.Fprintln(stderr, "jam studio: unknown subcommand", sub)
 		return 2
@@ -1203,7 +1224,7 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 // cmdSession requests, lists and releases the caller's personal sessions. The
 // caller is the project member whose user holds the login (a user's login) of the
 // operator identity the admin API authenticates.
-func cmdSession(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdSession(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "jam session: expected request|list|release")
 		return 2
@@ -1249,6 +1270,7 @@ func cmdSession(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		// The full id, for a script to keep: every verb takes it.
 		fmt.Fprintln(stdout, res.ID)
 	case "list":
 		sessions, err := c.ListPersonalSessions(*project)
@@ -1256,16 +1278,30 @@ func cmdSession(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		sessionIDs := make([]string, len(sessions))
+		for i, s := range sessions {
+			sessionIDs[i] = s.ID
+		}
+		ids, err := newIDShower(c, g, sessionIDs...)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
 		for _, s := range sessions {
 			fmt.Fprintf(stdout, "%s\trole=%s\tphase=%s\tactivity=%s\traised=%s\n",
-				s.ID, s.Role, s.Phase, s.Activity, s.RaisedAt.Format(time.RFC3339))
+				ids.id(s.ID), s.Role, s.Phase, s.Activity, s.RaisedAt.Format(time.RFC3339))
 		}
 	case "release":
 		if len(pos) != 1 {
 			fmt.Fprintln(stderr, "jam session release: expected one session id")
 			return 2
 		}
-		if err := c.ReleasePersonalSession(pos[0]); err != nil {
+		id, err := resolveIDArg(c, pos[0])
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		if err := c.ReleasePersonalSession(id); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
@@ -1820,7 +1856,8 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
-	if _, err := cfg.pluginCheckInterval(); err != nil {
+	pluginInterval, err := cfg.pluginCheckInterval()
+	if err != nil {
 		fmt.Fprintln(stderr, "jam:", requiredIn(err, cfgPaths))
 		return 1
 	}
@@ -2140,6 +2177,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if haveDefaultKit {
 		sup.SetDefaultStudioKit(defaultRef)
 	}
+	// Before Run: its first reconcile can re-raise a session whose build
+	// finds a plugin moved.
+	startPluginChecks(context.Background(), sup, st, pluginInterval, log)
 	// Before Run: session context (compiled from Run's goroutines) says
 	// whether the expose tools work.
 	sup.SetPreviewsEnabled(previewURL != nil)
@@ -3565,4 +3605,14 @@ func appBrand(name string) string {
 		return ""
 	}
 	return name + " Jam"
+}
+
+// startPluginChecks resolves model-spec plugins to commits now and every
+// interval, with go-git on this host, and gives sup the same resolver: an
+// upgrade request resolves its session's plugins first, and a build that finds
+// a plugin moved resolves it again (model-spec-harness.md#plugin-releases).
+func startPluginChecks(ctx context.Context, sup *jam.Supervisor, st jam.Store, interval time.Duration, log *slog.Logger) {
+	r := &jam.GitPluginResolver{Specs: st.ListModelSpecs}
+	sup.SetPluginResolver(r)
+	go jam.RunPluginChecks(ctx, r, st, interval, log)
 }

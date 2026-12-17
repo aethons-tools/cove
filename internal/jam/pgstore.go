@@ -81,7 +81,10 @@ func (s *PostgresStore) Pool() *pgxpool.Pool { return s.pool }
 
 // migrate applies any embedded migrations not yet recorded in schema_migrations,
 // under an advisory lock so concurrent starts don't race.
-func (s *PostgresStore) migrate(ctx context.Context) error {
+func (s *PostgresStore) migrate(ctx context.Context) error { return s.migrateUpTo(ctx, 0) }
+
+// migrateUpTo applies the migrations up to version upTo (0 = all).
+func (s *PostgresStore) migrateUpTo(ctx context.Context, upTo int) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrateAdvisoryLock)); err != nil {
 			return fmt.Errorf("pgstore: advisory lock: %w", err)
@@ -123,7 +126,7 @@ func (s *PostgresStore) migrate(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if applied[ver] {
+			if applied[ver] || (upTo > 0 && ver > upTo) {
 				continue
 			}
 			sqlText, err := migrationFiles.ReadFile("migrations/" + name)
@@ -988,10 +991,21 @@ func (s *PostgresStore) PutInstance(i Instance) error {
 	if err != nil {
 		return err
 	}
-	if err := s.exec("PutInstance",
-		`INSERT INTO instances (actor_id, doc) VALUES ($1,$2)
-		 ON CONFLICT (actor_id) DO UPDATE SET doc = EXCLUDED.doc, version = instances.version + 1, updated_at = now()`,
-		i.ActorID, doc); err != nil {
+	const put = `INSERT INTO instances (actor_id, doc) VALUES ($1,$2)
+		 ON CONFLICT (actor_id) DO UPDATE SET doc = EXCLUDED.doc, version = instances.version + 1, updated_at = now()`
+	if _, ok := s.instances[i.ActorID]; ok {
+		if err := s.exec("PutInstance", put, i.ActorID, doc); err != nil {
+			return err
+		}
+	} else if err := s.registryTx("PutInstance", func(ctx context.Context, tx pgx.Tx) error {
+		// A new instance is a session's first, or a standing session's
+		// re-raise: its participants row holds its short id.
+		if err := insertParticipantAsTx(ctx, tx, ident.ID(i.ActorID), ident.Session); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, put, i.ActorID, doc)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.applyPutInstance(i)

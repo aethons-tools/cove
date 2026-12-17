@@ -30,7 +30,8 @@ const ClaudeInstallerURL = "https://claude.ai/install.sh"
 //   - when in.Plugins is non-empty, seed-plugins.sh adds each named
 //     marketplace and installs the plugins into the first-boot seed — BEFORE
 //     the managed settings exist, so their update controls never apply to the
-//     build-time `claude plugin` commands;
+//     build-time `claude plugin` commands — and fails the build when a plugin
+//     installed another commit than in.PluginCommits names;
 //   - the baseline preferences (BaselineSettings, from
 //     modelspec.DefaultClaudeSettings — what the sealed managed settings used
 //     to force, COV-245) merged UNDER the first-boot seed settings.json by
@@ -68,6 +69,11 @@ func claudeStage(in Install) string {
 		}
 		for _, p := range in.Plugins {
 			args = append(args, "-p '"+p+"'")
+		}
+		for _, p := range in.Plugins {
+			if c, ok := in.PluginCommits[p]; ok {
+				args = append(args, "-c '"+p+"="+c+"'")
+			}
 		}
 		b.WriteString("\n# Pre-install the model-spec's plugin marketplaces + plugins at BUILD time\n")
 		b.WriteString("# (open network, before the runtime egress lock) into the first-boot seed, so\n")

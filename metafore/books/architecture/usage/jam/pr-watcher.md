@@ -50,9 +50,8 @@ That is a 404 or a 403 on the check runs or commit statuses (a token without Che
 or more of either than 10 pages of 100, where one on a page it didn't read could have failed.
 
 A `github` connection's host is `github.com`.
-A `gitlab` connection's is the `gitlab.url` of the blocks that name it as their tracker,
-which MUST agree ([requisitioner-config](requisitioner-config.md)),
-else `https://gitlab.com`.
+A `gitlab` connection's is set by its blocks' `gitlab.url`
+([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)).
 
 ## The CI result
 

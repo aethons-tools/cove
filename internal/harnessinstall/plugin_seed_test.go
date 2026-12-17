@@ -25,12 +25,15 @@ case "$1 $2 $3" in
     ;;
   "plugin install "*|"plugin install")
     mkdir -p "$cfg/plugins/cache/claude-plugins-official/superpowers/6.1.0"
-    printf '{"version":2,"plugins":{"superpowers@claude-plugins-official":[{"installPath":"%s/plugins/cache/claude-plugins-official/superpowers/6.1.0"}]}}\n' \
-      "$cfg" > "$cfg/plugins/installed_plugins.json"
+    printf '{"version":2,"plugins":{"superpowers@claude-plugins-official":[{"installPath":"%s/plugins/cache/claude-plugins-official/superpowers/6.1.0","gitCommitSha":"%s"}]}}\n' \
+      "$cfg" "` + fakeSHA + `" > "$cfg/plugins/installed_plugins.json"
     ;;
   "plugin list "*|"plugin list") echo "superpowers@claude-plugins-official enabled" ;;
 esac
 `
+
+// fakeSHA is the commit (gitCommitSha) fakeClaude records it installed.
+const fakeSHA = "1111111111111111111111111111111111111111"
 
 // The seed script must install the marketplace + plugins under a throwaway
 // config dir, rewrite the recorded absolute paths to the runtime
@@ -138,6 +141,70 @@ func TestSeedPluginsEnablesInSeedSettings(t *testing.T) {
 	script := read(t, "payload/claude/seed-plugins.sh")
 	if strings.Contains(script, "managed-settings") {
 		t.Fatal("seed-plugins.sh must not read the managed settings")
+	}
+}
+
+// The seed checks each plugin with an expected commit (-c) against the
+// gitCommitSha it installed: a match seeds, a plugin that moved fails with a
+// line naming it and both commits (which Jam reads, MovedPlugins), and a
+// plugin with no expected commit isn't checked.
+func TestSeedPluginsChecksCommits(t *testing.T) {
+	requireBash(t)
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not available")
+	}
+	const plugin = "superpowers@claude-plugins-official"
+	moved := "2222222222222222222222222222222222222222"
+	for _, tc := range []struct {
+		name   string
+		commit []string // the -c argument, if any
+		ok     bool
+	}{
+		{"matching commit", []string{"-c", plugin + "=" + fakeSHA}, true},
+		{"moved plugin", []string{"-c", plugin + "=" + moved}, false},
+		{"no expected commit", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binDir := filepath.Join(dir, "bin")
+			mustWrite(t, filepath.Join(binDir, "claude"), fakeClaude)
+			if err := os.Chmod(filepath.Join(binDir, "claude"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			seed := filepath.Join(dir, "seed")
+			args := append([]string{"payload/claude/seed-plugins.sh",
+				"-m", "claude-plugins-official=anthropics/claude-plugins-official", "-p", plugin}, tc.commit...)
+			cmd := exec.Command("bash", args...)
+			cmd.Env = append(os.Environ(),
+				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"JAM_PLUGIN_BUILD_CFG="+filepath.Join(dir, "buildcfg"),
+				"JAM_PLUGIN_SEED="+seed,
+				"JAM_PLUGIN_RUN_AS=",
+			)
+			out, err := cmd.CombinedOutput()
+			if tc.ok {
+				if err != nil {
+					t.Fatalf("seed-plugins.sh failed: %v\n%s", err, out)
+				}
+				if _, err := os.Stat(filepath.Join(seed, "plugins", "installed_plugins.json")); err != nil {
+					t.Fatalf("plugin not seeded: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("seed-plugins.sh accepted a moved plugin:\n%s", out)
+			}
+			want := "seed-plugins.sh: plugin " + plugin + " moved: expected " + moved + ", installed " + fakeSHA
+			if !strings.Contains(string(out), want) {
+				t.Fatalf("output lacks %q:\n%s", want, out)
+			}
+			if got := MovedPlugins(string(out)); len(got) != 1 || got[0] != plugin {
+				t.Fatalf("MovedPlugins = %q", got)
+			}
+			if _, err := os.Stat(filepath.Join(seed, "plugins")); !os.IsNotExist(err) {
+				t.Fatalf("a moved plugin was seeded (stat err = %v)", err)
+			}
+		})
 	}
 }
 

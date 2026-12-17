@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/allocator"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -379,6 +380,31 @@ func (s cancelOnClaimStore) AppendAt(ctx context.Context, unit ident.ID, seq int
 	return st, err
 }
 
+// Append fails on an ended context, as a store's query would.
+func (s cancelOnClaimStore) Append(ctx context.Context, unit ident.ID, evs ...jam.UnitEvent) (jam.UnitState, error) {
+	if err := ctx.Err(); err != nil {
+		return jam.UnitState{}, err
+	}
+	return s.MemUnitStore.Append(ctx, unit, evs...)
+}
+
+// ctxAdmitter is a fakeAdmitter that fails on an ended context.
+type ctxAdmitter struct{ *fakeAdmitter }
+
+func (a ctxAdmitter) Grant(ctx context.Context, req allocator.Request) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return a.fakeAdmitter.Grant(ctx, req)
+}
+
+func (a ctxAdmitter) RecordRelease(ctx context.Context, project, role, reservationID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return a.fakeAdmitter.RecordRelease(ctx, project, role, reservationID)
+}
+
 // A Requisitioner stopped mid-pass raises the unit it already claimed,
 // never leaving it claimed with no session, and claims no other.
 func TestUnitsStoppedMidPassFinishesItsClaim(t *testing.T) {
@@ -406,14 +432,16 @@ func TestUnitsStoppedMidPassFinishesItsClaim(t *testing.T) {
 }
 
 // A raise failing after the Requisitioner is stopped mid-pass still records
-// raise.failed and releases the slot.
+// raise.failed and releases the slot, and claims no other unit.
 func TestUnitsStoppedMidPassRecordsARaiseFailure(t *testing.T) {
 	rig := newUnitsRig(t, linearUnitsConfig())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	rig.u.units = cancelOnClaimStore{MemUnitStore: rig.store, cancel: cancel}
+	rig.u.admitter = ctxAdmitter{rig.adm}
 	rig.r.err = errors.New("boom")
-	u := rig.unit("AET-1")
+	u := rig.unit("AET-1", priority(1))
+	next := rig.unit("AET-2", priority(2))
 	rig.u.Pass(ctx)
 
 	evs := rig.store.Events(u.ID, 0, 0)
@@ -423,6 +451,9 @@ func TestUnitsStoppedMidPassRecordsARaiseFailure(t *testing.T) {
 	}
 	if st := rig.state(u.ID); st.Claim != nil || st.Status != jam.UnitNeedsInput {
 		t.Fatalf("claim %+v, status %s; want none and needs-input", st.Claim, st.Status)
+	}
+	if st := rig.state(next.ID); st.Claim != nil || st.Status != jam.UnitReady || len(rig.adm.granted) != 1 {
+		t.Fatalf("the next unit: claim %+v, status %s, granted %v; want unclaimed, ready, one grant", st.Claim, st.Status, rig.adm.granted)
 	}
 }
 

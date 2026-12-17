@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-type boardJam struct{ method, path, body string }
+type boardJam struct{ method, path, body, short string }
 
 func (j *boardJam) env(t *testing.T) func(string) string {
 	t.Helper()
@@ -33,6 +33,9 @@ func (j *boardJam) env(t *testing.T) func(string) string {
 		case strings.HasSuffix(r.URL.Path, "/snapshot.png"):
 			w.Header().Set("Content-Type", "image/png")
 			w.Header().Set("X-Board-Seq", "4")
+			if j.short != "" {
+				w.Header().Set("X-Short-Id", j.short)
+			}
 			_, _ = io.WriteString(w, "\x89PNG fake")
 		default:
 			http.NotFound(w, r)
@@ -85,5 +88,20 @@ func TestTrimReasonAndSeq(t *testing.T) {
 	}
 	if digits.MatchString("") || !digits.MatchString("42") {
 		t.Fatal("seq check")
+	}
+}
+
+// The board tools take a short id, and a snapshot is named by the short id
+// Jam answers with.
+func TestMCPBoardToolsShortID(t *testing.T) {
+	j := &boardJam{short: "brd_aa0007"}
+	getenv := j.env(t)
+	sess := connectMCP(t, getenv)
+	if callTool(t, sess, "board_read", map[string]any{"board_id": "BRD_AA0007"}); j.path != "/squawks/boards/BRD_AA0007/read" {
+		t.Fatalf("read GET %s", j.path)
+	}
+	out := callTool(t, sess, "board_snapshot", map[string]any{"board_id": "brd_01j9q3aaaaaaaaaaaaaaaaaaaa"})
+	if p, want := out["path"], filepath.Join(getenv("HOME"), "boards", "brd_aa0007-4.png"); p != want {
+		t.Fatalf("snapshot path %v, want %s", p, want)
 	}
 }

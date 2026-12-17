@@ -30,7 +30,7 @@ func clientFlags(fs *flag.FlagSet, stderr io.Writer) func() (*adminclient.Client
 }
 
 // cmdUser manages users: `user list|show|oidc`.
-func cmdUser(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdUser(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		fmt.Fprintln(stderr, "jam user: expected list|show|oidc")
 		return 2
@@ -73,8 +73,9 @@ func cmdUser(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		ids := idShower{full: g.FullIDs}
 		for _, u := range users {
-			fmt.Fprintln(stdout, userLine(u))
+			fmt.Fprintln(stdout, userLine(u, ids))
 		}
 	case "show":
 		if len(pos) != 1 {
@@ -85,9 +86,14 @@ func cmdUser(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, userLine(u))
+		ids, err := newIDShower(c, g, accountIDs(u.Accounts)...)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, userLine(u, ids))
 		for _, a := range u.Accounts {
-			fmt.Fprintln(stdout, accountLine(a))
+			fmt.Fprintln(stdout, accountLine(a, ids))
 		}
 	case "oidc":
 		if len(pos) < 1 {
@@ -109,8 +115,9 @@ func cmdUser(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func userLine(u jam.UserView) string {
-	line := fmt.Sprintf("user\t%s\t%s", u.Name, u.ID)
+// userLine renders a user by name, with their full id under --full-ids.
+func userLine(u jam.UserView, ids idShower) string {
+	line := "user\t" + u.Name + ids.named(string(u.ID))
 	if u.Status == jam.StatusRemoved {
 		line += "\tremoved"
 	}
@@ -126,8 +133,9 @@ func userLine(u jam.UserView) string {
 	return line
 }
 
-func accountLine(a jam.AccountView) string {
-	line := fmt.Sprintf("account\t%s\t%s", a.ID, a.Connection)
+// accountLine renders an account by its short id.
+func accountLine(a jam.AccountView, ids idShower) string {
+	line := fmt.Sprintf("account\t%s\t%s", ids.id(string(a.ID)), a.Connection)
 	if a.ServiceUID != "" {
 		line += "\tuid=" + a.ServiceUID
 	}
@@ -143,8 +151,17 @@ func accountLine(a jam.AccountView) string {
 	return line
 }
 
+// accountIDs is the ids of accs.
+func accountIDs(accs []jam.AccountView) []string {
+	ids := make([]string, len(accs))
+	for i, a := range accs {
+		ids[i] = string(a.ID)
+	}
+	return ids
+}
+
 // cmdProjectMember manages a project's members: `project member list`.
-func cmdProjectMember(args []string, stdout, stderr io.Writer) int {
+func cmdProjectMember(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		fmt.Fprintln(stderr, "jam project member: expected list")
 		return 2
@@ -172,8 +189,9 @@ func cmdProjectMember(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		ids := idShower{full: g.FullIDs}
 		for _, m := range ms {
-			fmt.Fprintln(stdout, memberLine(m))
+			fmt.Fprintln(stdout, memberLine(m, ids))
 		}
 	default:
 		fmt.Fprintln(stderr, "jam project member: unknown subcommand", sub)
@@ -182,8 +200,9 @@ func cmdProjectMember(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func memberLine(m jam.MemberView) string {
-	line := fmt.Sprintf("member\t%s\t%s", m.User, m.UserID)
+// memberLine renders a member by name, with their full id under --full-ids.
+func memberLine(m jam.MemberView, ids idShower) string {
+	line := "member\t" + m.User + ids.named(string(m.UserID))
 	for _, d := range m.Delivery {
 		line += "\tdelivery=" + d.Service + ":" + d.Address
 	}
@@ -191,7 +210,7 @@ func memberLine(m jam.MemberView) string {
 }
 
 // cmdAccount manages accounts: `account list|add|link|unlink`.
-func cmdAccount(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdAccount(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		fmt.Fprintln(stderr, "jam account: expected list|add|link|unlink")
 		return 2
@@ -220,8 +239,13 @@ func cmdAccount(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		ids, err := newIDShower(c, g, accountIDs(accs)...)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
 		for _, a := range accs {
-			fmt.Fprintln(stdout, accountLine(a))
+			fmt.Fprintln(stdout, accountLine(a, ids))
 		}
 	case "add":
 		if len(pos) != 0 || *conn == "" || (*uid == "" && *handle == "") {
@@ -233,13 +257,20 @@ func cmdAccount(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, accountLine(a))
+		// The change has succeeded: a failed lookup shows the full id.
+		ids, _ := newIDShower(c, g, string(a.ID))
+		fmt.Fprintln(stdout, accountLine(a, ids))
 	case "link":
 		if len(pos) != 2 {
 			fmt.Fprintln(stderr, "jam account link: expected <account> <user>")
 			return 2
 		}
-		if err := c.LinkAccount(pos[0], pos[1]); err != nil {
+		acc, err := resolveIDArg(c, pos[0])
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		if err := c.LinkAccount(acc, pos[1]); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
@@ -249,7 +280,12 @@ func cmdAccount(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam account unlink: expected <account>")
 			return 2
 		}
-		if err := c.UnlinkAccount(pos[0]); err != nil {
+		acc, err := resolveIDArg(c, pos[0])
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
+		if err := c.UnlinkAccount(acc); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
@@ -263,7 +299,7 @@ func cmdAccount(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 
 // cmdConnection manages connections — configured instances of an external
 // service: `connection list`.
-func cmdConnection(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdConnection(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		fmt.Fprintln(stderr, "jam connection: expected list")
 		return 2
@@ -294,8 +330,9 @@ func cmdConnection(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		ids := idShower{full: g.FullIDs}
 		for _, cn := range conns {
-			fmt.Fprintln(stdout, connectionLine(cn))
+			fmt.Fprintln(stdout, connectionLine(cn, ids))
 		}
 	default:
 		fmt.Fprintln(stderr, "jam connection: unknown subcommand", sub)
@@ -304,8 +341,10 @@ func cmdConnection(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func connectionLine(c jam.Connection) string {
-	line := fmt.Sprintf("connection\t%s\t%s\tkind=%s", c.Name, c.ID, c.Kind)
+// connectionLine renders a connection by name, with its full id under
+// --full-ids.
+func connectionLine(c jam.Connection, ids idShower) string {
+	line := "connection\t" + c.Name + ids.named(string(c.ID)) + "\tkind=" + c.Kind
 	if c.CredName != "" {
 		line += "\tcred=" + c.CredName
 	}
@@ -313,7 +352,7 @@ func connectionLine(c jam.Connection) string {
 }
 
 // cmdRoom manages a project's rooms: `room list`.
-func cmdRoom(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
+func cmdRoom(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
 		fmt.Fprintln(stderr, "jam room: expected list")
 		return 2
@@ -350,17 +389,26 @@ func cmdRoom(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
+		roomIDs := make([]string, len(rooms))
+		for i, v := range rooms {
+			roomIDs[i] = string(v.ID)
+		}
+		ids, err := newIDShower(c, g, roomIDs...)
+		if err != nil {
+			fmt.Fprintln(stderr, "jam:", err)
+			return 1
+		}
 		for _, v := range rooms {
-			fmt.Fprintln(stdout, roomLine(v))
+			fmt.Fprintln(stdout, roomLine(v, ids))
 		}
 	}
 	return 0
 }
 
-// roomLine renders a room: name, id, connection, ref, and whether it only
-// posts there (another channel receives that ref's replies).
-func roomLine(v jam.RoomView) string {
-	line := fmt.Sprintf("room\t%s\t%s\t%s\tref=%s", v.Name, v.ID, v.Connection, v.Ref)
+// roomLine renders a room: name, short id, connection, ref, and whether it
+// only posts there (another channel receives that ref's replies).
+func roomLine(v jam.RoomView, ids idShower) string {
+	line := fmt.Sprintf("room\t%s\t%s\t%s\tref=%s", v.Name, ids.id(string(v.ID)), v.Connection, v.Ref)
 	if v.PostOnly {
 		line += "\tpost-only"
 	}

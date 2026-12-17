@@ -93,7 +93,7 @@ func (h *SquawksHandler) handleAsk(w http.ResponseWriter, r *http.Request, p Pos
 		AskID   string `json:"ask_id"`
 		Version int    `json:"version"`
 		Channel Party  `json:"channel"`
-	}{a.ID, a.Version, h.ic.ChannelParty(ch.ID)})
+	}{a.ID, a.Version, h.ic.SessionParty(h.ic.ChannelParty(ch.ID))})
 }
 
 func (h *SquawksHandler) handleAmend(w http.ResponseWriter, r *http.Request, p Poster) {
@@ -145,7 +145,7 @@ type askOut struct {
 func (h *SquawksHandler) handleAsks(w http.ResponseWriter, r *http.Request, p Poster) {
 	out := []askOut{}
 	for _, a := range h.ic.AsksOf(p.ID, intercom.AskState(r.URL.Query().Get("state"))) {
-		out = append(out, askOut{AskID: a.ID, Channel: h.ic.ChannelParty(a.Channel), Question: a.Question, Options: a.Options,
+		out = append(out, askOut{AskID: a.ID, Channel: h.ic.SessionParty(h.ic.ChannelParty(a.Channel)), Question: a.Question, Options: a.Options,
 			Version: a.Version, State: a.State, Answer: a.Answer, Reason: a.Reason})
 	}
 	writeJSON(w, http.StatusOK, struct {

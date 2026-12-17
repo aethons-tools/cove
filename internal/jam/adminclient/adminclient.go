@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/collabwire"
 	"github.com/aethons-tools/cove/internal/jam/condition"
@@ -655,6 +656,23 @@ func (c *Client) LinkAccount(account, user string) error {
 // UnlinkAccount unlinks an account from its user.
 func (c *Client) UnlinkAccount(account string) error {
 	return c.do("DELETE", "/admin/accounts/"+url.PathEscape(account)+"/user", nil, nil)
+}
+
+// ResolveID resolves s, a full id or a short id such as "acc_aa0042", to the
+// thing's full id and short id (GET /admin/ids/{id}). A short id no thing
+// has is ErrNotFound.
+func (c *Client) ResolveID(s string) (jam.IDView, error) {
+	var out jam.IDView
+	err := c.do("GET", "/admin/ids/"+url.PathEscape(s), nil, &out)
+	return out, err
+}
+
+// ShortIDs looks up the short ids of ids (POST /admin/ids/short); an id with
+// none is not in the map.
+func (c *Client) ShortIDs(ids []ident.ID) (map[ident.ID]string, error) {
+	var out jam.ShortIDsResult
+	err := c.do("POST", "/admin/ids/short", jam.ShortIDsBody{IDs: ids}, &out)
+	return out.ShortIDs, err
 }
 
 // ListConditions lists operator-attention conditions (state: open|resolved|all).

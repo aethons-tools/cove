@@ -437,7 +437,8 @@ func getBlobTx(ctx context.Context, tx pgx.Tx, id ident.ID) (intercom.Blob, bool
 
 func (s *Store) CreateBlob(b intercom.Blob) error {
 	_, err := s.pool.Exec(context.Background(),
-		`INSERT INTO blobs (`+blobCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,'','',$8)`,
+		`WITH seq AS (`+nextShort(ident.Blob)+`)
+		 INSERT INTO blobs (`+blobCols+`, short_id) SELECT $1,$2,$3,$4,$5,$6,$7,'','',$8, n FROM seq`,
 		b.ID, b.Uploader, intercom.BlobPending, b.Size, b.Type, b.Name, b.SHA256, b.Created)
 	if err != nil {
 		return fmt.Errorf("intercompg: create blob: %w", err)
@@ -494,7 +495,8 @@ func (s *Store) DeleteBlob(id ident.ID) error {
 
 func (s *Store) CreateBoard(b intercom.Board) error {
 	_, err := s.pool.Exec(context.Background(),
-		`INSERT INTO boards (id, channel_id, title, created_by, created_at) VALUES ($1,$2,$3,$4,$5)`,
+		`WITH seq AS (`+nextShort(ident.Board)+`)
+		 INSERT INTO boards (id, channel_id, title, created_by, created_at, short_id) SELECT $1,$2,$3,$4,$5, n FROM seq`,
 		b.ID, b.Channel, b.Title, b.CreatedBy, b.Created)
 	if err != nil {
 		return fmt.Errorf("intercompg: create board: %w", err)

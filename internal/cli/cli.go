@@ -22,6 +22,9 @@ type Globals struct {
 	LogLevel string
 	// NoLogFile disables the JSON debug-level log file sink.
 	NoLogFile bool
+	// FullIDs shows full ids where a command would show a name or a short id
+	// (App.FullIDsFlag).
+	FullIDs bool
 }
 
 // Command is one subcommand. Run receives the tokens after the command name
@@ -43,6 +46,8 @@ type App struct {
 	// VersionNote, when set, follows the version (e.g. a local-build marker);
 	// with BareVersion it goes to stderr, keeping stdout the bare version.
 	VersionNote string
+	// FullIDsFlag offers the --full-ids global (Globals.FullIDs).
+	FullIDsFlag bool
 	Commands    []Command
 }
 
@@ -56,6 +61,10 @@ func (a App) Run(argv []string, stdout, stderr io.Writer) int {
 	logLevel := fs.String("log-level", "", "debug|info|warn|error (default info)")
 	noLogFile := fs.Bool("no-log-file", false, "disable the JSON debug-level log file")
 	ver := fs.Bool("version", false, "print version and exit")
+	fullIDs := new(bool)
+	if a.FullIDsFlag {
+		fs.BoolVar(fullIDs, "full-ids", false, "show full ids instead of names and short ids")
+	}
 	if err := fs.Parse(argv); err != nil {
 		if err == flag.ErrHelp { // -h / --help
 			a.usage(stdout)
@@ -83,7 +92,7 @@ func (a App) Run(argv []string, stdout, stderr io.Writer) int {
 	}
 	for _, c := range a.Commands {
 		if c.Name == name {
-			return c.Run(cmdArgs, Globals{DryRun: *dry, LogMode: *logMode, LogLevel: *logLevel, NoLogFile: *noLogFile}, stdout, stderr)
+			return c.Run(cmdArgs, Globals{DryRun: *dry, LogMode: *logMode, LogLevel: *logLevel, NoLogFile: *noLogFile, FullIDs: *fullIDs}, stdout, stderr)
 		}
 	}
 	fmt.Fprintf(stderr, "%s: unknown command %q\n\n", a.Name, name)
@@ -107,7 +116,11 @@ func (a App) printVersion(stdout, stderr io.Writer) int {
 }
 
 func (a App) usage(w io.Writer) {
-	fmt.Fprintf(w, "usage: %s [--dry-run] [--log-mode attended|unattended] [--log-level debug|info|warn|error] [--no-log-file] <command> [flags] [args]\n\ncommands:\n", a.Name)
+	fullIDs := ""
+	if a.FullIDsFlag {
+		fullIDs = " [--full-ids]"
+	}
+	fmt.Fprintf(w, "usage: %s [--dry-run] [--log-mode attended|unattended] [--log-level debug|info|warn|error] [--no-log-file]%s <command> [flags] [args]\n\ncommands:\n", a.Name, fullIDs)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, c := range a.Commands {
 		fmt.Fprintf(tw, "  %s\t%s\n", c.Name, c.Brief)

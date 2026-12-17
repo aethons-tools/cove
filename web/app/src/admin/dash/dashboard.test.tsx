@@ -18,7 +18,7 @@ const dash = (d: Partial<Dashboard> = {}): Dashboard => ({
   stats: { studios: 3, running: 2, waiting: 1, settingUp: 0, idled: 0, attention: 0, projects: 4, agents: 5, users: 6, specs: 7 },
   attention: [{ kind: "broken", why: "kit k v2 does not parse", path: "config/kits/k" }],
   jamContext: panel(), jamNotes: { markdown: "", html: "" }, hasManagers: false, managers: [],
-  coves: [{ id: "ses_1", name: "", project: "acme", role: "coder", unit: "", status: "running", connector: "", image: "", manager: "", leaseHolder: "", raisedAt: "", lastSeen: "", attn: null }],
+  coves: [{ id: "ses_1", shortId: "ses_aa0001", name: "", project: "acme", role: "coder", unit: "", status: "running", connector: "", image: "", manager: "", leaseHolder: "", raisedAt: "", lastSeen: "", attn: null }],
   ...d,
 });
 let qc: QueryClient;
@@ -135,6 +135,6 @@ describe("the dashboard", () => {
 
   it("lists the running studios", async () => {
     mount(dash());
-    expect(await screen.findByRole("link", { name: "ses_1" })).toHaveAttribute("href", ADMIN + "agents/ses_1");
+    expect(await screen.findByRole("link", { name: "ses_aa0001" })).toHaveAttribute("href", ADMIN + "agents/ses_1");
   });
 });

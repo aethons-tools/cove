@@ -21,7 +21,7 @@ import (
 // at. Edits never post to chat or wake anyone.
 
 var (
-	boardRef = regexp.MustCompile(`^brd_[0-9a-z]{26}$`)
+	boardRef = regexp.MustCompile(`(?i)^brd_[0-9a-z]{6,26}$`) // a full or short id, as blobRef
 	digits   = regexp.MustCompile(`^[0-9]{1,19}$`)
 )
 
@@ -49,7 +49,7 @@ type boardsOut struct {
 }
 
 type boardIDIn struct {
-	BoardID string `json:"board_id" jsonschema:"the board (brd_…)"`
+	BoardID string `json:"board_id" jsonschema:"the board (brd_…, a short id such as brd_aa0007)"`
 }
 
 type compactEl struct {
@@ -87,7 +87,7 @@ type boardOp struct {
 }
 
 type boardApplyIn struct {
-	BoardID string    `json:"board_id" jsonschema:"the board (brd_…)"`
+	BoardID string    `json:"board_id" jsonschema:"the board (brd_…, a short id such as brd_aa0007)"`
 	Ops     []boardOp `json:"ops" jsonschema:"changes, applied all or nothing"`
 }
 
@@ -183,7 +183,7 @@ func (c *messagingClient) boardSnapshot(ctx context.Context, id string) (boardSn
 	if err := os.Chmod(dir, 0o700); err != nil { // tighten one made earlier
 		return boardSnapshotOut{}, err
 	}
-	path := filepath.Join(dir, id+"-"+seq+".png")
+	path := filepath.Join(dir, fileRef(resp, id, boardRef)+"-"+seq+".png")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {

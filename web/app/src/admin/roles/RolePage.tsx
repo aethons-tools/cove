@@ -122,7 +122,7 @@ function Role({ d }: { d: RoleDetail }) {
                 {s.status ? <StatusBadge status={s.status} /> : <Text size="sm" c="dimmed">not running</Text>}
                 {s.image === "stale" && <Badge size="sm" color="yellow" variant="light" title="raised on an older image than this role would run now">image stale</Badge>}
                 {s.upgrade && <Badge size="sm" color="yellow" variant="light" title="pending upgrade (Jam restarts it on the current image once ready and idle)">upgrade: {s.upgrade}</Badge>}
-                <Text size="xs" c="dimmed" ff="monospace">{s.actorId}</Text>
+                <Text size="xs" c="dimmed" ff="monospace">{s.shortId || s.actorId}</Text>
               </Group>
             ) },
             { key: "x", label: "", render: (s) => (
@@ -145,7 +145,7 @@ function Role({ d }: { d: RoleDetail }) {
         {d.holders.length ? (
           <Group gap={4}>{d.holders.map((h) => (
             <Badge key={h.id} variant="light" color="gray" tt="none">
-              <Anchor component={Link} to={nodeHref("agents/" + enc(h.id))} size="xs" inherit>{h.id}</Anchor>
+              <Anchor component={Link} to={nodeHref("agents/" + enc(h.id))} size="xs" inherit>{h.shortId || h.id}</Anchor>
               {h.override && <Text span c="dimmed" size="xs" title="This grant overrides part of the role's scope"> override</Text>}
             </Badge>
           ))}</Group>

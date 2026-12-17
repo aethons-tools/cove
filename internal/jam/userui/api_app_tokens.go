@@ -37,7 +37,7 @@ func (h *handler) apiAppTokens(w http.ResponseWriter, r *http.Request) {
 		out.Tokens = append(out.Tokens, AppTokenRow{ID: string(t.ID), Label: t.Label, Created: t.CreatedAt,
 			LastUsed: t.LastUsedAt, Expires: t.ExpiresAt, Operator: t.Operator()})
 	}
-	writeJSON(w, http.StatusOK, out)
+	h.writeJSON(w, r, http.StatusOK, out)
 }
 
 // apiAppTokenDelete revokes one of the viewer's tokens. It answers 204
@@ -48,7 +48,7 @@ func (h *handler) apiAppTokenDelete(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	id, err := ident.Parse(r.PathValue("id"))
+	id, err := ident.Parse(h.pathID(r, "id"))
 	if err == nil && id.Kind() == ident.AppToken {
 		deleted, err := h.d.Store.DeleteUserAppToken(p.UserID, id)
 		if err != nil {

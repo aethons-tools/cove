@@ -41,7 +41,7 @@ describe("Health", () => {
 });
 
 const row = (s: Partial<SquawkRow> = {}): SquawkRow => ({
-  at: "2026-10-28 10:00:00", from: "alice", fromId: "human:alice", agentId: "", channel: "", channelId: "", project: "acme", body: "<p>please HOLD</p>", plain: false,
+  at: "2026-10-28 10:00:00", from: "alice", fromId: "human:alice", agentId: "", channel: "", channelId: "", channelShortId: "", project: "acme", body: "<p>please HOLD</p>", plain: false,
   to: [{ target: "actor:cove-1", external: false }], ...s,
 });
 

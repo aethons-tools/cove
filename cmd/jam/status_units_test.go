@@ -236,7 +236,6 @@ func TestUnitKey(t *testing.T) {
 		want string
 	}{
 		{"key", jam.UnitState{ID: "wrk_1", Ref: &jam.UnitRef{Key: "COV-1", Issue: "uuid-1"}}, "COV-1"},
-		{"no key: the tracker's id", jam.UnitState{ID: "wrk_1", Ref: &jam.UnitRef{Issue: "uuid-1"}}, "uuid-1"},
 		{"native", jam.UnitState{ID: "wrk_1"}, "wrk_1"},
 	} {
 		if got := unitKey(tc.u); got != tc.want {

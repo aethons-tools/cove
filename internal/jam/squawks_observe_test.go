@@ -498,6 +498,12 @@ func TestObserveActivity(t *testing.T) {
 	if m.Out || m.From == nil || m.From.Label != "alice" || m.Channel == nil || m.Channel.Kind != "dm" {
 		t.Errorf("message = %+v", m)
 	}
+	// As read shows them: the channel's short id, and the unlabelled ticket
+	// session by its short id in the dm's member list.
+	ticketShort := f.shortOf(f.ticket.ActorID)
+	if m.Channel != nil && (!ident.IsShort(string(m.Channel.ID)) || strings.Contains(m.Channel.Label, f.ticket.ActorID) || !strings.Contains(m.Channel.Label, ticketShort)) {
+		t.Errorf("channel = %+v, want short ids", m.Channel)
+	}
 	if a := page("?anchor=id&id=" + sent[1].ID + "&dir=backward"); !slices.Equal(bodies(a), []string{"one"}) {
 		t.Errorf("backward = %v", bodies(a))
 	}

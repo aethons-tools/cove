@@ -183,7 +183,21 @@ func (s *PostgresStore) registryTx(op string, fn func(ctx context.Context, tx pg
 }
 
 func insertParticipantTx(ctx context.Context, tx pgx.Tx, id ident.ID) error {
-	_, err := tx.Exec(ctx, `INSERT INTO participants (id, kind) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, id, string(id.Kind()))
+	return insertParticipantAsTx(ctx, tx, id, id.Kind())
+}
+
+// insertParticipantAsTx records id in participants as kind k. A new channel,
+// session or account takes its kind's next short id (short_ids.go).
+func insertParticipantAsTx(ctx context.Context, tx pgx.Tx, id ident.ID, k ident.Kind) error {
+	if !storeShortKind(k) {
+		_, err := tx.Exec(ctx, `INSERT INTO participants (id, kind) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, id, string(k))
+		return err
+	}
+	_, err := tx.Exec(ctx,
+		`WITH new AS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM participants WHERE id = $1)),
+		 seq AS (`+nextShortSQL("$2", "new")+`)
+		 INSERT INTO participants (id, kind, short_id) SELECT $1, $2, n FROM seq ON CONFLICT (id) DO NOTHING`,
+		id, string(k))
 	return err
 }
 

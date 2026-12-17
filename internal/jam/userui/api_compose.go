@@ -39,7 +39,7 @@ func (h *handler) apiSend(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "internal", "send failed")
 		return
 	}
-	writeJSON(w, http.StatusCreated, MessageSent{Channel: string(m.Channel), Seq: m.Seq})
+	h.writeJSON(w, r, http.StatusCreated, MessageSent{Channel: string(m.Channel), Seq: m.Seq})
 }
 
 func (h *handler) apiRecipients(w http.ResponseWriter, r *http.Request) {
@@ -52,5 +52,5 @@ func (h *handler) apiRecipients(w http.ResponseWriter, r *http.Request) {
 	if opts == nil {
 		opts = []NewMessageOption{}
 	}
-	writeJSON(w, http.StatusOK, RecipientsResponse{Options: opts})
+	h.writeJSON(w, r, http.StatusOK, RecipientsResponse{Options: opts})
 }

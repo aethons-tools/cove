@@ -26,7 +26,7 @@ Click a role to open its page.
 
 **Agents** lists every agent that runs in the project or holds a grant into it,
 one row each:
-its :mf-change[name and id]{req=COV-555 id=16} (and its ticket, for a ticket agent),
+its name and short id (and its ticket, for a ticket agent),
 its kind,
 its roles here,
 its status,

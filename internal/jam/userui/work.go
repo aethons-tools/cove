@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -44,7 +45,7 @@ func (h *handler) apiWork(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such unit of work")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.unitAnswer(r, p, st))
+	h.writeJSON(w, r, http.StatusOK, h.unitAnswer(r, p, st))
 }
 
 // apiWorkEvents is GET api/work/{key}/events?after=&limit=: the unit's
@@ -77,7 +78,7 @@ func (h *handler) apiWorkEvents(w http.ResponseWriter, r *http.Request, p jam.Pa
 	for _, ev := range h.d.Units.Events(st.ID, after, int(limit)) {
 		out.Events = append(out.Events, workEvent(ev))
 	}
-	writeJSON(w, http.StatusOK, out)
+	h.writeJSON(w, r, http.StatusOK, out)
 }
 
 // workEvent is ev on the wire: its data as a JSON object, an
@@ -195,7 +196,7 @@ func (h *handler) unitRows(r *http.Request, p jam.Participant, workers []jam.Uni
 			row.Stopped = timePtr(wk.StoppedAt)
 		}
 		if _, ok := h.viewedSession(r, p, string(wk.Session)); ok {
-			row.View = sessionViewPath(wk.Session)
+			row.View = h.sessionViewPath(r.Context(), wk.Session)
 		}
 		ws = append(ws, row)
 	}
@@ -209,8 +210,14 @@ func (h *handler) unitRows(r *http.Request, p jam.Participant, workers []jam.Uni
 	return ws, ps
 }
 
-// sessionViewPath is session id's view in the app.
-func sessionViewPath(id ident.ID) string { return "/app/user/s/" + string(id) }
+// sessionViewPath is session id's view in the app, by its short id when it
+// has one.
+func (h *handler) sessionViewPath(ctx context.Context, id ident.ID) string {
+	if s := h.shortID(ctx, string(id)); s != "" {
+		return "/app/user/s/" + s
+	}
+	return "/app/user/s/" + string(id)
+}
 
 // timePtr is t, nil when zero.
 func timePtr(t time.Time) *time.Time {

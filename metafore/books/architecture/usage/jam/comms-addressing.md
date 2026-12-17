@@ -24,7 +24,7 @@ A target is **kind-prefixed**, and names a channel:
 | Target | Channel |
 | --- | --- |
 | `user:<name>` / `user:<usr_id>` | the `dm` between the session and that person |
-| `session:<label>` / `session:<ses_id>` | :mf-change[the `dm` between the session and that session.]{req=COV-555 id=5} A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). A session of another project is `session:<project>/<label>` or `session:<project>/<ses_id>` ([Sessions in other projects](#sessions-in-other-projects)). |
+| `session:<label>` / `session:<ses_id>` | the `dm` between the session and that session. The `<ses_id>` can be the session's short id, such as `session:ses_aa1032` ([ids](ids.md)). A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). A session of another project is `session:<project>/<label>` or `session:<project>/<ses_id>` ([Sessions in other projects](#sessions-in-other-projects)). |
 | `chat:<member>,<member>…` | the `dm` (one member) or `group` (more) of the session and exactly those members, each a `user:` or `session:` target |
 | `channel:<name>` | the project's room of that name (post-only: the session doesn't join) |
 | `work:<key>` / `work:<connection>/<key>` | that unit of work's log (its own is always allowed; another's is post-only); `ticket:` is an alias. A GitHub key is `owner/repo#<n>` (`work:acme/board#7`, or scoped `work:<connection>/acme/board#7`), any case or leading zeros naming one ticket; a malformed one is refused with `github ticket key must be owner/repo#<n>`. |
@@ -90,7 +90,8 @@ A reply goes through where the send would otherwise get a 403 or a 404, for ever
 A `user:` or `session:` target names the `dm` with them once they wrote to the session there,
 so a person escalated to can be answered by name.
 Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:
-:mf-change[`chat:<the other members>` for a `dm` or `group`]{req=COV-555 id=6},
+`chat:<the other members>` for a `dm` or `group`,
+naming each member as [ids](ids.md#names-on-screen) says,
 `channel:<room>`, or `work:<key>`. In a `chat:`, a session of another project carries its project, `session:<project>/<label>` or `session:<project>/<ses_id>`.
 An archived session channel an older Jam made has none.
 
@@ -209,7 +210,7 @@ What the studio may always message comes first:
 its own unit's log (when it has one),
 and for a personal session the person who started it.
 Then come the people, rooms,
-other live sessions (`session:<label>`, or :mf-change[`<ses_id>`]{req=COV-555 id=7} when the label is shared),
+other live sessions (`session:<label>`, or `session:<short id>` when the label is shared),
 units of work (`work:<key>`),
 and the current workers of those that have one (`worker:<key>`)
 that its addressing allows. Another project's sessions come last, as `session:<project>/<label>`, or `session:<project>/<ses_id>` when the label is shared. Handles are deliberately omitted—the agent addresses by

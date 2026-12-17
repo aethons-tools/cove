@@ -108,7 +108,12 @@ func cmdStudioInspect(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	s, err := c.StudioSetup(pos[0], sections, *diff)
+	studio, err := resolveIDArg(c, pos[0])
+	if err != nil {
+		fmt.Fprintln(stderr, "jam:", err)
+		return 1
+	}
+	s, err := c.StudioSetup(studio, sections, *diff)
 	if err != nil {
 		fmt.Fprintln(stderr, "jam:", err)
 		return 1

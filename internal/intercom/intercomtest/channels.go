@@ -224,6 +224,7 @@ func RunConformance(t *testing.T, newLog func(t *testing.T, legacy int) Fixture)
 	t.Run("asks", func(t *testing.T) { RunAskConformance(t, newLog) })
 	t.Run("blobs", func(t *testing.T) { RunBlobConformance(t, newLog) })
 	t.Run("boards", func(t *testing.T) { RunBoardConformance(t, newLog) })
+	t.Run("short_ids", func(t *testing.T) { RunShortIDConformance(t, newLog) })
 }
 
 // RunAskConformance exercises the asks read-model (intercom structured asks):
