@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -238,24 +238,63 @@ func (noPipeline) Pipeline(context.Context, string, int64) (gitlabissues.Pipelin
 	return gitlabissues.Pipeline{}, fmt.Errorf("gitlabissues: GET …: %w", gitlabissues.ErrNoPipeline)
 }
 
-// A pipeline the token can't read is a poll error each read, as a GitHub
-// CI read's is: the merge request is still watched, its approvals posted.
+// A pipeline the token can't read is warned once, as a GitHub CI read's
+// is, not a poll error each read: the merge request is still watched, its
+// approvals posted.
 func TestPRWatcherGitLabUnreadablePipeline(t *testing.T) {
 	k := newGLKit(t)
+	var logs strings.Builder
+	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
 	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
 	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
 	k.gl.SetApprovers(7, glAnn)
 	k.w.gl = noPipeline{k.w.gl}
 	for range 2 {
-		if err := k.w.Tick(context.Background()); !errors.Is(err, gitlabissues.ErrNoPipeline) {
-			t.Fatalf("Tick = %v, want the pipeline's error", err)
-		}
+		k.tick()
 	}
 	if k.w.skipped[k.url] {
 		t.Fatal("the merge request is skipped for its pipeline")
 	}
+	if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != 1 {
+		t.Fatalf("logged %q, want the CI warning once", logs.String())
+	}
 	k.wantOnce(glApproval1)
 	k.wantCI()
+}
+
+// A merge request whose pipeline read keeps failing is warned once, not
+// each poll, until a read succeeds or its head changes: each warns again.
+func TestPRWatcherGitLabWarnsAFailingPipelineReadOncePerMR(t *testing.T) {
+	k := newGLKit(t)
+	var logs strings.Builder
+	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
+	warned := func(want int) {
+		t.Helper()
+		if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != want {
+			t.Fatalf("logged the CI warning %d times, want %d; logs:\n%s", n, want, logs.String())
+		}
+	}
+	k.gl.SetPipeline(trackertest.GLPipeline{ID: 90, SHA: headA, Status: "success"})
+	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headA, Pipeline: 90})
+	gl := k.w.gl
+	k.w.gl = noPipeline{gl}
+	for range 3 {
+		k.tick()
+	}
+	warned(1)
+
+	k.w.gl = gl
+	k.tick()
+	k.wantCI("passing@abc")
+	k.w.gl = noPipeline{gl}
+	k.tick()
+	k.tick()
+	warned(2)
+
+	k.gl.AddMergeRequest(trackertest.GLMergeRequest{IID: 7, Title: "Fix the thing", SHA: headB, Pipeline: 90})
+	k.tick()
+	k.tick()
+	warned(3)
 }
 
 // entryFrom is who posted the work log's entry id.

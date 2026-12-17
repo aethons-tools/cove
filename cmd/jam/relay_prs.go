@@ -78,10 +78,11 @@ type prWatcher struct {
 	backstop time.Duration        // runtime.dispatch.backstop-interval
 	settle   time.Duration        // how long a burst of signals gathers; 0: prSignalSettle
 
-	mu      sync.Mutex
-	held    map[string]bool            // prKeys and shaKeys signals named that a rate limit kept from a read
-	skipped map[string]bool            // PR URLs already warned unreadable, and "ci "+URL their CI
-	posted  map[string]map[string]bool // unit and open PR URL (unitPRKey) → event ids appended and posted
+	mu       sync.Mutex
+	held     map[string]bool            // prKeys and shaKeys signals named that a rate limit kept from a read
+	skipped  map[string]bool            // PR URLs already warned unreadable
+	ciWarned map[string]string          // PR URL → the head and error its CI read was last warned for (ciWarnKey)
+	posted   map[string]map[string]bool // unit and open PR URL (unitPRKey) → event ids appended and posted
 	// approvals is, by unitPRKey, each user's approvals of an open merge
 	// request as the unit's events hold them, by GitLab user id.
 	approvals map[string]map[int64]*mrApproval
@@ -220,7 +221,8 @@ func (w *prWatcher) Signaled(ctx context.Context, batch []signal.Signal) error {
 // Tick reads every open pull request of its units once. A PR it can't read
 // (another host, a repo the token can't see) is skipped, warned once; a PR
 // whose CI it can't read (a token without Checks or Commit statuses read,
-// too many to read) is still watched, warned once; a rate limit ends the
+// too many to read, a fork's pipeline, an error) is still watched, warned
+// once until that changes (warnCI), and is no error; a rate limit ends the
 // tick, and the gate holds every call on the connection
 // until it passes.
 func (w *prWatcher) Tick(ctx context.Context) error {
@@ -248,6 +250,7 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 	}
 	var errs []error
 	read := map[string]bool{} // unitPRKeys in scope
+	urls := map[string]bool{} // their PR URLs
 	for _, p := range w.projects() {
 		for _, u := range w.units.List(jam.UnitFilter{Project: p}) {
 			ch, ok := w.store.GetChannel(u.Log)
@@ -259,6 +262,7 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 					continue
 				}
 				read[unitPRKey(u.ID, pr.URL)] = true
+				urls[pr.URL] = true
 				if named != nil && !w.heldPR(pr) {
 					continue
 				}
@@ -268,8 +272,8 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 				case err == nil:
 				case errors.As(err, &rl):
 					return err // the gate is closed; held stays for the read after it
-				case errors.Is(err, githubissues.ErrCIUnreadable):
-					w.warnOnce("ci "+pr.URL, "pr watcher: can't read a pull request's CI; still watching it", pr.URL, err)
+				case errors.As(err, new(*ciReadError)):
+					w.warnCI(pr.URL, err)
 				case errors.Is(err, githubissues.ErrNoPullRequest), errors.Is(err, errNotGitHubPR),
 					errors.Is(err, gitlabissues.ErrNoMergeRequest), errors.Is(err, errNotGitLabMR):
 					w.skip(pr.URL, err)
@@ -282,6 +286,7 @@ func (w *prWatcher) read(ctx context.Context, named map[string]bool) error {
 	clear(w.held)
 	// A PR that left the scope while open is read no longer.
 	maps.DeleteFunc(w.posted, func(pk string, _ map[string]bool) bool { return !read[pk] })
+	maps.DeleteFunc(w.ciWarned, func(url string, _ string) bool { return !urls[url] })
 	maps.DeleteFunc(w.approvals, func(pk string, _ map[int64]*mrApproval) bool { return !read[pk] })
 	return errors.Join(errs...)
 }
@@ -313,6 +318,33 @@ func (w *prWatcher) warnOnce(key, msg, url string, err error) {
 		w.log.Warn(msg, "connection", w.conn, "pr", url, "err", err.Error())
 	}
 	w.skipped[key] = true
+}
+
+// ciReadError is a PR's CI read that failed, for any reason but a rate
+// limit, at its head commit.
+type ciReadError struct {
+	head string
+	err  error
+}
+
+func (e *ciReadError) Error() string { return "read CI: " + e.err.Error() }
+func (e *ciReadError) Unwrap() error { return e.err }
+
+// warnCI logs that PR url's CI can't be read, err a *ciReadError, the first
+// time it fails at its head with that error: a PR stays warned until its
+// error or head changes, or a CI read succeeds (ciRead). It is in memory
+// only, so a restart warns once more.
+func (w *prWatcher) warnCI(url string, err error) {
+	var ce *ciReadError
+	errors.As(err, &ce)
+	key := ce.head + " " + ce.err.Error()
+	if w.ciWarned == nil {
+		w.ciWarned = map[string]string{}
+	}
+	if w.ciWarned[url] != key && w.log != nil {
+		w.log.Warn("pr watcher: can't read a pull request's CI; still watching it", "connection", w.conn, "pr", url, "head", ce.head, "err", ce.err.Error())
+	}
+	w.ciWarned[url] = key
 }
 
 // call makes one call on the connection through its gate.
@@ -382,7 +414,7 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 	var ciErr error
 	if pr.Head != "" {
 		d, err := w.readCI(ctx, repo, pr, p.URL)
-		if ciErr, err = w.ciRead(ctx, u.ID, d, err); err != nil {
+		if ciErr, err = w.ciRead(ctx, u.ID, p.URL, pr.Head, d, err); err != nil {
 			return err
 		}
 	}
@@ -404,17 +436,20 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 	return w.retitled(ctx, u.ID, p, obs, ciErr)
 }
 
-// ciRead records the CI d that a read found, when err is nil, and returns
-// ciErr, the read's error for watch to return after the merge or close,
-// or err, a rate limit or a failed append, for watch to return at once.
-func (w *prWatcher) ciRead(ctx context.Context, unit ident.ID, d jam.CIChangedData, err error) (ciErr, _ error) {
+// ciRead records the CI d that a read of PR url's CI at head found, when
+// err is nil, and returns ciErr, the read's error (a *ciReadError) for
+// watch to return after the merge or close, or err, a rate limit or a
+// failed append, for watch to return at once. A read that succeeds lets
+// the PR's next failed read warn again (warnCI).
+func (w *prWatcher) ciRead(ctx context.Context, unit ident.ID, url, head string, d jam.CIChangedData, err error) (ciErr, _ error) {
 	var rl *tracker.RateLimitError
 	switch {
 	case errors.As(err, &rl):
 		return nil, err
 	case err != nil:
-		return fmt.Errorf("read CI: %w", err), nil
+		return &ciReadError{head: head, err: err}, nil
 	}
+	delete(w.ciWarned, url)
 	return nil, w.recordCI(ctx, unit, d)
 }
 

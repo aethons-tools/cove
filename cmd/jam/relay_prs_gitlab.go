@@ -109,7 +109,7 @@ func (w *prWatcher) watchMR(ctx context.Context, u jam.UnitState, ch jam.Channel
 	var ciErr error
 	if mr.SHA != "" || mr.Pipeline != nil {
 		d, err := w.readPipeline(ctx, project, mr, p.URL)
-		if ciErr, err = w.ciRead(ctx, u.ID, d, err); err != nil {
+		if ciErr, err = w.ciRead(ctx, u.ID, p.URL, mr.SHA, d, err); err != nil {
 			return err
 		}
 	}
