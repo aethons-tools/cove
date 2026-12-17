@@ -46,14 +46,21 @@ export function hint(mac: boolean, mode: Mode): string {
   return keys + (mac ? " · ⇧⌘V pastes as code · ⌘↓ stacks a draft" : " · ⇧Ctrl+V pastes as code · Ctrl+↓ stacks a draft");
 }
 
-export const modeKeyLabel = (mac: boolean) => mac ? "⌘⇧↵, or Insert" : "Ctrl+Shift+Enter, or Insert";
+// Older Apple keyboards label the Insert key "help".
+export const modeKeyLabel = (mac: boolean) => mac ? "⌘⇧↵, or Insert (help)" : "Ctrl+Shift+Enter, or Insert";
 
 // loadMode/saveMode keep the mode in localStorage, shared by every composer
-// in the browser (in VS Code, per webview kind).
+// in the browser (in VS Code, per webview kind); onModeChange follows a
+// change saved in another tab.
 const modeKey = "jam-composer-mode";
 export function loadMode(): Mode {
   try { return localStorage.getItem(modeKey) === "document" ? "document" : "quick"; } catch { return "quick"; }
 }
 export function saveMode(m: Mode): void {
   try { localStorage.setItem(modeKey, m); } catch { /* storage full or denied */ }
+}
+export function onModeChange(f: (m: Mode) => void): () => void {
+  const h = (e: StorageEvent) => { if (e.key === modeKey || e.key === null) f(loadMode()); };
+  window.addEventListener("storage", h);
+  return () => window.removeEventListener("storage", h);
 }
