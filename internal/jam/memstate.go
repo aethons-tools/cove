@@ -75,6 +75,8 @@ type memState struct {
 	// railOrders is each person's saved rail order per section
 	// (rail_orders.go).
 	railOrders map[ident.ID]map[RailSection][]string
+	// appScopes is each person's app scope (app_scopes.go).
+	appScopes map[ident.ID]appScope
 	// addedCreds is the credential names added from the Credentials page
 	// (added_credentials.go).
 	addedCreds map[string]bool
@@ -137,6 +139,7 @@ func newMemState() *memState {
 		pluginRevs:      map[string]PluginRev{},
 		ended:           map[string]Instance{},
 		railOrders:      map[ident.ID]map[RailSection][]string{},
+		appScopes:       map[ident.ID]appScope{},
 		addedCreds:      map[string]bool{},
 		managers:        map[string]ManagerRecord{},
 		setup:           map[string]map[string]SetupSnapshot{},

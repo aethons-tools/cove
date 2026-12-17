@@ -194,6 +194,24 @@ type RailOrderRequest struct {
 	IDs     []string `json:"ids"`
 }
 
+// ScopeResponse is GET /app/user/api/scope: the viewer's app scope and the
+// picker's projects (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+type ScopeResponse struct {
+	Common bool `json:"common"` // whether Common is in scope
+	// Hidden is the projects the viewer cleared, by name; every other
+	// project is in scope.
+	Hidden []string `json:"hidden"`
+	// Projects is every project the viewer can see, sorted by name.
+	Projects []string `json:"projects"`
+}
+
+// ScopeRequest is PUT /app/user/api/scope: the viewer's new scope. Common is
+// required; Hidden keeps only the projects the viewer can see, once each.
+type ScopeRequest struct {
+	Common *bool    `json:"common" tstype:"boolean,required"`
+	Hidden []string `json:"hidden"`
+}
+
 // LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
 // and ended sessions the viewer may read that match q, each newest first and
 // at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).

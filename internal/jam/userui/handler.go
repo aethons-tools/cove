@@ -45,7 +45,7 @@ func newHandler(d Deps, lg *slog.Logger, opts ...Option) *handler {
 	if lg == nil {
 		lg = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	h := &handler{d: d, lg: lg, streams: map[ident.ID]int{}, mints: newMintLimiter(time.Now), teamSite: &site.Fetcher{}}
+	h := &handler{d: d, lg: lg, streams: map[ident.ID]int{}, userChanges: newUserChanges(), mints: newMintLimiter(time.Now), teamSite: &site.Fetcher{}}
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -61,6 +61,9 @@ type handler struct {
 	// pushFocus records the conversation each user has focused (nil: off).
 	pushFocus *push.Focus
 	notify    *notify.Hub // nil = no `notify` push
+	// userChanges sends `changed` to a user's streams when what is theirs,
+	// such as their scope, changes (scope.go).
+	userChanges *userChanges
 	// Without either, GET /app/user/events answers 204 and the app polls.
 
 	// mu guards streams: each viewer's open Thinking feeds (capped at
