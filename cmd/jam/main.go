@@ -2177,6 +2177,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	if haveDefaultKit {
 		sup.SetDefaultStudioKit(defaultRef)
 	}
+	// Before Run: its first reconcile can re-raise a session whose build
+	// finds a plugin moved.
+	startPluginChecks(context.Background(), sup, st, pluginInterval, log)
 	// Before Run: session context (compiled from Run's goroutines) says
 	// whether the expose tools work.
 	sup.SetPreviewsEnabled(previewURL != nil)
@@ -2309,11 +2312,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			ic.ReconcileAsks()
 		}
 	}()
-	// Model-spec plugins resolve to commits now and every
-	// runtime.plugin-check-interval, with go-git on this host
-	// (model-spec-harness.md#plugin-releases).
-	pluginResolver := &jam.GitPluginResolver{Specs: st.ListModelSpecs}
-	go jam.RunPluginChecks(context.Background(), pluginResolver, st, pluginInterval, log)
 
 	// Session events (metafore/books/architecture/usage/jam/session-events.md): stored in the shared
 	// control-plane Postgres.
@@ -3607,4 +3605,14 @@ func appBrand(name string) string {
 		return ""
 	}
 	return name + " Jam"
+}
+
+// startPluginChecks resolves model-spec plugins to commits now and every
+// interval, with go-git on this host, and gives sup the same resolver: an
+// upgrade request resolves its session's plugins first, and a build that finds
+// a plugin moved resolves it again (model-spec-harness.md#plugin-releases).
+func startPluginChecks(ctx context.Context, sup *jam.Supervisor, st jam.Store, interval time.Duration, log *slog.Logger) {
+	r := &jam.GitPluginResolver{Specs: st.ListModelSpecs}
+	sup.SetPluginResolver(r)
+	go jam.RunPluginChecks(ctx, r, st, interval, log)
 }
