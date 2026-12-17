@@ -68,7 +68,8 @@ just manual-shot 'admin/config/projects/acme?branch=jam/docs' \
 the API answers from `web/app/src/shots/mocks.ts`, a map of
 `"METHOD /path"` (query optional) to JSON built from the tests'
 `fixtures.ts`, or to a function of the request's JSON body that returns it,
-for state a `--click` changes, such as the scope the picker saves. A request with no entry answers 404, is logged as
+for state a `--click` changes, such as the scope the picker saves.
+A request with no entry answers 404, is logged as
 `mock-api: no mock for …` and fails the shot (non-zero exit, no PNG
 written): add the entry. `?branch=<name>` in the route
 opens a config branch, so edit controls show.

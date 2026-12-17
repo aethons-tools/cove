@@ -14,7 +14,7 @@ export interface EventStream {
 
 // Handler is a mock that answers with what it returns for the request's JSON
 // body (undefined with none), so a mock can keep state across requests, such
-// as a PUT that a later GET reads back.
+// as a PUT that a later GET reads back. Returning undefined answers null.
 export type Handler = (body: unknown) => unknown;
 
 const isStream = (v: unknown): v is EventStream =>
@@ -42,7 +42,7 @@ export function mockApi(module: string): Plugin & { api: MockApi } {
         const { mocks } = (await server.ssrLoadModule(module)) as { mocks: Record<string, unknown> };
         const key = `${req.method} ${url.pathname}`;
         let body = mocks[key + url.search] ?? mocks[key];
-        if (typeof body === "function") body = (body as Handler)(await readJSON(req));
+        if (typeof body === "function") body = (body as Handler)(await readJSON(req)) ?? null;
         const data = typeof body === "string" ? /^data:([^;,]+);base64,(.*)$/.exec(body) : null;
         if (data) {
           res.setHeader("Content-Type", data[1]!);
