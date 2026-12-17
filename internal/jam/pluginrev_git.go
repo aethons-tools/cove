@@ -56,7 +56,9 @@ type GitPluginResolver struct {
 	Timeout time.Duration
 	// MaxBytes bounds the response bytes of each ref listing or clone: a
 	// plugin's host is a third party, and go-git reads into Jam's memory.
-	// 0 = DefaultPluginMaxBytes.
+	// It counts bytes downloaded (a clone's pack as sent), not the unpacked
+	// clone, so a compressible pack can unpack to more than MaxBytes in
+	// memory. 0 = DefaultPluginMaxBytes.
 	MaxBytes int64
 
 	once  sync.Once
