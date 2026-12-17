@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -130,6 +131,19 @@ func TestSquawksBlobTakesAShortID(t *testing.T) {
 			t.Errorf("GET blobs/%s by %s = %d, %s %q; want 404 and none", c.ref, c.inst.ActorID, rec.Code, ShortIDHeader, rec.Header().Get(ShortIDHeader))
 		}
 	}
+	// A lookup that fails, not for want of a blob with the short id, is 500:
+	// it says nothing of whether the blob exists.
+	f.ic.lg = shortIDFailLog{f.log}
+	if rec := f.do(http.MethodGet, "/squawks/blobs/"+short, f.standing, ""); rec.Code != http.StatusInternalServerError {
+		t.Errorf("GET blobs/%s with the lookup failing = %d, want 500", short, rec.Code)
+	}
+}
+
+// shortIDFailLog is an intercom store whose short id lookups fail.
+type shortIDFailLog struct{ intercom.Store }
+
+func (shortIDFailLog) ResolveID(context.Context, string) (ident.ID, error) {
+	return "", errors.New("connection reset")
 }
 
 // The board tools take a board's short id, and show short ids.

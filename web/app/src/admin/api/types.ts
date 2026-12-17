@@ -396,6 +396,7 @@ export interface SquawkRow {
   at: string;
   from: string;
   fromId: string;
+  fromShortId: string; // such as ses_aa1032; "" = it has none (ids.md)
   agentId: string; // the author's agent, else ""
   channel: string;
   channelId: string;

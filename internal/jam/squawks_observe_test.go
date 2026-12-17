@@ -113,9 +113,10 @@ func TestObserveSessions(t *testing.T) {
 	if len(out.Sessions) != 1 {
 		t.Fatalf("sessions = %+v", out.Sessions)
 	}
+	// The unlabelled ticket session by its short id, as its label too.
 	s := out.Sessions[0]
-	if s.ID != f.ticket.ActorID || s.Label != f.ic.PartyOf(ident.ID(f.ticket.ActorID)).Label || s.Label == "" {
-		t.Errorf("id/label = %q %q", s.ID, s.Label)
+	if short := f.shortOf(f.ticket.ActorID); s.ID != short || s.Label != short || !ident.IsShort(short) {
+		t.Errorf("id/label = %q %q, want %q", s.ID, s.Label, short)
 	}
 	if s.Kind != "ephemeral" || s.Project != "acme" || s.Role != "impl" || s.Unit != "ACME-7" || !s.RaisedAt.Equal(f.t0) {
 		t.Errorf("stamp = %+v", s)
@@ -224,6 +225,23 @@ func TestObserveStreams(t *testing.T) {
 	}
 	if code := f.get(f.standing, "/squawks/observe/sessions/nobody/streams", nil); code != http.StatusNotFound {
 		t.Errorf("unknown session = %d, want 404", code)
+	}
+	// A session's short id, in any case, names it as its full id does.
+	short := f.shortOf(f.ticket.ActorID)
+	for _, id := range []string{short, strings.ToUpper(short)} {
+		out = observedStreams{}
+		if code := f.get(f.standing, "/squawks/observe/sessions/"+id+"/streams", &out); code != http.StatusOK || len(out.Streams) != 2 {
+			t.Errorf("streams by %s = %d %+v", id, code, out.Streams)
+		}
+	}
+	if code := f.get(f.standing, "/squawks/observe/sessions/ses_zz9999/streams", nil); code != http.StatusNotFound {
+		t.Errorf("a short id no session has = %d, want 404", code)
+	}
+	// A lookup that fails, not for want of a session with the short id, is
+	// 500.
+	f.h.store = shortIDFailStore{f.store}
+	if code := f.get(f.standing, "/squawks/observe/sessions/"+short+"/streams", nil); code != http.StatusInternalServerError {
+		t.Errorf("streams with the lookup failing = %d, want 500", code)
 	}
 }
 

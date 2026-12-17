@@ -11,7 +11,7 @@ import { setBranch } from "../branch/branch";
 
 const tree = () => server.use(http.get("/app/admin/api/tree", () => HttpResponse.json({ nodes: [] })));
 const at = ADMIN + "config/projects/acme/intercom";
-const sq = (s: Partial<SquawkRow>): SquawkRow => ({ at: "Oct 28 10:00", from: "alice", fromId: "usr_1", agentId: "", channel: "eng", channelId: "chn_1", channelShortId: "chn_aa0001", project: "acme", body: "", plain: false, to: [], ...s });
+const sq = (s: Partial<SquawkRow>): SquawkRow => ({ at: "Oct 28 10:00", from: "alice", fromId: "usr_1", fromShortId: "", agentId: "", channel: "eng", channelId: "chn_1", channelShortId: "chn_aa0001", project: "acme", body: "", plain: false, to: [], ...s });
 
 // The config edits show on a branch.
 beforeEach(() => setBranch("jam/test"));

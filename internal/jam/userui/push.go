@@ -84,7 +84,11 @@ func (h *handler) pushFocusRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	var ch ident.ID
 	if in.Channel != nil && *in.Channel != "" {
-		ch = ident.ID(h.fullID(r.Context(), *in.Channel))
+		full, ok := h.fullID(w, r, *in.Channel)
+		if !ok {
+			return
+		}
+		ch = ident.ID(full)
 		if h.d.Log == nil {
 			http.Error(w, "unknown channel", http.StatusBadRequest)
 			return

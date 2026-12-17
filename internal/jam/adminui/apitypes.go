@@ -356,7 +356,8 @@ type SquawkRow struct {
 	At             string   `json:"at"`
 	From           string   `json:"from"`
 	FromID         string   `json:"fromId"`
-	AgentID        string   `json:"agentId"` // the author's agent, else ""
+	FromShortID    string   `json:"fromShortId"` // such as ses_aa1032; "" = it has none (ids.md)
+	AgentID        string   `json:"agentId"`     // the author's agent, else ""
 	Channel        string   `json:"channel"`
 	ChannelID      string   `json:"channelId"`
 	ChannelShortID string   `json:"channelShortId"` // such as chn_aa0042; "" = it has none (ids.md)

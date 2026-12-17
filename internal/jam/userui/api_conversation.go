@@ -43,7 +43,11 @@ func (h *handler) apiResume(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "the agent-to-agent limit is not wired")
 		return
 	}
-	ch := ident.ID(h.pathID(r, "c"))
+	full, ok := h.pathID(w, r, "c")
+	if !ok {
+		return
+	}
+	ch := ident.ID(full)
 	if c, ok := h.d.Store.GetChannel(ch); !ok || c.Status != jam.StatusLive || !h.mayResume(r, p, ch) {
 		notFound(w)
 		return
@@ -80,7 +84,11 @@ func (h *handler) openConversation(w http.ResponseWriter, r *http.Request) (jam.
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return p, Conversation{}, false
 	}
-	conv, ok := conversation(p, h.d, h.pathID(r, "c"))
+	c, ok := h.pathID(w, r, "c")
+	if !ok {
+		return p, Conversation{}, false
+	}
+	conv, ok := conversation(p, h.d, c)
 	if !ok {
 		notFound(w)
 		return p, Conversation{}, false
@@ -111,7 +119,7 @@ func (h *handler) apiConversation(w http.ResponseWriter, r *http.Request) {
 		limit = pageMax
 	}
 	conv.Messages, conv.Earlier = pageOf(conv.Messages, before, int(limit))
-	conv.Sessions = sessionRows(conv.SessionIDs, h.d.Store.ListInstances(), h.presence, h.kitPrep())
+	conv.Sessions = sessionRows(conv.SessionIDs, h.d.Store.ListInstances(), h.presence, h.kitPrep(), h.sessionNamer(r.Context()))
 	if inst, ok := h.headSession(r, p, conv.ChannelID); ok {
 		conv.Session = inst.ActorID
 		conv.Color, _ = h.d.Store.SessionColor(inst.ActorID)
@@ -125,7 +133,7 @@ func (h *handler) apiPresence(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows := sessionRows(conv.SessionIDs, h.d.Store.ListInstances(), h.presence, h.kitPrep())
+	rows := sessionRows(conv.SessionIDs, h.d.Store.ListInstances(), h.presence, h.kitPrep(), h.sessionNamer(r.Context()))
 	if rows == nil {
 		rows = []SessionRow{}
 	}
@@ -209,7 +217,10 @@ func (h *handler) apiRead(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	id := h.pathID(r, "c")
+	id, ok := h.pathID(w, r, "c")
+	if !ok {
+		return
+	}
 	if strings.HasPrefix(id, legacyPrefix) || h.d.Log == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -261,7 +272,11 @@ func (h *handler) apiMembership(w http.ResponseWriter, r *http.Request, act func
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	err := act(p, ident.ID(h.pathID(r, "c")))
+	ch, ok := h.pathID(w, r, "c")
+	if !ok {
+		return
+	}
+	err := act(p, ident.ID(ch))
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
@@ -272,7 +287,7 @@ func (h *handler) apiMembership(w http.ResponseWriter, r *http.Request, act func
 	case errors.Is(err, jam.ErrFixedMembers):
 		writeAPIError(w, http.StatusConflict, "conflict", "this channel's members are fixed")
 	default:
-		h.lg.Error("userui api membership change failed", "channel", h.pathID(r, "c"), "error", err.Error())
+		h.lg.Error("userui api membership change failed", "channel", ch, "error", err.Error())
 		writeAPIError(w, http.StatusInternalServerError, "internal", "the change failed")
 	}
 }

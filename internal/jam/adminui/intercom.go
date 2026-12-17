@@ -21,6 +21,7 @@ type Logged struct {
 	At           time.Time
 	From         string // label
 	FromID       string // participant id; for a legacy squawk its kind:ref
+	FromShort    string // the author's short id ("" when it has none)
 	FromName     string // what a bare Participant filter matches: a person's name, a session's label, live or ended, or an account's handle
 	AgentID      string // the author's agent id when it is one (links its page), else ""
 	Channel      string // the channel's label and kind ("" for a legacy squawk)
@@ -163,6 +164,7 @@ type squawkRow struct {
 	At           string
 	From         string
 	FromID       string
+	FromShort    string
 	AgentID      string // the author's agent id when it is one
 	Channel      string
 	ChannelID    string
@@ -199,7 +201,7 @@ func nameRows(ctx context.Context, store jam.ShortIDStore, rows []Logged) {
 		if !m.unnamed {
 			continue
 		}
-		want = append(want, m.ChannelID, partyShortSource(m.fromParty))
+		want = append(want, m.ChannelID, m.FromID) // the author: FromShort, and shownParty
 		for _, p := range m.chatMembers {
 			want = append(want, partyShortSource(p))
 		}
@@ -214,7 +216,7 @@ func nameRows(ctx context.Context, store jam.ShortIDStore, rows []Logged) {
 		if !m.unnamed {
 			continue
 		}
-		m.From, m.ChannelShort = shownParty(m.fromParty, ids), ids.of(m.ChannelID)
+		m.From, m.FromShort, m.ChannelShort = shownParty(m.fromParty, ids), ids.of(m.FromID), ids.of(m.ChannelID)
 		if m.chatMembers != nil {
 			m.Channel = chatLabel(m.chatMembers, ids) + m.chatSuffix
 		}
@@ -353,6 +355,7 @@ func toRow(m Logged) squawkRow {
 		At:           m.At.Format("2006-01-02 15:04:05"),
 		From:         m.From,
 		FromID:       m.FromID,
+		FromShort:    m.FromShort,
 		AgentID:      m.AgentID,
 		Channel:      m.Channel,
 		ChannelID:    m.ChannelID,

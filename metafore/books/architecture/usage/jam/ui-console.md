@@ -109,17 +109,21 @@ a read-only view of Jam's [channel log](intercom.md#enabling-it) (always
 available; it lives in Postgres—see
 [Postgres store (`store-postgres`)](serve-store.md)). It shows a filterable,
 newest-first table of squawks with each one's sender and channel
-(`<label> · <kind>`, linking to that channel's squawks): filter by project,
-participant (a person's or session's name, or an id or short id—a user, session, account or channel), a body substring
+(`<label> · <kind>`, linking to that channel's squawks); a sender's tooltip
+is its short id (its full id when it has none): filter by project,
+participant (a person's or session's name, an account's handle, or an id or short id—a user, session, account or channel), a body substring
 (`q`), and a date window (the `since`/`until` bounds are interpreted as UTC
 day boundaries; a malformed date is ignored, with a notice, rather than
 silently applied). **Filter** puts the filters in the URL, so a filtered view
-is shareable via link; **Reset** clears them.
+is shareable via link; **Reset** clears them. The **Participant** type-ahead
+(`GET /app/admin/suggest?kind=participants`) offers names, account handles and
+short ids, never a full id.
 
 The page is a snapshot, not a live tail—**Refresh** to see new squawks. The
 **Log** selector's **Legacy** (`?log=legacy`) shows the log from before the
-channel log, frozen: filter by `kind:ref` participants; each recipient is badged
-internal or external.
+channel log, frozen: filter by `kind:ref` participants, which its type-ahead
+(`kind=legacy-participants`) offers—`user:<name>`, `channel:<room>`, and a live
+session's `actor:<full id>`; each recipient is badged internal or external.
 
 Unlike the roster/kit/destination pages, the Channel log has no mutation—the UI only
 reads the Log (still a full snapshot per load—pagination is a later phase).

@@ -68,7 +68,11 @@ func (h *handler) apiSessionActivity(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	inst, ok := h.viewedSession(r, p, h.pathID(r, "id"))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	inst, ok := h.viewedSession(r, p, id)
 	if !ok || h.d.Log == nil || h.d.Intercom == nil {
 		noSession(w)
 		return

@@ -2,6 +2,8 @@ package userui
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -71,6 +73,44 @@ func TestAPISessionShortID(t *testing.T) {
 	}
 	if rec := sessAPI(t, e, p, "GET", "ses_zz9999", "", false); rec.Code != 404 {
 		t.Errorf("GET sessions/ses_zz9999 = %d, want 404", rec.Code)
+	}
+}
+
+// An unlabelled session shows as its short id (ids.md#names-on-screen): in
+// its head and in its conversation's presence strip.
+func TestUnlabelledSessionShowsShortID(t *testing.T) {
+	e, p, personal, _, _ := sessionEnv(t)
+	short := e.short(t, personal.ActorID)
+	if hd := decodeAs[SessionHead](t, sessAPI(t, e, p, "GET", personal.ActorID, "", false)); hd.Label != short {
+		t.Errorf("head label = %q, want %q", hd.Label, short)
+	}
+	home := e.homeOf(t, personal)
+	pr := decodeAs[PresenceResponse](t, apiGet(t, Handler(e.Deps, nil), &p, "/app/user/api/conversations/"+home+"/presence"))
+	if len(pr.Sessions) != 1 || pr.Sessions[0].Label != short {
+		t.Errorf("presence = %+v, want the session as %s", pr.Sessions, short)
+	}
+}
+
+// shortIDFailStore is a Store whose short id lookups fail.
+type shortIDFailStore struct{ jam.Store }
+
+func (shortIDFailStore) ResolveID(context.Context, string) (ident.ID, error) {
+	return "", errors.New("connection reset")
+}
+
+// A short id lookup that fails, not for want of a thing with it, answers
+// 500, not 404: it says nothing of whether the thing exists. A full id needs
+// no lookup.
+func TestShortIDLookupFailureIs500(t *testing.T) {
+	e, p := fixture()
+	short := e.short(t, engID)
+	e.Deps.Store = shortIDFailStore{e.st}
+	h := Handler(e.Deps, nil)
+	if rec := apiGet(t, h, &p, "/app/user/api/conversations/"+short); rec.Code != http.StatusInternalServerError {
+		t.Errorf("GET by short id = %d, want 500", rec.Code)
+	}
+	if rec := apiGet(t, h, &p, "/app/user/api/conversations/"+engID); rec.Code != http.StatusOK {
+		t.Errorf("GET by full id = %d, want 200", rec.Code)
 	}
 }
 

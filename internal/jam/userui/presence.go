@@ -24,9 +24,10 @@ func WithPresence(p Presence) Option {
 	return func(h *handler) { h.presence = p }
 }
 
-// sessionRows builds the strip for a conversation's session actors, in order.
-// A session with no Instance, or one that is ending or gone, is left out.
-func sessionRows(actors []string, instances []jam.Instance, pr Presence, kp kitPrep) []SessionRow {
+// sessionRows builds the strip for a conversation's session actors, in order,
+// naming each by label (handler.sessionName). A session with no Instance, or
+// one that is ending or gone, is left out.
+func sessionRows(actors []string, instances []jam.Instance, pr Presence, kp kitPrep, label func(jam.Instance) string) []SessionRow {
 	byActor := map[string]jam.Instance{}
 	for _, i := range instances {
 		byActor[i.ActorID] = i
@@ -43,7 +44,7 @@ func sessionRows(actors []string, instances []jam.Instance, pr Presence, kp kitP
 			st, known = pr.Status(a)
 		}
 		prep, _ := kp.of(inst)
-		row, show := sessionRow(inst, st, known, prep)
+		row, show := sessionRow(label(inst), inst, st, known, prep)
 		if show {
 			rows = append(rows, row)
 		}
@@ -89,11 +90,7 @@ func (k kitPrep) of(inst jam.Instance) (*jam.ManagerActivity, bool) {
 // session raising, paused, idle, asking for a person, or blocked says so whatever its last
 // event was); a running session shows its latest event-derived status. prep,
 // when set, is the kit build holding up a raising or recovering session.
-func sessionRow(inst jam.Instance, st sessionevents.Status, known bool, prep *jam.ManagerActivity) (SessionRow, bool) {
-	label := inst.Name // as the New message picker labels sessions
-	if label == "" {
-		label = inst.ActorID
-	}
+func sessionRow(label string, inst jam.Instance, st sessionevents.Status, known bool, prep *jam.ManagerActivity) (SessionRow, bool) {
 	row := func(text, class string) (SessionRow, bool) {
 		return SessionRow{Label: label, Text: text, Class: class}, true
 	}

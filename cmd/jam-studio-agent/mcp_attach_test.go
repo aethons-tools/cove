@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // attachJam is a fake Jam for uploads, sends and blob downloads.
@@ -116,5 +118,32 @@ func TestMCPFetchShortID(t *testing.T) {
 	j.short = "../escape"
 	if p, want := callTool(t, sess, "fetch", map[string]any{"ref": "blb_aa0003"})["path"], filepath.Join(dir, "blb_aa0003-build.log"); p != want {
 		t.Fatalf("a bad header: path = %v, want %s", p, want)
+	}
+}
+
+// isRef takes exactly a short id or a full id of its kind: not another
+// kind's, nor a prefix and some characters.
+func TestIsRef(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		k    ident.Kind
+		want bool
+	}{
+		{"blb_aa1032", ident.Blob, true},
+		{"BLB_AA1032", ident.Blob, true},
+		{"blb_01j9q3aaaaaaaaaaaaaaaaaaaa", ident.Blob, true},
+		{"brd_aa0007", ident.Board, true},
+		{"brd_01j9q3aaaaaaaaaaaaaaaaaaaa", ident.Board, true},
+		{"brd_aa0007", ident.Blob, false},
+		{"blb_01j9q3aaaaaaaaaaaaaaaaaaaa", ident.Board, false},
+		{"blb_abcdef", ident.Blob, false},
+		{"blb_aa00", ident.Blob, false},
+		{"blb_01j9q3aaaaaaaaaaaaaaaaa", ident.Blob, false},
+		{"blb_91j9q3aaaaaaaaaaaaaaaaaa", ident.Blob, false},
+		{"../etc", ident.Blob, false},
+	} {
+		if got := isRef(c.s, c.k); got != c.want {
+			t.Errorf("isRef(%q, %s) = %v, want %v", c.s, c.k, got, c.want)
+		}
 	}
 }

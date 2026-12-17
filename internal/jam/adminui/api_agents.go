@@ -91,7 +91,7 @@ func agentDetailOf(ctx context.Context, store jam.Store, a agentAPI, id string) 
 		out.Streams = append(out.Streams, StreamRow{StreamID: s.StreamID, Started: s.FirstAt.Format("Jan 2 15:04"), LastEvent: s.LastAt.Format("Jan 2 15:04:05"), Events: s.Events})
 	}
 	for _, r := range d.Squawks {
-		out.Squawks = append(out.Squawks, SquawkRow{At: r.At, From: r.From, FromID: r.FromID, AgentID: r.AgentID, Channel: r.Channel, ChannelID: r.ChannelID, ChannelShortID: r.ChannelShort,
+		out.Squawks = append(out.Squawks, SquawkRow{At: r.At, From: r.From, FromID: r.FromID, FromShortID: r.FromShort, AgentID: r.AgentID, Channel: r.Channel, ChannelID: r.ChannelID, ChannelShortID: r.ChannelShort,
 			Project: r.Project, Body: string(r.Body), Plain: r.Plain})
 	}
 	return out, true

@@ -103,6 +103,12 @@ a target or a tool's argument through `jam.ResolveID` (`Intercom.fullID`),
 an `/app/user` route through `jam.ResolveID` too (`userui/shortids.go`),
 and the others through `Store.ResolveID`, or the intercom's store for an attachment's ref.
 A full id passes through as it is.
+An `/app/user` route, `/squawks/blobs/{ref}` and the observe routes answer `500`
+when the lookup itself fails, such as on a store error,
+because they can't say whether the thing exists;
+they never answer that as a `404`.
+The other `/squawks` routes, such as the boards routes, log the failure and look the short id up as written,
+so they answer it as a short id no thing has.
 A short id no thing has is answered as an id the caller may not use:
 `404` in a route or a tool, as for a missing full id;
 `403` for a send to a channel (`me_send.go`), as for a channel the sender may not post in;
