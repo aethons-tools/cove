@@ -5,10 +5,12 @@ import type { ScopeRequest, ScopeResponse } from "../api/types";
 
 // useScope is the viewer's scope (GET api/scope). A `changed` event
 // refetches it (useLiveEvents), so a change on another device shows here.
-export const useScope = () => useQuery<ScopeResponse, ApiError>({
+// enabled false skips it, for an admin who is no member.
+export const useScope = (enabled = true) => useQuery<ScopeResponse, ApiError>({
   queryKey: ["scope"],
   queryFn: () => apiGet<ScopeResponse>("scope"),
   refetchInterval: POLL_MS,
+  enabled,
 });
 
 // useSaveScope saves a new scope at once (PUT api/scope). The picker and the

@@ -9,6 +9,7 @@ import { BranchBar } from "./branch/BranchBar";
 import { ConfigTree } from "./config/ConfigTree";
 import { ADMIN } from "./paths";
 import { SearchBox } from "./search/SearchBox";
+import { useAppScopeLive } from "./ui/useAppScope";
 
 // tabOf is the title-bar tab a page path (under ADMIN) sits under.
 function tabOf(path: string): string {
@@ -27,6 +28,7 @@ export function AdminShell({ boot }: { boot: Bootstrap }) {
   const [opened, drawer] = useDisclosure(false);
   const close = drawer.close;
   useEffect(() => close(), [pathname, close]); // a navigation closes the drawer
+  useAppScopeLive(boot.member);
   return (
     <BootContext value={boot}>
       <AppShell header={{ height: 48 }} navbar={tree ? { width: 300, breakpoint: "sm", collapsed: { mobile: !opened } } : undefined} padding="md">

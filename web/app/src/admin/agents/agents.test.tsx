@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../../test/server";
-import { adminBoot, renderAdmin } from "../test/render";
+import { adminBoot, memberBoot, renderAdmin } from "../test/render";
 import { ADMIN } from "../paths";
+import { setLiveSource } from "../../live/useLiveEvents";
+import type { ScopeResponse } from "../../api/types";
 import type { AgentListRow, AgentsResponse } from "../api/types";
 
 const at = ADMIN + "agents";
@@ -85,5 +87,51 @@ describe("the Agents list", () => {
     base(list({ agents: [] }));
     renderAdmin(adminBoot, at + "?status=waiting");
     expect(await screen.findByText("No agents with this status.")).toBeInTheDocument();
+  });
+
+  describe("in the viewer's app scope", () => {
+    afterEach(() => setLiveSource());
+    const three = list({ agents: [row(), row({ id: "ses_2", name: "web-bot", project: "web" }), row({ id: "ses_3", name: "dm-bot", project: "", role: "" })] });
+    let scope: ScopeResponse;
+    const serveScope = () => server.use(http.get("/app/user/api/scope", () => HttpResponse.json(scope)));
+
+    it("hides the agents in a project cleared", async () => {
+      base(three);
+      scope = { common: true, hidden: ["web"], projects: ["acme", "web"] };
+      serveScope();
+      renderAdmin(memberBoot, at);
+      expect(await screen.findByRole("link", { name: "dm-bot" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("link", { name: "web-bot" })).toBeNull());
+      expect(screen.getByRole("link", { name: "ic" })).toBeInTheDocument();
+    });
+
+    it("hides the agents in no project with Common cleared", async () => {
+      base(three);
+      scope = { common: false, hidden: [], projects: ["acme", "web"] };
+      serveScope();
+      renderAdmin(memberBoot, at);
+      expect(await screen.findByRole("link", { name: "web-bot" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("link", { name: "dm-bot" })).toBeNull());
+    });
+
+    it("follows a changed signal", async () => {
+      let emit: (event: string, data: string) => void = () => {};
+      setLiveSource((on) => { emit = on; return () => {}; });
+      base(three);
+      scope = { common: true, hidden: [], projects: ["acme", "web"] };
+      serveScope();
+      renderAdmin(memberBoot, at);
+      expect(await screen.findByRole("link", { name: "web-bot" })).toBeInTheDocument();
+      scope = { common: true, hidden: ["web"], projects: ["acme", "web"] };
+      emit("changed", "");
+      await waitFor(() => expect(screen.queryByRole("link", { name: "web-bot" })).toBeNull());
+    });
+
+    it("shows every agent to an admin who is no member", async () => {
+      base(three);
+      renderAdmin(adminBoot, at);
+      expect(await screen.findByRole("link", { name: "web-bot" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "dm-bot" })).toBeInTheDocument();
+    });
   });
 });
