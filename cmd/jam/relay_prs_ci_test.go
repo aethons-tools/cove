@@ -310,3 +310,29 @@ func TestPRWatcherWatchesAPRWithUnreadableCI(t *testing.T) {
 		k.wantOnce("pr:acme/app#5:merged")
 	}
 }
+
+// The CI warning is kept apart from the not-watching one: a PR warned for
+// its unreadable CI that then can't be read at all is warned for that too,
+// each once.
+func TestPRWatcherWarnsUnreadableCIApartFromNotWatching(t *testing.T) {
+	k := newPRKit(t)
+	var logs strings.Builder
+	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.CIStatus = http.StatusForbidden
+	k.tick()
+
+	// A GitHub without the pull request: reading it is a 404.
+	gh, err := githubissues.NewReader(trackertest.Token, trackertest.NewGitHub(t, "acme/app", "jam-bot").HTTPClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.w.gh = gh
+	k.tick()
+	k.tick()
+	for _, msg := range []string{"can't read a pull request's CI", "not watching a pull request"} {
+		if n := strings.Count(logs.String(), msg); n != 1 {
+			t.Errorf("logged %q %d times, want once; logs:\n%s", msg, n, logs.String())
+		}
+	}
+}

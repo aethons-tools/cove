@@ -413,15 +413,15 @@ func readCachedToken(path string) (cachedToken, bool) {
 const loginKeepMargin = 5 * time.Minute
 
 // keptLogin returns the sign-in cached at path when `jam login` against
-// adminURL should keep it: it has a sub, it was minted against adminURL
-// (trailing "/" ignored; an empty admin_url never matches), and it expires no
+// adminURL should keep it: it has a sub and a token, it was minted against
+// adminURL (trailing "/"s ignored; an empty admin_url never matches), and it expires no
 // sooner than loginKeepMargin after now (a zero expiry never expires).
 func keptLogin(path, adminURL string, now time.Time) (cachedToken, bool) {
 	t, ok := readCachedToken(path)
 	if !ok || t.Sub == "" || (t.AccessToken == "" && t.IDToken == "") || t.AdminURL == "" {
 		return cachedToken{}, false
 	}
-	if strings.TrimSuffix(t.AdminURL, "/") != strings.TrimSuffix(adminURL, "/") {
+	if strings.TrimRight(t.AdminURL, "/") != strings.TrimRight(adminURL, "/") {
 		return cachedToken{}, false
 	}
 	if !t.Expiry.IsZero() && t.Expiry.Before(now.Add(loginKeepMargin)) {
