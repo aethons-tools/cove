@@ -769,12 +769,23 @@ func (s *Supervisor) withPluginCommits(in harnessinstall.Install) harnessinstall
 // resolveMovedPlugins resolves again, and stores, each plugin a failed build
 // err reports as moved by the plugin seed's commit check, so the next attempt
 // builds its new commit. A plugin that doesn't resolve keeps its stored
-// resolution, with a warning.
-func (s *Supervisor) resolveMovedPlugins(ctx context.Context, err error) {
+// resolution, with a warning. Only a plugin def's harness pins is resolved: a
+// kit's own build steps can print a moved line, so any other id is ignored,
+// with a warning.
+func (s *Supervisor) resolveMovedPlugins(ctx context.Context, def KitDefinition, err error) {
 	if err == nil || s.plugins == nil {
 		return
 	}
-	moved := harnessinstall.MovedPlugins(err.Error())
+	var moved []string
+	for _, p := range harnessinstall.MovedPlugins(err.Error()) {
+		if _, ok := def.Harness.PluginCommits[p]; !ok {
+			if s.log != nil {
+				s.log.Warn("a build reported a plugin moved that its harness doesn't pin; ignoring it", "plugin", p)
+			}
+			continue
+		}
+		moved = append(moved, p)
+	}
 	if len(moved) == 0 {
 		return
 	}
@@ -808,7 +819,7 @@ func (s *Supervisor) prepareKitOn(ctx context.Context, manager string, def KitDe
 		st, err = s.launcher.PrepareKit(ctx, def)
 	}
 	if err != nil {
-		s.resolveMovedPlugins(ctx, err)
+		s.resolveMovedPlugins(ctx, def, err)
 	}
 	return st, err
 }
