@@ -152,19 +152,14 @@ jobs:
           JAM_BROWSER="$(scripts/manual-browser.sh)"
           export JAM_BROWSER
           scripts/manual-books.sh customer "$RUNNER_TEMP/manual"
-      # Mirrors `just vale`, on every page under manual/ and docs/: Vale with
-      # the Google and Jam styles (.vale.ini), pinned and sha256-verified by
-      # standards/scripts/vale.sh. Errors and warnings fail it; suggestions are
-      # reported. Then the test of which pages it lints and what fails it.
-      # The pinned Asciidoctor.js CLI Vale reads AsciiDoc through doesn't run
-      # on Node 26 (its yargs loads as an ES module), so this step, the leg's
-      # last, runs on Node 22, as the studio kit does.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
+      # Mirrors `just vale`, on every Markdown page under metafore/books/:
+      # Vale with the Google and Jam styles (.vale.ini), pinned and
+      # sha256-verified by standards/scripts/vale.sh. Errors and warnings fail
+      # it; suggestions are reported. Then the test of which pages it lints and
+      # what fails it.
       - name: books prose (Vale)
         run: ./scripts/vale.sh
-      # It installs the pinned Vale and asciidoctor itself.
+      # It installs the pinned Vale itself.
       - name: Vale wiring test
         run: bash scripts/vale.test.sh
       # The Markdown books' builds (scripts/manual-books.sh) on a fixture
