@@ -146,7 +146,9 @@ func (a *Adapter) list(ctx context.Context, q url.Values, after time.Time) (out 
 // cursor wouldn't move, and each poll would read the same pages again; so
 // it reads on past the cap (readPast) until an issue updated later turns
 // up or the pages run out, returning every issue it read, and moves the
-// cursor to since + 1ms.
+// cursor to since + 1ms. The offset shift above applies to that read too,
+// over more pages: an issue updated during it can skip one at since,
+// which the cursor then moves past.
 func (a *Adapter) Changes(ctx context.Context, since tracker.Cursor) (out []tracker.Issue, next tracker.Cursor, err error) {
 	next = since
 	err = a.gate.Do(ctx, tracker.PriorityImport, func(ctx context.Context) error {
