@@ -3,6 +3,8 @@ package jam
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,12 +29,18 @@ type PluginRevStore interface {
 	// PluginRevs lists every stored resolution, sorted by plugin.
 	PluginRevs() []PluginRev
 	// PutPluginRev records r as r.Plugin's latest resolution, replacing any
-	// earlier one. An empty plugin or commit is refused.
+	// earlier one. An empty plugin, or a commit that isn't 40 lowercase hex
+	// characters, is refused.
 	PutPluginRev(r PluginRev) error
 }
 
 // errPluginRevEmpty refuses a resolution without a plugin or a commit.
 var errPluginRevEmpty = errors.New("plugin resolution: plugin and commit are required")
+
+// pluginCommitRE is the one commit form the harness accepts
+// (harnessinstall.Install.Validate): a full, lowercase commit id. A
+// resolution in any other form would fail every build that names it.
+var pluginCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func (m *memState) PluginRev(plugin string) (string, bool) {
 	m.mu.RLock()
@@ -52,12 +60,16 @@ func (m *memState) PluginRevs() []PluginRev {
 	return out
 }
 
-// checkPluginRev validates r and normalizes its time to UTC.
+// checkPluginRev validates r and normalizes its time to UTC, truncated to
+// the microsecond Postgres keeps.
 func checkPluginRev(r PluginRev) (PluginRev, error) {
 	if r.Plugin == "" || r.Commit == "" {
 		return PluginRev{}, errPluginRevEmpty
 	}
-	r.ResolvedAt = r.ResolvedAt.UTC()
+	if !pluginCommitRE.MatchString(r.Commit) {
+		return PluginRev{}, fmt.Errorf("plugin resolution: %s: commit %q is not 40 lowercase hex characters", r.Plugin, r.Commit)
+	}
+	r.ResolvedAt = r.ResolvedAt.UTC().Truncate(time.Microsecond)
 	return r, nil
 }
 

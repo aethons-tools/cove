@@ -14,24 +14,24 @@ import (
 func TestStorePluginResolutionsKeepsLastOnFailure(t *testing.T) {
 	st := NewMemStore()
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
-	if err := st.PutPluginRev(PluginRev{Plugin: "protophor@aethons-tools", Commit: "old", ResolvedAt: t0}); err != nil {
+	if err := st.PutPluginRev(PluginRev{Plugin: "protophor@aethons-tools", Commit: commitBefore, ResolvedAt: t0}); err != nil {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	t1 := t0.Add(time.Hour)
 	StorePluginResolutions(st, log, t1,
-		map[string]string{"a@m": "aaaa"},
+		map[string]string{"a@m": commitAfter},
 		map[string]error{"protophor@aethons-tools": errors.New("repository doesn't answer")})
 
-	if c, _ := st.PluginRev("protophor@aethons-tools"); c != "old" {
+	if c, _ := st.PluginRev("protophor@aethons-tools"); c != commitBefore {
 		t.Fatalf("failed plugin = %q; want its last resolution kept", c)
 	}
-	if got := st.PluginRevs(); len(got) != 2 || got[0] != (PluginRev{Plugin: "a@m", Commit: "aaaa", ResolvedAt: t1}) {
+	if got := st.PluginRevs(); len(got) != 2 || got[0] != (PluginRev{Plugin: "a@m", Commit: commitAfter, ResolvedAt: t1}) {
 		t.Fatalf("PluginRevs = %v", got)
 	}
 	out := logs.String()
-	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "plugin=protophor@aethons-tools") || !strings.Contains(out, "kept=old") {
+	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "plugin=protophor@aethons-tools") || !strings.Contains(out, "kept="+commitBefore) {
 		t.Fatalf("log = %q; want a warning naming the plugin", out)
 	}
 }
@@ -39,7 +39,7 @@ func TestStorePluginResolutionsKeepsLastOnFailure(t *testing.T) {
 func TestRunPluginChecksInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		st := NewMemStore()
-		r := &FakePluginResolver{Commits: map[string]string{"a@m": "aaaa"}}
+		r := &FakePluginResolver{Commits: map[string]string{"a@m": commitAfter}}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
@@ -50,7 +50,7 @@ func TestRunPluginChecksInterval(t *testing.T) {
 		if n := len(r.Calls()); n != 1 {
 			t.Fatalf("calls at startup = %d; want 1", n)
 		}
-		if c, ok := st.PluginRev("a@m"); !ok || c != "aaaa" {
+		if c, ok := st.PluginRev("a@m"); !ok || c != commitAfter {
 			t.Fatalf("stored = %q, %v", c, ok)
 		}
 		time.Sleep(15*time.Minute - time.Second)
@@ -79,7 +79,7 @@ type stoppingResolver struct{ stop context.CancelFunc }
 
 func (r stoppingResolver) ResolveAll(ctx context.Context) (map[string]string, map[string]error) {
 	r.stop()
-	return map[string]string{"a@m": "aaaa"}, map[string]error{"b@m": ctx.Err()}
+	return map[string]string{"a@m": commitAfter}, map[string]error{"b@m": ctx.Err()}
 }
 
 func (r stoppingResolver) Resolve(ctx context.Context, _ []string) (map[string]string, map[string]error) {

@@ -1136,18 +1136,22 @@ func TestPostgresPluginRevsPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
-	if err := s.PutPluginRev(jam.PluginRev{Plugin: "protophor@aethons-tools", Commit: "aaaa", ResolvedAt: at}); err != nil {
+	if err := s.PutPluginRev(jam.PluginRev{Plugin: "protophor@aethons-tools", Commit: strings.Repeat("a", 40), ResolvedAt: at}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutPluginRev(jam.PluginRev{Plugin: "protophor@aethons-tools", Commit: "bbbb", ResolvedAt: at.Add(time.Minute)}); err != nil {
+	// A sub-microsecond time: the cache holds what a reopen loads.
+	if err := s.PutPluginRev(jam.PluginRev{Plugin: "protophor@aethons-tools", Commit: strings.Repeat("b", 40), ResolvedAt: at.Add(time.Minute + 1500*time.Nanosecond)}); err != nil {
 		t.Fatal(err)
+	}
+	want := []jam.PluginRev{{Plugin: "protophor@aethons-tools", Commit: strings.Repeat("b", 40), ResolvedAt: at.Add(time.Minute + time.Microsecond)}}
+	if got := s.PluginRevs(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("before reopen: %+v; want %+v", got, want)
 	}
 	r, err := jam.NewPostgresStore(ctx, dsn, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	want := []jam.PluginRev{{Plugin: "protophor@aethons-tools", Commit: "bbbb", ResolvedAt: at.Add(time.Minute)}}
 	if got := r.PluginRevs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after reopen: %+v; want %+v", got, want)
 	}

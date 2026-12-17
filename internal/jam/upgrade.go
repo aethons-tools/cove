@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"time"
 )
 
@@ -97,18 +98,8 @@ var ErrNoSession = errors.New("no such session")
 // refused with ErrNoSession once it ended, ErrEnding once it asked to end, or
 // ErrNotRestartable.
 func (s *Supervisor) QueueUpgrade(sessionID string, force bool) error {
-	if err := s.standingUpgradeTarget(sessionID); err != nil {
-		inst, ok := s.store.GetInstance(sessionID)
-		switch {
-		case !ok || inst.SessionKind == SessionKindStanding:
-			return err
-		case inst.Phase == PhaseGone:
-			return fmt.Errorf("%w: %s", ErrNoSession, sessionID)
-		case inst.EndRequested != nil:
-			return ErrEnding
-		case !inst.Recoverable:
-			return ErrNotRestartable
-		}
+	if err := s.upgradeRefusal(sessionID); err != nil {
+		return err
 	}
 	s.upgMu.Lock()
 	if s.upgrades == nil {
@@ -122,6 +113,29 @@ func (s *Supervisor) QueueUpgrade(sessionID string, force bool) error {
 	s.upgMu.Unlock()
 	s.logInfo("upgrade queued", "id", sessionID, "force", force)
 	s.kickUpgrades()
+	return nil
+}
+
+// upgradeRefusal is QueueUpgrade's refusal of sessionID, or nil when it
+// would queue it: a standing session must be a declaration's current session
+// (standingUpgradeTarget); any other must exist, not be ending, and be
+// recoverable.
+func (s *Supervisor) upgradeRefusal(sessionID string) error {
+	err := s.standingUpgradeTarget(sessionID)
+	if err == nil {
+		return nil
+	}
+	inst, ok := s.store.GetInstance(sessionID)
+	switch {
+	case !ok || inst.SessionKind == SessionKindStanding:
+		return err
+	case inst.Phase == PhaseGone:
+		return fmt.Errorf("%w: %s", ErrNoSession, sessionID)
+	case inst.EndRequested != nil:
+		return ErrEnding
+	case !inst.Recoverable:
+		return ErrNotRestartable
+	}
 	return nil
 }
 
@@ -150,8 +164,9 @@ func (s *Supervisor) UpgradeState(sessionID string) string {
 }
 
 // UpgradeSession queues an upgrade of session id, of any kind, with the
-// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). It first
-// resolves the session's plugins again (resolveSessionPlugins); then a session
+// supervisor (POST /admin/coves/{id}/upgrade; see QueueUpgrade). QueueUpgrade's
+// refusals come first, so a refused request doesn't wait for the resolve; then
+// it resolves the session's plugins again (resolveSessionPlugins); then a session
 // already on the current image (status ok) is left alone unless force. Errors
 // are *WriteError: 404 for no such session or one that ended, 409 when it
 // asked to end, a reset of it is pending, or it is not restartable, 503
@@ -169,20 +184,15 @@ func UpgradeSession(ctx context.Context, store Store, sup *Supervisor, id string
 	case inst.SessionKind == SessionKindStanding && sup.standingUp == nil:
 		return UpgradeResult{}, writeErr(http.StatusServiceUnavailable, "standing reconciler not running")
 	}
+	if err := sup.upgradeRefusal(id); err != nil {
+		return UpgradeResult{}, sessionUpgradeErr(err)
+	}
 	sup.resolveSessionPlugins(ctx, inst)
 	if !force && ImageStatus(sup, inst) == "ok" {
 		return UpgradeResult{Image: inst.ImageTag, Reason: "already current"}, nil
 	}
 	if err := sup.QueueUpgrade(id, force); err != nil {
-		switch {
-		case errors.Is(err, ErrNoSession), errors.Is(err, ErrStandingNotDeclared):
-			return UpgradeResult{}, writeErr(http.StatusNotFound, "%s", err.Error())
-		case errors.Is(err, ErrStandingResetPending):
-			return UpgradeResult{}, writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
-		case errors.Is(err, ErrNotRestartable), errors.Is(err, ErrEnding):
-			return UpgradeResult{}, writeErr(http.StatusConflict, "%s", err.Error())
-		}
-		return UpgradeResult{}, err
+		return UpgradeResult{}, sessionUpgradeErr(err)
 	}
 	st := sup.UpgradeState(id)
 	if st == "" {
@@ -191,19 +201,41 @@ func UpgradeSession(ctx context.Context, store Store, sup *Supervisor, id string
 	return UpgradeResult{Pending: true, State: st}, nil
 }
 
+// sessionUpgradeErr is QueueUpgrade's refusal of a session as a *WriteError:
+// 404 for no such session or a dismissed standing name, 409 while a reset of
+// it is pending, when it asked to end, or when it is not restartable; any
+// other error as is.
+func sessionUpgradeErr(err error) error {
+	switch {
+	case errors.Is(err, ErrNoSession), errors.Is(err, ErrStandingNotDeclared):
+		return writeErr(http.StatusNotFound, "%s", err.Error())
+	case errors.Is(err, ErrStandingResetPending):
+		return writeErr(http.StatusConflict, "%s; it raises the session fresh on the current image once done", err.Error())
+	case errors.Is(err, ErrNotRestartable), errors.Is(err, ErrEnding):
+		return writeErr(http.StatusConflict, "%s", err.Error())
+	}
+	return err
+}
+
 // pluginResolveTimeout bounds how long an upgrade request waits for its
 // plugin resolve, so a slow git host, or a resolver busy with its own check,
 // never holds the request up for long. A var so tests can shorten it.
 var pluginResolveTimeout = 10 * time.Second
 
+// pluginLateResolveTimeout bounds the resolve itself, which goes on after the
+// request stops waiting for it. A var so tests can shorten it.
+var pluginLateResolveTimeout = 2 * time.Minute
+
 // resolveSessionPlugins resolves the plugins of inst's role's model-spec again
 // and stores each commit, before an upgrade request decides whether the image
 // is current: a request right after a plugin release finds it stale
 // (standing-upgrade.md#the-requests). It waits at most pluginResolveTimeout,
-// even for a resolver that ignores its context: past that the request goes on
-// with the stored resolutions, and the resolve finishes on its own. A plugin
-// it can't resolve keeps its last resolution, with a warning naming it. Without
-// a resolver it does nothing.
+// and not past ctx, even for a resolver that ignores its context: past that
+// the request goes on with the stored resolutions, and the resolve finishes on
+// its own context, detached from ctx and bounded by pluginLateResolveTimeout.
+// A plugin it can't resolve keeps its last resolution, with a warning naming
+// it; a resolver panic is logged, not fatal. Without a resolver it does
+// nothing.
 func (s *Supervisor) resolveSessionPlugins(ctx context.Context, inst Instance) {
 	if s.plugins == nil {
 		return
@@ -216,19 +248,32 @@ func (s *Supervisor) resolveSessionPlugins(ctx context.Context, inst Instance) {
 	if err != nil || len(h.Plugins) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, pluginResolveTimeout)
-	defer cancel()
+	rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), pluginLateResolveTimeout)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		commits, errs := s.plugins.Resolve(ctx, h.Plugins)
+		defer rcancel()
+		defer func() {
+			if r := recover(); r != nil {
+				s.logWarn("upgrade: plugin resolver panicked; keeping the stored resolutions",
+					"id", inst.ActorID, "plugins", h.Plugins, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			}
+		}()
+		commits, errs := s.plugins.Resolve(rctx, h.Plugins)
 		s.storePluginResolutions(commits, errs)
 	}()
+	wctx, wcancel := context.WithTimeout(ctx, pluginResolveTimeout)
+	defer wcancel()
 	select {
 	case <-done:
-	case <-ctx.Done():
-		s.logWarn("upgrade: plugin resolve did not finish in time; going on with the stored resolutions",
-			"id", inst.ActorID, "plugins", h.Plugins, "timeout", pluginResolveTimeout)
+	case <-wctx.Done():
+		if errors.Is(wctx.Err(), context.DeadlineExceeded) {
+			s.logWarn("upgrade: plugin resolve did not finish in time; going on with the stored resolutions",
+				"id", inst.ActorID, "plugins", h.Plugins, "timeout", pluginResolveTimeout)
+		} else {
+			s.logWarn("upgrade: request cancelled while resolving plugins; the resolve goes on",
+				"id", inst.ActorID, "plugins", h.Plugins, "error", wctx.Err())
+		}
 	}
 }
 
