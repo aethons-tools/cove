@@ -100,7 +100,7 @@ when every issue Linear or GitLab reads up to its page cap shares the cursor's `
 and return every issue it read;
 and when GitLab's whole first page does while it read a later one, or it read past the cap, the cursor MUST move one millisecond past it instead (GitLab's `updated_at` is in milliseconds), even when the pages ran out without a later one,
 so the next read reads every issue updated after the cursor's `updated` again.
-GitLab's read past the cap widens the offset-paging window above: an issue updated during it can skip one that shares the cursor's `updated`, and the cursor then moves past it.
+GitLab's read past the cap widens the offset-paging window: an issue updated during it can skip one that shares the cursor's `updated`, and the cursor then moves past it.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.
