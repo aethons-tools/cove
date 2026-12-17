@@ -403,6 +403,8 @@ func TestCheckStandingDecl(t *testing.T) {
 	}{
 		{StandingSession{Prompt: "p"}, "name and prompt are required"},
 		{StandingSession{Name: "x/y", Prompt: "p"}, `standing session name "x/y" must not contain /`},
+		{StandingSession{Name: "ses_aa0003", Prompt: "p"}, `standing session name "ses_aa0003" can't look like a short id: a short id resolves before a label`},
+		{StandingSession{Name: "SES_AAOOO3", Prompt: "p"}, `standing session name "SES_AAOOO3" can't look like a short id: a short id resolves before a label`},
 		{StandingSession{Name: "a", Prompt: "p"}, `standing session "a" is declared twice`},
 	} {
 		if err := checkStandingDecl(have, c.s); err == nil || err.Error() != c.want {
@@ -411,6 +413,21 @@ func TestCheckStandingDecl(t *testing.T) {
 	}
 	if err := checkStandingDecl(have, StandingSession{Name: "b", Prompt: "p"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A role in the config repo whose standing session is named like a short id
+// is refused at plan time, as the console refuses it: the name is the
+// session's label, and a short id resolves before a label.
+func TestPlanRefusesStandingShortIDName(t *testing.T) {
+	files := map[string]string{
+		"projects/app/project.yml":  "kind: project\nversion: 1\n",
+		"projects/app/roles/ic.yml": "kind: role\nversion: 1\nallocation:\n  standing: [{name: SES_AAOOO3, prompt: p}]\n",
+	}
+	p := planWith(t, NewMemStore(), treeOf(t, files), ConfigEnv{})
+	want := `projects/app/roles/ic.yml: standing session name "SES_AAOOO3" can't look like a short id: a short id resolves before a label`
+	if !slices.Contains(p.Refusals, want) {
+		t.Fatalf("refusals = %v, want %q", p.Refusals, want)
 	}
 }
 

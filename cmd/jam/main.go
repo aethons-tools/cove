@@ -1100,7 +1100,7 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	app := fs.String("app", defaultApp, "settings/token profile")
 	adminURLFlag := fs.String("admin-url", "", "Jam admin API URL (overrides the app's settings)")
 	token := fs.String("token", adminTokenEnv(stderr), "operator token (env: JAM_ADMIN_TOKEN)")
-	id := fs.String("id", "", "studio/actor id")
+	id := fs.String("id", "", "studio/actor id; for raise, the new session's label (no \"/\", and not shaped like a short id such as ses_aa0003)")
 	project := fs.String("project", "", "project name (default: "+jam.DefaultProject+")")
 	role := fs.String("role", "", "role to raise the studio for")
 	unit := fs.String("unit", "", "unit of work (e.g. issue identifier)")
