@@ -72,7 +72,8 @@ func TestShortIDsAndFullIDs(t *testing.T) {
 
 // TestShortIDLookupFailsAfterAChange: when the short-id lookup fails after
 // studio raise or account add has succeeded, the command still exits 0 and
-// shows the full id, so a script doesn't retry a change that happened.
+// shows the full id, so a script doesn't retry a change that happened; it
+// warns on stderr that the lookup failed.
 func TestShortIDLookupFailsAfterAChange(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -101,6 +102,9 @@ func TestShortIDLookupFailsAfterAChange(t *testing.T) {
 		}
 		if !strings.HasPrefix(out.String(), tc.want) {
 			t.Errorf("%v = %q, want prefix %q", tc.argv, out.String(), tc.want)
+		}
+		if got := errb.String(); !strings.HasPrefix(got, "jam: warning: cannot look up the short id") || strings.Count(got, "\n") != 1 {
+			t.Errorf("%v stderr = %q, want a one-line warning", tc.argv, got)
 		}
 	}
 }

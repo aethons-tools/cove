@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"io"
 
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/ident"
@@ -55,6 +57,17 @@ func newIDShower(c *adminclient.Client, g cli.Globals, ids ...string) (idShower,
 	}
 	s.short = short
 	return s, nil
+}
+
+// newIDShowerAfterChange is newIDShower for a change that has succeeded: a
+// failed lookup warns on stderr and shows full ids, so the command still
+// exits 0 and a script doesn't retry a change that happened.
+func newIDShowerAfterChange(c *adminclient.Client, g cli.Globals, stderr io.Writer, ids ...string) idShower {
+	s, err := newIDShower(c, g, ids...)
+	if err != nil {
+		fmt.Fprintln(stderr, "jam: warning: cannot look up the short id, so this shows the full id:", err)
+	}
+	return s
 }
 
 // id is id as the table shows it: its short id, or the full id.
