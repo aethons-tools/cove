@@ -8,7 +8,7 @@ import { theme } from "../../theme";
 import { adminRoutes } from "../AdminApp";
 import { ADMIN } from "../paths";
 
-export { adminBoot } from "../fixtures";
+export { adminBoot, memberBoot } from "../fixtures";
 
 export function renderAdmin(b: Bootstrap, path = ADMIN, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const router = createMemoryRouter(adminRoutes(b), { initialEntries: [path] });

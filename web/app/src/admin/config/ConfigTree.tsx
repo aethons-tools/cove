@@ -6,7 +6,8 @@ import type { ApiError } from "../../api/client";
 import { Problem } from "../../Problem";
 import type { TreeNode, TreeResponse } from "../api/types";
 import { ADMIN, adminApi, nodeHref } from "../paths";
-import { ancestors, filterTree, loadOpen, saveOpen } from "./treeState";
+import { useAppScope } from "../ui/useAppScope";
+import { ancestors, filterTree, loadOpen, saveOpen, scopeTree } from "./treeState";
 
 // useTree is the Config tree, polled every 3 s while the page is visible
 // (the old admin rail's rate).
@@ -16,9 +17,11 @@ export function useTree() {
 
 // ConfigTree is the Config pages' navigation: a node's label opens its page;
 // a group's chevron opens or closes it. Open branches are remembered; the
-// current page's branch is always open, and a filter opens everything.
+// current page's branch is always open, and a filter opens everything. The
+// Projects group shows only the projects in the viewer's app scope.
 export function ConfigTree() {
   const { data, error, isPending } = useTree();
+  const scope = useAppScope();
   const { pathname, search } = useLocation();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(loadOpen);
@@ -52,7 +55,7 @@ export function ConfigTree() {
       <TextInput m="xs" size="xs" placeholder="Filter" aria-label="Filter the Config tree" value={q} onChange={(e) => setQ(e.currentTarget.value)} />
       {isPending ? <Loader m="md" size="sm" />
         : error ? <Problem error={error} here={pathname + search} />
-        : <ScrollArea><Box component="nav" aria-label="Config" p="xs">{rows(filterTree(data.nodes, q), 0)}</Box></ScrollArea>}
+        : <ScrollArea><Box component="nav" aria-label="Config" p="xs">{rows(filterTree(scopeTree(data.nodes, scope), q), 0)}</Box></ScrollArea>}
     </>
   );
 }

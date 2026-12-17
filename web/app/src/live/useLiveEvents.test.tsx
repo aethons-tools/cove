@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setLiveSource, useLiveEvents } from "./useLiveEvents";
+import { setLiveSource, useLiveChanged, useLiveEvents } from "./useLiveEvents";
 
 class FakeEventSource {
   static last: FakeEventSource | undefined;
@@ -100,5 +100,29 @@ describe("useLiveEvents", () => {
     expect(got).toEqual(["brd_9"]);
     unmount();
     expect(unsub).toHaveBeenCalledTimes(1);
+  });
+});
+
+function ChangedProbe({ fn, enabled }: { fn: () => void; enabled: boolean }) { useLiveChanged(fn, enabled); return null; }
+
+describe("useLiveChanged", () => {
+  it("calls back on changed and on a reconnect, not on the first open", () => {
+    let emit: (event: string, data: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
+    const fn = vi.fn();
+    render(<ChangedProbe fn={fn} enabled />);
+    emit("open", "");
+    emit("presence", "");
+    expect(fn).not.toHaveBeenCalled();
+    emit("changed", "");
+    emit("open", "");
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("listens to nothing when disabled", () => {
+    const source = vi.fn(() => () => {});
+    setLiveSource(source);
+    render(<ChangedProbe fn={() => {}} enabled={false} />);
+    expect(source).not.toHaveBeenCalled();
   });
 });

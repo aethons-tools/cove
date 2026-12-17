@@ -55,3 +55,17 @@ export function useLiveEvents(): void {
     });
   }, [client]);
 }
+
+// useLiveChanged calls changed on each `changed` signal, and on each reconnect
+// (signals sent while the stream was down are lost); enabled false listens
+// to nothing. For a page outside the Inbox, such as the admin console.
+export function useLiveChanged(changed: () => void, enabled = true): void {
+  useEffect(() => {
+    if (!enabled || (source === eventSourceLive && typeof EventSource === "undefined")) return;
+    let opened = false;
+    return source((event) => {
+      if (event === "changed" || (event === "open" && opened)) changed();
+      if (event === "open") opened = true;
+    });
+  }, [changed, enabled]);
+}
