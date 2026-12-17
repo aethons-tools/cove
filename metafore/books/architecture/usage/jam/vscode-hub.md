@@ -4,7 +4,7 @@ read_when: "You are using or changing the VS Code rail or hub, or using several 
 owns: "the VS Code rail (jam.rail) and its clicks, ▣ and badge; session tabs in the hub; the hub windows (Jam Hub (<host>).code-workspace), Jam: Open Hub, the Jam Hub launcher and the …/hub and …/go links; several Jams (each window's Jam, Switch Jam, Add a Jam, notifications from every Jam); going to a conversation and hub/pending-<host>.json; conversation tabs in the hub and the hub's views"
 prereqs: the extension's VS Code page, for installing it, studio windows, and the panes' shared rules
 tier: leaf
-updated: 2026-11-16
+updated: 2026-12-17
 ---
 # The Jam rail and hub in VS Code
 
@@ -15,7 +15,7 @@ A rail click opens the conversation's hub tab; a double-click opens the session'
 
 The **Conversations** view, first in the Jam container in **every** window, shows the rail's sections (`RailSections`, from `GET /app/user/api/rail`; [rail-api](rail-api.md)):
 **`Me`**, **Work**, **Agents**, and, when the Jam has any, **History (before the upgrade)**, collapsed under its heading.
-:mf-insert{req=COV-800 id=14}
+At the top of the view, the scope picker limits **`Me`**, **Work**, and **Agents** to the person's scope ([app-scope](app-scope.md#the-picker)).
 At the top of the view, **New message** picks whom to write to and opens a small composer; once sent, the new conversation opens in its hub tab. **New session** (when you may start one) starts it and opens its conversation in the hub.
 
 * **`Me`** rows show the label, the session's card state (for an agent `dm`) or the conversation kind, a dot when the row `needsYou`, and its unread count.

@@ -50,7 +50,7 @@
     * [](usage/jam/intercom-ui.md)
     * [](usage/jam/prompt-cache.md)
     * [](usage/jam/rail-api.md)
-    * ::mf-insert{req=COV-800 id=7}
+    * [](usage/jam/app-scope.md)
     * [](usage/jam/work-units.md)
     * [](usage/jam/pr-watcher.md)
     * [](usage/jam/work-unit-stream.md)

@@ -4,7 +4,7 @@ read_when: You are working on how sessions and people talk through Jam — an ag
 owns: the map of the comms docs
 prereqs: INDEX.md for the rest of the jam operator docs
 tier: section
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 # Sessions and people talking—section index
 
@@ -24,7 +24,9 @@ Sessions and people talk in **channels** of Jam's channel log. An agent uses the
 | [alarms.md](alarms.md) | You want a session woken at a time, on a schedule, or when a pull request, a branch, a ticket, or a channel changes (optionally only once a check passes), or you need to know why an alarm did or didn't fire. |
 | [intercom-ui](intercom-ui.md) | You want a project member to read/reply to their studios and channels in a browser—the `/app/user` Jam app (attention-grouped rail, conversations, New message, New session, asks, the composer, unread, live refresh, the session status strip)—or you're operating it (its URLs and old-link redirects). |
 | [rail-api](rail-api.md) | You are building a client on the rail's sections (`me`, `work`, `agents`, `history`), its saved order (`PUT /app/user/api/rail/order`), or its lookup of finished conversations and ended sessions (`GET /app/user/api/lookup`), changing the Jam app's rail (`web/app/src/rail`), or changing them or the `rail_orders` table. |
-::mf-insert{req=COV-800 id=6}
+
+| [app-scope](app-scope.md) | You are building a client that shows a person's scope (the projects the Jam app shows them), changing the scope picker, or changing what a scope limits: the rail's sections, the Status tab, the Agents list, and the Config tree. |
+
 | [work-units](work-units.md) | You are reading or changing what Jam records about a unit of work (its workers, pull requests, and last reported state), its tables, or `GET /app/user/api/work/{key}`. |
 | [pr-watcher](pr-watcher.md) | You are changing how Jam watches a unit's pull requests or merge requests, how it reads their CI and reduces it to one result, what it posts to the work log, or what it costs a connection's rate limit (`prWatcher`, `cmd/jam/relay_prs.go`). |
 | [intercom-composer](intercom-composer.md) | You are writing or changing how a person sends a message in the Jam app—Send, its keys, Plain text, the saved reply, the draft stack, or attaching a file. |

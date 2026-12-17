@@ -4,7 +4,7 @@ read_when: You are building a client that shows a person's scope, changing the s
 owns: the scope API, its store, the scope picker, and which parts of the Jam app a scope limits
 prereqs: rail-api.md for the rail's sections
 tier: leaf
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 # The app scope
 
@@ -65,7 +65,8 @@ Search, the dashboard, **Health**, and direct links to a page or conversation ig
 
 `web/app/src/shell/ScopePicker.tsx`, in `TitleBar.tsx` after the Jam's name, shows the scope:
 **All projects** when nothing is cleared,
-otherwise the checked names, with **Common** first.
+otherwise the checked names, with **Common** first,
+or **Nothing** when nothing is checked.
 Its list has **Common**, then `projects`, each with a checkbox,
 and **Show all**, which clears `hidden` and checks **Common**.
 A change saves at once with `PUT`,
