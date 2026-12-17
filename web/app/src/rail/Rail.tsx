@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, Loader, Text } from "@mantine/core";
+import { Button, Group, Loader, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useState, type ReactNode } from "react";
 import { RecipientPicker } from "../compose/RecipientPicker";
@@ -13,7 +13,8 @@ import { useAppBadge } from "../push/useAppBadge";
 import { Problem } from "../Problem";
 import { workPath, conversationPath, sessionPath } from "../paths";
 import { useScope } from "../scope/useScope";
-import { openScopePicker, scoped } from "../scope/scope";
+import { scoped } from "../scope/scope";
+import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 
 export function Rail() {
   const { channel, session, key } = useParams();
@@ -49,13 +50,7 @@ export function Rail() {
   }
   // The scope filters the rows client-side; the History isn't filtered.
   const shown = scoped(data, scope);
-  if (shown.me.length + shown.work.length + shown.agents.length + shown.history.length === 0) {
-    return frame(
-      <Text c="dimmed" size="sm" m="md">
-        Nothing in your scope. <Anchor component="button" size="sm" onClick={openScopePicker}>Choose projects</Anchor>
-      </Text>,
-    );
-  }
+  if (allOutOfScope(shown)) return frame(<NothingInScope />);
   return frame(
     <RailSections rail={data} scope={scope} active={channel} activeSession={session} activeWork={key}
       rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}

@@ -12,6 +12,10 @@ import { Composer } from "../composer/Composer";
 import { Problem } from "../Problem";
 import { useRail } from "../rail/useRail";
 import { RailSections } from "../rail/RailSections";
+import { scoped } from "../scope/scope";
+import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
+import { useScope } from "../scope/useScope";
+import { ScopePicker } from "../shell/ScopePicker";
 import type { Bridge } from "./bridge";
 
 // DOUBLE_CLICK_MS is how long a click waits, so a double-click's first click
@@ -24,9 +28,12 @@ export const DOUBLE_CLICK_MS = 250;
 // window or brings it to the front, under New message and New session, whose
 // new conversation opens in the hub (the go intent). A card or a work row's
 // worker opens the session's tab in the hub (the sessionTab intent), and
-// the active one's card is highlighted. No chimes or app badge.
+// the active one's card is highlighted. At the top, the Jam app's scope
+// picker limits Me, Work, and Agents to the viewer's scope (app-scope.md).
+// No chimes or app badge.
 export function RailPane({ bridge, windows, active, activeSession }: { bridge: Bridge; windows: string[]; active?: string; activeSession?: string }) {
   const { data, error, isPending } = useRail();
+  const { data: scope } = useScope();
   const boot = useQuery<Bootstrap, ApiError>({ queryKey: ["bootstrap"], queryFn: () => apiGet<Bootstrap>("bootstrap"), staleTime: Infinity });
   const [picking, picker] = useDisclosure(false);
   const [starting, starter] = useDisclosure(false);
@@ -38,6 +45,7 @@ export function RailPane({ bridge, windows, active, activeSession }: { bridge: B
         // The pickers' default navigation needs a router; here they call back instead.
         <MemoryRouter>
         <BootContext.Provider value={boot.data}>
+          <Group gap="xs" mx="xs" mt="xs"><ScopePicker /></Group>
           <Group gap="xs" m="xs">
             <Button size="xs" variant="light" onClick={picker.open}>New message</Button>
             {boot.data.newSession && <Button size="xs" variant="light" onClick={starter.open}>New session</Button>}
@@ -94,6 +102,7 @@ export function RailPane({ bridge, windows, active, activeSession }: { bridge: B
   if (data.me.length + data.work.length + data.agents.length + data.history.length === 0) {
     return frame(<Text c="dimmed" size="sm" m="md">No conversations yet. Start one with New message.</Text>);
   }
-  return frame(<RailSections rail={data} active={active} activeSession={activeSession} rowProps={rowProps} workProps={workProps} cardProps={cardProps} marker={marker}
+  if (allOutOfScope(scoped(data, scope))) return frame(<NothingInScope />);
+  return frame(<RailSections rail={data} scope={scope} active={active} activeSession={activeSession} rowProps={rowProps} workProps={workProps} cardProps={cardProps} marker={marker}
     onWorker={(w) => { clearTimeout(timer.current); goSession(w.worker.id); }} />);
 }
