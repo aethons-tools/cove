@@ -199,6 +199,43 @@ func runShortIDConformance(t *testing.T, newStore func(t *testing.T) jam.Store) 
 		wantShort(t, s, t3.ID, "apt_aa0003")
 	})
 
+	t.Run("short_ids_looks_up_many_at_once", func(t *testing.T) {
+		s, p, c, u := setup(t)
+		eng := room(t, s, p, "eng")
+		ses := ident.New(ident.Session)
+		if err := s.PutInstance(jam.Instance{ActorID: string(ses), Phase: jam.PhaseLive}); err != nil {
+			t.Fatal(err)
+		}
+		acc, err := s.UpsertAccount(jam.Account{ConnectionID: c.ID, ServiceUID: "1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok := token(t, s, u.ID)
+		gone := token(t, s, u.ID)
+		if ok, err := s.DeleteUserAppToken(u.ID, gone.ID); err != nil || !ok {
+			t.Fatalf("DeleteUserAppToken = %v, %v", ok, err)
+		}
+		// Each id that has a short id maps to it; the others are left out:
+		// a user, a thing never made, the intercom's kinds, a deleted token.
+		got, err := s.ShortIDs(ctx, []ident.ID{eng.ID, ses, acc.ID, tok.ID, eng.ID,
+			u.ID, p.ID, ident.New(ident.Channel), ident.New(ident.Blob), gone.ID, ""})
+		if err != nil {
+			t.Fatalf("ShortIDs: %v", err)
+		}
+		want := map[ident.ID]string{eng.ID: "chn_aa0001", ses: "ses_aa0001", acc.ID: "acc_aa0001", tok.ID: "apt_aa0001"}
+		if len(got) != len(want) {
+			t.Fatalf("ShortIDs = %v; want %v", got, want)
+		}
+		for id, short := range want {
+			if got[id] != short {
+				t.Fatalf("ShortIDs = %v; want %v", got, want)
+			}
+		}
+		if got, err := s.ShortIDs(ctx, nil); err != nil || len(got) != 0 {
+			t.Fatalf("ShortIDs(nil) = %v, %v; want none", got, err)
+		}
+	})
+
 	t.Run("concurrent_inserts_get_distinct_short_ids", func(t *testing.T) {
 		s, p, _, _ := setup(t)
 		const count = 20

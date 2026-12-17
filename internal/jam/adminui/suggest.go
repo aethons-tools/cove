@@ -75,10 +75,10 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 			}
 			return out
 		},
-		// participants: who a squawk can be from and where it can be — people
-		// and sessions, live or ended, by name, sessions, accounts and channels
-		// by short id (the channel log; ids.md#names-on-screen), and the legacy
-		// log's kind:ref forms.
+		// participants: who a squawk in the channel log can be from and where
+		// it can be — people and sessions, live or ended, by name, accounts by
+		// handle, and sessions, accounts and channels by short id
+		// (ids.md#names-on-screen).
 		"participants": func(ctx context.Context, _ string) []string {
 			var out []string
 			ids := newShortIDs(ctx, store)
@@ -86,7 +86,6 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 				out = append(out, u.Name)
 			}
 			for _, i := range store.ListInstances() {
-				out = append(out, "actor:"+i.ActorID)
 				out = appendSession(out, ids, i)
 			}
 			for _, i := range store.ListEndedSessions() {
@@ -94,6 +93,9 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 			}
 			for _, c := range store.ListConnections() {
 				for _, a := range store.ListAccounts(c.ID) {
+					if a.Handle != "" {
+						out = append(out, a.Handle)
+					}
 					if s := ids.of(string(a.ID)); s != "" {
 						out = append(out, s)
 					}
@@ -108,6 +110,19 @@ func suggestKinds(store jam.Store, credNames func(context.Context) []string) map
 						}
 					}
 				}
+			}
+			return out
+		},
+		// legacy-participants: the legacy log's kind:ref forms — live
+		// sessions' actor:<full id>, members' user:<name>, rooms'
+		// channel:<key>.
+		"legacy-participants": func(context.Context, string) []string {
+			var out []string
+			for _, i := range store.ListInstances() {
+				out = append(out, "actor:"+i.ActorID)
+			}
+			for _, name := range store.ListProjects() {
+				p, _ := store.GetProject(name)
 				for _, m := range jam.MembersOf(store, p.ID) {
 					out = append(out, "user:"+m.User.Name)
 				}

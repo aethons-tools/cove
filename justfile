@@ -166,7 +166,7 @@ manual-shot *ARGS:
     ./scripts/manual-shot.sh "$@"
 
 # lint the books' prose with Vale (.vale.ini: the Vale, Google and Jam styles), on
-# every page under manual/ and docs/, or on the pages among PATHS; errors and warnings fail it
+# every Markdown page under metafore/books/, or on the pages among PATHS; errors and warnings fail it
 # (metafore/books/architecture/manual-vale.md). e.g. `just vale metafore/books/architecture/manual.md`
 [positional-arguments]
 vale *PATHS:

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setLiveSource, useLiveEvents } from "./useLiveEvents";
+import { setLiveSource, useLiveChanged, useLiveEvents } from "./useLiveEvents";
 
 class FakeEventSource {
   static last: FakeEventSource | undefined;
@@ -31,7 +31,7 @@ describe("useLiveEvents", () => {
     const es = FakeEventSource.last!;
     expect(es.url).toBe("/app/user/events");
     es.emit("changed");
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"]]);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"]]);
     spy.mockClear();
     es.emit("presence");
     expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["presence"], ["session"]]);
@@ -46,7 +46,7 @@ describe("useLiveEvents", () => {
     es.emit("open");
     expect(spy).not.toHaveBeenCalled();
     es.emit("open");
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"]]);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"]]);
   });
 
   it("does nothing without EventSource (the 30 s poll covers it)", () => {
@@ -81,7 +81,7 @@ describe("useLiveEvents", () => {
     setLiveSource((on) => { emit = on; return unsub; });
     const { spy, unmount } = mount();
     const keys = () => spy.mock.calls.map((c) => c[0]?.queryKey);
-    const changedSet = [["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"]];
+    const changedSet = [["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"]];
     emit("open", "");
     expect(spy).not.toHaveBeenCalled();
     emit("changed", "");
@@ -100,5 +100,29 @@ describe("useLiveEvents", () => {
     expect(got).toEqual(["brd_9"]);
     unmount();
     expect(unsub).toHaveBeenCalledTimes(1);
+  });
+});
+
+function ChangedProbe({ fn, enabled }: { fn: () => void; enabled: boolean }) { useLiveChanged(fn, enabled); return null; }
+
+describe("useLiveChanged", () => {
+  it("calls back on changed and on a reconnect, not on the first open", () => {
+    let emit: (event: string, data: string) => void = () => {};
+    setLiveSource((on) => { emit = on; return () => {}; });
+    const fn = vi.fn();
+    render(<ChangedProbe fn={fn} enabled />);
+    emit("open", "");
+    emit("presence", "");
+    expect(fn).not.toHaveBeenCalled();
+    emit("changed", "");
+    emit("open", "");
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("listens to nothing when disabled", () => {
+    const source = vi.fn(() => () => {});
+    setLiveSource(source);
+    render(<ChangedProbe fn={() => {}} enabled={false} />);
+    expect(source).not.toHaveBeenCalled();
   });
 });

@@ -88,6 +88,7 @@ export interface WorkRow {
   title: string; // the issue title; "" = not known (a manual raise)
   log: string; // the work log's channel id
   short_log?: string; // the short id of log (absent = none)
+  project: string; // the work log's project's name
   worker: WorkWorker;
   /**
    * State is the unit's state as last reported: in-progress, in-review,
@@ -215,6 +216,7 @@ export interface WorkWorker {
 export interface AgentItem {
   session: string;
   short_session?: string; // the short id of session (absent = none)
+  project: string; // the session's project's name
   /**
    * SSH reports whether the viewer may SSH into the session's studio.
    */
@@ -228,6 +230,30 @@ export interface AgentItem {
 export interface RailOrderRequest {
   section: string;
   ids: string[];
+}
+/**
+ * ScopeResponse is GET /app/user/api/scope: the viewer's app scope and the
+ * picker's projects (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+ */
+export interface ScopeResponse {
+  common: boolean; // whether Common is in scope
+  /**
+   * Hidden is the projects the viewer cleared, by name; every other
+   * project is in scope.
+   */
+  hidden: string[];
+  /**
+   * Projects is every project the viewer can see, sorted by name.
+   */
+  projects: string[];
+}
+/**
+ * ScopeRequest is PUT /app/user/api/scope: the viewer's new scope. Common is
+ * required; Hidden keeps only the projects the viewer can see, once each.
+ */
+export interface ScopeRequest {
+  common: boolean;
+  hidden: string[];
 }
 /**
  * LookupResponse is GET /app/user/api/lookup?q=: the finished conversations

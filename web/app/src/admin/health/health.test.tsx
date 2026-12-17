@@ -41,7 +41,7 @@ describe("Health", () => {
 });
 
 const row = (s: Partial<SquawkRow> = {}): SquawkRow => ({
-  at: "2026-10-28 10:00:00", from: "alice", fromId: "human:alice", agentId: "", channel: "", channelId: "", channelShortId: "", project: "acme", body: "<p>please HOLD</p>", plain: false,
+  at: "2026-10-28 10:00:00", from: "alice", fromId: "human:alice", fromShortId: "", agentId: "", channel: "", channelId: "", channelShortId: "", project: "acme", body: "<p>please HOLD</p>", plain: false,
   to: [{ target: "actor:cove-1", external: false }], ...s,
 });
 
@@ -72,6 +72,26 @@ describe("the channel log", () => {
     expect(new URLSearchParams(router.state.location.search).get("log")).toBe("legacy");
     await userEvent.click(screen.getByRole("button", { name: "Reset" }));
     await waitFor(() => expect(router.state.location.search).toBe("?log=legacy"));
+  });
+
+  it("titles an author with its short id, and suggests each log's participants", async () => {
+    base();
+    const kinds: string[] = [];
+    server.use(
+      http.get("/app/admin/suggest", ({ request }) => { kinds.push(new URL(request.url).searchParams.get("kind") ?? ""); return HttpResponse.json([]); }),
+      http.get("/app/admin/api/intercom", ({ request }) => {
+        const legacy = new URL(request.url).searchParams.get("log") === "legacy";
+        return HttpResponse.json({ configured: true, legacy, filtered: false, badDate: false,
+          rows: legacy ? [] : [row({ from: "j.coder", fromId: "ses_01jc3d9q7rzzzzzzzzzzzzzzzz", fromShortId: "ses_aa0003", agentId: "ses_01jc3d9q7rzzzzzzzzzzzzzzzz", to: [] })] } satisfies ChannelLog);
+      }),
+    );
+    const { unmount } = renderAdmin(adminBoot, ADMIN + "health/intercom");
+    expect(await screen.findByRole("link", { name: "j.coder" })).toHaveAttribute("title", "ses_aa0003");
+    await waitFor(() => expect(kinds).toContain("participants"));
+    expect(kinds).not.toContain("legacy-participants");
+    unmount();
+    renderAdmin(adminBoot, ADMIN + "health/intercom?log=legacy");
+    await waitFor(() => expect(kinds).toContain("legacy-participants"));
   });
 
   it("says when the log isn't configured", async () => {

@@ -3,6 +3,7 @@ package adminui_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -252,6 +253,62 @@ func TestChannelLogAPIParticipantNamesAndShortIDs(t *testing.T) {
 	}
 }
 
+// An archived dm's or group's label, worked out again from its members, keeps
+// the " (archived)" suffix its stored label carries; a live one's has none.
+func TestChannelLogAPIArchivedChatLabel(t *testing.T) {
+	store := jam.NewMemStore()
+	if err := store.CreateProject("acme"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alice", "bob", "carol"} {
+		if err := jam.AddPerson(store, "acme", jam.Human{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alice, _ := store.LookupName(ident.User, "alice")
+	bob, _ := store.LookupName(ident.User, "bob")
+	carol, _ := store.LookupName(ident.User, "carol")
+	acme, _ := store.GetProject("acme")
+	lg := intercom.NewMemLog(nil)
+	ic := jam.NewIntercom(store, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
+	chats := map[string]jam.Channel{}
+	for body, c := range map[string]jam.Channel{
+		"live dm":      {ProjectID: acme.ID, Kind: jam.SourceDM, Key: string(alice) + "," + string(bob), Label: "alice, bob"},
+		"archived dm":  {ProjectID: acme.ID, Kind: jam.SourceDM, Key: string(alice) + "," + string(carol), Label: "alice, carol"},
+		"archived grp": {ProjectID: acme.ID, Kind: jam.SourceGroup, Key: string(alice) + "," + string(bob) + "," + string(carol), Label: "alice, bob, carol"},
+	} {
+		ch, err := store.CreateChannel(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ic.PostTrusted(ch, intercom.Squawk{From: alice, Body: body, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		chats[body] = ch
+	}
+	for _, body := range []string{"archived dm", "archived grp"} {
+		if err := store.ArchiveChannel(chats[body].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := adminui.Handler(store, testLogger(), nil, nil, anyCred, adminui.NewSquawkReader(store, ic, lg, nil))
+	var l adminui.ChannelLog
+	apiDo(t, h, "GET", "/app/admin/api/intercom", nil, &l)
+	got := map[string]string{}
+	for _, r := range l.Rows {
+		got[rowText(r)] = r.Channel
+	}
+	for body, want := range map[string]string{
+		"live dm":      "alice, bob · dm",
+		"archived dm":  "alice, carol (archived) · dm",
+		"archived grp": "alice, bob, carol (archived) · group",
+	} {
+		if got[body] != want {
+			t.Errorf("%s's channel = %q, want %q", body, got[body], want)
+		}
+	}
+}
+
 // failingResolve is a store whose short-id lookups fail.
 type failingResolve struct{ jam.Store }
 
@@ -334,5 +391,69 @@ func TestAgentAndAccountShortIDs(t *testing.T) {
 	apiDo(t, h, "GET", "/app/admin/api/users/"+string(alice), nil, &u)
 	if len(u.User.Accounts) != 1 || u.User.Accounts[0].ShortID != accShort {
 		t.Errorf("accounts = %+v, want short id %s", u.User.Accounts, accShort)
+	}
+}
+
+// shortCounter is a store that records its short id lookups.
+type shortCounter struct {
+	jam.Store
+	one   int
+	asked [][]ident.ID
+}
+
+func (s *shortCounter) ShortID(ctx context.Context, id ident.ID) (string, error) {
+	s.one++
+	return s.Store.ShortID(ctx, id)
+}
+
+func (s *shortCounter) ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	s.asked = append(s.asked, ids)
+	return s.Store.ShortIDs(ctx, ids)
+}
+
+// The channel log looks short ids up for the rows it shows only, after
+// filtering, all at once: however long the log, a page costs one lookup.
+func TestChannelLogAPILooksUpShortIDsOfShownRowsAtOnce(t *testing.T) {
+	mem := jam.NewMemStore()
+	for _, p := range []string{"acme", "beta"} {
+		if err := mem.CreateProject(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acme, _ := mem.GetProject("acme")
+	beta, _ := mem.GetProject("beta")
+	lg := intercom.NewMemLog(nil)
+	ic := jam.NewIntercom(mem, func(ident.ID) (ident.ID, bool) { return "", false }, lg, nil, nil)
+	post := func(p jam.Project, i int) (jam.Channel, ident.ID) {
+		t.Helper()
+		ch, err := mem.CreateChannel(jam.Channel{ProjectID: p.ID, Kind: jam.SourceRoom, Key: fmt.Sprintf("r%d", i), Label: fmt.Sprintf("r%d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ses := ident.New(ident.Session)
+		if err := mem.PutInstance(jam.Instance{ActorID: string(ses), Project: p.Name, Phase: jam.PhaseLive}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ic.PostTrusted(ch, intercom.Squawk{From: ses, Body: fmt.Sprintf("%s %d", p.Name, i), At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		return ch, ses
+	}
+	for i := range 30 {
+		post(acme, i)
+	}
+	ch, ses := post(beta, 30)
+	store := &shortCounter{Store: mem}
+	h := adminui.Handler(store, testLogger(), nil, nil, anyCred, adminui.NewSquawkReader(store, ic, lg, nil))
+
+	var l adminui.ChannelLog
+	apiDo(t, h, "GET", "/app/admin/api/intercom?project=beta", nil, &l)
+	chShort, _ := mem.ShortID(t.Context(), ch.ID)
+	sesShort, _ := mem.ShortID(t.Context(), ses)
+	if len(l.Rows) != 1 || l.Rows[0].ChannelShortID != chShort || l.Rows[0].From != sesShort {
+		t.Fatalf("beta's rows = %+v; want one from %s in %s", l.Rows, sesShort, chShort)
+	}
+	if store.one != 0 || len(store.asked) != 1 || len(store.asked[0]) != 2 {
+		t.Errorf("short id lookups: %d single, bulk %v; want one bulk lookup of the shown row's 2 ids", store.one, store.asked)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/blobstore"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
@@ -113,9 +114,10 @@ func TestObserveSessions(t *testing.T) {
 	if len(out.Sessions) != 1 {
 		t.Fatalf("sessions = %+v", out.Sessions)
 	}
+	// The unlabelled ticket session by its short id, as its label too.
 	s := out.Sessions[0]
-	if s.ID != f.ticket.ActorID || s.Label != f.ic.PartyOf(ident.ID(f.ticket.ActorID)).Label || s.Label == "" {
-		t.Errorf("id/label = %q %q", s.ID, s.Label)
+	if short := f.shortOf(f.ticket.ActorID); s.ID != short || s.Label != short || !ident.IsShort(short) {
+		t.Errorf("id/label = %q %q, want %q", s.ID, s.Label, short)
 	}
 	if s.Kind != "ephemeral" || s.Project != "acme" || s.Role != "impl" || s.Unit != "ACME-7" || !s.RaisedAt.Equal(f.t0) {
 		t.Errorf("stamp = %+v", s)
@@ -224,6 +226,23 @@ func TestObserveStreams(t *testing.T) {
 	}
 	if code := f.get(f.standing, "/squawks/observe/sessions/nobody/streams", nil); code != http.StatusNotFound {
 		t.Errorf("unknown session = %d, want 404", code)
+	}
+	// A session's short id, in any case, names it as its full id does.
+	short := f.shortOf(f.ticket.ActorID)
+	for _, id := range []string{short, strings.ToUpper(short)} {
+		out = observedStreams{}
+		if code := f.get(f.standing, "/squawks/observe/sessions/"+id+"/streams", &out); code != http.StatusOK || len(out.Streams) != 2 {
+			t.Errorf("streams by %s = %d %+v", id, code, out.Streams)
+		}
+	}
+	if code := f.get(f.standing, "/squawks/observe/sessions/ses_zz9999/streams", nil); code != http.StatusNotFound {
+		t.Errorf("a short id no session has = %d, want 404", code)
+	}
+	// A lookup that fails, not for want of a session with the short id, is
+	// 500.
+	f.h.store = shortIDFailStore{f.store}
+	if code := f.get(f.standing, "/squawks/observe/sessions/"+short+"/streams", nil); code != http.StatusInternalServerError {
+		t.Errorf("streams with the lookup failing = %d, want 500", code)
 	}
 }
 
@@ -520,6 +539,31 @@ func TestObserveActivity(t *testing.T) {
 	}
 	if code := f.get(f.standing, "/squawks/observe/sessions/"+f.ticket.ActorID+"/nothing", nil); code != http.StatusNotFound {
 		t.Errorf("unknown view = %d, want 404", code)
+	}
+}
+
+// A message the observed session sent shows as read shows it: from by the
+// unlabelled session's short id, and an attachment's ref by its short id.
+func TestObserveActivityShowsSessionSentShortIDs(t *testing.T) {
+	f := newObsFixture(t)
+	f.h.SetAttachments(NewAttachments(f.log, blobstore.NewMem(), f.ic, 1<<20))
+	ref := f.upload(f.ticket, "hello")
+	if code, _ := f.send(f.ticket, `{"to":"user:alice","body":"see this","attachments":["`+ref+`"]}`); code != http.StatusOK {
+		t.Fatalf("send = %d", code)
+	}
+	var a observedActivity
+	if code := f.get(f.standing, "/squawks/observe/sessions/"+f.ticket.ActorID+"/activity", &a); code != http.StatusOK || len(a.Messages) == 0 {
+		t.Fatalf("activity = %d, %+v", code, a)
+	}
+	m := a.Messages[len(a.Messages)-1]
+	short := f.shortOf(f.ticket.ActorID)
+	switch {
+	case !m.Out || m.Body != "see this":
+		t.Errorf("message = %+v, want the session's own send", m)
+	case m.From == nil || m.From.ID != ident.ID(short) || m.From.Label != short || m.Author != short:
+		t.Errorf("from = %+v, author %q; want id and label %s", m.From, m.Author, short)
+	case len(m.Parts) != 1 || m.Parts[0].Ref != f.shortOf(ref):
+		t.Errorf("parts = %+v, want ref %s", m.Parts, f.shortOf(ref))
 	}
 }
 

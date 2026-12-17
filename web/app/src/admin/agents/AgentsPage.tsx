@@ -15,12 +15,15 @@ import { AgentName } from "../ui/Ids";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TypeAhead } from "../ui/TypeAhead";
 import { useAdminMutation } from "../ui/useAdminMutation";
+import { useAppScope } from "../ui/useAppScope";
+import { inScope } from "../../scope/scope";
 
 const enc = encodeURIComponent;
 export const agentsKey = ["admin", "agents"];
 
 // AgentsPage is the Agents tab: every agent, running or not (?status=
-// filters it), polled; Raise and Enroll.
+// filters it), polled, less those in a project out of the viewer's app scope
+// (no project is Common); Raise and Enroll.
 export function AgentsPage() {
   const [q] = useSearchParams();
   const status = q.get("status") ?? "";
@@ -44,6 +47,8 @@ export function AgentsPage() {
 }
 
 function Agents({ d }: { d: AgentsResponse }) {
+  const scope = useAppScope();
+  const agents = d.agents.filter((a) => inScope(scope, a.project));
   const remove = useAdminMutation((id: string) => adminApi.del(`agents/${enc(id)}/studio`), { invalidate: [agentsKey] });
   return (
     <Stack gap="xs">
@@ -53,7 +58,7 @@ function Agents({ d }: { d: AgentsResponse }) {
             fw={f.key === d.status ? 700 : undefined} aria-current={f.key === d.status ? "page" : undefined}>{f.value}</Anchor>
         ))}
       </Group>
-      <DataTable rows={d.agents} rowKey={(a) => a.id} empty={d.status ? "No agents with this status." : "No agents."} columns={[
+      <DataTable rows={agents} rowKey={(a) => a.id} empty={d.status ? "No agents with this status." : "No agents."} columns={[
         { key: "a", label: "Agent", render: (a) => (
           <AgentName a={a}>
             {a.unit && <Text size="xs" c="dimmed" ff="monospace">{a.unit}</Text>}

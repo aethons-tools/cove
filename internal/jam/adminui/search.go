@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"maps"
 	"net/url"
 	"slices"
@@ -70,7 +71,7 @@ func (g *searchGroup) add(h searchHit) {
 }
 
 // search runs q over every entity the admin UI shows, plus squawk bodies.
-func search(store jam.Store, msgs SquawkReader, q string) searchData {
+func search(ctx context.Context, store jam.Store, msgs SquawkReader, q string) searchData {
 	d := searchData{Title: "Search", Q: q}
 	if len([]rune(strings.TrimSpace(q))) < searchMinLen {
 		d.TooShort = strings.TrimSpace(q) != ""
@@ -214,7 +215,9 @@ func search(store jam.Store, msgs SquawkReader, q string) searchData {
 		}
 		sort.SliceStable(found, func(i, j int) bool { return found[i].At.After(found[j].At) })
 		squawks.Count = len(found)
-		for _, s := range found[:min(len(found), searchSquawks)] {
+		found = found[:min(len(found), searchSquawks)]
+		nameRows(ctx, store, found)
+		for _, s := range found {
 			squawks.Hits = append(squawks.Hits, searchHit{
 				Title: sessionview.Clip(s.Body, 160),
 				Sub:   s.At.Format("Jan 2 15:04") + " · " + s.From + " → " + squawkWhere(s),

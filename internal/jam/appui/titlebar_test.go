@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/appui"
 )
@@ -106,5 +107,38 @@ func TestTitlebarStatusTab(t *testing.T) {
 	}
 	if href := tb.Tabs[1].Href; href != "/app/user/p/my%20app/status" {
 		t.Errorf("status href = %q", href)
+	}
+}
+
+// The Status tab opens the member's first project in their app scope; with
+// none of theirs in scope, or no scope saved, their first project.
+func TestTitlebarStatusTabFollowsScope(t *testing.T) {
+	u := &jam.Participant{UserID: "u1", Name: "Ada", Projects: []string{"alpha", "beta", "gamma"}}
+	scoped := func(hidden ...string) func(ident.ID) jam.AppScope {
+		return func(user ident.ID) jam.AppScope {
+			if user != "u1" {
+				t.Errorf("scope of %q", user)
+			}
+			return jam.AppScope{Common: true, Hidden: hidden}
+		}
+	}
+	cases := []struct {
+		name  string
+		scope func(ident.ID) jam.AppScope
+		want  string
+	}{
+		{"in scope", scoped("alpha", "other"), "beta"},
+		{"none in scope", scoped("alpha", "beta", "gamma"), "alpha"},
+		{"no row", jam.NewMemStore().AppScope, "alpha"},
+		{"no scope source", nil, "alpha"},
+	}
+	for _, c := range cases {
+		var got appui.Titlebar
+		probe := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = appui.TitlebarFor(r, "") })
+		r := appui.WithPrincipal(httptest.NewRequest(http.MethodGet, "/app/", nil), appui.Principal{User: u})
+		appui.WithShell(probe, appui.Shell{Scope: c.scope}).ServeHTTP(httptest.NewRecorder(), r)
+		if href := got.Tabs[1].Href; href != "/app/user/p/"+c.want+"/status" {
+			t.Errorf("%s: status href = %q", c.name, href)
+		}
 	}
 }

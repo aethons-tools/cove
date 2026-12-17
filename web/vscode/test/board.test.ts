@@ -92,6 +92,23 @@ describe("BoardPanels", () => {
     expect(mock.panels).toHaveLength(0);
   });
 
+  it("open takes a short board id", () => {
+    const { boards } = setup();
+    boards.open("brd_aa0007");
+    expect(mock.panels).toHaveLength(1);
+    expect(mock.panels[0]!.webview.html).toContain(`data-board="brd_aa0007"`);
+  });
+
+  it("restore takes a short board id", () => {
+    const { boards } = setup();
+    const p = fakeWebviewPanel("jam.board", "Old", 1, {});
+    const d = vi.fn();
+    (p as { dispose: () => void }).dispose = d;
+    boards.restore(p as unknown as vs.WebviewPanel, { board: "brd_aa0007" });
+    expect(d).not.toHaveBeenCalled();
+    expect(p.webview.html).toContain(`data-board="brd_aa0007"`);
+  });
+
   it.each([
     ["a\u0007b", "ab"],
     ["x".repeat(80), "x".repeat(TITLE_MAX)],

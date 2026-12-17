@@ -14,8 +14,8 @@ export function SquawkTable({ rows, filtered = false, legacy = false }: { rows: 
       empty={filtered ? "No squawks match." : "No squawks logged yet."} columns={[
         { key: "t", label: "Time", render: (r) => <Text size="sm" component="time">{r.at}</Text> },
         { key: "f", label: "From", render: (r) => r.agentId
-          ? <Anchor component={Link} to={nodeHref("agents/" + encodeURIComponent(r.agentId))} ff="monospace" size="sm" title={r.fromId}>{r.from}</Anchor>
-          : <Text size="sm" ff="monospace" title={r.fromId}>{r.from}</Text> },
+          ? <Anchor component={Link} to={nodeHref("agents/" + encodeURIComponent(r.agentId))} ff="monospace" size="sm" title={r.fromShortId || r.fromId}>{r.from}</Anchor>
+          : <Text size="sm" ff="monospace" title={r.fromShortId || r.fromId}>{r.from}</Text> },
         legacy ? { key: "c", label: "To", render: (r) => (r.to ?? []).map((t) => (
           <div key={t.target}><Text span size="sm" ff="monospace">{t.target}</Text> <Badge size="xs" variant="light" color={t.external ? "blue" : "gray"}>{t.external ? "external" : "internal"}</Badge></div>
         )) } : { key: "c", label: "Channel", render: (r) => r.channelId

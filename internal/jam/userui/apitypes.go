@@ -81,6 +81,7 @@ type WorkRow struct {
 	Title    string     `json:"title"`                           // the issue title; "" = not known (a manual raise)
 	Log      string     `json:"log"`                             // the work log's channel id
 	ShortLog string     `json:"short_log,omitempty" short:"Log"` // the short id of log (absent = none)
+	Project  string     `json:"project"`                         // the work log's project's name
 	Worker   WorkWorker `json:"worker"`
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
@@ -182,6 +183,7 @@ type WorkWorker struct {
 type AgentItem struct {
 	Session      string `json:"session"`
 	ShortSession string `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
+	Project      string `json:"project"`                                 // the session's project's name
 	// SSH reports whether the viewer may SSH into the session's studio.
 	SSH  bool        `json:"ssh"`
 	Card SessionCard `json:"card"`
@@ -192,6 +194,24 @@ type AgentItem struct {
 type RailOrderRequest struct {
 	Section string   `json:"section"`
 	IDs     []string `json:"ids"`
+}
+
+// ScopeResponse is GET /app/user/api/scope: the viewer's app scope and the
+// picker's projects (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+type ScopeResponse struct {
+	Common bool `json:"common"` // whether Common is in scope
+	// Hidden is the projects the viewer cleared, by name; every other
+	// project is in scope.
+	Hidden []string `json:"hidden"`
+	// Projects is every project the viewer can see, sorted by name.
+	Projects []string `json:"projects"`
+}
+
+// ScopeRequest is PUT /app/user/api/scope: the viewer's new scope. Common is
+// required; Hidden keeps only the projects the viewer can see, once each.
+type ScopeRequest struct {
+	Common *bool    `json:"common" tstype:"boolean,required"`
+	Hidden []string `json:"hidden"`
 }
 
 // LookupResponse is GET /app/user/api/lookup?q=: the finished conversations

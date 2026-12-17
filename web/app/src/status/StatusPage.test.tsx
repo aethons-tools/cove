@@ -62,12 +62,12 @@ const rail: RailResponse = {
   unreadTotal: 0, me: [], history: [],
   // The admin's rail lists another project's editor first: not the view's.
   agents: [
-    { session: "o.editor", ssh: false, card: card("o.editor", "o.editor") },
-    { session: "j.editor", ssh: false, card: card("j.editor", "j.editor") },
-    { session: "j.pm", ssh: false, card: card("j.pm", "j.pm") },
-    { session: "ses_ticket", ssh: false, card: card("ses_ticket", "cov-9") },
+    { session: "o.editor", project: "other", ssh: false, card: card("o.editor", "o.editor") },
+    { session: "j.editor", project: "jam", ssh: false, card: card("j.editor", "j.editor") },
+    { session: "j.pm", project: "jam", ssh: false, card: card("j.pm", "j.pm") },
+    { session: "ses_ticket", project: "jam", ssh: false, card: card("ses_ticket", "cov-9") },
   ],
-  work: [{ key: "COV-9", title: "", log: "chn_cov9", worker: { id: "ses_ticket", label: "cov-9", state: "working" }, state: "in-progress" }],
+  work: [{ key: "COV-9", title: "", log: "chn_cov9", project: "jam", worker: { id: "ses_ticket", label: "cov-9", state: "working" }, state: "in-progress" }],
 };
 
 const activity = (dm: string): SessionActivity => ({

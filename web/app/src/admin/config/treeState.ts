@@ -1,4 +1,6 @@
+import type { ScopeResponse } from "../../api/types";
 import type { TreeNode } from "../api/types";
+import { inScope } from "../../scope/scope";
 
 // ancestors are the tree paths above path: its proper prefixes at a "/"
 // boundary below "config" ("config/projects/acme/agents/coder" →
@@ -21,6 +23,14 @@ export function filterTree(nodes: TreeNode[], q: string): TreeNode[] {
     return children.length > 0 ? [{ ...n, children }] : [];
   });
   return walk(nodes);
+}
+
+// scopeTree drops the Projects group's projects out of scope; every other
+// group (Tracking, Users, Kits, …) belongs to no project and always shows.
+export function scopeTree(nodes: TreeNode[], scope: ScopeResponse | undefined): TreeNode[] {
+  if (!scope) return nodes;
+  return nodes.map((n) => n.path !== "config/projects" ? n
+    : { ...n, children: n.children.filter((c) => inScope(scope, decodeURIComponent(c.path.slice("config/projects/".length)))) });
 }
 
 const KEY = "jam-admin-tree";

@@ -1,7 +1,9 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -98,7 +100,7 @@ func TestSquawksReadShowsShortIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := f.ic.SessionParty(f.ic.PartyOf(acc.ID)); p.ID != ident.ID(f.shortOf(string(acc.ID))) || p.Label != string(p.ID) {
+	if p := f.ic.sessionIDs(context.Background()).party(f.ic.PartyOf(acc.ID)); p.ID != ident.ID(f.shortOf(string(acc.ID))) || p.Label != string(p.ID) {
 		t.Fatalf("an account = %+v, want its short id as id and label", p)
 	}
 }
@@ -129,6 +131,19 @@ func TestSquawksBlobTakesAShortID(t *testing.T) {
 			t.Errorf("GET blobs/%s by %s = %d, %s %q; want 404 and none", c.ref, c.inst.ActorID, rec.Code, ShortIDHeader, rec.Header().Get(ShortIDHeader))
 		}
 	}
+	// A lookup that fails, not for want of a blob with the short id, is 500:
+	// it says nothing of whether the blob exists.
+	f.ic.lg = shortIDFailLog{f.log}
+	if rec := f.do(http.MethodGet, "/squawks/blobs/"+short, f.standing, ""); rec.Code != http.StatusInternalServerError {
+		t.Errorf("GET blobs/%s with the lookup failing = %d, want 500", short, rec.Code)
+	}
+}
+
+// shortIDFailLog is an intercom store whose short id lookups fail.
+type shortIDFailLog struct{ intercom.Store }
+
+func (shortIDFailLog) ResolveID(context.Context, string) (ident.ID, error) {
+	return "", errors.New("connection reset")
 }
 
 // The board tools take a board's short id, and show short ids.
@@ -203,5 +218,121 @@ func TestSquawksChannelArgsTakeShortIDs(t *testing.T) {
 	}
 	if rec := f.do(http.MethodPost, "/squawks/leave", f.ticket, `{"channel":"chn_zz9999"}`); rec.Code == http.StatusNoContent || rec.Code/100 == 5 {
 		t.Fatalf("leave a channel no one has = %d", rec.Code)
+	}
+}
+
+// countingShorts counts the short id lookups made through a store or a log.
+type countingShorts struct {
+	one, many *int
+}
+
+func (c countingShorts) shortID()  { *c.one++ }
+func (c countingShorts) shortIDs() { *c.many++ }
+
+type countingStore struct {
+	Store
+	countingShorts
+}
+
+func (s countingStore) ShortID(ctx context.Context, id ident.ID) (string, error) {
+	s.shortID()
+	return s.Store.ShortID(ctx, id)
+}
+
+func (s countingStore) ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	s.shortIDs()
+	return s.Store.ShortIDs(ctx, ids)
+}
+
+type countingLog struct {
+	intercom.Store
+	countingShorts
+}
+
+func (l countingLog) ShortID(ctx context.Context, id ident.ID) (string, error) {
+	l.shortID()
+	return l.Store.ShortID(ctx, id)
+}
+
+func (l countingLog) ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	l.shortIDs()
+	return l.Store.ShortIDs(ctx, ids)
+}
+
+// A read of many entries looks their short ids up at once: authors,
+// channels, attachments and the members a reply_to names cost a bounded
+// number of lookups however many entries there are, and each entry still
+// shows its short ids.
+func TestSquawksReadLooksUpShortIDsAtOnce(t *testing.T) {
+	f := newSqFixture(t, "session:*")
+	f.h.SetAttachments(NewAttachments(f.log, blobstore.NewMem(), f.ic, 1<<20))
+	const senders = 40
+	type sent struct {
+		from Instance
+		ref  string
+	}
+	var all []sent
+	for range senders {
+		inst := Instance{ActorID: string(ident.New(ident.Session)), Project: "acme", Role: "impl", Phase: PhaseLive}
+		if err := f.store.PutInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+		a := f.actor
+		a.ID, a.TokenHash = inst.ActorID, HashToken("tok-"+inst.ActorID)
+		if err := f.store.AddActor(a); err != nil {
+			t.Fatal(err)
+		}
+		ref := f.upload(inst, "hello")
+		if rec := f.do(http.MethodPost, "/squawks", inst, `{"to":"session:`+f.standing.ActorID+`","body":"see this","attachments":["`+ref+`"]}`); rec.Code != http.StatusOK {
+			t.Fatalf("send = %d %s", rec.Code, rec.Body)
+		}
+		all = append(all, sent{inst, ref})
+	}
+
+	var one, many int
+	c := countingShorts{&one, &many}
+	f.ic.store, f.ic.lg = countingStore{f.store, c}, countingLog{f.log, c}
+	r := f.read(f.standing, "anchor=start&limit=500")
+	if len(r.Squawks) < senders {
+		t.Fatalf("read %d entries, want at least %d", len(r.Squawks), senders)
+	}
+	if one != 0 || many > 2 {
+		t.Errorf("a read of %d entries made %d single and %d bulk short id lookups; want none and at most 2", len(r.Squawks), one, many)
+	}
+
+	got := r.Squawks[len(r.Squawks)-senders:]
+	for i, s := range all {
+		short := f.shortOf(s.from.ActorID)
+		switch sq := got[i]; {
+		case sq.From == nil || sq.From.ID != ident.ID(short) || sq.Author != short:
+			t.Errorf("entry %d from = %+v, author %q; want %s", i, sq.From, sq.Author, short)
+		case sq.Channel == nil || !ident.IsShort(string(sq.Channel.ID)) || !strings.Contains(sq.Channel.Label, short):
+			t.Errorf("entry %d channel = %+v; want its short id, labelled with %s", i, sq.Channel, short)
+		case len(sq.Parts) != 1 || sq.Parts[0].Ref != f.shortOf(s.ref):
+			t.Errorf("entry %d parts = %+v; want ref %s", i, sq.Parts, f.shortOf(s.ref))
+		case sq.ReplyTo != "chat:session:"+short:
+			t.Errorf("entry %d reply_to = %q; want chat:session:%s", i, sq.ReplyTo, short)
+		}
+	}
+}
+
+// A label keeps an archived conversation's " (archived)" at its end and
+// still shortens its last member's id, and that id is among those looked up
+// at once (labelIDs).
+func TestShortLabelArchived(t *testing.T) {
+	f := newICFixture(t)
+	short := f.shortOf(f.ticket.ActorID)
+	ids := f.ic.sessionIDs(t.Context())
+	for label, want := range map[string]string{
+		"alice, " + f.ticket.ActorID:                 "alice, " + short,
+		"alice, " + f.ticket.ActorID + " (archived)": "alice, " + short + " (archived)",
+		"eng (archived)":                             "eng (archived)",
+	} {
+		if got := ids.label(label); got != want {
+			t.Errorf("label(%q) = %q, want %q", label, got, want)
+		}
+	}
+	if got := labelIDs("alice, " + f.ticket.ActorID + " (archived)"); !slices.Equal(got, []ident.ID{ident.ID(f.ticket.ActorID)}) {
+		t.Errorf("labelIDs of an archived dm = %v, want [%s]", got, f.ticket.ActorID)
 	}
 }

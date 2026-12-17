@@ -58,6 +58,35 @@ func (s *PostgresStore) ShortID(ctx context.Context, id ident.ID) (string, error
 	return ident.FormatShort(ident.Kind(k), uint64(n)), nil
 }
 
+func (s *PostgresStore) ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	out := map[ident.ID]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	strs := make([]string, len(ids))
+	for i, id := range ids {
+		strs[i] = string(id)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, kind, short_id FROM participants WHERE id = ANY($1) AND short_id IS NOT NULL
+		UNION ALL SELECT id, 'apt', short_id FROM app_tokens WHERE id = ANY($1)`, strs)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: short ids: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, k string
+		var n int64
+		if err := rows.Scan(&id, &k, &n); err != nil {
+			return nil, fmt.Errorf("pgstore: short ids: %w", err)
+		}
+		out[ident.ID(id)] = ident.FormatShort(ident.Kind(k), uint64(n))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("pgstore: short ids: %w", err)
+	}
+	return out, nil
+}
+
 // noRows is nil for pgx.ErrNoRows (a lookup that found nothing), else err.
 func noRows(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {

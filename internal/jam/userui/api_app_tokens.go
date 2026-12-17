@@ -48,7 +48,11 @@ func (h *handler) apiAppTokenDelete(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
 		return
 	}
-	id, err := ident.Parse(h.pathID(r, "id"))
+	full, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	id, err := ident.Parse(full)
 	if err == nil && id.Kind() == ident.AppToken {
 		deleted, err := h.d.Store.DeleteUserAppToken(p.UserID, id)
 		if err != nil {

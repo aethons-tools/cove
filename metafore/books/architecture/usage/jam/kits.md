@@ -4,7 +4,7 @@ read_when: You are adding a kit to Jam, changing a kit's files or rolling one ba
 owns: "the operator-facing kit-registry story—the StudioKit schema (`kind: studio`; `mcp-servers` is owned by kits-mcp-servers.md), the build-digest and image layering, the egress ceiling, the name/version/current model, the `kit` verbs, and the role→kit binding incl. the default kit"
 prereqs: INDEX.md for the service overview; operators.md for the admin-client flags; roster.md for the role a kit binds to
 tier: leaf
-updated: 2026-11-14
+updated: 2026-12-17
 ---
 # The kit registry
 
@@ -71,9 +71,8 @@ command-line tool at the raising role's [model-spec](model-spec-harness.md)
 version and its plugins—a kit never installs Claude Code itself. The raise
 resolves the role's model-spec _before_ it looks for (or builds) the image.
 The image is tagged by a **build-digest** over only the build-affecting fields
-(`base` + the build context's tree hash + `egress` + `build-args` + `mcp-servers`
-
-* the **harness**: type, exact command-line tool version, plugins, and the [commit each plugin resolves to](model-spec-harness.md#plugin-releases)): a prompt-, notes- or
+(`base` + the build context's tree hash + `egress` + `build-args` + `mcp-servers` + the
+**harness**: type, exact command-line tool version, plugins, and the [commit each plugin resolves to](plugin-releases.md)): a prompt-, notes- or
 secrets-only edit reuses the cached image (the build context is the
 [kit directory](kits-directory.md#the-directory)), while the same kit version raised by roles on different model-specs
 builds one image per harness. Adding the harness (COV-242) changed every kit's

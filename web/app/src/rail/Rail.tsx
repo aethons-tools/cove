@@ -12,10 +12,14 @@ import { LookupBox, LookupResults } from "./Lookup";
 import { useAppBadge } from "../push/useAppBadge";
 import { Problem } from "../Problem";
 import { workPath, conversationPath, sessionPath } from "../paths";
+import { useScope } from "../scope/useScope";
+import { scoped } from "../scope/scope";
+import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 
 export function Rail() {
   const { channel, session, key } = useParams();
   const { data, error, isPending, dataUpdatedAt } = useRail(channel);
+  const { data: scope } = useScope();
   useAppBadge(data?.unreadTotal);
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
@@ -44,8 +48,11 @@ export function Rail() {
   if (data.me.length + data.work.length + data.agents.length + data.history.length === 0) {
     return frame(<Text c="dimmed" size="sm" m="md">No conversations yet. Start one with New message.</Text>);
   }
+  // The scope filters the rows client-side; the History isn't filtered.
+  const shown = scoped(data, scope);
+  if (allOutOfScope(shown)) return frame(<NothingInScope />);
   return frame(
-    <RailSections rail={data} active={channel} activeSession={session} activeWork={key}
+    <RailSections rail={data} scope={scope} active={channel} activeSession={session} activeWork={key}
       rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}
       workProps={(w) => ({ component: RouterLink, to: workPath(w.key) })}
       cardProps={(a) => ({ component: RouterLink, to: sessionPath(a.session, a.short_session) })}

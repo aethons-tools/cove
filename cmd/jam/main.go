@@ -219,11 +219,7 @@ func cmdLogin(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			path, kind = participantTokenPath(*app), "participant "
 		}
 		if t, ok := keptLogin(path, adminURL, time.Now()); ok {
-			exp := "never"
-			if !t.Expiry.IsZero() {
-				exp = t.Expiry.Format(time.RFC3339)
-			}
-			fmt.Fprintf(stdout, "already logged in as %s%s; token expires %s; use --force to log in again\n", kind, t.Sub, exp)
+			fmt.Fprintf(stdout, "already logged in as %s%s; token expires %s; use --force to log in again\n", kind, t.Sub, expiryText(t.Expiry))
 			return 0
 		}
 	}
@@ -281,8 +277,17 @@ func cmdLogin(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jam login:", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "logged in as %s; token expires %s\n", sub, exp.Format(time.RFC3339))
+	fmt.Fprintf(stdout, "logged in as %s; token expires %s\n", sub, expiryText(exp))
 	return 0
+}
+
+// expiryText is how `jam login` prints a token's expiry: RFC 3339, or
+// "never" for a zero expiry.
+func expiryText(exp time.Time) string {
+	if exp.IsZero() {
+		return "never"
+	}
+	return exp.Format(time.RFC3339)
 }
 
 // saveParticipantLogin caches a participant login: the ID token alone (never
@@ -301,7 +306,7 @@ func saveParticipantLogin(app, adminURL string, tok deviceflow.Token, stdout, st
 		fmt.Fprintln(stderr, "jam login:", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "logged in as participant %s; token expires %s\n", sub, exp.Format(time.RFC3339))
+	fmt.Fprintf(stdout, "logged in as participant %s; token expires %s\n", sub, expiryText(exp))
 	return 0
 }
 
@@ -1120,6 +1125,33 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	if sub == "teardown" && *id == "" && len(pos) == 1 {
 		*id = pos[0]
 	}
+	// Bad usage exits 2 before any call to Jam.
+	switch sub {
+	case "raise":
+		if *id == "" || *role == "" {
+			fmt.Fprintln(stderr, "jam studio raise: --id and --role are required")
+			return 2
+		}
+	case "list":
+	case "upgrade":
+		if *id == "" {
+			fmt.Fprintln(stderr, "jam studio upgrade: --id is required")
+			return 2
+		}
+	case "status":
+		if *id == "" || *activity == "" {
+			fmt.Fprintln(stderr, "jam studio status: --id and --activity are required")
+			return 2
+		}
+	case "teardown":
+		if *id == "" {
+			fmt.Fprintln(stderr, "jam studio teardown: --id (or a positional id) is required")
+			return 2
+		}
+	default:
+		fmt.Fprintln(stderr, "jam studio: unknown subcommand", sub)
+		return 2
+	}
 	// raise's --id is the new studio's label; the others name a studio by
 	// its label, id or short id, and target is it with a short id resolved.
 	target := *id
@@ -1132,10 +1164,6 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 	}
 	switch sub {
 	case "raise":
-		if *id == "" || *role == "" {
-			fmt.Fprintln(stderr, "jam studio raise: --id and --role are required")
-			return 2
-		}
 		var prompt string
 		if *promptFile != "" {
 			b, err := os.ReadFile(*promptFile)
@@ -1150,8 +1178,7 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", textesc.Escape(err.Error(), false))
 			return 1
 		}
-		// The change has succeeded: a failed lookup shows the full id.
-		ids, _ := newIDShower(c, g, res.ID)
+		ids := newIDShowerAfterChange(c, g, stderr, res.ID)
 		fmt.Fprintf(stdout, "raised %s as session %s (phase=%s)\n", res.Label, ids.id(res.ID), res.Phase)
 	case "list":
 		coves, err := c.ListCoves()
@@ -1173,10 +1200,6 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 				ids.id(cv.ID), cv.Name, cv.Role, cv.Unit, cv.Phase, cv.Activity, cv.LeaseHolder, cv.Connector, imageOrUnknown(cv.Image), managerCol(cv.Manager), upgradeCol(cv.Upgrade))
 		}
 	case "upgrade":
-		if *id == "" {
-			fmt.Fprintln(stderr, "jam studio upgrade: --id is required")
-			return 2
-		}
 		res, err := c.UpgradeCove(target, *force)
 		if err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
@@ -1190,22 +1213,14 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "upgrade of studio %s queued (%s); watch `jam studio list`\n", *id, res.State)
 			break
 		}
-		return waitCoveUpgrade(c, target, *waitTimeout, stdout, stderr)
+		return waitCoveUpgrade(c, target, *id, *waitTimeout, stdout, stderr)
 	case "status":
-		if *id == "" || *activity == "" {
-			fmt.Fprintln(stderr, "jam studio status: --id and --activity are required")
-			return 2
-		}
 		if err := c.ReportCoveStatus(target, *activity); err != nil {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
 		fmt.Fprintf(stdout, "reported %s activity=%s\n", *id, *activity)
 	case "teardown":
-		if *id == "" {
-			fmt.Fprintln(stderr, "jam studio teardown: --id (or a positional id) is required")
-			return 2
-		}
 		if g.DryRun {
 			return teardownDryRun(c, target, stdout, stderr)
 		}
@@ -1214,9 +1229,6 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintln(stdout, "tore down", *id)
-	default:
-		fmt.Fprintln(stderr, "jam studio: unknown subcommand", sub)
-		return 2
 	}
 	return 0
 }
@@ -1507,8 +1519,9 @@ func findCove(coves []jam.CoveSummary, ref string) (jam.CoveSummary, bool) {
 // waitCoveUpgrade polls the studio list until ref's pending upgrade is gone
 // (printing each state change), then reports its studio's phase and image:
 // exit 0 when it runs with image ok (or unknown, when Jam can't name images),
-// 1 when it isn't running on a current image or the wait timed out.
-func waitCoveUpgrade(c *adminclient.Client, ref string, timeout time.Duration, stdout, stderr io.Writer) int {
+// 1 when it isn't running on a current image or the wait timed out. Its lines
+// name the studio as shown, the id as the user typed it.
+func waitCoveUpgrade(c *adminclient.Client, ref, shown string, timeout time.Duration, stdout, stderr io.Writer) int {
 	deadline := time.Now().Add(timeout)
 	last := ""
 	for {
@@ -1524,18 +1537,18 @@ func waitCoveUpgrade(c *adminclient.Client, ref string, timeout time.Duration, s
 				phase, image = cv.Phase, imageOrUnknown(cv.Image)
 			}
 			if phase != "-" && phase != string(jam.PhaseGone) && (image == "ok" || image == "unknown") {
-				fmt.Fprintf(stdout, "upgraded studio %s: phase=%s image=%s (conversation and workspace kept)\n", ref, phase, image)
+				fmt.Fprintf(stdout, "upgraded studio %s: phase=%s image=%s (conversation and workspace kept)\n", shown, phase, image)
 				return 0
 			}
-			fmt.Fprintf(stderr, "jam: upgrade of %s finished but its studio is phase=%s image=%s; see `jam studio list` and Jam's log\n", ref, phase, image)
+			fmt.Fprintf(stderr, "jam: upgrade of %s finished but its studio is phase=%s image=%s; see `jam studio list` and Jam's log\n", shown, phase, image)
 			return 1
 		}
 		if cv.Upgrade != last {
-			fmt.Fprintf(stdout, "upgrade of %s: %s\n", ref, cv.Upgrade)
+			fmt.Fprintf(stdout, "upgrade of %s: %s\n", shown, cv.Upgrade)
 			last = cv.Upgrade
 		}
 		if time.Now().After(deadline) {
-			fmt.Fprintf(stderr, "jam: timed out after %s waiting for the upgrade of %s (still %s); it stays queued\n", timeout, ref, cv.Upgrade)
+			fmt.Fprintf(stderr, "jam: timed out after %s waiting for the upgrade of %s (still %s); it stays queued\n", timeout, shown, cv.Upgrade)
 			return 1
 		}
 		time.Sleep(standingWaitPoll)
@@ -3126,7 +3139,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			Bearer: appTokenBearer, SessionCookies: []string{browserauth.AppMount().IDCookie(), browserauth.AppMount().AccessCookie()},
 			Admin:          adminui.Handler(st, log, sup, personalAllocator{alloc}, credExists, squawkReader, uiOpts...),
 			TrustedOrigins: cfg.UIOrigins,
-			Shell:          appui.Shell{Brand: appBrand(cfg.displayName()), SignOut: sessions != nil, AdminBadges: adminui.BadgeSource(st, sup, conds)},
+			Shell:          appui.Shell{Brand: appBrand(cfg.displayName()), SignOut: sessions != nil, AdminBadges: adminui.BadgeSource(st, sup, conds), Scope: st.AppScope},
 		})
 		log.Info("Jam app mounted", "path", "/app/")
 

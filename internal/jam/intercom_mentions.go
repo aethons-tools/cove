@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"slices"
@@ -34,7 +35,7 @@ func (ic *Intercom) ResolveMentions(ch Channel, targets []string) ([]ident.ID, e
 			return nil, ErrMentionUnresolved
 		}
 		id, ok := ic.memberNamed(ch, ref, true)
-		if full := ic.fullID(ref, ident.Session); !ok && full != ref {
+		if full := ic.fullID(context.Background(), ref, ident.Session); !ok && full != ref {
 			id, ok = ic.memberNamed(ch, full, true)
 		}
 		if !ok {

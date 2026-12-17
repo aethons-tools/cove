@@ -642,6 +642,11 @@ func (ic *Intercom) replyChannel(p Poster, project Project, kind, rest string) (
 // an older Jam made takes no replies. A reply needs no addressing
 // (replyChannel), so the session can always use it.
 func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
+	return ic.replyTo(ic.sessionIDs(context.Background()), self, chID)
+}
+
+// replyTo is ReplyTo naming sessions by ids' short ids.
+func (ic *Intercom) replyTo(ids *sessionIDs, self Instance, chID ident.ID) string {
 	ch, ok := ic.store.GetChannel(chID)
 	if !ok {
 		return ""
@@ -663,7 +668,7 @@ func (ic *Intercom) ReplyTo(self Instance, chID ident.ID) string {
 			case participantKind(ident.ID(m)) == string(ident.User):
 				refs = append(refs, "user:"+ic.userRef(ident.ID(m)))
 			default:
-				refs = append(refs, "session:"+ic.sessionRef(self, m))
+				refs = append(refs, "session:"+ic.sessionRef(ids, self, m))
 			}
 		}
 		if len(refs) == 0 {
@@ -687,16 +692,16 @@ func (ic *Intercom) userRef(id ident.ID) string {
 // when no other live session of its project has it, else its short id
 // (sessionNamed resolves either back to id); for a session of another
 // project, <project>/ and that.
-func (ic *Intercom) sessionRef(self Instance, id string) string {
+func (ic *Intercom) sessionRef(ids *sessionIDs, self Instance, id string) string {
 	inst, ok := ic.store.GetInstance(id)
 	if !ok {
 		if inst, ok = ic.store.EndedSession(id); !ok {
-			return ic.shortOf(ident.ID(id))
+			return ids.of(ident.ID(id))
 		}
 	}
 	p, ok := ic.store.GetProject(orDefaultProject(inst.Project))
 	if !ok {
-		return ic.shortOf(ident.ID(id))
+		return ids.of(ident.ID(id))
 	}
 	name := ""
 	if label := sessionLabel(inst); label != id {
@@ -705,7 +710,7 @@ func (ic *Intercom) sessionRef(self Instance, id string) string {
 		}
 	}
 	if name == "" {
-		name = ic.shortOf(ident.ID(id))
+		name = ids.of(ident.ID(id))
 	}
 	if SameProject(ic.store, inst.Project, self.Project) {
 		return name
@@ -1403,7 +1408,7 @@ func (ic *Intercom) sessionTarget(p Poster, own Project, ref string, globs []str
 // sessionNamed is the live session of project with id or short id ref,
 // else the only one labelled ref (two sharing a label: neither).
 func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
-	id := ic.fullID(ref, ident.Session)
+	id := ic.fullID(context.Background(), ref, ident.Session)
 	var byLabel []Instance
 	for _, inst := range ic.store.ListInstances() {
 		if inst.Phase == PhaseGone || !SameProject(ic.store, inst.Project, string(project.ID)) {
@@ -1426,18 +1431,31 @@ func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
 // thing (ResolveID, ids.md#where-a-short-id-works), else ref as written: the
 // caller looks it up as before, so a short id no thing has answers as a
 // missing full id does.
-func (ic *Intercom) fullID(ref string, k ident.Kind) string {
-	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k || ic == nil || ic.lg == nil && intercomShortKind(k) {
-		return ref
-	}
-	id, err := ResolveID(context.Background(), ic.store, ic.lg, ref)
+func (ic *Intercom) fullID(ctx context.Context, ref string, k ident.Kind) string {
+	id, err := ic.resolveRef(ctx, ref, k)
 	if err != nil {
-		if !errors.Is(err, ErrNotFound) && ic.log != nil {
+		if ic.log != nil {
 			ic.log.Warn("intercom: resolving a short id failed", "ref", ref, "err", err.Error())
 		}
 		return ref
 	}
-	return string(id)
+	return id
+}
+
+// resolveRef is fullID, but for a lookup that failed for another reason than
+// no thing having the short id (the store's error), which it returns.
+func (ic *Intercom) resolveRef(ctx context.Context, ref string, k ident.Kind) (string, error) {
+	if sk, _, err := ident.ParseShort(ref); err != nil || sk != k || ic == nil || ic.lg == nil && intercomShortKind(k) {
+		return ref, nil
+	}
+	id, err := ResolveID(ctx, ic.store, ic.lg, ref)
+	if errors.Is(err, ErrNotFound) {
+		return ref, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(id), nil
 }
 
 // ---- the sources ----

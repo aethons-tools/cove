@@ -24,6 +24,8 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /app/user/api/bootstrap", h.apiBootstrap)
 	mux.HandleFunc("GET /app/user/api/rail", h.apiRail)
 	mux.HandleFunc("PUT /app/user/api/rail/order", h.apiRailOrder)
+	mux.HandleFunc("GET /app/user/api/scope", h.apiScope)
+	mux.HandleFunc("PUT /app/user/api/scope", h.apiPutScope)
 	mux.HandleFunc("GET /app/user/api/lookup", h.apiLookup)
 	h.conversationRoutes(mux)
 	h.composeRoutes(mux)
@@ -108,7 +110,10 @@ func (h *handler) apiRail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ?c= is the open conversation, counted as read (it is being read).
-	sel := h.fullID(r.Context(), r.URL.Query().Get("c"))
+	sel, ok := h.fullID(w, r, r.URL.Query().Get("c"))
+	if !ok {
+		return
+	}
 	chs := jam.UserChannels(h.d.Store, h.d.Intercom, h.d.Log, p.UserID)
 	legacy := legacyChannels(p, h.d)
 	h.writeJSON(w, r, http.StatusOK, h.railSections(r, p, chs, legacy, sel))

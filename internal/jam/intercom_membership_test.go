@@ -272,3 +272,20 @@ func TestCallInInvitee(t *testing.T) {
 		}
 	}
 }
+
+// call_in takes a session by its short id, as a member and as a session.
+func TestIntercomCallInByShortID(t *testing.T) {
+	f := newICFixture(t, "session:*")
+	if err := f.store.JoinChannel(f.room.ID, f.alice.ID, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, who, err := f.ic.CallIn(Poster{ID: f.alice.ID}, f.room.ID, "session:"+f.shortOf(f.ticket.ActorID)); err != nil || who != ident.ID(f.ticket.ActorID) {
+		t.Fatalf("alice calls in the ticket session by short id: %s, %v", who, err)
+	}
+	if !isCurrentMember(f.store, f.room.ID, ident.ID(f.ticket.ActorID)) {
+		t.Fatal("ticket session is not in the room")
+	}
+	if _, who, err := f.ic.CallIn(f.poster(f.ticket), f.room.ID, "session:"+f.shortOf(f.standing.ActorID)); err != nil || who != ident.ID(f.standing.ActorID) {
+		t.Fatalf("the ticket session calls in the standing one by short id: %s, %v", who, err)
+	}
+}

@@ -4,7 +4,7 @@ read_when: You need what this repo builds, the studio image's security model, th
 owns: "the project overview: studio image assembly, security model, package map"
 prereqs: none
 tier: leaf
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 # cove—Project Overview
 
@@ -82,7 +82,7 @@ sit on top of the kit base too, so a kit cannot override them either. The harnes
 plugins are part of the image's identity: the assembly identity hashes only
 the harness layer's payload (its scripts and the managed settings' policy) and
 its rendered baseline preferences, while the install itself (type,
-version, plugins) is in the studio kit's build-digest—not in the manager's assembly fingerprint, so a bump
+version, plugins, and the [commit each plugin resolves to](usage/jam/plugin-releases.md)) is in the studio kit's build-digest—not in the manager's assembly fingerprint, so a bump
 doesn't tag every studio image again.
 The hardening layer ships inside the binary via Go `embed.FS`,
 so it cannot be misplaced or forgotten.

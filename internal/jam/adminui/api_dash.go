@@ -172,7 +172,7 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 				writeAPIError(w, http.StatusInternalServerError, "internal", "looking up participant "+f.Participant+": "+err.Error())
 				return
 			}
-			t := filterSquawks(msgs, f, 0)
+			t := filterSquawks(r.Context(), store, msgs, f, 0)
 			out.Rows = squawkRowsOf(t)
 			// A bad date still counts as filtering, as on the old page.
 			out.Filtered, out.BadDate = t.Filtered || data.Since != "" || data.Until != "", data.BadDate
@@ -180,7 +180,7 @@ func apiDash(api *http.ServeMux, src frameSource, msgs SquawkReader, da dashAPI,
 		writeJSON(w, http.StatusOK, out)
 	})
 	api.HandleFunc("GET "+apiPrefix+"search", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, searchResultOf(search(store, msgs, r.URL.Query().Get("q"))))
+		writeJSON(w, http.StatusOK, searchResultOf(search(r.Context(), store, msgs, r.URL.Query().Get("q"))))
 	})
 	api.HandleFunc("POST "+apiPrefix+"jam/context", func(w http.ResponseWriter, r *http.Request) {
 		var f ContextSave

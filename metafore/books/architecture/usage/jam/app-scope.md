@@ -4,7 +4,7 @@ read_when: You are building a client that shows a person's scope, changing the s
 owns: the scope API, its store, the scope picker, and which parts of the Jam app a scope limits
 prereqs: rail-api.md for the rail's sections
 tier: leaf
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 # The app scope
 
@@ -56,7 +56,7 @@ so the scope never hides what needs a person.
 | --- | --- |
 | The rail (`web/app/src/rail/RailSections.tsx`) of the Jam app and of VS Code | The `me`, `work`, and `agents` rows out of scope. The `history` rows and the lookup aren't filtered. What the rail shows when the scope hides every row is in [rail-api](rail-api.md#how-the-clients-show-it). |
 | The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of. When no project in scope is theirs, it opens their first project. |
-| The admin **Agents** list | Agents whose role is in a project out of scope. |
+| The admin **Agents** list | Agents whose role is in a project out of scope, and agents in no project when **Common** is out of scope. |
 | The **Config** tree | The **Projects** group's projects out of scope. **Tracking**, **Users**, **Kits**, **Destinations**, **Credentials**, and **Model Specs** always show. |
 
 Search, the dashboard, **Health**, and direct links to a page or conversation ignore the scope.
@@ -65,7 +65,8 @@ Search, the dashboard, **Health**, and direct links to a page or conversation ig
 
 `web/app/src/shell/ScopePicker.tsx`, in `TitleBar.tsx` after the Jam's name, shows the scope:
 **All projects** when nothing is cleared,
-otherwise the checked names, with **Common** first.
+otherwise the checked names, with **Common** first,
+or **Nothing** when nothing is checked.
 Its list has **Common**, then `projects`, each with a checkbox,
 and **Show all**, which clears `hidden` and checks **Common**.
 A change saves at once with `PUT`,

@@ -21,7 +21,7 @@ const unit = (over: Partial<WorkUnit> = {}): WorkUnit => ({
 });
 const rail: RailResponse = {
   unreadTotal: 0, me: [], agents: [], history: [],
-  work: [{ key: "ACME-42", title: "Fix the flaky login test", log: "chn_acme42", worker: { id: "ses_new", label: "acme-42-b", state: "working" }, state: "in-review" }],
+  work: [{ key: "ACME-42", title: "Fix the flaky login test", log: "chn_acme42", project: "acme", worker: { id: "ses_new", label: "acme-42-b", state: "working" }, state: "in-review" }],
 };
 const msg = (seq: number, raw: string): MessageRow => ({
   from: "acme-42-b", body: `<p>${raw}</p>`, raw, plain: false, at: "09:00", time: "2026-11-16T09:00:00Z",

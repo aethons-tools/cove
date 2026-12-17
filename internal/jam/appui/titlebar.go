@@ -4,8 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/jam"
 )
 
 // Badge is a count pill on a tab; N == 0 renders nothing.
@@ -39,6 +43,9 @@ type Shell struct {
 	SignOut     bool                                 // browser login configured
 	Manual      bool                                 // set by Handler: /app/manual/ serves a manual
 	AdminBadges func(*http.Request) map[string]Badge // nil = none
+	// Scope is a user's app scope, for the Status tab; nil = everything
+	// in scope (metafore/books/architecture/usage/jam/app-scope.md).
+	Scope func(user ident.ID) jam.AppScope
 }
 
 type shellKey struct{}
@@ -74,8 +81,8 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	if p.User != nil {
 		roles = append(roles, "member")
 		tb.Tabs = append(tb.Tabs, userTabs...)
-		if len(p.User.Projects) > 0 { // the status view of the member's first project
-			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: "/app/user/p/" + url.PathEscape(p.User.Projects[0]) + "/status"})
+		if project := statusProject(*p.User, sh.Scope); project != "" {
+			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: "/app/user/p/" + url.PathEscape(project) + "/status"})
 		}
 	}
 	if p.Admin {
@@ -94,4 +101,22 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 		tb.Tabs[i].Current = tb.Tabs[i].Key == current
 	}
 	return tb
+}
+
+// statusProject is the project the Status tab opens: the user's first
+// project in their scope, else their first project; "" with none.
+func statusProject(u jam.Participant, scope func(ident.ID) jam.AppScope) string {
+	if len(u.Projects) == 0 {
+		return ""
+	}
+	if scope == nil {
+		return u.Projects[0]
+	}
+	hidden := scope(u.UserID).Hidden
+	for _, name := range u.Projects {
+		if !slices.Contains(hidden, name) {
+			return name
+		}
+	}
+	return u.Projects[0]
 }

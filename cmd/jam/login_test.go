@@ -35,6 +35,13 @@ func fakeIdP(t *testing.T, sub, idToken string) *httptest.Server {
 	t.Helper()
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	jwt := b64(`{"alg":"RS256"}`) + "." + b64(`{"sub":"`+sub+`","exp":`+strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)+`}`) + ".sig"
+	return fakeIdPTokens(t, jwt, idToken, 3600)
+}
+
+// fakeIdPTokens is fakeIdP issuing the given access token, with expires_in
+// omitted when zero.
+func fakeIdPTokens(t *testing.T, jwt, idToken string, expiresIn int) *httptest.Server {
+	t.Helper()
 	mux := http.NewServeMux()
 	var base string
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +55,10 @@ func fakeIdP(t *testing.T, sub, idToken string) *httptest.Server {
 		})
 	})
 	mux.HandleFunc("/tok", func(w http.ResponseWriter, r *http.Request) {
-		resp := map[string]any{"access_token": jwt, "expires_in": 3600}
+		resp := map[string]any{"access_token": jwt}
+		if expiresIn != 0 {
+			resp["expires_in"] = expiresIn
+		}
 		if idToken != "" {
 			resp["id_token"] = idToken
 		}
@@ -110,6 +120,21 @@ func TestLoginCachesToken(t *testing.T) {
 	}
 	if _, ok := loadToken("default"); ok {
 		t.Fatal("token still cached after logout")
+	}
+}
+
+func TestLoginPrintsNeverForZeroExpiry(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	jwt := b64(`{"alg":"RS256"}`) + "." + b64(`{"sub":"auth0|alice"}`) + ".sig"
+	hb := jamWithLogin(t, fakeIdPTokens(t, jwt, "", 0).URL)
+
+	var out, errb bytes.Buffer
+	if code := run([]string{"login", "--admin-url", hb.URL}, func(string) string { return "" }, &out, &errb); code != 0 {
+		t.Fatalf("login exit = %d, stderr=%s", code, errb.String())
+	}
+	if want := "logged in as auth0|alice; token expires never\n"; !strings.HasSuffix(out.String(), want) {
+		t.Fatalf("login output = %q, want it to end %q", out.String(), want)
 	}
 }
 
@@ -343,6 +368,7 @@ func TestLoginKeepsValidSignin(t *testing.T) {
 		participant bool
 		force       bool
 		cache       *cachedToken // admin_url "JAM" is replaced by the test Jam's URL
+		otherKind   bool         // cache is saved at the other kind's token path
 		flagSuffix  string       // appended to --admin-url
 		wantKept    string       // the kept line's "as ..." part; empty: the device flow runs
 	}{
@@ -351,6 +377,8 @@ func TestLoginKeepsValidSignin(t *testing.T) {
 		{name: "participant kept", participant: true, cache: &cachedToken{IDToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"},
 			wantKept: "already logged in as participant auth0|old; token expires " + later.Format(time.RFC3339) + "; use --force to log in again"},
 		{name: "trailing slash", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM/"},
+			wantKept: "already logged in as auth0|old"},
+		{name: "trailing slashes", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM//"},
 			wantKept: "already logged in as auth0|old"},
 		{name: "trailing slash on flag", flagSuffix: "/", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"},
 			wantKept: "already logged in as auth0|old"},
@@ -361,9 +389,11 @@ func TestLoginKeepsValidSignin(t *testing.T) {
 		{name: "empty admin_url", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later}},
 		{name: "expires within 5 minutes", cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: soon, AdminURL: "JAM"}},
 		{name: "no sub", cache: &cachedToken{AccessToken: "OLD", Expiry: later, AdminURL: "JAM"}},
+		{name: "no token", cache: &cachedToken{Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
 		{name: "operator force", force: true, cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
 		{name: "participant force", participant: true, force: true, cache: &cachedToken{IDToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
-		{name: "other kind's sign-in", participant: true, cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
+		{name: "operator sign-in, participant login", participant: true, otherKind: true, cache: &cachedToken{AccessToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
+		{name: "participant sign-in, operator login", otherKind: true, cache: &cachedToken{IDToken: "OLD", Sub: "auth0|old", Expiry: later, AdminURL: "JAM"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -377,16 +407,16 @@ func TestLoginKeepsValidSignin(t *testing.T) {
 			}))
 			t.Cleanup(counting.Close)
 
-			path := tokenPath("default")
+			path, otherPath := tokenPath("default"), participantTokenPath("default")
 			if tc.participant {
-				path = participantTokenPath("default")
+				path, otherPath = otherPath, path
 			}
 			if tc.cache != nil {
 				c := *tc.cache
 				c.AdminURL = strings.Replace(c.AdminURL, "JAM", counting.URL, 1)
 				cachePath := path
-				if tc.name == "other kind's sign-in" {
-					cachePath = tokenPath("default")
+				if tc.otherKind {
+					cachePath = otherPath
 				}
 				if err := saveTokenAt(cachePath, c); err != nil {
 					t.Fatal(err)

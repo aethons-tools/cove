@@ -61,7 +61,7 @@ function Filters({ params, onApply, onRefresh, refreshing }: { params: URLSearch
       <SimpleGrid cols={{ base: 1, sm: 3, lg: 6 }}>
         <NativeSelect label="Log" value={log} onChange={(e) => setLog(e.currentTarget.value)} data={[{ value: "", label: "Channels" }, { value: "legacy", label: "Legacy" }]} />
         <TypeAhead label="Project" kind="projects" value={f.project} onChange={set("project")} />
-        <TypeAhead label="Participant" description={legacy ? "kind:ref" : "a name, or a short id of an agent, account or conversation"} kind="participants"
+        <TypeAhead label="Participant" description={legacy ? "kind:ref" : "a name, or a short id of an agent, account or conversation"} kind={legacy ? "legacy-participants" : "participants"}
           placeholder={legacy ? "channel:eng" : "alice or ses_aa1032"} value={f.participant} onChange={set("participant")} />
         <TextInput label="Body contains" value={f.q} onChange={(e) => set("q")(e.currentTarget.value)} />
         <TextInput label="Since" type="date" value={f.since} onChange={(e) => set("since")(e.currentTarget.value)} />

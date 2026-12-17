@@ -235,9 +235,9 @@ func TestUploaderReadsOwnAttached(t *testing.T) {
 	}
 }
 
-// GET /squawks/blobs/{ref} and /app/user/blobs/{ref} take the blob's short
-// ref (ids.md) as well as its full id, and check access alike.
-func TestAttachmentsServeShortRef(t *testing.T) {
+// Serve takes the blob's full id only: GET /squawks/blobs/{ref} and
+// /app/user/blobs/{ref} resolve a short ref (ids.md) before it, once.
+func TestAttachmentsServeFullIDOnly(t *testing.T) {
 	f, a, _ := attFixture(t, 1<<20)
 	b, err := a.Upload(context.Background(), f.alice.ID, "shot.png", "image/png", strings.NewReader("PNGDATA"), -1)
 	if err != nil {
@@ -247,15 +247,13 @@ func TestAttachmentsServeShortRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{string(b.ID), short, strings.ToUpper(short)} {
-		if rec := serveBlob(a, f.alice.ID, ident.ID(ref)); rec.Code != http.StatusOK || rec.Body.String() != "PNGDATA" {
-			t.Errorf("uploader reads %s = %d %q", ref, rec.Code, rec.Body)
-		}
+	if rec := serveBlob(a, f.alice.ID, b.ID); rec.Code != http.StatusOK || rec.Body.String() != "PNGDATA" {
+		t.Errorf("uploader reads %s = %d %q", b.ID, rec.Code, rec.Body)
 	}
-	if rec := serveBlob(a, f.bob.ID, ident.ID(short)); rec.Code != http.StatusNotFound {
-		t.Errorf("bob reads alice's pending by short ref = %d", rec.Code)
+	if rec := serveBlob(a, f.bob.ID, b.ID); rec.Code != http.StatusNotFound {
+		t.Errorf("bob reads alice's pending = %d", rec.Code)
 	}
-	if rec := serveBlob(a, f.alice.ID, "blb_zz9999"); rec.Code != http.StatusNotFound {
-		t.Errorf("a short ref no blob has = %d", rec.Code)
+	if rec := serveBlob(a, f.alice.ID, ident.ID(short)); rec.Code != http.StatusNotFound {
+		t.Errorf("Serve by short ref = %d, want 404", rec.Code)
 	}
 }

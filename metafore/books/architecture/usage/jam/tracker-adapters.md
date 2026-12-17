@@ -4,7 +4,7 @@ read_when: You are changing how Jam reads a tracker or writes to one, the `track
 owns: "`tracker.Adapter` and its implementations, import (cursor, resync, reference units), the outbox and its push rules, the adapter's rate-limit handling, and its status. Does NOT own the events and the state they project (work-unit-stream.md), the Requisitioner (requisitioner.md), the webhook route and the backstop's health check (requisitioner.md#webhooks-and-the-backstop-poll), or the comment relay's mapping of comments to entries (intercom.md)."
 prereqs: work-unit-stream.md for the events an adapter appends; requisitioner-config.md for the connections and state maps
 tier: leaf
-updated: 2026-12-16
+updated: 2026-12-17
 normative: true
 ---
 # Tracker adapters
@@ -97,7 +97,7 @@ since an issue updated during the read shifts the later pages and one is skipped
 the next read reads the later pages again.
 A cursor MUST NOT stick where it was while there are later updates:
 when every issue Linear reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up,
-and when GitLab's whole first page does while it read a later one, the cursor MUST move one millisecond past it instead (GitLab's `updated_at` is in milliseconds), so the next read reads every later issue again, the skipped one too.
+and when GitLab's whole first page does while it read a later one, the cursor MUST move one millisecond past it instead (GitLab's `updated_at` is in milliseconds), so the next read reads every issue updated after the cursor's `updated` again.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.

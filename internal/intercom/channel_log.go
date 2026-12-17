@@ -110,10 +110,12 @@ type Store interface {
 // CreateBoard number each in its kind, in the same step, and a number is
 // never reused. ResolveID takes a blob's or board's short id and returns its
 // full id; ShortID goes the other way. Either is ErrNoShortID when no blob or
-// board has it, whatever its kind.
+// board has it, whatever its kind. ShortIDs is ShortID of many ids at once:
+// each blob's or board's maps to its short id, and the others are left out.
 type ShortIDs interface {
 	ResolveID(ctx context.Context, s string) (ident.ID, error)
 	ShortID(ctx context.Context, id ident.ID) (string, error)
+	ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error)
 }
 
 // ErrNoShortID reports that no blob or board has a short id or full id

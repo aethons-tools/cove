@@ -1,6 +1,7 @@
 package jam
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -21,7 +22,7 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 			writeJSON(w, http.StatusCreated, struct {
 				BoardID string `json:"board_id"`
 				Channel string `json:"channel"`
-			}{h.ic.shortOf(bd.ID), h.ic.shortOf(bd.Channel)})
+			}{h.ic.sessionIDs(r.Context()).of(bd.ID), h.ic.sessionIDs(r.Context()).of(bd.Channel)})
 		}
 	case rest == "" && r.Method == http.MethodGet:
 		type item struct {
@@ -31,21 +32,22 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 			Seq     int64  `json:"seq"`
 		}
 		out := []item{}
+		ids := h.ic.sessionIDs(r.Context())
 		for _, b := range h.brd.ForChannelsOf(p.ID) {
-			out = append(out, item{h.ic.shortOf(b.ID), h.ic.SessionParty(h.ic.ChannelParty(b.Channel)), b.Title, b.Seq})
+			out = append(out, item{ids.of(b.ID), ids.party(h.ic.ChannelParty(b.Channel)), b.Title, b.Seq})
 		}
 		writeJSON(w, http.StatusOK, struct {
 			Boards []item `json:"boards"`
 		}{out})
 	case strings.HasSuffix(rest, "/elements"):
-		id, ok := h.boardID(rest, "/elements")
+		id, ok := h.boardID(r.Context(), rest, "/elements")
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		h.brd.HandleElements(w, r, p.ID, id)
 	case strings.HasSuffix(rest, "/read") && r.Method == http.MethodGet:
-		id, ok := h.boardID(rest, "/read")
+		id, ok := h.boardID(r.Context(), rest, "/read")
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -62,7 +64,7 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 			Elements []CompactElement `json:"elements"`
 		}{seq, els})
 	case strings.HasSuffix(rest, "/apply") && r.Method == http.MethodPost:
-		id, ok := h.boardID(rest, "/apply")
+		id, ok := h.boardID(r.Context(), rest, "/apply")
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -87,12 +89,12 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 			Added []string `json:"added"`
 		}{seq, added})
 	case strings.HasSuffix(rest, "/snapshot.png") && r.Method == http.MethodGet:
-		id, ok := h.boardID(rest, "/snapshot.png")
+		id, ok := h.boardID(r.Context(), rest, "/snapshot.png")
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		h.brd.ServeSnapshot(shortIDOnOK(w, h.ic.shortOf(id)), r, p.ID, id)
+		h.brd.ServeSnapshot(shortIDOnOK(w, h.ic.sessionIDs(r.Context()).of(id)), r, p.ID, id)
 	case rest == "":
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -103,7 +105,7 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 
 // boardID is the id in "/<id><suffix>", if it is a single path segment: a
 // full id, or a short id read as its full id.
-func (h *SquawksHandler) boardID(rest, suffix string) (ident.ID, bool) {
+func (h *SquawksHandler) boardID(ctx context.Context, rest, suffix string) (ident.ID, bool) {
 	id := strings.TrimSuffix(strings.TrimPrefix(rest, "/"), suffix)
-	return ident.ID(h.ic.fullID(id, ident.Board)), id != "" && !strings.Contains(id, "/")
+	return ident.ID(h.ic.fullID(ctx, id, ident.Board)), id != "" && !strings.Contains(id, "/")
 }

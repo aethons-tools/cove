@@ -51,18 +51,12 @@ func registerIDs(mux *http.ServeMux, store Store) {
 		if !decode(w, r, &b) {
 			return
 		}
-		out := ShortIDsResult{ShortIDs: map[ident.ID]string{}}
-		for _, id := range b.IDs {
-			s, err := shortIDOrNone(r, store, id)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			if s != "" {
-				out.ShortIDs[id] = s
-			}
+		got, err := store.ShortIDs(r.Context(), b.IDs)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
 		}
-		writeJSON(w, http.StatusOK, out)
+		writeJSON(w, http.StatusOK, ShortIDsResult{ShortIDs: got})
 	})
 }
 

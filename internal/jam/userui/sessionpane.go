@@ -168,7 +168,8 @@ func (h *handler) paneStatus(inst jam.Instance, pane *SessionPane) {
 			pane.Status = append(pane.Status, StatusRow{name, value})
 		}
 	}
-	if rows := sessionRows([]string{inst.ActorID}, []jam.Instance{inst}, h.presence, h.kitPrep()); len(rows) == 1 {
+	// Only the row's text shows here, so it needs no label.
+	if rows := sessionRows([]string{inst.ActorID}, []jam.Instance{inst}, h.presence, h.kitPrep(), func(jam.Instance) string { return "" }); len(rows) == 1 {
 		add("State", strings.TrimSpace(rows[0].Text+" "+rows[0].Tool))
 	}
 	add("In this state", since(now, stateSince(inst)))

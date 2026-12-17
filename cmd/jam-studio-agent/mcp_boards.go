@@ -14,16 +14,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/aethons-tools/cove/internal/ident"
 )
 
 // Whiteboards (metafore/books/architecture/usage/jam/whiteboards.md): an agent creates and lists
 // boards, reads one compactly, applies ops, and renders it to PNG to look
 // at. Edits never post to chat or wake anyone.
 
-var (
-	boardRef = regexp.MustCompile(`(?i)^brd_[0-9a-z]{6,26}$`) // a full or short id, as blobRef
-	digits   = regexp.MustCompile(`^[0-9]{1,19}$`)
-)
+var digits = regexp.MustCompile(`^[0-9]{1,19}$`)
 
 type boardCreateIn struct {
 	Title string `json:"title" jsonschema:"the board's title"`
@@ -102,7 +101,7 @@ type boardSnapshotOut struct {
 }
 
 func checkBoard(id string) error {
-	if !boardRef.MatchString(id) {
+	if !isRef(id, ident.Board) {
 		return fmt.Errorf("board_id must be a board id (brd_…)")
 	}
 	return nil
@@ -183,7 +182,7 @@ func (c *messagingClient) boardSnapshot(ctx context.Context, id string) (boardSn
 	if err := os.Chmod(dir, 0o700); err != nil { // tighten one made earlier
 		return boardSnapshotOut{}, err
 	}
-	path := filepath.Join(dir, fileRef(resp, id, boardRef)+"-"+seq+".png")
+	path := filepath.Join(dir, fileRef(resp, id, ident.Board)+"-"+seq+".png")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {

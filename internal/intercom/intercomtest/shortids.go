@@ -49,6 +49,21 @@ func RunShortIDConformance(t *testing.T, newLog func(t *testing.T, legacy int) F
 		}
 	}
 
+	t.Run("short_ids_looks_up_many_at_once", func(t *testing.T) {
+		s := newLog(t, 0).Store
+		b1, d1 := blob(t, s), board(t, s)
+		got, err := s.ShortIDs(ctx, []ident.ID{b1, d1, b1, ident.New(ident.Blob), chA, ""})
+		if err != nil {
+			t.Fatalf("ShortIDs: %v", err)
+		}
+		if len(got) != 2 || got[b1] != "blb_aa0001" || got[d1] != "brd_aa0001" {
+			t.Fatalf("ShortIDs = %v; want %s blb_aa0001, %s brd_aa0001", got, b1, d1)
+		}
+		if got, err := s.ShortIDs(ctx, nil); err != nil || len(got) != 0 {
+			t.Fatalf("ShortIDs(nil) = %v, %v; want none", got, err)
+		}
+	})
+
 	t.Run("blobs_and_boards_are_numbered_in_their_kinds", func(t *testing.T) {
 		s := newLog(t, 0).Store
 		b1, d1, b2 := blob(t, s), board(t, s), blob(t, s)

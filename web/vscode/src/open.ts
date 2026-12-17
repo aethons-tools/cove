@@ -395,9 +395,11 @@ export type RailRow = RailResponse["me"][number];
 export type SessionPick = { label: string; description?: string; detail?: string; row: RailRow };
 
 // Me's rows of a dm with a live agent (its status card) or a work log with a
-// live session, needs-you first, one per channel.
+// live session, needs-you first, one per channel. A dm belongs to no project,
+// so its pick shows its agent's (from Agents).
 export async function sessionPicks(api: JamApi): Promise<SessionPick[]> {
   const rail = await api.rail();
+  const agentProject = new Map((rail.agents ?? []).map((a) => [a.session, a.project]));
   const seen = new Set<string>();
   const rows: RailRow[] = [];
   for (const r of rail.me ?? []) {
@@ -407,7 +409,7 @@ export async function sessionPicks(api: JamApi): Promise<SessionPick[]> {
   }
   return [...rows.filter((r) => r.needsYou), ...rows.filter((r) => !r.needsYou)].map((r) => ({
     label: (r.needsYou ? "$(bell) " : "") + r.label,
-    description: r.project,
+    description: (r.card && agentProject.get(r.card.session)) || r.project,
     detail: r.mission,
     row: r,
   }));

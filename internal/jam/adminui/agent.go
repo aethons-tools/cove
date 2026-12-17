@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"sort"
 
 	"github.com/aethons-tools/cove/internal/ident"
@@ -46,7 +47,7 @@ type agentDetail struct {
 // studioSquawks returns the session's squawks newest first, capped, and
 // whether more exist: in the channel log, every squawk in a channel it is in
 // or has posted to; in the legacy log, those to or from actor:<id>.
-func studioSquawks(store jam.Store, msgs SquawkReader, id string) ([]squawkRow, bool) {
+func studioSquawks(ctx context.Context, store jam.Store, msgs SquawkReader, id string) ([]squawkRow, bool) {
 	all := msgs.Squawks(false)
 	channels := map[string]bool{}
 	for _, ch := range store.ChannelsOf(ident.ID(id)) {
@@ -73,6 +74,7 @@ func studioSquawks(store jam.Store, msgs SquawkReader, id string) ([]squawkRow, 
 	if more {
 		mine = mine[:studioSquawkLimit]
 	}
+	nameRows(ctx, store, mine)
 	rows := make([]squawkRow, 0, len(mine))
 	for _, m := range mine {
 		rows = append(rows, toRow(m))
@@ -82,7 +84,7 @@ func studioSquawks(store jam.Store, msgs SquawkReader, id string) ([]squawkRow, 
 
 // buildAgentDetail gathers an agent's page; false when nothing at all is
 // known about id (no actor, not running, no session streams, no squawks).
-func buildAgentDetail(store jam.Store, msgs SquawkReader, sess sessionevents.Store, acc accessDeps, id string, canEdit bool) (agentDetail, bool) {
+func buildAgentDetail(ctx context.Context, store jam.Store, msgs SquawkReader, sess sessionevents.Store, acc accessDeps, id string, canEdit bool) (agentDetail, bool) {
 	d := agentDetail{
 		Title: id, ID: id, CanEdit: canEdit,
 		SessionsEnabled: sess != nil, SquawksConfigured: msgs != nil,
@@ -107,7 +109,7 @@ func buildAgentDetail(store jam.Store, msgs SquawkReader, sess sessionevents.Sto
 		d.Streams, _ = sess.Streams(id)
 	}
 	if msgs != nil {
-		d.Squawks, d.SquawksMore = studioSquawks(store, msgs, id)
+		d.Squawks, d.SquawksMore = studioSquawks(ctx, store, msgs, id)
 	}
 	return d, d.HasActor || d.Running || len(d.Streams) > 0 || len(d.Squawks) > 0
 }

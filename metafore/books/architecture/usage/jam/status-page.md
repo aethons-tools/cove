@@ -4,7 +4,7 @@ read_when: You are changing the status API's handler, how it reads the team site
 owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board over Jam's units (`cmd/jam/status_units.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-17
 ---
 # The status page and its API
 
@@ -76,7 +76,7 @@ and a page load spends none of the tracker token's request budget.
 
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
 Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
-The title bar's **Status** tab (`appui.TitlebarFor`) :mf-change[opens the status view of the member's first project;]{req=COV-800 id=5} a principal who is no member has no such tab.
+The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project in their [scope](app-scope.md); a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
 and shows the API's error text (`team site: …`) in place of the map when it fails.

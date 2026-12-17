@@ -58,6 +58,35 @@ func (s *Store) ShortID(ctx context.Context, id ident.ID) (string, error) {
 	return ident.FormatShort(id.Kind(), uint64(n)), nil
 }
 
+func (s *Store) ShortIDs(ctx context.Context, ids []ident.ID) (map[ident.ID]string, error) {
+	out := map[ident.ID]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	strs := make([]string, len(ids))
+	for i, id := range ids {
+		strs[i] = string(id)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, short_id FROM blobs WHERE id = ANY($1)
+		UNION ALL SELECT id, short_id FROM boards WHERE id = ANY($1)`, strs)
+	if err != nil {
+		return nil, fmt.Errorf("intercompg: short ids: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var n int64
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("intercompg: short ids: %w", err)
+		}
+		out[ident.ID(id)] = ident.FormatShort(ident.ID(id).Kind(), uint64(n))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("intercompg: short ids: %w", err)
+	}
+	return out, nil
+}
+
 // shortErr is ErrNoShortID for a lookup of s that found no row.
 func shortErr(err error, s string) error {
 	if errors.Is(err, pgx.ErrNoRows) {

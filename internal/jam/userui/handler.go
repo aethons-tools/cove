@@ -45,7 +45,7 @@ func newHandler(d Deps, lg *slog.Logger, opts ...Option) *handler {
 	if lg == nil {
 		lg = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	h := &handler{d: d, lg: lg, streams: map[ident.ID]int{}, mints: newMintLimiter(time.Now), teamSite: &site.Fetcher{}}
+	h := &handler{d: d, lg: lg, streams: map[ident.ID]int{}, userChanges: newUserChanges(), mints: newMintLimiter(time.Now), teamSite: &site.Fetcher{}}
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -61,6 +61,9 @@ type handler struct {
 	// pushFocus records the conversation each user has focused (nil: off).
 	pushFocus *push.Focus
 	notify    *notify.Hub // nil = no `notify` push
+	// userChanges sends `changed` to a user's streams when what is theirs,
+	// such as their scope, changes (scope.go).
+	userChanges *userChanges
 	// Without either, GET /app/user/events answers 204 and the app polls.
 
 	// mu guards streams: each viewer's open Thinking feeds (capped at
@@ -77,6 +80,7 @@ type handler struct {
 	teamSite *site.Fetcher // reads the status view's files from team sites
 
 	shorts sync.Map // id → its short id, once looked up (shortID)
+	fulls  sync.Map // short id as given → its full id, once resolved (fullID)
 }
 
 // upload stores the viewer's file as a pending attachment (see
@@ -97,7 +101,11 @@ func (h *handler) blob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no participant", http.StatusUnauthorized)
 		return
 	}
-	h.d.Attachments.Serve(w, r, p.UserID, ident.ID(r.PathValue("id")))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.d.Attachments.Serve(w, r, p.UserID, ident.ID(id))
 }
 
 // boardElements reads (GET ?since=) or merges (POST) a board's elements.
@@ -107,7 +115,11 @@ func (h *handler) boardElements(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "whiteboards unavailable", http.StatusNotFound)
 		return
 	}
-	h.d.Boards.HandleElements(w, r, p.UserID, ident.ID(h.pathID(r, "id")))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.d.Boards.HandleElements(w, r, p.UserID, ident.ID(id))
 }
 
 // boardThumb is a board's server-rendered thumbnail (the card's).
@@ -122,5 +134,9 @@ func (h *handler) boardThumb(w http.ResponseWriter, r *http.Request) {
 		q.Set("size", "480")
 		r.URL.RawQuery = q.Encode()
 	}
-	h.d.Boards.ServeSnapshot(w, r, p.UserID, ident.ID(h.pathID(r, "id")))
+	id, ok := h.pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	h.d.Boards.ServeSnapshot(w, r, p.UserID, ident.ID(id))
 }

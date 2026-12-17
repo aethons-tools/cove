@@ -76,7 +76,8 @@ Your order of **`Me`** and **Agents** is saved for you,
 so the Jam app and VS Code show the same order,
 on any device.
 
-::mf-insert{req=COV-800 id=4}
+The rail's **`Me`**, **Work**, and **Agents** sections show only what's in your scope
+([Choosing which projects you see](../start/signing-in.md#choosing-which-projects-you-see)).
 
 The rail plays a sound when a conversation starts to need you
 or gets new messages.

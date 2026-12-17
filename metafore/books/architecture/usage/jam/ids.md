@@ -94,7 +94,7 @@ Jam takes a short id anywhere it takes a full id:
 * a tool's argument, such as `fetch`'s `ref` or `board_read`'s `board_id`;
 * an alarm's `on` entry, such as `intercom:chn_aa0042` ([alarms](alarms.md));
 * an argument or flag of `jam` that takes an id through the admin API
-(`jam ssh` and `jam studio share`, `unshare` and `access` go to the participant plane,
+(`jam ssh`, `ssh-config` and `ssh-proxy`, and `jam studio share`, `unshare` and `access` go to the participant plane,
 and take what they took before);
 * the console's filters, such as the Channel log's **Participant** ([ui-console](ui-console.md#channel-log)).
 
@@ -103,6 +103,12 @@ a target or a tool's argument through `jam.ResolveID` (`Intercom.fullID`),
 an `/app/user` route through `jam.ResolveID` too (`userui/shortids.go`),
 and the others through `Store.ResolveID`, or the intercom's store for an attachment's ref.
 A full id passes through as it is.
+An `/app/user` route, `/squawks/blobs/{ref}` and the observe routes answer `500`
+when the lookup itself fails, such as on a store error,
+because they can't say whether the thing exists;
+they never answer that as a `404`.
+The other `/squawks` routes, such as the boards routes, log the failure and look the short id up as written,
+so they answer it as a short id no thing has.
 A short id no thing has is answered as an id the caller may not use:
 `404` in a route or a tool, as for a missing full id;
 `403` for a send to a channel (`me_send.go`), as for a channel the sender may not post in;
@@ -141,6 +147,9 @@ So:
 `chat:user:alice`, `chat:user:alice,session:j.reviewer`.
 A session whose label another live session shares, or that has no label, is `session:ses_aa1032`;
 a session of another project carries its project ([comms-addressing](comms-addressing.md)).
+A `reply_to` that names a session by its label resolves when the reply is sent, not when the entry was read:
+after the session ends and another session of the same project takes the label,
+a reply to it reaches the new holder.
 A user without a name is their full id.
 The header line that carries it is in [structured-turn-end](structured-turn-end.md#delivery-messages-in-the-wake).
 * An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
@@ -166,7 +175,6 @@ A table shows a full id for a thing with no short id, and every id when the Jam 
 
 ## Interfaces
 
-
 * `internal/ident`: `FormatShort(Kind, n uint64) string`, `ParseShort(string) (Kind, uint64, error)`, and `IsShort(string) bool`.
 * The store: a `short_id` column, unique and required for each kind with short ids,
 on `participants` (channels, sessions and accounts), `app_tokens`, `blobs` and `boards`;
@@ -176,6 +184,18 @@ and migrations that fill both for the things already stored.
 It asks `Store.ResolveID` for the kinds Jam's store holds,
 and the intercom's store (`intercom.ShortIDs`) for attachments and whiteboards.
 * `jam.ShortID(ctx, store, log, id ident.ID) (string, error)`: the other way, through `Store.ShortID` and `intercom.ShortIDs` alike.
+* `jam.ShortIDs(ctx, store, log, ids []ident.ID) (map[ident.ID]string, error)`: `ShortID` of many ids at once,
+through `Store.ShortIDs` and the intercom store's `ShortIDs`: one query in each, on Postgres.
+An id with no short id is left out of the map.
+* Where a response names many things, Jam looks their short ids up together, on the request's context:
+  * a session's `read` and the activity a person observes prefetch every short id their entries name
+    (authors, channels, attachments, the members `reply_to` names) in one `jam.ShortIDs`,
+    and look each id up at most once a request (`sessionIDs` in `session_ids.go`);
+  * the console's Channel log, search and an agent's or project's squawks look up the short ids of the rows they show only,
+    after filtering and capping, in one `Store.ShortIDs` (`nameRows` in `adminui/intercom.go`);
+  * `/app/user` fills a response's short fields from one `jam.ShortIDs`,
+    and keeps each short id it finds, and each short id it resolves, for as long as it runs,
+    since neither changes; but for an app token's, whose short id goes with the token.
 * The admin API, for `jam`: `GET /admin/ids/{id}` resolves a full id or a short id to `{id, short_id}`
 (`404` for a short id no thing has),
 and `POST /admin/ids/short` takes `{ids}` and answers `{short_ids}`, a map from each id that has a short id to it.

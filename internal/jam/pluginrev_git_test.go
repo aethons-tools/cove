@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -261,6 +262,18 @@ func TestGitPluginResolverAllowsOnlyItsProtocols(t *testing.T) {
 	}
 }
 
+// A file URL without a path after the scheme (file:r.git) parses as opaque,
+// not scheme://host/path: it is refused even where file is allowed.
+func TestCheckRepoURLRefusesOpaqueFile(t *testing.T) {
+	g := &GitPluginResolver{AllowProtocols: "https:file"}
+	if err := g.checkRepoURL("file:r.git"); err == nil || !strings.Contains(err.Error(), "doesn't parse") {
+		t.Fatalf("checkRepoURL(file:r.git) = %v; want it refused as not scheme://host/path", err)
+	}
+	if err := g.checkRepoURL("file:///srv/r.git"); err != nil {
+		t.Fatalf("checkRepoURL(file:///srv/r.git) = %v; want nil", err)
+	}
+}
+
 func TestGitPluginResolverMarketplaceDown(t *testing.T) {
 	g := testResolver(t, missingRepos(t)+"/mkt.git", nil)
 	_, errs := g.Resolve(context.Background(), []string{"a@aethons-tools", "b@aethons-tools"})
@@ -470,6 +483,27 @@ func TestGitPluginResolverBoundsAHostileHost(t *testing.T) {
 		if time.Since(start) > 10*time.Second {
 			t.Errorf("%s: took %s; want the limit, not the timeout, to stop it", path, time.Since(start))
 		}
+	}
+}
+
+func TestGitPluginResolverCloneLimitCountsDownloadBytes(t *testing.T) {
+	const limit = 256 << 10
+	noise := make([]byte, 2*limit) // incompressible: its pack is bigger than limit
+	_, _ = rand.NewChaCha8([32]byte{}).Read(noise)
+	files := marketplaceJSON(t, map[string]any{"local": "./p"})
+	files["noise.bin"] = string(noise)
+	big, _, _ := gittest.Serve(t, files)
+	// Compressible: bigger than limit unpacked, its pack far smaller.
+	files = marketplaceJSON(t, map[string]any{"local": "./p"})
+	files["zeros.bin"] = strings.Repeat("\x00", 4*limit)
+	small, tip, _ := gittest.Serve(t, files)
+
+	g := &GitPluginResolver{AllowProtocols: "http", MaxBytes: limit}
+	if _, _, err := g.cloneFile(context.Background(), big, marketplaceFile); err == nil || !strings.Contains(err.Error(), "byte limit") {
+		t.Errorf("a pack over MaxBytes = %v; want the byte limit named", err)
+	}
+	if c, body, err := g.cloneFile(context.Background(), small, marketplaceFile); err != nil || c != tip || string(body) != files[marketplaceFile] {
+		t.Errorf("a pack under MaxBytes that unpacks past it = %q, %q, %v; want the tip %s and %s", c, body, err, tip, marketplaceFile)
 	}
 }
 
