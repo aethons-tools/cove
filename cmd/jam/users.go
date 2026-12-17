@@ -257,11 +257,8 @@ func cmdAccount(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", err)
 			return 1
 		}
-		ids, err := newIDShower(c, g, string(a.ID))
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
+		// The change has succeeded: a failed lookup shows the full id.
+		ids, _ := newIDShower(c, g, string(a.ID))
 		fmt.Fprintln(stdout, accountLine(a, ids))
 	case "link":
 		if len(pos) != 2 {

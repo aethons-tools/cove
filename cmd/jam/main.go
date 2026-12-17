@@ -1150,11 +1150,8 @@ func cmdStudio(args []string, g cli.Globals, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "jam:", textesc.Escape(err.Error(), false))
 			return 1
 		}
-		ids, err := newIDShower(c, g, res.ID)
-		if err != nil {
-			fmt.Fprintln(stderr, "jam:", err)
-			return 1
-		}
+		// The change has succeeded: a failed lookup shows the full id.
+		ids, _ := newIDShower(c, g, res.ID)
 		fmt.Fprintf(stdout, "raised %s as session %s (phase=%s)\n", res.Label, ids.id(res.ID), res.Phase)
 	case "list":
 		coves, err := c.ListCoves()

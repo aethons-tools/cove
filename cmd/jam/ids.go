@@ -35,7 +35,8 @@ type idShower struct {
 }
 
 // newIDShower looks up the short ids of ids through c, unless g asks for full
-// ids. A Jam that has no short ids yet (404) shows full ids.
+// ids. A Jam that has no short ids yet (404) shows full ids; on any other
+// error it returns the error and a shower of full ids.
 func newIDShower(c *adminclient.Client, g cli.Globals, ids ...string) (idShower, error) {
 	s := idShower{full: g.FullIDs}
 	if s.full || len(ids) == 0 {
@@ -49,8 +50,11 @@ func newIDShower(c *adminclient.Client, g cli.Globals, ids ...string) (idShower,
 	if errors.Is(err, adminclient.ErrNotFound) {
 		return s, nil
 	}
+	if err != nil {
+		return s, err
+	}
 	s.short = short
-	return s, err
+	return s, nil
 }
 
 // id is id as the table shows it: its short id, or the full id.
