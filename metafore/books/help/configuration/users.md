@@ -44,7 +44,8 @@ On a branch, **New user** takes:
 
 ![A user's page](../images/user-page.png)
 
-:mf-change[The heading shows the user's name and id.]{req=COV-555 id=17}
+The heading shows the user's name.
+**Copy id** copies their full id ([](../concepts/ids.md)).
 On a branch, **Remove user** removes them, after you confirm
 ([Removing a user](#removing-a-user)).
 **Operator notes** hold notes for operators only.
@@ -87,7 +88,7 @@ and to @-mention the person.
 Each row shows the **Connection**,
 the service's **User id**,
 the **Handle**,
-and :mf-change[Jam's id for the account]{req=COV-555 id=18}.
+and the account's short id, such as `acc_aa0042`.
 
 * **Add account** takes a **Connection**,
 the service's **User id** (such as a Discord user id)
