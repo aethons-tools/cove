@@ -10,7 +10,8 @@ jam [global flags] <command> [<subcommand>] [flags] [args]
 Global flags go before the command.
 A command's own flags and arguments go after it, in any order.
 A flag takes one dash or two: `-app` and `--app` are the same flag.
-An argument or flag that takes the id of an account, a room, or a session also takes its short id, such as `ses_aa1032`.
+An argument or flag that takes the id of an account or a session also takes its short id, such as `ses_aa1032`,
+except in `jam ssh`, `jam ssh-config`, `jam ssh-proxy`, and `jam studio share`, `unshare` and `access`.
 `jam help` lists the commands, and `jam <command> [<subcommand>] -h` lists a command's flags.
 `jam version` prints the version, and so does `jam --version`.
 

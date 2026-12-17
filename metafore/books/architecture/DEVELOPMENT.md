@@ -4,7 +4,7 @@ read_when: "You are building or testing this repo inside the egress-locked dev s
 owns: dev-sandbox toolchain settings (GOPROXY/GOSUMDB/GOPATH), build/test workarounds, and CI (the merge gate, the store integration job, the release pipeline)
 prereqs: OVERVIEW.md
 tier: leaf
-updated: 2026-12-15
+updated: 2026-12-17
 ---
 # Development notes
 
@@ -128,7 +128,7 @@ to `main`, `release` or `goal`, and on those branches themselves. Two legs run i
 * **`go`:** the app bundle (so the tests serve the real app), `go test ./...`, the installer and image-script tests, and
 [`scripts/lint.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/lint.sh). These are the same scripts that `just test` and `just lint` run, so CI and the local
 loop cannot drift.
-* **`web`:** the Jam app's checks (`just app-check`) and the VS Code extension's (`scripts/vscode.sh`, which uploads the `jam-vscode` artifact), plus the check that `standards/` is the exact copy from jam-config (`just standards-check`), the check that `third_party/protophor/` is the exact copy of a protophor release (`just protophor-check`; [](protophor.md)), the user manual's extension tests and the customer fixture's leak tests (`just manual-check`), the customer manual build (`metafore/books/help/` with the book build when the tree has it), with the pinned headless Chrome `scripts/manual-browser.sh` fetches for its diagrams ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)), and Vale on every page under `manual/`, `docs/` and `metafore/books/` (`scripts/vale.sh`, which installs the pinned Vale; its errors and warnings fail the leg) with the test of its page selection (`just test-vale`; [](manual-vale.md)), and the test of the Markdown books' builds (`just test-manual-books`; [The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
+* **`web`:** the Jam app's checks (`just app-check`) and the VS Code extension's (`scripts/vscode.sh`, which uploads the `jam-vscode` artifact), plus the check that `standards/` is the exact copy from jam-config (`just standards-check`), the check that `third_party/protophor/` is the exact copy of a protophor release (`just protophor-check`; [](protophor.md)), the user manual's extension tests and the customer fixture's leak tests (`just manual-check`), the customer manual build (`metafore/books/help/` with the book build when the tree has it), with the pinned headless Chrome `scripts/manual-browser.sh` fetches for its diagrams ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)), and Vale on every Markdown page under `metafore/books/` (`scripts/vale.sh`, which installs the pinned Vale; its errors and warnings fail the leg) with the test of its page selection (`just test-vale`; [](manual-vale.md)), and the test of the Markdown books' builds (`just test-manual-books`; [The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
 [`scripts/npm-ci.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/npm-ci.sh) installs `web/app` once per job, though three steps use it: it skips `npm ci` when
 `node_modules` was installed from the same lockfile by the same Node.
 * The joining job is named **`gate`**, and that name is what branch protection lists as

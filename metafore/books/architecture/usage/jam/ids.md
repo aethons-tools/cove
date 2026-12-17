@@ -94,7 +94,7 @@ Jam takes a short id anywhere it takes a full id:
 * a tool's argument, such as `fetch`'s `ref` or `board_read`'s `board_id`;
 * an alarm's `on` entry, such as `intercom:chn_aa0042` ([alarms](alarms.md));
 * an argument or flag of `jam` that takes an id through the admin API
-(`jam ssh` and `jam studio share`, `unshare` and `access` go to the participant plane,
+(`jam ssh`, `ssh-config` and `ssh-proxy`, and `jam studio share`, `unshare` and `access` go to the participant plane,
 and take what they took before);
 * the console's filters, such as the Channel log's **Participant** ([ui-console](ui-console.md#channel-log)).
 
@@ -141,6 +141,9 @@ So:
 `chat:user:alice`, `chat:user:alice,session:j.reviewer`.
 A session whose label another live session shares, or that has no label, is `session:ses_aa1032`;
 a session of another project carries its project ([comms-addressing](comms-addressing.md)).
+A `reply_to` that names a session by its label resolves when the reply is sent, not when the entry was read:
+after the session ends and another session of the same project takes the label,
+a reply to it reaches the new holder.
 A user without a name is their full id.
 The header line that carries it is in [structured-turn-end](structured-turn-end.md#delivery-messages-in-the-wake).
 * An attachment's `ref`, a board's `board_id`, and a channel's `id` in a tool's output are short ids,
@@ -165,7 +168,6 @@ A table shows a full id for a thing with no short id, and every id when the Jam 
 `jam session request` still prints the full id, because scripts read it.
 
 ## Interfaces
-
 
 * `internal/ident`: `FormatShort(Kind, n uint64) string`, `ParseShort(string) (Kind, uint64, error)`, and `IsShort(string) bool`.
 * The store: a `short_id` column, unique and required for each kind with short ids,
