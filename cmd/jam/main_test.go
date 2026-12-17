@@ -1435,3 +1435,21 @@ func TestColimaVerbMoved(t *testing.T) {
 		t.Errorf("help still lists colima:\n%s", out.String())
 	}
 }
+
+// serve refuses a runtime.plugin-check-interval under 1m before it starts
+// anything.
+func TestServeRefusesShortPluginCheckInterval(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "jam.yml")
+	if err := os.WriteFile(cfg, []byte("credentials:\n  p:\n"+
+		"store-postgres: {host: h, port: 5432, database: d, user: u, password-cred: p, sslmode: disable}\n"+
+		"runtime:\n  plugin-check-interval: 59s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"serve", "--config", cfg}, os.Getenv, &out, &errb); code != 1 {
+		t.Fatalf("serve = %d, want 1; stderr=%q", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "runtime.plugin-check-interval") || !strings.Contains(errb.String(), "at least 1m") {
+		t.Fatalf("stderr = %q, want the plugin-check-interval refusal", errb.String())
+	}
+}

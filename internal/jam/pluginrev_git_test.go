@@ -261,6 +261,18 @@ func TestGitPluginResolverAllowsOnlyItsProtocols(t *testing.T) {
 	}
 }
 
+// A file URL without a path after the scheme (file:r.git) parses as opaque,
+// not scheme://host/path: it is refused even where file is allowed.
+func TestCheckRepoURLRefusesOpaqueFile(t *testing.T) {
+	g := &GitPluginResolver{AllowProtocols: "https:file"}
+	if err := g.checkRepoURL("file:r.git"); err == nil || !strings.Contains(err.Error(), "doesn't parse") {
+		t.Fatalf("checkRepoURL(file:r.git) = %v; want it refused as not scheme://host/path", err)
+	}
+	if err := g.checkRepoURL("file:///srv/r.git"); err != nil {
+		t.Fatalf("checkRepoURL(file:///srv/r.git) = %v; want nil", err)
+	}
+}
+
 func TestGitPluginResolverMarketplaceDown(t *testing.T) {
 	g := testResolver(t, missingRepos(t)+"/mkt.git", nil)
 	_, errs := g.Resolve(context.Background(), []string{"a@aethons-tools", "b@aethons-tools"})

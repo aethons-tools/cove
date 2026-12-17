@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -114,5 +115,32 @@ func TestBuildWithMovedPluginResolvesItAgain(t *testing.T) {
 	_, _, _, _ = sup.Raise(context.Background(), RaiseSpec{ActorID: "w3", Project: "default", Role: "dev"})
 	if n := len(res.Calls()); n != 1 {
 		t.Fatalf("a build failure without a moved plugin resolved again (%d calls)", n)
+	}
+}
+
+// A moved plugin that resolves to anything but a full lowercase commit keeps
+// its stored resolution, with a warning: storing it would fail every build
+// that names it, with no moved line to resolve it again.
+func TestBuildWithMovedPluginSkipsMalformedCommit(t *testing.T) {
+	plugin := modelspec.DefaultClaudePlugins()[0]
+	old, fresh := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, bad := range []string{"bbbbbbb", strings.ToUpper(fresh)} {
+		fl := &fakeLauncher{liveness: LivenessAlive, asm: "asm1", notReadyOnce: true, prepareState: KitReady,
+			prepareErr: errors.New("prepare kit web: build: exit status 1: seed-plugins.sh: plugin " + plugin +
+				" moved: expected " + old + ", installed " + fresh)}
+		sup, store := imageKit(t, fl)
+		var logs syncBuffer
+		sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+		sup.SetPluginResolver(&FakePluginResolver{Commits: map[string]string{plugin: bad}})
+		if err := store.PutPluginRev(PluginRev{Plugin: plugin, Commit: old, ResolvedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		_, _, _, _ = sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Project: "default", Role: "dev"})
+		if c, _ := store.PluginRev(plugin); c != old {
+			t.Fatalf("%s: stored commit = %s, want the last resolution %s", bad, c, old)
+		}
+		if l := logs.String(); !strings.Contains(l, "level=WARN") || !strings.Contains(l, plugin) || !strings.Contains(l, "40 lowercase hex") {
+			t.Fatalf("%s: logs = %q, want a warning naming the plugin", bad, l)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,5 +188,227 @@ func TestStandingUpgradeRefusedBeforeResolve(t *testing.T) {
 	}
 	if calls := res.Calls(); len(calls) != 0 {
 		t.Fatalf("resolver calls = %v, want none for a refused request", calls)
+	}
+}
+
+// A session upgrade request the supervisor would refuse is refused before
+// the resolve too, so it doesn't wait for it: a standing session with a reset
+// pending, and a session that isn't recoverable.
+func TestSessionUpgradeRefusedBeforeResolve(t *testing.T) {
+	t.Run("standing_reset_pending", func(t *testing.T) {
+		_, store, sup, res, id := pluginUpgradeKit(t)
+		sup.standingUp.(*fakeStanding).err = ErrStandingResetPending
+		_, err := UpgradeSession(context.Background(), store, sup, id, true)
+		var we *WriteError
+		if !errors.As(err, &we) || we.Status != http.StatusConflict {
+			t.Fatalf("upgrade = %v, want 409", err)
+		}
+		if calls := res.Calls(); len(calls) != 0 {
+			t.Fatalf("resolver calls = %v, want none for a refused request", calls)
+		}
+	})
+	t.Run("not_recoverable", func(t *testing.T) {
+		_, store, sup, res, id := pluginUpgradeKit(t)
+		inst, _ := store.GetInstance(id)
+		inst.SessionKind, inst.Recoverable = "", false
+		if err := store.PutInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+		sup.standingUp.(*fakeStanding).targets = nil
+		_, err := UpgradeSession(context.Background(), store, sup, id, true)
+		var we *WriteError
+		if !errors.As(err, &we) || we.Status != http.StatusConflict || !strings.Contains(we.Error(), ErrNotRestartable.Error()) {
+			t.Fatalf("upgrade = %v, want 409 not restartable", err)
+		}
+		if calls := res.Calls(); len(calls) != 0 {
+			t.Fatalf("resolver calls = %v, want none for a refused request", calls)
+		}
+	})
+}
+
+// syncBuffer is a bytes.Buffer safe for a logger writing from a goroutine.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// ctxResolver holds every Resolve until release is closed, then resolves
+// upgradePlugin to commitAfter unless its context is done by then, as the
+// git resolver does.
+type ctxResolver struct{ release chan struct{} }
+
+func (r *ctxResolver) ResolveAll(ctx context.Context) (map[string]string, map[string]error) {
+	return r.Resolve(ctx, nil)
+}
+
+func (r *ctxResolver) Resolve(ctx context.Context, _ []string) (map[string]string, map[string]error) {
+	<-r.release
+	if err := ctx.Err(); err != nil {
+		return nil, map[string]error{upgradePlugin: err}
+	}
+	return map[string]string{upgradePlugin: commitAfter}, nil
+}
+
+// waitForCommit waits for store to hold want for upgradePlugin.
+func waitForCommit(t *testing.T, store Store, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if c, _ := store.PluginRev(upgradePlugin); c == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the plugin's commit never became %s", want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A resolve that outlives the request's wait runs on its own context, not
+// the request's: once the request has returned, and its context is
+// cancelled, the resolve still stores its commit.
+func TestLateResolveOutlivesTheRequest(t *testing.T) {
+	_, store, sup, _, id := pluginUpgradeKit(t)
+	defer func(d time.Duration) { pluginResolveTimeout = d }(pluginResolveTimeout)
+	pluginResolveTimeout = 20 * time.Millisecond
+	var logs syncBuffer
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	r := &ctxResolver{release: make(chan struct{})}
+	sup.SetPluginResolver(r)
+	ctx, cancel := context.WithCancel(context.Background())
+	got, err := UpgradeSession(ctx, store, sup, id, false)
+	cancel()
+	if err != nil || got.Reason != "already current" {
+		t.Fatalf("upgrade = %+v, %v; want already current", got, err)
+	}
+	close(r.release)
+	waitForCommit(t, store, commitAfter)
+	if l := logs.String(); strings.Contains(l, "could not resolve") {
+		t.Fatalf("logs = %q, want no resolve failure", l)
+	}
+}
+
+// A late resolve is still bounded, by pluginLateResolveTimeout.
+func TestLateResolveIsBounded(t *testing.T) {
+	_, store, sup, _, id := pluginUpgradeKit(t)
+	defer func(a, b time.Duration) { pluginResolveTimeout, pluginLateResolveTimeout = a, b }(pluginResolveTimeout, pluginLateResolveTimeout)
+	pluginResolveTimeout, pluginLateResolveTimeout = 10*time.Millisecond, 30*time.Millisecond
+	var logs syncBuffer
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	r := &ctxResolver{release: make(chan struct{})}
+	sup.SetPluginResolver(r)
+	if _, err := UpgradeSession(context.Background(), store, sup, id, false); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	close(r.release)
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(logs.String(), "could not resolve") {
+		if time.Now().After(deadline) {
+			t.Fatalf("logs = %q, want the late resolve to fail on its deadline", logs.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if c, _ := store.PluginRev(upgradePlugin); c != commitBefore {
+		t.Fatalf("stored commit = %s, want the last resolution %s", c, commitBefore)
+	}
+}
+
+// panicResolver panics in Resolve.
+type panicResolver struct{}
+
+func (panicResolver) ResolveAll(ctx context.Context) (map[string]string, map[string]error) {
+	return panicResolver{}.Resolve(ctx, nil)
+}
+
+func (panicResolver) Resolve(context.Context, []string) (map[string]string, map[string]error) {
+	panic("resolver bug")
+}
+
+// A resolver panic is logged, not fatal: the request answers from the
+// stored resolutions.
+func TestUpgradeResolverPanicIsRecovered(t *testing.T) {
+	_, store, sup, _, id := pluginUpgradeKit(t)
+	var logs syncBuffer
+	sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+	sup.SetPluginResolver(panicResolver{})
+	got, err := UpgradeSession(context.Background(), store, sup, id, false)
+	if err != nil || got.Reason != "already current" {
+		t.Fatalf("upgrade = %+v, %v; want already current", got, err)
+	}
+	if l := logs.String(); !strings.Contains(l, "level=WARN") || !strings.Contains(l, "panicked") || !strings.Contains(l, "resolver bug") {
+		t.Fatalf("logs = %q, want a warning with the panic", l)
+	}
+}
+
+// A request cancelled while it waits (the client went away) says so; only a
+// resolve past pluginResolveTimeout says it did not finish in time.
+func TestUpgradeResolveWaitWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		cancel        bool
+		want, notWant string
+	}{
+		{"cancelled", true, "request cancelled", "did not finish in time"},
+		{"timed_out", false, "did not finish in time", "request cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, store, sup, _, id := pluginUpgradeKit(t)
+			defer func(d time.Duration) { pluginResolveTimeout = d }(pluginResolveTimeout)
+			pluginResolveTimeout = 50 * time.Millisecond
+			if tc.cancel {
+				pluginResolveTimeout = 5 * time.Second
+			}
+			var logs syncBuffer
+			sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+			r := &ctxResolver{release: make(chan struct{})}
+			defer close(r.release)
+			sup.SetPluginResolver(r)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				time.AfterFunc(20*time.Millisecond, cancel)
+			}
+			if _, err := UpgradeSession(ctx, store, sup, id, false); err != nil {
+				t.Fatal(err)
+			}
+			l := logs.String()
+			if !strings.Contains(l, tc.want) || strings.Contains(l, tc.notWant) {
+				t.Fatalf("logs = %q, want %q and not %q", l, tc.want, tc.notWant)
+			}
+		})
+	}
+}
+
+// A resolution that isn't a full lowercase commit is not stored: the plugin
+// keeps its last resolution, with a warning naming it.
+func TestUpgradeSkipsMalformedCommit(t *testing.T) {
+	for _, c := range []string{"2222222", strings.ToUpper(strings.Repeat("ab", 20))} {
+		_, store, sup, res, id := pluginUpgradeKit(t)
+		res.Commits = map[string]string{upgradePlugin: c}
+		var logs syncBuffer
+		sup.log = slog.New(slog.NewTextHandler(&logs, nil))
+		got, err := UpgradeSession(context.Background(), store, sup, id, false)
+		if err != nil || got.Reason != "already current" {
+			t.Fatalf("%s: upgrade = %+v, %v; want already current", c, got, err)
+		}
+		if s, _ := store.PluginRev(upgradePlugin); s != commitBefore {
+			t.Fatalf("%s: stored commit = %s, want the last resolution %s", c, s, commitBefore)
+		}
+		if l := logs.String(); !strings.Contains(l, "level=WARN") || !strings.Contains(l, upgradePlugin) || !strings.Contains(l, "40 lowercase hex") {
+			t.Fatalf("%s: logs = %q, want a warning naming the plugin", c, l)
+		}
 	}
 }
