@@ -32,6 +32,7 @@ func testIDToken(sub string) string {
 // fakeIdP is fakeAuth0 with the token response's id_token set to idToken
 // (omitted when empty).
 func fakeIdP(t *testing.T, sub, idToken string) *httptest.Server {
+	t.Helper()
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	jwt := b64(`{"alg":"RS256"}`) + "." + b64(`{"sub":"`+sub+`","exp":`+strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)+`}`) + ".sig"
 	return fakeIdPTokens(t, jwt, idToken, 3600)

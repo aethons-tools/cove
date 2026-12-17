@@ -8,6 +8,7 @@ import (
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/adminclient"
+	"github.com/aethons-tools/cove/internal/textesc"
 )
 
 // Ids on the command line (metafore/books/architecture/usage/jam/ids.md): an
@@ -65,7 +66,7 @@ func newIDShower(c *adminclient.Client, g cli.Globals, ids ...string) (idShower,
 func newIDShowerAfterChange(c *adminclient.Client, g cli.Globals, stderr io.Writer, ids ...string) idShower {
 	s, err := newIDShower(c, g, ids...)
 	if err != nil {
-		fmt.Fprintln(stderr, "jam: warning: cannot look up the short id, so this shows the full id:", err)
+		fmt.Fprintln(stderr, "jam: warning: cannot look up the short id, so this shows the full id:", textesc.Escape(err.Error(), false))
 	}
 	return s
 }
