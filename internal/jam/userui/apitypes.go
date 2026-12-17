@@ -81,6 +81,7 @@ type WorkRow struct {
 	Title    string     `json:"title"`                           // the issue title; "" = not known (a manual raise)
 	Log      string     `json:"log"`                             // the work log's channel id
 	ShortLog string     `json:"short_log,omitempty" short:"Log"` // the short id of log (absent = none)
+	Project  string     `json:"project"`                         // the work log's project's name
 	Worker   WorkWorker `json:"worker"`
 	// State is the unit's state as last reported: in-progress, in-review,
 	// needs-input, blocked or done; "" = none reported.
@@ -182,6 +183,7 @@ type WorkWorker struct {
 type AgentItem struct {
 	Session      string `json:"session"`
 	ShortSession string `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
+	Project      string `json:"project"`                                 // the session's project's name
 	// SSH reports whether the viewer may SSH into the session's studio.
 	SSH  bool        `json:"ssh"`
 	Card SessionCard `json:"card"`

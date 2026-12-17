@@ -519,7 +519,7 @@ const row = (id: string, kind: string, over: Record<string, unknown> = {}) => ({
 describe("pickSession", () => {
   const rail = {
     me: [
-      row("chn_b", "dm", { label: "B", phase: "live", card: { session: ID } }),
+      row("chn_b", "dm", { label: "B", project: "", phase: "live", card: { session: ID } }),
       row("chn_n", "room"),
       row("chn_a", "work", { label: "A", phase: "live", needsYou: true }),
       row("chn_d", "dm", { phase: "live" }),
@@ -528,7 +528,7 @@ describe("pickSession", () => {
       row("chn_e", "work", { label: "E", phase: "" }),
     ],
     work: [],
-    agents: [],
+    agents: [{ session: ID, project: "q", ssh: false, card: { session: ID } }],
     history: [row("chn_h", "dm", { phase: "live", card: { session: ID } })],
     unreadTotal: 0,
   };
@@ -539,6 +539,7 @@ describe("pickSession", () => {
     const items = f.ui.pick.mock.calls[0]![0] as { label: string; description: string; detail: string }[];
     expect(items.map((i) => i.label)).toEqual(["$(bell) A", "B", "W"]);
     expect(items[0]).toMatchObject({ description: "p", detail: "m" });
+    expect(items[1]).toMatchObject({ description: "q" }); // the dm's agent's project
     expect(f.api.conversation).toHaveBeenCalledWith("chn_a");
     expect(f.ui.openFolder).toHaveBeenCalledWith(STUDIO);
   });
