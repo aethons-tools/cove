@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ScopeRequest, ScopeResponse } from "../api/types";
 import type { PaneState, PaneToExt } from "../bridge/protocol";
 import { setTransport } from "../api/client";
 import { setLiveSource } from "../live/useLiveEvents";
@@ -59,6 +60,7 @@ function mount(state: PaneState = { signedIn: true, target: null, windows: [] },
     "POST /app/user/api/sessions": json({ id: SES_NEW, name: "pair-01", channel: CHN_NEW }, 201),
     "PUT /app/user/api/rail/order": { kind: "http", status: 204, contentType: "" },
     "GET /app/user/api/rail": json(rail),
+    "GET /app/user/api/scope": json({ common: true, hidden: [], projects: ["p"] }),
     ...routes,
   });
   const bridge = new Bridge(h.acquireVsCodeApi(), h.win);
@@ -278,6 +280,81 @@ describe("the rail pane", () => {
     expect(screen.getAllByLabelText("Has a window open")).toHaveLength(2);
     expect(ada).toContainElement(screen.getAllByLabelText("Has a window open")[0]!);
     expect(within(screen.getByRole("list", { name: "Agents" })).getAllByLabelText("Has a window open")).toHaveLength(1);
+  });
+
+  describe("the scope picker", () => {
+    // scopedRail has rows in p, in web, and in Common.
+    const scopedRail = {
+      ...rail,
+      me: [...rail.me, row(CHN_C, "#web", { project: "web" }), row(CHN_NEW, "bob", { kind: "dm", project: "" })],
+      work: [{ ...rail.work[0]!, project: "p" }, { ...rail.work[0]!, key: "WEB-1", log: CHN_NEW, project: "web" }],
+      agents: [{ ...rail.agents[0]!, project: "p" }, { ...rail.agents[1]!, project: "web" }],
+    };
+    // serve answers the rail and the scope, saving each PUT api/scope.
+    const serve = (scope: ScopeResponse, r: unknown = scopedRail) => {
+      let saved = scope;
+      const routes: Record<string, Route> = {
+        "GET /app/user/api/rail": json(r),
+        "GET /app/user/api/scope": () => json(saved),
+        "PUT /app/user/api/scope": (req) => {
+          saved = { ...saved, ...(req.json as ScopeRequest) };
+          return { kind: "http", status: 204, contentType: "" };
+        },
+      };
+      return { routes, set: (s: ScopeResponse) => { saved = s; } };
+    };
+    const scope = (over: Partial<ScopeResponse> = {}): ScopeResponse => ({ common: true, hidden: [], projects: ["p", "web"], ...over });
+    const list = (name: string) => screen.getByRole("list", { name });
+    // scopeList is the open picker's list. The pane's real MantineProvider
+    // hides a popover whose target has no size, as everything in jsdom.
+    const scopeList = () => screen.findByRole("group", { name: "Scope", hidden: true });
+
+    it("sits at the top of the rail, and limits Me, Work, and Agents to the scope, but not the History", async () => {
+      mount(undefined, serve(scope({ common: false, hidden: ["web"] })).routes);
+      const picker = await screen.findByRole("button", { name: "p" });
+      expect(picker.compareDocumentPosition(screen.getByRole("button", { name: "New message" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const me = await screen.findByRole("list", { name: "Me" });
+      expect(within(me).getByText("Ada")).toBeInTheDocument();
+      expect(within(me).queryByText("#web")).toBeNull();
+      expect(within(me).queryByText("bob")).toBeNull();
+      expect(within(list("Work")).getByText("ACME-42")).toBeInTheDocument();
+      expect(within(list("Work")).queryByText("WEB-1")).toBeNull();
+      expect(within(list("Agents")).queryByRole("button", { name: /carl/ })).toBeNull();
+      expect(within(list("Agents")).getByRole("button", { name: /Ada/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "History (before the upgrade)" })).toBeInTheDocument();
+    });
+
+    it("a change saves the scope, and the rows follow it", async () => {
+      const { h } = mount(undefined, serve(scope()).routes);
+      await userEvent.click(await screen.findByRole("button", { name: "All projects" }));
+      await userEvent.click(within(await scopeList()).getByRole("checkbox", { name: "web", hidden: true }));
+      await vi.waitFor(() => expect(h.requests).toContainEqual(expect.objectContaining({ method: "PUT", path: "/app/user/api/scope", json: { common: true, hidden: ["web"] } })));
+      await vi.waitFor(() => expect(within(list("Me")).queryByText("#web")).toBeNull());
+      expect(within(list("Me")).getByText("bob")).toBeInTheDocument();
+      expect(within(list("Work")).queryByText("WEB-1")).toBeNull();
+      expect(within(list("Agents")).queryByRole("button", { name: /carl/ })).toBeNull();
+      expect(screen.getByRole("button", { name: "Common, p" })).toBeInTheDocument();
+    });
+
+    it("follows a change from another client on the changed signal", async () => {
+      const s = serve(scope());
+      const { h } = mount(undefined, s.routes);
+      expect(await screen.findByRole("button", { name: "All projects" })).toBeInTheDocument();
+      expect(within(list("Me")).getByText("#web")).toBeInTheDocument();
+      s.set(scope({ hidden: ["web"] }));
+      act(() => { h.live("changed"); });
+      expect(await screen.findByRole("button", { name: "Common, p" })).toBeInTheDocument();
+      await vi.waitFor(() => expect(within(list("Me")).queryByText("#web")).toBeNull());
+    });
+
+    it("with every row out of scope, says Nothing in your scope, whose link opens the picker", async () => {
+      mount(undefined, serve(scope({ common: false, hidden: ["p", "web"] }), { ...scopedRail, history: [] }).routes);
+      expect(await screen.findByText(/Nothing in your scope/)).toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Me" })).toBeNull();
+      expect(screen.queryByRole("group", { name: "Scope", hidden: true })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Choose projects" }));
+      expect(await scopeList()).toBeInTheDocument();
+    });
   });
 
   it("signed out shows Sign in", async () => {
