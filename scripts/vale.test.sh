@@ -2,16 +2,12 @@
 # vale.test.sh — test for this repo's Vale wiring: the pages scripts/vale.sh
 # picks and the alert levels that fail it, linted by standards/scripts/vale.sh
 # with this repo's .vale.ini (a temp git repo). The Jam style's own rules are
-# tested in aethons-tools/jam-config (standards/scripts/vale.test.sh). It
-# installs the pinned vale and asciidoctor first (scripts/vale.sh --which), so
-# it runs on a fresh clone.
+# tested in aethons-tools/jam-config (standards/scripts/vale.test.sh). Its
+# first lint installs the pinned Vale, so it runs on a fresh clone.
 # Run: bash scripts/vale.test.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Install the pinned Vale and asciidoctor first (a fresh clone has neither),
-# so a failed install shows here, not as a failed lint below.
-"$root/scripts/vale.sh" --which >/dev/null
 fail=0
 expect() { # name expected actual
   if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; else
@@ -25,57 +21,52 @@ trap 'rm -rf "$tmp"' EXIT
 
 # --- the pages scripts/vale.sh lints ---
 repo="$tmp/repo"
-mkdir -p "$repo"/{manual/modules/ROOT/pages,manual/extensions/test,docs/modules/ROOT/pages,docs/superpowers,web} \
+mkdir -p "$repo"/{docs/superpowers,web,third_party/protophor/bookbuild/test/fixture-goal} \
   "$repo"/metafore/{books/help,books/architecture/decisions,requests/COV-1/help}
 git -C "$repo" init -q
 cp "$root/.vale.ini" "$repo/.vale.ini"
 # The word list of this repo's own that .vale.ini names (Vocab).
 cp -R "$root/styles" "$repo/styles"
-for f in manual/modules/ROOT/pages/a.adoc manual/extensions/test/fixture.adoc \
-  docs/modules/ROOT/pages/b.adoc docs/superpowers/c.adoc docs/modules/ROOT/pages/d.md web/e.adoc; do
-  echo "= Page" >"$repo/$f"
-done
 for f in metafore/books/help/f.md metafore/books/architecture/decisions/g.md metafore/books/help/book.yml \
-  metafore/requests/COV-1/help/h.md; do
+  metafore/books/help/x.adoc metafore/requests/COV-1/help/h.md docs/superpowers/c.md web/e.md \
+  third_party/protophor/bookbuild/test/fixture-goal/i.md; do
   echo "# Page" >"$repo/$f"
 done
 git -C "$repo" add -A
 git -C "$repo" -c user.name=t -c user.email=t@t commit -qm one
-expect "all pages: manual/ and docs/ AsciiDoc and metafore/books/ Markdown, not docs/superpowers/, requests or test fixtures" \
-  "docs/modules/ROOT/pages/b.adoc,manual/modules/ROOT/pages/a.adoc,metafore/books/architecture/decisions/g.md,metafore/books/help/f.md" \
+# Install the pinned Vale with a first lint, so a failed install shows here,
+# not as a failed lint below.
+expect "a clean page passes (and the pinned Vale is installed)" pass \
+  "$( (cd "$repo" && "$root/scripts/vale.sh" metafore/books/help/f.md >/dev/null) && echo pass || echo fail)"
+expect "all pages: the Markdown under metafore/books/, not requests, other Markdown or test fixtures" \
+  "metafore/books/architecture/decisions/g.md,metafore/books/help/f.md" \
   "$(cd "$repo" && "$root/scripts/vale.sh" --list | paste -sd, -)"
-echo "== more" >>"$repo/docs/modules/ROOT/pages/b.adoc"
-echo "== more" >>"$repo/docs/superpowers/c.adoc"
-echo "= New" >"$repo/manual/modules/ROOT/pages/new.adoc"
-git -C "$repo" rm -q manual/modules/ROOT/pages/a.adoc
+echo "more" >>"$repo/metafore/books/help/f.md"
+echo "more" >>"$repo/docs/superpowers/c.md"
+echo "# New" >"$repo/metafore/books/help/new.md"
+git -C "$repo" rm -q metafore/books/architecture/decisions/g.md
 git -C "$repo" add -A
 git -C "$repo" -c user.name=t -c user.email=t@t commit -qm two
 expect "changed pages: added and modified, not deleted" \
-  "docs/modules/ROOT/pages/b.adoc,manual/modules/ROOT/pages/new.adoc" \
+  "metafore/books/help/f.md,metafore/books/help/new.md" \
   "$(cd "$repo" && "$root/scripts/vale.sh" --list --changed HEAD^1 | paste -sd, -)"
 expect "given paths: only the pages among them" \
-  "docs/modules/ROOT/pages/b.adoc" \
-  "$(cd "$repo" && "$root/scripts/vale.sh" --list docs web/e.adoc | paste -sd, -)"
+  "metafore/books/help/new.md" \
+  "$(cd "$repo" && "$root/scripts/vale.sh" --list metafore/books/help/new.md docs web/e.md | paste -sd, -)"
 
 # --- what fails the run: errors and warnings, not suggestions ---
-page="$repo/docs/modules/ROOT/pages"
-printf '= Page\n\nWe check this.\n' >"$page/warning.adoc"     # Google.We, a warning
-printf '= Page\n\nIt is checked.\n' >"$page/suggestion.adoc" # Google.Passive and more, suggestions
-printf '= Page\n\nIt checks this!\n' >"$page/error.adoc"     # Google.Exclamation, an error
-status() { # page
-  (cd "$repo" && "$root/scripts/vale.sh" "docs/modules/ROOT/pages/$1" >/dev/null 2>&1) && echo pass || echo fail
-}
-expect "a warning fails the run" fail "$(status warning.adoc)"
-expect "an error fails the run" fail "$(status error.adoc)"
-expect "a suggestion only is reported" pass "$(status suggestion.adoc)"
-
-# --- Markdown pages: the same rules, with directives' syntax ignored ---
 md="$repo/metafore/books/help"
 mdstatus() { # page
   (cd "$repo" && "$root/scripts/vale.sh" "metafore/books/help/$1" >/dev/null 2>&1) && echo pass || echo fail
 }
-printf -- '---\nsummary: We check this, e.g. here!\n---\n# Page\n\nIt checks this!\n' >"$md/error.md"
-expect "a Markdown page is linted" fail "$(mdstatus error.md)"
+printf '# Page\n\nWe check this.\n' >"$md/warning.md"     # Google.We, a warning
+printf '# Page\n\nIt is checked.\n' >"$md/suggestion.md" # Google.Passive and more, suggestions
+printf '# Page\n\nIt checks this!\n' >"$md/error.md"     # Google.Exclamation, an error
+expect "a warning fails the run" fail "$(mdstatus warning.md)"
+expect "an error fails the run" fail "$(mdstatus error.md)"
+expect "a suggestion only is reported" pass "$(mdstatus suggestion.md)"
+
+# --- directives' syntax and the front matter are ignored ---
 # Attributes that would warn (Google.We) and fail (Google.Latin) as prose,
 # around text that passes.
 cat >"$md/anchors.md" <<'EOF'
