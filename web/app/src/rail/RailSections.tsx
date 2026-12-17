@@ -1,12 +1,13 @@
 import { Badge, Group, NavLink, ScrollArea, SegmentedControl, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { AgentItem, CardState, ChannelRow, RailResponse, WorkRow } from "../api/types";
+import type { AgentItem, CardState, ChannelRow, RailResponse, ScopeResponse, WorkRow } from "../api/types";
 import { kindLabel } from "../conversation/ConversationHeader";
 import { SessionCard } from "../session/card/SessionCard";
 import { moveTo } from "./order";
 import { useRailOrder } from "./useRail";
 import "./rail.css";
 import { sameId } from "../paths";
+import { scoped } from "../scope/scope";
 
 // RailSections is the rail's Me, Work, and Agents sections and the History
 // below them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it),
@@ -18,8 +19,11 @@ import { sameId } from "../paths";
 // card. Me rows and Agents cards reorder by drag and drop, or with their
 // grip's arrow keys, saving the section's order. active marks the open
 // conversation, activeSession the open session, activeWork the open unit.
-export function RailSections({ rail, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker }: {
+// scope hides the Me, Work, and Agents rows out of the viewer's scope
+// (app-scope.md); the History isn't filtered.
+export function RailSections({ rail, scope, active, activeSession, activeWork, rowProps, workProps, cardProps, onWorker, marker }: {
   rail: RailResponse;
+  scope?: ScopeResponse;
   active?: string;
   activeSession?: string;
   activeWork?: string;
@@ -32,11 +36,12 @@ export function RailSections({ rail, active, activeSession, activeWork, rowProps
   const [filter, setFilter] = useState("all");
   const [historyOpen, setHistoryOpen] = useState(false);
   const save = useRailOrder();
-  // Unread keeps the rows with unread or needing you (client-side).
-  const me = filter === "unread" ? rail.me.filter((r) => r.unread > 0 || r.needsYou) : rail.me;
+  // The scope and Unread (rows with unread or needing you) filter
+  // client-side; a reorder moves among the shown rows in the whole order.
+  const shown = scoped(rail, scope);
+  const me = filter === "unread" ? shown.me.filter((r) => r.unread > 0 || r.needsYou) : shown.me;
   const meSort = useSortable(rail.me.map((r) => r.id), me.map((r) => r.id), (ids) => save.mutate({ section: "me", ids }));
-  const agentIds = rail.agents.map((a) => a.session);
-  const agentSort = useSortable(agentIds, agentIds, (ids) => save.mutate({ section: "agents", ids }));
+  const agentSort = useSortable(rail.agents.map((a) => a.session), shown.agents.map((a) => a.session), (ids) => save.mutate({ section: "agents", ids }));
   const row = (r: ChannelRow) => (
     <NavLink
       {...rowProps(r)}
@@ -69,11 +74,11 @@ export function RailSections({ rail, active, activeSession, activeWork, rowProps
           </List>
           {me.length === 0 && <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>}
         </div>
-        {rail.work.length > 0 && (
+        {shown.work.length > 0 && (
           <div>
             <Heading>Work</Heading>
             <List label="Work">
-              {rail.work.map((w) => (
+              {shown.work.map((w) => (
                 <li key={w.log}>
                   <NavLink
                     {...workProps(w)}
@@ -90,11 +95,11 @@ export function RailSections({ rail, active, activeSession, activeWork, rowProps
             </List>
           </div>
         )}
-        {rail.agents.length > 0 && (
+        {shown.agents.length > 0 && (
           <div>
             <Heading>Agents</Heading>
             <List label="Agents">
-              {rail.agents.map((a) => (
+              {shown.agents.map((a) => (
                 <li key={a.session} {...agentSort.item(a.session)}>
                   {agentSort.grip(a.session, (
                     <UnstyledButton {...cardProps(a)} w="100%" aria-label={a.card.name} data-active={sameId(activeSession, a.session, a.short_session) || undefined} className="rail-card">

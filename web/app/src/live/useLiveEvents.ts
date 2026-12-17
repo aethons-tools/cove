@@ -30,6 +30,7 @@ export function useLiveEvents(): void {
       void client.invalidateQueries({ queryKey: ["session"] });
       void client.invalidateQueries({ queryKey: ["work"] });
       void client.invalidateQueries({ queryKey: ["status"] });
+      void client.invalidateQueries({ queryKey: ["scope"] });
     };
     // Signals sent while the stream was down are lost, so each reconnect
     // (every open after the first) catches up.

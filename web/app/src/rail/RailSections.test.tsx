@@ -168,6 +168,33 @@ describe("RailSections", () => {
     await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_ed", "chn_42", "chn_ops", "chn_bob"] }]));
   });
 
+  it("hides the Me, Work, and Agents rows out of scope, Common being an empty project, but not the History", () => {
+    const r = rail({
+      me: [row("chn_bob", "bob", { kind: "dm", project: "" }), row("chn_ops", "ops"), row("chn_web", "web", { project: "website" })],
+      work: [work("ACME-42"), work("WEB-1", { project: "website" })],
+      agents: [agent("ses_ed", "editor"), { ...agent("ses_web", "web-bot"), project: "website" }],
+      history: [row("chn_old", "old", { project: "website" })],
+    });
+    show(r, { scope: { common: false, hidden: ["website"], projects: ["p", "website"] } });
+    expect(within(list("Me")).getByText("ops")).toBeInTheDocument();
+    expect(within(list("Me")).queryByText("bob")).toBeNull();
+    expect(within(list("Me")).queryByText("web")).toBeNull();
+    expect(within(list("Work")).queryByText("WEB-1")).toBeNull();
+    expect(within(list("Work")).getByText("ACME-42")).toBeInTheDocument();
+    expect(within(list("Agents")).queryByRole("button", { name: "web-bot" })).toBeNull();
+    expect(within(list("Agents")).getByRole("button", { name: "editor" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /History/ })).toBeInTheDocument();
+  });
+
+  it("reorders within the whole section while the scope hides some", async () => {
+    const r = rail();
+    r.me = r.me.map((m) => (m.id === "chn_ops" || m.id === "chn_bob" ? { ...m, project: "website" } : m));
+    const p = show(r, { scope: { common: true, hidden: ["website"], projects: ["p", "website"] } });
+    fireEvent.dragStart(item("Me", "chn_42"));
+    fireEvent.drop(item("Me", "chn_ed"));
+    await waitFor(() => expect(p.saved).toEqual([{ section: "me", ids: ["chn_42", "chn_ed", "chn_ops", "chn_bob"] }]));
+  });
+
   it("ignores a drop from another section", async () => {
     const p = show(rail());
     fireEvent.dragStart(item("Agents", "ses_rb"));
