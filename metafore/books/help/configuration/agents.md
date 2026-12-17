@@ -53,7 +53,8 @@ Jam does not show it again.
 
 ![A personal agent's page](../images/agent-page.png)
 
-The header shows the agent's short id,
+The header shows the agent's short id
+(its full id, for an enrolled agent that has none),
 with **Copy id** for its full id,
 its status,
 its kind (with its owner, for a personal agent, and its name),
