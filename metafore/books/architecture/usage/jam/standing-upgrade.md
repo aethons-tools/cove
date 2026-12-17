@@ -4,13 +4,13 @@ read_when: A session shows `image=stale` and you want it on the current image, a
 owns: session upgrade, for every kind—the requests and their answers, the supervisor's pending-upgrade queue (keyed by session id) and its prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
 prereqs: standing-sessions.md for standing sessions, reset and the reconciler; standing-state.md for the volumes a restart keeps; coves.md for `image` status, managers and recovery; work-units.md for a unit's worker
 tier: leaf
-updated: 2026-12-02
+updated: 2026-12-17
 ---
 # Upgrading a session
 
 A studio keeps the image it was raised on.
 When [`studio list`](coves.md#the-studio-verbs), `standing list`, or the role page shows `image=stale`—after a new Jam
-build, :mf-change[a build-changing kit edit, or a [model-spec](model-specs.md) change]{req=COV-799 id=4}—an operator queues an **upgrade**.
+build, a build-changing kit edit, a [model-spec](model-specs.md) change, or a [release](model-spec-harness.md#plugin-releases) of a plugin the model-spec names—an operator queues an **upgrade**.
 
 ## The requests
 
@@ -25,7 +25,13 @@ which names a declared standing session;
 ([ui-projects](ui-projects.md)),
 highlighted when the session's image is `stale`.
 
-:mf-change[A request only records intent and answers at once.]{req=COV-799 id=5}
+A request records intent and answers at once, without waiting for a build.
+Before it answers, it resolves the session's model-spec plugins again
+([plugin releases](model-spec-harness.md#plugin-releases)),
+so a request right after a plugin release finds the image `stale`.
+It waits at most 10 seconds for that:
+past that, it answers from the stored resolutions,
+and the resolution finishes on its own.
 It MUST answer:
 
 * **202** `{"pending":true,"state":"queued"}` when it queues one.

@@ -1,10 +1,10 @@
 ---
 summary: What a model-spec builds into a cove's image — the harness layer (exact CLI version + plugins, seeded and enabled, plus Claude Code's managed settings), which Claude settings are sandbox policy vs. claude-default preferences, its place in the image identity — and the one-time model-spec store migration (COV-242 version split, COV-245 claude-default preferences, and the every-startup scan clearing the removed destination oauth_beta flag (COV-241)).
-read_when: You are changing a model-spec's version or plugins and want to know when coves get the new CLI/plugins, a plugin is missing or unexpectedly enabled in a cove, you need to know where a Claude setting (theme, remote control, permissions default, …) comes from in a cove, or Jam logged a model-spec migration warning after an upgrade.
-owns: the model-spec → image harness layer (install, plugin seed and enablement, managed settings, rebuild timing), the managed-settings vs. preference classification, and the one-time model-spec store migration (marker, steps, rules, warnings)
+read_when: You are changing a model-spec's version or plugins and want to know when coves get the new CLI/plugins, a plugin release left studios `image=stale` or failed a build with a moved commit, a plugin is missing or unexpectedly enabled in a cove, you need to know where a Claude setting (theme, remote control, permissions default, …) comes from in a cove, or Jam logged a model-spec migration warning after an upgrade.
+owns: the model-spec → image harness layer (install, plugin seed and enablement, managed settings, rebuild timing), plugin releases (resolving each plugin to a commit, the check interval, and the seed's commit check), the managed-settings vs. preference classification, and the one-time model-spec store migration (marker, steps, rules, warnings)
 prereqs: model-specs.md for the spec schema and validation
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-17
 ---
 # Model-spec harness layer and migration
 
@@ -43,7 +43,80 @@ no-op. A merge failure, such as an unparseable `settings.json`, is logged and
 leaves that file as it was. The merge only adds: a plugin removed from the
 spec stays in an upgraded volume.
 
-::mf-insert{req=COV-799 id=1}
+### Plugin releases
+
+A plugin id such as `protophor@aethons-tools` names a plugin, not a revision of it,
+so Jam resolves each plugin a model-spec names to a commit,
+and the image's build digest includes those commits.
+When the commit a plugin resolves to changes,
+every studio whose model-spec names that plugin shows `image=stale`.
+Nothing upgrades the studio on its own:
+an operator [upgrades](standing-upgrade.md) it.
+
+Jam resolves the plugins in two steps, in process with go-git and plain HTTP
+(the Jam host has no git binary), on the Jam host's network:
+
+1. For each marketplace, Jam lists the marketplace repository's refs
+(one request, like `git ls-remote`) for the tip of its default branch.
+When that tip has moved since Jam last read it,
+Jam reads the marketplace's `.claude-plugin/marketplace.json` at the tip:
+for a marketplace on GitHub, with one request to `raw.githubusercontent.com`;
+for one on another host, from a shallow clone (depth 1) that Jam keeps only in memory.
+2. For each plugin, Jam reads the plugin's `source` in that file:
+   * A source that names a repository (`github`, `url`, or `git-subdir`) resolves to its `sha` when it pins one.
+     Otherwise, it resolves to the commit its `ref` names,
+     or to the tip of the repository's default branch when it has no `ref`,
+     from a listing of the repository's refs.
+     `protophor@aethons-tools` is this kind:
+     its source is the `plugin/` folder at the `plugin` branch of `aethons-tools/protophor`
+     ([](../../protophor-plugin.md)),
+     so it resolves to the tip of that branch.
+   * A source that's a path in the marketplace repository resolves to the marketplace's tip.
+     Every commit to the marketplace's default branch changes that tip,
+     so the studios that use such a plugin show `image=stale` after any commit to the marketplace,
+     even when the plugin didn't change.
+   * Any other source, such as `npm`, names no git repository, so Jam can't resolve it:
+     the plugin adds no commit to the digest, and each check logs a warning that names it.
+
+So each check costs one ref listing per marketplace,
+and a read of `marketplace.json` when the marketplace's tip has moved;
+and one ref listing per plugin whose source names a repository and pins no `sha`.
+
+The check needs outbound HTTPS from the Jam host
+to `github.com`, to `raw.githubusercontent.com`,
+and to any other host a plugin's source names.
+Jam sends no credential, so every repository must be public.
+When a host doesn't answer or a repository is private,
+the check skips each plugin it can't resolve:
+the plugin keeps its last resolution,
+and Jam logs a warning that names the plugin and the reason.
+Studios that use the plugin don't show `image=stale` for its releases until the check resolves it again.
+The commit a plugin resolves to is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
+
+Jam stores each plugin's latest resolution, so a restart keeps it,
+and resolves every plugin again each `runtime.plugin-check-interval`
+([](coves.md#tuning-the-supervisor-runtime)).
+A raise, an image status, and a build all use the stored resolution.
+An [upgrade request](standing-upgrade.md#the-requests) also resolves its session's plugins again.
+When Jam can't resolve a plugin,
+because its repository doesn't answer or its marketplace no longer lists it,
+the plugin keeps its last resolution,
+and Jam logs a warning that names the plugin.
+A plugin Jam has never resolved adds no commit to the digest.
+
+`claude plugin install` installs a plugin's current commit and can't be told which one,
+so the plugin seed checks what it installed:
+after the install, it compares each plugin's `gitCommitSha` with the stored commit.
+A plugin that moved between the check and the build fails the build,
+with a message that names the plugin and both commits.
+Jam then resolves that plugin again,
+so the next attempt builds the new commit.
+A plugin Jam has never resolved isn't checked.
+
+:::note
+The first resolution after this change ships adds commits to every image's digest,
+so every studio shows `image=stale` once.
+:::
 
 ## Managed settings vs. preferences (COV-245)
 
