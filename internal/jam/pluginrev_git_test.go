@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -482,6 +483,27 @@ func TestGitPluginResolverBoundsAHostileHost(t *testing.T) {
 		if time.Since(start) > 10*time.Second {
 			t.Errorf("%s: took %s; want the limit, not the timeout, to stop it", path, time.Since(start))
 		}
+	}
+}
+
+func TestGitPluginResolverCloneLimitCountsDownloadBytes(t *testing.T) {
+	const limit = 256 << 10
+	noise := make([]byte, 2*limit) // incompressible: its pack is bigger than limit
+	_, _ = rand.NewChaCha8([32]byte{}).Read(noise)
+	files := marketplaceJSON(t, map[string]any{"local": "./p"})
+	files["noise.bin"] = string(noise)
+	big, _, _ := gittest.Serve(t, files)
+	// Compressible: bigger than limit unpacked, its pack far smaller.
+	files = marketplaceJSON(t, map[string]any{"local": "./p"})
+	files["zeros.bin"] = strings.Repeat("\x00", 4*limit)
+	small, tip, _ := gittest.Serve(t, files)
+
+	g := &GitPluginResolver{AllowProtocols: "http", MaxBytes: limit}
+	if _, _, err := g.cloneFile(context.Background(), big, marketplaceFile); err == nil || !strings.Contains(err.Error(), "byte limit") {
+		t.Errorf("a pack over MaxBytes = %v; want the byte limit named", err)
+	}
+	if c, body, err := g.cloneFile(context.Background(), small, marketplaceFile); err != nil || c != tip || string(body) != files[marketplaceFile] {
+		t.Errorf("a pack under MaxBytes that unpacks past it = %q, %q, %v; want the tip %s and %s", c, body, err, tip, marketplaceFile)
 	}
 }
 
