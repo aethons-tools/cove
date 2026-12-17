@@ -230,6 +230,30 @@ export interface RailOrderRequest {
   ids: string[];
 }
 /**
+ * ScopeResponse is GET /app/user/api/scope: the viewer's app scope and the
+ * picker's projects (metafore/books/architecture/usage/jam/app-scope.md#the-api).
+ */
+export interface ScopeResponse {
+  common: boolean; // whether Common is in scope
+  /**
+   * Hidden is the projects the viewer cleared, by name; every other
+   * project is in scope.
+   */
+  hidden: string[];
+  /**
+   * Projects is every project the viewer can see, sorted by name.
+   */
+  projects: string[];
+}
+/**
+ * ScopeRequest is PUT /app/user/api/scope: the viewer's new scope. Common is
+ * required; Hidden keeps only the projects the viewer can see, once each.
+ */
+export interface ScopeRequest {
+  common: boolean;
+  hidden: string[];
+}
+/**
  * LookupResponse is GET /app/user/api/lookup?q=: the finished conversations
  * and ended sessions the viewer may read that match q, each newest first and
  * at most 50 (metafore/books/architecture/usage/jam/rail-api.md#looking-up).

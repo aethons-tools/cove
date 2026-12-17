@@ -980,6 +980,48 @@ func TestPostgresRailOrdersReload(t *testing.T) {
 	}
 }
 
+// TestPostgresAppScopesReload proves a saved app scope survives a reload
+// with its projects by id, so a rename made before the reload still shows.
+func TestPostgresAppScopesReload(t *testing.T) {
+	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set JAM_TEST_POSTGRES_DSN to run the Postgres store integration tests")
+	}
+	ctx := context.Background()
+	open := func() *jam.PostgresStore {
+		t.Helper()
+		s, err := jam.NewPostgresStore(ctx, dsn, nil)
+		if err != nil {
+			t.Fatalf("NewPostgresStore: %v", err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := open()
+	if err := s.TruncateAllForTest(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"acme", "beta"} {
+		if err := s.CreateProject(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u, err := s.CreateUser(jam.User{Name: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutAppScope(u.ID, jam.AppScope{Common: false, Hidden: []string{"beta", "acme"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameProject("acme", "apex"); err != nil {
+		t.Fatal(err)
+	}
+	want := jam.AppScope{Common: false, Hidden: []string{"beta", "apex"}}
+	if got := open().AppScope(u.ID); !reflect.DeepEqual(got, want) {
+		t.Fatalf("reload: scope = %+v, want %+v", got, want)
+	}
+}
+
 // TestPostgresSessionRecordReload proves a kept session record survives a
 // reload, and that its removal does too.
 func TestPostgresSessionRecordReload(t *testing.T) {

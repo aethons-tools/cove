@@ -49,7 +49,8 @@ const presenceGap = 250 * time.Millisecond
 // read a board before checking again.
 const boardAccessTTL = 30 * time.Second
 
-// events streams `changed` (the log grew, or a unit of work changed) and `presence` (a session status,
+// events streams `changed` (the log grew, a unit of work changed, or the
+// participant's own scope did) and `presence` (a session status,
 // or what its status card shows, changed) to the participant until they disconnect. No message content or
 // status crosses this stream — only that something changed; the app refetches
 // through the API, which checks access again. The one exception is `notify`:
@@ -81,6 +82,8 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		signals = ch
 	}
+	mine, cancelMine := h.userChanges.subscribe(p.UserID)
+	defer cancelMine()
 	var notes <-chan notify.Event
 	if h.notify != nil {
 		ch, cancel := h.notify.Subscribe(p.UserID)
@@ -152,6 +155,8 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 					_, _ = fmt.Fprintf(w, "event: board\ndata: %s\n\n", id)
 				}
 			}
+		case <-mine:
+			_, _ = fmt.Fprint(w, "event: changed\ndata: 1\n\n")
 		case <-presence:
 			if !presenceDue() {
 				continue
