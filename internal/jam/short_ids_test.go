@@ -52,6 +52,11 @@ func TestResolveIDAsksTheStoreThatOwnsTheKind(t *testing.T) {
 	if got, err := jam.ShortID(ctx, s, lg, ident.New(ident.Blob)); !errors.Is(err, jam.ErrNotFound) {
 		t.Errorf("ShortID(unknown blob) = %q, %v; want ErrNotFound", got, err)
 	}
+	// ShortIDs asks each store for its kinds, and leaves out an id with none.
+	got, err := jam.ShortIDs(ctx, s, lg, []ident.ID{ch.ID, board.ID, ident.New(ident.Blob), ident.New(ident.User)})
+	if err != nil || len(got) != 2 || got[ch.ID] != "chn_aa0001" || got[board.ID] != "brd_aa0001" {
+		t.Errorf("ShortIDs = %v, %v; want %s chn_aa0001, %s brd_aa0001", got, err, ch.ID, board.ID)
+	}
 }
 
 // failingShortIDs is an intercom store whose lookups fail.
@@ -59,6 +64,9 @@ type failingShortIDs struct{ err error }
 
 func (f failingShortIDs) ResolveID(context.Context, string) (ident.ID, error) { return "", f.err }
 func (f failingShortIDs) ShortID(context.Context, ident.ID) (string, error)   { return "", f.err }
+func (f failingShortIDs) ShortIDs(context.Context, []ident.ID) (map[ident.ID]string, error) {
+	return nil, f.err
+}
 
 // TestResolveIDKeepsTheIntercomsFailure: a failed lookup in the intercom's
 // store is that failure, not ErrNotFound.
@@ -71,5 +79,8 @@ func TestResolveIDKeepsTheIntercomsFailure(t *testing.T) {
 	}
 	if _, err := jam.ShortID(ctx, jam.NewMemStore(), lg, ident.New(ident.Blob)); !errors.Is(err, down) || errors.Is(err, jam.ErrNotFound) {
 		t.Errorf("ShortID = %v; want the intercom's failure", err)
+	}
+	if _, err := jam.ShortIDs(ctx, jam.NewMemStore(), lg, []ident.ID{ident.New(ident.Blob)}); !errors.Is(err, down) {
+		t.Errorf("ShortIDs = %v; want the intercom's failure", err)
 	}
 }

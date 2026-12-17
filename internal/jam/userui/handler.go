@@ -80,6 +80,7 @@ type handler struct {
 	teamSite *site.Fetcher // reads the status view's files from team sites
 
 	shorts sync.Map // id → its short id, once looked up (shortID)
+	fulls  sync.Map // short id as given → its full id, once resolved (fullID)
 }
 
 // upload stores the viewer's file as a pending attachment (see

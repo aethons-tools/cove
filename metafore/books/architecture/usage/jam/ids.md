@@ -176,6 +176,18 @@ and migrations that fill both for the things already stored.
 It asks `Store.ResolveID` for the kinds Jam's store holds,
 and the intercom's store (`intercom.ShortIDs`) for attachments and whiteboards.
 * `jam.ShortID(ctx, store, log, id ident.ID) (string, error)`: the other way, through `Store.ShortID` and `intercom.ShortIDs` alike.
+* `jam.ShortIDs(ctx, store, log, ids []ident.ID) (map[ident.ID]string, error)`: `ShortID` of many ids at once,
+through `Store.ShortIDs` and the intercom store's `ShortIDs`: one query in each, on Postgres.
+An id with no short id is left out of the map.
+* Where a response names many things, Jam looks their short ids up together, on the request's context:
+  * a session's `read` and the activity a person observes prefetch every short id their entries name
+    (authors, channels, attachments, the members `reply_to` names) in one `jam.ShortIDs`,
+    and look each id up at most once a request (`sessionIDs` in `session_ids.go`);
+  * the console's Channel log, search and an agent's or project's squawks look up the short ids of the rows they show only,
+    after filtering and capping, in one `Store.ShortIDs` (`nameRows` in `adminui/intercom.go`);
+  * `/app/user` fills a response's short fields from one `jam.ShortIDs`,
+    and keeps each short id it finds, and each short id it resolves, for as long as it runs,
+    since neither changes; but for an app token's, whose short id goes with the token.
 * The admin API, for `jam`: `GET /admin/ids/{id}` resolves a full id or a short id to `{id, short_id}`
 (`404` for a short id no thing has),
 and `POST /admin/ids/short` takes `{ids}` and answers `{short_ids}`, a map from each id that has a short id to it.

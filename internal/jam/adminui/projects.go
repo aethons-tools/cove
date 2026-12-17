@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/url"
@@ -93,7 +94,7 @@ type projectDetail struct {
 // log is the Channel log page.
 const recentProjectSquawks = 50
 
-func buildProjectDetail(store jam.Store, img jam.ImageResolver, msgs SquawkReader, name string, section projectSection) (projectDetail, bool) {
+func buildProjectDetail(ctx context.Context, store jam.Store, img jam.ImageResolver, msgs SquawkReader, name string, section projectSection) (projectDetail, bool) {
 	p, ok := store.GetProject(name)
 	if !ok || p.Status == jam.StatusRemoved {
 		return projectDetail{}, false
@@ -135,7 +136,7 @@ func buildProjectDetail(store jam.Store, img jam.ImageResolver, msgs SquawkReade
 	d.ChatServices = chatServiceChoices(store, d.ChatService)
 	if section == sectionIntercom && msgs != nil {
 		d.LogConfigured = true
-		d.Squawks = filterSquawks(msgs, squawkFilter{Project: name}, recentProjectSquawks)
+		d.Squawks = filterSquawks(ctx, store, msgs, squawkFilter{Project: name}, recentProjectSquawks)
 	}
 	return d, true
 }
