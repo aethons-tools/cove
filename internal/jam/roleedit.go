@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 )
 
@@ -115,8 +116,8 @@ func ClearRoleEgress(store Store, project, name string) error {
 }
 
 // AddStanding declares a standing session on the role. A missing name or
-// prompt, a name with "/" (it names a route segment) or a duplicate name is a
-// 400 WriteError. Its first raise starts a new session (standing-session map).
+// prompt, a name with "/" (it names a route segment), a name shaped like a
+// short id or a duplicate name is a 400 WriteError. Its first raise starts a new session (standing-session map).
 func AddStanding(store Store, project, name string, s StandingSession) error {
 	if err := checkStandingDecl(nil, s); err != nil {
 		return err
@@ -132,13 +133,17 @@ func AddStanding(store Store, project, name string, s StandingSession) error {
 
 // checkStandingDecl is the rule set for declaring s on a role that already
 // declares have: name and prompt required, no "/" in the name (it names a
-// route segment), and a name not declared twice. Refusals are 400 WriteErrors.
+// route segment), a name not shaped like a short id (it is the session's
+// label, and a short id resolves first), and a name not declared twice. Refusals are 400 WriteErrors.
 func checkStandingDecl(have []StandingSession, s StandingSession) error {
 	if s.Name == "" || s.Prompt == "" {
 		return writeErr(http.StatusBadRequest, "name and prompt are required")
 	}
 	if strings.Contains(s.Name, "/") {
 		return writeErr(http.StatusBadRequest, "standing session name %q must not contain /", s.Name)
+	}
+	if ident.IsShort(s.Name) {
+		return writeErr(http.StatusBadRequest, "standing session name %q can't look like a short id: a short id resolves before a label", s.Name)
 	}
 	if slices.ContainsFunc(have, func(x StandingSession) bool { return x.Name == s.Name }) {
 		return writeErr(http.StatusBadRequest, "standing session %q is declared twice", s.Name)
