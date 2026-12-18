@@ -7,7 +7,8 @@ import { needsOutside, OPEN_SCOPE_PICKER, scopeLabel } from "../scope/scope";
 import { useSaveScope, useScope } from "../scope/useScope";
 import "../rail/rail.css";
 
-// ScopePicker is the title bar's scope picker
+// ScopePicker is the scope picker in the Jam app's title bar and at the top
+// of VS Code's rail
 // (metafore/books/architecture/usage/jam/app-scope.md#the-picker): its label
 // is the scope, its list checks Common and each project, and a change saves
 // at once. A dot says a row out of scope needs the viewer, on the label and

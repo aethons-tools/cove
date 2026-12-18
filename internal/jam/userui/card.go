@@ -88,6 +88,7 @@ func (h *handler) card(inst jam.Instance) (SessionCard, bool) {
 	c, ok := cardOf(inst, st, known, inits, t, prep)
 	if ok {
 		c.Counts.Subagents = subagents
+		c.Project = h.projectOf(inst) // the store holds the project's id, not its name
 		c.Color, _ = h.d.Store.SessionColor(inst.ActorID)
 	}
 	return c, ok

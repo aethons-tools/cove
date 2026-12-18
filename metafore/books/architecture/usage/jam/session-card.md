@@ -52,6 +52,9 @@ Instance's lifecycle winning over the event stream (as for the status strip):
 
 Ending and gone sessions have no card.
 
+**Project** is the name of the session's project (`project`, as on its Agents item),
+so a client can name it where the person's Agents section has no item for the session.
+
 **Counts** come from the Instance (open asks, alarms, exposures, kept
 processes), except **subagents**: `sessionevents.Presence` derives them from
 the event stream, reading only ids, tool names and task types—`Agent`/`Task`
