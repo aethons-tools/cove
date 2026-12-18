@@ -119,6 +119,12 @@ func (s *sessionIDs) label(label string) string {
 	return out
 }
 
+// partyIDs is the ids party (sessionIDs.party) looks up for p: its own and
+// those in its label, for a prefetch.
+func partyIDs(p Party) []ident.ID {
+	return append([]ident.ID{p.ID}, labelIDs(p.Label)...)
+}
+
 // labelIDs is the full ids of kinds with short ids in label (label).
 func labelIDs(label string) []ident.ID {
 	var out []ident.ID

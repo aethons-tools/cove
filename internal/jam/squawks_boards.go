@@ -35,13 +35,15 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 		out := []item{}
 		boards := h.brd.ForChannelsOf(p.ID)
 		ids := h.ic.sessionIDs(r.Context())
-		want := make([]ident.ID, 0, 2*len(boards))
-		for _, b := range boards {
-			want = append(want, b.ID, b.Channel)
+		chans := make([]Party, len(boards))
+		var want []ident.ID
+		for i, b := range boards {
+			chans[i] = h.ic.ChannelParty(b.Channel)
+			want = append(append(want, b.ID), partyIDs(chans[i])...)
 		}
 		ids.prefetch(want)
-		for _, b := range boards {
-			out = append(out, item{ids.of(b.ID), ids.party(h.ic.ChannelParty(b.Channel)), b.Title, b.Seq})
+		for i, b := range boards {
+			out = append(out, item{ids.of(b.ID), ids.party(chans[i]), b.Title, b.Seq})
 		}
 		writeJSON(w, http.StatusOK, struct {
 			Boards []item `json:"boards"`

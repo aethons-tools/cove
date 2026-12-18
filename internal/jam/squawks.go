@@ -603,12 +603,13 @@ func (h *SquawksHandler) handleCallIn(w http.ResponseWriter, r *http.Request, ac
 	}
 	h.log.Info("intercom", "actor", actor.ID, "op", "call-in", "channel", string(ch.ID), "member", string(who))
 	ids := h.ic.sessionIDs(r.Context())
-	ids.prefetch([]ident.ID{ch.ID, who})
+	chp, member := h.ic.ChannelParty(ch.ID), h.ic.PartyOf(who)
+	ids.prefetch(append(partyIDs(chp), partyIDs(member)...))
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(struct {
 		Channel Party `json:"channel"`
 		Member  Party `json:"member"`
-	}{Channel: ids.party(h.ic.ChannelParty(ch.ID)), Member: ids.party(h.ic.PartyOf(who))}); err != nil {
+	}{Channel: ids.party(chp), Member: ids.party(member)}); err != nil {
 		h.log.Error("intercom: encode call-in response failed", "actor", actor.ID, "error", err.Error())
 	}
 }

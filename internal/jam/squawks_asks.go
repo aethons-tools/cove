@@ -146,13 +146,15 @@ func (h *SquawksHandler) handleAsks(w http.ResponseWriter, r *http.Request, p Po
 	out := []askOut{}
 	asks := h.ic.AsksOf(p.ID, intercom.AskState(r.URL.Query().Get("state")))
 	ids := h.ic.sessionIDs(r.Context())
-	want := make([]ident.ID, 0, len(asks))
-	for _, a := range asks {
-		want = append(want, a.Channel)
+	chans := make([]Party, len(asks))
+	var want []ident.ID
+	for i, a := range asks {
+		chans[i] = h.ic.ChannelParty(a.Channel)
+		want = append(want, partyIDs(chans[i])...)
 	}
 	ids.prefetch(want)
-	for _, a := range asks {
-		out = append(out, askOut{AskID: a.ID, Channel: ids.party(h.ic.ChannelParty(a.Channel)), Question: a.Question, Options: a.Options,
+	for i, a := range asks {
+		out = append(out, askOut{AskID: a.ID, Channel: ids.party(chans[i]), Question: a.Question, Options: a.Options,
 			Version: a.Version, State: a.State, Answer: a.Answer, Reason: a.Reason})
 	}
 	writeJSON(w, http.StatusOK, struct {

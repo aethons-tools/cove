@@ -32,7 +32,8 @@ func (h *handler) fullID(w http.ResponseWriter, r *http.Request, s string) (stri
 	return id, true
 }
 
-// resolveFull is s as a full id (fullID), or the store's error, logged.
+// resolveFull is s as a full id (fullID), or "" and the store's error,
+// logged.
 func (h *handler) resolveFull(ctx context.Context, s string) (string, error) {
 	if !ident.IsShort(s) {
 		return s, nil

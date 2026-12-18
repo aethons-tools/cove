@@ -110,12 +110,9 @@ func (h *handler) apiRail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ?c= is the open conversation, counted as read (it is being read). The
-	// rail is polled: a failed lookup of it (logged) leaves it out rather
-	// than failing the whole rail.
-	sel, err := h.resolveFull(r.Context(), r.URL.Query().Get("c"))
-	if err != nil {
-		sel = ""
-	}
+	// rail is polled: a failed lookup of it (logged) leaves it out ("")
+	// rather than failing the whole rail.
+	sel, _ := h.resolveFull(r.Context(), r.URL.Query().Get("c"))
 	chs := jam.UserChannels(h.d.Store, h.d.Intercom, h.d.Log, p.UserID)
 	legacy := legacyChannels(p, h.d)
 	h.writeJSON(w, r, http.StatusOK, h.railSections(r, p, chs, legacy, sel))
