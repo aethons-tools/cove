@@ -131,6 +131,30 @@ describe("the rail in a scope", () => {
     expect(await screen.findByRole("group", { name: "Scope" })).toBeInTheDocument();
   });
 
+  it("says Nothing in your scope though the History has rows", async () => {
+    serve(rail({ history: [row("chn_old", "old-room", "jam")] }), scope({ common: false, hidden: ["cove", "jam"] }));
+    renderApp(boot);
+    expect(await screen.findByText(/Nothing in your scope/)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Me" })).toBeNull();
+  });
+
+  it("holds the rows until the scope loads, so rows out of it don't flash", async () => {
+    serve(rail(), scope());
+    let answer: () => void = () => {};
+    const loaded = new Promise<void>((r) => { answer = r; });
+    server.use(http.get("/app/user/api/scope", async () => {
+      await loaded;
+      return HttpResponse.json(scope({ hidden: ["jam"] }));
+    }));
+    renderApp(boot);
+    expect(await screen.findByRole("button", { name: "New message" })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByText("jam-room")).toBeNull();
+    answer();
+    expect(await screen.findByText("cove-room")).toBeInTheDocument();
+    expect(screen.queryByText("jam-room")).toBeNull();
+  });
+
   it("still says No conversations yet with no rows at all", async () => {
     serve(rail({ me: [] }), scope({ common: false }));
     renderApp(boot);

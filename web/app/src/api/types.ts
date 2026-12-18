@@ -363,6 +363,7 @@ export interface SessionCard {
   session: string; // actor id
   short_session?: string; // the short id of session (absent = none)
   name: string;
+  project: string; // the session's project ("" = none, Common)
   state: CardState;
   pill: string; // the pill's text: "working", "needs you", "paused"…
   tool: string; // the tool in progress while working; "" otherwise

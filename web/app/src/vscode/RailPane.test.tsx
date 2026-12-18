@@ -355,6 +355,34 @@ describe("the rail pane", () => {
       await userEvent.click(screen.getByRole("button", { name: "Choose projects" }));
       expect(await scopeList()).toBeInTheDocument();
     });
+
+    it("says Nothing in your scope with every row but the History out of scope", async () => {
+      mount(undefined, serve(scope({ common: false, hidden: ["p", "web"] })).routes);
+      expect(await screen.findByText(/Nothing in your scope/)).toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Me" })).toBeNull();
+    });
+
+    it("with only Me's rows out of scope, Me says Nothing in your scope", async () => {
+      const meOut = { ...scopedRail, me: [row(CHN_C, "#web", { project: "web" })] };
+      mount(undefined, serve(scope({ hidden: ["web"] }), meOut).routes);
+      expect(await screen.findByRole("list", { name: "Work" })).toBeInTheDocument();
+      expect(screen.getByText(/Nothing in your scope/)).toBeInTheDocument();
+      expect(screen.queryByText("No conversations.")).toBeNull();
+    });
+
+    it("holds the rows until the scope loads, so rows out of it don't flash", async () => {
+      let answer: (r: ReturnType<typeof json>) => void = () => {};
+      const { h } = mount(undefined, {
+        ...serve(scope()).routes,
+        "GET /app/user/api/scope": () => new Promise((r) => { answer = r; }),
+      });
+      await vi.waitFor(() => expect(h.requests).toContainEqual(expect.objectContaining({ path: "/app/user/api/rail" })));
+      await sleep(50);
+      expect(screen.queryByText("#web")).toBeNull();
+      act(() => answer(json(scope({ hidden: ["web"] }))));
+      expect(await screen.findByRole("list", { name: "Me" })).toBeInTheDocument();
+      expect(screen.queryByText("#web")).toBeNull();
+    });
   });
 
   it("signed out shows Sign in", async () => {

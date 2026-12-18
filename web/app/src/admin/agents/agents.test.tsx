@@ -114,6 +114,15 @@ describe("the Agents list", () => {
       await waitFor(() => expect(screen.queryByRole("link", { name: "dm-bot" })).toBeNull());
     });
 
+    it("says the scope hides them, and where its picker is, when it hides every agent", async () => {
+      base(three);
+      scope = { common: false, hidden: ["acme", "web"], projects: ["acme", "web"] };
+      serveScope();
+      renderAdmin(memberBoot, at);
+      expect(await screen.findByText(/Your app scope hides every agent here\. Choose projects with the scope picker/)).toBeInTheDocument();
+      expect(screen.queryByText("No agents.")).toBeNull();
+    });
+
     it("follows a changed signal", async () => {
       let emit: (event: string, data: string) => void = () => {};
       setLiveSource((on) => { emit = on; return () => {}; });

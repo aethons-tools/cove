@@ -42,8 +42,8 @@ export function needsOutside(rail: RailResponse | undefined, scope: ScopeRespons
   return out;
 }
 
-// openScopePicker opens the title bar's scope picker (the rail's "Nothing in
-// your scope" link).
+// openScopePicker opens the scope picker, in the Jam app's title bar or at
+// the top of VS Code's rail (the rail's "Nothing in your scope" link).
 export const OPEN_SCOPE_PICKER = "jam-scope-picker";
 export function openScopePicker(): void {
   window.dispatchEvent(new CustomEvent(OPEN_SCOPE_PICKER));

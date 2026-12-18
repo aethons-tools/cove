@@ -54,7 +54,7 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
 });
 
 const card = (session: string, name: string): SessionCard => ({
-  session, name, state: "idle", pill: "idle", tool: "", mission: "", focus: "", inits: 0,
+  session, name, project: "", state: "idle", pill: "idle", tool: "", mission: "", focus: "", inits: 0,
   counts: { asks: 0, alarms: 0, previews: 0, processes: 0, subagents: 0 }, context: { used: 0, window: 0 },
 });
 

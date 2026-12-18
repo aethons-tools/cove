@@ -53,8 +53,11 @@ and an **unread** badge when the row has `unread`.
 
 Work, Agents, and History show only when they have rows;
 with none of the four, the rail says "No conversations yet."
-When the rows are there but the person's [scope](app-scope.md) hides them all,
-the rail says "Nothing in your scope" instead, with a link that opens the scope picker.
+When the `me`, `work`, or `agents` rows are there but the person's [scope](app-scope.md) hides them all,
+the rail says "Nothing in your scope" instead, with a link that opens the scope picker;
+the History, which the scope doesn't filter, doesn't count.
+When the scope hides only the `me` rows, their section says "Nothing in your scope" too, in place of "No conversations."
+The rail shows its loader until the scope has loaded, so rows out of scope don't show first.
 In the Jam app, the chimes ([push](push.md#sounds)) follow the `me` and `history` rows,
 the ones `unreadTotal` counts.
 
