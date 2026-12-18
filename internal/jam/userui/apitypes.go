@@ -307,7 +307,7 @@ type SessionCard struct {
 	Session      string      `json:"session"`                                 // actor id
 	ShortSession string      `json:"short_session,omitempty" short:"Session"` // the short id of session (absent = none)
 	Name         string      `json:"name"`
-	Project      string      `json:"project"` // the session's project ("" = none, Common)
+	Project      string      `json:"project"` // the session's project's name, as AgentItem's
 	State        CardState   `json:"state"`
 	Pill         string      `json:"pill"`               // the pill's text: "working", "needs you", "paused"…
 	Tool         string      `json:"tool"`               // the tool in progress while working; "" otherwise

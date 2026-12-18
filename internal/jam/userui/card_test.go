@@ -68,10 +68,10 @@ func TestCardStateMapping(t *testing.T) {
 }
 
 func TestCardFields(t *testing.T) {
-	inst := jam.Instance{ActorID: "ses_1", Name: "builder", Project: "acme", Phase: jam.PhaseLive, Activity: jam.ActivityRunning, Mission: "ship it", Focus: "reading auth", FocusBy: "assistant",
+	inst := jam.Instance{ActorID: "ses_1", Name: "builder", Phase: jam.PhaseLive, Activity: jam.ActivityRunning, Mission: "ship it", Focus: "reading auth", FocusBy: "assistant",
 		OpenAsks: 2, Alarms: []jam.Alarm{{Name: "a"}, {Name: "b"}, {Name: "c"}}, Exposures: []jam.Exposure{{Name: "p"}}, KeptProcesses: 4}
 	card, ok := cardOf(inst, sessionevents.Status{}, false, 3, sessionevents.Totals{Context: 84_000, ContextWindow: 200_000}, nil)
-	want := SessionCard{Session: "ses_1", Name: "builder", Project: "acme", State: CardThinking, Pill: "thinking", Mission: "ship it", Focus: "reading auth", FocusBy: "assistant",
+	want := SessionCard{Session: "ses_1", Name: "builder", State: CardThinking, Pill: "thinking", Mission: "ship it", Focus: "reading auth", FocusBy: "assistant",
 		Counts: CardCounts{Asks: 2, Alarms: 3, Previews: 1, Processes: 4}, Context: CardContext{Used: 84_000, Window: 200_000}, Inits: 3}
 	if !ok || card != want {
 		t.Fatalf("card = %+v\nwant   %+v", card, want)
@@ -94,7 +94,7 @@ func TestAPIRailCards(t *testing.T) {
 	for _, row := range r.Me {
 		cards[row.ID] = row.Card
 	}
-	if c := cards[e.homeOf(t, standing)]; c == nil || c.State != CardWorking || c.Tool != "Bash" || c.Inits != 2 || c.Counts.Subagents != 3 {
+	if c := cards[e.homeOf(t, standing)]; c == nil || c.State != CardWorking || c.Tool != "Bash" || c.Inits != 2 || c.Counts.Subagents != 3 || c.Project != "proj" {
 		t.Errorf("standing card = %+v", c)
 	}
 	if c := cards[e.homeOf(t, personal)]; c == nil || c.State != CardIdle || c.Context.Window != 200_000 || c.Counts.Subagents != 0 {
