@@ -229,6 +229,15 @@ func TestChannelLogAPIParticipantNamesAndShortIDs(t *testing.T) {
 	if r := l.Rows[0]; r.From != short("ses-anon") || r.Channel != short("ses-anon")+", alice · dm" || r.ChannelShortID != short(dm.ID) || r.FromID != "ses-anon" {
 		t.Errorf("anon's row = %+v, want it named by its short id %s", r, short("ses-anon"))
 	}
+	// A labelled session's row is named by its label and carries its short
+	// id beside its full id (fromShortId).
+	rec := apiDo(t, h, "GET", "/app/admin/api/intercom?participant=ses-other", nil, &l)
+	if len(l.Rows) != 1 || l.Rows[0].From != "j.coder" || l.Rows[0].FromID != "ses-other" || l.Rows[0].FromShortID != short("ses-other") {
+		t.Errorf("coder's rows = %+v, want one from j.coder with short id %s", l.Rows, short("ses-other"))
+	}
+	if !strings.Contains(rec.Body.String(), `"fromShortId":"`+short("ses-other")+`"`) {
+		t.Errorf("coder's rows JSON lacks fromShortId: %s", rec.Body)
+	}
 
 	all := []string{"by alice", "by carol", "by old reviewer", "by new reviewer", "by coder", "by account"}
 	for query, want := range map[string][]string{

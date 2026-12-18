@@ -108,6 +108,8 @@ An `/app/user` route, `/squawks/blobs/{ref}` and the observe routes answer `500`
 when the lookup itself fails, such as on a store error,
 because they can't say whether the thing exists;
 they never answer that as a `404`.
+The rail's `?c=` is the exception: the rail is polled, so it logs the failure,
+ignores `?c=` and answers the rail ([rail-api.md](rail-api.md)).
 The other `/squawks` routes, such as the boards routes, log the failure and look the short id up as written,
 so they answer it as a short id no thing has.
 A short id no thing has is answered as an id the caller may not use:

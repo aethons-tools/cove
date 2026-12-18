@@ -114,6 +114,22 @@ func TestShortIDLookupFailureIs500(t *testing.T) {
 	}
 }
 
+// The rail is polled: a failed lookup of its ?c= leaves the open
+// conversation out and answers the rail, rather than failing it.
+func TestRailShortIDLookupFailureIgnoresC(t *testing.T) {
+	e, p := fixture()
+	short := e.short(t, engID)
+	e.Deps.Store = shortIDFailStore{e.st}
+	rec := apiGet(t, Handler(e.Deps, nil), &p, "/app/user/api/rail?c="+short)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rail ?c=%s = %d, want 200", short, rec.Code)
+	}
+	rail := decodeAs[RailResponse](t, rec)
+	if len(rail.Me) == 0 || rail.Me[0].ID != engID || rail.Me[0].Selected {
+		t.Errorf("rail ?c=%s: me = %+v, want the room, not selected", short, rail.Me)
+	}
+}
+
 // A session's view links by its short id; an id without one stays whole.
 func TestSessionViewPathShortID(t *testing.T) {
 	e, _, personal, _, _ := sessionEnv(t)

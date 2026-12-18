@@ -24,25 +24,35 @@ import (
 // whether the thing exists. Short ids never change, so each is resolved
 // once; but for an app token's, which goes with its token.
 func (h *handler) fullID(w http.ResponseWriter, r *http.Request, s string) (string, bool) {
+	id, err := h.resolveFull(r.Context(), s)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "internal", "could not look up the id")
+		return "", false
+	}
+	return id, true
+}
+
+// resolveFull is s as a full id (fullID), or "" and the store's error,
+// logged.
+func (h *handler) resolveFull(ctx context.Context, s string) (string, error) {
 	if !ident.IsShort(s) {
-		return s, true
+		return s, nil
 	}
 	if id, ok := h.fulls.Load(s); ok {
-		return id.(string), true
+		return id.(string), nil
 	}
-	id, err := jam.ResolveID(r.Context(), h.d.Store, h.shortLog(), s)
+	id, err := jam.ResolveID(ctx, h.d.Store, h.shortLog(), s)
 	if errors.Is(err, jam.ErrNotFound) {
-		return s, true
+		return s, nil
 	}
 	if err != nil {
 		h.lg.Error("userui: short id lookup failed", "id", s, "error", err.Error())
-		writeAPIError(w, http.StatusInternalServerError, "internal", "could not look up the id")
-		return "", false
+		return "", err
 	}
 	if id.Kind() != ident.AppToken {
 		h.fulls.Store(s, string(id))
 	}
-	return string(id), true
+	return string(id), nil
 }
 
 // pathID is the route's path value name as a full id (fullID).
