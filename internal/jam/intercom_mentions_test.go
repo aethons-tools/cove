@@ -62,12 +62,12 @@ func TestIntercomPostRecordsBodyMentions(t *testing.T) {
 // conversation, by label or id; they add to the body's.
 func TestIntercomResolveMentions(t *testing.T) {
 	f, editor, checker := mentionsFixture(t)
-	got, err := f.ic.ResolveMentions(f.room, []string{"session:editor", "session:" + checker.ActorID})
+	got, err := f.ic.ResolveMentions(t.Context(), f.room, []string{"session:editor", "session:" + checker.ActorID})
 	if err != nil || !slices.Equal(got, ids(editor, checker)) {
 		t.Fatalf("ResolveMentions = %v, %v", got, err)
 	}
 	for _, bad := range []string{"user:bob", "editor", "session:nobody", "session:" + f.ticket.ActorID} {
-		if _, err := f.ic.ResolveMentions(f.room, []string{bad}); !errors.Is(err, ErrMentionUnresolved) {
+		if _, err := f.ic.ResolveMentions(t.Context(), f.room, []string{bad}); !errors.Is(err, ErrMentionUnresolved) {
 			t.Errorf("ResolveMentions(%q) = %v, want ErrMentionUnresolved", bad, err)
 		}
 	}

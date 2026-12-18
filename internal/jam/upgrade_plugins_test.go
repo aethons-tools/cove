@@ -24,7 +24,7 @@ const (
 // pluginUpgradeKit is upgradeKit with role default/dev bound to a model-spec
 // naming upgradePlugin, which last resolved to commitBefore, and a launcher
 // whose image tag follows the plugin's stored commit, as the build digest
-// does (model-spec-harness.md#plugin-releases). The resolver now finds
+// does (plugin-releases.md). The resolver now finds
 // commitAfter: the plugin's commit moved.
 func pluginUpgradeKit(t *testing.T) (http.Handler, Store, *Supervisor, *FakePluginResolver, string) {
 	t.Helper()

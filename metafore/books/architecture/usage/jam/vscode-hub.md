@@ -30,7 +30,7 @@ A card, or a Work row's worker, opens the session's **session tab** in the hub (
 * **Double-click** a `Me` row or a card whose session you may SSH into (`session` and `ssh`): its studio window opens, or comes to the front (see [Opening a session](vscode.md#opening-a-session)). Any other row or card does the same as a click.
 * **▣** marks a `Me` row or a card whose session's studio window is open (its connected mark is fresh). It refreshes on live changes and every 30 s.
 * **The badge** on the Jam icon counts the `Me` rows with `needsYou`. It's refreshed at once on start-up, sign-in and sign-out, and after a 3 s debounce on live changes.
-`Jam: Open Session…` lists the `Me` rows of an agent `dm` or a work log with a live session, needing you first.
+`Jam: Open Session…` lists the `Me` rows of an agent `dm` or a work log with a live session, needing you first. A `dm`'s pick shows its agent's project, from the row's card.
 * **Signed out:** "Sign in to Jam to see your conversations." with Sign in.
 
 ## The hub

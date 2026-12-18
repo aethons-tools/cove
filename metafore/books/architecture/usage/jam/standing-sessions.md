@@ -4,7 +4,7 @@ read_when: "You want a role to have a permanent, named agent running (a standing
 owns: the standing-session story — declarations on a role (`RoleAllocation.Standing`), the declaration ↔ session map (session ids), the `standing list|reset|upgrade` verbs and `/admin/roles/\{project}/\{role}/standing` routes, the standing reconciler (keep-alive, restart under the same name, backoff, dismissal), reset, standing admission (declared-name cap, file-store behavior), and how a standing session messages people
 prereqs: roster.md for roles; standing-state.md for what a restart keeps; coves.md for what a raised studio does and resident mode; comms-addressing.md for `send(to=…)` targets and a role's addressing; discord.md for the Discord reply loop; serve-store.md for `store-postgres` and the allocation ledger
 tier: leaf
-updated: 2026-11-14
+updated: 2026-12-18
 ---
 # Standing sessions
 
@@ -52,7 +52,8 @@ starts one with a minted `ses_…` id (`standing list` shows it); every restart 
 upgrade sets that same session up in a new studio—same id, conversation and
 workspace—and a [reset](#reset) ends it. Sessions from before session ids keep
 their `standing-<project>-<role>-<name>` id. A name is refused if
-it is declared twice on the role or contains `/`.
+it is declared twice on the role, contains `/`,
+or looks like a short id, such as `ses_aa0003` ([ids](ids.md)), since a short id resolves before a label.
 
 ## The admin routes
 

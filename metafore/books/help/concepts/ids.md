@@ -52,6 +52,7 @@ in the admin console's filters,
 in most `jam` commands,
 and in a message to an agent, which can look it up.
 Case doesn't matter.
+Because a short id comes before a name, Jam refuses to name an agent's session something that looks like a short id, such as `ses_aa0003`.
 
 A short id isn't secret, and doesn't give anyone access:
 Jam checks that you may see a thing before it shows it, as it does for a name.

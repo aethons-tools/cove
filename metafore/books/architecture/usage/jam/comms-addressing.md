@@ -4,7 +4,7 @@ read_when: You want a studio's agent to send to someone other than its own ticke
 owns: "the target space (user:<name|usr_id>/session:/chat:/channel:<name>/work:<key>/worker:<key> + globs; the human: and ticket: aliases) and which channel each names, the comms access-graph (Scope.Addressing/Override authz, 403 vs 404, 409 no-worker, the exemptions) and where a role's addressing is set, send(to=…) delivery/reply semantics, GET /squawks/targets + list_targets. Members and rooms are owned by project-members.md; Discord delivery profiles and reply attribution by discord.md"
 prereqs: intercom.md for the /squawks endpoint and jam-studio-agent mcp delivery this extends; roster.md for the Role/Grant/Scope model Addressing plugs into
 tier: leaf
-updated: 2026-11-14
+updated: 2026-12-18
 ---
 # Comms addressing (target space & access-graph)
 
@@ -24,7 +24,7 @@ A target is **kind-prefixed**, and names a channel:
 | Target | Channel |
 | --- | --- |
 | `user:<name>` / `user:<usr_id>` | the `dm` between the session and that person |
-| `session:<label>` / `session:<ses_id>` | the `dm` between the session and that session. The `<ses_id>` can be the session's short id, such as `session:ses_aa1032` ([ids](ids.md)). A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). A session of another project is `session:<project>/<label>` or `session:<project>/<ses_id>` ([Sessions in other projects](#sessions-in-other-projects)). |
+| `session:<label>` / `session:<ses_id>` | the `dm` between the session and that session. The `<ses_id>` can be the session's short id, such as `session:ses_aa1032` ([ids](ids.md)); a short id resolves before a label, so no session label can look like one. A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). A session of another project is `session:<project>/<label>` or `session:<project>/<ses_id>` ([Sessions in other projects](#sessions-in-other-projects)). |
 | `chat:<member>,<member>…` | the `dm` (one member) or `group` (more) of the session and exactly those members, each a `user:` or `session:` target |
 | `channel:<name>` | the project's room of that name (post-only: the session doesn't join) |
 | `work:<key>` / `work:<connection>/<key>` | that unit of work's log (its own is always allowed; another's is post-only); `ticket:` is an alias. A GitHub key is `owner/repo#<n>` (`work:acme/board#7`, or scoped `work:<connection>/acme/board#7`), any case or leading zeros naming one ticket; a malformed one is refused with `github ticket key must be owner/repo#<n>`. |
@@ -100,6 +100,13 @@ allows returns **403**—the send is denied without ever asking whether the targ
 exists. A target that _is_ authorized in form but isn't found in the target's
 project (for example `user:*` is allowed but no member `bob` exists) returns **404**. The target's project is the resolving grant's, or the project a `session:<project>/` target names. This
 ordering means a 403 never reveals whether a target would otherwise exist.
+A `session:` target that is a [short id](ids.md#short-ids) no session has
+counts as allowed only when a glob allows every session of its project:
+one whose part after `session:` and any `<project>/` is exactly `*`,
+such as `session:*`, `session:jam/*` or `session:*/*`.
+Under any other glob, such as `session:ses_aa*`, it returns **403**,
+the same as an existing short id the glob refuses,
+so a sender can't probe which short ids exist.
 
 ## Sessions in other projects
 
@@ -123,6 +130,7 @@ and `session:<jam's id>/*` reaches them too and keeps matching after `jam` is re
 The first `/` ends the project:
 Jam refuses a session label that holds a `/`, whether a standing session's name or a manual raise's label,
 so a target or glob with a `/` always names a project.
+It refuses a label that looks like a short id, such as `ses_aa0003`, too, so `session:ses_aa0003` always names the session with that short id.
 
 Two things must allow the send:
 

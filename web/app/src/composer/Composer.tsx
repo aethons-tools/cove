@@ -158,7 +158,9 @@ export function Composer({ to, label, attachMax, onSent, ref, autoFocus, accent 
       )}
       <Textarea ref={box} autosize minRows={mode === "document" ? 8 : 2} maxRows={mode === "document" ? 24 : 12} aria-label={`Message ${label}`} data-autofocus={autoFocus || undefined}
         // withAria off, or Mantine replaces aria-describedby with its own
-        // (none); Textarea passes it to InputBase but doesn't type it.
+        // (none); Textarea passes it to InputBase but doesn't type it. It
+        // also stops Mantine passing disabled and id to the textarea, which
+        // go only through its aria attributes: set them here if it needs them.
         {...{ withAria: false }} aria-describedby={hintId}
         placeholder={`Message ${label}…`} value={text}
         onChange={(e) => setText(e.currentTarget.value)}

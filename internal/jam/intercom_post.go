@@ -28,10 +28,20 @@ import (
 
 // Poster is who posts: a participant id, and for a session its instance (its
 // project, ticket and starter) and actor (its grants: the addressing ceiling).
+// ctx is the request it posts on, when there is one: lookups take it.
 type Poster struct {
 	ID      ident.ID
 	Session *Instance
 	Actor   *Actor
+	ctx     context.Context
+}
+
+// context is the request p posts on, else context.Background().
+func (p Poster) context() context.Context {
+	if p.ctx == nil {
+		return context.Background()
+	}
+	return p.ctx
 }
 
 // Planned is a post's decision: its channel and who hears it (the channel's
@@ -705,7 +715,7 @@ func (ic *Intercom) sessionRef(ids *sessionIDs, self Instance, id string) string
 	}
 	name := ""
 	if label := sessionLabel(inst); label != id {
-		if named, ok := ic.sessionNamed(p, label); ok && named.ActorID == id {
+		if named, ok := ic.sessionNamed(ids.ctx, p, label); ok && named.ActorID == id {
 			name = label
 		}
 	}
@@ -901,7 +911,7 @@ func (ic *Intercom) personSession(from ident.ID, ref string) (Instance, bool) {
 	var found []Instance
 	for _, name := range ic.store.ListProjects() {
 		if p, ok := ic.store.GetProject(name); ok && ic.projectUser(p.ID, from) {
-			if inst, ok := ic.sessionNamed(p, ref); ok {
+			if inst, ok := ic.sessionNamed(context.Background(), p, ref); ok {
 				found = append(found, inst)
 			}
 		}
@@ -1371,8 +1381,10 @@ func (ic *Intercom) resolveSession(p Poster, project Project, ref string, globs 
 // lives, and with accept its project accepts own's sessions
 // (acceptsSessionsFrom). allowed: some glob allows the session in one of its
 // forms (sessionAllowed; the poster itself always), or, when no session
-// answers, the target as written — so a target is 403 when its form isn't
-// allowed, and only then 404 when it doesn't exist or isn't accepted.
+// answers, the target as written (a short id: only a glob that allows every
+// session does, everySessionGlobs, so it is 403 under any other) — so a target is 403 when its
+// form isn't allowed, and only then 404 when it doesn't exist or isn't
+// accepted.
 func (ic *Intercom) sessionTarget(p Poster, own Project, ref string, globs []string, accept bool) (Instance, bool, bool) {
 	tp, name := own, ref
 	if pref, rest, scoped := strings.Cut(ref, "/"); scoped {
@@ -1394,8 +1406,14 @@ func (ic *Intercom) sessionTarget(p Poster, own Project, ref string, globs []str
 		return Instance{}, false, false
 	}
 	isOwn := sameProject(tp, own)
-	inst, found := ic.sessionNamed(tp, name)
+	inst, found := ic.sessionNamed(p.context(), tp, name)
 	if !found {
+		if k, _, err := ident.ParseShort(name); err == nil && k == ident.Session {
+			// A short id no session has: allowed only as every session of tp
+			// is, so it answers as an existing one out of reach does (403)
+			// and never tells which short ids exist.
+			return Instance{}, false, sessionAllowed(isOwn, tp.Name, tp.ID, []string{"*"}, everySessionGlobs(globs))
+		}
 		return Instance{}, false, sessionAllowed(isOwn, tp.Name, tp.ID, []string{name}, globs)
 	}
 	allowed := inst.ActorID == p.Session.ActorID || sessionAllowed(isOwn, tp.Name, tp.ID, []string{sessionLabel(inst), inst.ActorID}, globs)
@@ -1407,8 +1425,8 @@ func (ic *Intercom) sessionTarget(p Poster, own Project, ref string, globs []str
 
 // sessionNamed is the live session of project with id or short id ref,
 // else the only one labelled ref (two sharing a label: neither).
-func (ic *Intercom) sessionNamed(project Project, ref string) (Instance, bool) {
-	id := ic.fullID(context.Background(), ref, ident.Session)
+func (ic *Intercom) sessionNamed(ctx context.Context, project Project, ref string) (Instance, bool) {
+	id := ic.fullID(ctx, ref, ident.Session)
 	var byLabel []Instance
 	for _, inst := range ic.store.ListInstances() {
 		if inst.Phase == PhaseGone || !SameProject(ic.store, inst.Project, string(project.ID)) {

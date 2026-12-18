@@ -10,7 +10,7 @@ import (
 
 // StorePluginResolutions saves each resolved commit to store as its plugin's
 // latest resolution, at now. A plugin in errs keeps its last resolution, and
-// Jam logs a warning that names it (model-spec-harness.md#plugin-releases).
+// Jam logs a warning that names it (plugin-releases.md).
 func StorePluginResolutions(store PluginRevStore, log *slog.Logger, now time.Time, commits map[string]string, errs map[string]error) {
 	for _, p := range slices.Sorted(maps.Keys(commits)) {
 		if err := store.PutPluginRev(PluginRev{Plugin: p, Commit: commits[p], ResolvedAt: now}); err != nil {

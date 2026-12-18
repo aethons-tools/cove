@@ -79,9 +79,12 @@ describe("keys", () => {
     localStorage.setItem("jam-composer-mode", "document");
     window.dispatchEvent(new StorageEvent("storage", { key: "jam-composer-mode", newValue: "document" }));
     window.dispatchEvent(new StorageEvent("storage", { key: "me-other" }));
+    // A null key is storage cleared in another tab: back to quick.
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
     off();
     window.dispatchEvent(new StorageEvent("storage", { key: "jam-composer-mode" }));
-    expect(got).toEqual(["document"]);
+    expect(got).toEqual(["document", "quick"]);
   });
   it("pastes as code on Shift+Cmd+V / Shift+Ctrl+V", () => {
     expect(isPasteAsCodeKey(k({ code: "KeyV", shiftKey: true, metaKey: true }), true)).toBe(true);

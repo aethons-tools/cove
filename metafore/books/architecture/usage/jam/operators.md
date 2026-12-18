@@ -4,7 +4,7 @@ read_when: You are gating Jam's admin API behind Auth0/OIDC, signing an operator
 owns: the operator-auth.oidc server block, the login/logout/whoami device flow, the admin-token resolution (flag → env → cached login), and the settings.yml app-profile model
 prereqs: serve.md for where operator-auth.oidc sits in the serve config; INDEX.md for the admin-verb client story
 tier: leaf
-updated: 2026-12-10
+updated: 2026-12-18
 ---
 # Operator sign-in & the admin client
 
@@ -72,7 +72,7 @@ It keeps that sign-in, without running the device flow or calling Jam, when all 
   A sign-in whose identity provider issues opaque access tokens has no `sub`, so it's never kept.
 * Its `admin_url` is the Jam this `login` targets:
   `--admin-url`, else the profile's `admin-url`, else `http://127.0.0.1:8081`.
-  The two compare equal after a trailing `/` is dropped from each.
+  The two compare equal after every trailing `/` is dropped from each.
   An empty `admin_url` is another Jam.
 * Its `expiry` is at least 5 minutes away.
   A zero `expiry` never expires, so it always counts.

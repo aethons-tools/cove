@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -334,5 +335,78 @@ func TestShortLabelArchived(t *testing.T) {
 	}
 	if got := labelIDs("alice, " + f.ticket.ActorID + " (archived)"); !slices.Equal(got, []ident.ID{ident.ID(f.ticket.ActorID)}) {
 		t.Errorf("labelIDs of an archived dm = %v, want [%s]", got, f.ticket.ActorID)
+	}
+}
+
+// The board and asks lists look their short ids up at once: a list of
+// boards or asks in many channels, rooms and dms with unlabelled sessions
+// (whose labels name them by id), costs one prefetch (a lookup per store),
+// and each item still shows its short ids.
+func TestSquawksListsLookUpShortIDsAtOnce(t *testing.T) {
+	f := newSqFixture(t, "channel:*", "session:*")
+	brd := NewBoards(f.log, f.ic)
+	f.h.SetBoards(brd)
+	const rooms, dms = 10, 10
+	p := f.poster(f.standing)
+	var targets []string
+	for i := range rooms {
+		key := fmt.Sprintf("room%d", i)
+		if _, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceRoom, Key: key, Label: key}); err != nil {
+			t.Fatal(err)
+		}
+		targets = append(targets, "channel:"+key)
+	}
+	for range dms {
+		inst := Instance{ActorID: string(ident.New(ident.Session)), Project: "acme", Role: "impl", Phase: PhaseLive}
+		if err := f.store.PutInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+		targets = append(targets, "session:"+inst.ActorID)
+	}
+	for _, to := range targets {
+		if _, err := brd.Create(p, to, "Plan", f.now); err != nil {
+			t.Fatalf("board in %s: %v", to, err)
+		}
+		if _, _, err := f.ic.Ask(t.Context(), p, to, AskInput{Question: "Go?", Options: []intercom.AskOption{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No"}}}, f.now); err != nil {
+			t.Fatalf("ask in %s: %v", to, err)
+		}
+	}
+
+	var one, many int
+	c := countingShorts{&one, &many}
+	f.ic.store, f.ic.lg = countingStore{f.store, c}, countingLog{f.log, c}
+	for _, path := range []string{"/squawks/boards", "/squawks/asks"} {
+		one, many = 0, 0
+		rec := f.do(http.MethodGet, path, f.standing, "")
+		var list struct {
+			Boards []struct {
+				BoardID string `json:"board_id"`
+				Channel Party  `json:"channel"`
+			} `json:"boards"`
+			Asks []struct {
+				Channel Party `json:"channel"`
+			} `json:"asks"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); rec.Code != http.StatusOK || err != nil || len(list.Boards)+len(list.Asks) != len(targets) {
+			t.Fatalf("%s = %d %s (%v)", path, rec.Code, rec.Body, err)
+		}
+		if one != 0 || many == 0 || many > 2 {
+			t.Errorf("%s of %d items made %d single and %d bulk short id lookups; want none and at most 2", path, len(targets), one, many)
+		}
+		var chans []Party
+		for _, b := range list.Boards {
+			if !ident.IsShort(b.BoardID) {
+				t.Errorf("%s board %+v; want its short id", path, b)
+			}
+			chans = append(chans, b.Channel)
+		}
+		for _, a := range list.Asks {
+			chans = append(chans, a.Channel)
+		}
+		for _, ch := range chans {
+			if !ident.IsShort(string(ch.ID)) || len(labelIDs(ch.Label)) != 0 {
+				t.Errorf("%s channel %+v; want its short id, its label without full ids", path, ch)
+			}
+		}
 	}
 }

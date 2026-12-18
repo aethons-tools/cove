@@ -194,7 +194,7 @@ func TestChainDigestGolden(t *testing.T) {
 
 // TestDigestPluginCommits: an install without plugin commits (nil or empty)
 // keeps the goldens above; a commit, or a change of one, keys the digest of a
-// kit and of a chain (model-spec-harness.md#plugin-releases, COV-799).
+// kit and of a chain (plugin-releases.md, COV-799).
 func TestDigestPluginCommits(t *testing.T) {
 	sk := StudioKit{Kind: Kind, Base: Base{Image: "r"}, Egress: []string{"b.com", "a.com"}, BuildArgs: map[string]string{"X": "1"}}
 	parent := StudioKit{Kind: Kind, Base: Base{Image: "ghcr.io/x/base@sha256:1"}, Egress: []string{"a.com"}}

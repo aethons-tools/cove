@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
@@ -256,8 +257,8 @@ func TestPRWatcherReadsACISignalBySHA(t *testing.T) {
 	}
 }
 
-// A CI read that fails still lets a merge or a close through, and is the
-// read's error after it.
+// A CI read that fails still lets a merge or a close through, and is
+// warned, not the read's error.
 func TestPRWatcherMergesWhenTheCIReadFails(t *testing.T) {
 	ann := trackertest.GHUser{Login: "ann", ID: 7}
 	for _, pr := range []trackertest.GHPull{
@@ -266,9 +267,12 @@ func TestPRWatcherMergesWhenTheCIReadFails(t *testing.T) {
 	} {
 		k := newPRKit(t)
 		k.gh.AddPull(pr)
+		var logs strings.Builder
+		k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
 		k.gh.CIStatus = http.StatusInternalServerError
-		if err := k.w.Tick(context.Background()); err == nil || !strings.Contains(err.Error(), "read CI") {
-			t.Fatalf("Tick = %v, want the CI read's error", err)
+		k.tick()
+		if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != 1 {
+			t.Fatalf("logged %q, want the CI warning once", logs.String())
 		}
 		want := jam.PRMerged
 		if !pr.Merged {
@@ -308,6 +312,64 @@ func TestPRWatcherWatchesAPRWithUnreadableCI(t *testing.T) {
 		k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA, Merged: true, MergedBy: trackertest.GHUser{Login: "ann", ID: 7}})
 		k.tick()
 		k.wantOnce("pr:acme/app#5:merged")
+	}
+}
+
+// A PR whose CI read keeps failing is warned once, not each poll, until a
+// read succeeds, its head changes, or the error changes: each warns again.
+func TestPRWatcherWarnsAFailingCIReadOncePerPR(t *testing.T) {
+	k := newPRKit(t)
+	var logs strings.Builder
+	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
+	warned := func(want int) {
+		t.Helper()
+		if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != want {
+			t.Fatalf("logged the CI warning %d times, want %d; logs:\n%s", n, want, logs.String())
+		}
+	}
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.CIStatus = http.StatusInternalServerError
+	for range 3 {
+		k.tick()
+	}
+	warned(1)
+
+	k.gh.CIStatus = 0
+	k.tick()
+	k.gh.CIStatus = http.StatusInternalServerError
+	k.tick()
+	k.tick()
+	warned(2)
+
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headB})
+	k.tick()
+	k.tick()
+	warned(3)
+
+	k.gh.CIStatus = http.StatusForbidden
+	k.tick()
+	k.tick()
+	warned(4)
+}
+
+// A PR that leaves the scope and comes back is warned for its unreadable CI
+// again: the watcher forgot it while it was out.
+func TestPRWatcherWarnsACIReadAgainAfterLeavingScope(t *testing.T) {
+	k := newPRKit(t)
+	var logs strings.Builder
+	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.CIStatus = http.StatusInternalServerError
+	k.tick()
+	k.tick()
+	projects := k.w.projects
+	k.w.projects = func() []ident.ID { return nil }
+	k.tick()
+	k.w.projects = projects
+	k.tick()
+	k.tick()
+	if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != 2 {
+		t.Fatalf("logged the CI warning %d times, want 2 (once before leaving the scope, once after); logs:\n%s", n, logs.String())
 	}
 }
 

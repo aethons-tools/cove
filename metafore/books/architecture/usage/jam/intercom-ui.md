@@ -4,7 +4,7 @@ read_when: You want a project member to read/reply to their studios and channels
 owns: what the `/app/user` user area shows and does—the rail's place in it (its sections are rail-api.md), the conversation view, New message, New session, asks in a conversation, copy controls, membership controls, unread and mark-read, the live refresh and fallback poll, its URLs and old-link redirects, and the session status strip and how it maps session state to a status
 prereqs: ../../web-app.md for how the app is built and served; session-events.md for the event stream the status strip derives from; ui.md for the `/app` login and who counts as a user; intercom.md for the squawk Log + wake-on; coves.md for the session phases and activity the "Needs you" treatment reflects; escalation.md for asking for a person
 tier: leaf
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 # The user area (`/app/user`)
 
@@ -112,7 +112,7 @@ marks it read up to its latest message (forward only); unread is the
 person's deliveries after it. The rail and the app badge count the open
 conversation as read from the moment it's shown.
 * **Refresh is live:** the app holds an SSE stream (`GET /app/user/events`).
-It carries payload-free signals—`changed` (the squawk Log grew, or a unit of work changed),
+It carries payload-free signals—`changed` (the squawk Log grew, a unit of work changed, or the person saved their app scope),
 `presence` (a session's status changed, or what its status
 [card](session-card.md#freshness) shows; at
 most one per 250 ms, the last always sent; it refetches the rail too) and `board` (a whiteboard changed)—and one event with
@@ -126,6 +126,7 @@ nothing and a dropped stream. A half-typed reply is never touched.
 every writer of the channel log (agent send, relay ingress, the user
 area, Jam's notices) publishes one, in-process or through the hub alike.
 `presence` for a session's events stays in-process (`sessionevents.Presence`).
+A saved app scope's `changed` stays in-process too: it goes only to that person's own open streams.
 With neither the Log nor presence configured, `/app/user/events` answers
 `204` and the app just polls.
 

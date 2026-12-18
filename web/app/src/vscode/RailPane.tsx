@@ -33,7 +33,7 @@ export const DOUBLE_CLICK_MS = 250;
 // No chimes or app badge.
 export function RailPane({ bridge, windows, active, activeSession }: { bridge: Bridge; windows: string[]; active?: string; activeSession?: string }) {
   const { data, error, isPending } = useRail();
-  const { data: scope } = useScope();
+  const { data: scope, isLoading: scopeLoading } = useScope();
   const boot = useQuery<Bootstrap, ApiError>({ queryKey: ["bootstrap"], queryFn: () => apiGet<Bootstrap>("bootstrap"), staleTime: Infinity });
   const [picking, picker] = useDisclosure(false);
   const [starting, starter] = useDisclosure(false);
@@ -97,12 +97,13 @@ export function RailPane({ bridge, windows, active, activeSession }: { bridge: B
   const marker = (session: string) => (windows.includes(session)
     ? <Text span size="sm" title="Has a window open" aria-label="Has a window open">▣</Text>
     : null);
-  if (isPending) return frame(<Loader m="md" size="sm" />);
+  // The rows wait for the scope too, so rows out of it don't flash first.
+  if (isPending || scopeLoading) return frame(<Loader m="md" size="sm" />);
   if (error) return frame(<Problem error={error} here="" />);
   if (data.me.length + data.work.length + data.agents.length + data.history.length === 0) {
     return frame(<Text c="dimmed" size="sm" m="md">No conversations yet. Start one with New message.</Text>);
   }
-  if (allOutOfScope(scoped(data, scope))) return frame(<NothingInScope />);
+  if (allOutOfScope(data, scoped(data, scope))) return frame(<NothingInScope />);
   return frame(<RailSections rail={data} scope={scope} active={active} activeSession={activeSession} rowProps={rowProps} workProps={workProps} cardProps={cardProps} marker={marker}
     onWorker={(w) => { clearTimeout(timer.current); goSession(w.worker.id); }} />);
 }

@@ -44,6 +44,7 @@ function setup() {
     set: (v: number) => { top = Math.max(0, Math.min(v, box.scrollHeight - box.clientHeight)); },
   });
   el.scrollTop = el.scrollHeight;
+  fireEvent.scroll(el); // the list knows it starts at the bottom
   const resize = () => act(() => { for (const cb of observers) cb([], {} as ResizeObserver); });
   const scrollTo = (v: number) => { el.scrollTop = v; fireEvent.scroll(el); };
   return { el, box, resize, scrollTo };
@@ -75,7 +76,6 @@ describe("MessageList", () => {
 
   it("leaves a reader who scrolled up where they are", () => {
     const { el, box, resize, scrollTo } = setup();
-    fireEvent.scroll(el);
     scrollTo(200);
     box.scrollHeight = 1300;
     box.clientHeight = 250;
@@ -86,9 +86,12 @@ describe("MessageList", () => {
   it("re-pins once the reader scrolls back to the bottom", () => {
     const { el, box, resize, scrollTo } = setup();
     scrollTo(200);
-    scrollTo(600);
     box.scrollHeight = 1300;
     resize();
-    expect(el.scrollTop).toBe(900);
+    expect(el.scrollTop).toBe(200);
+    scrollTo(900);
+    box.scrollHeight = 1600;
+    resize();
+    expect(el.scrollTop).toBe(1200);
   });
 });

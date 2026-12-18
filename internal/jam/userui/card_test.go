@@ -94,7 +94,7 @@ func TestAPIRailCards(t *testing.T) {
 	for _, row := range r.Me {
 		cards[row.ID] = row.Card
 	}
-	if c := cards[e.homeOf(t, standing)]; c == nil || c.State != CardWorking || c.Tool != "Bash" || c.Inits != 2 || c.Counts.Subagents != 3 {
+	if c := cards[e.homeOf(t, standing)]; c == nil || c.State != CardWorking || c.Tool != "Bash" || c.Inits != 2 || c.Counts.Subagents != 3 || c.Project != "proj" {
 		t.Errorf("standing card = %+v", c)
 	}
 	if c := cards[e.homeOf(t, personal)]; c == nil || c.State != CardIdle || c.Context.Window != 200_000 || c.Counts.Subagents != 0 {

@@ -96,8 +96,11 @@ On GitLab, which pages by offset, a read of more than one page MUST move the cur
 since an issue updated during the read shifts the later pages and one is skipped;
 the next read reads the later pages again.
 A cursor MUST NOT stick where it was while there are later updates:
-when every issue Linear reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up,
-and when GitLab's whole first page does while it read a later one, the cursor MUST move one millisecond past it instead (GitLab's `updated_at` is in milliseconds), so the next read reads every issue updated after the cursor's `updated` again.
+when every issue Linear or GitLab reads up to its page cap shares the cursor's `updated`, it MUST read on past the cap until a later one turns up or the pages run out,
+and return every issue it read;
+and when GitLab's whole first page does while it read a later one, or it read past the cap, the cursor MUST move one millisecond past it instead (GitLab's `updated_at` is in milliseconds), even when the pages ran out without a later one,
+so the next read reads every issue updated after the cursor's `updated` again.
+GitLab's read past the cap widens the offset-paging window: an issue updated during it can skip one that shares the cursor's `updated`, and the cursor then moves past it.
 * **Calls.** Linear reads the team's issues filtered by `updatedAt`, 50 a page;
 GitHub, the repo's issues with `since`, 100 a page, skipping pull requests;
 GitLab, the project's issues with `updated_after`, 100 a page.

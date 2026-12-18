@@ -295,6 +295,65 @@ func TestAdapterChangesPageCap(t *testing.T) {
 	}
 }
 
+// When every issue the page cap reads shares since's update, the read goes
+// on past the cap until an issue updated later turns up, returning every
+// issue it read; the cursor moves 1ms past since, so the next call doesn't
+// read the same pages again.
+func TestAdapterChangesReadsPastCapAtCursor(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.PerPage = 2
+	for n := 1; n <= 25; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0})
+	}
+	for n := 26; n <= 29; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0.Add(time.Duration(n) * time.Minute)})
+	}
+	a, rec := adapter(t, gl, nil)
+	got, cur, err := a.Changes(context.Background(), tracker.Cursor{Updated: t0})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	k := keys(got)
+	if !slices.Contains(k, "acme/board#25") || !cur.Updated.Equal(t0.Add(time.Millisecond)) {
+		t.Fatalf("Changes = %q, %v; want every issue at since, and the cursor 1ms past since", k, cur)
+	}
+	if r := rec.take(); len(r) != 13 || !strings.Contains(r[12], "page=13") {
+		t.Errorf("requests = %d %q; want the read to stop at page 13, the first with a later update", len(r), r)
+	}
+	got, next, err := a.Changes(context.Background(), cur)
+	if err != nil {
+		t.Fatalf("Changes(cursor): %v", err)
+	}
+	if k := keys(got); !slices.Equal(k, []string{"acme/board#26", "acme/board#27", "acme/board#28", "acme/board#29"}) || !next.Updated.After(cur.Updated) {
+		t.Errorf("Changes(cursor) = %q, %v; want only the later issues, and the cursor moved on", k, next)
+	}
+	if r := rec.take(); len(r) != 2 {
+		t.Errorf("requests = %d %q; want the two pages of later issues, not the pages at since", len(r), r)
+	}
+}
+
+// When every issue shares since's update and they run past the cap, the
+// read goes on until the pages end, and the cursor still moves 1ms past
+// since.
+func TestAdapterChangesReadsPastCapToEnd(t *testing.T) {
+	gl := trackertest.NewGitLab(t, "acme/board", "jam-bot")
+	gl.PerPage = 2
+	for n := 1; n <= 45; n++ {
+		gl.AddIssue(trackertest.GLIssue{IID: n, UpdatedAt: t0})
+	}
+	a, rec := adapter(t, gl, nil)
+	got, cur, err := a.Changes(context.Background(), tracker.Cursor{Updated: t0})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if len(got) != 45 || !cur.Updated.Equal(t0.Add(time.Millisecond)) {
+		t.Errorf("Changes = %d issues, %v; want all 45, and the cursor 1ms past since", len(got), cur)
+	}
+	if r := rec.take(); len(r) != 23 {
+		t.Errorf("requests = %d; want all 23 pages", len(r))
+	}
+}
+
 // A blocker in another project the token can't read (403) is left out, as
 // a missing one is; any other refusal still fails the read.
 func TestAdapterIssuesForbidden(t *testing.T) {

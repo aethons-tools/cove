@@ -49,6 +49,11 @@ export function AgentsPage() {
 function Agents({ d }: { d: AgentsResponse }) {
   const scope = useAppScope();
   const agents = d.agents.filter((a) => inScope(scope, a.project));
+  // When there are agents but the scope hides them all, say so: the picker
+  // is in the Jam app's title bar, not here.
+  const empty = agents.length < d.agents.length
+    ? "Your app scope hides every agent here. Choose projects with the scope picker in the Jam app's title bar."
+    : d.status ? "No agents with this status." : "No agents.";
   const remove = useAdminMutation((id: string) => adminApi.del(`agents/${enc(id)}/studio`), { invalidate: [agentsKey] });
   return (
     <Stack gap="xs">
@@ -58,7 +63,7 @@ function Agents({ d }: { d: AgentsResponse }) {
             fw={f.key === d.status ? 700 : undefined} aria-current={f.key === d.status ? "page" : undefined}>{f.value}</Anchor>
         ))}
       </Group>
-      <DataTable rows={agents} rowKey={(a) => a.id} empty={d.status ? "No agents with this status." : "No agents."} columns={[
+      <DataTable rows={agents} rowKey={(a) => a.id} empty={empty} columns={[
         { key: "a", label: "Agent", render: (a) => (
           <AgentName a={a}>
             {a.unit && <Text size="xs" c="dimmed" ff="monospace">{a.unit}</Text>}

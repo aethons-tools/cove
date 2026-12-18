@@ -153,7 +153,8 @@ func (fs *MemStore) RemoveStandingSession(project ident.ID, role, name string) e
 // session id, with label — the operator's --id — as its name, unique among
 // live sessions so it can address the session (ResolveSession) and be reused
 // once the session ends; a reused label is a new session that inherits
-// nothing. spec's ActorID and Name are set here. It takes an ephemeral grant
+// nothing. A label with "/" or shaped like a short id (ident.IsShort) is a
+// 400. spec's ActorID and Name are set here. It takes an ephemeral grant
 // from alloc first (nil: none is taken), like every other raise, so the
 // role's cap counts it; a denied grant is a 409, and a failed raise releases
 // the grant.
@@ -163,6 +164,9 @@ func RaiseManual(ctx context.Context, store Store, sup *Supervisor, alloc Sessio
 	}
 	if strings.Contains(label, "/") {
 		return Instance{}, "", "", "", writeErr(http.StatusBadRequest, "session label %q may not contain \"/\": a \"/\" in a session target ends its project", label)
+	}
+	if ident.IsShort(label) {
+		return Instance{}, "", "", "", writeErr(http.StatusBadRequest, "session label %q can't look like a short id: a short id resolves before a label", label)
 	}
 	if !sup.reserveLabel(store, label) {
 		return Instance{}, "", "", "", writeErr(http.StatusConflict, "a live session is already labelled %q", label)

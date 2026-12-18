@@ -4,7 +4,7 @@ read_when: A plugin release left studios `image=stale` or didn't, a build failed
 owns: plugin releases (resolving each plugin to a commit, the network and credentials it needs, the stored resolution, the check interval, and the seed's commit check)
 prereqs: model-spec-harness.md for the harness layer that installs the plugins
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # Plugin releases
 
@@ -55,6 +55,8 @@ the check skips each plugin it can't resolve:
 the plugin keeps its last resolution,
 and Jam logs a warning that names the plugin and the reason.
 Studios that use the plugin don't show `image=stale` for its releases until the check resolves it again.
+The store refuses a resolved commit that isn't 40 lowercase hex characters:
+the plugin keeps its last resolution, and Jam logs a warning that names it.
 The commit a plugin resolves to is the one Claude Code records as the plugin's `gitCommitSha` in `installed_plugins.json`.
 
 Jam stores each plugin's latest resolution, so a restart keeps it,
@@ -72,6 +74,7 @@ with a message that names the plugin and both commits.
 Jam then resolves that plugin again,
 so the next attempt builds the new commit.
 A plugin Jam has never resolved isn't checked.
+A moved line for a plugin the harness doesn't pin is ignored, and Jam logs a warning that names it.
 
 :::note
 The first resolution after this change ships adds commits to every image's digest,

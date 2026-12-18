@@ -4,7 +4,7 @@ read_when: You are building a client on the rail's sections, its saved order, or
 owns: "the rail response's sections and `unreadTotal`, how the clients show them (`RailSections`: the `Me` filter, reordering), the rail-order API, and its storage; the lookup API, the ended sessions' record (`ended_sessions`), what makes a conversation finished (`jam.Finished`), and the `409` on posting to one. Does NOT own the rest of the user area (intercom-ui.md), the VS Code rail's clicks (vscode-hub.md), the status card (session-card.md), or who may open a session view (session-view.md)."
 prereqs: intercom-ui.md for the user area; session-card.md for the card
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # The rail: sections and saved order
 
@@ -28,6 +28,8 @@ A client limits the rail to the person's [scope](app-scope.md) with it.
 
 `?c=` marks the open conversation `selected` and read in `me` and `history`,
 and zeroes its `work` row's count.
+It takes a short id too; if looking that short id up fails, such as on a store error,
+the rail logs it and answers without `?c=`, not `500` ([ids.md](ids.md)).
 
 ## How the clients show it
 
@@ -53,8 +55,12 @@ and an **unread** badge when the row has `unread`.
 
 Work, Agents, and History show only when they have rows;
 with none of the four, the rail says "No conversations yet."
-When the rows are there but the person's [scope](app-scope.md) hides them all,
-the rail says "Nothing in your scope" instead, with a link that opens the scope picker.
+When the `me`, `work`, or `agents` rows are there but the person's [scope](app-scope.md) hides them all,
+the rail says "Nothing in your scope" instead, with a link that opens the scope picker;
+the History, which the scope doesn't filter, doesn't count.
+When the scope hides only the `me` rows, their section says "Nothing in your scope" too, in place of "No conversations."
+The rail shows its loader until the scope has loaded, so rows out of scope don't show first;
+when the scope fails with a server or network error, that includes its retries (about 7 s), after which the rail shows every row.
 In the Jam app, the chimes ([push](push.md#sounds)) follow the `me` and `history` rows,
 the ones `unreadTotal` counts.
 

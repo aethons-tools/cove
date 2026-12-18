@@ -19,7 +19,7 @@ import { allOutOfScope, NothingInScope } from "../scope/NothingInScope";
 export function Rail() {
   const { channel, session, key } = useParams();
   const { data, error, isPending, dataUpdatedAt } = useRail(channel);
-  const { data: scope } = useScope();
+  const { data: scope, isLoading: scopeLoading } = useScope();
   useAppBadge(data?.unreadTotal);
   const here = useLocation();
   const [picking, picker] = useDisclosure(false);
@@ -43,14 +43,14 @@ export function Rail() {
       {q.trim() ? <LookupResults q={q} active={channel} activeSession={session} /> : body}
     </>
   );
-  if (isPending) return frame(<Loader m="md" size="sm" />);
+  // The rows wait for the scope too, so rows out of it don't flash first.
+  if (isPending || scopeLoading) return frame(<Loader m="md" size="sm" />);
   if (error) return frame(<Problem error={error} here={here.pathname + here.search} />);
   if (data.me.length + data.work.length + data.agents.length + data.history.length === 0) {
     return frame(<Text c="dimmed" size="sm" m="md">No conversations yet. Start one with New message.</Text>);
   }
   // The scope filters the rows client-side; the History isn't filtered.
-  const shown = scoped(data, scope);
-  if (allOutOfScope(shown)) return frame(<NothingInScope />);
+  if (allOutOfScope(data, scoped(data, scope))) return frame(<NothingInScope />);
   return frame(
     <RailSections rail={data} scope={scope} active={channel} activeSession={session} activeWork={key}
       rowProps={(r) => ({ component: RouterLink, to: conversationPath(r.id, r.short_id) })}

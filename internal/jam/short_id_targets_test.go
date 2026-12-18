@@ -65,14 +65,37 @@ func TestIntercomShortIDMatchesNoGlob(t *testing.T) {
 	}
 }
 
+// A short id no session has is refused as an existing one out of reach is,
+// so a glob written like a short id never tells which short ids exist. A
+// sender who may reach any session is told it doesn't exist.
+func TestIntercomUnresolvedShortIDIsDenied(t *testing.T) {
+	f := newICFixture(t, "session:ses_aa*")
+	for _, addr := range []string{"session:" + f.shortOf(f.standing.ActorID), "session:ses_aa9999", "chat:session:ses_aa9999"} {
+		if _, err := f.plan(f.personal, addr); !errors.Is(err, ErrSendDenied) {
+			t.Errorf("Plan(%q) = %v, want ErrSendDenied (403)", addr, err)
+		}
+	}
+	// session:? matches the ref "*" as written but allows no real session.
+	f = newICFixture(t, "session:?")
+	for _, addr := range []string{"session:" + f.shortOf(f.standing.ActorID), "session:ses_aa9999"} {
+		if _, err := f.plan(f.personal, addr); !errors.Is(err, ErrSendDenied) {
+			t.Errorf("under session:?, Plan(%q) = %v, want ErrSendDenied (403)", addr, err)
+		}
+	}
+	f = newICFixture(t, "session:*")
+	if _, err := f.plan(f.personal, "session:ses_aa9999"); !errors.Is(err, ErrSendUnresolved) {
+		t.Errorf("under session:*, Plan = %v, want ErrSendUnresolved", err)
+	}
+}
+
 // A send's mentions take a session member's short id.
 func TestIntercomMentionTakesAShortID(t *testing.T) {
 	f, _, checker := mentionsFixture(t)
-	got, err := f.ic.ResolveMentions(f.room, []string{"session:" + f.shortOf(checker.ActorID)})
+	got, err := f.ic.ResolveMentions(t.Context(), f.room, []string{"session:" + f.shortOf(checker.ActorID)})
 	if err != nil || !slices.Equal(got, ids(checker)) {
 		t.Fatalf("ResolveMentions = %v, %v", got, err)
 	}
-	if _, err := f.ic.ResolveMentions(f.room, []string{"session:" + f.shortOf(f.ticket.ActorID)}); !errors.Is(err, ErrMentionUnresolved) {
+	if _, err := f.ic.ResolveMentions(t.Context(), f.room, []string{"session:" + f.shortOf(f.ticket.ActorID)}); !errors.Is(err, ErrMentionUnresolved) {
 		t.Fatalf("a non-member's short id: %v, want ErrMentionUnresolved", err)
 	}
 }

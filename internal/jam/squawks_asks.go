@@ -36,7 +36,7 @@ func (h *SquawksHandler) askRoute(w http.ResponseWriter, r *http.Request, actor 
 		return true
 	}
 	if h.configured(w) {
-		handle(w, r, Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor})
+		handle(w, r, Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor, ctx: r.Context()})
 	}
 	return true
 }
@@ -144,9 +144,17 @@ type askOut struct {
 
 func (h *SquawksHandler) handleAsks(w http.ResponseWriter, r *http.Request, p Poster) {
 	out := []askOut{}
+	asks := h.ic.AsksOf(p.ID, intercom.AskState(r.URL.Query().Get("state")))
 	ids := h.ic.sessionIDs(r.Context())
-	for _, a := range h.ic.AsksOf(p.ID, intercom.AskState(r.URL.Query().Get("state"))) {
-		out = append(out, askOut{AskID: a.ID, Channel: ids.party(h.ic.ChannelParty(a.Channel)), Question: a.Question, Options: a.Options,
+	chans := make([]Party, len(asks))
+	var want []ident.ID
+	for i, a := range asks {
+		chans[i] = h.ic.ChannelParty(a.Channel)
+		want = append(want, partyIDs(chans[i])...)
+	}
+	ids.prefetch(want)
+	for i, a := range asks {
+		out = append(out, askOut{AskID: a.ID, Channel: ids.party(chans[i]), Question: a.Question, Options: a.Options,
 			Version: a.Version, State: a.State, Answer: a.Answer, Reason: a.Reason})
 	}
 	writeJSON(w, http.StatusOK, struct {

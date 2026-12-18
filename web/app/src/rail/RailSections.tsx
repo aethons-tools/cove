@@ -8,6 +8,7 @@ import { useRailOrder } from "./useRail";
 import "./rail.css";
 import { sameId } from "../paths";
 import { scoped } from "../scope/scope";
+import { NothingInScope } from "../scope/NothingInScope";
 
 // RailSections is the rail's Me, Work, and Agents sections and the History
 // below them (metafore/books/architecture/usage/jam/rail-api.md#how-the-clients-show-it),
@@ -72,7 +73,9 @@ export function RailSections({ rail, scope, active, activeSession, activeWork, r
           <List label="Me">
             {me.map((r) => <li key={r.id} {...meSort.item(r.id)}>{meSort.grip(r.id, row(r))}</li>)}
           </List>
-          {me.length === 0 && <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>}
+          {me.length === 0 && (filter === "all" && rail.me.length > 0
+            ? <NothingInScope m={0} px="sm" />
+            : <Text c="dimmed" size="sm" px="sm">{filter === "unread" ? "Nothing unread." : "No conversations."}</Text>)}
         </div>
         {shown.work.length > 0 && (
           <div>
