@@ -26,7 +26,7 @@ import (
 
 // GitPluginResolver is the PluginResolver serve runs: it resolves model-spec
 // plugins in process with go-git and plain HTTP, on the Jam host, with the
-// host's network (model-spec-harness.md#plugin-releases); Jam has no git
+// host's network (plugin-releases.md); Jam has no git
 // binary. For each marketplace it lists the repository's refs for the tip of
 // its default branch, and reads .claude-plugin/marketplace.json again only
 // when that tip moved: from raw.githubusercontent.com for a GitHub

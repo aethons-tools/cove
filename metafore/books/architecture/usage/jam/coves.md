@@ -4,7 +4,7 @@ read_when: You are raising or tearing down a managed studio through Jam, inspect
 owns: the operator-facing managed-cove runtime story—the Instance registry (Phase vs Activity, leases), recovery, managers and placement, the `studio` verbs (formerly `cove`) and their `connector`/`image` columns, and the `runtime:` serve-config block
 prereqs: INDEX.md for the service overview; operators.md for the admin-client flags; roster.md for the role a studio is raised for
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # Managed studios (the supervisor)
 
@@ -120,7 +120,7 @@ jam studio upgrade  --id spider-42 [--force] [--wait] [--wait-timeout 15m]
 enrolls its identity (the role must exist—fail-closed), recording a `live`
 Instance. It takes an ephemeral slot under the role's cap first, like a
 Requisitioner raise (`409` when the cap is reached). `--id` is the session's **label**: unique among live sessions (409
-otherwise), it addresses the session in `status`/`teardown` (as does its id),
+otherwise), with no `/` and not shaped like a [short id](ids.md) such as `ses_aa0003` (400), it addresses the session in `status`/`teardown` (as does its id),
 and is free again once the session ends—a later raise under it is a new
 session that inherits nothing. The role supplies scope, exactly as with
 [enroll](roster.md). `--prompt-file` supplies the workload prompt (read

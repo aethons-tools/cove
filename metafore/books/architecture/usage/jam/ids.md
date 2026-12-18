@@ -4,7 +4,7 @@ read_when: You are adding a kind of id, showing an id or a name to a person or a
 owns: the id kinds and format (internal/ident), short ids (format, order, assignment, input), the rule for showing a name, a short id or a full id, and how each id input resolves a short id. Does NOT own the target space (comms-addressing.md), the inbox entry's header line (structured-turn-end.md), or each kind's own routes (attachments.md, whiteboards.md, app-tokens.md).
 prereqs: comms-addressing.md for targets; serve-store.md for the store
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # Ids and short ids
 
@@ -32,7 +32,7 @@ The full id stays the one reference that Jam stores, logs, and exports.
 | `usr` | a user | their name |
 | `con` | a connection | its name |
 | `chn` | a channel | a room's key; a `dm` or `group` has no name, so its short id |
-| `ses` | a session | its label, with its short id: two sessions can share a label |
+| `ses` | a session | its label, with its short id: two sessions can share a label, and no label can look like a short id, such as `ses_aa0003` |
 | `acc` | an account | its short id: its handle belongs to the service, and two services can share one |
 | `blb` | an attachment | its short id |
 | `brd` | a whiteboard | its short id: two boards can share a title |
@@ -103,6 +103,7 @@ a target or a tool's argument through `jam.ResolveID` (`Intercom.fullID`),
 an `/app/user` route through `jam.ResolveID` too (`userui/shortids.go`),
 and the others through `Store.ResolveID`, or the intercom's store for an attachment's ref.
 A full id passes through as it is.
+So a short id resolves before a session label, and Jam refuses a label that looks like a short id (`ident.IsShort`) with `400`.
 An `/app/user` route, `/squawks/blobs/{ref}` and the observe routes answer `500`
 when the lookup itself fails, such as on a store error,
 because they can't say whether the thing exists;
@@ -192,12 +193,13 @@ An id with no short id is left out of the map.
 * Where a response names many things, Jam looks their short ids up together, on the request's context:
   * a session's `read` and the activity a person observes prefetch every short id their entries name
     (authors, channels, attachments, the members `reply_to` names) in one `jam.ShortIDs`,
-    and look each id up at most once a request (`sessionIDs` in `session_ids.go`);
+    and keep each short id they find for the rest of the request (`sessionIDs` in `session_ids.go`),
+    so they look an id up again only when its lookup failed;
   * the console's Channel log, search and an agent's or project's squawks look up the short ids of the rows they show only,
     after filtering and capping, in one `Store.ShortIDs` (`nameRows` in `adminui/intercom.go`);
   * `/app/user` fills a response's short fields from one `jam.ShortIDs`,
     and keeps each short id it finds, and each short id it resolves, for as long as it runs,
-    since neither changes; but for an app token's, whose short id goes with the token.
+    since neither changes; but it doesn't keep what an app token's short id resolves to, because that short id goes with the token.
 * The admin API, for `jam`: `GET /admin/ids/{id}` resolves a full id or a short id to `{id, short_id}`
 (`404` for a short id no thing has),
 and `POST /admin/ids/short` takes `{ids}` and answers `{short_ids}`, a map from each id that has a short id to it.

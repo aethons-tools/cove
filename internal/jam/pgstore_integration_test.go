@@ -1120,7 +1120,7 @@ func TestPostgresAcceptSessionsFromMigration(t *testing.T) {
 }
 
 // TestPostgresPluginRevsPersist: each plugin's latest resolution survives a
-// reopen (model-spec-harness.md#plugin-releases).
+// reopen (plugin-releases.md).
 func TestPostgresPluginRevsPersist(t *testing.T) {
 	dsn := os.Getenv("JAM_TEST_POSTGRES_DSN")
 	if dsn == "" {

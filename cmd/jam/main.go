@@ -3623,7 +3623,7 @@ func appBrand(name string) string {
 // startPluginChecks resolves model-spec plugins to commits now and every
 // interval, with go-git on this host, and gives sup the same resolver: an
 // upgrade request resolves its session's plugins first, and a build that finds
-// a plugin moved resolves it again (model-spec-harness.md#plugin-releases).
+// a plugin moved resolves it again (plugin-releases.md).
 func startPluginChecks(ctx context.Context, sup *jam.Supervisor, st jam.Store, interval time.Duration, log *slog.Logger) {
 	r := &jam.GitPluginResolver{Specs: st.ListModelSpecs}
 	sup.SetPluginResolver(r)
