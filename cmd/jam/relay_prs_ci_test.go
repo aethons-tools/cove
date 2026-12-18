@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker/trackertest"
@@ -349,6 +350,27 @@ func TestPRWatcherWarnsAFailingCIReadOncePerPR(t *testing.T) {
 	k.tick()
 	k.tick()
 	warned(4)
+}
+
+// A PR that leaves the scope and comes back is warned for its unreadable CI
+// again: the watcher forgot it while it was out.
+func TestPRWatcherWarnsACIReadAgainAfterLeavingScope(t *testing.T) {
+	k := newPRKit(t)
+	var logs strings.Builder
+	k.w.log = slog.New(slog.NewTextHandler(&logs, nil))
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Head: headA})
+	k.gh.CIStatus = http.StatusInternalServerError
+	k.tick()
+	k.tick()
+	projects := k.w.projects
+	k.w.projects = func() []ident.ID { return nil }
+	k.tick()
+	k.w.projects = projects
+	k.tick()
+	k.tick()
+	if n := strings.Count(logs.String(), "can't read a pull request's CI"); n != 2 {
+		t.Fatalf("logged the CI warning %d times, want 2 (once before leaving the scope, once after); logs:\n%s", n, logs.String())
+	}
 }
 
 // The CI warning is kept apart from the not-watching one: a PR warned for

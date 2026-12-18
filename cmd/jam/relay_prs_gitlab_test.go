@@ -238,6 +238,16 @@ func (noPipeline) Pipeline(context.Context, string, int64) (gitlabissues.Pipelin
 	return gitlabissues.Pipeline{}, fmt.Errorf("gitlabissues: GET …: %w", gitlabissues.ErrNoPipeline)
 }
 
+// failingPipeline is a reader whose pipeline reads fail with its error.
+type failingPipeline struct {
+	mrReader
+	err error
+}
+
+func (r failingPipeline) Pipeline(context.Context, string, int64) (gitlabissues.Pipeline, error) {
+	return gitlabissues.Pipeline{}, r.err
+}
+
 // A pipeline the token can't read is warned once, as a GitHub CI read's
 // is, not a poll error each read: the merge request is still watched, its
 // approvals posted.
@@ -295,6 +305,12 @@ func TestPRWatcherGitLabWarnsAFailingPipelineReadOncePerMR(t *testing.T) {
 	k.tick()
 	k.tick()
 	warned(3)
+
+	// A changed error at the same head warns again, once.
+	k.w.gl = failingPipeline{gl, fmt.Errorf("gitlabissues: GET …: 502 Bad Gateway")}
+	k.tick()
+	k.tick()
+	warned(4)
 }
 
 // entryFrom is who posted the work log's entry id.

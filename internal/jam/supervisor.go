@@ -780,7 +780,7 @@ func (s *Supervisor) resolveMovedPlugins(ctx context.Context, def KitDefinition,
 	for _, p := range harnessinstall.MovedPlugins(err.Error()) {
 		if _, ok := def.Harness.PluginCommits[p]; !ok {
 			if s.log != nil {
-				s.log.Warn("a build reported a plugin moved that its harness doesn't pin; ignoring it", "plugin", p)
+				s.log.Warn("a build reported a plugin moved that its harness doesn't pin; ignoring it", "kit", def.Ref.String(), "plugin", p)
 			}
 			continue
 		}

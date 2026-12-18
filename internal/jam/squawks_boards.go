@@ -15,14 +15,15 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 		http.Error(w, "whiteboards unavailable", http.StatusNotFound)
 		return
 	}
-	p := Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor}
+	p := Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor, ctx: r.Context()}
 	switch {
 	case rest == "" && r.Method == http.MethodPost:
 		if bd, ok := h.brd.create(w, r, p, h.now()); ok {
+			ids := h.ic.sessionIDs(r.Context())
 			writeJSON(w, http.StatusCreated, struct {
 				BoardID string `json:"board_id"`
 				Channel string `json:"channel"`
-			}{h.ic.sessionIDs(r.Context()).of(bd.ID), h.ic.sessionIDs(r.Context()).of(bd.Channel)})
+			}{ids.of(bd.ID), ids.of(bd.Channel)})
 		}
 	case rest == "" && r.Method == http.MethodGet:
 		type item struct {
@@ -32,8 +33,14 @@ func (h *SquawksHandler) boardRoute(w http.ResponseWriter, r *http.Request, acto
 			Seq     int64  `json:"seq"`
 		}
 		out := []item{}
+		boards := h.brd.ForChannelsOf(p.ID)
 		ids := h.ic.sessionIDs(r.Context())
-		for _, b := range h.brd.ForChannelsOf(p.ID) {
+		want := make([]ident.ID, 0, 2*len(boards))
+		for _, b := range boards {
+			want = append(want, b.ID, b.Channel)
+		}
+		ids.prefetch(want)
+		for _, b := range boards {
 			out = append(out, item{ids.of(b.ID), ids.party(h.ic.ChannelParty(b.Channel)), b.Title, b.Seq})
 		}
 		writeJSON(w, http.StatusOK, struct {

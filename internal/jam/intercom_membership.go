@@ -135,7 +135,7 @@ func (ic *Intercom) resolveInvitee(p Poster, project Project, ch Channel, who st
 		globs = ic.ceiling(p, project.Name)
 	}
 	if kind == "session" {
-		target, found := ic.sessionNamed(project, ref)
+		target, found := ic.sessionNamed(p.context(), project, ref)
 		if !session && found && !ic.MayReach(p.ID, target) {
 			return "", ErrSendDenied // never a back door into someone's personal session
 		}

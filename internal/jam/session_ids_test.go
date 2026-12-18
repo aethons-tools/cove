@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -334,5 +335,61 @@ func TestShortLabelArchived(t *testing.T) {
 	}
 	if got := labelIDs("alice, " + f.ticket.ActorID + " (archived)"); !slices.Equal(got, []ident.ID{ident.ID(f.ticket.ActorID)}) {
 		t.Errorf("labelIDs of an archived dm = %v, want [%s]", got, f.ticket.ActorID)
+	}
+}
+
+// The board and asks lists look their short ids up at once: a list of
+// boards or asks in many channels costs one prefetch (a lookup per store),
+// and each item still shows its short ids.
+func TestSquawksListsLookUpShortIDsAtOnce(t *testing.T) {
+	f := newSqFixture(t, "channel:*")
+	brd := NewBoards(f.log, f.ic)
+	f.h.SetBoards(brd)
+	const rooms = 20
+	p := f.poster(f.standing)
+	for i := range rooms {
+		key := fmt.Sprintf("room%d", i)
+		if _, err := f.store.CreateChannel(Channel{ProjectID: f.project.ID, Kind: SourceRoom, Key: key, Label: key}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := brd.Create(p, "channel:"+key, "Plan", f.now); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.ic.Ask(t.Context(), p, "channel:"+key, AskInput{Question: "Go?", Options: []intercom.AskOption{{ID: "yes", Label: "Yes"}, {ID: "no", Label: "No"}}}, f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var one, many int
+	c := countingShorts{&one, &many}
+	f.ic.store, f.ic.lg = countingStore{f.store, c}, countingLog{f.log, c}
+	for _, path := range []string{"/squawks/boards", "/squawks/asks"} {
+		one, many = 0, 0
+		rec := f.do(http.MethodGet, path, f.standing, "")
+		var list struct {
+			Boards []struct {
+				BoardID string `json:"board_id"`
+				Channel Party  `json:"channel"`
+			} `json:"boards"`
+			Asks []struct {
+				Channel Party `json:"channel"`
+			} `json:"asks"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); rec.Code != http.StatusOK || err != nil || len(list.Boards)+len(list.Asks) != rooms {
+			t.Fatalf("%s = %d %s (%v)", path, rec.Code, rec.Body, err)
+		}
+		if one != 0 || many == 0 || many > 2 {
+			t.Errorf("%s of %d items made %d single and %d bulk short id lookups; want none and at most 2", path, rooms, one, many)
+		}
+		for _, b := range list.Boards {
+			if !ident.IsShort(b.BoardID) || !ident.IsShort(string(b.Channel.ID)) {
+				t.Errorf("%s board %+v; want short ids", path, b)
+			}
+		}
+		for _, a := range list.Asks {
+			if !ident.IsShort(string(a.Channel.ID)) {
+				t.Errorf("%s ask channel %+v; want its short id", path, a.Channel)
+			}
+		}
 	}
 }

@@ -91,11 +91,11 @@ func TestIntercomUnresolvedShortIDIsDenied(t *testing.T) {
 // A send's mentions take a session member's short id.
 func TestIntercomMentionTakesAShortID(t *testing.T) {
 	f, _, checker := mentionsFixture(t)
-	got, err := f.ic.ResolveMentions(f.room, []string{"session:" + f.shortOf(checker.ActorID)})
+	got, err := f.ic.ResolveMentions(t.Context(), f.room, []string{"session:" + f.shortOf(checker.ActorID)})
 	if err != nil || !slices.Equal(got, ids(checker)) {
 		t.Fatalf("ResolveMentions = %v, %v", got, err)
 	}
-	if _, err := f.ic.ResolveMentions(f.room, []string{"session:" + f.shortOf(f.ticket.ActorID)}); !errors.Is(err, ErrMentionUnresolved) {
+	if _, err := f.ic.ResolveMentions(t.Context(), f.room, []string{"session:" + f.shortOf(f.ticket.ActorID)}); !errors.Is(err, ErrMentionUnresolved) {
 		t.Fatalf("a non-member's short id: %v, want ErrMentionUnresolved", err)
 	}
 }

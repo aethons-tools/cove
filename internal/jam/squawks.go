@@ -267,7 +267,7 @@ func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, acto
 	// No `to`: the session's default conversation (defaultConversation), unless
 	// it speaks the turn-end rule (400). A `to` is planned against the role's
 	// addressing.
-	pl, err := h.ic.PlanSend(Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor}, req.To, h.now())
+	pl, err := h.ic.PlanSend(Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor, ctx: r.Context()}, req.To, h.now())
 	switch {
 	case errors.Is(err, ErrSendNeedsTo):
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -293,7 +293,7 @@ func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, acto
 		return
 	}
 	if len(req.Mentions) > 0 {
-		named, err := h.ic.ResolveMentions(pl.Channel, req.Mentions)
+		named, err := h.ic.ResolveMentions(r.Context(), pl.Channel, req.Mentions)
 		if err != nil {
 			http.Error(w, "mention not found: each must be a session: target naming a session member of the conversation", http.StatusBadRequest)
 			return
@@ -594,7 +594,7 @@ func (h *SquawksHandler) handleCallIn(w http.ResponseWriter, r *http.Request, ac
 		http.Error(w, "who required", http.StatusBadRequest)
 		return
 	}
-	ch, who, err := h.ic.CallIn(Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor}, ident.ID(h.ic.fullID(r.Context(), req.Channel, ident.Channel)), req.Who)
+	ch, who, err := h.ic.CallIn(Poster{ID: ident.ID(actor.ID), Session: &inst, Actor: &actor, ctx: r.Context()}, ident.ID(h.ic.fullID(r.Context(), req.Channel, ident.Channel)), req.Who)
 	if !membershipError(w, err) {
 		if err != nil {
 			h.log.Error("intercom: call-in failed", "actor", actor.ID, "error", err.Error())
@@ -602,11 +602,13 @@ func (h *SquawksHandler) handleCallIn(w http.ResponseWriter, r *http.Request, ac
 		return
 	}
 	h.log.Info("intercom", "actor", actor.ID, "op", "call-in", "channel", string(ch.ID), "member", string(who))
+	ids := h.ic.sessionIDs(r.Context())
+	ids.prefetch([]ident.ID{ch.ID, who})
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(struct {
 		Channel Party `json:"channel"`
 		Member  Party `json:"member"`
-	}{Channel: h.ic.sessionIDs(r.Context()).party(h.ic.ChannelParty(ch.ID)), Member: h.ic.sessionIDs(r.Context()).party(h.ic.PartyOf(who))}); err != nil {
+	}{Channel: ids.party(h.ic.ChannelParty(ch.ID)), Member: ids.party(h.ic.PartyOf(who))}); err != nil {
 		h.log.Error("intercom: encode call-in response failed", "actor", actor.ID, "error", err.Error())
 	}
 }
