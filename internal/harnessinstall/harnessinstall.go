@@ -49,7 +49,7 @@ type Install struct {
 	Version string                `json:"version"`
 	Plugins []string              `json:"plugins"`
 	// PluginCommits maps a plugin id to the commit Jam resolved it to
-	// (model-spec-harness.md#plugin-releases). A plugin Jam has never resolved
+	// (plugin-releases.md). A plugin Jam has never resolved
 	// has no entry. Omitted from the JSON when empty, so an install without
 	// commits hashes as it did before the field existed.
 	PluginCommits map[string]string `json:"pluginCommits,omitempty"`
@@ -125,7 +125,7 @@ var movedRE = regexp.MustCompile(`seed-plugins\.sh: plugin (\S+) moved: expected
 // MovedPlugins returns the plugins a build's output (or the error carrying
 // it) reports as moved by the plugin seed's commit check, sorted and
 // de-duplicated: Jam resolves them again so the next attempt builds their
-// new commit (model-spec-harness.md#plugin-releases).
+// new commit (plugin-releases.md).
 func MovedPlugins(out string) []string {
 	var plugins []string
 	for _, m := range movedRE.FindAllStringSubmatch(out, -1) {

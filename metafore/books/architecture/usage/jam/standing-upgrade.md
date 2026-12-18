@@ -4,7 +4,7 @@ read_when: A session shows `image=stale` and you want it on the current image, a
 owns: session upgrade, for every kind—the requests and their answers, the supervisor's pending-upgrade queue (keyed by session id) and its prepare / wait-for-idle / restart passes, what a ticket worker keeps, the `upgrade=<state>` display, `--wait`/`--wait-timeout`, and in-memory pending upgrades
 prereqs: standing-sessions.md for standing sessions, reset and the reconciler; standing-state.md for the volumes a restart keeps; coves.md for `image` status, managers and recovery; work-units.md for a unit's worker
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 # Upgrading a session
 
@@ -26,12 +26,13 @@ which names a declared standing session;
 highlighted when the session's image is `stale`.
 
 A request records intent and answers at once, without waiting for a build.
-Before it answers, it resolves the session's model-spec plugins again
+A request that is refused (**404** or **409** below) answers without resolving anything.
+Otherwise, before it answers, it resolves the session's model-spec plugins again
 ([plugin releases](plugin-releases.md)),
 so a request right after a plugin release finds the image `stale`.
 It waits at most 10 seconds for that:
 past that, it answers from the stored resolutions,
-and the resolution finishes on its own.
+and the resolution goes on without it, for at most 2 minutes.
 It MUST answer:
 
 * **202** `{"pending":true,"state":"queued"}` when it queues one.

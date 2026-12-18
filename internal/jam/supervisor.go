@@ -340,7 +340,7 @@ func (s *Supervisor) SetTunnelCloser(c TunnelCloser) { s.tunnels = c }
 func (s *Supervisor) SetKitDraftBuilds(b *KitDraftBuilds) { s.draftBuilds = b }
 
 // SetPluginResolver wires the resolver a build that finds a plugin moved
-// resolves it again with (model-spec-harness.md#plugin-releases), and an
+// resolves it again with (plugin-releases.md), and an
 // upgrade request its session's plugins (resolveSessionPlugins). Set once at
 // wiring, before serving.
 func (s *Supervisor) SetPluginResolver(r PluginResolver) { s.plugins = r }
@@ -751,7 +751,7 @@ func (s *Supervisor) raiseHarness(project string, role Role) (harnessinstall.Ins
 
 // withPluginCommits is in with the commit each of its plugins last resolved
 // to (PluginRevStore), so a plugin release changes the image's build digest
-// (model-spec-harness.md#plugin-releases). A plugin Jam has never resolved
+// (plugin-releases.md). A plugin Jam has never resolved
 // adds nothing.
 func (s *Supervisor) withPluginCommits(in harnessinstall.Install) harnessinstall.Install {
 	in.PluginCommits = nil

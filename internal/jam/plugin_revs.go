@@ -12,7 +12,7 @@ import (
 
 // PluginRev is a plugin's resolution: the commit Jam resolved a model-spec
 // plugin id (such as protophor@aethons-tools) to, and when
-// (metafore/books/architecture/usage/jam/model-spec-harness.md#plugin-releases).
+// (metafore/books/architecture/usage/jam/plugin-releases.md).
 type PluginRev struct {
 	Plugin     string    `json:"plugin"`
 	Commit     string    `json:"commit"`
@@ -85,7 +85,7 @@ func (fs *MemStore) PutPluginRev(r PluginRev) error {
 }
 
 // PluginResolver resolves model-spec plugins to commits
-// (model-spec-harness.md#plugin-releases). Each call returns the commit of
+// (plugin-releases.md). Each call returns the commit of
 // every plugin it resolved and, separately, the error of every plugin it
 // couldn't; a plugin is in exactly one of the two.
 type PluginResolver interface {
