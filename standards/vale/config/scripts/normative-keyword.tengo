@@ -3,26 +3,65 @@
 // page is normative when its header (the lines before the first blank line)
 // sets :page-normative:; its items start with *, . or -, and items in listing,
 // literal, passthrough and comment blocks don't count. A Markdown page is
-// normative when its YAML front matter (the --- block at the top) sets
-// normative: true; its items start with -, *, + or 1. (or 1)), and items in
-// the front matter and in fenced code blocks don't count. This skips them as
-// normative-vague.tengo does.
+// normative when its YAML front matter (the --- block at the top, closed by
+// --- or ...) sets normative: true; its items start with -, *, + or 1. (or
+// 1)), and items in the front matter, fenced and indented code blocks and HTML
+// comments don't count. On either, a thematic break (* * *) is not an item.
+// This skips them as normative-vague.tengo does.
 text := import("text")
 
 matches := []
 
-front := text.re_find(`\A---[ \t]*\n((?:[^\n]*\n)*?)---[ \t]*(?:\n|\z)`, scope)
-md := front != undefined && text.re_match(`(?m)^normative:[ \t]*true[ \t]*$`, front[0][1].text)
+front := text.re_find(`\A\x{FEFF}?---[ \t]*\n((?:[^\n]*\n)*?)(?:---|\.\.\.)[ \t]*(?:\n|\z)`, scope)
+md := front != undefined && text.re_match(`(?m)^normative:[ \t]*true(?:[ \t]+#[^\n]*)?[ \t]*$`, front[0][1].text)
 
 code := "`[^`]+`"
 bullet := `^\s*(\*+|\.+|-)\s+`
 if md {
-  code = "``[^\n]*?``|`[^`\n]+`"
+  code = "``[^\n]*?``|`[^`\n]+`|<!--[^\n]*?-->"
   bullet = `^\s*([-*+]|\d+[.)])\s+`
 }
+brk := `^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`
+heading := `^ {0,3}#{1,6}(?:[ \t]|$)`
+setext := `^ {0,3}(?:=+|-+)[ \t]*$`
 
 keyword := func(item) {
   return text.re_match(`\b(MUST|SHOULD|MAY)\b`, text.re_replace(code, item, ""))
+}
+
+// cols returns the columns s takes from the start of a line (a tab to the next 4).
+cols := func(s) {
+  n := 0
+  for c in s {
+    if c == '\t' { n += 4 - n % 4 } else { n += 1 }
+  }
+  return n
+}
+// indent returns the columns of line's leading white space.
+indent := func(line) { return cols(text.re_find(`^[ \t]*`, line)[0][0].text) }
+// content returns the column a Markdown list item's content starts at: after
+// its marker and the white space after it (one column of it, if 5 or more).
+content := func(line) {
+  m := text.re_find(`^([ \t]*(?:[-*+]|\d+[.)]))[ \t]+`, line)[0]
+  marker := cols(m[1].text)
+  all := cols(m[0].text)
+  if all - marker > 4 { return marker + 1 }
+  return all
+}
+// within returns the open items (their content columns, outermost first) a
+// line indented n columns stays in.
+within := func(items, n) {
+  for len(items) > 0 && items[len(items) - 1] > n { items = items[:len(items) - 1] }
+  return items
+}
+// continues returns whether line, a Markdown list item after paragraph text
+// in para of the open items (in a blockquote if inQuote), goes on with that
+// paragraph instead: an ordered item that doesn't start at 1 can't interrupt
+// a paragraph whose items the line stays in. A line without > leaves the
+// blockquote, so its paragraph too.
+continues := func(line, items, para, inQuote) {
+  if inQuote || !text.re_match(`^\s*\d+[.)]`, line) || text.re_match(`^\s*0*1[.)]`, line) { return false }
+  return len(within(items, indent(line))) >= para
 }
 
 if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
@@ -30,6 +69,21 @@ if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
   offset := 0
   // The item being read: where its first line begins and ends, and its text.
   item := undefined
+  // Markdown: whether the line before is blank, whether it ends a block (a
+  // blank line, a heading or setext underline, a thematic break, a one-line
+  // comment or a closing fence, so an indented line after it is code), whether
+  // it is paragraph text (so a setext underline can follow), and whether an
+  // indented code block (which can't interrupt a paragraph or sit in a list)
+  // is open; items holds the open list items' content columns, para how many
+  // of them the paragraph text before is in, and quoteBefore whether that
+  // text is in a blockquote.
+  blankBefore := true
+  blockBefore := true
+  textBefore := false
+  items := []
+  para := 0
+  quoteBefore := false
+  indented := false
   done := func() {
     if item != undefined && !keyword(item.text) {
       matches = append(matches, {begin: item.begin, end: item.end})
@@ -38,32 +92,72 @@ if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
   }
   for line in text.split(scope, "\n") {
     end := offset + len(line)
+    blank := text.trim_space(line) == ""
+    inFront := md && offset < front[0][0].end
     fence := undefined
-    if md { fence = text.re_find("^\\s*(`{3,}|~{3,})", line) }
-    if md && offset < front[0][0].end {
+    ends := blank || inFront
+    wasText := textBefore
+    wasQuote := quoteBefore
+    textBefore = false
+    quoteBefore = false
+    if md && !inFront && open == "" {
+      fence = text.re_find("^\\s*(`{3,}|~{3,})", line)
+      if indented && !blank && indent(line) < 4 { indented = false }
+      ends = ends || text.re_match(heading, line) || text.re_match(brk, line) || (wasText && text.re_match(setext, line))
+      // After a blank line any line, and a heading or break anywhere,
+      // leaves the items it isn't indented to the content of.
+      if (!blank && blankBefore) || text.re_match(heading, line) || text.re_match(brk, line) {
+        items = within(items, indent(line))
+      }
+    }
+    if inFront {
       // the front matter
+    } else if open == "-->" {
+      if text.contains(line, "-->") { open = "" }
     } else if open != "" {
       if md {
         t := text.trim_space(line)
-        if text.re_match("^(`+|~+)$", t) && t[0] == open[0] && len(t) >= len(open) { open = "" }
+        if text.re_match("^(`+|~+)$", t) && t[0] == open[0] && len(t) >= len(open) {
+          open = ""
+          ends = true
+        }
       } else if line == open {
         open = ""
       }
+    } else if md && (indented || (!blank && blockBefore && len(items) == 0 && indent(line) >= 4)) {
+      indented = true
     } else if fence != undefined {
       done()
       open = fence[0][1].text
+    } else if md && text.re_match(`^ {0,3}<!--`, line) {
+      done()
+      if text.contains(text.re_replace(`^ {0,3}<!--`, line, ""), "-->") { ends = true } else { open = "-->" }
     } else if !md && text.re_match(`^(-{4,}|\.{4,}|\+{4,}|/{4,})\s*$`, line) {
       done()
       open = text.trim_space(line)
-    } else if text.re_match(bullet + `\S`, line) {
+    } else if text.re_match(brk, line) || (md && text.re_match(heading, line)) {
       done()
+    } else if text.re_match(bullet + `\S`, line) && !(md && wasText && continues(line, items, para, wasQuote)) {
+      done()
+      if md {
+        items = append(within(items, indent(line)), content(line))
+        para = len(items)
+        quoteBefore = text.re_match(`^\s*(?:(?:[-*+]|\d+[.)])\s+)+>`, line)
+      }
       start := offset + len(text.re_find(bullet, line)[0][0].text)
       item = {begin: start, end: end, text: line}
-    } else if text.trim_space(line) == "" || (!md && text.trim_space(line) == "+") {
+      textBefore = true
+    } else if blank || (!md && text.trim_space(line) == "+") {
       done()
-    } else if item != undefined && (md || !text.has_prefix(line, "//")) {
-      item.text += " " + line
+    } else {
+      if item != undefined && (md || !text.has_prefix(line, "//")) { item.text += " " + line }
+      if md && !wasText { para = len(within(items, indent(line))) }
+      textBefore = !ends
+      // A blockquote line, or a lazy line after one.
+      quoteBefore = !ends && (text.re_match(`^ {0,3}>`, line) || (wasText && wasQuote))
     }
+    blankBefore = blank || inFront
+    blockBefore = ends
     offset = end + 1
   }
   done()

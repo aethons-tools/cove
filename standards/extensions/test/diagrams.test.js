@@ -24,8 +24,8 @@ const kitBrowser = '/opt/chrome-headless-shell/chrome-headless-shell'
 // into out (default a fresh temp dir) and returns its site dir. diagrams.js
 // caches in cacheDir and runs mmdc (fake-mmdc.js unless null); env is the
 // build's environment; missingBrowser is diagrams.js's missing_browser;
-// noBrowser leaves the build no headless Chrome. The build's JSON log goes to
-// out/build.log.
+// noBrowser leaves the build no headless Chrome, and kit is the kit's Chrome
+// it has. The build's JSON log goes to out/build.log.
 async function build ({
   customer = false,
   cacheDir = tmp(),
@@ -34,6 +34,7 @@ async function build ({
   attributes = {},
   missingBrowser,
   noBrowser = false,
+  kit,
   out = tmp(),
 } = {}) {
   const playbook = {
@@ -49,7 +50,7 @@ async function build ({
           cache_dir: cacheDir,
           ...(mmdc && { mmdc }),
           ...(missingBrowser && { missing_browser: missingBrowser }),
-          ...(noBrowser && { kit_browser: path.join(out, 'no-chrome') }),
+          ...((noBrowser || kit) && { kit_browser: kit ?? path.join(out, 'no-chrome') }),
         },
       ],
     },
@@ -214,12 +215,22 @@ test('with missing_browser: note and no headless Chrome, each diagram shows its 
   const index = files['diagrams/index.html']
   assert.match(
     index,
-    /<div id="flow" class="openblock wide">\s*<div class="title">The flow<\/div>\s*<div class="content">\s*<div class="admonitionblock note">[\s\S]*?Diagram not drawn: no headless Chrome[\s\S]*?<\/div>\s*<div class="listingblock">\s*<div class="content">\s*<pre>graph LR\n  PUBLIC-DIAGRAM --&gt; B<\/pre>/,
-    'the block becomes the note and its source, with its id, role and title'
+    /<div id="flow" class="openblock wide">\s*<div class="title">Figure 1\. The flow<\/div>\s*<div class="content">\s*<div class="admonitionblock note">[\s\S]*?Diagram not drawn: no headless Chrome[\s\S]*?<\/div>\s*<div class="listingblock">\s*<div class="content">\s*<pre>graph LR\n  PUBLIC-DIAGRAM --&gt; B<\/pre>/,
+    'the block becomes the note and its source, with its id, role and numbered title'
   )
   assert.match(index, /<div class="openblock internal">/, 'an internal diagram keeps its role')
+  assert.match(index, /<a href="#flow">The flow<\/a>/, 'a reference to it shows its title, as to a drawn one')
   assert.match(files['diagrams/again.html'], /Diagram not drawn: no headless Chrome/)
   assert.deepEqual(warnings(out), ['no headless Chrome: diagrams not drawn or checked'], 'one warning per build')
+})
+
+test('with missing_browser: note and no headless Chrome, a reference with xrefstyle shows the figure number once', async () => {
+  const attributes = { xrefstyle: 'full' }
+  const drawn = site(await build({ attributes }))['diagrams/index.html']
+  const note = site(await build({ missingBrowser: 'note', noBrowser: true, attributes }))['diagrams/index.html']
+  const ref = (html) => html.match(/<a href="#flow">([^<]*)<\/a>/)?.[1]
+  assert.equal(ref(drawn), 'Figure 1, &#8220;The flow&#8221;')
+  assert.equal(ref(note), ref(drawn))
 })
 
 test('with missing_browser: note and no headless Chrome, the customer build drops internal diagrams', async () => {
@@ -235,9 +246,37 @@ test('with missing_browser: note and no headless Chrome, a diagram without alt s
   )
 })
 
+test('with missing_browser: note and a $JAM_BROWSER that does not exist, each diagram shows a note', async () => {
+  const out = tmp()
+  let files
+  const rendered = await renders(async () => {
+    files = site(await build({ missingBrowser: 'note', noBrowser: true, env: { JAM_BROWSER: '/nonexistent' }, out }))
+  })
+  assert.equal(rendered.length, 0, 'mmdc does not run')
+  assert.match(files['diagrams/index.html'], /Diagram not drawn: no headless Chrome/)
+  assert.deepEqual(warnings(out), ['no headless Chrome: diagrams not drawn or checked'])
+})
+
+test('with missing_browser: note, a $JAM_BROWSER that does not exist and the kit\'s Chrome, mmdc runs the kit\'s', async () => {
+  const out = tmp()
+  const kit = path.join(out, 'kit-chrome')
+  fs.writeFileSync(kit, '')
+  let files
+  const rendered = await renders(async () => {
+    files = site(await build({ missingBrowser: 'note', kit, env: { JAM_BROWSER: '/nonexistent' }, out }))
+  })
+  assert.ok(rendered.length > 0, 'mmdc runs')
+  assert.deepEqual([...new Set(rendered.map((r) => r.browser))], [kit])
+  assert.equal(svgs(files).length, 4)
+  assert.deepEqual(warnings(out), [])
+})
+
 test('with missing_browser: note and a headless Chrome, diagrams are drawn and nothing is logged', async () => {
   const out = tmp()
-  const files = site(await build({ missingBrowser: 'note', out }))
+  // In note mode, $JAM_BROWSER must exist to count (fake-mmdc.js never runs it).
+  const chrome = path.join(out, 'chrome')
+  fs.writeFileSync(chrome, '')
+  const files = site(await build({ missingBrowser: 'note', env: { JAM_BROWSER: chrome }, out }))
   assert.equal(svgs(files).length, 4)
   assert.doesNotMatch(files['diagrams/index.html'], /Diagram not drawn/)
   assert.deepEqual(warnings(out), [])
