@@ -17,10 +17,10 @@ which fails on any change. Change jam-config instead (see "Changing it").
 
 | Path | What |
 |---|---|
-| `vale/Jam/`, `vale/config/` | The `Jam` Vale style, its scripts and the `Jam` word list |
-| `vale/google.pin`, `vale/vale.pin` | The Google package, Vale and Asciidoctor.js versions and sha256s |
+| `vale/Jam/`, `vale/config/` | The `Jam` Vale style, its scripts, and the `Jam` word list |
+| `vale/google.pin`, `vale/vale.pin` | The Google package, Vale, and Asciidoctor.js versions and sha256s |
 | `vale/test/` | Pages the style test lints |
-| `ui/spring.pin` | The Spring UI bundle (antora-ui-spring) version, URL and sha256 |
+| `ui/spring.pin` | The Spring UI bundle (antora-ui-spring) version, URL, and sha256 |
 | `ui/supplemental/` | Our layer on the Spring UI: CSS, partials, a helper |
 | `extensions/` | Antora extensions: `internal.js` with `internal-blocks.js`, `diagrams.js`, `prerelease.js`, `changes.js`; their tests in `extensions/test/` |
 | `scripts/vale.sh` | Runs Vale on the pages it is given |
@@ -47,10 +47,11 @@ The scripts work from `standards/` at the top of any repo. They write only to
 - The `Jam` rules check only normative pages: an AsciiDoc page whose header
   sets `:page-normative:`, or a Markdown page whose YAML front matter (the
   `---` block at the top) sets `normative: true`. They skip code: on a
-  Markdown page, the front matter, fenced code blocks and inline code.
+  Markdown page, the front matter, fenced and indented code blocks, inline
+  code, and HTML comments.
 - Vale reads Markdown itself, so the script looks for `asciidoctor` (else
-  installs the pinned Asciidoctor.js into `.vale/`) only when a page it is
-  given ends in `.adoc`.
+  installs the pinned Asciidoctor.js into `.vale/`) unless every page it is
+  given is Markdown (`.md` or `.markdown`).
 - `--which` prints the Vale it runs; `--styles` only assembles `build/vale/`.
 
 ### The UI

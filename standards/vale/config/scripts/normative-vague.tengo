@@ -3,36 +3,222 @@
 // blank line) sets :page-normative:; code there is inline `code` and
 // +passthrough+, listing, literal, passthrough and comment blocks, comment
 // lines and attribute entries. A Markdown page is normative when its YAML
-// front matter (the --- block at the top) sets normative: true; code there is
-// the front matter, fenced code blocks (``` or ~~~) and inline `code`. Vale
-// hands this script the raw page (scope: raw), so it skips those itself;
+// front matter (the --- block at the top, closed by --- or ...) sets
+// normative: true; code there is the front matter, fenced (``` or ~~~) and
+// indented code blocks, inline `code` and HTML comments. Vale hands this
+// script the raw page (scope: raw), so it skips those itself;
 // normative-keyword.tengo skips the same.
 text := import("text")
 
 matches := []
 
-front := text.re_find(`\A---[ \t]*\n((?:[^\n]*\n)*?)---[ \t]*(?:\n|\z)`, scope)
-md := front != undefined && text.re_match(`(?m)^normative:[ \t]*true[ \t]*$`, front[0][1].text)
+front := text.re_find(`\A\x{FEFF}?---[ \t]*\n((?:[^\n]*\n)*?)(?:---|\.\.\.)[ \t]*(?:\n|\z)`, scope)
+md := front != undefined && text.re_match(`(?m)^normative:[ \t]*true(?:[ \t]+#[^\n]*)?[ \t]*$`, front[0][1].text)
+
+// The block starts below are matched by starts, after the line's indent.
+// A thematic break (* * *), not a list item.
+brk := `(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`
+// An ATX heading (# Title).
+heading := `#{1,6}(?:[ \t]|$)`
+// A setext heading's underline (=== or ---, under a paragraph line).
+setext := `(?:=+|-+)[ \t]*$`
+// A list item (- Step, 1. Step).
+item := `^\s*([-*+]|\d+[.)])\s+\S`
+// An ordered list item that doesn't start at 1 (2. Step).
+later := `^\s*\d+[.)]`
+// A blockquote line (> Text), or a line that begins an HTML block that can
+// interrupt a paragraph (<div>, <pre>, <?php, <!DOCTYPE, <![CDATA[).
+quote := `>`
+// A list item whose content is a blockquote (- > Text).
+quoted := `^\s*(?:(?:[-*+]|\d+[.)])\s+)+>`
+tags := `address|article|aside|base|basefont|blockquote|body|caption|center|col|` +
+  `colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|` +
+  `form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|` +
+  `menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|` +
+  `summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul`
+html := `(?i:<(?:script|pre|style|textarea)(?:[ \t>]|$)|<\?|<![A-Za-z]|<!\[CDATA\[|</?(?:` + tags + `)(?:[ \t>]|/>|$))`
+// A line that begins an HTML comment (<!-- note).
+comment := `<!--`
+
+// cols returns the columns s takes from the start of a line (a tab to the next 4).
+cols := func(s) {
+  n := 0
+  for c in s {
+    if c == '\t' { n += 4 - n % 4 } else { n += 1 }
+  }
+  return n
+}
+// indent returns the columns of line's leading white space.
+indent := func(line) { return cols(text.re_find(`^[ \t]*`, line)[0][0].text) }
+// content returns the column a Markdown list item's content starts at: after
+// its marker and the white space after it (one column of it, if 5 or more).
+content := func(line) {
+  m := text.re_find(`^([ \t]*(?:[-*+]|\d+[.)]))[ \t]+`, line)[0]
+  marker := cols(m[1].text)
+  all := cols(m[0].text)
+  if all - marker > 4 { return marker + 1 }
+  return all
+}
+// within returns the open items (their content columns, outermost first) a
+// line indented n columns stays in.
+within := func(items, n) {
+  for len(items) > 0 && items[len(items) - 1] > n { items = items[:len(items) - 1] }
+  return items
+}
+// starts returns whether line, in the open items, begins the block pat
+// matches: at most 3 columns past the content of the innermost item it is
+// indented to (past the line's start, in none).
+starts := func(pat, line, items) {
+  n := indent(line)
+  open := within(items, n)
+  c := 0
+  if len(open) > 0 { c = open[len(open) - 1] }
+  return n - c <= 3 && text.re_match(`^[ \t]*(?:` + pat + `)`, line)
+}
+// quotes returns how many blockquotes line, a blockquote line or a list item
+// whose content is one, is in, and its text inside them.
+quotes := func(line) {
+  m := text.re_find(`^(?:[ \t]*(?:[-*+]|\d+[.)])[ \t]+)*((?:[ \t]*>)+) ?(.*)$`, line)[0]
+  return {depth: text.count(m[1].text, ">"), rest: m[2].text}
+}
+// begins returns whether rest, a blockquote line's text inside it after
+// paragraph text there, begins a block that interrupts that paragraph: a
+// blank line, a heading or setext underline, a thematic break, a list item
+// that can interrupt it, an HTML block or comment, or a fence.
+begins := func(rest) {
+  if text.trim_space(rest) == "" { return true }
+  if indent(rest) > 3 { return false }
+  if starts(heading, rest, []) || starts(brk, rest, []) || starts(setext, rest, []) || starts(html, rest, []) || starts(comment, rest, []) {
+    return true
+  }
+  if text.re_match("^\\s*(`{3,}|~{3,})", rest) { return true }
+  return text.re_match(item, rest) && (!text.re_match(later, rest) || text.re_match(`^\s*0*1[.)]`, rest))
+}
+// closes returns whether rest, a blockquote line's text inside it (after
+// paragraph text there if goesOn), leaves no paragraph text for the next line
+// to go on: it is blank, a heading, a thematic break or a setext underline.
+closes := func(rest, goesOn) {
+  return text.trim_space(rest) == "" || starts(heading, rest, []) || starts(brk, rest, []) || (goesOn && starts(setext, rest, []))
+}
+// continues returns whether line, a list item after paragraph text in para
+// of the open items (in a blockquote if inQuote), goes on with that paragraph
+// instead: an ordered item that doesn't start at 1 can't interrupt a
+// paragraph whose items the line stays in. A line without > leaves the
+// blockquote, so its paragraph too.
+continues := func(line, items, para, inQuote) {
+  if inQuote || !text.re_match(later, line) || text.re_match(`^\s*0*1[.)]`, line) { return false }
+  return len(within(items, indent(line))) >= para
+}
 
 if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
   // The byte ranges to skip, as [begin, end] pairs.
   skip := []
+  // Markdown: where each run of lines an inline comment can span begins (a
+  // paragraph's lines, or any other line on its own): at each line that
+  // doesn't go on from the paragraph text before it.
+  stops := [0]
   open := ""
   offset := 0
+  // Markdown: whether the line before is blank, whether it ends a block (a
+  // blank line, a heading or setext underline, a thematic break, a one-line
+  // comment or a closing fence, so an indented line after it is code), whether
+  // it is paragraph text (so a setext underline can follow), and whether an
+  // indented code block (which can't interrupt a paragraph or sit in a list)
+  // is open; items holds the open list items' content columns, para how many
+  // of them the paragraph text before is in, and depth how many blockquotes
+  // that text is in.
+  blankBefore := true
+  blockBefore := true
+  textBefore := false
+  items := []
+  para := 0
+  depth := 0
+  indented := false
   for line in text.split(scope, "\n") {
     end := offset + len(line)
     if md {
-      fence := text.re_find("^\\s*(`{3,}|~{3,})", line)
-      if offset < front[0][0].end {
+      blank := text.trim_space(line) == ""
+      inFront := offset < front[0][0].end
+      fence := undefined
+      ends := blank || inFront
+      wasText := textBefore
+      wasDepth := depth
+      textBefore = false
+      depth = 0
+      joins := false
+      if !inFront && open == "" {
+        fence = text.re_find("^\\s*(`{3,}|~{3,})", line)
+        if indented && !blank && indent(line) < 4 { indented = false }
+        ends = ends || starts(heading, line, items) || starts(brk, line, items) || (wasText && starts(setext, line, items))
+        // After a blank line any line, and a heading, break, blockquote or
+        // HTML block anywhere, leaves the items it isn't indented to the
+        // content of.
+        if (!blank && blankBefore) || starts(heading, line, items) || starts(brk, line, items) || starts(quote, line, items) || starts(html, line, items) {
+          items = within(items, indent(line))
+        }
+      }
+      if inFront {
         skip = append(skip, [offset, end])
+      } else if open == "-->" {
+        // The comment, up to its -->; the text after it is checked.
+        c := text.index(line, "-->")
+        if c < 0 {
+          skip = append(skip, [offset, end])
+        } else {
+          skip = append(skip, [offset, offset + c + 3])
+          open = ""
+        }
       } else if open != "" {
         skip = append(skip, [offset, end])
         t := text.trim_space(line)
-        if text.re_match("^(`+|~+)$", t) && t[0] == open[0] && len(t) >= len(open) { open = "" }
+        if text.re_match("^(`+|~+)$", t) && t[0] == open[0] && len(t) >= len(open) {
+          open = ""
+          ends = true
+        }
+      } else if indented || (!blank && blockBefore && len(items) == 0 && indent(line) >= 4) {
+        skip = append(skip, [offset, end])
+        indented = true
       } else if fence != undefined {
         skip = append(skip, [offset, end])
         open = fence[0][1].text
+      } else if starts(comment, line, items) {
+        s := text.index(line, "<!--") + 4
+        c := text.index(line[s:], "-->")
+        if c < 0 {
+          skip = append(skip, [offset, end])
+          open = "-->"
+        } else {
+          skip = append(skip, [offset, offset + s + c + 3])
+          ends = true
+        }
+      } else if starts(quote, line, items) {
+        // A new block, though its text goes on to the lines after it; a
+        // blockquote's goes on from the blockquote line before it, in as
+        // many blockquotes or fewer, unless its text begins a block there.
+        q := quotes(line)
+        goesOn := wasDepth > 0 && q.depth <= wasDepth
+        textBefore = !closes(q.rest, goesOn)
+        if textBefore { depth = q.depth }
+        joins = goesOn && !begins(q.rest)
+        para = len(items)
+      } else if starts(html, line, items) {
+        // A new block, though its text goes on to the lines after it.
+        textBefore = true
+        para = len(items)
+      } else if text.re_match(item, line) && !starts(brk, line, items) && !(wasText && continues(line, items, para, wasDepth > 0)) {
+        items = append(within(items, indent(line)), content(line))
+        textBefore = true
+        if text.re_match(quoted, line) { depth = quotes(line).depth }
+        para = len(items)
+      } else if !blank && !ends {
+        textBefore = true
+        joins = wasText
+        if wasText { depth = wasDepth }
+        if !wasText { para = len(within(items, indent(line))) }
       }
+      if !joins && offset > 0 { stops = append(stops, offset) }
+      blankBefore = blank || inFront
+      blockBefore = ends
     } else if open != "" {
       skip = append(skip, [offset, end])
       if line == open { open = "" }
@@ -44,26 +230,65 @@ if md || text.re_match(`\A(?:[^\n]*\S[^\n]*\n)*:page-normative:`, scope) {
     }
     offset = end + 1
   }
-  code := undefined
-  if md {
-    code = text.re_find("``[^\n]*?``|`[^`\n]+`", scope, -1)
-  } else {
-    code = text.re_find("`[^`\n]+`|\\+[^+\n]+\\+", scope, -1)
+  // Inline code and comments, outside the code skipped above: search a copy of
+  // the page with that code blanked (its ranges are in order and on one line
+  // each), so one that begins in code (a fence holding <!--) is none. Search
+  // each run of lines in stops on its own: a comment doesn't leave its
+  // paragraph, so a <!-- with no --> before a blank line, a heading, a list
+  // item that can interrupt it, a blockquote, an HTML block, a thematic
+  // break, a comment or fence that begins a line, or the line after one that
+  // ends a block, is none. Then merge them with those ranges, in order,
+  // joining ranges that overlap.
+  code := "`[^`\n]+`|\\+[^+\n]+\\+"
+  if md { code = "``[^\n]*?``|`[^`\n]+`|(?s:<!--.*?-->)" }
+  parts := []
+  from := 0
+  for r in skip {
+    parts = append(parts, scope[from:r[0]], text.repeat(" ", r[1] - r[0]))
+    from = r[1]
   }
-  if code != undefined {
-    for m in code { skip = append(skip, [m[0].begin, m[0].end]) }
+  parts = append(parts, scope[from:])
+  blanked := text.join(parts, "")
+  inline := []
+  for i, b in stops {
+    e := len(blanked)
+    if i + 1 < len(stops) { e = stops[i + 1] }
+    ms := text.re_find(code, blanked[b:e], -1)
+    if ms != undefined {
+      for m in ms { inline = append(inline, [b + m[0].begin, b + m[0].end]) }
+    }
+  }
+  ranges := []
+  add := func(b, e) {
+    n := len(ranges)
+    if n > 0 && b <= ranges[n - 1][1] {
+      if e > ranges[n - 1][1] { ranges[n - 1] = [ranges[n - 1][0], e] }
+    } else {
+      ranges = append(ranges, [b, e])
+    }
+  }
+  k := 0
+  for m in inline {
+    for k < len(skip) && skip[k][0] <= m[0] {
+      add(skip[k][0], skip[k][1])
+      k += 1
+    }
+    add(m[0], m[1])
+  }
+  for k < len(skip) {
+    add(skip[k][0], skip[k][1])
+    k += 1
   }
 
+  // The vague words, in order, against the ranges, in order.
   found := text.re_find(`(?i)\b(usually|might|try\s+to|typically|should\s+try|ideally|as\s+needed)\b`, scope, -1)
   if found != undefined {
+    k = 0
     for m in found {
       b := m[0].begin
       e := m[0].end
-      skipped := false
-      for r in skip {
-        if b < r[1] && e > r[0] { skipped = true }
-      }
-      if !skipped { matches = append(matches, {begin: b, end: e}) }
+      for k < len(ranges) && ranges[k][1] <= b { k += 1 }
+      if k >= len(ranges) || ranges[k][0] >= e { matches = append(matches, {begin: b, end: e}) }
     }
   }
 }

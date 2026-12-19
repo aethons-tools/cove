@@ -1,4 +1,5 @@
-# On a page whose header sets :page-normative:, a list item with no RFC 2119
+# On a normative page (an AsciiDoc header that sets :page-normative:, or
+# Markdown front matter that sets normative: true), a list item with no RFC 2119
 # keyword (MUST, MUST NOT, SHOULD, SHOULD NOT, MAY) is a suggestion, not a
 # warning: a rule needs one, but a step that only describes what happens needs
 # none, and only the author can tell the two apart.

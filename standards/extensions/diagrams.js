@@ -18,9 +18,11 @@
 // render, fails the build with its page and line.
 //
 // With no headless Chrome, a diagram not in the cache fails the build too,
-// unless `missing_browser: note`: then every diagram shows its source with the
-// note "Diagram not drawn: no headless Chrome" (alt is still required), and
-// the build logs one warning through Antora's logger.
+// unless `missing_browser: note`: then a $JAM_BROWSER that does not exist
+// counts as none (mmdc runs the kit's Chrome, if any), and with no headless
+// Chrome every diagram shows its source with the note "Diagram not drawn: no
+// headless Chrome" (alt is still required), and the build logs one warning
+// through Antora's logger.
 //
 // Playbook (every one, the customer one included):
 //   antora:
@@ -53,7 +55,7 @@ function register ({ config, playbook }) {
     throw new Error(`diagrams.js: missing_browser is ${missingBrowser}, not one of ${MISSING_BROWSER.join(', ')}`)
   }
   const logger = this.getLogger('diagrams')
-  let noBrowser // with missing_browser: note, whether there is no headless Chrome
+  let chrome // the headless Chrome mmdc runs; with missing_browser: note, false for none
   let warned = false
   let version
   let puppeteerConfig
@@ -65,7 +67,7 @@ function register ({ config, playbook }) {
     const key = sha256(`${version}\0${source}`)
     const cached = path.join(cacheDir, `${key}.svg`)
     if (fs.existsSync(cached)) return fs.readFileSync(cached, 'utf8')
-    puppeteerConfig ??= writePuppeteerConfig(browser(env, kitBrowser))
+    puppeteerConfig ??= writePuppeteerConfig((chrome ??= browser(env, kitBrowser)))
     fs.mkdirSync(cacheDir, { recursive: true })
     const input = path.join(cacheDir, `${key}.${process.pid}.mmd`)
     const output = path.join(cacheDir, `${key}.${process.pid}.tmp.svg`)
@@ -98,8 +100,8 @@ function register ({ config, playbook }) {
             const { alt } = attrs
             if (!alt) fail('a mermaid block needs alt="…", the image\'s alt text and the SVG\'s title')
             if (missingBrowser === 'note') {
-              noBrowser ??= !browser(env, kitBrowser, false)
-              if (noBrowser) return notDrawn(this, parent, reader.getLines(), attrs)
+              chrome ??= browser(env, kitBrowser, false) || false
+              if (!chrome) return notDrawn(this, parent, reader.getLines(), attrs)
             }
             let svg
             try {
@@ -137,7 +139,24 @@ function register ({ config, playbook }) {
     const block = processor.createBlock(parent, 'open', [], pick(attrs, 'id', 'role'))
     block.append(processor.createBlock(block, 'admonition', NOT_DRAWN, { name: 'note', textlabel: 'Note' }))
     block.append(processor.createBlock(block, 'listing', lines, {}, { subs: ['specialcharacters'] }))
-    if (attrs.title) block.setTitle(attrs.title)
+    if (attrs.title) {
+      // Numbered as a figure, as a drawn diagram is; an open block shows only
+      // its title, so the caption ("Figure 1. ") goes into it. A reference
+      // to it reads the title without the caption, as one to a drawn diagram.
+      block.setTitle(attrs.title)
+      block.assignCaption(attrs.caption, 'figure')
+      const captioned = `${block.getCaption() ?? ''}${attrs.title}`
+      const xreftext = block.$xreftext
+      block.$xreftext = function (...args) {
+        this.setTitle(attrs.title)
+        try {
+          return xreftext.apply(this, args)
+        } finally {
+          this.setTitle(captioned)
+        }
+      }
+      block.setTitle(captioned)
+    }
     return block
   }
 }
@@ -163,9 +182,10 @@ function findMmdc (playbookDir) {
 }
 
 // browser returns the headless Chrome mmdc runs: $JAM_BROWSER, else the
-// kit's. With neither, it throws, or returns undefined when required is false.
+// kit's. With neither, it throws, or returns undefined when required is false
+// (and then a $JAM_BROWSER that does not exist counts as none).
 function browser (env, kitBrowser, required = true) {
-  if (env.JAM_BROWSER) return env.JAM_BROWSER
+  if (env.JAM_BROWSER && (required || fs.existsSync(env.JAM_BROWSER))) return env.JAM_BROWSER
   if (fs.existsSync(kitBrowser)) return kitBrowser
   if (!required) return undefined
   throw new Error(
