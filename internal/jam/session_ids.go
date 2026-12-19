@@ -16,9 +16,10 @@ import (
 // board's short id, and take a short id wherever they take a full id. Jam
 // itself stores, logs and compares full ids only.
 
-// sessionIDs is one request's short ids: each id is looked up once, on the
-// request's context, and prefetch looks many up in one go
-// (ShortIDs). A read of many entries prefetches the ids they name, so it
+// sessionIDs is one request's short ids, looked up on the request's context:
+// it keeps each short id it finds for the rest of the request, so it looks an
+// id up again only when its lookup failed, and prefetch looks many up in one
+// go (ShortIDs). A read of many entries prefetches the ids they name, so it
 // makes a bounded number of lookups however many entries it has.
 type sessionIDs struct {
 	ic   *Intercom
