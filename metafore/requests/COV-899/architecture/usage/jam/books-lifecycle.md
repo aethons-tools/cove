@@ -30,8 +30,10 @@ The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §
 A request is *open* in every other state.
 Jam refuses a move the table doesn't list (409).
 Only an `approved` request moves to `building`:
-the Requisitioner doesn't dispatch a unit under the parent of a `draft` or `proposed` request,
+the Requisitioner doesn't dispatch a unit whose parent unit's request is `draft` or `proposed` ([requisitioner](requisitioner.md)),
 and the status view shows the unit waiting, with `request: not approved` ([](status-view.md)).
+A unit's state gains `parent`, its parent unit's id, which the tracker adapter reads with the unit's relations
+([work-unit-stream](work-unit-stream.md#the-state), [tracker-adapters](tracker-adapters.md)); a unit with no parent has none.
 `book_export` refuses a request that isn't `approved` or `building` ([](books-copy.md#the-export)).
 The standing *Fixes* request applies and stays open, in `approved`, with no slots.
 
@@ -42,7 +44,7 @@ A project's `books` settings name who may write and approve:
 ```yaml
 books:
   importers: [editor]      # roles whose sessions may import (books.md)
-  writers: [editor]        # roles whose sessions may create, edit, propose, and remove requests, and edit the map
+  writers: [editor]        # roles whose sessions may create, edit, and propose requests, remove their own drafts, and edit the map
   reviewer: reviewer       # the role Jam asks for a review when a request is proposed
   approvers: [you]         # the people who may approve, apply, and remove a request
 ```
@@ -51,7 +53,7 @@ Each field is editable in the console, in the project's **Books** section ([proj
 Every member of the project may create, edit, and propose a request in the app;
 a session may only if its role is in `writers`.
 Only a person in `approvers` approves, applies with **Apply**, or removes a request that isn't a `draft`;
-a request's author may remove their own `draft`.
+a request's author, a person or a session, may remove their own `draft`.
 A session never approves.
 A refused move answers 403.
 
@@ -76,7 +78,7 @@ each a route under `/squawks/books/requests/`
 | `request_create(unit, title, changelog)` | A new request in `draft`, on the parent unit `unit` (its tracker key or `wrk_` id), with the unit's key as its id. Refused when the unit has a request or isn't the project's. |
 | `request_edit(id, version, ops)` | Applies `ops` in order: all of them, or none. |
 | `request_propose(id)` | `draft` to `proposed`. |
-| `request_remove(id)` | Removes it: strips its anchors and keeps the as-is text. Refused when another open request has it in `after`. |
+| `request_remove(id)` | Removes a `draft` the session created: strips its anchors and keeps the as-is text. Refused when another open request has it in `after`. |
 
 `request_read(id)` ([](books.md#the-reading-tools)) answers its fields, its state, its version,
 its Check state, and its findings.
@@ -98,11 +100,13 @@ Two people editing one request never merge their edits.
 | `{op: slot, slot, text}` | Rewrites a slot's text |
 | `{op: drop, slot}` | Drops a slot and its anchor |
 | `{op: reanchor, slot}` | Takes the text a stale slot's anchor encloses now as its `anchored` |
-| `{op: add-page, path, text}`, `{op: remove-page, path}` | Adds a new file, or removes a page, by its path under `metafore/books/` |
-| `{op: fields, title?, changelog?}` | Changes the request's title or changelog |
+| `{op: add-page, path, text}`, `{op: remove-page, path}` | Adds a new page, or removes a page, by its path under `metafore/books/` |
+| `{op: add-file, path, data}` | Adds an image or an attachment, its bytes in base64, by its path under `metafore/books/`; up to 10 MiB |
+| `{op: fields, title?, changelog?, after?}` | Changes the request's title, changelog, or `after` |
 
-A `find` that's inside another open request's slot text, or an `in: {request, slot}`, edits that slot's text instead,
-and adds the other request to this one's `after`.
+With `in: {request, slot}`, a `change`, `insert`, or `delete` finds its text in that request's slot text and edits it there;
+the request must be in this one's `after`.
+A `find` inside another open request's anchor is refused, as in [Editing a whole page](#editing-a-whole-page).
 Jam refuses an edit that makes a format error, or a span it can't anchor:
 in front matter, a table, or code; across part of an anchor; or around another request's anchor.
 The refusal (422) names the op and the reason.
@@ -111,18 +115,33 @@ The refusal (422) names the op and the reason.
 
 The Jam app's editor edits the page as it looks,
 and sends the result as one `page` op ([](books-view.md#editing)).
-Jam compares `text` with the page as `book_read` gives it with the request applied, block by block:
+The op's **base** is the page with the request applied, and the requests in its `after` before it,
+as `book_read(page, [id])` gives it:
+Jam works it out from its own records, so it knows which request's slot each block of the base came from.
+Other open requests' anchors stay in the base as they are.
+Jam compares `text` with the base, block by block:
 
 1. It splits both into top-level blocks as the book build parses them.
-2. It matches the blocks in order on their hashes, taken as an anchor's hash is ([The hash](books-requests.md#the-hash)),
-   so text whose lines were only broken anew matches.
-3. Each run of blocks that don't match becomes a slot:
-   a container change for changed blocks, a leaf insert for new ones, and a delete for blocks that went.
-   A run in one of the request's own slots rewrites that slot's text,
-   and a run in another open request's slot writes into that slot's text, with that request in `after`.
+2. It matches the blocks in order.
+   A code block or a table matches only on its exact text;
+   any other block matches on its hash, taken as an anchor's hash is ([The hash](books-requests.md#the-hash)),
+   so a paragraph whose lines were only broken anew matches.
+3. Each run of blocks that don't match becomes one slot:
+   a leaf insert when the run only adds blocks, a delete when it only drops them,
+   and a container change for any other run, which covers the base's blocks in the run.
 
-A difference in front matter, or in a block the editor locks, is refused.
-Two runs next to each other become one slot.
+Where the run's base blocks came from decides where the slot goes:
+
+* **The as-is text.** The slot is the request's own, with its anchor in the page.
+  A run that touches one of the request's own slots takes it in:
+  the new slot covers that slot's blocks, and the old slot and its anchor go,
+  so a run over an inline change becomes one container change.
+* **A request in `after`.** The slot goes in that request's slot text, as [After](books-requests.md#after) writes it.
+* **Another open request's anchor.** Jam refuses the op:
+  the editor shows such a block locked, and the writer adds that request to `after` first
+  (`{op: fields, after}`), which puts its text in the base.
+
+A difference in front matter is refused too.
 
 An edit to a `proposed` request keeps it `proposed`.
 An edit to an `approved` request returns it to `proposed`, so what was approved is what is built,
@@ -138,8 +157,9 @@ for a member, with the rights in [Who may do what](#who-may-do-what).
 Jam applies a request to its store when it is built:
 
 - **With a generated copy.** When a pull request merges that changes a book's generated copy,
-  the PR watcher ([pr-watcher](pr-watcher.md)) gives Jam its merge commit.
-  Jam reads that copy's manifest at the merge commit, through the project's `github` or `gitlab` connection,
+  the PR watcher ([pr-watcher](pr-watcher.md)) gives Jam its merge commit:
+  `pr.observed` gains `merge_commit`, which the watcher reads from GitHub with the merge.
+  Jam reads that copy's manifest at the merge commit, through the `repos:` entry's `github` connection,
   and takes each request it names ([](books-copy.md#the-manifest)).
   It applies the request when the request is `building` and Check gives it `ready`,
   and each file's hash in the manifest is the hash of that file with the request applied to the store's text now.

@@ -14,7 +14,7 @@ For what books and requests are, see [Books](../concepts/books.md).
 
 ## Start a request
 
-1. In the **Books** tab, click **New request**, next to the version list.
+1. In the **Books** tab, click **New request**, next to the list of planned changes.
 2. In **Ticket**, pick the ticket the change is for.
    The request takes the ticket's id, such as `COV-1000`,
    and its discussion happens on that ticket.
@@ -23,7 +23,7 @@ For what books and requests are, see [Books](../concepts/books.md).
 4. Click **Create**.
 
 The new request is a *draft*, and the page shows it.
-To open a request someone else started, pick it in the version list.
+To open a request someone else started, pick it from the list of planned changes.
 
 ## Edit a request
 
@@ -44,9 +44,10 @@ and **Save** stays off until there are none.
 If someone else saved the request while you were editing it,
 Jam asks you to reload it and make your edit again.
 
-If the text you edit is already changed by another open request,
-your change is written on top of that request's text,
-and yours waits until the other one is built.
+Text that another open request already changes shows locked, marked with that request's change.
+To change it too, click **Write after** on it:
+the other request's text becomes part of your page, ready to edit,
+and your request waits until the other one is built.
 
 ## Propose and approve it
 
@@ -60,7 +61,7 @@ then click **Approve**.
 Editing an approved request takes it back to *proposed*, to be approved again.
 
 After approval, your team plans and builds the change.
-When the build lands, the request's text becomes the page, and the request closes as *applied*.
+When your team finishes building it, the request's text becomes the page, and the request closes as *applied*.
 If your project keeps no copy of its books in a repository,
 an approver can click **Apply** to make the change part of the books at once.
 

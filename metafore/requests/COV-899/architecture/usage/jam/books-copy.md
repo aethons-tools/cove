@@ -35,7 +35,11 @@ The copy's folder holds the book's files as Jam's store has them:
 each page's as-is text, with no anchors, `book.yml`, the `nav.md` files, the images, and the attachments,
 each at its path in the book,
 and the manifest.
-No person or session edits it by hand: `jam books verify` fails a change that `book_export` didn't write.
+No person or session edits it by hand.
+`jam books verify` fails a change whose files don't match their manifest lines.
+A hand edit that also rewrites its line passes the gate,
+but Jam then refuses to apply the request when the pull request merges,
+because the line's hash isn't that of its own result ([Applying](books-lifecycle.md#applying)).
 
 ## The manifest
 

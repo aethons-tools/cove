@@ -112,7 +112,7 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-`blockers`, `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs` (each with its `ci`: `result`, `sha`, `failed`, `link`, and when it changed), `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+:mf-change[`blockers`, `held`, `gone`]{req=COV-899 id=30} (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs` (each with its `ci`: `result`, `sha`, `failed`, `link`, and when it changed), `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
 each setting only the fields its row lists.

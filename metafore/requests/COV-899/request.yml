@@ -72,7 +72,7 @@ slots:
       | `book_pages(book?)` | Each book's name and label, and its pages' paths, labels, and titles |
       | `book_read(page, requests?)` | A page's Markdown by its path under `metafore/books/`: its as-is text, or, with `requests` (ids, or `all`), its text with them applied, in `after` order, as `overlay` applies them |
       | `request_read(id)` | A request's fields as `request.yml`, its new files' paths, its lifecycle state, its version, its Check state, and its findings |
-      | `map_read()` | The map, as `status.Map` |
+      | `map_read()` | The map, as `status.Map`, its YAML as written, and its version ([](books-map.md#reading-and-changing-it)) |
 
       The editing tools are in [](books-lifecycle.md#editing-a-request),
       `map_edit` is in [](books-map.md#reading-and-changing-it),
@@ -101,21 +101,27 @@ slots:
       A member writes a request on the page as it looks,
       with the request picked in the version switch ([](books-lifecycle.md)).
       `web/app/src/books/edit/` holds the editor,
-      built on MDXEditor (`@mdxeditor/editor`, MIT), loaded as a lazy chunk.
+      built on `@mdxeditor/editor` (MIT), loaded as a lazy chunk.
 
       | Part | File | Shows |
       | --- | --- | --- |
       | **New request** | `NewRequest.tsx` | in the version switch: a parent unit, picked by its key or title, and the title and changelog; **Create** makes a `draft` and shows it |
       | Request panel | `RequestPanel.tsx` | in place of the page panel while a request is shown: its title, changelog, lifecycle state, Check state and findings, the pages it changes, a link to its conversation, and the buttons that its state and the viewer's rights allow: **Edit**, **Propose**, **Approve**, **Apply**, and **Remove** |
-      | Page editor | `PageEditor.tsx` | in edit mode, the page with the request applied, in MDXEditor, with its toolbar: text styles, headings, lists, links, tables, images, and code |
-      | Locked block | `LockedBlock.tsx` | in the page editor, a block MDXEditor can't show as written, drawn as the view draws it, with **Edit source**, which opens its Markdown in a code editor |
+      | Page editor | `PageEditor.tsx` | in edit mode, the page with the request applied, in the editor library, with its toolbar: text styles, headings, lists, links, tables, images, and code |
+      | Locked block | `LockedBlock.tsx` | in the page editor, a block it locks, drawn as the view draws it, with **Edit source** or **Write after** |
 
       **Edit** turns the request's view into edit mode, in the same layout.
       The page editor loads the page with the request applied, as `book_read` gives it, and its changes stay marked.
-      It locks the blocks MDXEditor doesn't keep as written:
-      front matter, team-only content, definition lists, diagrams, and other requests' changes.
-      Each is an MDXEditor directive descriptor that keeps its Markdown as it is,
-      so only **Edit source** changes it.
+      It locks two kinds of block, each an the editor library directive descriptor that keeps its Markdown as it is:
+
+      * Blocks the editor library doesn't keep as written: team-only content, definition lists, and diagrams.
+        Each has **Edit source**, which opens its Markdown in a code editor.
+      * Blocks with another open request's anchor, drawn with that request's change marked.
+        Each has **Write after**, which adds that request to this one's `after`, saves, and reloads,
+        so that request's text is in the page and can be edited ([Editing a whole page](books-lifecycle.md#editing-a-whole-page)).
+
+      Front matter isn't shown.
+      An image added from the toolbar is sent as an `add-file` op, under the book's `images/`, in the same `edit`.
       In edit mode, a page's menu in the tree offers **Add page** and **Remove page**;
       a page the request adds opens in the page editor whole.
 
@@ -147,16 +153,18 @@ slots:
       `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
       `Pointing at: <request> <page>` for a page alone,
       or the same without `<request>` when the view shows **Next**.
+      A point whose lines are out of order counts as the page alone.
       The map and the Books view each keep their own target, and the chats point at the one on screen.
       No studio runs the board: `StatusView.board`, the `specboard` preview, and the `jam-point` message are gone.
   15:
     anchored: sha256:1e05fbcc5d6f3f11ccff3794b51b5117697c45704076112372898c141a1c73b5
     text: |
+      - One of its blockers isn't `Satisfied`.
       - Its request isn't `ready`. A ticket's request is its own when the ticket is a request's parent unit,
         or else its parent unit's request.
         `req` is that request's Check state in Jam's store ([](books-requests.md#a-requests-check-state)),
         or nil when the ticket has no request.
-      - It is a unit under a request's parent, and that request is `draft` or `proposed`:
+      - Its parent unit's request is `draft` or `proposed`:
         its reason is `request: not approved`, and the Requisitioner doesn't dispatch it ([](books-lifecycle.md#the-states)).
   16:
     anchored: sha256:c2d95785f36f03419a6b35dff2b268f1c72390330a98107b3962a7cd2565ec33
@@ -293,7 +301,7 @@ slots:
     anchored: sha256:99af81548ea29a90eb8132f7b7dff2746b8e2bc0de1e70fc7b51403f00a904c9
     text: |
       whose blockers are all satisfied, that isn't `held`,
-      and that isn't under the parent of a `draft` or `proposed` request ([books-lifecycle](books-lifecycle.md#the-states))
+      and whose parent unit's request, if it has one, isn't `draft` or `proposed`
   27:
     anchored: sha256:15b249b7f4df0720a09dc19c5a93b41f81780fee2fcc998f506c11875956eac5
     text: |
@@ -493,3 +501,26 @@ slots:
       | [decisions/](decisions/INDEX.md) | You are about to reopen a design choice, or want to know why Jam doesn't do something that seems obvious (the decision records). |
       | [superpowers/](https://github.com/aethons-tools/cove/blob/main/docs/superpowers) | You need the design history (dated specs in `specs/` and implementation plans in `plans/`) behind a structural decision. |
       | [](TODO.md) | You want the loose backlog of known follow-ups not yet filed as tickets. |
+  30:
+    anchored: sha256:7e28fb46938d64791431b66609194b994b9a1894a521508c565aaafb35da7b94
+    text: |
+      `blockers`, `parent` (its parent unit's id, which the adapter reads with the relations, or none), `held`, `gone`
+  31:
+    anchored: sha256:fff0301d334526a54d6e5cebd2b5809549dba12e1beeb782d52e160e0c3bd0e5
+    text: |
+      ```json
+      {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
+                               "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"deadLinks":[],"errors":0}}}
+      ```
+  32:
+    anchored: sha256:8db5e99287031d242a09d17e421bbf032e988d7f9c7c217e3c78102510f73899
+    text: |
+      `importers`, the roles whose sessions may import its books ([books](books.md#the-import));
+      `writers`, `reviewer`, and `approvers` ([books-lifecycle](books-lifecycle.md#who-may-do-what));
+      and `copies` ([books-copy](books-copy.md#settings)).
+  33:
+    anchored: sha256:2c14c9da77618f84a387e9dec140d37c706235b38a6c8c79cb387ac18d3e34d4
+    text: |
+      ```sql
+      UPDATE book_sets SET commit = '' WHERE project_id = (SELECT id FROM projects WHERE name = 'cove' AND status = 'live');
+      ```

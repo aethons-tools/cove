@@ -177,10 +177,14 @@ and each pair in `links` is a line between two districts.
 `requests.json` holds Check's state for each open request, keyed by request id,
 :mf-change[as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:]{req=COV-899 id=17}
 
+:::mf-change{req=COV-899 id=31}
+
 ```json
 {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
                          "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"errors":0}}}
 ```
+
+:::
 
 :mf-change[A `stale` entry names a `slot` or a `page`; `errors` is a count.]{req=COV-899 id=18}
 

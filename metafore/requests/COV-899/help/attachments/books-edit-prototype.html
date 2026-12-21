@@ -121,7 +121,7 @@ Notes for the team: the Books view is `web/app/src/books/`.
         <div class="k">Changelog</div><div>The books page explains a request's stages</div>
         <div class="k">Pages it changes</div><ul><li>Books</li><li>Changing a project's books <i>(new)</i></li></ul>
         <div class="btns" id="btns"></div>
-        <div class="foot"><button onclick="setEdit(false)">Cancel</button><button class="primary" id="save" onclick="setEdit(false)">Save</button></div>
+        <div class="foot"><button onclick="setEdit(false)">Cancel</button><button class="primary" id="save" onclick="if (st === 'approved') st = 'proposed', document.getElementById('state').textContent = st; setEdit(false)">Save</button></div>
         <div class="note">Version 4. Last saved by you. In edit mode, type on the page; Jam works out the changes on Save.</div>
       </div>
     </div>
@@ -144,12 +144,12 @@ Notes for the team: the Books view is `web/app/src/books/`.
     for (const m of moves[st]) {
       const x = document.createElement('button'); x.textContent = m
       if (m === 'Approve') x.className = 'primary'
-      x.onclick = () => m === 'Edit' ? setEdit(true) : go(m === 'Edit' && st === 'approved' ? 'proposed' : next[m])
+      x.onclick = () => m === 'Edit' ? setEdit(true) : go(next[m])
       b.appendChild(x)
     }
   }
   function dirty () { document.getElementById('save').disabled = false }
-  function setEdit (on) { document.getElementById('page').contentEditable = on ? 'true' : 'false'; document.body.classList.toggle('editing', on); if (on && st === 'approved') go('proposed'), document.body.classList.add('editing'); render() }
+  function setEdit (on) { document.getElementById('page').contentEditable = on ? 'true' : 'false'; document.body.classList.toggle('editing', on); render() }
   document.getElementById('doc').style.position = 'relative'
   setEdit(true)
 </script>

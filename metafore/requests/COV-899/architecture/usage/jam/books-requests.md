@@ -88,8 +88,9 @@ with the new request `after` it ([](books-lifecycle.md#editing-a-request)).
 
 An edit to text an open request changes is written against that request's text:
 its anchors sit in the earlier request's slot text, and its `after` names the earlier request.
-A request is *after-blocked* while a request in its `after` is open,
-that is, in any state but `applied` or `removed`.
+A request is *after-blocked* until each request in its `after` is applied.
+Jam refuses to remove a request while another open request has it in `after`,
+so a request in an `after` is never removed while it blocks.
 A request with an anchor in another request's slot text, without that request in its `after`,
 is `not-after`.
 A request whose `after` leads back to itself is on an `after-cycle`.

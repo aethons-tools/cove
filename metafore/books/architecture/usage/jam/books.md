@@ -120,9 +120,13 @@ and Jam then refuses every later import with 409.
 To recover, an admin clears the project's stored commit in Jam's Postgres database,
 here for the project `cove`:
 
+:::mf-change{req=COV-899 id=33}
+
 ```sql
 UPDATE book_sets SET commit = '' WHERE project_id = (SELECT id FROM projects WHERE name = 'cove');
 ```
+
+:::
 
 Jam takes an empty stored commit as no last import:
 it checks the next import's commit against the default branch only, as for a project's first import,
@@ -172,7 +176,9 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 
 :::
 
-:mf-insert{req=COV-899 id=10}The files route follows the attachments' safety rule:
+::mf-insert{req=COV-899 id=10}
+
+The files route follows the attachments' safety rule:
 every answer carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`,
 only raster images (`png`, `jpeg`, `gif`, `webp`) are served inline,
 and everything else, HTML and SVG included, is served as a download (`Content-Disposition: attachment`),

@@ -55,8 +55,9 @@ A page's label is its name in a ticket's `page:` label,
 so a district's `pages` match a ticket's labels without translation.
 It is the book's `label` followed by the page's id:
 the front matter's `id`, or else the page's path without `.md` ([](books.md#the-records)).
-A `label` is one or more parts, each ending in `/`, none of them empty, `.`, or `..`, such as `arch/`.
-It has no space and none of `*`, `?`, `[`, or `\`, so a glob never reads it as a pattern.
+A `label` ends in `/`, such as `arch/`,
+and has no space and none of `*`, `?`, `[`, or `\`, so a glob never reads it as a pattern
+(`label` in `internal/books/check.go`).
 Cove's architecture book's labels are such as `arch/usage/jam/projects`,
 and its help book's, which has no `label`, such as `ROOT/concepts/books`.
 
