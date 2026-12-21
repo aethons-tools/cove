@@ -108,7 +108,7 @@ slots:
       | **New request** | `NewRequest.tsx` | in the version switch: a parent unit, picked by its key or title, and the title and changelog; **Create** makes a `draft` and shows it |
       | Request panel | `RequestPanel.tsx` | in place of the page panel while a request is shown: its title, changelog, lifecycle state, Check state and findings, the pages it changes, a link to its conversation, and the buttons that its state and the viewer's rights allow: **Edit**, **Propose**, **Approve**, **Apply**, and **Remove** |
       | Page editor | `PageEditor.tsx` | in edit mode, the page with the request applied, in the editor library, with its toolbar: text styles, headings, lists, links, tables, images, and code |
-      | Locked block | `LockedBlock.tsx` | in the page editor, a block it locks, drawn as the view draws it, with **Edit source** or **Write after** |
+      | Locked block | `LockedBlock.tsx` | in the page editor, a block it locks, drawn as the view draws it, and its button: **Edit source** or **Write after** |
 
       **Edit** turns the request's view into edit mode, in the same layout.
       The page editor loads the page with the request applied, as `book_read` gives it, and its changes stay marked.
