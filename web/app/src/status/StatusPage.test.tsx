@@ -9,6 +9,8 @@ import { server } from "../test/server";
 import { theme } from "../theme";
 import type { Conversation, RailResponse, SessionActivity, SessionCard, SessionPane, StatusBlocker, StatusTicket, StatusView } from "../api/types";
 import { Status } from "../routes/Status";
+import { BootContext } from "../BootContext";
+import { boot } from "../test/render";
 
 const ticket = (identifier: string, status: string, over: Partial<StatusTicket> = {}): StatusTicket => ({
   identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: "Todo", status,
@@ -106,7 +108,7 @@ function renderStatus(project = "jam") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return Object.assign(render(
     <MantineProvider theme={theme} env="test">
-      <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>
+      <QueryClientProvider client={client}><BootContext value={boot}><RouterProvider router={router} /></BootContext></QueryClientProvider>
     </MantineProvider>,
   ), { refetchStatus: () => client.refetchQueries({ queryKey: ["status", project] }) });
 }
