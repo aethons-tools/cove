@@ -58,7 +58,7 @@ so the state is for people to read on the status page, and nothing in Jam acts o
 From stage 2, Jam runs Check itself.]{req=COV-899 id=4}
 
 :mf-change[**The map** is `map.yml`, parsed into `status.Map`]{req=COV-899 id=5} ([The JSON files](status-view.md#the-json-files)),
-with the commit it was imported from.
+:mf-change[with the commit it was imported from.]{req=COV-899 id=34}
 
 ## The import
 

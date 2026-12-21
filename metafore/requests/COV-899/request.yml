@@ -524,3 +524,7 @@ slots:
       ```sql
       UPDATE book_sets SET commit = '' WHERE project_id = (SELECT id FROM projects WHERE name = 'cove' AND status = 'live');
       ```
+  34:
+    anchored: sha256:773e065b9cff947f47c90028033407e25562d78b2729f47a2fe62b4c2a06fca5
+    text: |
+      with its `version`, which each `map_edit` raises, and the commit it was last imported from.
