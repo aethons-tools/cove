@@ -32,6 +32,7 @@ its sessions are its `context.md` ([](session-context-authoring.md)).
 jam project list          # every project, one per line
 ```
 
+:::mf-change{req=COV-877 id=11}
 `repos:` lists the project's GitHub repositories, first the default,
 each as `{repo: owner/name, connection: <a github connection>}`:
 a [session assistant](session-assistant-links.md#the-link-map) links pull requests and code paths only into them,
@@ -49,6 +50,7 @@ Jam reads it with the connection's Access service token
 The plan refuses a `url` that isn't `https://`
 or a `connection` that isn't a `cloudflare-access` connection,
 and a connection a `team-site` names can't be deleted.
+:::
 
 Its admin-client flags: [](operators.md).
 

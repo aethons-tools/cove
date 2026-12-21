@@ -15,6 +15,7 @@ The model they share, the statuses, placement, and the API types, is in [](statu
 
 ## The status API
 
+:::mf-change{req=COV-877 id=1}
 `GET /app/user/api/projects/{project}/status` answers a `StatusView`
 (`internal/jam/userui/status.go`).
 `{project}` is the project's name; a viewer who isn't a member gets 404, as for an unknown project.
@@ -55,7 +56,9 @@ which runs on for the others when the viewer who started it goes away, for at mo
 A `ConnectionError` answers 502 with `team site: connection <name>: …`.
 The view never shows an empty map for a failure.
 No error or log line carries the Access headers' values.
+:::
 
+:::mf-change{req=COV-877 id=2}
 In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
 Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
 ([work-unit-stream](work-unit-stream.md#the-state)):
@@ -67,6 +70,7 @@ The project's `team-site` gives the `site.Site`; a project without one gets the 
 Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
 the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
 and split at its first `:` into the two Access headers.
+:::
 
 The board answer isn't cached: it reads Jam's store, not the tracker,
 so a `unit` signal's `changed` refresh shows the change at once,
@@ -79,9 +83,10 @@ Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project in their [scope](app-scope.md); a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows the API's error text (`team site: …`) in place of the map when it fails.
+and shows :mf-change[the API's error text (`team site: …`) in place of the map]{req=COV-877 id=3} when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
+:::mf-change{req=COV-877 id=4}
 | Part | File | Shows |
 | --- | --- | --- |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
@@ -90,6 +95,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
 | Agent chats | `AgentChats.tsx` | a tab per session in `StatusView.agents`, as the rail's Agents section shows it; each tab is the viewer's dm with the session, read as the Inbox reads it |
+:::
 
 `iso.ts` holds the projection and `markerSlots(district, n)`,
 which puts `n` markers in rows on a district's top face, inset from its edges,
@@ -111,12 +117,14 @@ The [prototype of the seven statuses](../../attachments/status-statuses-prototyp
 the sessions of the rail's Agents section in the viewed project, less the ticket sessions (the current workers of units of work), in the rail's order.
 The rail can list several projects' sessions (an admin's, or a person's own personal sessions in several projects); the chats, **Ask the editor**, and the board keep to the viewed project's.
 
+:::mf-change{req=COV-877 id=5}
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,
 `Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
 The windows float over the map and drag by their title bar.
 A page links to its `url` on the team site, resolved by the server, since the app's CSP allows no fetch from another origin,
 and shows as plain text when it has none.
+:::
 
 ## Board
 

@@ -1,0 +1,175 @@
+title: "Protophor in Jam, stage 1: books, requests, and the map stored and read in Jam"
+changelog: "Jam stores each project's books, requests, and map, imported from a checkout; people read them in the Books view, and the status page reads them from Jam"
+slots:
+  1:
+    anchored: sha256:99ed346b3a804a8412b52ac0cfc6e02e3ddf1339db09d0aa1b40cff9426cff0d
+    text: |
+      `GET /app/user/api/projects/{project}/status` answers a `StatusView`
+      (`internal/jam/userui/status.go`).
+      `{project}` is the project's name; a viewer who isn't a member gets 404, as for an unknown project.
+      `userui.Deps.Status`, a `StatusSource`, gives the project's board,
+      and `userui.Deps.Books`, a `books.Store`, its map, its requests' states, and its pages ([](books.md)):
+
+      ```go
+      type StatusSource interface {
+      	Board(ctx context.Context, projectID string) (tracker.BoardLister, string /*ownTeam*/, error)
+      }
+      ```
+
+      It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404).
+      The handler asks `ListBoard` for the tickets done in the last 48 hours,
+      drops canceled tickets and older done ones,
+      and joins the board with the project's map, its requests' states, and its pages' labels and titles, all from Jam's store.
+      A page's URL is its route in the Books view ([](books-view.md)).
+      A label that no page in the project's books has keeps its label as its title, and has no URL.
+
+      | Jam's store has | Result |
+      | --- | --- |
+      | no map for the project | no map: `mapMissing` is true and every ticket is on `_unplaced` |
+      | no state for a request | the ticket waits only on its blockers |
+      | no books for the project | no page links: each page keeps its label as its title |
+
+      The store is read on each request, as the board is.
+  2:
+    anchored: sha256:3d930f36dbdf387bb578afa09ce58b37f5c05f0f28d632f53bee2936f9d7196e
+    text: |
+      In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
+      Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
+      ([work-unit-stream](work-unit-stream.md#the-state)):
+      each open unit that isn't `gone` or a reference unit, of the project now ([`unit.moved`](work-unit-stream.md#events)), and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
+      with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
+      It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
+      The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
+  3:
+    anchored: sha256:86349802ab7bd5cc43c0605d621a866d4a1cc967514c9e5b32041c783f994c95
+    text: |
+      the API's error text in place of the map
+  4:
+    anchored: sha256:886e37d45586e448bc66ddc2093d035fdcae33b7ff350e507c4b0df93e70ffc0
+    text: |
+      | Part | File | Shows |
+      | --- | --- | --- |
+      | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, which opens the project's Books view ([](books-view.md)) |
+      | Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
+      | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
+      | Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, each opening its page in the Books view, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
+      | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
+      | Agent chats | `AgentChats.tsx` | a tab per session in `StatusView.agents`, as the rail's Agents section shows it; each tab is the viewer's dm with the session, read as the Inbox reads it |
+  5:
+    anchored: sha256:bf80d478246d9f5b421bc4cadc7e370f76648ad5299c01f8700d2f3b594a9759
+    text: |
+      Clicking a marker, a row, or a district points the chats at it,
+      and each message sent carries it as a last line,
+      `Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
+      The windows float over the map and drag by their title bar.
+      A page links to its `url`, its route in the Books view,
+      and shows as plain text when it has none.
+  6:
+    anchored: sha256:317ff63ddbfb818170b0446203c5056e660e7613380f658d83fc0f5f9eeb8641
+    text: |
+      The status view shows a project's tickets by status as markers on a map of the project's metaphor.
+      Jam's server joins three sources per project, all from Jam's store:
+      the tracker's tickets (the board),
+      the map,
+      and Check's state for each open request ([](books.md)).
+      This page owns the model those sources feed:
+      the board types, the seven statuses, and the placement on the map.
+      The status API that joins them, and the page in the Jam app that draws the view, are in [](status-page.md).
+      The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
+  7:
+    anchored: sha256:d4f5368f7a2f55b6af0059bbdc78f6099140165ff6c731842dac7611f1c24626
+    text: |
+      but it doesn't read the requests' states:
+  8:
+    anchored: sha256:56fc516e84e899a083db6d6350ddc0d519bca22895681e3ca43930745d992ac3
+    text: |
+      - One of its blockers isn't `Satisfied`.
+      - Its request isn't `ready`. `req` is the state of the ticket's request in Jam's store ([](books.md)),
+        or nil when the ticket has no request there, or its request has no state.
+        A request that is `ready` doesn't hold up the ticket.
+  9:
+    anchored: sha256:337d0cfec4cb8ac2f3cad8f8412e8aa10dc80d3656135d56a8d3894ed9ef3571
+    text: |
+      The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)):
+      the map as `map.yml`'s text, which Jam parses as `status.Map`,
+      and the states as the `states` of `request check --json`'s output, which Jam reads as `status.Requests`.
+      The shapes below are the ones the team site published, which the `status` package keeps.
+  10:
+    anchored: sha256:efa44a64772dc273995cc41119258b8639951ff18b14eba7687133234192eca4
+    text: |
+      | Type | Holds |
+      | --- | --- |
+      | `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `board`; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
+      | `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
+      | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
+      | `StatusPage` | a `page:` label's `label`, `title`, and `url`, its route in the Books view; `url` is `""` when no page in the project's books has the label |
+      | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
+  11:
+    anchored: sha256:5380d7af8a2a7251b5375f2deff4e19cf4e6bd63c09ae501dfdb3ee688352f4a
+    text: |
+      `repos:` lists the project's GitHub repositories, first the default,
+      each as `{repo: owner/name, connection: <a github connection>}`:
+      a [session assistant](session-assistant-links.md#the-link-map) links pull requests and code paths only into them,
+      checking each link with the connection's credential,
+      and a bare `#813` resolves as [bare numbers](session-assistant-links.md) says.
+      It is optional; the plan refuses an entry whose `repo` isn't `owner/name`
+      or whose `connection` isn't a `github` connection,
+      and a connection a repo names can't be deleted.
+      `docs-site:` is the optional base URL of the project's book site,
+      which the assistant links book pages into; without it, it links no pages.
+      `books:` holds the project's books settings:
+      `importers`, the roles whose sessions may import its books ([books](books.md#the-import)).
+      The plan refuses a role that isn't one of the project's.
+      An admin edits it in the console, in the project's **Books** page.
+      Jam ignores a `team-site:` key, and the plan warns about it.
+  12:
+    anchored: sha256:3c5e1a296f79d8ecd781ea835529c2c8f7c2dce4b0a718b3c480a24a3d6213e7
+    text: |
+      nothing in Jam reads it any longer, and a room can't bind it.
+  13:
+    anchored: sha256:0baf96b46401bc4efe25fa27e6e83cc28eead3f399fa12790d0c212a93386922
+    text: |
+      * Its books, `metafore/books/help/` and `metafore/books/architecture/`,
+        its requests in `metafore/requests/`, and its map, `metafore/map.yml`.
+        Jam keeps a copy of all three, which the status view and the Books view read ([](usage/jam/books.md)):
+        cove's editor imports them with `book_import`, with `just request check --json`'s output,
+        after each merge to `main` that changes `metafore/`.
+      * The status view ([](usage/jam/status-view.md)), which reads protophor's formats,
+        so a change to them changes the status view in the same release of Jam.
+  14:
+    text: |
+      [](usage/jam/books.md)
+  15:
+    text: |
+      [](usage/jam/books-view.md)
+  16:
+    text: |
+      [Books](concepts/books.md)
+  17:
+    anchored: sha256:965e2449b7c763f4f8dcf593c54f19ea0e0559fbaa11d1afc57ab9f36b899692
+    text: |
+      **Inbox**, **Status**, and **Books** if you are a member,
+  18:
+    text: |
+      **Books** shows the books of that same project ([Books](../concepts/books.md)).
+  19:
+    anchored: sha256:5bb5ebcc8e0240bba5fe083d63b2a972f70604093d9e0e13c5626a572f39ee3d
+    text: |
+      ## Books
+
+      A project's **Books** page says which of its agents may copy its books into Jam
+      ([Books](../concepts/books.md)).
+      In **Agents that import books**, pick the roles whose agents may do it,
+      then click **Save**.
+      With none picked, no agent can,
+      and the project's books in Jam stay as they are.
+
+      A project's `project.yml` can still name a team site (`team-site:`):
+      Jam ignores it, and the plan warns about it.
+  20:
+    anchored: sha256:46f79b10e90d2a3b977a87d803c0451df481eb9e3ed67b3a9a3e8ee60129c81f
+    text: |
+      `escalation-by-category`, `books`,
+  21:
+    text: |
+      , `BooksPage`
