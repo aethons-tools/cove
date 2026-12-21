@@ -10,7 +10,7 @@ updated: 2026-12-21
 
 The Books view shows a project's books in the Jam app:
 the page tree, a page rendered, its versions, and the requests that change it.
-It reads the books API ([](books.md#the-books-api)) and changes nothing.
+:mf-change[It reads the books API ([](books.md#the-books-api)) and changes nothing.]{req=COV-899 id=11}
 
 ## Routes and the tab
 
@@ -59,11 +59,17 @@ and their changes marked as the team site's Goal marks them:
 changed text in orange, added text in green, and removed text struck through in red.
 A page that a request adds shows in the tree, in its place, all in green.
 
+::mf-insert{req=COV-899 id=12}
+
 ## With the status page
 
 The status page and the Books view link to each other:
+
+:::mf-change{req=COV-899 id=13}
 
 * The status page's **Books** opens the Books view of the same project.
 * A page on a ticket's card, or in a district's window, opens its route in the view ([status-page](status-page.md#the-page)).
 * The page panel's district opens the status page with that district's window open (`?district=` and its id),
   and a ticket opens its card there (`?ticket=` and its key).
+
+:::

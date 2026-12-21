@@ -102,6 +102,8 @@ and shows as plain text when it has none.
 
 ## Board
 
+:::mf-change{req=COV-899 id=14}
+
 The top bar's **Map | Board** switch shows the map or the spec board ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)):
 the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
 The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
@@ -131,3 +133,5 @@ each message sent carries it as a last line,
 or `Pointing at: <request> <page>` for a page alone.
 A point whose lines are out of order counts as the page alone.
 The map and the board each keep their own target, and the chats point at the one on screen.
+
+:::

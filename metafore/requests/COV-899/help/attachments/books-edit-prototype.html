@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Books view: editing a request (prototype)</title>
+<style>
+  :root { --primary: #228be6; --dim: #868e96; --border: #dee2e6; --green: #2f9e44; --green-l: #ebfbee; --orange: #e8590c; --orange-l: #fff4e6; --red: #e03131; --red-l: #fff5f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #212529; background: #fff; }
+  header { display: flex; align-items: center; gap: 18px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
+  header b { font-size: 16px; }
+  header .tab { color: var(--dim); padding: 4px 8px; border-radius: 6px; }
+  header .tab.on { color: var(--primary); background: #e7f5ff; font-weight: 600; }
+  .view { display: flex; gap: 24px; padding: 16px 20px; align-items: flex-start; }
+  .side { width: 220px; flex: none; }
+  .side select { width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 12px; }
+  .tree ul { list-style: none; margin: 0; padding-left: 14px; } .tree > ul { padding-left: 0; }
+  .tree li { margin: 3px 0; position: relative; } .tree a { color: inherit; text-decoration: none; }
+  .tree a.on { color: var(--primary); font-weight: 600; }
+  .tree .head { font-weight: 600; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tree li.new > a { color: var(--green); }
+  .tree .menu { display: none; margin-left: 6px; color: var(--dim); cursor: pointer; }
+  body.editing .tree li:hover .menu { display: inline; }
+  .main { flex: 1; min-width: 0; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg span { padding: 4px 10px; cursor: pointer; } .seg span.on { background: var(--primary); color: #fff; }
+  select.req { padding: 4px; border: 1px solid var(--border); border-radius: 6px; }
+  button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; cursor: pointer; }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .page { display: flex; gap: 24px; align-items: flex-start; }
+  .doc { flex: 1; max-width: 680px; line-height: 1.6; }
+  .doc h1 { font-size: 26px; margin: 0 0 10px; }
+  .doc h2 { font-size: 19px; margin: 20px 0 6px; }
+  .changed { border-left: 3px solid var(--orange); background: var(--orange-l); padding: 6px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; }
+  .added { border-left: 3px solid var(--green); background: var(--green-l); padding: 6px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; }
+  .tag { font-size: 11px; font-weight: 700; color: var(--orange); } .added .tag { color: var(--green); }
+  .err { display: none; color: var(--red); font-size: 12px; margin-top: 4px; } .err.on { display: block; }
+  .toolbar { display: none; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; background: #f8f9fa; position: sticky; top: 0; }
+  .toolbar > * { padding: 2px 8px; border-radius: 4px; cursor: pointer; font-style: normal; }
+  .toolbar > *:hover { background: #e9ecef; }
+  body.editing .toolbar { display: flex; }
+  body.editing #page { outline: 2px solid #d0ebff; outline-offset: 8px; border-radius: 4px; }
+  .locked { border: 1px dashed var(--primary); border-radius: 6px; padding: 18px 12px 8px; margin: 14px 0; position: relative; }
+  .lk { position: absolute; top: -9px; left: 10px; background: #fff; padding: 0 6px; color: var(--primary); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  .locked .src, .locked .es { display: none; } body.editing .locked .es, body.editing .locked .wa { display: inline-block; margin-top: 6px; font-size: 12px; } .locked .wa { display: none; } .locked.other { border-color: var(--orange); } .locked.other .lk { color: var(--orange); }
+  body.editing .locked .es { display: inline-block; margin-top: 6px; font-size: 12px; }
+  .locked.open .src { display: block; width: 100%; min-height: 70px; font: 12px ui-monospace, monospace; } .locked.open .rendered { display: none; }
+  .selbar { display: none; position: absolute; gap: 4px; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 5; }
+  .selbar.on { display: flex; } .selbar button { padding: 3px 8px; font-size: 13px; }
+  .panel { width: 280px; flex: none; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .panel h3 { margin: 0 0 4px; font-size: 15px; }
+  .panel .k { color: var(--dim); font-size: 12px; margin-top: 10px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #e7f5ff; color: var(--primary); }
+  .pill.ok { background: var(--green-l); color: var(--green); }
+  .panel .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .panel ul { margin: 4px 0 0; padding-left: 18px; }
+  .foot { display: none; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); gap: 6px; justify-content: flex-end; }
+  body.editing .foot { display: flex; }
+  .note { font-size: 12px; color: var(--dim); margin-top: 16px; }
+  dialog { border: 1px solid var(--border); border-radius: 10px; padding: 18px; width: 380px; }
+  dialog label { display: block; font-size: 13px; margin: 10px 0 3px; color: #495057; }
+  dialog input { width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+</style>
+</head>
+<body class="editing">
+<header><b>Jam</b><span class="tab">Inbox</span><span class="tab">Status</span><span class="tab on">Books</span><span style="margin-left:auto;color:var(--dim)">project jam</span></header>
+<div class="view">
+  <div class="side">
+    <select><option>Jam manual</option><option>Architecture</option></select>
+    <div class="tree"><ul>
+      <li><a href="#">About this manual</a></li>
+      <li><span class="head">Concepts</span><ul>
+        <li><a href="#">Projects</a></li><li><a href="#">Units of work</a></li>
+        <li><a href="#" class="on">Books</a><span class="menu" title="Page menu">⋯</span></li>
+        <li><a href="#">Model specs</a><span class="menu">⋯</span></li>
+      </ul></li>
+      <li><span class="head">Projects</span><ul>
+        <li><a href="#">Telling a project's agents what they need to know</a></li>
+        <li class="new"><a href="#">Changing a project's books</a></li>
+      </ul></li>
+    </ul></div>
+  </div>
+  <div class="main">
+    <div class="bar">
+      <span class="seg"><span>Next</span><span>Goal</span><span class="on">Request</span></span>
+      <select class="req"><option>COV-1000 · Explain the request stages</option><option>COV-899 · Protophor in Jam, stage 2</option></select>
+      <button onclick="document.getElementById('nr').showModal()">New request</button>
+    </div>
+    <div class="page">
+      <div class="doc" id="doc">
+        <div class="toolbar"><b title="Bold">B</b><i title="Italic">I</i><span>H2</span><span>H3</span><span title="Bulleted list">•≡</span><span title="Numbered list">1≡</span><span title="Link">🔗</span><span title="Table">▦</span><span title="Image">🖼</span><span title="Code">{ }</span></div>
+        <div id="page" contenteditable="false" oninput="dirty()">
+        <h1>Books</h1>
+        <p>A project's <b>books</b> are its written description of what it builds:
+        for Jam's own team, the user manual you're reading and the architecture book.
+        Jam keeps each project's books, the changes planned to them, and its map,
+        so you read them in the Jam app, next to the project's tickets.</p>
+        <h2>Versions</h2>
+        <div class="changed"><p>Each page has two versions, and every request adds one of its own.</p></div>
+        <p><b>Next</b> is the page as it is now.
+        <b>Goal</b> is the page with every planned change in place.</p>
+        <div class="added"><p>A request goes through these stages: draft, proposed, approved, building, and applied.</p></div>
+        <p>To see one change on its own, pick it from the list of planned changes.</p>
+        <div class="locked other" contenteditable="false"><span class="lk">COV-1012 changes this · locked</span>
+          <div class="rendered"><div class="changed" style="margin:0"><p>A planned change is a <i>request</i>: a change to the books that your team agrees to before it's built.</p></div></div>
+          <button class="wa" onclick="const b=this.parentNode; b.outerHTML='<div class=&quot;changed&quot;><p>A planned change is a <i>request</i>: a change to the books that your team agrees to before it&#39;s built.</p></div>'; document.getElementById('after').textContent='COV-1012'">Write after</button>
+        </div>
+        <div class="locked" contenteditable="false"><span class="lk">Team only · locked</span>
+          <div class="rendered">Notes for the team: the Books view is <code>web/app/src/books/</code>.</div>
+          <textarea class="src">:::internal
+
+Notes for the team: the Books view is `web/app/src/books/`.
+
+:::</textarea>
+          <button class="es" onclick="this.parentNode.classList.toggle('open')">Edit source</button>
+        </div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Explain the request stages</h3>
+        <div style="color:var(--dim);font-size:12px">COV-1000 · on ticket <a href="#">COV-1000</a></div>
+        <div class="k">State</div><span class="pill" id="state">draft</span>
+        <div class="k">Check</div><span class="pill ok">ready</span>
+        <div class="k">Written after</div><div id="after" style="color:var(--dim)">none</div>
+        <div class="k">Changelog</div><div>The books page explains a request's stages</div>
+        <div class="k">Pages it changes</div><ul><li>Books</li><li>Changing a project's books <i>(new)</i></li></ul>
+        <div class="btns" id="btns"></div>
+        <div class="foot"><button onclick="setEdit(false)">Cancel</button><button class="primary" id="save" onclick="if (st === 'approved') st = 'proposed', document.getElementById('state').textContent = st; setEdit(false)">Save</button></div>
+        <div class="note">Version 4. Last saved by you. In edit mode, type on the page; Jam works out the changes on Save.</div>
+      </div>
+    </div>
+  </div>
+</div>
+<dialog id="nr"><b>New request</b>
+  <label>Ticket</label><input value="COV-1000 · Explain the request stages">
+  <label>Title</label><input value="Explain the request stages">
+  <label>Changelog</label><input value="The books page explains a request's stages">
+  <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:14px"><button onclick="nr.close()">Cancel</button><button class="primary" onclick="nr.close();go('draft')">Create</button></div>
+</dialog>
+<script>
+  let st = 'draft'
+  const moves = { draft: ['Edit', 'Propose', 'Remove'], proposed: ['Edit', 'Approve', 'Remove'], approved: ['Edit', 'Apply', 'Remove'], applied: [], removed: [] }
+  const next = { Propose: 'proposed', Approve: 'approved', Apply: 'applied', Remove: 'removed' }
+  function go (s) { st = s; document.getElementById('state').textContent = s; setEdit(false) }
+  function render () {
+    const b = document.getElementById('btns'); b.innerHTML = ''
+    if (document.body.classList.contains('editing')) return
+    for (const m of moves[st]) {
+      const x = document.createElement('button'); x.textContent = m
+      if (m === 'Approve') x.className = 'primary'
+      x.onclick = () => m === 'Edit' ? setEdit(true) : go(next[m])
+      b.appendChild(x)
+    }
+  }
+  function dirty () { document.getElementById('save').disabled = false }
+  function setEdit (on) { document.getElementById('page').contentEditable = on ? 'true' : 'false'; document.body.classList.toggle('editing', on); render() }
+  document.getElementById('doc').style.position = 'relative'
+  setEdit(true)
+</script>
+</body>
+</html>

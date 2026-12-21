@@ -264,12 +264,12 @@ Ticket agents already running carry on.
 
 ## Books
 
-A project's **Books** page says which of its agents may copy its books into Jam
+:mf-change[A project's **Books** page says which of its agents may copy its books into Jam
 ([Books](../concepts/books.md)).
 In **Agents that import books**, pick the roles whose agents may do it,
 then click **Save**.
 With none picked, no agent can,
-and the project's books in Jam stay as they are.
+and the project's books in Jam stay as they are.]{req=COV-899 id=23}
 
 A project's `project.yml` can still name a team site (`team-site:`):
 Jam ignores it, and the plan warns about it.
