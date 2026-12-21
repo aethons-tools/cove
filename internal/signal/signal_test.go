@@ -38,6 +38,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		{V: 1, ID: "brd_1:2", At: time.Unix(4, 0).UTC(), Source: SourceBoard, Board: &Board{Board: "brd_1", Channel: "chn_2"}},
 		{V: 1, ID: UnitID("wrk_1", 7), At: time.Unix(6, 0).UTC(), Source: SourceUnit,
 			Unit: &Unit{Unit: "wrk_1", Projects: []string{"prj_1"}, Key: "COV-1", Kind: "unit.reported", Seq: 7}},
+		{V: 1, ID: "books:prj_1:b86eb3b1", At: time.Unix(7, 0).UTC(), Source: SourceBooks, Books: &Books{Project: "prj_1", Commit: "b86eb3b1"}},
 	} {
 		b, err := Encode(s)
 		if err != nil {
@@ -199,6 +200,7 @@ func TestAttributes(t *testing.T) {
 		{Signal{V: 1, Source: SourceStudio, Studio: &Studio{Session: "ses_1"}}, map[string]string{"source": "studio", "v": "1", "session": "ses_1"}},
 		{Signal{V: 1, Source: SourceBoard, Board: &Board{Board: "brd_1"}}, map[string]string{"source": "board", "v": "1", "board": "brd_1"}},
 		{Signal{V: 1, Source: SourceUnit, Unit: &Unit{Unit: "wrk_1", Kind: "unit.created", Seq: 1}}, map[string]string{"source": "unit", "v": "1", "unit": "wrk_1"}},
+		{Signal{V: 1, Source: SourceBooks, Books: &Books{Project: "prj_1", Commit: "b86eb3b1"}}, map[string]string{"source": "books", "v": "1", "project": "prj_1"}},
 	}
 	for _, c := range cases {
 		if got := c.s.Attributes(); !reflect.DeepEqual(got, c.want) {

@@ -133,6 +133,14 @@ func TestBurstOfUnitIsChanged(t *testing.T) {
 	}
 }
 
+// A books signal (an import changed a project's books) is a `books`.
+func TestBurstOfBooks(t *testing.T) {
+	s := signal.Signal{V: signal.Version, ID: "k1", Source: signal.SourceBooks, Books: &signal.Books{Project: "prj_1", Commit: "abc"}}
+	if b := burstOf(s, make(chan signal.Signal)); !b.books || b.changed || b.presence {
+		t.Fatalf("burst = %+v, want books", b)
+	}
+}
+
 func TestEventsWithoutChangeSourceIs204(t *testing.T) {
 	// 204 tells EventSource to stop reconnecting; the page falls back to polling.
 	e, p := fixture()
