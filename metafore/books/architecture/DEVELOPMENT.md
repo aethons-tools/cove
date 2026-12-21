@@ -85,14 +85,14 @@ the diff it produces is reviewed and committed like any other source change.
 Don't run the whole suite after every edit.
 While you iterate, test only what you changed:
 
-* Go: run the packages you changed, for example `go test ./internal/jam/boards/...`.
+* Go: run the packages you changed, for example `go test ./internal/jam/boardrender/...`.
 * The Jam app: `cd web/app && npx vitest related --run <files>` runs the tests that import the files you name,
   and `npx vitest --changed --run` runs the tests for every file Git reports as changed.
 
 Run the full checks once, before you open a pull request:
-`just test` (the full `go test ./...`) and `cd web/app && npm run check`.
+`just test`, which is the full `go test ./...`, and `cd web/app && npm run check`.
 
-Rerunning `go test ./...` is fast when little changed:
+Rerunning `go test ./...` is fast when little changed, because
 Go caches test results and reruns only the packages whose code or inputs changed.
 Don't add `-count=1`, which turns the cache off, unless you're checking a test for flakiness.
 
