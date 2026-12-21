@@ -94,11 +94,20 @@ Importing the same tree twice changes nothing.
 | for a project with no `repos:` entry | 409 |
 | with a `map.yml` that isn't valid | 422, and the `bad-map` findings |
 | with a book whose `book.yml` isn't valid, or whose `label` isn't one | 422, and the finding |
+| with a book with no `book.yml`, or a request with no `request.yml` | 422, and the finding |
 | larger than 64 MiB | 413 |
+| that isn't a bundle: no full commit id, or a folder or path that isn't a clean relative one | 400 |
+| when GitHub can't answer the check | 502 |
 
 Jam checks the commit through GitHub's compare API with the `repos:` entry's connection,
 so a feature branch's or a stale checkout's books never replace `main`'s.
-A refused import changes nothing.
+A refused import changes nothing; its answer is `{"error", "findings"}`.
+An import that stands answers `{"commit", "changed", "books", "requests", "map"}`,
+where `changed` says whether any record changed.
+The tool refuses, before it posts, a checkout whose `metafore/` has changes `HEAD` doesn't hold.
+`internal/jam/squawks_books_import.go` holds the route (`BooksImport`) and its GitHub check (`GitHubCommits`),
+`internal/books/bundle.go` and `check.go` the bundle and its `book.yml` and `map.yml` checks,
+and `cmd/jam-studio-agent/mcp_books_import.go` the tool.
 Without `check`, every request is imported with no state.
 
 A project's settings have a `books` block,

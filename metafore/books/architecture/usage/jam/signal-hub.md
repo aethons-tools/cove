@@ -1,10 +1,10 @@
 ---
-summary: 'The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, whiteboard changes, and appends to a unit''s event stream, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what publishes a signal, what each consumer does with it, the backstops, and health.'
+summary: 'The signal hub — the one path every "something changed" signal takes through Jam: tracker and GitHub webhooks, channel-log appends, studio transitions, whiteboard changes, appends to a unit''s event stream, and books imports, published to a durable queue (Google Cloud Pub/Sub, or in memory when none is set) that Jam subscribes to; the `runtime.signal-hub` serve config, what publishes a signal, what each consumer does with it, the backstops, and health.'
 read_when: You are running Jam where GitHub or a tracker can't reach it (a local machine, behind NAT), setting up or debugging the signal hub, changing a component that publishes or consumes signals, or asking why an alarm, a wake, the live refresh, a notify event, or a dispatch was slow.
 owns: the signal hub model — the bus every signal takes, the `runtime.signal-hub` serve config, what publishes a signal, the consumers and what each does with a signal, delivery semantics, the backstops, and the hub's health. Does NOT own the signal format (signal-format.md), the receiver's routes (jam-hub/receiver.adoc), setting up the hub on Google Cloud (jam-hub/gcp.adoc), or why Pub/Sub (../../decisions/0002-signal-hub.md).
 prereqs: requisitioner.md for webhooks today; turn-end.md for alarms; wake-on.md for how a session wakes; intercom-ui.md for the live refresh
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-21
 ---
 # The signal hub
 
@@ -59,6 +59,7 @@ The format is in [signal-format](signal-format.md).
 | `studio` | anything a session's status card shows changes: its phase, its reported activity, its mission or focus, its open asks, its alarms, its previews, or its kept processes |
 | `board` | a whiteboard changes |
 | `unit` | an append to a unit's event stream succeeds ([work-unit-stream](work-unit-stream.md#the-store)) |
+| `books` | an import changes a project's books, requests, or map (`book_import`, `POST /squawks/books/import`) |
 
 Session events (an agent's tool calls and text) are not signals:
 they carry content and arrive many times a second,
@@ -82,7 +83,7 @@ works the same with or without a hub
 | PR watcher | `github` or `gitlab` naming a pull request it watches, or a CI signal on its head commit | reads that pull request at once ([PR watcher](pr-watcher.md#when-it-reads)) |
 | Alarms | every source | an alarm whose `on` filter matches comes due at once, and Jam runs its gate ([alarm signals](alarms.md#alarm-signals-on)) |
 | Wake-on engine | `intercom`, `studio` | runs its check about 200 ms later ([wake-on](wake-on.md)) |
-| The app's live refresh | `intercom`, `studio`, `board`, `unit` | sends `changed`, `presence`, or `board` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |
+| The app's live refresh | `intercom`, `studio`, `board`, `unit`, `books` | sends `changed`, `presence`, `board`, or `books` on `/app/user/events` ([refresh](intercom-ui.md#unread-and-refresh)) |
 | Notify relay | `intercom` | publishes the recipient's `notify` event ([push-delivery](push-delivery.md)) |
 
 A consumer never trusts a signal beyond "look now":

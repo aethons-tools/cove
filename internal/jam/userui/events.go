@@ -23,8 +23,9 @@ type Option func(*handler)
 // (what a session's status card shows changed) as `presence`, under the same
 // throttle as a status change, and each `board` signal as `board` with the
 // board's id, to a viewer who may read it. The app refetches what it shows
-// through the API. Without a source the stream answers 204 and the app
-// polls.
+// through the API. Each `books` signal (an import changed a project's
+// books) is sent as a payload-free `books`. Without a source the stream
+// answers 204 and the app polls.
 func WithSignals(bus signal.Bus) Option {
 	return func(h *handler) { h.signals = bus }
 }
@@ -78,7 +79,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	var signals <-chan signal.Signal
 	if h.signals != nil {
-		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard, signal.SourceUnit}})
+		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard, signal.SourceUnit, signal.SourceBooks}})
 		defer cancel()
 		signals = ch
 	}
@@ -147,6 +148,9 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			if b.presence && presenceDue() {
 				sendPresence()
 			}
+			if b.books {
+				_, _ = fmt.Fprint(w, "event: books\ndata: 1\n\n")
+			}
 			for _, id := range b.boards {
 				// Only boards this viewer may read (checked at most every
 				// boardAccessTTL per board, not on every stroke); the editor
@@ -179,8 +183,8 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 
 // burst is what a burst of signals asks the stream to send.
 type burst struct {
-	changed, presence bool
-	boards            []ident.ID
+	changed, presence, books bool
+	boards                   []ident.ID
 }
 
 // burstOf folds first and every signal already waiting on more into one
@@ -193,6 +197,8 @@ func burstOf(first signal.Signal, more <-chan signal.Signal) burst {
 			b.changed = true
 		case s.Studio != nil:
 			b.presence = true
+		case s.Books != nil:
+			b.books = true
 		case s.Board != nil:
 			if id := ident.ID(s.Board.Board); !slices.Contains(b.boards, id) {
 				b.boards = append(b.boards, id)
