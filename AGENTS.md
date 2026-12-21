@@ -47,6 +47,7 @@ as [`markdown-books.md`](metafore/books/architecture/markdown-books.md#auditing-
 
 - **Build/test via `just`** (run `just` to list recipes):
   `just test` (hermetic unit tests), `just build`, `just jam <args>`, `just lint`, `just integration` (real-ssh, needs ssh/sshd).
+  While iterating, run only what you changed: see [A fast local test loop](metafore/books/architecture/DEVELOPMENT.md#a-fast-local-test-loop).
 - **Tests are hermetic by default** —
   they drive `internal/runner.Fake`,
   so no Docker, network, or live VM is needed.
