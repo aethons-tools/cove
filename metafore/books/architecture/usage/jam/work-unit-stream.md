@@ -72,6 +72,8 @@ and a `pr.observed`'s or `pr.reviewed`'s is its work-log entry's id ([pr-watcher
 ([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
 
+:::mf-change{req=COV-899 id=35}
+
 | Kind | Source | Data | Sets |
 | --- | --- | --- | --- |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
@@ -91,6 +93,8 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | `ci.changed` | adapter | `url` (the PR's), `sha` (its head commit), `result`, `failed`, `link` (the checks page, or the pipeline) ([pr-watcher](pr-watcher.md#the-ci-result)) | that PR's `ci` |
 | `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes`, with the row's `id` |
 | `push.failed` | `jam` | `push`, `error`; id `push-failed:<row id>` | that row's echo dropped |
+
+:::
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).

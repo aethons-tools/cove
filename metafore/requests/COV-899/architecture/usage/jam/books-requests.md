@@ -81,8 +81,8 @@ The outer request isn't held up.
 Jam never applies a request in conflict, and the overlay leaves it out.
 An anchor inside an anchor of its own request, or in its own request's slot text, is a format error.
 Jam's editing never encloses another request's anchor:
-it writes the new text in that request's slot instead,
-with the new request `after` it ([](books-lifecycle.md#editing-a-request)).
+it refuses such an edit until the writer adds that request to `after`,
+and then writes the new text in that request's slot ([](books-lifecycle.md#editing-a-whole-page)).
 
 ## After
 
