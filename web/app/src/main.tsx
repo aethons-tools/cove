@@ -13,3 +13,4 @@ if (location.pathname.startsWith("/app/admin/")) {
 } else {
   void start(root);
 }
+// COV-890 test: a web/app-only change.
