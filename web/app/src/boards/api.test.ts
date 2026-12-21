@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from "vitest";
 import { setTransport, type TransportRequest } from "../api/client";
 import { loadElements, saveElements } from "./api";

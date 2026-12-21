@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { BATCH, MAX_ELEMENT, nextRetry, pending, snapshot } from "./sync";
 
