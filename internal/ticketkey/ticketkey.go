@@ -127,3 +127,5 @@ func Canonical(key string) (string, error) {
 	}
 	return GitLab(project, iid), nil
 }
+
+// COV-890 test: a Go-only change.
