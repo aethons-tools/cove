@@ -1,0 +1,21 @@
+containerDirective 0-98 mf-change {id="1" req="A"}
+  paragraph 26-32
+  containerDirective 34-92 mf-change {id="1" req="B"}
+    paragraph 59-88
+      textDirective 65-87 mf-insert {id="1" req="C"}
+containerDirective 100-175 mf-change {id="2" req="A"}
+  containerDirective 125-172 mf-change {id="3" req="A"}
+    paragraph 150-171
+paragraph 176-179
+blockquote 181-232
+  list 183-232
+    listItem 183-232
+      blockquote 185-232
+        containerDirective 187-232 mf-change {id="4" req="A"}
+          paragraph 218-222
+list 234-282
+  listItem 234-240
+    paragraph 237-240
+  listItem 241-282
+    containerDirective 244-282 mf-change {id="5" req="A"}
+      paragraph 272-275

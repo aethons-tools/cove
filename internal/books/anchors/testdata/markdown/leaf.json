@@ -1,0 +1,120 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 0,
+   "end": 23,
+   "inner": null,
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 25,
+   "end": 82,
+   "inner": null,
+   "line": 3,
+   "within": []
+  },
+  {
+   "req": "B",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 47,
+   "end": 69,
+   "inner": null,
+   "line": 3,
+   "within": [
+    1
+   ]
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 87,
+   "end": 110,
+   "inner": null,
+   "line": 5,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "8",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 235,
+   "end": 258,
+   "inner": null,
+   "line": 17,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "9",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 272,
+   "end": 295,
+   "inner": null,
+   "line": 20,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "10",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 305,
+   "end": 329,
+   "inner": null,
+   "line": 22,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "11",
+   "kind": "insert",
+   "form": "leaf",
+   "start": 333,
+   "end": 357,
+   "inner": null,
+   "line": 24,
+   "within": []
+  }
+ ],
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-anchor",
+   "line": 11,
+   "message": "mf-change can't be written as a leaf directive"
+  },
+  {
+   "level": "error",
+   "code": "bad-anchor",
+   "line": 26,
+   "message": "mf-insert needs a req and an id"
+  }
+ ],
+ "strip": "\n\n\n\n   \n\n    ::mf-insert{req=A id=4}\n\n::mf-insert{req=A id=5} trailing\n\n::mf-change{req=A id=6}\n\n::mf-insert{req=A\nid=7}\n\nParagraph\n\ncontinues\n\n* \n* item\n  \n\n> \n\n::mf-insert\n",
+ "pageHash": "sha256:a820a7ec2ac7ee9335dbe424e0adeae1fb7fff8265a76acd22c1a337bc8a48db",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

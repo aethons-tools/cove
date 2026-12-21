@@ -1,0 +1,28 @@
+{
+ "request": {
+  "id": "ME",
+  "title": " ",
+  "changelog": "C",
+  "standing": false,
+  "after": [
+   "ME"
+  ],
+  "removes": [],
+  "slots": [],
+  "files": []
+ },
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: title must be text"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: after can't name the request itself"
+  }
+ ]
+}

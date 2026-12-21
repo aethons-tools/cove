@@ -1,0 +1,781 @@
+{
+ "load": {
+  "problems": [
+   {
+    "level": "error",
+    "code": "bad-request",
+    "req": "COV-6",
+    "message": "request.yml: changelog must be text"
+   },
+   {
+    "level": "error",
+    "code": "bad-request",
+    "req": "COV-7",
+    "message": "metafore/requests/COV-7 has no request.yml"
+   }
+  ],
+  "broken": [
+   "COV-7"
+  ],
+  "requests": {
+   "COV-1": {
+    "id": "COV-1",
+    "title": "Install and run",
+    "changelog": "Rewrote the install steps",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:04b262f40c201a3ec6cc1941089ec2474f9b2401be9ec9df8cf454d5f922e0b8",
+       "text": "Install the tool with the installer.\n"
+      }
+     ],
+     [
+      "2",
+      {
+       "text": "Then check the version."
+      }
+     ],
+     [
+      "3",
+      {
+       "anchored": "sha256:61f3b441b46238a45b77f9503c2df5d222d754215722d2b2039b8b6ad251e87d"
+      }
+     ],
+     [
+      "5",
+      {
+       "text": "Nothing anchors this slot."
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-2": {
+    "id": "COV-2",
+    "title": "One word",
+    "changelog": "Changed a word in old advice",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:993a6153954705a65e1dc6dbe18c5fecf174f4dbffed49cc435f17649958315e"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-3": {
+    "id": "COV-3",
+    "title": "The notes",
+    "changelog": "Pointed at the notes",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+       "text": "Read the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-4": {
+    "id": "COV-4",
+    "title": "Which notes",
+    "changelog": "Named the notes",
+    "standing": false,
+    "after": [
+     "COV-3"
+    ],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:78e896bb405b866c60c8430bfe24597c500d8fe78a1184903a1afe15f291fa3d",
+       "text": "the upgrade notes"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-5": {
+    "id": "COV-5",
+    "title": "Remove a page",
+    "changelog": "Removed a page that is already gone",
+    "standing": false,
+    "after": [],
+    "removes": [
+     [
+      "guide/gone.md",
+      "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+     ]
+    ],
+    "slots": [
+     [
+      "1",
+      {
+       "text": "twice"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-6": {
+    "id": "COV-6",
+    "title": "No changelog",
+    "changelog": "",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [],
+    "files": []
+   }
+  }
+ },
+ "pages": {
+  "guide/start.md": {
+   "anchors": [
+    {
+     "req": "COV-1",
+     "id": "1",
+     "kind": "change",
+     "form": "container",
+     "start": 85,
+     "end": 164,
+     "inner": {
+      "start": 114,
+      "end": 160
+     },
+     "line": 6,
+     "within": []
+    },
+    {
+     "req": "COV-1",
+     "id": "2",
+     "kind": "insert",
+     "form": "leaf",
+     "start": 133,
+     "end": 160,
+     "inner": null,
+     "line": 9,
+     "within": [
+      0
+     ]
+    },
+    {
+     "req": "COV-1",
+     "id": "3",
+     "kind": "delete",
+     "form": "container",
+     "start": 166,
+     "end": 270,
+     "inner": {
+      "start": 195,
+      "end": 266
+     },
+     "line": 12,
+     "within": []
+    },
+    {
+     "req": "COV-2",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 212,
+     "end": 246,
+     "inner": {
+      "start": 223,
+      "end": 229
+     },
+     "line": 13,
+     "within": [
+      2
+     ]
+    },
+    {
+     "req": "COV-1",
+     "id": "3",
+     "kind": "insert",
+     "form": "inline",
+     "start": 279,
+     "end": 305,
+     "inner": null,
+     "line": 16,
+     "within": []
+    },
+    {
+     "req": "COV-9",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 319,
+     "end": 354,
+     "inner": {
+      "start": 330,
+      "end": 337
+     },
+     "line": 18,
+     "within": []
+    },
+    {
+     "req": "COV-1",
+     "id": "9",
+     "kind": "insert",
+     "form": "inline",
+     "start": 361,
+     "end": 387,
+     "inner": null,
+     "line": 20,
+     "within": []
+    },
+    {
+     "req": "COV-3",
+     "id": "1",
+     "kind": "change",
+     "form": "container",
+     "start": 399,
+     "end": 447,
+     "inner": {
+      "start": 428,
+      "end": 443
+     },
+     "line": 22,
+     "within": []
+    }
+   ],
+   "problems": [
+    {
+     "level": "error",
+     "code": "bad-anchor",
+     "line": 26,
+     "message": "mf-note can't be written as a leaf directive"
+    }
+   ],
+   "strip": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\nInstall the tool.\n\n\n\nOld advice, with a word that COV-2 changes.\n\nRun it  twice.\n\nThen stop it.\n\nAsk  for help.\n\nRead the notes.\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n",
+   "pageHash": "sha256:7909d22fab1235b2130b99c33f929d009cd17764177868e1ae89e15668243fd7",
+   "enclosed": [
+    "sha256:04b262f40c201a3ec6cc1941089ec2474f9b2401be9ec9df8cf454d5f922e0b8",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:61f3b441b46238a45b77f9503c2df5d222d754215722d2b2039b8b6ad251e87d",
+    "sha256:993a6153954705a65e1dc6dbe18c5fecf174f4dbffed49cc435f17649958315e",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:2c69df998053153db0da55924bf90fef91217c22fff6bd9b53bb670038c5a43a",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:67b4cc5d1d07264cb98ff6c5f11f1ae51595739d2b1c7282046b1c3241752cd5"
+   ]
+  }
+ },
+ "slots": {
+  "COV-1/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "Install the tool with the installer.\n",
+   "pageHash": "sha256:d9d44eda89874d830c50d14eaedb11d2e02af35803daf80d881ca5b662e204b5",
+   "enclosed": []
+  },
+  "COV-1/2": {
+   "anchors": [],
+   "problems": [],
+   "strip": "Then check the version.",
+   "pageHash": "sha256:f90d3fdc173fbd63aabd24e03b8ad4b2c8d25040ce568902496a83291b5dc0c8",
+   "enclosed": []
+  },
+  "COV-1/5": {
+   "anchors": [],
+   "problems": [],
+   "strip": "Nothing anchors this slot.",
+   "pageHash": "sha256:9b7e1fa5876426fca8742e884f10aabc982ff0ec3e3aa924c9a8dfc43b6b9e83",
+   "enclosed": []
+  },
+  "COV-3/1": {
+   "anchors": [
+    {
+     "req": "COV-4",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 35,
+     "end": 72,
+     "inner": {
+      "start": 46,
+      "end": 55
+     },
+     "line": 3,
+     "within": []
+    },
+    {
+     "req": "COV-4",
+     "id": "2",
+     "kind": "insert",
+     "form": "inline",
+     "start": 77,
+     "end": 103,
+     "inner": null,
+     "line": 4,
+     "within": []
+    },
+    {
+     "req": "COV-5",
+     "id": "1",
+     "kind": "insert",
+     "form": "inline",
+     "start": 104,
+     "end": 130,
+     "inner": null,
+     "line": 4,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "Read the release notes.\n\nThen read the notes and\n  again.\n",
+   "pageHash": "sha256:2c6b8a5528758b5e36d78d4f1e9a8e78d96c01a54e046fd9278fe189df041e2e",
+   "enclosed": [
+    "sha256:78e896bb405b866c60c8430bfe24597c500d8fe78a1184903a1afe15f291fa3d",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   ]
+  },
+  "COV-4/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "the upgrade notes",
+   "pageHash": "sha256:d4f7fc003333689b0dca27a73ffdc3e74977f6efb788afb7ca8355b1bcbb4296",
+   "enclosed": []
+  },
+  "COV-5/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "twice",
+   "pageHash": "sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6",
+   "enclosed": []
+  }
+ },
+ "analyze": {
+  "problems": [
+   {
+    "level": "error",
+    "code": "bad-anchor",
+    "line": 26,
+    "message": "mf-note can't be written as a leaf directive",
+    "place": {
+     "page": "guide/start.md"
+    }
+   },
+   {
+    "level": "error",
+    "code": "self-nested",
+    "req": "COV-1",
+    "slot": "2",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 9,
+    "message": "an anchor of COV-1 inside its own slot 1"
+   },
+   {
+    "level": "decision",
+    "code": "conflict",
+    "req": "COV-2",
+    "slot": "1",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 13,
+    "message": "COV-2 is in conflict: its anchor is inside COV-1's slot 3"
+   },
+   {
+    "level": "error",
+    "code": "duplicate-slot",
+    "req": "COV-1",
+    "slot": "3",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 16,
+    "message": "COV-1 has two anchors with slot id 3"
+   },
+   {
+    "level": "error",
+    "code": "no-request",
+    "req": "COV-9",
+    "slot": "1",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 18,
+    "message": "an anchor of COV-9, which has no request"
+   },
+   {
+    "level": "error",
+    "code": "unknown-slot",
+    "req": "COV-1",
+    "slot": "9",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 20,
+    "message": "COV-1 has no slot 9"
+   },
+   {
+    "level": "error",
+    "code": "unknown-slot",
+    "req": "COV-4",
+    "slot": "2",
+    "place": {
+     "req": "COV-3",
+     "slot": "1"
+    },
+    "line": 4,
+    "message": "COV-4 has no slot 2"
+   },
+   {
+    "level": "decision",
+    "code": "not-after",
+    "req": "COV-5",
+    "slot": "1",
+    "place": {
+     "req": "COV-3",
+     "slot": "1"
+    },
+    "line": 4,
+    "message": "COV-5 has an anchor in COV-3's slot text but isn't after COV-3"
+   },
+   {
+    "level": "decision",
+    "req": "COV-1",
+    "slot": "5",
+    "code": "unanchored",
+    "message": "COV-1's slot 5 has no anchor"
+   },
+   {
+    "level": "error",
+    "code": "slot-mismatch",
+    "req": "COV-2",
+    "slot": "1",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 13,
+    "message": "COV-2's slot 1 is for a change, so it needs text"
+   },
+   {
+    "level": "decision",
+    "code": "stale",
+    "req": "COV-3",
+    "slot": "1",
+    "place": {
+     "page": "guide/start.md"
+    },
+    "line": 22,
+    "message": "COV-3's slot 1: the text its anchor encloses has changed"
+   },
+   {
+    "level": "decision",
+    "code": "stale",
+    "req": "COV-5",
+    "place": {
+     "page": "guide/gone.md"
+    },
+    "message": "COV-5 removes guide/gone.md, which isn't there"
+   }
+  ],
+  "states": {
+   "COV-1": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [
+     "5"
+    ],
+    "notAfter": [],
+    "errors": 3,
+    "ready": false
+   },
+   "COV-2": {
+    "conflicts": [
+     "COV-1"
+    ],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 1,
+    "ready": false
+   },
+   "COV-3": {
+    "conflicts": [],
+    "stale": [
+     {
+      "slot": "1",
+      "anchored": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "actual": "sha256:67b4cc5d1d07264cb98ff6c5f11f1ae51595739d2b1c7282046b1c3241752cd5"
+     }
+    ],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-4": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [
+     "COV-3"
+    ],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 1,
+    "ready": false
+   },
+   "COV-5": {
+    "conflicts": [],
+    "stale": [
+     {
+      "page": "guide/gone.md",
+      "anchored": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "actual": ""
+     }
+    ],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [
+     "COV-3"
+    ],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-6": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": true
+   }
+  }
+ },
+ "overlay": {
+  "all": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n\nRead the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n::overlay{req=COV-3 kind=new}\nRead the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n\n::overlay-end\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-3",
+    "COV-6"
+   ],
+   "left": [
+    {
+     "req": "COV-7",
+     "reason": "broken"
+    },
+    {
+     "req": "COV-1",
+     "reason": "errors"
+    },
+    {
+     "req": "COV-2",
+     "reason": "errors"
+    },
+    {
+     "req": "COV-4",
+     "reason": "errors"
+    },
+    {
+     "req": "COV-5",
+     "reason": "not-after",
+     "with": [
+      "COV-3"
+     ]
+    }
+   ],
+   "changes": {
+    "COV-3": {
+     "changed": [
+      "guide/start.md"
+     ],
+     "added": [],
+     "removed": []
+    },
+    "COV-6": {
+     "changed": [],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-1": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-1",
+     "reason": "errors"
+    }
+   ],
+   "changes": {}
+  },
+  "COV-2": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-2",
+     "reason": "errors"
+    }
+   ],
+   "changes": {}
+  },
+  "COV-3": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n\nRead the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n::overlay{req=COV-3 kind=new}\nRead the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n\n::overlay-end\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-3"
+   ],
+   "left": [],
+   "changes": {
+    "COV-3": {
+     "changed": [
+      "guide/start.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-4": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n\nRead the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n::overlay{req=COV-3 kind=new}\nRead the release notes.\n\nThen read :mf-change[the notes]{req=COV-4 id=1} and\n:mf-insert{req=COV-4 id=2} :mf-insert{req=COV-5 id=1} again.\n\n::overlay-end\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-3"
+   ],
+   "left": [
+    {
+     "req": "COV-4",
+     "reason": "errors"
+    }
+   ],
+   "changes": {
+    "COV-3": {
+     "changed": [
+      "guide/start.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-5": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-5",
+     "reason": "not-after",
+     "with": [
+      "COV-3"
+     ]
+    }
+   ],
+   "changes": {}
+  },
+  "COV-6": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-6"
+   ],
+   "left": [],
+   "changes": {
+    "COV-6": {
+     "changed": [],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-7": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-7",
+     "reason": "broken"
+    }
+   ],
+   "changes": {}
+  },
+  "NOPE-1": {
+   "pages": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "marked": {
+    "guide/start.md": "---\nsummary: The fixture's start page, with an anchor for each finding.\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nInstall the tool.\n\n::mf-insert{req=COV-1 id=2}\n:::\n\n:::mf-delete{req=COV-1 id=3}\nOld advice, with :mf-change[a word]{req=COV-2 id=1} that COV-2 changes.\n:::\n\nRun it :mf-insert{req=COV-1 id=3} twice.\n\nThen :mf-change[stop it]{req=COV-9 id=1}.\n\nAsk :mf-insert{req=COV-1 id=9} for help.\n\n:::mf-change{req=COV-3 id=1}\nRead the notes.\n:::\n\n::mf-note{req=COV-1 id=4}\n\n```markdown\n:mf-insert{req=COV-8 id=1} is in code, so it isn't an anchor.\n```\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "NOPE-1",
+     "reason": "unknown"
+    }
+   ],
+   "changes": {}
+  }
+ }
+}

@@ -1,10 +1,10 @@
 ---
 summary: "Protophor in cove: why protophor is a plugin in its own repository and not part of cove, what cove keeps (its books, requests, and map, the status view, and the manual's screenshots), how cove's studios get the plugin, the pinned copy of protophor's tools in third_party/protophor/ that cove's gate and team site build run, and cove's builds of its books."
 read_when: You are building cove's books or its team site, moving third_party/protophor/'s pin, wondering where a protophor page went, or deciding whether a change belongs in cove or in protophor.
-owns: cove's use of protophor (third_party/protophor/ and its PIN, scripts/protophor-pin.sh, just protophor-check, cove's protophor.yml) and cove's builds of metafore/books/ (scripts/manual-books.sh and its callers). Does NOT own the plugin (protophor-plugin.md, in the protophor repository), the versions and the manual's pages (manual.md), or the status view (usage/jam/status-view.md).
+owns: cove's use of protophor (third_party/protophor/ and its PIN, scripts/protophor-pin.sh, just protophor-check, cove's protophor.yml, and internal/books/anchors' golden files from the pinned copy) and cove's builds of metafore/books/ (scripts/manual-books.sh and its callers). Does NOT own the plugin (protophor-plugin.md, in the protophor repository), the versions and the manual's pages (manual.md), or the status view (usage/jam/status-view.md).
 prereqs: protophor-plugin.md
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-21
 ---
 # Protophor in cove
 
@@ -53,6 +53,15 @@ It isn't in `vendor/`: a `vendor/` folder at the root puts Go in vendor mode, an
 
 A pull request that moves the pin changes cove's pages in the same pull request,
 when the release changes a format they use.
+
+`internal/books/anchors` ports protophor's request model to Go, for Jam:
+`FindAnchors`, `Strip`, the hashes, `ParseRequest`, and `Overlay`, as `requests/model.js` and `requests/overlay.js` have them.
+Its golden files are the pinned copy's own output, over protophor's request fixtures and a snapshot of cove's `metafore/`,
+written by `node internal/books/anchors/testdata/gen.mjs`.
+A pull request that moves the pin runs it again,
+and changes the Go code in the same pull request when the release changes what the request commands do.
+It finds directives with its own Markdown scanner, which follows the book build's parser on the page structures books use:
+lists, quotes, definition lists, tables, code, raw HTML, and container directives.
 
 ## Cove's protophor.yml
 

@@ -1,0 +1,21 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "7",
+   "kind": "insert",
+   "form": "inline",
+   "start": 221,
+   "end": 243,
+   "inner": null,
+   "line": 23,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "```\n:::mf-change{req=A id=1}\n:mf-insert{req=A id=2}\n```\n\n~~~md\n::mf-insert{req=A id=3}\n~~~\n\n    :::mf-change{req=A id=4}\n    indented code\n\n<div>\n:mf-insert{req=A id=5}\n</div>\n\n<!--\n:mf-insert{req=A id=6}\n-->\n\n<details>\n\n\n\n</details>\n\n``` unclosed\n:mf-insert{req=A id=8}\n",
+ "pageHash": "sha256:134f42f88bfd794863903ab85418bd48accf8ebcd5c520d6423cc76710a14a39",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

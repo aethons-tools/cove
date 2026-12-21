@@ -1,0 +1,155 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "change",
+   "form": "container",
+   "start": 14,
+   "end": 74,
+   "inner": {
+    "start": 39,
+    "end": 70
+   },
+   "line": 3,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "delete",
+   "form": "container",
+   "start": 76,
+   "end": 190,
+   "inner": {
+    "start": 102,
+    "end": 185
+   },
+   "line": 10,
+   "within": []
+  },
+  {
+   "req": "B",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 120,
+   "end": 142,
+   "inner": null,
+   "line": 11,
+   "within": [
+    1
+   ]
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "change",
+   "form": "container",
+   "start": 194,
+   "end": 277,
+   "inner": {
+    "start": 224,
+    "end": 268
+   },
+   "line": 17,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "4",
+   "kind": "change",
+   "form": "container",
+   "start": 292,
+   "end": 336,
+   "inner": {
+    "start": 319,
+    "end": 330
+   },
+   "line": 24,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "5",
+   "kind": "delete",
+   "form": "container",
+   "start": 354,
+   "end": 394,
+   "inner": {
+    "start": 381,
+    "end": 392
+   },
+   "line": 28,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "6",
+   "kind": "change",
+   "form": "container",
+   "start": 396,
+   "end": 446,
+   "inner": {
+    "start": 423,
+    "end": 440
+   },
+   "line": 31,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "7",
+   "kind": "delete",
+   "form": "container",
+   "start": 450,
+   "end": 497,
+   "inner": {
+    "start": 477,
+    "end": 497
+   },
+   "line": 37,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "8",
+   "kind": "change",
+   "form": "container",
+   "start": 505,
+   "end": 534,
+   "inner": null,
+   "line": 41,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "9",
+   "kind": "change",
+   "form": "container",
+   "start": 536,
+   "end": 568,
+   "inner": {
+    "start": 561,
+    "end": 565
+   },
+   "line": 45,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "# Containers\n\nChanged text.\n\n* a list\n* in it\n\n:::note[A *label* ]{.warn #x}\nInner note.\n:::\nAfter the note.\n\n  Indented content\n    keeps its extra indent.\n\n- An item\n\n  In an item.\n- Another item\n  Interrupts.> Quoted.\n>\n> More.\n\n> Unclosed in a quote.\nLazy?\n\n\n\n```\n\n```\n:::\n\n:::mf-change{req=\"A B\" id='1 0' title=\"a &amp; b\"}\nQuoted attributes.\n:::\n\n:::mf-change{req=A id=10} trailing text\nNot a directive.\n:::\n\n:::mf-change[label\ncontinues]{req=A id=11}\nNot a directive either.\n:::\n\n:::mf-delete{req=A id=12}\nUnclosed at the end.\n\n",
+ "pageHash": "sha256:a6e916c222faa23bc92fed695c460233b489ef1e46d8a8191d248ae97c4b164e",
+ "enclosed": [
+  "sha256:4d4c3198ccf3f2d1f3b69db508155761c7e70cc6d328938591769c6a4e81c6bd",
+  "sha256:4764645cb0cbdbef2296daf767e864fc28483ff000aa17ee197a198301445212",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:7227a4918a450465c8c553f0175cd166d9e04ead8dd0128d4d5aa620b177014f",
+  "sha256:e6cb7558afe78d4d941854801d1bba19541740560469b9c8c07fb43167a996f0",
+  "sha256:b1ec4e5188e561f5fb80696b556faf91802bce5c51ad1a6d0ff121796cf138fd",
+  "sha256:84820fcdce25f1a25078712367ef6dc9b72e14addc985ea092b58507a8af1b87",
+  "sha256:8b8c84168548b989ea389cf57483d16a73a2aca87a28e2882fa3c6e6ad84505d",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:f1b901847390b0ed7e374e7c1e464ec17b46a427c487a5ad6cbd2906405083d5"
+ ]
+}

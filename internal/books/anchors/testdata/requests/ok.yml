@@ -1,0 +1,18 @@
+title: Improve ADR 0001
+changelog: Updated the prerequisites for ADR 0001
+standing: false
+after: [COV-1, COV-2]
+removes:
+  architecture/old.md: sha256:0000000000000000000000000000000000000000000000000000000000000000
+slots:
+  b:
+    text: later key
+  10:
+    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    text: |
+      * A live run on an API-key principal,
+      to measure cost per session.
+  2:
+    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  1:
+    text: first

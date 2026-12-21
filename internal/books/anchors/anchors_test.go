@@ -1,0 +1,127 @@
+package anchors
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFindAnchorsSkipsCodeAndReportsBadAnchors(t *testing.T) {
+	text := "Run :mf-change[the old check]{req=COV-1 id=1} now.\n\n" +
+		"`:mf-insert{req=COV-1 id=2}` is code.\n\n" +
+		"::mf-change{req=COV-1 id=3}\n\n" +
+		":::mf-delete{req=COV-1}\nGone.\n:::\n"
+	anchors, problems := FindAnchors(text)
+	if len(anchors) != 1 || anchors[0].Req != "COV-1" || anchors[0].ID != "1" || anchors[0].Kind != Change || anchors[0].Form != Inline {
+		t.Fatalf("anchors = %+v, want the one inline change", anchors)
+	}
+	if got := text[anchors[0].Inner.Start:anchors[0].Inner.End]; got != "the old check" {
+		t.Errorf("inner = %q, want the enclosed text", got)
+	}
+	want := []string{"mf-change can't be written as a leaf directive", "mf-delete needs a req and an id"}
+	if len(problems) != len(want) {
+		t.Fatalf("problems = %+v, want %q", problems, want)
+	}
+	for i, p := range problems {
+		if p.Code != "bad-anchor" || p.Message != want[i] {
+			t.Errorf("problem %d = %+v, want bad-anchor %q", i, p, want[i])
+		}
+	}
+}
+
+func TestStripKeepsWhatChangesEncloseAndDropsInserts(t *testing.T) {
+	text := "A :mf-change[*b*]{req=R id=1} c:mf-insert{req=R id=2}.\n\n:::mf-delete{req=R id=3}\nD.\n:::\n"
+	if got, want := Strip(text), "A *b* c.\n\nD.\n"; got != want {
+		t.Errorf("Strip = %q, want %q", got, want)
+	}
+}
+
+func TestHashCollapsesWhitespace(t *testing.T) {
+	if Hash("a  b\n c ") != Hash(" a b c") {
+		t.Error("Hash differs for text that differs only in whitespace")
+	}
+	if Hash("a b") == Hash("ab") {
+		t.Error("Hash ignores a word break")
+	}
+	if got := Hash(""); got != "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
+		t.Errorf("Hash(\"\") = %s", got)
+	}
+}
+
+func TestEnclosedHashIgnoresOtherAnchors(t *testing.T) {
+	text := ":::mf-change{req=A id=1}\nOne :mf-change[two]{req=B id=1} three.\n:::\n"
+	anchors, _ := FindAnchors(text)
+	if got, want := EnclosedHash(text, anchors, anchors[0]), Hash("One two three."); got != want {
+		t.Errorf("EnclosedHash = %s, want the hash of the stripped text, %s", got, want)
+	}
+}
+
+func TestOverlayAppliesInAfterOrderAndMarks(t *testing.T) {
+	page := "Run :mf-change[the old check]{req=COV-1 id=1}.\n"
+	first := "the new check :mf-insert{req=COV-2 id=1}"
+	second := "twice"
+	anchors, _ := FindAnchors(page)
+	b := Books{
+		Pages: map[string]string{"guide/run.md": page},
+		Requests: map[string]*Request{
+			"COV-1": {ID: "COV-1", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &first}}},
+			"COV-2": {ID: "COV-2", After: []string{"COV-1"}, Slots: []Slot{{ID: "1", Text: &second}}},
+		},
+	}
+	o := Overlay(b, []string{"COV-2"})
+	if strings.Join(o.Applied, " ") != "COV-1 COV-2" {
+		t.Errorf("applied %v, want COV-1 (in COV-2's after) then COV-2", o.Applied)
+	}
+	if got, want := o.Pages["guide/run.md"], "Run the new check twice.\n"; got != want {
+		t.Errorf("page = %q, want %q", got, want)
+	}
+	if got, want := o.Marked["guide/run.md"], "Run :overlay[the new check :overlay[twice]{req=COV-2}]{req=COV-1}.\n"; got != want {
+		t.Errorf("marked = %q, want %q", got, want)
+	}
+}
+
+func TestOverlayLeavesOutARequestInConflict(t *testing.T) {
+	page := ":::mf-change{req=A id=1}\nText :mf-insert{req=B id=1}.\n:::\n"
+	anchors, _ := FindAnchors(page)
+	text := "New."
+	b := Books{
+		Pages: map[string]string{"p.md": page},
+		Requests: map[string]*Request{
+			"A": {ID: "A", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &text}}},
+			"B": {ID: "B", Slots: []Slot{{ID: "1", Text: &text}}},
+		},
+	}
+	o := OverlayAll(b)
+	if len(o.Left) != 1 || o.Left[0].Req != "B" || o.Left[0].Reason != "conflict" || strings.Join(o.Left[0].With, ",") != "A" {
+		t.Errorf("left = %+v, want B in conflict with A", o.Left)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+// FuzzFindAnchors checks the scanner never fails on any text and keeps
+// every anchor inside it.
+func FuzzFindAnchors(f *testing.F) {
+	mds, _ := filepath.Glob("testdata/markdown/*.md")
+	for _, m := range mds {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(string(b))
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		anchors, _ := FindAnchors(text)
+		for _, a := range anchors {
+			if a.Start < 0 || a.Start > a.End || a.End > len(text) {
+				t.Fatalf("anchor %+v outside the text (%d bytes)", a, len(text))
+			}
+			if a.Inner != nil && (a.Inner.Start < a.Start || a.Inner.End > a.End || a.Inner.Start > a.Inner.End) {
+				t.Fatalf("anchor %+v encloses text outside it", a)
+			}
+		}
+		_ = Strip(text)
+		_ = unmark(text)
+	})
+}

@@ -1,0 +1,48 @@
+{
+ "request": {
+  "id": "ME",
+  "title": "",
+  "changelog": "two\nlines",
+  "standing": false,
+  "after": [
+   "X",
+   "",
+   ""
+  ],
+  "removes": [],
+  "slots": [],
+  "files": []
+ },
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: unknown field \"what\""
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: title must be text"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: changelog must be one line"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: standing must be true or false"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: after must be a list of request ids"
+  }
+ ]
+}

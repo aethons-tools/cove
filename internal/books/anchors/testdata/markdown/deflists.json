@@ -1,0 +1,78 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 5,
+   "end": 27,
+   "inner": null,
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "change",
+   "form": "inline",
+   "start": 42,
+   "end": 70,
+   "inner": {
+    "start": 53,
+    "end": 57
+   },
+   "line": 2,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "change",
+   "form": "container",
+   "start": 87,
+   "end": 137,
+   "inner": {
+    "start": 114,
+    "end": 131
+   },
+   "line": 5,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "4",
+   "kind": "change",
+   "form": "container",
+   "start": 194,
+   "end": 261,
+   "inner": {
+    "start": 219,
+    "end": 258
+   },
+   "line": 15,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "5",
+   "kind": "insert",
+   "form": "inline",
+   "start": 301,
+   "end": 323,
+   "inner": null,
+   "line": 22,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "Term \n: Description text\n  continued.\n\n  In a description.\n\n: Second description.\n\nTerm two\n\n: Loose description.\n\nTerm in a container\n: Its description.\n\n\nNot a term\n\n:no space after the colon \n",
+ "pageHash": "sha256:ff8546a3a131fedfc7b29029f1eebb3152afc1870a31a1d16807db24e3cf293c",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:982d9e3eb996f559e633f4d194def3761d909f5a3b647d1a851fead67c32c9d1",
+  "sha256:f8d4b0a6fb5cd508dfe9d728789b1b75f72c2bdf13777849216dbea4c983d7db",
+  "sha256:6d986d78d7dc10894fa01e1d833a5048c8b0d18b997da0b26a3b887dd9a2da5a",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}
