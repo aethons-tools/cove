@@ -1,3 +1,4 @@
+import { safeUrl } from "./render/blocks";
 import { dirname, join } from "./render/path";
 import { dropAnchors } from "./render/requests";
 import { SKIP, parsePage, text, walk, type MdNode } from "./render/tree";
@@ -24,8 +25,10 @@ export function readNav(source: string, file: string, pages: Map<string, string>
     let link: MdNode | undefined;
     if (head) walk(head, (n) => { link ??= n.type === "link" ? n : undefined; });
     const url = link?.url ?? "";
-    if (link && /^([a-z][a-z0-9+.-]*:|\/)/i.test(url)) item.url = url;
-    else if (link) {
+    // A URL that isn't http, https or mailto shows as its title, as on a page.
+    if (link && /^([a-z][a-z0-9+.-]*:|\/)/i.test(url)) {
+      if (safeUrl(url)) item.url = url;
+    } else if (link) {
       const target = join(dirname(file), url.split("#")[0]!);
       if (pages.has(target)) {
         item.path = target;

@@ -16,7 +16,14 @@ export function BookPage({ text, context, mark }: { text: string; context: Rende
   const body = useMemo(() => toJsxRuntime(render(text, context).hast, { Fragment, jsx, jsxs, components, passKeys: true }), [text, context]);
   // A route's #slug scrolls its heading into view once the page is drawn.
   useEffect(() => {
-    if (hash.length > 1) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.();
+    if (hash.length <= 1) return;
+    let id: string;
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch {
+      return; // a malformed #fragment names no heading
+    }
+    document.getElementById(id)?.scrollIntoView?.();
   }, [hash, body]);
   return (
     <article className="book-doc">

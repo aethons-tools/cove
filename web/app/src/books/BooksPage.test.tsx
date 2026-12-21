@@ -13,7 +13,7 @@ const books: BooksView = {
   books: [
     {
       folder: "architecture", name: "architecture", title: "Architecture", label: "arch/",
-      nav: [{ path: "nav.md", text: "* [Overview](index.md)\n* Usage\n  * [](usage/books.md)\n  * ::mf-insert{req=COV-9 id=n}\n" }],
+      nav: [{ path: "nav.md", text: "* [Overview](index.md)\n* Usage\n  * [](usage/books.md)\n  * ::mf-insert{req=COV-9 id=n}\n* [Site](https://example.com/)\n* [Script](javascript:alert(1))\n" }],
       pages: [
         { path: "index.md", label: "arch/index", title: "Overview" },
         { path: "usage/books.md", label: "arch/usage/books", title: "Books" },
@@ -94,6 +94,15 @@ describe("the Books view", () => {
     expect(within(t).queryByText("Views")).toBeNull();
     expect(within(t).getByText("Other pages")).toBeInTheDocument();
     expect(within(t).getByRole("link", { name: "A stray page" })).toBeInTheDocument();
+    // A web link stays; a URL that isn't http, https or mailto is its title alone.
+    expect(within(t).getByRole("link", { name: "Site" })).toHaveAttribute("href", "https://example.com/");
+    expect(within(t).getByText("Script").closest("a")).toBeNull();
+  });
+
+  it("opens a page at a malformed #fragment without failing", async () => {
+    serve();
+    open("/app/user/p/jam/books/architecture/index#%zz");
+    expect(await screen.findByText("The start.")).toBeInTheDocument();
   });
 
   it("switches books, and opens a page from the tree", async () => {
