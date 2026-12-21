@@ -55,13 +55,13 @@ so the scope never hides what needs a person.
 | Part | Filters |
 | --- | --- |
 | The rail (`web/app/src/rail/RailSections.tsx`) of the Jam app and of VS Code | The `me`, `work`, and `agents` rows out of scope. The `history` rows and the lookup aren't filtered. What the rail shows when the scope hides every row is in [rail-api](rail-api.md#how-the-clients-show-it). |
-| The title bar's **Status** tab (`appui.TitlebarFor`) | :mf-change[It opens the first project in scope that the person is a member of. When no project in scope is theirs, it opens their first project.]{req=COV-870 id=1} |
+| The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of. When no project in scope is theirs, it opens their first project. An open Status page (`p/:project/status`) whose project the person takes out of scope goes to that same first project, replacing the page in the history. When no project in scope is theirs, the page stays. |
 | The admin **Agents** list | Agents whose role is in a project out of scope, and agents in no project when **Common** is out of scope. When the scope hides every agent, the list says so and points to the Jam app's scope picker. |
 | The **Config** tree | The **Projects** group's projects out of scope. **Tracking**, **Users**, **Kits**, **Destinations**, **Credentials**, and **Model Specs** always show. |
 
-:::mf-change{req=COV-870 id=2}
-Search, the dashboard, **Health**, and direct links to a page or conversation ignore the scope.
-:::
+Search, the dashboard, **Health**, and direct links to a page or conversation ignore the scope:
+a link opens its page even when the page's project is out of scope.
+Only a scope change while the Status page is open moves it, as the **Status** row says.
 
 ## The picker
 
