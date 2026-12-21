@@ -289,7 +289,7 @@ even one that no project names as its team site.
 
 ## Notes for the team
 
-* Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`);
+* Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`:mf-insert{req=COV-877 id=21});
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
 * Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, :mf-change[`escalation-by-category`, `team-site`,]{req=COV-877 id=20} `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
 * Dispatch is the project's Requisitioner;

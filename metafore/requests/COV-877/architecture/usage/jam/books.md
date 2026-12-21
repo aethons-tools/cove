@@ -42,13 +42,20 @@ its **title** is its first heading.
 A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
 Each revision records the commit it was imported from.
 The latest revision is the file's as-is version, *Next*.
+In this stage, any import that changes a file makes a revision;
+from stage 2, when requests are written in Jam, only applying a request does
+(the design, §1).
 
 **A request** is its id (its directory's name, such as `COV-1000`),
 its `request.yml`, its new files by their paths under `metafore/books/`,
-and its **state**, as protophor's Check gives it:
+and its **Check state**, as protophor's Check gives it
+(not the lifecycle the design gives a request from stage 2):
 `ready`, `conflicts`, `stale`, `blockedBy`, `unanchored`, `notAfter`, and `errors`
 ([The module](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html#the-module-requestsmodeljs)).
 A request with no state is one whose import carried no Check result.
+In this stage the importing session runs Check, and Jam stores its result as it comes,
+so the state is for people to read on the status page, and nothing in Jam acts on it.
+From stage 2, Jam runs Check itself.
 
 **The map** is `map.yml`, parsed into `status.Map` ([The JSON files](status-view.md#the-json-files)),
 with the commit it was imported from.
@@ -83,10 +90,14 @@ Importing the same tree twice changes nothing.
 | Jam refuses an import | With |
 | --- | --- |
 | from a session whose role the project's `books.importers` doesn't list | 403 |
+| of a commit that isn't on the default branch of the project's first `repos:` entry, or that the last import's commit isn't an ancestor of | 409, naming the commit |
+| for a project with no `repos:` entry | 409 |
 | with a `map.yml` that isn't valid | 422, and the `bad-map` findings |
 | with a book whose `book.yml` isn't valid, or whose `label` isn't one | 422, and the finding |
 | larger than 64 MiB | 413 |
 
+Jam checks the commit through GitHub's compare API with the `repos:` entry's connection,
+so a feature branch's or a stale checkout's books never replace `main`'s.
 A refused import changes nothing.
 Without `check`, every request is imported with no state.
 
@@ -119,8 +130,14 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 | --- | --- |
 | `GET /app/user/api/projects/{project}/books` | `BooksView`: each book's name, label, and nav, and the open requests with their titles and states |
 | `GET …/books/{book}/pages/{path}` | `BookPage`: the page's text, its as-is text, its label, its title, its revisions (commit and time), and the open requests with an anchor in it |
-| `GET …/books/{book}/files/{path}` | an image or an attachment, with its type |
+| `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
 | `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, and its state |
+
+The files route follows the attachments' safety rule:
+every answer carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`,
+only raster images (`png`, `jpeg`, `gif`, `webp`) are served inline,
+and everything else, HTML and SVG included, is served as a download (`Content-Disposition: attachment`),
+so a file in a book never runs as Jam's page.
 
 `internal/jam/userui/apitypes.go` holds the types, mirrored in `web/app/src/api/types.ts`.
 A `books` signal reaches the app's live events on each import that changes a project's records,

@@ -33,7 +33,7 @@ A `books` live event invalidates `["books"]`, so the view refreshes when a proje
 | Page tree | `PageTree.tsx` | the book's nav, from its `nav.md` files, with the open page highlighted; a page no `nav.md` lists goes under **Other pages** |
 | Version | `VersionSwitch.tsx` | **Next** (as-is) and **Goal** (every open request applied and marked), and a request picker that applies one request and those in its `after` |
 | Page | `BookPage.tsx` | the page, rendered |
-| Page panel | `PagePanel.tsx` | the page's label and its district on the map, the open requests with an anchor in it and their states, and its revisions with their commits |
+| Page panel | `PagePanel.tsx` | the page's label and its district on the map, the tickets labeled with the page and their statuses (from the status API), the open requests with an anchor in it and their states, and its revisions with their commits |
 
 ## Rendering
 
@@ -47,7 +47,9 @@ So a page looks as the team site's build shows it, with these differences:
 * Internal content shows, marked, as on the team site: only the project's members read the view.
 * A link to another page goes to its route in the view; a link that names no page shows as plain text, marked as broken.
 * A `mermaid` fence is drawn in the browser by Mermaid, loaded as a lazy chunk, with its `alt` as the image's text.
-* An image or an attachment loads from the books API ([](books.md#the-books-api)).
+* An image loads from the books API ([](books.md#the-books-api)).
+  An SVG image or an attachment, such as a prototype in HTML, is a link that downloads it:
+  the books API serves only raster images inline.
 
 With **Next**, the page shows its as-is text.
 With **Goal** or a request, it shows its text with those requests applied, as `book_read` gives it,
@@ -61,4 +63,5 @@ The status page and the Books view link to each other:
 
 * The status page's **Books** opens the Books view of the same project.
 * A page on a ticket's card, or in a district's window, opens its route in the view ([status-page](status-page.md#the-page)).
-* The page panel's district opens the status page with that district's window open.
+* The page panel's district opens the status page with that district's window open,
+  and a ticket opens its card there.

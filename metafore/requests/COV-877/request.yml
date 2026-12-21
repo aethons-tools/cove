@@ -90,9 +90,10 @@ slots:
   9:
     anchored: sha256:337d0cfec4cb8ac2f3cad8f8412e8aa10dc80d3656135d56a8d3894ed9ef3571
     text: |
-      The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)),
-      in the shapes of the two files that the team site publishes, `map.json` and `requests.json`.
-      The `status` package decodes them as `status.Map` and `status.Requests`.
+      The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)):
+      the map as `map.yml`'s text, which Jam parses as `status.Map`,
+      and the states as the `states` of `request check --json`'s output, which Jam reads as `status.Requests`.
+      The shapes below are the ones the team site published, which the `status` package keeps.
   10:
     anchored: sha256:efa44a64772dc273995cc41119258b8639951ff18b14eba7687133234192eca4
     text: |
@@ -119,11 +120,12 @@ slots:
       `books:` holds the project's books settings:
       `importers`, the roles whose sessions may import its books ([books](books.md#the-import)).
       The plan refuses a role that isn't one of the project's.
+      An admin edits it in the console, in the project's **Books** page.
       Jam ignores a `team-site:` key, and the plan warns about it.
   12:
-    anchored: sha256:a69c8d1837aadb3afcfa4053c0c17bab7b3ed753d20137e30c2579b487feca0a
+    anchored: sha256:3c5e1a296f79d8ecd781ea835529c2c8f7c2dce4b0a718b3c480a24a3d6213e7
     text: |
-      nothing in Jam reads it
+      nothing in Jam reads it any longer, and a room can't bind it.
   13:
     anchored: sha256:0baf96b46401bc4efe25fa27e6e83cc28eead3f399fa12790d0c212a93386922
     text: |
@@ -168,3 +170,6 @@ slots:
     anchored: sha256:46f79b10e90d2a3b977a87d803c0451df481eb9e3ed67b3a9a3e8ee60129c81f
     text: |
       `escalation-by-category`, `books`,
+  21:
+    text: |
+      , `BooksPage`
