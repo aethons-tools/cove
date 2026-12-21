@@ -1,0 +1,251 @@
+package jam
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/metafore/status"
+)
+
+// overlayFixture is protophor's overlay fixture: one book, architecture,
+// and requests where COV-1002 is after COV-1000 and COV-1004 after
+// COV-1001, COV-1000 removes old.md, and COV-1003 adds new-page.md.
+const overlayFixture = "../../third_party/protophor/bookbuild/test/fixture-requests-overlay"
+
+// fixtureSet reads a fixture's metafore/ into a books.Set, as an import
+// carries it.
+func fixtureSet(t *testing.T, dir string) books.Set {
+	t.Helper()
+	fsys := os.DirFS(dir)
+	walk := func(root string) []books.File {
+		var out []books.File
+		err := fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(fsys, p)
+			out = append(out, books.File{Path: strings.TrimPrefix(p, root+"/"), Data: data})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	set := books.Set{Commit: "c1"}
+	set.Books = append(set.Books, books.BookFiles{
+		Book:  books.Book{Name: "architecture", Folder: "architecture", Label: "arch/"},
+		Files: walk(path.Join(anchors.BooksDir, "architecture")),
+	})
+	dirs, err := fs.ReadDir(fsys, anchors.RequestsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range dirs {
+		rq := books.Request{ID: d.Name()}
+		for _, f := range walk(path.Join(anchors.RequestsDir, d.Name())) {
+			if f.Path == anchors.RequestYML {
+				rq.Config = f.Data
+			} else {
+				rq.Files = append(rq.Files, f)
+			}
+		}
+		set.Requests = append(set.Requests, rq)
+	}
+	return set
+}
+
+type booksReadFixture struct {
+	t     *testing.T
+	store *books.Mem
+	b     *BookReader
+}
+
+func newBooksReadFixture(t *testing.T) *booksReadFixture {
+	store := books.NewMem(anchors.Strip)
+	set := fixtureSet(t, overlayFixture)
+	set.Requests[slices.IndexFunc(set.Requests, func(r books.Request) bool { return r.ID == "COV-1004" })].State = &status.Request{BlockedBy: []string{"COV-1001"}}
+	set.Map = &status.Map{Title: "Cove", Districts: []status.District{{ID: "jam", Name: "Jam"}}}
+	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
+		t.Fatal(err)
+	}
+	return &booksReadFixture{t: t, store: store, b: &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}}
+}
+
+// get serves GET /squawks/books{rest} for project prj_a.
+func (f *booksReadFixture) get(rest string) *httptest.ResponseRecorder {
+	f.t.Helper()
+	return f.serve(http.MethodGet, "prj_a", rest)
+}
+
+func (f *booksReadFixture) serve(method, project, rest string) *httptest.ResponseRecorder {
+	f.t.Helper()
+	req := httptest.NewRequest(method, "/squawks/books"+rest, nil)
+	route, _, _ := strings.Cut(rest, "?")
+	rec := httptest.NewRecorder()
+	if !f.b.ServeRead(rec, req, project, route) {
+		f.t.Fatalf("%s %s isn't a reading route", method, rest)
+	}
+	return rec
+}
+
+func decodeOK[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var v T
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d %s; want 200", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestBookPages(t *testing.T) {
+	f := newBooksReadFixture(t)
+	got := decodeOK[BookPagesView](t, f.get("/pages"))
+	want := BookPagesView{Books: []BookPagesBook{{
+		Name: "architecture", Folder: "architecture", Label: "arch/",
+		Pages: []BookPageRef{
+			{Path: "architecture/guide.md", Label: "arch/guide", Title: "Guide"},
+			{Path: "architecture/old.md", Label: "arch/old", Title: "Old"},
+			{Path: "architecture/plan.md", Label: "arch/plan", Title: "Plan"},
+		},
+	}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("book_pages = %+v; want %+v", got, want)
+	}
+	if one := decodeOK[BookPagesView](t, f.get("/pages?book=architecture")); !reflect.DeepEqual(one, want) {
+		t.Errorf("book_pages(architecture) = %+v", one)
+	}
+	if rec := f.get("/pages?book=help"); rec.Code != http.StatusNotFound {
+		t.Errorf("an unknown book = %d; want 404", rec.Code)
+	}
+	if none := decodeOK[BookPagesView](t, f.serve(http.MethodGet, "prj_other", "/pages")); len(none.Books) != 0 {
+		t.Errorf("another project's books = %+v; want none", none)
+	}
+}
+
+func TestBookReadAsIs(t *testing.T) {
+	f := newBooksReadFixture(t)
+	got := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md"))
+	raw, err := os.ReadFile(overlayFixture + "/metafore/books/architecture/plan.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Page != "architecture/plan.md" || got.Text != anchors.Strip(string(raw)) || strings.Contains(got.Text, ":mf-") {
+		t.Errorf("as-is = %+v", got)
+	}
+	if got.Applied != nil || got.Left != nil {
+		t.Errorf("as-is applied %v, left %v; want none", got.Applied, got.Left)
+	}
+}
+
+func TestBookReadAppliesRequestsAfterFirst(t *testing.T) {
+	f := newBooksReadFixture(t)
+	// COV-1002 is written against COV-1000's text: asking for it applies
+	// COV-1000 first.
+	got := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=COV-1002"))
+	if !slices.Equal(got.Applied, []string{"COV-1000", "COV-1002"}) {
+		t.Errorf("applied = %v; want [COV-1000 COV-1002]", got.Applied)
+	}
+	if !strings.Contains(got.Text, "check prompt caching from two different strategies") {
+		t.Errorf("text = %q; want COV-1002's slot in COV-1000's", got.Text)
+	}
+	if strings.Contains(got.Text, "COV-1000") || strings.Contains(got.Text, "COV-1002") {
+		t.Errorf("text still holds an applied request's anchors: %q", got.Text)
+	}
+
+	// A new page is there with its request applied, and a removed one isn't.
+	added := decodeOK[BookPageText](t, f.get("/pages/architecture/new-page.md?requests=COV-1003"))
+	if !slices.Equal(added.Applied, []string{"COV-1003"}) || added.Text == "" {
+		t.Errorf("new page = %+v", added)
+	}
+	if rec := f.get("/pages/architecture/old.md?requests=COV-1000"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "removed") {
+		t.Errorf("a removed page = %d %s; want 404, removed", rec.Code, rec.Body)
+	}
+
+	all := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=all"))
+	// COV-1001 conflicts with COV-1000, and COV-1004 is after it.
+	wantLeft := []anchors.Left{{Req: "COV-1001", Reason: "conflict", With: []string{"COV-1000"}}, {Req: "COV-1004", Reason: "after", With: []string{"COV-1001"}}}
+	if !slices.Equal(all.Applied, []string{"COV-1000", "COV-1002", "COV-1003", "fixes"}) || !reflect.DeepEqual(all.Left, wantLeft) {
+		t.Errorf("all applied = %v, left = %v", all.Applied, all.Left)
+	}
+}
+
+func TestBookReadUnknown(t *testing.T) {
+	f := newBooksReadFixture(t)
+	for _, rest := range []string{
+		"/pages/architecture/missing.md",
+		"/pages/help/guide.md",
+		"/pages/architecture/book.yml",
+		"/pages/guide.md",
+		"/pages/architecture/new-page.md", // only with COV-1003 applied
+		"/pages/architecture/missing.md?requests=COV-1000",
+		"/pages/architecture/plan.md?requests=COV-1000,COV-9",
+		"/requests/COV-9",
+	} {
+		if rec := f.get(rest); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d %s; want 404", rest, rec.Code, rec.Body)
+		}
+	}
+	if rec := f.get("/pages/architecture/plan.md?requests=COV-9"); !strings.Contains(rec.Body.String(), "unknown request COV-9") {
+		t.Errorf("an unknown request = %s", rec.Body)
+	}
+}
+
+func TestRequestRead(t *testing.T) {
+	f := newBooksReadFixture(t)
+	got := decodeOK[BookRequestRead](t, f.get("/requests/COV-1004"))
+	if got.ID != "COV-1004" || !strings.Contains(got.RequestYML, "after: [COV-1001]") || len(got.Files) != 0 {
+		t.Errorf("request_read(COV-1004) = %+v", got)
+	}
+	if got.State == nil || !slices.Equal(got.State.BlockedBy, []string{"COV-1001"}) {
+		t.Errorf("state = %+v; want blocked by COV-1001", got.State)
+	}
+	withFile := decodeOK[BookRequestRead](t, f.get("/requests/COV-1003"))
+	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State != nil {
+		t.Errorf("request_read(COV-1003) = %+v", withFile)
+	}
+}
+
+func TestMapRead(t *testing.T) {
+	f := newBooksReadFixture(t)
+	got := decodeOK[status.Map](t, f.get("/map"))
+	if got.Title != "Cove" || len(got.Districts) != 1 || got.Districts[0].ID != "jam" {
+		t.Errorf("map_read = %+v", got)
+	}
+	if rec := f.serve(http.MethodGet, "prj_other", "/map"); rec.Code != http.StatusNotFound {
+		t.Errorf("no map = %d; want 404", rec.Code)
+	}
+}
+
+func TestBookReaderRoutes(t *testing.T) {
+	f := newBooksReadFixture(t)
+	if rec := f.serve(http.MethodPost, "prj_a", "/map"); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /map = %d; want 405", rec.Code)
+	}
+	for _, rest := range []string{"/import", "", "/pagesx"} {
+		req := httptest.NewRequest(http.MethodPost, "/squawks/books"+rest, nil)
+		if f.b.ServeRead(httptest.NewRecorder(), req, "prj_a", rest) {
+			t.Errorf("%q served as a reading route", rest)
+		}
+	}
+	rec := httptest.NewRecorder()
+	(&BookReader{}).ServeRead(rec, httptest.NewRequest(http.MethodGet, "/squawks/books/map", nil), "prj_a", "/map")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("no store = %d; want 503", rec.Code)
+	}
+}
