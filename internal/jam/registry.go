@@ -312,3 +312,14 @@ type RegistryStore interface {
 	ListMembers(project ident.ID) []ident.ID
 	ListMemberships(user ident.ID) []ident.ID
 }
+
+// ImportersFor is the roles, by name, whose sessions may import project's
+// (by name or id) books into Jam: its books.importers. A project that isn't
+// live has none.
+func ImportersFor(store Store, project string) []string {
+	p, ok := store.GetProject(project)
+	if !ok || p.Status == StatusRemoved {
+		return nil
+	}
+	return p.Books.Importers
+}

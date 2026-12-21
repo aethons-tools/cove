@@ -286,3 +286,44 @@ func TestProjectAcceptSessionsFromOffBranch(t *testing.T) {
 		t.Errorf("written off a branch: %q", p.AcceptSessionsFrom)
 	}
 }
+
+func TestProjectBooksAPI(t *testing.T) {
+	seed := newStore(t)
+	mustCreateProject(t, seed, "acme")
+	mustCreateProject(t, seed, "web")
+	for _, r := range []struct{ project, name string }{{"acme", "editor"}, {"acme", "coder"}, {"web", "writer"}} {
+		if err := seed.PutRole(r.project, jam.Role{Name: r.name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := editOn(t, editSetup{seed: seed})
+	h := e.H
+	const path = "/app/admin/api/projects/acme/books"
+	var d adminui.ProjectDetail
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme", nil, &d)
+	if d.Importers == nil || len(d.Importers) != 0 || strings.Join(d.RoleNames, ",") != "coder,editor" {
+		t.Fatalf("before = %q, options %q", d.Importers, d.RoleNames)
+	}
+	if rec := apiDo(t, h, "PUT", path, adminui.ProjectBooksSave{Importers: []string{"editor"}}, &d); rec.Code != 200 {
+		t.Fatalf("put = %d %s", rec.Code, rec.Body)
+	}
+	if strings.Join(d.Importers, ",") != "editor" {
+		t.Errorf("after = %q", d.Importers)
+	}
+	if got := jam.ImportersFor(e.Store(), "acme"); strings.Join(got, ",") != "editor" {
+		t.Errorf("stored = %q", got)
+	}
+	// A role that isn't the project's — unknown, or another project's — is
+	// refused, and changes nothing.
+	for _, bad := range [][]string{{"ghost"}, {"writer"}, {"editor", "editor"}} {
+		wantErr(t, apiDo(t, h, "PUT", path, adminui.ProjectBooksSave{Importers: bad}, nil), 400, "bad_request")
+	}
+	if got := jam.ImportersFor(e.Store(), "acme"); strings.Join(got, ",") != "editor" {
+		t.Errorf("after refusals = %q", got)
+	}
+	apiDo(t, h, "PUT", path, adminui.ProjectBooksSave{Importers: []string{}}, &d)
+	if d.Importers == nil || len(d.Importers) != 0 {
+		t.Errorf("cleared = %q", d.Importers)
+	}
+	wantErr(t, apiDo(t, h, "PUT", "/app/admin/api/projects/gone/books", adminui.ProjectBooksSave{}, nil), 404, "not_found")
+}

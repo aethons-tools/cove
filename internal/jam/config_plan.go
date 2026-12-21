@@ -184,6 +184,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.planJamNotes()
 	p.planDeletes()
 	p.checkRequisitioners()
+	p.checkBooks()
 	p.planUnmanaged()
 	slices.Sort(p.plan.Refusals)
 	p.plan.Refusals = slices.Compact(p.plan.Refusals)
@@ -819,6 +820,10 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj.DocsSite = f.DocsSite
+	proj.Books = ProjectBooks{} // checkBooks checks the roles once they are planned
+	if f.Books != nil {
+		proj.Books.Importers = slices.Clone(f.Books.Importers)
+	}
 	if proj.TeamSite, err = p.resolveTeamSite(f.TeamSite); err != nil {
 		return err
 	}
@@ -923,6 +928,21 @@ func (p *planner) checkRequisitioners() {
 			continue
 		}
 		gitlabs[r.Connection] = n
+	}
+}
+
+// checkBooks checks every live project's books.importers against the
+// planned state — changed or not, so a role it names can't go from under
+// it: each is a role of the project.
+func (p *planner) checkBooks() {
+	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
+		proj := p.m.projects[n]
+		if proj.Status == StatusRemoved {
+			continue
+		}
+		if err := p.m.checkImporters(proj, proj.Books.Importers); err != nil {
+			p.refuse("%s: %s", ConfigKey{ConfigKindProject, n}.Path(), err)
+		}
 	}
 }
 

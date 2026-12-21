@@ -656,6 +656,7 @@ type ProjectFile struct {
 	Repos                []RepoFile                      `yaml:"repos,omitempty"`
 	DocsSite             string                          `yaml:"docs-site,omitempty"`
 	TeamSite             *TeamSiteFile                   `yaml:"team-site,omitempty"`
+	Books                *BooksFile                      `yaml:"books,omitempty"`
 	OperatorNotes        string                          `yaml:"operator-notes,omitempty"`
 	Context              sessionctx.Layer                `yaml:"-"`
 }
@@ -687,6 +688,13 @@ func normalizeRepos(repos []RepoFile) error {
 		seen[k] = true
 	}
 	return nil
+}
+
+// BooksFile is project.yml's books: the roles, by name, whose sessions may
+// import the project's books. That each is a role of the project is the
+// plan's check.
+type BooksFile struct {
+	Importers []string `yaml:"importers,omitempty"`
 }
 
 // TeamSiteFile is project.yml's team-site: the team book site's URL and its
@@ -895,6 +903,16 @@ func (f *ProjectFile) normalize() error {
 	if f.TeamSite != nil {
 		if err := f.TeamSite.normalize(); err != nil {
 			return err
+		}
+	}
+	if f.Books != nil {
+		roles, err := normalizeImporters(f.Books.Importers)
+		if err != nil {
+			return err
+		}
+		f.Books = nil // a block with no importers is no block
+		if roles != nil {
+			f.Books = &BooksFile{Importers: roles}
 		}
 	}
 	if f.Requisitioner != nil {

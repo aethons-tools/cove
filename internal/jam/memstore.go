@@ -436,6 +436,17 @@ func (fs *MemStore) SetAcceptSessionsFrom(project string, from []string) error {
 	return nil
 }
 
+func (fs *MemStore) SetProjectBooks(project string, b ProjectBooks) error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	p, err := fs.prepareSetProjectBooks(project, b)
+	if err != nil {
+		return err
+	}
+	fs.applyPutProject(p)
+	return nil
+}
+
 func (fs *MemStore) SetChatService(project, ref string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
