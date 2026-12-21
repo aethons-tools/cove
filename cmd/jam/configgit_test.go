@@ -443,6 +443,15 @@ func TestConfigWriteThenSyncRefreshesMark(t *testing.T) {
 	}
 }
 
+// A plan's warnings print before its refusals.
+func TestPrintConfigPlanWarnings(t *testing.T) {
+	var b strings.Builder
+	printConfigPlan(&b, jam.ConfigPlan{Warnings: []string{"projects/app/project.yml: team-site: is ignored"}, Refusals: []string{"no"}})
+	if want := "0 unchanged\nwarnings:\n  projects/app/project.yml: team-site: is ignored\nrefused:\n  no\n"; b.String() != want {
+		t.Errorf("got %q\nwant %q", b.String(), want)
+	}
+}
+
 // An update prints Jam's and the repo's canonical forms as a compact line
 // diff (what the apply overwrites); a delete prints Jam's side.
 func TestPrintConfigPlanUpdateAndDeleteDiff(t *testing.T) {

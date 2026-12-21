@@ -9,7 +9,7 @@ import { Section } from "../ui/Section";
 const keys = (ks: { kind: string; name: string }[]) => ks.map((k) => `${k.kind} ${k.name}`).join(", ");
 
 // PlanView is a config plan for review: the changes with their diffs, what
-// it forgets or leaves alone, and Apply (bound to the plan's digest).
+// it forgets or leaves alone, what it ignores, and Apply (bound to the plan's digest).
 export function PlanView({ plan, busy, onApply }: { plan: Plan; busy: boolean; onApply: () => Promise<unknown> }) {
   const confirm = plan.changes ? `Apply ${plan.changes} change(s) to this Jam?` : "Record this plan's commit?";
   return (
@@ -18,6 +18,11 @@ export function PlanView({ plan, busy, onApply }: { plan: Plan; busy: boolean; o
         {plan.refusals.length > 0 && (
           <Alert color="red" title="Refused — nothing can be applied until the repo or Jam changes:">
             <ul style={{ margin: 0 }}>{plan.refusals.map((r) => <li key={r}>{r}</li>)}</ul>
+          </Alert>
+        )}
+        {plan.warnings.length > 0 && (
+          <Alert color="yellow" title="Ignored — Apply goes ahead without these:">
+            <ul style={{ margin: 0 }}>{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
           </Alert>
         )}
         {plan.kitSources.length > 0 && <Text size="sm" c="dimmed">Kit sources: {plan.kitSources.map((k) => `${k.path} ${k.source} @ ${k.commit}`).join(", ")}</Text>}

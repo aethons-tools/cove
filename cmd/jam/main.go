@@ -3040,9 +3040,9 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		sendH.SetAttachments(att)
 		userMux.Handle("/app/user/send", sendH)
 		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
-			AgentLimit: eng,                                                                                // the session view's Resume
-			Status:     statusBoards{st: st, units: units, demanded: cfg.demandSet(st), creds: storeCreds}, // the status view
-			Units:      units,                                                                              // api/work
+			AgentLimit: eng,                                // the session view's Resume
+			Status:     statusBoards{st: st, units: units}, // the status view
+			Units:      units,                              // api/work
 		}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so

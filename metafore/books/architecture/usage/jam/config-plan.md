@@ -1,10 +1,10 @@
 ---
-summary: The plan that `config diff` prints and a config apply carries out — its actions (the repo always wins), its refusals and order, managed marks, and the objects Jam keeps itself.
+summary: The plan that `config diff` prints and a config apply carries out — its actions (the repo always wins), its refusals, warnings and order, managed marks, and the objects Jam keeps itself.
 read_when: A config diff, sync or merge refused, updated, deleted or listed something unmanaged and you want to know why, or you need to know what a managed mark is or which objects Jam creates itself.
-owns: the plan actions and refusals, the apply order, managed marks, unmanaged objects and Jam's own ensures
+owns: the plan actions, refusals and warnings, the apply order, managed marks, unmanaged objects and Jam's own ensures
 prereqs: config-git.md for the repo layout and the `config` verbs
 tier: leaf
-updated: 2026-11-13
+updated: 2026-12-21
 ---
 # The config plan
 
@@ -12,7 +12,7 @@ updated: 2026-11-13
 
 A kit's plan entry compares its `kit.yml` and its file list (mode, size, sha256, path).
 Printed as `action  kind name`, then `forget  kind name  (mark only)` lines, `N unchanged`, `unmanaged: …`,
-`serve-config: …`, and a `refused:` block (each refusal indented).
+`serve-config: …`, a `warnings:` block, and a `refused:` block (each warning or refusal indented).
 An update prints what it overwrites under its line: a kit its version diff (`kit.yml` lines, then the files; same tree, other source: the listing diff, its `# source:` line), any other kind a compact line diff (`--- jam` / `pass:c[+++ repo]`). A delete prints `jam:` and `repo:` blocks, its repo side `(not in the repo)`. The Config page shows the same.
 
 **The repo always wins.** An object the repo holds is applied over Jam's copy,
@@ -38,6 +38,10 @@ members, unmanaged roles, standing sessions, or grants, or one a repo
 project's `accept-sessions-from` still lists (`project app accepts sessions
 from it`); a connection with
 accounts, a binding, or a chat service.
+
+Warnings name what the plan ignores in the repo; none blocks the apply, and they are not in the plan's digest.
+The Config page shows them over the plan, and Apply stays.
+The one warning is `<file>: team-site: is ignored: …`, for a `project.yml` that still has the retired `team-site:` key, whatever it holds.
 
 Order: creates/updates run users, connections → destinations, model specs →
 kits (parents first) → projects → roles → Jam context; deletes the reverse.

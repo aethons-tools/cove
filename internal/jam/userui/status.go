@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
@@ -18,14 +19,11 @@ import (
 // A project's status view: its tickets by status, placed on its map
 // (metafore/books/architecture/usage/jam/status-view.md).
 
-// StatusSource gives a project's board for the status view: its tracker,
-// its team site with the Access headers, and its own tracker team key or
-// repository (the requisitioner config's Team, Repo or Project). It returns
-// ErrNoBoard for a project with no requisitioner, and a
-// *site.ConnectionError when the team site's credential isn't demanded,
-// can't be resolved, or has no ':'.
+// StatusSource gives a project's board for the status view, and its own
+// tracker team key or repository (the requisitioner config's Team, Repo or
+// Project). It returns ErrNoBoard for a project with no requisitioner.
 type StatusSource interface {
-	Board(ctx context.Context, projectID string) (tracker.BoardLister, site.Site, string, error)
+	Board(ctx context.Context, projectID string) (tracker.BoardLister, string, error)
 }
 
 // ErrNoBoard is a project with no requisitioner: it has no status view.
@@ -52,40 +50,25 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such project")
 		return
 	}
-	board, s, ownTeam, err := h.d.Status.Board(r.Context(), string(proj.ID))
+	board, ownTeam, err := h.d.Status.Board(r.Context(), string(proj.ID))
 	switch {
 	case errors.Is(err, ErrNoBoard):
 		writeAPIError(w, http.StatusNotFound, "not_found", "the project has no board")
-		return
-	case errors.As(err, new(*site.ConnectionError)):
-		h.statusFailed(w, name, "team site", err)
 		return
 	case err != nil:
 		h.statusFailed(w, name, "tracker", err)
 		return
 	}
-
 	now := time.Now()
-	var (
-		wg       sync.WaitGroup
-		issues   []tracker.BoardIssue
-		m        *status.Map
-		reqs     map[string]status.Request
-		pages    map[string]site.PageRef
-		boardErr error
-		siteErrs [3]error
-	)
-	wg.Go(func() { issues, boardErr = board.ListBoard(r.Context(), now.Add(-doneWindow)) })
-	wg.Go(func() { m, siteErrs[0] = h.teamSite.Map(r.Context(), s) })
-	wg.Go(func() { reqs, siteErrs[1] = h.teamSite.Requests(r.Context(), s) })
-	wg.Go(func() { pages, siteErrs[2] = h.teamSite.Pages(r.Context(), s) })
-	wg.Wait()
-	if boardErr != nil {
-		h.statusFailed(w, name, "tracker", boardErr)
+	issues, err := board.ListBoard(r.Context(), now.Add(-doneWindow))
+	if err != nil {
+		h.statusFailed(w, name, "tracker", err)
 		return
 	}
-	if err := firstErr(siteErrs[:]); err != nil {
-		h.statusFailed(w, name, "team site", err)
+	m, reqs, pages, err := h.statusBooks(r.Context(), proj)
+	if err != nil {
+		h.lg.Error("status view: books store failed", "project", name, "err", err)
+		writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
 		return
 	}
 	v := statusView(proj, m, reqs, pages, issues, ownTeam, now)
@@ -139,30 +122,84 @@ func (h *handler) statusBoard(r *http.Request, p jam.Participant, agents []jam.I
 	return nil
 }
 
-// statusFailed answers 502 naming the source that failed. The error never
-// carries the Access headers: the fetcher's errors name the connection, not
-// its token.
+// statusFailed answers 502 naming the source that failed.
 func (h *handler) statusFailed(w http.ResponseWriter, project, source string, err error) {
 	h.lg.Warn("status view: "+source+" failed", "project", project, "err", err)
 	writeAPIError(w, http.StatusBadGateway, "bad_gateway", source+": "+err.Error())
 }
 
-func firstErr(errs []error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
+// statusBooks is what the status view reads of proj from Jam's books store:
+// its map (nil when it has none), its requests' states by request id, and
+// its pages by label, each with its title and its route in the Books view.
+// With no books store, it is all empty.
+func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]status.Request, map[string]StatusPage, error) {
+	reqs, pages := map[string]status.Request{}, map[string]StatusPage{}
+	if h.d.Books == nil {
+		return nil, reqs, pages, nil
+	}
+	id := string(proj.ID)
+	var m *status.Map
+	switch got, err := h.d.Books.Map(ctx, id); {
+	case err == nil:
+		m = &got.Map
+	case !errors.Is(err, books.ErrNotFound):
+		return nil, nil, nil, err
+	}
+	rqs, err := h.d.Books.Requests(ctx, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, rq := range rqs {
+		if rq.State != nil {
+			reqs[rq.ID] = *rq.State
 		}
 	}
-	return nil
+	bs, err := h.d.Books.Books(ctx, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, b := range bs {
+		files, err := h.d.Books.Files(ctx, id, b.Folder)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		for _, f := range files {
+			if !isBookPage(f.Path) {
+				continue
+			}
+			text := string(f.Data)
+			label := books.PageLabel(b.Label, f.Path, text)
+			if _, ok := pages[label]; ok { // the first book, then path, has it
+				continue
+			}
+			title := books.PageTitle(anchors.Strip(text))
+			if title == "" {
+				title = label
+			}
+			pages[label] = StatusPage{Label: label, Title: title, URL: bookPageRoute(proj.Name, b.Folder, f.Path)}
+		}
+	}
+	return m, reqs, pages, nil
+}
+
+// bookPageRoute is a page's route in the Jam app's Books view, as the app's
+// booksPath builds it: the page's path in its book, without .md
+// (metafore/books/architecture/usage/jam/books-view.md).
+func bookPageRoute(project, folder, p string) string {
+	segs := strings.Split(strings.TrimSuffix(p, ".md"), "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
 }
 
 // statusView joins a project's board with its map, its requests' states and
-// its pages. A nil map is a project with no map: every ticket is on the
+// its pages (statusBooks). A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
-func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request, pages map[string]site.PageRef,
+func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request, pages map[string]StatusPage,
 	issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
-	v := StatusView{Project: proj.Name, DocsSite: proj.DocsSite, MapMissing: m == nil,
+	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
 	var placing status.Map
 	if m != nil {
@@ -186,9 +223,9 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request,
 			if !ok {
 				continue
 			}
-			pg := StatusPage{Label: label, Title: label}
-			if ref, ok := pages[label]; ok {
-				pg.Title, pg.URL = ref.Title, ref.URL
+			pg, ok := pages[label]
+			if !ok {
+				pg = StatusPage{Label: label, Title: label}
 			}
 			t.Pages = append(t.Pages, pg)
 		}

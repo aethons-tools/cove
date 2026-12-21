@@ -200,6 +200,7 @@ type Plan struct {
 	Unmanaged  []ConfigKeyRow `json:"unmanaged"`
 	KitSources []KitSourceRow `json:"kitSources"`
 	Refusals   []string       `json:"refusals"` // any one blocks Apply
+	Warnings   []string       `json:"warnings"` // what the plan ignores; none blocks Apply
 	Serve      ServeDiff      `json:"serve"`
 }
 

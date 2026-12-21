@@ -1,10 +1,11 @@
 import { Loader } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { StatusDistrict, StatusTicket, StatusView } from "../api/types";
 import { Problem } from "../Problem";
+import { booksPath } from "../paths";
 import { NotFound } from "../routes/NotFound";
 import { useRail } from "../rail/useRail";
 import { AgentChats, editorOf, standingAgents } from "./AgentChats";
@@ -160,7 +161,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
           ))}
         </div>
         <div className="sp" />
-        {v.docsSite && <a className="btn" href={v.docsSite} target="_blank" rel="noreferrer">Books</a>}
+        <Link className="btn" to={booksPath(v.project)}>Books</Link>
       </header>
       <div className={onBoard ? "main on-board" : "main"}>
         <StatusLists tickets={tickets} onTicket={openTicket} onHover={setHover} hidden={onBoard} />

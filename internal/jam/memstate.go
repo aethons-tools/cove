@@ -984,10 +984,6 @@ func copyProject(p Project) Project {
 	p.Repos = slices.Clone(p.Repos)
 	p.AcceptSessionsFrom = slices.Clone(p.AcceptSessionsFrom)
 	p.Books.Importers = slices.Clone(p.Books.Importers)
-	if p.TeamSite != nil {
-		ts := *p.TeamSite
-		p.TeamSite = &ts
-	}
 	return p
 }
 

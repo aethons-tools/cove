@@ -46,7 +46,7 @@ const request: BookRequest = {
 };
 
 const status = {
-  project: "jam", docsSite: "", mapMissing: false, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [],
+  project: "jam", mapMissing: false, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [],
   map: {
     title: "Jam", links: [],
     districts: [{ id: "books", name: "Books & metafore", at: [0, 0], size: [4, 3], height: 1, outside: false, teams: [], pages: ["arch/usage/*"] }],

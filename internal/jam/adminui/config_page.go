@@ -137,6 +137,7 @@ type planView struct {
 	Unmanaged      []jam.ConfigKey
 	KitSources     []jam.ConfigKitSource // commits: 7 chars
 	Refusals       []string
+	Warnings       []string
 	Serve          jam.ServeConfigDiff
 	Changes        int // jam.ConfigChanges
 }
@@ -144,7 +145,7 @@ type planView struct {
 func newPlanView(res jam.ConfigApplyResult) *planView {
 	p := res.Plan
 	v := &planView{Source: res.Source, Commit: jam.ShortConfigCommit(res.Commit), Digest: p.Digest,
-		Forget: p.Forget, Unmanaged: p.Unmanaged, Refusals: p.Refusals, Serve: p.ServeConfig,
+		Forget: p.Forget, Unmanaged: p.Unmanaged, Refusals: p.Refusals, Warnings: p.Warnings, Serve: p.ServeConfig,
 		Changes: jam.ConfigChanges(p)}
 	for _, ks := range p.KitSources {
 		ks.Commit = jam.ShortConfigCommit(ks.Commit)

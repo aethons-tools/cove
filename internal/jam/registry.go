@@ -52,12 +52,12 @@ type Connection struct {
 var ConnectionKinds = []string{"linear", "discord", "github", "gitlab", AccessKind}
 
 // RoomKinds are the connection kinds a room may bind: every kind but
-// cloudflare-access, which only reads a project's team site.
+// cloudflare-access.
 var RoomKinds = []string{"linear", "discord", "github", "gitlab"}
 
 // AccessKind is the connection kind whose credential holds a Cloudflare
-// Access service token, <client id>:<client secret>: a project's team-site
-// connection.
+// Access service token, <client id>:<client secret>. Nothing in Jam reads
+// it any longer, and a room can't bind it.
 const AccessKind = "cloudflare-access"
 
 // TrackerKinds are the connection kinds a Requisitioner's tracker may be.

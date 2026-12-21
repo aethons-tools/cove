@@ -63,9 +63,10 @@ func planOf(store jam.Store, v *planView) *Plan {
 		return nil
 	}
 	p := &Plan{Source: v.Source, Commit: v.Commit, Digest: v.Digest, Changes: v.Changes, Unchanged: v.Unchanged,
-		Ops: []PlanOpRow{}, Forget: keyRows(v.Forget), Unmanaged: keyRows(v.Unmanaged), KitSources: []KitSourceRow{}, Refusals: []string{},
+		Ops: []PlanOpRow{}, Forget: keyRows(v.Forget), Unmanaged: keyRows(v.Unmanaged), KitSources: []KitSourceRow{}, Refusals: []string{}, Warnings: []string{},
 		Serve: ServeDiff{State: v.Serve.State, Keys: append([]string{}, v.Serve.Keys...)}}
 	p.Refusals = append(p.Refusals, v.Refusals...)
+	p.Warnings = append(p.Warnings, v.Warnings...)
 	for _, ks := range v.KitSources {
 		p.KitSources = append(p.KitSources, KitSourceRow{Path: ks.Path, Source: ks.Source, Commit: ks.Commit})
 	}

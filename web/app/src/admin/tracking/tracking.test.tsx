@@ -14,7 +14,7 @@ const source = { label: "https://github.com/acme/jam@main", repo: "https://githu
 const plan = (p: Partial<Plan> = {}): Plan => ({
   source: "https://github.com/acme/jam@main", commit: "abc1234", digest: "d1", changes: 1, unchanged: 0,
   ops: [{ action: "create", kind: "user", name: "bob", path: "", file: "users/bob.yml", lines: [{ op: "+", text: "kind: user" }], tooLarge: false, diff: "" }],
-  forget: [], unmanaged: [], kitSources: [], refusals: [], serve: { state: "", keys: [] }, ...p,
+  forget: [], unmanaged: [], kitSources: [], refusals: [], warnings: [], serve: { state: "", keys: [] }, ...p,
 });
 const rows = [{ kind: "role", name: "app/ic", path: "config/projects/app/agents/ic", commit: "abc1234", applied: "x" }];
 
@@ -140,6 +140,19 @@ describe("Tracking", () => {
     await user.click(screen.getByRole("button", { name: "Diff" }));
     expect(screen.getByRole("button", { name: "Apply this plan" })).toBeDisabled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Apply this plan" })).toBeEnabled());
+  });
+
+  it("shows a plan's warnings and still offers Apply", async () => {
+    tree();
+    server.use(
+      http.get("/app/admin/api/tracking", () => HttpResponse.json(page({ source }))),
+      http.post("/app/admin/api/tracking/diff", () => HttpResponse.json(plan({ warnings: ["projects/app/project.yml: team-site: is ignored"] }))),
+    );
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByRole("button", { name: "Diff" }));
+    expect(await screen.findByText("projects/app/project.yml: team-site: is ignored")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply this plan" })).toBeInTheDocument();
   });
 
   it("offers no Apply for a refused plan", async () => {
