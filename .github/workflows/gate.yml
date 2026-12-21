@@ -35,9 +35,27 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      # The Go build and test cache, carried over between runs so `go test`
+      # reuses compiled packages and cached results. setup-go's own cache keys
+      # on go.sum alone and saves only when that key misses, so it holds
+      # whatever was compiled when go.sum last changed. This one is keyed per
+      # run and restores the newest match; only pushes to main save it (the
+      # step at the end of this job), so pull-request runs don't crowd the
+      # repo's cache quota. A PR run restores main's cache.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       # scripts/lint.sh skips shellcheck/hadolint when they are absent, so a
       # runner without them would pass this gate having linted nothing. Install
@@ -102,6 +120,15 @@ jobs:
       # loop cannot drift.
       - name: lint
         run: STRICT=1 ./scripts/lint.sh
+
+      # Last, so the cache holds what lint's go vet compiled too.
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
 
   web:
     runs-on: ubuntu-latest
@@ -186,14 +213,34 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      # As in the go job, under its own prefix: -race builds differ.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: test -race
         run: |
           go test -race ./internal/jam/managers
           go test -race -count=200 -run TestHubLateResultOnReplacedStream ./internal/jam/managers
+
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
 
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
