@@ -22,13 +22,17 @@ The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §
 | `draft` | Being written | `request_create`, or **New request** in the app |
 | `proposed` | Ready for review and approval | `request_propose`, or **Propose**; or an edit to an `approved` request |
 | `approved` | Agreed, not yet built | **Approve** |
-| `building` | A unit under its parent is in progress | Jam, when the first such unit starts ([work-unit-stream](work-unit-stream.md#the-state)) |
+| `building` | An `approved` request, a unit under whose parent is in progress | Jam, when the first such unit starts ([work-unit-stream](work-unit-stream.md#the-state)) |
 | `applied` | Its text is the as-is text | Jam, on its build pull request's merge, or its parent unit's done ([Applying](#applying)); or **Apply** |
 | `removed` | Dropped: its anchors are stripped | `request_remove`, or **Remove** |
 
 `applied` and `removed` are final, and Jam keeps the request's record for its history.
 A request is *open* in every other state.
 Jam refuses a move the table doesn't list (409).
+Only an `approved` request moves to `building`:
+the Requisitioner doesn't dispatch a unit under the parent of a `draft` or `proposed` request,
+and the status view shows the unit waiting, with `request: not approved` ([](status-view.md)).
+`book_export` refuses a request that isn't `approved` or `building` ([](books-copy.md#the-export)).
 The standing *Fixes* request applies and stays open, in `approved`, with no slots.
 
 ## Who may do what

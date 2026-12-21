@@ -99,8 +99,8 @@ So *Blocked* holds the tickets that wait on a person:
 their owner's answer, or the blocker or request that holds up work someone has started.
 *Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
 The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
-but it doesn't read the requests' states:
-it dispatches a ticket whose request isn't `ready`.
+:mf-change[but it doesn't read the requests' states:
+it dispatches a ticket whose request isn't `ready`.]{req=COV-899 id=27}
 A ticket in the backlog that waits is still *Needs planning*.
 
 A ticket is *waiting* when either of these holds:

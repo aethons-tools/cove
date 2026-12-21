@@ -23,7 +23,7 @@ which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outb
 
 1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
 that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
-whose blockers are all satisfied, and that isn't `held`
+:mf-change[whose blockers are all satisfied, and that isn't `held`]{req=COV-899 id=26}
 ([the state](work-unit-stream.md#the-state)).
 On Linear, the list is in **priority order**, and the Requisitioner claims ready units in that order:
 Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
