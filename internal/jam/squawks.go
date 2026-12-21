@@ -74,6 +74,9 @@ type SquawksHandler struct {
 	att   *Attachments // nil: attachments off
 	brd   *Boards      // nil: whiteboards off
 	quiet QuietNotes   // nil: no triage notes
+	// books and booksImport serve /squawks/books/ (SetBooks); nil: off.
+	books       *BookReader
+	booksImport *BooksImport
 	// events and totals serve the observe routes (SetObserve); nil: off.
 	events sessionevents.Store
 	totals *sessionevents.TotalsCache
@@ -85,6 +88,12 @@ func (h *SquawksHandler) SetBoards(b *Boards) { h.brd = b }
 // SetQuietNotes marks the deliveries a session's assistant kept from
 // waking it in reads.
 func (h *SquawksHandler) SetQuietNotes(q QuietNotes) { h.quiet = q }
+
+// SetBooks turns on the books' routes: the reading tools' (r) and the
+// import's (imp).
+func (h *SquawksHandler) SetBooks(r *BookReader, imp *BooksImport) {
+	h.books, h.booksImport = r, imp
+}
 
 // SetAttachments turns on uploads, attachment sends and downloads.
 func (h *SquawksHandler) SetAttachments(a *Attachments) { h.att = a }
@@ -133,6 +142,14 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// scope.observe: read-only views of other sessions.
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/observe"); ok {
 		h.observeRoute(w, r, inst, rest)
+		return
+	}
+
+	// The books (GET /squawks/books/..., POST /squawks/books/import). Routed
+	// ahead of the suffix routes below, so a request or page named targets,
+	// commit, or uploads still reaches the books.
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/books/"); ok {
+		h.booksRoute(w, r, inst, "/"+rest)
 		return
 	}
 
@@ -221,6 +238,28 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		h.handleGet(w, r, actor, inst)
 	}
+}
+
+// booksRoute serves /squawks/books{rest} for inst's project
+// (metafore/books/architecture/usage/jam/books.md).
+func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst Instance, rest string) {
+	if h.books == nil {
+		http.Error(w, "books aren't kept on this jam", http.StatusServiceUnavailable)
+		return
+	}
+	p, ok := h.store.GetProject(orDefaultProject(inst.Project))
+	if !ok || p.Status == StatusRemoved {
+		http.Error(w, "no project", http.StatusNotFound)
+		return
+	}
+	if h.books.ServeRead(w, r, string(p.ID), rest) {
+		return
+	}
+	if rest == "/import" && h.booksImport != nil {
+		h.booksImport.Handle(w, r, inst)
+		return
+	}
+	http.NotFound(w, r)
 }
 
 func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {

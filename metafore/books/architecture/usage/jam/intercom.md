@@ -4,7 +4,7 @@ read_when: You want a raised studio's agent to be able to read and post comments
 owns: the operator-facing intercom-MCP story — the `/squawks` broker endpoint and its wire shapes, the `mission` and `focus` tools and their `PUT /mission` and `PUT /focus` endpoints, content types, the channel log and its cutover from the legacy log, channel membership (call-in, join, leave, sessions in rooms), the inbox as a queue, the relays, the `jam-studio-agent mcp` stdio delivery, and how it's enabled. Does NOT own the target space or access-graph rules — see comms-addressing.md. Does NOT own escalation-category semantics for the `escalate` tool — see escalation.md. Does NOT own wake-on — see wake-on.md.
 prereqs: coves.md for the managed studio a squawk is scoped to; personal-sessions.md for a ticketless studio that talks to the person who started it; requisitioner.md for the tracker/Linear client this reuses; roster.md for the identity a squawk is attributed to; comms-addressing.md for addressing a target other than the studio's own ticket
 tier: leaf
-updated: 2026-12-10
+updated: 2026-12-21
 ---
 # The intercom MCP
 
@@ -27,6 +27,7 @@ A session has no channel of its own. Jam holds the tracker token, does the platf
 * **`observe_sessions`**, **`observe_activity`**, **`observe_streams`** and **`observe_events`**—read other sessions, read-only (`GET /squawks/observe/…`); offered only to a session whose role has `scope.observe`. See [session-observe](session-observe.md).
 * **`send(…, attach?)`** and **`fetch(ref, path?)`**—attach files from the studio to a message, and download one into it; see [attachments](attachments.md).
 * **`board_create`**, **`boards`**, **`board_read`**, **`board_apply`**, **`board_snapshot`**—sketch with people on a conversation's whiteboard; see [whiteboards.md](whiteboards.md).
+* **`book_pages`**, **`book_read`**, **`request_read`**, **`map_read`** and **`book_import`**—read the session's project's books, requests, and map from Jam (`GET /squawks/books/…`), or import a checkout's `metafore/` (`POST /squawks/books/import`); see [books](books.md).
 * **`ask(question, options, to?, of?)`**, **`amend`**, **`withdraw`** and **`asks`**—ask people a question with answers to pick from; the answer arrives through `read` as an entry carrying its ask part (`parts`). See [asks](asks.md).
 * **`escalate(category)`**—asks for a person: declares the block's category (picking the escalation tier chain) and, until the session is next woken, opens an escalation once it waits—each tier gets a dm or group with the session; see [escalation](escalation.md#when-it-opens-waiting-and-asking-for-a-person).
 

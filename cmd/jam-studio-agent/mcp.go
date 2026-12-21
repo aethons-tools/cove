@@ -722,6 +722,8 @@ func newMessagingServer(getenv func(string) string) *mcp.Server {
 	addAskTools(s, client, cfgErr)
 	addAttachTools(s, client, cfgErr)
 	addBoardTools(s, client, cfgErr)
+	addBookImportTool(s, client, cfgErr)
+	addBookReadTools(s, client, cfgErr)
 	addTurnTools(s, getenv)
 	addKeepTools(s, getenv)
 	if getenv("JAM_OBSERVE") == "1" {

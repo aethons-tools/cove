@@ -32,7 +32,6 @@ its sessions are its `context.md` ([](session-context-authoring.md)).
 jam project list          # every project, one per line
 ```
 
-:::mf-change{req=COV-877 id=11}
 `repos:` lists the project's GitHub repositories, first the default,
 each as `{repo: owner/name, connection: <a github connection>}`:
 a [session assistant](session-assistant-links.md#the-link-map) links pull requests and code paths only into them,
@@ -43,14 +42,11 @@ or whose `connection` isn't a `github` connection,
 and a connection a repo names can't be deleted.
 `docs-site:` is the optional base URL of the project's book site,
 which the assistant links book pages into; without it, it links no pages.
-`team-site:` is the optional team book site,
-`{url: https://…, connection: <a cloudflare-access connection>}`:
-Jam reads it with the connection's Access service token
-([config-git](config-git.md#layout)).
-The plan refuses a `url` that isn't `https://`
-or a `connection` that isn't a `cloudflare-access` connection,
-and a connection a `team-site` names can't be deleted.
-:::
+`books:` holds the project's books settings:
+`importers`, the roles whose sessions may import its books ([books](books.md#the-import)).
+The plan refuses a role that isn't one of the project's.
+An admin edits it in the console, in the project's **Books** page.
+Jam ignores a `team-site:` key, and the plan warns about it.
 
 Its admin-client flags: [](operators.md).
 

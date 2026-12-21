@@ -262,36 +262,25 @@ No other project may use the same team or repo.
 after you confirm.
 Ticket agents already running carry on.
 
-:::mf-change{req=COV-877 id=19}
-## The team site
+## Books
 
-A project can name its team book site,
-the site only the team can open,
-behind Cloudflare Access.
-Jam reads it with a Cloudflare Access service token.
-There is no form for it in the console:
-it is `team-site:` in the project's `project.yml` in the config repo,
-with the site's `https://` URL
-and a connection of the service `cloudflare-access`,
-whose credential holds the token:
+A project's **Books** page says which of its agents may copy its books into Jam
+([Books](../concepts/books.md)).
+In **Agents that import books**, pick the roles whose agents may do it,
+then click **Save**.
+With none picked, no agent can,
+and the project's books in Jam stay as they are.
 
-```yaml
-team-site: {url: https://team.example.com/, connection: team-access}
-```
-
-While a project names a connection as its team site,
-you can't delete that connection.
-A room can never bind a `cloudflare-access` connection,
-even one that no project names as its team site.
-:::
+A project's `project.yml` can still name a team site (`team-site:`):
+Jam ignores it, and the plan warns about it.
 
 :::internal
 
 ## Notes for the team
 
-* Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`:mf-insert{req=COV-877 id=21});
+* Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`, `BooksPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, :mf-change[`escalation-by-category`, `team-site`,]{req=COV-877 id=20} `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, `escalation-by-category`, `books`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
 * Dispatch is the project's Requisitioner;
 the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
 and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.

@@ -1,10 +1,10 @@
 ---
-summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) with its team-site fetcher (`internal/metafore/site`) and `statusBoards` in `jam serve`, whose board reads the project's units from Jam's store (`unitBoard`) and isn't cached, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
-read_when: You are changing the status API's handler, how it reads the team site, or how `jam serve` lists a project's board from its units (`cmd/jam/status_units.go`), the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
-owns: "the status API (`internal/jam/userui/status.go`), the team-site fetcher (`internal/metafore/site`), the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board over Jam's units (`cmd/jam/status_units.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON files or the API types (status-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
+summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) which joins the board with the project's map, requests' states, and pages from Jam's books store (`userui.Deps.Books`), and `statusBoards` in `jam serve`, whose board reads the project's units from Jam's store (`unitBoard`) and isn't cached, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
+read_when: You are changing the status API's handler, how it reads the map, requests, and pages from Jam's books store, or how `jam serve` lists a project's board from its units (`cmd/jam/status_units.go`), the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
+owns: "the status API (`internal/jam/userui/status.go`) and how it reads Jam's books store, the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board over Jam's units (`cmd/jam/status_units.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON shapes or the API types (status-view.md), the books store and its import (books.md), the Books view (books-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 # The status page and its API
 
@@ -15,50 +15,33 @@ The model they share, the statuses, placement, and the API types, is in [](statu
 
 ## The status API
 
-:::mf-change{req=COV-877 id=1}
 `GET /app/user/api/projects/{project}/status` answers a `StatusView`
 (`internal/jam/userui/status.go`).
 `{project}` is the project's name; a viewer who isn't a member gets 404, as for an unknown project.
-`userui.Deps.Status`, a `StatusSource`, gives the project's board:
+`userui.Deps.Status`, a `StatusSource`, gives the project's board,
+and `userui.Deps.Books`, a `books.Store`, its map, its requests' states, and its pages ([](books.md)):
 
 ```go
 type StatusSource interface {
-	Board(ctx context.Context, projectID string) (tracker.BoardLister, site.Site, string /*ownTeam*/, error)
+	Board(ctx context.Context, projectID string) (tracker.BoardLister, string /*ownTeam*/, error)
 }
 ```
 
-It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404),
-and a `*site.ConnectionError` when the team site's connection is missing, isn't live, or isn't a `cloudflare-access` connection,
-or its credential isn't demanded, can't be resolved, or has no `:`.
-The error names the connection, or gives its id when the connection is missing.
+It returns `userui.ErrNoBoard` for a project with no requisitioner (the API answers 404).
 The handler asks `ListBoard` for the tickets done in the last 48 hours,
 drops canceled tickets and older done ones,
-and joins the board with the three files that `site.Fetcher` reads from the team site:
-`Map`, `Requests`, and `Pages` (`catalog.json` as page `label` → title and absolute URL, the `next` version first).
-A page that the catalog doesn't list keeps its label as its title and has no URL.
+and joins the board with the project's map, its requests' states, and its pages' labels and titles, all from Jam's store.
+A page's URL is its route in the Books view ([](books-view.md)).
+A label that no page in the project's books has keeps its label as its title, and has no URL.
 
-The fetcher sends `site.Site.Header` (`CF-Access-Client-Id` and `CF-Access-Client-Secret`)
-to the site's host only: a redirect to another host drops them.
-It caches each answer, a failure included, for 60 seconds (`site.CacheTTL`).
-On a cache miss, concurrent page loads share one fetch of each file,
-which runs on for the others when the viewer who started it goes away, for at most 30 seconds.
-
-| The team site answers | Result |
+| Jam's store has | Result |
 | --- | --- |
-| 404 for `map.json`, or the project has no team site (`Site.URL` empty) | no map: `mapMissing` is true and every ticket is on `_unplaced` |
-| 404 for `requests.json` | no request states: a ticket waits only on its blockers |
-| 404 for `catalog.json` | no page links: each page keeps its label as its title |
-| no answer within 30 seconds | 502, `team site: …: context deadline exceeded`, cached for 60 seconds like any other failure |
-| a file larger than 16 MiB | 502, `team site: <file>: larger than 16 MiB` |
-| 401, 403, or a 200 that isn't JSON (Access's login page) | 502, `team site: Cloudflare Access refused connection <name>'s token` |
-| any other failure | 502, `team site: …` |
+| no map for the project | no map: `mapMissing` is true and every ticket is on `_unplaced` |
+| no state for a request | the ticket waits only on its blockers |
+| no books for the project | no page links: each page keeps its label as its title |
 
-A `ConnectionError` answers 502 with `team site: connection <name>: …`.
-The view never shows an empty map for a failure.
-No error or log line carries the Access headers' values.
-:::
+The store is read on each request, as the board is.
 
-:::mf-change{req=COV-877 id=2}
 In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
 Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
 ([work-unit-stream](work-unit-stream.md#the-state)):
@@ -66,11 +49,6 @@ each open unit that isn't `gone` or a reference unit, of the project now ([`unit
 with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
 It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
 The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
-The project's `team-site` gives the `site.Site`; a project without one gets the empty `Site`, so it has no map.
-Its connection must be a live `cloudflare-access` connection whose credential the serve config demands;
-the credential is resolved on each request, as `serveTrackerOpener` resolves a tracker's,
-and split at its first `:` into the two Access headers.
-:::
 
 The board answer isn't cached: it reads Jam's store, not the tracker,
 so a `unit` signal's `changed` refresh shows the change at once,
@@ -83,19 +61,17 @@ Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project in their [scope](app-scope.md); a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
-and shows :mf-change[the API's error text (`team site: …`) in place of the map]{req=COV-877 id=3} when it fails.
+and shows the API's error text in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
-:::mf-change{req=COV-877 id=4}
 | Part | File | Shows |
 | --- | --- | --- |
-| Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, linking to `docsSite` when there is one |
+| Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, which opens the project's Books view ([](books-view.md)) |
 | Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
-| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
+| Ticket card | `TicketCard.tsx` | a marker's ticket: title, status, state, district, each open blocker with its state (none for a done ticket) and the other reasons it waits, its pages, each opening its page in the Books view, its labels, **Open in Linear** (the tracker's name), and **Ask the editor** when an agent's name says it is the editor; an outside blocker's card lists the tickets it blocks |
 | District window | `DrillWindow.tsx` | a clicked district's tickets by status and the pages they name; the camera zooms onto the district, and clicking the ground zooms back out |
 | Agent chats | `AgentChats.tsx` | a tab per session in `StatusView.agents`, as the rail's Agents section shows it; each tab is the viewer's dm with the session, read as the Inbox reads it |
-:::
 
 `iso.ts` holds the projection and `markerSlots(district, n)`,
 which puts `n` markers in rows on a district's top face, inset from its edges,
@@ -117,14 +93,12 @@ The [prototype of the seven statuses](../../attachments/status-statuses-prototyp
 the sessions of the rail's Agents section in the viewed project, less the ticket sessions (the current workers of units of work), in the rail's order.
 The rail can list several projects' sessions (an admin's, or a person's own personal sessions in several projects); the chats, **Ask the editor**, and the board keep to the viewed project's.
 
-:::mf-change{req=COV-877 id=5}
 Clicking a marker, a row, or a district points the chats at it,
 and each message sent carries it as a last line,
 `Pointing at: <identifier> <url>` for a ticket, or `Pointing at: the <name> district`.
 The windows float over the map and drag by their title bar.
-A page links to its `url` on the team site, resolved by the server, since the app's CSP allows no fetch from another origin,
+A page links to its `url`, its route in the Books view,
 and shows as plain text when it has none.
-:::
 
 ## Board
 
