@@ -13,9 +13,9 @@
 # (git-ignored) at the top of the repo that holds this script. The Google
 # package (standards/vale/google.pin) is fetched and verified the same way.
 # Vale reads AsciiDoc through asciidoctor: the one on PATH, else the pinned
-# Asciidoctor.js installed into .vale/, looked for only when a page ends in
-# .adoc (Vale reads Markdown itself). Errors and warnings fail the run;
-# suggestions are only reported. See standards/README.md.
+# Asciidoctor.js installed into .vale/, looked for unless every page is
+# Markdown, .md or .markdown (Vale reads Markdown itself). Errors and warnings
+# fail the run; suggestions are only reported. See standards/README.md.
 #
 #   standards/scripts/vale.sh PAGE...   # lint these pages
 #   standards/scripts/vale.sh --styles  # only assemble build/vale/
@@ -143,7 +143,8 @@ fi
 bin="$(vale_bin)"
 styles
 for page in "$@"; do
-  case "$page" in *.adoc) need_asciidoctor; break ;; esac
+  # Anything else (.adoc, .asciidoc, .asc, a directory) may be AsciiDoc.
+  case "$page" in *.md | *.markdown) ;; *) need_asciidoctor; break ;; esac
 done
 echo "vale: checking $# page(s)"
 # Vale exits non-zero only on an error; a warning fails the run too, read from
