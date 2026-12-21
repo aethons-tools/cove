@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ChannelRow, RailResponse, ScopeResponse } from "../api/types";
 import { card } from "../test/card";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Item } from "./feed";
 import { defaultPrefs, type ThinkingPrefs } from "./prefs";

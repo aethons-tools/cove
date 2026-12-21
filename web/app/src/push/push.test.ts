@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { decodeKey, signOutDevice, syncOnLoad, turnOff, turnOn, unsupportedView, view, type Env } from "./push";
 

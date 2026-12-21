@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { emptyFeed, feedReducer, type Feed, type FeedAction } from "./feed";
 import { fmtDuration, usd } from "./format";

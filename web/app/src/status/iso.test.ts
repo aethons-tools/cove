@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { StatusDistrict } from "../api/types";
 import { layoutDistricts, markerSlots, project, UNPLACED } from "./iso";
