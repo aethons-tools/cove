@@ -381,3 +381,4 @@ from the repo diff what to rebuild and tags everything `<N>-<MMDD>`—see
 * [](DEVELOPMENT.md)—the dev sandbox, CI, and the release pipeline.
 * `superpowers/`—the design history (dated specs and plans); the
 [jam-only design](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-10-26-jam-only-design.md) is the current direction.
+
