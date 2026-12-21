@@ -38,6 +38,10 @@ type Bootstrap struct {
 	Boards    bool     `json:"boards"`    // whiteboards on (the app bundles its editor)
 	// NewSession offers New session (personal sessions can be started here).
 	NewSession bool `json:"newSession"`
+	// Projects are the projects the member is in, in the order the Status
+	// tab picks from: the first in scope, else the first
+	// (metafore/books/architecture/usage/jam/app-scope.md).
+	Projects []string `json:"projects"`
 }
 
 // BootUser is the signed-in member.

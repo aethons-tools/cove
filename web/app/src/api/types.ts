@@ -31,6 +31,12 @@ export interface Bootstrap {
    * NewSession offers New session (personal sessions can be started here).
    */
   newSession: boolean;
+  /**
+   * Projects are the projects the member is in, in the order the Status
+   * tab picks from: the first in scope, else the first
+   * (metafore/books/architecture/usage/jam/app-scope.md).
+   */
+  projects: string[];
 }
 /**
  * BootUser is the signed-in member.

@@ -152,6 +152,9 @@ func TestAPIBootstrap(t *testing.T) {
 	if len(b.Tabs) != 2 || b.Tabs[0].Key != "inbox" || b.Tabs[0].Href != "/app/user/" || b.Tabs[1].Href != "/app/user/p/proj/status" {
 		t.Errorf("tabs = %+v, want the Inbox at /app/user/ and proj's Status", b.Tabs)
 	}
+	if len(b.Projects) != 1 || b.Projects[0] != "proj" {
+		t.Errorf("projects = %v, want [proj] (the Status tab picks from them)", b.Projects)
+	}
 	if b.PushFocus {
 		t.Error("pushFocus without WithPushFocus")
 	}
