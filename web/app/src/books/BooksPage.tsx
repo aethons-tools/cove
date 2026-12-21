@@ -1,0 +1,163 @@
+import { Loader, Stack, Text, Title } from "@mantine/core";
+import { useCallback, useMemo } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import type { BookEntry, BooksView } from "../api/types";
+import { Problem } from "../Problem";
+import { booksPath } from "../paths";
+import { NotFound } from "../routes/NotFound";
+import { fileUrl, useBookPage, useBookRequests, useBooks } from "./api";
+import { BookPage } from "./BookPage";
+import { BookSwitcher } from "./BookSwitcher";
+import { firstPage, listed, readNav, type NavItem } from "./nav";
+import { PagePanel } from "./PagePanel";
+import { PageTree } from "./PageTree";
+import type { RenderContext } from "./render";
+import { headings, parsePage } from "./render/tree";
+import { applyVersion, NEXT, type Applied } from "./version";
+import { VersionSwitch } from "./VersionSwitch";
+import "./books.css";
+
+// BooksPage is a project's Books view (metafore/books/architecture/usage/jam/books-view.md):
+// the book switcher and the page tree on the left, the version switch and the
+// page rendered in the middle, and the page panel on the right. The route
+// names the book and the page (p/<project>/books/<book>/<path>); ?v= names
+// the version: Next (none), goal, or a request's id.
+export default function BooksPage() {
+  const { project = "" } = useParams();
+  const q = useBooks(project);
+  const here = useLocation();
+  if (q.isPending) return <Loader m="md" size="sm" />;
+  if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here.pathname + here.search} />;
+  if (q.data.books.length === 0) {
+    return (
+      <Stack gap={4} m="md">
+        <Title order={4}>Books</Title>
+        <Text c="dimmed">This project has no books in Jam yet: a session imports them with book_import.</Text>
+      </Stack>
+    );
+  }
+  return <View key={project} project={project} view={q.data} />;
+}
+
+function View({ project, view }: { project: string; view: BooksView }) {
+  const { book: bookParam, "*": splat = "" } = useParams();
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const version = search.get("v") || NEXT;
+  const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
+  const ids = useMemo(() => view.requests.map((r) => r.id), [view.requests]);
+  const { loaded, error: failed } = useBookRequests(project, ids, version !== NEXT);
+  const applied = useMemo(() => applyVersion(version, view, loaded), [version, view, loaded]);
+  const to = useCallback((b: string, path: string, v = version, hash = "") =>
+    booksPath(project, b, path.replace(/\.md$/, "")) + (v !== NEXT ? `?v=${encodeURIComponent(v)}` : "") + hash, [project, version]);
+  if (!book) return <NotFound />;
+  const loading = version !== NEXT && !applied && !failed;
+  return (
+    <div className="books-view">
+      <div className="books-side">
+        <BookSwitcher books={view.books} book={book.folder} onBook={(b) => navigate(to(b, ""))} />
+        <Tree book={book} applied={applied} splat={splat} href={(p) => to(book.folder, p)} />
+      </div>
+      <div className="books-main">
+        <VersionSwitch version={version} requests={view.requests} left={applied?.left ?? []}
+          onVersion={(v) => navigate(to(book.folder, splat, v))} />
+        {failed
+          ? <Problem error={failed} here={to(book.folder, splat)} />
+          : loading
+            ? <Loader m="md" size="sm" />
+            : <Page project={project} book={book} splat={splat} applied={applied} to={to} />}
+      </div>
+    </div>
+  );
+}
+
+// pagesOf is the book's pages, by path, with their titles, in the version
+// shown: the pages its requests add are in, those they remove still listed.
+function pagesOf(book: BookEntry, applied?: Applied): Map<string, string> {
+  const pages = new Map(book.pages.map((p) => [p.path, p.title]));
+  for (const [p, text] of applied?.added ?? []) {
+    const path = inBook(book, p);
+    if (path && !path.endsWith("/nav.md") && path !== "nav.md" && !pages.has(path)) pages.set(path, headings(parsePage(text)).title ?? "");
+  }
+  return pages;
+}
+
+// inBook is the path in book of p, a path under metafore/books/; undefined
+// for another book's.
+const inBook = (book: BookEntry, p: string) => (p.startsWith(`${book.folder}/`) ? p.slice(book.folder.length + 1) : undefined);
+
+// navsOf is the book's nav, in the version shown, and the pages it doesn't
+// list.
+function navsOf(book: BookEntry, applied?: Applied): { navs: NavItem[][]; other: NavItem[] } {
+  const pages = pagesOf(book, applied);
+  const removed = (p: string) => applied?.removed.has(`${book.folder}/${p}`);
+  const added = (p: string) => !book.pages.some((e) => e.path === p);
+  const mark = (items: NavItem[]): NavItem[] => items.map((i) => ({
+    ...i,
+    items: mark(i.items),
+    ...(i.path && removed(i.path) ? { mark: "old" as const } : i.path && added(i.path) ? { mark: "new" as const } : {}),
+  }));
+  const navs = book.nav.map((n) => mark(readNav(applied ? applied.apply(n.text) : n.text, n.path, pages)));
+  const seen = new Set<string>();
+  for (const items of navs) listed(items, seen);
+  const other = mark([...pages].filter(([p]) => !seen.has(p)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, title]) => ({ title: title || path, path, items: [] })));
+  return { navs, other };
+}
+
+// openPath is the page the route names (with .md), else the book's start
+// page: the first its nav lists, else its first.
+function openPath(book: BookEntry, navs: NavItem[][], splat: string): string {
+  if (splat) return `${splat.replace(/\.md$/, "")}.md`;
+  for (const items of navs) {
+    const p = firstPage(items);
+    if (p) return p;
+  }
+  return book.pages[0]?.path ?? "";
+}
+
+function Tree({ book, applied, splat, href }: { book: BookEntry; applied?: Applied; splat: string; href: (path: string) => string }) {
+  const { navs, other } = useMemo(() => navsOf(book, applied), [book, applied]);
+  return <PageTree navs={navs} other={other} open={openPath(book, navs, splat)} href={href} />;
+}
+
+type To = (book: string, path: string, v?: string, hash?: string) => string;
+
+// Page is the open page in the version shown, and its panel. A page a
+// request adds shows all in green; one it removes, struck through in red.
+function Page({ project, book, splat, applied, to }: { project: string; book: BookEntry; splat: string; applied?: Applied; to: To }) {
+  const here = useLocation();
+  const pages = useMemo(() => pagesOf(book, applied), [book, applied]);
+  const navs = useMemo(() => navsOf(book, applied).navs, [book, applied]);
+  const path = openPath(book, navs, splat);
+  const imported = book.pages.some((p) => p.path === path);
+  const q = useBookPage(project, book.folder, imported ? path : "");
+  const context = useMemo((): RenderContext => ({
+    path,
+    pages,
+    pageUrl: (p, hash) => to(book.folder, p, undefined, hash),
+    fileUrl: (p) => fileUrl(project, book.folder, p),
+    overlay: applied ? { titles: applied.titles } : undefined,
+  }), [path, pages, to, book.folder, project, applied]);
+  const key = `${book.folder}/${path}`;
+  const added = applied?.added.get(key);
+  if (!imported) {
+    if (added === undefined) return <NotFound />;
+    return (
+      <div className="books-page">
+        <BookPage text={added} context={context} mark="new" />
+        <PagePanel project={project} label="" requests={[]} revisions={[]} requestHref={(id) => to(book.folder, path, id)} />
+      </div>
+    );
+  }
+  if (q.isPending) return <Loader m="md" size="sm" />;
+  if (!q.data) return q.error?.status === 404 ? <NotFound /> : <Problem error={q.error!} here={here.pathname + here.search} />;
+  const page = q.data;
+  const text = !applied ? page.asIs : added ?? applied.apply(page.text);
+  return (
+    <div className="books-page">
+      <BookPage text={text} context={context} mark={applied?.removed.has(key) ? "old" : undefined} />
+      <PagePanel project={project} label={page.label} requests={page.requests} revisions={page.revisions}
+        requestHref={(id) => to(book.folder, path, id)} />
+    </div>
+  );
+}

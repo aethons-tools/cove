@@ -1,7 +1,7 @@
 import { Loader } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { StatusDistrict, StatusTicket, StatusView } from "../api/types";
 import { Problem } from "../Problem";
@@ -54,10 +54,17 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const rail = useRail();
   const agents = standingAgents(rail.data, v.agents);
   const [hidden, setHidden] = useState<Set<Status>>(new Set());
-  const [drillId, setDrillId] = useState("");
-  const [card, setCard] = useState<Open>(null);
+  // ?district= opens a district's window, and ?ticket= a ticket's card (the
+  // Books view's page panel links so).
+  const [search] = useSearchParams();
+  const [drillId, setDrillId] = useState(() => search.get("district") ?? "");
+  const [card, setCard] = useState<Open>(() => (search.get("ticket") ? { kind: "ticket", id: search.get("ticket")! } : null));
   const [hover, setHover] = useState("");
-  const [target, setTarget] = useState<Target>(null);
+  const [target, setTarget] = useState<Target>(() => {
+    const ticket = search.get("ticket");
+    const district = search.get("district");
+    return ticket ? { kind: "ticket", id: ticket } : district ? { kind: "district", id: district } : null;
+  });
   const [tab, setTab] = useState("");
   const [draft, setDraft] = useState("");
   const [onBoard, setOnBoard] = useState(false);

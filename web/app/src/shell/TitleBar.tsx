@@ -78,15 +78,22 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
   );
 }
 
+// currentTab is the user area's tab open at pathname: a project's Books view
+// (p/<project>/books…), its status view (any other page under p/), or the
+// Inbox.
+export const currentTab = (pathname: string) =>
+  /^p\/[^/]+\/books(\/|$)/.test(pathname.slice(APP.length)) ? "books" : pathname.startsWith(`${APP}p/`) ? "status" : "inbox";
+
 // UserTitleBar is the user area's: it has the scope picker, and its menu has this device's Notifications
 // and Sounds, and Sign out unsubscribes the device from push first. Its
-// Status tab follows the scope: a picker change moves it at once.
+// Status and Books tabs follow the scope: a picker change moves them at once.
 export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   const { pathname } = useLocation();
   const { data: scope } = useScope();
   // Until the scope has loaded (or if it fails), the server's link stands.
   const status = scope ? statusProject(boot.projects, scope) : "";
-  const tabs = boot.tabs.map((t) => t.key === "status" && status !== "" ? { ...t, href: `${APP}p/${encodeURIComponent(status)}/status` } : t);
+  // Books opens the same project as Status.
+  const tabs = boot.tabs.map((t) => (t.key === "status" || t.key === "books") && status !== "" ? { ...t, href: `${APP}p/${encodeURIComponent(status)}/${t.key}` } : t);
   const [sounds, soundsDialog] = useDisclosure(false);
   const [apps, appsDialog] = useDisclosure(false);
   const push = usePush(boot);
@@ -104,7 +111,7 @@ export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   };
   return (
     <>
-      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} current={pathname.startsWith(`${APP}p/`) ? "status" : "inbox"} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
+      <TitleBar brand={boot.brand} tabs={tabs} mount={APP} current={currentTab(pathname)} name={boot.user.name} initial={boot.user.initial} roles={boot.roles} manual={boot.manual} scope={<ScopePicker />} menu={
         <>
           <PushToggle push={push} />
           <Menu.Item onClick={soundsDialog.open}>Sounds…</Menu.Item>
