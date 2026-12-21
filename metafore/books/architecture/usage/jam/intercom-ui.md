@@ -115,7 +115,7 @@ conversation as read from the moment it's shown.
 It carries payload-free signals—`changed` (the squawk Log grew, a unit of work changed, or the person saved their app scope),
 `presence` (a session's status changed, or what its status
 [card](session-card.md#freshness) shows; at
-most one per 250 ms, the last always sent; it refetches the rail too), `board` (a whiteboard changed), and `books` (an import changed a project's books)—and one event with
+most one per 250 ms, the last always sent; it refetches the rail too), `board` (a whiteboard changed), and `books` (an import changed the books of a project the person is a member of)—and one event with
 content, `event: notify`: the viewer's own notification, as a push would
 show it ([VS Code](vscode-notifications.md)); the web app
 ignores it. The app refetches what each names through the API, which checks access again. A

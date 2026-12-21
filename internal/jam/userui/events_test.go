@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -136,7 +137,7 @@ func TestBurstOfUnitIsChanged(t *testing.T) {
 // A books signal (an import changed a project's books) is a `books`.
 func TestBurstOfBooks(t *testing.T) {
 	s := signal.Signal{V: signal.Version, ID: "k1", Source: signal.SourceBooks, Books: &signal.Books{Project: "prj_1", Commit: "abc"}}
-	if b := burstOf(s, make(chan signal.Signal)); !b.books || b.changed || b.presence {
+	if b := burstOf(s, make(chan signal.Signal)); !slices.Equal(b.books, []string{"prj_1"}) || b.changed || b.presence {
 		t.Fatalf("burst = %+v, want books", b)
 	}
 }

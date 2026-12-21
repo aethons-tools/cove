@@ -51,7 +51,7 @@ export type ExtToPane =
   | { type: "state"; state: PaneState } // on ready and on every change
   | { type: "response"; id: number; res: BridgeResponse }
   | { type: "progress"; id: number; loaded: number; total: number }
-  | { type: "live"; event: "changed" | "presence" | "board" | "open"; data: string }
+  | { type: "live"; event: "changed" | "presence" | "board" | "books" | "open"; data: string }
   | { type: "thinking"; sub: number; event: ThinkingEventName; data: string }
   | { type: "thinkingError"; sub: number; closed: boolean }
   | { type: "scrollTo"; anchor: string };

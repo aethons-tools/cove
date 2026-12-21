@@ -8,7 +8,7 @@ export interface PanePort {
 }
 
 type Forwarded = Extract<ExtToPane, { type: "live" }>["event"];
-const FORWARD = new Set<string>(["open", "changed", "presence", "board"]);
+const FORWARD = new Set<string>(["open", "changed", "presence", "board", "books"]);
 
 export class PaneHub {
   private panes = new Set<PanePort>();

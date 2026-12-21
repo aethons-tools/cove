@@ -197,6 +197,20 @@ func (a *Attachments) mayRead(viewer ident.ID, b intercom.Blob) bool {
 // inlineTypes render in the browser; anything else downloads.
 var inlineTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
+// SafeFileHeaders sets the headers that keep a served file from running as
+// Jam's origin (attachments.md#safety): its type, nosniff, a sandbox CSP,
+// and inline only for raster images; anything else downloads as name.
+func SafeFileHeaders(h http.Header, contentType, name string) {
+	disp := "attachment"
+	if inlineTypes[contentType] {
+		disp = "inline"
+	}
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": name}))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox")
+}
+
 // Serve streams blob id (its full id: the route resolves a short ref) to
 // viewer, or 404 alike for missing and forbidden.
 // It never lets a file run as Jam's origin: nosniff, a sandbox CSP, and
@@ -222,15 +236,8 @@ func (a *Attachments) Serve(w http.ResponseWriter, r *http.Request, viewer, id i
 		return
 	}
 	defer obj.Close()
-	disp := "attachment"
-	if inlineTypes[b.Type] {
-		disp = "inline"
-	}
 	h := w.Header()
-	h.Set("Content-Type", b.Type)
-	h.Set("Content-Disposition", mime.FormatMediaType(disp, map[string]string{"filename": b.Name}))
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "sandbox")
+	SafeFileHeaders(h, b.Type, b.Name)
 	h.Set("Cache-Control", "private, max-age=3600")
 	if b.SHA256 != "" {
 		h.Set("ETag", `"`+b.SHA256+`"`)
