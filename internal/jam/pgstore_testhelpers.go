@@ -18,7 +18,7 @@ import (
 // reusing the connection pool. Test-only: compiled only under the integration
 // build tag.
 func (s *PostgresStore) TruncateAllForTest(ctx context.Context) error {
-	if _, err := s.pool.Exec(ctx, `TRUNCATE unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors, channel_reads, channel_members, channel_bindings, channels, actors, roles, kits, instance_setup, instances, destinations, model_specs, assistant_specs, projects, standing_sessions, share_grants, push_subscriptions, app_tokens, session_colors, plugin_revs, kept_session_records, ended_sessions, rail_orders, app_scopes, managers, legacy_human_aliases, memberships, accounts, connections, user_oidc, user_logins, users, participants, config_marks, kit_trees, kit_blobs, kit_drafts`); err != nil {
+	if _, err := s.pool.Exec(ctx, `TRUNCATE book_request_files, book_requests, book_revisions, book_files, books, book_sets, unit_outbox, unit_aliases, unit_state, unit_events, units, adapter_cursors, channel_reads, channel_members, channel_bindings, channels, actors, roles, kits, instance_setup, instances, destinations, model_specs, assistant_specs, projects, standing_sessions, share_grants, push_subscriptions, app_tokens, session_colors, plugin_revs, kept_session_records, ended_sessions, rail_orders, app_scopes, managers, legacy_human_aliases, memberships, accounts, connections, user_oidc, user_logins, users, participants, config_marks, kit_trees, kit_blobs, kit_drafts`); err != nil {
 		return err
 	}
 	// short_id_seq also numbers the intercom's kinds: clear only this store's.
