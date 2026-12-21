@@ -7,10 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 // answers 204 (no live push), the queries' 30 s poll keeps things fresh.
 export type LiveSource = (on: (event: string, data: string) => void) => () => void;
 
-// eventSourceLive is the browser's own stream: open, changed, presence, board.
+// eventSourceLive is the browser's own stream: open, changed, presence, board, books.
 export const eventSourceLive: LiveSource = (on) => {
   const es = new EventSource("/app/user/events");
-  for (const ev of ["open", "changed", "presence", "board"]) {
+  for (const ev of ["open", "changed", "presence", "board", "books"]) {
     es.addEventListener(ev, (e) => on(ev, (e as MessageEvent<string> | undefined)?.data ?? ""));
   }
   return () => es.close();
@@ -32,6 +32,7 @@ export function useLiveEvents(): void {
       void client.invalidateQueries({ queryKey: ["status"] });
       void client.invalidateQueries({ queryKey: ["scope"] });
     };
+    const books = () => void client.invalidateQueries({ queryKey: ["books"] });
     // Signals sent while the stream was down are lost, so each reconnect
     // (every open after the first) catches up.
     let opened = false;
@@ -39,11 +40,13 @@ export function useLiveEvents(): void {
       switch (event) {
         case "changed": changed(); break;
         case "open":
-          if (opened) changed();
+          if (opened) { changed(); books(); }
           opened = true;
           break;
         // The open board's editor listens for these.
         case "board": window.dispatchEvent(new CustomEvent("jam-board", { detail: data })); break;
+        // An import changed a project's books the viewer reads.
+        case "books": books(); break;
         case "presence":
           // A status change, or one to what a session's status card shows.
           void client.invalidateQueries({ queryKey: ["rail"] });

@@ -46,7 +46,14 @@ describe("useLiveEvents", () => {
     es.emit("open");
     expect(spy).not.toHaveBeenCalled();
     es.emit("open");
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"]]);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["rail"], ["conversation"], ["presence"], ["session"], ["work"], ["status"], ["scope"], ["books"]]);
+  });
+
+  it("maps books to the Books view's queries alone", () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const { spy } = mount();
+    FakeEventSource.last!.emit("books");
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey)).toEqual([["books"]]);
   });
 
   it("does nothing without EventSource (the 30 s poll covers it)", () => {
@@ -91,7 +98,7 @@ describe("useLiveEvents", () => {
     expect(keys()).toEqual([["rail"], ["presence"], ["session"]]);
     spy.mockClear();
     emit("open", "");
-    expect(keys()).toEqual(changedSet);
+    expect(keys()).toEqual([...changedSet, ["books"]]);
     const got: string[] = [];
     const on = (e: Event) => got.push((e as CustomEvent<string>).detail);
     window.addEventListener("jam-board", on);

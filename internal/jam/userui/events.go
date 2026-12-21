@@ -24,7 +24,8 @@ type Option func(*handler)
 // throttle as a status change, and each `board` signal as `board` with the
 // board's id, to a viewer who may read it. The app refetches what it shows
 // through the API. Each `books` signal (an import changed a project's
-// books) is sent as a payload-free `books`. Without a source the stream
+// books) is sent as a payload-free `books`, to the project's members.
+// Without a source the stream
 // answers 204 and the app polls.
 func WithSignals(bus signal.Bus) Option {
 	return func(h *handler) { h.signals = bus }
@@ -148,7 +149,10 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			if b.presence && presenceDue() {
 				sendPresence()
 			}
-			if b.books {
+			if slices.ContainsFunc(b.books, func(id string) bool {
+				proj, ok := h.d.Store.GetProject(id)
+				return ok && slices.Contains(p.Projects, proj.Name)
+			}) {
 				_, _ = fmt.Fprint(w, "event: books\ndata: 1\n\n")
 			}
 			for _, id := range b.boards {
@@ -183,8 +187,9 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 
 // burst is what a burst of signals asks the stream to send.
 type burst struct {
-	changed, presence, books bool
-	boards                   []ident.ID
+	changed, presence bool
+	boards            []ident.ID
+	books             []string // the projects, by id, whose books changed
 }
 
 // burstOf folds first and every signal already waiting on more into one
@@ -198,7 +203,9 @@ func burstOf(first signal.Signal, more <-chan signal.Signal) burst {
 		case s.Studio != nil:
 			b.presence = true
 		case s.Books != nil:
-			b.books = true
+			if !slices.Contains(b.books, s.Books.Project) {
+				b.books = append(b.books, s.Books.Project)
+			}
 		case s.Board != nil:
 			if id := ident.ID(s.Board.Board); !slices.Contains(b.boards, id) {
 				b.boards = append(b.boards, id)

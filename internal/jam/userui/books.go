@@ -1,0 +1,256 @@
+package userui
+
+import (
+	"bytes"
+	"errors"
+	"mime"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/metafore/status"
+)
+
+// The books API: a project's books, pages, files, and requests, as the Jam
+// app's Books view reads them
+// (metafore/books/architecture/usage/jam/books.md#the-books-api).
+
+func (h *handler) booksRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books", h.apiBooks)
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/pages/{path...}", h.apiBookPage)
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/{book}/files/{path...}", h.bookFile)
+	mux.HandleFunc("GET /app/user/api/projects/{project}/books/requests/{id}", h.apiBookRequest)
+}
+
+// booksProject is the route's project, when the viewer is a member of it and
+// books are on; otherwise it answers 404 (403 without a participant) and
+// reports false.
+func (h *handler) booksProject(w http.ResponseWriter, r *http.Request) (jam.Project, bool) {
+	p, ok := jam.ParticipantFrom(r)
+	if !ok {
+		writeAPIError(w, http.StatusForbidden, "forbidden", "sign in as a project member")
+		return jam.Project{}, false
+	}
+	name := r.PathValue("project")
+	proj, ok := h.d.Store.GetProject(name)
+	if !ok || !slices.Contains(p.Projects, name) || h.d.Books == nil {
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such project")
+		return jam.Project{}, false
+	}
+	return proj, true
+}
+
+// booksFailed answers 404 for what the project doesn't have, and 500 for a
+// store that failed.
+func (h *handler) booksFailed(w http.ResponseWriter, project, what string, err error) {
+	if errors.Is(err, books.ErrNotFound) {
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such "+what)
+		return
+	}
+	h.lg.Error("books API: store failed", "project", project, "err", err)
+	writeAPIError(w, http.StatusInternalServerError, "internal", "books unavailable")
+}
+
+// apiBooks is GET api/projects/{project}/books: BooksView.
+func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
+	proj, ok := h.booksProject(w, r)
+	if !ok {
+		return
+	}
+	ctx, id := r.Context(), string(proj.ID)
+	v := BooksView{Project: proj.Name, Books: []BookEntry{}, Requests: []BookRequestEntry{}}
+	commit, err := h.d.Books.Commit(ctx, id)
+	if err != nil && !errors.Is(err, books.ErrNotFound) {
+		h.booksFailed(w, proj.Name, "books", err)
+		return
+	}
+	v.Commit = commit
+	bs, err := h.d.Books.Books(ctx, id)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "books", err)
+		return
+	}
+	for _, b := range bs {
+		files, err := h.d.Books.Files(ctx, id, b.Folder)
+		if err != nil {
+			h.booksFailed(w, proj.Name, "books", err)
+			return
+		}
+		v.Books = append(v.Books, bookEntry(b, files))
+	}
+	reqs, err := h.d.Books.Requests(ctx, id)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "books", err)
+		return
+	}
+	for _, rq := range reqs {
+		v.Requests = append(v.Requests, requestEntry(rq))
+	}
+	h.writeJSON(w, r, http.StatusOK, v)
+}
+
+// bookEntry is a book with its nav, in book.yml's order, and its pages.
+func bookEntry(b books.Book, files []books.File) BookEntry {
+	e := BookEntry{Folder: b.Folder, Name: b.Name, Title: books.BookTitle(b), Label: b.Label, Nav: []BookNav{}, Pages: []BookPageEntry{}}
+	byPath := make(map[string]books.File, len(files))
+	for _, f := range files {
+		byPath[f.Path] = f
+		if isBookPage(f.Path) {
+			text := string(f.Data)
+			e.Pages = append(e.Pages, BookPageEntry{Path: f.Path, Label: books.PageLabel(b.Label, f.Path, text), Title: books.PageTitle(anchors.Strip(text))})
+		}
+	}
+	for _, p := range books.NavFiles(b) {
+		if f, ok := byPath[p]; ok {
+			e.Nav = append(e.Nav, BookNav{Path: p, Text: string(f.Data)})
+		}
+	}
+	return e
+}
+
+// isBookPage reports whether a book's file is a page: Markdown, and not a
+// nav.md.
+func isBookPage(p string) bool { return books.IsPage(p) && !books.IsNav(p) }
+
+// requestEntry is a request's id, title, and state.
+func requestEntry(rq books.Request) BookRequestEntry {
+	e := BookRequestEntry{ID: rq.ID, State: bookCheck(rq.State)}
+	if parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config)); parsed != nil {
+		e.Title = parsed.Title
+	}
+	return e
+}
+
+func bookCheck(s *status.Request) *BookCheck {
+	if s == nil {
+		return nil
+	}
+	c := &BookCheck{Ready: s.Ready, Conflicts: nonNil(s.Conflicts), Stale: []BookStale{}, BlockedBy: nonNil(s.BlockedBy),
+		Unanchored: nonNil(s.Unanchored), NotAfter: nonNil(s.NotAfter), Errors: s.Errors}
+	for _, st := range s.Stale {
+		c.Stale = append(c.Stale, BookStale(st))
+	}
+	return c
+}
+
+// apiBookPage is GET api/projects/{project}/books/{book}/pages/{path}: a page,
+// by its path in the book (.md optional).
+func (h *handler) apiBookPage(w http.ResponseWriter, r *http.Request) {
+	proj, ok := h.booksProject(w, r)
+	if !ok {
+		return
+	}
+	ctx, id, folder := r.Context(), string(proj.ID), r.PathValue("book")
+	p := r.PathValue("path")
+	if !strings.HasSuffix(p, ".md") {
+		p += ".md"
+	}
+	if !isBookPage(p) {
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such page")
+		return
+	}
+	bs, err := h.d.Books.Books(ctx, id)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	i := slices.IndexFunc(bs, func(b books.Book) bool { return b.Folder == folder })
+	if i < 0 {
+		writeAPIError(w, http.StatusNotFound, "not_found", "no such book")
+		return
+	}
+	f, err := h.d.Books.File(ctx, id, folder, p)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	revs, err := h.d.Books.Revisions(ctx, id, folder, p)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	reqs, err := h.d.Books.Requests(ctx, id)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "page", err)
+		return
+	}
+	text := string(f.Data)
+	asIs := anchors.Strip(text)
+	v := BookPage{Book: folder, Path: p, Label: books.PageLabel(bs[i].Label, p, text), Title: books.PageTitle(asIs),
+		Text: text, AsIs: asIs, Revisions: []BookRevision{}, Requests: []BookRequestEntry{}}
+	for _, rv := range revs {
+		v.Revisions = append(v.Revisions, BookRevision{N: rv.N, Commit: rv.Commit, At: rv.At})
+	}
+	found, _ := anchors.FindAnchors(text)
+	in := map[string]bool{}
+	for _, a := range found {
+		in[a.Req] = true
+	}
+	for _, rq := range reqs {
+		if in[rq.ID] {
+			v.Requests = append(v.Requests, requestEntry(rq))
+		}
+	}
+	h.writeJSON(w, r, http.StatusOK, v)
+}
+
+// rasterTypes are the types a book's image is served inline as, by its
+// extension; jam.SafeFileHeaders serves any other type as a download.
+var rasterTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+// bookFile is GET api/projects/{project}/books/{book}/files/{path}: a book's
+// image or attachment, served as attachments are (attachments.md#safety), so
+// a file in a book never runs as Jam's page.
+func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
+	proj, ok := h.booksProject(w, r)
+	if !ok {
+		return
+	}
+	p := r.PathValue("path")
+	f, err := h.d.Books.File(r.Context(), string(proj.ID), r.PathValue("book"), p)
+	if err != nil {
+		h.booksFailed(w, proj.Name, "file", err)
+		return
+	}
+	ext := strings.ToLower(path.Ext(p))
+	ct, ok := rasterTypes[ext]
+	if !ok {
+		if ct = mime.TypeByExtension(ext); ct == "" {
+			ct = "application/octet-stream"
+		}
+	}
+	hd := w.Header()
+	jam.SafeFileHeaders(hd, ct, path.Base(p))
+	hd.Set("Cache-Control", "private, no-cache")
+	hd.Set("ETag", `"`+books.Hash(f.Data)+`"`)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.Data))
+}
+
+// apiBookRequest is GET api/projects/{project}/books/requests/{id}: a
+// request.
+func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
+	proj, ok := h.booksProject(w, r)
+	if !ok {
+		return
+	}
+	rq, err := h.d.Books.Request(r.Context(), string(proj.ID), r.PathValue("id"))
+	if err != nil {
+		h.booksFailed(w, proj.Name, "request", err)
+		return
+	}
+	e := requestEntry(rq)
+	v := BookRequest{ID: rq.ID, Title: e.Title, Config: string(rq.Config), Files: []BookRequestFile{}, State: e.State}
+	for _, f := range rq.Files {
+		bf := BookRequestFile{Path: f.Path}
+		if books.IsPage(f.Path) {
+			bf.Text = string(f.Data)
+		}
+		v.Files = append(v.Files, bf)
+	}
+	h.writeJSON(w, r, http.StatusOK, v)
+}
