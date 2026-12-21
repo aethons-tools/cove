@@ -105,10 +105,14 @@ A ticket in the backlog that waits is still *Needs planning*.
 
 A ticket is *waiting* when either of these holds:
 
+:::mf-change{req=COV-899 id=15}
+
 - One of its blockers isn't `Satisfied`.
 - Its request isn't `ready`. `req` is the state of the ticket's request in Jam's store ([](books.md)),
   or nil when the ticket has no request there, or its request has no state.
   A request that is `ready` doesn't hold up the ticket.
+
+:::
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
 It is nil for any other ticket, such as a done ticket with a canceled blocker,
@@ -152,9 +156,9 @@ The ticket it blocks stays on its own district either way.
 
 ## The JSON files
 
-The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)):
+:mf-change[The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)):
 the map as `map.yml`'s text, which Jam parses as `status.Map`,
-and the states as the `states` of `request check --json`'s output, which Jam reads as `status.Requests`.
+and the states as the `states` of `request check --json`'s output, which Jam reads as `status.Requests`.]{req=COV-899 id=16}
 The shapes below are the ones the team site published, which the `status` package keeps.
 
 `map.json` is `metafore/map.yml` as JSON:
@@ -171,18 +175,20 @@ The shapes below are the ones the team site published, which the `status` packag
 and each pair in `links` is a line between two districts.
 
 `requests.json` holds Check's state for each open request, keyed by request id,
-as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:
+:mf-change[as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:]{req=COV-899 id=17}
 
 ```json
 {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
                          "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"errors":0}}}
 ```
 
-A `stale` entry names a `slot` or a `page`; `errors` is a count.
+:mf-change[A `stale` entry names a `slot` or a `page`; `errors` is a count.]{req=COV-899 id=18}
 
 ## The API types
 
 `internal/jam/userui/apitypes.go` holds the status API's answer, mirrored in `web/app/src/api/types.ts`:
+
+:::mf-change{req=COV-899 id=19}
 
 | Type | Holds |
 | --- | --- |
@@ -191,5 +197,7 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
 | `StatusPage` | a `page:` label's `label`, `title`, and `url`, its route in the Books view; `url` is `""` when no page in the project's books has the label |
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
+
+:::
 
 Every text from the tracker is shown escaped; the view offers no action on a blocker.

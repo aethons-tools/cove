@@ -14,12 +14,12 @@ and the status view reads them from Jam's store.
 A project has zero or more books, zero or more requests, and at most one map.
 The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`.
 
-The records hold the formats protophor sets out, unchanged:
+:mf-change[The records hold the formats protophor sets out, unchanged:
 a page is Markdown ([Markdown books](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)),
 a request is `request.yml` and its anchors ([Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html)),
 and the map is `map.yml` ([The map](https://aethons-tools.github.io/protophor/architecture/next/metafore-map.html)).
 A project's repository is still where they are written:
-a session imports them into Jam from a checkout ([The import](#the-import)).
+a session imports them into Jam from a checkout ([The import](#the-import)).]{req=COV-899 id=1}
 
 ## The records
 
@@ -32,7 +32,7 @@ each by its path in the book.
 
 **A page's text** is its Markdown with the open requests' anchors in it,
 as a page in `metafore/books/` holds them.
-Its **as-is text** is that text with every anchor stripped, as `strip` strips them ([The hash](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html#the-hash)).
+Its **as-is text** is that text with every anchor stripped, as `strip` strips them :mf-change[([The hash](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html#the-hash))]{req=COV-899 id=2}.
 A page's **label** is its book's `label` and its catalog id,
 the front matter's `id` or else its path without `.md`,
 as a ticket's `page:` label names it;
@@ -40,13 +40,13 @@ its **title** is its first heading.
 
 **A revision** is one version of a file's as-is text, or of an image's or attachment's bytes.
 A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
-Each revision records the commit it was imported from.
+:mf-change[Each revision records the commit it was imported from.
 The latest revision is the file's as-is version, *Next*.
 In this stage, any import that changes a file makes a revision;
 from stage 2, when requests are written in Jam, only applying a request does
-(the design, §1).
+(the design, §1).]{req=COV-899 id=3}
 
-**A request** is its id (its directory's name, such as `COV-1000`),
+:mf-change[**A request** is its id (its directory's name, such as `COV-1000`),
 its `request.yml`, its new files by their paths under `metafore/books/`,
 and its **Check state**, as protophor's Check gives it
 (not the lifecycle the design gives a request from stage 2):
@@ -55,9 +55,9 @@ and its **Check state**, as protophor's Check gives it
 A request with no state is one whose import carried no Check result.
 In this stage the importing session runs Check, and Jam stores its result as it comes,
 so the state is for people to read on the status page, and nothing in Jam acts on it.
-From stage 2, Jam runs Check itself.
+From stage 2, Jam runs Check itself.]{req=COV-899 id=4}
 
-**The map** is `map.yml`, parsed into `status.Map` ([The JSON files](status-view.md#the-json-files)),
+:mf-change[**The map** is `map.yml`, parsed into `status.Map`]{req=COV-899 id=5} ([The JSON files](status-view.md#the-json-files)),
 with the commit it was imported from.
 
 ## The import
@@ -87,6 +87,8 @@ a book, file, or request that the bundle doesn't hold is gone,
 and a file whose as-is text or bytes differ from its latest revision gets a new revision.
 Importing the same tree twice changes nothing.
 
+:::mf-change{req=COV-899 id=6}
+
 | Jam refuses an import | With |
 | --- | --- |
 | from a session whose role the project's `books.importers` doesn't list | 403 |
@@ -98,6 +100,8 @@ Importing the same tree twice changes nothing.
 | larger than 64 MiB | 413 |
 | that isn't a bundle: no full commit id, or a folder or path that isn't a clean relative one | 400 |
 | when GitHub can't answer the check | 502 |
+
+:::
 
 Jam checks the commit through GitHub's compare API with the `repos:` entry's connection,
 so a feature branch's or a stale checkout's books never replace `main`'s.
@@ -127,15 +131,21 @@ and the project's records and their revisions stay as they are.
 A project's settings have a `books` block,
 editable in the console in the project's **Books** section ([projects](projects.md)):
 
+:::mf-change{req=COV-899 id=7}
+
 ```yaml
 books:
   importers: [editor]   # the roles whose sessions may import; none by default
 ```
 
+:::
+
 ## The reading tools
 
 A session reads its project's books with these tools,
 each a route under `/squawks/books/`:
+
+:::mf-change{req=COV-899 id=8}
 
 | Tool | Answers |
 | --- | --- |
@@ -144,10 +154,14 @@ each a route under `/squawks/books/`:
 | `request_read(id)` | A request's `request.yml`, its new files' paths, and its state |
 | `map_read()` | The map, as `status.Map` |
 
+:::
+
 ## The books API
 
 The Jam app reads a project's books from these routes,
 for a member of the project; anyone else gets 404, as for an unknown project:
+
+:::mf-change{req=COV-899 id=9}
 
 | Route | Answers |
 | --- | --- |
@@ -156,7 +170,9 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
 | `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, and its state |
 
-The files route follows the attachments' safety rule:
+:::
+
+:mf-insert{req=COV-899 id=10}The files route follows the attachments' safety rule:
 every answer carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`,
 only raster images (`png`, `jpeg`, `gif`, `webp`) are served inline,
 and everything else, HTML and SVG included, is served as a download (`Content-Disposition: attachment`),

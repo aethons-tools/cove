@@ -34,6 +34,8 @@ To see one change on its own, pick it from the list of planned changes.
 A planned change is a *request*:
 a proposal for the books that your team agrees to before it's built.
 
+::mf-insert{req=COV-899 id=20}
+
 ## With the status page
 
 The status page and the books link to each other.
@@ -48,6 +50,6 @@ Team-only notes show, marked as team-only.
 
 ## Where they come from
 
-A project's books are still written in its repository.
+:mf-change[A project's books are still written in its repository.
 An agent copies them into Jam whenever they change there,
-so the Books tab can be a few minutes behind the repository.
+so the Books tab can be a few minutes behind the repository.]{req=COV-899 id=21}

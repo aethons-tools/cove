@@ -1,3 +1,5 @@
+:::mf-change{req=COV-899 id=25}
+
 * [About this manual](index.md)
 * [Signing in and finding your way](start/signing-in.md)
 * [Glossary](glossary.md)
@@ -34,3 +36,5 @@
   * [Configuring an assistant spec](configuration/assistant-specs.md)
   * [Configuring a kit](configuration/kits.md)
   * [Editing on a branch and applying the config repo](configuration/config-branches.md)
+
+:::

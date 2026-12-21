@@ -1,0 +1,281 @@
+title: "Protophor in Jam, stage 2: requests written and approved in Jam, and the generated copy"
+changelog: People and sessions write, propose, and approve requests in Jam, which checks them, applies them when their build merges, and writes each book's generated copy
+removes:
+  help/concepts/spec-board.md: sha256:a94cba7ba1a86349b76995147a13027902841f36347690b7662a4898455d87bd
+slots:
+  1:
+    anchored: sha256:cf92e512e9269fc96986851b536b77140efaf0ea1f1003a1e4723361a08377e1
+    text: |
+      The records hold a page's Markdown ([Markdown books](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)),
+      a request's fields and its anchors ([](books-requests.md)),
+      and the map's YAML ([](books-map.md)).
+      People and sessions write requests in Jam,
+      and Jam applies them to its store when they're built ([](books-lifecycle.md)).
+      A book can have a generated copy in a repository, which only Jam writes ([](books-copy.md)).
+      A project moving in imports its books from a checkout first ([The import](#the-import)).
+  2:
+    anchored: sha256:29e96605d719097dd9a8504d2537dae24e4a427e7d56cf779d60bdbda46436a6
+    text: |
+      ([The hash](books-requests.md#the-hash))
+  3:
+    anchored: sha256:0b0b0d74bfd5edbf35b48ad50a5fd007465988b18e7f33ab624c817f0f1badfb
+    text: |
+      Each revision records the request that made it and the merge commit that landed it ([Applying](books-lifecycle.md#applying)),
+      or the commit it was imported from.
+      The latest revision is the file's as-is version, *Next*.
+      Only applying a request makes a revision once a project writes its requests in Jam;
+      before that, any import that changes a file does.
+  4:
+    anchored: sha256:3b593c784b39e241e6db30b9b2e5a1d41ae8a96caf7fac1180bb96aa69de4f66
+    text: |
+      **A request** is its id, its parent unit's tracker key, such as `COV-1000`;
+      its fields and new files ([](books-requests.md#a-requests-fields));
+      its lifecycle state and its `version` ([](books-lifecycle.md#the-states));
+      and its **Check state** and findings, which Jam works out on every change ([](books-requests.md#check-in-go)).
+      Its parent unit's work log is its conversation ([](books-lifecycle.md#the-conversation)),
+      and the units under that parent are its build.
+  5:
+    anchored: sha256:fdc619e9796182da6999e59665e1b69f2e99d6382ffbdf063e7aa3aee1d89a04
+    text: |
+      **The map** is its YAML ([](books-map.md)), parsed into `status.Map`
+  6:
+    anchored: sha256:d63455822ced82d38ea1c45065153f5cf079da4dbf6c4c5dd3f09925795466be
+    text: |
+      | Jam refuses an import | With |
+      | --- | --- |
+      | from a session whose role the project's `books.importers` doesn't list | 403 |
+      | of a commit that isn't on the default branch of the project's first `repos:` entry, or that the last import's commit isn't an ancestor of | 409, naming the commit |
+      | for a project with no `repos:` entry | 409 |
+      | for a project with a generated copy, which writes its requests in Jam ([Cutting over](books-copy.md#cutting-over)) | 409 |
+      | with a `map.yml` that isn't valid | 422, and the `bad-map` findings |
+      | with a book whose `book.yml` isn't valid, or whose `label` isn't one | 422, and the finding |
+      | with a book with no `book.yml`, or a request with no `request.yml` | 422, and the finding |
+      | larger than 64 MiB | 413 |
+      | that isn't a bundle: no full commit id, or a folder or path that isn't a clean relative one | 400 |
+      | when GitHub can't answer the check | 502 |
+  7:
+    anchored: sha256:7e1c8ce131a57cd113979b696c36dec6e36666d63e12ca25e0209894a5b2f9df
+    text: |
+      ```yaml
+        importers: [editor]   # the roles whose sessions may import; none by default
+        writers: [editor]     # books-lifecycle.md
+        reviewer: reviewer
+        approvers: [you]
+        copies: {}            # books-copy.md
+      ```
+  8:
+    anchored: sha256:b9beb580c0af8a106ab10c5fd8b5a6e77c40b227460372eeac01008595779dda
+    text: |
+      | Tool | Answers |
+      | --- | --- |
+      | `book_pages(book?)` | Each book's name and label, and its pages' paths, labels, and titles |
+      | `book_read(page, requests?)` | A page's Markdown by its path under `metafore/books/`: its as-is text, or, with `requests` (ids, or `all`), its text with them applied, in `after` order, as `overlay` applies them |
+      | `request_read(id)` | A request's fields as `request.yml`, its new files' paths, its lifecycle state, its version, its Check state, and its findings |
+      | `map_read()` | The map, as `status.Map` |
+
+      The editing tools are in [](books-lifecycle.md#editing-a-request),
+      `map_edit` is in [](books-map.md#reading-and-changing-it),
+      and `book_export` is in [](books-copy.md#the-export).
+  9:
+    anchored: sha256:554e39f16e26bd4cf4ec62825f94b3c483ab358e2794509655f193c3821aeca4
+    text: |
+      | Route | Answers |
+      | --- | --- |
+      | `GET /app/user/api/projects/{project}/books` | `BooksView`: each book's name, label, and nav, and the open requests with their titles and states |
+      | `GET …/books/{book}/pages/{path}` | `BookPage`: the page's text, its as-is text, its label, its title, its revisions (commit and time), and the open requests with an anchor in it |
+      | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
+      | `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, its lifecycle state, its version, its Check state, and its findings |
+  10:
+    text: |
+      The editor writes through the routes in [](books-lifecycle.md#editing-a-request).
+  11:
+    anchored: sha256:597be42a3e957ef1effba39f44ae63e2a5731cfc2ae09483d211f3be61167fd8
+    text: |
+      It reads the books API ([](books.md#the-books-api)),
+      and its editor writes requests through it ([Editing](#editing)).
+  12:
+    text: |
+      ## Editing
+
+      A member writes a request on the rendered page,
+      with the request picked in the version switch ([](books-lifecycle.md)).
+      `web/app/src/books/edit/` holds the editor.
+
+      | Part | File | Shows |
+      | --- | --- | --- |
+      | **New request** | `NewRequest.tsx` | in the version switch: a parent unit, picked by its key or title, and the title and changelog; **Create** makes a `draft` and shows it |
+      | Request panel | `RequestPanel.tsx` | in place of the page panel while a request is shown: its title, changelog, lifecycle state, Check state and findings, the pages it changes, a link to its conversation, and the buttons that its state and the viewer's rights allow: **Edit**, **Propose**, **Approve**, **Apply**, and **Remove** |
+      | Selection bar | `SelectionBar.tsx` | in edit mode, over a selection on the page: **Change**, **Insert before**, **Insert after**, and **Delete** |
+      | Slot editor | `SlotEditor.tsx` | in edit mode, each of the request's changes and inserts as its slot's Markdown source, in place of its rendered text |
+
+      **Edit** turns the request's view into edit mode, in the same layout.
+      A selection maps to the page's text through the unified tree's positions,
+      so each **Change**, **Insert**, or **Delete** becomes an op with `at` offsets ([](books-lifecycle.md#editing-a-request)).
+      In edit mode, a page's menu in the tree offers **Add page** and **Remove page**.
+      The editor holds its ops and sends them in one `edit`, with the version it read, on **Save**;
+      **Cancel** drops them.
+      A refusal shows at the op's slot or selection, and **Save** stays off until there's none;
+      a 409 on the version says that someone else saved the request, with **Reload**.
+      Outside edit mode, a `books` live event refreshes the request.
+  13:
+    anchored: sha256:cc5ddfd64857a3a46bfb47fd6f6a2b4b97212f1ca0c68d2a1d4308e6aa71c9c0
+    text: |
+      * The status page's **Books** opens the Books view of the same project.
+      * The status page's **Board** shows the Books view in its place, with the agent chats over it ([status-page](status-page.md#board)).
+      * A page on a ticket's card, or in a district's window, opens its route in the view ([status-page](status-page.md#the-page)).
+      * The page panel's district opens the status page with that district's window open (`?district=` and its id),
+        and a ticket opens its card there (`?ticket=` and its key).
+  14:
+    anchored: sha256:6fa203332f2c14a760c1f8f6734394a2765ea2d707b0cba59dc7770ee493b007
+    text: |
+      The top bar's **Map | Board** switch shows the map or the project's Books view ([](books-view.md)), in the same place,
+      with its editor, where a person writes a request and the agent chats help.
+      The view mounts the Books view when it first shows it, and from then keeps both mounted, hiding the one not on screen,
+      so the Books view keeps its page and scroll, and the map keeps its zoom, its lists, and its windows.
+      The agent chats float over the Books view as they do over the map.
+
+      A point a person makes in the Books view, a page, a change, or a selection, points the chats at it, as clicking a marker does:
+      each message sent carries it as a last line,
+      `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
+      `Pointing at: <request> <page>` for a page alone,
+      or the same without `<request>` when the view shows **Next**.
+      The map and the Books view each keep their own target, and the chats point at the one on screen.
+      No studio runs the board: `StatusView.board`, the `specboard` preview, and the `jam-point` message are gone.
+  15:
+    anchored: sha256:1e05fbcc5d6f3f11ccff3794b51b5117697c45704076112372898c141a1c73b5
+    text: |
+      - Its request isn't `ready`. A ticket's request is its own when the ticket is a request's parent unit,
+        or else its parent unit's request.
+        `req` is that request's Check state in Jam's store ([](books-requests.md#a-requests-check-state)),
+        or nil when the ticket has no request.
+  16:
+    anchored: sha256:c2d95785f36f03419a6b35dff2b268f1c72390330a98107b3962a7cd2565ec33
+    text: |
+      Jam's store holds the map ([](books-map.md)), which Jam parses as `status.Map`,
+      and each open request's Check state ([](books-requests.md#check-in-go)), which it reads as `status.Requests`.
+  17:
+    anchored: sha256:5a1cd5ed039418a38c241ba064601156d41f28b679294f0d748d11444db94c11
+    text: |
+      as `anchors.Analyze` gives it:
+  18:
+    anchored: sha256:4880236408e45e40ba1ab4a0e5b9de58ceb2cd22a1db633a9efee4175929c2c2
+    text: |
+      A `stale` entry names a `slot` or a `page`; `deadLinks` lists the links that name no page; `errors` is a count.
+  19:
+    anchored: sha256:f46934450d1b269e4dc8a3b7d3bb4c8ce4b7bb3cf99d8468634a4d4dedaa774b
+    text: |
+      | Type | Holds |
+      | --- | --- |
+      | `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
+      | `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
+      | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
+      | `StatusPage` | a `page:` label's `label`, `title`, and `url`, its route in the Books view; `url` is `""` when no page in the project's books has the label |
+      | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
+  20:
+    text: |
+      ## Changing them
+
+      You change a book by writing a request on its page, in the **Books** tab:
+      you pick the text, type the new text, and the page shows it marked.
+      A request goes through these stages:
+
+      **Draft**
+      : Being written.
+
+      **Proposed**
+      : Ready for review. Jam asks the project's reviewer to look at it.
+
+      **Approved**
+      : Agreed by one of the project's approvers, and ready to build.
+
+      **Building**
+      : Work on it has started.
+
+      **Applied**
+      : Built: its text is now the page's.
+
+      **Removed**
+      : Dropped: the page stays as it was.
+
+      Each request belongs to a ticket, and its discussion happens on that ticket.
+      For the steps, see [Changing a project's books](../projects/change-a-book.md).
+  21:
+    anchored: sha256:9c88eb6ce1a0709a9f86f61359e7c64c32e4470c7ac0a2228f0c4335417de520
+    text: |
+      A project's books are written in Jam.
+      Your project can also keep a copy of them in its repository,
+      so its agents read them next to the code.
+      Jam writes that copy when a change is built,
+      and nobody edits it by hand.
+  22:
+    anchored: sha256:505cdfe057e561e80e3a4734f96e55457be29ac95efe2356696d3b1f14303ca0
+    text: |
+      ([](books.md)).
+  23:
+    anchored: sha256:584605aa267e69b00abf8b3abc3e610f033397da576ecf708e3216c8106114f5
+    text: |
+      A project's **Books** page says who may change its books, and where Jam keeps a copy of them
+      ([Books](../concepts/books.md)).
+      Click **Edit**, change the fields, then click **Save**.
+
+      **Agents that import books**
+      : The roles whose agents may copy the project's books into Jam from its repository,
+      before the project writes its books in Jam.
+
+      **Agents that write books**
+      : The roles whose agents may write requests and change the project's map.
+      Every member of the project can write requests in the **Books** tab.
+
+      **Reviewer**
+      : The role whose agent Jam asks for a review when a request is proposed.
+
+      **Approvers**
+      : The people who may approve, apply, and remove requests.
+
+      **Copies**
+      : For each book, the repository and the folder where Jam writes its copy.
+      Once a book has a copy, the project writes its books only in Jam.
+  24:
+    anchored: sha256:fc5f7b8d977397bbaf73b514c8d9a4f4425d2751af6be544420f1158768fb63d
+    text: |
+      * Projects
+        * [Telling a project's agents what they need to know](agent-context.md)
+        * [Changing a project's books](change-a-book.md)
+  25:
+    anchored: sha256:0530f35d2ef329c185bc321877a2754953242a0fa8c08d3741bf98a2d79f5d70
+    text: |
+      * [About this manual](index.md)
+      * [Signing in and finding your way](start/signing-in.md)
+      * [Glossary](glossary.md)
+      * Concepts
+        * [Projects](concepts/project.md)
+        * [Names and short ids](concepts/ids.md)
+        * [Roles, agents, and sessions](concepts/agent.md)
+        * [Intercom: conversations, messages, and asks](concepts/intercom.md)
+        * [Units of work](concepts/work.md)
+        * [Escalation](concepts/escalation.md)
+        * [Destinations](concepts/destination.md)
+        * [Kits and studios](concepts/kit.md)
+        * [Books](concepts/books.md)
+        * [Model specs](concepts/model-spec.md)
+        * [Session assistants](concepts/session-assistant.md)
+        * [The config repo and its branches](concepts/config-repo.md)
+      * Using the Inbox
+        * [Reading and replying](inbox/channels.md)
+        * [Writing a message](inbox/composer.md)
+        * [Answering asks](inbox/asks.md)
+        * [Watching a session](inbox/session.md)
+        * [Whiteboards](inbox/whiteboards.md)
+        * [Your account, app tokens, and notifications](inbox/account.md)
+      * Configuration
+        * [The dashboard, search, and health](configuration/dashboard.md)
+        * [Configuring a project](configuration/projects.md)
+        * [Configuring users](configuration/users.md)
+        * [Configuring roles and raising agents](configuration/roles.md)
+        * [An agent's page](configuration/agents.md)
+        * [Destinations](configuration/destination.md)
+        * [Credentials](configuration/credentials.md)
+        * [Configuring a model spec](configuration/model-specs.md)
+        * [Configuring an assistant spec](configuration/assistant-specs.md)
+        * [Configuring a kit](configuration/kits.md)
+        * [Editing on a branch and applying the config repo](configuration/config-branches.md)
