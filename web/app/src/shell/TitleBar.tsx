@@ -84,7 +84,8 @@ export function TitleBar({ brand, tabs, mount, current, name, initial, roles, me
 export function UserTitleBar({ boot }: { boot: Bootstrap }) {
   const { pathname } = useLocation();
   const { data: scope } = useScope();
-  const status = statusProject(boot.projects, scope);
+  // Until the scope has loaded (or if it fails), the server's link stands.
+  const status = scope ? statusProject(boot.projects, scope) : "";
   const tabs = boot.tabs.map((t) => t.key === "status" && status !== "" ? { ...t, href: `${APP}p/${encodeURIComponent(status)}/status` } : t);
   const [sounds, soundsDialog] = useDisclosure(false);
   const [apps, appsDialog] = useDisclosure(false);
