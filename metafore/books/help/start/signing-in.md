@@ -123,12 +123,14 @@ Your scope limits these parts of the app:
 
 * In the Inbox, the rail's **`Me`**, **Work**, and **Agents** sections
 ([The rail](../inbox/channels.md#the-rail)).
-* The **Status** tab, which opens the first project in your scope that you're a member of.
+* :mf-change[The **Status** tab, which opens the first project in your scope that you're a member of.]{req=COV-870 id=3}
 * In the admin console, the **Agents** list and the **Projects** in the **Config** tree
 ([The Config tree](../configuration/dashboard.md#the-config-tree)).
 
+:::mf-change{req=COV-870 id=4}
 Search, the dashboard, and **Health** always cover the whole Jam,
 and so does a link to a conversation or a page.
+:::
 **Tracking**, users, kits, destinations, credentials, and model specs belong to no project,
 so the **Config** tree always shows them.
 
