@@ -129,7 +129,9 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	}
 	last, err := b.books.Commit(ctx, string(p.ID))
 	switch {
-	case errors.Is(err, books.ErrNotFound):
+	// No import yet, or an admin cleared the stored commit after the default
+	// branch's history was rewritten (books.md, "The import").
+	case errors.Is(err, books.ErrNotFound), err == nil && last == "":
 	case err != nil:
 		b.log.Error("books import: reading the last import's commit failed", "project", p.Name, "error", err.Error())
 		refuse(http.StatusInternalServerError, nil, "could not read the last import")

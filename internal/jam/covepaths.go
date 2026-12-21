@@ -34,6 +34,7 @@ var covePaths = []struct {
 	{"/squawks/ask/amend", CoveSquawks}, {"/squawks/ask/withdraw", CoveSquawks}, {"/squawks/asks", CoveSquawks},
 	{"/squawks/uploads", CoveSquawks}, {"/squawks/boards", CoveSquawks}, {"/squawks/boards/", CoveSquawks},
 	{"/squawks/blobs/", CoveSquawks}, {"/squawks/observe/", CoveSquawks},
+	{"/squawks/books/", CoveSquawks},
 	{"/escalate", CoveEscalate},
 	{"/end", CoveTurnEnd}, {"/idle", CoveTurnEnd}, {"/mute", CoveTurnEnd}, {"/kept", CoveTurnEnd},
 	{"/report", CoveReport}, {"/mission", CoveMission}, {"/focus", CoveFocus},

@@ -249,3 +249,51 @@ func TestBookReaderRoutes(t *testing.T) {
 		t.Errorf("no store = %d; want 503", rec.Code)
 	}
 }
+
+// /squawks routes the books' paths ahead of its suffix routes, so a request
+// or page named targets, commit, or uploads reaches the books, and a
+// session reads its own project's records.
+func TestSquawksRoutesBooks(t *testing.T) {
+	f := newSqFixture(t)
+	store := books.NewMem(anchors.Strip)
+	set := books.Set{Commit: "c1", Requests: []books.Request{
+		{ID: "targets", Config: []byte("title: T\n")}, {ID: "commit", Config: []byte("title: C\n")}, {ID: "uploads", Config: []byte("title: U\n")},
+	}}
+	if _, err := store.Replace(context.Background(), string(f.project.ID), set); err != nil {
+		t.Fatal(err)
+	}
+	f.h.SetBooks(&BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}, NewBooksImport(f.store, store, &fakeHistory{}, nil, nil))
+	for _, id := range []string{"targets", "commit", "uploads"} {
+		rec := f.do(http.MethodGet, "/squawks/books/requests/"+id, f.ticket, "")
+		var got BookRequestRead
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.ID != id {
+			t.Fatalf("request_read(%s) = %d %s", id, rec.Code, rec.Body)
+		}
+	}
+	if rec := f.do(http.MethodGet, "/squawks/books/pages/help/commit", f.ticket, ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "unknown page") {
+		t.Fatalf("book_read(help/commit) = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(http.MethodGet, "/squawks/books/map", f.ticket, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("map_read with no map = %d %s", rec.Code, rec.Body)
+	}
+	// The import: impl isn't one of acme's importers.
+	if rec := f.do(http.MethodPost, "/squawks/books/import", f.ticket, "{}"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "books.importers") {
+		t.Fatalf("book_import = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(http.MethodGet, "/squawks/books/nope", f.ticket, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("an unknown books route = %d %s", rec.Code, rec.Body)
+	}
+	if CoveHandlerFor("/squawks/books/requests/commit") != CoveSquawks {
+		t.Fatal("/squawks/books/ isn't a cove path")
+	}
+}
+
+// Without books, the books' routes answer 503 and never reach messaging.
+func TestSquawksBooksOff(t *testing.T) {
+	f := newSqFixture(t)
+	for _, c := range []struct{ method, path string }{{http.MethodGet, "/squawks/books/map"}, {http.MethodPost, "/squawks/books/import"}} {
+		if rec := f.do(c.method, c.path, f.ticket, "{}"); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s %s = %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+}

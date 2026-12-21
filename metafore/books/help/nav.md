@@ -10,7 +10,7 @@
   * [Escalation](concepts/escalation.md)
   * [Destinations](concepts/destination.md)
   * [Kits and studios](concepts/kit.md)
-  * ::mf-insert{req=COV-877 id=16}
+  * [Books](concepts/books.md)
   * [The spec board](concepts/spec-board.md)
   * [Model specs](concepts/model-spec.md)
   * [Session assistants](concepts/session-assistant.md)

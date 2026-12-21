@@ -17,13 +17,13 @@ Protophor's own pages are in that repository's architecture book.
 
 ## What cove keeps
 
-:::mf-change{req=COV-877 id=13}
 * Its books, `metafore/books/help/` and `metafore/books/architecture/`,
   its requests in `metafore/requests/`, and its map, `metafore/map.yml`.
-* The status view, which reads the `map.json` and `requests.json` that cove's team site publishes
-  ([](usage/jam/status-view.md)).
-  It reads protophor's formats, so a change to them changes the status view in the same release of Jam.
-:::
+  Jam keeps a copy of all three, which the status view and the Books view read ([](usage/jam/books.md)):
+  cove's editor imports them with `book_import`, with `just request check --json`'s output,
+  after each merge to `main` that changes `metafore/`.
+* The status view ([](usage/jam/status-view.md)), which reads protophor's formats,
+  so a change to them changes the status view in the same release of Jam.
 * The manual's screenshots, which shoot the Jam app ([](manual.md)).
 * Vale and its pages' selection ([](manual-vale.md)), which `protophor.yml`'s `checks` name.
 * The `just` recipes, which run the pinned copy.

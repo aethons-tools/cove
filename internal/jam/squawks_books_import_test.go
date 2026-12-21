@@ -299,3 +299,26 @@ func (s staticCreds) Resolve(name string) (string, error) {
 	}
 	return v, nil
 }
+
+// clearedCommit is a books.Store whose stored commit an admin cleared.
+type clearedCommit struct{ *books.Mem }
+
+func (clearedCommit) Commit(context.Context, string) (string, error) { return "", nil }
+
+// After the default branch's history is rewritten, the last import's commit
+// is on no branch and every import is refused, until an admin clears the
+// stored commit (books.md, "The import"): an empty one is no last import.
+func TestBooksImportAfterTheStoredCommitIsCleared(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c2)))
+	signaltest.Recv(t, f.sigs)
+	f.hist.commits = []string{c1, c3} // c2 is gone from the rewritten history
+	f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c3)), http.StatusConflict, "doesn't descend from the last import's commit", c2)
+	f.h.books = clearedCommit{f.books}
+	if res := importOK(t, f.postBundle(t, "editor", importBundle(c3))); res.Commit != c3 {
+		t.Fatalf("import after the clear = %+v", res)
+	}
+	if got, _ := f.books.Commit(context.Background(), string(f.app.ID)); got != c3 {
+		t.Fatalf("stored commit = %q, want %q", got, c3)
+	}
+}

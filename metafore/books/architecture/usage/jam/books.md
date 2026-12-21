@@ -1,6 +1,6 @@
 ---
 summary: "Books in Jam: the records Jam keeps for each project's books, requests, and map (`internal/books`, `books.Store`), what a page's text, its as-is text, and its revisions are, the import from a checkout (`book_import`, `POST /squawks/books/import`) and who may run it, the reading tools (`book_pages`, `book_read`, `request_read`, `map_read`), and the API the Jam app's Books view reads."
-read_when: You are changing how Jam stores a project's books, requests, or map, importing a checkout's `metafore/`, a `book_import` was refused, you are adding or changing a book reading tool or the books API, or you need where the status view's map and request states come from.
+read_when: You are changing how Jam stores a project's books, requests, or map, importing a checkout's `metafore/`, a `book_import` was refused (also after the default branch's history was rewritten), you are adding or changing a book reading tool or the books API, or you need where the status view's map and request states come from.
 owns: "the books records and `books.Store` (books, files, revisions, requests, the map), the import (its bundle, its route, its rules, and the project's `books` settings that say who may run it), the reading tools, and the books API (`/app/user/api/projects/{project}/books…`). Does NOT own the formats of a page, a request, or the map (protophor's markdown-books.md, metafore-requests.md, and metafore-map.md), the Books view in the Jam app (books-view.md), or the status view (status-view.md and status-page.md)."
 prereqs: projects.md for a project and its settings; protophor's metafore-requests.md for a request's format
 tier: leaf
@@ -109,6 +109,20 @@ The tool refuses, before it posts, a checkout whose `metafore/` has changes `HEA
 `internal/books/bundle.go` and `check.go` the bundle and its `book.yml` and `map.yml` checks,
 and `cmd/jam-studio-agent/mcp_books_import.go` the tool.
 Without `check`, every request is imported with no state.
+
+If someone rewrites the default branch's history, such as with a force-push,
+the last import's commit may no longer be on it,
+and Jam then refuses every later import with 409.
+To recover, an admin clears the project's stored commit in Jam's Postgres database,
+here for the project `cove`:
+
+```sql
+UPDATE book_sets SET commit = '' WHERE project_id = (SELECT id FROM projects WHERE name = 'cove');
+```
+
+Jam takes an empty stored commit as no last import:
+it checks the next import's commit against the default branch only, as for a project's first import,
+and the project's records and their revisions stay as they are.
 
 A project's settings have a `books` block,
 editable in the console in the project's **Books** section ([projects](projects.md)):
