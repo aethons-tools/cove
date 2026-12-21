@@ -9,6 +9,8 @@ graph LR
   PUBLIC-DIAGRAM --> B
 ----
 
+A reference to it: <<flow>>.
+
 An internal diagram.
 
 [mermaid.internal,alt="Secret flow"]
