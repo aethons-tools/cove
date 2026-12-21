@@ -97,24 +97,31 @@ slots:
     text: |
       ## Editing
 
-      A member writes a request on the rendered page,
+      A member writes a request on the page as it looks,
       with the request picked in the version switch ([](books-lifecycle.md)).
-      `web/app/src/books/edit/` holds the editor.
+      `web/app/src/books/edit/` holds the editor,
+      built on MDXEditor (`@mdxeditor/editor`, MIT), loaded as a lazy chunk.
 
       | Part | File | Shows |
       | --- | --- | --- |
       | **New request** | `NewRequest.tsx` | in the version switch: a parent unit, picked by its key or title, and the title and changelog; **Create** makes a `draft` and shows it |
       | Request panel | `RequestPanel.tsx` | in place of the page panel while a request is shown: its title, changelog, lifecycle state, Check state and findings, the pages it changes, a link to its conversation, and the buttons that its state and the viewer's rights allow: **Edit**, **Propose**, **Approve**, **Apply**, and **Remove** |
-      | Selection bar | `SelectionBar.tsx` | in edit mode, over a selection on the page: **Change**, **Insert before**, **Insert after**, and **Delete** |
-      | Slot editor | `SlotEditor.tsx` | in edit mode, each of the request's changes and inserts as its slot's Markdown source, in place of its rendered text |
+      | Page editor | `PageEditor.tsx` | in edit mode, the page with the request applied, in MDXEditor, with its toolbar: text styles, headings, lists, links, tables, images, and code |
+      | Locked block | `LockedBlock.tsx` | in the page editor, a block MDXEditor can't show as written, drawn as the view draws it, with **Edit source**, which opens its Markdown in a code editor |
 
       **Edit** turns the request's view into edit mode, in the same layout.
-      A selection maps to the page's text through the unified tree's positions,
-      so each **Change**, **Insert**, or **Delete** becomes an op with `at` offsets ([](books-lifecycle.md#editing-a-request)).
-      In edit mode, a page's menu in the tree offers **Add page** and **Remove page**.
-      The editor holds its ops and sends them in one `edit`, with the version it read, on **Save**;
-      **Cancel** drops them.
-      A refusal shows at the op's slot or selection, and **Save** stays off until there's none;
+      The page editor loads the page with the request applied, as `book_read` gives it, and its changes stay marked.
+      It locks the blocks MDXEditor doesn't keep as written:
+      front matter, team-only content, definition lists, diagrams, and other requests' changes.
+      Each is an MDXEditor directive descriptor that keeps its Markdown as it is,
+      so only **Edit source** changes it.
+      In edit mode, a page's menu in the tree offers **Add page** and **Remove page**;
+      a page the request adds opens in the page editor whole.
+
+      On **Save**, the editor sends each page it changed as one `page` op, with the version it read, in one `edit`
+      ([Editing a whole page](books-lifecycle.md#editing-a-whole-page)).
+      **Cancel** drops the changes.
+      A refusal shows at its block, and **Save** stays off until there's none;
       a 409 on the version says that someone else saved the request, with **Reload**.
       Outside edit mode, a `books` live event refreshes the request.
   13:

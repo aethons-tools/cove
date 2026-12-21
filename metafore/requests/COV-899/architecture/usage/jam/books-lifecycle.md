@@ -87,6 +87,7 @@ Two people editing one request never merge their edits.
 
 | Op | Does |
 | --- | --- |
+| `{op: page, page, text}` | Takes `text` as the whole page with the request applied, and writes the request's slots from the differences ([Editing a whole page](#editing-a-whole-page)) |
 | `{op: change, page, find, text}` | Changes the text `find`, which must occur once in the page's text, to `text` |
 | `{op: insert, page, find, before?, text}` | Inserts `text` after `find`, or before it |
 | `{op: delete, page, find}` | Deletes the blocks `find` touches |
@@ -96,12 +97,28 @@ Two people editing one request never merge their edits.
 | `{op: add-page, path, text}`, `{op: remove-page, path}` | Adds a new file, or removes a page, by its path under `metafore/books/` |
 | `{op: fields, title?, changelog?}` | Changes the request's title or changelog |
 
-In place of `find`, the app sends `at: [start, end]`, offsets in the page's text as the books API gives it.
 A `find` that's inside another open request's slot text, or an `in: {request, slot}`, edits that slot's text instead,
 and adds the other request to this one's `after`.
 Jam refuses an edit that makes a format error, or a span it can't anchor:
 in front matter, a table, or code; across part of an anchor; or around another request's anchor.
 The refusal (422) names the op and the reason.
+
+### Editing a whole page
+
+The Jam app's editor edits the page as it looks,
+and sends the result as one `page` op ([](books-view.md#editing)).
+Jam compares `text` with the page as `book_read` gives it with the request applied, block by block:
+
+1. It splits both into top-level blocks as the book build parses them.
+2. It matches the blocks in order on their hashes, taken as an anchor's hash is ([The hash](books-requests.md#the-hash)),
+   so text whose lines were only broken anew matches.
+3. Each run of blocks that don't match becomes a slot:
+   a container change for changed blocks, a leaf insert for new ones, and a delete for blocks that went.
+   A run in one of the request's own slots rewrites that slot's text,
+   and a run in another open request's slot writes into that slot's text, with that request in `after`.
+
+A difference in front matter, or in a block the editor locks, is refused.
+Two runs next to each other become one slot.
 
 An edit to a `proposed` request keeps it `proposed`.
 An edit to an `approved` request returns it to `proposed`, so what was approved is what is built,

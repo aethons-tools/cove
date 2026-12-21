@@ -28,22 +28,23 @@ To open a request someone else started, pick it in the version list.
 ## Edit a request
 
 1. With the request shown, click **Edit** in the request panel.
-   Each change in the request shows its Markdown, ready to edit.
-2. Select the text you want to change on the page, then pick what to do:
-   - To replace it, click **Change**, and type the new text.
-   - To add text, click **Insert before** or **Insert after**, and type the text.
-   - To take it out, click **Delete**.
-3. Optional: To add a page, open the menu of a page in the table of contents, and click **Add page**.
+   The page becomes editable, as it looks, with the request's changes in place.
+2. Change the page as you would in a word processor:
+   type, delete, and use the toolbar for headings, lists, links, tables, and images.
+3. Optional: Some parts of a page, such as team-only notes, show locked.
+   To change one, click its **Edit source**, and edit its Markdown.
+4. Optional: To add a page, open the menu of a page in the table of contents, and click **Add page**.
    To take a page out, click **Remove page** in the same menu.
-4. Click **Save**.
+5. Click **Save**.
 
-A problem shows on the change that has it,
-such as a selection that can't be changed because it's in a table,
+Jam works out what you changed and marks it on the page:
+changed text in orange, added text in green, and removed text struck through in red.
+A problem shows on the part that has it,
 and **Save** stays off until there are none.
 If someone else saved the request while you were editing it,
 Jam asks you to reload it and make your edit again.
 
-If the text you select is already changed by another open request,
+If the text you edit is already changed by another open request,
 your change is written on top of that request's text,
 and yours waits until the other one is built.
 

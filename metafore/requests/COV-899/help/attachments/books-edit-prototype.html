@@ -36,9 +36,16 @@
   .changed { border-left: 3px solid var(--orange); background: var(--orange-l); padding: 6px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; }
   .added { border-left: 3px solid var(--green); background: var(--green-l); padding: 6px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; }
   .tag { font-size: 11px; font-weight: 700; color: var(--orange); } .added .tag { color: var(--green); }
-  textarea.slot { display: none; width: 100%; min-height: 92px; font: 13px/1.45 ui-monospace, Menlo, monospace; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
-  body.editing textarea.slot { display: block; } body.editing .rendered { display: none; }
   .err { display: none; color: var(--red); font-size: 12px; margin-top: 4px; } .err.on { display: block; }
+  .toolbar { display: none; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; background: #f8f9fa; position: sticky; top: 0; }
+  .toolbar > * { padding: 2px 8px; border-radius: 4px; cursor: pointer; font-style: normal; }
+  .toolbar > *:hover { background: #e9ecef; }
+  body.editing .toolbar { display: flex; }
+  body.editing #page { outline: 2px solid #d0ebff; outline-offset: 8px; border-radius: 4px; }
+  .locked { border: 1px dashed var(--primary); border-radius: 6px; padding: 18px 12px 8px; margin: 14px 0; position: relative; }
+  .lk { position: absolute; top: -9px; left: 10px; background: #fff; padding: 0 6px; color: var(--primary); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  .locked .src, .locked .es { display: none; } body.editing .locked .es { display: inline-block; margin-top: 6px; font-size: 12px; }
+  .locked.open .src { display: block; width: 100%; min-height: 70px; font: 12px ui-monospace, monospace; } .locked.open .rendered { display: none; }
   .selbar { display: none; position: absolute; gap: 4px; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 5; }
   .selbar.on { display: flex; } .selbar button { padding: 3px 8px; font-size: 13px; }
   .panel { width: 280px; flex: none; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
@@ -82,26 +89,29 @@
     </div>
     <div class="page">
       <div class="doc" id="doc">
+        <div class="toolbar"><b title="Bold">B</b><i title="Italic">I</i><span>H2</span><span>H3</span><span title="Bulleted list">•≡</span><span title="Numbered list">1≡</span><span title="Link">🔗</span><span title="Table">▦</span><span title="Image">🖼</span><span title="Code">{ }</span></div>
+        <div id="page" contenteditable="false" oninput="dirty()">
         <h1>Books</h1>
         <p>A project's <b>books</b> are its written description of what it builds:
         for Jam's own team, the user manual you're reading and the architecture book.
         Jam keeps each project's books, the changes planned to them, and its map,
         so you read them in the Jam app, next to the project's tickets.</p>
         <h2>Versions</h2>
-        <div class="changed"><span class="tag">COV-1000 · change 1</span>
-          <div class="rendered"><p>Each page has two versions, and every request adds one of its own.</p></div>
-          <textarea class="slot" id="s1" oninput="check()">Each page has two versions, and every request adds one of its own.</textarea>
-          <div class="err" id="e1">A change can't hold a table's row on its own: select the whole table.</div>
-        </div>
+        <div class="changed"><p>Each page has two versions, and every request adds one of its own.</p></div>
         <p><b>Next</b> is the page as it is now.
         <b>Goal</b> is the page with every planned change in place.</p>
-        <div class="added"><span class="tag">COV-1000 · insert 2</span>
-          <div class="rendered"><p>A request goes through these stages: draft, proposed, approved, building, and applied.</p></div>
-          <textarea class="slot">A request goes through these stages: draft, proposed, approved, building, and applied.</textarea>
+        <div class="added"><p>A request goes through these stages: draft, proposed, approved, building, and applied.</p></div>
+        <p>To see one change on its own, pick it from the list of planned changes.</p>
+        <div class="locked" contenteditable="false"><span class="lk">Team only · locked</span>
+          <div class="rendered">Notes for the team: the Books view is <code>web/app/src/books/</code>.</div>
+          <textarea class="src">:::internal
+
+Notes for the team: the Books view is `web/app/src/books/`.
+
+:::</textarea>
+          <button class="es" onclick="this.parentNode.classList.toggle('open')">Edit source</button>
         </div>
-        <p id="sel">To see one change on its own, pick it from the list of planned changes.
-        Select this sentence to see the selection bar.</p>
-        <div class="selbar" id="selbar"><button>Change</button><button>Insert before</button><button>Insert after</button><button>Delete</button></div>
+        </div>
       </div>
       <div class="panel">
         <h3>Explain the request stages</h3>
@@ -112,7 +122,7 @@
         <div class="k">Pages it changes</div><ul><li>Books</li><li>Changing a project's books <i>(new)</i></li></ul>
         <div class="btns" id="btns"></div>
         <div class="foot"><button onclick="setEdit(false)">Cancel</button><button class="primary" id="save" onclick="setEdit(false)">Save</button></div>
-        <div class="note">Version 4. Last saved by you.</div>
+        <div class="note">Version 4. Last saved by you. In edit mode, type on the page; Jam works out the changes on Save.</div>
       </div>
     </div>
   </div>
@@ -138,19 +148,10 @@
       b.appendChild(x)
     }
   }
-  function setEdit (on) { document.body.classList.toggle('editing', on); if (on && st === 'approved') go('proposed'), document.body.classList.add('editing'); render() }
-  function check () {
-    const bad = document.getElementById('s1').value.includes('|')
-    document.getElementById('e1').classList.toggle('on', bad); document.getElementById('save').disabled = bad
-  }
-  document.addEventListener('mouseup', () => {
-    const s = window.getSelection(), bar = document.getElementById('selbar')
-    if (!document.body.classList.contains('editing') || s.isCollapsed || !document.getElementById('sel').contains(s.anchorNode)) { bar.classList.remove('on'); return }
-    const r = s.getRangeAt(0).getBoundingClientRect(), d = document.getElementById('doc').getBoundingClientRect()
-    bar.style.left = (r.left - d.left) + 'px'; bar.style.top = (r.top - d.top - 40) + 'px'; bar.classList.add('on')
-  })
+  function dirty () { document.getElementById('save').disabled = false }
+  function setEdit (on) { document.getElementById('page').contentEditable = on ? 'true' : 'false'; document.body.classList.toggle('editing', on); if (on && st === 'approved') go('proposed'), document.body.classList.add('editing'); render() }
   document.getElementById('doc').style.position = 'relative'
-  render()
+  setEdit(true)
 </script>
 </body>
 </html>
