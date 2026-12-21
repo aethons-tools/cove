@@ -81,8 +81,11 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	if p.User != nil {
 		roles = append(roles, "member")
 		tb.Tabs = append(tb.Tabs, userTabs...)
+		// Books opens the same project as Status
+		// (metafore/books/architecture/usage/jam/books-view.md).
 		if project := statusProject(*p.User, sh.Scope); project != "" {
-			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: "/app/user/p/" + url.PathEscape(project) + "/status"})
+			at := "/app/user/p/" + url.PathEscape(project)
+			tb.Tabs = append(tb.Tabs, Tab{Key: "status", Label: "Status", Href: at + "/status"}, Tab{Key: "books", Label: "Books", Href: at + "/books"})
 		}
 	}
 	if p.Admin {
@@ -103,7 +106,7 @@ func TitlebarFor(r *http.Request, current string) Titlebar {
 	return tb
 }
 
-// statusProject is the project the Status tab opens: the user's first
+// statusProject is the project the Status and Books tabs open: the user's first
 // project in their scope, else their first project; "" with none.
 func statusProject(u jam.Participant, scope func(ident.ID) jam.AppScope) string {
 	if len(u.Projects) == 0 {

@@ -21,6 +21,7 @@ It reads the books API ([](books.md#the-books-api)) and changes nothing.
 
 `booksPath(project, book?, path?)` in `src/paths.ts` builds them.
 A path names a page without `.md`; a `#` fragment is a heading's slug.
+The query `?v=goal`, or `?v=` and a request's id, names the version shown; with none, it is **Next**, and a link between pages keeps it.
 The title bar's **Books** tab opens the Books view of the project that the **Status** tab opens ([app-scope](app-scope.md)),
 and a principal who is no member has no such tab.
 A `books` live event invalidates `["books"]`, so the view refreshes when a project's books are imported.
@@ -53,6 +54,7 @@ So a page looks as the team site's build shows it, with these differences:
 
 With **Next**, the page shows its as-is text.
 With **Goal** or a request, it shows its text with those requests applied, as `book_read` gives it,
+in `after` order, leaving out a request whose state has errors, conflicts, or `notAfter`, and those after it,
 and their changes marked as the team site's Goal marks them:
 changed text in orange, added text in green, and removed text struck through in red.
 A page that a request adds shows in the tree, in its place, all in green.
@@ -63,5 +65,5 @@ The status page and the Books view link to each other:
 
 * The status page's **Books** opens the Books view of the same project.
 * A page on a ticket's card, or in a district's window, opens its route in the view ([status-page](status-page.md#the-page)).
-* The page panel's district opens the status page with that district's window open,
-  and a ticket opens its card there.
+* The page panel's district opens the status page with that district's window open (`?district=` and its id),
+  and a ticket opens its card there (`?ticket=` and its key).

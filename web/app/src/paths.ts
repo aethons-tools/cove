@@ -9,6 +9,14 @@ export const workPath = (key: string) => `${APP}w/${encodeURIComponent(key)}`;
 // statusPath is the status view of the project named project.
 export const statusPath = (project: string) => `${APP}p/${encodeURIComponent(project)}/status`;
 
+// booksPath is the Books view of the project named project: its first book's
+// start page, or the page at path (in the book, without .md) of the book
+// whose folder is book, or, with no path, that book's start page
+// (metafore/books/architecture/usage/jam/books-view.md).
+export const booksPath = (project: string, book?: string, path?: string) =>
+  `${APP}p/${encodeURIComponent(project)}/books` +
+  (book ? `/${encodeURIComponent(book)}` + (path ? `/${path.split("/").map(encodeURIComponent).join("/")}` : "") : "");
+
 // The app links by short id, such as chn_aa0042, and falls back to the full
 // id for a thing without one (metafore/books/architecture/usage/jam/ids.md).
 // A route takes either: sameId matches a route's id against a thing's.

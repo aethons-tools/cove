@@ -98,15 +98,22 @@ func TestTitlebarBrandFallbackAndEmptyName(t *testing.T) {
 	}
 }
 
-// A member of a project has a Status tab, opening their first project's
-// status view; a member of none has none.
+// A member of a project has a Status and a Books tab, opening their first
+// project's status view and Books view; a member of none has neither.
 func TestTitlebarStatusTab(t *testing.T) {
-	tb := titlebarFor(t, appui.Principal{User: &jam.Participant{Name: "Ada", Projects: []string{"my app", "other"}}}, "")
-	if got := keys(tb); !reflect.DeepEqual(got, []string{"inbox", "status"}) {
+	tb := titlebarFor(t, appui.Principal{User: &jam.Participant{Name: "Ada", Projects: []string{"my app", "other"}}}, "books")
+	if got := keys(tb); !reflect.DeepEqual(got, []string{"inbox", "status", "books"}) {
 		t.Fatalf("keys = %v", got)
 	}
 	if href := tb.Tabs[1].Href; href != "/app/user/p/my%20app/status" {
 		t.Errorf("status href = %q", href)
+	}
+	if b := tb.Tabs[2]; b.Label != "Books" || b.Href != "/app/user/p/my%20app/books" || !b.Current {
+		t.Errorf("books tab = %+v", b)
+	}
+	none := titlebarFor(t, appui.Principal{User: &jam.Participant{Name: "Bo"}}, "")
+	if got := keys(none); !reflect.DeepEqual(got, []string{"inbox"}) {
+		t.Errorf("a member of no project: keys = %v", got)
 	}
 }
 
@@ -139,6 +146,9 @@ func TestTitlebarStatusTabFollowsScope(t *testing.T) {
 		appui.WithShell(probe, appui.Shell{Scope: c.scope}).ServeHTTP(httptest.NewRecorder(), r)
 		if href := got.Tabs[1].Href; href != "/app/user/p/"+c.want+"/status" {
 			t.Errorf("%s: status href = %q", c.name, href)
+		}
+		if href := got.Tabs[2].Href; href != "/app/user/p/"+c.want+"/books" {
+			t.Errorf("%s: books href = %q", c.name, href)
 		}
 	}
 }

@@ -103,8 +103,8 @@ function serve(v: StatusView | { status: number; error: string } = view()) {
   return sent;
 }
 
-function renderStatus(project = "jam") {
-  const router = createMemoryRouter([{ path: "/app/user/p/:project/status", element: <Status /> }], { initialEntries: [`/app/user/p/${project}/status`] });
+function renderStatus(project = "jam", search = "") {
+  const router = createMemoryRouter([{ path: "/app/user/p/:project/status", element: <Status /> }], { initialEntries: [`/app/user/p/${project}/status${search}`] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return Object.assign(render(
     <MantineProvider theme={theme} env="test">
@@ -217,6 +217,15 @@ describe("the status view", () => {
     // A ticket in the window opens its card.
     await user.click(within(w).getByText("COV-4"));
     expect(screen.getByRole("dialog", { name: "COV-4" })).toBeInTheDocument();
+  });
+
+  it("opens a district's window from ?district=, and a ticket's card from ?ticket=", async () => {
+    serve();
+    const { unmount } = renderStatus("jam", "?district=intercom");
+    expect(await screen.findByRole("dialog", { name: "Intercom & sessions" })).toBeInTheDocument();
+    unmount();
+    renderStatus("jam", "?ticket=COV-4");
+    expect(await screen.findByRole("dialog", { name: "COV-4" })).toBeInTheDocument();
   });
 
   it("shows the error when the API fails", async () => {
