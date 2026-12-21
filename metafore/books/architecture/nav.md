@@ -1,5 +1,3 @@
-:::mf-change{req=COV-899 id=28}
-
 * [](INDEX.md)
   * [](OVERVIEW.md)
   * [](DEVELOPMENT.md)
@@ -25,6 +23,10 @@
     * [](usage/jam/backup.md)
     * [](usage/jam/books.md)
     * [](usage/jam/books-view.md)
+    * ::mf-insert{req=COV-899 id=36}
+    * ::mf-insert{req=COV-899 id=37}
+    * ::mf-insert{req=COV-899 id=38}
+    * ::mf-insert{req=COV-899 id=39}
     * [](usage/jam/collaboration-sharing.md)
     * [](usage/jam/collaboration.md)
     * [](usage/jam/comms-addressing.md)
@@ -152,5 +154,3 @@
     * [](usage/jam-hub/gcp.md)
   * [](usage/build-tools/INDEX.md)
     * [](usage/build-tools/tools.md)
-
-:::

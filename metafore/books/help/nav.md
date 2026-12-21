@@ -1,5 +1,3 @@
-:::mf-change{req=COV-899 id=25}
-
 * [About this manual](index.md)
 * [Signing in and finding your way](start/signing-in.md)
 * [Glossary](glossary.md)
@@ -13,7 +11,7 @@
   * [Destinations](concepts/destination.md)
   * [Kits and studios](concepts/kit.md)
   * [Books](concepts/books.md)
-  * [The spec board](concepts/spec-board.md)
+  * :mf-change[[The spec board](concepts/spec-board.md)]{req=COV-899 id=40}
   * [Model specs](concepts/model-spec.md)
   * [Session assistants](concepts/session-assistant.md)
   * [The config repo and its branches](concepts/config-repo.md)
@@ -36,5 +34,3 @@
   * [Configuring an assistant spec](configuration/assistant-specs.md)
   * [Configuring a kit](configuration/kits.md)
   * [Editing on a branch and applying the config repo](configuration/config-branches.md)
-
-:::
