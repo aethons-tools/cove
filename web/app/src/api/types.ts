@@ -1008,11 +1008,8 @@ export interface AppTokensResponse {
 export interface StatusView {
   project: string;
   /**
-   * DocsSite is the project's docs-site, for Books; "" = none.
-   */
-  docsSite: string;
-  /**
-   * Map is the team site's map.json; absent when the project has none.
+   * Map is the project's map from Jam's books store; absent when it has
+   * none.
    */
   map?: StatusMap;
   /**
@@ -1096,8 +1093,8 @@ export interface StatusPage {
   label: string; // arch/<path> or <module>/<path>
   title: string;
   /**
-   * URL is the page on the team site; "" when its catalog.json doesn't
-   * list the page.
+   * URL is the page's route in the Books view; "" when no page in the
+   * project's books has the label.
    */
   url: string;
 }

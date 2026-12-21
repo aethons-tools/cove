@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import type { StatusDistrict, StatusPage, StatusTicket } from "../api/types";
 import { STATUS, statusOf, URGENT } from "./statuses";
 
@@ -31,11 +32,11 @@ export function FloatWindow({ title, at, onClose, children }: { title: ReactNode
 // top is the highest window's z-index so far.
 let top = 10;
 
-// PageLink is a book page: a link to its page on the team site, or plain
-// text when the site's catalog doesn't list it.
+// PageLink is a book page: a link to its route in the Books view, or plain
+// text when no page in the project's books has its label.
 export function PageLink({ p }: { p: StatusPage }) {
   const text = p.title || p.label;
-  return p.url ? <a href={p.url} target="_blank" rel="noreferrer" title={p.label}>{text}</a> : <span title={p.label}>{text}</span>;
+  return p.url ? <Link to={p.url} title={p.label}>{text}</Link> : <span title={p.label}>{text}</span>;
 }
 
 // pagesOf is every page the tickets name, each once.

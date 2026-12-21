@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { theme } from "../theme";
@@ -23,7 +23,7 @@ const aet66: StatusBlocker = {
 };
 
 const view = (over: Partial<StatusView> = {}): StatusView => ({
-  project: "jam", docsSite: "https://docs.example.com/", mapMissing: false, fetched: "2026-12-11T21:05:00Z",
+  project: "jam", mapMissing: false, fetched: "2026-12-11T21:05:00Z",
   map: {
     title: "Jam",
     districts: [
@@ -40,7 +40,7 @@ const view = (over: Partial<StatusView> = {}): StatusView => ({
     }),
     ticket("COV-3", "ready", {
       pages: [
-        { label: "arch/usage/jam/session-card", title: "Session cards", url: "https://team.example.com/architecture/usage/jam/session-card/" },
+        { label: "arch/usage/jam/session-card", title: "Session cards", url: "/app/user/p/jam/books/architecture/usage/jam/session-card" },
         { label: "ROOT/inbox/compose", title: "", url: "" },
       ],
     }),
@@ -103,8 +103,16 @@ function serve(v: StatusView | { status: number; error: string } = view()) {
   return sent;
 }
 
+// BooksStub stands in for the Books view: it names the route it is at.
+function BooksStub() {
+  return <p>Books view {useLocation().pathname}</p>;
+}
+
 function renderStatus(project = "jam", search = "") {
-  const router = createMemoryRouter([{ path: "/app/user/p/:project/status", element: <Status /> }], { initialEntries: [`/app/user/p/${project}/status${search}`] });
+  const router = createMemoryRouter([
+    { path: "/app/user/p/:project/status", element: <Status /> },
+    { path: "/app/user/p/:project/books/*", element: <BooksStub /> },
+  ], { initialEntries: [`/app/user/p/${project}/status${search}`] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return Object.assign(render(
     <MantineProvider theme={theme} env="test">
@@ -211,8 +219,8 @@ describe("the status view", () => {
     const w = screen.getByRole("dialog", { name: "Intercom & sessions" });
     for (const id of ["COV-3", "COV-4", "COV-5"]) expect(within(w).getByText(id)).toBeInTheDocument();
     expect(within(w).queryByText("COV-2")).toBeNull();
-    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "https://team.example.com/architecture/usage/jam/session-card/");
-    // A page the catalog doesn't list is plain text.
+    expect(within(w).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "/app/user/p/jam/books/architecture/usage/jam/session-card");
+    // A page in none of the project's books is plain text.
     expect(within(w).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
     // A ticket in the window opens its card.
     await user.click(within(w).getByText("COV-4"));
@@ -229,9 +237,9 @@ describe("the status view", () => {
   });
 
   it("shows the error when the API fails", async () => {
-    serve({ status: 502, error: "team site: Cloudflare Access refused connection team-access's token" });
+    serve({ status: 502, error: "tracker: linear: HTTP 500" });
     renderStatus();
-    expect(await screen.findByText(/team site: Cloudflare Access refused connection team-access's token/)).toBeInTheDocument();
+    expect(await screen.findByText(/tracker: linear: HTTP 500/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /map/ })).toBeNull();
   });
 
@@ -426,22 +434,27 @@ describe("the status view", () => {
     expect(document.querySelector("img[src=x]")).toBeNull();
   });
 
-  it("links Books to the docs site, and a page to its URL", async () => {
+  it("opens the project's Books view from Books", async () => {
     serve();
     const user = userEvent.setup();
     renderStatus();
-    expect(await screen.findByRole("link", { name: "Books" })).toHaveAttribute("href", "https://docs.example.com/");
-    await user.click(marker("COV-3")!);
-    const c = screen.getByRole("dialog", { name: "COV-3" });
-    expect(within(c).getByRole("link", { name: "Session cards" })).toHaveAttribute("href", "https://team.example.com/architecture/usage/jam/session-card/");
-    expect(within(c).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    const books = await screen.findByRole("link", { name: "Books" });
+    expect(books).toHaveAttribute("href", "/app/user/p/jam/books");
+    expect(books).not.toHaveAttribute("target");
+    await user.click(books);
+    expect(await screen.findByText("Books view /app/user/p/jam/books")).toBeInTheDocument();
   });
 
-  it("shows no Books without a docs site", async () => {
-    serve(view({ docsSite: "" }));
+  it("opens a card's page at its route in the Books view", async () => {
+    serve();
+    const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
-    expect(screen.queryByRole("link", { name: "Books" })).toBeNull();
+    await user.click(marker("COV-3")!);
+    const c = screen.getByRole("dialog", { name: "COV-3" });
+    expect(within(c).getByText("ROOT/inbox/compose").closest("a")).toBeNull();
+    await user.click(within(c).getByRole("link", { name: "Session cards" }));
+    expect(await screen.findByText("Books view /app/user/p/jam/books/architecture/usage/jam/session-card")).toBeInTheDocument();
   });
 });
 

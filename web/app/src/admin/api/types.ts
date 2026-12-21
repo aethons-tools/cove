@@ -220,6 +220,7 @@ export interface Plan {
   unmanaged: ConfigKeyRow[];
   kitSources: KitSourceRow[];
   refusals: string[]; // any one blocks Apply
+  warnings: string[]; // what the plan ignores; none blocks Apply
   serve: ServeDiff;
 }
 /**

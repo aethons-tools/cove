@@ -846,9 +846,8 @@ type AppTokensResponse struct {
 // (metafore/books/architecture/usage/jam/status-view.md).
 type StatusView struct {
 	Project string `json:"project"`
-	// DocsSite is the project's docs-site, for Books; "" = none.
-	DocsSite string `json:"docsSite"`
-	// Map is the team site's map.json; absent when the project has none.
+	// Map is the project's map from Jam's books store; absent when it has
+	// none.
 	Map *StatusMap `json:"map,omitempty"`
 	// MapMissing says the project has no map: every ticket is on the
 	// _unplaced lot.
@@ -913,8 +912,8 @@ type StatusTicket struct {
 type StatusPage struct {
 	Label string `json:"label"` // arch/<path> or <module>/<path>
 	Title string `json:"title"`
-	// URL is the page on the team site; "" when its catalog.json doesn't
-	// list the page.
+	// URL is the page's route in the Books view; "" when no page in the
+	// project's books has the label.
 	URL string `json:"url"`
 }
 

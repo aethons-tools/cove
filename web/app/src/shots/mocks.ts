@@ -81,7 +81,7 @@ const trackingPlan: Plan = {
   source: "https://github.com/acme/jam-config@main", commit: "7c4e2d1", digest: "d1", changes: 1, unchanged: 4,
   ops: [{ action: "update", kind: "role", name: "acme/reviewer", path: acme + "/agents/reviewer", file: "projects/acme/roles/reviewer.yml",
     lines: [{ op: "…", text: "scope:" }, { op: "-", text: "  ttl: 24h" }, { op: "+", text: "  ttl: 12h" }], tooLarge: false, diff: "" }],
-  forget: [], unmanaged: [{ kind: "kit", name: "default" }, { kind: "model-spec", name: "claude-default" }], kitSources: [], refusals: [],
+  forget: [], unmanaged: [{ kind: "kit", name: "default" }, { kind: "model-spec", name: "claude-default" }], kitSources: [], refusals: [], warnings: [],
   serve: { state: "same", keys: [] },
 };
 

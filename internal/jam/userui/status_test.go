@@ -14,16 +14,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/appui"
-	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // The status view's API (metafore/books/architecture/usage/jam/status-view.md):
-// GET api/projects/{project}/status over a fake board and a fake team site.
+// GET api/projects/{project}/status over a fake board and an in-memory
+// books store.
 
 type fakeBoard struct {
 	issues []tracker.BoardIssue
@@ -38,54 +40,50 @@ func (b *fakeBoard) ListBoard(_ context.Context, doneSince time.Time) ([]tracker
 
 type fakeStatus struct {
 	board   tracker.BoardLister
-	site    site.Site
 	ownTeam string
 	err     error
 	asked   string
 }
 
-func (f *fakeStatus) Board(_ context.Context, projectID string) (tracker.BoardLister, site.Site, string, error) {
+func (f *fakeStatus) Board(_ context.Context, projectID string) (tracker.BoardLister, string, error) {
 	f.asked = projectID
-	return f.board, f.site, f.ownTeam, f.err
+	return f.board, f.ownTeam, f.err
 }
 
-const (
-	statusMapJSON = `{"title":"Jam","districts":[
+const statusMapJSON = `{"title":"Jam","districts":[
  {"id":"intercom","name":"Intercom & sessions","at":[0,0],"size":[4,3],"height":1.2,"outside":false,"teams":[],"pages":["arch/usage/jam/session-*"]},
  {"id":"books","name":"Books","at":[5,0],"size":[3,3],"height":1,"outside":false,"teams":[],"pages":["arch/book-build"]},
  {"id":"process","name":"Process","at":[0,5],"size":[2,2],"height":1,"outside":true,"teams":["AET"],"pages":[]}],
  "links":[["intercom","books"]]}`
-	statusRequestsJSON = `{"requests":{"COV-3":{"ready":false,"conflicts":["COV-9"],"stale":[],"blockedBy":[],"unanchored":[],"notAfter":[],"errors":0},
- "COV-2":{"ready":true,"conflicts":[],"stale":[],"blockedBy":[],"unanchored":[],"notAfter":[],"errors":0}}}`
-	statusCatalogJSON = `{"books":[],"pages":[
- {"book":"architecture","version":"next","path":"book-build.md","label":"arch/book-build","title":"The book build","url":"/architecture/next/book-build.html"}]}`
-)
 
-// statusSite is a team site that serves the three files to the Access
-// token's headers; files overrides them (a missing path is a 404).
-func statusSite(t *testing.T, files map[string]string) site.Site {
+// statusSet is proj's import: the map, the architecture book (labeled
+// arch/) with book-build.md, a page whose front matter names its id, and
+// one with no heading, a second book that also has arch/book-build, and
+// requests COV-3 (conflicts), COV-2 (ready) and COV-8 (no state).
+func statusSet(t *testing.T) books.Set {
 	t.Helper()
-	if files == nil {
-		files = map[string]string{"/map.json": statusMapJSON, "/requests.json": statusRequestsJSON, "/catalog.json": statusCatalogJSON}
+	var m status.Map
+	if err := json.Unmarshal([]byte(statusMapJSON), &m); err != nil {
+		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("CF-Access-Client-Secret") != "s3cret" {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		body, ok := files[r.URL.Path]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(srv.Close)
-	h := http.Header{}
-	h.Set("CF-Access-Client-Id", "id.access")
-	h.Set("CF-Access-Client-Secret", "s3cret")
-	return site.Site{URL: srv.URL, Connection: "team-access", Header: h}
+	return books.Set{Commit: "c1", Map: &m,
+		Books: []books.BookFiles{
+			{Book: books.Book{Name: "jam", Folder: "architecture", Label: "arch/", Config: []byte("name: jam\n")},
+				Files: []books.File{
+					{Path: "book-build.md", Data: []byte("# The book build\n\nHow it builds.\n")},
+					{Path: "usage/jam/session card.md", Data: []byte("---\nid: usage/jam/session-card\n---\n# Session cards\n")},
+					{Path: "untitled.md", Data: []byte("No heading.\n")},
+					{Path: "nav.md", Data: []byte("* [Build](book-build.md)\n")},
+				}},
+			{Book: books.Book{Name: "copy", Folder: "zcopy", Label: "arch/", Config: []byte("name: copy\n")},
+				Files: []books.File{{Path: "book-build.md", Data: []byte("# Another book build\n")}}},
+		},
+		Requests: []books.Request{
+			{ID: "COV-3", Config: []byte("title: x\n"), State: &status.Request{Conflicts: []string{"COV-9"}}},
+			{ID: "COV-2", Config: []byte("title: x\n"), State: &status.Request{Ready: true}},
+			{ID: "COV-8", Config: []byte("title: x\n")},
+		},
+	}
 }
 
 // statusIssues is a board: one ticket per status, a canceled one, and one
@@ -93,7 +91,7 @@ func statusSite(t *testing.T, files map[string]string) site.Site {
 func statusIssues(now time.Time) []tracker.BoardIssue {
 	return []tracker.BoardIssue{
 		{Identifier: "COV-1", Title: "Shipped", Role: tracker.RoleDone, DoneAt: now.Add(-time.Hour), Team: "COV",
-			Labels: []string{"page:arch/usage/jam/session-card"}},
+			Labels: []string{"page:arch/usage/jam/session-card", "page:arch/untitled"}},
 		{Identifier: "COV-2", Title: "Ready, its request ready", Role: tracker.RoleReady, Team: "COV",
 			Labels: []string{"bug", "page:arch/book-build", "page:arch/nowhere"}},
 		{Identifier: "COV-3", Title: "Its request conflicts", Role: tracker.RoleReady, Team: "COV"},
@@ -107,20 +105,20 @@ func statusIssues(now time.Time) []tracker.BoardIssue {
 	}
 }
 
-// docsSiteStore gives every project a docs-site (set only by config apply).
-type docsSiteStore struct{ jam.Store }
-
-func (s docsSiteStore) GetProject(name string) (jam.Project, bool) {
-	p, ok := s.Store.GetProject(name)
-	p.DocsSite = "https://books.example"
-	return p, ok
-}
-
-func statusEnv(t *testing.T, src StatusSource) (*env, jam.Participant, *bytes.Buffer, http.Handler) {
+// statusEnv is the user area over src, with proj's books store holding set
+// (none: an empty store).
+func statusEnv(t *testing.T, src StatusSource, set *books.Set) (*env, jam.Participant, *bytes.Buffer, http.Handler) {
 	t.Helper()
 	e, p := fixture()
-	e.Deps.Store = docsSiteStore{e.st}
 	e.Deps.Status = src
+	st := books.NewMem(anchors.Strip)
+	if set != nil {
+		proj, _ := e.st.GetProject("proj")
+		if _, err := st.Replace(t.Context(), string(proj.ID), *set); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Deps.Books = st
 	var logs bytes.Buffer
 	return e, p, &logs, Handler(e.Deps, slog.New(slog.NewTextHandler(&logs, nil)))
 }
@@ -134,8 +132,8 @@ func getStatus(h http.Handler, p jam.Participant, project string) *httptest.Resp
 func TestStatusAPI(t *testing.T) {
 	board := &fakeBoard{issues: statusIssues(time.Now())}
 	src := &fakeStatus{board: board, ownTeam: "COV"}
-	src.site = statusSite(t, nil)
-	e, p, _, h := statusEnv(t, src)
+	set := statusSet(t)
+	e, p, _, h := statusEnv(t, src, &set)
 	before := time.Now()
 	rec := getStatus(h, p, "proj")
 	if rec.Code != http.StatusOK {
@@ -149,7 +147,7 @@ func TestStatusAPI(t *testing.T) {
 	if d := before.Sub(board.since); d < doneWindow-time.Minute || d > doneWindow+time.Minute {
 		t.Errorf("ListBoard doneSince = %v, want 48 h ago", board.since)
 	}
-	if v.Project != "proj" || v.DocsSite != "https://books.example" || v.MapMissing || v.Map == nil || len(v.Map.Districts) != 3 || v.Fetched.IsZero() {
+	if v.Project != "proj" || v.MapMissing || v.Map == nil || len(v.Map.Districts) != 3 || v.Fetched.IsZero() {
 		t.Errorf("view = %+v", v)
 	}
 	type row struct{ id, status, district string }
@@ -169,12 +167,23 @@ func TestStatusAPI(t *testing.T) {
 	for _, tk := range v.Tickets {
 		byID[tk.Identifier] = tk
 	}
+	// The first book by folder has arch/book-build; arch/nowhere is in no
+	// book, so it has no URL.
 	wantPages := []StatusPage{
-		{Label: "arch/book-build", Title: "The book build", URL: src.site.URL + "/architecture/next/book-build.html"},
-		{Label: "arch/nowhere", Title: "arch/nowhere"}, // not in the catalog: no URL
+		{Label: "arch/book-build", Title: "The book build", URL: "/app/user/p/proj/books/architecture/book-build"},
+		{Label: "arch/nowhere", Title: "arch/nowhere"},
 	}
 	if got := byID["COV-2"].Pages; !reflect.DeepEqual(got, wantPages) {
 		t.Errorf("COV-2 pages = %+v\nwant %+v", got, wantPages)
+	}
+	// A page's label is its front matter's id when it has one, and its
+	// path is escaped; a page with no heading keeps its label as its title.
+	wantPages = []StatusPage{
+		{Label: "arch/usage/jam/session-card", Title: "Session cards", URL: "/app/user/p/proj/books/architecture/usage/jam/session%20card"},
+		{Label: "arch/untitled", Title: "arch/untitled", URL: "/app/user/p/proj/books/architecture/untitled"},
+	}
+	if got := byID["COV-1"].Pages; !reflect.DeepEqual(got, wantPages) {
+		t.Errorf("COV-1 pages = %+v\nwant %+v", got, wantPages)
 	}
 	if got := byID["COV-2"].WaitsOn; len(got) != 0 {
 		t.Errorf("COV-2 waits on %v, want nothing", got)
@@ -203,7 +212,7 @@ func TestStatusAPI(t *testing.T) {
 // all not found.
 func TestStatusAPINotFound(t *testing.T) {
 	src := &fakeStatus{board: &fakeBoard{}}
-	e, p, _, h := statusEnv(t, src)
+	e, p, _, h := statusEnv(t, src, nil)
 	if err := e.st.CreateProject("other"); err != nil {
 		t.Fatal(err)
 	}
@@ -222,16 +231,19 @@ func TestStatusAPINotFound(t *testing.T) {
 	}
 }
 
-// A project with no map (the site answers 404, or it has no team site)
-// still shows every ticket, all on the Unplaced lot (Review Focus 1).
-func TestStatusAPINoMap(t *testing.T) {
-	for name, s := range map[string]func(*testing.T) site.Site{
-		"404":     func(t *testing.T) site.Site { return statusSite(t, map[string]string{}) },
-		"no site": func(*testing.T) site.Site { return site.Site{} },
-	} {
+// With nothing in Jam's books store for the project (no import, or no
+// store at all), the view still shows every ticket: no map, every ticket on
+// the Unplaced lot (Review Focus 1); no state, so a ticket waits only on
+// its blockers; no books, so each page keeps its label as its title.
+func TestStatusAPINothingImported(t *testing.T) {
+	for name, noStore := range map[string]bool{"empty store": false, "no store": true} {
 		t.Run(name, func(t *testing.T) {
-			src := &fakeStatus{board: &fakeBoard{issues: statusIssues(time.Now())}, site: s(t), ownTeam: "COV"}
-			_, p, _, h := statusEnv(t, src)
+			src := &fakeStatus{board: &fakeBoard{issues: statusIssues(time.Now())}, ownTeam: "COV"}
+			e, p, _, h := statusEnv(t, src, nil)
+			if noStore {
+				e.Deps.Books = nil
+				h = Handler(e.Deps, nil)
+			}
 			rec := getStatus(h, p, "proj")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body)
@@ -244,65 +256,52 @@ func TestStatusAPINoMap(t *testing.T) {
 				if tk.District != status.Unplaced {
 					t.Errorf("%s on %q, want %q", tk.Identifier, tk.District, status.Unplaced)
 				}
+				for _, pg := range tk.Pages {
+					if pg.URL != "" || pg.Title != pg.Label {
+						t.Errorf("%s page %+v, want its label as its title and no URL", tk.Identifier, pg)
+					}
+				}
+				if tk.Identifier == "COV-3" && (tk.Status != "ready" || len(tk.WaitsOn) != 0) {
+					t.Errorf("COV-3 is %s waiting on %v; with no request state, want ready", tk.Status, tk.WaitsOn)
+				}
 			}
 		})
 	}
 }
 
-// A failing source answers 502 naming it, never an empty map; no log line
-// carries the Access token (Review Focus 3).
+// failingBooks is a books store whose reads fail.
+type failingBooks struct{ books.Store }
+
+func (failingBooks) Map(context.Context, string) (books.Map, error) {
+	return books.Map{}, errors.New("db: connection refused")
+}
+
+// A failing tracker answers 502 naming it; a failing books store answers
+// 500, never an empty map, and is logged.
 func TestStatusAPIFailures(t *testing.T) {
-	refused := func(t *testing.T) site.Site {
-		s := statusSite(t, nil)
-		s.Header = s.Header.Clone()
-		s.Header.Set("CF-Access-Client-Secret", "wrong-s3cret")
-		return s
-	}
-	broken := func(t *testing.T) site.Site {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
-		t.Cleanup(srv.Close)
-		s := statusSite(t, nil)
-		s.URL = srv.URL
-		return s
-	}
-	for _, tc := range []struct {
-		name  string
-		src   func(*testing.T) *fakeStatus
-		error string
-	}{
-		{"tracker", func(t *testing.T) *fakeStatus {
-			return &fakeStatus{board: &fakeBoard{err: errors.New("linear: HTTP 500")}, site: statusSite(t, nil)}
-		}, "tracker: linear: HTTP 500"},
-		{"site", func(t *testing.T) *fakeStatus {
-			return &fakeStatus{board: &fakeBoard{}, site: broken(t)}
-		}, "team site: map.json: HTTP 500"},
-		{"refused", func(t *testing.T) *fakeStatus {
-			return &fakeStatus{board: &fakeBoard{}, site: refused(t)}
-		}, "team site: Cloudflare Access refused connection team-access's token"},
-		{"credential", func(t *testing.T) *fakeStatus {
-			return &fakeStatus{err: &site.ConnectionError{Connection: "team-access", Err: errors.New("credential team-token isn't demanded")}}
-		}, "team site: connection team-access: credential team-token isn't demanded"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, p, logs, h := statusEnv(t, tc.src(t))
-			rec := getStatus(h, p, "proj")
-			if rec.Code != http.StatusBadGateway {
-				t.Fatalf("status %d, want 502: %s", rec.Code, rec.Body)
-			}
-			var got APIError
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Error != tc.error {
-				t.Errorf("error = %q, want %q", got.Error, tc.error)
-			}
-			if logs.Len() == 0 {
-				t.Error("the failure isn't logged")
-			}
-			for _, secret := range []string{"s3cret", "id.access"} {
-				if strings.Contains(logs.String(), secret) {
-					t.Errorf("a log line carries the Access header %q: %s", secret, logs)
-				}
-			}
-		})
-	}
+	t.Run("tracker", func(t *testing.T) {
+		_, p, logs, h := statusEnv(t, &fakeStatus{board: &fakeBoard{err: errors.New("linear: HTTP 500")}}, nil)
+		rec := getStatus(h, p, "proj")
+		var got APIError
+		if rec.Code != http.StatusBadGateway || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Error != "tracker: linear: HTTP 500" {
+			t.Errorf("status %d, %s; want 502 naming the tracker", rec.Code, rec.Body)
+		}
+		if logs.Len() == 0 {
+			t.Error("the failure isn't logged")
+		}
+	})
+	t.Run("books", func(t *testing.T) {
+		e, p, logs, _ := statusEnv(t, &fakeStatus{board: &fakeBoard{}}, nil)
+		e.Deps.Books = failingBooks{e.Deps.Books}
+		h := Handler(e.Deps, slog.New(slog.NewTextHandler(logs, nil)))
+		rec := getStatus(h, p, "proj")
+		if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "connection refused") {
+			t.Errorf("status %d, %s; want 500 without the store's error", rec.Code, rec.Body)
+		}
+		if !strings.Contains(logs.String(), "connection refused") {
+			t.Errorf("the failure isn't logged: %s", logs)
+		}
+	})
 }
 
 // boardEnv is statusEnv over sessionEnv's sessions, with previews on: the
@@ -311,8 +310,7 @@ func TestStatusAPIFailures(t *testing.T) {
 func boardEnv(t *testing.T) (*env, jam.Participant, jam.Instance, jam.Instance, http.Handler) {
 	t.Helper()
 	e, p, personal, standing, _ := sessionEnv(t)
-	e.Deps.Store = docsSiteStore{e.st}
-	e.Deps.Status = &fakeStatus{board: &fakeBoard{}, site: statusSite(t, nil)}
+	e.Deps.Status = &fakeStatus{board: &fakeBoard{}}
 	e.Deps.PreviewURL = func(actorID, name string) (string, error) {
 		return "https://" + name + "--" + actorID + ".preview.test/", nil
 	}
