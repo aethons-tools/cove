@@ -1,10 +1,10 @@
 ---
 summary: Operational notes for building and testing this repo inside the egress-locked dev sandbox.
-read_when: "You are building or testing this repo inside the egress-locked dev sandbox and `go` or `just` won't fetch or build, or you need how CI works: the merge gate, the store integration job, or the release pipeline."
-owns: dev-sandbox toolchain settings (GOPROXY/GOSUMDB/GOPATH), build/test workarounds, and CI (the merge gate, the store integration job, the release pipeline)
+read_when: "You are building or testing this repo inside the egress-locked dev sandbox and `go` or `just` won't fetch or build, you want a fast test loop while iterating on a change, or you need how CI works: the merge gate, the store integration job, or the release pipeline."
+owns: dev-sandbox toolchain settings (GOPROXY/GOSUMDB/GOPATH), build/test workarounds, the fast local test loop, and CI (the merge gate, the store integration job, the release pipeline)
 prereqs: OVERVIEW.md
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 # Development notes
 
@@ -79,6 +79,22 @@ egress-allow-listed alongside `proxy.golang.org`—both already are, in the
 `egress:` list of the `cove-ic` studio kit (kept in Jam).
 * Generated `.pb.go` files **are committed**. CI never regenerates them—`just buf-gen` is a manual step a developer runs after editing the `.proto`, and
 the diff it produces is reviewed and committed like any other source change.
+
+## A fast local test loop
+
+Don't run the whole suite after every edit.
+While you iterate, test only what you changed:
+
+* Go: run the packages you changed, for example `go test ./internal/jam/boards/...`.
+* The Jam app: `cd web/app && npx vitest related --run <files>` runs the tests that import the files you name,
+  and `npx vitest --changed --run` runs the tests for every file Git reports as changed.
+
+Run the full checks once, before you open a pull request:
+`just test` (the full `go test ./...`) and `cd web/app && npm run check`.
+
+Rerunning `go test ./...` is fast when little changed:
+Go caches test results and reruns only the packages whose code or inputs changed.
+Don't add `-count=1`, which turns the cache off, unless you're checking a test for flakiness.
 
 ## Tests
 
