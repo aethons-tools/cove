@@ -9,7 +9,7 @@ export const project = (p: Partial<ProjectDetail> = {}): ProjectDetail => ({
   rooms: [{ name: "eng", connection: "disc", kind: "discord", ref: "123", postOnly: false }],
   roles: 2, agents: 3, liveAgents: 1, escalation: [], defaultChain: { category: "", tiers: [], spec: "" },
   context: emptyContext, logConfigured: true, squawks: [], notes: { markdown: "", html: "" },
-  acceptSessionsFrom: [], otherProjects: ["executive", "ops"], ...p,
+  acceptSessionsFrom: [], otherProjects: ["executive", "ops"], importers: [], roleNames: ["coder", "editor"], ...p,
 });
 
 // filledContext is a project's agent context with a core, two progressive

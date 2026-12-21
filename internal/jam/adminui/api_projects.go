@@ -76,9 +76,10 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 		ChatService: d.ChatService, ChatServices: append([]string{}, d.ChatServices...), Members: []MemberRow{}, Rooms: []RoomRow{},
 		Roles: len(d.Roles), Agents: d.Agents, LiveAgents: d.LiveCoves, Escalation: []ChainRow{}, DefaultChain: chainRowOf(d.DefaultChain),
 		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks),
-		AcceptSessionsFrom: []string{}, OtherProjects: []string{}}
+		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Importers: []string{}, RoleNames: []string{}}
 	if p, ok := store.GetProject(name); ok {
 		out.Notes = operatorNotesOf(p.OperatorNotes)
+		out.Importers = append(out.Importers, p.Books.Importers...)
 		out.AcceptSessionsFrom = acceptSessionsFromNames(store, p.AcceptSessionsFrom)
 		for _, o := range slices.Sorted(slices.Values(store.ListProjects())) {
 			if q, ok := store.GetProject(o); ok && q.ID != p.ID {
@@ -86,6 +87,10 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 			}
 		}
 	}
+	for _, r := range store.ListRoles(name) {
+		out.RoleNames = append(out.RoleNames, r.Name)
+	}
+	slices.Sort(out.RoleNames)
 	for _, m := range d.Members {
 		row := MemberRow{UserID: string(m.UserID), Name: m.Name, Handle: m.Handle, Delivery: []DeliveryRow{}, DeliverySpec: m.DeliverySpec}
 		for _, p := range m.Delivery {
@@ -172,6 +177,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		Service, User, Delivery, Name, Connection, Ref, Category, Tiers string
 		Add                                                             bool
 		Projects                                                        []string // accept-sessions-from's
+		Importers                                                       []string // books's
 	}
 	edit := func(what string, apply func(r *http.Request, project string, f fields) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +236,9 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 	}))
 	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/accept-sessions-from", edit("accept-sessions-from set", func(_ *http.Request, project string, f fields) error {
 		return setAcceptSessionsFrom(store, project, f.Projects)
+	}))
+	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/books", edit("books set", func(_ *http.Request, project string, f fields) error {
+		return store.SetProjectBooks(project, jam.ProjectBooks{Importers: f.Importers})
 	}))
 }
 

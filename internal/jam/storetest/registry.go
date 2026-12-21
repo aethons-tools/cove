@@ -864,6 +864,44 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		}
 	})
 
+	t.Run("project_books", func(t *testing.T) {
+		s := newStore(t)
+		mustProject(t, s, "acme")
+		if err := s.PutRole("acme", jam.Role{Name: "editor"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: []string{" editor "}}); err != nil {
+			t.Fatalf("SetProjectBooks: %v", err)
+		}
+		if got := jam.ImportersFor(s, "acme"); !slices.Equal(got, []string{"editor"}) {
+			t.Fatalf("importers = %q", got)
+		}
+		s2 := newStore(t)
+		if err := s2.ImportConfig(s.ExportConfig()); err != nil {
+			t.Fatalf("ImportConfig: %v", err)
+		}
+		if got := jam.ImportersFor(s2, "acme"); !slices.Equal(got, []string{"editor"}) {
+			t.Fatalf("restored importers = %q", got)
+		}
+		for _, bad := range [][]string{{""}, {"ghost"}, {"editor", "editor"}} {
+			if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: bad}); err == nil {
+				t.Errorf("SetProjectBooks(%q) succeeded", bad)
+			}
+		}
+		if got := jam.ImportersFor(s, "acme"); !slices.Equal(got, []string{"editor"}) {
+			t.Fatalf("a refused save changed the importers: %q", got)
+		}
+		if err := s.SetProjectBooks("ghost", jam.ProjectBooks{}); !errors.Is(err, jam.ErrProjectNotFound) {
+			t.Fatalf("unknown project: %v, want ErrProjectNotFound", err)
+		}
+		if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: []string{}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := jam.ImportersFor(s, "acme"); got != nil {
+			t.Fatalf("cleared importers = %q, want nil", got)
+		}
+	})
+
 	t.Run("export_import_v2_round_trips_registry", func(t *testing.T) {
 		s := newStore(t)
 		// A v1 restore builds the registry (and legacy aliases) from humans.

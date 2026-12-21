@@ -1290,6 +1290,16 @@ func (s *PostgresStore) SetAcceptSessionsFrom(project string, from []string) err
 	return s.putProject(p)
 }
 
+func (s *PostgresStore) SetProjectBooks(project string, b ProjectBooks) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.prepareSetProjectBooks(project, b)
+	if err != nil {
+		return err
+	}
+	return s.putProject(p)
+}
+
 func (s *PostgresStore) SetChatService(project, ref string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
