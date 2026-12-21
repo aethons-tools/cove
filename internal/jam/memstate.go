@@ -983,10 +983,7 @@ func copyProject(p Project) Project {
 	p.Requisitioner = copyRequisitioner(p.Requisitioner)
 	p.Repos = slices.Clone(p.Repos)
 	p.AcceptSessionsFrom = slices.Clone(p.AcceptSessionsFrom)
-	if p.TeamSite != nil {
-		ts := *p.TeamSite
-		p.TeamSite = &ts
-	}
+	p.Books.Importers = slices.Clone(p.Books.Importers)
 	return p
 }
 
@@ -1079,6 +1076,54 @@ func (m *memState) prepareSetAcceptSessionsFrom(project string, from []string) (
 	}
 	p = copyProject(p)
 	p.AcceptSessionsFrom = from
+	return p, nil
+}
+
+// normalizeImporters checks a books.importers list's syntax: each role name
+// (trimmed) non-empty and listed once. An empty list comes back nil.
+func normalizeImporters(roles []string) ([]string, error) {
+	var out []string
+	for i, r := range roles {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			return nil, fmt.Errorf("books.importers[%d] is empty", i)
+		}
+		if slices.Contains(out, r) {
+			return nil, fmt.Errorf("books.importers lists %s twice", r)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// checkImporters refuses a books.importers entry that isn't a role of
+// project p. Caller holds mu.
+func (m *memState) checkImporters(p Project, roles []string) error {
+	for _, r := range roles {
+		if _, ok := m.roles[p.ID][r]; !ok {
+			return fmt.Errorf("books.importers: %s is not a role of project %s", r, p.Name)
+		}
+	}
+	return nil
+}
+
+// prepareSetProjectBooks validates SetProjectBooks: the project (a live
+// one) and its importers, each a role of the project. It returns the
+// project to write. Caller holds mu.
+func (m *memState) prepareSetProjectBooks(project string, b ProjectBooks) (Project, error) {
+	p, ok := m.resolveProject(project)
+	if !ok || p.Status == StatusRemoved {
+		return Project{}, fmt.Errorf("%w: %q", ErrProjectNotFound, project)
+	}
+	roles, err := normalizeImporters(b.Importers)
+	if err != nil {
+		return Project{}, err
+	}
+	if err := m.checkImporters(p, roles); err != nil {
+		return Project{}, err
+	}
+	p = copyProject(p)
+	p.Books = ProjectBooks{Importers: roles}
 	return p, nil
 }
 

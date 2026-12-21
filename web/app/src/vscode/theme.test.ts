@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { defaultVariantColorsResolver } from "@mantine/core";
 import { vscodeCssVariables, vscodeTheme } from "./theme";

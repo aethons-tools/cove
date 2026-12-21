@@ -1,0 +1,10 @@
+code 0-55
+code 57-90
+code 92-138
+html 140-175
+html 177-208
+html 210-219
+paragraph 221-243
+  textDirective 221-243 mf-insert {id="7" req="A"}
+html 245-255
+code 257-293

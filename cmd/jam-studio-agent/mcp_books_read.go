@@ -1,0 +1,128 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// The reading tools (metafore/books/architecture/usage/jam/books.md, "The
+// reading tools"): a session reads its project's books, requests, and map
+// from Jam, each tool a GET under /squawks/books/. Each answers Jam's JSON
+// as text.
+
+// maxBooksBytes bounds a reading tool's answer: a page, or a project's page
+// list, is well under it.
+const maxBooksBytes = 8 << 20
+
+var bookRequestRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+type bookPagesIn struct {
+	Book string `json:"book,omitempty" jsonschema:"optional book, by its folder under metafore/books/ (such as help) or its name; default every book"`
+}
+
+type bookReadIn struct {
+	Page     string   `json:"page" jsonschema:"the page's path under metafore/books/, as book_pages gives it, such as help/start/signing-in.md"`
+	Requests []string `json:"requests,omitempty" jsonschema:"optional request ids to apply, such as [COV-1000], or [all] for every open request; default none: the page as-is"`
+}
+
+type requestReadIn struct {
+	ID string `json:"id" jsonschema:"the request's id, its directory's name under metafore/requests/, such as COV-1000"`
+}
+
+// bookPagePath is /squawks/books/pages/{page}, each segment escaped, or an
+// error the agent reads.
+func bookPagePath(page string) (string, error) {
+	if page == "" {
+		return "", fmt.Errorf("page is required (a path under metafore/books/, from book_pages)")
+	}
+	segs := strings.Split(page, "/")
+	for i, s := range segs {
+		if s == "" || s == "." || s == ".." {
+			return "", fmt.Errorf("%q is not a page path (a path under metafore/books/, from book_pages)", page)
+		}
+		segs[i] = url.PathEscape(s)
+	}
+	return "/squawks/books/pages/" + strings.Join(segs, "/"), nil
+}
+
+// booksGet GETs path with q and answers Jam's JSON as text; a refusal (400,
+// 404) carries Jam's reason.
+func (c *messagingClient) booksGet(ctx context.Context, path string, q url.Values) (*mcp.CallToolResult, any, error) {
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	// One byte over the cap tells a whole answer from a cut one.
+	body, status, err := c.doStatusCap(ctx, http.MethodGet, path, nil, maxBooksBytes+1)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case status == http.StatusBadRequest || status == http.StatusNotFound || status == http.StatusServiceUnavailable:
+		return nil, nil, fmt.Errorf("Jam refused: %s", trimReason(body))
+	case status/100 != 2:
+		return nil, nil, fmt.Errorf("Jam books: unexpected status %d", status)
+	case len(body) > maxBooksBytes:
+		return nil, nil, fmt.Errorf("Jam's answer is over %d MiB", maxBooksBytes>>20)
+	}
+	return textResult(string(body)), nil, nil
+}
+
+func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "book_pages",
+		Description: "List your project's books (name, folder, label) and each book's pages: path (under metafore/books/, what book_read takes), label (as a ticket's page: label names it), and title. book narrows it to one book.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookPagesIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		q := url.Values{}
+		setIf(q, "book", in.Book)
+		return client.booksGet(ctx, "/squawks/books/pages", q)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "book_read",
+		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without requests: its as-is text, every request anchor stripped. With requests (ids, or [all] for every open request): its text with them applied, as protophor's overlay applies them; the requests in their after are applied first, in after order. The answer lists the requests applied and those left out and why (conflict, after, errors, cycle); other open requests' anchors stay in the text.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookReadIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		path, err := bookPagePath(in.Page)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range in.Requests {
+			if !bookRequestRe.MatchString(id) {
+				return nil, nil, fmt.Errorf("%q is not a request id (such as COV-1000, or all)", id)
+			}
+		}
+		q := url.Values{}
+		setIf(q, "requests", strings.Join(in.Requests, ","))
+		return client.booksGet(ctx, path, q)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "request_read",
+		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths under metafore/books/, and its Check state as last imported (null when the import carried none).",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestReadIn) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		if !bookRequestRe.MatchString(in.ID) {
+			return nil, nil, fmt.Errorf("%q is not a request id (such as COV-1000)", in.ID)
+		}
+		return client.booksGet(ctx, "/squawks/books/requests/"+in.ID, nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "map_read",
+		Description: "Read your project's map (map.yml) as JSON: its title, its districts (id, name, position, size, teams, page-label globs), and its links.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		if cfgErr != nil {
+			return nil, nil, cfgErr
+		}
+		return client.booksGet(ctx, "/squawks/books/map", nil)
+	})
+}

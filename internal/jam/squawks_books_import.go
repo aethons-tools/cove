@@ -1,0 +1,248 @@
+package jam
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/signal"
+)
+
+// MaxBooksImportBytes caps an import's bundle (books.md, "The import").
+const MaxBooksImportBytes = 64 << 20
+
+// CommitChecker answers where a commit stands in a project's repository,
+// which an import checks before it replaces the project's books.
+type CommitChecker interface {
+	// OnDefaultBranch reports whether commit is on repo's default branch.
+	OnDefaultBranch(ctx context.Context, repo ProjectRepo, commit string) (bool, error)
+	// Descends reports whether commit is base or a descendant of it.
+	Descends(ctx context.Context, repo ProjectRepo, base, commit string) (bool, error)
+}
+
+// BooksImport serves POST /squawks/books/import: a session's import of a
+// checkout's metafore/ into its project's books, requests, and map
+// (metafore/books/architecture/usage/jam/books.md, "The import"). An import
+// replaces the project's records in one go, or, refused, changes nothing.
+type BooksImport struct {
+	store   Store
+	books   books.Store
+	commits CommitChecker
+	bus     signal.Bus // nil: no books signal
+	log     *slog.Logger
+
+	// mu makes imports one at a time, so two can't both pass the check
+	// against the last import's commit.
+	mu sync.Mutex
+}
+
+// NewBooksImport returns the import route's handler. bus, when set, takes a
+// `books` signal for each import that changes a project's records.
+func NewBooksImport(store Store, bs books.Store, commits CommitChecker, bus signal.Bus, log *slog.Logger) *BooksImport {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &BooksImport{store: store, books: bs, commits: commits, bus: bus, log: log}
+}
+
+// BooksImportResult is a successful import's answer.
+type BooksImportResult struct {
+	Commit   string `json:"commit"`
+	Changed  bool   `json:"changed"`
+	Books    int    `json:"books"`
+	Requests int    `json:"requests"`
+	Map      bool   `json:"map"`
+}
+
+// booksImportRefusal is a refused import's answer, with the findings of a
+// 422.
+type booksImportRefusal struct {
+	Error    string          `json:"error"`
+	Findings []books.Finding `json:"findings,omitempty"`
+}
+
+// Handle serves POST /squawks/books/import for inst's session.
+func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instance) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	refuse := func(code int, findings []books.Finding, format string, args ...any) {
+		writeJSON(w, code, booksImportRefusal{Error: fmt.Sprintf(format, args...), Findings: findings})
+	}
+	p, ok := b.store.GetProject(orDefaultProject(inst.Project))
+	if !ok || p.Status == StatusRemoved {
+		refuse(http.StatusForbidden, nil, "no project %q", inst.Project)
+		return
+	}
+	if !slices.Contains(ImportersFor(b.store, string(p.ID)), inst.Role) {
+		refuse(http.StatusForbidden, nil, "role %s may not import project %s's books: its books.importers doesn't list it", inst.Role, p.Name)
+		return
+	}
+	if len(p.Repos) == 0 {
+		refuse(http.StatusConflict, nil, "project %s has no repos: entry to check the commit against", p.Name)
+		return
+	}
+	repo := p.Repos[0]
+
+	var bundle books.Bundle
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBooksImportBytes)).Decode(&bundle); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			refuse(http.StatusRequestEntityTooLarge, nil, "the import is over %d MiB", MaxBooksImportBytes>>20)
+			return
+		}
+		refuse(http.StatusBadRequest, nil, "invalid bundle: %v", err)
+		return
+	}
+	set, findings, err := books.SetOf(bundle)
+	if err != nil {
+		refuse(http.StatusBadRequest, nil, "invalid bundle: %v", err)
+		return
+	}
+	if len(findings) > 0 {
+		refuse(http.StatusUnprocessableEntity, findings, "the books or the map aren't valid")
+		return
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ctx := r.Context()
+	on, err := b.commits.OnDefaultBranch(ctx, repo, set.Commit)
+	if err != nil {
+		b.log.Warn("books import: checking the commit failed", "project", p.Name, "repo", repo.Repo, "commit", set.Commit, "error", err.Error())
+		refuse(http.StatusBadGateway, nil, "could not check commit %s against %s: %v", set.Commit, repo.Repo, err)
+		return
+	}
+	if !on {
+		refuse(http.StatusConflict, nil, "commit %s is not on the default branch of %s", set.Commit, repo.Repo)
+		return
+	}
+	last, err := b.books.Commit(ctx, string(p.ID))
+	switch {
+	// No import yet, or an admin cleared the stored commit after the default
+	// branch's history was rewritten (books.md, "The import").
+	case errors.Is(err, books.ErrNotFound), err == nil && last == "":
+	case err != nil:
+		b.log.Error("books import: reading the last import's commit failed", "project", p.Name, "error", err.Error())
+		refuse(http.StatusInternalServerError, nil, "could not read the last import")
+		return
+	case last != set.Commit:
+		ok, err := b.commits.Descends(ctx, repo, last, set.Commit)
+		if err != nil {
+			b.log.Warn("books import: checking the commit failed", "project", p.Name, "repo", repo.Repo, "commit", set.Commit, "error", err.Error())
+			refuse(http.StatusBadGateway, nil, "could not check commit %s against %s: %v", set.Commit, repo.Repo, err)
+			return
+		}
+		if !ok {
+			refuse(http.StatusConflict, nil, "commit %s doesn't descend from the last import's commit, %s", set.Commit, last)
+			return
+		}
+	}
+	changed, err := b.books.Replace(ctx, string(p.ID), set)
+	if err != nil {
+		b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())
+		refuse(http.StatusInternalServerError, nil, "could not store the import")
+		return
+	}
+	b.log.Info("books imported", "project", p.Name, "session", inst.ActorID, "commit", set.Commit, "changed", changed)
+	if changed && b.bus != nil {
+		b.bus.Publish(signal.Signal{V: signal.Version, ID: "books:" + string(p.ID) + ":" + set.Commit, At: time.Now(), Source: signal.SourceBooks,
+			Books: &signal.Books{Project: string(p.ID), Commit: set.Commit}})
+	}
+	writeJSON(w, http.StatusOK, BooksImportResult{Commit: set.Commit, Changed: changed, Books: len(set.Books), Requests: len(set.Requests), Map: set.Map != nil})
+}
+
+// GitHubCommits is the CommitChecker on GitHub's API: it reads a repo's
+// default branch and compares commits with the credential of the repos:
+// entry's connection.
+type GitHubCommits struct {
+	Store Store
+	Creds CredResolver
+	API   string       // "" = https://api.github.com
+	HTTP  *http.Client // nil = a client with a 30s timeout
+}
+
+// errNoCommit is a commit or ref GitHub doesn't have.
+var errNoCommit = errors.New("github: no such commit")
+
+// OnDefaultBranch implements CommitChecker.
+func (g *GitHubCommits) OnDefaultBranch(ctx context.Context, repo ProjectRepo, commit string) (bool, error) {
+	var r struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := g.get(ctx, repo, "", &r); err != nil {
+		if errors.Is(err, errNoCommit) {
+			return false, fmt.Errorf("github: no repository %s", repo.Repo)
+		}
+		return false, err
+	}
+	if r.DefaultBranch == "" {
+		return false, fmt.Errorf("github: %s has no default branch", repo.Repo)
+	}
+	return g.Descends(ctx, repo, commit, r.DefaultBranch)
+}
+
+// Descends implements CommitChecker: GitHub's compare of base...commit is
+// ahead or identical. A commit GitHub doesn't have descends from nothing.
+func (g *GitHubCommits) Descends(ctx context.Context, repo ProjectRepo, base, commit string) (bool, error) {
+	var c struct {
+		Status string `json:"status"`
+	}
+	err := g.get(ctx, repo, "/compare/"+base+"..."+commit+"?per_page=1", &c)
+	if errors.Is(err, errNoCommit) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return c.Status == "ahead" || c.Status == "identical", nil
+}
+
+// get GETs path under repo's API URL with its connection's credential.
+func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, out any) error {
+	c, ok := g.Store.GetConnection(repo.Connection)
+	if !ok || c.Status != StatusLive || c.Kind != "github" {
+		return fmt.Errorf("the repos: entry's connection %s is not a live github connection", repo.Connection)
+	}
+	tok, err := g.Creds.Resolve(c.CredName)
+	if err != nil {
+		return fmt.Errorf("resolving %s's credential: %w", c.Name, err)
+	}
+	api := g.API
+	if api == "" {
+		api = "https://api.github.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(api, "/")+"/repos/"+repo.Repo+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	hc := g.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity:
+		// GitHub answers 404 for a commit it doesn't have.
+		return errNoCommit
+	case resp.StatusCode/100 != 2:
+		return fmt.Errorf("github: HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
+}

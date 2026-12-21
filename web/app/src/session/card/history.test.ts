@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from "vitest";
 import { card } from "../../test/card";
 import { forget, record, WINDOW_MS } from "./history";

@@ -1,0 +1,725 @@
+{
+ "load": {
+  "problems": [],
+  "broken": [],
+  "requests": {
+   "COV-2000": {
+    "id": "COV-2000",
+    "title": "Run the tool once",
+    "changelog": "The guide runs the tool once, and adds a new page",
+    "standing": false,
+    "after": [],
+    "removes": [
+     [
+      "guide/old.md",
+      "sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907"
+     ]
+    ],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026",
+       "text": "the new check"
+      }
+     ],
+     [
+      "2",
+      {
+       "anchored": "sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac",
+       "text": "Install the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.\n"
+      }
+     ],
+     [
+      "3",
+      {
+       "text": "A paragraph inserted.\n"
+      }
+     ],
+     [
+      "4",
+      {
+       "anchored": "sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f"
+      }
+     ],
+     [
+      "5",
+      {
+       "text": ", inserted,"
+      }
+     ]
+    ],
+    "files": [
+     "guide/new.md"
+    ]
+   },
+   "COV-2001": {
+    "id": "COV-2001",
+    "title": "Run it once",
+    "changelog": "The tool runs once",
+    "standing": false,
+    "after": [
+     "COV-2000"
+    ],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6",
+       "text": "once"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-2002": {
+    "id": "COV-2002",
+    "title": "Name the tool",
+    "changelog": "Named the tool",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "text": " (cove)"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-2003": {
+    "id": "COV-2003",
+    "title": "A new quote",
+    "changelog": "Changed the quote",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175",
+       "text": "New quote,\non two lines.\n\nAnd a second paragraph.\n"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-2004": {
+    "id": "COV-2004",
+    "title": "Stale",
+    "changelog": "A request whose text has changed",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+       "text": "fresh part"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "fixes": {
+    "id": "fixes",
+    "title": "Fixes",
+    "changelog": "Fixed typos and wording",
+    "standing": true,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4",
+       "text": "one fix"
+      }
+     ]
+    ],
+    "files": []
+   }
+  }
+ },
+ "pages": {
+  "guide/old.md": {
+   "anchors": [],
+   "problems": [],
+   "strip": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "pageHash": "sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907",
+   "enclosed": []
+  },
+  "guide/run.md": {
+   "anchors": [
+    {
+     "req": "COV-2000",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 48,
+     "end": 92,
+     "inner": {
+      "start": 59,
+      "end": 72
+     },
+     "line": 6,
+     "within": []
+    },
+    {
+     "req": "COV-2000",
+     "id": "2",
+     "kind": "change",
+     "form": "container",
+     "start": 112,
+     "end": 215,
+     "inner": {
+      "start": 144,
+      "end": 211
+     },
+     "line": 8,
+     "within": []
+    },
+    {
+     "req": "COV-2002",
+     "id": "1",
+     "kind": "insert",
+     "form": "inline",
+     "start": 160,
+     "end": 189,
+     "inner": null,
+     "line": 9,
+     "within": [
+      1
+     ]
+    },
+    {
+     "req": "COV-2000",
+     "id": "3",
+     "kind": "insert",
+     "form": "leaf",
+     "start": 274,
+     "end": 304,
+     "inner": null,
+     "line": 14,
+     "within": []
+    },
+    {
+     "req": "COV-2000",
+     "id": "4",
+     "kind": "delete",
+     "form": "container",
+     "start": 326,
+     "end": 388,
+     "inner": {
+      "start": 360,
+      "end": 382
+     },
+     "line": 19,
+     "within": []
+    },
+    {
+     "req": "COV-2003",
+     "id": "1",
+     "kind": "change",
+     "form": "container",
+     "start": 404,
+     "end": 454,
+     "inner": {
+      "start": 438,
+      "end": 448
+     },
+     "line": 25,
+     "within": []
+    },
+    {
+     "req": "COV-2000",
+     "id": "5",
+     "kind": "insert",
+     "form": "inline",
+     "start": 461,
+     "end": 490,
+     "inner": null,
+     "line": 29,
+     "within": []
+    },
+    {
+     "req": "fixes",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 500,
+     "end": 533,
+     "inner": {
+      "start": 511,
+      "end": 516
+     },
+     "line": 29,
+     "within": []
+    },
+    {
+     "req": "COV-2004",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 611,
+     "end": 652,
+     "inner": {
+      "start": 622,
+      "end": 632
+     },
+     "line": 35,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the old check before you start.\n\nInstall the tool,\nthen   run it twice.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\n\n* First\n* Second\n\n  Remove this paragraph.\n\n> Quoted.\n>\n> Old quote.\n\nWords end, and a fix here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe stale part last.\n",
+   "pageHash": "sha256:0d2874db623dfe7df60de5d7404ab2bdf4c09ff243800d7eae6d30408d16fb53",
+   "enclosed": [
+    "sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026",
+    "sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f",
+    "sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4",
+    "sha256:0fb7154a7d8112bceb5b5e4f4036a0c84ed55e77f0457ffde8866263ae8eeab7"
+   ]
+  }
+ },
+ "slots": {
+  "COV-2000/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "the new check",
+   "pageHash": "sha256:160c00b1ae3d9b0fd4e3d6d10136c24df7813fbd8d3899f239bf94dfe29ba387",
+   "enclosed": []
+  },
+  "COV-2000/2": {
+   "anchors": [
+    {
+     "req": "COV-2001",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 30,
+     "end": 66,
+     "inner": {
+      "start": 41,
+      "end": 46
+     },
+     "line": 2,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "Install the tool,\nthen run it twice.\n\nCheck its output.\n",
+   "pageHash": "sha256:f6b0d8fde95d7e9dcf9b14a46f88173bb6ad521a42c604a9445112c000372f4f",
+   "enclosed": [
+    "sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6"
+   ]
+  },
+  "COV-2000/3": {
+   "anchors": [],
+   "problems": [],
+   "strip": "A paragraph inserted.\n",
+   "pageHash": "sha256:6f82a1f6ee777feca39a2ccd3baf3609d52f7e7972acc7f6a77ab4b929c3a343",
+   "enclosed": []
+  },
+  "COV-2000/5": {
+   "anchors": [],
+   "problems": [],
+   "strip": ", inserted,",
+   "pageHash": "sha256:4e2751d82a6bee96e447769e2567aa3e2d474968c8d062cffeb723344d5a5e7b",
+   "enclosed": []
+  },
+  "COV-2001/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "once",
+   "pageHash": "sha256:200651a8b2d5912f692db89468a7d47d86a3ed6844f48f1b15f2be1d9c9a7e5e",
+   "enclosed": []
+  },
+  "COV-2002/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": " (cove)",
+   "pageHash": "sha256:d56ae615beffc908f3a1b561e8e2047486dd7f153dd72b779069b12829b1a6f5",
+   "enclosed": []
+  },
+  "COV-2003/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "New quote,\non two lines.\n\nAnd a second paragraph.\n",
+   "pageHash": "sha256:4b931d25e7f4db349771d5098d0afaa0f5cc12f36855ae6e07a4539a30c8f5f4",
+   "enclosed": []
+  },
+  "COV-2004/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "fresh part",
+   "pageHash": "sha256:f89591c15400af4ccc6845b83428cfea73ad72c9383ed007d1ad92129b6dc6d2",
+   "enclosed": []
+  },
+  "fixes/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "one fix",
+   "pageHash": "sha256:e368302083b9989cd2d5d576eb4f0cbcbe4de117540bdabc2ca4fa3d8e904e7f",
+   "enclosed": []
+  }
+ },
+ "analyze": {
+  "problems": [
+   {
+    "level": "decision",
+    "code": "conflict",
+    "req": "COV-2002",
+    "slot": "1",
+    "place": {
+     "page": "guide/run.md"
+    },
+    "line": 9,
+    "message": "COV-2002 is in conflict: its anchor is inside COV-2000's slot 2"
+   },
+   {
+    "level": "decision",
+    "code": "stale",
+    "req": "COV-2004",
+    "slot": "1",
+    "place": {
+     "page": "guide/run.md"
+    },
+    "line": 35,
+    "message": "COV-2004's slot 1: the text its anchor encloses has changed"
+   }
+  ],
+  "states": {
+   "COV-2000": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": true
+   },
+   "COV-2001": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [
+     "COV-2000"
+    ],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-2002": {
+    "conflicts": [
+     "COV-2000"
+    ],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-2003": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": true
+   },
+   "COV-2004": {
+    "conflicts": [],
+    "stale": [
+     {
+      "slot": "1",
+      "anchored": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "actual": "sha256:0fb7154a7d8112bceb5b5e4f4036a0c84ed55e77f0457ffde8866263ae8eeab7"
+     }
+    ],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "fixes": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": true
+   }
+  }
+ },
+ "overlay": {
+  "all": {
+   "pages": {
+    "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\n\nInstall the tool,\nthen run it once.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n  \n\n> Quoted.\n>\n> \n> New quote,\n> on two lines.\n>\n> And a second paragraph.\n\nWords, inserted, end, and one fix here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe fresh part last.\n"
+   },
+   "marked": {
+    "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :overlay[the new check]{req=COV-2000} before you start.\n\n::overlay{req=COV-2000 kind=new}\nInstall the tool,\nthen run it :overlay[once]{req=COV-2001}.\n\nCheck its output.\n\n::overlay-end\n\nKeep   these bytes,   and this line's trailing spaces.  \n::overlay{req=COV-2000 kind=new}\nA paragraph inserted.\n\n::overlay-end\n\n* First\n* Second\n\n  ::overlay{req=COV-2000 kind=old}\n  Remove this paragraph.\n  ::overlay-end\n\n> Quoted.\n>\n> ::overlay{req=COV-2003 kind=new}\n> New quote,\n> on two lines.\n>\n> And a second paragraph.\n>\n> ::overlay-end\n\nWords:overlay[, inserted,]{req=COV-2000} end, and :overlay[one fix]{req=fixes} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :overlay[fresh part]{req=COV-2004} last.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-2000",
+    "COV-2001",
+    "COV-2003",
+    "COV-2004",
+    "fixes"
+   ],
+   "left": [
+    {
+     "req": "COV-2002",
+     "reason": "conflict",
+     "with": [
+      "COV-2000"
+     ]
+    }
+   ],
+   "changes": {
+    "COV-2000": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [
+      "guide/new.md"
+     ],
+     "removed": [
+      {
+       "page": "guide/old.md",
+       "text": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n"
+      }
+     ]
+    },
+    "COV-2001": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    },
+    "COV-2003": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    },
+    "COV-2004": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    },
+    "fixes": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-2000": {
+   "pages": {
+    "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\n\nInstall the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n  \n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords, inserted, end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "marked": {
+    "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :overlay[the new check]{req=COV-2000} before you start.\n\n::overlay{req=COV-2000 kind=new}\nInstall the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.\n\n::overlay-end\n\nKeep   these bytes,   and this line's trailing spaces.  \n::overlay{req=COV-2000 kind=new}\nA paragraph inserted.\n\n::overlay-end\n\n* First\n* Second\n\n  ::overlay{req=COV-2000 kind=old}\n  Remove this paragraph.\n  ::overlay-end\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:overlay[, inserted,]{req=COV-2000} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-2000"
+   ],
+   "left": [],
+   "changes": {
+    "COV-2000": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [
+      "guide/new.md"
+     ],
+     "removed": [
+      {
+       "page": "guide/old.md",
+       "text": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n"
+      }
+     ]
+    }
+   }
+  },
+  "COV-2001": {
+   "pages": {
+    "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\n\nInstall the tool,\nthen run it once.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n  \n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords, inserted, end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "marked": {
+    "guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :overlay[the new check]{req=COV-2000} before you start.\n\n::overlay{req=COV-2000 kind=new}\nInstall the tool,\nthen run it :overlay[once]{req=COV-2001}.\n\nCheck its output.\n\n::overlay-end\n\nKeep   these bytes,   and this line's trailing spaces.  \n::overlay{req=COV-2000 kind=new}\nA paragraph inserted.\n\n::overlay-end\n\n* First\n* Second\n\n  ::overlay{req=COV-2000 kind=old}\n  Remove this paragraph.\n  ::overlay-end\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:overlay[, inserted,]{req=COV-2000} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-2000",
+    "COV-2001"
+   ],
+   "left": [],
+   "changes": {
+    "COV-2000": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [
+      "guide/new.md"
+     ],
+     "removed": [
+      {
+       "page": "guide/old.md",
+       "text": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n"
+      }
+     ]
+    },
+    "COV-2001": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-2002": {
+   "pages": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "marked": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-2002",
+     "reason": "conflict",
+     "with": [
+      "COV-2000"
+     ]
+    }
+   ],
+   "changes": {}
+  },
+  "COV-2003": {
+   "pages": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> \n> New quote,\n> on two lines.\n>\n> And a second paragraph.\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "marked": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> ::overlay{req=COV-2003 kind=new}\n> New quote,\n> on two lines.\n>\n> And a second paragraph.\n>\n> ::overlay-end\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-2003"
+   ],
+   "left": [],
+   "changes": {
+    "COV-2003": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-2004": {
+   "pages": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe fresh part last.\n"
+   },
+   "marked": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :overlay[fresh part]{req=COV-2004} last.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-2004"
+   ],
+   "left": [],
+   "changes": {
+    "COV-2004": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "fixes": {
+   "pages": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and one fix here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "marked": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :overlay[one fix]{req=fixes} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "files": [],
+   "applied": [
+    "fixes"
+   ],
+   "left": [],
+   "changes": {
+    "fixes": {
+     "changed": [
+      "guide/run.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "NOPE-1": {
+   "pages": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "marked": {
+    "guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+    "guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "NOPE-1",
+     "reason": "unknown"
+    }
+   ],
+   "changes": {}
+  }
+ }
+}

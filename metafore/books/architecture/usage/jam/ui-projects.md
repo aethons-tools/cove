@@ -1,10 +1,10 @@
 ---
-summary: The admin console's project pages under Config › Projects — the project list, a project's overview, its Members (and a member's page), Agents (roles and agents), Intercom, Escalation and Dispatch pages at /app/admin/config/projects/<name>[/…], what each shows and edits, and the role page at …/agents/<role>.
-read_when: You are viewing or editing one project in the Jam admin console — its members, agents, roles, rooms and recent messages, escalation chains, dispatch (its Requisitioner), chat service or agent context — or a role's page (scope, egress, allocation, cache, standing agents), or you open Config › Projects.
-owns: a project's pages (/app/admin/config/projects/<name>[/members[/<user>]|agents|intercom|escalation|dispatch]), creating a project and a role, the role page (/app/admin/config/projects/<project>/agents/<role>), and the project list (/app/admin/config/projects)
+summary: The admin console's project pages under Config › Projects — the project list, a project's overview, its Members (and a member's page), Agents (roles and agents), Intercom, Escalation, Dispatch and Books pages at /app/admin/config/projects/<name>[/…], what each shows and edits, and the role page at …/agents/<role>.
+read_when: You are viewing or editing one project in the Jam admin console — its members, agents, roles, rooms and recent messages, escalation chains, dispatch (its Requisitioner), which roles import its books, chat service or agent context — or a role's page (scope, egress, allocation, cache, standing agents), or you open Config › Projects.
+owns: a project's pages (/app/admin/config/projects/<name>[/members[/<user>]|agents|intercom|escalation|dispatch|books]), creating a project and a role, the role page (/app/admin/config/projects/<project>/agents/<role>), and the project list (/app/admin/config/projects)
 prereqs: ui-console.md for the Config tree and URLs; ui-attention.md for the badges; ui-editing.md for the write rules; projects.md for the project lifecycle; roster.md for roles and grants
 tier: leaf
-updated: 2026-11-30
+updated: 2026-12-21
 ---
 # Admin console project pages
 
@@ -78,6 +78,13 @@ it also carries `jamWide` and the form's connections and roles.
 A PUT that leaves a field out keeps its saved value
 (setting dispatch up: its default—`dispatch:`, `class:`, the tracker kind's stock states);
 a field sent empty clears it.
+* **Books** (`…/books`)—**Agents that import books**: the project's `books.importers`,
+the roles whose sessions may import its books into Jam ([projects](projects.md)).
+On a branch, each of the project's roles is a checkbox, and **Save** writes the whole list;
+a stored role the project no longer has stays listed, so a save can drop it.
+API: `PUT /app/admin/api/projects/{project}/books` with `{"importers": ["editor"]}`
+(`jam.Store.SetProjectBooks`, which refuses a role that isn't the project's);
+the project's detail carries `importers` and the page's options, `roleNames`.
 
 ## Role pages
 

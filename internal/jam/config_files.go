@@ -655,10 +655,25 @@ type ProjectFile struct {
 	Requisitioner        *RequisitionerFile              `yaml:"requisitioner,omitempty"`
 	Repos                []RepoFile                      `yaml:"repos,omitempty"`
 	DocsSite             string                          `yaml:"docs-site,omitempty"`
-	TeamSite             *TeamSiteFile                   `yaml:"team-site,omitempty"`
-	OperatorNotes        string                          `yaml:"operator-notes,omitempty"`
-	Context              sessionctx.Layer                `yaml:"-"`
+	// TeamSite is the retired team-site key: Jam ignores it, and the plan
+	// warns about it.
+	TeamSite      ignoredKey       `yaml:"team-site,omitempty"`
+	Books         *BooksFile       `yaml:"books,omitempty"`
+	OperatorNotes string           `yaml:"operator-notes,omitempty"`
+	Context       sessionctx.Layer `yaml:"-"`
 }
+
+// ignoredKey is a retired key, whatever its value holds: Present says the
+// file has it (with a value other than null).
+type ignoredKey struct{ Present bool }
+
+func (k *ignoredKey) UnmarshalYAML(*yaml.Node) error {
+	k.Present = true
+	return nil
+}
+
+// IsZero omits the key on export.
+func (ignoredKey) IsZero() bool { return true }
 
 // RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
 // and its github connection by name.
@@ -689,24 +704,11 @@ func normalizeRepos(repos []RepoFile) error {
 	return nil
 }
 
-// TeamSiteFile is project.yml's team-site: the team book site's URL and its
-// cloudflare-access connection by name.
-type TeamSiteFile struct {
-	URL        string `yaml:"url"`
-	Connection string `yaml:"connection"`
-}
-
-// normalize trims the block and checks it: an https base URL (isBaseURL),
-// and a connection. The connection's kind is the plan's check.
-func (t *TeamSiteFile) normalize() error {
-	t.URL, t.Connection = strings.TrimSpace(t.URL), strings.TrimSpace(t.Connection)
-	if !isBaseURL(t.URL, "https") {
-		return errors.New("team-site.url must be an https base URL, such as https://team.example.com/")
-	}
-	if t.Connection == "" {
-		return errors.New("team-site.connection is required")
-	}
-	return nil
+// BooksFile is project.yml's books: the roles, by name, whose sessions may
+// import the project's books. That each is a role of the project is the
+// plan's check.
+type BooksFile struct {
+	Importers []string `yaml:"importers,omitempty"`
 }
 
 // checkDocsSite refuses a docs-site that is not an http(s) base URL
@@ -892,9 +894,14 @@ func (f *ProjectFile) normalize() error {
 	if err := checkDocsSite(f.DocsSite); err != nil {
 		return err
 	}
-	if f.TeamSite != nil {
-		if err := f.TeamSite.normalize(); err != nil {
+	if f.Books != nil {
+		roles, err := normalizeImporters(f.Books.Importers)
+		if err != nil {
 			return err
+		}
+		f.Books = nil // a block with no importers is no block
+		if roles != nil {
+			f.Books = &BooksFile{Importers: roles}
 		}
 	}
 	if f.Requisitioner != nil {

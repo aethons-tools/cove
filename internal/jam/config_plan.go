@@ -47,12 +47,13 @@ type ConfigOp struct {
 
 // ConfigPlan is a config tree planned against a Jam: every object's action,
 // the live objects the repo does not manage, the refusals (any one blocks
-// the apply), the serve-config comparison, and a digest of all of it.
+// the apply), the warnings, the serve-config comparison, and a digest.
 type ConfigPlan struct {
 	Ops         []ConfigOp        `json:"ops"`
 	Unmanaged   []ConfigKey       `json:"unmanaged,omitempty"`
 	Forget      []ConfigKey       `json:"forget,omitempty"` // managed marks whose object is gone from Jam and the repo
 	Refusals    []string          `json:"refusals,omitempty"`
+	Warnings    []string          `json:"warnings,omitempty"` // what the plan ignores; none blocks the apply (not in the digest)
 	ServeConfig ServeConfigDiff   `json:"serve_config"`
 	KitSources  []ConfigKitSource `json:"kit_sources,omitempty"` // the .source.yml kits as fetched (not in the digest)
 	Digest      string            `json:"digest"`
@@ -184,6 +185,7 @@ func PlanConfig(in ConfigPlanInput) ConfigPlan {
 	p.planJamNotes()
 	p.planDeletes()
 	p.checkRequisitioners()
+	p.checkBooks()
 	p.planUnmanaged()
 	slices.Sort(p.plan.Refusals)
 	p.plan.Refusals = slices.Compact(p.plan.Refusals)
@@ -341,6 +343,10 @@ func (p *planner) record(key ConfigKey, action string, repo configObject) {
 
 func (p *planner) refuse(format string, a ...any) {
 	p.plan.Refusals = append(p.plan.Refusals, fmt.Sprintf(format, a...))
+}
+
+func (p *planner) warn(format string, a ...any) {
+	p.plan.Warnings = append(p.plan.Warnings, fmt.Sprintf(format, a...))
 }
 
 func (p *planner) op(key ConfigKey, action string, before, after []byte) {
@@ -722,6 +728,9 @@ func (p *planner) planProjects() {
 		f := p.in.Tree.Projects[n]
 		o := newConfigObject(f)
 		keys[f.Name] = o.Key
+		if f.TeamSite.Present {
+			p.warn("%s: team-site: is ignored: the status view reads the project's books from Jam", o.Key.Path())
+		}
 		p.upsert(o.Key, o, func(create bool) error { return p.writeProject(f, create) })
 	}
 	p.resolveAcceptSessionsFrom(p.w.Projects[written:], keys)
@@ -819,8 +828,9 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj.DocsSite = f.DocsSite
-	if proj.TeamSite, err = p.resolveTeamSite(f.TeamSite); err != nil {
-		return err
+	proj.Books = ProjectBooks{} // checkBooks checks the roles once they are planned
+	if f.Books != nil {
+		proj.Books.Importers = slices.Clone(f.Books.Importers)
 	}
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
@@ -845,22 +855,6 @@ func (p *planner) resolveRepos(repos []RepoFile) ([]ProjectRepo, error) {
 		out = append(out, ProjectRepo{Repo: r.Repo, Connection: c.ID})
 	}
 	return out, nil
-}
-
-// resolveTeamSite turns a file's team-site into the stored one, its
-// connection by id: a live cloudflare-access connection (nil: none).
-func (p *planner) resolveTeamSite(t *TeamSiteFile) (*TeamSite, error) {
-	if t == nil {
-		return nil, nil
-	}
-	c, ok := p.m.liveConnectionNamed(t.Connection)
-	if !ok {
-		return nil, fmt.Errorf("team-site: connection %s is not in the repo or Jam", t.Connection)
-	}
-	if c.Kind != AccessKind {
-		return nil, fmt.Errorf("team-site: connection %q is a %s connection; want a %s connection", c.Name, c.Kind, AccessKind)
-	}
-	return &TeamSite{URL: t.URL, Connection: c.ID}, nil
 }
 
 // reqRefs is the planned state a requisitioner block resolves and checks against.
@@ -923,6 +917,21 @@ func (p *planner) checkRequisitioners() {
 			continue
 		}
 		gitlabs[r.Connection] = n
+	}
+}
+
+// checkBooks checks every live project's books.importers against the
+// planned state — changed or not, so a role it names can't go from under
+// it: each is a role of the project.
+func (p *planner) checkBooks() {
+	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
+		proj := p.m.projects[n]
+		if proj.Status == StatusRemoved {
+			continue
+		}
+		if err := p.m.checkImporters(proj, proj.Books.Importers); err != nil {
+			p.refuse("%s: %s", ConfigKey{ConfigKindProject, n}.Path(), err)
+		}
 	}
 }
 

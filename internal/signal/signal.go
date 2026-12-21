@@ -35,6 +35,7 @@ const (
 	SourceStudio   Source = "studio"
 	SourceBoard    Source = "board"
 	SourceUnit     Source = "unit"
+	SourceBooks    Source = "books"
 )
 
 // Signal is one signal: the v1 envelope and exactly the block its Source
@@ -55,6 +56,7 @@ type Signal struct {
 	Studio   *Studio   `json:"studio,omitempty"`
 	Board    *Board    `json:"board,omitempty"`
 	Unit     *Unit     `json:"unit,omitempty"`
+	Books    *Books    `json:"books,omitempty"`
 }
 
 // GitHub is a GitHub webhook's block.
@@ -138,6 +140,13 @@ type Unit struct {
 	Truncated bool     `json:"truncated,omitempty"`
 }
 
+// Books is a books import's block (books.md, "The import"): the project
+// whose books, requests, or map it changed, and the commit it imported.
+type Books struct {
+	Project string `json:"project"`
+	Commit  string `json:"commit"`
+}
+
 // UnitID is a unit signal's id: the unit's id and the seq of the last event
 // appended.
 func UnitID(unit string, seq int64) string {
@@ -171,6 +180,7 @@ func (s Signal) Validate() error {
 		SourceStudio:   s.Studio != nil,
 		SourceBoard:    s.Board != nil,
 		SourceUnit:     s.Unit != nil,
+		SourceBooks:    s.Books != nil,
 	}
 	has, ok := blocks[s.Source]
 	if !ok {
@@ -276,7 +286,8 @@ func Decode(b []byte) (Signal, error) {
 // Subject is the value a consumer filters on first: the github block's
 // repo, the linear block's team, the gitlab block's issue (its ticket key),
 // else its mr, else its project, the intercom block's channel, the studio
-// block's session, the board block's board, or the unit block's unit.
+// block's session, the board block's board, the unit block's unit, or the
+// books block's project.
 func (s Signal) Subject() (key, value string) {
 	switch {
 	case s.GitHub != nil:
@@ -300,6 +311,8 @@ func (s Signal) Subject() (key, value string) {
 		return "board", s.Board.Board
 	case s.Unit != nil:
 		return "unit", s.Unit.Unit
+	case s.Books != nil:
+		return "project", s.Books.Project
 	}
 	return "", ""
 }

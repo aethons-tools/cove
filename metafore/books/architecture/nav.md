@@ -21,6 +21,8 @@
     * [](usage/jam/assistant-specs.md)
     * [](usage/jam/attachments.md)
     * [](usage/jam/backup.md)
+    * [](usage/jam/books.md)
+    * [](usage/jam/books-view.md)
     * [](usage/jam/collaboration-sharing.md)
     * [](usage/jam/collaboration.md)
     * [](usage/jam/comms-addressing.md)

@@ -1,0 +1,19 @@
+defList 0-194
+  textDirective 5-27 mf-insert {id="1" req="A"}
+  defListDescription 30-141
+    paragraph 30-83
+      textDirective 42-70 mf-change {id="2" req="A"} label=53-57
+    containerDirective 87-137 mf-change {id="3" req="A"}
+      paragraph 114-131
+  defListDescription 141-162
+    paragraph 141-160
+  defListDescription 174-194
+    paragraph 174-192
+containerDirective 194-261 mf-change {id="4" req="A"}
+  defList 219-258
+    defListDescription 241-258
+      paragraph 241-257
+paragraph 263-273
+paragraph 275-323
+  textDirective 275-278 no {}
+  textDirective 301-323 mf-insert {id="5" req="A"}

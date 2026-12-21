@@ -1,5 +1,6 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { blobPath, boardPath, conversationPath, sameId, sessionPath } from "./paths";
+import { blobPath, boardPath, booksPath, conversationPath, sameId, sessionPath, statusPath } from "./paths";
 
 describe("links by short id", () => {
   it("links by the short id, else the full id", () => {
@@ -20,5 +21,15 @@ describe("links by short id", () => {
     expect(sameId("chn_aa0042", id)).toBe(false);
     expect(sameId(undefined, id, "chn_aa0042")).toBe(false);
     expect(sameId("", "", "")).toBe(false);
+  });
+});
+
+describe("a project's pages", () => {
+  it("links to its status view and its Books view, a book, and a page by its path", () => {
+    expect(statusPath("my app")).toBe("/app/user/p/my%20app/status");
+    expect(booksPath("jam")).toBe("/app/user/p/jam/books");
+    expect(booksPath("jam", "help")).toBe("/app/user/p/jam/books/help");
+    expect(booksPath("jam", "architecture", "usage/jam/books")).toBe("/app/user/p/jam/books/architecture/usage/jam/books");
+    expect(booksPath("my app", "a b", "x y/c#d")).toBe("/app/user/p/my%20app/books/a%20b/x%20y/c%23d");
   });
 });

@@ -52,12 +52,12 @@ type Connection struct {
 var ConnectionKinds = []string{"linear", "discord", "github", "gitlab", AccessKind}
 
 // RoomKinds are the connection kinds a room may bind: every kind but
-// cloudflare-access, which only reads a project's team site.
+// cloudflare-access.
 var RoomKinds = []string{"linear", "discord", "github", "gitlab"}
 
 // AccessKind is the connection kind whose credential holds a Cloudflare
-// Access service token, <client id>:<client secret>: a project's team-site
-// connection.
+// Access service token, <client id>:<client secret>. Nothing in Jam reads
+// it any longer, and a room can't bind it.
 const AccessKind = "cloudflare-access"
 
 // TrackerKinds are the connection kinds a Requisitioner's tracker may be.
@@ -311,4 +311,15 @@ type RegistryStore interface {
 	// user's project ids. Both sorted.
 	ListMembers(project ident.ID) []ident.ID
 	ListMemberships(user ident.ID) []ident.ID
+}
+
+// ImportersFor is the roles, by name, whose sessions may import project's
+// (by name or id) books into Jam: its books.importers. A project that isn't
+// live has none.
+func ImportersFor(store Store, project string) []string {
+	p, ok := store.GetProject(project)
+	if !ok || p.Status == StatusRemoved {
+		return nil
+	}
+	return p.Books.Importers
 }

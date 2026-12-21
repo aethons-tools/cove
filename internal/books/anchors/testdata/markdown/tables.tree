@@ -1,0 +1,9 @@
+table 0-156
+  textDirective 38-60 mf-insert {id="1" req="A"}
+  textDirective 63-88 mf-change {id="2" req="A"} label=74-75
+  textDirective 134-156 mf-insert {id="4" req="A"}
+paragraph 158-162
+table 163-205
+  textDirective 179-201 mf-insert {id="5" req="A"}
+paragraph 207-253
+  textDirective 229-251 mf-insert {id="6" req="A"}

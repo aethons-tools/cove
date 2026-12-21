@@ -1,0 +1,37 @@
+heading 0-12
+containerDirective 14-74 mf-change {id="1" req="A"}
+  paragraph 39-52
+  list 54-70
+    listItem 54-62
+      paragraph 56-62
+    listItem 63-70
+      paragraph 65-70
+containerDirective 76-190 mf-delete {id="2" req="A"}
+  containerDirective 102-169 note {class="warn" id="x"}
+    paragraph 109-143 LABEL
+      textDirective 120-142 mf-insert {id="1" req="B"}
+    paragraph 154-165
+  paragraph 170-185
+containerDirective 194-277 mf-change {id="3" req="A"}
+  paragraph 224-268
+list 279-394
+  listItem 279-336
+    paragraph 281-288
+    containerDirective 292-336 mf-change {id="4" req="A"}
+      paragraph 319-330
+  listItem 337-394
+    paragraph 339-351
+    containerDirective 354-394 mf-delete {id="5" req="A"}
+      paragraph 381-392
+blockquote 394-446
+  containerDirective 396-446 mf-change {id="6" req="A"}
+    paragraph 423-430
+    paragraph 435-440
+blockquote 448-497
+  containerDirective 450-497 mf-delete {id="7" req="A"}
+    paragraph 477-497
+paragraph 498-503
+containerDirective 505-534 mf-change {id="8" req="A"}
+containerDirective 536-568 mf-change {id="9" req="A"}
+  code 561-565
+code 569-835

@@ -154,6 +154,9 @@ type Store interface {
 	// SetAcceptSessionsFrom replaces project's accept-sessions-from list:
 	// project names or ids, or "*" (empty: no other project's sessions).
 	SetAcceptSessionsFrom(project string, from []string) error
+	// SetProjectBooks replaces project's books settings: each importer a
+	// role of the project (empty: no session may import its books).
+	SetProjectBooks(project string, b ProjectBooks) error
 	// SetProjectRequisitioner replaces project's requisitioner block (nil
 	// removes it), unchecked: SetRequisitioner checks it first.
 	SetProjectRequisitioner(project string, r *ProjectRequisitioner) error

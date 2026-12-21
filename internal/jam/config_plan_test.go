@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -1107,5 +1108,65 @@ func TestRenamedListerStillRefusesRemove(t *testing.T) {
 	}
 	if err := st.RemoveProject("zed"); !errors.Is(err, ErrProjectInUse) || !strings.Contains(err.Error(), "app2") {
 		t.Fatalf("remove: err = %v, want ErrProjectInUse naming app2", err)
+	}
+}
+
+const projectWithBooks = `kind: project
+version: 1
+books:
+  importers: [editor]
+`
+
+// A project's books.importers: planned, exported back as written, and a
+// role it names can't be deleted from under it.
+func TestPlanProjectBooks(t *testing.T) {
+	files := map[string]string{
+		"projects/app/project.yml":      projectWithBooks,
+		"projects/app/roles/editor.yml": "kind: role\nversion: 1\n",
+	}
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	if got := ImportersFor(st, "app"); !slices.Equal(got, []string{"editor"}) {
+		t.Fatalf("ImportersFor = %q", got)
+	}
+	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := exp.Files["projects/app/project.yml"]; !strings.Contains(got, "books:\n  importers:\n    - editor\n") {
+		t.Fatalf("exported:\n%s", got)
+	}
+	if again := planOn(t, st, exportTree(t, exp)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
+		t.Fatalf("re-plan of the export: %+v", again)
+	}
+	noRole := map[string]string{"projects/app/project.yml": projectWithBooks}
+	want := "projects/app/project.yml: books.importers: editor is not a role of project app"
+	if p := planOn(t, st, treeOf(t, noRole)); !slices.Contains(p.Refusals, want) {
+		t.Fatalf("delete of an importer role: refusals %v, want %q", p.Refusals, want)
+	}
+	cleared := maps.Clone(files)
+	cleared["projects/app/project.yml"] = "kind: project\nversion: 1\nbooks: {importers: []}\n"
+	applyPlan(t, st, planOn(t, st, treeOf(t, cleared)))
+	if got := ImportersFor(st, "app"); got != nil {
+		t.Fatalf("cleared importers = %q", got)
+	}
+}
+
+func TestPlanProjectBooksRefusals(t *testing.T) {
+	for _, tc := range []struct{ books, want string }{
+		{"books: {importers: [ghost]}", "projects/app/project.yml: books.importers: ghost is not a role of project app"},
+		{"books: {importers: [editor, ' editor ']}", "books.importers lists editor twice"},
+		{"books: {importers: ['']}", "books.importers[0] is empty"},
+		{"books: {importers: [editor], exporters: [editor]}", `unknown field "exporters"`},
+	} {
+		files := map[string]string{
+			"projects/app/project.yml":      "kind: project\nversion: 1\n" + tc.books + "\n",
+			"projects/app/roles/editor.yml": "kind: role\nversion: 1\n",
+			"projects/web/roles/ghost.yml":  "kind: role\nversion: 1\n", // another project's role
+		}
+		p := planOn(t, NewMemStore(), treeOf(t, files))
+		if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, tc.want) }) {
+			t.Errorf("%s: refusals %v, want %q", tc.books, p.Refusals, tc.want)
+		}
 	}
 }

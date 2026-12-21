@@ -1,0 +1,118 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "change",
+   "form": "container",
+   "start": 0,
+   "end": 98,
+   "inner": {
+    "start": 26,
+    "end": 92
+   },
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "B",
+   "id": "1",
+   "kind": "change",
+   "form": "container",
+   "start": 34,
+   "end": 92,
+   "inner": {
+    "start": 59,
+    "end": 88
+   },
+   "line": 4,
+   "within": [
+    0
+   ]
+  },
+  {
+   "req": "C",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 65,
+   "end": 87,
+   "inner": null,
+   "line": 5,
+   "within": [
+    0,
+    1
+   ]
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "change",
+   "form": "container",
+   "start": 100,
+   "end": 175,
+   "inner": {
+    "start": 125,
+    "end": 172
+   },
+   "line": 10,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "change",
+   "form": "container",
+   "start": 125,
+   "end": 172,
+   "inner": {
+    "start": 150,
+    "end": 171
+   },
+   "line": 11,
+   "within": [
+    3
+   ]
+  },
+  {
+   "req": "A",
+   "id": "4",
+   "kind": "change",
+   "form": "container",
+   "start": 187,
+   "end": 232,
+   "inner": {
+    "start": 218,
+    "end": 222
+   },
+   "line": 16,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "5",
+   "kind": "change",
+   "form": "container",
+   "start": 244,
+   "end": 282,
+   "inner": {
+    "start": 272,
+    "end": 275
+   },
+   "line": 21,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "Outer.\n\nInner .\n\nCloses the outer one.\n:::\n\n> - > deep\n\n1. one\n2. two\n",
+ "pageHash": "sha256:fcb77b5b06f8559107a4c226589b0ba9617be4a01db9dd2af1e033fcd9144406",
+ "enclosed": [
+  "sha256:c8bfb00b074d5462ec401fd43ffd7228fea28221c7005271b71a9b5c9af2c8c2",
+  "sha256:29140d0ac20ad81c464181b43d0a39b100e05789bf259cf34494505f0e6e95a0",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:7c387d4847dea28cfcc22be5c4ff4871573c8ff7dd66d5f6336076a814584e5b",
+  "sha256:7c387d4847dea28cfcc22be5c4ff4871573c8ff7dd66d5f6336076a814584e5b",
+  "sha256:74611c1d6455b534323a21f8133a6f43dc3a8188e7b946f96dcc28dde932fcb2",
+  "sha256:3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3"
+ ]
+}

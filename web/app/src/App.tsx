@@ -8,6 +8,7 @@ import { Work } from "./routes/Work";
 import { NewMessage } from "./compose/NewMessage";
 import { BoardPage } from "./boards/BoardPage";
 import { Status } from "./routes/Status";
+import { Books } from "./routes/Books";
 import { NotFound } from "./routes/NotFound";
 import { APP } from "./paths";
 
@@ -26,6 +27,8 @@ export function routes(boot: Bootstrap): RouteObject[] {
       { path: "boards/:id", element: <BoardPage /> },
       { path: "p/:project", element: <Navigate to="status" replace /> },
       { path: "p/:project/status", element: <Status /> },
+      { path: "p/:project/books", element: <Books /> },
+      { path: "p/:project/books/:book/*", element: <Books /> },
       { path: "*", element: <NotFound /> },
     ],
   }];

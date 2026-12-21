@@ -81,6 +81,52 @@ describe("the Status tab", () => {
   });
 });
 
+describe("the Status tab after a scope change", () => {
+  it("opens the first of the member's projects in the new scope, else their first, without a reload", async () => {
+    rail();
+    let saved = { common: true, hidden: [] as string[], projects: ["acme", "cove", "jam"] };
+    server.use(
+      http.get("/app/user/api/scope", () => HttpResponse.json(saved)),
+      http.put("/app/user/api/scope", async ({ request }) => {
+        saved = { ...saved, ...(await request.json() as typeof saved) };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    const tabs = [...boot.tabs, { key: "status", label: "Status", href: "/app/user/p/acme/status", badge: 0, badgeRed: false, badgeTitle: "" }];
+    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    const status = () => screen.getByRole("link", { name: "Status" });
+    await user.click(await screen.findByRole("button", { name: /All projects/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "acme" }));
+    // cove is in scope but not theirs: jam.
+    await waitFor(() => expect(status()).toHaveAttribute("href", "/app/user/p/jam/status"));
+    await user.click(screen.getByRole("checkbox", { name: "jam" }));
+    // None of theirs in scope: their first.
+    await waitFor(() => expect(status()).toHaveAttribute("href", "/app/user/p/acme/status"));
+  });
+});
+
+describe("the Status tab before the scope loads", () => {
+  const tabs = [...boot.tabs, { key: "status", label: "Status", href: "/app/user/p/jam/status", badge: 0, badgeRed: false, badgeTitle: "" }];
+
+  it("keeps the server's link while the scope is pending", async () => {
+    rail();
+    server.use(http.get("/app/user/api/scope", () => new Promise<Response>(() => {})));
+    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    expect(await screen.findByRole("link", { name: "Status" })).toHaveAttribute("href", "/app/user/p/jam/status");
+  });
+
+  it("keeps the server's link when the scope fails to load", async () => {
+    rail();
+    let asked = 0;
+    server.use(http.get("/app/user/api/scope", () => { asked++; return HttpResponse.json({ error: "down", code: "internal" }, { status: 500 }); }));
+    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole("link", { name: "Status" })).toHaveAttribute("href", "/app/user/p/jam/status");
+  });
+});
+
 describe("the manual button", () => {
   it("opens the manual in a new tab when the Jam carries it", async () => {
     rail();

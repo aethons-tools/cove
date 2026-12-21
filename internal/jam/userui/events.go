@@ -23,8 +23,10 @@ type Option func(*handler)
 // (what a session's status card shows changed) as `presence`, under the same
 // throttle as a status change, and each `board` signal as `board` with the
 // board's id, to a viewer who may read it. The app refetches what it shows
-// through the API. Without a source the stream answers 204 and the app
-// polls.
+// through the API. Each `books` signal (an import changed a project's
+// books) is sent as a payload-free `books`, to the project's members.
+// Without a source the stream
+// answers 204 and the app polls.
 func WithSignals(bus signal.Bus) Option {
 	return func(h *handler) { h.signals = bus }
 }
@@ -78,7 +80,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 	var signals <-chan signal.Signal
 	if h.signals != nil {
-		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard, signal.SourceUnit}})
+		ch, cancel := h.signals.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceIntercom, signal.SourceStudio, signal.SourceBoard, signal.SourceUnit, signal.SourceBooks}})
 		defer cancel()
 		signals = ch
 	}
@@ -147,6 +149,12 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 			if b.presence && presenceDue() {
 				sendPresence()
 			}
+			if slices.ContainsFunc(b.books, func(id string) bool {
+				proj, ok := h.d.Store.GetProject(id)
+				return ok && slices.Contains(p.Projects, proj.Name)
+			}) {
+				_, _ = fmt.Fprint(w, "event: books\ndata: 1\n\n")
+			}
 			for _, id := range b.boards {
 				// Only boards this viewer may read (checked at most every
 				// boardAccessTTL per board, not on every stroke); the editor
@@ -181,6 +189,7 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 type burst struct {
 	changed, presence bool
 	boards            []ident.ID
+	books             []string // the projects, by id, whose books changed
 }
 
 // burstOf folds first and every signal already waiting on more into one
@@ -193,6 +202,10 @@ func burstOf(first signal.Signal, more <-chan signal.Signal) burst {
 			b.changed = true
 		case s.Studio != nil:
 			b.presence = true
+		case s.Books != nil:
+			if !slices.Contains(b.books, s.Books.Project) {
+				b.books = append(b.books, s.Books.Project)
+			}
 		case s.Board != nil:
 			if id := ident.ID(s.Board.Board); !slices.Contains(b.boards, id) {
 				b.boards = append(b.boards, id)

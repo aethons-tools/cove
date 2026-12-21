@@ -1,0 +1,89 @@
+{
+ "request": {
+  "id": "ME",
+  "title": "T",
+  "changelog": "C",
+  "standing": false,
+  "after": [],
+  "removes": [
+   [
+    "a.md",
+    "nope"
+   ],
+   [
+    "b.md",
+    ""
+   ]
+  ],
+  "slots": [
+   [
+    "2",
+    {}
+   ],
+   [
+    "3",
+    {
+     "anchored": "sha256:abc",
+     "text": null
+    }
+   ],
+   [
+    "4",
+    {
+     "anchored": ""
+    }
+   ]
+  ],
+  "files": []
+ },
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: removes: a.md needs a sha256: hash"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: removes: b.md needs a sha256: hash"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slot 1 must be a mapping with anchored, text or both"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slot 2 has neither anchored nor text"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slot 3: unknown field \"other\""
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slot 3: anchored must be a sha256: hash"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slot 3: text must be text"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slot 4: anchored must be a sha256: hash"
+  }
+ ]
+}

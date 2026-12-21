@@ -1,0 +1,32 @@
+{
+ "request": {
+  "id": "ME",
+  "title": "T",
+  "changelog": "C",
+  "standing": false,
+  "after": [],
+  "removes": [],
+  "slots": [],
+  "files": []
+ },
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: after must be a list of request ids"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: removes must map pages to hashes"
+  },
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: slots must map slot ids to slots"
+  }
+ ]
+}

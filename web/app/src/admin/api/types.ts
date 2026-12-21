@@ -220,6 +220,7 @@ export interface Plan {
   unmanaged: ConfigKeyRow[];
   kitSources: KitSourceRow[];
   refusals: string[]; // any one blocks Apply
+  warnings: string[]; // what the plan ignores; none blocks Apply
   serve: ServeDiff;
 }
 /**
@@ -440,6 +441,20 @@ export interface ProjectDetail {
    */
   acceptSessionsFrom: string[];
   otherProjects: string[]; // Add project's options: the Jam's other projects, sorted
+  /**
+   * Importers is project.yml's books.importers: the roles whose sessions
+   * may import the project's books; RoleNames the Books page's options,
+   * the project's roles, sorted.
+   */
+  importers: string[];
+  roleNames: string[];
+}
+/**
+ * ProjectBooksSave is PUT .../books's body: the whole importers list, each
+ * a role of the project.
+ */
+export interface ProjectBooksSave {
+  importers: string[];
 }
 /**
  * AcceptSessionsFromSave is PUT .../accept-sessions-from's body: the whole

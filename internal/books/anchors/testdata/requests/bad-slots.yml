@@ -1,0 +1,14 @@
+title: T
+changelog: C
+removes:
+  a.md: nope
+  b.md:
+slots:
+  1: x
+  2: {}
+  3:
+    anchored: sha256:abc
+    text: 5
+    other: x
+  4:
+    anchored:

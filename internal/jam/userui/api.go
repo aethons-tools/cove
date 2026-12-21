@@ -36,6 +36,7 @@ func (h *handler) apiRoutes(mux *http.ServeMux) {
 	h.appTokenRoutes(mux)
 	h.workRoutes(mux)
 	h.statusRoutes(mux)
+	h.booksRoutes(mux)
 	mux.HandleFunc("/app/user/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "not_found", "no such API route")
 	})
@@ -76,6 +77,7 @@ func (h *handler) bootstrap(r *http.Request) (Bootstrap, bool) {
 		Boards:     h.d.Boards != nil, // the app bundles its own editor
 		NewSession: h.d.Personal != nil && h.d.Intercom != nil && h.d.Send != nil,
 		PushFocus:  h.focusOn(),
+		Projects:   append([]string{}, p.Projects...),
 	}
 	if pr, ok := appui.PrincipalFrom(r); ok {
 		b.Admin = pr.Admin

@@ -1,0 +1,324 @@
+package jam
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/signal/signaltest"
+)
+
+// fakeHistory is a default branch's history, oldest first.
+type fakeHistory struct {
+	commits []string
+	err     error
+}
+
+func (f *fakeHistory) OnDefaultBranch(_ context.Context, _ ProjectRepo, c string) (bool, error) {
+	return slices.Contains(f.commits, c), f.err
+}
+
+func (f *fakeHistory) Descends(_ context.Context, _ ProjectRepo, base, c string) (bool, error) {
+	b, i := slices.Index(f.commits, base), slices.Index(f.commits, c)
+	return b >= 0 && i >= b, f.err
+}
+
+var (
+	c1 = strings.Repeat("1", 40)
+	c2 = strings.Repeat("2", 40)
+	c3 = strings.Repeat("3", 40)
+)
+
+type importFixture struct {
+	st    *MemStore
+	books *books.Mem
+	hist  *fakeHistory
+	h     *BooksImport
+	sigs  <-chan signal.Signal
+	app   Project
+}
+
+func newImportFixture(t *testing.T) *importFixture {
+	t.Helper()
+	files := map[string]string{
+		"connections/gh.yml":             "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
+		"projects/app/project.yml":       "kind: project\nversion: 1\nrepos:\n  - {repo: acme/app, connection: gh}\nbooks:\n  importers: [editor]\n",
+		"projects/app/roles/editor.yml":  "kind: role\nversion: 1\n",
+		"projects/app/roles/coder.yml":   "kind: role\nversion: 1\n",
+		"projects/bare/project.yml":      "kind: project\nversion: 1\nbooks:\n  importers: [editor]\n",
+		"projects/bare/roles/editor.yml": "kind: role\nversion: 1\n",
+	}
+	st := NewMemStore()
+	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
+	bus := signaltest.Bus(t)
+	sigs, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceBooks}})
+	t.Cleanup(cancel)
+	f := &importFixture{st: st, books: books.NewMem(anchors.Strip), hist: &fakeHistory{commits: []string{c1, c2}}, sigs: sigs}
+	f.h = NewBooksImport(st, f.books, f.hist, bus, nil)
+	f.app, _ = st.GetProject("app")
+	return f
+}
+
+func importBundle(commit string) books.Bundle {
+	return books.Bundle{
+		Commit: commit,
+		Books: map[string]books.BundleDir{"help": {Files: map[string][]byte{
+			"book.yml": []byte("name: help\ntitle: Help\n"),
+			"nav.md":   []byte("* [A](a.md)\n* [B](b.md)\n"),
+			"a.md":     []byte("# A\n\nOne.\n"),
+			"b.md":     []byte("# B\n\nTwo.\n"),
+		}}},
+		Requests: map[string]books.BundleDir{"COV-1": {Files: map[string][]byte{"request.yml": []byte("title: T\n")}}},
+		Map:      "title: App\ndistricts:\n  - {id: a, name: A, at: [0, 0], size: [1, 1]}\n",
+	}
+}
+
+func (f *importFixture) post(t *testing.T, project, role string, body io.Reader) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, "/squawks/books/import", body)
+	w := httptest.NewRecorder()
+	f.h.Handle(w, r, Instance{ActorID: "act_1", Project: project, Role: role})
+	return w
+}
+
+func (f *importFixture) postBundle(t *testing.T, role string, b books.Bundle) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.post(t, "app", role, bytes.NewReader(body))
+}
+
+func importOK(t *testing.T, w *httptest.ResponseRecorder) BooksImportResult {
+	t.Helper()
+	var res BooksImportResult
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &res) != nil {
+		t.Fatalf("import = %d %s, want 200", w.Code, w.Body)
+	}
+	return res
+}
+
+// expectRefusal checks the answer's code and error text, and that the
+// refused import changed nothing.
+func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder, code int, text string, before string) booksImportRefusal {
+	t.Helper()
+	var res booksImportRefusal
+	if w.Code != code || json.Unmarshal(w.Body.Bytes(), &res) != nil || !strings.Contains(res.Error, text) {
+		t.Fatalf("import = %d %s, want %d with %q", w.Code, w.Body, code, text)
+	}
+	got, err := f.books.Commit(context.Background(), string(f.app.ID))
+	if before == "" && !errors.Is(err, books.ErrNotFound) || before != "" && got != before {
+		t.Fatalf("after a refusal, the last import's commit = %q (%v), want %q", got, err, before)
+	}
+	signaltest.None(t, f.sigs, 50*time.Millisecond)
+	return res
+}
+
+func TestBooksImportStoresTheBundle(t *testing.T) {
+	f := newImportFixture(t)
+	res := importOK(t, f.postBundle(t, "editor", importBundle(c1)))
+	if res != (BooksImportResult{Commit: c1, Changed: true, Books: 1, Requests: 1, Map: true}) {
+		t.Fatalf("result = %+v", res)
+	}
+	ctx, pid := context.Background(), string(f.app.ID)
+	bs, _ := f.books.Books(ctx, pid)
+	files, _ := f.books.Files(ctx, pid, "help")
+	reqs, _ := f.books.Requests(ctx, pid)
+	m, _ := f.books.Map(ctx, pid)
+	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].State != nil || m.Map.Title != "App" || m.Commit != c1 {
+		t.Fatalf("stored books %+v, files %d, requests %+v, map %+v", bs, len(files), reqs, m)
+	}
+	if s := signaltest.Recv(t, f.sigs); s.Books == nil || s.Books.Project != pid || s.Books.Commit != c1 {
+		t.Fatalf("signal = %+v", s)
+	}
+}
+
+// Importing the same tree twice changes nothing, and sends no second signal.
+func TestBooksImportIdempotent(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c1)))
+	signaltest.Recv(t, f.sigs)
+	if res := importOK(t, f.postBundle(t, "editor", importBundle(c1))); res.Changed {
+		t.Fatalf("re-import = %+v, want unchanged", res)
+	}
+	signaltest.None(t, f.sigs, 50*time.Millisecond)
+	revs, _ := f.books.Revisions(context.Background(), string(f.app.ID), "help", "a.md")
+	if len(revs) != 1 {
+		t.Fatalf("revisions = %d, want 1", len(revs))
+	}
+}
+
+// A later commit that changes one page gives that page, and only it, a
+// revision, recorded with the commit.
+func TestBooksImportRevisesOnlyAChangedFile(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c1)))
+	b := importBundle(c2)
+	b.Books["help"].Files["a.md"] = []byte("# A\n\nOne, changed.\n")
+	if res := importOK(t, f.postBundle(t, "editor", b)); !res.Changed {
+		t.Fatalf("import = %+v, want changed", res)
+	}
+	ctx, pid := context.Background(), string(f.app.ID)
+	a, _ := f.books.Revisions(ctx, pid, "help", "a.md")
+	bb, _ := f.books.Revisions(ctx, pid, "help", "b.md")
+	if len(a) != 2 || a[1].Commit != c2 || len(bb) != 1 || bb[0].Commit != c1 {
+		t.Fatalf("a.md revisions %+v, b.md revisions %+v", a, bb)
+	}
+}
+
+func TestBooksImportRefusals(t *testing.T) {
+	t.Run("role not an importer", func(t *testing.T) {
+		f := newImportFixture(t)
+		f.expectRefusal(t, f.postBundle(t, "coder", importBundle(c1)), http.StatusForbidden, "books.importers", "")
+	})
+	t.Run("no repos", func(t *testing.T) {
+		f := newImportFixture(t)
+		body, _ := json.Marshal(importBundle(c1))
+		f.expectRefusal(t, f.post(t, "bare", "editor", bytes.NewReader(body)), http.StatusConflict, "no repos", "")
+	})
+	t.Run("not on the default branch", func(t *testing.T) {
+		f := newImportFixture(t)
+		f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c3)), http.StatusConflict, "commit "+c3+" is not on the default branch of acme/app", "")
+	})
+	t.Run("older than the last import", func(t *testing.T) {
+		f := newImportFixture(t)
+		importOK(t, f.postBundle(t, "editor", importBundle(c2)))
+		signaltest.Recv(t, f.sigs)
+		f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c1)), http.StatusConflict, "commit "+c1+" doesn't descend from the last import's commit, "+c2, c2)
+	})
+	t.Run("bad map", func(t *testing.T) {
+		f := newImportFixture(t)
+		b := importBundle(c1)
+		b.Map = "title: App\ndistricts:\n  - {id: a, name: A, at: [0], size: [1, 1]}\n"
+		res := f.expectRefusal(t, f.postBundle(t, "editor", b), http.StatusUnprocessableEntity, "aren't valid", "")
+		if len(res.Findings) != 1 || res.Findings[0].Code != "bad-map" || res.Findings[0].Line != 3 {
+			t.Fatalf("findings = %+v", res.Findings)
+		}
+	})
+	t.Run("bad label", func(t *testing.T) {
+		f := newImportFixture(t)
+		b := importBundle(c1)
+		b.Books["help"].Files["book.yml"] = []byte("name: help\ntitle: Help\nlabel: help\n")
+		res := f.expectRefusal(t, f.postBundle(t, "editor", b), http.StatusUnprocessableEntity, "aren't valid", "")
+		if len(res.Findings) != 1 || res.Findings[0].Code != "bad-label" || res.Findings[0].File != "metafore/books/help/book.yml" {
+			t.Fatalf("findings = %+v", res.Findings)
+		}
+	})
+	t.Run("bad book.yml", func(t *testing.T) {
+		f := newImportFixture(t)
+		b := importBundle(c1)
+		b.Books["help"].Files["book.yml"] = []byte("title: Help\n")
+		f.expectRefusal(t, f.postBundle(t, "editor", b), http.StatusUnprocessableEntity, "aren't valid", "")
+	})
+	t.Run("over 64 MiB", func(t *testing.T) {
+		f := newImportFixture(t)
+		body := io.MultiReader(strings.NewReader(`{"commit":"`+c1+`","map":"`), strings.NewReader(strings.Repeat("a", MaxBooksImportBytes)), strings.NewReader(`"}`))
+		f.expectRefusal(t, f.post(t, "app", "editor", body), http.StatusRequestEntityTooLarge, "over 64 MiB", "")
+	})
+	t.Run("not a full commit", func(t *testing.T) {
+		f := newImportFixture(t)
+		f.expectRefusal(t, f.postBundle(t, "editor", importBundle("main")), http.StatusBadRequest, "not a full commit id", "")
+	})
+	t.Run("GitHub unreachable", func(t *testing.T) {
+		f := newImportFixture(t)
+		f.hist.err = errors.New("dial tcp: refused")
+		f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c1)), http.StatusBadGateway, "could not check commit", "")
+	})
+}
+
+// GitHubCommits reads the default branch and compares with the repos:
+// entry's connection's credential.
+func TestGitHubCommits(t *testing.T) {
+	var auths []string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auths = append(auths, r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/repos/acme/app":
+			_, _ = io.WriteString(w, `{"default_branch":"main"}`)
+		case "/repos/acme/app/compare/" + c1 + "...main", "/repos/acme/app/compare/" + c1 + "..." + c2:
+			_, _ = io.WriteString(w, `{"status":"ahead"}`)
+		case "/repos/acme/app/compare/" + c2 + "..." + c2:
+			_, _ = io.WriteString(w, `{"status":"identical"}`)
+		case "/repos/acme/app/compare/" + c2 + "..." + c1:
+			_, _ = io.WriteString(w, `{"status":"behind"}`)
+		case "/repos/acme/app/compare/" + c3 + "...main":
+			_, _ = io.WriteString(w, `{"status":"diverged"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(gh.Close)
+	f := newImportFixture(t)
+	g := &GitHubCommits{Store: f.st, Creds: staticCreds{"gh-pat": "tok"}, API: gh.URL}
+	repo, ctx := f.app.Repos[0], context.Background()
+	for _, c := range []struct {
+		name string
+		got  func() (bool, error)
+		want bool
+	}{
+		{"c1 on main", func() (bool, error) { return g.OnDefaultBranch(ctx, repo, c1) }, true},
+		{"c3 off main", func() (bool, error) { return g.OnDefaultBranch(ctx, repo, c3) }, false},
+		{"unknown commit", func() (bool, error) { return g.OnDefaultBranch(ctx, repo, strings.Repeat("9", 40)) }, false},
+		{"c2 after c1", func() (bool, error) { return g.Descends(ctx, repo, c1, c2) }, true},
+		{"c2 is c2", func() (bool, error) { return g.Descends(ctx, repo, c2, c2) }, true},
+		{"c1 before c2", func() (bool, error) { return g.Descends(ctx, repo, c2, c1) }, false},
+	} {
+		if got, err := c.got(); err != nil || got != c.want {
+			t.Errorf("%s = %v, %v; want %v", c.name, got, err, c.want)
+		}
+	}
+	if auths[0] != "Bearer tok" {
+		t.Fatalf("Authorization = %q", auths[0])
+	}
+	if _, err := g.OnDefaultBranch(ctx, ProjectRepo{Repo: "acme/gone", Connection: repo.Connection}, c1); err == nil {
+		t.Fatal("a repository GitHub doesn't have should be an error")
+	}
+	if _, err := g.Descends(ctx, ProjectRepo{Repo: "acme/app", Connection: "con_none"}, c1, c2); err == nil {
+		t.Fatal("a connection that isn't there should be an error")
+	}
+}
+
+type staticCreds map[string]string
+
+func (s staticCreds) Resolve(name string) (string, error) {
+	v, ok := s[name]
+	if !ok {
+		return "", errors.New("no such credential")
+	}
+	return v, nil
+}
+
+// clearedCommit is a books.Store whose stored commit an admin cleared.
+type clearedCommit struct{ *books.Mem }
+
+func (clearedCommit) Commit(context.Context, string) (string, error) { return "", nil }
+
+// After the default branch's history is rewritten, the last import's commit
+// is on no branch and every import is refused, until an admin clears the
+// stored commit (books.md, "The import"): an empty one is no last import.
+func TestBooksImportAfterTheStoredCommitIsCleared(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c2)))
+	signaltest.Recv(t, f.sigs)
+	f.hist.commits = []string{c1, c3} // c2 is gone from the rewritten history
+	f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c3)), http.StatusConflict, "doesn't descend from the last import's commit", c2)
+	f.h.books = clearedCommit{f.books}
+	if res := importOK(t, f.postBundle(t, "editor", importBundle(c3))); res.Commit != c3 {
+		t.Fatalf("import after the clear = %+v", res)
+	}
+	if got, _ := f.books.Commit(context.Background(), string(f.app.ID)); got != c3 {
+		t.Fatalf("stored commit = %q, want %q", got, c3)
+	}
+}

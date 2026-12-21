@@ -8,6 +8,9 @@ name: gate
 #
 # Scope: the hermetic checks only — `go test ./...` and scripts/lint.sh. The
 # real-ssh integration suite is deliberately out (it is tracked separately).
+#
+# On a pull request, a leg whose inputs the PR doesn't touch is skipped (the
+# `changes` job decides); push and merge_group runs always run both legs.
 
 on:
   pull_request:
@@ -26,18 +29,91 @@ permissions:
   contents: read
 
 jobs:
+  # Which legs a pull request needs: each filter is what its leg reads, erring
+  # on the side of running. Other events skip this job and run both legs.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read # paths-filter lists the PR's files with the API
+    outputs:
+      go: ${{ steps.go.outputs.rest == 'true' || steps.filter.outputs.go_reads == 'true' }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      # The go leg reads every tracked file: go test ./... scans the whole tree
+      # for old and deleted names (deleted_test.go, renamed_test.go). So it runs
+      # unless every changed file is one that only those scans read, which the
+      # merge queue's full run still covers. `rest` is the files outside them.
+      - uses: dorny/paths-filter@v4
+        id: go
+        with:
+          predicate-quantifier: every
+          filters: |
+            rest:
+              - '!metafore/books/**'
+              - '!metafore/requests/**'
+              - '!standards/**'
+              - '!styles/**'
+              - '!.vale.ini'
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            go_reads:
+              # read by a Go test (internal/usersecret/doc_example_test.go)
+              - 'metafore/books/architecture/usage/jam/credentials.md'
+            web:
+              - 'web/**'
+              - 'metafore/**'
+              - 'standards/**'
+              - 'styles/**'
+              - '.vale.ini'
+              - 'third_party/protophor/**'
+              - 'protophor.yml'
+              # The API types are generated from these Go files (tygo.yaml),
+              # with the tygo that go.mod pins.
+              - 'tygo.yaml'
+              - 'go.mod'
+              - 'go.sum'
+              - 'internal/jam/userui/apitypes.go'
+              - 'internal/jam/adminui/apitypes.go'
+              - '.github/**'
+              - 'scripts/**'
+              - 'justfile'
+
   # Two legs run side by side — Go (tests, installer, image script, lint) and
   # web (the app's checks, the VS Code extension, the books) — and `gate` joins them.
   go:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      # The Go build and test cache, carried over between runs so `go test`
+      # reuses compiled packages and cached results. setup-go's own cache keys
+      # on go.sum alone and saves only when that key misses, so it holds
+      # whatever was compiled when go.sum last changed. This one is keyed per
+      # run and restores the newest match; only pushes to main save it (the
+      # step at the end of this job), so pull-request runs don't crowd the
+      # repo's cache quota. A PR run restores main's cache.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       # scripts/lint.sh skips shellcheck/hadolint when they are absent, so a
       # runner without them would pass this gate having linted nothing. Install
@@ -103,7 +179,18 @@ jobs:
       - name: lint
         run: STRICT=1 ./scripts/lint.sh
 
+      # Last, so the cache holds what lint's go vet compiled too.
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
   web:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -186,30 +273,62 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      # As in the go job, under its own prefix: -race builds differ.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: test -race
         run: |
           go test -race ./internal/jam/managers
           go test -race -count=200 -run TestHubLateResultOnReplacedStream ./internal/jam/managers
 
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
   # on waiting for a check that no longer reports — so only rename it together
-  # with the branch-protection setting. It passes only when both legs passed
-  # (always() so a failed leg still reports a failed gate, not a skipped one).
+  # with the branch-protection setting. It passes only when both legs passed,
+  # or, on a pull request, a leg `changes` skipped (always() so a failed leg
+  # still reports a failed gate, not a skipped one).
   gate:
-    needs: [go, web]
+    needs: [changes, go, web]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: the legs passed
         env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ needs.changes.result }}
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
         run: |
-          echo "go: $GO_LEG, web: $WEB_LEG"
-          test "$GO_LEG" = success && test "$WEB_LEG" = success
+          echo "changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG"
+          if [ "$EVENT" = pull_request ]; then
+            # A leg skipped because the PR doesn't touch it passes; a failed
+            # or cancelled one, or a failed `changes`, fails.
+            test "$CHANGES" = success
+            for leg in "$GO_LEG" "$WEB_LEG"; do
+              case "$leg" in success | skipped) ;; *) exit 1 ;; esac
+            done
+          else
+            test "$GO_LEG" = success && test "$WEB_LEG" = success
+          fi

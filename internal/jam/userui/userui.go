@@ -8,6 +8,7 @@ package userui
 import (
 	"context"
 
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -64,6 +65,9 @@ type Deps struct {
 	// Units is the units of work's store, which api/work reads (nil: every
 	// unit is not found).
 	Units jam.UnitStore
+	// Books is the projects' books, which the books API reads, by project
+	// id (nil: every project's books are not found).
+	Books books.Store
 }
 
 // AgentLimit is the agent-to-agent limit (conversations.adoc#rate-limit):

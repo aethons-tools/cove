@@ -78,12 +78,12 @@ From left to right it shows:
 which shows what the app shows you, such as **All projects** or **Common, cove**
 ([Choosing which projects you see](#choosing-which-projects-you-see)).
 * The tabs you may use:
-**Inbox** and **Status** if you are a member,
+**Inbox**, **Status**, and **Books** if you are a member,
 and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
 The tab you are on is highlighted.
 **Status** shows a project's tickets by status, on a map of the project:
 the first project in your scope that you're a member of,
-or your first project when none in your scope is yours.
+or your first project when none in your scope is yours. **Books** shows the books of that same project ([Books](../concepts/books.md)).
 An admin's tabs can carry a red or amber count of things that need attention
 ([Attention badges](../configuration/dashboard.md#attention-badges)).
 * In the admin console, the search box
@@ -124,11 +124,15 @@ Your scope limits these parts of the app:
 * In the Inbox, the rail's **`Me`**, **Work**, and **Agents** sections
 ([The rail](../inbox/channels.md#the-rail)).
 * The **Status** tab, which opens the first project in your scope that you're a member of.
+When you clear the project of the status page you have open,
+the page moves to that project too.
 * In the admin console, the **Agents** list and the **Projects** in the **Config** tree
 ([The Config tree](../configuration/dashboard.md#the-config-tree)).
 
 Search, the dashboard, and **Health** always cover the whole Jam,
-and so does a link to a conversation or a page.
+and so does a link to a conversation or a page:
+a link to the status page of a project outside your scope still opens it.
+
 **Tracking**, users, kits, destinations, credentials, and model specs belong to no project,
 so the **Config** tree always shows them.
 

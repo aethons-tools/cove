@@ -1,0 +1,11 @@
+{
+ "request": null,
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: isn't a mapping of fields"
+  }
+ ]
+}

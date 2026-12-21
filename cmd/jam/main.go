@@ -36,6 +36,7 @@ import (
 	"github.com/aethons-tools/cove/internal/assemble"
 	"github.com/aethons-tools/cove/internal/basedigest"
 	"github.com/aethons-tools/cove/internal/blobstore"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/cli"
 	"github.com/aethons-tools/cove/internal/discord"
 	"github.com/aethons-tools/cove/internal/dispatch/githubissues"
@@ -2291,6 +2292,12 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	units.KeepLogs(pgStore)
 	ic.SetUnits(units)
+	// Each project's books, requests, and map (usage/jam/books.md): sessions
+	// import and read them over /squawks/books/, and the app's Books view and
+	// status page read them.
+	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
+	bookReader := &jam.BookReader{Store: bookStore, Log: log}
+	booksImport := jam.NewBooksImport(st, bookStore, &jam.GitHubCommits{Store: st, Creds: creds}, signalBus, log)
 	sup.SetUnits(units) // an alarm's unit entries name units
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
 	// swept hourly.
@@ -2499,7 +2506,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Built here so reads mark what its triage kept quiet; set up below.
 	wcfg := cfg.wakeSettings()
 	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng}, dc != nil, tickets, previewURL, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: bookReader, booksImport: booksImport}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {
@@ -3040,9 +3047,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		sendH.SetAttachments(att)
 		userMux.Handle("/app/user/send", sendH)
 		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
-			AgentLimit: eng,                                                                                // the session view's Resume
-			Status:     statusBoards{st: st, units: units, demanded: cfg.demandSet(st), creds: storeCreds}, // the status view
-			Units:      units,                                                                              // api/work
+			AgentLimit: eng,                                // the session view's Resume
+			Status:     statusBoards{st: st, units: units}, // the status view
+			Units:      units,                              // api/work
+			Books:      bookStore,                          // api/projects/{project}/books, and the status view's map
 		}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so

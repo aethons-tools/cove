@@ -38,6 +38,10 @@ type Bootstrap struct {
 	Boards    bool     `json:"boards"`    // whiteboards on (the app bundles its editor)
 	// NewSession offers New session (personal sessions can be started here).
 	NewSession bool `json:"newSession"`
+	// Projects are the projects the member is in, in the order the Status
+	// tab picks from: the first in scope, else the first
+	// (metafore/books/architecture/usage/jam/app-scope.md).
+	Projects []string `json:"projects"`
 }
 
 // BootUser is the signed-in member.
@@ -842,9 +846,8 @@ type AppTokensResponse struct {
 // (metafore/books/architecture/usage/jam/status-view.md).
 type StatusView struct {
 	Project string `json:"project"`
-	// DocsSite is the project's docs-site, for Books; "" = none.
-	DocsSite string `json:"docsSite"`
-	// Map is the team site's map.json; absent when the project has none.
+	// Map is the project's map from Jam's books store; absent when it has
+	// none.
 	Map *StatusMap `json:"map,omitempty"`
 	// MapMissing says the project has no map: every ticket is on the
 	// _unplaced lot.
@@ -909,8 +912,8 @@ type StatusTicket struct {
 type StatusPage struct {
 	Label string `json:"label"` // arch/<path> or <module>/<path>
 	Title string `json:"title"`
-	// URL is the page on the team site; "" when its catalog.json doesn't
-	// list the page.
+	// URL is the page's route in the Books view; "" when no page in the
+	// project's books has the label.
 	URL string `json:"url"`
 }
 
@@ -924,4 +927,107 @@ type StatusBlocker struct {
 	Satisfied  bool   `json:"satisfied"`
 	// District is the outside district it is drawn on; "" = not drawn on its own.
 	District string `json:"district"`
+}
+
+// BooksView is GET /app/user/api/projects/{project}/books: a project's books
+// and its open requests (metafore/books/architecture/usage/jam/books.md#the-books-api).
+type BooksView struct {
+	Project string `json:"project"`
+	// Commit is the commit the books were last imported from; "" = never.
+	Commit   string             `json:"commit"`
+	Books    []BookEntry        `json:"books"`
+	Requests []BookRequestEntry `json:"requests"`
+}
+
+// BookEntry is one book: its folder under metafore/books/ (the routes' {book}),
+// its name, title, and label, its nav, and its pages.
+type BookEntry struct {
+	Folder string `json:"folder"`
+	Name   string `json:"name"`
+	Title  string `json:"title"`
+	Label  string `json:"label"` // such as "arch/"; "" when it has none
+	// Nav is its nav files, in book.yml's nav order, each with its text as
+	// imported (the open requests' anchors in it). A file book.yml names and
+	// the book doesn't hold isn't listed.
+	Nav   []BookNav       `json:"nav"`
+	Pages []BookPageEntry `json:"pages"` // every page, by path
+}
+
+// BookNav is one nav.md of a book.
+type BookNav struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// BookPageEntry is a page as a book lists it.
+type BookPageEntry struct {
+	Path  string `json:"path"`  // in the book, with .md
+	Label string `json:"label"` // its book's label and its catalog id
+	Title string `json:"title"` // its first heading; "" when it has none
+}
+
+// BookRequestEntry is an open request: its id, its title, and its Check
+// state (absent when the import carried none).
+type BookRequestEntry struct {
+	ID    string     `json:"id"`
+	Title string     `json:"title"`
+	State *BookCheck `json:"state,omitempty"`
+}
+
+// BookCheck is a request's state, as protophor's Check gives it.
+type BookCheck struct {
+	Ready      bool        `json:"ready"`
+	Conflicts  []string    `json:"conflicts"`
+	Stale      []BookStale `json:"stale"`
+	BlockedBy  []string    `json:"blockedBy"`
+	Unanchored []string    `json:"unanchored"`
+	NotAfter   []string    `json:"notAfter"`
+	Errors     int         `json:"errors"`
+}
+
+// BookStale is a slot or page whose anchor no longer matches the book.
+type BookStale struct {
+	Slot     string `json:"slot,omitempty"`
+	Page     string `json:"page,omitempty"`
+	Anchored string `json:"anchored"`
+	Actual   string `json:"actual"`
+}
+
+// BookPage is GET …/books/{book}/pages/{path}: a page of a book.
+type BookPage struct {
+	Book  string `json:"book"` // its book's folder
+	Path  string `json:"path"` // in the book, with .md
+	Label string `json:"label"`
+	Title string `json:"title"`
+	// Text is the page as imported, with the open requests' anchors in it;
+	// AsIs is that text with every anchor stripped (Next).
+	Text      string         `json:"text"`
+	AsIs      string         `json:"asIs"`
+	Revisions []BookRevision `json:"revisions"` // oldest first
+	// Requests is the open requests with an anchor in the page, by id.
+	Requests []BookRequestEntry `json:"requests"`
+}
+
+// BookRevision is one version of a page's as-is text.
+type BookRevision struct {
+	N      int       `json:"n"`
+	Commit string    `json:"commit"`
+	At     time.Time `json:"at"`
+}
+
+// BookRequest is GET …/books/requests/{id}: an open request.
+type BookRequest struct {
+	ID     string            `json:"id"`
+	Title  string            `json:"title"`
+	Config string            `json:"config"` // its request.yml
+	Files  []BookRequestFile `json:"files"`  // its new files, by path
+	State  *BookCheck        `json:"state,omitempty"`
+}
+
+// BookRequestFile is a request's new file, by its path under
+// metafore/books/: a page's text, or, for an image or an attachment, no
+// text.
+type BookRequestFile struct {
+	Path string `json:"path"`
+	Text string `json:"text,omitempty"`
 }

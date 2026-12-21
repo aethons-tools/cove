@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Conversation, MessageRow } from "../api/types";
 import { messagesOf } from "./useConversation";

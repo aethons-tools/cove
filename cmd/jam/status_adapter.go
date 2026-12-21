@@ -2,73 +2,26 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/jam"
-	"github.com/aethons-tools/cove/internal/metafore/site"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // statusBoards is the app's userui.StatusSource: a project's board listed
-// from Jam's units (unitBoard), never from its tracker, and its team site
-// with the Access service token's headers, its credential resolved as
-// serveTrackerOpener resolves a tracker's
+// from Jam's units (unitBoard), never from its tracker
 // (metafore/books/architecture/usage/jam/status-page.md).
 type statusBoards struct {
-	st       jam.Store
-	units    jam.UnitStore
-	demanded func(string) bool // serve's full demand set (serveConfig.demandSet)
-	creds    jam.CredResolver  // read when the board is opened
+	st    jam.Store
+	units jam.UnitStore
 }
 
-func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLister, site.Site, string, error) {
+func (b statusBoards) Board(_ context.Context, project string) (tracker.BoardLister, string, error) {
 	board, own, err := newUnitBoard(b.st, b.units, project)
 	if err != nil {
-		return nil, site.Site{}, "", err
+		return nil, "", err
 	}
-	s, err := b.teamSite(project)
-	if err != nil {
-		return nil, site.Site{}, "", err
-	}
-	return board, s, own, nil
-}
-
-// teamSite is project's team site with its Access headers; the zero Site
-// for a project with no team-site.
-func (b statusBoards) teamSite(project string) (site.Site, error) {
-	p, ok := b.st.GetProject(project)
-	if !ok || p.TeamSite == nil {
-		return site.Site{}, nil
-	}
-	c, ok := b.st.GetConnection(p.TeamSite.Connection)
-	if !ok { // no name to give: the id is all the project holds
-		return site.Site{}, &site.ConnectionError{Connection: string(p.TeamSite.Connection), Err: errors.New("is not in Jam")}
-	}
-	connErr := func(err error) error { return &site.ConnectionError{Connection: c.Name, Err: err} }
-	if c.Status != jam.StatusLive {
-		return site.Site{}, connErr(fmt.Errorf("is %s, not live", c.Status))
-	}
-	if c.Kind != jam.AccessKind {
-		return site.Site{}, connErr(fmt.Errorf("is a %s connection, want %s", c.Kind, jam.AccessKind))
-	}
-	if c.CredName == "" || !b.demanded(c.CredName) {
-		return site.Site{}, connErr(fmt.Errorf("credential %q is not a demanded credential", c.CredName))
-	}
-	tok, err := b.creds.Resolve(c.CredName)
-	if err != nil {
-		return site.Site{}, connErr(fmt.Errorf("credential %q: %w", c.CredName, err))
-	}
-	id, sec, ok := strings.Cut(tok, ":")
-	if !ok || id == "" || sec == "" {
-		return site.Site{}, connErr(fmt.Errorf("credential %q is not <client id>:<client secret>", c.CredName))
-	}
-	h := http.Header{}
-	h.Set("CF-Access-Client-Id", id)
-	h.Set("CF-Access-Client-Secret", sec)
-	return site.Site{URL: p.TeamSite.URL, Connection: c.Name, Header: h}, nil
+	return board, own, nil
 }
 
 // ownTeam is the requisitioner block's own tracker team key or repository,

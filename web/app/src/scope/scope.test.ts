@@ -1,7 +1,8 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ChannelRow, RailResponse, ScopeResponse } from "../api/types";
 import { card } from "../test/card";
-import { inScope, needsOutside, scoped, scopeLabel } from "./scope";
+import { inScope, needsOutside, scoped, scopeLabel, statusProject } from "./scope";
 
 const scope = (over: Partial<ScopeResponse> = {}): ScopeResponse => ({ common: true, hidden: [], projects: ["cove", "jam", "website"], ...over });
 const row = (id: string, project: string, needsYou = false): ChannelRow => ({
@@ -50,5 +51,14 @@ describe("scoped and needsOutside", () => {
     expect([...needsOutside(rail, scope({ hidden: ["jam"] }))]).toEqual(["jam"]);
     expect(needsOutside(rail, scope()).size).toBe(0);
     expect(needsOutside(undefined, scope({ hidden: ["jam"] })).size).toBe(0);
+  });
+});
+
+describe("statusProject", () => {
+  it("is the first of the member's projects in scope, else their first, else none", () => {
+    expect(statusProject(["cove", "jam"], scope({ hidden: ["cove"] }))).toBe("jam");
+    expect(statusProject(["cove", "jam"], scope({ hidden: ["cove", "jam"] }))).toBe("cove");
+    expect(statusProject(["cove", "jam"], undefined)).toBe("cove");
+    expect(statusProject([], scope())).toBe("");
   });
 });

@@ -1,0 +1,36 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 11,
+   "end": 33,
+   "inner": null,
+   "line": 2,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "change",
+   "form": "container",
+   "start": 37,
+   "end": 72,
+   "inner": {
+    "start": 63,
+    "end": 67
+   },
+   "line": 4,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "CRLF line\r\n\r\n\r\nText\r\n",
+ "pageHash": "sha256:1f3351588d4b9c76ea0663b5b4ac61f229d5f93f57d5c6281fda344a5533d5d7",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:71988c4d8e0803ba4519f0b2864c1331c14a1890bf8694e251379177bfedb5c3"
+ ]
+}

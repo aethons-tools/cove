@@ -31,6 +31,12 @@ export interface Bootstrap {
    * NewSession offers New session (personal sessions can be started here).
    */
   newSession: boolean;
+  /**
+   * Projects are the projects the member is in, in the order the Status
+   * tab picks from: the first in scope, else the first
+   * (metafore/books/architecture/usage/jam/app-scope.md).
+   */
+  projects: string[];
 }
 /**
  * BootUser is the signed-in member.
@@ -1002,11 +1008,8 @@ export interface AppTokensResponse {
 export interface StatusView {
   project: string;
   /**
-   * DocsSite is the project's docs-site, for Books; "" = none.
-   */
-  docsSite: string;
-  /**
-   * Map is the team site's map.json; absent when the project has none.
+   * Map is the project's map from Jam's books store; absent when it has
+   * none.
    */
   map?: StatusMap;
   /**
@@ -1090,8 +1093,8 @@ export interface StatusPage {
   label: string; // arch/<path> or <module>/<path>
   title: string;
   /**
-   * URL is the page on the team site; "" when its catalog.json doesn't
-   * list the page.
+   * URL is the page's route in the Books view; "" when no page in the
+   * project's books has the label.
    */
   url: string;
 }
@@ -1109,4 +1112,126 @@ export interface StatusBlocker {
    * District is the outside district it is drawn on; "" = not drawn on its own.
    */
   district: string;
+}
+/**
+ * BooksView is GET /app/user/api/projects/{project}/books: a project's books
+ * and its open requests (metafore/books/architecture/usage/jam/books.md#the-books-api).
+ */
+export interface BooksView {
+  project: string;
+  /**
+   * Commit is the commit the books were last imported from; "" = never.
+   */
+  commit: string;
+  books: BookEntry[];
+  requests: BookRequestEntry[];
+}
+/**
+ * BookEntry is one book: its folder under metafore/books/ (the routes' {book}),
+ * its name, title, and label, its nav, and its pages.
+ */
+export interface BookEntry {
+  folder: string;
+  name: string;
+  title: string;
+  label: string; // such as "arch/"; "" when it has none
+  /**
+   * Nav is its nav files, in book.yml's nav order, each with its text as
+   * imported (the open requests' anchors in it). A file book.yml names and
+   * the book doesn't hold isn't listed.
+   */
+  nav: BookNav[];
+  pages: BookPageEntry[]; // every page, by path
+}
+/**
+ * BookNav is one nav.md of a book.
+ */
+export interface BookNav {
+  path: string;
+  text: string;
+}
+/**
+ * BookPageEntry is a page as a book lists it.
+ */
+export interface BookPageEntry {
+  path: string; // in the book, with .md
+  label: string; // its book's label and its catalog id
+  title: string; // its first heading; "" when it has none
+}
+/**
+ * BookRequestEntry is an open request: its id, its title, and its Check
+ * state (absent when the import carried none).
+ */
+export interface BookRequestEntry {
+  id: string;
+  title: string;
+  state?: BookCheck;
+}
+/**
+ * BookCheck is a request's state, as protophor's Check gives it.
+ */
+export interface BookCheck {
+  ready: boolean;
+  conflicts: string[];
+  stale: BookStale[];
+  blockedBy: string[];
+  unanchored: string[];
+  notAfter: string[];
+  errors: number /* int */;
+}
+/**
+ * BookStale is a slot or page whose anchor no longer matches the book.
+ */
+export interface BookStale {
+  slot?: string;
+  page?: string;
+  anchored: string;
+  actual: string;
+}
+/**
+ * BookPage is GET …/books/{book}/pages/{path}: a page of a book.
+ */
+export interface BookPage {
+  book: string; // its book's folder
+  path: string; // in the book, with .md
+  label: string;
+  title: string;
+  /**
+   * Text is the page as imported, with the open requests' anchors in it;
+   * AsIs is that text with every anchor stripped (Next).
+   */
+  text: string;
+  asIs: string;
+  revisions: BookRevision[]; // oldest first
+  /**
+   * Requests is the open requests with an anchor in the page, by id.
+   */
+  requests: BookRequestEntry[];
+}
+/**
+ * BookRevision is one version of a page's as-is text.
+ */
+export interface BookRevision {
+  n: number /* int */;
+  commit: string;
+  at: string;
+}
+/**
+ * BookRequest is GET …/books/requests/{id}: an open request.
+ */
+export interface BookRequest {
+  id: string;
+  title: string;
+  config: string; // its request.yml
+  files: BookRequestFile[]; // its new files, by path
+  state?: BookCheck;
+}
+/**
+ * BookRequestFile is a request's new file, by its path under
+ * metafore/books/: a page's text, or, for an image or an attachment, no
+ * text.
+ */
+export interface BookRequestFile {
+  path: string;
+  text?: string;
 }

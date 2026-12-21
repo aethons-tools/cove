@@ -411,18 +411,14 @@ type Project struct {
 	Repos []ProjectRepo `json:"repos,omitempty"`
 	// DocsSite is the base URL of the project's book site; "" = none.
 	DocsSite string `json:"docs_site,omitempty"`
-	// TeamSite is the project's team book site, read with a
-	// cloudflare-access connection's service token (project.yml's
-	// team-site:); nil = none.
-	TeamSite *TeamSite `json:"team_site,omitempty"`
+	// Books is the project's books settings (project.yml's books:).
+	Books ProjectBooks `json:"books,omitzero"`
 }
 
-// TeamSite is a project's team book site: its URL and the
-// cloudflare-access connection whose credential holds the Access service
-// token that reads it.
-type TeamSite struct {
-	URL        string   `json:"url"`
-	Connection ident.ID `json:"connection"`
+// ProjectBooks is a project's books settings: Importers are the roles, by
+// name, whose sessions may import the project's books into Jam; nil = none.
+type ProjectBooks struct {
+	Importers []string `json:"importers,omitempty"`
 }
 
 // ProjectRepo is one of a project's GitHub repositories: owner/name and the

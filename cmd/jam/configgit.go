@@ -287,6 +287,12 @@ func printConfigPlan(w io.Writer, p jam.ConfigPlan) {
 	default:
 		fmt.Fprintf(w, "serve-config: %s\n", sc.State)
 	}
+	if len(p.Warnings) > 0 {
+		fmt.Fprintln(w, "warnings:")
+		for _, wn := range p.Warnings {
+			fmt.Fprintf(w, "  %s\n", wn)
+		}
+	}
 	if len(p.Refusals) > 0 {
 		fmt.Fprintln(w, "refused:")
 		for _, r := range p.Refusals {

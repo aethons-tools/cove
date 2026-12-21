@@ -48,7 +48,7 @@ export function fakeHost(routes: Record<string, Route> = {}) {
     routes,
     send,
     state: (state: PaneState) => send({ type: "state", state }),
-    live: (event: "changed" | "presence" | "board" | "open", data = "") => send({ type: "live", event, data }),
+    live: (event: "changed" | "presence" | "board" | "books" | "open", data = "") => send({ type: "live", event, data }),
   };
 }
 export type FakeHost = ReturnType<typeof fakeHost>;
