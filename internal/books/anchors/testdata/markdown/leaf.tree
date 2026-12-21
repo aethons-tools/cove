@@ -1,0 +1,20 @@
+leafDirective 0-23 mf-insert {id="1" req="A"}
+leafDirective 25-82 mf-insert {id="2" req="A"} label=37-69
+  textDirective 47-69 mf-insert {id="1" req="B"}
+leafDirective 87-110 mf-insert {id="3" req="A"}
+code 112-139
+paragraph 141-173
+leafDirective 175-198 mf-change {id="6" req="A"}
+paragraph 200-223
+paragraph 225-234
+leafDirective 235-258 mf-insert {id="8" req="A"}
+paragraph 259-268
+list 270-329
+  listItem 270-295
+    leafDirective 272-295 mf-insert {id="9" req="A"}
+  listItem 296-329
+    paragraph 298-302
+    leafDirective 305-329 mf-insert {id="10" req="A"}
+blockquote 331-357
+  leafDirective 333-357 mf-insert {id="11" req="A"}
+leafDirective 359-370 mf-insert {}

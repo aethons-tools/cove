@@ -1,0 +1,36 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "change",
+   "form": "container",
+   "start": 8,
+   "end": 45,
+   "inner": {
+    "start": 34,
+    "end": 40
+   },
+   "line": 3,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "insert",
+   "form": "inline",
+   "start": 48,
+   "end": 70,
+   "inner": null,
+   "line": 7,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "Tabs\n\n-\ttabbed\n\n\t\n",
+ "pageHash": "sha256:4b42eebd0f4d57987abb67239b00d7a7304c001d3a10e0ec68b0acdf14863865",
+ "enclosed": [
+  "sha256:818c7d220a1bca5f75b327852643c8f3e65143856a6bfe085aea74a0c4845035",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

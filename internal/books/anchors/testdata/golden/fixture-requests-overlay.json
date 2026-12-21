@@ -1,0 +1,803 @@
+{
+ "load": {
+  "problems": [],
+  "broken": [],
+  "requests": {
+   "COV-1000": {
+    "id": "COV-1000",
+    "title": "Improve ADR 0001",
+    "changelog": "Updated the prerequisites for ADR 0001",
+    "standing": false,
+    "after": [],
+    "removes": [
+     [
+      "architecture/old.md",
+      "sha256:68844a0ceb99e1fe515c9a480700112c51bc978600f0ad435b8ab5fb80896c89"
+     ]
+    ],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:377d7f00532a3200bed0faf8df67f7ffa35a5a7c1f0396fa4032474670ab52c9",
+       "text": "* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-change[from several]{req=COV-1002 id=1} different strategies.\n"
+      }
+     ],
+     [
+      "2",
+      {
+       "text": "* Check the API status history for the past 90 days.\n"
+      }
+     ],
+     [
+      "3",
+      {
+       "anchored": "sha256:2ecf1b96f69a8b60386b362744b03828bd7d736251284cc9c056a9794215d593"
+      }
+     ],
+     [
+      "4",
+      {
+       "anchored": "sha256:33ff75430c815a0c83f2956df1819b34855222e1d0a35ec1f915e5d7eebc6cda"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-1001": {
+    "id": "COV-1001",
+    "title": "Name the broker",
+    "changelog": "Named the broker the runs go through",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "4",
+      {
+       "text": "by way of the :mf-change[token]{req=COV-1004 id=1} broker,"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-1002": {
+    "id": "COV-1002",
+    "title": "Fewer strategies",
+    "changelog": "Narrowed the caching strategies to two",
+    "standing": false,
+    "after": [
+     "COV-1000"
+    ],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:4a5a41c3d7d82fb18e79c4cf99e55e700116c40a480772e2c0d070cf39ee9ccd",
+       "text": "from two"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "COV-1003": {
+    "id": "COV-1003",
+    "title": "Run the tool once",
+    "changelog": "The guide runs the tool once, and adds a new page",
+    "standing": false,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:50ecb83d1945a7dac4527f6ab60533ff11ec9ff1456037f416352e2a93728e59",
+       "text": "Install the tool, then run it.\n"
+      }
+     ],
+     [
+      "2",
+      {
+       "text": "See the new page.\n"
+      }
+     ],
+     [
+      "3",
+      {
+       "text": "* [](new-page.md)\n"
+      }
+     ]
+    ],
+    "files": [
+     "architecture/new-page.md"
+    ]
+   },
+   "COV-1004": {
+    "id": "COV-1004",
+    "title": "Name the token",
+    "changelog": "Named the token the broker hands out",
+    "standing": false,
+    "after": [
+     "COV-1001"
+    ],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0",
+       "text": "session token"
+      }
+     ]
+    ],
+    "files": []
+   },
+   "fixes": {
+    "id": "fixes",
+    "title": "Fixes",
+    "changelog": "Fixed typos and wording",
+    "standing": true,
+    "after": [],
+    "removes": [],
+    "slots": [
+     [
+      "1",
+      {
+       "anchored": "sha256:7e21d648bdb9738580681af505f0cc262527971d5df564f3e710312597e8684b",
+       "text": "weekly reviews"
+      }
+     ]
+    ],
+    "files": []
+   }
+  }
+ },
+ "pages": {
+  "architecture/guide.md": {
+   "anchors": [
+    {
+     "req": "COV-1003",
+     "id": "1",
+     "kind": "change",
+     "form": "container",
+     "start": 47,
+     "end": 119,
+     "inner": {
+      "start": 79,
+      "end": 115
+     },
+     "line": 6,
+     "within": []
+    },
+    {
+     "req": "COV-1003",
+     "id": "2",
+     "kind": "insert",
+     "form": "leaf",
+     "start": 136,
+     "end": 166,
+     "inner": null,
+     "line": 12,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "---\nsummary: The fixture's guide.\n---\n# Guide\n\nInstall the tool, then run it twice.\n\n* Step one.\n\n  \n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+   "pageHash": "sha256:93a65bacf29ce3e04e94aacf873038577e6eba7a83da3ec534f7d3e3453084fc",
+   "enclosed": [
+    "sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   ]
+  },
+  "architecture/nav.md": {
+   "anchors": [
+    {
+     "req": "COV-1000",
+     "id": "4",
+     "kind": "delete",
+     "form": "container",
+     "start": 30,
+     "end": 78,
+     "inner": {
+      "start": 62,
+      "end": 74
+     },
+     "line": 4,
+     "within": []
+    },
+    {
+     "req": "COV-1003",
+     "id": "3",
+     "kind": "insert",
+     "form": "leaf",
+     "start": 80,
+     "end": 110,
+     "inner": null,
+     "line": 8,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "* [](guide.md)\n* [](plan.md)\n\n* [](old.md)\n\n\n",
+   "pageHash": "sha256:338b8fd898b5c35096cb6ee9cf4843c3c29d64e83ed7454080d63ecb07e6ea2f",
+   "enclosed": [
+    "sha256:33ff75430c815a0c83f2956df1819b34855222e1d0a35ec1f915e5d7eebc6cda",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   ]
+  },
+  "architecture/old.md": {
+   "anchors": [],
+   "problems": [],
+   "strip": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+   "pageHash": "sha256:68844a0ceb99e1fe515c9a480700112c51bc978600f0ad435b8ab5fb80896c89",
+   "enclosed": []
+  },
+  "architecture/plan.md": {
+   "anchors": [
+    {
+     "req": "COV-1000",
+     "id": "1",
+     "kind": "change",
+     "form": "container",
+     "start": 72,
+     "end": 248,
+     "inner": {
+      "start": 104,
+      "end": 244
+     },
+     "line": 6,
+     "within": []
+    },
+    {
+     "req": "COV-1001",
+     "id": "4",
+     "kind": "insert",
+     "form": "inline",
+     "start": 195,
+     "end": 224,
+     "inner": null,
+     "line": 8,
+     "within": [
+      0
+     ]
+    },
+    {
+     "req": "COV-1000",
+     "id": "2",
+     "kind": "insert",
+     "form": "leaf",
+     "start": 249,
+     "end": 279,
+     "inner": null,
+     "line": 10,
+     "within": []
+    },
+    {
+     "req": "COV-1000",
+     "id": "3",
+     "kind": "delete",
+     "form": "container",
+     "start": 280,
+     "end": 354,
+     "inner": {
+      "start": 312,
+      "end": 350
+     },
+     "line": 11,
+     "within": []
+    },
+    {
+     "req": "fixes",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 379,
+     "end": 422,
+     "inner": {
+      "start": 390,
+      "end": 405
+     },
+     "line": 15,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching  through the broker.\n\n* A per-role check of the tooling gap.\n\nThe runs report to the weekly   review,\nand the\nplan ends there.\n",
+   "pageHash": "sha256:6c0ca53f0884819e22b441ba77b060ecb5827ee4f96ce240cfe89887b8e8760c",
+   "enclosed": [
+    "sha256:377d7f00532a3200bed0faf8df67f7ffa35a5a7c1f0396fa4032474670ab52c9",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256:2ecf1b96f69a8b60386b362744b03828bd7d736251284cc9c056a9794215d593",
+    "sha256:7e21d648bdb9738580681af505f0cc262527971d5df564f3e710312597e8684b"
+   ]
+  }
+ },
+ "slots": {
+  "COV-1000/1": {
+   "anchors": [
+    {
+     "req": "COV-1002",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 91,
+     "end": 134,
+     "inner": {
+      "start": 102,
+      "end": 114
+     },
+     "line": 2,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "* A live run on an API-key principal,\nto measure cost per session and check prompt caching from several different strategies.\n",
+   "pageHash": "sha256:b47de2fa3f59e29e34c5a8aca8f91c4076eb73cae2af30312b5f67fab815c7b6",
+   "enclosed": [
+    "sha256:4a5a41c3d7d82fb18e79c4cf99e55e700116c40a480772e2c0d070cf39ee9ccd"
+   ]
+  },
+  "COV-1000/2": {
+   "anchors": [],
+   "problems": [],
+   "strip": "* Check the API status history for the past 90 days.\n",
+   "pageHash": "sha256:494bc01bbb1ffc2ff4b5c0e441d3e80d5c8b70880adcf46b5aab8e91cef4a7a2",
+   "enclosed": []
+  },
+  "COV-1001/4": {
+   "anchors": [
+    {
+     "req": "COV-1004",
+     "id": "1",
+     "kind": "change",
+     "form": "inline",
+     "start": 14,
+     "end": 50,
+     "inner": {
+      "start": 25,
+      "end": 30
+     },
+     "line": 1,
+     "within": []
+    }
+   ],
+   "problems": [],
+   "strip": "by way of the token broker,",
+   "pageHash": "sha256:662e13502c21271e135e140a2aa71d6fd3094426592757b671e3c0c233ceb242",
+   "enclosed": [
+    "sha256:3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0"
+   ]
+  },
+  "COV-1002/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "from two",
+   "pageHash": "sha256:c223dcfe96809d9f765acb5a99e93266de895c41f465b041bd4f59c1f9cb34b5",
+   "enclosed": []
+  },
+  "COV-1003/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "Install the tool, then run it.\n",
+   "pageHash": "sha256:0761c3a52885aa720d45e63c31bb0459aa9dd0a67d03739de4fe9891c1fa7f35",
+   "enclosed": []
+  },
+  "COV-1003/2": {
+   "anchors": [],
+   "problems": [],
+   "strip": "See the new page.\n",
+   "pageHash": "sha256:f0c71f1be6cf7e6ac928ff9d833614e15fcd643cdd209cd0e36dfb0aa5d769f9",
+   "enclosed": []
+  },
+  "COV-1003/3": {
+   "anchors": [],
+   "problems": [],
+   "strip": "* [](new-page.md)\n",
+   "pageHash": "sha256:14048c1731d38a05b89385bdc608d30bdee227a4fc1f2e87764c971261f67675",
+   "enclosed": []
+  },
+  "COV-1004/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "session token",
+   "pageHash": "sha256:9b39a83ab20d43a604754de232422b7bcae7eec416ff467100df5b6654f8227a",
+   "enclosed": []
+  },
+  "fixes/1": {
+   "anchors": [],
+   "problems": [],
+   "strip": "weekly reviews",
+   "pageHash": "sha256:94cc520ca63aa3a131560d0224d17009a8a5adb6db69cc0d7892e1987c292f4b",
+   "enclosed": []
+  }
+ },
+ "analyze": {
+  "problems": [
+   {
+    "level": "decision",
+    "code": "conflict",
+    "req": "COV-1001",
+    "slot": "4",
+    "place": {
+     "page": "architecture/plan.md"
+    },
+    "line": 8,
+    "message": "COV-1001 is in conflict: its anchor is inside COV-1000's slot 1"
+   },
+   {
+    "level": "decision",
+    "code": "stale",
+    "req": "COV-1003",
+    "slot": "1",
+    "place": {
+     "page": "architecture/guide.md"
+    },
+    "line": 6,
+    "message": "COV-1003's slot 1: the text its anchor encloses has changed"
+   }
+  ],
+  "states": {
+   "COV-1000": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": true
+   },
+   "COV-1001": {
+    "conflicts": [
+     "COV-1000"
+    ],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-1002": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [
+     "COV-1000"
+    ],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-1003": {
+    "conflicts": [],
+    "stale": [
+     {
+      "slot": "1",
+      "anchored": "sha256:50ecb83d1945a7dac4527f6ab60533ff11ec9ff1456037f416352e2a93728e59",
+      "actual": "sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac"
+     }
+    ],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "COV-1004": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [
+     "COV-1001"
+    ],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": false
+   },
+   "fixes": {
+    "conflicts": [],
+    "stale": [],
+    "blockedBy": [],
+    "unanchored": [],
+    "notAfter": [],
+    "errors": 0,
+    "ready": true
+   }
+  }
+ },
+ "overlay": {
+  "all": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n\nInstall the tool, then run it.\n\n* Step one.\n\n  \n  See the new page.\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n\n\n\n* [](new-page.md)\n",
+    "architecture/new-page.md": "---\nsummary: A page COV-1003 adds.\n---\n# New page\n\nAdded by COV-1003.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching from two different strategies.\n\n* Check the API status history for the past 90 days.\n\n\nThe runs report to the weekly reviews,\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n::overlay{req=COV-1003 kind=new}\nInstall the tool, then run it.\n\n::overlay-end\n\n* Step one.\n\n  ::overlay{req=COV-1003 kind=new}\n  See the new page.\n\n  ::overlay-end\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n::overlay{req=COV-1000 kind=old}\n* [](old.md)\n::overlay-end\n\n::overlay{req=COV-1003 kind=new}\n* [](new-page.md)\n\n::overlay-end\n",
+    "architecture/new-page.md": "---\nsummary: A page COV-1003 adds.\n---\n# New page\n\nAdded by COV-1003.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n::overlay{req=COV-1000 kind=new}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :overlay[from two]{req=COV-1002} different strategies.\n\n::overlay-end\n::overlay{req=COV-1000 kind=new}\n* Check the API status history for the past 90 days.\n\n::overlay-end\n::overlay{req=COV-1000 kind=old}\n* A per-role check of the tooling gap.\n::overlay-end\n\nThe runs report to the :overlay[weekly reviews]{req=fixes},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-1000",
+    "COV-1002",
+    "COV-1003",
+    "fixes"
+   ],
+   "left": [
+    {
+     "req": "COV-1001",
+     "reason": "conflict",
+     "with": [
+      "COV-1000"
+     ]
+    },
+    {
+     "req": "COV-1004",
+     "reason": "after",
+     "with": [
+      "COV-1001"
+     ]
+    }
+   ],
+   "changes": {
+    "COV-1000": {
+     "changed": [
+      "architecture/nav.md",
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": [
+      {
+       "page": "architecture/old.md",
+       "text": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n"
+      }
+     ]
+    },
+    "COV-1002": {
+     "changed": [
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": []
+    },
+    "COV-1003": {
+     "changed": [
+      "architecture/guide.md",
+      "architecture/nav.md"
+     ],
+     "added": [
+      "architecture/new-page.md"
+     ],
+     "removed": []
+    },
+    "fixes": {
+     "changed": [
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-1000": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-change[from several]{req=COV-1002 id=1} different strategies.\n\n* Check the API status history for the past 90 days.\n\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n::overlay{req=COV-1000 kind=old}\n* [](old.md)\n::overlay-end\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n::overlay{req=COV-1000 kind=new}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-change[from several]{req=COV-1002 id=1} different strategies.\n\n::overlay-end\n::overlay{req=COV-1000 kind=new}\n* Check the API status history for the past 90 days.\n\n::overlay-end\n::overlay{req=COV-1000 kind=old}\n* A per-role check of the tooling gap.\n::overlay-end\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-1000"
+   ],
+   "left": [],
+   "changes": {
+    "COV-1000": {
+     "changed": [
+      "architecture/nav.md",
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": [
+      {
+       "page": "architecture/old.md",
+       "text": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n"
+      }
+     ]
+    }
+   }
+  },
+  "COV-1001": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-1001",
+     "reason": "conflict",
+     "with": [
+      "COV-1000"
+     ]
+    }
+   ],
+   "changes": {}
+  },
+  "COV-1002": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching from two different strategies.\n\n* Check the API status history for the past 90 days.\n\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n::overlay{req=COV-1000 kind=old}\n* [](old.md)\n::overlay-end\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n::overlay{req=COV-1000 kind=new}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :overlay[from two]{req=COV-1002} different strategies.\n\n::overlay-end\n::overlay{req=COV-1000 kind=new}\n* Check the API status history for the past 90 days.\n\n::overlay-end\n::overlay{req=COV-1000 kind=old}\n* A per-role check of the tooling gap.\n::overlay-end\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-1000",
+    "COV-1002"
+   ],
+   "left": [],
+   "changes": {
+    "COV-1000": {
+     "changed": [
+      "architecture/nav.md",
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": [
+      {
+       "page": "architecture/old.md",
+       "text": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n"
+      }
+     ]
+    },
+    "COV-1002": {
+     "changed": [
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "COV-1003": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n\nInstall the tool, then run it.\n\n* Step one.\n\n  \n  See the new page.\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n\n* [](new-page.md)\n",
+    "architecture/new-page.md": "---\nsummary: A page COV-1003 adds.\n---\n# New page\n\nAdded by COV-1003.\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n::overlay{req=COV-1003 kind=new}\nInstall the tool, then run it.\n\n::overlay-end\n\n* Step one.\n\n  ::overlay{req=COV-1003 kind=new}\n  See the new page.\n\n  ::overlay-end\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::overlay{req=COV-1003 kind=new}\n* [](new-page.md)\n\n::overlay-end\n",
+    "architecture/new-page.md": "---\nsummary: A page COV-1003 adds.\n---\n# New page\n\nAdded by COV-1003.\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [
+    "COV-1003"
+   ],
+   "left": [],
+   "changes": {
+    "COV-1003": {
+     "changed": [
+      "architecture/guide.md",
+      "architecture/nav.md"
+     ],
+     "added": [
+      "architecture/new-page.md"
+     ],
+     "removed": []
+    }
+   }
+  },
+  "COV-1004": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "COV-1001",
+     "reason": "conflict",
+     "with": [
+      "COV-1000"
+     ]
+    },
+    {
+     "req": "COV-1004",
+     "reason": "after",
+     "with": [
+      "COV-1001"
+     ]
+    }
+   ],
+   "changes": {}
+  },
+  "fixes": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the weekly reviews,\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :overlay[weekly reviews]{req=fixes},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [
+    "fixes"
+   ],
+   "left": [],
+   "changes": {
+    "fixes": {
+     "changed": [
+      "architecture/plan.md"
+     ],
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  "NOPE-1": {
+   "pages": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "marked": {
+    "architecture/guide.md": "---\nsummary: The fixture's guide.\n---\n# Guide\n\n:::mf-change{req=COV-1003 id=1}\nInstall the tool, then run it twice.\n:::\n\n* Step one.\n\n  ::mf-insert{req=COV-1003 id=2}\n\n```markdown\n:::mf-change{req=COV-9 id=1}\nNot an anchor: it is in a code block.\n:::\n```\n",
+    "architecture/nav.md": "* [](guide.md)\n* [](plan.md)\n\n:::mf-delete{req=COV-1000 id=4}\n* [](old.md)\n:::\n\n::mf-insert{req=COV-1003 id=3}\n",
+    "architecture/old.md": "---\nsummary: A page COV-1000 removes.\n---\n# Old\n\nNothing here lasts.\n",
+    "architecture/plan.md": "---\nsummary: The fixture's plan, with the design's example.\n---\n# Plan\n\n:::mf-change{req=COV-1000 id=1}\n* A live run on an API-key principal,\nto measure cost per session and check prompt caching :mf-insert{req=COV-1001 id=4} through the broker.\n:::\n::mf-insert{req=COV-1000 id=2}\n:::mf-delete{req=COV-1000 id=3}\n* A per-role check of the tooling gap.\n:::\n\nThe runs report to the :mf-change[weekly   review]{req=fixes id=1},\nand the\nplan ends there.\n"
+   },
+   "files": [],
+   "applied": [],
+   "left": [
+    {
+     "req": "NOPE-1",
+     "reason": "unknown"
+    }
+   ],
+   "changes": {}
+  }
+ }
+}

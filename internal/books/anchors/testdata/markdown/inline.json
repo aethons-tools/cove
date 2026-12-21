@@ -1,0 +1,292 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 5,
+   "end": 27,
+   "inner": null,
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "change",
+   "form": "inline",
+   "start": 32,
+   "end": 66,
+   "inner": {
+    "start": 43,
+    "end": 53
+   },
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "insert",
+   "form": "inline",
+   "start": 79,
+   "end": 101,
+   "inner": null,
+   "line": 3,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "6",
+   "kind": "insert",
+   "form": "inline",
+   "start": 165,
+   "end": 187,
+   "inner": null,
+   "line": 4,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "7",
+   "kind": "change",
+   "form": "inline",
+   "start": 202,
+   "end": 263,
+   "inner": {
+    "start": 213,
+    "end": 250
+   },
+   "line": 6,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "8",
+   "kind": "change",
+   "form": "inline",
+   "start": 268,
+   "end": 310,
+   "inner": {
+    "start": 279,
+    "end": 297
+   },
+   "line": 7,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "9",
+   "kind": "change",
+   "form": "inline",
+   "start": 315,
+   "end": 339,
+   "inner": null,
+   "line": 8,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "10",
+   "kind": "change",
+   "form": "inline",
+   "start": 344,
+   "end": 377,
+   "inner": {
+    "start": 355,
+    "end": 363
+   },
+   "line": 8,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "13",
+   "kind": "insert",
+   "form": "inline",
+   "start": 461,
+   "end": 484,
+   "inner": null,
+   "line": 10,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "15",
+   "kind": "insert",
+   "form": "inline",
+   "start": 530,
+   "end": 553,
+   "inner": null,
+   "line": 12,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "17",
+   "kind": "insert",
+   "form": "inline",
+   "start": 608,
+   "end": 631,
+   "inner": null,
+   "line": 14,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "7",
+   "kind": "insert",
+   "form": "inline",
+   "start": 733,
+   "end": 753,
+   "inner": null,
+   "line": 16,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "19",
+   "kind": "insert",
+   "form": "inline",
+   "start": 754,
+   "end": 783,
+   "inner": null,
+   "line": 16,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2\n0",
+   "kind": "insert",
+   "form": "inline",
+   "start": 784,
+   "end": 810,
+   "inner": null,
+   "line": 16,
+   "within": []
+  },
+  {
+   "req": "\"A",
+   "id": "22",
+   "kind": "insert",
+   "form": "inline",
+   "start": 841,
+   "end": 870,
+   "inner": null,
+   "line": 17,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "23",
+   "kind": "insert",
+   "form": "inline",
+   "start": 930,
+   "end": 953,
+   "inner": null,
+   "line": 19,
+   "within": []
+  },
+  {
+   "req": "B",
+   "id": "1",
+   "kind": "change",
+   "form": "inline",
+   "start": 963,
+   "end": 1018,
+   "inner": {
+    "start": 974,
+    "end": 1005
+   },
+   "line": 21,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "25",
+   "kind": "insert",
+   "form": "inline",
+   "start": 1049,
+   "end": 1072,
+   "inner": null,
+   "line": 23,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "26",
+   "kind": "change",
+   "form": "inline",
+   "start": 1087,
+   "end": 1113,
+   "inner": {
+    "start": 1098,
+    "end": 1099
+   },
+   "line": 23,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "27",
+   "kind": "insert",
+   "form": "inline",
+   "start": 1128,
+   "end": 1151,
+   "inner": null,
+   "line": 25,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "28",
+   "kind": "insert",
+   "form": "inline",
+   "start": 1162,
+   "end": 1185,
+   "inner": null,
+   "line": 27,
+   "within": []
+  }
+ ],
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-anchor",
+   "line": 17,
+   "message": "mf-insert needs a req and an id"
+  },
+  {
+   "level": "error",
+   "code": "bad-anchor",
+   "line": 21,
+   "message": "mf-change needs a req and an id"
+  }
+ ],
+ "strip": "Text  and old *text* here.\n\nWords and a::mf-insert{req=A id=4} and \\:mf-insert{req=A id=5}\nand \\: too.\n\nA label with [nested] brackets and \\] escapes and\nspanning\ntwo lines and  and  spaced .\n\nCode `:mf-insert{req=A id=11}` and ``a ` :mf-insert{req=A id=12}`` and `unclosed .\n\nHTML <span title=\":mf-insert{req=A id=14}\"></span> and <!-- :mf-insert{req=A id=16} -->.\n\nA [link ](http://x.test/:mf-insert{req=A id=18}) and <http://x.test/:a> and https://x.test/:mf-x.\n\nAttributes    :mf-insert{req=A id=21 bad=<} .\n\nNames :mf-[x]{req=A id=1} :mf-x_[y] :9lives[z] :mf-insert.\n\nNested outer :mf-change[inner `code ]` end]{req=A id=24}.\n\n*Emphasis * and **strong x**.\n\n# Heading  #\n\nSetext \n---\n",
+ "pageHash": "sha256:5e9acd5c7b9db25061f4833aa0dffcf71e7459cabae26ccaf0b6a69f809c7cc9",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:110e4fa240db251bce4d6813d4535a752dd25c2cc20ba2a6d6e8f8703457b77e",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e7f7ee9d781553dfefb20210b23706e111028fcd5c610a17f3b112d69e80befd",
+  "sha256:d4b473facd2b74c65ed7c8e397c6dc2e7dd3b42dd3b69cdd338bcf9a7dd709a7",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:4cf28831d09470e8185fbb6ace85c0ae1238bebb05972737d6422c7ff8783cce",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:80f2744b502d2ff671533b28a7477a2cb41292cb603d365e20b61e170d877fd7",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

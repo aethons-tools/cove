@@ -1,0 +1,7 @@
+paragraph 0-4
+list 6-70
+  listItem 6-70
+    containerDirective 8-45 mf-change {id="1" req="A"}
+      paragraph 34-40
+    paragraph 48-70
+      textDirective 48-70 mf-insert {id="2" req="A"}

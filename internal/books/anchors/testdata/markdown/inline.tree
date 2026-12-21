@@ -1,0 +1,36 @@
+paragraph 0-72
+  textDirective 5-27 mf-insert {id="1" req="A"}
+  textDirective 32-66 mf-change {id="2" req="A"} label=43-53
+paragraph 74-192
+  textDirective 79-101 mf-insert {id="3" req="A"}
+  textDirective 165-187 mf-insert {id="6" req="A"}
+paragraph 194-378
+  textDirective 202-263 mf-change {id="7" req="A"} label=213-250
+  textDirective 268-310 mf-change {id="8" req="A"} label=279-297
+  textDirective 315-339 mf-change {id="9" req="A"}
+  textDirective 344-377 mf-change {id="10" req="A"} label=355-363
+paragraph 380-485
+  textDirective 461-484 mf-insert {id="13" req="A"}
+paragraph 487-598
+  textDirective 530-553 mf-insert {id="15" req="A"}
+paragraph 600-720
+  textDirective 608-631 mf-insert {id="17" req="A"}
+paragraph 722-871
+  textDirective 733-753 mf-insert {id="7" req="A"}
+  textDirective 754-783 mf-insert {class="a b" id="19" req="A"}
+  textDirective 784-810 mf-insert {id="2\n0" req="A"}
+  textDirective 811-821 mf-insert {}
+  textDirective 841-870 mf-insert {id="22" req="\"A"}
+paragraph 873-954
+  textDirective 909-919 9lives {} label=917-918
+  textDirective 930-953 mf-insert {id="23" req="A"}
+paragraph 956-1037
+  textDirective 963-1018 mf-change {id="1" req="B"} label=974-1005
+    textDirective 980-1004 mf-change {} label=991-1003
+paragraph 1039-1116
+  textDirective 1049-1072 mf-insert {id="25" req="A"}
+  textDirective 1087-1113 mf-change {id="26" req="A"} label=1098-1099
+heading 1118-1153
+  textDirective 1128-1151 mf-insert {id="27" req="A"}
+heading 1155-1189
+  textDirective 1162-1185 mf-insert {id="28" req="A"}

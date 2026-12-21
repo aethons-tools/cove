@@ -4,7 +4,7 @@ read_when: You need what this repo builds, the studio image's security model, th
 owns: "the project overview: studio image assembly, security model, package map"
 prereqs: none
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 # cove—Project Overview
 
@@ -281,6 +281,7 @@ internal/adoptbase/            pure file transform behind cmd/adopt-base (raise 
 internal/blessgen/             generates the blessed jam-studio-base list at build time
 internal/cli/                  zero-dependency command registry shared by the binaries
 internal/logging/              slog-based logging: attended and unattended modes
+internal/books/anchors/        protophor's request model in Go: anchors, strip, hashes, request.yml, Overlay (protophor.md)
 internal/textesc/              makes untrusted text inert for a terminal, a plan or a page
 internal/numfmt/               display formatting: thousands separators, binary sizes
 internal/runner/               Runner interface (OS impl + Fake)

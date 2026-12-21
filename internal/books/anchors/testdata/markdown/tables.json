@@ -1,0 +1,72 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 38,
+   "end": 60,
+   "inner": null,
+   "line": 3,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "change",
+   "form": "inline",
+   "start": 63,
+   "end": 88,
+   "inner": {
+    "start": 74,
+    "end": 75
+   },
+   "line": 3,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "4",
+   "kind": "insert",
+   "form": "inline",
+   "start": 134,
+   "end": 156,
+   "inner": null,
+   "line": 5,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "5",
+   "kind": "insert",
+   "form": "inline",
+   "start": 179,
+   "end": 201,
+   "inner": null,
+   "line": 10,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "6",
+   "kind": "insert",
+   "form": "inline",
+   "start": 229,
+   "end": 251,
+   "inner": null,
+   "line": 14,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "| Name | Value |\n|------|-------|\n| a  | b |\n| `:mf-insert{req=A id=3}` | c \\| d |\nlazy \n\nPara\na | b\n--- | ---\n | x\n\n| one | two |\n|---|\n|  |\n",
+ "pageHash": "sha256:e3b17e1d4305a04afb74ef427c952a7fcc9d9d1a8fe4a60c3ffa82fe93664f76",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "insert",
+   "form": "inline",
+   "start": 47,
+   "end": 69,
+   "inner": null,
+   "line": 7,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "---\ntitle: :mf-insert{req=A id=1}\n---\n\n# Page\n\n\n",
+ "pageHash": "sha256:9b38583344ead7c8e185e51fdeece8d5ae1be0038850fc35745af1c9b96294dd",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

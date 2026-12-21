@@ -1,0 +1,5 @@
+paragraph 0-97
+  textDirective 21-64 mf-change {id="1" req="A"} label=32-51
+  textDirective 74-96 mf-insert {id="2" req="A"}
+containerDirective 99-150 mf-change {id="3" req="A"}
+  paragraph 124-146

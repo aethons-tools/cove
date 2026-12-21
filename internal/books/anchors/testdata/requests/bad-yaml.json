@@ -1,0 +1,11 @@
+{
+ "request": null,
+ "problems": [
+  {
+   "level": "error",
+   "code": "bad-request",
+   "req": "ME",
+   "message": "request.yml: isn't valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:"
+  }
+ ]
+}

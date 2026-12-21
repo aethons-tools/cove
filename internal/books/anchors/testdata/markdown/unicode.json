@@ -1,0 +1,51 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "change",
+   "form": "inline",
+   "start": 21,
+   "end": 64,
+   "inner": {
+    "start": 32,
+    "end": 51
+   },
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "insert",
+   "form": "inline",
+   "start": 74,
+   "end": 96,
+   "inner": null,
+   "line": 1,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "change",
+   "form": "container",
+   "start": 99,
+   "end": 150,
+   "inner": {
+    "start": 124,
+    "end": 146
+   },
+   "line": 3,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "Ünïcödé — text naïve “quotes” and 😀 .\n\nÇa va — très bien.\n",
+ "pageHash": "sha256:2abcf5b6543093b1dbfdf1e0755cd877a15ea90d8f3289cbe3e3a57096bca511",
+ "enclosed": [
+  "sha256:ff9d7cd468fcbbb2f5e191bcc165760f44b19be14dd82e669500e12dd126ddb8",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:52de11c5c5926d6aeccf2fe81aeaba2e087c38f7ad14b67e196b8d139680ed51"
+ ]
+}
