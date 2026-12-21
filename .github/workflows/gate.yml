@@ -14,7 +14,7 @@ name: gate
 
 on:
   pull_request:
-    branches: [main, release, goal]
+    branches: [main, release, goal, cov-890-skip-untouched-legs] # TEMP: test PRs, drop before review
   push:
     branches: [main, release, goal]
   merge_group:
