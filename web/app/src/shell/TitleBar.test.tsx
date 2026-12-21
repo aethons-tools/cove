@@ -81,6 +81,31 @@ describe("the Status tab", () => {
   });
 });
 
+describe("the Status tab after a scope change", () => {
+  it("opens the first of the member's projects in the new scope, else their first, without a reload", async () => {
+    rail();
+    let saved = { common: true, hidden: [] as string[], projects: ["acme", "cove", "jam"] };
+    server.use(
+      http.get("/app/user/api/scope", () => HttpResponse.json(saved)),
+      http.put("/app/user/api/scope", async ({ request }) => {
+        saved = { ...saved, ...(await request.json() as typeof saved) };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    const tabs = [...boot.tabs, { key: "status", label: "Status", href: "/app/user/p/acme/status", badge: 0, badgeRed: false, badgeTitle: "" }];
+    renderApp({ ...boot, tabs, projects: ["acme", "jam"] });
+    const status = () => screen.getByRole("link", { name: "Status" });
+    await user.click(await screen.findByRole("button", { name: /All projects/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "acme" }));
+    // cove is in scope but not theirs: jam.
+    await waitFor(() => expect(status()).toHaveAttribute("href", "/app/user/p/jam/status"));
+    await user.click(screen.getByRole("checkbox", { name: "jam" }));
+    // None of theirs in scope: their first.
+    await waitFor(() => expect(status()).toHaveAttribute("href", "/app/user/p/acme/status"));
+  });
+});
+
 describe("the manual button", () => {
   it("opens the manual in a new tab when the Jam carries it", async () => {
     rail();
