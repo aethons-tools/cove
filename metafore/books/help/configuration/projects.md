@@ -262,6 +262,7 @@ No other project may use the same team or repo.
 after you confirm.
 Ticket agents already running carry on.
 
+:::mf-change{req=COV-877 id=19}
 ## The team site
 
 A project can name its team book site,
@@ -282,6 +283,7 @@ While a project names a connection as its team site,
 you can't delete that connection.
 A room can never bind a `cloudflare-access` connection,
 even one that no project names as its team site.
+:::
 
 :::internal
 
@@ -289,7 +291,7 @@ even one that no project names as its team site.
 
 * Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`);
 API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
-* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, `escalation-by-category`, `team-site`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
+* Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, :mf-change[`escalation-by-category`, `team-site`,]{req=COV-877 id=20} `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
 * Dispatch is the project's Requisitioner;
 the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
 and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.

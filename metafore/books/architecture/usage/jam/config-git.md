@@ -57,7 +57,7 @@ cred: acme-bot              # a credential NAME, never a value
 A connection's `service:` is its kind.
 A `cloudflare-access` connection's credential holds a Cloudflare Access service token,
 `<client id>:<client secret>`;
-it only reads a project's team site (`team-site:`, [projects.md](projects.md#adding-listing-and-removing)),
+:mf-change[it only reads a project's team site (`team-site:`, [projects.md](projects.md#adding-listing-and-removing))]{req=COV-877 id=12},
 so a room can't bind it.
 
 ```yaml

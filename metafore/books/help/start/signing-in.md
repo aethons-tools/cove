@@ -78,12 +78,12 @@ From left to right it shows:
 which shows what the app shows you, such as **All projects** or **Common, cove**
 ([Choosing which projects you see](#choosing-which-projects-you-see)).
 * The tabs you may use:
-**Inbox** and **Status** if you are a member,
+:mf-change[**Inbox** and **Status** if you are a member,]{req=COV-877 id=17}
 and **Dashboard**, **Config**, **Agents** and **Health** if you are an admin.
 The tab you are on is highlighted.
 **Status** shows a project's tickets by status, on a map of the project:
 the first project in your scope that you're a member of,
-or your first project when none in your scope is yours.
+or your first project when none in your scope is yours. :mf-insert{req=COV-877 id=18}
 An admin's tabs can carry a red or amber count of things that need attention
 ([Attention badges](../configuration/dashboard.md#attention-badges)).
 * In the admin console, the search box

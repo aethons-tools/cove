@@ -8,6 +8,7 @@ updated: 2026-12-16
 ---
 # The status view
 
+:::mf-change{req=COV-877 id=6}
 The status view shows a project's tickets by status as markers on a map of the project's metaphor.
 Jam's server joins three sources per project:
 the tracker's tickets (the board),
@@ -17,6 +18,7 @@ This page owns the model those sources feed:
 the board types, the seven statuses, and the placement on the map.
 The status API that joins them, and the page in the Jam app that draws the view, are in [](status-page.md).
 The design is `docs/superpowers/specs/2026-12-11-metafore-status-view-design.md`.
+:::
 
 ## The board
 
@@ -99,16 +101,18 @@ So *Blocked* holds the tickets that wait on a person:
 their owner's answer, or the blocker or request that holds up work someone has started.
 *Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
 The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
-but it doesn't read `requests.json`:
+:mf-change[but it doesn't read `requests.json`:]{req=COV-877 id=7}
 it dispatches a ticket whose request isn't `ready`.
 A ticket in the backlog that waits is still *Needs planning*.
 
 A ticket is *waiting* when either of these holds:
 
+:::mf-change{req=COV-877 id=8}
 - One of its blockers isn't `Satisfied`.
 - Its request isn't `ready`. `req` is the ticket's entry in `requests.json`,
   or nil when the ticket has no request directory under `metafore/requests/`.
   A request that is `ready` doesn't hold up the ticket.
+:::
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
 It is nil for any other ticket, such as a done ticket with a canceled blocker,
@@ -152,10 +156,12 @@ The ticket it blocks stays on its own district either way.
 
 ## The JSON files
 
+:::mf-change{req=COV-877 id=9}
 The book build publishes both files at the team site's root, next to `catalog.json`,
 and never on the customer site.
 Jam reads them with the Cloudflare Access service token that the project's `team-site` connection holds.
 The `status` package decodes them as `status.Map` and `status.Requests`.
+:::
 
 `map.json` is `metafore/map.yml` as JSON:
 
@@ -184,6 +190,7 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 
 `internal/jam/userui/apitypes.go` holds the status API's answer, mirrored in `web/app/src/api/types.ts`:
 
+:::mf-change{req=COV-877 id=10}
 | Type | Holds |
 | --- | --- |
 | `StatusView` | `project`; `docsSite`, the project's docs site for **Books**; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `board`; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
@@ -191,5 +198,6 @@ A `stale` entry names a `slot` or a `page`; `errors` is a count.
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
 | `StatusPage` | a `page:` label's `label`, `title`, and `url` on the team site; `url` is `""` when the site's `catalog.json` doesn't list the page |
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
+:::
 
 Every text from the tracker is shown escaped; the view offers no action on a blocker.
