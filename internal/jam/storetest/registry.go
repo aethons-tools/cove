@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -854,26 +855,37 @@ func runRegistryConformance(t *testing.T, newStore func(t *testing.T) jam.Store)
 		if err := s.PutRole("acme", jam.Role{Name: "editor"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: []string{" editor "}}); err != nil {
+		you := mustUser(t, s, "you")
+		acme, _ := s.GetProject("acme")
+		if err := s.PutMembership(jam.Membership{ProjectID: acme.ID, UserID: you.ID}); err != nil {
+			t.Fatal(err)
+		}
+		set := jam.ProjectBooks{Importers: []string{" editor "}, Writers: []string{"editor"}, Reviewer: " editor ", Approvers: []ident.ID{you.ID}}
+		if err := s.SetProjectBooks("acme", set); err != nil {
 			t.Fatalf("SetProjectBooks: %v", err)
 		}
-		if got := jam.ImportersFor(s, "acme"); !slices.Equal(got, []string{"editor"}) {
-			t.Fatalf("importers = %q", got)
+		want := jam.ProjectBooks{Importers: []string{"editor"}, Writers: []string{"editor"}, Reviewer: "editor", Approvers: []ident.ID{you.ID}}
+		if p, _ := s.GetProject("acme"); !reflect.DeepEqual(p.Books, want) {
+			t.Fatalf("books = %+v", p.Books)
 		}
 		s2 := newStore(t)
 		if err := s2.ImportConfig(s.ExportConfig()); err != nil {
 			t.Fatalf("ImportConfig: %v", err)
 		}
-		if got := jam.ImportersFor(s2, "acme"); !slices.Equal(got, []string{"editor"}) {
-			t.Fatalf("restored importers = %q", got)
+		if p, _ := s2.GetProject("acme"); !reflect.DeepEqual(p.Books, want) {
+			t.Fatalf("restored books = %+v", p.Books)
 		}
-		for _, bad := range [][]string{{""}, {"ghost"}, {"editor", "editor"}} {
-			if err := s.SetProjectBooks("acme", jam.ProjectBooks{Importers: bad}); err == nil {
-				t.Errorf("SetProjectBooks(%q) succeeded", bad)
+		for _, bad := range []jam.ProjectBooks{
+			{Importers: []string{""}}, {Importers: []string{"ghost"}}, {Importers: []string{"editor", "editor"}},
+			{Writers: []string{"ghost"}}, {Reviewer: "ghost"}, {Approvers: []ident.ID{"usr_nobody"}},
+			{Copies: map[string]jam.BookCopy{"help": {Repo: "aethons-tools/cove", Path: "help"}}}, // not a repo of acme
+		} {
+			if err := s.SetProjectBooks("acme", bad); err == nil {
+				t.Errorf("SetProjectBooks(%+v) succeeded", bad)
 			}
 		}
-		if got := jam.ImportersFor(s, "acme"); !slices.Equal(got, []string{"editor"}) {
-			t.Fatalf("a refused save changed the importers: %q", got)
+		if p, _ := s.GetProject("acme"); !reflect.DeepEqual(p.Books, want) {
+			t.Fatalf("a refused save changed the books: %+v", p.Books)
 		}
 		if err := s.SetProjectBooks("ghost", jam.ProjectBooks{}); !errors.Is(err, jam.ErrProjectNotFound) {
 			t.Fatalf("unknown project: %v, want ErrProjectNotFound", err)

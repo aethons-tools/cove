@@ -1,6 +1,6 @@
 ---
 summary: The admin console's project pages under Config › Projects — the project list, a project's overview, its Members (and a member's page), Agents (roles and agents), Intercom, Escalation, Dispatch and Books pages at /app/admin/config/projects/<name>[/…], what each shows and edits, and the role page at …/agents/<role>.
-read_when: You are viewing or editing one project in the Jam admin console — its members, agents, roles, rooms and recent messages, escalation chains, dispatch (its Requisitioner), which roles import its books, chat service or agent context — or a role's page (scope, egress, allocation, cache, standing agents), or you open Config › Projects.
+read_when: You are viewing or editing one project in the Jam admin console — its members, agents, roles, rooms and recent messages, escalation chains, dispatch (its Requisitioner), who may import, write, review and approve its books and where its copies go, chat service or agent context — or a role's page (scope, egress, allocation, cache, standing agents), or you open Config › Projects.
 owns: a project's pages (/app/admin/config/projects/<name>[/members[/<user>]|agents|intercom|escalation|dispatch|books]), creating a project and a role, the role page (/app/admin/config/projects/<project>/agents/<role>), and the project list (/app/admin/config/projects)
 prereqs: ui-console.md for the Config tree and URLs; ui-attention.md for the badges; ui-editing.md for the write rules; projects.md for the project lifecycle; roster.md for roles and grants
 tier: leaf
@@ -78,13 +78,22 @@ it also carries `jamWide` and the form's connections and roles.
 A PUT that leaves a field out keeps its saved value
 (setting dispatch up: its default—`dispatch:`, `class:`, the tracker kind's stock states);
 a field sent empty clears it.
-* **Books** (`…/books`)—**Agents that import books**: the project's `books.importers`,
-the roles whose sessions may import its books into Jam ([projects](projects.md)).
-On a branch, each of the project's roles is a checkbox, and **Save** writes the whole list;
-a stored role the project no longer has stays listed, so a save can drop it.
-API: `PUT /app/admin/api/projects/{project}/books` with `{"importers": ["editor"]}`
-(`jam.Store.SetProjectBooks`, which refuses a role that isn't the project's);
-the project's detail carries `importers` and the page's options, `roleNames`.
+* **Books** (`…/books`)—the project's `books` settings ([projects](projects.md)), one card:
+**Agents that import books** (`importers`), **Agents that write books** (`writers`),
+**Reviewer** (`reviewer`, a role or none), **Approvers** (`approvers`, members by name),
+and **Copies** (`copies`, a row per book: its folder, a repository of the project, and the folder in it).
+Each field shows its value in the place its input takes;
+on a branch, **Edit** turns them into inputs (checkboxes of the project's roles and members, a select, the copies' rows),
+and **Save** writes every field in one request.
+A stored role or approver the project no longer has stays listed, so a save can drop it.
+A copy with no book or folder, or a book listed twice, blocks the save at its field;
+a refusal shows each problem at its field.
+API: `PUT /app/admin/api/projects/{project}/books` with `ProjectBooksSave`
+(`{"importers": ["editor"], "writers": ["editor"], "reviewer": "reviewer", "approvers": ["you"], "copies": {"help": {"repo": "aethons-tools/cove", "path": "metafore/books/help"}}}`;
+`jam.Store.SetProjectBooks`, which refuses what the plan does);
+a refusal's `errors` name each problem's field: `importers`, `writers`, `reviewer`, `approvers`,
+`copies.<book>`, `copies.<book>.repo` or `copies.<book>.path`.
+The project's detail carries the settings and the page's options, `roleNames` and `repoNames` (and its `members`).
 
 ## Role pages
 

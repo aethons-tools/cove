@@ -76,10 +76,11 @@ func projectDetailOf(ctx context.Context, store jam.Store, img jam.ImageResolver
 		ChatService: d.ChatService, ChatServices: append([]string{}, d.ChatServices...), Members: []MemberRow{}, Rooms: []RoomRow{},
 		Roles: len(d.Roles), Agents: d.Agents, LiveAgents: d.LiveCoves, Escalation: []ChainRow{}, DefaultChain: chainRowOf(d.DefaultChain),
 		Context: contextPanelOf(d.Context), LogConfigured: d.LogConfigured, Squawks: squawkRowsOf(d.Squawks),
-		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Importers: []string{}, RoleNames: []string{}}
+		AcceptSessionsFrom: []string{}, OtherProjects: []string{}, Importers: []string{}, Writers: []string{}, Approvers: []string{}, Copies: map[string]BookCopyRow{},
+		RoleNames: []string{}, RepoNames: []string{}}
 	if p, ok := store.GetProject(name); ok {
 		out.Notes = operatorNotesOf(p.OperatorNotes)
-		out.Importers = append(out.Importers, p.Books.Importers...)
+		booksOf(store, p, &out)
 		out.AcceptSessionsFrom = acceptSessionsFromNames(store, p.AcceptSessionsFrom)
 		for _, o := range slices.Sorted(slices.Values(store.ListProjects())) {
 			if q, ok := store.GetProject(o); ok && q.ID != p.ID {
@@ -177,7 +178,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		Service, User, Delivery, Name, Connection, Ref, Category, Tiers string
 		Add                                                             bool
 		Projects                                                        []string // accept-sessions-from's
-		Importers                                                       []string // books's
+		ProjectBooksSave                                                         // books's
 	}
 	edit := func(what string, apply func(r *http.Request, project string, f fields) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +239,7 @@ func apiProjects(api *http.ServeMux, src frameSource, msgs SquawkReader, log *sl
 		return setAcceptSessionsFrom(store, project, f.Projects)
 	}))
 	api.HandleFunc("PUT "+apiPrefix+"projects/{project}/books", edit("books set", func(_ *http.Request, project string, f fields) error {
-		return store.SetProjectBooks(project, jam.ProjectBooks{Importers: f.Importers})
+		return setProjectBooks(store, project, f.ProjectBooksSave)
 	}))
 }
 
