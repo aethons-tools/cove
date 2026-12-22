@@ -44,7 +44,9 @@ and a connection a repo names can't be deleted.
 `docs-site:` is the optional base URL of the project's book site,
 which the assistant links book pages into; without it, it links no pages.
 `books:` holds the project's books settings:
-:mf-change[`importers`, the roles whose sessions may import its books ([books](books.md#the-import)).]{req=COV-899 id=32}
+`importers`, the roles whose sessions may import its books ([books](books.md#the-import));
+`writers`, `reviewer`, and `approvers` ([books-lifecycle](books-lifecycle.md#who-may-do-what));
+and `copies` ([books-copy](books-copy.md#settings)).
 The plan refuses a role that isn't one of the project's,
 an approver who isn't a member of it,
 a copy's `repo` that isn't one of its `repos:`,

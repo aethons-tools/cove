@@ -101,20 +101,20 @@ So *Blocked* holds the tickets that wait on a person:
 their owner's answer, or the blocker or request that holds up work someone has started.
 *Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
 The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
-:mf-change[but it doesn't read the requests' states:
-it dispatches a ticket whose request isn't `ready`.]{req=COV-899 id=27}
+and a ticket under the parent of a request that isn't approved,
+but it doesn't read the requests' Check states:
+it dispatches a ticket whose request isn't `ready`.
 A ticket in the backlog that waits is still *Needs planning*.
 
 A ticket is _waiting_ when either of these holds:
 
-:::mf-change{req=COV-899 id=15}
-
 - One of its blockers isn't `Satisfied`.
-- Its request isn't `ready`. `req` is the state of the ticket's request in Jam's store ([](books.md)),
-  or nil when the ticket has no request there, or its request has no state.
-  A request that is `ready` doesn't hold up the ticket.
-
-:::
+- Its request isn't `ready`. A ticket's request is its own when the ticket is a request's parent unit,
+  or else its parent unit's request.
+  `req` is that request's Check state in Jam's store ([](books-requests.md#a-requests-check-state)),
+  or nil when the ticket has no request.
+- Its parent unit's request is `draft` or `proposed`:
+  its reason is `request: not approved`, and the Requisitioner doesn't dispatch it ([](books-lifecycle.md#the-states)).
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
 It is nil for any other ticket, such as a done ticket with a canceled blocker,
@@ -158,9 +158,8 @@ The ticket it blocks stays on its own district either way.
 
 ## The JSON files
 
-:mf-change[The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)):
-the map as `map.yml`'s text, which Jam parses as `status.Map`,
-and the states as the `states` of `request check --json`'s output, which Jam reads as `status.Requests`.]{req=COV-899 id=16}
+Jam's store holds the map ([](books-map.md)), which Jam parses as `status.Map`,
+and each open request's Check state ([](books-requests.md#check-in-go)), which it reads as `status.Requests`.
 The shapes below are the ones the team site published, which the `status` package keeps.
 
 `map.json` is `metafore/map.yml` as JSON:
@@ -177,33 +176,25 @@ The shapes below are the ones the team site published, which the `status` packag
 and each pair in `links` is a line between two districts.
 
 `requests.json` holds Check's state for each open request, keyed by request id,
-:mf-change[as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:]{req=COV-899 id=17}
-
-:::mf-change{req=COV-899 id=31}
+as `anchors.Analyze` gives it:
 
 ```json
 {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
-                         "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"errors":0}}}
+                         "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"deadLinks":[],"errors":0}}}
 ```
 
-:::
-
-:mf-change[A `stale` entry names a `slot` or a `page`; `errors` is a count.]{req=COV-899 id=18}
+A `stale` entry names a `slot` or a `page`; `deadLinks` lists the links that name no page; `errors` is a count.
 
 ## The API types
 
 `internal/jam/userui/apitypes.go` holds the status API's answer, mirrored in `web/app/src/api/types.ts`:
 
-:::mf-change{req=COV-899 id=19}
-
 | Type | Holds |
 | --- | --- |
-| `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `board`; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
+| `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
 | `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
 | `StatusPage` | a `page:` label's `label`, `title`, and `url`, its route in the Books view; `url` is `""` when no page in the project's books has the label |
 | `StatusBlocker` | a `BoardBlocker`'s fields, plus `district` (a `PlaceBlocker` value) |
-
-:::
 
 Every text from the tracker is shown escaped; the view offers no action on a blocker.

@@ -103,36 +103,17 @@ and shows as plain text when it has none.
 
 ## Board
 
-:::mf-change{req=COV-899 id=14}
+The top bar's **Map | Board** switch shows the map or the project's Books view ([](books-view.md)), in the same place,
+with its editor, where a person writes a request and the agent chats help.
+The view mounts the Books view when it first shows it, and from then keeps both mounted, hiding the one not on screen,
+so the Books view keeps its page and scroll, and the map keeps its zoom, its lists, and its windows.
+The agent chats float over the Books view as they do over the map.
 
-The top bar's **Map | Board** switch shows the map or the spec board ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)):
-the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
-The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
-`StatusView` has `board`, absent when no such preview is open:
-`session`, the id of the first session in the agent chats' list (`agents`) whose studio has a preview named `specboard`, so never another project's,
-and `preview`, that preview's URL.
-The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
-The view frames the board as the session view's **View here** frames a preview:
-`useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
-With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
-The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane)).
-With previews off, or for a viewer without the `preview` right, `board` is always absent,
-and the view says that previews are off or aren't the viewer's to open: the Previews list says `previewsOff` for both.
-With framing off, the session's Previews list has the `specboard` preview with `frame` false,
-and the view says framing needs `ui-origins`, with a link that opens the board in a new tab.
-
-The view mounts the board when it first shows it, and from then keeps both the board and the map mounted, hiding the one not on screen:
-a switch mints no new frame ticket, and the board keeps its page and scroll, and the map keeps its zoom, its lists, and its windows.
-
-The agent chats float over the board as they do over the map; the frame's bar leaves room for them on its right, so **Reload** and **Open in new tab** stay clear.
-The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
-([In the status page](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page)).
-The view takes a message only from the board's frame (`event.source`) and the preview's origin,
-and points the chats at it, as clicking a marker does:
+A point a person makes in the Books view, a page, a change, or a selection, points the chats at it, as clicking a marker does:
 each message sent carries it as a last line,
 `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
-or `Pointing at: <request> <page>` for a page alone.
+`Pointing at: <request> <page>` for a page alone,
+or the same without `<request>` when the view shows **Next**.
 A point whose lines are out of order counts as the page alone.
-The map and the board each keep their own target, and the chats point at the one on screen.
-
-:::
+The map and the Books view each keep their own target, and the chats point at the one on screen.
+No studio runs the board: `StatusView.board`, the `specboard` preview, and the `jam-point` message are gone.
