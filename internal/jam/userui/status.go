@@ -77,12 +77,8 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 	for i, inst := range agents {
 		v.Agents[i] = inst.ActorID
 	}
-	v.Board = h.statusBoard(r, p, agents)
 	h.writeJSON(w, r, http.StatusOK, v)
 }
-
-// specboardPreview is the name the editor exposes the spec board under.
-const specboardPreview = "specboard"
 
 // statusAgents is the agent chats' list of project: the sessions of the
 // rail's Agents in project, less the ticket sessions, in the rail's order.
@@ -101,25 +97,6 @@ func (h *handler) statusAgents(r *http.Request, p jam.Participant, project strin
 		}
 	}
 	return out
-}
-
-// statusBoard is the preview named specboard of the first of agents (the
-// agent chats' list) whose studio exposes one the viewer may open, as its
-// Previews list shows it; nil when there is none or previews are off.
-func (h *handler) statusBoard(r *http.Request, p jam.Participant, agents []jam.Instance) *StatusBoard {
-	if h.d.PreviewURL == nil {
-		return nil
-	}
-	for _, inst := range agents {
-		var pane SessionPane
-		h.panePreviews(r, p, inst, &pane)
-		for _, pv := range pane.Previews {
-			if pv.Name == specboardPreview {
-				return &StatusBoard{Session: inst.ActorID, Preview: pv.URL}
-			}
-		}
-	}
-	return nil
 }
 
 // statusFailed answers 502 naming the source that failed.

@@ -1,9 +1,9 @@
 import { Anchor, Badge, Group, Stack, Text, Title } from "@mantine/core";
-import { Link } from "react-router";
 import type { BookCheck, BookRequestEntry, BookRevision, StatusView } from "../api/types";
 import { statusPath } from "../paths";
 import { STATUS, statusOf } from "../status/statuses";
 import { useStatus } from "../status/StatusPage";
+import { BooksLink } from "./where";
 
 // PagePanel is the page's side panel: its label and its district on the map,
 // the tickets labeled with the page and their statuses (from the status API),
@@ -33,7 +33,7 @@ export function PagePanel({ project, label, requests, revisions, requestHref }: 
             <ul>
               {requests.map((r) => (
                 <li key={r.id}>
-                  <Anchor component={Link} to={requestHref(r.id)} size="sm">{r.id}</Anchor>{r.title && <Text span size="sm">: {r.title}</Text>}
+                  <Anchor component={BooksLink} to={requestHref(r.id)} size="sm">{r.id}</Anchor>{r.title && <Text span size="sm">: {r.title}</Text>}
                   {" "}<Badge size="xs" variant="light" color={stateOf(r.state).color}>{stateOf(r.state).text}</Badge>
                 </li>
               ))}
@@ -69,7 +69,7 @@ function OnTheMap({ project, label, v }: { project: string; label: string; v: St
       <section>
         <Title order={6}>District</Title>
         {district
-          ? <Anchor component={Link} to={`${statusPath(project)}?district=${encodeURIComponent(district.id)}`} size="sm">{district.name}</Anchor>
+          ? <Anchor component={BooksLink} to={`${statusPath(project)}?district=${encodeURIComponent(district.id)}`} size="sm">{district.name}</Anchor>
           : <Text size="sm" c="dimmed">On no district of the map.</Text>}
       </section>
       <section>
@@ -82,7 +82,7 @@ function OnTheMap({ project, label, v }: { project: string; label: string; v: St
                 <li key={t.identifier}>
                   <Group gap={6} wrap="nowrap" align="baseline">
                     <span className="dot" style={{ background: STATUS[statusOf(t)].color }} aria-hidden />
-                    <Anchor component={Link} to={`${statusPath(project)}?ticket=${encodeURIComponent(t.identifier)}`} size="sm">{t.identifier}</Anchor>
+                    <Anchor component={BooksLink} to={`${statusPath(project)}?ticket=${encodeURIComponent(t.identifier)}`} size="sm">{t.identifier}</Anchor>
                     <Text size="sm" lineClamp={1} title={t.title}>{t.title}</Text>
                     <Badge size="xs" variant="light" color="gray">{t.state}</Badge>
                   </Group>

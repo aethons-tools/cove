@@ -1,12 +1,13 @@
 // apply.ts: a page's text with requests applied in memory, marked, copied
 // from the book build's requests/overlay.js (without places: the Books view
-// doesn't map a click back to a slot). The marked text keeps what each
-// request changed in view, as directives overlay.ts renders:
-//   ::overlay{req=… kind=new} … ::overlay-end       blocks a request put in place
-//   ::overlay{req=… kind=changed} … ::overlay-end   blocks a change put in place
-//   ::overlay{req=… kind=old} … ::overlay-end       blocks a request removes
-//   :overlay[…]{req=…}                             text a request put in a line
-//   :overlay[…]{req=… kind=changed}                text a change put in a line
+// maps a click to a slot by the marker's slot, and a line to the page as
+// shown with point.ts's linesOf). The marked text keeps what each request
+// changed in view, as directives overlay.ts renders:
+//   ::overlay{req=… slot=… kind=new} … ::overlay-end       blocks a request put in place
+//   ::overlay{req=… slot=… kind=changed} … ::overlay-end   blocks a change put in place
+//   ::overlay{req=… slot=… kind=old} … ::overlay-end       blocks a request removes
+//   :overlay[…]{req=… slot=…}                             text a request put in a line
+//   :overlay[…]{req=… slot=… kind=changed}                text a change put in a line
 // kind=changed is the view's: the team site's Goal marks a change's text in
 // orange, and an insert's in green.
 import type { BookCheck } from "../../api/types";
@@ -80,7 +81,7 @@ export function place(text: string, r: Request): string {
     // The prefix of the anchor's container (a list item, a quote) for each
     // line after the first.
     const prefix = /^[\s>*+\-\d.)]*$/.test(lead) ? lead.replace(/[^\s>]/g, " ") : "";
-    const attrs = `req=${quote(r.id)}`;
+    const attrs = `req=${quote(r.id)} slot=${quote(a.id)}`;
     const kind = a.kind === "change" ? "changed" : "new";
     const slotText = (slot?.text ?? "").replace(/\s+$/, "");
     let by = "";

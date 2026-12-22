@@ -4,7 +4,7 @@ read_when: You want to open or script against a studio preview, set up previews 
 owns: studio previews — expose/unexpose behaviour and limits, preview hosts and labels, the login host and the __Host-jam_preview session, framing in the Jam pane (frame tickets, __Host-jam_frame, frame-ancestors), bearer access to previews, request/response handling by the preview proxy, the previews setup steps, the web-IDE pattern (a kit's own IDE), preview limits and troubleshooting
 prereqs: "collaboration.md (who may connect, sharing, the tunnel), serve.md (the previews: block)"
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-22
 ---
 
 # Studio previews
@@ -133,7 +133,7 @@ Requests keep their `Host` and carry
 `X-Forwarded-Proto: https`, `X-Forwarded-Host` and `X-Jam-User` (the caller's
 display name, for information only), plus `X-Jam-UI-Origins` (the
 [`ui-origins`](serve.md), space-separated, when set: where an app framed in the
-Jam app posts, as the [spec board](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page) does).
+Jam app posts).
 Jam never forwards its session cookie (the app's own cookies pass through), a
 Jam bearer, or a client's own `X-Jam-User`, `X-Jam-UI-Origins`, `Forwarded` or
 `X-Real-IP`. In responses Jam drops any

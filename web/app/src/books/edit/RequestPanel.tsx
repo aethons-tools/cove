@@ -1,12 +1,12 @@
 import { Alert, Anchor, Badge, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
-import { Link } from "react-router";
 import type { BookRequest, BookRequestEntry } from "../../api/types";
 import { workPath } from "../../paths";
 import { moveRequest } from "../api";
 import { stateOf } from "../PagePanel";
 import { parseRequest } from "../render/model";
 import type { Edit } from "./useEdit";
+import { BooksLink } from "../where";
 
 type Move = "propose" | "approve" | "apply" | "remove";
 const MOVES: { move: Move; label: string }[] = [
@@ -55,7 +55,7 @@ export function RequestPanel({ project, request, entry, edit, pageHref, onMoved 
       <section>
         <Title order={5}>{request.title || request.id}</Title>
         <Text size="xs" c="dimmed">
-          {request.id} · <Anchor component={Link} to={workPath(request.id)} size="xs">Conversation</Anchor> · version {request.version}
+          {request.id} · <Anchor component={BooksLink} to={workPath(request.id)} size="xs">Conversation</Anchor> · version {request.version}
         </Text>
       </section>
       <section>
@@ -94,7 +94,7 @@ export function RequestPanel({ project, request, entry, edit, pageHref, onMoved 
                 const href = pageHref(p);
                 return (
                   <li key={`${p}${note}`}>
-                    {href ? <Anchor component={Link} to={href} size="sm">{p}</Anchor> : <Text span size="sm">{p}</Text>}
+                    {href ? <Anchor component={BooksLink} to={href} size="sm">{p}</Anchor> : <Text span size="sm">{p}</Text>}
                     {note && <Text span size="xs" c="dimmed"> ({note})</Text>}
                   </li>
                 );

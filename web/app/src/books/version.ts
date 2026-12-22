@@ -1,11 +1,13 @@
 import type { BookCheck, BookRequest, BooksView } from "../api/types";
 import { order, place, type Left } from "./render/apply";
 import { parseRequest, type Request } from "./render/model";
+import { GOAL, NEXT } from "./where";
 
 // Version is what the view shows: NEXT (the as-is text), GOAL (every open
 // request applied), or a request's id (it and those in its after applied).
-export const NEXT = "next";
-export const GOAL = "goal";
+// The constants are where.tsx's, which the status page loads without the
+// view's chunk.
+export { GOAL, NEXT };
 
 // Applied is a version's requests, applied: apply turns a text (a page's or a
 // nav file's, its anchors in it) into the version's, marked; added is the

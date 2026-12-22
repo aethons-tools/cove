@@ -4,12 +4,13 @@ import { useMemo, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { apiGet, POLL_MS, type ApiError } from "../api/client";
 import type { StatusDistrict, StatusTicket, StatusView } from "../api/types";
+import { cleanPoint, pointLabel, type Point } from "../books/point";
 import { Problem } from "../Problem";
 import { booksPath } from "../paths";
 import { NotFound } from "../routes/NotFound";
 import { useRail } from "../rail/useRail";
 import { AgentChats, editorOf, standingAgents } from "./AgentChats";
-import { BoardView, pointLabel, type Point } from "./BoardView";
+import { BoardView } from "./BoardView";
 import { DrillWindow } from "./DrillWindow";
 import { IsoMap, type Marker } from "./IsoMap";
 import { layoutDistricts, UNPLACED } from "./iso";
@@ -33,9 +34,9 @@ export const useStatus = (project: string) => useQuery<StatusView, ApiError>({
 // left, the map with a marker per ticket in the middle, and the standing
 // agents' chats on the right. Clicking a district or a marker opens its
 // window and points the chats at it. The Map | Board switch shows the map or
-// the spec board, framed, where what the viewer points at points the chats.
+// the project's Books view, where what the viewer points at points the chats.
 // Each keeps its own target, and once shown stays mounted while hidden, so the
-// map keeps its zoom and windows and the board its frame and page.
+// map keeps its zoom and windows and the Books view its page and scroll.
 export function StatusPage({ project }: { project: string }) {
   const q = useStatus(project);
   const here = useLocation();
@@ -70,8 +71,20 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
   const [draft, setDraft] = useState("");
   const [onBoard, setOnBoard] = useState(false);
   const [boardSeen, setBoardSeen] = useState(false);
-  // boardPoint is what the viewer last pointed at on the board.
+  // boardPoint is what the viewer last pointed at in the Books view.
   const [boardPoint, setBoardPoint] = useState<Point | null>(null);
+  const pointBoard = (p: Point) => setBoardPoint(cleanPoint(p));
+  // A link from the Books view to the status page opens the map at its
+  // district's window, or its ticket's card, as ?district= and ?ticket= do.
+  const fromBooks = (q: URLSearchParams) => {
+    const ticket = q.get("ticket");
+    const district = q.get("district");
+    if (!ticket && !district) return;
+    setOnBoard(false);
+    if (district) setDrillId(district);
+    if (ticket) setCard({ kind: "ticket", id: ticket });
+    setTarget(ticket ? { kind: "ticket", id: ticket } : { kind: "district", id: district! });
+  };
   const show = (board: boolean) => {
     setOnBoard(board);
     if (board) setBoardSeen(true);
@@ -172,7 +185,7 @@ function View({ v, stale }: { v: StatusView; stale: ApiError | null }) {
           </div>
           {boardSeen && (
             <div className="layer" hidden={!onBoard}>
-              <BoardView board={v.board} agent={editor ?? agents[0]} onPoint={setBoardPoint} />
+              <BoardView project={v.project} onPoint={pointBoard} onStatus={fromBooks} />
             </div>
           )}
           <div className="layer" hidden={onBoard}>
