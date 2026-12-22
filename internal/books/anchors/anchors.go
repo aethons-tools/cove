@@ -9,7 +9,9 @@
 // editing tools. It works on text in memory; it stores nothing.
 //
 // Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
-// units; everything else is protophor's.
+// units. A page may start with a byte-order mark, which its first line
+// starts after, and Overlay marks an inline slot whose text holds a blank
+// line in parts; everything else is protophor's.
 package anchors
 
 import (

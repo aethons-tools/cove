@@ -173,27 +173,37 @@ func (p *parser) frontMatter() int {
 	isFence := func(line string) bool {
 		return strings.TrimRight(line, " \t\r") == "---"
 	}
-	first, rest, ok := strings.Cut(p.src, "\n")
+	start := bomLen(p.src)
+	first, rest, ok := strings.Cut(p.src[start:], "\n")
 	if !ok || !isFence(first) {
-		return 0
+		return start
 	}
-	at := len(first) + 1
+	at := start + len(first) + 1
 	for {
 		line, more, ok := strings.Cut(rest, "\n")
 		if isFence(line) {
 			end := at + len(strings.TrimRight(line, "\r"))
-			p.doc.children = append(p.doc.children, &node{kind: kindYAML, parent: p.doc, start: 0, end: end})
+			p.doc.children = append(p.doc.children, &node{kind: kindYAML, parent: p.doc, start: start, end: end})
 			if !ok {
 				return len(p.src) + 1
 			}
 			return at + len(line) + 1
 		}
 		if !ok {
-			return 0
+			return start
 		}
 		at += len(line) + 1
 		rest = more
 	}
+}
+
+// bomLen returns the length of the byte-order mark text starts with: a
+// page's first line starts after it, and every offset still counts it.
+func bomLen(text string) int {
+	if strings.HasPrefix(text, "\ufeff") {
+		return len("\ufeff")
+	}
+	return 0
 }
 
 func (p *parser) incorporate(start, end int) {
