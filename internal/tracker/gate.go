@@ -9,7 +9,7 @@ import (
 
 // Priority orders a connection's callers when a rate limit lifts
 // (tracker-adapters.md#rate-limits): pushes first, then import, then the PR
-// watcher, then the relay.
+// watcher, then the relay, then the books' reads.
 type Priority int
 
 const (
@@ -17,6 +17,7 @@ const (
 	PriorityImport                    // Changes, the resync, and a raise's read of comments
 	PriorityPRWatcher                 // the PR watcher's reads
 	PriorityRelay                     // the comment relay's reads and posts
+	PriorityBooks                     // the books' reads of a repos: entry (import and merge checks)
 	numPriorities
 )
 

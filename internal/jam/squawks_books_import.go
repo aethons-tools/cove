@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/signal"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // MaxBooksImportBytes caps an import's bundle (books.md, "The import").
@@ -183,13 +184,14 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 
 // GitHubCommits is the CommitChecker on GitHub's API: it reads a repo's
 // default branch and compares commits with the credential of the repos:
-// entry's connection.
+// entry's connection, through the connection's rate-limit gate.
 type GitHubCommits struct {
 	Store Store
 	Creds CredResolver
-	API   string       // "" = https://api.github.com
-	HTTP  *http.Client // nil = a client with a 30s timeout
-	Log   *slog.Logger // nil = slog.Default()
+	Gates *tracker.Gates // each connection's rate-limit gate; nil: none
+	API   string         // "" = https://api.github.com
+	HTTP  *http.Client   // nil = a client with a 30s timeout
+	Log   *slog.Logger   // nil = slog.Default()
 }
 
 func (g *GitHubCommits) log() *slog.Logger {
@@ -239,7 +241,9 @@ func (g *GitHubCommits) Descends(ctx context.Context, repo ProjectRepo, base, co
 	return c.Status == "ahead" || c.Status == "identical", nil
 }
 
-// get GETs path under repo's API URL with its connection's credential.
+// get GETs path under repo's API URL with its connection's credential,
+// through the connection's gate at tracker.PriorityBooks. A rate limit is a
+// *tracker.RateLimitError, which closes the gate.
 func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, out any) error {
 	c, ok := g.Store.GetConnection(repo.Connection)
 	if !ok || c.Status != StatusLive || c.Kind != "github" {
@@ -249,6 +253,16 @@ func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, 
 	if err != nil {
 		return fmt.Errorf("resolving %s's credential: %w", c.Name, err)
 	}
+	if g.Gates == nil {
+		return g.send(ctx, repo, path, tok, out)
+	}
+	return g.Gates.For(string(c.ID)).Do(ctx, tracker.PriorityBooks, func(ctx context.Context) error {
+		return g.send(ctx, repo, path, tok, out)
+	})
+}
+
+// send is get's request, with the connection's token.
+func (g *GitHubCommits) send(ctx context.Context, repo ProjectRepo, path, tok string, out any) error {
 	api := g.API
 	if api == "" {
 		api = "https://api.github.com"
@@ -268,6 +282,12 @@ func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, 
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if rl := tracker.GitHubRateLimit(resp.StatusCode, resp.Header, body, time.Now()); rl != nil {
+			return rl
+		}
+	}
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity:
 		// GitHub answers 404 for a commit it doesn't have.

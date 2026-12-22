@@ -18,6 +18,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/metafore/status"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeRepoFiles is a repository's pull request files, the commits on its
@@ -473,6 +474,49 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 	}
 	if _, err := g.FileAt(ctx, repo, c2, "docs/help/.manifest"); err != ErrNoRepoFile {
 		t.Errorf("FileAt a commit without it = %v; want ErrNoRepoFile", err)
+	}
+}
+
+// The merge check's reads go through the repos: entry's connection gate: a
+// rate limit GitHub answers closes it, and a closed gate holds them back
+// without calling GitHub.
+func TestGitHubCommitsGate(t *testing.T) {
+	calls := 0
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(gh.Close)
+	f := newImportFixture(t)
+	gates := &tracker.Gates{}
+	g := &GitHubCommits{Store: f.st, Creds: staticCreds{"gh-pat": "tok"}, API: gh.URL, Gates: gates}
+	repo := f.app.Repos[0]
+	conn, ok := f.st.GetConnection(repo.Connection)
+	if !ok {
+		t.Fatal("no repos: connection")
+	}
+	gate := gates.For(string(conn.ID))
+
+	_, err := g.PullFiles(t.Context(), repo, 5)
+	if rl, ok := errors.AsType[*tracker.RateLimitError](err); !ok || rl.RetryAfter < 50*time.Minute {
+		t.Fatalf("PullFiles on a rate limit = %v; want a RateLimitError of about an hour", err)
+	}
+	if until := time.Until(gate.Until()); until < 50*time.Minute {
+		t.Fatalf("the connection's gate lifts in %v; want about an hour", until)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := g.FileAt(ctx, repo, c1, "docs/help/.manifest"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("FileAt through a closed gate = %v; want the context's deadline", err)
+	}
+	if _, err := g.OnDefaultBranch(ctx, repo, c1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("OnDefaultBranch through a closed gate = %v; want the context's deadline", err)
+	}
+	if calls != 1 {
+		t.Fatalf("GitHub got %d calls; want only the one the gate closed on", calls)
 	}
 }
 

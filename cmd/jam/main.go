@@ -2298,8 +2298,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// view and status page read and write them. The requests' lifecycle
 	// (usage/jam/books-lifecycle.md) posts each move in its parent unit's work
 	// log, and applies a request when its build merges or its unit is done.
+	// Each connection's rate-limit gate, which every caller on it shares
+	// (tracker-adapters.md#rate-limits).
+	trackerGates := &tracker.Gates{}
 	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
-	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds}
+	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Log: log}
 	go bookRequests.WatchUnits(context.Background(), signalBus)
 	booksRoutes := &jam.BooksRoutes{
@@ -2433,9 +2436,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Tracker webhooks reach the tracker lookup on the signal hub's bus,
 	// from Jam's own route or the hub's receiver.
 	trackers := newTrackerLookup(st, backstop)
-	// Each connection's rate-limit gate, which every caller on it shares
-	// (tracker-adapters.md#rate-limits).
-	trackerGates := &tracker.Gates{}
 	trackers.instances = st.ListInstances
 	trackers.hub = cfg.Runtime.SignalHub != nil
 	trackers.follow(context.Background(), signalBus)
