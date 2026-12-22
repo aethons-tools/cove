@@ -31,13 +31,16 @@ To open a request someone else started, pick it from the list of planned changes
    The page becomes editable, as it looks, with the request's changes in place.
 2. Change the page as you would in a word processor:
    type, delete, and use the toolbar for headings, lists, links, tables, and images.
-3. Optional: Some parts of a page, such as team-only notes, show locked.
+   Team-only notes show in a frame labeled **Team only**, and you edit them in place.
+   Each part you add or change gets a bar beside it, and each part you delete stays as a struck-through copy.
+   To put a part back as it was, click its **Undo**.
+3. Optional: Some parts of a page, such as diagrams, show locked.
    To change one, click its **Edit source**, and edit its Markdown.
 4. Optional: To add a page, open the menu of a page in the table of contents, and click **Add page**.
    To take a page out, click **Remove page** in the same menu.
 5. Click **Save**.
 
-Jam works out what you changed and marks it on the page:
+Jam works out what you changed and marks it on the page, down to the words:
 changed text in orange, added text in green, and removed text struck through in red.
 A problem shows on the part that has it,
 and **Save** stays off until there are none.

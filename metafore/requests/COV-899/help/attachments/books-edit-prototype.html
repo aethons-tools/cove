@@ -47,6 +47,9 @@
   .locked .src, .locked .es { display: none; } body.editing .locked .es, body.editing .locked .wa { display: inline-block; margin-top: 6px; font-size: 12px; } .locked .wa { display: none; } .locked.other { border-color: var(--orange); } .locked.other .lk { color: var(--orange); }
   body.editing .locked .es { display: inline-block; margin-top: 6px; font-size: 12px; }
   .locked.open .src { display: block; width: 100%; min-height: 70px; font: 12px ui-monospace, monospace; } .locked.open .rendered { display: none; }
+  .team { border: 1px dashed var(--dim); border-radius: 6px; padding: 14px 12px 4px; margin: 14px 0; position: relative; } .team .lk { color: var(--dim); }
+  .deleted { border-left: 3px solid var(--red); padding: 6px 12px; margin: 10px 0; color: var(--dim); text-decoration: line-through; display: none; } body.editing .deleted { display: block; }
+  .undo { display: none; float: right; font-size: 11px; padding: 0 6px; text-decoration: none; } body.editing .undo { display: inline-block; }
   .selbar { display: none; position: absolute; gap: 4px; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 5; }
   .selbar.on { display: flex; } .selbar button { padding: 3px 8px; font-size: 13px; }
   .panel { width: 280px; flex: none; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
@@ -107,15 +110,10 @@
           <div class="rendered"><div class="changed" style="margin:0"><p>A planned change is a <i>request</i>: a change to the books that your team agrees to before it's built.</p></div></div>
           <button class="wa" onclick="const b=this.parentNode; b.outerHTML='<div class=&quot;changed&quot;><p>A planned change is a <i>request</i>: a change to the books that your team agrees to before it&#39;s built.</p></div>'; document.getElementById('after').textContent='COV-1012'">Write after</button>
         </div>
-        <div class="locked" contenteditable="false"><span class="lk">Team only · locked</span>
-          <div class="rendered">Notes for the team: the Books view is <code>web/app/src/books/</code>.</div>
-          <textarea class="src">:::internal
-
-Notes for the team: the Books view is `web/app/src/books/`.
-
-:::</textarea>
-          <button class="es" onclick="this.parentNode.classList.toggle('open')">Edit source</button>
+        <div class="team"><span class="lk" contenteditable="false">Team only</span>
+          <p>Notes for the team: the Books view is <code>web/app/src/books/</code>.</p>
         </div>
+        <div class="deleted" contenteditable="false"><p>Requests are written in the repository, as files.</p></div>
         </div>
       </div>
       <div class="panel">
@@ -156,6 +154,12 @@ Notes for the team: the Books view is `web/app/src/books/`.
   }
   function dirty () { document.getElementById('save').disabled = false }
   function setEdit (on) { document.getElementById('page').contentEditable = on ? 'true' : 'false'; document.body.classList.toggle('editing', on); render() }
+  for (const d of document.querySelectorAll('#page .changed, #page .added, #page .deleted')) {
+    if (d.closest('.locked')) continue
+    const u = document.createElement('button'); u.className = 'undo'; u.contentEditable = 'false'; u.textContent = 'Undo'
+    u.onclick = () => { d.classList.contains('added') ? d.remove() : (d.classList.remove('changed', 'deleted'), d.removeAttribute('contenteditable')); u.remove(); dirty() }
+    d.prepend(u)
+  }
   document.getElementById('doc').style.position = 'relative'
   setEdit(true)
 </script>
