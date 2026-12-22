@@ -150,8 +150,8 @@ manual *ARGS:
 manual-site:
     scripts/manual-books.sh site
 
-# `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it;
-# the gate runs it), `just request overlay <page> (<id>... | --all)`: the request commands of the pinned
+# `just request apply <id>`, `just request remove <id>`, `just request check [--json]` (an error fails it),
+# `just request overlay <page> (<id>... | --all)`: the request commands of the pinned
 # copy of protophor, third_party/protophor/ (protophor.md)
 [positional-arguments]
 request *ARGS:

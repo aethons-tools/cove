@@ -55,7 +55,6 @@ jobs:
           filters: |
             rest:
               - '!metafore/books/**'
-              - '!metafore/requests/**'
               - '!standards/**'
               - '!styles/**'
               - '!.vale.ini'
@@ -74,6 +73,9 @@ jobs:
               - '.vale.ini'
               - 'third_party/protophor/**'
               - 'protophor.yml'
+              # `jam books verify` and the manifest it reads
+              - 'cmd/jam/**'
+              - 'internal/books/**'
               # The API types are generated from these Go files (tygo.yaml),
               # with the tygo that go.mod pins.
               - 'tygo.yaml'
@@ -266,13 +268,13 @@ jobs:
       # It installs the pinned Vale itself.
       - name: Vale wiring test
         run: bash scripts/vale.test.sh
+      # Each book copy under metafore/books/ matches its .manifest (`jam books
+      # verify`, books-copy.md): Jam is the books' source, and a page changes
+      # only through a request's export. It prints each difference and fails.
+      - name: books verify
+        run: go run ./cmd/jam books verify
       # The Markdown books' builds (scripts/manual-books.sh) on a fixture
       # metafore/books/: the just recipes, the customer manual and this wiring.
-      # metafore's Check on the requests in metafore/requests/ (`just request
-      # check`, metafore-requests.md): it prints every finding; an error (the
-      # format unreadable) fails it, a decision or a note doesn't.
-      - name: requests check
-        run: just request check
       - name: Markdown books build test
         run: bash scripts/manual-books.test.sh
       - uses: actions/upload-artifact@v7
