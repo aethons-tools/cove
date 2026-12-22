@@ -167,7 +167,7 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
 | `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, its lifecycle state, its version, its Check state (null when Jam hasn't checked it, or when its `request.yml` doesn't parse), and its findings |
 
-The editor writes through the routes in [](books-lifecycle.md#editing-a-request).
+The editor writes through the routes in [](books-lifecycle.md#editing-a-request).:mf-insert{req=COV-938 id=7}
 
 The files route follows the attachments' safety rule:
 every answer carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`,

@@ -1,0 +1,59 @@
+title: Fix book pages after the Books in Jam reviews
+changelog: Fixed pages that the Books in Jam build left out of date
+slots:
+  1:
+    anchored: sha256:0fac1b945e0a139ba460326d857bc5c721f9e2862fdeb60c48837a1d31ff87bf
+    text: |
+      the page moves to that project too,
+      unless no project in your scope is yours:
+      then the page stays.
+  2:
+    text: "\nFor how a scope change moves an open Status page to another project,\nsee [What a scope limits](app-scope.md#what-a-scope-limits)."
+  3:
+    anchored: sha256:48317287e28b3983ecb3a46af11692cf4c22dd5a96b507905d9d5acd311bc308
+    text: '**Escalation**, **Dispatch** and **Books**'
+  4:
+    anchored: sha256:38a787a7ab26d7cc4fd236cb154a0d6b97f3218eaa566e3b89e92eb3d1741656
+    text: '**Escalation**, **Dispatch**, and **Books**.'
+  5:
+    text: ', books'
+  6:
+    text: ', roles importing books'
+  7:
+    text: "\nIn these routes, `{book}` is the book's folder under `metafore/books/`, such as `help`,\nnot the `name` in its `book.yml`."
+  8:
+    text: ' A test of pure logic starts with `// @vitest-environment node`, which runs it without jsdom: `src/test/setup.ts` then skips its DOM half, `src/test/setup.dom.ts`.'
+  9:
+    anchored: sha256:c28de82084781da94d2aa556ed15a500f22056b86b7c1135f73f5cb26197f544
+    text: 'Jam ignores the retired `team-site:` key ([](config-plan.md)).'
+  10:
+    text: "\nA team-only frame is one block for its mark and its **Undo**.\nInside a frame, a block with another open request's anchor is locked as it is outside one,\nand the frame's other blocks stay editable."
+  11:
+    anchored: sha256:15e6425f33b905cdf37b5a7ff554d5c7a617c340feccd1e52ea4bbaba6a30920
+    text: |-
+      Jam refuses an edit on an older version (409);
+      the refusal's body has the map's version now (`Store.MapVersion`),
+      so a session reads the map again and redoes its change against that version.
+      When the project has no map, `map_read`'s 404 names the version that `map_edit` adds one at.
+  12:
+    anchored: sha256:3f72b5649337d85c9c64eadfe71806c5a7f95efc80f4b5fa1198c1b12c3f95e5
+    text: from the editor.
+  13:
+    anchored: sha256:53a2c639be22bcb358c056a2a2021b223f7fae1ead2c5d66ff16cfa188964757
+    text: 'You are starting a new project on a Jam, setting its `repos:`, `docs-site:`, or `books:` (who may import, write, review, and approve its books, and their generated copies),'
+  14:
+    anchored: sha256:7e9ebc7c1f83821f454a7fe2d229f1c8a1125561147636f5f1a20a1993eaf954
+    text: 'setting up tracker webhooks, or asking why a ready ticket wasn''t raised (among the reasons, its parent unit''s request is `draft` or `proposed`).'
+  15:
+    anchored: sha256:d731c139aeb3e8ed15052800a85b3f93315650f4e5e0a534099814c3433c8ee1
+    text: the books API's read routes
+  16:
+    text: 'its editor (**New request**, the request panel, the page editor, locked blocks, change marks), '
+  17:
+    anchored: sha256:12f5aedc5d39035cfd80b4569a521de7b4b577cf206326a6fced1572006c4b04
+    text: Five
+  18:
+    anchored: sha256:190d1509fc3a9e00fcf8d22ae0a5cb2f8f047556b6121f8f79812fb9761fb5c2
+    text: |-
+      its escalation chains,
+      and the roles that import its books.
