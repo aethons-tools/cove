@@ -1,0 +1,36 @@
+block
+text 2-12 "Containers"
+block
+text 39-52 "Changed text."
+block
+text 56-62 "a list"
+block
+text 65-70 "in it"
+block
+text 110-112 "A "
+emphasis 112-119
+  text 113-118 "label"
+text 119-120 " "
+textDirective 120-142 mf-insert
+block
+text 154-165 "Inner note."
+block
+text 170-185 "After the note."
+block
+text 224-268 "Indented content\nkeeps its extra indent."
+block
+text 281-288 "An item"
+block
+text 319-330 "In an item."
+block
+text 339-351 "Another item"
+block
+text 381-392 "Interrupts."
+block
+text 423-430 "Quoted."
+block
+text 435-440 "More."
+block
+text 477-497 "Unclosed in a quote."
+block
+text 498-503 "Lazy?"

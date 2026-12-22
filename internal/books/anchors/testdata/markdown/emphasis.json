@@ -1,0 +1,66 @@
+{
+ "anchors": [
+  {
+   "req": "A",
+   "id": "1",
+   "kind": "change",
+   "form": "inline",
+   "start": 963,
+   "end": 1002,
+   "inner": {
+    "start": 974,
+    "end": 989
+   },
+   "line": 24,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "2",
+   "kind": "insert",
+   "form": "inline",
+   "start": 1011,
+   "end": 1033,
+   "inner": null,
+   "line": 24,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "3",
+   "kind": "change",
+   "form": "inline",
+   "start": 1047,
+   "end": 1075,
+   "inner": {
+    "start": 1058,
+    "end": 1062
+   },
+   "line": 25,
+   "within": []
+  },
+  {
+   "req": "A",
+   "id": "4",
+   "kind": "change",
+   "form": "inline",
+   "start": 1084,
+   "end": 1116,
+   "inner": {
+    "start": 1095,
+    "end": 1103
+   },
+   "line": 25,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "Each release has *ship notes* and a tag.\nIt ships on **Fridays**, _not_ __Mondays__ and ~~never~~ ~Sundays~.\n\nNested ***both*** and *a **b** c* and **a *b* c** and *foo**bar**baz*.\nIntraword foo*bar*baz and foo_bar_baz and snake_case_name.\nUnmatched *open and close* * and ** alone ** and _a*b_c*.\nRule of three *foo**bar* and ***strong** emph*.\n\nSee [a link](http://x.com \"Title\") and [plain](</a b>) and ![an image](i.png).\nRefs [foo][bar], [bar][], [bar], [Bar  Baz], ![img][bar] and [nope][none].\n[link with *emphasis* in](u) and [nested [brackets]](u) and [[outer]](u).\nAutolinks <http://x.com> and <me@x.com> and www.x.com and https://x.com/a.\nEntities &amp; &copy; &#35; &#x22; &bogus; and escapes \\* \\_ \\[ \\\\ \\a.\nCode `a *b* c` and ``a ` b`` and ` x ` and `  ` here.\nHTML <span class=\"x\">b</span> and <!-- c --> and <br/>.\nHard break with spaces  \nand with backslash\\\nand soft\n  indented.\n\n[bar]: http://bar.test \"Bar\"\n[bar  baz]: <http://baz.test>\n\nText with *emphasis* and *em  ph*.\nA [link here](u) and [x](u) y.\n\n# Heading with *emphasis* and [a link](u) #\n\n| a *b* | `c` |\n|---|---|\n| [d](u) | **e** |\n\nTerm *one*\n: Description *two*\n",
+ "pageHash": "sha256:c150e7ead1fa21cb5b31ae7f3de446288dac3eff03f09d5142ae04c6a926227c",
+ "enclosed": [
+  "sha256:0eb680a389529a5fb426c6af42d8fd9b024fe5f775586c31cfc2fde60e0629e9",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:fcec91509759ad995c2cd14bcb26b2720993faf61c29d379b270d442d92290eb",
+  "sha256:b7b8b423947e3c065b4971581f6761e25394d60aa97f0e9a78a0c53a5552e178"
+ ]
+}

@@ -328,7 +328,7 @@ func firstDiff(want, got string) string {
 	return b.String()
 }
 
-func readFile(t *testing.T, name string) string {
+func readFile(t testing.TB, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(name)
 	if err != nil {
@@ -337,7 +337,7 @@ func readFile(t *testing.T, name string) string {
 	return string(b)
 }
 
-func tarFS(t *testing.T, name string) fs.FS {
+func tarFS(t testing.TB, name string) fs.FS {
 	t.Helper()
 	zr, err := gzip.NewReader(bytes.NewReader([]byte(readFile(t, name))))
 	if err != nil {

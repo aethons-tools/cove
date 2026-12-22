@@ -1,0 +1,1125 @@
+[
+ {
+  "name": "fixture apply COV-2000",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2000",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\nInstall the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords, inserted, end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/books/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "deleted": [
+   "metafore/books/guide/old.md",
+   "metafore/requests/COV-2000"
+  ]
+ },
+ {
+  "name": "fixture remove COV-2000",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-2000",
+  "refused": [
+   "COV-2001 is after it"
+  ]
+ },
+ {
+  "name": "fixture apply COV-2001",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2001",
+  "refused": [
+   "it's after COV-2000, still open"
+  ]
+ },
+ {
+  "name": "fixture remove COV-2001",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-2001",
+  "written": {
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it twice.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n"
+  },
+  "deleted": [
+   "metafore/requests/COV-2001"
+  ]
+ },
+ {
+  "name": "fixture apply COV-2002",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2002",
+  "refused": [
+   "it's in conflict with COV-2000"
+  ]
+ },
+ {
+  "name": "fixture remove COV-2002",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-2002",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool,\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+  },
+  "deleted": [
+   "metafore/requests/COV-2002"
+  ]
+ },
+ {
+  "name": "fixture apply COV-2003",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2003",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> New quote,\n> on two lines.\n>\n> And a second paragraph.\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+  },
+  "deleted": [
+   "metafore/requests/COV-2003"
+  ]
+ },
+ {
+  "name": "fixture remove COV-2003",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-2003",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> Old quote.\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+  },
+  "deleted": [
+   "metafore/requests/COV-2003"
+  ]
+ },
+ {
+  "name": "fixture apply COV-2004",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2004",
+  "refused": [
+   "slot 1 is stale: the text its anchor encloses has changed"
+  ]
+ },
+ {
+  "name": "fixture remove COV-2004",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-2004",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe stale part last.\n"
+  },
+  "deleted": [
+   "metafore/requests/COV-2004"
+  ]
+ },
+ {
+  "name": "fixture apply fixes",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "fixes",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and one fix here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots: {}\n# The end.\n"
+  },
+  "deleted": []
+ },
+ {
+  "name": "fixture remove fixes",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "fixes",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and a fix here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+  },
+  "deleted": [
+   "metafore/requests/fixes"
+  ]
+ },
+ {
+  "name": "fixture apply COV-9",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-9",
+  "refused": [
+   "there's no request COV-9 in metafore/requests"
+  ]
+ },
+ {
+  "name": "fixture remove COV-9",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-9",
+  "refused": [
+   "there's no request COV-9 in metafore/requests"
+  ]
+ },
+ {
+  "name": "fixture apply COV-2001 after COV-2000",
+  "files": {
+   "metafore/books/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\nInstall the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords, inserted, end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n"
+  },
+  "command": "apply",
+  "id": "COV-2001",
+  "written": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\nInstall the tool,\nthen run it once.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords, inserted, end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n"
+  },
+  "deleted": [
+   "metafore/requests/COV-2001"
+  ]
+ },
+ {
+  "name": "fixture remove COV-2002 after COV-2000",
+  "files": {
+   "metafore/books/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun the new check before you start.\n\nInstall the tool,\nthen run it :mf-change[twice]{req=COV-2001 id=1}.\n\nCheck its output.\n\nKeep   these bytes,   and this line's trailing spaces.  \n\nA paragraph inserted.\n\n* First\n* Second\n\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords, inserted, end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n"
+  },
+  "command": "remove",
+  "id": "COV-2002",
+  "written": {},
+  "deleted": [
+   "metafore/requests/COV-2002"
+  ]
+ },
+ {
+  "name": "removed page changed",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\nMore.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2000",
+  "refused": [
+   "the page it removes, guide/old.md, has changed"
+  ]
+ },
+ {
+  "name": "removed page gone",
+  "files": {
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "apply",
+  "id": "COV-2000",
+  "refused": [
+   "the page it removes, guide/old.md, isn't there"
+  ]
+ },
+ {
+  "name": "standing new and removed pages",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/books/old.md": "# Old\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixes\nstanding: true\nremoves:\n  old.md: sha256:5d01f929f4754bd9553a5131e3b364c2267a02661cbd32990bba4f283a43bd96\n",
+   "metafore/requests/fixes/sub/new.md": "# New\n"
+  },
+  "command": "apply",
+  "id": "fixes",
+  "written": {
+   "metafore/books/sub/new.md": "# New\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixes\nstanding: true\nremoves: {}\n"
+  },
+  "deleted": [
+   "metafore/books/old.md",
+   "metafore/requests/fixes/sub/new.md"
+  ]
+ },
+ {
+  "name": "list item anchors",
+  "files": {
+   "metafore/books/a.md": "* Item :mf-change[one]{req=R id=1}\n\n  :::mf-change{req=R id=2}\n  Old.\n  :::\n* Next\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed\n    text: two\n  2:\n    anchored: sha256:e88304b8cefe95062d689ab059fa9e7ffa9c6f355b7addf8ddc419bb48d4a569\n    text: |\n      New,\n      on two lines.\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* Item two\n\n  New,\n  on two lines.\n* Next\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "insert apart",
+  "files": {
+   "metafore/books/a.md": "Para one.\n::mf-insert{req=R id=1}\nPara two.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: \"Inserted.\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "Para one.\n\nInserted.\n\nPara two.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "change apart",
+  "files": {
+   "metafore/books/a.md": ":::mf-change{req=R id=1}\nOld.\n:::\nNext para.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:e88304b8cefe95062d689ab059fa9e7ffa9c6f355b7addf8ddc419bb48d4a569\n    text: \"New.\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "New.\n\nNext para.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "delete apart",
+  "files": {
+   "metafore/books/a.md": "One.\n:::mf-delete{req=R id=1}\nTwo.\n:::\nThree.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:1eb32d1ee4458814f94f8b92d1bd3e06e16dca6fab43d53f700840321f27fdf4\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "One.\n\nThree.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "list tight",
+  "files": {
+   "metafore/books/a.md": "* a\n::mf-insert{req=R id=1}\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: \"* new\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* new\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "ordered not at 1",
+  "files": {
+   "metafore/books/a.md": "Para.\n::mf-insert{req=R id=1}\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: \"2. two\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "Para.\n\n2. two\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "empty item",
+  "files": {
+   "metafore/books/a.md": "Para.\n::mf-insert{req=R id=1}\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: \"*\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "Para.\n\n*\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "item continuation",
+  "files": {
+   "metafore/books/a.md": "1. a\n   cont.\n::mf-insert{req=R id=1}\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: \"2. b\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "1. a\n   cont.\n2. b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "delete whole item",
+  "files": {
+   "metafore/books/a.md": "* a\n* :::mf-delete{req=R id=1}\n  Gone.\n  :::\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:b39d7edaab407c860193a9bccea37b41cc6d7f35256f6a3566ace522a9f2cacc\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "delete item keeps marker",
+  "files": {
+   "metafore/books/a.md": "* a\n* :::mf-delete{req=R id=1}\n  Gone.\n  :::\n\n  More.\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:b39d7edaab407c860193a9bccea37b41cc6d7f35256f6a3566ace522a9f2cacc\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* \n\n  More.\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "tab item",
+  "files": {
+   "metafore/books/a.md": "* a\n* ::mf-insert{req=R id=1}\n\n\tMore.\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* \n\n\tMore.\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "tab item marker",
+  "files": {
+   "metafore/books/a.md": "*\t::mf-insert{req=R id=1}\n\n\tMore.\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "*\t\n\n\tMore.\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "crlf insert",
+  "files": {
+   "metafore/books/a.md": "Para one.\r\n\r\n::mf-insert{req=R id=1}\r\n\r\nPara two.\r\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: \"A,\\nB.\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "Para one.\r\n\r\nA,\r\nB.\r\n\r\nPara two.\r\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "crlf delete",
+  "files": {
+   "metafore/books/a.md": "One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:1eb32d1ee4458814f94f8b92d1bd3e06e16dca6fab43d53f700840321f27fdf4\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "One.\r\n\r\nThree.\r\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "quote delete",
+  "files": {
+   "metafore/books/a.md": "> Quoted.\n> :::mf-delete{req=R id=1}\n> Gone.\n> :::\n> More.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:b39d7edaab407c860193a9bccea37b41cc6d7f35256f6a3566ace522a9f2cacc\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "> Quoted.\n>\n> More.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "quote delete apart",
+  "files": {
+   "metafore/books/a.md": "Text.\n\n> :::mf-delete{req=R id=1}\n> Gone.\n> :::\n\nEnd.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:b39d7edaab407c860193a9bccea37b41cc6d7f35256f6a3566ace522a9f2cacc\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "Text.\n\n\nEnd.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "inline multi-line in quote",
+  "files": {
+   "metafore/books/a.md": "> Say :mf-change[hi]{req=R id=1} there.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    anchored: sha256:8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4\n    text: \"hello\\nand more\"\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "> Say hello\n> and more there.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "edits and removes",
+  "files": {
+   "metafore/books/a.md": "Text :mf-change[x]{req=R id=1}.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nremoves:\n  a.md: sha256:f0c51024d936f2654efe61c4aacf1e2176f814294d7aa7633f2634853969967d\nslots:\n  1:\n    anchored: sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\n    text: y\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {},
+  "deleted": [
+   "metafore/books/a.md",
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "unanchored",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: more\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "refused": [
+   "its slot 1 has no anchor"
+  ]
+ },
+ {
+  "name": "two unanchored",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: more\n  2:\n    text: more\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "refused": [
+   "its slots 1, 2 have no anchor"
+  ]
+ },
+ {
+  "name": "not after",
+  "files": {
+   "metafore/books/a.md": "::mf-insert{req=A id=1}\n",
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      Text :mf-insert{req=B id=1}.\n",
+   "metafore/requests/B/request.yml": "title: B\nchangelog: B\nslots:\n  1:\n    text: more\n"
+  },
+  "command": "apply",
+  "id": "B",
+  "refused": [
+   "its anchors are in A's slot text, but it isn't after it"
+  ]
+ },
+ {
+  "name": "format errors",
+  "files": {
+   "metafore/books/a.md": ":mf-insert{req=R id=1} :mf-insert{req=R id=1}\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: more\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "refused": [
+   "it has format errors: R has two anchors with slot id 1"
+  ]
+ },
+ {
+  "name": "new page in the books",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n",
+   "metafore/requests/R/a.md": "New.\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "refused": [
+   "its new file a.md is already in the books"
+  ]
+ },
+ {
+  "name": "new page needs a folder",
+  "files": {
+   "metafore/books/guide": "A file.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n",
+   "metafore/requests/R/guide/new.md": "New.\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "refused": [
+   "its new file guide/new.md needs a folder where the books have a file, guide"
+  ]
+ },
+ {
+  "name": "new image",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n",
+   "metafore/requests/R/images/a.png": "PNG"
+  },
+  "command": "apply",
+  "id": "R",
+  "written": {
+   "metafore/books/images/a.png": "PNG"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "unknown",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/requests/R/request.yml": "title: [R\n"
+  },
+  "command": "apply",
+  "id": "COV-9",
+  "refused": [
+   "there's no request COV-9 in metafore/requests"
+  ]
+ },
+ {
+  "name": "broken",
+  "files": {
+   "metafore/books/a.md": "Text.\n",
+   "metafore/requests/R/request.yml": "title: [R\n"
+  },
+  "command": "apply",
+  "id": "R",
+  "refused": [
+   "its request.yml can't be read"
+  ]
+ },
+ {
+  "name": "strip literal block line",
+  "files": {
+   "metafore/books/a.md": "::mf-insert{req=A id=1}\n",
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      Before.\n      ::mf-insert{req=B id=1}\n\n      After.\n",
+   "metafore/requests/B/request.yml": "title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n"
+  },
+  "command": "remove",
+  "id": "B",
+  "written": {
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      Before.\n\n      After.\n"
+  },
+  "deleted": [
+   "metafore/requests/B"
+  ]
+ },
+ {
+  "name": "para apart",
+  "files": {
+   "metafore/books/a.md": "Para one.\n::mf-insert{req=R id=1}\nPara two.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "Para one.\n\nPara two.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "delete kept apart",
+  "files": {
+   "metafore/books/a.md": "One.\n:::mf-delete{req=R id=1}\nTwo.\n:::\nThree.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "One.\n\nTwo.\n\nThree.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "list tight",
+  "files": {
+   "metafore/books/a.md": "* a\n::mf-insert{req=R id=1}\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "ordered tight",
+  "files": {
+   "metafore/books/a.md": "1. a\n::mf-insert{req=R id=1}\n2. b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "1. a\n2. b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "item insert",
+  "files": {
+   "metafore/books/a.md": "* a\n* ::mf-insert{req=R id=1}\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "item change",
+  "files": {
+   "metafore/books/a.md": "* :::mf-change{req=R id=1}\n  Old.\n  :::\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* Old.\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "item continuation",
+  "files": {
+   "metafore/books/a.md": "1. a\n   cont.\n::mf-insert{req=R id=1}\n2. b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "1. a\n   cont.\n2. b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "item keeps marker",
+  "files": {
+   "metafore/books/a.md": "* a\n* ::mf-insert{req=R id=1}\n\n  More.\n* b\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* a\n* \n\n  More.\n* b\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "quote insert",
+  "files": {
+   "metafore/books/a.md": "> A.\n>\n> ::mf-insert{req=R id=1}\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "> A.\n>\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "crlf",
+  "files": {
+   "metafore/books/a.md": "One.\r\n:::mf-delete{req=R id=1}\r\nTwo.\r\n:::\r\nThree.\r\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "One.\r\n\r\nTwo.\r\n\r\nThree.\r\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "inline insert line",
+  "files": {
+   "metafore/books/a.md": "First line of a paragraph\n:mf-insert{req=R id=1}\nsecond line of it.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "First line of a paragraph\nsecond line of it.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "inline insert item line",
+  "files": {
+   "metafore/books/a.md": "* item\n  :mf-insert{req=R id=1}\n  cont.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "* item\n  cont.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "inline end of item",
+  "files": {
+   "metafore/books/a.md": "- foo :mf-insert{req=R id=1}\n- bar\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "- foo \n- bar\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "inline end of ordered item",
+  "files": {
+   "metafore/books/a.md": "1. Run the tool :mf-insert{req=R id=1}\n2. Done.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "1. Run the tool \n2. Done.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "empty change end of item",
+  "files": {
+   "metafore/books/a.md": "- foo :mf-change[]{req=R id=1}\n- bar\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "- foo \n- bar\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "inline end of item in slot",
+  "files": {
+   "metafore/books/a.md": "::mf-insert{req=A id=1}\n",
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      - keep me :mf-insert{req=B id=1}\n      - other\n",
+   "metafore/requests/B/request.yml": "title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n"
+  },
+  "command": "remove",
+  "id": "B",
+  "written": {
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |\n      - keep me \n      - other\n"
+  },
+  "deleted": [
+   "metafore/requests/B"
+  ]
+ },
+ {
+  "name": "quote inside another change",
+  "files": {
+   "metafore/books/a.md": "> :::mf-change{req=X id=1}\n> Para.\n>\n> ::mf-insert{req=R id=1}\n> More.\n> :::\n",
+   "metafore/requests/X/request.yml": "title: X\nchangelog: X\nslots:\n  1:\n    anchored: sha256:c6a0749594428938370fba8335eed4b7b7eb2c2601124071bbb27cb6be2d4a51\n    text: New.\n",
+   "metafore/requests/R/request.yml": "title: R\nchangelog: R\nslots:\n  1:\n    text: x\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "> :::mf-change{req=X id=1}\n> Para.\n>\n>\n> More.\n> :::\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "literal block no final newline",
+  "files": {
+   "metafore/books/a.md": "::mf-insert{req=A id=1}\n",
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |-\n      Before.\n      ::mf-insert{req=B id=1}\n",
+   "metafore/requests/B/request.yml": "title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n"
+  },
+  "command": "remove",
+  "id": "B",
+  "written": {
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: |-\n      Before.\n"
+  },
+  "deleted": [
+   "metafore/requests/B"
+  ]
+ },
+ {
+  "name": "slot text not a literal block",
+  "files": {
+   "metafore/books/a.md": "::mf-insert{req=A id=1}\n::mf-insert{req=A id=2}\n::mf-insert{req=A id=3}\n",
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: plain :mf-insert{req=B id=1}text\n  2:\n    text: \"quoted :mf-insert{req=B id=2}text\"\n  3:\n    text: >\n      folded :mf-insert{req=B id=3}text\n      here\n",
+   "metafore/requests/B/request.yml": "title: B\nchangelog: B\nafter: [A]\nslots:\n  1:\n    text: x\n  2:\n    text: x\n  3:\n    text: x\n"
+  },
+  "command": "remove",
+  "id": "B",
+  "written": {
+   "metafore/requests/A/request.yml": "title: A\nchangelog: A\nslots:\n  1:\n    text: plain text\n  2:\n    text: \"quoted text\"\n  3:\n    text: \"folded text here\\n\"\n"
+  },
+  "deleted": [
+   "metafore/requests/B"
+  ]
+ },
+ {
+  "name": "standing block anchors removed",
+  "files": {
+   "metafore/books/a.md": "One.\n\n:::mf-delete{req=fixes id=1}\nTwo.\n:::\n\n::mf-insert{req=fixes id=2}\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixes\nstanding: true\n"
+  },
+  "command": "remove",
+  "id": "fixes",
+  "written": {
+   "metafore/books/a.md": "One.\n\nTwo.\n\n"
+  },
+  "deleted": [
+   "metafore/requests/fixes"
+  ]
+ },
+ {
+  "name": "remove broken",
+  "files": {
+   "metafore/books/a.md": "A :mf-change[b]{req=R id=1} c.\n",
+   "metafore/requests/R/request.yml": "title: [R\n"
+  },
+  "command": "remove",
+  "id": "R",
+  "written": {
+   "metafore/books/a.md": "A b c.\n"
+  },
+  "deleted": [
+   "metafore/requests/R"
+  ]
+ },
+ {
+  "name": "remove unknown",
+  "files": {
+   "metafore/books/guide/old.md": "---\ntitle: Old\n---\n# Old\n\nThe page COV-2000 removes.\n",
+   "metafore/books/guide/run.md": "---\ntitle: Run the tool\n---\n# Run the tool\n\nRun :mf-change[the old check]{req=COV-2000 id=1} before you start.\n\n:::mf-change{req=COV-2000 id=2}\nInstall the tool:mf-insert{req=COV-2002 id=1},\nthen   run it twice.\n:::\n\nKeep   these bytes,   and this line's trailing spaces.  \n::mf-insert{req=COV-2000 id=3}\n\n* First\n* Second\n\n  :::mf-delete{req=COV-2000 id=4}\n  Remove this paragraph.\n  :::\n\n> Quoted.\n>\n> :::mf-change{req=COV-2003 id=1}\n> Old quote.\n> :::\n\nWords:mf-insert{req=COV-2000 id=5} end, and :mf-change[a fix]{req=fixes id=1} here.\n\n```md\n:mf-change[code is never an anchor]{req=COV-2000 id=9}\n```\n\nThe :mf-change[stale part]{req=COV-2004 id=1} last.\n",
+   "metafore/requests/COV-2000/request.yml": "title: Run the tool once\nchangelog: The guide runs the tool once, and adds a new page\nremoves:\n  guide/old.md: sha256:923c427ac6ddedd1b03b43c620f75d47dc3f6dfec32df5226e74262d3b335907\nslots:\n  1:\n    anchored: sha256:efd253d7d15c63f414d3916360a0871433f1e74cf2410b215b937f60e7a77026\n    text: the new check\n  2:\n    anchored: sha256:7b98ed3189f9a4a4a7f92576dcbcd1530356ea39dcdc40e4e9e045cf08d743ac\n    text: |\n      Install the tool,\n      then run it :mf-change[twice]{req=COV-2001 id=1}.\n\n      Check its output.\n  3:\n    text: |\n      A paragraph inserted.\n  4:\n    anchored: sha256:1d2abd5ca974d74897e7bbecefda8123fef7df12cac0b31b796fc112c7b31a5f\n  5:\n    text: \", inserted,\"\n",
+   "metafore/requests/COV-2001/request.yml": "# COV-2001 is written after COV-2000: its anchor is in COV-2000's slot 2.\ntitle: Run it once\nchangelog: The tool runs once\nafter: [COV-2000]\nslots:\n  1:\n    anchored: sha256:dc8ffdbf2736dbdf39508017ac594e0d069f3eee9b0f29ece256aa7d831f9ef6\n    text: once\n",
+   "metafore/requests/COV-2002/request.yml": "title: Name the tool\nchangelog: Named the tool\nslots:\n  1:\n    text: \" (cove)\"\n",
+   "metafore/requests/COV-2003/request.yml": "title: A new quote\nchangelog: Changed the quote\nslots:\n  1:\n    anchored: sha256:0e39c46d55ae98de3df5687013608c8c7b99b0e5fb451ae19cfee1a3f1138175\n    text: |\n      New quote,\n      on two lines.\n\n      And a second paragraph.\n",
+   "metafore/requests/COV-2004/request.yml": "title: Stale\nchangelog: A request whose text has changed\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: fresh part\n",
+   "metafore/requests/fixes/request.yml": "title: Fixes\nchangelog: Fixed typos and wording\nstanding: true\nslots:\n  1:\n    anchored: sha256:736d5a87ed07afb4ed61e5bac112de1ecee0adff0dd553f2b6caff9bfa592ae4\n    text: one fix\n  # A comment in the slots goes with them.\n# The end.\n",
+   "metafore/requests/COV-2000/guide/new.md": "---\ntitle: New\n---\n# New\n\nThe page COV-2000 adds.\n"
+  },
+  "command": "remove",
+  "id": "COV-9",
+  "refused": [
+   "there's no request COV-9 in metafore/requests"
+  ]
+ }
+]

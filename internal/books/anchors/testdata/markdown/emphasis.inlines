@@ -1,0 +1,178 @@
+block
+text 0-17 "Each release has "
+emphasis 17-29
+  text 18-28 "ship notes"
+text 29-53 " and a tag.\nIt ships on "
+strong 53-64
+  text 55-62 "Fridays"
+text 64-66 ", "
+emphasis 66-71
+  text 67-70 "not"
+text 71-72 " "
+strong 72-83
+  text 74-81 "Mondays"
+text 83-88 " and "
+delete 88-97
+  text 90-95 "never"
+text 97-98 " "
+delete 98-107
+  text 99-106 "Sundays"
+text 107-108 "."
+block
+text 110-117 "Nested "
+emphasis 117-127
+  strong 118-126
+    text 120-124 "both"
+text 127-132 " and "
+emphasis 132-143
+  text 133-135 "a "
+  strong 135-140
+    text 137-138 "b"
+  text 140-142 " c"
+text 143-148 " and "
+strong 148-159
+  text 150-152 "a "
+  emphasis 152-155
+    text 153-154 "b"
+  text 155-157 " c"
+text 159-164 " and "
+emphasis 164-179
+  text 165-168 "foo"
+  strong 168-175
+    text 170-173 "bar"
+  text 175-178 "baz"
+text 179-194 ".\nIntraword foo"
+emphasis 194-199
+  text 195-198 "bar"
+text 199-250 "baz and foo_bar_baz and snake_case_name.\nUnmatched "
+emphasis 250-266
+  text 251-265 "open and close"
+text 266-291 " * and ** alone ** and _a"
+emphasis 291-296
+  text 292-295 "b_c"
+text 296-312 ".\nRule of three "
+emphasis 312-322
+  text 313-321 "foo**bar"
+text 322-327 " and "
+emphasis 327-344
+  strong 328-338
+    text 330-336 "strong"
+  text 338-343 " emph"
+text 344-345 "."
+block
+text 347-351 "See "
+link 351-381 url="http://x.com" title="Title"
+  text 352-358 "a link"
+text 381-386 " and "
+link 386-401 url="/a b"
+  text 387-392 "plain"
+text 401-406 " and "
+image 406-424 url="i.png"
+text 424-431 ".\nRefs "
+linkReference 431-441 id="bar" ref=full
+  text 432-435 "foo"
+text 441-443 ", "
+linkReference 443-450 id="bar" ref=collapsed
+  text 444-447 "bar"
+text 450-452 ", "
+linkReference 452-457 id="bar" ref=shortcut
+  text 453-456 "bar"
+text 457-459 ", "
+linkReference 459-469 id="bar baz" ref=shortcut
+  text 460-468 "Bar  Baz"
+text 469-471 ", "
+imageReference 471-482 id="bar" ref=full
+text 482-501 " and [nope][none].\n"
+link 501-529 url="u"
+  text 502-512 "link with "
+  emphasis 512-522
+    text 513-521 "emphasis"
+  text 522-525 " in"
+text 529-534 " and "
+link 534-556 url="u"
+  text 535-552 "nested [brackets]"
+text 556-561 " and "
+link 561-573 url="u"
+  text 562-569 "[outer]"
+text 573-585 ".\nAutolinks "
+link 585-599 url="http://x.com"
+  text 586-598 "http://x.com"
+text 599-604 " and "
+link 604-614 url="mailto:me@x.com"
+  text 605-613 "me@x.com"
+text 614-619 " and "
+link 619-628 url="http://www.x.com"
+  text 619-628 "www.x.com"
+text 628-633 " and "
+link 633-648 url="https://x.com/a"
+  text 633-648 "https://x.com/a"
+text 648-726 ".\nEntities & © # \" &bogus; and escapes * _ [ \\ \\a.\nCode "
+inlineCode 726-735 "a *b* c"
+text 735-740 " and "
+inlineCode 740-749 "a ` b"
+text 749-754 " and "
+inlineCode 754-759 "x"
+text 759-764 " and "
+inlineCode 764-768 "  "
+text 768-780 " here.\nHTML "
+html 780-796 "<span class=\"x\">"
+text 796-797 "b"
+html 797-804 "</span>"
+text 804-809 " and "
+html 809-819 "<!-- c -->"
+text 819-824 " and "
+html 824-829 "<br/>"
+text 829-853 ".\nHard break with spaces"
+break 853-856
+text 856-874 "and with backslash"
+break 874-876
+text 876-896 "and soft\nindented."
+block
+text 958-963 "Text "
+textDirective 963-1002 mf-change
+  text 974-979 "with "
+  emphasis 979-989
+    text 980-988 "emphasis"
+text 1002-1007 " and "
+emphasis 1007-1037
+  text 1008-1011 "em "
+  textDirective 1011-1033 mf-insert
+  text 1033-1036 " ph"
+text 1037-1041 ".\nA "
+link 1041-1079 url="u"
+  text 1042-1047 "link "
+  textDirective 1047-1075 mf-change
+    text 1058-1062 "here"
+text 1079-1084 " and "
+textDirective 1084-1116 mf-change
+  link 1095-1101 url="u"
+    text 1096-1097 "x"
+  text 1101-1103 " y"
+text 1116-1117 "."
+block
+text 1121-1134 "Heading with "
+emphasis 1134-1144
+  text 1135-1143 "emphasis"
+text 1144-1149 " and "
+link 1149-1160 url="u"
+  text 1150-1156 "a link"
+block
+text 1166-1168 "a "
+emphasis 1168-1171
+  text 1169-1170 "b"
+block
+inlineCode 1174-1177 "c"
+block
+link 1192-1198 url="u"
+  text 1193-1194 "d"
+block
+strong 1201-1206
+  text 1203-1204 "e"
+block
+text 1210-1215 "Term "
+emphasis 1215-1220
+  text 1216-1219 "one"
+block
+text 1223-1235 "Description "
+emphasis 1235-1240
+  text 1236-1239 "two"

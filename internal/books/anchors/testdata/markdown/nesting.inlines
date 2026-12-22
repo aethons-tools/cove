@@ -1,0 +1,16 @@
+block
+text 26-32 "Outer."
+block
+text 59-65 "Inner "
+textDirective 65-87 mf-insert
+text 87-88 "."
+block
+text 150-171 "Closes the outer one."
+block
+text 176-179 ":::"
+block
+text 218-222 "deep"
+block
+text 237-240 "one"
+block
+text 272-275 "two"

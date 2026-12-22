@@ -1,9 +1,12 @@
-// Package anchors reads metafore's requests as protophor's request model
-// does (bookbuild/requests/model.js and overlay.js, after the Requests page
-// of protophor's architecture book): the anchors in a page or a slot's text,
-// the text with them stripped, the hash rule, a request's request.yml, and a
-// page with requests applied in memory (Overlay), marked as the book build's
-// overlay plugin renders it. It works on text in memory; it stores nothing.
+// Package anchors reads and writes metafore's requests as protophor's
+// request model does (bookbuild/requests/model.js, overlay.js, edit.js and
+// apply.js, after the Requests page of protophor's architecture book): the
+// anchors in a page or a slot's text, the text with them stripped, the hash
+// rule, a request's request.yml, and a page with requests applied in memory
+// (Overlay), marked as the book build's overlay plugin renders it; the
+// writer, which places, drops and re-hashes anchors and writes a
+// request.yml; Apply and Remove; and ApplyOps, the ops of Jam's request
+// editing tools. It works on text in memory; it stores nothing.
 //
 // Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
 // units; everything else is protophor's.
