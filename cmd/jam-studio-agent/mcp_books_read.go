@@ -118,7 +118,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "map_read",
-		Description: "Read your project's map (map.yml) as JSON: its title, its districts (id, name, position, size, teams, page-label globs), and its links.",
+		Description: "Read your project's map as JSON: map, parsed (its title, its districts (id, name, position, size, teams, page-label globs), and its links); yaml, map.yml as written; and version, which map_edit takes.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
