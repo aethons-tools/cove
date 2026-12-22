@@ -163,6 +163,8 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
 | `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, its lifecycle state, its version, its Check state, and its findings |
 
+::mf-insert{req=COV-938 id=7}
+
 The editor writes through the routes in [](books-lifecycle.md#editing-a-request).
 
 The files route follows the attachments' safety rule:

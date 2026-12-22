@@ -96,7 +96,7 @@ Rules:
 ## Tests
 
 * **Go:** `internal/jam/userui`'s `api*_test.go` (shared fixture in `fixture_test.go`) and `webapp_test.go` (plain `go test`).
-* **App:** `npm run check` in `web/app` (typecheck, ESLint, Vitest with Testing Library and MSW). Mock the API with MSW handlers typed from `types.ts`. `renderApp` (`src/test/render.tsx`) mounts the whole app with Mantine's `env="test"`: jsdom has no layout, and without it Mantine hides menus and popovers whose anchor looks detached.
+* **App:** `npm run check` in `web/app` (typecheck, ESLint, Vitest with Testing Library and MSW). Mock the API with MSW handlers typed from `types.ts`. `renderApp` (`src/test/render.tsx`) mounts the whole app with Mantine's `env="test"`: jsdom has no layout, and without it Mantine hides menus and popovers whose anchor looks detached.:mf-insert{req=COV-938 id=8}
 * **Browser:** `just test-browser` runs the `TestBrowserAdmin*` tests of `adminui` (helpers in `internal/jam/browsertest`) and the `app_browser_test.go` `TestBrowserApp*` tests of `userui` (rail, conversation, composer, asks, session pane, Thinking, Studio, boards, push) and the service worker's. It needs the bundle (`just app`) and a headless Chrome, and skips without either.
 
 ## Security

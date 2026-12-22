@@ -58,7 +58,7 @@ and a page load spends none of the tracker token's request budget.
 ## The page
 
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
-Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
+Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.:mf-insert{req=COV-938 id=2}
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project in their [scope](app-scope.md); a principal who is no member has no such tab.
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,

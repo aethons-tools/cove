@@ -12,7 +12,7 @@ updated: 2026-12-21
 Everything scoped to one project lives under **Config › Projects** in the
 [Config tree](ui-console.md#finding-a-page): the project's node opens its
 overview, and under it sit **Members** (each member), **Agents** (each role),
-**Intercom**, **Escalation** and **Dispatch**, each its own page and URL under
+**Intercom**, :mf-change[**Escalation** and **Dispatch**]{req=COV-938 id=3}, each its own page and URL under
 `/app/admin/config/projects/<name>`. Roles sit under Agents because they are
 what its agents are granted. The project list
 (`/app/admin/config/projects`) shows every project (members, roles, rooms)
@@ -23,12 +23,12 @@ the project's [attention badges](ui-attention.md).
 
 Each page's edits are in place: a write answers with the page's content
 refreshed. Config edits (project, members, rooms, escalation, chat service,
-requisitioner, roles, context) are offered only on a branch of the config repo, where each
+requisitioner, roles, context:mf-insert{req=COV-938 id=5}) are offered only on a branch of the config repo, where each
 save is a commit ([config-branches](config-branches.md)); a standing
 reset or upgrade, and Request, stay live.
 
 * **Overview** (`…/<name>`)—counts (members, agents live of all, roles,
-  rooms, escalation chains), each linking to its page; the **chat service** (`none — tracker
+  rooms, escalation chains:mf-insert{req=COV-938 id=6}), each linking to its page; the **chat service** (`none — tracker
   @-mentions only` or `discord`); the project's **Agent context** card
   ([Agent context cards](ui-pages.md#agent-context-cards)). **Rename** (except
   `default`) renames the project and opens its new URL; **Delete** is unavailable

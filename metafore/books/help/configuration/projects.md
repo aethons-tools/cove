@@ -8,7 +8,7 @@ conventions: [labels-are-in-sentence-case]
 You see and change a [project](../concepts/project.md) under **Config › Projects**.
 Each project has an overview page,
 and below it, in the tree,
-**Members**, **Agents**, **Intercom**, **Escalation**, and **Dispatch**.
+**Members**, **Agents**, **Intercom**, :mf-change[**Escalation**, and **Dispatch**.]{req=COV-938 id=4}
 To change a project you must be on a branch of the config repo
 ([](config-branches.md));
 each save is a commit to that branch.
