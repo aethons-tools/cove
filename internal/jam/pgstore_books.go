@@ -569,7 +569,8 @@ func (s *PgBookStore) UpdateRequest(ctx context.Context, project, id string, ver
 		if r.Version != version {
 			return books.ErrVersion
 		}
-		e := books.NewRequestEdit(r, func(path string) ([]byte, error) { return fileTx(ctx, tx, project, path) })
+		e := books.NewRequestEdit(r, func(path string) ([]byte, error) { return fileTx(ctx, tx, project, path) },
+			func(id string) (books.Request, error) { return requestTx(ctx, tx, project, id) })
 		if err := edit(e); err != nil {
 			return err
 		}
@@ -580,6 +581,9 @@ func (s *PgBookStore) UpdateRequest(ctx context.Context, project, id string, ver
 			return err
 		}
 		if err := s.writePagesTx(ctx, tx, project, e.Pages); err != nil {
+			return err
+		}
+		if err := writeOthersTx(ctx, tx, project, id, e.Requests); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3, state = $4, version = version + 1 WHERE project_id = $1 AND id = $2`,
@@ -677,16 +681,41 @@ func (s *PgBookStore) Apply(ctx context.Context, project, id string, files []boo
 }
 
 // Remove implements books.Store.
-func (s *PgBookStore) Remove(ctx context.Context, project, id string, pages []books.File) (books.Request, error) {
+func (s *PgBookStore) Remove(ctx context.Context, project, id string, pages []books.File, requests []books.RequestConfig) (books.Request, error) {
 	var out books.Request
 	err := s.writeTx(ctx, "remove", project, func(tx pgx.Tx) error {
 		var err error
 		if out, err = moveTx(ctx, tx, project, id, books.Removed, books.CanMove); err != nil {
 			return err
 		}
-		return s.writePagesTx(ctx, tx, project, pages)
+		if err := s.writePagesTx(ctx, tx, project, pages); err != nil {
+			return err
+		}
+		return writeOthersTx(ctx, tx, project, id, requests)
 	})
 	return out, err
+}
+
+// writeOthersTx writes other open requests' request.yml, raising their
+// versions.
+func writeOthersTx(ctx context.Context, tx pgx.Tx, project, self string, others []books.RequestConfig) error {
+	if err := books.CheckOthers(self, others); err != nil {
+		return err
+	}
+	for _, o := range others {
+		r, err := requestTx(ctx, tx, project, o.ID)
+		if err != nil {
+			return fmt.Errorf("request %s: %w", o.ID, err)
+		}
+		if !r.State.Open() {
+			return fmt.Errorf("request %s: %w", o.ID, books.ErrState)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3, version = version + 1 WHERE project_id = $1 AND id = $2`,
+			project, o.ID, nonNilBytes(o.Config)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetMap implements books.Store.
@@ -785,14 +814,16 @@ func (s *PgBookStore) writePagesTx(ctx context.Context, tx pgx.Tx, project strin
 	}
 	for _, pg := range pages {
 		folder, path, _ := books.SplitPath(pg.Path)
-		n, revHash, err := latestRevisionTx(ctx, tx, project, folder, path)
+		var rev []byte
+		err := tx.QueryRow(ctx, `SELECT data FROM book_revisions WHERE project_id = $1 AND folder = $2 AND path = $3 ORDER BY n DESC LIMIT 1`,
+			project, folder, path).Scan(&rev)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%s: %w", pg.Path, books.ErrNotFound)
+		}
 		if err != nil {
 			return err
 		}
-		if n == 0 {
-			return fmt.Errorf("%s: %w", pg.Path, books.ErrNotFound)
-		}
-		if books.Hash(books.RevisionData(s.asIs, path, pg.Data)) != revHash {
+		if !books.SameAsIs(rev, books.RevisionData(s.asIs, path, pg.Data)) {
 			return fmt.Errorf("%s: %w", pg.Path, books.ErrAsIs)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE book_files SET data = $4, hash = $5 WHERE project_id = $1 AND folder = $2 AND path = $3`,

@@ -4,11 +4,15 @@ read_when: You want the loose backlog of known follow-ups not yet filed as ticke
 owns: the informal TODO backlog
 prereqs: none
 tier: leaf
-updated: 2026-11-12
+updated: 2026-12-22
 ---
 
 # TODO
 
+* Books in Jam: **Apply** and a parent unit's done don't apply a standing request,
+  or a request whose applying changes another request's slot text:
+  `books.Store.Apply` writes only the books, and moves the request to `applied`
+  (`BookRequests.apply` refuses both, with 409) ([](usage/jam/books.md)).
 * Studio kits: resolve a tag-form `base.image` to its `@sha256` digest before `BuildDigest`,
   so a moved tag rebuilds (spec 2026-10-02-kit-build-drift).
 * Studio kits: garbage-collect superseded `jam-kit:*` images on the substrate

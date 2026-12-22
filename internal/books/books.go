@@ -125,33 +125,50 @@ type Request struct {
 }
 
 // RequestEdit is what an UpdateRequest's edit changes: the request's
-// fields, new files, and state, and the text of pages whose anchors it
-// places or moves. It starts as the request is now, with no pages.
+// fields, new files, and state, the text of pages whose anchors it places or
+// moves, and the request.yml of other requests whose slot text it places or
+// moves them in. It starts as the request is now, with no pages or other
+// requests.
 type RequestEdit struct {
-	Config []byte // request.yml
-	Files  []File // its new files
-	State  State  // a change must be one CanMove allows
-	Pages  []File // pages to write, by their paths under metafore/books/; each must keep its as-is text
+	Config   []byte          // request.yml
+	Files    []File          // its new files
+	State    State           // a change must be one CanMove allows
+	Pages    []File          // pages to write, by their paths under metafore/books/; each must keep its as-is text
+	Requests []RequestConfig // other open requests' request.yml to write; each raises that request's version
 
 	// read is the store's text of a file, by its path under
-	// metafore/books/, as the edit's transaction sees it.
-	read func(path string) ([]byte, error)
+	// metafore/books/, and readRequest a request, as the edit's transaction
+	// sees them.
+	read        func(path string) ([]byte, error)
+	readRequest func(id string) (Request, error)
 }
 
-// NewRequestEdit is an edit of r that reads a book file's text with read.
-// A store gives it to UpdateRequest's edit.
-func NewRequestEdit(r Request, read func(path string) ([]byte, error)) *RequestEdit {
+// RequestConfig is a request's new request.yml, which a write that edits
+// another request's slot text writes with it.
+type RequestConfig struct {
+	ID     string
+	Config []byte
+}
+
+// NewRequestEdit is an edit of r that reads a book file's text with read,
+// and a request with readRequest. A store gives it to UpdateRequest's edit.
+func NewRequestEdit(r Request, read func(path string) ([]byte, error), readRequest func(id string) (Request, error)) *RequestEdit {
 	files := make([]File, len(r.Files))
 	for i, f := range r.Files {
 		files[i] = File{Path: f.Path, Data: bytes.Clone(f.Data)}
 	}
-	return &RequestEdit{Config: bytes.Clone(r.Config), Files: files, State: r.State, read: read}
+	return &RequestEdit{Config: bytes.Clone(r.Config), Files: files, State: r.State, read: read, readRequest: readRequest}
 }
 
 // Read is a book file's text now, by its path under metafore/books/, as
 // the edit's transaction sees it, before the edit's own Pages (ErrNotFound
 // for a file the project doesn't have).
 func (e *RequestEdit) Read(path string) ([]byte, error) { return e.read(path) }
+
+// ReadRequest is a request now, by its id, as the edit's transaction sees
+// it (its ID, Config, State, and Version; ErrNotFound for one the project
+// doesn't have).
+func (e *RequestEdit) ReadRequest(id string) (Request, error) { return e.readRequest(id) }
 
 // Write is one file an Apply writes, by its path under metafore/books/:
 // its new text or bytes, or, with Remove, its removal.
@@ -239,7 +256,8 @@ type Store interface {
 	// request's now is ErrVersion, a state move CanSet doesn't allow is
 	// ErrState, and a page write that changes a page's as-is text, or names
 	// a file the project doesn't have, is an error (ErrAsIs, ErrNotFound);
-	// each changes nothing.
+	// so is a write of another request that isn't open (ErrState) or that
+	// the project doesn't have (ErrNotFound). Each changes nothing.
 	UpdateRequest(ctx context.Context, project, id string, version int, edit func(*RequestEdit) error) (Request, error)
 	// SetRequestState moves a request to state (ErrState when CanSet
 	// doesn't allow it: only Apply and Remove make a request final).
@@ -251,10 +269,12 @@ type Store interface {
 	// file goes with its revisions. A path in a book the project doesn't
 	// have is ErrNotFound.
 	Apply(ctx context.Context, project, id string, files []Write, commit string) (Request, error)
-	// Remove writes pages, the request's anchors stripped, and moves the
-	// open request to Removed. Each page must keep its as-is text
-	// (ErrAsIs).
-	Remove(ctx context.Context, project, id string, pages []File) (Request, error)
+	// Remove writes pages, the request's anchors stripped, and other open
+	// requests' request.yml, its anchors stripped from their slot text
+	// (raising their versions), and moves the open request to Removed. Each
+	// page must keep its as-is text (ErrAsIs); each other request must be
+	// open (ErrState).
+	Remove(ctx context.Context, project, id string, pages []File, requests []RequestConfig) (Request, error)
 	// SetMap replaces the map with yaml, written against version: the
 	// map's version now, or, when the project has no map, the version it
 	// last had (0 for none). It raises the version. A version that isn't
@@ -277,6 +297,47 @@ func RevisionData(asIs AsIs, path string, data []byte) []byte {
 		return []byte(asIs(string(data)))
 	}
 	return data
+}
+
+// SameAsIs reports whether two revisions' data are the same as-is text,
+// but for the blank lines between blocks: placing and stripping a block
+// anchor adds and drops the blank lines around its line (anchors.Remove),
+// which a page write may change without changing the page. Blank lines in
+// fenced code count.
+func SameAsIs(a, b []byte) bool {
+	return bytes.Equal(a, b) || bytes.Equal(collapseBlank(a), collapseBlank(b))
+}
+
+// collapseBlank is text with each run of blank lines outside fenced code
+// one blank line, and none at its start or end.
+func collapseBlank(text []byte) []byte {
+	var out [][]byte
+	blank := true // at the start: drop leading blank lines
+	var fence []byte
+	for _, line := range bytes.Split(text, []byte("\n")) {
+		trimmed := bytes.TrimSpace(line)
+		switch {
+		case fence != nil:
+			if bytes.HasPrefix(trimmed, fence) && len(bytes.Trim(trimmed, string(fence[:1]))) == 0 {
+				fence = nil
+			}
+		case bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")):
+			n := len(trimmed) - len(bytes.TrimLeft(trimmed, string(trimmed[:1])))
+			fence = trimmed[:n]
+		case len(trimmed) == 0:
+			if !blank {
+				out = append(out, nil)
+			}
+			blank = true
+			continue
+		}
+		out = append(out, line)
+		blank = false
+	}
+	for len(out) > 0 && out[len(out)-1] == nil {
+		out = out[:len(out)-1]
+	}
+	return bytes.Join(out, []byte("\n"))
 }
 
 // Hash is the hex SHA-256 of data, as stores compare files and revisions by.
@@ -343,6 +404,22 @@ func CheckPages(pages []File) error {
 		if _, path, ok := SplitPath(p.Path); !ok || path == BookConfigFile {
 			return fmt.Errorf("books: %q isn't a path to a book file under metafore/books/", p.Path)
 		}
+	}
+	return nil
+}
+
+// CheckOthers reports a write of other requests' request.yml that isn't
+// one: a request given twice, or self, the request the write is of.
+func CheckOthers(self string, others []RequestConfig) error {
+	seen := map[string]bool{}
+	for _, o := range others {
+		if o.ID == self {
+			return fmt.Errorf("books: request %s is written as another request", self)
+		}
+		if seen[o.ID] {
+			return fmt.Errorf("books: request %s given twice", o.ID)
+		}
+		seen[o.ID] = true
 	}
 	return nil
 }

@@ -1047,6 +1047,68 @@ type BookFinding struct {
 	Message string `json:"message"`
 }
 
+// BookRequestCreate is POST …/books/requests: a new request in draft on
+// the parent unit Unit (its tracker key or its id), whose key becomes the
+// request's id.
+type BookRequestCreate struct {
+	Unit      string `json:"unit"`
+	Title     string `json:"title"`
+	Changelog string `json:"changelog"`
+}
+
+// BookRequestEdit is POST …/books/requests/{id}/edit: ops, applied in
+// order, all or none, written against the request's Version
+// (books-lifecycle.md, "Editing a request").
+type BookRequestEdit struct {
+	Version int          `json:"version"`
+	Ops     []BookEditOp `json:"ops"`
+}
+
+// BookRequestApprove is POST …/books/requests/{id}/approve: Version, when
+// set, is the request's version the approver read; Jam refuses (409) a
+// request that has moved on since.
+type BookRequestApprove struct {
+	Version int `json:"version,omitempty"`
+}
+
+// BookEditOp is one of an edit's ops: Op names it (page, change, insert,
+// delete, slot, drop, reanchor, add-page, remove-page, add-file, or
+// fields), and the other fields are its arguments, as books-lifecycle.md's
+// ops table has them.
+type BookEditOp struct {
+	Op     string `json:"op"`
+	Page   string `json:"page,omitempty"`
+	Path   string `json:"path,omitempty"` // add-page's, remove-page's, and add-file's
+	Find   string `json:"find,omitempty"`
+	Before bool   `json:"before,omitempty"` // an insert before find, not after
+	// In has change, insert, and delete edit a slot's text of a request in
+	// this one's after, not the page.
+	In        *BookSlotRef `json:"in,omitempty"`
+	Text      *string      `json:"text,omitempty"`
+	Slot      string       `json:"slot,omitempty"`
+	Data      string       `json:"data,omitempty"` // add-file's bytes, in base64
+	Title     *string      `json:"title,omitempty"`
+	Changelog *string      `json:"changelog,omitempty"`
+	After     *[]string    `json:"after,omitempty"`
+}
+
+// BookSlotRef names a request's slot.
+type BookSlotRef struct {
+	Request string `json:"request"`
+	Slot    string `json:"slot"`
+}
+
+// BookRequestRefusal is a refused write: an APIError (Code conflict for a
+// 409, refused for a 422 naming the op), with, for a 409 on the version,
+// the request's Version now, or, for a refusal because of Check, its
+// findings.
+type BookRequestRefusal struct {
+	Error    string        `json:"error"`
+	Code     string        `json:"code"`
+	Version  int           `json:"version,omitempty"`
+	Findings []BookFinding `json:"findings,omitempty"`
+}
+
 // BookRequestFile is a request's new file, by its path under
 // metafore/books/: a page's text, or, for an image or an attachment, no
 // text.

@@ -110,7 +110,7 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		})
 		notFound(t, "SetRequestState", func() error { _, err := s.SetRequestState(ctx, prj, "COV-9", books.Proposed); return err })
 		notFound(t, "Apply", func() error { _, err := s.Apply(ctx, prj, "COV-9", nil, ""); return err })
-		notFound(t, "Remove", func() error { _, err := s.Remove(ctx, prj, "COV-9", nil); return err })
+		notFound(t, "Remove", func() error { _, err := s.Remove(ctx, prj, "COV-9", nil, nil); return err })
 	})
 
 	t.Run("create a request", func(t *testing.T) {
@@ -227,8 +227,44 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 			})
 		}
 
-		// A request that isn't open takes no edit.
-		mustRequest(t)(s.Remove(ctx, prj, "COV-2", nil))
+		// Another request's request.yml, written with the edit.
+		r, err = s.UpdateRequest(ctx, prj, "COV-1", 2, func(e *books.RequestEdit) error {
+			if o, err := e.ReadRequest("COV-2"); err != nil || o.Version != 1 || o.State != books.Approved {
+				t.Errorf("ReadRequest(COV-2) = %+v, %v; want it at version 1", o, err)
+			}
+			if _, err := e.ReadRequest("COV-9"); !errors.Is(err, books.ErrNotFound) {
+				t.Errorf("ReadRequest(COV-9) = %v; want ErrNotFound", err)
+			}
+			e.Requests = []books.RequestConfig{{ID: "COV-2", Config: []byte("title: Two, edited\n")}}
+			return nil
+		})
+		if err != nil || r.Version != 3 {
+			t.Fatalf("UpdateRequest writing COV-2 = %+v, %v; want version 3", r, err)
+		}
+		if o := mustRequest(t)(s.Request(ctx, prj, "COV-2")); o.Version != 2 || string(o.Config) != "title: Two, edited\n" {
+			t.Errorf("COV-2 = version %d, %q; want version 2 and its new request.yml", o.Version, o.Config)
+		}
+		for name, others := range map[string][]books.RequestConfig{
+			"itself":          {{ID: "COV-1", Config: []byte("title: x\n")}},
+			"one it lacks":    {{ID: "COV-9", Config: []byte("title: x\n")}},
+			"one given twice": {{ID: "COV-2", Config: []byte("title: x\n")}, {ID: "COV-2", Config: []byte("title: y\n")}},
+		} {
+			if _, err := s.UpdateRequest(ctx, prj, "COV-1", 3, func(e *books.RequestEdit) error { e.Requests = others; return nil }); err == nil {
+				t.Errorf("UpdateRequest writing %s succeeded", name)
+			}
+		}
+		if o := mustRequest(t)(s.Request(ctx, prj, "COV-2")); o.Version != 2 {
+			t.Errorf("COV-2 after refused writes = version %d; want 2", o.Version)
+		}
+
+		// A request that isn't open takes no edit, nor is it written as another.
+		mustRequest(t)(s.Remove(ctx, prj, "COV-2", nil, nil))
+		if _, err := s.UpdateRequest(ctx, prj, "COV-1", 3, func(e *books.RequestEdit) error {
+			e.Requests = []books.RequestConfig{{ID: "COV-2", Config: []byte("title: x\n")}}
+			return nil
+		}); !errors.Is(err, books.ErrState) {
+			t.Errorf("UpdateRequest writing a removed request = %v; want ErrState", err)
+		}
 		if _, err := s.UpdateRequest(ctx, prj, "COV-2", 1, func(*books.RequestEdit) error { return nil }); !errors.Is(err, books.ErrState) {
 			t.Errorf("UpdateRequest of a removed request = %v; want ErrState", err)
 		}
@@ -331,16 +367,16 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 	t.Run("remove a request", func(t *testing.T) {
 		s := imported(t)
 		stripped := []books.File{{Path: "help/start.md", Data: []byte("# Start\nHello.\n")}}
-		if _, err := s.Remove(ctx, prj, "COV-1", []books.File{{Path: "help/start.md", Data: []byte("# Gone\n")}}); !errors.Is(err, books.ErrAsIs) {
+		if _, err := s.Remove(ctx, prj, "COV-1", []books.File{{Path: "help/start.md", Data: []byte("# Gone\n")}}, nil); !errors.Is(err, books.ErrAsIs) {
 			t.Errorf("Remove with an as-is change = %v; want ErrAsIs", err)
 		}
-		if _, err := s.Remove(ctx, prj, "COV-1", []books.File{{Path: "help/book.yml", Data: []byte("name: x\n")}}); err == nil {
+		if _, err := s.Remove(ctx, prj, "COV-1", []books.File{{Path: "help/book.yml", Data: []byte("name: x\n")}}, nil); err == nil {
 			t.Error("Remove writing help/book.yml succeeded")
 		}
 		if r := mustRequest(t)(s.Request(ctx, prj, "COV-1")); r.State != books.Approved {
 			t.Errorf("COV-1 after a refused Remove = %s; want approved", r.State)
 		}
-		r, err := s.Remove(ctx, prj, "COV-1", stripped)
+		r, err := s.Remove(ctx, prj, "COV-1", stripped, nil)
 		if err != nil || r.State != books.Removed {
 			t.Fatalf("Remove = %+v, %v; want removed", r, err)
 		}
@@ -350,12 +386,26 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if revs := revisions(t, s, prj, "help", "start.md"); len(revs) != 1 {
 			t.Errorf("Remove made a revision: %+v", revs)
 		}
-		if _, err := s.Remove(ctx, prj, "COV-1", nil); !errors.Is(err, books.ErrState) {
+		if _, err := s.Remove(ctx, prj, "COV-1", nil, nil); !errors.Is(err, books.ErrState) {
+			t.Errorf("Remove again = %v; want ErrState", err)
+		}
+		// Remove writes the other requests its anchors were in.
+		mustRequest(t)(s.CreateRequest(ctx, prj, books.Request{ID: "COV-3", Config: []byte("title: Three\n")}))
+		if _, err := s.Remove(ctx, prj, "COV-3", nil, []books.RequestConfig{{ID: "COV-1", Config: []byte("title: x\n")}}); !errors.Is(err, books.ErrState) {
+			t.Errorf("Remove writing a removed request = %v; want ErrState", err)
+		}
+		if _, err := s.Remove(ctx, prj, "COV-3", nil, []books.RequestConfig{{ID: "COV-2", Config: []byte("title: Two, stripped\n")}}); err != nil {
+			t.Fatal(err)
+		}
+		if o := mustRequest(t)(s.Request(ctx, prj, "COV-2")); o.Version != 2 || string(o.Config) != "title: Two, stripped\n" {
+			t.Errorf("COV-2 = version %d, %q; want version 2 and its new request.yml", o.Version, o.Config)
+		}
+		if _, err := s.Remove(ctx, prj, "COV-1", nil, nil); !errors.Is(err, books.ErrState) {
 			t.Errorf("Remove again = %v; want ErrState", err)
 		}
 		// The record stays for its history.
-		if rs, _ := s.Requests(ctx, prj); len(rs) != 2 {
-			t.Errorf("Requests = %+v; want both", rs)
+		if rs, _ := s.Requests(ctx, prj); len(rs) != 3 {
+			t.Errorf("Requests = %+v; want all three", rs)
 		}
 	})
 

@@ -1,0 +1,747 @@
+package jam
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/intercom"
+	"github.com/aethons-tools/cove/internal/signal"
+)
+
+// BookRequests makes a project's requests' lifecycle moves
+// (metafore/books/architecture/usage/jam/books-lifecycle.md): create, edit,
+// propose, approve, apply, and remove, for the editing tools' routes
+// (squawks_books_requests.go) and the Jam app's (userui). Each change runs
+// the editing engine (books/anchors), stores the result, runs Check, and
+// sends a books signal; each move posts to the request's conversation, its
+// parent unit's work log.
+type BookRequests struct {
+	Store Store
+	Books books.Store
+	Units UnitStore  // finds a request's parent unit; nil: none is found, so create is refused
+	Talk  BookTalk   // the conversation; nil: nothing is posted
+	Bus   signal.Bus // nil: no books signal
+	Log   *slog.Logger
+
+	mu       sync.Mutex
+	projects map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
+	done     map[ident.ID]bool        // the units WatchUnits has seen done
+	started  time.Time                // when WatchUnits started
+}
+
+// lock holds project's lock until the func it returns is called: each
+// change reads the books, runs the engine on them, and writes the result
+// with no other change of the project's in between, so what it read is
+// what it writes over, and a move checks the state it moves from.
+func (s *BookRequests) lock(project ident.ID) func() {
+	s.mu.Lock()
+	if s.projects == nil {
+		s.projects = map[ident.ID]*sync.Mutex{}
+	}
+	m := s.projects[project]
+	if m == nil {
+		m = &sync.Mutex{}
+		s.projects[project] = m
+	}
+	s.mu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
+// BookWriter is who makes a change: a person, a member of the project, or
+// a session.
+type BookWriter struct {
+	ID   ident.ID // the person's user id, or the session's actor id
+	Name string   // as books.Request.Author has it: "user:<name>" or "session:<label>"
+	Role string   // a session's role; "" for a person
+}
+
+// PersonWriter is user u, named name, writing.
+func PersonWriter(u ident.ID, name string) BookWriter {
+	return BookWriter{ID: u, Name: "user:" + name}
+}
+
+// SessionWriter is session inst writing.
+func SessionWriter(inst Instance) BookWriter {
+	return BookWriter{ID: ident.ID(inst.ActorID), Name: "session:" + sessionLabel(inst), Role: inst.Role}
+}
+
+func (w BookWriter) session() bool { return w.Role != "" }
+
+// BookRequestError is a refused change: its HTTP status (400, 403, 404,
+// 409, 422, 503), why, and, for a 409 on the version, the request's
+// version now, or, for a refusal because of Check, the request's findings.
+type BookRequestError struct {
+	Status   int
+	Msg      string
+	Version  int
+	Findings []books.Finding
+
+	copied bool // refused because a book it changes has a generated copy
+}
+
+func (e *BookRequestError) Error() string { return e.Msg }
+
+func refuseRequest(status int, format string, args ...any) *BookRequestError {
+	return &BookRequestError{Status: status, Msg: fmt.Sprintf(format, args...)}
+}
+
+// maxEditTries bounds the edits retried because a page or another request
+// they write changed between reading the books and storing the edit.
+const maxEditTries = 3
+
+// errMoved is an edit whose pages or other requests changed under it.
+var errMoved = errors.New("books: the books changed while the edit ran")
+
+func (s *BookRequests) log() *slog.Logger {
+	if s.Log == nil {
+		return slog.Default()
+	}
+	return s.Log
+}
+
+// storeFailed is err from the store as a refusal: ErrNotFound a 404 for
+// what, ErrState a 409, and any other a logged 500.
+func (s *BookRequests) storeFailed(err error, project, what string) error {
+	var be *BookRequestError
+	switch {
+	case errors.As(err, &be):
+		return be
+	case errors.Is(err, books.ErrNotFound):
+		return refuseRequest(http.StatusNotFound, "no %s", what)
+	case errors.Is(err, books.ErrState):
+		return refuseRequest(http.StatusConflict, "%s can't make that move now", what)
+	}
+	s.log().Error("books requests: the store failed", "project", project, "what", what, "error", err.Error())
+	return refuseRequest(http.StatusInternalServerError, "the books store failed")
+}
+
+// mayWrite refuses a session whose role the project's books.writers
+// doesn't list; every member may write in the app.
+func mayWrite(p Project, w BookWriter) error {
+	if w.session() && !slices.Contains(p.Books.Writers, w.Role) {
+		return refuseRequest(http.StatusForbidden, "role %s may not write project %s's requests: its books.writers doesn't list it", w.Role, p.Name)
+	}
+	return nil
+}
+
+// mayApprove refuses all but a person in the project's books.approvers: a
+// session never approves.
+func mayApprove(p Project, w BookWriter, move string) error {
+	if w.session() {
+		return refuseRequest(http.StatusForbidden, "a session may not %s a request: only an approver may", move)
+	}
+	if !slices.Contains(p.Books.Approvers, w.ID) {
+		return refuseRequest(http.StatusForbidden, "only project %s's approvers (books.approvers) may %s a request", p.Name, move)
+	}
+	return nil
+}
+
+// RequestID is the id of the request whose parent unit is u: its tracker
+// key, or its id for a unit with no issue.
+func RequestID(u UnitState) string {
+	if u.Ref != nil && u.Ref.Key != "" {
+		return u.Ref.Key
+	}
+	return string(u.ID)
+}
+
+// unit is project p's unit that ref names, by its tracker key or its id.
+func (s *BookRequests) unit(p Project, ref string) (UnitState, bool) {
+	if s.Units == nil || ref == "" {
+		return UnitState{}, false
+	}
+	if id, err := ident.Parse(ref); err == nil && id.Kind() == ident.WorkUnit {
+		u, ok := s.Units.Unit(id)
+		return u, ok && u.Project == p.ID
+	}
+	for _, u := range s.Units.List(UnitFilter{Project: p.ID}) {
+		if u.Ref != nil && strings.EqualFold(u.Ref.Key, ref) {
+			return u, true
+		}
+	}
+	return UnitState{}, false
+}
+
+// request reads request id, a 404 when the project has none.
+func (s *BookRequests) request(ctx context.Context, p Project, id string) (books.Request, error) {
+	rq, err := s.Books.Request(ctx, string(p.ID), id)
+	if err != nil {
+		return books.Request{}, s.storeFailed(err, p.Name, "request "+id)
+	}
+	return rq, nil
+}
+
+// Create makes a new request in draft on parent unit unit (its tracker key
+// or its id), with the unit's key as its id: request_create, and the app's
+// New request.
+func (s *BookRequests) Create(ctx context.Context, p Project, w BookWriter, unit, title, changelog string) (books.Request, error) {
+	defer s.lock(p.ID)()
+	if err := mayWrite(p, w); err != nil {
+		return books.Request{}, err
+	}
+	title, changelog = strings.TrimSpace(title), strings.TrimSpace(changelog)
+	if title == "" || changelog == "" {
+		return books.Request{}, refuseRequest(http.StatusBadRequest, "a request needs a title and a changelog")
+	}
+	u, ok := s.unit(p, strings.TrimSpace(unit))
+	if !ok {
+		return books.Request{}, refuseRequest(http.StatusNotFound, "unit %q isn't one of project %s's", unit, p.Name)
+	}
+	id := RequestID(u)
+	config, err := anchors.WriteRequest(&anchors.Request{ID: id, Title: title, Changelog: changelog, Files: map[string]string{}})
+	if err != nil {
+		return books.Request{}, refuseRequest(http.StatusUnprocessableEntity, "%v", err)
+	}
+	_, err = s.Books.CreateRequest(ctx, string(p.ID), books.Request{ID: id, Config: []byte(config), Author: w.Name})
+	switch {
+	case errors.Is(err, books.ErrExists):
+		return books.Request{}, refuseRequest(http.StatusConflict, "unit %s has a request, %s", unit, id)
+	case errors.Is(err, books.ErrNotFound):
+		return books.Request{}, refuseRequest(http.StatusConflict, "project %s has no books in Jam yet: import them first", p.Name)
+	case err != nil:
+		return books.Request{}, s.storeFailed(err, p.Name, "request "+id)
+	}
+	return s.changed(ctx, p, w, id, fmt.Sprintf("created request %s, %q, as a draft", id, title))
+}
+
+// Edit applies ops to request id, written against version: all of them, or
+// none (request_edit, and the app's Save). An edit to an approved request
+// returns it to proposed, except reanchor alone; a building request takes
+// only reanchor.
+func (s *BookRequests) Edit(ctx context.Context, p Project, w BookWriter, id string, version int, ops []anchors.Op) (books.Request, error) {
+	defer s.lock(p.ID)()
+	if err := mayWrite(p, w); err != nil {
+		return books.Request{}, err
+	}
+	if len(ops) == 0 {
+		return books.Request{}, refuseRequest(http.StatusBadRequest, "an edit needs ops")
+	}
+	reanchor := !slices.ContainsFunc(ops, func(op anchors.Op) bool { return op.Op != "reanchor" })
+	project := string(p.ID)
+	for range maxEditTries {
+		rq, err := s.request(ctx, p, id)
+		if err != nil {
+			return books.Request{}, err
+		}
+		if !rq.State.Open() {
+			return books.Request{}, refuseRequest(http.StatusConflict, "request %s is %s: it takes no edit", id, rq.State)
+		}
+		if rq.Version != version {
+			return books.Request{}, &BookRequestError{Status: http.StatusConflict, Version: rq.Version,
+				Msg: fmt.Sprintf("request %s is at version %d, not %d: read it again and redo the edit", id, rq.Version, version)}
+		}
+		if rq.State == books.Building && !reanchor {
+			return books.Request{}, refuseRequest(http.StatusConflict, "request %s is building: it takes only reanchor", id)
+		}
+		state := rq.State
+		if state == books.Approved && !reanchor {
+			state = books.Proposed
+		}
+		tree, configs, err := s.tree(ctx, project)
+		if err != nil {
+			return books.Request{}, s.storeFailed(err, p.Name, "books")
+		}
+		ed, err := anchors.ApplyOps(tree, id, ops)
+		if err != nil {
+			return books.Request{}, editRefused(err)
+		}
+		config, err := anchors.WriteRequest(ed.Request)
+		if err != nil {
+			return books.Request{}, editRefused(err)
+		}
+		files := make([]books.File, 0, len(ed.Request.Files))
+		for _, path := range slices.Sorted(maps.Keys(ed.Request.Files)) {
+			files = append(files, books.File{Path: path, Data: []byte(ed.Request.Files[path])})
+		}
+		pages := make([]books.File, 0, len(ed.Pages))
+		for _, path := range slices.Sorted(maps.Keys(ed.Pages)) {
+			pages = append(pages, books.File{Path: path, Data: []byte(ed.Pages[path])})
+		}
+		others, err := otherConfigs(ed.Requests)
+		if err != nil {
+			return books.Request{}, editRefused(err)
+		}
+		_, err = s.Books.UpdateRequest(ctx, project, id, version, func(e *books.RequestEdit) error {
+			// What the ops read must be what the edit writes over.
+			for _, pg := range pages {
+				if now, err := e.Read(pg.Path); err != nil || string(now) != tree.Pages[pg.Path] {
+					return errMoved
+				}
+			}
+			for _, o := range others {
+				if now, err := e.ReadRequest(o.ID); err != nil || string(now.Config) != configs[o.ID] {
+					return errMoved
+				}
+			}
+			e.Config, e.Files, e.State, e.Pages, e.Requests = []byte(config), files, state, pages, others
+			return nil
+		})
+		switch {
+		case errors.Is(err, errMoved):
+			continue
+		case errors.Is(err, books.ErrVersion):
+			now, _ := s.Books.Request(ctx, project, id)
+			return books.Request{}, &BookRequestError{Status: http.StatusConflict, Version: now.Version,
+				Msg: fmt.Sprintf("request %s has moved on to version %d: read it again and redo the edit", id, now.Version)}
+		case errors.Is(err, books.ErrAsIs):
+			return books.Request{}, refuseRequest(http.StatusUnprocessableEntity, "the edit changes a page's as-is text, which only applying a request does")
+		case err != nil:
+			return books.Request{}, s.storeFailed(err, p.Name, "request "+id)
+		}
+		move := ""
+		if state != rq.State {
+			move = fmt.Sprintf("edited request %s, so it's %s again: an approver approves it again", id, state)
+		}
+		return s.changed(ctx, p, w, id, move)
+	}
+	return books.Request{}, refuseRequest(http.StatusConflict, "the books kept changing while request %s's edit ran: try it again", id)
+}
+
+// editRefused is an ApplyOps or WriteRequest error as a 422: a refusal
+// names the op and why.
+func editRefused(err error) error {
+	if r, ok := errors.AsType[*anchors.Refusal](err); ok {
+		return refuseRequest(http.StatusUnprocessableEntity, "%s", strings.Join(r.Reasons, "; "))
+	}
+	return refuseRequest(http.StatusUnprocessableEntity, "%v", err)
+}
+
+// otherConfigs is the request.yml of each request the engine changed.
+func otherConfigs(reqs map[string]*anchors.Request) ([]books.RequestConfig, error) {
+	out := make([]books.RequestConfig, 0, len(reqs))
+	for _, q := range slices.Sorted(maps.Keys(reqs)) {
+		config, err := anchors.WriteRequest(reqs[q])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, books.RequestConfig{ID: q, Config: []byte(config)})
+	}
+	return out, nil
+}
+
+// Propose moves a draft to proposed, and asks the project's reviewer for a
+// review in the request's conversation.
+func (s *BookRequests) Propose(ctx context.Context, p Project, w BookWriter, id string) (books.Request, error) {
+	defer s.lock(p.ID)()
+	if err := mayWrite(p, w); err != nil {
+		return books.Request{}, err
+	}
+	if err := s.move(ctx, p, id, books.Draft, books.Proposed); err != nil {
+		return books.Request{}, err
+	}
+	rq, err := s.changed(ctx, p, w, id, fmt.Sprintf("proposed request %s: it's ready for review and approval", id))
+	if err == nil {
+		s.askReview(p, w, id)
+	}
+	return rq, err
+}
+
+// Approve moves a proposed request to approved, for an approver, unless
+// Check has an error in it. version, when it isn't 0, is the version the
+// approver read: a request that has moved on since is refused (409), so
+// what is approved is what they read.
+func (s *BookRequests) Approve(ctx context.Context, p Project, w BookWriter, id string, version int) (books.Request, error) {
+	defer s.lock(p.ID)()
+	if err := mayApprove(p, w, "approve"); err != nil {
+		return books.Request{}, err
+	}
+	rq, err := s.request(ctx, p, id)
+	if err != nil {
+		return books.Request{}, err
+	}
+	if version != 0 && rq.Version != version {
+		return books.Request{}, &BookRequestError{Status: http.StatusConflict, Version: rq.Version,
+			Msg: fmt.Sprintf("request %s is at version %d, not %d: read it again before approving it", id, rq.Version, version)}
+	}
+	if errs := checkErrors(rq); len(errs) > 0 || rq.Check != nil && rq.Check.Errors > 0 {
+		return books.Request{}, &BookRequestError{Status: http.StatusConflict, Findings: errs,
+			Msg: fmt.Sprintf("request %s has Check errors: fix them before approving it", id)}
+	}
+	if err := s.move(ctx, p, id, books.Proposed, books.Approved); err != nil {
+		return books.Request{}, err
+	}
+	return s.changed(ctx, p, w, id, fmt.Sprintf("approved request %s", id))
+}
+
+// checkErrors is rq's findings at the error level.
+func checkErrors(rq books.Request) []books.Finding {
+	var out []books.Finding
+	for _, f := range rq.Findings {
+		if f.Level == "error" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// move moves request id from state from to state to, a 409 when it isn't
+// in from.
+func (s *BookRequests) move(ctx context.Context, p Project, id string, from, to books.State) error {
+	rq, err := s.request(ctx, p, id)
+	if err != nil {
+		return err
+	}
+	if rq.State != from {
+		return refuseRequest(http.StatusConflict, "request %s is %s: only a %s request moves to %s", id, rq.State, from, to)
+	}
+	if _, err := s.Books.SetRequestState(ctx, string(p.ID), id, to); err != nil {
+		return s.storeFailed(err, p.Name, "request "+id)
+	}
+	return nil
+}
+
+// Apply applies an approved request whose books have no generated copy, for
+// an approver: the app's Apply.
+func (s *BookRequests) Apply(ctx context.Context, p Project, w BookWriter, id string) (books.Request, error) {
+	defer s.lock(p.ID)()
+	if err := mayApprove(p, w, "apply"); err != nil {
+		return books.Request{}, err
+	}
+	rq, err := s.request(ctx, p, id)
+	if err != nil {
+		return books.Request{}, err
+	}
+	if rq.State != books.Approved {
+		return books.Request{}, refuseRequest(http.StatusConflict, "request %s is %s: Apply applies only an approved request", id, rq.State)
+	}
+	if err := s.apply(ctx, p, id); err != nil {
+		return books.Request{}, err
+	}
+	return s.changed(ctx, p, w, id, fmt.Sprintf("applied request %s: its text is the books' now", id))
+}
+
+// apply applies request id to the store, with no merge commit, when every
+// book it changes has no generated copy. It refuses (409) a request the
+// engine won't apply, saying why.
+func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
+	tree, _, err := s.tree(ctx, string(p.ID))
+	if err != nil {
+		return s.storeFailed(err, p.Name, "books")
+	}
+	if copied := copiedBooks(p, requestPaths(tree, id)); len(copied) > 0 {
+		return &BookRequestError{Status: http.StatusConflict, copied: true,
+			Msg: fmt.Sprintf("request %s changes book %s, which has a generated copy: it applies when its build pull request merges", id, strings.Join(copied, ", "))}
+	}
+	res, err := anchors.Apply(tree, id)
+	if err != nil {
+		findings, _ := s.Books.Findings(ctx, string(p.ID))
+		return &BookRequestError{Status: http.StatusConflict, Msg: editRefused(err).Error(), Findings: books.FindingsOf(findings, id)}
+	}
+	if res.Dropped == "" || len(res.Requests) > 0 {
+		return refuseRequest(http.StatusConflict, "request %s changes other requests as it applies (a standing request, or its anchors in another's slot text), which Jam doesn't apply yet", id)
+	}
+	var writes []books.Write
+	for _, path := range slices.Sorted(maps.Keys(res.Written)) {
+		writes = append(writes, books.Write{Path: path, Data: []byte(res.Written[path])})
+	}
+	for _, path := range res.Deleted {
+		if _, written := res.Written[path]; !written {
+			writes = append(writes, books.Write{Path: path, Remove: true})
+		}
+	}
+	if _, err := s.Books.Apply(ctx, string(p.ID), id, writes, ""); err != nil {
+		return s.storeFailed(err, p.Name, "request "+id)
+	}
+	return nil
+}
+
+// requestPaths is the files under metafore/books/ that request id changes
+// in tree: the pages with its anchors, its new files, and the pages it
+// removes.
+func requestPaths(tree anchors.Books, id string) []string {
+	var out []string
+	if r := tree.Requests[id]; r != nil {
+		out = slices.Collect(maps.Keys(r.Files))
+		for _, rm := range r.Removes {
+			out = append(out, rm.Page)
+		}
+	}
+	for path, text := range tree.Pages {
+		if !strings.Contains(text, id) {
+			continue
+		}
+		found, _ := anchors.FindAnchors(text)
+		if slices.ContainsFunc(found, func(a anchors.Anchor) bool { return a.Req == id }) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// copiedBooks is the folders of the books that paths (under
+// metafore/books/) are in that have a generated copy.
+func copiedBooks(p Project, paths []string) []string {
+	var out []string
+	for _, path := range paths {
+		folder, _, _ := books.SplitPath(path)
+		if _, ok := p.Books.Copies[folder]; ok && !slices.Contains(out, folder) {
+			out = append(out, folder)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Remove drops an open request, stripping its anchors and keeping the
+// as-is text: an approver removes any; its author, a writer, only their
+// own draft.
+func (s *BookRequests) Remove(ctx context.Context, p Project, w BookWriter, id string) (books.Request, error) {
+	defer s.lock(p.ID)()
+	rq, err := s.request(ctx, p, id)
+	if err != nil {
+		return books.Request{}, err
+	}
+	if !rq.State.Open() {
+		return books.Request{}, refuseRequest(http.StatusConflict, "request %s is %s already", id, rq.State)
+	}
+	if mayApprove(p, w, "remove") != nil {
+		if err := mayWrite(p, w); err != nil {
+			return books.Request{}, err
+		}
+		if rq.Author != w.Name || rq.State != books.Draft {
+			return books.Request{}, refuseRequest(http.StatusForbidden, "only project %s's approvers may remove request %s: you may remove only a draft you created", p.Name, id)
+		}
+	}
+	tree, _, err := s.tree(ctx, string(p.ID))
+	if err != nil {
+		return books.Request{}, s.storeFailed(err, p.Name, "books")
+	}
+	res, err := anchors.Remove(tree, id)
+	if err != nil {
+		return books.Request{}, refuseRequest(http.StatusConflict, "%s", editRefused(err).Error())
+	}
+	var pages []books.File
+	for _, path := range slices.Sorted(maps.Keys(res.Written)) {
+		pages = append(pages, books.File{Path: path, Data: []byte(res.Written[path])})
+	}
+	others, err := otherConfigs(res.Requests)
+	if err != nil {
+		return books.Request{}, editRefused(err)
+	}
+	if _, err := s.Books.Remove(ctx, string(p.ID), id, pages, others); err != nil {
+		return books.Request{}, s.storeFailed(err, p.Name, "request "+id)
+	}
+	return s.changed(ctx, p, w, id, fmt.Sprintf("removed request %s: the books stay as they were", id))
+}
+
+// changed follows a stored change to request id: it runs Check, sends a
+// books signal, posts move (when it isn't "") to the request's
+// conversation as w, and answers the request as it is now.
+func (s *BookRequests) changed(ctx context.Context, p Project, w BookWriter, id, move string) (books.Request, error) {
+	s.recheck(ctx, p)
+	if move != "" {
+		s.post(p, id, w.ID, w.Name+" "+move+".")
+	}
+	return s.request(ctx, p, id)
+}
+
+// recheck runs Check over the project's books, map, and open requests and
+// stores it, then sends a books signal. A failure is logged: the change
+// it follows is stored.
+func (s *BookRequests) recheck(ctx context.Context, p Project) {
+	set, err := books.StoredSet(ctx, s.Books, string(p.ID))
+	if err == nil {
+		findings, states := books.Check(set)
+		err = s.Books.SetCheck(ctx, string(p.ID), findings, states)
+	}
+	if err != nil {
+		s.log().Error("books requests: Check failed", "project", p.Name, "error", err.Error())
+	}
+	if s.Bus != nil {
+		now := time.Now()
+		s.Bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("books:%s:%d", p.ID, now.UnixNano()), At: now, Source: signal.SourceBooks,
+			Books: &signal.Books{Project: string(p.ID)}})
+	}
+}
+
+// tree is the project's books and open requests as the engine reads them,
+// and each open request's request.yml by id.
+func (s *BookRequests) tree(ctx context.Context, project string) (anchors.Books, map[string]string, error) {
+	t, err := (&BookReader{Store: s.Books, Log: s.Log}).tree(ctx, project)
+	if err != nil {
+		return t, nil, err
+	}
+	reqs, err := s.Books.Requests(ctx, project)
+	if err != nil {
+		return t, nil, err
+	}
+	configs := make(map[string]string, len(reqs))
+	for _, rq := range reqs {
+		configs[rq.ID] = string(rq.Config)
+	}
+	return t, configs, nil
+}
+
+// post posts body to request id's conversation, its parent unit's work log,
+// from from. A request with no unit has none; a failure is logged.
+func (s *BookRequests) post(p Project, id string, from ident.ID, body string) {
+	if s.Talk == nil {
+		return
+	}
+	u, ok := s.unit(p, id)
+	if !ok {
+		return
+	}
+	m := intercom.Squawk{ID: fmt.Sprintf("books:%s:%d", id, time.Now().UnixNano()), From: from, Body: body, ContentType: intercom.ContentMarkdown}
+	if err := s.Talk.PostToUnit(u, m); err != nil {
+		s.log().Warn("books requests: posting to the conversation failed", "project", p.Name, "request", id, "error", err.Error())
+	}
+}
+
+// askReview calls the reviewer role's standing session into request id's
+// conversation and asks it for a review. With no reviewer, or a reviewer
+// role with no standing session, it asks no one.
+func (s *BookRequests) askReview(p Project, w BookWriter, id string) {
+	if s.Talk == nil || p.Books.Reviewer == "" {
+		return
+	}
+	u, ok := s.unit(p, id)
+	if !ok {
+		return
+	}
+	reviewer := s.reviewer(p)
+	if reviewer == "" {
+		s.log().Warn("books requests: the reviewer role has no standing session to ask", "project", p.Name, "role", p.Books.Reviewer)
+		return
+	}
+	if err := s.Talk.CallIntoUnit(u, w.ID, reviewer); err != nil {
+		s.log().Warn("books requests: calling the reviewer in failed", "project", p.Name, "request", id, "error", err.Error())
+		return
+	}
+	body := fmt.Sprintf("Please review request %s: read it with `request_read(%s)` and its pages with `book_read(page, [%s])`, and post your notes here for the approver.", id, id, id)
+	m := intercom.Squawk{ID: fmt.Sprintf("books:%s:review:%d", id, time.Now().UnixNano()), From: w.ID, Body: body, ContentType: intercom.ContentMarkdown,
+		Parts: []intercom.Part{intercom.MentionsPart([]ident.ID{reviewer})}}
+	if err := s.Talk.PostToUnit(u, m); err != nil {
+		s.log().Warn("books requests: asking for a review failed", "project", p.Name, "request", id, "error", err.Error())
+	}
+}
+
+// reviewer is the project's books.reviewer role's standing session: its
+// first declared one's ("" when it has none).
+func (s *BookRequests) reviewer(p Project) ident.ID {
+	role, ok := s.Store.GetRole(p.Name, p.Books.Reviewer)
+	if !ok || len(role.Allocation.Standing) == 0 {
+		return ""
+	}
+	pid, _ := s.Store.StandingSessionID(p.ID, role.Name, role.Allocation.Standing[0].Name)
+	return ident.ID(pid)
+}
+
+// UnitDone applies the request whose parent unit is u, now done, when every
+// book it changes has no generated copy (books-lifecycle.md, "Applying").
+// A request it doesn't apply stays as it is, and Jam says why in its
+// conversation; one whose books have a copy applies when its build merges,
+// so it says nothing of those.
+func (s *BookRequests) UnitDone(ctx context.Context, u UnitState) { s.unitDone(ctx, u, true) }
+
+// unitDone is UnitDone, saying why it didn't apply the request only with
+// tell.
+func (s *BookRequests) unitDone(ctx context.Context, u UnitState, tell bool) {
+	p, ok := s.Store.GetProject(string(u.Project))
+	if !ok || p.Status == StatusRemoved {
+		return
+	}
+	s.unitDoneIn(ctx, p, u, tell)
+}
+
+// unitDoneIn is unitDone in u's project, p.
+func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, tell bool) {
+	defer s.lock(p.ID)()
+	id := RequestID(u)
+	rq, err := s.Books.Request(ctx, string(p.ID), id)
+	if err != nil {
+		if !errors.Is(err, books.ErrNotFound) {
+			s.log().Error("books requests: reading the request failed", "project", p.Name, "request", id, "error", err.Error())
+		}
+		return
+	}
+	from := ident.ID(u.ID)
+	if u.Ref != nil {
+		from = ident.ID(u.Ref.Connection)
+	}
+	if !rq.State.Open() {
+		return
+	}
+	if tree, _, err := s.tree(ctx, string(p.ID)); err != nil || len(copiedBooks(p, requestPaths(tree, id))) > 0 {
+		return // it applies when its build pull request merges
+	}
+	if rq.State != books.Approved && rq.State != books.Building {
+		if tell {
+			s.post(p, id, from, fmt.Sprintf("Jam didn't apply request %s when %s was done: it's %s, not approved.", id, id, rq.State))
+		}
+		return
+	}
+	err = s.apply(ctx, p, id)
+	if be, ok := errors.AsType[*BookRequestError](err); ok && be.copied {
+		return
+	}
+	if err != nil {
+		if tell {
+			s.post(p, id, from, fmt.Sprintf("Jam didn't apply request %s when %s was done: %v", id, id, err))
+		}
+		return
+	}
+	s.recheck(ctx, p)
+	s.post(p, id, from, fmt.Sprintf("Jam applied request %s, as %s is done: its text is the books' now.", id, id))
+}
+
+// WatchUnits applies the requests of units as they go done (UnitDone),
+// from the unit signals on bus, until ctx ends. A unit counts once each
+// time it is seen go done.
+func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
+	s.mu.Lock()
+	s.started = time.Now()
+	s.mu.Unlock()
+	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit}})
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case sig, ok := <-ch:
+			if !ok {
+				return
+			}
+			if sig.Unit != nil {
+				s.unitChanged(ctx, ident.ID(sig.Unit.Unit))
+			}
+		}
+	}
+}
+
+// unitChanged calls UnitDone when unit has gone done since it was last
+// seen. A unit first seen done, that went done before WatchUnits started
+// (Jam restarted since), still has its request applied, but Jam doesn't say
+// again why it didn't.
+func (s *BookRequests) unitChanged(ctx context.Context, unit ident.ID) {
+	if s.Units == nil {
+		return
+	}
+	u, ok := s.Units.Unit(unit)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	if s.done == nil {
+		s.done = map[ident.ID]bool{}
+	}
+	was, seen := s.done[unit]
+	s.done[unit] = u.Status == UnitDone
+	before := !seen && !u.DoneAt.IsZero() && u.DoneAt.Before(s.started)
+	s.mu.Unlock()
+	if u.Status == UnitDone && !was {
+		s.unitDone(ctx, u, !before)
+	}
+}
