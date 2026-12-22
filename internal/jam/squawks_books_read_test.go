@@ -77,6 +77,7 @@ func newBooksReadFixture(t *testing.T) *booksReadFixture {
 	store := books.NewMem(anchors.Strip)
 	set := fixtureSet(t, overlayFixture)
 	set.Map = &status.Map{Title: "Cove", Districts: []status.District{{ID: "jam", Name: "Jam"}}}
+	set.MapYAML = []byte(readMapYAML)
 	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
 		t.Fatal(err)
 	}
@@ -230,11 +231,17 @@ func TestRequestRead(t *testing.T) {
 	}
 }
 
+const readMapYAML = "title: Cove # the map\ndistricts:\n  - {id: jam, name: Jam, at: [0, 0], size: [1, 1]}\n"
+
+// map_read answers the map parsed, its YAML as written, and its version.
 func TestMapRead(t *testing.T) {
 	f := newBooksReadFixture(t)
-	got := decodeOK[status.Map](t, f.get("/map"))
-	if got.Title != "Cove" || len(got.Districts) != 1 || got.Districts[0].ID != "jam" {
+	got := decodeOK[BookMapRead](t, f.get("/map"))
+	if got.Map.Title != "Cove" || len(got.Map.Districts) != 1 || got.Map.Districts[0].ID != "jam" {
 		t.Errorf("map_read = %+v", got)
+	}
+	if got.YAML != readMapYAML || got.Version != 1 {
+		t.Errorf("map_read's yaml and version = %q, %d; want the YAML as written, at 1", got.YAML, got.Version)
 	}
 	if rec := f.serve(http.MethodGet, "prj_other", "/map"); rec.Code != http.StatusNotFound {
 		t.Errorf("no map = %d; want 404", rec.Code)

@@ -21,6 +21,8 @@ import (
 //	GET /squawks/books/pages/{path}[?requests=]      book_read
 //	GET /squawks/books/requests/{id}                 request_read
 //	GET /squawks/books/map                           map_read
+//
+// map_edit's POST /squawks/books/map is BooksMap's.
 
 // BookReader serves the reading tools' routes from a books.Store.
 type BookReader struct {
@@ -262,11 +264,12 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 	writeJSON(w, http.StatusOK, out)
 }
 
+// readMap answers the map, its YAML as written, and its version.
 func (b *BookReader) readMap(ctx context.Context, w http.ResponseWriter, project string) {
 	m, err := b.Store.Map(ctx, project)
 	if err != nil {
 		b.failed(w, err, "the project has no map")
 		return
 	}
-	writeJSON(w, http.StatusOK, m.Map)
+	writeJSON(w, http.StatusOK, BookMapRead{Map: m.Map, YAML: string(m.YAML), Version: m.Version})
 }
