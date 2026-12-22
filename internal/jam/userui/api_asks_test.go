@@ -77,3 +77,31 @@ func TestAnswerOutcomeRefusals(t *testing.T) {
 		}
 	}
 }
+
+// A card renders its question as sanitized markdown, like a message body, and
+// gives the Open asks panel a one-line plain version.
+func TestAPIAskQuestionMarkdown(t *testing.T) {
+	e, p := fixture()
+	q := "Pick one:\n\n- **bold** and `code`\n- second <script>alert(1)</script>"
+	e.ask(intercom.AskEvent{Question: q, Options: yesNoOpts})
+	_, c, _ := getConv(t, e, p, engID, "")
+	if len(c.OpenAsks) != 1 {
+		t.Fatalf("openAsks = %d, want 1", len(c.OpenAsks))
+	}
+	card := c.OpenAsks[0]
+	html := string(card.QuestionHTML)
+	for _, want := range []string{"<li><strong>bold</strong> and <code>code</code></li>", "<ul>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("questionHtml %q lacks %q", html, want)
+		}
+	}
+	if strings.Contains(html, "<script") {
+		t.Errorf("questionHtml keeps a script: %q", html)
+	}
+	if card.Question != q {
+		t.Errorf("question = %q, want it as asked", card.Question)
+	}
+	if want := "Pick one: bold and code second <script>alert(1)</script>"; card.QuestionLine != want {
+		t.Errorf("questionLine = %q, want %q", card.QuestionLine, want)
+	}
+}

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiPost, ApiError } from "../api/client";
 import type { AnswerRequest, AskCard } from "../api/types";
+import { MessageBody } from "../conversation/MessageBody";
 
 // AskCardView is an ask where it was asked, in its current state: open
 // (options to answer, or read-only "for …"), answered, or withdrawn. Its
@@ -31,8 +32,9 @@ export function AskCardView({ card, channel, onDiscuss }: { card: AskCard; chann
   };
   return (
     <Paper id={`ask-${card.id}`} withBorder p="sm" my={6} maw="85%" style={{ borderLeft: `3px solid var(--mantine-color-${card.state === "open" ? "yellow" : "gray"}-6)` }}>
-      <Group gap={6} mb={6}>
-        <Text fw={600}>{card.question}</Text>
+      <Group gap={6} mb={6} align="flex-start" wrap="nowrap">
+        {/* The question renders as markdown, like a message body; option labels stay plain text. */}
+        <div style={{ fontWeight: 600, minWidth: 0 }}><MessageBody html={card.questionHtml} plain={false} /></div>
         {card.edited && <Badge size="xs" variant="light" color="gray">edited</Badge>}
         {card.for && <Text size="xs" c="dimmed">for {card.for}</Text>}
       </Group>

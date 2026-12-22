@@ -504,18 +504,24 @@ type RecipientsResponse struct {
 
 // AskCard is one ask as the viewer sees it.
 type AskCard struct {
-	ID         string               `json:"id"`
-	Question   string               `json:"question"`
-	Options    []intercom.AskOption `json:"options"`
-	Version    int                  `json:"version"`
-	State      string               `json:"state"` // open | answered | withdrawn
-	AnsweredBy string               `json:"answeredBy"`
-	Choice     string               `json:"choice"` // the chosen option's label ("other" for Other)
-	Comment    string               `json:"comment"`
-	Reason     string               `json:"reason"`
-	Edited     bool                 `json:"edited"`
-	CanAnswer  bool                 `json:"canAnswer"`
-	For        string               `json:"for"` // who it is for, when Of names others than the viewer
+	ID       string `json:"id"`
+	Question string `json:"question"` // as asked (markdown source), for plain uses such as the comment box's label
+	// QuestionHTML is the question rendered as markdown (squawkrender, like a
+	// message body): the app inserts it as HTML on the card.
+	QuestionHTML template.HTML `json:"questionHtml"`
+	// QuestionLine is the question as one line of plain text, markdown
+	// markers stripped (the Open asks panel).
+	QuestionLine string               `json:"questionLine"`
+	Options      []intercom.AskOption `json:"options"`
+	Version      int                  `json:"version"`
+	State        string               `json:"state"` // open | answered | withdrawn
+	AnsweredBy   string               `json:"answeredBy"`
+	Choice       string               `json:"choice"` // the chosen option's label ("other" for Other)
+	Comment      string               `json:"comment"`
+	Reason       string               `json:"reason"`
+	Edited       bool                 `json:"edited"`
+	CanAnswer    bool                 `json:"canAnswer"`
+	For          string               `json:"for"` // who it is for, when Of names others than the viewer
 }
 
 // AnswerRequest is POST api/asks/{id}/answer: the version answered (a
