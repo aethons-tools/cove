@@ -148,7 +148,18 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			return
 		}
 	}
+	// Jam's own Check, not the bundle's, goes with the set
+	// (books-requests.md, "Check in Go").
+	checked, states := books.Check(set)
+	for i, rq := range set.Requests {
+		if st, ok := states[rq.ID]; ok {
+			set.Requests[i].Check = &st
+		}
+	}
 	changed, err := b.books.Replace(ctx, string(p.ID), set)
+	if err == nil {
+		err = b.books.SetCheck(ctx, string(p.ID), checked, states)
+	}
 	if err != nil {
 		b.log.Error("books import: storing failed", "project", p.Name, "commit", set.Commit, "error", err.Error())
 		refuse(http.StatusInternalServerError, nil, "could not store the import")

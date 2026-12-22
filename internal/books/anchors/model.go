@@ -159,8 +159,15 @@ type analysis struct {
 	states   map[string]*State
 }
 
-// analyze works out the anchors and the state of each request in b, as
-// model.js's analyze does.
+// Analyze works out the findings about b's anchors and requests, and each
+// request's Check state, by its id, as protophor's model.js analyze does
+// (books-requests.md, "Check in Go").
+func Analyze(b Books) ([]Problem, map[string]*State) {
+	res := analyze(b)
+	return res.problems, res.states
+}
+
+// analyze is Analyze, with the anchors it found.
 func analyze(b Books) analysis {
 	var res analysis
 	scan := func(place Place, text string) {

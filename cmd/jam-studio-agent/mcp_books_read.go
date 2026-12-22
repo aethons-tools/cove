@@ -106,7 +106,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_read",
-		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths under metafore/books/, and its Check state as last imported (null when the import carried none).",
+		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths under metafore/books/, its lifecycle state and version, its Check state (null when Jam hasn't checked it), and its Check findings, as Jam worked them out on the books' last change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

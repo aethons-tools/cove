@@ -44,7 +44,7 @@ type pgFileKey struct{ folder, path string }
 
 // Replace implements books.Store.
 func (s *PgBookStore) Replace(ctx context.Context, project string, set books.Set) (bool, error) {
-	if err := books.Check(set); err != nil {
+	if err := books.Validate(set); err != nil {
 		return false, err
 	}
 	if set.Map == nil {

@@ -104,8 +104,8 @@ func checkTree(t *testing.T, fsys fs.FS, golden string, full bool) {
 		}
 	}
 	got["slots"] = slots
-	res := analyze(b)
-	got["analyze"] = map[string]any{"problems": problemsOf(res.problems), "states": res.states}
+	problems, states := Analyze(b)
+	got["analyze"] = map[string]any{"problems": problemsOf(problems), "states": states}
 	overlays := map[string]any{}
 	ids := append(append([]string{"all"}, sortedKeys(b.Requests)...), sortedKeys(b.Broken)...)
 	for _, id := range append(ids, "NOPE-1") {

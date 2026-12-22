@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
@@ -137,11 +138,39 @@ func TestBooksImportStoresTheBundle(t *testing.T) {
 	files, _ := f.books.Files(ctx, pid, "help")
 	reqs, _ := f.books.Requests(ctx, pid)
 	m, _ := f.books.Map(ctx, pid)
-	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].Check != nil || m.Map.Title != "App" || m.Commit != c1 {
+	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].Check == nil || m.Map.Title != "App" || m.Commit != c1 {
 		t.Fatalf("stored books %+v, files %d, requests %+v, map %+v", bs, len(files), reqs, m)
 	}
 	if s := signaltest.Recv(t, f.sigs); s.Books == nil || s.Books.Project != pid || s.Books.Commit != c1 {
 		t.Fatalf("signal = %+v", s)
+	}
+}
+
+// The import stores Jam's own Check of the set, its findings and each
+// request's state, and ignores the check the bundle carries.
+func TestBooksImportStoresJamsCheck(t *testing.T) {
+	f := newImportFixture(t)
+	b := importBundle(c1)
+	b.Requests["COV-1"].Files["request.yml"] = []byte("title: T\nchangelog: C\nslots:\n  1:\n    text: See [gone](gone.md).\n")
+	b.Books["help"].Files["a.md"] = []byte("# A\n\nOne.\n\n::mf-insert{req=COV-1 id=1}\n")
+	b.Check = &books.BundleCheck{States: map[string]status.Request{"COV-1": {Ready: true}}}
+	importOK(t, f.postBundle(t, "editor", b))
+	ctx, pid := context.Background(), string(f.app.ID)
+	rq, err := f.books.Request(ctx, pid, "COV-1")
+	if err != nil || rq.Check == nil || rq.Check.Ready || !slices.Equal(rq.Check.DeadLinks, []string{"gone.md"}) {
+		t.Fatalf("request = %+v (%v), want Jam's Check with the dead link", rq.Check, err)
+	}
+	if len(rq.Findings) != 1 || rq.Findings[0].Code != "dead-link" {
+		t.Fatalf("request findings = %+v", rq.Findings)
+	}
+	all, _ := f.books.Findings(ctx, pid)
+	var codes []string
+	for _, fd := range all {
+		codes = append(codes, fd.Code)
+	}
+	// The map's one district covers no page, so neither page is covered.
+	if want := []string{"map-uncovered-page", "map-uncovered-page", "map-empty-district", "dead-link"}; !slices.Equal(codes, want) {
+		t.Fatalf("findings = %+v, want codes %q", all, want)
 	}
 }
 

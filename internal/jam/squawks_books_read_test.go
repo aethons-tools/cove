@@ -76,9 +76,12 @@ type booksReadFixture struct {
 func newBooksReadFixture(t *testing.T) *booksReadFixture {
 	store := books.NewMem(anchors.Strip)
 	set := fixtureSet(t, overlayFixture)
-	set.Requests[slices.IndexFunc(set.Requests, func(r books.Request) bool { return r.ID == "COV-1004" })].Check = &status.Request{BlockedBy: []string{"COV-1001"}}
 	set.Map = &status.Map{Title: "Cove", Districts: []status.District{{ID: "jam", Name: "Jam"}}}
 	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
+		t.Fatal(err)
+	}
+	findings, states := books.Check(set)
+	if err := store.SetCheck(context.Background(), "prj_a", findings, states); err != nil {
 		t.Fatal(err)
 	}
 	return &booksReadFixture{t: t, store: store, b: &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}}
@@ -212,12 +215,18 @@ func TestRequestRead(t *testing.T) {
 	if got.ID != "COV-1004" || !strings.Contains(got.RequestYML, "after: [COV-1001]") || len(got.Files) != 0 {
 		t.Errorf("request_read(COV-1004) = %+v", got)
 	}
-	if got.State == nil || !slices.Equal(got.State.BlockedBy, []string{"COV-1001"}) {
+	if got.Lifecycle != books.Approved || got.Version != 1 {
+		t.Errorf("lifecycle = %q, version %d; want an import's approved, at 1", got.Lifecycle, got.Version)
+	}
+	if got.State == nil || !slices.Equal(got.State.BlockedBy, []string{"COV-1001"}) || got.State.Ready {
 		t.Errorf("state = %+v; want blocked by COV-1001", got.State)
 	}
 	withFile := decodeOK[BookRequestRead](t, f.get("/requests/COV-1003"))
-	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State != nil {
+	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State == nil || len(withFile.State.Stale) != 1 {
 		t.Errorf("request_read(COV-1003) = %+v", withFile)
+	}
+	if len(withFile.Findings) != 1 || withFile.Findings[0].Code != "stale" {
+		t.Errorf("findings = %+v; want its stale slot", withFile.Findings)
 	}
 }
 

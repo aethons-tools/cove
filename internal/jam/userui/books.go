@@ -131,7 +131,7 @@ func bookCheck(s *status.Request) *BookCheck {
 		return nil
 	}
 	c := &BookCheck{Ready: s.Ready, Conflicts: nonNil(s.Conflicts), Stale: []BookStale{}, BlockedBy: nonNil(s.BlockedBy),
-		Unanchored: nonNil(s.Unanchored), NotAfter: nonNil(s.NotAfter), Errors: s.Errors}
+		Unanchored: nonNil(s.Unanchored), NotAfter: nonNil(s.NotAfter), DeadLinks: nonNil(s.DeadLinks), Errors: s.Errors}
 	for _, st := range s.Stale {
 		c.Stale = append(c.Stale, BookStale(st))
 	}
@@ -232,7 +232,7 @@ func (h *handler) bookFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiBookRequest is GET api/projects/{project}/books/requests/{id}: a
-// request.
+// request, with its lifecycle state, version, Check state, and findings.
 func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
 	proj, ok := h.booksProject(w, r)
 	if !ok {
@@ -244,7 +244,11 @@ func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e := requestEntry(rq)
-	v := BookRequest{ID: rq.ID, Title: e.Title, Config: string(rq.Config), Files: []BookRequestFile{}, State: e.State}
+	v := BookRequest{ID: rq.ID, Title: e.Title, Config: string(rq.Config), Files: []BookRequestFile{}, Lifecycle: string(rq.State),
+		Version: rq.Version, State: e.State, Findings: []BookFinding{}}
+	for _, f := range rq.Findings {
+		v.Findings = append(v.Findings, BookFinding{Level: f.Level, Code: f.Code, File: f.File, Line: f.Line, Message: f.Message})
+	}
 	for _, f := range rq.Files {
 		bf := BookRequestFile{Path: f.Path}
 		if books.IsPage(f.Path) {

@@ -81,7 +81,7 @@ func TestBooksView(t *testing.T) {
 		Requests: []BookRequestEntry{
 			{ID: "COV-10", Title: "Other"},
 			{ID: "COV-9", Title: "Say more", State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{},
-				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}}},
+				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}}},
 		},
 	}
 	if !reflect.DeepEqual(v, want) {
@@ -160,8 +160,9 @@ func TestBookRequest(t *testing.T) {
 	_, p, h := booksEnv(t)
 	v := decodeAs[BookRequest](t, booksGet(h, p, "proj/books/requests/COV-9"))
 	want := BookRequest{ID: "COV-9", Title: "Say more", Config: booksReqYML,
-		Files: []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
-		State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}}}
+		Files:     []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
+		State:     &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
+		Lifecycle: "approved", Version: 1, Findings: []BookFinding{}}
 	if !reflect.DeepEqual(v, want) {
 		t.Errorf("request =\n%+v\nwant\n%+v", v, want)
 	}

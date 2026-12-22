@@ -1178,7 +1178,8 @@ export interface BookRequestEntry {
   state?: BookCheck;
 }
 /**
- * BookCheck is a request's state, as protophor's Check gives it.
+ * BookCheck is a request's Check state, as Jam's Check gives it
+ * (books-requests.md, "A request's Check state").
  */
 export interface BookCheck {
   ready: boolean;
@@ -1187,6 +1188,7 @@ export interface BookCheck {
   blockedBy: string[];
   unanchored: string[];
   notAfter: string[];
+  deadLinks: string[]; // the links, as written, that name no page
   errors: number /* int */;
 }
 /**
@@ -1227,14 +1229,30 @@ export interface BookRevision {
   at: string;
 }
 /**
- * BookRequest is GET …/books/requests/{id}: an open request.
+ * BookRequest is GET …/books/requests/{id}: a request, with its lifecycle
+ * state, its version, its Check state (absent when Jam hasn't checked it),
+ * and the Check findings about it.
  */
 export interface BookRequest {
   id: string;
   title: string;
   config: string; // its request.yml
   files: BookRequestFile[]; // its new files, by path
+  lifecycle: string; // draft, proposed, approved, building, applied, or removed
+  version: number /* int */;
   state?: BookCheck;
+  findings: BookFinding[];
+}
+/**
+ * BookFinding is one Check finding: its level (error, decision, or info),
+ * its code, such as stale, and the file and line it is at (0: none).
+ */
+export interface BookFinding {
+  level: string;
+  code: string;
+  file: string;
+  line: number /* int */;
+  message: string;
 }
 /**
  * BookRequestFile is a request's new file, by its path under

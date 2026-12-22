@@ -41,7 +41,7 @@ func TestSetOf(t *testing.T) {
 				Files: []books.File{{Path: "a.md", Data: []byte("# A\n")}, {Path: "nav.md", Data: []byte("* [A](a.md)\n")}}},
 		},
 		Requests: []books.Request{
-			{ID: "COV-1", Config: []byte("title: T\n"), Files: []books.File{{Path: "help/b.md", Data: []byte("# B\n")}}, Check: &status.Request{Ready: true}},
+			{ID: "COV-1", Config: []byte("title: T\n"), Files: []books.File{{Path: "help/b.md", Data: []byte("# B\n")}}},
 			{ID: "COV-2", Config: []byte("title: U\n"), Files: []books.File{}},
 		},
 		Map:     &status.Map{Title: "T", Districts: []status.District{}, Links: [][]string{}},
@@ -50,7 +50,7 @@ func TestSetOf(t *testing.T) {
 	if !reflect.DeepEqual(set, want) {
 		t.Fatalf("set = %+v\nwant %+v", set, want)
 	}
-	if err := books.Check(set); err != nil {
+	if err := books.Validate(set); err != nil {
 		t.Fatal(err)
 	}
 }

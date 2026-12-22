@@ -70,8 +70,9 @@ book_import(dir, check?)
 ```
 
 `dir` is the repository's root in the session's studio.
-`check` is a file that holds `request check --json`'s output for that checkout
-(cove: `just request check --json`).
+`check` is a file that holds `request check --json`'s output for that checkout.
+Jam ignores it: it runs Check on the set it imports (`books.Check`),
+and stores the findings and each request's Check state with the set.
 The tool reads `metafore/books/`, `metafore/requests/`, `metafore/map.yml`, and the checkout's `HEAD` commit,
 and posts them to `POST /squawks/books/import` as one bundle, for the session's project:
 
@@ -111,9 +112,8 @@ An import that stands answers `{"commit", "changed", "books", "requests", "map"}
 where `changed` says whether any record changed.
 The tool refuses, before it posts, a checkout whose `metafore/` has changes `HEAD` doesn't hold.
 `internal/jam/squawks_books_import.go` holds the route (`BooksImport`) and its GitHub check (`GitHubCommits`),
-`internal/books/bundle.go` and `check.go` the bundle and its `book.yml` and `map.yml` checks,
+`internal/books/bundle.go` and `check.go` the bundle, its `book.yml` and `map.yml` checks, and Check,
 and `cmd/jam-studio-agent/mcp_books_import.go` the tool.
-Without `check`, every request is imported with no state.
 
 If someone rewrites the default branch's history, such as with a force-push,
 the last import's commit may no longer be on it,
