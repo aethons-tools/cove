@@ -1176,6 +1176,11 @@ export interface BookRequestEntry {
   id: string;
   title: string;
   state?: BookCheck;
+  /**
+   * Pages is the pages (and nav files) it has an anchor in, by their
+   * paths under metafore/books/; in BooksView only.
+   */
+  pages?: string[];
 }
 /**
  * BookCheck is a request's Check state, as Jam's Check gives it
@@ -1242,6 +1247,12 @@ export interface BookRequest {
   version: number /* int */;
   state?: BookCheck;
   findings: BookFinding[];
+  /**
+   * Moves is the moves the viewer may make on it now: edit, propose,
+   * approve, apply, and remove, as its state and their rights allow
+   * (books-lifecycle.md, "Who may do what").
+   */
+  moves: string[];
 }
 /**
  * BookFinding is one Check finding: its level (error, decision, or info),

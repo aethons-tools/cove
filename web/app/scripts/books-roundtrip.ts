@@ -33,6 +33,7 @@ import { JSDOM } from "jsdom";
 import { unified } from "unified";
 import { remarkDefinitionList } from "remark-definition-list";
 import { parsePage, type MdNode } from "../src/books/render/tree.ts";
+import { DIRECTIVES, LINKS, TABLES, TO_MARKDOWN, lockedKind as locked } from "../src/books/edit/markdown.ts";
 
 const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ROOT = path.resolve(APP, "../..");
@@ -43,12 +44,8 @@ const REPORT = path.join(APP, "books-roundtrip-report.md");
 // The share of unmatched blocks, outside the locked kinds, that still passes.
 const THRESHOLD = 0.01;
 
-// The settings handed to MDXEditor, which the report lists: the toMarkdown
-// options match the books' own style (markdown-books.md).
-const TO_MARKDOWN = { bullet: "*", emphasis: "_", strong: "*", rule: "-", fence: "`" } as const;
-const DIRECTIVES = { escapeUnknownTextDirectives: true } as const;
-const TABLES = { tablePipeAlign: false } as const;
-const LINKS = { disableAutoLink: true } as const;
+// The settings handed to MDXEditor, which the report lists, and the blocks it
+// locks are the page editor's (src/books/edit/markdown.ts).
 
 // MDXEditor renders into a DOM: jsdom's, set up before React and the editor
 // load.
@@ -99,19 +96,9 @@ function contains(node: MdNode, test: (n: MdNode) => boolean): boolean {
 }
 
 // lockedKind says why the page editor locks a block, or undefined: team-only
-// content (unless it's edited in place), a request anchor in it, a definition
-// list, or a `mermaid` fence. A block that holds one of these is locked whole,
-// but for a `:::internal` block edited in place: its own blocks are, each as
-// any other.
-function lockedKind(node: MdNode): string | undefined {
-  if (node.type === "root") return undefined;
-  if (internalEditable && isInternal(node)) return undefined;
-  if (node.type === "defList") return "definition list";
-  if (node.type === "code" && node.lang === "mermaid") return "mermaid";
-  if (contains(node, (n) => isDirective(n) && !!n.name?.startsWith("mf-"))) return "request anchor";
-  if (!internalEditable && contains(node, (n) => isDirective(n) && n.name === "internal")) return "team-only";
-  return undefined;
-}
+// content too in the first pass, as `:::internal` is edited in place only in
+// the second.
+const lockedKind = (node: MdNode): string | undefined => locked(node, internalEditable);
 
 // lockedPlugin is the page editor's lock: it parses definition lists as the
 // book build does, and makes each block lockedKind names a `locked` directive

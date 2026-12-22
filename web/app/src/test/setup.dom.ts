@@ -10,6 +10,10 @@ window.matchMedia ??= ((query: string) => ({
   addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
 })) as typeof window.matchMedia;
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+// Lexical (the Books view's page editor) reads a selection's rectangles;
+// jsdom's Range has none.
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 // Mantine's autosizing Textarea listens for font loads; jsdom has no FontFaceSet.
 if (!("fonts" in document)) {
   Object.defineProperty(document, "fonts", { value: { addEventListener: () => {}, removeEventListener: () => {} } });

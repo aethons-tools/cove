@@ -24,6 +24,12 @@ export type Applied = {
 // loaded (by id); undefined for NEXT, or while a request it needs is loading.
 export function applyVersion(v: string, view: BooksView, loaded: Map<string, BookRequest>): Applied | undefined {
   if (v === NEXT) return;
+  return applyRequests(v === GOAL ? view.requests.map((r) => r.id) : [v], view, loaded);
+}
+
+// applyRequests applies the requests ids names, and those in their after;
+// undefined while a request it needs is loading.
+export function applyRequests(ids: string[], view: BooksView, loaded: Map<string, BookRequest>): Applied | undefined {
   const requests = new Map<string, Request>();
   const states = new Map<string, BookCheck | undefined>();
   for (const e of view.requests) {
@@ -33,7 +39,7 @@ export function applyVersion(v: string, view: BooksView, loaded: Map<string, Boo
     if (r) requests.set(e.id, r);
     states.set(e.id, e.state);
   }
-  const { applied, left } = order(v === GOAL ? view.requests.map((r) => r.id) : [v], requests, states);
+  const { applied, left } = order(ids, requests, states);
   const added = new Map<string, string>();
   const removed = new Set<string>();
   for (const id of applied) {

@@ -978,6 +978,9 @@ type BookRequestEntry struct {
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
 	State *BookCheck `json:"state,omitempty"`
+	// Pages is the pages (and nav files) it has an anchor in, by their
+	// paths under metafore/books/; in BooksView only.
+	Pages []string `json:"pages,omitempty"`
 }
 
 // BookCheck is a request's Check state, as Jam's Check gives it
@@ -1035,6 +1038,10 @@ type BookRequest struct {
 	Version   int               `json:"version"`
 	State     *BookCheck        `json:"state,omitempty"`
 	Findings  []BookFinding     `json:"findings"`
+	// Moves is the moves the viewer may make on it now: edit, propose,
+	// approve, apply, and remove, as its state and their rights allow
+	// (books-lifecycle.md, "Who may do what").
+	Moves []string `json:"moves"`
 }
 
 // BookFinding is one Check finding: its level (error, decision, or info),

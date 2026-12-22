@@ -19,7 +19,7 @@ so an edit in the editor changes only the blocks a person changes.
 
 ## The round trip
 
-`web/app/scripts/books-roundtrip.ts` loads each page into MDXEditor, rendered in jsdom with the page editor's plugins and settings,
+`web/app/scripts/books-roundtrip.ts` loads each page into MDXEditor, rendered in jsdom with the page editor's settings and locks, which it imports from the editor's `web/app/src/books/edit/markdown.ts`,
 takes its Markdown back, and compares the two block by block,
 as Jam compares an edited page with its base:
 code blocks and tables on their exact text, any other block on its anchor hash.

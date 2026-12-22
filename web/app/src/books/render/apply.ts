@@ -11,6 +11,7 @@
 // orange, and an insert's in green.
 import type { BookCheck } from "../../api/types";
 import { findAnchors, type Request } from "./model";
+import { parsePage, walk } from "./tree";
 
 // Left is a request the view leaves out, and why: it has errors, conflicts,
 // isn't after the requests it must be, follows one left out, or its after
@@ -179,4 +180,54 @@ function codeSpans(text: string): [number, number][] {
     }
   }
   return spans;
+}
+
+// unmark returns marked text without its markers, copied from the book
+// build's requests/overlay.js: the blocks marked removed go, and the text
+// marked new stays, with the character references label writes (&#91; &#93;
+// &#92;) turned back. It is the text with the requests applied, as
+// `book_read` gives it: the page editor's.
+export function unmark(text: string): string {
+  if (!text.includes(":overlay")) return text;
+  const cuts: [number, number, string?][] = [];
+  const refs = new Map<number, RegExpMatchArray>();
+  const open: { start: number; end: number; kind?: string | null }[] = [];
+  walk(parsePage(text), (node) => {
+    const start = node.position?.start.offset ?? 0;
+    const end = node.position?.end.offset ?? 0;
+    if (node.type === "textDirective" && node.name === "overlay") {
+      const kids = (node.children ?? []).filter((c) => c.position);
+      if (!kids.length) cuts.push([start, end]);
+      else cuts.push([start, kids[0]!.position!.start.offset!], [kids.at(-1)!.position!.end.offset!, end]);
+      walk(node, (t) => {
+        if (t.type !== "text") return;
+        const from = t.position!.start.offset!;
+        for (const m of text.slice(from, t.position!.end.offset).matchAll(/&#(9[123]);/g)) refs.set(from + m.index, m);
+      });
+    } else if (node.type === "leafDirective" && node.name === "overlay") {
+      open.push({ start, end, kind: node.attributes?.kind });
+    } else if (node.type === "leafDirective" && node.name === "overlay-end") {
+      const o = open.pop();
+      if (o?.kind === "old") cuts.push([o.start, end]);
+      else {
+        if (o) cuts.push([o.start, o.end]);
+        // The blank line place puts before the end marker goes with it.
+        const line = text.lastIndexOf("\n", start - 1);
+        const blank = text.lastIndexOf("\n", line - 1);
+        const lead = text.slice(line + 1, start);
+        const from = line > 0 && text.slice(blank + 1, line) === lead.trimEnd() ? blank : start;
+        cuts.push([from, end]);
+      }
+    }
+  });
+  for (const [at, m] of refs) cuts.push([at, at + m[0].length, String.fromCharCode(Number(m[1]))]);
+  cuts.sort((x, y) => x[0] - y[0]);
+  let out = "";
+  let at = 0;
+  for (const [from, to, put = ""] of cuts) {
+    if (from > at) out += text.slice(at, from);
+    if (from >= at) out += put;
+    at = Math.max(at, to);
+  }
+  return out + text.slice(at);
 }

@@ -19,6 +19,7 @@ import { draftPage, draftView, kit, kitView } from "../admin/kits/fixtures";
 import type { KitsResponse } from "../admin/api/types";
 import type { ChannelLog, Dashboard, Health, SearchResult } from "../admin/api/types";
 import type { ChainRow, MemberRow, ProjectsResponse, SquawkRow, UserDetail, UserRow, UsersResponse } from "../admin/api/types";
+import { booksEditPage, booksEditRequests, booksEditView } from "../books/edit/fixtures";
 import boardRelease from "./board-release.json";
 import boardReleaseThumb from "./board-release-thumb.png?inline";
 
@@ -747,4 +748,8 @@ export const mocks: Record<string, unknown> = {
   "GET /app/user/api/conversations/chn_acme51": acme51Log,
   "GET /app/user/api/conversations/chn_acme51/presence": { sessions: [] },
   "POST /app/user/api/conversations/chn_acme51/read": {},
+  // A request in edit mode in the Books view (help/projects/change-a-book.md).
+  "GET /app/user/api/projects/acme/books": booksEditView,
+  "GET /app/user/api/projects/acme/books/help/pages/concepts/books.md": booksEditPage,
+  ...Object.fromEntries(booksEditRequests.map((r) => [`GET /app/user/api/projects/acme/books/requests/${r.id}`, r])),
 };

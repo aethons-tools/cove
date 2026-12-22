@@ -83,7 +83,8 @@ func TestBooksView(t *testing.T) {
 		Requests: []BookRequestEntry{
 			{ID: "COV-10", Title: "Other"},
 			{ID: "COV-9", Title: "Say more", State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{},
-				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}}},
+				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
+				Pages: []string{"help/start/signing-in.md"}},
 		},
 	}
 	if !reflect.DeepEqual(v, want) {
@@ -164,7 +165,7 @@ func TestBookRequest(t *testing.T) {
 	want := BookRequest{ID: "COV-9", Title: "Say more", Config: booksReqYML,
 		Files:     []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
 		State:     &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
-		Lifecycle: "approved", Version: 1, Findings: []BookFinding{}}
+		Lifecycle: "approved", Version: 1, Findings: []BookFinding{}, Moves: []string{}} // writing is off
 	if !reflect.DeepEqual(v, want) {
 		t.Errorf("request =\n%+v\nwant\n%+v", v, want)
 	}
@@ -298,6 +299,21 @@ func TestBookRequestWrites(t *testing.T) {
 	if got.ID != "PROJ-1" || got.Lifecycle != "draft" || got.Version != 1 || got.Title != "One" {
 		t.Fatalf("create = %+v", got)
 	}
+	// Each answer has the moves its viewer may make: bob, its author, may
+	// edit, propose, and remove his draft; alice, a member and an approver,
+	// may too.
+	if !reflect.DeepEqual(got.Moves, []string{"edit", "propose", "remove"}) {
+		t.Errorf("bob's moves on his draft = %v", got.Moves)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/PROJ-1")).Moves; !reflect.DeepEqual(m, []string{"edit", "propose", "remove"}) {
+		t.Errorf("alice's moves on bob's draft = %v", m)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, bob, "proj/books/requests/COV-9")).Moves; !reflect.DeepEqual(m, []string{"edit"}) {
+		t.Errorf("bob's moves on an approved request = %v; want edit alone", m)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/COV-9")).Moves; !reflect.DeepEqual(m, []string{"edit", "apply", "remove"}) {
+		t.Errorf("alice's moves on an approved request = %v", m)
+	}
 	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"Again","changelog":"x"}`), http.StatusConflict, "conflict")
 	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-9","title":"None","changelog":"x"}`), http.StatusNotFound, "not_found")
 
@@ -313,8 +329,11 @@ func TestBookRequestWrites(t *testing.T) {
 		t.Errorf("refusal = %q; want it to name the op", r.Error)
 	}
 
-	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" {
-		t.Errorf("propose = %+v", got)
+	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" || !reflect.DeepEqual(got.Moves, []string{"edit"}) {
+		t.Errorf("propose = %+v; want bob left with edit alone", got)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/PROJ-1")).Moves; !reflect.DeepEqual(m, []string{"edit", "approve", "remove"}) {
+		t.Errorf("alice's moves on a proposed request = %v", m)
 	}
 	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusForbidden, "forbidden")
 	if r := booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":1}`), http.StatusConflict, "conflict"); r.Version != 2 {
