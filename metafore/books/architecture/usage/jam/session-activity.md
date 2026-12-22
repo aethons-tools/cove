@@ -6,6 +6,7 @@ prereqs: session-view.md for who may open a session view and its header and pane
 tier: leaf
 updated: 2026-11-16
 ---
+
 # A session's activity
 
 The activity is the body of a [session view](session-view.md)
@@ -39,7 +40,7 @@ those starting from its first message up to the next page's first
 across all the session's streams, at most 500
 (`Turns` on `sessionevents.Store`: each turn's sequence numbers, time span, and count).
 The app places each turn between the messages by time,
-as one collapsed line ("Thinking · turn 3 · 10:12:04 · 10 events").
+as one collapsed line ("Thinking · turn 3 · 10\:12\:04 · 10 events").
 Opening it fetches the turn's events from the Thinking page route
 with `after=` and `before=` around the turn's sequence numbers,
 and shows them as narrative lines.

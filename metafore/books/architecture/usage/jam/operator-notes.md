@@ -6,6 +6,7 @@ prereqs: config-git.md (file kinds, the plan); config-branches.md (editing on a 
 tier: leaf
 updated: 2026-11-03
 ---
+
 # Operator notes
 
 Every config object can carry **operator notes**: free markdown of any length,
@@ -31,7 +32,7 @@ operator-notes: |
 ```
 
 | Object | File | Console |
-| --- | --- | --- |
+| - | - | - |
 | the Jam | `jam.yml` | the Dashboard (shown only) |
 | destination, model spec, user, project, role | its `.yml` | its page; edit on a branch |
 | connection | `connections/<n>.yml` | not shown (connections have no page) |

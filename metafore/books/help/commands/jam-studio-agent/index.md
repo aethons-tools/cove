@@ -2,6 +2,7 @@
 conventions: []
 internal: true
 ---
+
 # `jam-studio-agent`
 
 `jam-studio-agent` is the program in every studio that connects the studio to Jam.

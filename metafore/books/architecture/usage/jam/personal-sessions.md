@@ -6,43 +6,44 @@ prereqs: comms-addressing.md for a Project's members and a user's logins; discor
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Personal sessions
 
 A **personal session** is a long-lived managed studio that a person asks Jam
 for directly—with **New session** in the Inbox, or as an operator from the command line
-or admin UI. Jam admits it against the role's personal caps, raises it *owned by
-that person*, and only the owner can list or release it. The owner talks to it in
+or admin UI. Jam admits it against the role's personal caps, raises it _owned by
+that person_, and only the owner can list or release it. The owner talks to it in
 their `dm` with it (the [Inbox](intercom-ui.md), and Discord when set up), and it
 stays until the owner releases it. It needs `store-postgres`.
 
 ## The conversation
 
 1. The session works its first prompt, delivered as-is. Its
-[session context](session-context.md) tells the agent it is your personal session and how to reach you.
+   [session context](session-context.md) tells the agent it is your personal session and how to reach you.
 2. **The studio speaks first.** When it has results or needs input, it `send`s to
-`user:<you>`, which goes to your `dm` with it.
-Jam opens that `dm` when it sets the session up.
-A studio on an older turn protocol sends with no `to`,
-which goes where it was last messaged, and to that `dm` at first
-([`send` without `to`](structured-turn-end.md#send-without-to)).
-The `dm` reaches your Discord
-inbox channel and your [`/app/user`](intercom-ui.md) inbox.
-Its nags and notices go
-there too, including the notice that it ended.
-A `dm` is private: it never takes new members,
-and nobody leaves it ([membership](intercom.md#channel-membership)).
-It may message **only** you: Jam enrolls it with an addressing
-override of exactly `user:<owner's usr_id>`.
+   `user:<you>`, which goes to your `dm` with it.
+   Jam opens that `dm` when it sets the session up.
+   A studio on an older turn protocol sends with no `to`,
+   which goes where it was last messaged, and to that `dm` at first
+   ([`send` without `to`](structured-turn-end.md#send-without-to)).
+   The `dm` reaches your Discord
+   inbox channel and your [`/app/user`](intercom-ui.md) inbox.
+   Its nags and notices go
+   there too, including the notice that it ended.
+   A `dm` is private: it never takes new members,
+   and nobody leaves it ([membership](intercom.md#channel-membership)).
+   It may message **only** you: Jam enrolls it with an addressing
+   override of exactly `user:<owner's usr_id>`.
 3. Once its agent is idle—its turn over and no background task still running—
-the studio waits for you (it is [resident](../jam-studio-agent/attach.md#jam-studio-agent-the-in-cove-client);
-there is no time limit). While it waits past the `warm-timeout` it is paused
-(`idled`, ≈0 CPU). If it ended its turn with a background task running (say, a
-dev server), it stays `running` and keeps the agent live instead, for up to 30m.
+   the studio waits for you (it is [resident](../jam-studio-agent/attach.md#jam-studio-agent-the-in-cove-client);
+   there is no time limit). While it waits past the `warm-timeout` it is paused
+   (`idled`, ≈0 CPU). If it ended its turn with a background task running (say, a
+   dev server), it stays `running` and keeps the agent live instead, for up to 30m.
 4. **Reply to its Discord message** (Discord's message reply feature) to
-continue. Jam routes the reply to the studio and wakes it. A waiting studio
-(unpaused first if needed) resumes with `claude --continue`; a still-`running`
-one gets your reply written straight into its live agent. Either way it `read`s
-your reply and carries on. Repeat from 2.
+   continue. Jam routes the reply to the studio and wakes it. A waiting studio
+   (unpaused first if needed) resumes with `claude --continue`; a still-`running`
+   one gets your reply written straight into its live agent. Either way it `read`s
+   your reply and carries on. Repeat from 2.
 
 **v1 limit:** you can only _reply_ to the studio's messages; a new, non-reply message
 in your inbox channel does not reach it. The session is never torn down for
@@ -96,10 +97,10 @@ allocation: {max-personal: 3, max-personal-per-owner: 1}   # projects/acme/roles
 ```
 
 * `max-personal` is the pool: the cap on concurrent personal sessions of the
-role across all owners. Unset (the default) means the role admits no personal
-sessions.
+  role across all owners. Unset (the default) means the role admits no personal
+  sessions.
 * `max-personal-per-owner` caps one owner's share. Unset means only the pool
-cap applies.
+  cap applies.
 
 The flags themselves are described in [Roles](roster.md#roles). Any member
 of the project may start any role (New session), as may any linked operator,
@@ -124,23 +125,23 @@ jam session release ses_01j9q3x8f2k7m4n6p0r2s5t8v1
 ```
 
 * **request** grants a slot, then raises the studio with you as its owner, and
-prints only the session id (a new `ses_…` id for each request). It is **named**
-`pair-01`, or the next `pair-NN` not taken by a live non-standing session (Jam-wide, like a `studio raise` label). The admin UI's role
-**Request** action does the same from the browser (see
-[Runtime (studios)](ui-editing.md#runtime-studios)). The prompt file is
-read on the host and sent in the request body. It never goes on `argv`. Unlike
-`studio raise`, no identity token or launch secret is returned.
+  prints only the session id (a new `ses_…` id for each request). It is **named**
+  `pair-01`, or the next `pair-NN` not taken by a live non-standing session (Jam-wide, like a `studio raise` label). The admin UI's role
+  **Request** action does the same from the browser (see
+  [Runtime (studios)](ui-editing.md#runtime-studios)). The prompt file is
+  read on the host and sent in the request body. It never goes on `argv`. Unlike
+  `studio raise`, no identity token or launch secret is returned.
 * **list** shows only **your** personal sessions in the project: id, role,
-phase, activity, and when each was raised.
+  phase, activity, and when each was raised.
 * **release** tears the session down. Only its owner may release it (or reply
-`release` to a [nag](personal-idle-ladder.md); the idle ladder's optional reclaim is
-the one other way it ends). The
-teardown records the reservation release, which frees your slot.
+  `release` to a [nag](personal-idle-ladder.md); the idle ladder's optional reclaim is
+  the one other way it ends). The
+  teardown records the reservation release, which frees your slot.
 
 ## The admin routes
 
 | Route | Result |
-| --- | --- |
+| - | - |
 | `POST /admin/sessions/personal` `{project, role, prompt}` | **201** `{id, name, owner, project, role, phase}`. **403** if your login is not linked. **400** for an unknown role. **409** at capacity, or with no ledger. **502** if the grant errors or the raise fails. A failed raise releases the grant, so no slot leaks. |
 | `GET /admin/sessions/personal?project=P` | **200** with your own personal sessions in P. **403** if your login is not linked. |
 | `DELETE /admin/sessions/personal/{id}` | **204** after the teardown. **404** if the id does not exist or is not a personal session. **403** unless you are its owner. |

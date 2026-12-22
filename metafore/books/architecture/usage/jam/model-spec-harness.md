@@ -6,6 +6,7 @@ prereqs: model-specs.md for the spec schema and validation
 tier: leaf
 updated: 2026-12-17
 ---
+
 # Model-spec harness layer and migration
 
 A spec's `type`, `version` and `claude.plugins` are **build inputs**, not
@@ -20,7 +21,7 @@ command-line tool with the native installer at exactly `version` and pre-seeds t
 raise resolves the role's spec **before** the kit image, whose build-digest
 includes them ([kits](kits.md))—so changing `version` or `plugins` builds a
 new image at each role's next raise, and a running cove keeps its image. No
-spec delivered = claude-default's install. **Enablement follows the spec, too:**
+spec delivered \= claude-default's install. **Enablement follows the spec, too:**
 the seed enables exactly the installed plugins in the first-boot user settings
 (for interactive sessions), and each episode's `--settings` enables the spec's
 plugins ([What a cove applies](model-specs.md#what-a-cove-applies)); the managed settings enable none. `plugins: []`
@@ -54,11 +55,11 @@ Claude Code's **managed settings** (`/etc/claude-code/managed-settings.json`,
 root-owned `0644`; payload `internal/harnessinstall/payload/claude/`) are
 installed by the harness layer's `claude` stage, not the sealed hardening layer:
 they are Claude-specific. A kit still cannot override them—the harness stage
-builds on top of the kit base and only hardening follows. They hold *only
-sandbox-wide policy*, which outranks any `--settings` or user setting:
+builds on top of the kit base and only hardening follows. They hold _only
+sandbox-wide policy_, which outranks any `--settings` or user setting:
 
 | Key | Why it is policy |
-| --- | --- |
+| - | - |
 | `autoUpdates: false`, `env.DISABLE_AUTOUPDATER`/`DISABLE_UPDATES` | A command-line tool change is a spec `version` edit + rebuild, never a self-update. |
 | `disableRemoteControl: false`, `remoteControlAtStartup: true` | How sessions are reachable—a sandbox decision. |
 | `skipDangerousModePermissionPrompt`, `bypassPermissionsModeAccepted` | The one-time bypass acceptance, so no session stalls on the prompt. |
@@ -82,11 +83,11 @@ none, on any kit base. claude-default also carries them as its
 
 1. **Managed settings**—the preceding sandbox policy; nothing overrides it.
 2. **Session flags**—a Jam episode's permission flags and `--settings` file:
-the spec's `claude.settings` plus its plugin enablement.
+   the spec's `claude.settings` plus its plugin enablement.
 3. Project settings in the repo being worked on (Claude Code's own rules).
 4. **User settings** (`/agent-data/settings.json`, seeded on a fresh state
-volume): the base image's `settings.json` and the plugin seed's enablement,
-over the **baseline preferences**, which are lowest.
+   volume): the base image's `settings.json` and the plugin seed's enablement,
+   over the **baseline preferences**, which are lowest.
 
 Stage order is command-line tool → plugin seed → baseline → managed settings, each its own
 `COPY`/`RUN` layer: the seed's build-time `claude plugin` commands never run
@@ -104,25 +105,25 @@ step ever re-runs (an operator's later edits are never undone).
 **Step 1 (COV-242, the version split)** rewrites **every** stored spec:
 
 * a non-exact `version` becomes `DefaultClaudeVersion`; the old range is kept as
-`version-constraint` when it admits the pin (`>=2.0.0`, `2.x`, `*`), so coves
-on images built before the upgrade keep passing their check. A range that
-doesn't (`2.0.x`, `>=3.0.0`) becomes the pin, with a WARN naming the spec;
+  `version-constraint` when it admits the pin (`>=2.0.0`, `2.x`, `*`), so coves
+  on images built before the upgrade keep passing their check. A range that
+  doesn't (`2.0.x`, `>=3.0.0`) becomes the pin, with a WARN naming the spec;
 * plugin ids that are malformed or name an unknown marketplace are dropped
-(WARN naming the spec and plugin), as are `enabledPlugins` /
-`extraKnownMarketplaces` in `claude.settings`;
+  (WARN naming the spec and plugin), as are `enabledPlugins` /
+  `extraKnownMarketplaces` in `claude.settings`;
 * a spec left with no plugins gets claude-default's—every image carried them
-before. After the marker, an explicit `plugins: []` is kept as written.
+  before. After the marker, an explicit `plugins: []` is kept as written.
 
 **Step 2 (COV-245, settings)** rewrites `claude.settings`:
 
 * every spec drops the managed sandbox-policy keys Jam now refuses
-(`autoUpdates`, `disableRemoteControl`, `remoteControlAtStartup`,
-`skipDangerousModePermissionPrompt`, `bypassPermissionsModeAccepted`,
-`disableAutoMode`), each with a WARN naming the spec and key—so stored
-specs stay updatable and old backups importable;
+  (`autoUpdates`, `disableRemoteControl`, `remoteControlAtStartup`,
+  `skipDangerousModePermissionPrompt`, `bypassPermissionsModeAccepted`,
+  `disableAutoMode`), each with a WARN naming the spec and key—so stored
+  specs stay updatable and old backups importable;
 * a stored `claude-default` gains each
-[baseline preference](#managed-settings-vs-preferences-cov-245) key it
-lacks; a value the operator already set (say `theme: light`) is kept.
+  [baseline preference](#managed-settings-vs-preferences-cov-245) key it
+  lacks; a value the operator already set (say `theme: light`) is kept.
 
 ### The legacy `oauth_beta` scan
 

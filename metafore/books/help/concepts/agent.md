@@ -2,6 +2,7 @@
 id: ROOT/concepts/agent
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Roles, agents, and sessions
 
 An **agent** is an AI worker that Jam runs for a [project](project.md).
@@ -22,13 +23,13 @@ A **role** belongs to one project.
 It is the set of rules for every agent that holds it:
 
 * the [destinations](destination.md) its agents may reach,
-and the credential Jam adds for each;
+  and the credential Jam adds for each;
 * who its agents may send messages to (its **addressing**),
-such as `user:*` for every member of the project;
+  such as `user:*` for every member of the project;
 * how long an agent's identity lasts (its **TTL**);
 * the [kit](kit.md) its studios are built from,
-the [model spec](model-spec.md) that runs the agent,
-and the outside domains its studios may reach beyond the kit's (its **egress**);
+  the [model spec](model-spec.md) that runs the agent,
+  and the outside domains its studios may reach beyond the kit's (its **egress**);
 * how many agents of each kind it may have at once (its **allocation**);
 * its **standing agents**, if any;
 * its **agent context**: instructions every agent of the role is given.
@@ -58,7 +59,7 @@ it shows as **pending**.
 ## Kinds of session
 
 | Kind | What it is |
-| --- | --- |
+| - | - |
 | **Standing** | A named teammate declared on a role, such as `reviewer-bot`. Jam keeps exactly one running for each name. If its studio stops, Jam raises it again, and it carries on with the same conversation and files. |
 | **Ticket** | Raised by Jam for one ticket that is ready on the project's tracker. It works the ticket through to a merged pull request, keeps the ticket's state up to date, and then ends itself. |
 | **Personal** | Your own agent of a role. Only you can talk to it, and it stays until you release it. |
@@ -88,7 +89,7 @@ Jam pauses the studio, so it uses almost nothing.
 The session wakes, and its studio resumes, when:
 
 * someone sends it a message
-([](intercom.md));
+  ([](intercom.md));
 * one of its alarms goes off;
 * its role's idle timeout passes, if the role sets one.
 
@@ -120,7 +121,7 @@ that has waited too long.
 Every list and page gives an agent one **status**:
 
 | Status | Meaning |
-| --- | --- |
+| - | - |
 | pending | No studio: enrolled only, or not raised yet. |
 | setting up | Its studio is being raised. |
 | recovering | Its studio died; Jam is raising it again, with its work kept. |
@@ -136,19 +137,19 @@ Every list and page gives an agent one **status**:
 ## Raising and tearing down
 
 * **Standing** agents are raised by Jam
-as soon as a role declares them.
-Remove the name from the role to stop one for good.
+  as soon as a role declares them.
+  Remove the name from the role to stop one for good.
 * **Ticket** agents are raised by Jam's requisitioner
-when a ticket is ready and marked for dispatch.
-Each project has a limit on how many run at once,
-and Jam can have one across every project too.
-When Jam's limit is reached, every project's tickets wait,
-and the next free place goes to whichever project asks first.
+  when a ticket is ready and marked for dispatch.
+  Each project has a limit on how many run at once,
+  and Jam can have one across every project too.
+  When Jam's limit is reached, every project's tickets wait,
+  and the next free place goes to whichever project asks first.
 * **Personal** agents are raised when a member asks for one:
-**New session** in the Inbox,
-or **Request** on a role in the admin console.
-The role must allow personal agents,
-and has a limit for all owners and for each owner.
+  **New session** in the Inbox,
+  or **Request** on a role in the admin console.
+  The role must allow personal agents,
+  and has a limit for all owners and for each owner.
 * **Manual** agents are raised with **Raise agent** on the **Agents** tab.
 
 An operator can **tear down** any running agent.
@@ -158,21 +159,19 @@ and resumes its work,
 until its name is removed from the role.
 
 :::internal
-
 ## Notes for the team
 
 * Kinds come from the Instance's `session_kind`
-(`standing`, `personal`, else ephemeral);
-the UI shows an ephemeral session with a unit as `ticket`, without one as `manual`,
-and an actor with no studio as `enrolled`
-(`internal/jam/adminui/agents.go`, `agentKind`).
+  (`standing`, `personal`, else ephemeral);
+  the UI shows an ephemeral session with a unit as `ticket`, without one as `manual`,
+  and an actor with no studio as `enrolled`
+  (`internal/jam/adminui/agents.go`, `agentKind`).
 * Status is `jam.StatusOf` (`internal/jam/agentstatus.go`).
-A `recovering` phase shows as `recovering`, whatever the agent's last activity.
+  A `recovering` phase shows as `recovering`, whatever the agent's last activity.
 * The pause is the wake-on engine's `warm-timeout` (default `60s`, `runtime.wake`).
-Reminders are the idle ladder (`idle-after`, `nag-every`, `reclaim-after`);
-the nags are posted in the owner's DM with the session through the intercom (`intercomNagger`, `Intercom.Notify`).
+  Reminders are the idle ladder (`idle-after`, `nag-every`, `reclaim-after`);
+  the nags are posted in the owner's DM with the session through the intercom (`intercomNagger`, `Intercom.Notify`).
 * Depth: `metafore/books/architecture/usage/jam/roster.md`,
-`standing-sessions.md`, `personal-sessions.md`, `requisitioner.md`,
-`coves.md`, `turn-end.md`.
-
+  `standing-sessions.md`, `personal-sessions.md`, `requisitioner.md`,
+  `coves.md`, `turn-end.md`.
 :::

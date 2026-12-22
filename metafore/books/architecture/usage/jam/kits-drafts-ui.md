@@ -6,6 +6,7 @@ prereqs: kits-drafts.md, config-branches.md (the Draft section shows only on a b
 tier: leaf
 updated: 2026-11-13
 ---
+
 # The kit Draft section
 
 A kit's page (`/app/admin/config/kits/<name>`, [](ui-kit-pages.md))
@@ -18,30 +19,30 @@ jumps to the section). Every write follows the console's
 [concurrency](kits-drafts.md#concurrency) rule holds in the browser too.
 
 * **Draft** card: base and current versions, the last save's operator and
-time, **Discard** (it asks first), and a notice when a newer version has
-landed since the draft was opened.
+  time, **Discard** (it asks first), and a notice when a newer version has
+  landed since the draft was opened.
 * **Publish** card: the problems, if any (the button stays unavailable, and a
-forged request is still refused 400); **Publish** asks first, and commits
-the kit's files to the branch. There is no Pin followers box
-([kits-drafts](kits-drafts.md#publish)).
+  forged request is still refused 400); **Publish** asks first, and commits
+  the kit's files to the branch. There is no Pin followers box
+  ([kits-drafts](kits-drafts.md#publish)).
 * **Files**: the draft's tree by directory, with each file's mode, size and
-its change against the base; files dropped since the base are listed last,
-struck through. **Add file** takes a path and either an upload or nothing
-(an empty text file).
+  its change against the base; files dropped since the base are listed last,
+  struck through. **Add file** takes a path and either an upload or nothing
+  (an empty text file).
 * **Changes** diffs each file against the base, and `kit.yml` gets its own
-line diff, with a packed context masked on both sides.
+  line diff, with a packed context masked on both sides.
 * A file opens in a plain text editor when it is UTF-8 text of 1 MiB or
-less with no carriage returns; otherwise it shows a note, **Download**, and
-a mode toggle. A `kit.yml` holding a packed context is never shown: the
-note says to download it, remove the context, and replace it. Any file can
-be replaced by an upload (the uploaded file's own filename is never used),
-renamed, or deleted.
+  less with no carriage returns; otherwise it shows a note, **Download**, and
+  a mode toggle. A `kit.yml` holding a packed context is never shown: the
+  note says to download it, remove the context, and replace it. Any file can
+  be replaced by an upload (the uploaded file's own filename is never used),
+  renamed, or deleted.
 * A save that lost a race (another tab saved first) is refused
-with your text still in the editor, unsaved, and **Reload** to re-read the
-draft.
+  with your text still in the editor, unsaved, and **Reload** to re-read the
+  draft.
 * While the editor holds unsaved text, any other Draft action or a
-navigation asks first (`You have unsaved changes in the editor. Discard them?`), and leaving the page gets the browser's own prompt: each would drop
-it.
+  navigation asks first (`You have unsaved changes in the editor. Discard them?`), and leaving the page gets the browser's own prompt: each would drop
+  it.
 
 The **Published** card shows the new version (linked) and any warning.
 

@@ -6,6 +6,7 @@ prereqs: protophor-plugin.md
 tier: leaf
 updated: 2026-12-21
 ---
+
 # Protophor in cove
 
 Protophor is how a team writes its books and the changes it plans to them:
@@ -89,7 +90,7 @@ Cove's architecture book's `book.yml` sets `label: arch/`.
 for each caller:
 
 | Caller | Runs |
-| --- | --- |
+| - | - |
 | `just manual [--requests <id,…\|all>]` | `manual-books.sh local`: the working tree as the version its branch is; `--requests` applies those requests and marks them |
 | `just manual-site`, the team site's workflow | `manual-books.sh site`: `release` and `main` as Released and Next, and `main` with all requests applied as Goal |
 | `scripts/manual.sh`, the gate's customer manual | `manual-books.sh customer <dir>`: `help/` from the working tree as Released, the customer build |

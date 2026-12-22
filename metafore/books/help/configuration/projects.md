@@ -2,6 +2,7 @@
 id: ROOT/configuration/projects
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Configuring a project
 
 You see and change a [project](../concepts/project.md) under **Config › Projects**.
@@ -81,22 +82,22 @@ For each one it shows:
 
 * **User**: their name. Click it to open the member's page.
 * **Handle**: their @-handle on the project's tracker,
-from their accounts ([Accounts](users.md#accounts)).
+  from their accounts ([Accounts](users.md#accounts)).
 * **Delivery**: where Jam sends them messages outside Jam in this project,
-such as their own Discord channel.
+  such as their own Discord channel.
 
 On a branch:
 
 * **Add member** takes a **User** (a user's name)
-and an optional **Delivery**:
-one `service:address` per line,
-such as `discord:<channel id>`.
-The user must already exist
-([](users.md)).
+  and an optional **Delivery**:
+  one `service:address` per line,
+  such as `discord:<channel id>`.
+  The user must already exist
+  ([](users.md)).
 * **Edit** on a member's row changes their delivery.
-Click **Save** with their name to keep it.
+  Click **Save** with their name to keep it.
 * **Remove** takes them out of the project,
-after you confirm.
+  after you confirm.
 
 ### A member's page
 
@@ -129,10 +130,10 @@ but replies there go to another room that has the same ref.
 On a branch:
 
 * **Add room** takes a **Name**,
-a **Connection** (a connection's name, or a service such as `discord` for its connection)
-and a **Ref**.
-If a room with that name exists,
-it is bound to the new connection and ref instead.
+  a **Connection** (a connection's name, or a service such as `discord` for its connection)
+  and a **Ref**.
+  If a room with that name exists,
+  it is bound to the new connection and ref instead.
 * **Remove** removes a room, after you confirm.
 
 **Accepts sessions from** lists the other projects whose agents may message this project's agents,
@@ -174,12 +175,12 @@ The wait is a time such as `10m`, `1h` or `1h30m`.
 ![Editing the default chain](../images/project-escalation-edit.png)
 
 * **Edit default chain** opens the default chain.
-**Save chain** keeps it;
-**Clear** removes it, after you confirm.
+  **Save chain** keeps it;
+  **Clear** removes it, after you confirm.
 * **Edit**, under a category's chain, does the same for that chain.
 * **Add category chain** takes a **Category** and its **Tiers**.
-If the category already has a chain,
-the new tiers replace it.
+  If the category already has a chain,
+  the new tiers replace it.
 
 A chain needs at least one tier,
 and each tier needs at least one target and a wait.
@@ -201,28 +202,28 @@ Without it, the page says
 **Tracker** shows:
 
 * **Tracker**: the Linear team or GitHub repo,
-and the connection Jam reaches it through.
+  and the connection Jam reaches it through.
 * **Role**: the role each ticket agent gets.
-Click it to open the role.
+  Click it to open the role.
 * **Running**: how many of the project's ticket agents are running,
-of its limit.
-When the whole Jam has a limit too,
-it is shown next to it,
-such as `Jam-wide 5 of 8`.
-A ready ticket waits while either limit is reached.
+  of its limit.
+  When the whole Jam has a limit too,
+  it is shown next to it,
+  such as `Jam-wide 5 of 8`.
+  A ready ticket waits while either limit is reached.
 * **Poll**: how often Jam checks the tracker for ready tickets,
-when it last did,
-and what it found.
+  when it last did,
+  and what it found.
 * **Webhooks**: `healthy` when the tracker tells Jam about changes as they happen,
-`not heard from` when it hasn't lately,
-or `off`.
-While webhooks are healthy,
-Jam checks the tracker less often,
-but still starts a ticket within seconds of it becoming ready.
+  `not heard from` when it hasn't lately,
+  or `off`.
+  While webhooks are healthy,
+  Jam checks the tracker less often,
+  but still starts a ticket within seconds of it becoming ready.
 * **Pull requests**: the GitHub or GitLab connection Jam watches ticket agents' pull requests or merge requests with,
-and their CI.
+  and their CI.
 * **Labels**: the label prefix that marks a ticket for dispatch,
-and the one that gives it a class.
+  and the one that gives it a class.
 
 **States** maps each step of a ticket's life
 to the tracker's state or label.
@@ -243,24 +244,24 @@ On a branch:
 ![Editing the donuts project's dispatch](../images/project-dispatch-edit.png)
 
 * **Set up dispatch**, or **Edit**, opens the form.
-Pick a **Connection**,
-then type the Linear **Team**,
-or the GitHub **Repo** as `owner/name`.
-Pick the **Role** from the project's roles,
-and set **Max concurrent**:
-the project's limit.
-If the role has its own **Max ephemeral**
-([](roles.md)),
-that wins.
-The rest have defaults.
-**Save** keeps it,
-or names the field that is wrong.
-Jam uses the change within a minute of the branch merging,
-with no restart.
-No other project may use the same team or repo.
+  Pick a **Connection**,
+  then type the Linear **Team**,
+  or the GitHub **Repo** as `owner/name`.
+  Pick the **Role** from the project's roles,
+  and set **Max concurrent**:
+  the project's limit.
+  If the role has its own **Max ephemeral**
+  ([](roles.md)),
+  that wins.
+  The rest have defaults.
+  **Save** keeps it,
+  or names the field that is wrong.
+  Jam uses the change within a minute of the branch merging,
+  with no restart.
+  No other project may use the same team or repo.
 * **Turn off** stops Jam from raising agents for the project's tickets,
-after you confirm.
-Ticket agents already running carry on.
+  after you confirm.
+  Ticket agents already running carry on.
 
 ## Books
 
@@ -275,23 +276,21 @@ A project's `project.yml` can still name a team site (`team-site:`):
 Jam ignores it, and the plan warns about it.
 
 :::internal
-
 ## Notes for the team
 
 * Pages: `web/app/src/admin/projects/` (`ProjectsPage`, `ProjectPage`, `MembersPage`, `MemberPage`, `IntercomPage`, `EscalationPage`, `DispatchPage`, `BooksPage`);
-API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
+  API under `/app/admin/api/projects[/<project>[/…]]` (`internal/jam/adminui/api_projects.go`).
 * Config: `projects/<p>/project.yml` (`members[].delivery`, `rooms`, `chat-service`, `accept-sessions-from` (`metafore/books/architecture/usage/jam/comms-addressing.md`, "Sessions in other projects"), `escalation`, `escalation-by-category`, `books`, `requisitioner`: each block runs its project's Requisitioner, followed with no restart; `metafore/books/architecture/usage/jam/requisitioner-config.md`).
 * Dispatch is the project's Requisitioner;
-the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
-and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.
-API `/app/admin/api/projects/<p>/requisitioner`.
-Prototype: [](../attachments/project-dispatch-prototype.html).
+  the Jam-wide limit is `runtime.dispatch.max-concurrent` in the serve config,
+  and webhooks need `webhook-cred` on the connection (Jam's own route) or a Google Cloud signal hub.
+  API `/app/admin/api/projects/<p>/requisitioner`.
+  Prototype: [](../attachments/project-dispatch-prototype.html).
 * The chain editor's hint shows `channel:eng` as a target, and a room's name is not flagged red,
-but the escalation engine calls in people only (`internal/escalate`, `resolveMembers`):
-a `channel:` target is skipped.
+  but the escalation engine calls in people only (`internal/escalate`, `resolveMembers`):
+  a `channel:` target is skipped.
 * A delivery line with a Discord user id (`discord:<channel>:<user id>`) is refused:
-the user id is an account, added on the user's page.
+  the user id is an account, added on the user's page.
 * **Delete** is off while `projectRef` finds a member, standing agent, role, session not yet gone, or grant.
 * Depth: `metafore/books/architecture/usage/jam/ui-projects.md`, `projects.md`, `comms-addressing.md`, `escalation.md`, `requisitioner.md`.
-
 :::

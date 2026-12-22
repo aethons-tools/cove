@@ -6,37 +6,38 @@ prereqs: manual.md for the manual, its versions and its builds
 tier: leaf
 updated: 2026-12-13
 ---
+
 # Books and search on the team site
 
 * **Books.** The team site, titled _Jam books_ (the customer
-manual stays _Jam manual_), hosts several books,
-each a folder under `metafore/books/` with a `book.yml` ([The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)):
-this manual is `jam`, in `help/`.
-The "…" button beside the book's name in the nav opens
-the book and version panel: every book and each of its versions.
-To add a book, add its folder to `books` in `scripts/manual-books.sh`.
-Its pages use the book build; `internal` applies to it as to `jam`.
-Never add one to the customer build: the customer manual is `help/` alone
-(`scripts/manual-books.sh customer`).
+  manual stays _Jam manual_), hosts several books,
+  each a folder under `metafore/books/` with a `book.yml` ([The books' Markdown](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)):
+  this manual is `jam`, in `help/`.
+  The "…" button beside the book's name in the nav opens
+  the book and version panel: every book and each of its versions.
+  To add a book, add its folder to `books` in `scripts/manual-books.sh`.
+  Its pages use the book build; `internal` applies to it as to `jam`.
+  Never add one to the customer build: the customer manual is `help/` alone
+  (`scripts/manual-books.sh customer`).
 * **The process book** (how the team runs Jam's development) is not on this
-site: it is its own site, built by `aethons-tools/jam-config`, at
-https://process.aethons.tools.
+  site: it is its own site, built by `aethons-tools/jam-config`, at
+  https://process.aethons.tools.
 * **The architecture book** (`architecture`, _Architecture_: how cove is
-built) is this repo's `metafore/books/architecture/`.
-Its versions are the manual's ([Three versions](manual.md#three-versions)).
-A branch without `metafore/books/architecture/book.yml`, such as one from before the book existed,
-is skipped with a warning.
-It's never in the customer manual, which is `help/` alone.
+  built) is this repo's `metafore/books/architecture/`.
+  Its versions are the manual's ([Three versions](manual.md#three-versions)).
+  A branch without `metafore/books/architecture/book.yml`, such as one from before the book existed,
+  is skipped with a warning.
+  It's never in the customer manual, which is `help/` alone.
 * **Search** is [Pagefind](https://pagefind.app) (pinned in `third_party/protophor/package.json`),
-on the team site only ([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site) says why),
-and `scripts/manual-books.sh` fails if a search index ends up in the customer manual.
-After the team site is written, Pagefind indexes every book and version, internal content included
-(the site is Access-gated), into `pagefind/` at the site root.
-The team layout has the search box and an "In this book" filter, which filters on the book's name.
+  on the team site only ([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site) says why),
+  and `scripts/manual-books.sh` fails if a search index ends up in the customer manual.
+  After the team site is written, Pagefind indexes every book and version, internal content included
+  (the site is Access-gated), into `pagefind/` at the site root.
+  The team layout has the search box and an "In this book" filter, which filters on the book's name.
 * **The look** of both sites is the book build's style sheet, `third_party/protophor/bookbuild/ui/book.css`
-([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)),
-with Jam's accent, `#a8285a`, and `#e07aa5` in the dark theme.
-The books don't use the shared UI layer in `standards/ui/`.
+  ([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)),
+  with Jam's accent, `#a8285a`, and `#e07aa5` in the dark theme.
+  The books don't use the shared UI layer in `standards/ui/`.
 
 ## Goal's changes
 

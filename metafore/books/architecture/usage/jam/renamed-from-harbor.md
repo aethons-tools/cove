@@ -6,6 +6,7 @@ prereqs: none
 tier: leaf
 updated: 2026-10-26
 ---
+
 # Renamed from Harbor
 
 The central service used to be called **Harbor**; it is now **Jam**. Most names a
@@ -18,7 +19,7 @@ the rows below marked _Yes_ still work, and the _New_ column's `at-jam` names
 are now `jam` there too.
 
 | Old | New | Old name still accepted? |
-| --- | --- | --- |
+| - | - | - |
 | `at-harbor` binary | `at-jam` | No—removed in the jam rename ([](renamed-from-at.md)). |
 | `~/.config/at-harbor/` (settings, cached login tokens) | `~/.config/at-jam/` | No—removed in the jam rename ([](renamed-from-at.md)). |
 | `AT_HARBOR_ADMIN_TOKEN` | `AT_JAM_ADMIN_TOKEN` | No—removed in the jam rename ([](renamed-from-at.md)). |

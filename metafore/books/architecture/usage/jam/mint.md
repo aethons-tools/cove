@@ -6,6 +6,7 @@ prereqs: "credentials.md—how a credential is supplied by a mint: profile or a 
 tier: leaf
 updated: 2026-11-11
 ---
+
 # `jam mint` usage
 
 `jam mint` is a **host-side token minter**: a `jam` subcommand that mints a short-lived
@@ -22,14 +23,14 @@ kind of token.
 Both subcommands share one contract:
 
 * **Flags are non-secret.** Every `--flag` value (App id, tenant, org, rule
-id, a key _path_, …) is safe to write in `credentials.yml` or a shell history.
+  id, a key _path_, …) is safe to write in `credentials.yml` or a shell history.
 * **The environment is secret.** The one piece of secret material each subcommand needs
-(a private key's contents, a client secret) comes **only** from an
-environment variable—never a flag, never `argv`.
+  (a private key's contents, a client secret) comes **only** from an
+  environment variable—never a flag, never `argv`.
 * **Exactly one token to stdout on success.** Nothing else is printed there.
 * **Fail-closed.** Any error (missing input, HTTP failure, malformed
-response) prints a diagnostic to stderr and exits non-zero, with **nothing**
-on stdout.
+  response) prints a diagnostic to stderr and exits non-zero, with **nothing**
+  on stdout.
 
 ## `jam mint github`
 
@@ -41,14 +42,14 @@ jam mint github --app-id <id> --install-id <id> [--app-key-file <path>]
 ```
 
 | Flag | Meaning |
-| --- | --- |
+| - | - |
 | `--app-id` | GitHub App id (non-secret) |
 | `--install-id` | GitHub App installation id (non-secret) |
 | `--app-key-file` | path to the App private-key PEM—a path is non-secret |
 | `--repo` | the `owner/name` to scope the token to (non-secret) |
 
 | Environment variable | Meaning |
-| --- | --- |
+| - | - |
 | `JAM_MINT_GITHUB_APP_KEY` | the App private-key PEM **content**, an alternative to `--app-key-file` |
 
 The key comes from `--app-key-file` if set, else from
@@ -73,7 +74,7 @@ jam mint anthropic --auth0-tenant <host> --auth0-client-id <id> \
 ```
 
 | Flag | Meaning |
-| --- | --- |
+| - | - |
 | `--auth0-tenant` | Auth0 tenant domain, for example `tenant.us.auth0.com` (non-secret) |
 | `--auth0-client-id` | Auth0 machine-to-machine client id (non-secret) |
 | `--auth0-audience` | Auth0 API identifier / token `aud` (non-secret) |
@@ -83,7 +84,7 @@ jam mint anthropic --auth0-tenant <host> --auth0-client-id <id> \
 | `--anthropic-workspace` | Anthropic workspace id (optional, non-secret) |
 
 | Environment variable | Meaning |
-| --- | --- |
+| - | - |
 | `JAM_MINT_AUTH0_CLIENT_SECRET` | the Auth0 client secret for the client-credentials grant |
 
 Hop 1 exchanges `--auth0-client-id`/`JAM_MINT_AUTH0_CLIENT_SECRET` at

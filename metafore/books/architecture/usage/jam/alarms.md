@@ -6,33 +6,34 @@ prereqs: turn-end.md for how a turn ends and what wakes a session; signal-format
 tier: leaf
 updated: 2026-12-09
 ---
+
 # Alarms
 
 An agent sets named alarms that wake it after its turn ends
 ([turn-end](turn-end.md))—for example, a custodian
 with several duties at different times, or "wake on a review of this PR."
 
-| Tool | Endpoint |  |
-| --- | --- | --- |
+| Tool | Endpoint | |
+| - | - | - |
 | `alarm_set(name, schedule, note?, gate?, on?)` | `PUT /alarms/{name}` | set, or replace the same name |
 | `alarm_clear(name)` | `DELETE /alarms/{name}` | `404` if absent |
 | `alarm_list()` | `GET /alarms` | name, schedule, note, gate, `on`, next fire time, whether fired, last gate result, last matching signal |
 
 * **`schedule`** is an RFC 3339 time (fires once; future, within 366 days) or a
-5-field cron expression or descriptor (`*/5 * * * *`, `@daily`), evaluated in
-the role's time zone (`turn-end.time-zone` in its file, IANA name, default UTC). A
-recurring alarm may fire at most once a minute (`@every 10s` and 6-field cron
-are refused). **`note`** (≤ 1000 bytes) is what the wake tells the agent.
+  5-field cron expression or descriptor (`*/5 * * * *`, `@daily`), evaluated in
+  the role's time zone (`turn-end.time-zone` in its file, IANA name, default UTC). A
+  recurring alarm may fire at most once a minute (`@every 10s` and 6-field cron
+  are refused). **`note`** (≤ 1000 bytes) is what the wake tells the agent.
 * **Limits:** 20 alarms per session; names are lowercase letters, digits, `-`
-and `_` (≤ 64). Anything invalid is a `400` and nothing is stored.
+  and `_` (≤ 64). Anything invalid is a `400` and nothing is stored.
 * **When they fire:** only once the session's turn is over (`holding` or
-`waiting`); an alarm due while it is `running` waits for the turn to end. A
-paused session is resumed first and woken on a later tick. No catch-up: a cron
-alarm whose matches were missed (for example, Jam was down) fires once.
+  `waiting`); an alarm due while it is `running` waits for the turn to end. A
+  paused session is resumed first and woken on a later tick. No catch-up: a cron
+  alarm whose matches were missed (for example, Jam was down) fires once.
 * **Delivery:** a fired alarm stays pending—its wake is re-sent each wake-on
-tick—until the session next runs; then a one-shot alarm is removed and a cron
-alarm waits for its next match. One wake carries a pending reply and every
-fired alarm together, and an alarm wake pre-empts the idle timeout.
+  tick—until the session next runs; then a one-shot alarm is removed and a cron
+  alarm waits for its next match. One wake carries a pending reply and every
+  fired alarm together, and an alarm wake pre-empts the idle timeout.
 
 ## Gates
 
@@ -41,20 +42,20 @@ the session—for example, a `*/5 * * * *` alarm with gate `gh run view --exit-s
 wakes the agent only once CI is green, at no turn cost while it isn't.
 
 * When the alarm comes due (the session `holding` or `waiting`; a paused one is
-resumed first, and re-paused by the usual warm-timeout afterwards), Jam asks
-jam-studio-agent over the Attach stream to run it: `sh -c <gate>` in the agent's
-workspace with the agent's environment, killed after **60 s**, stdout+stderr
-capped at **4 KiB**. No agent turn is spent.
+  resumed first, and re-paused by the usual warm-timeout afterwards), Jam asks
+  jam-studio-agent over the Attach stream to run it: `sh -c <gate>` in the agent's
+  workspace with the agent's environment, killed after **60 s**, stdout+stderr
+  capped at **4 KiB**. No agent turn is spent.
 * **exit 0** → the alarm fires and the wake includes the gate's output.
 * **timed out, exit 126/127 (not executable / not found), or no result** within
-60 s + 30 s grace (an older jam-studio-agent, a dropped stream, a Jam restart) → the
-alarm fires as **`gate-failed`**, and the wake says what went wrong, with the
-output. A broken gate never silently never-fires.
+  60 s + 30 s grace (an older jam-studio-agent, a dropped stream, a Jam restart) → the
+  alarm fires as **`gate-failed`**, and the wake says what went wrong, with the
+  output. A broken gate never silently never-fires.
 * **any other exit** → not yet: a cron alarm waits for its next match; a
-one-shot alarm is dropped.
+  one-shot alarm is dropped.
 * One run per alarm at a time; replacing or clearing the alarm drops a run in
-flight. `alarm_list` shows the latest gate result (`pass`, `failed`,
-`not-yet`, exit, output). Gates are at most 4096 bytes.
+  flight. `alarm_list` shows the latest gate result (`pass`, `failed`,
+  `not-yet`, exit, output). Gates are at most 4096 bytes.
 
 ## Alarm signals (`on`)
 
@@ -74,10 +75,9 @@ and a CI result is one event however many check runs it took.
 A `github` or `gitlab` entry that names a unit's PR still works.
 
 * **The match.** Each entry is `<source>:<subject>[ <what>,…]`;
-a signal matches the alarm when it matches any entry:
-
+  a signal matches the alarm when it matches any entry:
   | Entry | Matches a signal whose |
-  | --- | --- |
+  | - | - |
   | `github:<owner/repo>` | `repo` is it |
   | `github:<owner/repo>#<n>` | `repo` is it, and `number` is `n` or `numbers` holds `n` |
   | `github:<owner/repo>@<ref>` | `repo` is it, and `ref` is `ref` |
@@ -97,34 +97,34 @@ a signal matches the alarm when it matches any entry:
   Matching is case-insensitive.
   A `unit` entry's `<what>` is a whole event `kind`: `ci.changed` has no action part.
 * **What a match does.** The alarm comes due now:
-it waits for the turn to end, then its gate runs,
-and the alarm fires only if the gate passes.
-An alarm without a gate fires on every matching signal.
-A gate that doesn't pass on a signal's run keeps the alarm as it was,
-one-shot or cron:
-only a run at the alarm's own `schedule` drops a one-shot alarm.
-A cron alarm's next scheduled match is unchanged;
-a one-shot alarm that fires on a signal is removed.
+  it waits for the turn to end, then its gate runs,
+  and the alarm fires only if the gate passes.
+  An alarm without a gate fires on every matching signal.
+  A gate that doesn't pass on a signal's run keeps the alarm as it was,
+  one-shot or cron:
+  only a run at the alarm's own `schedule` drops a one-shot alarm.
+  A cron alarm's next scheduled match is unchanged;
+  a one-shot alarm that fires on a signal is removed.
 * **At most once a minute.** After a signal makes an alarm due,
-further matches wait until a minute after that gate run,
-then count once.
+  further matches wait until a minute after that gate run,
+  then count once.
 * **The schedule is the backstop.** `schedule` stays required,
-so an alarm still fires if a signal is lost or the hub is down.
+  so an alarm still fires if a signal is lost or the hub is down.
 * **Limits:** at most 8 entries, each at most 200 bytes, no `*`.
-An entry that doesn't parse is a `400`, and nothing is stored.
+  An entry that doesn't parse is a `400`, and nothing is stored.
 * **What a session may name.** A `github`, `linear` or `gitlab` entry MUST name a repository, team, or project
-on one of its project's connections (its Requisitioner's tracker or `pull-requests`):
-a `pull-requests` connection names no repositories, so any repository is on it,
-and a GitHub Issues tracker without one is on its own repository only;
-a `gitlab` entry, the project of its GitLab Issues tracker,
-or with `!<iid>`, any project on its `pull-requests` connection, as a `github` entry may;
-a `unit` entry, a live unit in its own project;
-an `intercom` entry, a channel the session is a member of, by its id or short id (`chn_aa0042`);
-a `studio` entry, a live session in its own project: its id or short id.
-Anything else is a `400`.
-Jam checks membership again when a signal matches,
-so a session that has left a channel no longer wakes on it,
-and a `github`, `linear` or `gitlab` signal counts only when its `connection` is one of the project's.
+  on one of its project's connections (its Requisitioner's tracker or `pull-requests`):
+  a `pull-requests` connection names no repositories, so any repository is on it,
+  and a GitHub Issues tracker without one is on its own repository only;
+  a `gitlab` entry, the project of its GitLab Issues tracker,
+  or with `!<iid>`, any project on its `pull-requests` connection, as a `github` entry may;
+  a `unit` entry, a live unit in its own project;
+  an `intercom` entry, a channel the session is a member of, by its id or short id (`chn_aa0042`);
+  a `studio` entry, a live session in its own project: its id or short id.
+  Anything else is a `400`.
+  Jam checks membership again when a signal matches,
+  so a session that has left a channel no longer wakes on it,
+  and a `github`, `linear` or `gitlab` signal counts only when its `connection` is one of the project's.
 * **What an agent learns.** A matching signal tells the agent nothing beyond its gate's output and the wake:
-the wake names the signal's source and subject (`github:aethons-tools/cove#812 pull_request_review.submitted`),
-never more of the signal.
+  the wake names the signal's source and subject (`github:aethons-tools/cove#812 pull_request_review.submitted`),
+  never more of the signal.

@@ -6,6 +6,7 @@ prereqs: kits.md for the StudioKit
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Kit MCP servers (`mcp-servers`, COV-240)
 
 A kit's `mcp-servers` field (in its [`kit.yml`](kits.md#the-studiokit)) gives its sessions' agent extra MCP servers. It is a map of server name → `{type, url, headers}` (`type: http`) or
@@ -17,13 +18,13 @@ the cove's own **`messaging`** server (`jam-studio-agent mcp`, the
 
 * **`messaging` is reserved**—a kit can neither declare nor override it.
 * **No secret values.** Every header value must be an environment reference `${VAR}`,
-optionally after one scheme word (`Bearer ${VAR}`); a literal is rejected
-when the version is stored (and again by the harness). Claude Code expands `${VAR}` from the
-agent's environment at start; a server whose variable is unset fails to load
-without affecting the others. (Per-demand `secrets` injection is not wired yet—
-see the table—so today a variable must come from the image or connector.)
+  optionally after one scheme word (`Bearer ${VAR}`); a literal is rejected
+  when the version is stored (and again by the harness). Claude Code expands `${VAR}` from the
+  agent's environment at start; a server whose variable is unset fails to load
+  without affecting the others. (Per-demand `secrets` injection is not wired yet—
+  see the table—so today a variable must come from the image or connector.)
 * **Egress is separate:** an `http` server's host must also be in `egress`.
 * **Delivery:** `mcp-servers` is baked (non-secret JSON) into the image at
-`/etc/jam/mcp-servers.json`, the same build-time path as the egress lists,
-so it is **build-affecting** (part of the build-digest). jam-studio-agent refuses to
-start the agent if that file is missing or the generated config can't be written.
+  `/etc/jam/mcp-servers.json`, the same build-time path as the egress lists,
+  so it is **build-affecting** (part of the build-digest). jam-studio-agent refuses to
+  start the agent if that file is missing or the generated config can't be written.

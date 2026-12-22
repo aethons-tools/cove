@@ -6,6 +6,7 @@ prereqs: intercom.md for the wake-on engine, the Waiting/suspend model, the dms,
 tier: leaf
 updated: 2026-12-10
 ---
+
 # Escalation (human tiers)
 
 While a session is **Waiting** and has asked for a person, a separate resident
@@ -47,8 +48,8 @@ tools](intercom.md#what-the-tools-do): Jam stamps
 `Instance.EscalationCategory` on the caller's _own_ instance—self-scoped, like
 `read`; there's no actor/target parameter. The category **persists** until the
 studio re-declares it or the instance tears down—entering Waiting does not clear
-it (only the per-tier state below resets there). Calling `escalate` also *asks for
-a person* until the session is next woken, which opens an escalation once it
+it (only the per-tier state below resets there). Calling `escalate` also _asks for
+a person_ until the session is next woken, which opens an escalation once it
 waits (below). A session typically calls `escalate` before ending its turn, so the
 category is set before Jam evaluates who to call in.
 
@@ -69,13 +70,13 @@ a wake). A session that asked to `end`, or that is ending or gone, is never
 escalated. Then:
 
 1. **Tier 0 is called in immediately**, with no grace period. If you want a delay
-before the first nudge, give tier 0 a longer timeout—there is no separate
-pre-tier-0 wait.
+   before the first nudge, give tier 0 a longer timeout—there is no separate
+   pre-tier-0 wait.
 2. If tier 0's timeout elapses with no reply, the engine calls in tier 1, and so on.
 3. Once the **last** tier has been called in, the engine stops advancing—it does
-not loop, re-call, or tear the session down. No session is torn down for
-waiting; ending one nobody answers is the role's idle timeout's or an
-operator's call.
+   not loop, re-call, or tear the session down. No session is torn down for
+   waiting; ending one nobody answers is the role's idle timeout's or an
+   operator's call.
 
 Each fresh Waiting-entry starts a new escalation from tier 0—the engine's
 per-cove tier state resets whenever a studio re-enters Waiting.
@@ -86,9 +87,9 @@ Escalation's per-tier timer and wake-on's clocks (the warm-timeout pause, the
 role's idle timeout) are **independent**, run by two separate engines:
 
 * **Escalation** only calls tiers in on a schedule; it never reads replies, never
-wakes a session, and never tears one down.
+  wakes a session, and never tears one down.
 * **Wake-on** (see [wake-on](wake-on.md)) owns
-reply detection, waking, pausing, and the idle timeout—unchanged by escalation.
+  reply detection, waking, pausing, and the idle timeout—unchanged by escalation.
 
 A person's answer—in the dm or group, on any surface, at _any_ tier—
 wakes it like any other reply. Escalation has no reply handling of its own; the
@@ -123,8 +124,8 @@ another session. The engine needs no Requisitioner—it runs whenever Jam does.
 ## A mis-configured tier can't wedge a session
 
 A tier whose targets don't resolve to any known human (a mistyped name, a
-`channel:` target, an empty tier) posts nothing—but the engine still *advances
-the timer* as if it had called someone in, so escalation keeps moving to the next tier
+`channel:` target, an empty tier) posts nothing—but the engine still _advances
+the timer_ as if it had called someone in, so escalation keeps moving to the next tier
 instead of getting stuck forever on a broken one.
 
 ## Config: `runtime.escalation-poll-interval`
@@ -157,29 +158,29 @@ escalation-by-category:           # a chain per category (see Categories above)
 ```
 
 * Each tier is a list of `user:<name>` targets and a positive
-`time.ParseDuration` timeout (for example `15m`, `1h`); a tier with no targets is
-refused. A chain left out reverts the Project to today's passive wait for it.
+  `time.ParseDuration` timeout (for example `15m`, `1h`); a tier with no targets is
+  refused. A chain left out reverts the Project to today's passive wait for it.
 * `jam project escalation list <project>` prints the default chain (labeled
-`default`), then each configured category's chain (labeled by category
-name), each tier's index, targets, and timeout. It takes the same
-admin-client flags (`--app`/`--admin-url`/`--token`) as every other `jam`
-verb—see [operators.md](operators.md).
+  `default`), then each configured category's chain (labeled by category
+  name), each tier's index, targets, and timeout. It takes the same
+  admin-client flags (`--app`/`--admin-url`/`--token`) as every other `jam`
+  verb—see [operators.md](operators.md).
 
 ## Not yet (deferred)
 
 * **Jam auto-detection**—the _implicit_ setter: Jam stamping a
-category itself (for example `infra` on an egress-wall denial or a `401`) without
-the studio calling `escalate`. Only the agent-declared setter (`escalate`,
-[earlier](#categories-routing-by-block-kind)) has shipped so far. Likewise,
-populating human tiers from CODEOWNERS or a tracker's owner/assignee field is
-not wired—tiers are set by hand today.
+  category itself (for example `infra` on an egress-wall denial or a `401`) without
+  the studio calling `escalate`. Only the agent-declared setter (`escalate`,
+  [earlier](#categories-routing-by-block-kind)) has shipped so far. Likewise,
+  populating human tiers from CODEOWNERS or a tracker's owner/assignee field is
+  not wired—tiers are set by hand today.
 * **Session and room tiers**—a tier that calls another session in (an on-call
-agent) or posts into a room.
+  agent) or posts into a room.
 * **The reserved Attach `TierChanged` control**—the session itself gets no signal
-about its escalation state; this is the hook for a future model where it reacts
-to its own escalation tier.
+  about its escalation state; this is the hook for a future model where it reacts
+  to its own escalation tier.
 * **Escalation observability**—surfacing a studio's current tier in
-`jam studio list` or the UI is a nice-to-have follow-up, not done yet.
+  `jam studio list` or the UI is a nice-to-have follow-up, not done yet.
 
 Design rationale lives in
 [`../../superpowers/specs/2026-09-14-harbor-escalation.md`](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-09-14-harbor-escalation.md)

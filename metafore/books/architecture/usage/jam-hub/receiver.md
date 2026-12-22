@@ -7,6 +7,7 @@ tier: leaf
 updated: 2026-12-09
 normative: true
 ---
+
 # The `jam-hub` receiver
 
 `jam-hub` is a small binary, released with `jam`,
@@ -14,7 +15,7 @@ that runs on Cloud Run ([](gcp.md)).
 It has no store and no state.
 
 | Route | Does |
-| --- | --- |
+| - | - |
 | `POST /hooks/<source>` | checks, reduces, and publishes one webhook from the named source |
 | `GET /healthz` | `200` once it has opened the topic |
 
@@ -30,7 +31,7 @@ so GitHub, Linear and GitLab show the failure and can redeliver it.
 It reads its config from the environment:
 
 | Variable | Value |
-| --- | --- |
+| - | - |
 | `JAM_HUB_TOPIC` | the topic URL, `gcppubsub://projects/<p>/topics/<t>` |
 | `JAM_HUB_SOURCES` | the sources, space-separated, each `<name>=<kind>` (`github`, `linear` or `gitlab`): `gh-acme=github linear-acme=linear gl-acme=gitlab` |
 | `JAM_HUB_SECRET_<NAME>` | each source's webhook secret (GitLab's secret token), the name upper-cased with `-` as `_`; Cloud Run maps them from Secret Manager |

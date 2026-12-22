@@ -2,6 +2,7 @@
 id: ROOT/concepts/ids
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Names and short ids
 
 Jam shows you each thing by its name when it has one,
@@ -23,7 +24,7 @@ After `brd_aa9999` comes `brd_ab0001`.
 The prefix says what the short id names:
 
 | Prefix | Names |
-| --- | --- |
+| - | - |
 | `chn` | a conversation: a direct message, a group, or a room |
 | `ses` | an agent's session |
 | `acc` | an account, such as a person's handle on a tracker |
@@ -34,10 +35,10 @@ The prefix says what the short id names:
 ## Which one Jam shows
 
 * A person, a project, a room, or a connection shows its name.
-In `jam`, a room shows its short id too.
+  In `jam`, a room shows its short id too.
 * An agent shows its name.
-In the admin console and in `jam`, its short id shows beside it, such as `ses_aa1032`,
-because two agents can have the same name.
+  In the admin console and in `jam`, its short id shows beside it, such as `ses_aa1032`,
+  because two agents can have the same name.
 * An account shows its short id.
 * A conversation, an attachment, a whiteboard, or an app token shows its title, label, or filename.
 
@@ -69,10 +70,8 @@ click **Copy id** on their page in the admin console.
 `jam --full-ids` shows full ids in its tables.
 
 :::internal
-
 ## Notes for the team
 
 * Architecture page: `metafore/books/architecture/usage/jam/ids.md`.
 * Projects have their own rename rule: [](project.md).
-
 :::

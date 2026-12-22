@@ -6,13 +6,14 @@ prereqs: coves.md
 tier: leaf
 updated: 2026-12-10
 ---
+
 # Session context
 
 At raise Jam compiles a **session context bundle** (`internal/jam/sessionctx`) from
 layers, in delivery order:
 
 | Layer | Source | Core budget |
-| --- | --- | --- |
+| - | - | - |
 | Boilerplate | built in, per session kind (ephemeral / personal / standing): the sandbox rules (persistence, the egress proxy, human-gated kit changes—leaves `boilerplate/changing-the-kit.md` and `boilerplate/hardening-limits.md`), turn model, intercom rules (the default recipient, if any), for ticket sessions how they finish (`report`, `end`), a Status line (set [`mission`](intercom.md#what-the-tools-do) to the end goal on getting a task, and `focus` to what it is on now whenever that changes; with a [session assistant](session-assistant.md#focus) that sets focus, only `mission`), and—when studio previews are enabled on the Jam—a Previews line: `expose(port, name)` publishes a served port to collaborators at a URL to post in the channel; `unexpose`/`exposures` manage them; a studio restart clears them; and—when the role has `scope.observe`—an Observing line naming the `observe_*` tools ([session-observe](session-observe.md#tools)) | 2400 B |
 | Kit | the studio kit's `prompt` as the core, its `notes` as leaves, and a generated `kit/tools.md` from its `build-args` ([kits](kits.md)) | 800 B—a version with more is refused; a kit stored before the budget is truncated at raise, its full text kept as `kit/CORE-full.md` |
 | Studio | generated at raise: granted destinations (upstream, environment keys, git routing, each destination's [note](connector.md#notes-for-sessions)), effective egress (the role's policy, else the kit ceiling), message targets | 1600 B—never truncated: long lists move to `studio/destinations.md`, `egress.md`, `targets.md` |
@@ -38,25 +39,25 @@ its leaves. **Leaves** and `INDEX.md` hold the detail. An empty layer emits noth
 ## Delivery
 
 1. `Supervisor.Raise` compiles the bundle; the launch prompt (task, brief, standing or
-personal prompt) stays the agent's first stdin message on its own.
+   personal prompt) stays the agent's first stdin message on its own.
 2. The launcher stages the bundle JSON at `/dev/shm/jam-agent-context` and exports
-`JAM_AGENT_CONTEXT_FILE`.
+   `JAM_AGENT_CONTEXT_FILE`.
 3. jam-studio-agent writes it to `/agent-data/context.d/<first 12 hex of the fingerprint>/` and points the
-symlink `/agent-data/context` at it in one rename (older versions are then
-removed, so a reader always sees one complete tree), and starts every episode
-(`claude` process) with
-`--append-system-prompt-file /agent-data/context/CORE.md --system-prompt-snapshot off`.
-`off` matters: by default `claude` replays the first turn's system prompt on every
-`--continue`. Within one episode the system prompt is fixed; see [coves](coves.md).
+   symlink `/agent-data/context` at it in one rename (older versions are then
+   removed, so a reader always sees one complete tree), and starts every episode
+   (`claude` process) with
+   `--append-system-prompt-file /agent-data/context/CORE.md --system-prompt-snapshot off`.
+   `off` matters: by default `claude` replays the first turn's system prompt on every
+   `--continue`. Within one episode the system prompt is fixed; see [coves](coves.md).
 4. Every live refresh asks for `?turn-protocol=3`; a Jam that honors it compiles the
-[structured turn end](structured-turn-end.md)'s guidance for the turn-end rule
-(text is thinking unless it's sent; `send` names its conversation)
-and marks the bundle `turn_protocol: 3`.
-An older studio's `?turn-protocol=2` still gets that protocol's guidance, marked `turn_protocol: 2`.
+   [structured turn end](structured-turn-end.md)'s guidance for the turn-end rule
+   (text is thinking unless it's sent; `send` names its conversation)
+   and marks the bundle `turn_protocol: 3`.
+   An older studio's `?turn-protocol=2` still gets that protocol's guidance, marked `turn_protocol: 2`.
 5. No file or malformed JSON → the agent runs without context, exactly as before
-(`jam-studio-agent.log` then has no `session context applied` line). A directory it can't write
-is warned in `jam-studio-agent.log` and also runs without it. Either way any
-earlier bundle in `/agent-data/context/` is removed.
+   (`jam-studio-agent.log` then has no `session context applied` line). A directory it can't write
+   is warned in `jam-studio-agent.log` and also runs without it. Either way any
+   earlier bundle in `/agent-data/context/` is removed.
 
 ### The sandbox rules: context over `SANDBOX.md`
 
@@ -76,12 +77,12 @@ Jam serves a running session's bundle, recompiled from the current config, at
 identity, 404 without a registered instance). jam-studio-agent fetches it:
 
 * **before every later episode**—that episode's system prompt is current, and its
-first message gains: `Session context changed (role, studio) since your last turn — your
-system prompt is current; re-open any leaf you rely on.`
+  first message gains: `Session context changed (role, studio) since your last turn — your
+  system prompt is current; re-open any leaf you rely on.`
 * **before every wake it writes into a live episode**—the files are current but the
-system prompt is fixed for the episode, so the wake text gains: `Session context
-changed (role) — re-read /agent-data/context/CORE.md now; your system prompt
-catches up at your next episode.` A burst of coalesced wakes carries it once.
+  system prompt is fixed for the episode, so the wake text gains: `Session context
+  changed (role) — re-read /agent-data/context/CORE.md now; your system prompt
+  catches up at your next episode.` A burst of coalesced wakes carries it once.
 
 Only changed layers are named (a leaf edit counts). The first episode refreshes
 too (after a jam-studio-agent restart, say), without a notice. Every fetch—at a

@@ -2,6 +2,7 @@
 id: ROOT/configuration/dashboard
 conventions: [labels-are-in-sentence-case]
 ---
+
 # The dashboard, search, and health
 
 The admin console is the part of the Jam app for admins,
@@ -39,11 +40,11 @@ and the group of the page you are on is always open.
 The tree holds:
 
 * **Tracking**: the config repo the Jam follows
-([Editing on a branch and applying the config repo](config-branches.md)).
+  ([Editing on a branch and applying the config repo](config-branches.md)).
 * **Projects**: each project,
-with its **Members**, **Agents** (its roles), **Intercom**, and **Escalation**
-([Configuring a project](projects.md),
-[Configuring roles and raising agents](roles.md)).
+  with its **Members**, **Agents** (its roles), **Intercom**, and **Escalation**
+  ([Configuring a project](projects.md),
+  [Configuring roles and raising agents](roles.md)).
 * **Users** ([Configuring users](users.md)).
 * **Kits** ([Configuring a kit](kits.md)).
 * **Destinations** ([Configuring a destination](destination.md)).
@@ -61,12 +62,12 @@ Press `/` anywhere outside a text field to jump to it.
 Type at least 2 characters and press Enter.
 
 * If one thing's name is exactly what you typed,
-such as an agent's id or `acme/reviewer`,
-Jam opens its page.
+  such as an agent's id or `acme/reviewer`,
+  Jam opens its page.
 * Otherwise the **Search** page lists the matches,
-in groups.
-Each match links to its page.
-Type in the box on that page to search again as you type.
+  in groups.
+  Each match links to its page.
+  Type in the box on that page to search again as you type.
 
 ![Search results for "review"](../images/search.png)
 
@@ -92,33 +93,33 @@ It refreshes every 3 seconds.
 From top to bottom:
 
 * **Tiles** that count the agents by status:
-**Running**, **Waiting**, **Setting up**, **Lost / terminating** and **Idled**.
-Click one to open the **Agents** tab showing only those agents.
-Then come the counts of **Projects**, **Agents**, **Users**, and **Specs**
-(kits, destinations and model specs together).
-All but **Projects** open their list.
+  **Running**, **Waiting**, **Setting up**, **Lost / terminating** and **Idled**.
+  Click one to open the **Agents** tab showing only those agents.
+  Then come the counts of **Projects**, **Agents**, **Users**, and **Specs**
+  (kits, destinations and model specs together).
+  All but **Projects** open their list.
 * **Needs attention**: problems with the Jam itself
-(below).
+  (below).
 * **Operator notes**,
-when the Jam's own config file has notes for operators.
-Agents never see them.
+  when the Jam's own config file has notes for operators.
+  Agents never see them.
 * **Agent context**: what every agent on this Jam is told
-([](../projects/agent-context.md)).
+  ([](../projects/agent-context.md)).
 * **Managers**,
-when the Jam runs its studios on Studio Managers:
-each one's status, version, how many studios it runs and can run,
-when it was last seen,
-memory and disk use,
-how much disk it could free,
-its last clean-up,
-and what it is doing now, such as building a kit.
-The disk bar turns amber at 90% and red at 95%.
+  when the Jam runs its studios on Studio Managers:
+  each one's status, version, how many studios it runs and can run,
+  when it was last seen,
+  memory and disk use,
+  how much disk it could free,
+  its last clean-up,
+  and what it is doing now, such as building a kit.
+  The disk bar turns amber at 90% and red at 95%.
 * **Running agents**: every agent that has a studio,
-with its status,
-whether its connector and image are up to date,
-its project, role, manager and ticket,
-and when Jam last heard from it.
-**timeline** opens the agent's live session.
+  with its status,
+  whether its connector and image are up to date,
+  its project, role, manager and ticket,
+  and when Jam last heard from it.
+  **timeline** opens the agent's live session.
 
 ### Needs attention
 
@@ -153,13 +154,13 @@ such as `1 broken · 1 out of date`.
 On the tabs:
 
 * **Agents** counts agents whose studio is broken
-(lost, terminating, recovering, or failing to update its network rules)
-or out of date (an old image or connector).
+  (lost, terminating, recovering, or failing to update its network rules)
+  or out of date (an old image or connector).
 * **Config** counts configuration that names something that is not there:
-a role whose kit or model spec is gone,
-an escalation target who is nobody in the project,
-a kit Jam cannot read,
-or a destination that clashes with another one.
+  a role whose kit or model spec is gone,
+  an escalation target who is nobody in the project,
+  a kit Jam cannot read,
+  or a destination that clashes with another one.
 * **Health** counts the open critical and warning problems.
 * **Dashboard** counts all of them.
 
@@ -186,9 +187,9 @@ It refreshes every 10 seconds.
 Each one shows:
 
 * its severity:
-**critical** (agents fail now),
-**warning** (something works badly, or is about to),
-or **info** (shown here only),
+  **critical** (agents fail now),
+  **warning** (something works badly, or is about to),
+  or **info** (shown here only),
 * what is wrong, and for how long,
 * how to fix it, in a box you can copy from,
 * sometimes **Detail**, which you open for more,
@@ -206,10 +207,10 @@ Jam raises problems such as:
 * push notifications that keep failing,
 * a Studio Manager whose disk is nearly full,
 * a kit that could not be moved to the new format,
-or still uses an old name,
+  or still uses an old name,
 * a destination that sets a name reserved for Jam,
 * a config repo that Jam could not apply,
-or whose first apply waits for you to confirm it.
+  or whose first apply waits for you to confirm it.
 
 If your team gets alerts from Alertmanager,
 **Silences ↗** opens its page,
@@ -237,13 +238,13 @@ fill in any of the filters and click **Filter**:
 
 * **Project**.
 * **Participant**: the name of a person or of an agent, including agents that have ended,
-an account's handle,
-or the short id of an agent, an account, or a conversation ([](../concepts/ids.md)).
-As you type, the field suggests them.
+  an account's handle,
+  or the short id of an agent, an account, or a conversation ([](../concepts/ids.md)).
+  As you type, the field suggests them.
 * **Body contains**: text in the message.
 * **Since** and **Until**: dates, taken as whole days in UTC.
-A date Jam cannot read is left out,
-and the page says so.
+  A date Jam cannot read is left out,
+  and the page says so.
 
 The filters go into the page's address,
 so you can share a filtered view as a link.
@@ -257,16 +258,14 @@ There, **Participant** takes and suggests the old log's forms,
 such as `user:alice` or `actor:` and an agent's full id.
 
 :::internal
-
 ## Notes for the team
 
 * The console's pages and URLs: `metafore/books/architecture/usage/jam/ui-console.md`;
-the badges: `ui-attention.md`;
-conditions, `/metrics` and the Alertmanager bundle: `monitoring.md`.
+  the badges: `ui-attention.md`;
+  conditions, `/metrics` and the Alertmanager bundle: `monitoring.md`.
 * Code: `web/app/src/admin/dash`, `admin/health`, `admin/search`, `admin/config/ConfigTree.tsx`;
-on the server, `internal/jam/adminui/attention.go` (the attention items), `tree.go`, `search.go`, `api_dash.go`.
+  on the server, `internal/jam/adminui/attention.go` (the attention items), `tree.go`, `search.go`, `api_dash.go`.
 * The Needs attention card lists the Jam-scope items only (conditions, kits, destinations); a project's items are on the badges and rows.
 * Operator notes on the dashboard come from `operator-notes` in `jam.yml`; the card is read-only there.
 * `jam attention list` shows the same conditions on the command line.
-
 :::

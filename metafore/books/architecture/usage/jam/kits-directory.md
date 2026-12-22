@@ -6,6 +6,7 @@ prereqs: kits.md
 tier: leaf
 updated: 2026-11-01
 ---
+
 # The kit directory
 
 ## The directory
@@ -41,7 +42,7 @@ every write too ([kits-drafts](kits-drafts.md)).
 * Modes are `0644` or `0755`: any executable bit becomes `0755`.
 * At most 2000 files, 64 MiB in total and 4 MiB a file.
 * A path is relative and valid UTF-8, and has no control or format character and
-no `.` or `..` segment.
+  no `.` or `..` segment.
 
 ## Storage
 
@@ -62,9 +63,9 @@ once, in one transaction, and logs `kits migrated to trees`:
 
 * A packed `base.context` becomes files at the root, modes kept.
 * `context-files` become files, the `dockerfile` key becoming `Dockerfile`,
-each `0644`.
+  each `0644`.
 * `kit.yml` becomes the stored definition re-rendered without the context
-fields. The context's own `.dockerignore` applies, as it did to the build.
+  fields. The context's own `.dockerignore` applies, as it did to the build.
 
 The migration holds every distinct file of every old context in memory at once,
 until its transaction commits: allow for their unpacked size.
@@ -96,7 +97,7 @@ Errors are fixed text, located by path, and never echo file contents or an
 unsafe name:
 
 | Error | Cause |
-| --- | --- |
+| - | - |
 | `<path>: symlinks are not allowed` | A symlink in the directory, for example `kits/app/run.sh` (`hard links are not allowed` and `not a regular file` alike). |
 | `kit app: kit.yml missing at the root` | No `kit.yml` at the directory's root. |
 | `kit app: 2001 files (limit 2000)` | Too many files after `.dockerignore` (from the command-line tool, `<dir>: …`). |

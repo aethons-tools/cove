@@ -6,6 +6,7 @@ prereqs: usage/jam/intercom-ui.md for what the user area does; superpowers/specs
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The Jam app (`web/app`)
 
 The Jam app is the React single-page app that is the user area, served at **`/app/user/`**

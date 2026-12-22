@@ -6,6 +6,7 @@ prereqs: model-specs.md for the model-spec entity; header-specs.md for destinati
 tier: leaf
 updated: 2026-11-01
 ---
+
 # Model-spec principal header rules
 
 A [model-spec](model-specs.md)'s principal may carry **header rules**: extra
@@ -27,7 +28,7 @@ principal:
 Each rule has a `name` and **exactly one** action:
 
 | Action | Effect on the forwarded request |
-| --- | --- |
+| - | - |
 | `set: VALUE` | Replaces the header with `VALUE` (any value the cove sent is dropped). |
 | `ensure-list-item: ITEM` | Treats the header as a comma-separated list and appends `ITEM` unless it is already there (items compare with surrounding whitespace trimmed); absent header → just `ITEM`. Repeated header lines count as one list and are rewritten as one comma-joined line, every item kept in order. Idempotent. |
 
@@ -71,13 +72,13 @@ each rule is checked; a refusal names `principal.headers[i]` and never
 echoes a value:
 
 * `name` is a valid HTTP header name the proxy can carry—not hop-by-hop
-(`Connection`, `Te`, `Upgrade`, …) and not `Host`;
+  (`Connection`, `Te`, `Upgrade`, …) and not `Host`;
 * `name` is never `Authorization`, `X-Api-Key`, `Cookie` or any `Proxy-*`
-header (credentials, sessions and the proxy's own headers), and does not end
-in `pass:c[+]` (keeps the [UI syntax](#in-the-admin-ui) unambiguous);
+  header (credentials, sessions and the proxy's own headers), and does not end
+  in `pass:c[+]` (keeps the [UI syntax](#in-the-admin-ui) unambiguous);
 * exactly one of `set` / `ensure-list-item`, non-empty;
 * the value is single-line (no CR, LF or NUL) without leading or trailing
-whitespace; an `ensure-list-item` is one item (no comma);
+  whitespace; an `ensure-list-item` is one item (no comma);
 * at most 16 rules.
 
 At apply time the broker re-checks each rule and also **skips** one that names

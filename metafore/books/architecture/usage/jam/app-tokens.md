@@ -6,6 +6,7 @@ prereqs: ui.md for the browser login and the Principal
 tier: leaf
 updated: 2026-11-04
 ---
+
 # App tokens
 
 An app token is an opaque bearer credential a user hands to a client, so the client acts as that user without a browser cookie.
@@ -15,7 +16,7 @@ The routes exist only when browser login is configured ([ui.md](ui.md#signing-in
 ## Sign-in: consent and PKCE
 
 | Route | Does |
-| --- | --- |
+| - | - |
 | `GET /app/auth/app-token` | The consent page. Signs the user in first if needed, then asks Allow or Cancel. |
 | `POST /app/auth/app-token` | The page's form. Same-origin checked. Redirects (303) to the client with `state` and either `code` or `error=access_denied`. |
 | `POST /app/auth/app-token/exchange` | JSON `{code, code_verifier, redirect}`. Returns `{token, expires_at, user, admin}`; `admin` says whether the token may use the admin API. |
@@ -69,7 +70,7 @@ When you remove an operator, revoke their app tokens too (see [Revocation](#revo
 Send `Authorization: Bearer <token>`.
 
 | Where | Result |
-| --- | --- |
+| - | - |
 | `/app/user/*`, `/me/studios/*` and `/me/vscode*` | Accepted. |
 | `POST`/`DELETE /app/user/push/subscriptions`, `GET /app/user/push/key` | `403`. Push belongs to a browser. |
 | `/app/admin/api/*`, with a token minted with operator standing | Accepted, as that operator. |

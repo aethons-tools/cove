@@ -6,6 +6,7 @@ prereqs: INDEX.md for the service overview; operators.md for the admin-client fl
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Managed studios (the supervisor)
 
 Jam keeps a **runtime registry** of the studios it manages—each a raised
@@ -25,17 +26,17 @@ grants) and a runtime **Instance** keyed by that actor's id. The Instance carrie
 two status fields with different owners:
 
 * **Phase** (Jam owns it): `raising → live → terminating → gone`, or, when its
-studio dies (the reconciler finds it dead, or its agent exits without `end`),
-`→ recovering → live`—see [Recovery](#recovery); a session raised before
-recovery existed, or lost with its manager, goes `→ lost → terminating`. A `live` studio
-waiting for a reply can also go `→ idled`—paused (`docker pause`), with
-lease-reaping suspended—and back `→ live` on reply, or torn down by the
-role's [idle timeout](turn-end.md#idle-timeout) (never for waiting alone); see [wake-on](wake-on.md) for
-the wake-on/pause mechanics.
+  studio dies (the reconciler finds it dead, or its agent exits without `end`),
+  `→ recovering → live`—see [Recovery](#recovery); a session raised before
+  recovery existed, or lost with its manager, goes `→ lost → terminating`. A `live` studio
+  waiting for a reply can also go `→ idled`—paused (`docker pause`), with
+  lease-reaping suspended—and back `→ live` on reply, or torn down by the
+  role's [idle timeout](turn-end.md#idle-timeout) (never for waiting alone); see [wake-on](wake-on.md) for
+  the wake-on/pause mechanics.
 * **Activity** (the studio reports it, only while `live`): `running | holding | waiting | blocked | done`. Reporting `done` after `end` (or during a teardown)
-ends the session; without it the session [recovers](#recovery).
-`holding` means the turn ended but background tasks are still running—see
-[turn-end.md](turn-end.md#holding).
+  ends the session; without it the session [recovers](#recovery).
+  `holding` means the turn ended but background tasks are still running—see
+  [turn-end.md](turn-end.md#holding).
 
 Each Instance is **leased** to the Jam process supervising it. A lease has a
 TTL; the owner renews it, and if it expires another process may take over
@@ -84,15 +85,15 @@ Jam raises studios on named **managers**: remote Studio Managers (see [studio-ma
 A raise may name where it may run, and how long to wait for a place:
 
 * `--manager <name>` (repeatable; the order is the preference) on `studio raise`
-and [`session request`](personal-sessions.md#the-verbs), or `managers` in the
-`POST /admin/coves` and `POST /admin/sessions/personal` bodies. Jam tries the
-named managers in that order and raises on the first that is available.
+  and [`session request`](personal-sessions.md#the-verbs), or `managers` in the
+  `POST /admin/coves` and `POST /admin/sessions/personal` bodies. Jam tries the
+  named managers in that order and raises on the first that is available.
 * With none named, Jam tries every manager in registration order.
 * `--placement-timeout <duration>` (`placement_timeout`, a Go duration such as
-`30s`) is how long to wait for a manager to become available. `0`, or leaving it
-out, means do not wait: the raise fails at once if none is available.
+  `30s`) is how long to wait for a manager to become available. `0`, or leaving it
+  out, means do not wait: the raise fails at once if none is available.
 * An unknown manager name is refused; a named manager that is not connected is
-skipped, and the raise fails once the timeout runs out.
+  skipped, and the raise fails once the timeout runs out.
 
 The manager a studio runs on is shown as `manager=<name>` in `studio list` and as
 `manager` in the cove summary.
@@ -117,14 +118,14 @@ jam studio upgrade  --id spider-42 [--force] [--wait] [--wait-timeout 15m]
 ```
 
 * `studio raise` starts a **new session** (a minted `ses_…` id, printed) and
-enrolls its identity (the role must exist—fail-closed), recording a `live`
-Instance. It takes an ephemeral slot under the role's cap first, like a
-Requisitioner raise (`409` when the cap is reached). `--id` is the session's **label**: unique among live sessions (409
-otherwise), with no `/` and not shaped like a [short id](ids.md) such as `ses_aa0003` (400), it addresses the session in `status`/`teardown` (as does its id),
-and is free again once the session ends—a later raise under it is a new
-session that inherits nothing. The role supplies scope, exactly as with
-[enroll](roster.md). `--prompt-file` supplies the workload prompt (read
-host-side, never on argv)—required by the real launcher; see [coves-raise](coves-raise.md).
+  enrolls its identity (the role must exist—fail-closed), recording a `live`
+  Instance. It takes an ephemeral slot under the role's cap first, like a
+  Requisitioner raise (`409` when the cap is reached). `--id` is the session's **label**: unique among live sessions (409
+  otherwise), with no `/` and not shaped like a [short id](ids.md) such as `ses_aa0003` (400), it addresses the session in `status`/`teardown` (as does its id),
+  and is free again once the session ends—a later raise under it is a new
+  session that inherits nothing. The role supplies scope, exactly as with
+  [enroll](roster.md). `--prompt-file` supplies the workload prompt (read
+  host-side, never on argv)—required by the real launcher; see [coves-raise](coves-raise.md).
 * `studio status` reports the studio's activity; `--activity done` triggers teardown.
 * `studio teardown` tears the studio down and revokes its identity (idempotent).
 * `studio upgrade` restarts any session on the current image, keeping its state: [](standing-upgrade.md).

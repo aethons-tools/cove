@@ -6,6 +6,7 @@ prereqs: serve.md for the `pool:` config block + the broker model and `destinati
 tier: leaf
 updated: 2026-11-13
 ---
+
 # The subscription account pool
 
 By default the `anthropic` [destination](destinations.md) injects a single
@@ -18,16 +19,16 @@ drawing from a pool of real `claude` subscription logins. It is enabled by the
 
 ## How it works
 
-With a `pool:` block, each raised cove is seeded *`ANTHROPIC_AUTH_TOKEN` = its
-Jam identity token* (via the connector snippet—no `.credentials.json`, no
-`ANTHROPIC_API_KEY`). `claude` sends that identity as a *static
-`Authorization: Bearer`* with **no OAuth 2.0 session**—it never validates,
+With a `pool:` block, each raised cove is seeded _`ANTHROPIC_AUTH_TOKEN` \= its
+Jam identity token_ (via the connector snippet—no `.credentials.json`, no
+`ANTHROPIC_API_KEY`). `claude` sends that identity as a _static
+`Authorization: Bearer`_ with **no OAuth 2.0 session**—it never validates,
 refreshes, or contacts `platform.claude.com`, so a `401` can't make it
 self-destruct its own credentials (the failure mode of the earlier dummy-
 `claudeAiOauth` approach—see the spec's Revision B).
 
 The anthropic destination carries the identity on the bearer
-(`--identity-in bearer --apply bearer`, `--cred-name` = the pool's `cred-name`).
+(`--identity-in bearer --apply bearer`, `--cred-name` \= the pool's `cred-name`).
 The broker authenticates the identity exactly as before
 (`HashToken` → actor → `Decide`—see the [broker model](serve.md#the-broker-model)),
 resolves the credential from the pool—binding the identity to a pool account
@@ -38,8 +39,8 @@ the forwarded `anthropic-beta` header ([below](#the-oauth-20-beta)). So
 `api.anthropic.com` sees a genuine subscription request with the pool account's
 real bearer.
 
-Because a subscription carries its own rate limits, *size the pool to your cove
-concurrency*—one account can back several coves but throttles.
+Because a subscription carries its own rate limits, _size the pool to your cove
+concurrency_—one account can back several coves but throttles.
 
 The launcher chooses the mode; the cove is unaware. See
 [coves-raise](coves-raise.md) for where credentialing lands
@@ -92,8 +93,8 @@ token) loses the broker's guarantee, so the scan gives the specs naming that
 credential the equivalent principal header rule
 `{name: anthropic-beta, ensure-list-item: oauth-2025-04-20}`.
 
-**Account exclusivity.** A pool account must be a `claude auth login` *grant
-nothing else holds.* Subscription refresh tokens rotate on every use, and reusing
+**Account exclusivity.** A pool account must be a `claude auth login` _grant
+nothing else holds._ Subscription refresh tokens rotate on every use, and reusing
 a rotated token trips the provider's theft defense and revokes the whole grant—
 so copying an _active_ interactive login into the pool guarantees an eventual
 `invalid_grant`. Give each pool account its own dedicated login (same Anthropic

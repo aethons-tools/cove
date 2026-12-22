@@ -2,6 +2,7 @@
 id: ROOT/concepts/escalation
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Escalation
 
 When an agent needs a person,
@@ -75,13 +76,13 @@ or the session ends.
 When a session that asked for a person starts to wait:
 
 1. Jam calls in tier 0 at once.
-Jam checks every 30 seconds,
-so this can take up to half a minute.
+   Jam checks every 30 seconds,
+   so this can take up to half a minute.
 2. If the tier's wait passes and the session still waits,
-Jam calls in the next tier.
+   Jam calls in the next tier.
 3. After the last tier, Jam stops.
-It does not start again from tier 0,
-and it never ends the session.
+   It does not start again from tier 0,
+   and it never ends the session.
 
 To be **called in** means that Jam opens a DM between you and the session,
 or a group DM when the tier has several people
@@ -114,21 +115,19 @@ the tier called in last, when, and on which chain
 ([](../configuration/agents.md)).
 
 :::internal
-
 ## Notes for the team
 
 * The engine is `internal/escalate` (`escalate.go`).
-It polls every `runtime.escalation-poll-interval` (default `30s`).
-"Asked for a person" is `jam.AskedForPerson`:
-`EscalationAsked` (the `escalate` tool, cleared on the next wake),
-open asks, or a `needs-input` report.
+  It polls every `runtime.escalation-poll-interval` (default `30s`).
+  "Asked for a person" is `jam.AskedForPerson`:
+  `EscalationAsked` (the `escalate` tool, cleared on the next wake),
+  open asks, or a `needs-input` report.
 * A tier's state (`EscalationTier`, `TierPingedAt`) resets each time the session enters Waiting.
 * The DM or group and the notice are `Intercom.Escalate` (`internal/jam/intercom_escalate.go`);
-Jam acts on the operator's policy, so the role's addressing is not checked.
-The work log's copy names nobody in its id, so push notifies each person once, in the DM.
+  Jam acts on the operator's policy, so the role's addressing is not checked.
+  The work log's copy names nobody in its id, so push notifies each person once, in the DM.
 * The chains are `escalation` and `escalation-by-category` in `projects/<p>/project.yml`;
-`jam project escalation list <project>` prints them.
+  `jam project escalation list <project>` prints them.
 * Not built: Jam choosing a category itself, tiers that call in a session or post to a room, showing the tier in `jam studio list`.
 * Depth: `metafore/books/architecture/usage/jam/escalation.md`.
-
 :::

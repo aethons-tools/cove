@@ -6,13 +6,14 @@ prereqs: session-context.md for how layers are compiled and delivered
 tier: leaf
 updated: 2026-11-09
 ---
+
 # Authoring session context
 
 Three layers of a session's [context](session-context.md) are written by operators;
 each is applied at the session's **next raise**:
 
 | Layer | In the config repo | Core budget | Delivered |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | Project | `projects/<p>/context.md` (resources: `project.yml`) | 1200 B, including the one-line resources pointer | after Studio |
 | Role | `context:` in `projects/<p>/roles/<r>.yml` | 1200 B | after Project |
 | Jam | `context.md` at the root | 800 B | last—wins on conflict |
@@ -89,10 +90,10 @@ list); a malformed body has only `error`.
 ## Limits and rules
 
 * An over-budget core, a bad or duplicate leaf name, a leaf without a read-when (or
-one over 160 bytes), more than 20 leaves or 64 KiB of leaf bodies, a bad resource,
-or a project leaf named `resources.md` (reserved for the generated list) is
-refused by the plan and nothing changes.
+  one over 160 bytes), more than 20 leaves or 64 KiB of leaf bodies, a bad resource,
+  or a project leaf named `resources.md` (reserved for the generated list) is
+  refused by the plan and nothing changes.
 * Raise warns in Jam's log when an authored core restates an egress host or a
-message target—the Studio layer already lists those.
+  message target—the Studio layer already lists those.
 * Context is plain text in every session's prompt: **never put a credential in it.**
 * Role, project, and Jam context are part of `jam export` ([backup](backup.md)).

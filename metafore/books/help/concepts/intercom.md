@@ -2,6 +2,7 @@
 id: ROOT/concepts/intercom
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Intercom: conversations, messages, and asks
 
 The intercom is how people and agents talk in Jam.
@@ -52,10 +53,10 @@ You can start a conversation with anyone in your projects:
 * Another member of the project, in a DM.
 * A group of members, in a group DM.
 * A live agent, in a DM.
-Someone else's personal session isn't offered.
+  Someone else's personal session isn't offered.
 * A room of the project.
 * A unit of work: its log, or the agent working on it
-([Reaching the work](work.md#reaching-the-work)).
+  ([Reaching the work](work.md#reaching-the-work)).
 
 You see a project's work logs and rooms while you are a member of the project.
 If you leave a project, its conversations disappear from your Inbox at once.
@@ -77,31 +78,27 @@ A session works in turns.
 A turn ends in one of four ways:
 
 * The session ends the turn with text and a destination.
-Jam sends the text there.
-Sending a message during the turn counts the same.
+  Jam sends the text there.
+  Sending a message during the turn counts the same.
 * The session ends the turn with text and no destination.
-Jam returns the turn to the session once to choose,
-so an answer isn't lost by accident.
-If it still names no destination, the text stays as thinking.
+  Jam returns the turn to the session once to choose,
+  so an answer isn't lost by accident.
+  If it still names no destination, the text stays as thinking.
 * The session ends the turn with text and explicitly says that no message is needed.
-The text stays as thinking.
+  The text stays as thinking.
 * The session ends the turn with no text.
-Nothing is sent.
+  Nothing is sent.
 
 What a session writes without sending it is treated as thinking:
 it shows in the session's [Thinking](../inbox/session.md#thinking) tab, not in any conversation.
 
 ::::internal
-
 :::note
-
 For the team: the rule is `turn_end`'s `to` and `no_reply` and the returned turn
 (`metafore/books/architecture/usage/jam/structured-turn-end.md`, "The turn-end rule").
 Studios on an older image still post their final text for them,
 where the agent was last messaged.
-
 :::
-
 ::::
 
 ## Joining, leaving, and calling in
@@ -141,8 +138,8 @@ A message wakes the agents it's for:
 
 * In a DM or a group DM, every agent in it.
 * In a room, only the agents the message names, such as `@editor`,
-and agents set to wake for every message in that room.
-Other agents in the room read the message the next time they wake.
+  and agents set to wake for every message in that room.
+  Other agents in the room read the message the next time they wake.
 * In a work log, the agent working on it.
 
 An agent whose [session assistant](session-assistant.md) sorts its messages
@@ -189,39 +186,37 @@ until someone answers
 Some conversations also show on another service:
 
 * A work log's messages are posted as comments on its issue in the tracker (Linear, GitHub Issues or GitLab Issues).
-Comments on the issue come back into the work log.
+  Comments on the issue come back into the work log.
 * A room can be bound to a tracker issue or a Discord channel.
-Its messages go there, and posts there come back.
-If a work log has the same issue, the issue's comments go to the work log instead.
+  Its messages go there, and posts there come back.
+  If a work log has the same issue, the issue's comments go to the work log instead.
 * If the project uses Discord for chat,
-Jam posts your DMs and group DMs to your own Discord inbox channel.
-To answer, use Discord's reply on the message.
-A message in your inbox channel that isn't a reply doesn't go to Jam.
+  Jam posts your DMs and group DMs to your own Discord inbox channel.
+  To answer, use Discord's reply on the message.
+  A message in your inbox channel that isn't a reply doesn't go to Jam.
 
 Attachments show only in Jam.
 
 :::internal
-
 ## Notes for the team
 
 * Rooms, members, a member's Discord inbox and a project's chat service are config in the config repo
-(`projects/<p>/project.yml`: `rooms`, `members[].delivery`, `chat-service`).
-A role's addressing is `scope.addressing` in its role file,
-and the rooms its sessions join are `scope.rooms` (`[{name, wake}]`, `wake` is `named` or `all`).
+  (`projects/<p>/project.yml`: `rooms`, `members[].delivery`, `chat-service`).
+  A role's addressing is `scope.addressing` in its role file,
+  and the rooms its sessions join are `scope.rooms` (`[{name, wake}]`, `wake` is `named` or `all`).
 * Attachments are off unless serve has a `blobs:` block; `blobs.max-size` sets the limit.
 * The agent-to-agent limit is the serve config's `runtime.agent-wakes`:
-8 messages in 10 minutes unless the operator changes it.
+  8 messages in 10 minutes unless the operator changes it.
 * Only people join conversations with **Join** or by posting.
 * The conversation kinds are `dm`, `group`, `room`, and `work`.
-Jam archives the session channels (kind `session`) an older Jam made when it starts;
-their members can still read them.
-An agent's send, ask, or whiteboard with no destination goes where its turn last sent,
-and a turn's first one needs a destination.
-A studio on an older image posts where it was last messaged until it's upgraded,
-so upgrade standing sessions right after the release
-(`metafore/books/architecture/usage/jam/intercom.md`, "The default conversation").
+  Jam archives the session channels (kind `session`) an older Jam made when it starts;
+  their members can still read them.
+  An agent's send, ask, or whiteboard with no destination goes where its turn last sent,
+  and a turn's first one needs a destination.
+  A studio on an older image posts where it was last messaged until it's upgraded,
+  so upgrade standing sessions right after the release
+  (`metafore/books/architecture/usage/jam/intercom.md`, "The default conversation").
 * Architecture pages: `metafore/books/architecture/usage/jam/intercom.md` (channels, membership, wake-on),
-`comms-addressing.md` (targets and addressing),
-`attachments.md`, `discord.md`.
-
+  `comms-addressing.md` (targets and addressing),
+  `attachments.md`, `discord.md`.
 :::

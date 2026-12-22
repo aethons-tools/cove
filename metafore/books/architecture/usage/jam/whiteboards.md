@@ -6,6 +6,7 @@ prereqs: intercom.md for channels and the live push; comms-addressing.md for `to
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Whiteboards
 
 A **board** is a shared canvas in one conversation. Whoever may read the
@@ -27,7 +28,7 @@ and two moving the same one converge. Every accepted change bumps the board's
 ## Routes
 
 | Route | Result |
-| --- | --- |
+| - | - |
 | `POST /app/user/api/boards` `{channel, title}` → `201 {board, channel}` / `POST /squawks/boards` `{title, to?}` → `201 {board_id, channel}` | posts the board's card in the conversation |
 | `GET /app/user/api/boards/{id}` | `{id, title, channel, readOnly}`: what the app's editor opens |
 | `GET …/boards/{id}/elements?since=` | `{seq, elements}` (Excalidraw element JSON) |
@@ -44,15 +45,15 @@ merge, 64 KB per element, 8 MB per request.
 * **`board_create(title, to?)`**—a board in `to`, else where the turn's last `send` went (a turn's first post needs a `to`; [the default conversation](intercom.md#the-default-conversation)).
 * **`boards()`**—the boards it can reach.
 * **`board_read(board_id)`**—compact elements: `{id, type, x, y, w, h, text, from, to, color, frame}`; a shape's label is its `text`, an arrow's ends are
-`from`/`to`. Freehand strokes show only their bounds.
+  `from`/`to`. Freehand strokes show only their bounds.
 * **`board_apply(board_id, ops)`**—`add` (rectangle, ellipse, diamond,
-text, arrow, line, frame; an arrow with `from`/`to` connects two shapes and
-follows them when they move), `update` (move, resize, relabel, recolour),
-`delete` (with its label and connected arrows). All or nothing: a bad op
-fails the batch with the reason (a batch is at most 500 changed elements),
-and an apply never interleaves with another edit of the board.
+  text, arrow, line, frame; an arrow with `from`/`to` connects two shapes and
+  follows them when they move), `update` (move, resize, relabel, recolour),
+  `delete` (with its label and connected arrows). All or nothing: a bad op
+  fails the batch with the reason (a batch is at most 500 changed elements),
+  and an apply never interleaves with another edit of the board.
 * **`board_snapshot(board_id)`**—writes `~/boards/<id>-<seq>.png`, with the board's short id as `<id>` ([ids](ids.md)), and returns
-the path, to look at (freehand included).
+  the path, to look at (freehand included).
 
 ## The renderer
 
@@ -70,7 +71,7 @@ A conversation you can post in has **New whiteboard** in its header (it asks a
 title, then opens the board). A board's card shows its title, a live thumbnail
 and **Open**, which goes to the app's `/app/user/boards/<id>`: the Excalidraw
 editor (a lazily loaded chunk of the [Jam app](../../web-app.md)) under
-**← Back to chat**. Edits save as you draw—the changed elements, ~300 ms after
+**← Back to chat**. Edits save as you draw—the changed elements, \~300 ms after
 the last change and at least every second during a long drag; a failed save
 retries, and leaving with unsaved edits saves them first (closing the tab
 warns). Others' and agents' edits appear live (the `board` event, with a 30 s

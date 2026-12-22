@@ -6,15 +6,16 @@ prereqs: intercom.md for the inbox, commit cursor and wake-on; turn-end.md for w
 tier: leaf
 updated: 2026-12-10
 ---
+
 # The structured turn end
 
 An agent loop ends each turn with a message. Under the structured turn end, Jam uses that instead of making the agent do its messaging in tool calls:
 
 * **The wake brings the messages.** The agent's prompt carries its pending messages.
 * **Text is thinking unless it's sent.** Nothing the agent writes is posted for it:
-it answers with `send`, `ask`, or `report`,
-or ends with `turn_end` and a `to`, which posts its final text there
-([the turn-end rule](#the-turn-end-rule)).
+  it answers with `send`, `ask`, or `report`,
+  or ends with `turn_end` and a `to`, which posts its final text there
+  ([the turn-end rule](#the-turn-end-rule)).
 * **Handled is the default.** What the agent was shown is committed for it.
 
 A plain question and answer then costs one model call, not a `read` → answer → `send` → `commit` round. The design is in the [spec](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-10-28-structured-turn-end-design.md).
@@ -26,10 +27,10 @@ It is on per studio, and only when both sides speak it:
 * **The studio asks for it.** The studio's jam-studio-agent fetches its context with `GET /context?turn-protocol=3` (the turn-end rule).
 * **Jam confirms it.** A Jam that knows the protocol compiles the matching guidance and answers with `"turn_protocol": 3` in the bundle. It also records the protocol on the Instance, so setup inspection compiles the same context again, and so `send` knows to refuse a missing `to` ([below](structured-turn-end.md)).
 * **An older studio** asks for `2`, whose cove still posts its final text for it.
-Jam keeps answering `2` with that protocol's guidance
-("End your turn with your reply"),
-and a `send` with no `to` from it goes to the session's
-[default conversation](intercom.md#the-default-conversation).
+  Jam keeps answering `2` with that protocol's guidance
+  ("End your turn with your reply"),
+  and a `send` with no `to` from it goes to the session's
+  [default conversation](intercom.md#the-default-conversation).
 * **Otherwise it stays off.** A studio without a live context refresh, or a Jam that answers without the protocol it asked for, keeps the legacy behavior: the read prompt, explicit `send`/`commit`, and the legacy guidance. This prevents a Jam and a studio that disagree from duplicating replies (or the reverse, losing them).
 
 ## Delivery: messages in the wake
@@ -61,11 +62,11 @@ A turn that didn't end normally posts, commits, returns, and applies nothing: an
 A turn ends in one of four ways:
 
 * **Text and a destination:** `turn_end` with a `to` posts the trimmed final text there,
-as the session, marked as a turn end's (`POST /squawks` with `auto: true`).
-A `send`, `ask`, or `report` during the turn counts the same:
-the final text then stays thinking.
+  as the session, marked as a turn end's (`POST /squawks` with `auto: true`).
+  A `send`, `ask`, or `report` during the turn counts the same:
+  the final text then stays thinking.
 * **Text and no message needed:** `turn_end` with `no_reply: true` (or `post: false`).
-The text stays thinking.
+  The text stays thinking.
 * **No text:** nothing is posted, and the turn isn't returned.
 * **Text with no destination:** the turn is **returned**.
 
@@ -122,7 +123,7 @@ and a turn's first one is refused by both the MCP server and Jam
 `turn_end` is an intercom tool, called before the final message, only when the defaults don't fit. The last call in a turn wins, and it applies to that turn only.
 
 | Field | Default | Effect |
-| --- | --- | --- |
+| - | - | - |
 | `to` | — | where the final text is posted (`send`'s targets); without it, the final text is thinking |
 | `no_reply` | false | true: no message is needed; the text stays thinking and the turn isn't returned |
 | `post` | true | false: read as `no_reply: true` |

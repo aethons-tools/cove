@@ -7,6 +7,7 @@ tier: leaf
 updated: 2026-11-17
 normative: true
 ---
+
 # Keeping the prompt cache warm
 
 Every turn sends the session's whole context to the model.
@@ -32,7 +33,7 @@ cache: {ttl: 1h, keep-warm: 4h, threshold: 30000}
 ```
 
 | Field | Values | Meaning |
-| --- | --- | --- |
+| - | - | - |
 | `ttl` | `5m` or `1h` | How long the prompt cache lives after each turn. Unset leaves the harness's default. |
 | `keep-warm` | a duration, `0` to `24h` | How long after a turn ends Jam keeps the cache from expiring. Unset or `0` means Jam doesn't keep it warm and doesn't ask the session to compact. |
 | `threshold` | tokens, a whole number, `0` or more | The context size below which Jam does neither. Unset is `0`: every session is kept warm. |
@@ -79,12 +80,12 @@ When a turn ends and `keep-warm` is set,
 Jam starts the keep-warm schedule from the turn's end:
 
 1. Every `ttl` minus one minute (`ttl` unset counts as `5m`),
-Jam wakes the session with the reason `keep-warm`.
-The wake reads the cache, which refreshes it.
+   Jam wakes the session with the reason `keep-warm`.
+   The wake reads the cache, which refreshes it.
 2. One minute before `keep-warm` runs out,
-Jam wakes the session with the reason `compact-due` instead.
+   Jam wakes the session with the reason `compact-due` instead.
 3. Any other wake cancels the schedule.
-The next turn's end starts it again.
+   The next turn's end starts it again.
 
 Before each of these wakes, Jam reads the session's **context size**:
 the input of the last model call of the turn that ended,
@@ -108,7 +109,7 @@ They resume a paused studio first, as the idle wake does
 ([Idle timeout](turn-end.md#idle-timeout)).
 
 | Reason | Rendered as |
-| --- | --- |
+| - | - |
 | `keep-warm` | `Keep-warm: nothing to do. End the turn with no text.` A turn woken only by `keep-warm` MUST be told to send nothing; Jam MUST NOT post or return its text, and doesn't commit any messages for it. |
 | `compact-due` | `Compact due: the cache expires soon. Put what you need next in compact_instructions or resume, and end with turn_end next: compact.` If that turn ends without compacting, Jam compacts the session itself, as the session view's **Compact** does ([session controls](../jam-studio-agent/attach.md#session-controls-interrupt-compact-clear)), once the turn's events have had 15 seconds to arrive. |
 
@@ -127,18 +128,16 @@ the session reads it as usual,
 and the keep-warm reason adds nothing to the prompt.
 
 :::internal
-
 ## Notes for the team
 
 * The starting profiles for the `test` project, and why, are in the process book's **Roles and their sessions**.
-The optimizer tunes them from its daily review.
+  The optimizer tunes them from its daily review.
 * Checked by hand on Claude Code 2.1.287 (COV-398):
-`promptCacheTtl: "1h"` in a `--settings` file turns the `result` event's
-`usage.cache_creation` from `ephemeral_5m_input_tokens` to `ephemeral_1h_input_tokens`,
-in `-p` with JSON or stream-JSON output,
-and `promptCacheTtl: "5m"` keeps 5-minute writes.
-`CLAUDE_CODE_PROMPT_CACHE_TTL=1h` and `ENABLE_PROMPT_CACHING_1H=1` have the same effect;
-Jam uses the setting.
-Check it again when the harness's version changes.
-
+  `promptCacheTtl: "1h"` in a `--settings` file turns the `result` event's
+  `usage.cache_creation` from `ephemeral_5m_input_tokens` to `ephemeral_1h_input_tokens`,
+  in `-p` with JSON or stream-JSON output,
+  and `promptCacheTtl: "5m"` keeps 5-minute writes.
+  `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` and `ENABLE_PROMPT_CACHING_1H=1` have the same effect;
+  Jam uses the setting.
+  Check it again when the harness's version changes.
 :::

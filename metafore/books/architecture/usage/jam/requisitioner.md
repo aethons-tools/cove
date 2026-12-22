@@ -6,6 +6,7 @@ prereqs: coves.md for what a raised managed studio does (the supervisor + Launch
 tier: leaf
 updated: 2026-12-14
 ---
+
 # The Requisitioner
 
 The **Requisitioner** is an always-on loop inside `jam serve` that
@@ -95,38 +96,38 @@ The adapter's read is still the one path that reads the tracker,
 so Jam trusts nothing in the signal beyond "something changed."
 
 * **Through the hub.** Point the tracker's webhook at the receiver's `/hooks/<connection>`
-([jam-hub/gcp](../jam-hub/gcp.md#point-the-webhooks-at-the-receiver)).
-Jam needs no inbound route.
+  ([jam-hub/gcp](../jam-hub/gcp.md#point-the-webhooks-at-the-receiver)).
+  Jam needs no inbound route.
 * **Jam's own route.** `POST /hooks/tracker/<connection>` (the connection's name),
-on the listener that serves the Admin API;
-the tracker must be able to reach it.
-It needs no admin session: the signature (GitLab's token) is its only check.
-It checks, reduces, and publishes the webhook as the receiver does ([signal-format](signal-format.md#from-a-webhook-to-a-signal)).
-Point the Linear workspace's webhook (issues and comments),
-the GitHub repo's webhook (issues, issue comments, pull requests, pull request reviews, check suites, check runs, and statuses; media type `application/json`),
-or the GitLab project's webhook (issues events, comments, merge request events, and pipeline events, with the secret token set) at it,
-and, when the block's `pull-requests` names a connection, a webhook on each repository or project whose pull requests the [PR watcher](pr-watcher.md) reads
-at that connection's own route, `/hooks/tracker/<pull-requests connection>`, signed with its `webhook-cred`.
-It answers **200**, **401** (bad or missing signature or token), **404** (unknown connection, or no `webhook-cred`), or **413** (over 5 MiB).
+  on the listener that serves the Admin API;
+  the tracker must be able to reach it.
+  It needs no admin session: the signature (GitLab's token) is its only check.
+  It checks, reduces, and publishes the webhook as the receiver does ([signal-format](signal-format.md#from-a-webhook-to-a-signal)).
+  Point the Linear workspace's webhook (issues and comments),
+  the GitHub repo's webhook (issues, issue comments, pull requests, pull request reviews, check suites, check runs, and statuses; media type `application/json`),
+  or the GitLab project's webhook (issues events, comments, merge request events, and pipeline events, with the secret token set) at it,
+  and, when the block's `pull-requests` names a connection, a webhook on each repository or project whose pull requests the [PR watcher](pr-watcher.md) reads
+  at that connection's own route, `/hooks/tracker/<pull-requests connection>`, signed with its `webhook-cred`.
+  It answers **200**, **401** (bad or missing signature or token), **404** (unknown connection, or no `webhook-cred`), or **413** (over 5 MiB).
 * **The secret.** GitLab signs nothing:
-it sends its webhook's secret token as is, in `X-Gitlab-Token`,
-and Jam compares that with the secret in constant time.
-The connection names the secret:
-`webhook-cred: <credential>` in `connections/<c>.yml`
-([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)),
-supplied by a [secret store](secret-stores.md) like any other;
-serve resolves it when it starts the connection,
-and refuses to start if it can't, or if the secret is empty.
-The receiver holds the same secret under the connection's name;
-with a hub, Jam needs `webhook-cred` only for its own route.
+  it sends its webhook's secret token as is, in `X-Gitlab-Token`,
+  and Jam compares that with the secret in constant time.
+  The connection names the secret:
+  `webhook-cred: <credential>` in `connections/<c>.yml`
+  ([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)),
+  supplied by a [secret store](secret-stores.md) like any other;
+  serve resolves it when it starts the connection,
+  and refuses to start if it can't, or if the secret is empty.
+  The receiver holds the same secret under the connection's name;
+  with a hub, Jam needs `webhook-cred` only for its own route.
 * **The backstop poll.** While a connection's signals are healthy,
-the connection's adapter reads the tracker every `runtime.dispatch.backstop-interval`
-(default `10m`) instead of at the `poll-interval`,
-so a missed webhook is still picked up.
-A connection is healthy once a signal on it has arrived within the last `backstop-interval`;
-until then, and whenever one hasn't, the adapter reads at the shortest `poll-interval` of the blocks that name the connection.
-A Requisitioner's status reports its connection's webhooks as
-`off` (no `webhook-cred` and no Google Cloud hub), `healthy`, or `not heard from`.
+  the connection's adapter reads the tracker every `runtime.dispatch.backstop-interval`
+  (default `10m`) instead of at the `poll-interval`,
+  so a missed webhook is still picked up.
+  A connection is healthy once a signal on it has arrived within the last `backstop-interval`;
+  until then, and whenever one hasn't, the adapter reads at the shortest `poll-interval` of the blocks that name the connection.
+  A Requisitioner's status reports its connection's webhooks as
+  `off` (no `webhook-cred` and no Google Cloud hub), `healthy`, or `not heard from`.
 
 ## What each project's Requisitioner owns
 
@@ -139,6 +140,6 @@ A work log is keyed by `<connection>/<unit>` within its project, so two projects
 ## Not yet (deferred)
 
 * **Multiple Jam instances**—the Requisitioner is single-instance
-(the claim is a conditional append to the unit's stream, plus registry deduplication);
-multi-instance ticket-leasing is deferred.
+  (the claim is a conditional append to the unit's stream, plus registry deduplication);
+  multi-instance ticket-leasing is deferred.
 * **Per-role/class caps.**

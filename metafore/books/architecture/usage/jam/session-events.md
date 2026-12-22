@@ -6,6 +6,7 @@ prereqs: coves.md for the Attach stream and managed studios; serve.md for the se
 tier: leaf
 updated: 2026-12-10
 ---
+
 # Session events
 
 Jam records every `stream-json` stdout line of a managed studio's agent
@@ -18,37 +19,37 @@ events and `system`/`thinking_tokens` progress events. Storage and export are
 ## Cove side (jam-studio-agent)
 
 * `internal/agentrun` writes the agent's stdout to the VM-local
-`/agent-data/agent-stream.jsonl` (append, 0600; never `jam-studio-agent.log`, which
-Jam reads on teardown) and to a line splitter; each line goes to `studioagent` as an event tagged with its
-**turn** (the episode—claude process—number, from 1; one episode can answer several prompts, see [coves](coves.md)).
+  `/agent-data/agent-stream.jsonl` (append, 0600; never `jam-studio-agent.log`, which
+  Jam reads on teardown) and to a line splitter; each line goes to `studioagent` as an event tagged with its
+  **turn** (the episode—claude process—number, from 1; one episode can answer several prompts, see [coves](coves.md)).
 * **Wake events:** before it hands a Wake's resume prompt to the agent,
-`studioagent` records an event of its own, `{"type":"cove","subtype":"wake","reasons":[...]}`,
-carrying the Wake's reason kinds
-([wake reasons](turn-end.md#wake-reasons)),
-so a turn can be told apart by what woke it.
+  `studioagent` records an event of its own, `{"type":"cove","subtype":"wake","reasons":[...]}`,
+  carrying the Wake's reason kinds
+  ([wake reasons](turn-end.md#wake-reasons)),
+  so a turn can be told apart by what woke it.
 * **Cost is cumulative per `claude` session.** A `result` line's `total_cost_usd`
-(and `modelUsage`) is the running total of its `session_id`, carried across
-`--continue` episodes; `usage` is per result. New spend is a result's increase
-over the previous result of the same `session_id` (a Clear starts a new one).
-Summing each episode's last total counts earlier episodes again.
+  (and `modelUsage`) is the running total of its `session_id`, carried across
+  `--continue` episodes; `usage` is per result. New spend is a result's increase
+  over the previous result of the same `session_id` (a Clear starts a new one).
+  Summing each episode's last total counts earlier episodes again.
 * **Truncation:** a line over 1 MiB is cut; `truncated_bytes` counts the rest.
-The full line stays in `/agent-data/agent-stream.jsonl`.
+  The full line stays in `/agent-data/agent-stream.jsonl`.
 * **Redaction:** exact occurrences of the cove's own identity token and launch
-secret become `«redacted»` before buffering. Edge case: a secret straddling
-the 1 MiB cut can leave a prefix behind. Redaction is exact-match, so it
-relies on the secrets being long and random (a hardening follow-up is deferred).
+  secret become `«redacted»` before buffering. Edge case: a secret straddling
+  the 1 MiB cut can leave a prefix behind. Redaction is exact-match, so it
+  relies on the secrets being long and random (a hardening follow-up is deferred).
 * **Buffer:** 10 000 events or 64 MiB, in memory. Overflow drops the oldest;
-Jam records a **gap row** ("⚠ N events lost"). After a reconnect the cove
-replays from the last acknowledgment.
+  Jam records a **gap row** ("⚠ N events lost"). After a reconnect the cove
+  replays from the last acknowledgment.
 * **Stream id:** 32 lowercase hex, random per jam-studio-agent process; Jam drops
-events with an invalid one.
+  events with an invalid one.
 * **Done** waits up to 5 s for the final acknowledgment. An old Jam never acknowledges, so the cove
-still reaches Done after the 5 s delay.
+  still reaches Done after the 5 s delay.
 
 ## Jam side
 
 The Attach server dedupes replays, turns a reported gap into a gap row
-(`seq` = the gap's end), **persists, then publishes** to the live hub, and acknowledges
+(`seq` \= the gap's end), **persists, then publishes** to the live hub, and acknowledges
 per stream on a 250 ms tick, only after persistence. See
 [jam-studio-agent/attach](../jam-studio-agent/attach.md#the-attach-stream) for the stream itself.
 
@@ -69,7 +70,7 @@ and the session's activity shows no turns from it.
 Session events are always stored in the Postgres table `session_events` (own migrations table `session_events_schema_migrations`, shared pool); `store-postgres` is required by `serve`.
 
 | Key | Meaning |
-| --- | --- |
+| - | - |
 | `session-events-retention` | `<N>d` or a Go duration; empty keeps forever. |
 
 ## Encoding guarantee
@@ -91,7 +92,7 @@ A sweeper runs at start, then every 24 h. Rows are deleted by `received_at`.
 returns `application/x-ndjson`, one event per line.
 
 | Param | Meaning |
-| --- | --- |
+| - | - |
 | `stream` | Stream id; default is the newest stream. |
 | `after_seq` | Return only events after this sequence number. |
 | `limit` | Default 1000, max 10000. |

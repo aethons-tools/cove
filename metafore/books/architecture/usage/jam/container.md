@@ -6,6 +6,7 @@ prereqs: serve.md for the serve config; studio-managers.md for how managers conn
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Jam in a container
 
 Jam can run as a container because Jam drives no Docker itself: remote [Studio Managers](studio-managers.md) next to Colima dial in and host the studios.
@@ -14,7 +15,7 @@ The image is `ghcr.io/aethons-tools/jam`. It runs only `jam serve`, as a non-roo
 ## The image
 
 | Tag | Built by | Platforms |
-| --- | --- | --- |
+| - | - | - |
 | `<N>-<MMDD>` | release CI on a push to `main` (the release version, the same as the binaries' `jam version`) | `linux/amd64`, `linux/arm64` |
 | `latest` | the same publish | the same |
 | `jam:dev` | `just jam-image` locally | the host's arch only (`linux/$(go env GOARCH)`) |
@@ -70,7 +71,7 @@ The same applies to a `0600` `credentials.yml`.
 ## Ports
 
 | In the container | Published on the host | Why |
-| --- | --- | --- |
+| - | - | - |
 | `listen: ":8443"` | `443:8443` | The cove-facing TLS listener: the broker, Attach, and manager Connect. Jam runs non-root, so it listens on 8443 and compose publishes the standard 443. |
 | `admin-listen: ":8081"` | `127.0.0.1:8081:8081` | The admin API, on jam's default admin port, so an in-container `jam` command needs no `--admin-url`. It is published only on host loopback. |
 
@@ -80,17 +81,17 @@ The same applies to a `0600` `credentials.yml`.
 Serve discovers the OIDC issuer at startup, so the issuer must be reachable from the container.
 
 * **From the host:** use OIDC, as for any remote admin ([operators.md](operators.md)), for example `jam login --admin-url https://jam.local.aethons.tools:8081`.
-A docker port-forward reaches Jam from the bridge gateway, not from loopback, so loopback trust never applies to the published port.
+  A docker port-forward reaches Jam from the bridge gateway, not from loopback, so loopback trust never applies to the published port.
 * **Loopback command line:** `just dev-jam <verb>` runs `docker compose exec jam jam <verb>`, for example `just dev-jam manager list`.
-That runs in the container and reaches `http://127.0.0.1:8081` there.
-Arguments that name files must be paths inside the container.
+  That runs in the container and reaches `http://127.0.0.1:8081` there.
+  Arguments that name files must be paths inside the container.
 
 Keep `dev-identity` and loopback trust out of the container config: the published ports must stay behind OIDC.
 
 ## Volumes: what must persist
 
 | Mount | Holds | Persist? |
-| --- | --- | --- |
+| - | - | - |
 | the Postgres volume (`pgdata` in dev) | the control plane: roster, kits, studios, managers, the message log | yes, this is Jam's state ([backup](backup.md)) |
 | `jamstate:/var/lib/jam` | `$HOME`, so the default [`state-dir`](serve.md#the-serve-config) (relay cursors, markers, receipts), plus the [pool](pool.md) store if one is used | yes |
 | `./jam.container.yml:/etc/jam/jam.yml:ro` | the serve config | your source of truth; keep it |

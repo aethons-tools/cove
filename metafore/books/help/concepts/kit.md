@@ -2,6 +2,7 @@
 id: ROOT/concepts/kit
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Kits and studios
 
 A **studio** is the sandbox an agent runs in
@@ -133,12 +134,12 @@ A role that uses `review-kit` gets both.
 The settings merge like this:
 
 * egress, secret demands, and build arguments are added together;
-when both kits set the same one,
-the child's wins;
+  when both kits set the same one,
+  the child's wins;
 * MCP servers and notes with the same name
-take the child's;
+  take the child's;
 * the prompts are joined,
-the parent's first.
+  the parent's first.
 
 A child can **follow** its parent:
 it always uses the parent's current version.
@@ -231,22 +232,20 @@ and Jam no longer resets it.
 You cannot delete the `default` kit.
 
 :::internal
-
 ## Notes for the team
 
 * The kit is `kits/<name>/kit.yml` (`kind: studio`, no `name:`) plus its files, or `kits/<name>.source.yml` for a git-sourced kit.
-A role names its kit with `kit: <name>` in `projects/<p>/roles/<r>.yml`; the config repo refuses a version pin there.
+  A role names its kit with `kit: <name>` in `projects/<p>/roles/<r>.yml`; the config repo refuses a version pin there.
 * A kit's `prompt` is at most 800 bytes and it has at most 20 notes, both counted on the merged chain;
-`kit/tools.md` is generated from `build-args`.
+  `kit/tools.md` is generated from `build-args`.
 * Directory limits: regular files only, modes `0644`/`0755`, at most 2000 files, 4 MiB a file, 64 MiB in total; a root `.dockerignore` filters what is stored.
 * The image is tagged by a build digest over `base`, the build context's tree hash, `egress`, `build-args`, `mcp-servers` and the harness (type, version, plugins, and the commit each plugin resolves to).
-The admin console shows the digest under `claude-default`'s harness.
+  The admin console shows the digest under `claude-default`'s harness.
 * Per-demand injection of `secrets` into the session is not wired yet: the field is declarative.
 * Git credentials for private kit repos are `kits.git` in the serve config.
-Fetch limits: 50 MiB transferred, 64 MiB checked out, 60 s.
+  Fetch limits: 50 MiB transferred, 64 MiB checked out, 60 s.
 * Test builds: `POST /app/admin/api/kits/<kit>/draft/build` and friends (`internal/jam/adminui/api_kit_draft_build.go`), used by the **Build Kit Draft** command in `web/vscode`.
 * Command line: `jam kit list|show|versions|diff|import|track|sync|untrack`.
 * Depth: `metafore/books/architecture/usage/jam/kits.md`, `kits-inheritance.md`, `kits-path-parents.md`,
-`kits-git.md`, `kits-directory.md` and `kits-drafts.md`.
-
+  `kits-git.md`, `kits-directory.md` and `kits-drafts.md`.
 :::

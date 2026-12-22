@@ -6,11 +6,12 @@ prereqs: serve.md for serve-config `credentials:` and `pool:`; operators.md for 
 tier: leaf
 updated: 2026-12-13
 ---
+
 # Model-specs
 
 A **model-spec** is a named, stored description of _how a cove runs its agent_:
 which harness (and command-line tool version), which principal it authenticates as, which model,
-which permission policy, and which [session assistant](assistant-specs.md), if any. Every **role** resolves to one (unbound = `claude-default`);
+which permission policy, and which [session assistant](assistant-specs.md), if any. Every **role** resolves to one (unbound \= `claude-default`);
 Jam delivers the resolved spec to each of the role's coves, which apply it at their
 next episode—except its harness command-line tool `version` and `claude.plugins`, which are
 [built into the image](model-spec-harness.md). The permission
@@ -51,14 +52,14 @@ Every write (a config plan, a branch save, a snapshot [import](backup.md)) is ch
 names the field, and nothing is stored.
 
 | Field | Rule |
-| --- | --- |
+| - | - |
 | `name` | Required (same rule as destinations): in the config repo, the filename. It is the key. |
 | `type` | Required; a known harness family (`claude`). |
 | `version` | Required; an exact `X.Y.Z` release (digits only—no `v`, suffix or range: a range belongs in `version-constraint`). |
 | `version-constraint` | Optional; a valid [version constraint](#version-constraints) that **admits `version`** (else every cove would fail its check). |
 | `principal.credential` | Required. A [`credentials:`](serve.md#the-serve-config) name (or the pool's `cred-name`), or the keyword `pool`—accepted only when a [`pool:`](pool.md) is configured. |
 | `principal.headers` | Header rules—see [Validation](model-spec-headers.md#validation). |
-| `policy.mode` | Empty (= `bypassPermissions`), or one of Claude's modes `default`, `acceptEdits`, `bypassPermissions`, `dontAsk`. `plan` is refused: a cove runs `claude` headless with nobody to approve a plan, so it could never leave plan mode. |
+| `policy.mode` | Empty (\= `bypassPermissions`), or one of Claude's modes `default`, `acceptEdits`, `bypassPermissions`, `dontAsk`. `plan` is refused: a cove runs `claude` headless with nobody to approve a plan, so it could never leave plan mode. |
 | `policy.allow` / `deny` | No empty rules, and no leading or trailing whitespace on a rule. |
 | `note` | ≤ 300 bytes. |
 | `assistant` | Empty, or an existing [assistant spec](assistant-specs.md). |
@@ -81,7 +82,7 @@ echo an environment value, and audit logs carry only the operator, name, and typ
 spec edit's new pin apply to running coves before their image is rebuilt:
 
 | Constraint | Matches |
-| --- | --- |
+| - | - |
 | `X.Y.Z` | exactly that release |
 | `X.x` / `X.*` | any `X.*.*` |
 | `X.Y.x` / `X.Y.*` | any `X.Y.*` |
@@ -137,7 +138,7 @@ binary, or a version outside the constraint
 (`model-spec "x" requires claude 3.x, but this image has claude 2.1.287—rebuild the image or change the spec's version / version-constraint`). Then each episode applies:
 
 | Field | Applied as |
-| --- | --- |
+| - | - |
 | `model.id` | `--model ID` |
 | `model.effort` | `--effort LEVEL` (Claude Code's flag; `low`…`max`) |
 | `claude.provider` | `vertex` → `CLAUDE_CODE_USE_VERTEX=1` (routed through a brokered vertex destination—[](vertex.md)); `bedrock` → `CLAUDE_CODE_USE_BEDROCK=1`; `anthropic` → nothing |
@@ -176,7 +177,7 @@ creates, edits and deletes them through the same validation—see
 ## Admin API
 
 | Method + path | Effect |
-| --- | --- |
+| - | - |
 | `GET /admin/model-specs` | List (sorted by name). |
 | `GET /admin/model-specs/{name}` | Show—404 if absent. |
 

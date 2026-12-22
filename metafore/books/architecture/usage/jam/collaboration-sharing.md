@@ -6,12 +6,13 @@ prereqs: collaboration.md for the access rules and the ssh commands
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Sharing a studio
 
 A **share grant** lets one user reach one studio, with chosen rights (`ssh`, `preview`), for a limited time; it is the fourth of the [access rules](collaboration.md#who-may-connect).
 
 | Command | What it does |
-| --- | --- |
+| - | - |
 | `jam studio share <studio> --with user:<name> --rights preview,ssh [--for 8h]` | Grants the user those rights on the studio (`POST …/studios/<studio>/shares` `{user, rights, for}` → 201) until `--for` runs out: a Go duration (`4h`, `90m`) or whole days (`7d`); default 8 h, at most 7 d (longer → 400). Sharing again replaces the user's grant (dropping `ssh` closes all their open connections to the studio—SSH, IDE and previews—as unshare does). The grant is keyed to the session and removed when it ends. |
 | `jam studio unshare <studio> --with user:<name>` | Removes the grant (`DELETE …/shares/<user>` → 204; none → 404; the user may also be a `usr_` id, or the name of a removed user with a leftover grant) and closes all the user's open connections to the studio (SSH, IDE and previews), unless they still hold `ssh` another way. |
 | `jam studio access <studio>` | Who can reach it and why (`GET …/access` → `{requester, role, grants, live, previews_on, previews}`): operators, the requester, the role's policy for members, each grant (rights, expiry, granted by), the open connections (each with its right, `ssh` or `preview`) and a `PREVIEWS` section (name, port, URL). |

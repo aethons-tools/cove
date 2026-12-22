@@ -2,6 +2,7 @@
 id: ROOT/inbox/whiteboards
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Whiteboards
 
 A **whiteboard** is a shared drawing in one channel.
@@ -74,18 +75,16 @@ and you cannot change them.
 The boards of an archived channel are also view only.
 
 :::internal
-
 ## Notes for the team
 
 * The editor is `/app/user/boards/<id>` (`web/app/src/boards`), a lazily loaded Excalidraw chunk.
-It saves the changed elements about 300 ms after the last change, at least every second while you drag.
-Live changes come from the `board` event on `/app/user/events`, with a 30-second poll behind it.
+  It saves the changed elements about 300 ms after the last change, at least every second while you drag.
+  Live changes come from the `board` event on `/app/user/events`, with a 30-second poll behind it.
 * The card's picture is Jam's own render (`internal/jam/boardrender`), not Excalidraw's.
-It has no hand-drawn style.
+  It has no hand-drawn style.
 * The session tools are `board_create`, `boards`, `board_read`, `board_apply` and `board_snapshot`.
 * Excalidraw's own font does not load in the screenshot server, so the editor screenshot shows a fallback font.
 * Architecture page: `metafore/books/architecture/usage/jam/whiteboards.md`.
 * Screenshots: the `chn_bobcoder` chat and board `brd_release` in `web/app/src/shots/mocks.ts`.
-Its elements (`board-release.json`) and picture (`board-release-thumb.png`) were made once with `jam.ApplyBoardOps` and `boardrender.Render`.
-
+  Its elements (`board-release.json`) and picture (`board-release-thumb.png`) were made once with `jam.ApplyBoardOps` and `boardrender.Render`.
 :::

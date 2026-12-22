@@ -6,6 +6,7 @@ prereqs: OVERVIEW.md
 tier: leaf
 updated: 2026-12-21
 ---
+
 # Development notes
 
 Operational notes for building and testing this repo,
@@ -27,14 +28,14 @@ which is what makes the Go toolchain settings below necessary.
 Two host constraints shape how `go` is run here:
 
 * **`proxy.golang.org` / `sum.golang.org` are not reachable** (only `github.com` and `gopkg.in` are allow-listed).
-Set `GOPROXY=direct` and `GOSUMDB=off` so `go get gopkg.in/yaml.v3@v3.0.1` resolves directly through the allow-listed hosts—no module proxy, no checksum DB.
-This is why the one dependency can be fetched without a vendor tree or an allow-list change.
+  Set `GOPROXY=direct` and `GOSUMDB=off` so `go get gopkg.in/yaml.v3@v3.0.1` resolves directly through the allow-listed hosts—no module proxy, no checksum DB.
+  This is why the one dependency can be fetched without a vendor tree or an allow-list change.
 * **The default `GOPATH` (`~/go` → `/home/agent/go`) works.** `jam-studio` provides
-a writable home with `~/go` pre-created, and bakes `GOROOT`/`GOPATH`/`GOPROXY`/
-`GOSUMDB`/`GOFLAGS` as image `ENV` surfaced into the session via `JAM_SSHENV`
-(see [The image tree](#the-image-tree)). (Older sandboxes redirected
-`GOPATH` to `/home/agent/workspace/.gopath` because `~` was not writable; that
-override is now unnecessary—harmless if a stale `settings.json` still sets it.)
+  a writable home with `~/go` pre-created, and bakes `GOROOT`/`GOPATH`/`GOPROXY`/
+  `GOSUMDB`/`GOFLAGS` as image `ENV` surfaced into the session via `JAM_SSHENV`
+  (see [The image tree](#the-image-tree)). (Older sandboxes redirected
+  `GOPATH` to `/home/agent/workspace/.gopath` because `~` was not writable; that
+  override is now unnecessary—harmless if a stale `settings.json` still sets it.)
 
 The `cove-ic` studio kit (kept in Jam, not in this repo) differs: it sets `GOPROXY=https://proxy.golang.org,direct`. A studio's
 `github.com` git traffic goes through the jam git proxy, which serves only the
@@ -53,14 +54,14 @@ GOPROXY=direct GOSUMDB=off GOFLAGS=-mod=mod go test ./...
 Two consequences worth knowing when adding a dependency:
 
 * **`go get` works for modules hosted on an allow-listed host.** `github.com/jackc/pgx/v5`
-(the Postgres driver) resolves through `github.com` under `GOPROXY=direct`, so it
-needed **no** allow-list change.
+  (the Postgres driver) resolves through `github.com` under `GOPROXY=direct`, so it
+  needed **no** allow-list change.
 * **`go mod tidy` can fail here even when your dependency is fine.** Tidy walks the
-_whole_ module graph including transitive **test** dependencies, some of which
-(for example `gonum.org/v1/gonum`, pulled by a gRPC test package) live on hosts that are
-not allow-listed and fail with `Forbidden`. That error is about an unrelated
-transitive test-dep, not your change; `go get <mod>` + `go build ./...` already
-write correct `go.mod`/`go.sum` entries. Don't chase a mirror.
+  _whole_ module graph including transitive **test** dependencies, some of which
+  (for example `gonum.org/v1/gonum`, pulled by a gRPC test package) live on hosts that are
+  not allow-listed and fail with `Forbidden`. That error is about an unrelated
+  transitive test-dep, not your change; `go get <mod>` + `go build ./...` already
+  write correct `go.mod`/`go.sum` entries. Don't chase a mirror.
 
 ## Regenerating gRPC code
 
@@ -70,15 +71,15 @@ and gRPC stubs) is built from `internal/jam/attach/proto/attach.proto` by
 `buf`, then runs `buf generate`.
 
 * The real module proxy is required here—unlike the `GOPROXY=direct` used
-elsewhere in this sandbox (see earlier), `buf-gen` sets
-`GOPROXY=https://proxy.golang.org` (plus `GOTOOLCHAIN=local`, so a `go install` doesn't try to fetch a different toolchain version) because `buf`
-and the protoc-gen plugins are fetched as tagged modules, not resolved
-directly against `github.com`.
+  elsewhere in this sandbox (see earlier), `buf-gen` sets
+  `GOPROXY=https://proxy.golang.org` (plus `GOTOOLCHAIN=local`, so a `go install` doesn't try to fetch a different toolchain version) because `buf`
+  and the protoc-gen plugins are fetched as tagged modules, not resolved
+  directly against `github.com`.
 * That means `storage.googleapis.com` (the module proxy's blob store) must be
-egress-allow-listed alongside `proxy.golang.org`—both already are, in the
-`egress:` list of the `cove-ic` studio kit (kept in Jam).
+  egress-allow-listed alongside `proxy.golang.org`—both already are, in the
+  `egress:` list of the `cove-ic` studio kit (kept in Jam).
 * Generated `.pb.go` files **are committed**. CI never regenerates them—`just buf-gen` is a manual step a developer runs after editing the `.proto`, and
-the diff it produces is reviewed and committed like any other source change.
+  the diff it produces is reviewed and committed like any other source change.
 
 ## A fast local test loop
 
@@ -99,88 +100,91 @@ Don't add `-count=1`, which turns the cache off, unless you're checking a test f
 ## Tests
 
 * `just test` (`go test ./...`) is **hermetic**—every test drives `internal/runner.Fake`,
-so no Docker, network, or live VM is required.
-Keep new tests this way.
-Tests also never use a real cove path: agents run this suite _inside_ coves,
-so a test using a production path (for example the `agentrun` harness's `/dev/shm` files)
-clobbers the live agent. Give every harness test paths (`testClaude`);
-`internal/agentrun`'s `TestMain` fails the run if a real harness file changed.
+  so no Docker, network, or live VM is required.
+  Keep new tests this way.
+  Tests also never use a real cove path: agents run this suite _inside_ coves,
+  so a test using a production path (for example the `agentrun` harness's `/dev/shm` files)
+  clobbers the live agent. Give every harness test paths (`testClaude`);
+  `internal/agentrun`'s `TestMain` fails the run if a real harness file changed.
 * `just integration` (`go test -tags integration ./internal/sshargs/ -v`) runs the **real-ssh** suite:
-it boots an unprivileged throwaway `sshd` on loopback
-and exercises the ssh command-line builders and TOFU end-to-end with the real `ssh` client.
-Needs `ssh`/`sshd`/`ssh-keygen` but **not** Docker.
+  it boots an unprivileged throwaway `sshd` on loopback
+  and exercises the ssh command-line builders and TOFU end-to-end with the real `ssh` client.
+  Needs `ssh`/`sshd`/`ssh-keygen` but **not** Docker.
 * `go test -tags integration ./internal/baseimage/` proves the provenance gate against
-**real docker**: it builds a base, a descendant, and an unrelated image and asserts the
-`diff_id`-prefix `DescendsFrom` check matches OCI reality. Needs Docker + network (pulls alpine).
+  **real docker**: it builds a base, a descendant, and an unrelated image and asserts the
+  `diff_id`-prefix `DescendsFrom` check matches OCI reality. Needs Docker + network (pulls alpine).
 * `JAM_TEST_POSTGRES_DSN=… go test -tags integration ./internal/jam/... ./internal/intercom/...`
-runs the **Postgres store** conformance + fail-closed suite (`PostgresStore`)
-and the **Postgres squawk log** (`intercompg`) conformance suites—the channel
-log and the legacy log, each case in a fresh schema of its own, so the cutover
-migration runs over a populated legacy log—against a real Postgres; both
-**skip** when `JAM_TEST_POSTGRES_DSN` is unset. Jam is Postgres-only; hermetic
-tests (`go test ./...`) use the in-memory stores `jam.NewMemStore`, `intercom.NewMemLog`,
-and `sessionevents.NewMemStore` (test-only, never constructed by `serve`). Example DSN:
-`host=localhost port=5432 dbname=jam user=jam password=jam sslmode=disable`.
-The sandbox has no Postgres, so run this against your own instance; CI provides one
-(see [CI: the store integration job](#ci-the-store-integration-job)).
+  runs the **Postgres store** conformance + fail-closed suite (`PostgresStore`)
+  and the **Postgres squawk log** (`intercompg`) conformance suites—the channel
+  log and the legacy log, each case in a fresh schema of its own, so the cutover
+  migration runs over a populated legacy log—against a real Postgres; both
+  **skip** when `JAM_TEST_POSTGRES_DSN` is unset. Jam is Postgres-only; hermetic
+  tests (`go test ./...`) use the in-memory stores `jam.NewMemStore`, `intercom.NewMemLog`,
+  and `sessionevents.NewMemStore` (test-only, never constructed by `serve`). Example DSN:
+  `host=localhost port=5432 dbname=jam user=jam password=jam sslmode=disable`.
+  The sandbox has no Postgres, so run this against your own instance; CI provides one
+  (see [CI: the store integration job](#ci-the-store-integration-job)).
 * `just test-browser` (`go test -tags browser ./internal/jam/userui/`) drives the
-Jam app at `/app/user` in **headless Chrome** via chromedp (it needs the bundle:
-`just app`). It needs
-`chrome-headless-shell` on `PATH` (or `JAM_BROWSER=<path>`), and each test
-**skips** without one. The `cove-ic` studio kit installs a pinned Chrome
-for Testing build; the same binary can screenshot a page
-(`chrome-headless-shell --screenshot=out.png <url>`) to eyeball a UI change.
+  Jam app at `/app/user` in **headless Chrome** via chromedp (it needs the bundle:
+  `just app`). It needs
+  `chrome-headless-shell` on `PATH` (or `JAM_BROWSER=<path>`), and each test
+  **skips** without one. The `cove-ic` studio kit installs a pinned Chrome
+  for Testing build; the same binary can screenshot a page
+  (`chrome-headless-shell --screenshot=out.png <url>`) to eyeball a UI change.
 * `just setup` installs the optional dev tooling (podman + a `docker` shim, shellcheck, hadolint, jq).
 * The remaining untested gap is a full studio raise against a real image,
-which needs a container runtime;
-podman covers the SSH/lifecycle mechanics,
-but the in-container `nftables`/Squid egress lockdown under rootless is the part to watch.
+  which needs a container runtime;
+  podman covers the SSH/lifecycle mechanics,
+  but the in-container `nftables`/Squid egress lockdown under rootless is the part to watch.
 
 ## CI: the merge gate
 
 [`.github/workflows/gate.yml`](https://github.com/aethons-tools/cove/blob/main/.github/workflows/gate.yml) runs on every PR
-to `main`, `release` or `goal`, and on those branches themselves. Two legs run in parallel and the `gate` job joins them:
+to `main`, `release` or `goal`, and on those branches themselves. Three legs run in parallel and the `gate` job joins them:
 
 * **`go`:** the app bundle (so the tests serve the real app), `go test ./...`, the installer and image-script tests, and
-[`scripts/lint.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/lint.sh). These are the same scripts that `just test` and `just lint` run, so CI and the local
-loop cannot drift.
+  [`scripts/lint.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/lint.sh). These are the same scripts that `just test` and `just lint` run, so CI and the local
+  loop cannot drift.
 * **`web`:** the Jam app's checks (`just app-check`) and the VS Code extension's (`scripts/vscode.sh`, which uploads the `jam-vscode` artifact), plus the check that `standards/` is the exact copy from jam-config (`just standards-check`), the check that `third_party/protophor/` is the exact copy of a protophor release (`just protophor-check`; [](protophor.md)), the user manual's extension tests and the customer fixture's leak tests (`just manual-check`), the customer manual build (`metafore/books/help/` with the book build when the tree has it), with the pinned headless Chrome `scripts/manual-browser.sh` fetches for its diagrams ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)), and Vale on every Markdown page under `metafore/books/` (`scripts/vale.sh`, which installs the pinned Vale; its errors and warnings fail the leg) with the test of its page selection (`just test-vale`; [](manual-vale.md)), and the test of the Markdown books' builds (`just test-manual-books`; [The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
-[`scripts/npm-ci.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/npm-ci.sh) installs `web/app` once per job, though three steps use it: it skips `npm ci` when
-`node_modules` was installed from the same lockfile by the same Node.
+  [`scripts/npm-ci.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/npm-ci.sh) installs `web/app` once per job, though three steps use it: it skips `npm ci` when
+  `node_modules` was installed from the same lockfile by the same Node.
+* **`books`:** the check that the book pages the change touches come back from MDXEditor as they are, and its test
+  (`scripts/books-roundtrip-check.sh --changed` with the PR's base, `just test-books-roundtrip-check`; [](manual-mdxeditor.md)).
+  It's a leg of its own because a change to many pages takes minutes.
 * The joining job is named **`gate`**, and that name is what branch protection lists as
-the required check. It passes only when both legs passed. Renaming it silently un-gates `main`: protection goes
-on waiting for a check that never reports. Rename only alongside the setting.
+  the required check. It passes only when every leg passed. Renaming it silently un-gates `main`: protection goes
+  on waiting for a check that never reports. Rename only alongside the setting.
 * CI runs lint as `STRICT=1 scripts/lint.sh`. Outside CI a missing `shellcheck`
-or `hadolint` is skipped with a note, so a fresh clone can lint before
-`just setup`; in CI that default would let the gate pass having linted
-nothing, so `STRICT=1` turns a missing linter into a failure.
+  or `hadolint` is skipped with a note, so a fresh clone can lint before
+  `just setup`; in CI that default would let the gate pass having linted
+  nothing, so `STRICT=1` turns a missing linter into a failure.
 * The gate runs on the **plain runner** and installs the linters per-run—it is
-deliberately _not_ run inside `jam-studio` (COV-35). A container gate would
-inherit the image's sandbox-tuned `GOPROXY=direct`/`GOSUMDB=off` (see earlier) and
-silently stop verifying module checksums, and would add a digest-pin to chase.
-Instead the drift the container would have solved is handled directly: the
-`hadolint` version is pinned in **three** places—this gate, `jam-studio`'s
-Dockerfile, and [`scripts/setup-test-tools.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/setup-test-tools.sh)
-(local dev)—and one Renovate `customManager` ([`renovate.json`](https://github.com/aethons-tools/cove/blob/main/renovate.json))
-watches all three, so a bump lands in a single PR and image/CI/local never
-diverge. (`shellcheck` comes from the distro `apt` in the gate + setup script;
-it is not version-pinned there.)
+  deliberately _not_ run inside `jam-studio` (COV-35). A container gate would
+  inherit the image's sandbox-tuned `GOPROXY=direct`/`GOSUMDB=off` (see earlier) and
+  silently stop verifying module checksums, and would add a digest-pin to chase.
+  Instead the drift the container would have solved is handled directly: the
+  `hadolint` version is pinned in **three** places—this gate, `jam-studio`'s
+  Dockerfile, and [`scripts/setup-test-tools.sh`](https://github.com/aethons-tools/cove/blob/main/scripts/setup-test-tools.sh)
+  (local dev)—and one Renovate `customManager` ([`renovate.json`](https://github.com/aethons-tools/cove/blob/main/renovate.json))
+  watches all three, so a bump lands in a single PR and image/CI/local never
+  diverge. (`shellcheck` comes from the distro `apt` in the gate + setup script;
+  it is not version-pinned there.)
 * The workflow needs no `just`—the logic lives in `scripts/`, per the
-justfile's header.
+  justfile's header.
 * **Not** gated: `just integration` (real-ssh) and `just test-browser` (headless
-Chrome).
+  Chrome).
 * A fourth job, **`race`**, runs `go test -race` on `./internal/jam/managers`, and
-`TestHubLateResultOnReplacedStream` 200 times under it: the race detector needs a C toolchain,
-which a studio lacks. It reports its own check; `gate` doesn't wait for it.
+  `TestHubLateResultOnReplacedStream` 200 times under it: the race detector needs a C toolchain,
+  which a studio lacks. It reports its own check; `gate` doesn't wait for it.
 * CI leaves `GOPROXY`/`GOSUMDB` at their defaults. The earlier `direct`/`off` settings
-are a workaround for _this sandbox's_ egress lock; a runner has open
-egress and should verify module checksums against `go.sum`.
+  are a workaround for _this sandbox's_ egress lock; a runner has open
+  egress and should verify module checksums against `go.sum`.
 * `scripts/lint.sh` runs `hadolint` on all three Dockerfiles—`images/jam-studio-base/Dockerfile`, `images/jam-studio/Dockerfile`, and
-`internal/assemble/hardening/Dockerfile`. `.hadolint.yaml` records the rules
-ignored for them, each with its reason. Everything else fails the gate.
+  `internal/assemble/hardening/Dockerfile`. `.hadolint.yaml` records the rules
+  ignored for them, each with its reason. Everything else fails the gate.
 * `scripts/lint.sh` runs `shellcheck` on `scripts/*.sh` and the sealed hardening
-helpers under `internal/assemble/hardening/image-files/usr/local/{bin,lib/jam}/`—so a sealed helper delivered into a sandbox (for example `apply-session-domains.sh`)
-is gated, not just the host scripts.
+  helpers under `internal/assemble/hardening/image-files/usr/local/{bin,lib/jam}/`—so a sealed helper delivered into a sandbox (for example `apply-session-domains.sh`)
+  is gated, not just the host scripts.
 
 ## CI: the store integration job
 
@@ -202,24 +206,24 @@ a Studio Manager hardens, so their tooling can't drift. See
 [the design](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-07-16-shared-base-image-design.md) for the
 full rationale.
 
-* **`images/jam-studio-base/Dockerfile`**—the universal lean floor: OS\
-git/gh/sshd + the egress stack (nftables/squid) + the Docker engine & systemd
-(for the opt-in docker-in-sandbox capability, present-but-inert) + core utilities.
-**Pure tools**: no language toolchains, chrome, or java—and *no
-`jam-studio-agent`*: the Studio Manager injects the version-locked `jam-studio-agent` into its
-sealed hardening layer, so the base has no Go build and rebuilds only when it changes (`.github/release-filters.yml`; COV-44).
+* **`images/jam-studio-base/Dockerfile`**—the universal lean floor: OS +
+  git/gh/sshd + the egress stack (nftables/squid) + the Docker engine & systemd
+  (for the opt-in docker-in-sandbox capability, present-but-inert) + core utilities.
+  **Pure tools**: no language toolchains, chrome, or java—and _no
+  `jam-studio-agent`_: the Studio Manager injects the version-locked `jam-studio-agent` into its
+  sealed hardening layer, so the base has no Go build and rebuilds only when it changes (`.github/release-filters.yml`; COV-44).
 * **`images/jam-studio/Dockerfile`**—`FROM jam-studio-base` + the full
-build/test/run toolchain (go, just, shellcheck, hadolint, node, chrome, java).
-Base for both CI and the sandboxes. It also clones the pinned
-[`samber/cc-skills-golang`](https://github.com/samber/cc-skills-golang) release
-and seeds its Go agent skills into `.init-agent-data/skills/`—so agents
-working on _this_ repo get Go-specific skills. This lives in `jam-studio` (not
-`jam-studio-base`, which carries the generic board/docs skills and agent docs
-every kit inherits), so other kits are unaffected; the base seed's `.refresh`
-manifest lists `skills`, so the sealed entrypoint re-mirrors the seed's
-`skills/` into `/agent-data/skills` on every boot and a rebuilt image reaches
-existing sandboxes on restart. The MIT notice is kept at
-`/usr/share/doc/cc-skills-golang/LICENSE`.
+  build/test/run toolchain (go, just, shellcheck, hadolint, node, chrome, java).
+  Base for both CI and the sandboxes. It also clones the pinned
+  [`samber/cc-skills-golang`](https://github.com/samber/cc-skills-golang) release
+  and seeds its Go agent skills into `.init-agent-data/skills/`—so agents
+  working on _this_ repo get Go-specific skills. This lives in `jam-studio` (not
+  `jam-studio-base`, which carries the generic board/docs skills and agent docs
+  every kit inherits), so other kits are unaffected; the base seed's `.refresh`
+  manifest lists `skills`, so the sealed entrypoint re-mirrors the seed's
+  `skills/` into `/agent-data/skills` on every boot and a rebuilt image reaches
+  existing sandboxes on restart. The MIT notice is kept at
+  `/usr/share/doc/cc-skills-golang/LICENSE`.
 
 **Reproducible by pinning.** Every input is pinned: the `FROM ubuntu:24.04`
 manifest digest, each apt package `pkg=version`, the toolchain build arguments
@@ -245,47 +249,47 @@ publish. Published (private) to `ghcr.io/aethons-tools/jam-studio-base` and
 
 ## CI: the release pipeline
 
-[`.github/workflows/release.yml`](https://github.com/aethons-tools/cove/blob/main/.github/workflows/release.yml) is *one
-monolithic continuous-delivery pipeline* (COV-44, design:
+[`.github/workflows/release.yml`](https://github.com/aethons-tools/cove/blob/main/.github/workflows/release.yml) is _one
+monolithic continuous-delivery pipeline_ (COV-44, design:
 [monolithic-release-pipeline](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-07-17-monolithic-release-pipeline-design.md)).
-It runs on every push to `main` or `release` and on every PR, and *decides from the repo diff
-which artifacts to (re)build*—there is no version-tag trigger and no manual
+It runs on every push to `main` or `release` and on every PR, and _decides from the repo diff
+which artifacts to (re)build_—there is no version-tag trigger and no manual
 "cut a release" step.
 
 * **Branches:** `main` is where work lands (agents merge their own PRs once `gate` is green
-and the review passed); `release` is what ships. Only the user merges `main` into `release`,
-and that merge _is_ the release. Nobody pushes to `release` directly. Pushes to `main`
-build and smoke-test like a PR and publish nothing.
+  and the review passed); `release` is what ships. Only the user merges `main` into `release`,
+  and that merge _is_ the release. Nobody pushes to `release` directly. Pushes to `main`
+  build and smoke-test like a PR and publish nothing.
 * **Change-detection** (path-based, filters in
-[`.github/release-filters.yml`](https://github.com/aethons-tools/cove/blob/main/.github/release-filters.yml)) selects the legs: `images/jam-studio-base/**`
-→ rebuild the base **and** jam-studio (downstream) **and** re-cut the host binaries (its
-new digest becomes the default base + blessed-list head);
-`images/jam-studio/**` → rebuild just jam-studio (FROM the current published
-base); `cmd/**` · `internal/**` · `go.*` · `.goreleaser.yaml` · `install.sh` · `manual/**` ·
-`scripts/manual.sh` (the customer manual jam embeds) · `web/**` (and the other parts jam
-embeds; the filters file is the full list) → re-cut the host binaries (blessed list
-recomputed from the registry head). So a manual edit re-cuts the binaries. On `main`
-and PRs a `docs/`-only change builds nothing; *a merge into `release` always re-cuts the
-binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64, [the receiver](usage/jam-hub/receiver.md)) and cuts a GitHub release* (`scripts/release/legs.sh`'s
-`RELEASE`), because
-every approved release is one and `jam update` / `install.sh` need its archives. The
-images still rebuild only when their paths change.
-* **DAG order (no cycle):** base → publish → digest **D** → [blessed-list
-snapshot, [COV-47](https://github.com/aethons-tools/cove/blob/main/internal/blessgen)] → the host binaries (embed jam-studio-agent + list); jam-studio = `FROM jam-studio-base:ci`. The base
-publishes **before** the binaries leg so `gen-blessed` sees **D** as the
-registry head.
+  [`.github/release-filters.yml`](https://github.com/aethons-tools/cove/blob/main/.github/release-filters.yml)) selects the legs: `images/jam-studio-base/**`
+  → rebuild the base **and** jam-studio (downstream) **and** re-cut the host binaries (its
+  new digest becomes the default base + blessed-list head);
+  `images/jam-studio/**` → rebuild just jam-studio (FROM the current published
+  base); `cmd/**` · `internal/**` · `go.*` · `.goreleaser.yaml` · `install.sh` · `manual/**` ·
+  `scripts/manual.sh` (the customer manual jam embeds) · `web/**` (and the other parts jam
+  embeds; the filters file is the full list) → re-cut the host binaries (blessed list
+  recomputed from the registry head). So a manual edit re-cuts the binaries. On `main`
+  and PRs a `docs/`-only change builds nothing; _a merge into `release` always re-cuts the
+  binaries, publishes the Jam image and the `jam-hub` image (`ghcr.io/aethons-tools/jam-hub`, linux/amd64,_ [_the receiver_](usage/jam-hub/receiver.md)_) and cuts a GitHub release_ (`scripts/release/legs.sh`'s
+  `RELEASE`), because
+  every approved release is one and `jam update` / `install.sh` need its archives. The
+  images still rebuild only when their paths change.
+* **DAG order (no cycle):** base → publish → digest **D** → \[blessed-list
+  snapshot, [COV-47](https://github.com/aethons-tools/cove/blob/main/internal/blessgen)] → the host binaries (embed jam-studio-agent + list); jam-studio \= `FROM jam-studio-base:ci`. The base
+  publishes **before** the binaries leg so `gen-blessed` sees **D** as the
+  registry head.
 * **PRs and `main` build + smoke the touched legs but never publish** (spec §5); only a push
-to `release` (a merge into it) pushes to GHCR / cuts the release. Images publish as multi-arch
-manifests tagged `<N>-<MMDD>` (immutable) + `latest`; the binaries are built by
-`goreleaser --snapshot` (`jam` and `jam-colima` for darwin/linux ×
-amd64/arm64, one `jam_<ver>_<os>_<arch>.tar.gz` per target holding exactly
-those two—checked by
-`scripts/release/check-archive.sh`—plus checksums, stamped `<N>-<MMDD>`; and `jam-hub` for linux/amd64 only, outside the archives, for its image) and the
-release cut with `gh`, its notes the approved release PR's description with its manual links turned from Next to Released (a generic line
-if none is found). See [Versioning](#versioning).
+  to `release` (a merge into it) pushes to GHCR / cuts the release. Images publish as multi-arch
+  manifests tagged `<N>-<MMDD>` (immutable) + `latest`; the binaries are built by
+  `goreleaser --snapshot` (`jam` and `jam-colima` for darwin/linux ×
+  amd64/arm64, one `jam_<ver>_<os>_<arch>.tar.gz` per target holding exactly
+  those two—checked by
+  `scripts/release/check-archive.sh`—plus checksums, stamped `<N>-<MMDD>`; and `jam-hub` for linux/amd64 only, outside the archives, for its image) and the
+  release cut with `gh`, its notes the approved release PR's description with its manual links turned from Next to Released (a generic line
+  if none is found). See [Versioning](#versioning).
 * **jam-studio-agent is embedded**, not shipped standalone—re-cutting the binaries
-re-cuts it (the [`.goreleaser.yaml`](https://github.com/aethons-tools/cove/blob/main/.goreleaser.yaml) before-hook runs
-`scripts/stage-studio-agent.sh`).
+  re-cuts it (the [`.goreleaser.yaml`](https://github.com/aethons-tools/cove/blob/main/.goreleaser.yaml) before-hook runs
+  `scripts/stage-studio-agent.sh`).
 
 ### The release PR
 
@@ -303,7 +307,7 @@ repo setting "Allow GitHub Actions to create and approve pull requests" (see
 
 ### Versioning
 
-`<N>-<MMDD>`—`<N>` = `git rev-list --count HEAD` is the version (globally
+`<N>-<MMDD>`—`<N>` \= `git rev-list --count HEAD` is the version (globally
 monotonic, reproducible offline); `<MM><DD>` is an advisory month-day; `-` (not
 `.`) so it is never mistaken for SemVer. Every published artifact
 (`jam-studio-base`, `jam-studio`, the binaries release) is tagged `<N>-<MMDD>` + a moving
@@ -350,11 +354,11 @@ Direct pushes to `main` are rejected, including for admins.
 `release` has its own ruleset; only the user merges into it:
 
 * a pull request is required, and the only allowed merge method is **merge** (a merge
-commit; no squash, no rebase);
+  commit; no squash, no rebase);
 * no deletion, no force-push;
 * required status check `gate`, with "Require branches to be up to date before merging"
-**off**: `main` never contains `release`'s merge commits, so the release PR's head
-(`main`) is never "up to date" with `release` and the setting would block every release.
+  **off**: `main` never contains `release`'s merge commits, so the release PR's head
+  (`main`) is never "up to date" with `release` and the setting would block every release.
 
 Repo settings the release flow relies on: "Allow merge commits" is on (a `main` into `release`
 merge keeps history, so `<N>` stays monotonic), and "Allow GitHub Actions to create and approve pull requests" is on.
@@ -365,13 +369,13 @@ Inside a _sandbox_ the story is different—the hardening rewrites GitHub remote
 Once, in this order:
 
 1. Create `release` from `main` with a plain push (`git push origin main:refs/heads/release`)
-before its ruleset exists. It publishes nothing: on a new branch paths-filter diffs against
-the merge-base with `main`, which is empty. Until then `release-pr.yml` succeeds with a
-notice and does nothing.
+   before its ruleset exists. It publishes nothing: on a new branch paths-filter diffs against
+   the merge-base with `main`, which is empty. Until then `release-pr.yml` succeeds with a
+   notice and does nothing.
 2. Apply the preceding `release` ruleset, and the two repo settings.
 3. Create the Cloudflare Pages project `aethons-tools-jam`, production branch `main`.
 4. Add a Cloudflare Access app covering the production host
-`aethons-tools-jam.pages.dev` (not only preview deployments): the team manual carries
-internal content ([](manual.md)).
+   `aethons-tools-jam.pages.dev` (not only preview deployments): the team manual carries
+   internal content ([](manual.md)).
 5. Add the repository secret `CLOUDFLARE_API_TOKEN` and the repository variable
-`CLOUDFLARE_ACCOUNT_ID` (`manual-site.yml` deploys with them).
+   `CLOUDFLARE_ACCOUNT_ID` (`manual-site.yml` deploys with them).

@@ -6,6 +6,7 @@ prereqs: serve-store.md for the Postgres store; serve.md for `state-dir`
 tier: leaf
 updated: 2026-12-15
 ---
+
 # Upgrading a Jam's store and relay state
 
 Some releases change a Jam's stored data once, at first start. Each section says what to do.
@@ -27,8 +28,8 @@ column), so the only way back is restoring that backup.
 ## Upgrading to the channel log
 
 The release with intercom slice 2b moves the intercom onto the channel log
-(`intercompg` migration `0004`, under an advisory lock, at first start). *Stop
-every older Jam first*—an older one would keep writing the renamed legacy
+(`intercompg` migration `0004`, under an advisory lock, at first start). _Stop
+every older Jam first_—an older one would keep writing the renamed legacy
 tables—and don't roll back past it. The earlier log stays as read-only
 history; what this changes for agents, relays and `/app/user` is in
 [intercom](intercom.md#enabling-it).
@@ -42,12 +43,12 @@ otherwise in **the working directory of serve** (for example, the systemd
 `state-dir` at that directory). If you do not:
 
 * Egress marks re-seed to the Log tail: nothing is redelivered, but squawks
-appended-but-undelivered at shutdown and pending retries are dropped.
+  appended-but-undelivered at shutdown and pending retries are dropped.
 * Linear ingress starts from `now`, so replies posted during the upgrade
-downtime are never ingested.
+  downtime are never ingested.
 * Discord ingress re-reads recent messages (deduped).
 * Discord replies to posts made before the upgrade no longer route to their
-studio (receipts lost).
+  studio (receipts lost).
 
 ## Upgrading to the `gcp` probe
 

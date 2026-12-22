@@ -6,6 +6,7 @@ prereqs: intercom-ui.md for the user area; session-card.md for the card
 tier: leaf
 updated: 2026-12-18
 ---
+
 # The rail: sections and saved order
 
 `GET /app/user/api/rail` (`userui.RailResponse`) serves the rail.
@@ -14,7 +15,7 @@ Its sections are the rail the Jam app and the VS Code rail show ([How the client
 ## Sections
 
 | Field | Holds |
-| --- | --- |
+| - | - |
 | `me` | The live conversations the person is a member of, as `ChannelRow`s: rooms, the work logs they follow, and the `dm`s and `group`s with a person or an active session besides them. A finished conversation ([Looking up](#looking-up)) never shows: a `dm` with a session leaves when the session ends, and a work log when its unit is done. |
 | `work` | A `WorkRow` for every unit of work in the person's projects with a current worker, by key: `key`, `title` (the issue title the Requisitioner raised the worker with, `Instance.UnitTitle`; empty for a manual raise), `log`, `worker` (`id`, `label`, and its status card's `state`), and `state`, the unit's last reported state ([work-units](work-units.md); empty when none). `unread` is present only when the person follows the log. |
 | `agents` | An `AgentItem` (`session`, `ssh`, `card`) for every live, starting, paused, or recovering session whose view the person may open ([session-view](session-view.md)). |
@@ -41,15 +42,15 @@ a Work row to its unit of work's page (`/app/user/w/<key>`, [work-units](work-un
 and a card and a Work row's worker are links to the session view (`/app/user/s/<session>`).
 
 * **`Me`:** one compact row per conversation:
-its label;
-for a `dm` with an active session, that session's card state (such as **working** or **idle**),
-otherwise its kind (**DM**, **group**, **room**, **work**, or **agent**);
-an orange dot when `needsYou` is set;
-and an **unread** badge.
-The **All**/**Unread** toggle in the heading filters on the client;
-**Unread** keeps the rows with unread or `needsYou`.
+  its label;
+  for a `dm` with an active session, that session's card state (such as **working** or **idle**),
+  otherwise its kind (**DM**, **group**, **room**, **work**, or **agent**);
+  an orange dot when `needsYou` is set;
+  and an **unread** badge.
+  The **All**/**Unread** toggle in the heading filters on the client;
+  **Unread** keeps the rows with unread or `needsYou`.
 * **Work:** the key and title, then the worker's label and state,
-and an **unread** badge when the row has `unread`.
+  and an **unread** badge when the row has `unread`.
 * **Agents:** each session's [status card](session-card.md).
 * **History (before the upgrade):** collapsed under its heading at the bottom.
 
@@ -101,38 +102,38 @@ The VS Code rail may follow on the same API.
 ```
 
 * **Finished conversations** are those `jam.Finished` names, that the person may read (`Intercom.CanSee`):
-an archived channel (`why`: `archived`),
-a `dm` or `group` with no person or active session besides them (`ended`),
-and the log of a unit whose state is `done` (`done`).
-The candidates are the person's conversations as the rail's
-(members, or with deliveries to them) and the work logs of their projects.
-A `group` has fixed members, so none is ever left.
-`finished` is a done unit's report time, a `dm`'s or `group`'s last session's end,
-or else (an archive keeps no time) the conversation's last message.
-`title` is a work log's issue title.
+  an archived channel (`why`: `archived`),
+  a `dm` or `group` with no person or active session besides them (`ended`),
+  and the log of a unit whose state is `done` (`done`).
+  The candidates are the person's conversations as the rail's
+  (members, or with deliveries to them) and the work logs of their projects.
+  A `group` has fixed members, so none is ever left.
+  `finished` is a done unit's report time, a `dm`'s or `group`'s last session's end,
+  or else (an archive keeps no time) the conversation's last message.
+  `title` is a work log's issue title.
 * **Ended sessions** are the ended sessions whose view the person may open (`mayOpen`:
-operators every one, a person their own personal sessions;
-[session-view](session-view.md)).
-A session's instance leaves the store when it ends, so `Supervisor.Teardown` keeps its record:
-`Store.EndInstance` moves the instance, its phase `gone`, to the `ended_sessions` table (migration `0030`; `jam.EndedSessionStore`)
-in the same write that removes it.
-Rows are never deleted; a standing session's next end replaces its row,
-and while it runs again under the same id it isn't an ended session.
-The session view and a session's name (`Intercom.PartyOf`) read the record too.
-`kind` is the session header's: `standing`, `personal`, `ticket`, or `session`.
-`ended` is when it was last seen.
+  operators every one, a person their own personal sessions;
+  [session-view](session-view.md)).
+  A session's instance leaves the store when it ends, so `Supervisor.Teardown` keeps its record:
+  `Store.EndInstance` moves the instance, its phase `gone`, to the `ended_sessions` table (migration `0030`; `jam.EndedSessionStore`)
+  in the same write that removes it.
+  Rows are never deleted; a standing session's next end replaces its row,
+  and while it runs again under the same id it isn't an ended session.
+  The session view and a session's name (`Intercom.PartyOf`) read the record too.
+  `kind` is the session header's: `standing`, `personal`, `ticket`, or `session`.
+  `ended` is when it was last seen.
 * `q` matches, case-insensitively, as the admin search does:
-a conversation's label, a work log's ticket key and title,
-a session's label and mission,
-and the text of the messages in a conversation or a session's activity (the squawks it sent or was sent).
-It never reads thinking, which is in the session events, not the log.
-`match` is the newest message that matched, clipped to 160 characters around the match,
-or `null` when the name matched.
-An empty `q` returns two empty lists.
+  a conversation's label, a work log's ticket key and title,
+  a session's label and mission,
+  and the text of the messages in a conversation or a session's activity (the squawks it sent or was sent).
+  It never reads thinking, which is in the session events, not the log.
+  `match` is the newest message that matched, clipped to 160 characters around the match,
+  or `null` when the name matched.
+  An empty `q` returns two empty lists.
 * Each list is newest first and holds at most 50.
-Live conversations and active sessions are left out: the sections show them.
+  Live conversations and active sessions are left out: the sections show them.
 * Access is the Inbox's, checked per item before matching, never the admin console's:
-an operator finds the conversations any person may read, plus every ended session.
+  an operator finds the conversations any person may read, plus every ended session.
 
 A finished conversation opens at `/app/user/c/<channel>` as before, for anyone who may read it,
 with `Conversation.finished` set to `why`, no `sendTo`, and so no composer.

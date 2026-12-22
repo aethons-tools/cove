@@ -2,6 +2,7 @@
 id: ROOT/configuration/users
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Configuring users
 
 A **user** is a person that Jam knows:
@@ -91,8 +92,8 @@ the **Handle**,
 and the account's short id, such as `acc_aa0042`.
 
 * **Add account** takes a **Connection**,
-the service's **User id** (such as a Discord user id)
-and the **Handle** (without the @).
+  the service's **User id** (such as a Discord user id)
+  and the **Handle** (without the @).
 * **Unlink** takes the account away from this user, after you confirm.
 
 ### Connected apps
@@ -118,19 +119,17 @@ Their page is read-only.
 The name is free for a new user.
 
 :::internal
-
 ## Notes for the team
 
 * Pages: `web/app/src/admin/users/` (`UsersPage`, `UserPage`, `AppTokens`);
-API under `/app/admin/api/users[/<user>[/…]]` (`internal/jam/adminui/api_users.go`).
+  API under `/app/admin/api/users[/<user>[/…]]` (`internal/jam/adminui/api_users.go`).
 * A user is `users/<name>.yml` (`logins`, `oidc`).
-OIDC identities, accounts, and app tokens are not in the repo:
-the console writes them live, also on a branch (`branchLive` in `internal/jam/adminui/branches.go`).
+  OIDC identities, accounts, and app tokens are not in the repo:
+  the console writes them live, also on a branch (`branchLive` in `internal/jam/adminui/branches.go`).
 * Rename and remove are refused while the user owns a live personal session (`users_admin.go`).
-Applying a user's removal from the config repo is also refused while a project's escalation names them,
-or a project lists them as a member (`config_plan_delete.go`, `deleteUser`).
+  Applying a user's removal from the config repo is also refused while a project's escalation names them,
+  or a project lists them as a member (`config_plan_delete.go`, `deleteUser`).
 * Command line: `jam user list | show`, `jam user oidc`, `jam account add | list | link | unlink`.
 * Depth: `metafore/books/architecture/usage/jam/ui-pages.md` (#user-pages),
-`comms-addressing.md` (#project-members-and-rooms), `app-tokens.md`.
-
+  `comms-addressing.md` (#project-members-and-rooms), `app-tokens.md`.
 :::

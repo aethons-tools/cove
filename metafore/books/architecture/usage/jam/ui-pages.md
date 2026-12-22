@@ -6,6 +6,7 @@ prereqs: ui-console.md for the Config tree and URLs; ui-editing.md for the gate/
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Admin UI entity pages
 
 Entity names across the [admin console](ui-console.md) link to a page that shows the whole
@@ -50,33 +51,33 @@ studio and a runtime supervisor runs, and **Revoke** when it is enrolled.
 While it has a studio, its **Setup** section (last, read only when opened) shows what the agent is set up with—see [inspect](inspect.md#in-the-admin-ui).
 
 * **Identity**—its grants as `project/role` chips (× removes one; hover for
-the effective destinations), **+ Grant**, and its token expiry; or "not
-enrolled" for a studio whose identity is gone.
+  the effective destinations), **+ Grant**, and its token expiry; or "not
+  enrolled" for a studio whose identity is gone.
 * **Runtime**—raised and last seen, lease holder, backend, and location.
 * **Waiting & escalation**—whether it is waiting and since when (wake-on
-resumes it on a reply past its wait seq), the open escalation (which tier was
-pinged, when, and on which chain), a personal session's owner nags, and how far
-its inbox is committed.
+  resumes it on a reply past its wait seq), the open escalation (which tier was
+  pinged, when, and on which chain), a personal session's owner nags, and how far
+  its inbox is committed.
 * **Egress**—the fingerprint of the role egress policy it runs under, and
-consecutive re-apply failures, flagged (the supervisor tears the studio down
-at its limit—see [](roster.md)).
+  consecutive re-apply failures, flagged (the supervisor tears the studio down
+  at its limit—see [](roster.md)).
 * **Access**—who can reach the running studio and why: operators always;
-a personal session's requester; project members as the role's collaboration
-policy says (`preview`/`ssh`: `members` or `none`); and each share grant
-(user, rights, expiry, granted by) with an **Unshare** button—a
-CSRF-guarded write that removes the grant and closes that user's open SSH
-connections unless they still hold `ssh` another way. Below, the open
-connections (who, right—`ssh` or `preview`—since when) and the
-**Previews** list: each exposed [preview](previews.md) as a link opening in a new tab
-(or "Previews are off on this Jam" without a [`previews:`](serve.md)
-domain). With neither SSH collaboration nor previews configured the card
-says so instead. Sharing itself is
-`jam studio share` ([collaboration-sharing](collaboration-sharing.md)).
+  a personal session's requester; project members as the role's collaboration
+  policy says (`preview`/`ssh`: `members` or `none`); and each share grant
+  (user, rights, expiry, granted by) with an **Unshare** button—a
+  CSRF-guarded write that removes the grant and closes that user's open SSH
+  connections unless they still hold `ssh` another way. Below, the open
+  connections (who, right—`ssh` or `preview`—since when) and the
+  **Previews** list: each exposed [preview](previews.md) as a link opening in a new tab
+  (or "Previews are off on this Jam" without a [`previews:`](serve.md)
+  domain). With neither SSH collaboration nor previews configured the card
+  says so instead. Sharing itself is
+  `jam studio share` ([collaboration-sharing](collaboration-sharing.md)).
 * **Session**—its captured event streams (start, last event, count), each
-opening the timeline on that stream ([](session-events.md)).
+  opening the timeline on that stream ([](session-events.md)).
 * **Squawks**—the newest 50 squawks in its conversations (and, from before
-the channel log, to or from `actor:<id>`), rendered as on the Channel log,
-with a link to the Channel log filtered to its own posts.
+  the channel log, to or from `actor:<id>`), rendered as on the Channel log,
+  with a link to the Channel log filtered to its own posts.
 
 A torn-down studio leaves the registry, but its session and squawks remain, so
 its page still renders them under a "not running" banner. An id with no record,
@@ -88,7 +89,7 @@ Everywhere the UI lists or shows an agent it gives one **status**, folding its
 studio's phase (Jam's) and the agent's reported activity into one axis:
 
 | Status | When |
-| --- | --- |
+| - | - |
 | pending | no studio (enrolled only, or never raised) |
 | setting up · orienting | its studio is being raised · is up, but the agent hasn't reported yet |
 | running · holding | in a turn · turn over, background tasks still running |
@@ -126,34 +127,34 @@ the default credential, the studio-connector summary (environment keys, `git`) a
 The page shows:
 
 * **Destination**—one card, read-only until **Edit** (on a branch); then the whole
-card is editable and **Save destination** sends every field in one update
-(`specs/DestinationPage.tsx`, its model `specs/destDraft.ts`, `ContextPanel`'s pattern).
-It holds the default credential and the note (the usage hint sessions see,
-[connector](connector.md#notes-for-sessions), with its 300-byte thermometer);
-the **Endpoints** `QuietGrid`—name, subdomain, route, upstream, identity in, apply as,
-allowed paths (space-separated), route git—with **+ new endpoint…** at the bottom and a
-thermometer for the 10-endpoint limit; and the **Agent connector** environment grid
-(variable, value with its placeholders). A row's ▸ expands it to what its identity-in
-and apply mean—the [header spec](header-specs.md) of a preset read-only,
-an `expression` (the API's `custom`) editable, seeded from the preset it replaces—and
-its two header-logging selects; a row that logs shows a **logging** tag.
-The card checks what it can as the server does (names, addresses, a template's
-`{cred}`, environment keys, and placeholders) and shows the server's `errors[]` at their
-fields (opening a row whose detail has one); the footer counts problems and
-**Save destination** stays off until there are none. A destination with no declared
-environment shows its route's legacy default, labeled as implied (see
-[connector](connector.md)).
+  card is editable and **Save destination** sends every field in one update
+  (`specs/DestinationPage.tsx`, its model `specs/destDraft.ts`, `ContextPanel`'s pattern).
+  It holds the default credential and the note (the usage hint sessions see,
+  [connector](connector.md#notes-for-sessions), with its 300-byte thermometer);
+  the **Endpoints** `QuietGrid`—name, subdomain, route, upstream, identity in, apply as,
+  allowed paths (space-separated), route git—with **+ new endpoint…** at the bottom and a
+  thermometer for the 10-endpoint limit; and the **Agent connector** environment grid
+  (variable, value with its placeholders). A row's ▸ expands it to what its identity-in
+  and apply mean—the [header spec](header-specs.md) of a preset read-only,
+  an `expression` (the API's `custom`) editable, seeded from the preset it replaces—and
+  its two header-logging selects; a row that logs shows a **logging** tag.
+  The card checks what it can as the server does (names, addresses, a template's
+  `{cred}`, environment keys, and placeholders) and shows the server's `errors[]` at their
+  fields (opening a row whose detail has one); the footer counts problems and
+  **Save destination** stays off until there are none. A destination with no declared
+  environment shows its route's legacy default, labeled as implied (see
+  [connector](connector.md)).
 * **Used by**—every role whose scope lists it, with the credential each
-injects there (the role's mapping or this default), linked to the role page.
+  injects there (the role's mapping or this default), linked to the role page.
 * **Connector conflicts**—flagged, never blocked: if a role using this
-destination also lists one that sets an environment variable differently, or that
-also routes git, the page names both the role and the other destination. Agents
-holding that role can't assemble a connector (Jam fails closed with 409)
-until one side changes. The check is over each role's own scope; a grant
-override can still differ.
+  destination also lists one that sets an environment variable differently, or that
+  also routes git, the page names both the role and the other destination. Agents
+  holding that role can't assemble a connector (Jam fails closed with 409)
+  until one side changes. The check is over each role's own scope; a grant
+  override can still differ.
 
 **New destination** on the list is a form for a destination with one endpoint
-(client environment one `KEY=TEMPLATE` per line, empty = the route's legacy default);
+(client environment one `KEY=TEMPLATE` per line, empty \= the route's legacy default);
 choosing `expression` for Identity in or Apply as opens the same fields as the grid's expanded row
 (`ExprFields.tsx`, validated by `destDraft.ts` as the grid is);
 subdomains and more endpoints are set on its page.
@@ -176,7 +177,7 @@ roles that run it (**Used by**—for the default spec, also the roles bound to n
 **New model-spec** and **Edit model-spec** share one form: type and `claude`
 provider are selects; principal is a select of the configured credential
 names, plus `pool` when a [pool](pool.md) is configured (a stored principal no
-longer configured stays selected); policy mode is a select (empty = harness
+longer configured stays selected); policy mode is a select (empty \= harness
 default); version is the exact `X.Y.Z` the image installs, version-constraint the optional
 runtime check; allow, deny, plugins, and [principal header rules](model-spec-headers.md#in-the-admin-ui)
 take one entry per line; provider-env one `KEY=VALUE` per line; settings a JSON object. Writes go through the same

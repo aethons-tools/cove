@@ -2,6 +2,7 @@
 id: ROOT/configuration/agents
 conventions: [labels-are-in-sentence-case]
 ---
+
 # An agent's page
 
 The **Agents** tab lists every [agent](../concepts/agent.md) on the Jam,
@@ -62,7 +63,7 @@ its project, role, and ticket.
 On the right:
 
 * **Open live timeline** shows its session's events as they happen;
-it shows when Jam records sessions.
+  it shows when Jam records sessions.
 * **Teardown** stops its studio and returns to the list.
 * **Revoke** deletes its identity, so its token no longer works.
 
@@ -92,13 +93,13 @@ and where it runs (**Backend**).
 ### Waiting and escalation
 
 * **Waiting**: since when it waits.
-A new message to it wakes it.
+  A new message to it wakes it.
 * **Escalation**: the open escalation,
-which tier of people was called and when,
-and on which chain
-([](../concepts/escalation.md)).
+  which tier of people was called and when,
+  and on which chain
+  ([](../concepts/escalation.md)).
 * **Owner nags**: for a personal agent,
-how many reminders it has sent its owner while it waits.
+  how many reminders it has sent its owner while it waits.
 * **Inbox**: how far it has read its messages.
 
 ### Egress
@@ -116,11 +117,11 @@ Who can reach the running studio, over SSH or a preview, and why:
 * operators, always;
 * the owner of a personal agent;
 * the project's members, as the role allows
-(**preview** and **ssh**, each `members` or `none`);
+  (**preview** and **ssh**, each `members` or `none`);
 * each person it is shared with:
-the rights, when the share ends, and who shared it.
-**Unshare** removes a share and closes that person's SSH connections,
-unless they have access in another way.
+  the rights, when the share ends, and who shared it.
+  **Unshare** removes a share and closes that person's SSH connections,
+  unless they have access in another way.
 
 Below are the open connections
 and the agent's **Previews**:
@@ -142,16 +143,14 @@ shows what the studio was set up with when you click it:
 its kit, settings, and image.
 
 :::internal
-
 ## Notes for the team
 
 * Pages: `web/app/src/admin/agents/AgentsPage.tsx` and `AgentPage.tsx`;
-API `/app/admin/api/agents[/<id>]` (`internal/jam/adminui/api_agents.go`, `agent.go`).
+  API `/app/admin/api/agents[/<id>]` (`internal/jam/adminui/api_agents.go`, `agent.go`).
 * **Raise agent** and **Teardown** need a runtime supervisor (`canEdit`).
-**Enroll agent**, grants, **Revoke** and **Unshare** are live writes, not config-branch commits.
+  **Enroll agent**, grants, **Revoke** and **Unshare** are live writes, not config-branch commits.
 * Runtime, Waiting and escalation, Egress and Access show only while the agent has a studio.
 * Enroll shows only the token; for the full connector snippet use `jam enroll`.
 * Depth: `metafore/books/architecture/usage/jam/ui-pages.md` (#agent-pages, #agent-status),
-`ui-editing.md`, `collaboration.md`, `coves.md`.
-
+  `ui-editing.md`, `collaboration.md`, `coves.md`.
 :::

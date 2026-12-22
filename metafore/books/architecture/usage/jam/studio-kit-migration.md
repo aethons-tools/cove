@@ -6,6 +6,7 @@ prereqs: kits.md for the StudioKit schema; studio-managers.md for the block that
 tier: leaf
 updated: 2026-11-01
 ---
+
 # Migrating to StudioKits
 
 Brokered studios now run a [StudioKit](kits.md#the-studiokit), and two things

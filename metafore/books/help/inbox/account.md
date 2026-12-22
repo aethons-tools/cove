@@ -2,6 +2,7 @@
 id: ROOT/inbox/account
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Your account, app tokens, and notifications
 
 Your account menu is the round button with your initial
@@ -81,7 +82,7 @@ so that the next person on the device does not get yours.
 
 * **Messages**: for a new message in a channel you are in.
 * **Needs you**: when a channel starts to need you,
-for example for an ask, a call-in or an escalation.
+  for example for an ask, a call-in or an escalation.
 
 Pick a sound for each, or **Off**.
 Click ▶ to hear it.
@@ -133,21 +134,19 @@ You can have 20 tokens at most.
 A new one replaces the one you used least recently.
 
 :::internal
-
 ## Notes for the team
 
 * Push needs a `runtime.push` block in the serve config, with the VAPID key as a credential
-(`metafore/books/architecture/usage/jam/push.md`, "Enabling push on a Jam").
-`preview: false` hides the text.
+  (`metafore/books/architecture/usage/jam/push.md`, "Enabling push on a Jam").
+  `preview: false` hides the text.
 * Notifications go only to members of the channel who can see the message and have not read it.
-A member keeps at most 20 subscribed devices.
+  A member keeps at most 20 subscribed devices.
 * Focus: the app posts the open, focused channel to `POST /app/user/push/focus`; Jam forgets it after 60 seconds.
 * Sounds are kept in the browser (`localStorage` `jam-sounds`, and IndexedDB for the service worker),
-which silences a push while a page that can chime checked in during the last 90 seconds (`internal/jam/appui/sw.js`).
+  which silences a push while a page that can chime checked in during the last 90 seconds (`internal/jam/appui/sw.js`).
 * App tokens: the consent page is `GET /app/auth/app-token` (`internal/jam/apptoken/consent.html`);
-the dialog uses `GET` and `DELETE /app/user/api/app-tokens`.
-An operator revokes a user's tokens on the user's admin page.
+  the dialog uses `GET` and `DELETE /app/user/api/app-tokens`.
+  An operator revokes a user's tokens on the user's admin page.
 * The screenshots run in headless Chrome, which denies notifications, so the menu shows **Blocked in browser settings**.
 * Architecture pages: `metafore/books/architecture/usage/jam/push.md`, `push-delivery.md`, `app-tokens.md`.
-
 :::

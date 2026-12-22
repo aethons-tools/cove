@@ -9,7 +9,22 @@
 // anchor hash. It writes books-roundtrip-report.md and prints PASS or FAIL; it
 // exits 0 either way, as it's a measurement.
 //
-//   npm run books-roundtrip            (or `just books-roundtrip`)
+// The books are kept in the form MDXEditor writes (COV-916), so that the page
+// editor changes only what a person changes. Two more modes keep them so:
+// --check round-trips the pages as the measurement does, writes no report,
+// and exits 1 naming each block that came back changed (the gate runs it on
+// the pages a change touches: scripts/books-roundtrip-check.sh); --write
+// writes back to each page what MDXEditor gives back for it, with
+// `:::internal` edited in place, so a page is normalized by the editor itself,
+// not by hand.
+//
+//   npm run books-roundtrip                                (or `just books-roundtrip`)
+//   npm run books-roundtrip -- --check [page…]             (or `just books-roundtrip-check [--changed REF | path…]`)
+//   npm run books-roundtrip -- --write [page…]             (or `just books-roundtrip-write [page…]`)
+//
+// A page argument is a path, absolute or under the repository's root, such as
+// metafore/books/help/glossary.md, or any part of a path under metafore/books/;
+// without one, every page.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,7 +36,9 @@ import { parsePage, type MdNode } from "../src/books/render/tree.ts";
 
 const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ROOT = path.resolve(APP, "../..");
-const BOOKS = path.join(ROOT, "metafore/books");
+// BOOKS_DIR points it at another tree's books (scripts/books-roundtrip-check.sh
+// passes its repository's, and its test a fixture's).
+const BOOKS = process.env.BOOKS_DIR ? path.resolve(process.env.BOOKS_DIR) : path.join(ROOT, "metafore/books");
 const REPORT = path.join(APP, "books-roundtrip-report.md");
 // The share of unmatched blocks, outside the locked kinds, that still passes.
 const THRESHOLD = 0.01;
@@ -389,10 +406,32 @@ async function runPass(files: string[]): Promise<PageResult[]> {
   return results;
 }
 
-// Arguments, if any, pick the pages whose path holds one of them (a report on
-// those alone, for debugging).
-const only = process.argv.slice(2);
-const files = pages(BOOKS).filter((f) => !only.length || only.some((o) => path.relative(BOOKS, f).includes(o)));
+// Arguments, if any, pick the pages: a path, absolute or under the
+// repository's root, or any part of a path under metafore/books/ (a report on
+// those alone, for debugging). A path that is no page, such as nav.md, picks
+// none.
+const args = process.argv.slice(2);
+const mode = args.includes("--check") ? "check" : args.includes("--write") ? "write" : "measure";
+const only = args.filter((a) => !a.startsWith("--"));
+const files = pages(BOOKS).filter((f) => !only.length ||
+  only.some((o) => path.resolve(ROOT, o) === f || path.relative(BOOKS, f).includes(o)));
+
+if (mode === "write") {
+  internalEditable = true;
+  let wrote = 0;
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    const after = (await roundTrip(text)).replace(/\n*$/, "\n");
+    if (after !== text) {
+      fs.writeFileSync(file, after);
+      wrote++;
+    }
+  }
+  console.log(`Wrote ${wrote} of ${files.length} pages as MDXEditor gives them back.`);
+  dom.window.close();
+  process.exit(0);
+}
+
 console.log("Round-tripping the books' pages through MDXEditor: this takes a few minutes.");
 // The first pass locks team-only content. The second edits `:::internal` in
 // place: it only round-trips the pages that have one again, as the others
@@ -402,6 +441,31 @@ internalEditable = true;
 const withInternal = files.filter((f) => contains(parsePage(fs.readFileSync(f, "utf8")), isInternal));
 const again = new Map((await runPass(withInternal)).map((r) => [r.page, r]));
 const second = first.map((r) => again.get(r.page) ?? r);
+
+if (mode === "check") {
+  // Every block of the first pass that came back changed, and the second
+  // pass's own: the `:::internal` blocks' fences and inner blocks.
+  const bad = [
+    ...first.flatMap((r) => r.error ? [`${r.page}: failed to import: ${r.error}`] : r.changes.map((c) => checkLine(r.page, c))),
+    ...[...again.values()].flatMap((r) => r.error ? [`${r.page} (\`:::internal\` edited in place): failed to import: ${r.error}`]
+      : r.changes.filter((c) => c.inner).map((c) => checkLine(`${r.page} (\`:::internal\` edited in place)`, c))),
+  ];
+  for (const line of bad) console.log(line);
+  console.log(bad.length
+    ? `FAIL: ${bad.length} blocks came back changed from MDXEditor. Normalize the pages with \`just books-roundtrip-write <page>…\` (metafore/books/architecture/markdown-books.md).`
+    : `PASS: every block of the ${files.length} pages came back from MDXEditor as it was.`);
+  dom.window.close();
+  process.exit(bad.length ? 1 : 0);
+}
+
+// checkLine names a changed block for --check: its page, kind, what changed,
+// and the text before and after where they differ.
+function checkLine(page: string, c: Change): string {
+  const flat = (t: string) => exactKind(c) ? t : t.replace(/\s+/g, " ").trim();
+  const [before, after] = c.after ? around(flat(c.before), flat(c.after)) : [c.before, ""];
+  const one = (t: string) => JSON.stringify(t.length > 200 ? `${t.slice(0, 200)}…` : t);
+  return `${page}: ${c.kind}${c.locked ? ` (locked: ${c.locked})` : ""}: ${c.changes.join(", ")}: ${one(before)} → ${one(after)}`;
+}
 
 // Totals is a pass's numbers.
 function totals(results: PageResult[]) {

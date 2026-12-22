@@ -6,6 +6,7 @@ prereqs: destinations.md for destinations; header-specs.md for identity_in/apply
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Destination header logging
 
 Turn on per-endpoint header logs (the fields are an
@@ -17,13 +18,13 @@ Both settings default to `none`. Leave them off except while debugging.
 ## Levels
 
 | Field | Level | Logs (`msg`) |
-| --- | --- | --- |
+| - | - | - |
 | `log_headers_in` | `none` | nothing |
-|  | `examined` | `broker headers in`: only the header the identity is read from (the destination's `identity_in` spec), or `missing` |
-|  | `all` | `broker headers in`: every request header, plus `<identity header>: missing` when it is absent |
+| | `examined` | `broker headers in`: only the header the identity is read from (the destination's `identity_in` spec), or `missing` |
+| | `all` | `broker headers in`: every request header, plus `<identity header>: missing` when it is absent |
 | `log_headers_out` | `none` | nothing |
-|  | `changed` | `broker headers out`: the headers the broker set or changed (the applied credential, [principal header rules](model-spec-headers.md), the pool beta), and those it removed (`<removed>`, for example the studio's identity) |
-|  | `all` | `broker headers out`: every header sent upstream |
+| | `changed` | `broker headers out`: the headers the broker set or changed (the applied credential, [principal header rules](model-spec-headers.md), the pool beta), and those it removed (`<removed>`, for example the studio's identity) |
+| | `all` | `broker headers out`: every header sent upstream |
 
 `broker headers in` is logged before the identity is checked, so a missing or
 malformed one shows too. It carries `destination`, `endpoint`, `method`, `path` and
@@ -38,7 +39,7 @@ inbound or outbound spec header, or its name contains `token`, `secret`, `key`,
 `auth`, `password`, `cookie`, `session` or `credential`. Its value is shown as:
 
 * `Basic user="me@corp.com" pass=<redacted len=24 sha256:1a2b3c>`: the Basic
-username in clear, the password redacted;
+  username in clear, the password redacted;
 * `Bearer <redacted len=… sha256:…>` (also `token …`);
 * anything else: `<redacted len=… sha256:…>`.
 

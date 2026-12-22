@@ -6,6 +6,7 @@ prereqs: serve.md for the serve config that demands credentials
 tier: leaf
 updated: 2026-12-13
 ---
+
 # The Jam credentials file
 
 Jam's real secrets live in [secret stores](secret-stores.md),
@@ -58,7 +59,7 @@ config demands its name.
 ## Sources
 
 | Source | Form | Resolves to |
-| --- | --- | --- |
+| - | - | - |
 | `value:` | a literal string | that string, verbatim |
 | `command:` | a host **`argv` array** | stdout of running it on the host, trailing newline trimmed |
 | `global: <name>` | a name | `global[<name>]`, which must itself be a `value` or `command` (a chain is an error) |
@@ -76,11 +77,11 @@ A `minters:` profile is a structured identity for [`jam mint`](mint.md),
 exactly one of:
 
 * `github:`—`app-id`, `install-id`, `app-key` (a `value:` is a **path** to the
-PEM, passed as `--app-key-file`; a `command:`/`global:` supplies the key
-**contents**, passed as `JAM_MINT_GITHUB_APP_KEY`).
+  PEM, passed as `--app-key-file`; a `command:`/`global:` supplies the key
+  **contents**, passed as `JAM_MINT_GITHUB_APP_KEY`).
 * `anthropic:`—`oidc.auth0` (`tenant`, `client-id`, `audience`,
-`client-secret`—a source, passed as `JAM_MINT_AUTH0_CLIENT_SECRET`) and
-`federation` (`org`, `rule`, `service-account`, optional `workspace`).
+  `client-secret`—a source, passed as `JAM_MINT_AUTH0_CLIENT_SECRET`) and
+  `federation` (`org`, `rule`, `service-account`, optional `workspace`).
 
 Resolving `{ mint: <profile> }` runs `jam mint <provider>` with the non-secret
 fields as flags and the secret ones resolved on the host and passed as env—
@@ -102,7 +103,7 @@ credentials:
 Each place in this table names a demanded credential. A credential that a key of the serve config names must be listed under `credentials:`, because serve checks at startup that a store has every listed name. Serve reads most of them once at startup; it reads `config.*.cred` and `kits.git[].cred` at each fetch ([secret stores](secret-stores.md#reading-again-without-a-restart)). A credential that the config repo names, in a connection, a destination, a role, or a spec, is a demand by itself and needs no entry in the serve config:
 
 | Reference | Where |
-| --- | --- |
+| - | - |
 | `store-postgres.password-cred` | the DB password ([](serve-store.md)) |
 | a connection's credential (`cred:` in `connections/<name>.yml` in the config repo), checked when serve starts the connection—the Discord bot token, the tracker token; and its `webhook-cred:`, the tracker webhooks' signing secret, checked by the config plan ([requisitioner-config](requisitioner-config.md#a-connections-webhook-cred)) and resolved when serve starts the connection ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)) | [serve.md](serve.md) (`runtime.discord.connection`, `runtime.requisitioner.connection`; the deprecated `bot-token-cred` / `tracker-token-cred` name one directly) |
 | a destination's `cred_name` | validated by the config plan ([](destinations.md)) |

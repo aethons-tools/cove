@@ -6,6 +6,7 @@ prereqs: serve.md for the serve config and credentials
 tier: leaf
 updated: 2026-12-12
 ---
+
 # Operator attention
 
 Jam turns problems it detects in itself into **conditions**—a key, a
@@ -16,7 +17,7 @@ Alertmanager's job, via the bundle in `deploy/monitoring/`.
 ## Severities and lifecycle
 
 | Severity | Meaning | Pushed |
-| --- | --- | --- |
+| - | - | - |
 | `critical` | agents are failing now | yes, re-sent hourly |
 | `warning` | degraded, or about to fail | yes, re-sent every 12 hours |
 | `info` | shown on Health only | never |
@@ -24,12 +25,12 @@ Alertmanager's job, via the bundle in `deploy/monitoring/`.
 A condition is **open** until its producer sees success, then **resolved** (kept
 7 days on Health). The same problem recurring later opens a new occurrence.
 Conditions survive a Jam restart and keep their original start time.
-**Ack** = an Alertmanager silence (its UI, or the Health tab's "Silences" link).
+**Ack** \= an Alertmanager silence (its UI, or the Health tab's "Silences" link).
 
 ## v1 conditions
 
 | Key | Severity | Raised when | Cleared when |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `cred.unavailable:<cred>` | critical | 3 consecutive failures resolving a brokered credential | the next successful resolve, or at startup if the credential is no longer configured |
 | `secret-store:<store>` | warning | a [secret store](secret-stores.md#reading-again-without-a-restart) fails 3 reads in a row, or its file doesn't load (Jam keeps its last contents). Fix: the store's settings; for `gcp`, the roles in [Setting up Google Secret Manager](secret-stores.md#setting-up-google-secret-manager) | the store's next good read or load |
 | `pool.account.refresh:<account>` | warning; critical while every account fails | 2 consecutive failed refresh passes | the next successful refresh, a fresh token (`pool add`), or removal of the account |
@@ -60,17 +61,17 @@ Unset ⇒ no `/metrics`.
 
 * `token-cred` must be a plain credential: not `exchange: gcp`, not the pool's `cred-name` (serve refuses it).
 * The scrape token is read once at startup; after rotating it, restart
-`jam serve` (and update `scrape-token` for the bundle).
+  `jam serve` (and update `scrape-token` for the bundle).
 
 ## The local bundle
 
 1. Put three files in `deploy/monitoring/.local/` (gitignored): `scrape-token`
-(the token's value), `jam-ca.pem` (the CA that signed Jam's `tls:` cert) and
-`discord-webhook` (a Discord channel webhook URL).
+   (the token's value), `jam-ca.pem` (the CA that signed Jam's `tls:` cert) and
+   `discord-webhook` (a Discord channel webhook URL).
 2. `just monitoring-up <jam-host>`—starts Prometheus (`127.0.0.1:9090`) and
-Alertmanager (`127.0.0.1:9093`), reaching Jam the way studios do
-(`<jam-host>` → `host-gateway`). The recipe `chmod 644`s the three files, because
-the containers run as `nobody` and could not read 0600 files; the directory is local and gitignored.
+   Alertmanager (`127.0.0.1:9093`), reaching Jam the way studios do
+   (`<jam-host>` → `host-gateway`). The recipe `chmod 644`s the three files, because
+   the containers run as `nobody` and could not read 0600 files; the directory is local and gitignored.
 3. Set `metrics.alertmanager-url: http://localhost:9093` to link silences from Health.
 
 The bundle also alerts `JamDown` (critical) when Prometheus cannot scrape Jam

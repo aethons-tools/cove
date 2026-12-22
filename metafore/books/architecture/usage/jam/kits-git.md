@@ -6,6 +6,7 @@ prereqs: kits.md for the StudioKit schema, versions and the `kit` verbs; serve.m
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Kits from git
 
 Instead of living in the config repo (`kits/<name>/`, [kits](kits.md)), a
@@ -31,19 +32,19 @@ There, import, track, sync, and untrack act on the live Jam even on a
 ## The source: `<repo>[//<dir>]@<ref>`
 
 * **`<repo>`**—the clone URL: `https://`, or plain `http://` only to a
-loopback host (`localhost`, `127.0.0.1`, `[::1]`). The host must be a
-**dotted DNS name or loopback**: a single-label intranet host
-(`https://gitserver/…`) and a non-loopback IPv6 literal are refused—use the
-FQDN. No userinfo, query, fragment or `.`/`..` segments; scheme and host are
-lowercased.
+  loopback host (`localhost`, `127.0.0.1`, `[::1]`). The host must be a
+  **dotted DNS name or loopback**: a single-label intranet host
+  (`https://gitserver/…`) and a non-loopback IPv6 literal are refused—use the
+  FQDN. No userinfo, query, fragment or `.`/`..` segments; scheme and host are
+  lowercased.
 * **`//<dir>`**—optional: the directory holding `kit.yml`, relative to the
-repo root (a clean path; `//.` or none means the root).
+  repo root (a clean path; `//.` or none means the root).
 * **`@<ref>`**—a branch, a tag (annotated tags are peeled), or a full
-40-hex commit id (no short ids). A name that is both a branch and a tag
-means the branch.
+  40-hex commit id (no short ids). A name that is both a branch and a tag
+  means the branch.
 
 | Source | Means |
-| --- | --- |
+| - | - |
 | `https://github.com/acme/kits//web@main` | GitHub, dir `web`, branch `main` |
 | `https://gitlab.example.com/platform/kits.git//studio/api@v2.0` | GitLab, nested dir, tag `v2.0` |
 | `https://git.example.org/kits.git@0123…cdef` (40 hex) | a plain git server, kit at the root, one commit |
@@ -81,20 +82,20 @@ field, else the base of `<dir>`, else the repo's name (`kits.git` → `kits`).
 ## Import vs track and sync
 
 * **`import`** records the fetched kit as a new version and makes it current—
-or, when it equals the current version, reports `web unchanged (current v3, <commit>)` and adds nothing (the current version keeps its provenance).
-It does **not** track. Importing the very source the kit already tracks
-(same repo, dir and ref) does move the tracked commit along.
+  or, when it equals the current version, reports `web unchanged (current v3, <commit>)` and adds nothing (the current version keeps its provenance).
+  It does **not** track. Importing the very source the kit already tracks
+  (same repo, dir and ref) does move the tracked commit along.
 * **`track <name>`** is `import` that also records the source, at the fetched
-commit, as the kit's tracked source (one per kit; tracking another replaces
-it).
+  commit, as the kit's tracked source (one per kit; tracking another replaces
+  it).
 * **`sync <name>`** re-imports the tracked source. It first resolves the ref
-(no checkout); when the ref still points at the last synced commit **and**
-the current version came from the same repo, dir and ref (at any commit),
-it fetches nothing and prints `web unchanged (<commit>)`. Otherwise it fetches and imports the new commit
-(identical content reuses the current version) and advances the tracked
-commit. So after another version replaced current, `sync` brings the
-source's content back as a new version. A source pinned to a commit id
-never changes.
+  (no checkout); when the ref still points at the last synced commit **and**
+  the current version came from the same repo, dir and ref (at any commit),
+  it fetches nothing and prints `web unchanged (<commit>)`. Otherwise it fetches and imports the new commit
+  (identical content reuses the current version) and advances the tracked
+  commit. So after another version replaced current, `sync` brings the
+  source's content back as a new version. A source pinned to a commit id
+  never changes.
 * **`untrack <name>`** forgets the source; versions and their provenance stay.
 
 Every failure leaves the kit as it was. Operations on one kit are serialized,
@@ -137,16 +138,16 @@ kits:
 ```
 
 * **Matching:** the longest prefix that matches the repo URL wins; scheme and
-host compare case-insensitively, the path exactly, and only at a `/`
-boundary (`…/acme/` never matches `…/acmeevil/`).
+  host compare case-insensitively, the path exactly, and only at a `/`
+  boundary (`…/acme/` never matches `…/acmeevil/`).
 * **Resolution:** the credential is resolved at serve start (a broken supply
-fails serve) and again on **every fetch**, so a minted (GitHub App) or
-rotated token is always current—no restart needed.
+  fails serve) and again on **every fetch**, so a minted (GitHub App) or
+  rotated token is always current—no restart needed.
 * **Username:** `x-access-token` on github.com hosts and `oauth2` on hosts
-whose name contains `gitlab` (the whole credential value is the password
-there); elsewhere a value of `user:token` sends `user`, else `git`.
+  whose name contains `gitlab` (the whole credential value is the password
+  there); elsewhere a value of `user:token` sends `user`, else `git`.
 * The token stays in Jam's memory—never in a URL, `.git/config`, a log, an
-error, or the admin API.
+  error, or the admin API.
 
 ## Limits
 

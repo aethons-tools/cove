@@ -6,6 +6,7 @@ prereqs: intercom-ui.md for the user area this extends; session-events.md for th
 tier: leaf
 updated: 2026-12-10
 ---
+
 # The session view
 
 A session's view is its own page in the [Jam app](intercom-ui.md), `/app/user/s/<id>`
@@ -28,23 +29,23 @@ One line, refreshed on push and every 30 seconds (`GET /app/user/api/sessions/{i
 
 * **Identity:** the name (or actor id), kind (standing, personal, ticket, session), ticket (a link to its [unit of work's page](work-units.md#the-page)), role, project, and owner. Under them, the session's [mission](intercom.md#what-the-tools-do) (one truncated line), when it has one.
 * **State:** the same status as the [status strip](intercom-ui.md#session-status), how
-long it has been in that state, and open asks.
+  long it has been in that state, and open asks.
 * **Cost:** the total and the latest turn's cost, including the session assistant's calls ([session-assistant](session-assistant.md#cost-and-audit)). The tooltip shows input and output tokens.
 * **Context:** how full the agent's context is, for example, `ctx 84k / 200k · 42%`; the tooltip
-gives exact tokens and the model. The size comes from the main thread's latest model call
-(its input, cache and output tokens; subagents' calls don't count). The window comes from the
-latest result's `modelUsage`. After a compaction, or a Clear or Compact press jam-studio-agent
-carried out, it shows `ctx —` until the next model call.
+  gives exact tokens and the model. The size comes from the main thread's latest model call
+  (its input, cache and output tokens; subagents' calls don't count). The window comes from the
+  latest result's `modelUsage`. After a compaction, or a Clear or Compact press jam-studio-agent
+  carried out, it shows `ctx —` until the next model call.
 * **Uptime:** time since the session was raised.
 * **Tabs:** the Thinking, Previews, Artifacts, and Status tabs. These open the pane.
 * **Copy SSH:** copies `jam ssh <id>`. It appears only if [collaboration](collaboration.md) would allow you to SSH.
 * **Open in VS Code** and **Open in VSCodium:** shown when Copy SSH is. Links to `vscode://aethons.jam/session/<id>` and `vscodium://…`, which the [Jam extension](vscode.md) handles. The session head also carries the session's `channel`, so the extension can link back to its page.
 * **Interrupt:** a visible button beside Copy SSH, enabled while the session is running. See [Session controls](#session-controls).
 * **⋯ menu:** the Compact and Clear controls (see [Session controls](#session-controls); only Clear asks for confirmation), then the release, restart, end and upgrade actions, each of which asks for confirmation, then `POST /app/user/api/sessions/{id}/<action>`.
-The server re-checks permission (403 otherwise). Once a session ends, its header and pane go.
+  The server re-checks permission (403 otherwise). Once a session ends, its header and pane go.
 
 | Action | Offered to | Does |
-| --- | --- | --- |
+| - | - | - |
 | Release | a personal session's owner, or an operator | tears it down |
 | Restart | operators, every kind | restarts its studio, keeping the session: a standing one is raised again by its reconciler, any other is [recovered](coves.md#recovery) at once (re-raised with its state and conversation) |
 | End | operators, for non-personal sessions (a personal one ends by Release) | tears it down for good (its unfinished ticket is marked blocked) |
@@ -57,7 +58,7 @@ Interrupt, Compact and Clear act on the session's agent; jam-studio-agent's hand
 session's view may press them, on any session kind. Clear asks for confirmation.
 
 | Control | Enabled when | Does |
-| --- | --- | --- |
+| - | - | - |
 | Interrupt | running | stops the current turn; the agent then acknowledges where it was last messaged and waits |
 | Compact | running, holding (a turn ended with background tasks outstanding) or waiting | shrinks the conversation with Claude's `/compact` |
 | Clear | waiting, including paused | starts the next turn as a blank conversation, and resets the session's mission and focus, since Clear means a new task (a failed reset is logged and doesn't fail the Clear) |
@@ -79,18 +80,18 @@ Each tab is `GET /app/user/api/sessions/{id}/pane/{tab}`. The open tab reloads o
 every 30 seconds.
 
 * **Previews:** the session's exposed ports ([](previews.md)). Each link opens in a
-new tab. With framing on, **View here** shows one preview in the pane (see
-[View here](#view-here)). When previews are off, or collaboration doesn't allow you to open them,
-the tab shows one message: "Previews aren't available to you here."
+  new tab. With framing on, **View here** shows one preview in the pane (see
+  [View here](#view-here)). When previews are off, or collaboration doesn't allow you to open them,
+  the tab shows one message: "Previews aren't available to you here."
 * **Artifacts:** what the session's conversation holds, newest first:
   * whiteboards, with thumbnails;
   * attached files;
   * asks, with their state;
   * links from message bodies, deduplicated, up to 50. GitHub PRs and issues are labelled
-  `<repo> PR #n` or `<repo> issue #n`.
+    `<repo> PR #n` or `<repo> issue #n`.
 * **Status:** state and time in it, uptime, model spec, kit and image, alarms, then from events:
-turns and episodes, tool calls and errors, tokens, context use, cost (total and this turn),
-and the last event.
+  turns and episodes, tool calls and errors, tokens, context use, cost (total and this turn),
+  and the last event.
 * **Thinking:** the agent's events, live. See [Thinking](#thinking).
 
 **Layout memory:** the open tab, placement and size are saved in `localStorage` under
@@ -115,16 +116,16 @@ has **View here**. It replaces the list with that one preview framed, under a ba
 time. Going back reloads the list.
 
 * **Opening:** to frame a preview, **View here** asks `POST /app/user/api/sessions/{id}/frame` (`{"name"}`, an exposed
-preview's name, checked against the preview right) for a one-time frame URL, and loads it.
-It reads "Loading…" until the frame loads.
+  preview's name, checked against the preview right) for a one-time frame URL, and loads it.
+  It reads "Loading…" until the frame loads.
 * **Open in new tab** opens the preview on its own host, where you sign in normally. It works
-even when a mint is refused.
+  even when a mint is refused.
 * **Rate limit:** 30 mints per user per minute, then 429 ("Too many views opened; wait a minute.").
 
 **Errors** show in place of "Loading…":
 
 | Cause | Shown |
-| --- | --- |
+| - | - |
 | `signin` (the frame login lapsed) | re-mints once; if it recurs, a **Reopen this view** button |
 | `cookies` (an expired login, or the browser refused the frame cookie) | retries once, then `This browser can't sign in inside the pane — use Open in new tab.` (Safari does this) |
 | 403 (refused mint, or from the frame) | No longer shared with you. |
@@ -147,7 +148,7 @@ The server sends each event as `ThinkingEvent` JSON (`internal/jam/userui/thinki
 the app (`web/app/src/session/thinking/`) filters and formats them in a virtualized list. Without recorded events the tab says so.
 
 | Route | Returns |
-| --- | --- |
+| - | - |
 | `GET /app/user/session/{id}/thinking/events` | A live SSE stream of new events; 429 beyond 4 streams per viewer |
 | `GET /app/user/api/sessions/{id}/thinking?stream=&before=[&after=]` | An older page of 300 events (Load earlier), or with `after`, the events of one turn's fold |
 | `GET /app/user/api/sessions/{id}/thinking/raw?stream=&seq=` | One event's raw JSON, capped at 1 MB |
@@ -159,24 +160,24 @@ to you`; anything else (such as the 429) retries after 2, 5, and 15 seconds, the
 views open — close one, or reload`.
 
 * **Filters:** the Thinking, Text, Tools, Errors only, and Progress filters. A tool dropdown narrows Tools to
-one tool, and search matches each line's text, including its details.
+  one tool, and search matches each line's text, including its details.
 * **Formats:** the Narrative (one line each, the default), Detailed (full inputs and outputs),
-and Raw (the JSON) formats. Every line shows its local time beneath it.
+  and Raw (the JSON) formats. Every line shows its local time beneath it.
 * **Lines:** 💭 thinking, 💬 text, → the prompt that started the turn (filtered with Text), ▶ a
-tool call. Thinking with no visible text (only its signature came back) is a muted
-"thinking" line, and a run of them collapses ("thinking ×3"). Anything else (system events
-such as hooks, rate-limit notices) shows only its type, muted, with no detail.
+  tool call. Thinking with no visible text (only its signature came back) is a muted
+  "thinking" line, and a run of them collapses ("thinking ×3"). Anything else (system events
+  such as hooks, rate-limit notices) shows only its type, muted, with no detail.
 * **Pairing:** a tool call and its result are joined, with ✓ or ✗ and the duration under the call's line, even when
-Load earlier brings the call in after its result.
+  Load earlier brings the call in after its result.
 * **Dividers:** each result is a divider: its episode, its cost since the previous loaded result
-of that episode (or, with none loaded before it, the episode's total so far), and its duration.
+  of that episode (or, with none loaded before it, the episode's total so far), and its duration.
 * **Following:** while scrolled to the bottom, new lines keep it there. Scrolling up pauses
-following and shows `↓ N new`. **Load earlier** fetches the previous page.
+  following and shows `↓ N new`. **Load earlier** fetches the previous page.
 * **Streams:** the picker offers Current and past streams. A new stream (the studio
-restarted) starts with a "session restarted" divider.
+  restarted) starts with a "session restarted" divider.
 * **Assistant calls:** Current also shows each [assistant call](session-assistant.md#cost-and-audit) as a → line in time order, such as `Assistant · triage → quiet · $0.0002 · 640ms`.
 * **Memory:** filters, tool and format are saved per browser in
-`localStorage['jam-thinking']`. The search isn't saved.
+  `localStorage['jam-thinking']`. The search isn't saved.
 
 **Limits:** the view opens on the newest 300 events; page size is 300; a detail is clipped at
 64 KB (the raw route reaches 1 MB); 4 streams per viewer; 2000 lines in the list, and
