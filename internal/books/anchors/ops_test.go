@@ -280,9 +280,13 @@ func TestOpPages(t *testing.T) {
 		{Op{Op: "add-file", Path: "x.png", Data: "!!"}, "data isn't base64"},
 		{Op{Op: "add-file", Path: "x.png", Data: base64.StdEncoding.EncodeToString(make([]byte, MaxFileSize+1))}, "over 10 MiB"},
 		{Op{Op: "remove-page", Path: "none.md"}, "there's no page none.md"},
+		{Op{Op: "add-file", Path: "p.md/img.png", Data: ""}, "p.md/img.png needs a folder where the books have a file, p.md"},
+		{Op{Op: "add-page", Path: "images/a.png/x/y.md", Text: str("x")}, "needs a folder where the books have a file, images/a.png"},
 	} {
 		refusedOps(t, b, "R", c.want, c.op)
 	}
+	// A folder where a page the request removes was is fine, as for Apply.
+	edited(t, after, "R", Op{Op: "add-page", Path: "old.md/new.md", Text: str("# New\n")})
 	refusedOps(t, after, "R", "R already removes old.md", Op{Op: "remove-page", Path: "old.md"})
 	refusedOps(t, after, "R", "R removes old.md", Op{Op: "change", Page: "old.md", Find: "Old", Text: str("x")})
 }
@@ -301,6 +305,34 @@ func TestOpFields(t *testing.T) {
 
 func TestOpsRefuseARequestThatIsntThere(t *testing.T) {
 	refusedOps(t, afterBooks(t), "NOPE", "there's no request NOPE", Op{Op: "fields", Title: str("x")})
+}
+
+// A new slot's id is past those of the request's anchors already in the
+// books, even one with no slot, so that no two anchors share an id.
+func TestOpsNewSlotPassesStrayAnchors(t *testing.T) {
+	b := opsBooks(t, map[string]string{"p.md": opsPage, "q.md": "# Q\n\n:mf-change[Stray]{req=R id=1}\n"}, map[string]string{"R": reqR})
+	e, err := ApplyOps(b, "R", []Op{{Op: "change", Page: "p.md", Find: "Fridays", Text: str("Mondays")}})
+	if err != nil {
+		t.Fatalf("ApplyOps: %v", err)
+	}
+	if len(e.Request.Slots) != 1 || e.Request.Slots[0].ID != "2" {
+		t.Errorf("slots %+v, want one slot 2", e.Request.Slots)
+	}
+	after := Books{Pages: map[string]string{"p.md": e.Pages["p.md"], "q.md": b.Pages["q.md"]}, Requests: map[string]*Request{"R": e.Request}}
+	for _, p := range analyze(after).problems {
+		if p.Code == "duplicate-slot" {
+			t.Errorf("finding after the op: %+v", p)
+		}
+	}
+	// The page op takes the same ids.
+	text := strings.Replace(opsPage, "Two items", "Two more items", 1)
+	e, err = ApplyOps(b, "R", []Op{{Op: "page", Page: "p.md", Text: &text}})
+	if err != nil {
+		t.Fatalf("ApplyOps: %v", err)
+	}
+	if len(e.Request.Slots) != 1 || e.Request.Slots[0].ID != "2" {
+		t.Errorf("slots %+v, want one slot 2", e.Request.Slots)
+	}
 }
 
 func TestOpsRefuseAFormatError(t *testing.T) {

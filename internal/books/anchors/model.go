@@ -92,8 +92,9 @@ func Load(fsys fs.FS) (Books, []Problem, error) {
 	return b, problems, nil
 }
 
-// files returns the paths of the files under dir, sorted, leaving out dot
-// files and folders; none when there is no dir.
+// files returns the paths of the regular files under dir, sorted, leaving
+// out dot files and folders, and symlinks, as model.js's files does; none
+// when there is no dir.
 func files(fsys fs.FS, dir string) ([]string, error) {
 	var out []string
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
@@ -109,7 +110,7 @@ func files(fsys fs.FS, dir string) ([]string, error) {
 			}
 			return nil
 		}
-		if !d.IsDir() {
+		if d.Type().IsRegular() {
 			out = append(out, strings.TrimPrefix(p, dir+"/"))
 		}
 		return nil
