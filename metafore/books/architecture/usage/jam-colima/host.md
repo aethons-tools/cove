@@ -52,6 +52,7 @@ log-level: info               # debug|info|warn|error
 colima:
   runtime-addr: jam.example.com:443  # required; the Jam address studios dial
   jam-host: jam.example.com          # required; the Jam host name studios resolve
+  jam-ip: ""                         # the address jam-host resolves to; "" = the host gateway
   destinations-domain: ""            # the Jam's destinations.domain; "" = none
   profile: default                   # the Colima VM (colima --profile); letters, digits, - _ .
   docker: false                      # Sysbox docker-in-sandbox
@@ -68,6 +69,13 @@ cleanup:              # percent of the VM's docker disk; 0 = the default
 
 `identity-file` is the SSH key the manager uses to reach its studios (generated on first use); `known-hosts-dir` holds the studio host keys; both default to the manager's own `<dir>`.
 `runtime-addr` is what a studio dials (`JAM_RUNTIME_ADDR`); `jam-host` is added to the studio's `/etc/hosts` so that name resolves to the host gateway.
+
+`jam-ip` is the address that `jam-host` and the destination subdomain hosts resolve to in a studio.
+Leave it empty when Jam runs on the manager's host: the names resolve to the host gateway.
+Set it to Jam's IP address when the manager runs on a different machine from Jam,
+so that studios reach Jam and not the manager's host.
+The value must be an IP address.
+The studio's egress allow-list still names `jam-host`, not the address.
 
 `destinations-domain` must be the same value as the Jam's `destinations.domain`
 ([the destinations domain](../jam/destinations.md#the-destinations-domain)).

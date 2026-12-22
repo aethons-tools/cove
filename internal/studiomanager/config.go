@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,6 +80,9 @@ type ColimaConfig struct {
 	// destinations.domain); "" = none. Set, studios' egress admits its
 	// subdomains and a raise resolves the role's endpoint hosts under it.
 	DestinationsDomain string `yaml:"destinations-domain"`
+	// JamIP is the address jam-host and the destination subdomain hosts
+	// resolve to in a studio; "" = the host gateway (Jam on this host).
+	JamIP string `yaml:"jam-ip"`
 }
 
 // DockerContext is the docker context of the profile's VM: colima for the
@@ -227,6 +231,11 @@ func (c Config) validate() error {
 	}
 	if c.Colima.JamHost == "" {
 		return fmt.Errorf("colima.jam-host is required")
+	}
+	if ip := c.Colima.JamIP; ip != "" {
+		if _, err := netip.ParseAddr(ip); err != nil {
+			return fmt.Errorf("colima.jam-ip %q must be an IP address (Jam's address, e.g. 192.0.2.10), or empty for the host gateway", ip)
+		}
 	}
 	if d := c.Colima.DestinationsDomain; d != "" && !jam.ValidDomain(d) {
 		return fmt.Errorf("colima.destinations-domain %q must be a lowercase DNS name of at least two labels (the Jam's destinations.domain, e.g. jam.example.com)", d)

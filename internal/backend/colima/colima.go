@@ -102,13 +102,18 @@ func dnsArgs(dns []string) []string {
 	return a
 }
 
-// addHostArgs renders docker run --add-host <h>:host-gateway for each host, so
-// the container can reach a host-run service (e.g. a loopback-bound Jam
-// broker) by name — COV-138. Empty yields no flags.
-func addHostArgs(hosts []string) []string {
+// addHostArgs renders docker run --add-host <h>:<ip> for each host, so the
+// container can reach a Jam service by name — COV-138. An empty ip is
+// host-gateway (a host-run service, e.g. a loopback-bound Jam broker); a set
+// one is the Jam's address when it runs elsewhere (COV-949). Empty hosts
+// yields no flags.
+func addHostArgs(hosts []string, ip string) []string {
+	if ip == "" {
+		ip = "host-gateway"
+	}
 	var a []string
 	for _, h := range hosts {
-		a = append(a, "--add-host", h+":host-gateway")
+		a = append(a, "--add-host", h+":"+ip)
 	}
 	return a
 }

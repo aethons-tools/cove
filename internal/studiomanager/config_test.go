@@ -51,6 +51,8 @@ func TestLoadRejects(t *testing.T) {
 		{"destinations-domain upper", minimal + "  destinations-domain: Jam.Example.com\n", `colima.destinations-domain "Jam.Example.com"`},
 		{"destinations-domain dot", minimal + "  destinations-domain: .jam.example.com\n", `colima.destinations-domain ".jam.example.com"`},
 		{"destinations-domain wildcard", minimal + "  destinations-domain: \"*.jam.example.com\"\n", `colima.destinations-domain "*.jam.example.com"`},
+		{"jam-ip name", minimal + "  jam-ip: jam.example.com\n", `colima.jam-ip "jam.example.com" must be an IP address`},
+		{"jam-ip cidr", minimal + "  jam-ip: 192.0.2.10/24\n", `colima.jam-ip "192.0.2.10/24" must be an IP address`},
 		{"profile", minimal + "  profile: \"a b\"\n", `colima.profile "a b" is not a valid colima profile name`},
 		{"profile slash", minimal + "  profile: ../x\n", `colima.profile "../x"`},
 		{"docker-context", minimal + "  docker-context: colima-work\n", "colima.docker-context is replaced by colima.profile (the VM name; its docker context is colima-<profile>)"},
@@ -80,6 +82,18 @@ func TestLoadDestinationsDomain(t *testing.T) {
 	}
 	if c.Colima.DestinationsDomain != "dest.example.com" {
 		t.Fatalf("destinations-domain = %q", c.Colima.DestinationsDomain)
+	}
+}
+
+func TestLoadJamIP(t *testing.T) {
+	for _, ip := range []string{"192.0.2.10", "2001:db8::10"} {
+		c, err := Load(write(t, minimal+"  jam-ip: \""+ip+"\"\n"), env(map[string]string{"HOME": "/h"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Colima.JamIP != ip {
+			t.Fatalf("jam-ip = %q, want %q", c.Colima.JamIP, ip)
+		}
 	}
 }
 

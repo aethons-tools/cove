@@ -23,7 +23,7 @@ usage/build-tools/INDEX.md sha256:4e539536160495976f4d4d7c32f0bdcd1083792a4b276f
 usage/build-tools/tools.md sha256:69cebbbf66a9fd8b65139acc43fb1d8fcd3e1485cd21e948a7bea7812920bbd0 2 -
 usage/jam-colima/INDEX.md sha256:820dbb6c85267c9815a8f412fbe2d58dc05d2f2e273a29566f2b66af412f315f 2 -
 usage/jam-colima/docker-in-sandbox.md sha256:63e621919c897e63d7a8387eacd94f9d5170465b79eaf45dcf6d6fcf42809fac 2 -
-usage/jam-colima/host.md sha256:03c7fa718a35db608b575ea42001ccd8e68461e8a189351ac6db599fbaaafb5d 2 -
+usage/jam-colima/host.md sha256:3a21648affab2038aba52b0cc3dee072f002fcac0ce46fa7713cdb6a76b389c5 3 COV-949
 usage/jam-colima/live-test.md sha256:cd83eb8c9004295e08f987b7e06ce14f94a5cda78c393f95fcdfb10fc29d055f 2 -
 usage/jam-hub/INDEX.md sha256:c73713d6e36aa532d0e08f93b1484f50b1309c12d545f90721956bef2a3c03ae 2 -
 usage/jam-hub/gcp.md sha256:98fb464aa2f46d2d96eb3630288fde2b46e825ada7bf48223be3cd5afb39c8aa 2 -

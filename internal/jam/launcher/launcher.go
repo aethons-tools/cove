@@ -86,6 +86,9 @@ type Config struct {
 	// subdomains join the baked infra egress list (".<domain>"), and a raise
 	// maps the spec's DestinationHosts under it to the gateway (addHosts).
 	DestinationsDomain string
+	// JamIP is the address addHosts resolve to in a studio ("" = the host
+	// gateway): the Jam's IP when it runs on another machine (COV-949).
+	JamIP string
 
 	// PrepareKit inputs (studio-cove build path). BuildRoot is where per-kit
 	// build contexts are assembled (default os.TempDir()/jam-kit-builds).
@@ -207,7 +210,7 @@ func (l *Launcher) Raise(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 	if err != nil {
 		return "", fmt.Errorf("raise %s: %w", name, err)
 	}
-	if _, err := l.cfg.Ops.RunEphemeral(image, digest, name, l.raiseLabels(spec.ActorID), l.cfg.DNS, l.addHosts(spec), l.cfg.Docker, mounts...); err != nil {
+	if _, err := l.cfg.Ops.RunEphemeral(image, digest, name, l.raiseLabels(spec.ActorID), l.cfg.DNS, l.addHosts(spec), l.cfg.JamIP, l.cfg.Docker, mounts...); err != nil {
 		return "", fmt.Errorf("raise %s: run: %w", name, err)
 	}
 	// From here, clean up the container on any failure so a failed raise leaks nothing.
@@ -343,7 +346,7 @@ func (l *Launcher) applyRoleEgress(name string, spec jam.RaiseSpec) error {
 	return l.applyEgress(name, spec.ActorID, spec.Project, spec.Role, spec.Egress)
 }
 
-// addHosts is the names a raise maps to the host gateway: the Jam host, then
+// addHosts is the names a raise maps to JamIP (else the host gateway): the Jam host, then
 // the spec's DestinationHosts that are exactly one valid subdomain label
 // (jam.ValidSubdomain) under this launcher's destinations domain, sorted and
 // unique. They reach docker argv, so any other entry — or every one when the
