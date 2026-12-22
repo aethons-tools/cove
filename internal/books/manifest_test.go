@@ -86,10 +86,19 @@ func TestParseManifestRejects(t *testing.T) {
 }
 
 func TestMarshalRejectsUnwritablePath(t *testing.T) {
-	for _, p := range []string{"has space.md", "", "../a.md", ".manifest"} {
+	for _, p := range []string{"has space.md", "", "../a.md", ".manifest", "#"} {
 		m := Manifest{Lines: []ManifestLine{{Path: p, Hash: FileHash(nil), Revision: 1}}}
 		if _, err := m.Marshal(); err == nil {
 			t.Errorf("Marshal with path %q = nil error", p)
+		}
+	}
+}
+
+func TestMarshalRejectsHeaderLineBreak(t *testing.T) {
+	for _, h := range []string{ManifestHeader("jam\na.md", "help"), ManifestHeader("jam", "help\r")} {
+		m := Manifest{Header: h, Lines: []ManifestLine{{Path: "a.md", Hash: FileHash(nil), Revision: 1}}}
+		if b, err := m.Marshal(); err == nil {
+			t.Errorf("Marshal with header %q = %q, nil error", h, b)
 		}
 	}
 }

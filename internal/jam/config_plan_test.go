@@ -1202,6 +1202,7 @@ func TestPlanProjectBooksRefusals(t *testing.T) {
 		{"books: {approvers: [you, you]}", "books.approvers: lists you twice"},
 		{"books: {copies: {help: {repo: aethons-tools/web, path: help}}}", "books.copies.help.repo: aethons-tools/web is not one of project app's repos"},
 		{"books: {copies: {help: {repo: not-a-repo, path: help}}}", "books.copies.help.repo: "},
+		{"books: {copies: {arch: {repo: aethons-tools/cove, path: docs}, help: {repo: Aethons-Tools/Cove, path: docs}}}", "books.copies.help.path: docs in aethons-tools/cove is book arch's copy too"},
 		{"books: {copies: {help: {repo: aethons-tools/cove, path: /abs}}}", `books.copies.help.path: "/abs" is not a clean relative path`},
 		{"books: {copies: {help: {repo: aethons-tools/cove, path: ../up}}}", `books.copies.help.path: "../up" is not a clean relative path`},
 		{"books: {copies: {help: {repo: aethons-tools/cove, path: a/./b}}}", `books.copies.help.path: "a/./b" is not a clean relative path`},
