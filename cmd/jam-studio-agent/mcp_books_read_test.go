@@ -97,6 +97,9 @@ func TestBookReadTools(t *testing.T) {
 			[]string{`Sign in with your key first.`, `"applied":["COV-1","COV-2"]`}},
 		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"all"}}, "/squawks/books/pages/help/start.md?requests=all",
 			[]string{`"applied":["COV-1","COV-2"]`}},
+		// all anywhere in the list is all.
+		{"book_read", map[string]any{"page": "help/start.md", "requests": []string{"COV-1", "all"}}, "/squawks/books/pages/help/start.md?requests=all",
+			[]string{`"applied":["COV-1","COV-2"]`}},
 		{"request_read", map[string]any{"id": "COV-2"}, "/squawks/books/requests/COV-2",
 			[]string{`"request_yml":"title: Two\nafter: [COV-1]`, `"blockedBy":["COV-1"]`, `"files":[]`}},
 		{"map_read", map[string]any{}, "/squawks/books/map", []string{`"title":"Cove"`, `"yaml":"title: Cove\ndistricts: []\n"`, `"version":1`}},

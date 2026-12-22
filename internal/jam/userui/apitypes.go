@@ -962,7 +962,8 @@ type BookPageEntry struct {
 }
 
 // BookRequestEntry is an open request: its id, its title, and its Check
-// state (absent when the import carried none).
+// state (absent when Jam hasn't checked it, or when its request.yml
+// doesn't parse).
 type BookRequestEntry struct {
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
@@ -1060,11 +1061,11 @@ type BookRequestEdit struct {
 	Ops     []BookEditOp `json:"ops"`
 }
 
-// BookRequestApprove is POST …/books/requests/{id}/approve: Version, when
-// set, is the request's version the approver read; Jam refuses (409) a
-// request that has moved on since.
+// BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
+// request's version the approver read, and is required (400 without it);
+// Jam refuses (409) a request that has moved on since.
 type BookRequestApprove struct {
-	Version int `json:"version,omitempty"`
+	Version int `json:"version"`
 }
 
 // BookEditOp is one of an edit's ops: Op names it (page, change, insert,

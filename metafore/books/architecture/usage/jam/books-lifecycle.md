@@ -89,6 +89,8 @@ An edit names the version it was written against,
 and Jam refuses it when the request has moved on (409, with the version now):
 the writer reads the request again and redoes the edit.
 Two people editing one request never merge their edits.
+An approval names the version the approver read too, and must (400 without it):
+Jam refuses it when the request has moved on (409), so what is approved is what they read.
 
 **The ops.** Jam places the anchors and computes their hashes, never the writer:
 
@@ -171,6 +173,10 @@ Jam applies a request to its store when it is built:
 Otherwise Jam doesn't apply it:
 the request stays as it is, and Jam says why in its conversation.
 Git never overrides the store: an approver fixes the request, or the copy is exported again.
+While the request is `building`, Jam checks the merge again, so it applies once fixed:
+the wait between checks doubles from 10 minutes up to 40,
+or up to 5h20m while the check fails on a GitHub or store read.
+Jam reads the first 3000 files a pull request changes, as GitHub lists no more, and logs a pull request with that many.
 
 Applying puts each slot's text in place, deletes what `mf-delete` encloses,
 adds the new files, removes the listed pages, and strips the request's anchors,

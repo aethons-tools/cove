@@ -225,10 +225,19 @@ func TestEventsStreamsBooksToMembers(t *testing.T) {
 		return signal.Signal{V: signal.Version, ID: "books:" + project + ":c1", At: time.Now(), Source: signal.SourceBooks,
 			Books: &signal.Books{Project: project, Commit: "c1"}}
 	}
+	unitSignal := func(id string, seq int64) signal.Signal {
+		return signal.Signal{V: signal.Version, ID: id, At: time.Now(), Source: signal.SourceUnit,
+			Unit: &signal.Unit{Unit: "wrk_1", Kind: "unit.reported", Seq: seq}}
+	}
 	bus.Publish(booksSignal(string(other.ID)))
-	bus.Publish(signal.Signal{V: signal.Version, ID: "u1", At: time.Now(), Source: signal.SourceUnit,
-		Unit: &signal.Unit{Unit: "wrk_1", Kind: "unit.reported", Seq: 1}})
+	bus.Publish(unitSignal("u1", 1))
 	sseRead(t, lines, &buf, "event: changed")
+	// When both signals arrive in one burst, the stream writes books after
+	// changed: read up to a second changed, so a leaked books is already in.
+	bus.Publish(unitSignal("u2", 2))
+	var more strings.Builder
+	sseRead(t, lines, &more, "event: changed")
+	buf.WriteString(more.String())
 	if strings.Contains(buf.String(), "event: books") {
 		t.Fatalf("another project's books reached the stream:\n%s", buf.String())
 	}
@@ -336,6 +345,7 @@ func TestBookRequestWrites(t *testing.T) {
 		t.Errorf("alice's moves on a proposed request = %v", m)
 	}
 	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusForbidden, "forbidden")
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusBadRequest, "bad_request")
 	if r := booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":1}`), http.StatusConflict, "conflict"); r.Version != 2 {
 		t.Errorf("approving a version not read = %+v; want version 2", r)
 	}

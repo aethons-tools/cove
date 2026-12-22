@@ -64,8 +64,9 @@ type BookPageText struct {
 
 // BookRequestRead is GET /squawks/books/requests/{id}: its request.yml, its
 // new files' paths under metafore/books/, its lifecycle state and version,
-// its Check state (null when Jam hasn't checked it), and the Check findings
-// about it, as Jam stored them on the set's last change.
+// its Check state (null when Jam hasn't checked it, or when its request.yml
+// doesn't parse), and the Check findings about it, as Jam stored them on
+// the set's last change.
 type BookRequestRead struct {
 	ID         string          `json:"id"`
 	RequestYML string          `json:"request_yml"`
@@ -262,12 +263,12 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 }
 
 // readMap answers the map, its YAML as written, and its version. With no
-// map, its 404 names the version map_edit adds one at.
+// map, its 404 names the version map_edit writes one against.
 func (b *BookReader) readMap(ctx context.Context, w http.ResponseWriter, project string) {
 	m, err := b.Store.Map(ctx, project)
 	if errors.Is(err, books.ErrNotFound) {
 		if v, verr := b.Store.MapVersion(ctx, project); verr == nil {
-			http.Error(w, fmt.Sprintf("the project has no map; map_edit adds one at version %d", v), http.StatusNotFound)
+			http.Error(w, fmt.Sprintf("the project has no map; map_edit writes one against version %d", v), http.StatusNotFound)
 			return
 		}
 	}

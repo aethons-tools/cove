@@ -92,7 +92,8 @@ func (h *SquawksHandler) SetQuietNotes(q QuietNotes) { h.quiet = q }
 // (metafore/books/architecture/usage/jam/books.md): the reading tools',
 // the import's, map_edit's, book_export's, and the editing tools'. A nil
 // handler leaves its routes off: 404, or 503 for the reading and editing
-// tools'.
+// tools'. With Map nil, POST /squawks/books/map falls through to the
+// reading route, which answers 405 (Allow: GET).
 type BooksRoutes struct {
 	Read     *BookReader
 	Import   *BooksImport
