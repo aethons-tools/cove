@@ -42,8 +42,9 @@ var (
 // readFront reads text's front matter: between a first line of --- and the
 // next, as the page's Markdown parser takes it.
 func readFront(text string) frontPage {
-	first := lineEndNL(text, 0)
-	if first == len(text) || !reFrontFence.MatchString(text[:first]) {
+	start := bomLen(text)
+	first := lineEndNL(text, start)
+	if first == len(text) || !reFrontFence.MatchString(text[start:first]) {
 		return frontPage{}
 	}
 	var fp frontPage
@@ -220,7 +221,8 @@ func applyFrontEntry(text string, e FrontEntry) string {
 	}
 	lines := fieldLines(yamlScalar(e.Field, "", true, scalarPlain), *e.Text, eol) + eol
 	if !fp.ok {
-		return "---" + eol + lines + "---" + eol + text
+		at := bomLen(text)
+		return text[:at] + "---" + eol + lines + "---" + eol + text[at:]
 	}
 	return text[:fp.close] + lines + text[fp.close:]
 }

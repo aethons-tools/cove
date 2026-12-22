@@ -10,6 +10,8 @@ func TestPageLabelAndTitle(t *testing.T) {
 		{"front matter id", "start/sign-in.md", "---\nid: signing-in\nsummary: \"# not a heading\"\n---\n\n# Signing in #\n", "arch/signing-in", "Signing in"},
 		{"front matter, CRLF", "start/sign-in.md", "---\r\nid: signing-in\r\n---\r\n# Signing in\r\n", "arch/signing-in", "Signing in"},
 		{"front matter, trailing blanks", "start/sign-in.md", "--- \nid: signing-in\n---\t\n# Signing in\n", "arch/signing-in", "Signing in"},
+		{"byte-order mark", "a.md", "\ufeff# A\n", "arch/a", "A"},
+		{"front matter after a byte-order mark", "start/sign-in.md", "\ufeff---\nid: signing-in\n---\n# Signing in\n", "arch/signing-in", "Signing in"},
 		{"front matter, unclosed", "d.md", "---\nid: x\n# D\n", "arch/d", "D"},
 		{"code first", "a.md", "```\n# not it\n```\nText\n# It\n", "arch/a", "It"},
 		{"no heading", "b.md", "#hashtag\n", "arch/b", ""},

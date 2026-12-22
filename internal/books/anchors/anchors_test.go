@@ -123,6 +123,82 @@ func TestOverlayAppliesInAfterOrderAndMarks(t *testing.T) {
 	}
 }
 
+// A blank line ends the paragraph a text directive's label is in: an
+// inline slot whose text holds one is marked in parts, and applied as it is.
+func TestOverlayMarksAnInlineSlotWithABlankLine(t *testing.T) {
+	page := "> Run :mf-change[the old check]{req=COV-1 id=1} now.\n"
+	anchors, _ := FindAnchors(page)
+	for _, c := range []struct{ text, marked string }{
+		{"the first part.\n\nThe second",
+			"> Run :overlay[the first part.]{req=COV-1}\n\n:overlay[The second]{req=COV-1} now.\n"},
+		{"one.\n\n  \n- two",
+			"> Run :overlay[one.]{req=COV-1}\n\n  \n- :overlay[two]{req=COV-1} now.\n"},
+		{"one.\n\n# Two\n\n```\na\n\nb\n```\n\n[three]",
+			"> Run :overlay[one.]{req=COV-1}\n::overlay{req=COV-1 kind=new}\n# Two\n\n```\na\n\nb\n```\n\n::overlay-end\n\n:overlay[[three]]{req=COV-1} now.\n"},
+		{"one.\r\n\r\nTwo\r\n\r\nthree",
+			"> Run :overlay[one.]{req=COV-1}\r\n::overlay{req=COV-1 kind=new}\r\nTwo\r\n\r\n::overlay-end\r\n\r\n:overlay[three]{req=COV-1} now.\n"},
+		{"one.\n    \nTwo\n\nthree",
+			"> Run :overlay[one.]{req=COV-1}\n::overlay{req=COV-1 kind=new}    \nTwo\n\n::overlay-end\n\n:overlay[three]{req=COV-1} now.\n"},
+		{"one.\n\t\nTwo\n\nthree",
+			"> Run :overlay[one.]{req=COV-1}\n::overlay{req=COV-1 kind=new}\t\nTwo\n\n::overlay-end\n\n:overlay[three]{req=COV-1} now.\n"},
+		// What a mark can't hold stays unmarked.
+		{"Intro:\n\n- one\n\n    - deep",
+			"> Run :overlay[Intro:]{req=COV-1}\n::overlay{req=COV-1 kind=new}\n- one\n\n::overlay-end\n\n:overlay[    - deep]{req=COV-1} now.\n"},
+		{"\r\n    ~~~\r\n\r\n    ]",
+			"> Run :overlay[\r\n    ~~~]{req=COV-1}\r\n\r\n:overlay[    &#93;]{req=COV-1} now.\n"},
+		{"a\n\n```\ncode\n```",
+			"> Run :overlay[a]{req=COV-1}\n\n```\ncode\n``` now.\n"},
+		{"a\n\n```\nx\n\ny",
+			"> Run :overlay[a]{req=COV-1}\n\n```\nx\n\ny now.\n"},
+	} {
+		b := Books{
+			Pages:    map[string]string{"p.md": page},
+			Requests: map[string]*Request{"COV-1": {ID: "COV-1", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &c.text}}}},
+		}
+		o := Overlay(b, []string{"COV-1"})
+		if got, want := o.Pages["p.md"], "> Run "+c.text+" now.\n"; got != want {
+			t.Errorf("page = %q, want %q", got, want)
+		}
+		if got := o.Marked["p.md"]; got != c.marked {
+			t.Errorf("marked = %q, want %q", got, c.marked)
+		}
+		// Every mark is a directive the book build renders, and nothing in
+		// the marked text is left as a label's brackets.
+		var marks int
+		var visit func(n *node)
+		visit = func(n *node) {
+			for _, k := range n.children {
+				if strings.HasPrefix(k.name, "overlay") {
+					marks++
+				}
+				visit(k)
+			}
+		}
+		visit(parse(c.marked))
+		if want := strings.Count(c.marked, ":overlay"); marks != want {
+			t.Errorf("%q: %d marks parse as directives, want %d", c.marked, marks, want)
+		}
+	}
+}
+
+// Overlay's marks come off the applied text whatever the anchor's line is
+// in: a part they can't be put round stays unmarked.
+func TestOverlayAppliesAnInlineSlotInAnyContainer(t *testing.T) {
+	for _, lead := range []string{"", "> ", "- ", "> - ", "1. x\n\n   "} {
+		page := lead + "Run :mf-change[old]{req=COV-1 id=1} now.\n"
+		anchors, _ := FindAnchors(page)
+		for _, text := range []string{"Intro:\n\n- one\n\n    - deep", "\r\n    ~~~\r\n\r\n    ]", "a\n\n```\nx\n\ny", "one\n    \n# Two\n\n> three"} {
+			b := Books{
+				Pages:    map[string]string{"p.md": page},
+				Requests: map[string]*Request{"COV-1": {ID: "COV-1", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &text}}}},
+			}
+			if got, want := Overlay(b, []string{"COV-1"}).Pages["p.md"], strings.Replace(page, ":mf-change[old]{req=COV-1 id=1}", text, 1); got != want {
+				t.Errorf("%q in %q: page = %q, want %q", text, page, got, want)
+			}
+		}
+	}
+}
+
 func TestOverlayLeavesOutARequestInConflict(t *testing.T) {
 	page := ":::mf-change{req=A id=1}\nText :mf-insert{req=B id=1}.\n:::\n"
 	anchors, _ := FindAnchors(page)

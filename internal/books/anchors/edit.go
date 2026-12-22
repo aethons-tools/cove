@@ -326,7 +326,7 @@ func placeLeaf(text string, root *node, at int, markup string) string {
 	before, after := text[:p], text[p:]
 	gapBefore := nl + nl
 	switch {
-	case before == "" || reBlankEnd.MatchString(before):
+	case before == text[:bomLen(text)] || reBlankEnd.MatchString(before):
 		gapBefore = ""
 	case strings.HasSuffix(before, "\n"):
 		gapBefore = nl
@@ -355,7 +355,7 @@ func placeContainer(text string, span Span, open string) string {
 	nl := newline(text)
 	before, after := text[:span.Start], text[span.End:]
 	gapBefore := nl
-	if before == "" || reBlankEnd.MatchString(before) {
+	if before == text[:bomLen(text)] || reBlankEnd.MatchString(before) {
 		gapBefore = ""
 	}
 	rest := after
@@ -377,6 +377,14 @@ func placeContainer(text string, span Span, open string) string {
 // sides, so it undoes what PlaceAnchor did, but for a blank line
 // PlaceAnchor added between two blocks that had none: that one stays.
 func DropAnchor(text, req, slot string) (string, error) {
+	// It works on lines, and the first holds a byte-order mark.
+	if b := bomLen(text); b > 0 {
+		rest, err := DropAnchor(text[b:], req, slot)
+		if err != nil {
+			return "", err
+		}
+		return text[:b] + rest, nil
+	}
 	a, err := anchorOf("dropAnchor", text, req, slot)
 	if err != nil {
 		return "", err
@@ -472,9 +480,13 @@ func attrValue(v string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(v, "&", "&amp;"), `"`, "&quot;") + `"`
 }
 
-// lineStart returns the offset of the start of the line at offset at.
+// lineStart returns the offset of the start of the line at offset at; the
+// first line starts after a byte-order mark.
 func lineStart(text string, at int) int {
-	return strings.LastIndexByte(text[:at], '\n') + 1
+	if i := strings.LastIndexByte(text[:at], '\n'); i >= 0 {
+		return i + 1
+	}
+	return min(at, bomLen(text))
 }
 
 // lineEnd returns the end of the line at offset at, before its \n or \r\n.

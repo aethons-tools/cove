@@ -344,7 +344,7 @@ func blockEdit(text string, start, end int, put string, apart bool) edit {
 		blank = pad[:i+1] + eol
 	}
 	var above, below *string
-	if from > 0 {
+	if from > bomLen(text) {
 		l := lineText(text, lineStart(text, from-1))
 		above = &l
 	}
@@ -426,7 +426,7 @@ func column(s string) int {
 // itemAbove says whether the paragraph that ends just before offset at in
 // text is in a list item: one of its lines starts one.
 func itemAbove(text string, at int) bool {
-	for s := at; s > 0; {
+	for s := at; s > bomLen(text); {
 		s = lineStart(text, s-1)
 		l := strings.TrimLeft(lineText(text, s), " \t>")
 		if l == "" {
