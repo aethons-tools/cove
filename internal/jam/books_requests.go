@@ -32,11 +32,13 @@ type BookRequests struct {
 	Units UnitStore  // finds a request's parent unit; nil: none is found, so create is refused
 	Talk  BookTalk   // the conversation; nil: nothing is posted
 	Bus   signal.Bus // nil: no books signal
+	Repos RepoFiles  // reads a merged build's manifests (books_apply_merge.go); nil: no request applies on a merge
 	Log   *slog.Logger
 
 	mu       sync.Mutex
 	projects map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
 	done     map[ident.ID]bool        // the units WatchUnits has seen done
+	merges   map[string]*mergeCheck   // the merged PRs checked for requests to apply, by mergeKey
 	started  time.Time                // when WatchUnits started
 }
 
@@ -434,6 +436,13 @@ func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
 		return &BookRequestError{Status: http.StatusConflict, copied: true,
 			Msg: fmt.Sprintf("request %s changes book %s, which has a generated copy: it applies when its build pull request merges", id, strings.Join(copied, ", "))}
 	}
+	return s.applyTree(ctx, p, tree, id, "")
+}
+
+// applyTree applies request id to tree, the project's books now, and
+// stores the result, each revision recorded with commit ("" for none). It
+// refuses (409) a request the engine won't apply, saying why.
+func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.Books, id, commit string) error {
 	res, err := anchors.Apply(tree, id)
 	if err != nil {
 		findings, _ := s.Books.Findings(ctx, string(p.ID))
@@ -451,7 +460,7 @@ func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
 			writes = append(writes, books.Write{Path: path, Remove: true})
 		}
 	}
-	if _, err := s.Books.Apply(ctx, string(p.ID), id, writes, ""); err != nil {
+	if _, err := s.Books.Apply(ctx, string(p.ID), id, writes, commit); err != nil {
 		return s.storeFailed(err, p.Name, "request "+id)
 	}
 	return nil
@@ -587,6 +596,12 @@ func (s *BookRequests) tree(ctx context.Context, project string) (anchors.Books,
 // post posts body to request id's conversation, its parent unit's work log,
 // from from. A request with no unit has none; a failure is logged.
 func (s *BookRequests) post(p Project, id string, from ident.ID, body string) {
+	s.postAs(p, id, fmt.Sprintf("books:%s:%d", id, time.Now().UnixNano()), from, body)
+}
+
+// postAs is post with the entry's id, msgID: a second post with one id is
+// refused, and says nothing again.
+func (s *BookRequests) postAs(p Project, id, msgID string, from ident.ID, body string) {
 	if s.Talk == nil {
 		return
 	}
@@ -594,8 +609,8 @@ func (s *BookRequests) post(p Project, id string, from ident.ID, body string) {
 	if !ok {
 		return
 	}
-	m := intercom.Squawk{ID: fmt.Sprintf("books:%s:%d", id, time.Now().UnixNano()), From: from, Body: body, ContentType: intercom.ContentMarkdown}
-	if err := s.Talk.PostToUnit(u, m); err != nil {
+	m := intercom.Squawk{ID: msgID, From: from, Body: body, ContentType: intercom.ContentMarkdown}
+	if err := s.Talk.PostToUnit(u, m); err != nil && !errors.Is(err, intercom.ErrDuplicateID) {
 		s.log().Warn("books requests: posting to the conversation failed", "project", p.Name, "request", id, "error", err.Error())
 	}
 }
@@ -697,19 +712,26 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 	s.post(p, id, from, fmt.Sprintf("Jam applied request %s, as %s is done: its text is the books' now.", id, id))
 }
 
-// WatchUnits applies the requests of units as they go done (UnitDone),
-// from the unit signals on bus, until ctx ends. A unit counts once each
-// time it is seen go done.
+// WatchUnits applies the requests of units as they go done (UnitDone), and
+// those their merged pull requests built (books_apply_merge.go), from the
+// unit signals on bus, until ctx ends. A unit counts once each time it is
+// seen go done. It sweeps every unit's merged pull requests when it starts
+// and every mergeRetry, for a merge it missed or couldn't check.
 func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	s.mu.Lock()
 	s.started = time.Now()
 	s.mu.Unlock()
 	ch, cancel := bus.Subscribe(signal.Filter{Sources: []signal.Source{signal.SourceUnit}})
 	defer cancel()
+	s.sweepMerges(ctx)
+	sweep := time.NewTicker(mergeRetry)
+	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-sweep.C:
+			s.sweepMerges(ctx)
 		case sig, ok := <-ch:
 			if !ok {
 				return
@@ -744,4 +766,5 @@ func (s *BookRequests) unitChanged(ctx context.Context, unit ident.ID) {
 	if u.Status == UnitDone && !was {
 		s.unitDone(ctx, u, !before)
 	}
+	s.unitMerges(ctx, u, false)
 }
