@@ -1,10 +1,10 @@
 ---
-summary: The Project lifecycle on a Jam — a project as `projects/<name>/project.yml` in the config repo, `jam project list`, the rule that roles, grants, members, escalation and chat service may only name an existing project, the `default` exception, removal and tombstones, and how pre-existing data is backfilled.
-read_when: You are starting a new project on a Jam, a grant or a config plan failed with "project not found", you want to delete or rename a project, or you upgraded a Jam whose projects used to exist only as names.
-owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill
+summary: The Project lifecycle on a Jam — a project as `projects/<name>/project.yml` in the config repo and its settings (`repos:`, `docs-site:`, `books:`), `jam project list`, the rule that roles, grants, members, escalation and chat service may only name an existing project, the `default` exception, removal and tombstones, and how pre-existing data is backfilled.
+read_when: You are starting a new project on a Jam, setting its `repos:`, `docs-site:`, or `books:` (who may import, write, review, and approve its books, and their generated copies), a grant or a config plan failed with "project not found", you want to delete or rename a project, or you upgraded a Jam whose projects used to exist only as names.
+owns: the Project lifecycle — adding, listing, renaming and removing a project, tombstones, existence enforcement, the default-project exception, the in-use refusal, and the upgrade backfill — and the keys of `project.yml` and the plan's checks on them. Does NOT own what the `books:` settings mean (books.md, books-lifecycle.md, and books-copy.md).
 prereqs: roster.md for what Roles and Grants are; operators.md for the admin-client flags
 tier: leaf
-updated: 2026-12-11
+updated: 2026-12-22
 ---
 
 # Projects
@@ -44,7 +44,9 @@ and a connection a repo names can't be deleted.
 `docs-site:` is the optional base URL of the project's book site,
 which the assistant links book pages into; without it, it links no pages.
 `books:` holds the project's books settings:
-:mf-change[`importers`, the roles whose sessions may import its books ([books](books.md#the-import)).]{req=COV-899 id=32}
+`importers`, the roles whose sessions may import its books ([books](books.md#the-import));
+`writers`, `reviewer`, and `approvers` ([books-lifecycle](books-lifecycle.md#who-may-do-what));
+and `copies` ([books-copy](books-copy.md#settings)).
 The plan refuses a role that isn't one of the project's,
 an approver who isn't a member of it,
 a copy's `repo` that isn't one of its `repos:`,

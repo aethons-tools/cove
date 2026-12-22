@@ -6,6 +6,7 @@ prereqs: books.md for the records; books-requests.md for the format and Check
 tier: leaf
 updated: 2026-12-21
 ---
+
 # A request's lifecycle
 
 People and sessions write a project's requests in Jam:
@@ -18,7 +19,7 @@ The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §
 ## The states
 
 | State | Means | Moves to it |
-| --- | --- | --- |
+| - | - | - |
 | `draft` | Being written | `request_create`, or **New request** in the app |
 | `proposed` | Ready for review and approval | `request_propose`, or **Propose**; or an edit to an `approved` request |
 | `approved` | Agreed, not yet built | **Approve** |
@@ -27,7 +28,7 @@ The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §
 | `removed` | Dropped: its anchors are stripped | `request_remove`, or **Remove** |
 
 `applied` and `removed` are final, and Jam keeps the request's record for its history.
-A request is *open* in every other state.
+A request is _open_ in every other state.
 Jam refuses a move the table doesn't list (409).
 Only an `approved` request moves to `building`:
 the Requisitioner doesn't dispatch a unit whose parent unit's request is `draft` or `proposed` ([requisitioner](requisitioner.md)),
@@ -35,7 +36,7 @@ and the status view shows the unit waiting, with `request: not approved` ([](sta
 A unit's state gains `parent`, its parent unit's id, which the tracker adapter reads with the unit's relations
 ([work-unit-stream](work-unit-stream.md#the-state), [tracker-adapters](tracker-adapters.md)); a unit with no parent has none.
 `book_export` refuses a request that isn't `approved` or `building` ([](books-copy.md#the-export)).
-The standing *Fixes* request applies and stays open, in `approved`, with no slots.
+The standing _Fixes_ request applies and stays open, in `approved`, with no slots.
 
 ## Who may do what
 
@@ -74,7 +75,7 @@ each a route under `/squawks/books/requests/`
 (`internal/jam/squawks_books_requests.go`, `cmd/jam-studio-agent/mcp_books_requests.go`):
 
 | Tool | Does |
-| --- | --- |
+| - | - |
 | `request_create(unit, title, changelog)` | A new request in `draft`, on the parent unit `unit` (its tracker key or `wrk_` id), with the unit's key as its id. Refused when the unit has a request or isn't the project's. |
 | `request_edit(id, version, ops)` | Applies `ops` in order: all of them, or none. |
 | `request_propose(id)` | `draft` to `proposed`. |
@@ -92,7 +93,7 @@ Two people editing one request never merge their edits.
 **The ops.** Jam places the anchors and computes their hashes, never the writer:
 
 | Op | Does |
-| --- | --- |
+| - | - |
 | `{op: page, page, text}` | Takes `text` as the whole page with the request applied, and writes the request's slots from the differences ([Editing a whole page](#editing-a-whole-page)) |
 | `{op: change, page, find, text}` | Changes the text `find`, which must occur once in the page's text, to `text` |
 | `{op: insert, page, find, before?, text}` | Inserts `text` after `find`, or before it |
@@ -156,14 +157,14 @@ for a member, with the rights in [Who may do what](#who-may-do-what).
 
 Jam applies a request to its store when it is built:
 
-- **With a generated copy.** When a pull request merges that changes a book's generated copy,
+* **With a generated copy.** When a pull request merges that changes a book's generated copy,
   the PR watcher ([pr-watcher](pr-watcher.md)) gives Jam its merge commit:
   `pr.observed` gains `merge_commit`, which the watcher reads from GitHub with the merge.
   Jam reads that copy's manifest at the merge commit, through the `repos:` entry's `github` connection,
   and takes each request it names ([](books-copy.md#the-manifest)).
   It applies the request when the request is `building` and Check gives it `ready`,
   and each file's hash in the manifest is the hash of that file with the request applied to the store's text now.
-- **With no generated copy.** When every book the request changes has no copy,
+* **With no generated copy.** When every book the request changes has no copy,
   Jam applies it when its parent unit is done,
   or when an approver presses **Apply** on an `approved` request.
 

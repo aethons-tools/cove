@@ -30,7 +30,7 @@ It also installs the spec's **plugins**,
 such as `superpowers@claude-plugins-official`.
 Plugins come from the `claude-plugins-official` marketplace,
 or from `aethons-tools`, which holds Jam's own plugin, `protophor`
-:mf-change[([](spec-board.md)).]{req=COV-899 id=22}
+([](books.md)).
 
 A model spec can also set a **version constraint**,
 such as `2.x` or `>=2.1.0`.

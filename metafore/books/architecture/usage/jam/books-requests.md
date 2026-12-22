@@ -6,6 +6,7 @@ prereqs: books.md for the records
 tier: leaf
 updated: 2026-12-21
 ---
+
 # Requests and Check
 
 A request is a change to a project's books that hasn't been applied:
@@ -21,14 +22,14 @@ because Jam's Go code reads and writes it.
 ## A request's fields
 
 A request's id is its parent unit's tracker key, such as `COV-1000`,
-or `fixes` for the standing *Fixes* request.
+or `fixes` for the standing _Fixes_ request.
 An anchor's `req` is that id.
 
 | Field | Value |
-| --- | --- |
+| - | - |
 | `title` | Text; required. |
 | `changelog` | Text, one line for the Changes pages; required. |
-| `standing` | `true` for a request that applying empties but keeps, such as *Fixes*; `false` by default. |
+| `standing` | `true` for a request that applying empties but keeps, such as _Fixes_; `false` by default. |
 | `after` | The ids of the requests this one is written against; empty by default. It can't name the request itself. |
 | `removes` | Each page the request removes, by its path under `metafore/books/`, with the hash of the whole page. |
 | `slots` | Each slot id with its `anchored` hash, its `text`, or both, as the anchor's kind needs ([Anchors](#anchors)). |
@@ -46,7 +47,7 @@ A page holds its as-is text and anchors.
 Each anchor names its request (`req`) and a slot (`id`).
 
 | Anchor | Form | Its slot has |
-| --- | --- | --- |
+| - | - | - |
 | `:::mf-change{req=… id=…}` … `:::` | container | `anchored` and `text`: the text replaces the enclosed blocks |
 | `:mf-change[…]{req=… id=…}` | inline | `anchored` and `text`: the text replaces the enclosed text |
 | `::mf-insert{req=… id=…}` | leaf | `text` only: it's inserted here, as blocks |
@@ -76,7 +77,7 @@ An insert has no hash.
 ## Conflicts
 
 An anchor inside another request's anchor, in a page or in a slot's text,
-puts its own request *in conflict* with the outer one.
+puts its own request _in conflict_ with the outer one.
 The outer request isn't held up.
 Jam never applies a request in conflict, and the overlay leaves it out.
 An anchor inside an anchor of its own request, or in its own request's slot text, is a format error.
@@ -88,7 +89,7 @@ and then writes the new text in that request's slot ([](books-lifecycle.md#editi
 
 An edit to text an open request changes is written against that request's text:
 its anchors sit in the earlier request's slot text, and its `after` names the earlier request.
-A request is *after-blocked* until each request in its `after` is applied.
+A request is _after-blocked_ until each request in its `after` is applied.
 Jam refuses to remove a request while another open request has it in `after`,
 so a request in an `after` is never removed while it blocks.
 A request with an anchor in another request's slot text, without that request in its `after`,
@@ -104,7 +105,7 @@ Level `decision` is for the request's writer to settle:
 Jam doesn't apply a request with one.
 
 | Code | Level | Meaning |
-| --- | --- | --- |
+| - | - | - |
 | `bad-request` | error | A request's fields aren't valid. |
 | `bad-anchor` | error | An `mf-` directive that isn't an anchor. |
 | `no-request` | error | An anchor of a request Jam doesn't have, or one that is `applied` or `removed`. |

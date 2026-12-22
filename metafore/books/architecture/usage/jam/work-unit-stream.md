@@ -1,10 +1,10 @@
 ---
-summary: The unit of work as Jam's own record—its id (`wrk_…`), its tracker reference, its event stream (the kinds, who appends each, idempotent ids), the state Jam projects from the stream, the `UnitStore` interface, its tables and backfill, and `GET /app/user/api/work/\{key}/events`.
-read_when: You are adding or changing a kind of unit event, how the unit's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migrations that backfill them from the old `work_units` tables and then drop those, or anything in Jam that reads a unit's state in place of asking a tracker.
+summary: The unit of work as Jam's own record—its id (`wrk_…`), its tracker reference, its event stream (the kinds, who appends each, idempotent ids), the state Jam projects from the stream (among it the unit's `parent` and each merged pull request's `merge_commit`), the `UnitStore` interface, its tables and backfill, and `GET /app/user/api/work/\{key}/events`.
+read_when: You are adding or changing a kind of unit event, how the unit's state is projected (its `parent`, a PR's `merge_commit`), the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migrations that backfill them from the old `work_units` tables and then drop those, or anything in Jam that reads a unit's state in place of asking a tracker.
 owns: the unit's identity and reference, the event kinds and their fields, the projection rules and normalized statuses, `jam.UnitStore`, the `units`, `unit_events`, and `unit_state` tables and their backfill, and the events API. Does NOT own the adapters that observe trackers and push to them (tracker-adapters.md), the Requisitioner's use of the state (requisitioner.md), the work log (intercom.md), or the unit's other API and page (work-units.md).
 prereqs: work-units.md for the unit's API and page; tracker-adapters.md for where observed events come from
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-22
 normative: true
 ---
 
@@ -73,12 +73,10 @@ and a `pr.observed`'s or `pr.reviewed`'s is its work-log entry's id ([pr-watcher
 ([the resync](tracker-adapters.md#the-resync));
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
 
-:::mf-change{req=COV-899 id=35}
-
 | Kind | Source | Data | Sets |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
-| `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `issue` (the tracker's id, which the first observation of a backfilled unit sets), `title`, `body`, `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
+| `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `issue` (the tracker's id, which the first observation of a backfilled unit sets), `title`, `body`, `parent` (its parent issue's unit id), `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
 | `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `gone` (the reason); `status` unchanged |
 | `issue.back` | adapter | none | `gone` cleared |
 | `unit.moved` | adapter | `project`, `from` | `project`: the project whose tracker scope holds the issue now; `reference` cleared; the work log moves with it |
@@ -89,13 +87,11 @@ a Jam event's id is a fresh `ident` body unless its row says otherwise.
 | `worker.stopped` | `jam` | `session`, `reason`: `ended` or `lost`; id `stop:<session>` | that worker's stop |
 | `unit.reported` | `jam` | `state`, `summary`, `pr`, `session` | `reported`, `status` the reported state; `pr` as a new `open` PR when the unit has none with its URL |
 | `unit.blocked` | `jam` | `session`, `reason` (an unfinished session ended); id `block:<session>` | `reported` and `status` `blocked` |
-| `pr.observed` | adapter | `url`, `number`, `title`, `state` | that PR's fields |
+| `pr.observed` | adapter | `url`, `number`, `title`, `state`, and `merge_commit` once the PR has merged | that PR's fields |
 | `pr.reviewed` | adapter | `url`, `review`, `outcome`, `link` | nothing; the PR watcher's work-log entry |
 | `ci.changed` | adapter | `url` (the PR's), `sha` (its head commit), `result`, `failed`, `link` (the checks page, or the pipeline) ([pr-watcher](pr-watcher.md#the-ci-result)) | that PR's `ci` |
 | `push.started` | `jam` | `push` (the outbox row's `id`), `status` (a move's status; none for a comment); id `push:<row id>` | a move's status added to `echoes`, with the row's `id` |
 | `push.failed` | `jam` | `push`, `error`; id `push-failed:<row id>` | that row's echo dropped |
-
-:::
 
 The Requisitioner MUST append `unit.claimed` only when the unit's stream is still at the `seq` it read,
 so two claims of one unit can't both succeed (`UnitStore.AppendAt`).
@@ -117,7 +113,7 @@ as today, a person moves the issue back to READY to dispatch it again.
 
 `jam.UnitState` is the identity fields and these:
 `title`, `body`, `url`, `state` (the tracker's state name), `status`, `priority`, `labels`, `dispatch`, `class`,
-:mf-change[`blockers`, `held`, `gone`]{req=COV-899 id=30} (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs` (each with its `ci`: `result`, `sha`, `failed`, `link`, and when it changed), `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
+`blockers`, `parent` (its parent unit's id, which the adapter reads with the relations, or none), `held`, `gone` (why the issue can't be read in scope, or none), `observed` (the tracker's fields as the adapter last observed them), `echoes` (the statuses Jam started pushing that the adapter hasn't observed since, oldest first), `claim`, `workers`, `prs` (each with its `ci`: `result`, `sha`, `failed`, `link`, and when it changed), `reported` (state and when), `created`, `updated`, `done_at`, and `seq`, the last event applied.
 
 * **Order.** Jam MUST apply a unit's events in `seq` order,
   each setting only the fields its row lists.

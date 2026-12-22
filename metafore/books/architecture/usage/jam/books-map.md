@@ -6,6 +6,7 @@ prereqs: books.md for the records
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The map
 
 The map is the picture of a project in Jam's status view:
@@ -77,7 +78,7 @@ Check ([](books-requests.md#check-in-go)) reports these on the map.
 A project with no map has none of them but `bad-label`.
 
 | Code | Level | Meaning |
-| --- | --- | --- |
+| - | - | - |
 | `bad-map` | error | The map isn't valid YAML, a field is missing or of the wrong type, two districts share an id, or a link names no district. |
 | `bad-label` | error | A book's `label` isn't one ([Page labels](#page-labels)). Its pages' labels go without it. |
 | `map-empty-district` | info | A district whose `pages` match no page in the books. An `outside` district usually has none. |

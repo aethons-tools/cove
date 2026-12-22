@@ -225,3 +225,20 @@ func TestBooksVerifyOneCopy(t *testing.T) {
 		t.Errorf("code %d, stdout %q; want 0, %q", code, out, want)
 	}
 }
+
+// `jam books verify` reaches the check; `jam books` wants verify.
+func TestBooksCommand(t *testing.T) {
+	t.Chdir(fixtureRepo(t))
+	env := func(string) string { return "" }
+	var out, errb bytes.Buffer
+	if code := run([]string{"books", "verify"}, env, &out, &errb); code != 0 || !strings.Contains(out.String(), "2 copies match") {
+		t.Fatalf("jam books verify = %d, stdout %q, stderr %q", code, out.String(), errb.String())
+	}
+	for _, args := range [][]string{{"books"}, {"books", "check"}} {
+		out.Reset()
+		errb.Reset()
+		if code := run(args, env, &out, &errb); code != 2 || !strings.Contains(errb.String(), "verify") {
+			t.Errorf("jam %v = %d, stderr %q", args, code, errb.String())
+		}
+	}
+}

@@ -94,7 +94,9 @@ districts:
       - arch/protophor*
       - protophor/*
       - arch/decisions/0003-markdown-books
-      - ROOT/concepts/spec-board
+      - arch/usage/jam/books*
+      - ROOT/concepts/books
+      - projects/change-a-book
       - conventions
   - id: hub
     name: Signal hub

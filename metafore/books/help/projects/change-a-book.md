@@ -1,6 +1,7 @@
 ---
 conventions: [labels-are-in-sentence-case, one-layout-for-viewing-and-editing, errors-show-at-the-field, markdown-shows-formatted]
 ---
+
 # Changing a project's books
 
 To change a project's books, you write a **request** on the page itself:
@@ -22,7 +23,7 @@ For what books and requests are, see [Books](../concepts/books.md).
    and in **Changelog**, write the one line the books' changes list shows.
 4. Click **Create**.
 
-The new request is a *draft*, and the page shows it.
+The new request is a _draft_, and the page shows it.
 To open a request someone else started, pick it from the list of planned changes.
 
 ## Edit a request
@@ -61,10 +62,10 @@ You can keep editing a proposed request.
 If you're one of the project's approvers, read the request on the page and the review on its ticket,
 then click **Approve**.
 **Approve** stays off while the request has a problem that keeps it from being read.
-Editing an approved request takes it back to *proposed*, to be approved again.
+Editing an approved request takes it back to _proposed_, to be approved again.
 
 After approval, your team plans and builds the change.
-When your team finishes building it, the request's text becomes the page, and the request closes as *applied*.
+When your team finishes building it, the request's text becomes the page, and the request closes as _applied_.
 If your project keeps no copy of its books in a repository,
 an approver can click **Apply** to make the change part of the books at once.
 
@@ -76,12 +77,10 @@ You can remove your own draft;
 only an approver can remove a request after it's proposed.
 
 :::internal
-
 ## Notes for the team
 
 * Editor: `web/app/src/books/edit/` (`metafore/books/architecture/usage/jam/books-view.md`, "Editing").
 * Lifecycle, rights, and the tools: `metafore/books/architecture/usage/jam/books-lifecycle.md`.
 * Screenshot: `images/books-edit.png`, from the prototype until the editor ships.
 * Prototype: [](../attachments/books-edit-prototype.html).
-
 :::

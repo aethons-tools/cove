@@ -6,6 +6,7 @@ prereqs: books-lifecycle.md for the states and applying
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The generated copy
 
 A book can have a **generated copy**:

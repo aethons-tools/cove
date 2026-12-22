@@ -265,12 +265,27 @@ On a branch:
 
 ## Books
 
-:mf-change[A project's **Books** page says which of its agents may copy its books into Jam
+A project's **Books** page says who may change its books, and where Jam keeps a copy of them
 ([Books](../concepts/books.md)).
-In **Agents that import books**, pick the roles whose agents may do it,
-then click **Save**.
-With none picked, no agent can,
-and the project's books in Jam stay as they are.]{req=COV-899 id=23}
+Click **Edit**, change the fields, then click **Save**.
+
+**Agents that import books**
+: The roles whose agents may copy the project's books into Jam from its repository,
+before the project writes its books in Jam.
+
+**Agents that write books**
+: The roles whose agents may write requests and change the project's map.
+Every member of the project can write requests in the **Books** tab.
+
+**Reviewer**
+: The role whose agent Jam asks for a review when a request is proposed.
+
+**Approvers**
+: The people who may approve, apply, and remove requests.
+
+**Copies**
+: For each book, the repository and the folder where Jam writes its copy.
+Once a book has a copy, the project writes its books only in Jam.
 
 A project's `project.yml` can still name a team site (`team-site:`):
 Jam ignores it, and the plan warns about it.

@@ -1,10 +1,10 @@
 ---
-summary: The Requisitioner — the loop that raises a managed cove for each ready unit of work in Jam's store, one Requisitioner per project that sets one up, bounded by a concurrency cap, with a pass on each `unit` signal and a backstop poll. Covers the flow (list ready units → claim by a conditional append → raise), the elastic-raise-under-a-cap model, and tracker webhooks with the backstop poll.
-read_when: You are enabling or operating Jam's automatic intake — having it raise a managed studio for each ready unit of work its tracker adapter imports (Linear, GitHub Issues or GitLab Issues) — or tuning its concurrency cap and poll interval, or setting up tracker webhooks, or asking why a ready ticket wasn't raised.
-owns: the operator-facing Requisitioner story — the flow over Jam's units (list ready → claim by appending `unit.claimed` while the unit's stream is unchanged → raise), the pass on each `unit` signal and the poll, the concurrency-cap model, and webhook nudges, as signal-hub signals, with the backstop poll. Does NOT own the `runtime.requisitioner` block and the trackers' specifics (requisitioner-trackers.md), a project's `requisitioner` block (requisitioner-config.md), or the units' state (work-unit-stream.md).
+summary: The Requisitioner — the loop that raises a managed cove for each ready unit of work in Jam's store, one Requisitioner per project that sets one up, bounded by a concurrency cap, with a pass on each `unit` signal and a backstop poll. Covers the flow (list ready units, holding back a unit whose parent unit's request isn't approved → claim by a conditional append → raise), the elastic-raise-under-a-cap model, and tracker webhooks with the backstop poll.
+read_when: You are enabling or operating Jam's automatic intake — having it raise a managed studio for each ready unit of work its tracker adapter imports (Linear, GitHub Issues or GitLab Issues) — or tuning its concurrency cap and poll interval, or setting up tracker webhooks, or asking why a ready ticket wasn't raised (among the reasons, its parent unit's request is `draft` or `proposed`).
+owns: the operator-facing Requisitioner story — the flow over Jam's units (list ready, holding back a unit whose parent unit's request is `draft` or `proposed` → claim by appending `unit.claimed` while the unit's stream is unchanged → raise), the pass on each `unit` signal and the poll, the concurrency-cap model, and webhook nudges, as signal-hub signals, with the backstop poll. Does NOT own the `runtime.requisitioner` block and the trackers' specifics (requisitioner-trackers.md), a project's `requisitioner` block (requisitioner-config.md), the units' state (work-unit-stream.md), or a request's lifecycle (books-lifecycle.md).
 prereqs: coves.md for what a raised managed studio does (the supervisor + Launcher own its lifecycle); studio-managers.md for the Studio Manager a raised studio needs; roster.md for the role tickets are raised for
 tier: leaf
-updated: 2026-12-14
+updated: 2026-12-22
 ---
 
 # The Requisitioner
@@ -23,46 +23,47 @@ which its tracker adapter pushes to the tracker ([](tracker-adapters.md#the-outb
 ## The flow (per poll)
 
 1. **List ready**—list the project's units (`UnitStore.List`) whose `status` is `ready`,
-that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
-:mf-change[whose blockers are all satisfied, and that isn't `held`]{req=COV-899 id=26}
-([the state](work-unit-stream.md#the-state)).
-On Linear, the list is in **priority order**, and the Requisitioner claims ready units in that order:
-Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
-GitHub and GitLab issues have no priority field, so their units are oldest first.
+   that aren't reference units or `gone`, whose `ref` is on the block's connection and in its tracker scope,
+   whose blockers are all satisfied, that isn't `held`,
+   and whose parent unit's request, if it has one, isn't `draft` or `proposed`
+   ([the state](work-unit-stream.md#the-state)).
+   On Linear, the list is in **priority order**, and the Requisitioner claims ready units in that order:
+   Urgent, High, Medium, Low, then No priority, the oldest issue first within a priority.
+   GitHub and GitLab issues have no priority field, so their units are oldest first.
 2. **Gate on the dispatch label**—skip any unit whose `dispatch` is false:
-its issue carries no label matching `dispatch-label-prefix` (default `dispatch:`).
-Only tickets explicitly tagged for dispatch are worked; an unlabeled READY backlog is left
-alone. Presence-only—the value after the prefix is unused.
+   its issue carries no label matching `dispatch-label-prefix` (default `dispatch:`).
+   Only tickets explicitly tagged for dispatch are worked; an unlabeled READY backlog is left
+   alone. Presence-only—the value after the prefix is unused.
 3. **Dedup**—skip any unit with a claim (released when its session ends, when the raise fails, or when a pass finds it lost), or a live or recovering session on it
-(an Instance whose unit is the ticket), so a ticket is never raised twice. Each dispatch
-starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
-one ended does not inherit its inbox.
+   (an Instance whose unit is the ticket), so a ticket is never raised twice. Each dispatch
+   starts a new session (a minted `ses_…` id): a re-dispatch after the earlier
+   one ended does not inherit its inbox.
 4. **Cap**—ask Jam's Allocator for an ephemeral reservation; stop raising
-once it denies; the rest (on Linear, the lower-priority units) wait for the next pass. A raise needs room under both caps:
-the project's—the role's roster `max-ephemeral`
-([Roles](roster.md#roles)), falling back to `max-concurrent` when the role
-sets none—and the Jam-wide one, `runtime.dispatch.max-concurrent`: ticket sessions
-running at once across every project (unset, there is none;
-[requisitioner-config](requisitioner-config.md#config-runtimedispatch)).
-Both counts are durable (the Postgres allocation ledger, else the
-Instance registry—see [](serve.md)), so the caps hold across a
-Jam restart. When the Jam-wide cap is reached, every project's ready units wait;
-the next free slot goes to whichever Requisitioner asks first. There is no fair share
-between projects: give a project a smaller cap of its own to keep it from taking every slot.
+   once it denies; the rest (on Linear, the lower-priority units) wait for the next pass. A raise needs room under both caps:
+   the project's—the role's roster `max-ephemeral`
+   ([Roles](roster.md#roles)), falling back to `max-concurrent` when the role
+   sets none—and the Jam-wide one, `runtime.dispatch.max-concurrent`: ticket sessions
+   running at once across every project (unset, there is none;
+   [requisitioner-config](requisitioner-config.md#config-runtimedispatch)).
+   Both counts are durable (the Postgres allocation ledger, else the
+   Instance registry—see [](serve.md)), so the caps hold across a
+   Jam restart. When the Jam-wide cap is reached, every project's ready units wait;
+   the next free slot goes to whichever Requisitioner asks first. There is no fair share
+   between projects: give a project a smaller cap of its own to keep it from taking every slot.
 5. **Claim**—append `unit.claimed`, with the block's `role`, _before_ raising,
-only while the unit's stream is still where the list read it (`UnitStore.AppendAt`),
-so a crash between claim and raise leaves the unit claimed (recoverable), never
-double-raised, and the claim drops it from the next list.
-The adapter moves the issue to IN PROGRESS from the outbox.
+   only while the unit's stream is still where the list read it (`UnitStore.AppendAt`),
+   so a crash between claim and raise leaves the unit claimed (recoverable), never
+   double-raised, and the claim drops it from the next list.
+   The adapter moves the issue to IN PROGRESS from the outbox.
 6. **Raise**—set the session's starting [mission](intercom.md#what-the-tools-do) and its `UnitTitle` (the rail's [Work](rail-api.md#sections) row) to the unit's title, and its `UnitURL` to the issue's page, then build the prompt (the unit's title and body, its issue's comments read through the adapter (`Adapter.Comments`), and the turn-end protocol: own the
-branch and PR through merge, keep the ticket current with `report`, `end` only
-once the work has landed, and wait for people rather than exit when stuck—
-see [Reporting a ticket](turn-end.md#reporting-a-ticket)) and call the supervisor's raise
-with the block's `role`, the block's project, `unit = <ticket key>` (`AET-42`; GitHub
-`owner/repo#<n>`; GitLab `group/project#<iid>`), and `UnitID`, the unit's `wrk_` id, which the session's report, own-ticket checks, log, and teardown resolve the unit by ([identity](work-unit-stream.md#identity)). On a raise
-failure, the Requisitioner appends `raise.failed` with the raise error and the block's `role`,
-which moves the unit to NEEDS INPUT (surfaced, not silently retried),
-and the adapter comments the error, with the Requisitioner's project and role, and moves the issue.
+   branch and PR through merge, keep the ticket current with `report`, `end` only
+   once the work has landed, and wait for people rather than exit when stuck—
+   see [Reporting a ticket](turn-end.md#reporting-a-ticket)) and call the supervisor's raise
+   with the block's `role`, the block's project, `unit = <ticket key>` (`AET-42`; GitHub
+   `owner/repo#<n>`; GitLab `group/project#<iid>`), and `UnitID`, the unit's `wrk_` id, which the session's report, own-ticket checks, log, and teardown resolve the unit by ([identity](work-unit-stream.md#identity)). On a raise
+   failure, the Requisitioner appends `raise.failed` with the raise error and the block's `role`,
+   which moves the unit to NEEDS INPUT (surfaced, not silently retried),
+   and the adapter comments the error, with the Requisitioner's project and role, and moves the issue.
 
 The Requisitioner makes a pass on every `unit` [signal](signal-format.md) that names its project,
 and at its `poll-interval` in case it missed one.

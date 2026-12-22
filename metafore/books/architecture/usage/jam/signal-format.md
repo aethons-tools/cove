@@ -4,7 +4,7 @@ read_when: You are publishing or consuming a signal, writing an alarm's `on` fil
 owns: the signal record (envelope, per-source blocks, limits, version), the Pub/Sub message attributes, and the webhook-to-signal reduction. Does NOT own the `jam-hub` receiver (jam-hub/receiver.adoc), what consumers do with a signal or the serve config (signal-hub.md), or the Google Cloud setup (jam-hub/gcp.adoc).
 prereqs: signal-hub.md for the bus and its consumers
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 normative: true
 ---
 
@@ -65,7 +65,7 @@ The receiver, `jam-hub` ([the receiver](../jam-hub/receiver.md)), publishes the 
 | `intercom` | `channel`, `message` (the squawk id), `kind` (the channel's kind), `sessions` (the sessions among the message's audience), `unit` (a work log's unit, when it is one) |
 | `studio` | `session`, `project`, `role`, `phase`, `activity`, `unit` (when the session has one), `changed` (what changed: some of `phase`, `activity`, `mission`, `focus`, `asks`, `alarms`, `previews`, `kept`) |
 | `board` | `board`, `channel` (when the board is posted in one) |
-| `books` | `project` (the project's id), `commit` (the commit the import that changed its books came from; `book_import`, `POST /squawks/books/import`) |
+| `books` | `project` (the project's id), `commit` (the commit the import that changed its books came from, `book_import`; for a `map_edit`, the commit the map was last imported from; none for a request's change) |
 
 The `unit` block is `unit` (the unit's `wrk_` id), `projects` (its project, or each project a reference unit blocks), `key` (its issue's key, when it has one), and `kind` and `seq` (the last event appended; [work-unit-stream](work-unit-stream.md#the-store)).
 Its `id` is the unit id and that `seq`.
