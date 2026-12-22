@@ -704,11 +704,35 @@ func normalizeRepos(repos []RepoFile) error {
 	return nil
 }
 
-// BooksFile is project.yml's books: the roles, by name, whose sessions may
-// import the project's books. That each is a role of the project is the
-// plan's check.
+// BooksFile is project.yml's books (ProjectBooks): roles and users by
+// name, each book's copy by the book's folder. That each names a role, a
+// member and a repo of the project is the plan's check (checkBooks).
 type BooksFile struct {
-	Importers []string `yaml:"importers,omitempty"`
+	Importers []string            `yaml:"importers,omitempty"`
+	Writers   []string            `yaml:"writers,omitempty"`
+	Reviewer  string              `yaml:"reviewer,omitempty"`
+	Approvers []string            `yaml:"approvers,omitempty"`
+	Copies    map[string]BookCopy `yaml:"copies,omitempty"`
+}
+
+// normalize checks b's syntax and returns it trimmed (normalizeBooks's
+// rules); nil when it sets nothing, so a block with nothing is no block.
+func (b *BooksFile) normalize() (*BooksFile, error) {
+	var fe sessionctx.FieldErrors
+	out := BooksFile{
+		Importers: normalizeBookNames("importers", b.Importers, &fe),
+		Writers:   normalizeBookNames("writers", b.Writers, &fe),
+		Reviewer:  strings.TrimSpace(b.Reviewer),
+		Approvers: normalizeBookNames("approvers", b.Approvers, &fe),
+		Copies:    normalizeBookCopies(b.Copies, &fe),
+	}
+	if err := BooksError(fe); err != nil {
+		return nil, err
+	}
+	if out.Importers == nil && out.Writers == nil && out.Reviewer == "" && out.Approvers == nil && out.Copies == nil {
+		return nil, nil
+	}
+	return &out, nil
 }
 
 // checkDocsSite refuses a docs-site that is not an http(s) base URL
@@ -895,14 +919,11 @@ func (f *ProjectFile) normalize() error {
 		return err
 	}
 	if f.Books != nil {
-		roles, err := normalizeImporters(f.Books.Importers)
+		b, err := f.Books.normalize()
 		if err != nil {
 			return err
 		}
-		f.Books = nil // a block with no importers is no block
-		if roles != nil {
-			f.Books = &BooksFile{Importers: roles}
-		}
+		f.Books = b
 	}
 	if f.Requisitioner != nil {
 		return f.Requisitioner.normalize()

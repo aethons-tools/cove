@@ -828,9 +828,8 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	proj.DocsSite = f.DocsSite
-	proj.Books = ProjectBooks{} // checkBooks checks the roles once they are planned
-	if f.Books != nil {
-		proj.Books.Importers = slices.Clone(f.Books.Importers)
+	if proj.Books, err = p.resolveBooks(f.Books); err != nil {
+		return err
 	}
 	p.m.applyPutProject(proj)
 	p.w.Projects = append(p.w.Projects, proj)
@@ -838,6 +837,24 @@ func (p *planner) writeProject(f ProjectFile, create bool) error {
 		return err
 	}
 	return p.writeRooms(proj.ID, f.Rooms)
+}
+
+// resolveBooks turns a file's books block into the stored settings, each
+// approver by user id: a user in the repo or Jam. checkBooks checks the
+// rest once the roles, members and repos are planned.
+func (p *planner) resolveBooks(f *BooksFile) (ProjectBooks, error) {
+	if f == nil {
+		return ProjectBooks{}, nil
+	}
+	b := ProjectBooks{Importers: slices.Clone(f.Importers), Writers: slices.Clone(f.Writers), Reviewer: f.Reviewer, Copies: maps.Clone(f.Copies)}
+	for _, n := range f.Approvers {
+		u, ok := p.m.liveUserNamed(n)
+		if !ok {
+			return ProjectBooks{}, fmt.Errorf("books.approvers: %s is not a user in the repo or Jam", n)
+		}
+		b.Approvers = append(b.Approvers, u.ID)
+	}
+	return b, nil
 }
 
 // resolveRepos turns a file's repos into the stored ones, each connection by
@@ -920,17 +937,17 @@ func (p *planner) checkRequisitioners() {
 	}
 }
 
-// checkBooks checks every live project's books.importers against the
-// planned state — changed or not, so a role it names can't go from under
-// it: each is a role of the project.
+// checkBooks checks every live project's books settings against the
+// planned state — changed or not, so a role, member or repo it names can't
+// go from under it (booksProblems).
 func (p *planner) checkBooks() {
 	for _, n := range slices.Sorted(maps.Keys(p.m.projects)) {
 		proj := p.m.projects[n]
 		if proj.Status == StatusRemoved {
 			continue
 		}
-		if err := p.m.checkImporters(proj, proj.Books.Importers); err != nil {
-			p.refuse("%s: %s", ConfigKey{ConfigKindProject, n}.Path(), err)
+		for _, e := range p.m.booksProblems(proj, proj.Books) {
+			p.refuse("%s: books.%s: %s", ConfigKey{ConfigKindProject, n}.Path(), e.Field, e.Message)
 		}
 	}
 }

@@ -44,7 +44,10 @@ and a connection a repo names can't be deleted.
 which the assistant links book pages into; without it, it links no pages.
 `books:` holds the project's books settings:
 :mf-change[`importers`, the roles whose sessions may import its books ([books](books.md#the-import)).]{req=COV-899 id=32}
-The plan refuses a role that isn't one of the project's.
+The plan refuses a role that isn't one of the project's,
+an approver who isn't a member of it,
+a copy's `repo` that isn't one of its `repos:`,
+and a copy's `path` that isn't a clean relative path.
 An admin edits it in the console, in the project's **Books** page.
 Jam ignores a `team-site:` key, and the plan warns about it.
 

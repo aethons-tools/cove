@@ -54,7 +54,7 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 	}
 	set.Commit = b.Commit
 	for _, folder := range sortedKeys(b.Books) {
-		if !cleanName(folder) {
+		if !CleanName(folder) {
 			return Set{}, nil, fmt.Errorf("book folder %q is not a folder name", folder)
 		}
 		file := "metafore/books/" + folder + "/" + BookConfigFile
@@ -71,7 +71,7 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 		set.Books = append(set.Books, BookFiles{Book: Book{Name: c.Name, Folder: folder, Config: cfg, Label: c.Label}, Files: files})
 	}
 	for _, id := range sortedKeys(b.Requests) {
-		if !cleanName(id) {
+		if !CleanName(id) {
 			return Set{}, nil, fmt.Errorf("request id %q is not a folder name", id)
 		}
 		files, cfg, err := dirFiles(b.Requests[id], RequestConfigFile)
@@ -107,7 +107,7 @@ func dirFiles(d BundleDir, config string) ([]File, []byte, error) {
 	var cfg []byte
 	files := []File{}
 	for _, p := range sortedKeys(d.Files) {
-		if !cleanPath(p) {
+		if !CleanPath(p) {
 			return nil, nil, fmt.Errorf("path %q is not a clean relative path", p)
 		}
 		data := d.Files[p]
@@ -123,14 +123,14 @@ func dirFiles(d BundleDir, config string) ([]File, []byte, error) {
 	return files, cfg, nil
 }
 
-// cleanName is one path segment that names a folder.
-func cleanName(s string) bool {
-	return cleanPath(s) && !strings.Contains(s, "/")
+// CleanName is one path segment that names a folder.
+func CleanName(s string) bool {
+	return CleanPath(s) && !strings.Contains(s, "/")
 }
 
-// cleanPath is a relative, /-separated path that path.Clean leaves alone and
+// CleanPath is a relative, /-separated path that path.Clean leaves alone and
 // that stays inside its folder.
-func cleanPath(p string) bool {
+func CleanPath(p string) bool {
 	return p != "" && p != "." && path.Clean(p) == p && !path.IsAbs(p) &&
 		p != ".." && !strings.HasPrefix(p, "../") && !strings.Contains(p, `\`)
 }

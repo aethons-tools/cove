@@ -260,8 +260,14 @@ func projectFileOf(m *memState, p Project) ProjectFile {
 		f.Repos = append(f.Repos, RepoFile{Repo: r.Repo, Connection: connName(r.Connection)})
 	}
 	f.DocsSite = p.DocsSite
-	if len(p.Books.Importers) > 0 {
-		f.Books = &BooksFile{Importers: slices.Clone(p.Books.Importers)}
+	f.Books = &BooksFile{Importers: slices.Clone(p.Books.Importers), Writers: slices.Clone(p.Books.Writers),
+		Reviewer: p.Books.Reviewer, Copies: maps.Clone(p.Books.Copies)}
+	for _, id := range p.Books.Approvers {
+		n, ok := m.userNameOf(id)
+		if !ok {
+			n = string(id)
+		}
+		f.Books.Approvers = append(f.Books.Approvers, n)
 	}
 	if r := p.Requisitioner; r != nil {
 		rf := requisitionerFileOf(*r, func(id ident.ID) (Connection, bool) { c, ok := m.connections[id]; return c, ok })
