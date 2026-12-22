@@ -32,7 +32,7 @@ It has three modes:
 * **Measure** (`just books-roundtrip`): every page, into the report `web/app/books-roundtrip-report.md`, with each changed block.
   It prints PASS or FAIL and exits 0 either way.
 * **Check** (`just books-roundtrip-check`): no report;
-  it fails naming each block that came back changed, with its page, its kind and what changed.
+  it fails naming each block that came back changed, with its page, its kind, and what changed.
   `--changed REF` checks the pages changed since `REF`, and paths check the pages among them
   (`scripts/books-roundtrip-check.sh` picks them: the Markdown under `metafore/books/`, but `nav.md`).
 * **Write** (`just books-roundtrip-write <page>…`): writes back to each page what MDXEditor gives back for it,
