@@ -95,7 +95,10 @@ The editor marks this request's changes as you type.
 It compares the page's blocks with the base's, as Jam does on **Save** ([Editing a whole page](books-lifecycle.md#editing-a-whole-page)),
 and draws the marks as decorations, so they're never part of the page's Markdown:
 a bar beside a block the request adds or changes, and a struck-through copy where it deletes one.
-A mark's **Undo** puts the base's block back.:mf-insert{req=COV-938 id=10}
+A mark's **Undo** puts the base's block back.
+A team-only frame is one block for its mark and its **Undo**.
+Inside a frame, a block with another open request's anchor is locked as it is outside one,
+and the frame's other blocks stay editable.
 Changes inside a block are marked in the view, not in the editor.
 
 Front matter isn't shown.

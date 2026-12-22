@@ -8,7 +8,7 @@ conventions: [labels-are-in-sentence-case]
 You see and change a [project](../concepts/project.md) under **Config › Projects**.
 Each project has an overview page,
 and below it, in the tree,
-**Members**, **Agents**, **Intercom**, :mf-change[**Escalation**, and **Dispatch**.]{req=COV-938 id=4}
+**Members**, **Agents**, **Intercom**, **Escalation**, **Dispatch**, and **Books**.
 To change a project you must be on a branch of the config repo
 ([](config-branches.md));
 each save is a commit to that branch.
@@ -59,10 +59,11 @@ Remove that first.
 agents never see them.
 On a branch, **Add notes** or **Edit** changes them.
 
-:mf-change[Four]{req=COV-938 id=17} tiles count the project's members,
+Five tiles count the project's members,
 its agents (live of all) and roles,
 its rooms,
-:mf-change[and its escalation chains.]{req=COV-938 id=18}
+its escalation chains,
+and the roles that import its books.
 Click a tile to open that page.
 
 **Chat service** says where members get messages outside Jam:
