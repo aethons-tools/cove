@@ -103,6 +103,8 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		notFound(t, "SetMap", func() error { _, err := s.SetMap(ctx, prj, []byte("title: x\ndistricts: []\n"), 0); return err })
 		notFound(t, "MapVersion", func() error { _, err := s.MapVersion(ctx, prj); return err })
 		notFound(t, "SetCheck", func() error { return s.SetCheck(ctx, prj, nil, nil) })
+		notFound(t, "CopyCursor", func() error { _, err := s.CopyCursor(ctx, prj, "help"); return err })
+		notFound(t, "SetCopyCursor", func() error { return s.SetCopyCursor(ctx, prj, "help", "c1") })
 		s = imported(t)
 		notFound(t, "UpdateRequest", func() error {
 			_, err := s.UpdateRequest(ctx, prj, "COV-9", 1, func(*books.RequestEdit) error { return nil })
@@ -406,6 +408,29 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		// The record stays for its history.
 		if rs, _ := s.Requests(ctx, prj); len(rs) != 3 {
 			t.Errorf("Requests = %+v; want all three", rs)
+		}
+	})
+
+	t.Run("copy cursors", func(t *testing.T) {
+		s := imported(t)
+		if got, err := s.CopyCursor(ctx, prj, "help acme/app docs/help"); err != nil || got != "" {
+			t.Fatalf("CopyCursor = %q, %v; want none", got, err)
+		}
+		for _, c := range []string{"c1", "c2"} {
+			if err := s.SetCopyCursor(ctx, prj, "help acme/app docs/help", c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.SetCopyCursor(ctx, prj, "guide", "c9"); err != nil {
+			t.Fatal(err)
+		}
+		// An import leaves the cursors alone.
+		replace(t, s, prj, fixture("c3"), false)
+		if got, err := s.CopyCursor(ctx, prj, "help acme/app docs/help"); err != nil || got != "c2" {
+			t.Errorf("CopyCursor = %q, %v; want c2", got, err)
+		}
+		if got, _ := s.CopyCursor(ctx, prj, "guide"); got != "c9" {
+			t.Errorf("CopyCursor(guide) = %q; want c9", got)
 		}
 	})
 

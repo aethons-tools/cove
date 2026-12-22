@@ -17,16 +17,21 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// fakeRepoFiles is a repository's pull request files and files at commits.
-// Every commit is on the default branch unless offDefault.
+// fakeRepoFiles is a repository's pull request files, the commits on its
+// default branch that change a manifest, and files at commits. Every
+// commit is on the default branch unless offDefault.
 type fakeRepoFiles struct {
 	pulls      map[int][]string
 	files      map[string]string // commit + ":" + path
+	commits    []string          // the commits that change docs/help/.manifest, oldest first
 	reads      []string          // the paths FileAt read
 	fail       error             // PullFiles's error, while set
+	listFail   error             // ManifestCommits's error, while set
 	pullReads  int               // PullFiles calls
+	afters     []string          // ManifestCommits's afters
 	offDefault bool
 }
 
@@ -41,6 +46,21 @@ func (f *fakeRepoFiles) PullFiles(_ context.Context, _ ProjectRepo, n int) ([]st
 		return nil, f.fail
 	}
 	return f.pulls[n], nil
+}
+
+func (f *fakeRepoFiles) ManifestCommits(_ context.Context, _ ProjectRepo, file, after string) ([]string, error) {
+	f.afters = append(f.afters, after)
+	if f.listFail != nil {
+		return nil, f.listFail
+	}
+	if file != "docs/help/.manifest" || len(f.commits) == 0 {
+		return nil, nil
+	}
+	i := slices.Index(f.commits, after)
+	if i < 0 {
+		return f.commits[len(f.commits)-1:], nil
+	}
+	return slices.Clone(f.commits[i+1:]), nil
 }
 
 func (f *fakeRepoFiles) OnDefaultBranch(context.Context, ProjectRepo, string) (bool, error) {
@@ -193,13 +213,21 @@ func TestPRMergedLeavesAMismatch(t *testing.T) {
 	}
 }
 
-func TestPRMergedLeavesARequestNotBuilding(t *testing.T) {
+func TestPRMergedAppliesAnApprovedRequest(t *testing.T) {
 	f := newMergeFixture(t, books.Approved)
 	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
-	if got := f.state("ACME-7").State; got != books.Approved {
-		t.Fatalf("ACME-7 is %s; want approved", got)
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Errorf("ACME-7 is %s, work log %+v; want applied", got, f.log())
 	}
-	if !f.posted("it's approved, not building") {
+}
+
+func TestPRMergedLeavesARequestNotApproved(t *testing.T) {
+	f := newMergeFixture(t, books.Proposed)
+	f.merge(changedManifest, "start.md sha256:"+strings.Repeat("a", 64)+" 2 ACME-7")
+	if got := f.state("ACME-7").State; got != books.Proposed {
+		t.Fatalf("ACME-7 is %s; want proposed", got)
+	}
+	if !f.posted("it's proposed, not approved or building") {
 		t.Errorf("work log = %+v; want why", f.log())
 	}
 }
@@ -248,19 +276,25 @@ func TestPRMergedReadsOnlyTheMergeCommit(t *testing.T) {
 	}
 }
 
-// A merge that found a request not building checks it again while it is
-// building, and applies it then, saying so: whether it applies doesn't
-// hang on a restart.
-func TestPRMergedAppliesOnceBuilding(t *testing.T) {
-	f := newMergeFixture(t, books.Approved)
+// notReady has Check give ACME-7 not ready, until the next Check.
+func (f *mergeFixture) notReady() {
+	f.t.Helper()
+	if err := f.books.SetCheck(context.Background(), string(f.project.ID), nil, map[string]status.Request{"ACME-7": {}}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// A merge that found a building request not ready checks it again, and
+// applies it once Check gives it ready, saying so.
+func TestPRMergedAppliesOnceReady(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
 	ctx := context.Background()
+	f.notReady()
 	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
-	if !f.posted("it's approved, not building") {
+	if !f.posted("Check doesn't give it ready") {
 		t.Fatalf("work log = %+v; want why", f.log())
 	}
-	if _, err := f.books.SetRequestState(ctx, string(f.project.ID), "ACME-7", books.Building); err != nil {
-		t.Fatal(err)
-	}
+	f.rq.recheck(ctx, f.p)
 	f.rq.sweepMerges(ctx)
 	if got := f.state("ACME-7").State; got != books.Building {
 		t.Fatalf("ACME-7 is %s before the merge's wait is over; want building", got)
@@ -439,5 +473,240 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 	}
 	if _, err := g.FileAt(ctx, repo, c2, "docs/help/.manifest"); err != ErrNoRepoFile {
 		t.Errorf("FileAt a commit without it = %v; want ErrNoRepoFile", err)
+	}
+}
+
+// Commits on the default branch that change docs/help/.manifest.
+const (
+	manifestC1 = "1111111111111111111111111111111111111111"
+	manifestC2 = "2222222222222222222222222222222222222222"
+	manifestC3 = "3333333333333333333333333333333333333333"
+)
+
+// commitManifest adds commit to the default branch, changing
+// docs/help/.manifest to hold lines.
+func (f *mergeFixture) commitManifest(commit string, lines ...string) {
+	f.repo.commits = append(f.repo.commits, commit)
+	f.repo.files[commit+":docs/help/.manifest"] = "# " + books.ManifestHeader("acme", "help") + "\n" + strings.Join(lines, "\n") + "\n"
+}
+
+// cursor is the help copy's cursor in the books store.
+func (f *mergeFixture) cursor() string {
+	f.t.Helper()
+	c, err := f.books.CopyCursor(context.Background(), string(f.project.ID), copyKey("help", f.p.Books.Copies["help"]))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return c
+}
+
+// dueFollows makes every copy's check due, as time passes.
+func (f *mergeFixture) dueFollows() {
+	f.rq.mu.Lock()
+	defer f.rq.mu.Unlock()
+	for _, c := range f.rq.follows {
+		c.next = time.Time{}
+	}
+}
+
+// A commit on the default branch that changes the manifest applies the
+// approved request it names, with no unit reporting a pull request.
+func TestManifestCommitAppliesWithNoUnit(t *testing.T) {
+	f := newMergeFixture(t, books.Approved)
+	ctx := context.Background()
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Fatalf("ACME-7 is %s; want applied (work log %+v)", got, f.log())
+	}
+	revs, _ := f.books.Revisions(ctx, string(f.project.ID), "help", "start.md")
+	if last := revs[len(revs)-1]; last.Request != "ACME-7" || last.Commit != manifestC1 {
+		t.Errorf("last revision = %+v; want ACME-7's, at the manifest's commit", last)
+	}
+	if !f.posted("Jam applied request ACME-7, as commit 111111111111 changed docs/help/.manifest in acme/app") {
+		t.Errorf("work log = %+v; want the apply", f.log())
+	}
+	if got := f.cursor(); got != manifestC1 {
+		t.Errorf("cursor = %q; want %s", got, manifestC1)
+	}
+	n := len(f.log())
+	f.dueFollows()
+	f.rq.sweepMerges(ctx)
+	if len(f.log()) != n {
+		t.Errorf("work log = %+v; want nothing more said", f.log())
+	}
+}
+
+// A copy first followed starts from the latest commit that changes its
+// manifest, and then reads only the commits after it, oldest first.
+func TestManifestCommitsFromTheLatest(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.commitManifest(manifestC2, "start.md sha256:"+strings.Repeat("c", 64)+" 1 -")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Building || f.cursor() != manifestC2 {
+		t.Fatalf("ACME-7 is %s, cursor %q; want building, at %s", got, f.cursor(), manifestC2)
+	}
+	if slices.Contains(f.repo.reads, manifestC1) {
+		t.Errorf("read %v; want nothing before the latest", f.repo.reads)
+	}
+	f.commitManifest(manifestC3, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied || f.cursor() != manifestC3 {
+		t.Errorf("ACME-7 is %s, cursor %q; want applied, at %s", got, f.cursor(), manifestC3)
+	}
+	if got := f.repo.afters; !slices.Equal(got, []string{"", manifestC2}) {
+		t.Errorf("listed after %q; want from none, then %s", got, manifestC2)
+	}
+}
+
+// A hash that differs leaves the request as it is, and is said once for
+// each commit: a check again of the same commit says nothing more.
+func TestManifestCommitMismatchSaysOncePerCommit(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	wrong := "start.md sha256:" + strings.Repeat("b", 64) + " 2 ACME-7"
+	f.commitManifest(manifestC1, wrong)
+	f.rq.sweepMerges(ctx)
+	for range 3 {
+		f.dueFollows()
+		f.rq.sweepMerges(ctx)
+	}
+	const why = "Jam didn't apply request ACME-7 when commit"
+	if got := f.state("ACME-7").State; got != books.Building || f.count(why) != 1 || !f.posted("docs/help/.manifest's hash for start.md is sha256:bbbb") {
+		t.Fatalf("ACME-7 is %s, work log %+v; want it building, why said once", got, f.log())
+	}
+	if page := f.page(); !strings.Contains(page, "req=ACME-7") {
+		t.Errorf("start.md = %q; want ACME-7's anchor kept", page)
+	}
+	f.commitManifest(manifestC2, wrong)
+	f.rq.sweepMerges(ctx)
+	if n := f.count(why); n != 2 || !f.posted("commit 222222222222 changed") {
+		t.Errorf("said %d times, work log %+v; want once more, for the new commit", n, f.log())
+	}
+}
+
+// The cursor is kept in the books store: after a restart, Jam lists from
+// it, and checks its commit again, saying nothing twice.
+func TestManifestCursorSurvivesRestart(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.commitManifest(manifestC1, "start.md sha256:"+strings.Repeat("b", 64)+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	// A restart: a new BookRequests on the same stores.
+	f.rq = &BookRequests{Store: f.rq.Store, Books: f.rq.Books, Units: f.rq.Units, Talk: f.rq.Talk, Bus: f.rq.Bus, Repos: f.repo}
+	f.repo.afters = nil
+	f.rq.sweepMerges(ctx)
+	if got := f.repo.afters; !slices.Equal(got, []string{manifestC1}) {
+		t.Errorf("listed after %q; want from %s", got, manifestC1)
+	}
+	if n := f.count("Jam didn't apply request ACME-7"); n != 1 {
+		t.Errorf("said %d times; want once: %+v", n, f.log())
+	}
+	f.commitManifest(manifestC2, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied || f.cursor() != manifestC2 {
+		t.Errorf("ACME-7 is %s, cursor %q; want applied, at %s", got, f.cursor(), manifestC2)
+	}
+}
+
+// A unit's merged pull request has Jam follow the manifest at once; with
+// both ways seeing one commit, the request applies once, said once.
+func TestManifestFollowedOnAMerge(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	f.commitManifest(mergeCommit, "start.md "+f.start+" 2 ACME-7")
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	if got := f.state("ACME-7").State; got != books.Applied || f.count("Jam applied request ACME-7") != 1 {
+		t.Fatalf("ACME-7 is %s, work log %+v; want applied, said once", got, f.log())
+	}
+	if f.cursor() != mergeCommit {
+		t.Errorf("cursor = %q; want the merge commit", f.cursor())
+	}
+}
+
+// A listing that fails is tried again once its wait is over, or at once on
+// a merge.
+func TestManifestListingRetries(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.repo.listFail = errors.New("github: HTTP 502")
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	f.rq.sweepMerges(ctx)
+	if len(f.repo.afters) != 1 {
+		t.Fatalf("listed %d times before the wait was over; want once", len(f.repo.afters))
+	}
+	f.repo.listFail = nil
+	f.dueFollows()
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Errorf("ACME-7 is %s; want applied", got)
+	}
+}
+
+// A manifest Jam can't read as one, the copy's own or another copy's in
+// the repo, doesn't stop Jam following the copy: it goes on past it.
+func TestManifestCommitNotAManifest(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		f := newMergeFixture(t, books.Building)
+		ctx := context.Background()
+		if other {
+			f.p.Books.Copies["guide"] = BookCopy{Repo: "acme/app", Path: "docs/guide"}
+			f.rq.Store = projectAs{Store: f.store, p: f.p}
+		}
+		f.commitManifest(manifestC1, "start.md sha256:"+strings.Repeat("c", 64)+" 1 -")
+		f.rq.sweepMerges(ctx)
+		f.commitManifest(manifestC2, "not a manifest line")
+		f.commitManifest(manifestC3, "start.md "+f.start+" 2 ACME-7")
+		if other {
+			f.repo.files[manifestC2+":docs/help/.manifest"] = f.repo.files[manifestC3+":docs/help/.manifest"]
+			f.repo.files[manifestC2+":docs/guide/.manifest"] = "not a manifest line\n"
+		}
+		f.rq.sweepMerges(ctx)
+		if got := f.state("ACME-7").State; got != books.Applied || f.cursor() != manifestC3 {
+			t.Errorf("other copy %v: ACME-7 is %s, cursor %q; want applied, at %s (work log %+v)", other, got, f.cursor(), manifestC3, f.log())
+		}
+	}
+}
+
+func TestGitHubCommitsManifestCommits(t *testing.T) {
+	var shas []string // newest first
+	for i := 250; i >= 1; i-- {
+		shas = append(shas, fmt.Sprintf("%040d", i))
+	}
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/acme/app/commits" || r.URL.Query().Get("path") != "docs/help/.manifest" || r.URL.Query().Get("sha") != "" {
+			http.NotFound(w, r)
+			return
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+		out := []map[string]string{}
+		for i := (page - 1) * per; i < min(page*per, len(shas)); i++ {
+			out = append(out, map[string]string{"sha": shas[i]})
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(gh.Close)
+	f := newImportFixture(t)
+	var logs bytes.Buffer
+	g := &GitHubCommits{Store: f.st, Creds: staticCreds{"gh-pat": "tok"}, API: gh.URL, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	repo, ctx := f.app.Repos[0], context.Background()
+	sha := func(i int) string { return fmt.Sprintf("%040d", i) }
+	if got, err := g.ManifestCommits(ctx, repo, "docs/help/.manifest", ""); err != nil || !slices.Equal(got, []string{sha(250)}) {
+		t.Errorf("from none = %v, %v; want the latest", got, err)
+	}
+	if got, err := g.ManifestCommits(ctx, repo, "docs/help/.manifest", sha(247)); err != nil || !slices.Equal(got, []string{sha(248), sha(249), sha(250)}) {
+		t.Errorf("after 247 = %v, %v; want 248 to 250, oldest first", got, err)
+	}
+	if got, err := g.ManifestCommits(ctx, repo, "docs/help/.manifest", sha(20)); err != nil || len(got) != 230 || got[0] != sha(21) {
+		t.Errorf("after 20 = %d commits from %v, %v; want 230, across pages", len(got), got[:1], err)
+	}
+	if got, err := g.ManifestCommits(ctx, repo, "docs/help/.manifest", sha(250)); err != nil || len(got) != 0 {
+		t.Errorf("after the latest = %v, %v; want none", got, err)
+	}
+	if got, err := g.ManifestCommits(ctx, repo, "docs/help/.manifest", strings.Repeat("f", 40)); err != nil || !slices.Equal(got, []string{sha(250)}) || !strings.Contains(logs.String(), "isn't in its history") {
+		t.Errorf("after a commit gone = %v, %v, log %q; want the latest, logged", got, err, logs.String())
 	}
 }
