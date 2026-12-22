@@ -83,8 +83,10 @@ func TestBooksVerifyFails(t *testing.T) {
 		want   []string
 	}{
 		"file with no line": {
-			change: func(t *testing.T, root string) { writeCopyFile(t, filepath.Join(root, help, "start/new.md"), "# New\n") },
-			want:   []string{help + "start/new.md: has no line in the manifest"},
+			change: func(t *testing.T, root string) {
+				writeCopyFile(t, filepath.Join(root, help, "start/new.md"), "# New\n")
+			},
+			want: []string{help + "start/new.md: has no line in the manifest"},
 		},
 		"line's file missing": {
 			change: func(t *testing.T, root string) { _ = os.Remove(filepath.Join(root, help, "nav.md")) },
