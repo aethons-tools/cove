@@ -112,9 +112,9 @@ func validHash(h string) bool {
 }
 
 // checkManifestPath refuses a path a line can't hold: one a store can't hold
-// (cleanPath), one with white space, or the manifest itself.
+// (CleanPath), one with white space, or the manifest itself.
 func checkManifestPath(p string) error {
-	if !cleanPath(p) || strings.ContainsAny(p, " \t\r\n") {
+	if !CleanPath(p) || strings.ContainsAny(p, " \t\r\n") {
 		return fmt.Errorf("path %q isn't a clean relative path without spaces", p)
 	}
 	if p == ManifestFile {
