@@ -29,24 +29,31 @@ type RequestMover interface {
 }
 
 // ParentRequest is the request whose parent unit is u's parent unit, by
-// the parent's key (UnitState.Key). ok is false when u has no parent, its
-// parent unit isn't in units, or the parent has no request.
+// the parent's key (UnitState.Key), in the parent's project. ok is false
+// when u has no parent, its parent unit isn't in units, or the parent has no
+// request.
 func ParentRequest(ctx context.Context, units UnitStore, reqs RequestReader, u UnitState) (rq books.Request, ok bool, err error) {
-	if u.Parent == "" || u.Project == "" {
-		return books.Request{}, false, nil
+	rq, _, ok, err = parentRequest(ctx, units, reqs, u)
+	return rq, ok, err
+}
+
+// parentRequest is ParentRequest, with the project the request is in.
+func parentRequest(ctx context.Context, units UnitStore, reqs RequestReader, u UnitState) (rq books.Request, project ident.ID, ok bool, err error) {
+	if u.Parent == "" {
+		return books.Request{}, "", false, nil
 	}
 	parent, ok := units.Unit(u.Parent)
-	if !ok {
-		return books.Request{}, false, nil
+	if !ok || parent.Project == "" {
+		return books.Request{}, "", false, nil
 	}
-	rq, err = reqs.Request(ctx, string(u.Project), parent.Key())
+	rq, err = reqs.Request(ctx, string(parent.Project), parent.Key())
 	switch {
 	case errors.Is(err, books.ErrNotFound):
-		return books.Request{}, false, nil
+		return books.Request{}, "", false, nil
 	case err != nil:
-		return books.Request{}, false, err
+		return books.Request{}, "", false, err
 	}
-	return rq, true, nil
+	return rq, parent.Project, true, nil
 }
 
 // Unapproved reports whether a request holds up its build: it is draft or
@@ -73,19 +80,35 @@ func (b *RequestBuilds) Started(ctx context.Context, u UnitState) (bool, error) 
 	if u.Status != UnitInProgress && u.Status != UnitInReview {
 		return false, nil
 	}
-	rq, ok, err := ParentRequest(ctx, b.Units, b.Books, u)
+	rq, project, ok, err := parentRequest(ctx, b.Units, b.Books, u)
 	if err != nil || !ok || rq.State != books.Approved {
 		return false, err
 	}
-	_, err = b.Books.SetRequestState(ctx, string(u.Project), rq.ID, books.Building)
+	_, err = b.Books.SetRequestState(ctx, string(project), rq.ID, books.Building)
 	if errors.Is(err, books.ErrState) || errors.Is(err, books.ErrNotFound) {
 		return false, nil // moved, or gone, meanwhile
 	}
 	if err != nil {
 		return false, err
 	}
-	b.log().Info("books: request building", "project", u.Project, "request", rq.ID, "unit", u.Key())
+	b.log().Info("books: request building", "project", project, "request", rq.ID, "unit", u.Key())
 	return true, nil
+}
+
+// StartedUnder is Started for each unit under parent that is in progress
+// or in review, in any project: approving parent's request sends no unit
+// signal, so a unit that started while it was proposed moves it here.
+func (b *RequestBuilds) StartedUnder(ctx context.Context, parent UnitState) error {
+	no := false
+	for _, u := range b.Units.List(UnitFilter{Statuses: []UnitStatus{UnitInProgress, UnitInReview}, Reference: &no, Gone: &no}) {
+		if u.Parent != parent.ID {
+			continue
+		}
+		if moved, err := b.Started(ctx, u); err != nil || moved {
+			return err
+		}
+	}
+	return nil
 }
 
 // Follow looks at every unit in progress or in review, for a start Jam

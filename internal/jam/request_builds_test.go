@@ -47,8 +47,14 @@ func newBuildsRig(t *testing.T, pub UnitPublisher) *buildsRig {
 // none), in status.
 func (rig *buildsRig) unit(key string, parent ident.ID, status UnitStatus) UnitState {
 	rig.t.Helper()
+	return rig.unitIn(buildsProject, key, parent, status)
+}
+
+// unitIn is unit, in project.
+func (rig *buildsRig) unitIn(project ident.ID, key string, parent ident.ID, status UnitStatus) UnitState {
+	rig.t.Helper()
 	ctx := context.Background()
-	u, err := rig.units.Create(ctx, buildsProject, &UnitRef{Connection: "linear", Key: key}, false)
+	u, err := rig.units.Create(ctx, project, &UnitRef{Connection: "linear", Key: key}, false)
 	if err != nil {
 		rig.t.Fatal(err)
 	}
@@ -83,6 +89,7 @@ func TestParentRequest(t *testing.T) {
 		wantOK bool
 	}{
 		{"its parent's", rig.unit("COV-21", parent.ID, UnitReady), "COV-20", true},
+		{"its parent's, from another project", rig.unitIn("prj_other", "OTH-1", parent.ID, UnitReady), "COV-20", true},
 		{"no parent", rig.unit("COV-22", "", UnitReady), "", false},
 		{"its parent has no request", rig.unit("COV-51", noRequest.ID, UnitReady), "", false},
 		{"its parent unit is unknown", rig.unit("COV-61", "wrk_missing", UnitReady), "", false},
@@ -123,6 +130,43 @@ func TestRequestBuildsStarted(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]books.State{"COV-10": books.Building, "COV-20": books.Proposed, "COV-30": books.Building, "COV-40": books.Draft} {
+		if got := rig.state(id); got != want {
+			t.Errorf("%s is %s; want %s", id, got, want)
+		}
+	}
+}
+
+// A unit in another project from its parent moves the request in the
+// parent's project.
+func TestRequestBuildsStartedOtherProject(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	p10 := rig.unit("COV-10", "", UnitBacklog)
+	u := rig.unitIn("prj_other", "OTH-1", p10.ID, UnitInProgress)
+	if got, err := rig.b.Started(context.Background(), u); err != nil || !got {
+		t.Errorf("Started = %v, %v; want true", got, err)
+	}
+	if got := rig.state("COV-10"); got != books.Building {
+		t.Errorf("COV-10 is %s; want building", got)
+	}
+}
+
+// StartedUnder moves an approved request for a unit under its parent that
+// is already in progress, and leaves one whose units haven't started.
+func TestRequestBuildsStartedUnder(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	p10 := rig.unit("COV-10", "", UnitBacklog)
+	p30 := rig.unit("COV-30", "", UnitBacklog)
+	rig.unit("COV-11", p10.ID, UnitReady)
+	rig.unitIn("prj_other", "OTH-1", p10.ID, UnitInReview)
+	rig.unit("COV-31", p30.ID, UnitReady)
+	rig.unit("COV-32", "", UnitInProgress)
+	for _, p := range []UnitState{p10, p30} {
+		if err := rig.b.StartedUnder(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]books.State{"COV-10": books.Building, "COV-30": books.Approved} {
 		if got := rig.state(id); got != want {
 			t.Errorf("%s is %s; want %s", id, got, want)
 		}
