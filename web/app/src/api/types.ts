@@ -1255,6 +1255,68 @@ export interface BookFinding {
   message: string;
 }
 /**
+ * BookRequestCreate is POST …/books/requests: a new request in draft on
+ * the parent unit Unit (its tracker key or its id), whose key becomes the
+ * request's id.
+ */
+export interface BookRequestCreate {
+  unit: string;
+  title: string;
+  changelog: string;
+}
+/**
+ * BookRequestEdit is POST …/books/requests/{id}/edit: ops, applied in
+ * order, all or none, written against the request's Version
+ * (books-lifecycle.md, "Editing a request").
+ */
+export interface BookRequestEdit {
+  version: number /* int */;
+  ops: BookEditOp[];
+}
+/**
+ * BookEditOp is one of an edit's ops: Op names it (page, change, insert,
+ * delete, slot, drop, reanchor, add-page, remove-page, add-file, or
+ * fields), and the other fields are its arguments, as books-lifecycle.md's
+ * ops table has them.
+ */
+export interface BookEditOp {
+  op: string;
+  page?: string;
+  path?: string; // add-page's, remove-page's, and add-file's
+  find?: string;
+  before?: boolean; // an insert before find, not after
+  /**
+   * In has change, insert, and delete edit a slot's text of a request in
+   * this one's after, not the page.
+   */
+  in?: BookSlotRef;
+  text?: string;
+  slot?: string;
+  data?: string; // add-file's bytes, in base64
+  title?: string;
+  changelog?: string;
+  after?: string[];
+}
+/**
+ * BookSlotRef names a request's slot.
+ */
+export interface BookSlotRef {
+  request: string;
+  slot: string;
+}
+/**
+ * BookRequestRefusal is a refused write: an APIError (Code conflict for a
+ * 409, refused for a 422 naming the op), with, for a 409 on the version,
+ * the request's Version now, or, for a refusal because of Check, its
+ * findings.
+ */
+export interface BookRequestRefusal {
+  error: string;
+  code: string;
+  version?: number /* int */;
+  findings?: BookFinding[];
+}
+/**
  * BookRequestFile is a request's new file, by its path under
  * metafore/books/: a page's text, or, for an image or an attachment, no
  * text.

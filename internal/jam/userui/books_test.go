@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -242,4 +244,109 @@ func TestBurstOfBooksCoalesces(t *testing.T) {
 	if b.changed || !reflect.DeepEqual(b.books, []string{"prj_1", "prj_2"}) {
 		t.Fatalf("burst = %+v", b)
 	}
+}
+
+// booksWriteEnv is booksEnv with requests written through BookRequests:
+// alice approves, bob is a member who doesn't, and unit PROJ-1 is the
+// parent of the requests created.
+func booksWriteEnv(t *testing.T) (e *env, alice, bob jam.Participant, h http.Handler) {
+	t.Helper()
+	e, alice, _ = booksEnv(t)
+	if err := jam.AddPerson(e.st, "proj", jam.Human{Name: "bob", Identity: []jam.OIDCIdentity{{Issuer: "https://idp", Subject: "sub-bob"}}}); err != nil {
+		t.Fatal(err)
+	}
+	bobID, _ := e.st.LookupName(ident.User, "bob")
+	bob = jam.Participant{Issuer: "https://idp", Subject: "sub-bob", UserID: bobID, Projects: []string{"proj"}, Name: "bob"}
+	if err := e.st.SetProjectBooks("proj", jam.ProjectBooks{Approvers: []ident.ID{alice.UserID}}); err != nil {
+		t.Fatal(err)
+	}
+	proj, _ := e.st.GetProject("proj")
+	units := jam.NewMemUnitStore(nil, nil)
+	if _, err := units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: "con_lin", Key: "PROJ-1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Units: units, Talk: e.Intercom}
+	return e, alice, bob, Handler(e.Deps, nil)
+}
+
+func booksPost(h http.Handler, p jam.Participant, path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/app/user/api/projects/"+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, asPrincipal(req, p, false))
+	return rec
+}
+
+func booksRefused(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) BookRequestRefusal {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status = %d %s; want %d", rec.Code, rec.Body, status)
+	}
+	var r BookRequestRefusal
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Code != code || r.Error == "" {
+		t.Errorf("refusal = %+v; want code %s and a reason", r, code)
+	}
+	return r
+}
+
+func TestBookRequestWrites(t *testing.T) {
+	_, alice, bob, h := booksWriteEnv(t)
+	got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"Says one"}`))
+	if got.ID != "PROJ-1" || got.Lifecycle != "draft" || got.Version != 1 || got.Title != "One" {
+		t.Fatalf("create = %+v", got)
+	}
+	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"Again","changelog":"x"}`), http.StatusConflict, "conflict")
+	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-9","title":"None","changelog":"x"}`), http.StatusNotFound, "not_found")
+
+	edit := `{"version":1,"ops":[{"op":"change","page":"help/glossary.md","find":"Glossary","text":"Terms"}]}`
+	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit)); got.Version != 2 {
+		t.Errorf("edit = %+v; want version 2", got)
+	}
+	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusConflict, "conflict"); r.Version != 2 {
+		t.Errorf("a stale edit's refusal = %+v; want version 2", r)
+	}
+	bad := `{"version":2,"ops":[{"op":"change","page":"help/glossary.md","find":"Nowhere","text":"x"}]}`
+	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", bad), http.StatusUnprocessableEntity, "refused"); !strings.Contains(r.Error, "op 1 (change)") {
+		t.Errorf("refusal = %q; want it to name the op", r.Error)
+	}
+
+	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" {
+		t.Errorf("propose = %+v", got)
+	}
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusForbidden, "forbidden")
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{}`)); got.Lifecycle != "approved" {
+		t.Errorf("approve = %+v", got)
+	}
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/apply", `{}`), http.StatusForbidden, "forbidden")
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/apply", `{}`)); got.Lifecycle != "applied" {
+		t.Errorf("apply = %+v", got)
+	}
+	page := decodeAs[BookPage](t, booksGet(h, alice, "proj/books/help/pages/glossary.md"))
+	if !strings.Contains(page.AsIs, "## Terms ##") || len(page.Revisions) != 2 {
+		t.Errorf("glossary.md = %q, %d revisions; want PROJ-1 applied", page.AsIs, len(page.Revisions))
+	}
+
+	// Bob may remove only his own draft; alice, an approver, any open
+	// request.
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/COV-10/remove", `{}`), http.StatusForbidden, "forbidden")
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/COV-10/remove", `{}`)); got.Lifecycle != "removed" {
+		t.Errorf("remove = %+v", got)
+	}
+}
+
+func TestBookRequestWritesRefused(t *testing.T) {
+	e, alice, _, h := booksWriteEnv(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, asPrincipal(httptest.NewRequest("POST", "/app/user/api/projects/proj/books/requests/COV-9/propose", strings.NewReader("{}")), alice, false))
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a form post = %d; want 415", rec.Code)
+	}
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/merge", `{}`), http.StatusNotFound, "not_found")
+	booksRefused(t, booksPost(h, alice, "other/books/requests", `{"unit":"PROJ-1","title":"x","changelog":"x"}`), http.StatusNotFound, "not_found")
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/propose", `{}`), http.StatusConflict, "conflict")
+	e.Deps.BookRequests = nil
+	booksRefused(t, booksPost(Handler(e.Deps, nil), alice, "proj/books/requests/COV-9/propose", `{}`), http.StatusServiceUnavailable, "unavailable")
 }
