@@ -1,0 +1,180 @@
+package jam
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/signal"
+)
+
+// buildsRig is project acme's units and books: COV-10 and COV-30 are
+// approved requests, COV-20 a proposed one, and COV-40 a draft.
+type buildsRig struct {
+	t     *testing.T
+	units *MemUnitStore
+	books *books.Mem
+	b     *RequestBuilds
+}
+
+const buildsProject ident.ID = "prj_acme"
+
+func newBuildsRig(t *testing.T, pub UnitPublisher) *buildsRig {
+	t.Helper()
+	ctx := context.Background()
+	rig := &buildsRig{t: t, units: NewMemUnitStore(pub, nil), books: books.NewMem(anchors.Strip)}
+	set := books.Set{Commit: "c1"}
+	for _, id := range []string{"COV-10", "COV-20", "COV-30"} {
+		set.Requests = append(set.Requests, books.Request{ID: id, Config: []byte("title: x\n")})
+	}
+	if _, err := rig.books.Replace(ctx, string(buildsProject), set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.books.SetRequestState(ctx, string(buildsProject), "COV-20", books.Proposed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.books.CreateRequest(ctx, string(buildsProject), books.Request{ID: "COV-40", Config: []byte("title: x\n")}); err != nil {
+		t.Fatal(err)
+	}
+	rig.b = &RequestBuilds{Units: rig.units, Books: rig.books, Settle: time.Millisecond}
+	return rig
+}
+
+// unit is a unit of acme with key, its parent the unit parent ("" for
+// none), in status.
+func (rig *buildsRig) unit(key string, parent ident.ID, status UnitStatus) UnitState {
+	rig.t.Helper()
+	ctx := context.Background()
+	u, err := rig.units.Create(ctx, buildsProject, &UnitRef{Connection: "linear", Key: key}, false)
+	if err != nil {
+		rig.t.Fatal(err)
+	}
+	d := IssueObservedData{Updated: time.Now(), Status: &status}
+	if parent != "" {
+		d.Parent = &parent
+	}
+	if u, err = rig.units.Append(ctx, u.ID, NewUnitEvent("linear", time.Now(), d)); err != nil {
+		rig.t.Fatal(err)
+	}
+	return u
+}
+
+func (rig *buildsRig) state(id string) books.State {
+	rig.t.Helper()
+	rq, err := rig.books.Request(context.Background(), string(buildsProject), id)
+	if err != nil {
+		rig.t.Fatal(err)
+	}
+	return rq.State
+}
+
+func TestParentRequest(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	parent := rig.unit("COV-20", "", UnitBacklog)
+	noRequest := rig.unit("COV-50", "", UnitBacklog)
+	for _, tc := range []struct {
+		name   string
+		u      UnitState
+		want   string
+		wantOK bool
+	}{
+		{"its parent's", rig.unit("COV-21", parent.ID, UnitReady), "COV-20", true},
+		{"no parent", rig.unit("COV-22", "", UnitReady), "", false},
+		{"its parent has no request", rig.unit("COV-51", noRequest.ID, UnitReady), "", false},
+		{"its parent unit is unknown", rig.unit("COV-61", "wrk_missing", UnitReady), "", false},
+	} {
+		rq, ok, err := ParentRequest(ctx, rig.units, rig.books, tc.u)
+		if err != nil || ok != tc.wantOK || rq.ID != tc.want {
+			t.Errorf("%s: ParentRequest = %q, %v, %v; want %q, %v", tc.name, rq.ID, ok, err, tc.want, tc.wantOK)
+		}
+	}
+}
+
+// The first unit under an approved request's parent to start moves the
+// request to building; a unit under an unapproved one, or one not started,
+// moves nothing.
+func TestRequestBuildsStarted(t *testing.T) {
+	rig := newBuildsRig(t, nil)
+	ctx := context.Background()
+	p10 := rig.unit("COV-10", "", UnitBacklog)
+	p20 := rig.unit("COV-20", "", UnitBacklog)
+	p30 := rig.unit("COV-30", "", UnitBacklog)
+	p40 := rig.unit("COV-40", "", UnitBacklog)
+
+	for _, tc := range []struct {
+		name string
+		u    UnitState
+		want bool
+	}{
+		{"ready, not started", rig.unit("COV-11", p10.ID, UnitReady), false},
+		{"the parent itself", rig.unit("COV-12", "", UnitInProgress), false},
+		{"under a proposed request", rig.unit("COV-21", p20.ID, UnitInProgress), false},
+		{"under a draft", rig.unit("COV-41", p40.ID, UnitInProgress), false},
+		{"in progress", rig.unit("COV-13", p10.ID, UnitInProgress), true},
+		{"a second unit, once building", rig.unit("COV-14", p10.ID, UnitInProgress), false},
+		{"in review", rig.unit("COV-31", p30.ID, UnitInReview), true},
+	} {
+		if got, err := rig.b.Started(ctx, tc.u); err != nil || got != tc.want {
+			t.Errorf("%s: Started = %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+	for id, want := range map[string]books.State{"COV-10": books.Building, "COV-20": books.Proposed, "COV-30": books.Building, "COV-40": books.Draft} {
+		if got := rig.state(id); got != want {
+			t.Errorf("%s is %s; want %s", id, got, want)
+		}
+	}
+}
+
+// unitBus is a signal.Bus that hands each signal published to its one
+// subscriber.
+type unitBus struct{ ch chan signal.Signal }
+
+func (b *unitBus) Publish(s signal.Signal) {
+	select {
+	case b.ch <- s:
+	default:
+	}
+}
+
+func (b *unitBus) Subscribe(signal.Filter) (<-chan signal.Signal, func()) {
+	return b.ch, func() {}
+}
+
+// Follow moves a request whose unit was in progress before it started, and
+// one whose unit starts after, on its signal.
+func TestRequestBuildsFollow(t *testing.T) {
+	bus := &unitBus{ch: make(chan signal.Signal, 64)}
+	rig := newBuildsRig(t, bus)
+	p10 := rig.unit("COV-10", "", UnitBacklog)
+	p30 := rig.unit("COV-30", "", UnitBacklog)
+	rig.unit("COV-11", p10.ID, UnitInProgress) // before Follow
+	later := rig.unit("COV-31", p30.ID, UnitReady)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rig.b.Follow(ctx, bus)
+	waitState(t, rig, "COV-10", books.Building)
+	if got := rig.state("COV-30"); got != books.Approved {
+		t.Fatalf("COV-30 is %s before its unit started; want approved", got)
+	}
+
+	if _, err := rig.units.Append(ctx, later.ID, NewUnitEvent(UnitSourceJam, time.Now(), UnitClaimedData{Session: "ses_1", Role: "coder"})); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, rig, "COV-30", books.Building)
+}
+
+func waitState(t *testing.T, rig *buildsRig, id string, want books.State) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for rig.state(id) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s is %s; want %s", id, rig.state(id), want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

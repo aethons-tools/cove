@@ -35,7 +35,8 @@ A tracker adapter reads the tracker into units as the rest of this section says 
 
 A `BoardIssue` carries the ticket's `Identifier`, `Title`, `URL`,
 the tracker's state name (`State`), its `Role`, its tracker team key or repository (`Team`),
-its `Labels`, `Updated`, `DoneAt` (zero unless done), and its `Blockers`.
+its `Labels`, `Updated`, `DoneAt` (zero unless done), its `Blockers`,
+and its `Parent`, the parent ticket's identifier (empty for none).
 
 `Role` is a `BoardRole`, read through the tracker's state map in the `requisitioner` block
 ([requisitioner-config](requisitioner-config.md)):

@@ -129,11 +129,11 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 }
 
 // statusBooks is what the status view reads of proj from Jam's books store:
-// its map (nil when it has none), its requests' states by request id, and
-// its pages by label, each with its title and its route in the Books view.
-// With no books store, it is all empty.
-func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]status.Request, map[string]StatusPage, error) {
-	reqs, pages := map[string]status.Request{}, map[string]StatusPage{}
+// its map (nil when it has none), its requests by request id, and its pages
+// by label, each with its title and its route in the Books view. With no
+// books store, it is all empty.
+func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]books.Request, map[string]StatusPage, error) {
+	reqs, pages := map[string]books.Request{}, map[string]StatusPage{}
 	if h.d.Books == nil {
 		return nil, reqs, pages, nil
 	}
@@ -150,9 +150,7 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 		return nil, nil, nil, err
 	}
 	for _, rq := range rqs {
-		if rq.Check != nil {
-			reqs[rq.ID] = *rq.Check
-		}
+		reqs[rq.ID] = rq
 	}
 	bs, err := h.d.Books.Books(ctx, id)
 	if err != nil {
@@ -193,11 +191,11 @@ func bookPageRoute(project, folder, p string) string {
 	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
 }
 
-// statusView joins a project's board with its map, its requests' states and
-// its pages (statusBooks). A nil map is a project with no map: every ticket is on the
+// statusView joins a project's board with its map, its requests and its
+// pages (statusBooks). A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
-func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request, pages map[string]StatusPage,
+func statusView(proj jam.Project, m *status.Map, reqs map[string]books.Request, pages map[string]StatusPage,
 	issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
@@ -211,10 +209,7 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request,
 		if i.Role == tracker.RoleCanceled || i.Role == tracker.RoleDone && i.DoneAt.Before(now.Add(-doneWindow)) {
 			continue
 		}
-		var req *status.Request
-		if r, ok := reqs[i.Identifier]; ok {
-			req = &r
-		}
+		req := ticketRequest(i, reqs)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
 			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
@@ -241,6 +236,33 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request,
 		v.Tickets = append(v.Tickets, t)
 	}
 	return v
+}
+
+// ticketRequest is i's request as status.Classify takes it: its own Check
+// state when i is a request's parent unit, else its parent unit's request's,
+// marked Unapproved while that request is draft or proposed
+// (books-lifecycle.md, "The states"); nil when it has none, or one with no
+// Check state that holds nothing up.
+func ticketRequest(i tracker.BoardIssue, reqs map[string]books.Request) *status.Request {
+	rq, ok := reqs[i.Identifier]
+	if !ok {
+		if rq, ok = reqs[i.Parent]; !ok || i.Parent == "" {
+			return nil
+		}
+		if jam.Unapproved(rq.State) {
+			out := status.Request{Ready: true}
+			if rq.Check != nil {
+				out = *rq.Check
+			}
+			out.Unapproved = true
+			return &out
+		}
+	}
+	if rq.Check == nil {
+		return nil
+	}
+	out := *rq.Check
+	return &out
 }
 
 // statusMap is m as the API carries it.
