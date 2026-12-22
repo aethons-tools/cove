@@ -1,0 +1,24 @@
+leafDirective
+leafDirective
+text 37-39 "a "
+emphasis 39-46
+  text 40-45 "label"
+text 46-47 " "
+textDirective 47-69 mf-insert
+leafDirective
+block
+text 141-173 "::mf-insert{req=A id=5} trailing"
+leafDirective
+block
+text 200-223 "::mf-insert{req=A\nid=7}"
+block
+text 225-234 "Paragraph"
+leafDirective
+block
+text 259-268 "continues"
+leafDirective
+block
+text 298-302 "item"
+leafDirective
+leafDirective
+leafDirective

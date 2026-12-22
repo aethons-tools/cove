@@ -1,0 +1,13 @@
+paragraph 0-108
+paragraph 110-345
+paragraph 347-896
+paragraph 958-1117
+  textDirective 963-1002 mf-change {id="1" req="A"} label=974-989
+  textDirective 1011-1033 mf-insert {id="2" req="A"}
+  textDirective 1047-1075 mf-change {id="3" req="A"} label=1058-1062
+  textDirective 1084-1116 mf-change {id="4" req="A"} label=1095-1103
+heading 1119-1162
+table 1164-1208
+defList 1210-1241
+  defListDescription 1223-1241
+    paragraph 1223-1240

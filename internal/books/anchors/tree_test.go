@@ -14,12 +14,16 @@ var kindNames = map[kind]string{
 	kindTextDirective: "textDirective", kindYAML: "yaml",
 }
 
-// dumpTree writes a page's tree in testdata/tree.mjs's format.
+// dumpTree writes a page's tree in testdata/tree.mjs's format, which has
+// no definitions.
 func dumpTree(root *node) string {
 	var b strings.Builder
 	var dump func(n *node, depth int)
 	dump = func(n *node, depth int) {
 		for _, c := range n.children {
+			if c.kind == kindDefinition {
+				continue
+			}
 			d := depth
 			term := c.kind == kindParagraph && n.kind == kindDefList
 			if !term {
@@ -61,6 +65,12 @@ func jsonString(s string) string {
 			b.WriteString(`\n`)
 		case r == '\t':
 			b.WriteString(`\t`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\f':
+			b.WriteString(`\f`)
 		case r < 0x20:
 			fmt.Fprintf(&b, `\u%04x`, r)
 		default:

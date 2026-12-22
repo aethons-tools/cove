@@ -16,34 +16,37 @@ const (
 )
 
 // Books is a repository's books and requests: the pages, by their path
-// under metafore/books/; the requests, by id; and the ids of the request
+// under metafore/books/; the books' other files (images, attachments,
+// book.yml), by path; the requests, by id; and the ids of the request
 // directories with no request.yml that could be read.
 type Books struct {
 	Pages    map[string]string
+	Files    map[string]string
 	Requests map[string]*Request
 	Broken   map[string]bool
 }
 
-// Load reads the books and requests from a repository's tree: every .md
-// file under metafore/books/, and each directory under metafore/requests/
+// Load reads the books and requests from a repository's tree: every file
+// under metafore/books/ (a .md file is a page), and each directory under metafore/requests/
 // with its request.yml and new files. Dot files and folders are left out.
 // It returns ParseRequest's problems, and one for a directory with no
 // request.yml.
 func Load(fsys fs.FS) (Books, []Problem, error) {
-	b := Books{Pages: map[string]string{}, Requests: map[string]*Request{}, Broken: map[string]bool{}}
+	b := Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*Request{}, Broken: map[string]bool{}}
 	pages, err := files(fsys, BooksDir)
 	if err != nil {
 		return b, nil, err
 	}
 	for _, p := range pages {
-		if !strings.HasSuffix(p, ".md") {
-			continue
-		}
 		text, err := fs.ReadFile(fsys, path.Join(BooksDir, p))
 		if err != nil {
 			return b, nil, err
 		}
-		b.Pages[p] = string(text)
+		if strings.HasSuffix(p, ".md") {
+			b.Pages[p] = string(text)
+		} else {
+			b.Files[p] = string(text)
+		}
 	}
 	var problems []Problem
 	dirs, err := fs.ReadDir(fsys, RequestsDir)

@@ -1,0 +1,100 @@
+block
+text 0-5 "Text "
+textDirective 5-27 mf-insert
+text 27-32 " and "
+textDirective 32-66 mf-change
+  text 43-47 "old "
+  emphasis 47-53
+    text 48-52 "text"
+text 66-72 " here."
+block
+text 74-79 "Words"
+textDirective 79-101 mf-insert
+text 101-165 " and a::mf-insert{req=A id=4} and :mf-insert{req=A id=5}\nand :"
+textDirective 165-187 mf-insert
+text 187-192 " too."
+block
+text 194-202 "A label "
+textDirective 202-263 mf-change
+  text 213-250 "with [nested] brackets and ] escapes"
+text 263-268 " and\n"
+textDirective 268-310 mf-change
+  text 279-297 "spanning\ntwo lines"
+text 310-315 " and "
+textDirective 315-339 mf-change
+text 339-344 " and "
+textDirective 344-377 mf-change
+  text 355-363 " spaced "
+text 377-378 "."
+block
+text 380-385 "Code "
+inlineCode 385-410 ":mf-insert{req=A id=11}"
+text 410-415 " and "
+inlineCode 415-446 "a ` :mf-insert{req=A id=12}"
+text 446-461 " and `unclosed "
+textDirective 461-484 mf-insert
+text 484-485 "."
+block
+text 487-492 "HTML "
+html 492-530 "<span title=\":mf-insert{req=A id=14}\">"
+textDirective 530-553 mf-insert
+html 553-560 "</span>"
+text 560-565 " and "
+html 565-597 "<!-- :mf-insert{req=A id=16} -->"
+text 597-598 "."
+block
+text 600-608 "A [link "
+textDirective 608-631 mf-insert
+text 631-633 "]("
+link 633-663 url="http://x.test/:mf-insert{req=A"
+  text 633-663 "http://x.test/:mf-insert{req=A"
+text 663-676 " id=18}) and "
+link 676-694 url="http://x.test/:a"
+  text 677-693 "http://x.test/:a"
+text 694-699 " and "
+link 699-719 url="https://x.test/:mf-x"
+  text 699-719 "https://x.test/:mf-x"
+text 719-720 "."
+block
+text 722-733 "Attributes "
+textDirective 733-753 mf-insert
+text 753-754 " "
+textDirective 754-783 mf-insert
+text 783-784 " "
+textDirective 784-810 mf-insert
+text 810-811 " "
+textDirective 811-821 mf-insert
+text 821-841 "{req=A id=21 bad=<} "
+textDirective 841-870 mf-insert
+text 870-871 "."
+block
+text 873-909 "Names :mf-[x]{req=A id=1} :mf-x_[y] "
+textDirective 909-919 9lives
+  text 917-918 "z"
+text 919-930 " :mf-insert"
+textDirective 930-953 mf-insert
+text 953-954 "."
+block
+text 956-963 "Nested "
+textDirective 963-1018 mf-change
+  text 974-980 "outer "
+  textDirective 980-1004 mf-change
+    text 991-1003 "inner `code "
+  text 1004-1005 "`"
+text 1018-1037 " end]{req=A id=24}."
+block
+emphasis 1039-1073
+  text 1040-1049 "Emphasis "
+  textDirective 1049-1072 mf-insert
+text 1073-1078 " and "
+strong 1078-1115
+  text 1080-1087 "strong "
+  textDirective 1087-1113 mf-change
+    text 1098-1099 "x"
+text 1115-1116 "."
+block
+text 1120-1128 "Heading "
+textDirective 1128-1151 mf-insert
+block
+text 1155-1162 "Setext "
+textDirective 1162-1185 mf-insert

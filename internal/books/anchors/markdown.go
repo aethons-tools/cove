@@ -37,6 +37,7 @@ const (
 	kindLeafDirective
 	kindTextDirective
 	kindYAML
+	kindDefinition
 )
 
 // span is a range of byte offsets in a page.
@@ -91,6 +92,9 @@ type node struct {
 
 	// blanks counts the blank lines since this container's last child.
 	blanks int
+
+	// def is a link reference definition's.
+	def *definition
 }
 
 type listData struct {
@@ -127,6 +131,7 @@ func parse(src string) *node {
 	for p.tip != nil {
 		p.finalize(p.tip)
 	}
+	splitDefinitions(p.doc, src)
 	group(p.doc)
 	p.inlines(p.doc)
 	return p.doc
@@ -1067,6 +1072,47 @@ func group(n *node) {
 	n.children = out
 }
 
+// splitDefinitions splits the link reference definitions at the start of
+// each paragraph off into blocks of their own, as micromark has them; a
+// paragraph of only definitions goes.
+func splitDefinitions(n *node, src string) {
+	var out []*node
+	for _, c := range n.children {
+		splitDefinitions(c, src)
+		if c.kind != kindParagraph || c.isLabel || len(c.lines) == 0 {
+			out = append(out, c)
+			continue
+		}
+		s := lineStream(src, c.lines)
+		found, rest := definitions(s.v, nil)
+		if len(found) == 0 {
+			out = append(out, c)
+			continue
+		}
+		for _, d := range found {
+			out = append(out, &node{kind: kindDefinition, parent: n, start: s.at(d.at.start), end: s.end(d.at.end), def: &d})
+		}
+		if strings.TrimSpace(s.v[rest:]) == "" {
+			continue
+		}
+		at := s.at(rest)
+		var lines []span
+		for _, l := range c.lines {
+			if l.end < at {
+				continue
+			}
+			if len(lines) == 0 {
+				c.from = l.start
+				l.start = at
+			}
+			lines = append(lines, l)
+		}
+		c.lines, c.start = lines, at
+		out = append(out, c)
+	}
+	n.children = out
+}
+
 // inlines finds the text directives in every block that holds text.
 func (p *parser) inlines(n *node) {
 	for _, c := range n.children {
@@ -1311,8 +1357,14 @@ func skipLinkSpace(v string, i int) int {
 // autolinkLiteral returns the end of a GFM autolink literal (http://,
 // https:// or www.) starting at v[i], or i.
 func autolinkLiteral(v string, i, from int) int {
-	if i > from && strings.IndexByte(" \t\n\r*_~(", v[i-1]) < 0 {
-		return i
+	if i > from {
+		// micromark-extension-gfm-autolink-literal's previousProtocol and
+		// previousWww.
+		c := v[i-1]
+		www := v[i] == 'w' || v[i] == 'W'
+		if www && strings.IndexByte(" \t\n\r*_~([]", c) < 0 || !www && (c|0x20 >= 'a' && c|0x20 <= 'z') {
+			return i
+		}
 	}
 	rest := strings.ToLower(v[i:min(len(v), i+8)])
 	if !strings.HasPrefix(rest, "http://") && !strings.HasPrefix(rest, "https://") && !strings.HasPrefix(rest, "www.") {
