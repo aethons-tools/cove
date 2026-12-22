@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/allocator"
+	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/dispatch/scheduler"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
@@ -55,7 +56,7 @@ func linearUnitsConfig() UnitsConfig {
 func newUnitsRig(t *testing.T, cfg UnitsConfig) *unitsRig {
 	t.Helper()
 	rig := &unitsRig{t: t, store: jam.NewMemUnitStore(nil, nil), c: &fakeCommenter{}, r: &fakeRaiser{}, reg: &fakeRegistry{}, adm: &fakeAdmitter{grant: true}, now: unitsT0}
-	rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, nil, cfg, nil)
+	rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, nil, nil, cfg, nil)
 	rig.u.now = func() time.Time { return rig.now }
 	return rig
 }
@@ -523,7 +524,7 @@ func TestUnitsTeamHandover(t *testing.T) {
 	other := &unitsRig{t: t, store: acme.store, c: &fakeCommenter{}, r: &fakeRaiser{}, reg: acme.reg, adm: &fakeAdmitter{grant: true}, now: unitsT0}
 	ocfg := linearUnitsConfig()
 	ocfg.Project, ocfg.ProjectID = "other", projOther
-	other.u = NewUnits(acme.store, other.c, other.r, other.reg, other.adm, nil, ocfg, nil)
+	other.u = NewUnits(acme.store, other.c, other.r, other.reg, other.adm, nil, nil, ocfg, nil)
 	other.u.now = func() time.Time { return other.now }
 
 	u := acme.unit("AET-1")
@@ -566,7 +567,7 @@ func TestUnitsRunPassesOnAUnitSignal(t *testing.T) {
 	bus := &fakeBus{ch: make(chan signal.Signal, 4)}
 	cfg := linearUnitsConfig()
 	cfg.PollInterval = time.Hour
-	rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, bus, cfg, nil)
+	rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, nil, bus, cfg, nil)
 	rig.u.settle = time.Millisecond
 	passes := make(chan struct{}, 8)
 	rig.u.now = func() time.Time {
@@ -619,7 +620,7 @@ func TestUnitsRunPassesOnATruncatedUnitSignal(t *testing.T) {
 		bus := &fakeBus{ch: make(chan signal.Signal, 4)}
 		cfg := linearUnitsConfig()
 		cfg.PollInterval = time.Hour
-		rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, bus, cfg, nil)
+		rig.u = NewUnits(rig.store, rig.c, rig.r, rig.reg, rig.adm, nil, bus, cfg, nil)
 		rig.u.settle = time.Second
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -645,3 +646,63 @@ func TestUnitsRunPassesOnATruncatedUnitSignal(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// fakeRequests is a project's requests by id, for the request hold.
+type fakeRequests struct {
+	states map[string]books.State
+	err    error
+}
+
+func (f fakeRequests) Request(_ context.Context, project, id string) (books.Request, error) {
+	if f.err != nil {
+		return books.Request{}, f.err
+	}
+	st, ok := f.states[id]
+	if !ok || project != string(projAcme) {
+		return books.Request{}, books.ErrNotFound
+	}
+	return books.Request{ID: id, State: st}, nil
+}
+
+func parent(id ident.ID) unitOpt { return func(d *jam.IssueObservedData) { d.Parent = &id } }
+
+// The Requisitioner doesn't dispatch a unit whose parent unit's request is
+// draft or proposed (books-lifecycle.md, "The states").
+func TestUnitsHoldsUnapprovedRequests(t *testing.T) {
+	rig := newUnitsRig(t, linearUnitsConfig())
+	rig.u.requests = fakeRequests{states: map[string]books.State{
+		"AET-10": books.Draft, "AET-20": books.Proposed, "AET-30": books.Approved, "AET-40": books.Building,
+		"AET-60": books.Applied,
+	}}
+	parents := map[string]ident.ID{}
+	for _, k := range []string{"AET-10", "AET-20", "AET-30", "AET-40", "AET-50", "AET-60"} {
+		parents[k] = rig.unit(k, status(jam.UnitBacklog)).ID
+	}
+	rig.unit("AET-11", parent(parents["AET-10"])) // held: a draft
+	rig.unit("AET-21", parent(parents["AET-20"])) // held: proposed
+	rig.unit("AET-31", parent(parents["AET-30"]))
+	rig.unit("AET-41", parent(parents["AET-40"]))
+	rig.unit("AET-51", parent(parents["AET-50"])) // its parent has no request
+	rig.unit("AET-61", parent(parents["AET-60"]))
+	rig.unit("AET-71", parent("wrk_missing")) // its parent isn't known
+	rig.unit("AET-81")                        // no parent
+	rig.u.Pass(context.Background())
+
+	want := []string{"AET-31", "AET-41", "AET-51", "AET-61", "AET-71", "AET-81"}
+	if got := rig.raised(); !slices.Equal(got, want) {
+		t.Fatalf("raised %v, want %v", got, want)
+	}
+}
+
+// A unit with a parent waits while its request can't be read.
+func TestUnitsHoldsWhenTheRequestCantBeRead(t *testing.T) {
+	rig := newUnitsRig(t, linearUnitsConfig())
+	rig.u.requests = fakeRequests{err: errors.New("store down")}
+	p := rig.unit("AET-10", status(jam.UnitBacklog))
+	rig.unit("AET-11", parent(p.ID))
+	rig.unit("AET-12")
+	rig.u.Pass(context.Background())
+	if got, want := rig.raised(), []string{"AET-12"}; !slices.Equal(got, want) {
+		t.Fatalf("raised %v, want %v", got, want)
+	}
+}

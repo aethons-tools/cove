@@ -500,3 +500,18 @@ func TestPRNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitStateKey(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		u    UnitState
+		want string
+	}{
+		{"key", UnitState{ID: "wrk_1", Ref: &UnitRef{Key: "COV-1", Issue: "uuid-1"}}, "COV-1"},
+		{"native", UnitState{ID: "wrk_1"}, "wrk_1"},
+	} {
+		if got := tc.u.Key(); got != tc.want {
+			t.Errorf("%s: Key = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

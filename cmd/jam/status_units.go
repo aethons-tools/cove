@@ -41,13 +41,13 @@ func newUnitBoard(st jam.Store, units jam.UnitStore, project string) (unitBoard,
 
 // ListBoard implements tracker.BoardLister: the project's open units that
 // aren't gone or reference units, plus those done since doneSince, never
-// canceled ones.
+// canceled ones, each with its parent unit's key.
 func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
 	no := false
 	var out []tracker.BoardIssue
 	for _, u := range b.units.List(jam.UnitFilter{Project: b.project, Reference: &no, Gone: &no}) {
 		issue := tracker.BoardIssue{
-			Identifier: unitKey(u), Title: u.Title, URL: u.URL, State: u.State, Role: boardRoleOf(u.Status),
+			Identifier: u.Key(), Title: u.Title, URL: u.URL, State: u.State, Role: boardRoleOf(u.Status),
 			Team: unitTeam(u), Labels: u.Labels, Updated: u.Updated,
 		}
 		switch u.Status {
@@ -57,6 +57,11 @@ func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]tracker.
 			issue.DoneAt = unitDoneAt(u)
 			if issue.DoneAt.Before(doneSince) {
 				continue
+			}
+		}
+		if u.Parent != "" {
+			if pu, ok := b.units.Unit(u.Parent); ok {
+				issue.Parent = pu.Key()
 			}
 		}
 		for _, id := range u.Blockers {
@@ -79,22 +84,13 @@ func (b unitBoard) blocker(id ident.ID) tracker.BoardBlocker {
 		return tracker.BoardBlocker{Identifier: string(id), State: "unknown"}
 	}
 	bb := tracker.BoardBlocker{
-		Identifier: unitKey(u), Title: u.Title, URL: u.URL, State: u.State, Team: unitTeam(u),
+		Identifier: u.Key(), Title: u.Title, URL: u.URL, State: u.State, Team: unitTeam(u),
 		Satisfied: jam.BlockerSatisfied(u, b.canceledSatisfies),
 	}
 	if u.Gone == jam.GoneDeleted || u.Gone == jam.GoneUnreadable || u.State == "" {
 		bb.State, bb.Team = "unknown", ""
 	}
 	return bb
-}
-
-// unitKey is u's issue key (an unreadable blocker's is its tracker id),
-// else its unit id (a native unit).
-func unitKey(u jam.UnitState) string {
-	if u.Ref != nil && u.Ref.Key != "" {
-		return u.Ref.Key
-	}
-	return string(u.ID)
 }
 
 // unitTeam is the tracker team key or repository u's issue key names, as

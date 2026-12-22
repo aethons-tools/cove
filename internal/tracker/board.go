@@ -52,6 +52,9 @@ type BoardIssue struct {
 	Updated    time.Time      `json:"updated"`
 	DoneAt     time.Time      `json:"doneAt"` // zero unless Role is RoleDone
 	Blockers   []BoardBlocker `json:"blockers"`
+	// Parent is the parent issue's identifier; "" for none, or when the
+	// lister doesn't read it.
+	Parent string `json:"parent,omitempty"`
 }
 
 // BoardLister lists a project's board for the status view.

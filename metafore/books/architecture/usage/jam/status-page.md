@@ -47,7 +47,7 @@ In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSourc
 Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
 ([work-unit-stream](work-unit-stream.md#the-state)):
 each open unit that isn't `gone` or a reference unit, of the project now ([`unit.moved`](work-unit-stream.md#events)), and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
-with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
+with its parent unit's key as `Parent`, its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
 It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
 The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
 

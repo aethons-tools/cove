@@ -161,6 +161,23 @@ func TestUnitBoardLists(t *testing.T) {
 	}
 }
 
+// A unit's board issue names its parent unit by key.
+func TestUnitBoardParent(t *testing.T) {
+	f := newUnitBoardFixture(t)
+	parent := f.unit(t, f.acme, "COV-20", observed("The request's unit", "Backlog", jam.UnitBacklog))
+	child := observed("A build unit", "Todo", jam.UnitReady)
+	child.Parent = &parent
+	f.unit(t, f.acme, "COV-21", child)
+
+	got, _ := f.list(t, string(f.acme))
+	if p := got["COV-21"].Parent; p != "COV-20" {
+		t.Errorf("COV-21's parent = %q; want COV-20", p)
+	}
+	if p := got["COV-20"].Parent; p != "" {
+		t.Errorf("COV-20's parent = %q; want none", p)
+	}
+}
+
 // A GitHub board's canceled blocker (closed as not planned) is satisfied,
 // and a unit's team is its repository.
 func TestUnitBoardGitHub(t *testing.T) {
@@ -225,21 +242,6 @@ func TestUnitDoneAt(t *testing.T) {
 	} {
 		if got := unitDoneAt(tc.u); !got.Equal(tc.want) {
 			t.Errorf("%s: unitDoneAt = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestUnitKey(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		u    jam.UnitState
-		want string
-	}{
-		{"key", jam.UnitState{ID: "wrk_1", Ref: &jam.UnitRef{Key: "COV-1", Issue: "uuid-1"}}, "COV-1"},
-		{"native", jam.UnitState{ID: "wrk_1"}, "wrk_1"},
-	} {
-		if got := unitKey(tc.u); got != tc.want {
-			t.Errorf("%s: unitKey = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

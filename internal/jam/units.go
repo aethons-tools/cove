@@ -531,6 +531,16 @@ func (s UnitState) CurrentWorker() (UnitWorker, bool) {
 	return UnitWorker{}, false
 }
 
+// Key is s's issue key (an unreadable blocker's is its tracker id), else
+// its unit id (a native unit): the id of the request whose parent unit s is
+// (books-lifecycle.md).
+func (s UnitState) Key() string {
+	if s.Ref != nil && s.Ref.Key != "" {
+		return s.Ref.Key
+	}
+	return string(s.ID)
+}
+
 // Clone returns a deep copy of s.
 func (s UnitState) Clone() UnitState {
 	if s.Ref != nil {

@@ -30,7 +30,8 @@ type Units struct {
 	raiser   Raiser
 	registry Registry
 	admitter Admitter
-	signals  signal.Bus // nil: the poll alone
+	requests jam.RequestReader // the project's requests (nil: no request holds a unit)
+	signals  signal.Bus        // nil: the poll alone
 	log      *slog.Logger
 	now      func() time.Time // the clock (a test's fake)
 	settle   time.Duration    // how long a burst of unit signals gathers; 0: unitSignalSettle
@@ -71,13 +72,14 @@ const claimLostAfter = 5 * time.Minute
 // unitSignalSettle is how long a burst of unit signals gathers into one pass.
 const unitSignalSettle = 200 * time.Millisecond
 
-// NewUnits returns a project's Requisitioner over units. signals, when set,
-// carries the unit signals that make it pass at once.
-func NewUnits(units jam.UnitStore, c Commenter, r Raiser, reg Registry, adm Admitter, signals signal.Bus, cfg UnitsConfig, log *slog.Logger) *Units {
+// NewUnits returns a project's Requisitioner over units. reqs, when set,
+// holds a unit whose parent unit's request isn't approved; signals, when
+// set, carries the unit signals that make it pass at once.
+func NewUnits(units jam.UnitStore, c Commenter, r Raiser, reg Registry, adm Admitter, reqs jam.RequestReader, signals signal.Bus, cfg UnitsConfig, log *slog.Logger) *Units {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(discard{}, nil))
 	}
-	return &Units{units: units, comments: c, raiser: r, registry: reg, admitter: adm, signals: signals, log: log, now: time.Now, cfg: unitsDefaults(cfg)}
+	return &Units{units: units, comments: c, raiser: r, registry: reg, admitter: adm, requests: reqs, signals: signals, log: log, now: time.Now, cfg: unitsDefaults(cfg)}
 }
 
 func unitsDefaults(cfg UnitsConfig) UnitsConfig {
@@ -195,7 +197,7 @@ func (p unitsPass) run(ctx context.Context) {
 	live := p.liveSessions()
 	p.sweep(ctx, live)
 	busy := p.busyUnits(live)
-	for _, unit := range p.ready() {
+	for _, unit := range p.ready(ctx) {
 		if !unit.Dispatch {
 			continue // not tagged for dispatch — never claimed, counted, or raised
 		}
@@ -230,17 +232,18 @@ func (p unitsPass) run(ctx context.Context) {
 }
 
 // ready lists the project's ready units on the block's connection and in
-// its scope, whose blockers are all satisfied and that aren't held, in
+// its scope, whose blockers are all satisfied, that aren't held, and whose
+// parent unit's request, if it has one, isn't draft or proposed, in
 // priority order: urgent to low, then none, the oldest issue first within
 // a priority.
-func (p unitsPass) ready() []jam.UnitState {
+func (p unitsPass) ready(ctx context.Context) []jam.UnitState {
 	no := false
 	units := p.units.List(jam.UnitFilter{
 		Project: p.cfg.ProjectID, Connection: p.cfg.Connection, Statuses: []jam.UnitStatus{jam.UnitReady},
 		Reference: &no, Gone: &no,
 	})
 	units = slices.DeleteFunc(units, func(s jam.UnitState) bool {
-		return s.Held || !p.inScope(s.Ref.Key) || !p.unblocked(s)
+		return s.Held || !p.inScope(s.Ref.Key) || !p.unblocked(s) || !p.approved(ctx, s)
 	})
 	slices.SortStableFunc(units, func(a, b jam.UnitState) int {
 		return cmp.Or(cmp.Compare(priorityRank(a.Priority), priorityRank(b.Priority)), a.Created.Compare(b.Created))
@@ -277,6 +280,21 @@ func (p unitsPass) unblocked(s jam.UnitState) bool {
 		}
 	}
 	return true
+}
+
+// approved reports whether s's parent unit's request, if it has one, lets
+// its build start: it isn't draft or proposed (books-lifecycle.md, "The
+// states"). A request that can't be read holds s until a later pass.
+func (p unitsPass) approved(ctx context.Context, s jam.UnitState) bool {
+	if p.requests == nil {
+		return true
+	}
+	rq, ok, err := jam.ParentRequest(ctx, p.units, p.requests, s)
+	if err != nil {
+		p.log.Warn("requisitioner: reading a unit's request failed; holding it", "unit", s.Ref.Key, "err", err.Error())
+		return false
+	}
+	return !ok || !jam.Unapproved(rq.State)
 }
 
 // liveSessions are the sessions with a live or recovering Instance: any

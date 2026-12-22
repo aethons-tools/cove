@@ -2436,7 +2436,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// below, once the legacy block's tracker is open); each block's
 	// max-concurrent is the Allocator's fallback for its (project, role).
 	reqs := newRequisitionerSet(st, trackers, units, sup, nil, serveTrackerOpener(st, trackers, cfg.demandSet(st), storeCreds, trackerGates), log)
-	reqs.signals, reqs.labels = signalBus, labels
+	reqs.signals, reqs.labels, reqs.requests = signalBus, labels, bookStore
+	// A request's build: its first unit to start moves it to building
+	// (usage/jam/books-lifecycle.md, "The states").
+	(&jam.RequestBuilds{Units: units, Books: bookStore, Log: log}).Follow(context.Background(), signalBus)
 	alloc := allocator.New(jam.InstanceCounter{Store: st}, newRosterPolicy(st, reqs), ledger)
 	reqs.admit = alloc
 	alloc.SetProjectKey(func(ref string) string {

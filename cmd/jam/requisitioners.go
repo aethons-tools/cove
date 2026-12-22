@@ -61,6 +61,9 @@ type requisitionerSet struct {
 	admit  dispatcher.Admitter
 	open   trackerOpener
 	units  jam.UnitStore // the units the Requisitioners read
+	// requests are the projects' requests, which hold a unit whose parent
+	// unit's request isn't approved (nil: none hold).
+	requests jam.RequestReader
 	// signals carries the unit signals a Requisitioner makes a pass on (nil:
 	// its poll alone).
 	signals signal.Bus
@@ -324,7 +327,7 @@ func (s *requisitionerSet) apply(ctx context.Context, project string, cfg jam.Pr
 	if s.adapters != nil {
 		comments = s.adapters.commenter(pt.conn.ID)
 	}
-	d := dispatcher.NewUnits(s.units, comments, s.raiser, s.store, s.admit, s.signals, ucfg, s.log)
+	d := dispatcher.NewUnits(s.units, comments, s.raiser, s.store, s.admit, s.requests, s.signals, ucfg, s.log)
 	runCtx, cancel := context.WithCancel(ctx)
 	s.running[project] = &projectRequisitioner{pt: pt, disp: d, cancel: cancel, endRelays: endRelays}
 	s.lookup.setRequisitioner(project, d)

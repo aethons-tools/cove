@@ -32,6 +32,9 @@ const Unplaced = "_unplaced"
 // Request is Check's state for one open request, as requests.json carries it
 // and books.Check works it out (books-requests.md, "A request's Check
 // state"). DeadLinks lists the links, as written, that name no page.
+// Unapproved isn't Check's: the status view sets it when the request is the
+// ticket's parent unit's and is draft or proposed (books-lifecycle.md, "The
+// states"), which holds the ticket up whatever Check says.
 type Request struct {
 	Ready      bool     `json:"ready"`
 	Conflicts  []string `json:"conflicts"`
@@ -41,6 +44,7 @@ type Request struct {
 	NotAfter   []string `json:"notAfter"`
 	DeadLinks  []string `json:"deadLinks"`
 	Errors     int      `json:"errors"`
+	Unapproved bool     `json:"-"`
 }
 
 // Stale is a slot or page whose anchor no longer matches the book.
@@ -76,8 +80,9 @@ type District struct {
 	Pages   []string  `json:"pages"`   // page-label globs
 }
 
-// Classify gives a ticket's status. req is the ticket's request, nil when it
-// has no request directory.
+// Classify gives a ticket's status. req is the ticket's request: its own,
+// when the ticket is a request's parent unit, else its parent unit's; nil
+// when it has none.
 func Classify(i tracker.BoardIssue, req *Request) Status {
 	started := i.Role == tracker.RoleInProgress || i.Role == tracker.RoleInReview
 	switch {
@@ -98,17 +103,18 @@ func Classify(i tracker.BoardIssue, req *Request) Status {
 }
 
 // waiting reports whether a ticket waits on another ticket or on its request:
-// it has an unsatisfied blocker, or a request that isn't ready.
+// it has an unsatisfied blocker, or a request that isn't ready or approved.
 func waiting(i tracker.BoardIssue, req *Request) bool {
-	if req != nil && !req.Ready {
+	if req != nil && (!req.Ready || req.Unapproved) {
 		return true
 	}
 	return slices.ContainsFunc(i.Blockers, func(b tracker.BoardBlocker) bool { return !b.Satisfied })
 }
 
 // WaitsOn lists, for people, what a blocked or waiting ticket waits on: each
-// unsatisfied blocker with its state, its owner's answer, and its request's
-// findings. It is nil for a ticket of any other status.
+// unsatisfied blocker with its state, its owner's answer, its request's
+// approval, and its request's findings. It is nil for a ticket of any other
+// status.
 func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 	if st := Classify(i, req); st != Blocked && st != Waiting {
 		return nil
@@ -121,6 +127,9 @@ func WaitsOn(i tracker.BoardIssue, req *Request) []string {
 	}
 	if i.Role == tracker.RoleNeedsInput || i.Role == tracker.RoleBlocked {
 		out = append(out, "an answer from its owner")
+	}
+	if req != nil && req.Unapproved {
+		out = append(out, "request: not approved")
 	}
 	if req == nil || req.Ready {
 		return out

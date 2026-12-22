@@ -459,3 +459,47 @@ func TestStatusAPIBoardOfTheViewedProject(t *testing.T) {
 		t.Errorf("other's agents = %v, want %v", v.Agents, want)
 	}
 }
+
+// A ticket's request is its own when it is a request's parent unit, else its
+// parent unit's; a ticket under a draft or proposed request waits on its
+// approval (status-view.md).
+func TestStatusViewParentRequest(t *testing.T) {
+	reqs := map[string]books.Request{
+		"COV-10": {ID: "COV-10", State: books.Draft},
+		"COV-20": {ID: "COV-20", State: books.Proposed, Check: &status.Request{Stale: []status.Stale{{Slot: "1"}}}},
+		"COV-30": {ID: "COV-30", State: books.Approved, Check: &status.Request{Ready: true}},
+		"COV-40": {ID: "COV-40", State: books.Building, Check: &status.Request{Conflicts: []string{"COV-9"}}},
+		"COV-50": {ID: "COV-50", State: books.Draft, Check: &status.Request{Ready: true}},
+	}
+	issues := []tracker.BoardIssue{
+		{Identifier: "COV-11", Role: tracker.RoleReady, Parent: "COV-10"},
+		{Identifier: "COV-21", Role: tracker.RoleInProgress, Parent: "COV-20"},
+		{Identifier: "COV-31", Role: tracker.RoleReady, Parent: "COV-30"},
+		{Identifier: "COV-41", Role: tracker.RoleReady, Parent: "COV-40"},
+		{Identifier: "COV-50", Role: tracker.RoleReady},                      // its own draft request holds nothing up
+		{Identifier: "COV-51", Role: tracker.RoleUnmapped, Parent: "COV-10"}, // in the backlog: needs planning
+		{Identifier: "COV-61", Role: tracker.RoleReady, Parent: "COV-60"},    // its parent has no request
+	}
+	v := statusView(jam.Project{Name: "proj"}, nil, reqs, map[string]StatusPage{}, issues, "COV", time.Now())
+	type row struct {
+		status  string
+		waitsOn []string
+	}
+	want := map[string]row{
+		"COV-11": {"waiting", []string{"request: not approved"}},
+		"COV-21": {"blocked", []string{"request: not approved", "request: stale"}},
+		"COV-31": {"ready", []string{}},
+		"COV-41": {"waiting", []string{"request: conflict"}},
+		"COV-50": {"ready", []string{}},
+		"COV-51": {"plan", []string{}},
+		"COV-61": {"ready", []string{}},
+	}
+	for _, tk := range v.Tickets {
+		if got := (row{tk.Status, tk.WaitsOn}); !reflect.DeepEqual(got, want[tk.Identifier]) {
+			t.Errorf("%s = %+v; want %+v", tk.Identifier, got, want[tk.Identifier])
+		}
+	}
+	if len(v.Tickets) != len(want) {
+		t.Errorf("%d tickets; want %d", len(v.Tickets), len(want))
+	}
+}
