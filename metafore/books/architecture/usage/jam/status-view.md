@@ -162,7 +162,7 @@ Jam's store holds the map ([](books-map.md)), which Jam parses as `status.Map`,
 and each open request's Check state ([](books-requests.md#check-in-go)), which it reads as `status.Requests`.
 The shapes below are the ones the team site published, which the `status` package keeps.
 
-`map.json` is `metafore/map.yml` as JSON:
+`map.json` is the project's map, `map.yml`, as JSON:
 
 ```json
 {"title":"Jam",
