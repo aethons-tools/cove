@@ -137,7 +137,7 @@ func TestBooksImportStoresTheBundle(t *testing.T) {
 	files, _ := f.books.Files(ctx, pid, "help")
 	reqs, _ := f.books.Requests(ctx, pid)
 	m, _ := f.books.Map(ctx, pid)
-	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].State != nil || m.Map.Title != "App" || m.Commit != c1 {
+	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].Check != nil || m.Map.Title != "App" || m.Commit != c1 {
 		t.Fatalf("stored books %+v, files %d, requests %+v, map %+v", bs, len(files), reqs, m)
 	}
 	if s := signaltest.Recv(t, f.sigs); s.Books == nil || s.Books.Project != pid || s.Books.Commit != c1 {

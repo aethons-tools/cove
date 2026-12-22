@@ -12,11 +12,13 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// Finding is one problem an import found in a book.yml or a map.yml, as
-// protophor reports its findings (level, code, file, line, message).
+// Finding is one problem an import or Check found in a book.yml, a
+// map.yml, or a request, as protophor reports its findings (level, code,
+// file, line, message), with the request it is about.
 type Finding struct {
 	Level   string `json:"level"`
 	Code    string `json:"code,omitempty"`
+	Request string `json:"request,omitempty"` // the request's id; "" for the map or a book
 	File    string `json:"file"`
 	Line    int    `json:"line"`
 	Message string `json:"message"`

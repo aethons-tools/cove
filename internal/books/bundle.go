@@ -85,7 +85,7 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 		r := Request{ID: id, Config: cfg, Files: files}
 		if b.Check != nil {
 			if st, ok := b.Check.States[id]; ok {
-				r.State = &st
+				r.Check = &st
 			}
 		}
 		set.Requests = append(set.Requests, r)
@@ -94,6 +94,7 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 		m, fs := ParseMap([]byte(b.Map))
 		findings = append(findings, fs...)
 		set.Map = m
+		set.MapYAML = []byte(b.Map)
 	}
 	if len(findings) > 0 {
 		return Set{}, findings, nil

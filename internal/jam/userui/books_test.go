@@ -49,7 +49,7 @@ func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 			},
 		}},
 		Requests: []books.Request{
-			{ID: "COV-9", Config: []byte(booksReqYML), State: &status.Request{Ready: true},
+			{ID: "COV-9", Config: []byte(booksReqYML), Check: &status.Request{Ready: true},
 				Files: []books.File{{Path: "help/new.md", Data: []byte("# New\n")}, {Path: "help/img/new.png", Data: []byte("png")}}},
 			{ID: "COV-10", Config: []byte("title: \"Other\"\nchangelog: \"x\"\n")},
 		},

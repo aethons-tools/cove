@@ -34,7 +34,7 @@ func booksJam(t *testing.T) (env func(string) string, uri *string) {
 		Requests: []books.Request{
 			{ID: "COV-1", Config: []byte("title: One\nslots:\n  1:\n    text: |\n      Sign in :mf-insert{req=COV-2 id=1} first.\n")},
 			{ID: "COV-2", Config: []byte("title: Two\nafter: [COV-1]\nslots:\n  1:\n    text: with your key\n"),
-				State: &status.Request{BlockedBy: []string{"COV-1"}}},
+				Check: &status.Request{BlockedBy: []string{"COV-1"}}},
 		},
 		Map: &status.Map{Title: "Cove"},
 	}

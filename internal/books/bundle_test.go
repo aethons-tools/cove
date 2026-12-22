@@ -41,10 +41,11 @@ func TestSetOf(t *testing.T) {
 				Files: []books.File{{Path: "a.md", Data: []byte("# A\n")}, {Path: "nav.md", Data: []byte("* [A](a.md)\n")}}},
 		},
 		Requests: []books.Request{
-			{ID: "COV-1", Config: []byte("title: T\n"), Files: []books.File{{Path: "help/b.md", Data: []byte("# B\n")}}, State: &status.Request{Ready: true}},
+			{ID: "COV-1", Config: []byte("title: T\n"), Files: []books.File{{Path: "help/b.md", Data: []byte("# B\n")}}, Check: &status.Request{Ready: true}},
 			{ID: "COV-2", Config: []byte("title: U\n"), Files: []books.File{}},
 		},
-		Map: &status.Map{Title: "T", Districts: []status.District{}, Links: [][]string{}},
+		Map:     &status.Map{Title: "T", Districts: []status.District{}, Links: [][]string{}},
+		MapYAML: []byte("title: T\ndistricts: []\n"),
 	}
 	if !reflect.DeepEqual(set, want) {
 		t.Fatalf("set = %+v\nwant %+v", set, want)
@@ -59,7 +60,7 @@ func TestSetOfNoCheckNoMap(t *testing.T) {
 	b := bundle()
 	b.Check, b.Map = nil, ""
 	set, _, err := books.SetOf(b)
-	if err != nil || set.Map != nil || set.Requests[0].State != nil {
+	if err != nil || set.Map != nil || set.Requests[0].Check != nil {
 		t.Fatalf("set = %+v, err = %v", set, err)
 	}
 }

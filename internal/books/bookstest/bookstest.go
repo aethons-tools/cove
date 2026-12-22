@@ -92,17 +92,17 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if len(rs) != 2 || rs[0].ID != "COV-1" || rs[1].ID != "COV-2" {
 			t.Fatalf("Requests = %+v; want COV-1 and COV-2", rs)
 		}
-		if !books.SameRequest(rs[0], set.Requests[1]) || !books.SameRequest(rs[1], set.Requests[0]) {
+		if !books.SameRequest(rs[0], books.Imported(set.Requests[1])) || !books.SameRequest(rs[1], books.Imported(set.Requests[0])) {
 			t.Errorf("Requests = %+v; want %+v", rs, set.Requests)
 		}
-		if rs[0].State != nil {
-			t.Errorf("COV-1's state = %+v; want none", rs[0].State)
+		if rs[0].Check != nil {
+			t.Errorf("COV-1's state = %+v; want none", rs[0].Check)
 		}
 		r, err := s.Request(ctx, prj, "COV-2")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State == nil || r.State.Ready || !reflect.DeepEqual(r.State.Conflicts, []string{"COV-1"}) || len(r.Files) != 2 || r.Files[0].Path != "architecture/new.md" {
+		if r.Check == nil || r.Check.Ready || !reflect.DeepEqual(r.Check.Conflicts, []string{"COV-1"}) || len(r.Files) != 2 || r.Files[0].Path != "architecture/new.md" {
 			t.Errorf("Request(COV-2) = %+v", r)
 		}
 
@@ -174,9 +174,9 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 			"label":         func(s *books.Set) { s.Books[1].Label = "a/" },
 			"request.yml":   func(s *books.Set) { s.Requests[0].Config = []byte("title: Other\n") },
 			"request file":  func(s *books.Set) { s.Requests[0].Files[0].Data = []byte("# New, changed\n") },
-			"request state": func(s *books.Set) { s.Requests[0].State = &status.Request{Ready: true} },
-			"state dropped": func(s *books.Set) { s.Requests[0].State = nil },
-			"state given":   func(s *books.Set) { s.Requests[1].State = &status.Request{Ready: true} },
+			"request state": func(s *books.Set) { s.Requests[0].Check = &status.Request{Ready: true} },
+			"state dropped": func(s *books.Set) { s.Requests[0].Check = nil },
+			"state given":   func(s *books.Set) { s.Requests[1].Check = &status.Request{Ready: true} },
 			"map":           func(s *books.Set) { s.Map.Title = "Other" },
 			"map dropped":   func(s *books.Set) { s.Map = nil },
 		} {
@@ -230,6 +230,8 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 			t.Errorf("Commit = %q; want c4", c)
 		}
 	})
+
+	runWrites(t, newStore)
 
 	t.Run("a bad set changes nothing", func(t *testing.T) {
 		for name, edit := range map[string]func(*books.Set){
@@ -289,10 +291,11 @@ func fixture(commit string) books.Set {
 					{Path: "help/new.md", Data: []byte("# New\n")},
 					{Path: "architecture/new.md", Data: []byte("# New arch\n")},
 				},
-				State: &status.Request{Conflicts: []string{"COV-1"}, Stale: []status.Stale{{Page: "help/start.md", Anchored: "sha256:a", Actual: "sha256:b"}}, Errors: 1},
+				Check: &status.Request{Conflicts: []string{"COV-1"}, Stale: []status.Stale{{Page: "help/start.md", Anchored: "sha256:a", Actual: "sha256:b"}}, Errors: 1},
 			},
 			{ID: "COV-1", Config: []byte("title: One\n")},
 		},
+		MapYAML: []byte(MapYAML),
 		Map: &status.Map{
 			Title:     "Cove",
 			Districts: []status.District{{ID: "jam", Name: "Jam", At: []float64{0, 0}, Size: []float64{2, 3}, Height: 1, Teams: []string{"COV"}, Pages: []string{"arch/usage/jam/*"}}},
@@ -300,6 +303,9 @@ func fixture(commit string) books.Set {
 		},
 	}
 }
+
+// MapYAML is the fixture's map as written, a comment and all.
+const MapYAML = "title: Cove # the map\ndistricts:\n  - {id: jam, name: Jam, at: [0, 0], size: [2, 3], teams: [COV], pages: [arch/usage/jam/*]}\nlinks:\n  - [jam, studio]\n"
 
 // Anchor is the suite's anchor; Anchor names it in the fixture.
 var _ = Anchor
