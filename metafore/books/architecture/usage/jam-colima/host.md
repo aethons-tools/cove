@@ -68,7 +68,7 @@ cleanup:              # percent of the VM's docker disk; 0 = the default
 ```
 
 `identity-file` is the SSH key the manager uses to reach its studios (generated on first use); `known-hosts-dir` holds the studio host keys; both default to the manager's own `<dir>`.
-`runtime-addr` is what a studio dials (`JAM_RUNTIME_ADDR`); `jam-host` is added to the studio's `/etc/hosts` so that name resolves to the host gateway.
+`runtime-addr` is what a studio dials (`JAM_RUNTIME_ADDR`); `jam-host` is added to the studio's `/etc/hosts` so that name resolves to `jam-ip`, or to the host gateway when `jam-ip` is empty.
 
 `jam-ip` is the address that `jam-host` and the destination subdomain hosts resolve to in a studio.
 Leave it empty when Jam runs on the manager's host: the names resolve to the host gateway.
@@ -85,7 +85,7 @@ If you set it, the manager does two things:
 * It bakes `.<domain>` (the domain and its subdomains) into the studio image's infra egress list
   ([egress](../../OVERVIEW.md#egress-four-additive-allow-lists-and-a-ceiling)).
   The domain is part of the image tag, so a change rebuilds the kit images.
-* At a raise, it adds each subdomain host that Jam sends to the studio's `/etc/hosts`, on the host gateway, as for `jam-host`.
+* At a raise, it adds each subdomain host that Jam sends to the studio's `/etc/hosts`, on the same address as `jam-host`.
   Jam sends the hosts of the subdomain endpoints of the destinations that the role grants.
   The manager accepts a host only if it is exactly one valid label under its own domain.
   It logs and skips every other host (`destination host refused`).
