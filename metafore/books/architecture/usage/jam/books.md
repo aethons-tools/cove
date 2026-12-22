@@ -28,7 +28,7 @@ A project moving in imports its books from a checkout first ([The import](#the-i
 `internal/books` holds the records and `books.Store`, which keeps them in Postgres.
 
 **A book** has its name, the name of its folder under `metafore/books/` (`help`, `architecture`),
-its `book.yml`, and its `label` from there (such as `arch/`).
+its `book.yml`, and its `label` from there (such as `arch/`; an empty or null one is none).
 Its **files** are its pages, its `nav.md` files, its images, and its attachments,
 each by its path in the book.
 The store lists books, files, and requests in the byte order of their names (`B.png` before `a.md`),
@@ -42,7 +42,7 @@ Its **as-is text** is that text with every anchor stripped, as `strip` strips th
 A page's **label** is its book's `label` and its catalog id,
 the front matter's `id` or else its path without `.md`,
 as a ticket's `page:` label names it;
-its **title** is its first heading.
+its **title** is its first level-1 heading (`# Title`, or `Title` over a line of `=`s), as protophor's catalog has it.
 
 **A revision** is one version of a file's as-is text, or of an image's or attachment's bytes.
 A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
@@ -146,7 +146,7 @@ each a route under `/squawks/books/`:
 
 | Tool | Answers |
 | - | - |
-| `book_pages(book?)` | Each book's name and label, and its pages' paths, labels, and titles |
+| `book_pages(book?)` | Each book's name and label, and its pages' paths, labels, and titles: the pages protophor's catalog counts, not a nav file or a file in an `exclude` folder |
 | `book_read(page, requests?)` | A page's Markdown by its path under `metafore/books/`: its as-is text, or, with `requests` (ids, or `all`; `all` anywhere in the list means all), its text with them applied, in `after` order, as `overlay` applies them |
 | `request_read(id)` | A request's fields as `request.yml`, its new files' paths, its lifecycle state, its version, its Check state (null when Jam hasn't checked it, or when its `request.yml` doesn't parse), and its findings |
 | `map_read()` | The map, as `status.Map`, its YAML as written, and its version ([](books-map.md#reading-and-changing-it)) |

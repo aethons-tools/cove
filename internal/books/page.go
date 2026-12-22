@@ -2,6 +2,7 @@ package books
 
 import (
 	"path"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -9,6 +10,11 @@ import (
 
 // IsNav reports whether a book's file is a nav.md, not a page.
 func IsNav(p string) bool { return path.Base(p) == "nav.md" }
+
+// IsBookPage reports whether p, a path in book b, is one of its pages, as
+// protophor's catalog has it: Markdown, not a nav file (a nav.md, or one
+// book.yml's nav names), and not in one of book.yml's exclude folders.
+func IsBookPage(b Book, p string) bool { return catalogPage(b, excludes(b), p) }
 
 // PageLabel is a page's label: its book's label and its catalog id, the
 // front matter's id or else its path in the book without .md, as a
@@ -21,48 +27,112 @@ func PageLabel(bookLabel, p, text string) string {
 	return bookLabel + id
 }
 
-// PageTitle is a page's title: its first heading's text, outside its front
-// matter and code blocks; "" when it has none.
+var (
+	thematicBreak = regexp.MustCompile(`^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`)
+	containerLine = regexp.MustCompile(`^(?:>|(?:[-+*]|[0-9]{1,9}[.)])(?:[ \t]|$))`)
+)
+
+// PageTitle is a page's title, as protophor's tree.js has it: the text of
+// its first level-1 heading (# Title, or Title over a line of =s), outside
+// its front matter and code blocks; "" when it has none. It reads the
+// page's top-level blocks a line at a time: a heading in a quote or a list
+// item isn't one, and the title is the heading's text as written.
 func PageTitle(text string) string {
 	_, body := splitFrontMatter(text)
-	fence := ""
+	fence := ""       // the open code fence's run of ` or ~
+	var para []string // the open paragraph's lines
 	for line := range strings.Lines(body) {
-		t := strings.TrimSpace(line)
+		line = strings.TrimRight(line, "\r\n")
+		t := strings.TrimLeft(line, " \t")
+		indent := columns(line[:len(line)-len(t)])
+		t = strings.TrimRight(t, " \t")
 		if fence != "" {
-			if strings.HasPrefix(t, fence) {
+			// A closing fence is a run of the fence's character, at least as long.
+			if indent < 4 && strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
 				fence = ""
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			fence = t[:3]
-			continue
+		level, title := atxHeading(t)
+		switch {
+		case t == "":
+			para = nil
+		case indent >= 4:
+			if para != nil { // a paragraph's line; else indented code
+				para = append(para, t)
+			}
+		case codeFence(t) != "":
+			fence, para = codeFence(t), nil
+		case level == 1:
+			return title
+		case level > 1:
+			para = nil
+		case para != nil && strings.Trim(t, "=") == "":
+			return strings.Join(para, "\n")
+		case thematicBreak.MatchString(t), para != nil && strings.Trim(t, "-") == "", containerLine.MatchString(t):
+			para = nil
+		default:
+			para = append(para, t)
 		}
-		hashes := len(t) - len(strings.TrimLeft(t, "#"))
-		if hashes == 0 || hashes > 6 || (len(t) > hashes && t[hashes] != ' ' && t[hashes] != '\t') {
-			continue
+	}
+	return ""
+}
+
+// columns is how many columns indent, a line's leading spaces and tabs,
+// takes, with tab stops of 4.
+func columns(indent string) int {
+	n := 0
+	for _, c := range indent {
+		if c == '\t' {
+			n += 4 - n%4
+		} else {
+			n++
 		}
-		title := strings.TrimSpace(t[hashes:])
-		// A closing run of #s, after a space, isn't the title's.
-		if trimmed := strings.TrimRight(title, "#"); trimmed == "" || strings.HasSuffix(trimmed, " ") {
-			title = strings.TrimSpace(trimmed)
+	}
+	return n
+}
+
+// atxHeading is the level and text of a # heading, a line without its
+// indent; level 0 when the line isn't one.
+func atxHeading(t string) (int, string) {
+	hashes := len(t) - len(strings.TrimLeft(t, "#"))
+	if hashes == 0 || hashes > 6 || (len(t) > hashes && t[hashes] != ' ' && t[hashes] != '\t') {
+		return 0, ""
+	}
+	title := strings.TrimSpace(t[hashes:])
+	// A closing run of #s, after a space, isn't the title's.
+	if trimmed := strings.TrimRight(title, "#"); trimmed == "" || strings.HasSuffix(trimmed, " ") {
+		title = strings.TrimSpace(trimmed)
+	}
+	return hashes, title
+}
+
+// codeFence is the run of ` or ~ that opens a fenced code block on a line
+// without its indent; "" when it opens none.
+func codeFence(t string) string {
+	for _, c := range "`~" {
+		run := len(t) - len(strings.TrimLeft(t, string(c)))
+		if run >= 3 && (c == '~' || !strings.Contains(t[run:], "`")) {
+			return t[:run]
 		}
-		return title
 	}
 	return ""
 }
 
 // splitFrontMatter splits a page into its YAML front matter (between a
-// first line of --- and the next ---) and the rest.
+// first line of --- and the next ---, each line maybe with trailing blanks
+// or \r, as anchors' parser reads them) and the rest.
 func splitFrontMatter(text string) (front, body string) {
-	rest, ok := strings.CutPrefix(text, "---\n")
-	if !ok {
-		return "", text
-	}
-	at := 0
-	for line := range strings.Lines(rest) {
-		if strings.TrimRight(line, "\r\n") == "---" {
-			return rest[:at], rest[at+len(line):]
+	isFence := func(line string) bool { return strings.TrimRight(line, " \t\r\n") == "---" }
+	first, at := 0, 0
+	for line := range strings.Lines(text) {
+		switch {
+		case first == 0 && (!isFence(line) || !strings.HasSuffix(line, "\n")):
+			return "", text
+		case first == 0:
+			first = len(line)
+		case isFence(line):
+			return text[first:at], text[at+len(line):]
 		}
 		at += len(line)
 	}
