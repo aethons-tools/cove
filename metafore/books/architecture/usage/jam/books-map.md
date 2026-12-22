@@ -96,7 +96,10 @@ map_edit(yaml, version)
 
 `yaml` is the whole map, which replaces the project's.
 `version` is the map's version as `map_read` gave it:
-:mf-change[Jam refuses an edit on an older version (409), so a session reads the map again and redoes its change.]{req=COV-938 id=11}
+Jam refuses an edit on an older version (409);
+the refusal's body has the map's version now (`Store.MapVersion`),
+so a session reads the map again and redoes its change against that version.
+When the project has no map, `map_read`'s 404 names the version that `map_edit` adds one at.
 Jam refuses a map with a `bad-map` finding (422, with the findings),
 and an edit from a session whose role isn't one of the project's `books.writers` (403).
 An edit that stands raises the version, runs Check, and sends a `books` signal, so the status page redraws.

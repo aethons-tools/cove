@@ -52,7 +52,7 @@ an approver who isn't a member of it,
 a copy's `repo` that isn't one of its `repos:`,
 and a copy's `path` that isn't a clean relative path.
 An admin edits it in the console, in the project's **Books** page.
-:mf-change[Jam ignores a `team-site:` key, and the plan warns about it.]{req=COV-938 id=9}
+Jam ignores the retired `team-site:` key ([](config-plan.md)).
 
 Its admin-client flags: [](operators.md).
 

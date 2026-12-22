@@ -81,6 +81,6 @@ only an approver can remove a request after it's proposed.
 
 * Editor: `web/app/src/books/edit/` (`metafore/books/architecture/usage/jam/books-view.md`, "Editing").
 * Lifecycle, rights, and the tools: `metafore/books/architecture/usage/jam/books-lifecycle.md`.
-* Screenshot: `images/books-edit.png`, :mf-change[from the prototype until the editor ships.]{req=COV-938 id=12}
+* Screenshot: `images/books-edit.png`, from the editor.
 * Prototype: [](../attachments/books-edit-prototype.html).
 :::

@@ -126,7 +126,9 @@ Your scope limits these parts of the app:
   ([The rail](../inbox/channels.md#the-rail)).
 * The **Status** tab, which opens the first project in your scope that you're a member of.
   When you clear the project of the status page you have open,
-  :mf-change[the page moves to that project too.]{req=COV-938 id=1}
+  the page moves to that project too,
+  unless no project in your scope is yours:
+  then the page stays.
 * In the admin console, the **Agents** list and the **Projects** in the **Config** tree
   ([The Config tree](../configuration/dashboard.md#the-config-tree)).
 
