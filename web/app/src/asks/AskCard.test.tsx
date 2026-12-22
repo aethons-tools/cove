@@ -8,7 +8,7 @@ import { boot, renderApp } from "../test/render";
 import type { AskCard, Conversation, MessageRow } from "../api/types";
 
 const card = (over: Partial<AskCard> = {}): AskCard => ({
-  id: "ask_1", question: "Merge PR #12?", options: [{ id: "yes", label: "Ship it" }, { id: "no", label: "Hold", detail: "wait for CI" }],
+  id: "ask_1", question: "Merge PR #12?", questionHtml: `<p>${over.question ?? "Merge PR #12?"}</p>`, questionLine: over.question ?? "Merge PR #12?", options: [{ id: "yes", label: "Ship it" }, { id: "no", label: "Hold", detail: "wait for CI" }],
   version: 1, state: "open", answeredBy: "", choice: "", comment: "", reason: "", edited: false, canAnswer: true, for: "", ...over,
 });
 const row = (c: AskCard, seq = 1): MessageRow => ({
@@ -109,11 +109,43 @@ describe("ask cards", () => {
     await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 
+  it("renders the question as markdown on the card, and as plain text in the panel", async () => {
+    const question = "Pick one:\n\n- **bold** and `code`\n- second";
+    serve(() => conv([card({
+      question,
+      questionHtml: "<p>Pick one:</p>\n<ul>\n<li><strong>bold</strong> and <code>code</code></li>\n<li>second</li>\n</ul>\n",
+      questionLine: "Pick one: bold and code second",
+    })]));
+    renderApp(boot, "/app/user/c/chn_a");
+    const box = await screen.findByText("Open asks");
+    const el = document.getElementById("ask-ask_1")!;
+    expect(within(el).getByText("bold").tagName).toBe("STRONG");
+    // The question's weight is under bold's, so the bold shows.
+    expect(Number((el.querySelector(".ask-question") as HTMLElement).style.fontWeight)).toBeLessThan(600);
+    expect(within(el).getByText("code").tagName).toBe("CODE");
+    expect(within(el).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(el).queryByText(/\*\*/)).toBeNull();
+    // The panel's link is one plain line: no markdown markers.
+    const link = within(box.closest(".mantine-Paper-root") as HTMLElement).getByRole("button", { name: "Pick one: bold and code second" });
+    expect(link.textContent).not.toMatch(/[*`]|^- /);
+    // The comment box keeps the question as asked.
+    expect(within(el).getByRole("textbox", { name: /^Comment on Pick one: - \*\*bold\*\*/ })).toBeInTheDocument();
+  });
+
   it("Discuss starts a reply about the ask in the composer", async () => {
     serve(() => conv([card()]));
     renderApp(boot, "/app/user/c/chn_a");
     await userEvent.click(await screen.findByRole("button", { name: "Discuss" }));
     expect(screen.getByRole("textbox", { name: "Message eng" })).toHaveValue("re: Merge PR #12?\n");
+  });
+
+  it("Discuss shows a markdown question as one plain line", async () => {
+    sessionStorage.clear(); // an earlier test's saved reply would keep the box
+    serve(() => conv([card({ question: "Merge **PR #12**?\n\n- `now`", questionLine: "Merge PR #12? now" })]));
+    renderApp(boot, "/app/user/c/chn_a");
+    await userEvent.click(await screen.findByRole("button", { name: "Discuss" }));
+    expect(screen.getByText("Replying about: Merge PR #12? now")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message eng" })).toHaveValue("re: Merge PR #12? now\n");
   });
 
   it("takes one answer: the other choices wait while it's sent, and the rail refreshes", async () => {

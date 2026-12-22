@@ -3,9 +3,9 @@ package jam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -21,6 +21,8 @@ import (
 //	GET /squawks/books/pages/{path}[?requests=]      book_read
 //	GET /squawks/books/requests/{id}                 request_read
 //	GET /squawks/books/map                           map_read
+//
+// map_edit's POST /squawks/books/map is BooksMap's.
 
 // BookReader serves the reading tools' routes from a books.Store.
 type BookReader struct {
@@ -61,13 +63,18 @@ type BookPageText struct {
 }
 
 // BookRequestRead is GET /squawks/books/requests/{id}: its request.yml, its
-// new files' paths under metafore/books/, and its Check state (null when its
-// import carried none).
+// new files' paths under metafore/books/, its lifecycle state and version,
+// its Check state (null when Jam hasn't checked it, or when its request.yml
+// doesn't parse), and the Check findings about it, as Jam stored them on
+// the set's last change.
 type BookRequestRead struct {
 	ID         string          `json:"id"`
 	RequestYML string          `json:"request_yml"`
 	Files      []string        `json:"files"`
+	Lifecycle  books.State     `json:"lifecycle"`
+	Version    int             `json:"version"`
 	State      *status.Request `json:"state"`
+	Findings   []books.Finding `json:"findings"`
 }
 
 // ServeRead serves /squawks/books{rest} for project's session, and reports
@@ -76,6 +83,7 @@ type BookRequestRead struct {
 func (b *BookReader) ServeRead(w http.ResponseWriter, r *http.Request, project, rest string) bool {
 	page, isPage := strings.CutPrefix(rest, "/pages/")
 	id, isRequest := strings.CutPrefix(rest, "/requests/")
+	isRequest = isRequest && !strings.Contains(id, "/") // …/{id}/edit and the like are the editing tools'
 	if rest != "/pages" && rest != "/map" && !isPage && !isRequest {
 		return false
 	}
@@ -126,14 +134,14 @@ func (b *BookReader) pages(ctx context.Context, w http.ResponseWriter, project, 
 		if book != "" && book != bk.Folder && book != bk.Name {
 			continue
 		}
-		files, err := b.Store.Files(ctx, project, bk.Folder)
+		files, err := b.Store.Pages(ctx, project, bk.Folder)
 		if err != nil {
 			b.failed(w, err, "no book "+bk.Folder)
 			return
 		}
 		ob := BookPagesBook{Name: bk.Name, Folder: bk.Folder, Label: bk.Label, Pages: []BookPageRef{}}
 		for _, f := range files {
-			if !books.IsPage(f.Path) || books.IsNav(f.Path) {
+			if !books.IsBookPage(bk, f.Path) {
 				continue
 			}
 			text := anchors.Strip(string(f.Data))
@@ -199,23 +207,28 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: text, Applied: o.Applied, Left: o.Left})
 }
 
-// tree is the project's pages and requests as anchors.Books holds them: every
-// Markdown file of every book by its path under metafore/books/, and each
-// request read from its request.yml (Broken when it can't be).
+// tree is the project's books and open requests as anchors.Books holds
+// them: every file of every book by its path under metafore/books/ (a
+// Markdown file is a page; another file is there by its path only, as the
+// overlay reads no file's bytes but a page's), and each open request read
+// from its request.yml (Broken when it can't be). An applied or removed
+// request is history.
 func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
-	t := anchors.Books{Pages: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
+	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
 	all, err := b.Store.Books(ctx, project)
 	if err != nil {
 		return t, err
 	}
 	for _, bk := range all {
-		files, err := b.Store.Files(ctx, project, bk.Folder)
+		files, err := b.Store.Pages(ctx, project, bk.Folder)
 		if err != nil {
 			return t, err
 		}
 		for _, f := range files {
 			if books.IsPage(f.Path) {
 				t.Pages[bk.Folder+"/"+f.Path] = string(f.Data)
+			} else {
+				t.Files[bk.Folder+"/"+f.Path] = string(f.Data)
 			}
 		}
 	}
@@ -224,6 +237,9 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 		return t, err
 	}
 	for _, rq := range reqs {
+		if !rq.State.Open() {
+			continue
+		}
 		parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config))
 		if parsed == nil {
 			t.Broken[rq.ID] = true
@@ -243,19 +259,22 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 		b.failed(w, err, "unknown request "+id)
 		return
 	}
-	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, State: rq.State}
-	for _, f := range rq.Files {
-		out.Files = append(out.Files, f.Path)
-	}
-	slices.Sort(out.Files)
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, BookRequestReadOf(rq))
 }
 
+// readMap answers the map, its YAML as written, and its version. With no
+// map, its 404 names the version map_edit writes one against.
 func (b *BookReader) readMap(ctx context.Context, w http.ResponseWriter, project string) {
 	m, err := b.Store.Map(ctx, project)
+	if errors.Is(err, books.ErrNotFound) {
+		if v, verr := b.Store.MapVersion(ctx, project); verr == nil {
+			http.Error(w, fmt.Sprintf("the project has no map; map_edit writes one against version %d", v), http.StatusNotFound)
+			return
+		}
+	}
 	if err != nil {
 		b.failed(w, err, "the project has no map")
 		return
 	}
-	writeJSON(w, http.StatusOK, m.Map)
+	writeJSON(w, http.StatusOK, BookMapRead{Map: m.Map, YAML: string(m.YAML), Version: m.Version})
 }

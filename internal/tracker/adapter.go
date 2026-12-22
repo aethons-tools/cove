@@ -28,7 +28,7 @@ type Adapter interface {
 
 // Issue is an issue normalized for an issue.observed event: its key, the
 // tracker's id, and the event's fields, with Status mapped from the block's
-// states and Blockers as keys.
+// states, and Blockers and Parent as keys.
 type Issue struct {
 	Key string // the ticket key: "AET-42", "owner/repo#12", "group/project#12"
 	// ID is the tracker's own id, unique within the connection across every
@@ -48,6 +48,9 @@ type Issue struct {
 	Priority     int       // Linear's 1 (urgent) to 4 (low), 0 for none; always 0 on GitHub and GitLab
 	Labels       []string
 	Blockers     []string // the blockers' keys
+	// Parent is the parent issue's key: Linear's parent, GitHub's sub-issue
+	// parent; "" for none, and always on GitLab.
+	Parent string
 	// Held is true when the issue has more relations than the adapter reads
 	// (50 on Linear), so its blockers aren't all known.
 	Held    bool

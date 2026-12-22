@@ -1,0 +1,9 @@
+block
+text 0-21 "Ünïcödé — text "
+textDirective 21-64 mf-change
+  text 32-51 "naïve “quotes”"
+text 64-74 " and 😀 "
+textDirective 74-96 mf-insert
+text 96-97 "."
+block
+text 124-146 "Ça va — très bien."

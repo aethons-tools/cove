@@ -1,6 +1,7 @@
 ---
 conventions: [labels-are-in-sentence-case, short-lists-are-quiet-grids, long-items-are-collapsible-rows, add-from-the-bottom-of-the-list, limits-show-as-thermometers, one-layout-for-viewing-and-editing, errors-show-at-the-field, markdown-shows-formatted]
 ---
+
 # Telling a project's agents what they need to know
 
 Every agent raised in a project starts with the project's **agent context**:
@@ -44,15 +45,15 @@ A **progressive instruction** is detail an agent reads only when its **Read when
 such as how to cut a release.
 
 * Each instruction is a row showing its name, **Read when**, and size.
-Click **▸** to expand it and **▾** to collapse it.
+  Click **▸** to expand it and **▾** to collapse it.
 * To add one, click **+ new instruction…** at the bottom of the list;
-it opens expanded.
+  it opens expanded.
 * An instruction has a name ending in `.md`,
-a **Read when**,
-and a markdown body.
-The thermometer under **Read when** shows its 160-byte limit.
+  a **Read when**,
+  and a markdown body.
+  The thermometer under **Read when** shows its 160-byte limit.
 * The thermometer below the list shows all progressive instructions together against their 64 KiB.
-A project can have up to 20.
+  A project can have up to 20.
 
 ## Resources
 
@@ -78,13 +79,11 @@ for copying into a config repo.
 **Clear context** removes it entirely.
 
 :::internal
-
 ## Notes for the team
 
 * The card is shared (`web/app/src/admin/ui/ContextPanel.tsx`):
-each role's page uses it without Resources (1,200-byte budget),
-and the dashboard uses it for the Jam-wide context without Resources (800 bytes).
+  each role's page uses it without Resources (1,200-byte budget),
+  and the dashboard uses it for the Jam-wide context without Resources (800 bytes).
 * The renames are on screen only; the `jam context` YAML and admin API keep `core` and `leaves`.
 * Managed (config-in-git) contexts keep the drift warning on save.
-
 :::

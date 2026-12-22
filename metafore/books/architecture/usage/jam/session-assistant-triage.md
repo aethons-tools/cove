@@ -6,6 +6,7 @@ prereqs: session-assistant.md for the assistant; wake-on.md for who wakes
 tier: leaf
 updated: 2026-12-10
 ---
+
 # Session assistant triage
 
 Triage decides whether an inbound message wakes the session.
@@ -25,18 +26,18 @@ and answers with one **triage result**:
 
 * **Wake.** The message wakes the session, exactly as without an assistant.
 * **Quiet.** The message stays in the session's inbox but doesn't wake it.
-The result can carry a short **reply**.
+  The result can carry a short **reply**.
 
 The assistant is told to answer **quiet** only for a message that needs nothing from the session:
 thanks, an acknowledgment, a greeting, or an emoji.
 Jam doesn't ask the assistant, and the message wakes, in each of these cases:
 
 * The session is [asking for a person](escalation.md#when-it-opens-waiting-and-asking-for-a-person)
-(a `needs-input` report, an open ask, or an `escalate` since its last wake),
-and the message is from a person or an account.
+  (a `needs-input` report, an open ask, or an `escalate` since its last wake),
+  and the message is from a person or an account.
 * The message starts with `!!` ([Bypassing the assistant](#bypassing-the-assistant-)).
 * The message answers one of the session's asks (it carries an ask `answer` part),
-even when that answer closed the session's last open ask.
+  even when that answer closed the session's last open ask.
 * The message is a call-in notice, or has an attachment.
 * The message is in a room and mentions the session.
 

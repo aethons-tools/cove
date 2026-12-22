@@ -6,6 +6,7 @@ prereqs: serve.md (layered serve configs, host keys); backup.md (how this differ
 tier: leaf
 updated: 2026-12-11
 ---
+
 # A Jam's configuration in git
 
 A Jam's configuration is a directory of small YAML files in a git repo, which
@@ -107,7 +108,7 @@ membership, pool state, credential values, the legacy roster. The file types hav
 All take `--app` (settings/token profile), `--admin-url` (overrides the app's settings) and `--token` (operator token; environment variable `JAM_ADMIN_TOKEN`).
 
 | Command | Does |
-| --- | --- |
+| - | - |
 | `config write <dir> [--all] [--force]` | Render managed objects (`--all`: every live one) into `<dir>`, plus `jam.yml` whenever the serve has a portable config; remove files of managed objects Jam no longer has. Refuses a `<dir>` outside a git working tree without `--force`. |
 | `config diff --dir <path>` (or `--git`, or neither: the followed repo) | Plan the checkout against the Jam; writes nothing. Exit 1 on refusals. |
 | `config sync\|status` | Apply the followed repo, and the follower's state: [config-git-sources](config-git-sources.md). |
@@ -138,7 +139,7 @@ repo's, otherwise updated.
 `config write|diff` call these (behind the `/admin/*` operator gate):
 
 | Route | Does |
-| --- | --- |
+| - | - |
 | `POST /admin/config/diff` | Plan an uploaded tree (`configtar` tar.gz body). |
 | `GET /admin/config/export-tree?all=1` | Render the tree: `files`, `remove`, and `kits` (each `kits/<n>` directory's files: base64 `data`, `mode`; the writer mirrors the dir to them, an empty list to nothing but what its `.dockerignore` excludes: see [the layout](#layout)). A kit pinned behind its in-tree parent is 409. |
 

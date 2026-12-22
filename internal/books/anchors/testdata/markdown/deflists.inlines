@@ -1,0 +1,26 @@
+block
+text 0-5 "Term "
+textDirective 5-27 mf-insert
+block
+text 30-42 "Description "
+textDirective 42-70 mf-change
+  text 53-57 "text"
+text 70-83 "\ncontinued."
+block
+text 114-131 "In a description."
+block
+text 141-160 "Second description."
+block
+text 162-170 "Term two"
+block
+text 174-192 "Loose description."
+block
+text 219-238 "Term in a container"
+block
+text 241-257 "Its description."
+block
+text 263-273 "Not a term"
+block
+textDirective 275-278 no
+text 278-301 " space after the colon "
+textDirective 301-323 mf-insert

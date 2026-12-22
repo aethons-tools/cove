@@ -2,6 +2,7 @@
 conventions: []
 internal: true
 ---
+
 # Build tools command syntax
 
 Run each build tool from the root of the `cove` repository.
@@ -13,7 +14,7 @@ just adopt-base <tag> [--pr] [--reason "<text>"]
 ```
 
 | Flag | Effect |
-| --- | --- |
+| - | - |
 | `--pr` | Branch, commit, push, and open a pull request. |
 | `--reason "<text>"` | Add a note, in parentheses, to the watermark's comment. |
 

@@ -17,4 +17,8 @@ func TestNavFilesAndBookTitle(t *testing.T) {
 	if got := NavFiles(bare); !reflect.DeepEqual(got, []string{"nav.md"}) || BookTitle(bare) != "arch" {
 		t.Errorf("bare book: NavFiles = %q, BookTitle = %q", got, BookTitle(bare))
 	}
+	broken := Book{Name: "help", Config: []byte("title: [\n")}
+	if got := NavFiles(broken); !reflect.DeepEqual(got, []string{"nav.md"}) || BookTitle(broken) != "help" {
+		t.Errorf("broken book.yml: NavFiles = %q, BookTitle = %q", got, BookTitle(broken))
+	}
 }

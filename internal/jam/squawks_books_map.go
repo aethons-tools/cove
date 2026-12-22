@@ -1,0 +1,148 @@
+package jam
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/metafore/status"
+	"github.com/aethons-tools/cove/internal/signal"
+)
+
+// MaxBooksMapBytes caps map_edit's body: a map is a few KiB of YAML.
+const MaxBooksMapBytes = 1 << 20
+
+// BooksMap serves POST /squawks/books/map: map_edit, a session's change to
+// its project's map (metafore/books/architecture/usage/jam/books-map.md,
+// "Reading and changing it"). An edit replaces the whole map, written
+// against the version map_read gave; one that stands raises the version,
+// runs Check on the project's set, and sends a books signal.
+type BooksMap struct {
+	store Store
+	books books.Store
+	bus   signal.Bus // nil: no books signal
+	log   *slog.Logger
+
+	// mu makes edits one at a time, so each one's Check sees the map it
+	// stored.
+	mu sync.Mutex
+}
+
+// NewBooksMap returns map_edit's handler. bus, when set, takes a `books`
+// signal for each edit that stands.
+func NewBooksMap(store Store, bs books.Store, bus signal.Bus, log *slog.Logger) *BooksMap {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &BooksMap{store: store, books: bs, bus: bus, log: log}
+}
+
+// BookMapEdit is map_edit's body: the whole map's YAML, and the version
+// map_read gave (0 for a project that has never had a map).
+type BookMapEdit struct {
+	YAML    string `json:"yaml"`
+	Version int    `json:"version"`
+}
+
+// BookMapRead is the map as map_read answers it, and as an edit that stood
+// leaves it: parsed, its YAML as written, and its version.
+type BookMapRead struct {
+	Map     status.Map `json:"map"`
+	YAML    string     `json:"yaml"`
+	Version int        `json:"version"`
+}
+
+// booksMapRefusal is a refused edit's answer, with the bad-map findings of
+// a 422, or the map's version now with a 409.
+type booksMapRefusal struct {
+	Error    string          `json:"error"`
+	Findings []books.Finding `json:"findings,omitempty"`
+	Version  *int            `json:"version,omitempty"`
+}
+
+// Handle serves POST /squawks/books/map for inst's session.
+func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	refuse := func(code int, findings []books.Finding, format string, args ...any) {
+		writeJSON(w, code, booksMapRefusal{Error: fmt.Sprintf(format, args...), Findings: findings})
+	}
+	p, ok := b.store.GetProject(orDefaultProject(inst.Project))
+	if !ok || p.Status == StatusRemoved {
+		refuse(http.StatusForbidden, nil, "no project %q", inst.Project)
+		return
+	}
+	if !slices.Contains(p.Books.Writers, inst.Role) {
+		refuse(http.StatusForbidden, nil, "role %s may not change project %s's map: its books.writers doesn't list it", inst.Role, p.Name)
+		return
+	}
+	var edit BookMapEdit
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBooksMapBytes)).Decode(&edit); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			refuse(http.StatusRequestEntityTooLarge, nil, "the map is over %d MiB", MaxBooksMapBytes>>20)
+			return
+		}
+		refuse(http.StatusBadRequest, nil, "invalid edit: %v", err)
+		return
+	}
+	yml := []byte(edit.YAML)
+	if _, findings := books.ParseMap(yml); len(findings) > 0 {
+		refuse(http.StatusUnprocessableEntity, findings, "the map isn't valid")
+		return
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ctx, project := r.Context(), string(p.ID)
+	m, err := b.books.SetMap(ctx, project, yml, edit.Version)
+	switch {
+	case errors.Is(err, books.ErrVersion):
+		// The version now, which a session can't read from map_read when
+		// the project has no map (books-map.md, "Reading and changing it").
+		// A concurrent edit can move it on again before it is read, even
+		// back to edit.Version's number: then it names no version.
+		now, verr := b.books.MapVersion(ctx, project)
+		if verr != nil || now == edit.Version {
+			refuse(http.StatusConflict, nil, "the map has changed since version %d: read it again with map_read and redo the change", edit.Version)
+			return
+		}
+		writeJSON(w, http.StatusConflict, booksMapRefusal{Version: &now,
+			Error: fmt.Sprintf("the map is at version %d, not %d: read it again with map_read and redo the change", now, edit.Version)})
+		return
+	case errors.Is(err, books.ErrNotFound):
+		refuse(http.StatusNotFound, nil, "project %s's books haven't been imported", p.Name)
+		return
+	case err != nil:
+		b.log.Error("books map: storing failed", "project", p.Name, "error", err.Error())
+		refuse(http.StatusInternalServerError, nil, "could not store the map")
+		return
+	}
+	b.log.Info("books map changed", "project", p.Name, "session", inst.ActorID, "version", m.Version)
+	// Check runs on the whole set after every change (books-requests.md,
+	// "Check in Go").
+	set, err := books.StoredSet(ctx, b.books, project)
+	if err == nil {
+		checked, states := books.Check(set)
+		err = b.books.SetCheck(ctx, project, checked, states)
+	}
+	if err != nil {
+		b.log.Error("books map: checking failed", "project", p.Name, "version", m.Version, "error", err.Error())
+		refuse(http.StatusInternalServerError, nil, "the map changed, to version %d, but storing its Check failed", m.Version)
+		return
+	}
+	if b.bus != nil {
+		b.bus.Publish(signal.Signal{V: signal.Version, ID: "books:" + project + ":map:" + strconv.Itoa(m.Version), At: time.Now(), Source: signal.SourceBooks,
+			Books: &signal.Books{Project: project, Commit: m.Commit}})
+	}
+	writeJSON(w, http.StatusOK, BookMapRead{Map: m.Map, YAML: string(m.YAML), Version: m.Version})
+}

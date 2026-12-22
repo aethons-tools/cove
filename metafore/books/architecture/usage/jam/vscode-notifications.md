@@ -6,6 +6,7 @@ prereqs: vscode.md for installing and signing in; push.md for what notifies; vsc
 tier: leaf
 updated: 2026-11-13
 ---
+
 # VS Code notifications and the badge
 
 The extension starts with VS Code (`onStartupFinished`), in every window, and every signed-in window holds one live stream.

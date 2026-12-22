@@ -6,6 +6,7 @@ prereqs: ui-console.md for the tabs and the Config tree; coves.md for studio pha
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Attention badges
 
 The admin console computes one list of things that need an operator's
@@ -17,7 +18,7 @@ tree refreshes every 3 seconds, and at once after a write, so its badges stay
 live; the title-bar badges refresh with each page load.
 
 | Kind | Severity | Raised when | Counted at |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | broken | red | a studio is `lost`, `terminating`, or `recovering`, or its egress re-apply is failing | Agents |
 | out of date | amber | a studio runs a stale image or connector ([coves](coves.md#the-studio-verbs)) | Agents |
 | config | amber | an escalation target names nobody on the project | the project's Escalation node |

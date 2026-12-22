@@ -1,0 +1,31 @@
+block
+text 2-6 "Name"
+block
+text 9-14 "Value"
+block
+text 36-38 "a "
+textDirective 38-60 mf-insert
+block
+textDirective 63-88 mf-change
+  text 74-75 "b"
+block
+inlineCode 93-117 ":mf-insert{req=A id=3}"
+block
+text 120-126 "c | d"
+block
+text 129-134 "lazy "
+textDirective 134-156 mf-insert
+block
+text 158-162 "Para"
+block
+text 163-164 "a"
+block
+text 167-168 "b"
+block
+textDirective 179-201 mf-insert
+block
+text 204-205 "x"
+block
+text 207-229 "| one | two |\n|---|\n| "
+textDirective 229-251 mf-insert
+text 251-253 " |"

@@ -6,6 +6,7 @@ prereqs: operators.md for signing in (`--app`/`--token`); roster.md and kits.md 
 tier: leaf
 updated: 2026-12-09
 ---
+
 # Backing up and restoring Jam config
 
 For a reviewable, mergeable source of the same config in git, see [config-git](config-git.md).
@@ -21,11 +22,11 @@ control-plane aggregates:
 * **assistant-specs** ([assistant-specs.md](assistant-specs.md); omitted when there are none)
 * **projects** (escalation policy, chat service, session context and resources)
 * the **identity registry**—users (removed ones too: their ids back history),
-connections, accounts, project memberships and the legacy human aliases—with
-their ids, so a restore keeps every reference valid
+  connections, accounts, project memberships and the legacy human aliases—with
+  their ids, so a restore keeps every reference valid
 * the **channel registry**: rooms (a project's channels, archived ones too)
-with their bindings and ids. Channel membership is
-runtime state and is not exported, and neither are the archived session channels an older Jam made.
+  with their bindings and ids. Channel membership is
+  runtime state and is not exported, and neither are the archived session channels an older Jam made.
 * the **Jam-wide session context**
 
 [App tokens](app-tokens.md#storage) are not exported.

@@ -33,16 +33,31 @@ type adapterIssue struct {
 	boardIssue
 	NodeID        string    `json:"node_id"` // the issue's id across every repo, which tracker.Issue.ID carries
 	CreatedAt     time.Time `json:"created_at"`
-	RepositoryURL string    `json:"repository_url"` // api.github.com/repos/{owner}/{repo}
+	RepositoryURL string    `json:"repository_url"` // {api root}/repos/{owner}/{repo} (apiBase)
+	// ParentIssueURL is a sub-issue's parent, as {api root}/repos/{owner}/{repo}/issues/{n};
+	// absent for none.
+	ParentIssueURL string `json:"parent_issue_url"`
 }
 
-// repoOf is the repo that holds n, from its repository_url; c's own repo
-// when the payload doesn't say.
+// repoOf is the repo that holds n, from its repository_url, under any API
+// base (apiBase); c's own repo when the payload doesn't say.
 func (c *Client) repoOf(n adapterIssue) string {
-	if r, ok := strings.CutPrefix(n.RepositoryURL, api+"/repos/"); ok && ticketkey.ValidRepo(r) == nil {
+	if r, ok := strings.CutPrefix(n.RepositoryURL, apiBase(n)+"/repos/"); ok && ticketkey.ValidRepo(r) == nil {
 		return strings.ToLower(r)
 	}
 	return strings.ToLower(c.repo)
+}
+
+// apiBase is the REST API root that served n, from its repository_url
+// ({base}/repos/{owner}/{repo}): https://api.github.com on github.com,
+// https://{host}/api/v3 on GitHub Enterprise. api when the payload doesn't
+// say.
+func apiBase(n adapterIssue) string {
+	i := strings.LastIndex(n.RepositoryURL, "/repos/")
+	if i <= 0 || ticketkey.ValidRepo(n.RepositoryURL[i+len("/repos/"):]) != nil {
+		return api
+	}
+	return n.RepositoryURL[:i]
 }
 
 // adapterStatus is n's status and state name: as boardState maps them,
@@ -55,8 +70,9 @@ func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
 }
 
 // trackerIssue normalizes n for an issue.observed event. Its id is the
-// issue's node id, and its blockers are the body's same-repo markers
-// (parseBlockers), as keys in the repo that holds n.
+// issue's node id, its blockers are the body's same-repo markers
+// (parseBlockers), as keys in the repo that holds n, and its parent is its
+// sub-issue parent's key, in whichever repo holds that.
 func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue {
 	repo := c.repoOf(n)
 	status, state := c.adapterStatus(n)
@@ -71,7 +87,23 @@ func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue
 	if status == tracker.RoleDone {
 		is.DoneAt = n.ClosedAt
 	}
+	is.Parent = parentKey(apiBase(n), n.ParentIssueURL)
 	return is
+}
+
+// parentKey is the key of the issue at u, an issue URL under the API root
+// base (parent_issue_url); "" when u isn't one.
+func parentKey(base, u string) string {
+	rest, ok := strings.CutPrefix(u, base+"/repos/")
+	if !ok {
+		return ""
+	}
+	repo, num, ok := strings.Cut(rest, "/issues/")
+	n, err := strconv.Atoi(num)
+	if !ok || err != nil || n <= 0 || ticketkey.ValidRepo(repo) != nil {
+		return ""
+	}
+	return ticketkey.GitHub(strings.ToLower(repo), n)
 }
 
 // Changes reads the repo's issues updated at or after since, oldest update

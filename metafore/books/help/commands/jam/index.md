@@ -1,6 +1,7 @@
 ---
 conventions: []
 ---
+
 # `jam`
 
 `jam` is one program with two jobs.
@@ -20,9 +21,7 @@ The Jam app does most of the rest.
 For every command, see [](command-syntax.md).
 
 :::internal
-
 **Notes for the team**
 
 How each command works is in the architecture book's `jam` section (`usage/jam/INDEX.md`).
-
 :::

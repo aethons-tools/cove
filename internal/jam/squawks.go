@@ -74,9 +74,8 @@ type SquawksHandler struct {
 	att   *Attachments // nil: attachments off
 	brd   *Boards      // nil: whiteboards off
 	quiet QuietNotes   // nil: no triage notes
-	// books and booksImport serve /squawks/books/ (SetBooks); nil: off.
-	books       *BookReader
-	booksImport *BooksImport
+	// books serves /squawks/books/ (SetBooks); nil: off.
+	books *BooksRoutes
 	// events and totals serve the observe routes (SetObserve); nil: off.
 	events sessionevents.Store
 	totals *sessionevents.TotalsCache
@@ -89,11 +88,22 @@ func (h *SquawksHandler) SetBoards(b *Boards) { h.brd = b }
 // waking it in reads.
 func (h *SquawksHandler) SetQuietNotes(q QuietNotes) { h.quiet = q }
 
-// SetBooks turns on the books' routes: the reading tools' (r) and the
-// import's (imp).
-func (h *SquawksHandler) SetBooks(r *BookReader, imp *BooksImport) {
-	h.books, h.booksImport = r, imp
+// BooksRoutes are the handlers of /squawks/books/
+// (metafore/books/architecture/usage/jam/books.md): the reading tools',
+// the import's, map_edit's, book_export's, and the editing tools'. A nil
+// handler leaves its routes off: 404, or 503 for the reading and editing
+// tools'. With Map nil, POST /squawks/books/map falls through to the
+// reading route, which answers 405 (Allow: GET).
+type BooksRoutes struct {
+	Read     *BookReader
+	Import   *BooksImport
+	Map      *BooksMap
+	Export   *BooksExport
+	Requests *BookRequestWrites
 }
+
+// SetBooks turns on the books' routes.
+func (h *SquawksHandler) SetBooks(b *BooksRoutes) { h.books = b }
 
 // SetAttachments turns on uploads, attachment sends and downloads.
 func (h *SquawksHandler) SetAttachments(a *Attachments) { h.att = a }
@@ -145,7 +155,8 @@ func (h *SquawksHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The books (GET /squawks/books/..., POST /squawks/books/import). Routed
+	// The books (/squawks/books/...: the reading, editing, map, import, and
+	// export routes). Routed
 	// ahead of the suffix routes below, so a request or page named targets,
 	// commit, or uploads still reaches the books.
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/books/"); ok {
@@ -252,14 +263,19 @@ func (h *SquawksHandler) booksRoute(w http.ResponseWriter, r *http.Request, inst
 		http.Error(w, "no project", http.StatusNotFound)
 		return
 	}
-	if h.books.ServeRead(w, r, string(p.ID), rest) {
-		return
+	b := h.books
+	switch {
+	case rest == "/map" && r.Method == http.MethodPost && b.Map != nil:
+		b.Map.Handle(w, r, inst)
+	case b.Read.ServeRead(w, r, string(p.ID), rest):
+	case b.Requests.Serve(w, r, inst, p, rest):
+	case rest == "/import" && b.Import != nil:
+		b.Import.Handle(w, r, inst)
+	case rest == "/export" && b.Export != nil:
+		b.Export.Handle(w, r, inst)
+	default:
+		http.NotFound(w, r)
 	}
-	if rest == "/import" && h.booksImport != nil {
-		h.booksImport.Handle(w, r, inst)
-		return
-	}
-	http.NotFound(w, r)
 }
 
 func (h *SquawksHandler) handlePost(w http.ResponseWriter, r *http.Request, actor Actor, inst Instance) {

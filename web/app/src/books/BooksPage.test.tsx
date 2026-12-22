@@ -6,7 +6,7 @@ import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
 import type { BookPage, BookRequest, BooksView, StatusView } from "../api/types";
 
-const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], errors: 0 };
+const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const books: BooksView = {
   project: "jam", commit: "b86eb3b1",
@@ -40,7 +40,7 @@ const pages: Record<string, BookPage> = {
 };
 
 const request: BookRequest = {
-  id: "COV-9", title: "The Books view", state: check,
+  id: "COV-9", title: "The Books view", state: check, lifecycle: "approved", version: 1, findings: [], moves: ["edit", "apply", "remove"],
   config: "title: The Books view\nchangelog: The Books view.\nslots:\n  n: {text: \"[Views](usage/views.md)\"}\n  c: {text: \"New words.\\n\"}\n",
   files: [{ path: "architecture/usage/views.md", text: "# Views\n\nAll new.\n" }],
 };

@@ -6,6 +6,7 @@ prereqs: kits-git.md for the source syntax, credentials and limits
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Kits from git: errors and troubleshooting
 
 What a failed kit fetch from git ([kits-git](kits-git.md)) reports, and how to fix it.
@@ -18,7 +19,7 @@ with the admin API's status and message. The API answers
 failure (the message is already redacted), and **500** for a store failure.
 
 | Message | Fix |
-| --- | --- |
+| - | - |
 | `auth failed for <prefix>: the token was rejected (401; …)` | The named credential's token is wrong or expired. |
 | `auth failed for <prefix>: the token was accepted but may not read this repo (403; …)` | Valid token without access: a fine-grained PAT must be owned by the org with **Contents: read** (and org-approved); a classic PAT needs `repo` and, under SAML SSO, SSO authorization. |
 | `kits.git cred <name> could not be resolved` | The credential's supply (`credentials.yml` command, minter) failed at fetch time; check it on the Jam host. |

@@ -6,6 +6,7 @@ prereqs: ui-pages.md for how entity pages edit (branches, create-only lists); ki
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Admin UI kit pages
 
 Each kit name in the Kits table (`/app/admin/config/kits`) links to `/app/admin/config/kits/<name>`. The table shows the
@@ -16,8 +17,8 @@ whose current version won't parse is marked **invalid**. The **New kit** form
 takes a name and studio-kit YAML and validates it as a kit in the config repo
 ([kits](kits.md)); an existing name is refused—push new versions on the
 kit's page. **Import from git** takes `<repo>[//<dir>]@<ref>` and an optional
-name and imports the kit as a new version, then opens its page. Its *Track this
-source* box (on by default) also tracks the source, like `kit track`; clear
+name and imports the kit as a new version, then opens its page. Its _Track this
+source_ box (on by default) also tracks the source, like `kit track`; clear
 it for a one-off `kit import`.
 
 The page has a **version rail**—every version with its short build digest

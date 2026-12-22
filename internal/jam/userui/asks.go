@@ -8,6 +8,8 @@ import (
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
+	"github.com/aethons-tools/cove/internal/jam/push"
+	"github.com/aethons-tools/cove/internal/jam/squawkrender"
 )
 
 // Asks in /app/user (intercom structured asks): an ask renders as a card where it
@@ -15,7 +17,8 @@ import (
 // open asks also list in a panel above the stream.
 
 func askCard(p jam.Participant, d Deps, a intercom.Ask) AskCard {
-	c := AskCard{ID: a.ID, Question: a.Question, Options: a.Options, Version: a.Version, State: string(a.State),
+	c := AskCard{ID: a.ID, Question: a.Question, QuestionHTML: squawkrender.Body("", a.Question),
+		QuestionLine: push.StripMarkdown(a.Question), Options: a.Options, Version: a.Version, State: string(a.State),
 		Reason: a.Reason, Edited: a.Version > 1, CanAnswer: d.Intercom.MayAnswer(p.UserID, a)}
 	if a.Answer != nil {
 		c.AnsweredBy, c.Choice, c.Comment = d.Intercom.PartyOf(a.Answer.By).Label, a.ChoiceLabel(a.Answer.Choice), a.Answer.Comment
@@ -54,7 +57,7 @@ func decorateAsk(row *MessageRow, p jam.Participant, d Deps, m intercom.Squawk) 
 	}
 	if m.ReplyTo != "" {
 		if a, ok := d.Intercom.GetAsk(m.ReplyTo); ok && a.Channel == m.Channel {
-			row.ReAsk = &AskRef{ID: a.ID, Question: a.Question}
+			row.ReAsk = &AskRef{ID: a.ID, Question: push.StripMarkdown(a.Question)}
 		}
 	}
 }

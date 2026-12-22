@@ -6,6 +6,7 @@ prereqs: ../jam/coves.md for the Instance registry, its phases and the `studio` 
 tier: leaf
 updated: 2026-11-18
 ---
+
 # The Attach stream and jam-studio-agent
 
 A managed studio talks to Jam over one stream, its **Attach** stream, and `jam-studio-agent` is the client in the studio that holds it and runs the agent.
@@ -13,13 +14,13 @@ A managed studio talks to Jam over one stream, its **Attach** stream, and `jam-s
 ## The `Attach` stream
 
 A managed studio holds one bidirectional gRPC stream to Jam—its **Attach**
-stream. It authenticates the stream with two credentials: its actor *identity
-token* (the same token the broker checks) **and** its *per-instance launch
-secret*, minted at `raise` time. Over the stream the studio sends Activity
+stream. It authenticates the stream with two credentials: its actor _identity
+token_ (the same token the broker checks) **and** its _per-instance launch
+secret_, minted at `raise` time. Over the stream the studio sends Activity
 reports up, heartbeats to renew its lease, and the fingerprint of the connector its
 latest agent turn applied (see [jam-studio-agent](#jam-studio-agent-the-in-cove-client)); Jam pushes lifecycle
 **control** down—teardown or wake. Jam serves the Attach gRPC on its
-cove-facing **:443 TLS** endpoint, multiplexed with the broker by `content-type`
+cove-facing **\:443 TLS** endpoint, multiplexed with the broker by `content-type`
 (`application/grpc`)—so the stream fits within a hardened studio's 443-only
 egress, no separate port required (see [serve.md](../jam/serve.md)).
 The stream also carries the agent's session events up and their acknowledgments down; see
@@ -108,27 +109,27 @@ Attach-stream commands (not `ControlSink`); every press is recorded once as a `c
 event line (`command`, `by`), plus `ignored: <reason>` when it was dropped.
 
 * **Interrupt.** Sends Claude a `control_request` interrupt: the foreground tool is killed;
-background tasks keep running. Then one acknowledge turn runs, which folds in any coalesced
-wakes; the agent asks what to do and waits. Ignored when not in a turn, while compacting, or
-if it predates the episode. An interrupt racing the end of a turn may yield an acknowledge
-for a turn that had just finished (benign).
+  background tasks keep running. Then one acknowledge turn runs, which folds in any coalesced
+  wakes; the agent asks what to do and waits. Ignored when not in a turn, while compacting, or
+  if it predates the episode. An interrupt racing the end of a turn may yield an acknowledge
+  for a turn that had just finished (benign).
 * **Compact.** Runs `/compact <instructions>`: at the turn boundary when running, at once when
-holding, and, when waiting, in a **maintenance episode** (`--continue`; no `running`/`waiting`
-report; wakes stay buffered; bounded by a 10m timeout), or in the open episode when one is open
-([open-episode](open-episode.md#session-controls-on-an-open-episode)). Skipped when a clear is pending.
-It always runs before a pending wake's turn. A compaction written into a live episode is bounded
-by the same 10m timeout: past it the agent process is stopped, the session waits, and a wake that
-arrived meanwhile starts the next episode (`--continue`). The bound exists because every
-wake is coalesced into a compaction until its turn ends. The agent can ask for one too, with `turn_end`
-(`next: compact`); with a `resume` note, the session is woken once it's compacted
-([structured-turn-end.md](../jam/structured-turn-end.md#turn_end)).
+  holding, and, when waiting, in a **maintenance episode** (`--continue`; no `running`/`waiting`
+  report; wakes stay buffered; bounded by a 10m timeout), or in the open episode when one is open
+  ([open-episode](open-episode.md#session-controls-on-an-open-episode)). Skipped when a clear is pending.
+  It always runs before a pending wake's turn. A compaction written into a live episode is bounded
+  by the same 10m timeout: past it the agent process is stopped, the session waits, and a wake that
+  arrived meanwhile starts the next episode (`--continue`). The bound exists because every
+  wake is coalesced into a compaction until its turn ends. The agent can ask for one too, with `turn_end`
+  (`next: compact`); with a `resume` note, the session is woken once it's compacted
+  ([structured-turn-end.md](../jam/structured-turn-end.md#turn_end)).
 * **Clear.** Applies only while waiting: dropped during a running or holding episode (an open episode is closed first, [open-episode](open-episode.md#session-controls-on-an-open-episode)); one pressed during an idle compaction applies once it finishes.
-A Clear that races a wake (for example, pressed on a paused session whose resume delivers a wake first)
-reaches a live episode and is dropped, shown as ignored. It writes
-`/agent-data/.cove-clear-pending` (contents: who pressed). The next episode starts without
-`--continue`, with the starting prompt, a notice that the conversation was cleared, and the wake
-text. The marker beats the standing conversation marker on restart and is consumed on the
-agent's first reply.
+  A Clear that races a wake (for example, pressed on a paused session whose resume delivers a wake first)
+  reaches a live episode and is dropped, shown as ignored. It writes
+  `/agent-data/.cove-clear-pending` (contents: who pressed). The next episode starts without
+  `--continue`, with the starting prompt, a notice that the conversation was cleared, and the wake
+  text. The marker beats the standing conversation marker on restart and is consumed on the
+  agent's first reply.
 
 **Connector refresh.** Before every episode (agent spawn)—the first, and each resume after the process exited—jam-studio-agent
 re-fetches its connector (`GET /connector`, [connector](../jam/connector.md))
@@ -155,8 +156,8 @@ records it at `WARN` (`cove agent log (tail, captured on teardown)`, keyed by
 model call, or a one-shot exit from a stale image—leaves its reason in Jam's
 log instead of vanishing with the container. It is strictly best-effort: an
 unreachable cove or a missing log never blocks the teardown. An **idled** cove is
-`docker pause`d—SSH into a frozen container hangs—so teardown *unpauses it
-first* (idempotently) before the capture and removal. `Pause`/`Unpause` are
+`docker pause`d—SSH into a frozen container hangs—so teardown _unpauses it
+first_ (idempotently) before the capture and removal. `Pause`/`Unpause` are
 idempotent (pausing an already-paused cove, or unpausing a running one, is a
 no-op success), so the idle ladder never fails a reconcile on a cove it already
 paused.

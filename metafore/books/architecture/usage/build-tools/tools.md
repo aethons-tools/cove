@@ -6,6 +6,7 @@ prereqs: none
 tier: leaf
 updated: 2026-12-04
 ---
+
 # What the build tools do
 
 ## `adopt-base`

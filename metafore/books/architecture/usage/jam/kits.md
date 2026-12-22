@@ -6,6 +6,7 @@ prereqs: INDEX.md for the service overview; operators.md for the admin-client fl
 tier: leaf
 updated: 2026-12-17
 ---
+
 # The kit registry
 
 Jam stores **studio kits**—the small, directly authored definition a brokered
@@ -20,8 +21,8 @@ by hand, or as a [draft](kits-drafts.md) on a branch in the admin console
 
 A StudioKit is YAML, the `kit.yml` of a kit directory, with a `kind: studio`
 discriminator and its content fields. Unknown fields are
-rejected, so a full-kit field on a studio kit fails the plan. A kit *does not
-name itself*: its name is its directory's (`kits/<name>/`), and must be tag-safe (`[A-Za-z0-9_.-]`).
+rejected, so a full-kit field on a studio kit fails the plan. A kit _does not
+name itself_: its name is its directory's (`kits/<name>/`), and must be tag-safe (`[A-Za-z0-9_.-]`).
 
 ```yaml
 kind: studio
@@ -44,8 +45,8 @@ mcp-servers:               # extra MCP servers for the session's agent (env refs
 ```
 
 | Field | Meaning |
-| --- | --- |
-| `base` | The image to build FROM—**one of** (or omitted for the blessed default): `kit:` a parent kit to build on ([below](#building-on-another-kit-basekit); then `JAM_STUDIO_BASE_IMAGE` is the parent's stage); `image:` a gated prebuilt ref (not with a `Dockerfile`). The build context is the **kit directory** ([kits-directory](kits-directory.md)). Every form is provenance-gated: a Dockerfile builds on the blessed base ([how](kits-directory.md#the-directory)). The build injects standard arguments: `JAM_STUDIO_BASE_IMAGE` = the blessed base ref to build FROM (the parent's stage for a `kit:` child), and `JAM_STUDIO_TARGET_ARCH` = `amd64` |
+| - | - |
+| `base` | The image to build FROM—**one of** (or omitted for the blessed default): `kit:` a parent kit to build on ([below](#building-on-another-kit-basekit); then `JAM_STUDIO_BASE_IMAGE` is the parent's stage); `image:` a gated prebuilt ref (not with a `Dockerfile`). The build context is the **kit directory** ([kits-directory](kits-directory.md)). Every form is provenance-gated: a Dockerfile builds on the blessed base ([how](kits-directory.md#the-directory)). The build injects standard arguments: `JAM_STUDIO_BASE_IMAGE` \= the blessed base ref to build FROM (the parent's stage for a `kit:` child), and `JAM_STUDIO_TARGET_ARCH` \= `amd64` |
 | `egress` | The kit's allow-list, capped by the [ceiling](#the-egress-ceiling-cov-208). |
 | `build-args` | Image build arguments. A key may not collide with a `secrets` name—secrets reach the session at raise, never the build. |
 | `secrets` | Secret **demands** (name + description only); values are resolved at raise. In this slice demands are declarative only: per-demand environment injection into the session is not wired yet (only the brokered identity token is injected today). |
@@ -92,20 +93,20 @@ prepare logs the excluded roots.
 
 ## The model
 
-A registered kit is a name holding *immutable, monotonically numbered
-versions*, behind a **current** pointer:
+A registered kit is a name holding _immutable, monotonically numbered
+versions_, behind a **current** pointer:
 
 * **A commit** that changes a kit's files, once applied, makes the next version
-(`v1`, `v2`, …) and _current_ advances to it. Files equal to _current_'s make
-no version.
+  (`v1`, `v2`, …) and _current_ advances to it. Files equal to _current_'s make
+  no version.
 * A **role references a kit by name** (not `name@version`; the config repo
-refuses a pin, as versions are per-Jam); the name resolves to _current_.
-Upgrades don't churn role bindings.
+  refuses a pin, as versions are per-Jam); the name resolves to _current_.
+  Upgrades don't churn role bindings.
 * **Roll back** by committing the old files (`git revert`): that is a new
-version with the old content. Versions are never mutated or deleted.
+  version with the old content. Versions are never mutated or deleted.
 * Each version records its **provenance**—when it was stored and where from:
-the config repo, dir, ref and commit, or for a kit from its own git source,
-that repo, dir, ref and commit (`kit versions`, `kit show`).
+  the config repo, dir, ref and commit, or for a kit from its own git source,
+  that repo, dir, ref and commit (`kit versions`, `kit show`).
 
 A version's directory is read, filtered by its `.dockerignore`, checked, and
 its `kit.yml` validated as a studio kit ([kits-directory](kits-directory.md));
@@ -127,17 +128,17 @@ jam kit untrack web                                      # stop tracking (versio
 ```
 
 * `import`/`track`/`sync`/`untrack` take the kit **from git**—Jam fetches
-`<dir>/kit.yml` from the repo itself; the source syntax, sync rules,
-credentials and errors are in [kits-git](kits-git.md). A kit the config
-repo references by `kits/<name>.source.yml` is fetched by the config apply
-instead ([config-git-sources](config-git-sources.md#kit-references-kitsnamesourceyml)).
+  `<dir>/kit.yml` from the repo itself; the source syntax, sync rules,
+  credentials and errors are in [kits-git](kits-git.md). A kit the config
+  repo references by `kits/<name>.source.yml` is fetched by the config apply
+  instead ([config-git-sources](config-git-sources.md#kit-references-kitsnamesourceyml)).
 * `kit diff` reads `GET /admin/kits/{name}/diff?from=N&to=M` (admin only). A
-binary file, or one over 64 KiB, gets a one-line marker, never its bytes. A
-broken version answers 400 with its own error.
+  binary file, or one over 64 KiB, gets a one-line marker, never its bytes. A
+  broken version answers 400 with its own error.
 * Removing `kits/<name>/` from the repo deletes the kit, **fail-closed**: a kit
-that any role references (or another kit [builds on](kits-inheritance.md#guards))
-can't be removed; the plan refuses it naming the referencing role or kits
-(`cannot delete kit web: role app/ic binds it`). Rebind the role first.
+  that any role references (or another kit [builds on](kits-inheritance.md#guards))
+  can't be removed; the plan refuses it naming the referencing role or kits
+  (`cannot delete kit web: role app/ic binds it`). Rebind the role first.
 
 The admin UI shows the same on each kit's page—versions, diffs, files
 ([](ui-kit-pages.md)); on a branch it also edits the kit. A

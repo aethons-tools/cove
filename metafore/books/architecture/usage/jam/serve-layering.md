@@ -6,6 +6,7 @@ prereqs: serve.md for the serve-config keys; config-git.md for the config repo l
 tier: leaf
 updated: 2026-12-13
 ---
+
 # Layering serve configs
 
 `--config` is repeatable: `jam serve --config jam.yml --config jam.local.yml`.
@@ -32,7 +33,7 @@ A required key that no file sets refuses the start with an error that names the 
 `store-postgres is required; it is unset or empty after reading jam.yml, jam.local.yml`.
 
 | Host key | Why it is per-host |
-| --- | --- |
+| - | - |
 | `listen`, `admin-listen` | bind addresses |
 | `ui-hosts`, `ui-origins` | host names the UI is reached by |
 | `dev-identity` | local-only sign-in |

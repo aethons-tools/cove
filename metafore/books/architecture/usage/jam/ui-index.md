@@ -6,12 +6,13 @@ prereqs: INDEX.md for the rest of the jam operator docs
 tier: section
 updated: 2026-11-13
 ---
+
 # The Jam app (UI)—section index
 
 The Jam app is one browser UI under `/app`: the Inbox for members and the admin console for operators. Start at [ui.md](ui.md) for the routes and the login, then open the doc for your task. The Inbox itself is in [comms-index](comms-index.md).
 
 | Doc | Read when |
-| --- | --- |
+| - | - |
 | [ui.md](ui.md) | You want to use or expose Jam in a browser (`/app`)—who reaches `/app/user` vs `/app/admin` or why you got a 403; configure browser login (redirect URI, scopes, cookies); read the title bar; install the app; or follow an old `/ui` or `/me` link. To change something, see ui-editing.md. |
 | [ui-old-links](ui-old-links.md) | You followed an old admin-console page link and want to know where it goes, or you are upgrading a Jam from the `/ui` and `/me` logins to the one `/app` login. |
 | [ui-console.md](ui-console.md) | You want to find your way around the admin console—its tabs, the Config tree and page URLs, what the Dashboard, Agents list or Health show, search, the Channel log, or an agent's session timeline. |

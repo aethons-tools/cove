@@ -6,6 +6,7 @@ prereqs: standing-sessions.md for declarations, reset and dismissal
 tier: leaf
 updated: 2026-11-18
 ---
+
 # Session state
 
 Every session's conversation and workspace live in named Docker volumes that

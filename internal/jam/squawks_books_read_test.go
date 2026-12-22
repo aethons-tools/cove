@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -76,9 +77,13 @@ type booksReadFixture struct {
 func newBooksReadFixture(t *testing.T) *booksReadFixture {
 	store := books.NewMem(anchors.Strip)
 	set := fixtureSet(t, overlayFixture)
-	set.Requests[slices.IndexFunc(set.Requests, func(r books.Request) bool { return r.ID == "COV-1004" })].State = &status.Request{BlockedBy: []string{"COV-1001"}}
 	set.Map = &status.Map{Title: "Cove", Districts: []status.District{{ID: "jam", Name: "Jam"}}}
+	set.MapYAML = []byte(readMapYAML)
 	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
+		t.Fatal(err)
+	}
+	findings, states := books.Check(set)
+	if err := store.SetCheck(context.Background(), "prj_a", findings, states); err != nil {
 		t.Fatal(err)
 	}
 	return &booksReadFixture{t: t, store: store, b: &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}}
@@ -135,6 +140,31 @@ func TestBookPages(t *testing.T) {
 	}
 	if none := decodeOK[BookPagesView](t, f.serve(http.MethodGet, "prj_other", "/pages")); len(none.Books) != 0 {
 		t.Errorf("another project's books = %+v; want none", none)
+	}
+}
+
+// book_pages leaves out what protophor's catalog doesn't count as a page:
+// the nav files book.yml's nav names, and the files in its exclude folders.
+func TestBookPagesCatalogPages(t *testing.T) {
+	store := books.NewMem(anchors.Strip)
+	cfg := []byte("name: help\ntitle: Help\nnav: [guide.md]\nexclude: [drafts/]\n")
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{
+		Book: books.Book{Name: "help", Folder: "help", Config: cfg},
+		Files: []books.File{
+			{Path: "book.yml", Data: cfg},
+			{Path: "drafts/x.md", Data: []byte("# X\n")},
+			{Path: "guide.md", Data: []byte("* [Start](start.md)\n")},
+			{Path: "start.md", Data: []byte("# Start\n")},
+		},
+	}}}
+	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
+		t.Fatal(err)
+	}
+	f := &booksReadFixture{t: t, store: store, b: &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}}
+	got := decodeOK[BookPagesView](t, f.get("/pages"))
+	want := []BookPageRef{{Path: "help/start.md", Label: "start", Title: "Start"}}
+	if len(got.Books) != 1 || !reflect.DeepEqual(got.Books[0].Pages, want) {
+		t.Errorf("book_pages = %+v; want pages %+v", got, want)
 	}
 }
 
@@ -212,20 +242,32 @@ func TestRequestRead(t *testing.T) {
 	if got.ID != "COV-1004" || !strings.Contains(got.RequestYML, "after: [COV-1001]") || len(got.Files) != 0 {
 		t.Errorf("request_read(COV-1004) = %+v", got)
 	}
-	if got.State == nil || !slices.Equal(got.State.BlockedBy, []string{"COV-1001"}) {
+	if got.Lifecycle != books.Approved || got.Version != 1 {
+		t.Errorf("lifecycle = %q, version %d; want an import's approved, at 1", got.Lifecycle, got.Version)
+	}
+	if got.State == nil || !slices.Equal(got.State.BlockedBy, []string{"COV-1001"}) || got.State.Ready {
 		t.Errorf("state = %+v; want blocked by COV-1001", got.State)
 	}
 	withFile := decodeOK[BookRequestRead](t, f.get("/requests/COV-1003"))
-	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State != nil {
+	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State == nil || len(withFile.State.Stale) != 1 {
 		t.Errorf("request_read(COV-1003) = %+v", withFile)
+	}
+	if len(withFile.Findings) != 1 || withFile.Findings[0].Code != "stale" {
+		t.Errorf("findings = %+v; want its stale slot", withFile.Findings)
 	}
 }
 
+const readMapYAML = "title: Cove # the map\ndistricts:\n  - {id: jam, name: Jam, at: [0, 0], size: [1, 1]}\n"
+
+// map_read answers the map parsed, its YAML as written, and its version.
 func TestMapRead(t *testing.T) {
 	f := newBooksReadFixture(t)
-	got := decodeOK[status.Map](t, f.get("/map"))
-	if got.Title != "Cove" || len(got.Districts) != 1 || got.Districts[0].ID != "jam" {
+	got := decodeOK[BookMapRead](t, f.get("/map"))
+	if got.Map.Title != "Cove" || len(got.Map.Districts) != 1 || got.Map.Districts[0].ID != "jam" {
 		t.Errorf("map_read = %+v", got)
+	}
+	if got.YAML != readMapYAML || got.Version != 1 {
+		t.Errorf("map_read's yaml and version = %q, %d; want the YAML as written, at 1", got.YAML, got.Version)
 	}
 	if rec := f.serve(http.MethodGet, "prj_other", "/map"); rec.Code != http.StatusNotFound {
 		t.Errorf("no map = %d; want 404", rec.Code)
@@ -262,7 +304,13 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	if _, err := store.Replace(context.Background(), string(f.project.ID), set); err != nil {
 		t.Fatal(err)
 	}
-	f.h.SetBooks(&BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}, NewBooksImport(f.store, store, &fakeHistory{}, nil, nil))
+	f.h.SetBooks(&BooksRoutes{
+		Read:     &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)},
+		Import:   NewBooksImport(f.store, store, &fakeHistory{}, nil, nil),
+		Map:      NewBooksMap(f.store, store, nil, nil),
+		Export:   NewBooksExport(f.store, store, nil),
+		Requests: &BookRequestWrites{Requests: &BookRequests{Store: f.store, Books: store}},
+	})
 	for _, id := range []string{"targets", "commit", "uploads"} {
 		rec := f.do(http.MethodGet, "/squawks/books/requests/"+id, f.ticket, "")
 		var got BookRequestRead
@@ -280,6 +328,19 @@ func TestSquawksRoutesBooks(t *testing.T) {
 	if rec := f.do(http.MethodPost, "/squawks/books/import", f.ticket, "{}"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "books.importers") {
 		t.Fatalf("book_import = %d %s", rec.Code, rec.Body)
 	}
+	// The writing routes: impl isn't one of acme's writers.
+	for _, c := range []struct{ method, path, tool string }{
+		{http.MethodPost, "/squawks/books/map", "map_edit"},
+		{http.MethodGet, "/squawks/books/export?repo=acme/app", "book_export"},
+		{http.MethodPost, "/squawks/books/requests", "request_create"},
+		{http.MethodPost, "/squawks/books/requests/commit/edit", "request_edit"},
+		{http.MethodPost, "/squawks/books/requests/commit/propose", "request_propose"},
+		{http.MethodPost, "/squawks/books/requests/commit/remove", "request_remove"},
+	} {
+		if rec := f.do(c.method, c.path, f.ticket, `{"version":1}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "books.writers") {
+			t.Fatalf("%s = %d %s", c.tool, rec.Code, rec.Body)
+		}
+	}
 	if rec := f.do(http.MethodGet, "/squawks/books/nope", f.ticket, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("an unknown books route = %d %s", rec.Code, rec.Body)
 	}
@@ -291,9 +352,33 @@ func TestSquawksRoutesBooks(t *testing.T) {
 // Without books, the books' routes answer 503 and never reach messaging.
 func TestSquawksBooksOff(t *testing.T) {
 	f := newSqFixture(t)
-	for _, c := range []struct{ method, path string }{{http.MethodGet, "/squawks/books/map"}, {http.MethodPost, "/squawks/books/import"}} {
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/squawks/books/map"}, {http.MethodPost, "/squawks/books/import"}, {http.MethodPost, "/squawks/books/map"},
+		{http.MethodGet, "/squawks/books/export"}, {http.MethodPost, "/squawks/books/requests"},
+	} {
 		if rec := f.do(c.method, c.path, f.ticket, "{}"); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s %s = %d %s", c.method, c.path, rec.Code, rec.Body)
 		}
+	}
+}
+
+// pagesOnly is a books store whose Files fails: a reading route that lists
+// or overlays pages reads them with Pages, never every file's bytes.
+type pagesOnly struct{ books.Store }
+
+func (pagesOnly) Files(context.Context, string, string) ([]books.File, error) {
+	return nil, errors.New("Files read every file's bytes")
+}
+
+func TestBookReadReadsOnlyPages(t *testing.T) {
+	f := newBooksReadFixture(t)
+	want := decodeOK[BookPagesView](t, f.get("/pages"))
+	wantText := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=all"))
+	f.b.Store = pagesOnly{f.store}
+	if got := decodeOK[BookPagesView](t, f.get("/pages")); !reflect.DeepEqual(got, want) {
+		t.Errorf("book_pages = %+v; want %+v", got, want)
+	}
+	if got := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=all")); !reflect.DeepEqual(got, wantText) {
+		t.Errorf("book_read = %+v; want %+v", got, wantText)
 	}
 }

@@ -6,6 +6,7 @@ prereqs: ../jam/signal-index.md for the signal hub as a whole
 tier: section
 updated: 2026-12-04
 ---
+
 # `jam-hub`—the signal hub's webhook receiver
 
 `jam-hub` is released with `jam`, as the `ghcr.io/aethons-tools/jam-hub` image.
@@ -14,6 +15,6 @@ Its command syntax is in the manual (`metafore/books/help/commands/jam-hub/comma
 The bus it publishes to and the signals it sends are in the `jam` section: [](../jam/signal-index.md).
 
 | Doc | Read when |
-| --- | --- |
+| - | - |
 | [receiver](receiver.md) | You are configuring or debugging the receiver: its routes, its answers, and its environment. |
 | [Google Cloud setup](gcp.md) | You are setting up, moving, or tearing down a Jam's signal hub on Google Cloud, or rotating a webhook secret or the Jam's key. |

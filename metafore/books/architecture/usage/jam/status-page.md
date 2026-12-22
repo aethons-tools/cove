@@ -1,11 +1,12 @@
 ---
-summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) which joins the board with the project's map, requests' states, and pages from Jam's books store (`userui.Deps.Books`), and `statusBoards` in `jam serve`, whose board reads the project's units from Jam's store (`unitBoard`) and isn't cached, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which frames the spec board from the editor's `specboard` preview and takes its `jam-point` messages."
-read_when: You are changing the status API's handler, how it reads the map, requests, and pages from Jam's books store, or how `jam serve` lists a project's board from its units (`cmd/jam/status_units.go`), the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view and how it frames the spec board.
-owns: "the status API (`internal/jam/userui/status.go`) and how it reads Jam's books store, the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board over Jam's units (`cmd/jam/status_units.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`StatusView.board`, framing the board, taking its `jam-point` messages). Does NOT own the board types, the statuses, placement, the JSON shapes or the API types (status-view.md), the books store and its import (books.md), the Books view (books-view.md), the board itself and the `jam-point` message (protophor's manual-specboard.md), or framing a preview (previews.md)."
+summary: "How Jam serves and draws a project's status view: the status API (`GET /app/user/api/projects/{project}/status`, `userui.StatusSource`) which joins the board with the project's map, requests' states, and pages from Jam's books store (`userui.Deps.Books`), and `statusBoards` in `jam serve`, whose board reads the project's units from Jam's store (`unitBoard`) and isn't cached, and the status page in the Jam app (`web/app/src/status/`): its route and **Status** tab, its parts, the agent chats' `Pointing at:` lines, and the **Board** view, which shows the project's Books view, with its editor, in the map's place, and points the chats at what the viewer points at in it."
+read_when: You are changing the status API's handler, how it reads the map, requests, and pages from Jam's books store, or how `jam serve` lists a project's board from its units (`cmd/jam/status_units.go`), the status page in the Jam app (`web/app/src/status/`, `src/routes/Status.tsx`), its map, cards or agent chats, what a message's `Pointing at:` line says, or the **Board** view, which shows the Books view.
+owns: "the status API (`internal/jam/userui/status.go`) and how it reads Jam's books store, the `StatusSource` in `jam serve` (`cmd/jam/status_adapter.go`) and its board over Jam's units (`cmd/jam/status_units.go`), the app's status page (`web/app/src/status/`, `src/routes/Status.tsx`, its route and the **Status** tab), the `Pointing at:` lines, and the **Board** view (`src/status/BoardView.tsx`, showing the Books view, and the points it gives, `src/books/point.ts`). Does NOT own the board types, the statuses, placement, the JSON shapes or the API types (status-view.md), the books store and its import (books.md), the Books view (books-view.md)."
 prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
+
 # The status page and its API
 
 This page is how Jam serves a project's status view and draws it:
@@ -33,9 +34,11 @@ drops canceled tickets and older done ones,
 and joins the board with the project's map, its requests' states, and its pages' labels and titles, all from Jam's store.
 A page's URL is its route in the Books view ([](books-view.md)).
 A label that no page in the project's books has keeps its label as its title, and has no URL.
+The handler reads each book's pages with `books.Store.Pages`;
+a book that a re-import removes while it reads is left out.
 
 | Jam's store has | Result |
-| --- | --- |
+| - | - |
 | no map for the project | no map: `mapMissing` is true and every ticket is on `_unplaced` |
 | no state for a request | the ticket waits only on its blockers |
 | no books for the project | no page links: each page keeps its label as its title |
@@ -46,7 +49,7 @@ In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSourc
 Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
 ([work-unit-stream](work-unit-stream.md#the-state)):
 each open unit that isn't `gone` or a reference unit, of the project now ([`unit.moved`](work-unit-stream.md#events)), and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
-with its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
+with its parent unit's key as `Parent`, its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
 It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
 The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
 
@@ -59,13 +62,15 @@ and a page load spends none of the tracker token's request budget.
 The Jam app draws the view in `web/app/src/status/`; `src/routes/Status.tsx` is its route component, reading `:project`.
 Its route is `p/:project/status` in `src/App.tsx` (`statusPath(project)` in `src/paths.ts`), and `p/:project` redirects to it.
 The title bar's **Status** tab (`appui.TitlebarFor`) opens the status view of the member's first project in their [scope](app-scope.md); a principal who is no member has no such tab.
+For how a scope change moves an open Status page to another project,
+see [What a scope limits](app-scope.md#what-a-scope-limits).
 A `changed` signal invalidates `["status"]` (`src/live/useLiveEvents.ts`), so the view refreshes as the Inbox does.
 `StatusPage` reads the API under the query key `statusQueryKey(project)`, `["status", project]`,
 and shows the API's error text in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
 | Part | File | Shows |
-| --- | --- | --- |
+| - | - | - |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, which opens the project's Books view ([](books-view.md)) |
 | Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
@@ -76,7 +81,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 `iso.ts` holds the projection and `markerSlots(district, n)`,
 which puts `n` markers in rows on a district's top face, inset from its edges,
 and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
-`layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
+`layoutDistricts` adds the _Not on any page_ lot right of the map, or alone when the project has no map;
 then a note at the top of the map says the project has no map yet.
 A done ticket is a small dot, the other statuses are pins in their colors, and in-progress pins pulse.
 An in-review pin is teal, and doesn't pulse: the ticket waits on its reviewer.
@@ -102,32 +107,17 @@ and shows as plain text when it has none.
 
 ## Board
 
-The top bar's **Map | Board** switch shows the map or the spec board ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)):
-the request bar, the books' page tree, and a page rendered with a request applied, where a person and the editor session write a request.
-The board runs in a studio, the editor's, which exposes it as the preview `specboard` ([previews](previews.md)).
-`StatusView` has `board`, absent when no such preview is open:
-`session`, the id of the first session in the agent chats' list (`agents`) whose studio has a preview named `specboard`, so never another project's,
-and `preview`, that preview's URL.
-The status API lists only a preview that the viewer has the `preview` right on, as the session view's Previews list does ([](session-view.md)).
-The view frames the board as the session view's **View here** frames a preview:
-`useFrame` mints a frame ticket with `POST /app/user/api/sessions/{session}/frame` ([Framing](previews.md#framing-the-jam-pane)).
-With no `board`, the view says that no board is open, and that the editor opens one when asked in its chat.
-The frame needs previews on and the Jam app's origin in `ui-origins` ([Framing](previews.md#framing-the-jam-pane)).
-With previews off, or for a viewer without the `preview` right, `board` is always absent,
-and the view says that previews are off or aren't the viewer's to open: the Previews list says `previewsOff` for both.
-With framing off, the session's Previews list has the `specboard` preview with `frame` false,
-and the view says framing needs `ui-origins`, with a link that opens the board in a new tab.
+The top bar's **Map | Board** switch shows the map or the project's Books view ([](books-view.md)), in the same place,
+with its editor, where a person writes a request and the agent chats help.
+The view mounts the Books view when it first shows it, and from then keeps both mounted, hiding the one not on screen,
+so the Books view keeps its page and scroll, and the map keeps its zoom, its lists, and its windows.
+The agent chats float over the Books view as they do over the map.
 
-The view mounts the board when it first shows it, and from then keeps both the board and the map mounted, hiding the one not on screen:
-a switch mints no new frame ticket, and the board keeps its page and scroll, and the map keeps its zoom, its lists, and its windows.
-
-The agent chats float over the board as they do over the map; the frame's bar leaves room for them on its right, so **Reload** and **Open in new tab** stay clear.
-The board posts each point a person makes on it, a page, a change, or a selection, to the view as a `jam-point` message
-([In the status page](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page)).
-The view takes a message only from the board's frame (`event.source`) and the preview's origin,
-and points the chats at it, as clicking a marker does:
+A point a person makes in the Books view, a page, a change, or a selection, points the chats at it, as clicking a marker does:
 each message sent carries it as a last line,
 `Pointing at: <request> <page>:<first>-<last>[, slot <slot>] "<text>"`, with the page's lines,
-or `Pointing at: <request> <page>` for a page alone.
+`Pointing at: <request> <page>` for a page alone,
+or the same without `<request>` when the view shows **Next**.
 A point whose lines are out of order counts as the page alone.
-The map and the board each keep their own target, and the chats point at the one on screen.
+The map and the Books view each keep their own target, and the chats point at the one on screen.
+No studio runs the board: `StatusView.board`, the `specboard` preview, and the `jam-point` message are gone.

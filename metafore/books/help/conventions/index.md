@@ -1,6 +1,7 @@
 ---
 id: conventions
 ---
+
 # How the Jam app behaves
 
 These choices hold across the whole Jam app.

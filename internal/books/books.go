@@ -3,9 +3,10 @@
 // (metafore/books/architecture/usage/jam/books.md, "The records").
 //
 // A project has zero or more books, zero or more requests, and at most one
-// map. An import replaces the whole set at once (Store.Replace); a file gets
-// a revision only when its as-is text, or an image's or attachment's bytes,
-// changes.
+// map. An import replaces the whole set at once (Store.Replace); the write
+// methods change one request, the map, or the Check result, each in one
+// step. A file gets a revision only when its as-is text, or an image's or
+// attachment's bytes, changes.
 package books
 
 import (
@@ -24,6 +25,63 @@ import (
 
 // ErrNotFound is a book, file, request, or map the project doesn't have.
 var ErrNotFound = errors.New("books: not found")
+
+// ErrVersion is an edit written against a request's or the map's version
+// that isn't the one now: the writer reads it again and redoes the edit.
+var ErrVersion = errors.New("books: written against an older version")
+
+// ErrState is a move between two of a request's states that CanMove
+// doesn't allow, or an edit to a request in a state that takes none.
+var ErrState = errors.New("books: the request can't make that move")
+
+// ErrExists is a new request with the id of one the project has (applied
+// and removed requests too).
+var ErrExists = errors.New("books: the request exists")
+
+// ErrAsIs is a page write that would change the page's as-is text, which
+// only Apply and an import may.
+var ErrAsIs = errors.New("books: the write changes the as-is text")
+
+// State is a request's lifecycle state (books-lifecycle.md, "The states").
+type State string
+
+// The states a request moves through.
+const (
+	Draft    State = "draft"    // being written
+	Proposed State = "proposed" // ready for review and approval
+	Approved State = "approved" // agreed, not yet built
+	Building State = "building" // approved, and a unit of its build is in progress
+	Applied  State = "applied"  // its text is the as-is text; final
+	Removed  State = "removed"  // dropped, its anchors stripped; final
+)
+
+// CanSet reports whether SetRequestState, or an UpdateRequest edit, may
+// move a request from one state to another: a move CanMove allows to a
+// state that is open. Only Apply and Remove make a request final.
+func CanSet(from, to State) bool { return CanMove(from, to) && to.Open() }
+
+// Open reports whether a request in state s is open: not applied or
+// removed.
+func (s State) Open() bool { return s != Applied && s != Removed }
+
+// moves are the moves books-lifecycle.md's table lists, by the state they
+// leave.
+var moves = map[State][]State{
+	Draft:    {Proposed, Removed},
+	Proposed: {Approved, Removed},
+	Approved: {Proposed, Building, Applied, Removed},
+	Building: {Applied, Removed},
+}
+
+// CanMove reports whether a request may move from one state to another.
+func CanMove(from, to State) bool {
+	for _, s := range moves[from] {
+		if s == to {
+			return true
+		}
+	}
+	return false
+}
 
 // AsIs is a page's as-is text: its text with every request anchor stripped,
 // as protophor's strip strips them. A store takes it as a dependency.
@@ -47,25 +105,85 @@ type File struct {
 // Revision is one version of a file's as-is text, or of an image's or
 // attachment's bytes.
 type Revision struct {
-	N      int       // from 1, in the order they were made
-	Commit string    // the commit it was imported from
-	At     time.Time // when it was imported
-	Data   []byte
+	N       int       // from 1, in the order they were made
+	Request string    // the request whose Apply made it; "" for an import
+	Commit  string    // the merge commit that landed the request, or the commit it was imported from
+	At      time.Time // when it was made
+	Data    []byte
 }
 
 // Request is one request: a directory under metafore/requests/.
 type Request struct {
-	ID     string          // its directory's name, such as "COV-1000"
-	Config []byte          // request.yml
-	Files  []File          // its new files, by their paths under metafore/books/
-	State  *status.Request // its Check state, as status.Requests holds it; nil when the import carried none
+	ID       string          // its directory's name, such as "COV-1000"
+	Config   []byte          // request.yml
+	Files    []File          // its new files, by their paths under metafore/books/
+	State    State           // its lifecycle state; an import brings a request in as Approved
+	Version  int             // from 1; each UpdateRequest raises it
+	Author   string          // who created it, such as "user:ada" or "session:j.editor"; "" for an imported request
+	Check    *status.Request // its Check state, as status.Requests holds it; nil when it has none
+	Findings []Finding       // the Check findings about it (Finding.Request is its id)
 }
 
-// Map is the project's map.yml, parsed, with the commit it was imported
-// from.
+// RequestEdit is what an UpdateRequest's edit changes: the request's
+// fields, new files, and state, the text of pages whose anchors it places or
+// moves, and the request.yml of other requests whose slot text it places or
+// moves them in. It starts as the request is now, with no pages or other
+// requests.
+type RequestEdit struct {
+	Config   []byte          // request.yml
+	Files    []File          // its new files
+	State    State           // a change must be one CanMove allows
+	Pages    []File          // pages to write, by their paths under metafore/books/; each must keep its as-is text
+	Requests []RequestConfig // other open requests' request.yml to write; each raises that request's version
+
+	// read is the store's text of a file, by its path under
+	// metafore/books/, and readRequest a request, as the edit's transaction
+	// sees them.
+	read        func(path string) ([]byte, error)
+	readRequest func(id string) (Request, error)
+}
+
+// RequestConfig is a request's new request.yml, which a write that edits
+// another request's slot text writes with it.
+type RequestConfig struct {
+	ID     string
+	Config []byte
+}
+
+// NewRequestEdit is an edit of r that reads a book file's text with read,
+// and a request with readRequest. A store gives it to UpdateRequest's edit.
+func NewRequestEdit(r Request, read func(path string) ([]byte, error), readRequest func(id string) (Request, error)) *RequestEdit {
+	files := make([]File, len(r.Files))
+	for i, f := range r.Files {
+		files[i] = File{Path: f.Path, Data: bytes.Clone(f.Data)}
+	}
+	return &RequestEdit{Config: bytes.Clone(r.Config), Files: files, State: r.State, read: read, readRequest: readRequest}
+}
+
+// Read is a book file's text now, by its path under metafore/books/, as
+// the edit's transaction sees it, before the edit's own Pages (ErrNotFound
+// for a file the project doesn't have).
+func (e *RequestEdit) Read(path string) ([]byte, error) { return e.read(path) }
+
+// ReadRequest is a request now, by its id, as the edit's transaction sees
+// it (its ID, Config, State, and Version; ErrNotFound for one the project
+// doesn't have).
+func (e *RequestEdit) ReadRequest(id string) (Request, error) { return e.readRequest(id) }
+
+// Write is one file an Apply writes, by its path under metafore/books/:
+// its new text or bytes, or, with Remove, its removal.
+type Write struct {
+	Path   string
+	Data   []byte
+	Remove bool
+}
+
+// Map is the project's map.
 type Map struct {
-	Map    status.Map
-	Commit string
+	Map     status.Map // the YAML, parsed
+	YAML    []byte     // map.yml as written, comments and all
+	Version int        // from 1; each change to the map raises it
+	Commit  string     // the commit of the project's last import
 }
 
 // BookFiles is a book and its files, as a Set holds them.
@@ -79,20 +197,26 @@ type BookFiles struct {
 type Set struct {
 	Commit   string // the commit it was imported from
 	Books    []BookFiles
-	Requests []Request
+	Requests []Request   // each one's ID, Config, Files, and Check; the store sets the rest
 	Map      *status.Map // nil: the project has no map
+	MapYAML  []byte      // map.yml as written, when Map isn't nil
 }
 
 // Store keeps each project's books, requests, and map. A project is its id.
 // Lists come sorted: books by folder, files by path, requests by id, and
-// revisions oldest first.
+// revisions oldest first. Each write is one transaction: it all happens,
+// or none of it. The write methods other than Replace need the project to
+// have been imported (ErrNotFound otherwise), and a request by id
+// (ErrNotFound for one it doesn't have).
 type Store interface {
 	// Replace replaces the project's whole set with set, in one step: a
 	// book, file, or request set doesn't hold is gone (a file's revisions
 	// with it), and a file whose as-is text or bytes differ from its latest
-	// revision gets a new one, recorded with set.Commit. changed reports
-	// whether any record changed besides the commit; importing the same
-	// tree twice changes nothing.
+	// revision gets a new one, recorded with set.Commit. Each request set
+	// holds is Approved, at version 1, with no author; a map that changes
+	// (or goes) raises the map's version. changed reports whether any
+	// record changed besides the commit; importing the same tree twice
+	// changes nothing. It leaves the Check findings alone.
 	Replace(ctx context.Context, project string, set Set) (changed bool, err error)
 	// Commit is the commit of the project's last import (ErrNotFound when
 	// it has none).
@@ -102,6 +226,10 @@ type Store interface {
 	// Files lists a book's files, by its folder (ErrNotFound for a book the
 	// project doesn't have).
 	Files(ctx context.Context, project, folder string) ([]File, error)
+	// Pages lists a book's files as Files does, with only its pages' data
+	// (IsPage): an image's or attachment's Data is nil, so a caller that
+	// lists or overlays pages doesn't read their bytes.
+	Pages(ctx context.Context, project, folder string) ([]File, error)
 	// File is one file of a book, by its folder and path.
 	File(ctx context.Context, project, folder, path string) (File, error)
 	// Revisions lists a file's revisions (ErrNotFound for a file the
@@ -113,6 +241,53 @@ type Store interface {
 	Request(ctx context.Context, project, id string) (Request, error)
 	// Map is the project's map (ErrNotFound when it has none).
 	Map(ctx context.Context, project string) (Map, error)
+	// MapVersion is the map's version, or, when the project has no map,
+	// the version it last had (0 for none): what SetMap is written against.
+	MapVersion(ctx context.Context, project string) (int, error)
+	// Findings is the last SetCheck's findings, about the requests, the
+	// map, and the books.
+	Findings(ctx context.Context, project string) ([]Finding, error)
+
+	// CreateRequest adds r's ID, Config, Files, and Author as a new
+	// request: Draft, at version 1, with no Check state (ErrExists when
+	// the project has a request with r.ID).
+	CreateRequest(ctx context.Context, project string, r Request) (Request, error)
+	// UpdateRequest edits an open request written against version: edit
+	// changes a RequestEdit of it, and, when edit returns nil, the store
+	// writes the result and raises the version. The store holds a lock
+	// while edit runs, so edit may read files only through the
+	// RequestEdit's Read, never through the store. A version that isn't the
+	// request's now is ErrVersion, a state move CanSet doesn't allow is
+	// ErrState, and a page write that changes a page's as-is text, or names
+	// a file the project doesn't have, is an error (ErrAsIs, ErrNotFound);
+	// so is a write of another request that isn't open (ErrState) or that
+	// the project doesn't have (ErrNotFound). Each changes nothing.
+	UpdateRequest(ctx context.Context, project, id string, version int, edit func(*RequestEdit) error) (Request, error)
+	// SetRequestState moves a request to state (ErrState when CanSet
+	// doesn't allow it: only Apply and Remove make a request final).
+	SetRequestState(ctx context.Context, project, id string, state State) (Request, error)
+	// Apply writes files into the books, and moves the request, Approved
+	// or Building, to Applied. A written file whose as-is text or bytes
+	// change gets a revision recorded with the request's id and commit
+	// ("" when nothing merged); a new file gets its first, and a removed
+	// file goes with its revisions. A path in a book the project doesn't
+	// have is ErrNotFound.
+	Apply(ctx context.Context, project, id string, files []Write, commit string) (Request, error)
+	// Remove writes pages, the request's anchors stripped, and other open
+	// requests' request.yml, its anchors stripped from their slot text
+	// (raising their versions), and moves the open request to Removed. Each
+	// page must keep its as-is text (ErrAsIs); each other request must be
+	// open (ErrState).
+	Remove(ctx context.Context, project, id string, pages []File, requests []RequestConfig) (Request, error)
+	// SetMap replaces the map with yaml, written against version: the
+	// map's version now, or, when the project has no map, the version it
+	// last had (0 for none). It raises the version. A version that isn't
+	// the one now is ErrVersion; yaml ParseMap finds an error in is an
+	// error.
+	SetMap(ctx context.Context, project string, yaml []byte, version int) (Map, error)
+	// SetCheck stores a Check of the whole set: findings, and each
+	// request's state by its id. A request states doesn't hold has none.
+	SetCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
 }
 
 // IsPage reports whether a file is Markdown (a page or a nav.md), whose
@@ -128,16 +303,57 @@ func RevisionData(asIs AsIs, path string, data []byte) []byte {
 	return data
 }
 
+// SameAsIs reports whether two revisions' data are the same as-is text,
+// but for the blank lines between blocks: placing and stripping a block
+// anchor adds and drops the blank lines around its line (anchors.Remove),
+// which a page write may change without changing the page. Blank lines in
+// fenced code count.
+func SameAsIs(a, b []byte) bool {
+	return bytes.Equal(a, b) || bytes.Equal(collapseBlank(a), collapseBlank(b))
+}
+
+// collapseBlank is text with each run of blank lines outside fenced code
+// one blank line, and none at its start or end.
+func collapseBlank(text []byte) []byte {
+	var out [][]byte
+	blank := true // at the start: drop leading blank lines
+	var fence []byte
+	for _, line := range bytes.Split(text, []byte("\n")) {
+		trimmed := bytes.TrimSpace(line)
+		switch {
+		case fence != nil:
+			if bytes.HasPrefix(trimmed, fence) && len(bytes.Trim(trimmed, string(fence[:1]))) == 0 {
+				fence = nil
+			}
+		case bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")):
+			n := len(trimmed) - len(bytes.TrimLeft(trimmed, string(trimmed[:1])))
+			fence = trimmed[:n]
+		case len(trimmed) == 0:
+			if !blank {
+				out = append(out, nil)
+			}
+			blank = true
+			continue
+		}
+		out = append(out, line)
+		blank = false
+	}
+	for len(out) > 0 && out[len(out)-1] == nil {
+		out = out[:len(out)-1]
+	}
+	return bytes.Join(out, []byte("\n"))
+}
+
 // Hash is the hex SHA-256 of data, as stores compare files and revisions by.
 func Hash(data []byte) string {
 	h := sha256.Sum256(data)
 	return hex.EncodeToString(h[:])
 }
 
-// Check reports what makes set one a store can't hold: no commit, a book
+// Validate reports what makes set one a store can't hold: no commit, a book
 // with no folder or name, a folder, a path in one book, or a request id
 // given twice, or a file or request with no path or id.
-func Check(set Set) error {
+func Validate(set Set) error {
 	if set.Commit == "" {
 		return errors.New("books: a set needs its commit")
 	}
@@ -170,6 +386,85 @@ func Check(set Set) error {
 	return nil
 }
 
+// CheckRequest reports what makes a new request, or an edited one's files,
+// one a store can't hold.
+func CheckRequest(r Request) error {
+	if !CleanName(r.ID) {
+		return fmt.Errorf("books: request id %q isn't one", r.ID)
+	}
+	if err := checkCleanFiles(r.Files); err != nil {
+		return fmt.Errorf("books: request %q: %w", r.ID, err)
+	}
+	return nil
+}
+
+// CheckPages reports a page write that isn't a clean path to a file in a
+// book's folder (its book.yml isn't one), or that is given twice.
+func CheckPages(pages []File) error {
+	if err := checkCleanFiles(pages); err != nil {
+		return fmt.Errorf("books: %w", err)
+	}
+	for _, p := range pages {
+		if _, path, ok := SplitPath(p.Path); !ok || path == BookConfigFile {
+			return fmt.Errorf("books: %q isn't a path to a book file under metafore/books/", p.Path)
+		}
+	}
+	return nil
+}
+
+// CheckOthers reports a write of other requests' request.yml that isn't
+// one: a request given twice, or self, the request the write is of.
+func CheckOthers(self string, others []RequestConfig) error {
+	seen := map[string]bool{}
+	for _, o := range others {
+		if o.ID == self {
+			return fmt.Errorf("books: request %s is written as another request", self)
+		}
+		if seen[o.ID] {
+			return fmt.Errorf("books: request %s given twice", o.ID)
+		}
+		seen[o.ID] = true
+	}
+	return nil
+}
+
+// CheckWrites reports an Apply's write as CheckPages does.
+func CheckWrites(writes []Write) error {
+	files := make([]File, len(writes))
+	for i, w := range writes {
+		files[i] = File{Path: w.Path}
+	}
+	return CheckPages(files)
+}
+
+// ParseValidMap is yaml parsed, or an error naming ParseMap's first error,
+// as SetMap takes it.
+func ParseValidMap(yaml []byte) (*status.Map, error) {
+	m, findings := ParseMap(yaml)
+	for _, f := range findings {
+		if f.Level == "error" {
+			return nil, fmt.Errorf("books: the map isn't valid: %s", f.Message)
+		}
+	}
+	if m == nil {
+		return nil, errors.New("books: the map isn't valid")
+	}
+	return m, nil
+}
+
+// checkCleanFiles is checkFiles, and an error for a path that isn't clean.
+func checkCleanFiles(files []File) error {
+	if err := checkFiles(files); err != nil {
+		return err
+	}
+	for _, f := range files {
+		if !CleanPath(f.Path) {
+			return fmt.Errorf("file path %q isn't a clean relative path", f.Path)
+		}
+	}
+	return nil
+}
+
 func checkFiles(files []File) error {
 	paths := map[string]bool{}
 	for _, f := range files {
@@ -184,15 +479,41 @@ func checkFiles(files []File) error {
 	return nil
 }
 
+// SplitPath splits a path under metafore/books/ into its book's folder and
+// its path in the book; ok is false when it has no folder.
+func SplitPath(p string) (folder, path string, ok bool) {
+	folder, path, ok = strings.Cut(p, "/")
+	return folder, path, ok && folder != "" && path != ""
+}
+
+// Imported is r as an import stores it: Approved, at version 1, with no
+// author or findings.
+func Imported(r Request) Request {
+	r.State, r.Version, r.Author, r.Findings = Approved, 1, "", nil
+	return r
+}
+
+// FindingsOf is the findings about request id.
+func FindingsOf(findings []Finding, id string) []Finding {
+	var out []Finding
+	for _, f := range findings {
+		if f.Request == id {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // SameBook reports whether two books' records are the same.
 func SameBook(a, b Book) bool {
 	return a.Name == b.Name && a.Folder == b.Folder && a.Label == b.Label && bytes.Equal(a.Config, b.Config)
 }
 
 // SameRequest reports whether two requests' records are the same, their
-// files in any order.
+// files in any order, findings aside.
 func SameRequest(a, b Request) bool {
-	if a.ID != b.ID || !bytes.Equal(a.Config, b.Config) || len(a.Files) != len(b.Files) || !SameJSON(a.State, b.State) {
+	if a.ID != b.ID || !bytes.Equal(a.Config, b.Config) || len(a.Files) != len(b.Files) || !SameJSON(a.Check, b.Check) ||
+		a.State != b.State || a.Version != b.Version || a.Author != b.Author {
 		return false
 	}
 	files := make(map[string][]byte, len(a.Files))

@@ -6,6 +6,7 @@ prereqs: config-git.md for the repo layout and the `config` verbs
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The config plan
 
 `config diff` prints a **plan**—one action per object, from the config repo against the Jam—and each apply of the followed repo carries one out ([config-git](config-git.md)).
@@ -19,7 +20,7 @@ An update prints what it overwrites under its line: a kit its version diff (`kit
 whether or not it is managed and whatever was changed in Jam since its mark.
 
 | Action | Meaning |
-| --- | --- |
+| - | - |
 | `create` / `update` | In the repo, absent / different in Jam (managed or not). A managed mark whose object is gone from Jam and present in the repo is a `create`; absent from both, it is a `forget`. |
 | `forget` | A managed mark whose object is gone from Jam and the repo: apply removes the mark only, so a later unmanaged object of that name stays untouched. Counted as a change (`N forgotten`). |
 | `adopt` | An unmanaged Jam object identical to the repo's: marked managed, nothing written. A kit tracking the very repo, dir and ref its `kits/<n>.source.yml` names is adopted too (its ref moved since Jam synced: an `update`, a new version at the fetched commit). |
@@ -30,18 +31,18 @@ Refusal texts (any one blocks the whole apply; nothing is written):
 
 * `<file>: <error>`: a file that does not load or validate, located at its path.
 * `cannot delete <kind> <name>: <reason>`, guarding: a role with a live
-instance; a kit a role binds (`role app/ic binds it`) or another kit builds
-on; a model spec a role resolves to; a user who owns a live personal
-session, is named in a remaining escalation tier, or is a *member of any
-project* (managed or not); a project with live instances, unremoved
-members, unmanaged roles, standing sessions, or grants, or one a repo
-project's `accept-sessions-from` still lists (`project app accepts sessions
-from it`); a connection with
-accounts, a binding, or a chat service.
+  instance; a kit a role binds (`role app/ic binds it`) or another kit builds
+  on; a model spec a role resolves to; a user who owns a live personal
+  session, is named in a remaining escalation tier, or is a _member of any
+  project_ (managed or not); a project with live instances, unremoved
+  members, unmanaged roles, standing sessions, or grants, or one a repo
+  project's `accept-sessions-from` still lists (`project app accepts sessions
+  from it`); a connection with
+  accounts, a binding, or a chat service.
 
 Warnings name what the plan ignores in the repo; none blocks the apply, and they are not in the plan's digest.
 The Config page shows them over the plan, and Apply stays.
-The one warning is `<file>: team-site: is ignored: …`, for a `project.yml` that still has the retired `team-site:` key, whatever it holds.
+The one warning is `<file>: team-site: is ignored: …`, for a `project.yml` that still has the retired `team-site:` key, whatever it holds (null included).
 
 Order: creates/updates run users, connections → destinations, model specs →
 kits (parents first) → projects → roles → Jam context; deletes the reverse.

@@ -6,6 +6,7 @@ prereqs: destinations.md for destination files and their fields
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Destination endpoints
 
 A destination is a group of **endpoints**.
@@ -67,11 +68,11 @@ is in [](destinations.md).
 The broker matches by host, then path:
 
 * On the Jam host, the endpoint without a subdomain whose `route` is the longest prefix of the path,
-across every destination's endpoints.
+  across every destination's endpoints.
 * On `<subdomain>.<domain>`, only that subdomain's endpoints:
-the one whose `route` is the longest prefix of the path,
-else the one without a route, which takes every path.
-An endpoint without a subdomain is never reached there.
+  the one whose `route` is the longest prefix of the path,
+  else the one without a route, which takes every path.
+  An endpoint without a subdomain is never reached there.
 
 No match (an unknown subdomain, a name deeper than one label, or an unmatched path) is **404**,
 and no upstream is contacted.
@@ -91,10 +92,10 @@ A destination write (admin UI, config plan) is refused with 400 when:
 * an endpoint has neither `subdomain` nor `route`, or no `upstream`;
 * a `subdomain` is not one lowercase DNS label (`[a-z0-9-]`, at most 63, not starting or ending with `-`, no `--`);
 * an endpoint has a `subdomain` and **this Jam has no destinations domain**
-(no `destinations:` block in the serve config);
+  (no `destinations:` block in the serve config);
 * a route without a subdomain claims a path Jam serves itself on the cove listener—
-the route is a prefix of one (`/` claims all of them),
-or lies under one's first segment (`/squawks/x/`);
+  the route is a prefix of one (`/` claims all of them),
+  or lies under one's first segment (`/squawks/x/`);
 * two endpoints, in this destination or any other, have the same subdomain and route;
 * an endpoint's header specs, `allow_paths` or header-logging levels are invalid.
 

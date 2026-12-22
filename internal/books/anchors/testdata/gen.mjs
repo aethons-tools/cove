@@ -2,9 +2,11 @@
 // from protophor's own code, the pinned copy in third_party/protophor/:
 //
 //   markdown/<case>.tree   each page's directive tree (tree.mjs)
+//   markdown/<case>.inlines   its inline nodes (inlines.mjs)
 //   markdown/<case>.json   its anchors, stripped text and hashes
 //   requests/<case>.json   a request.yml read, as request "ME"
 //   golden/<tree>.json     a repository tree loaded, analyzed and overlaid
+//   golden/cove-metafore-inlines.json   the inline nodes of each of its pages
 //
 // The trees are protophor's request fixtures, read in place, and
 // cove-metafore.tar.gz, a snapshot of cove's metafore/ (its .md and .yml
@@ -20,6 +22,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tree } from './tree.mjs'
+import { inlines } from './inlines.mjs'
 import { analyze, enclosedHash, findAnchors, load, pageHash, parseRequest, strip } from '../../../../third_party/protophor/bookbuild/requests/model.js'
 import { overlay } from '../../../../third_party/protophor/bookbuild/requests/overlay.js'
 
@@ -137,6 +140,7 @@ for (const f of fs.readdirSync(path.join(here, 'markdown')).filter((f) => f.ends
   const text = fs.readFileSync(path.join(here, 'markdown', f), 'utf8')
   const name = f.replace(/\.md$/, '')
   write(`markdown/${name}.tree`, tree(text))
+  write(`markdown/${name}.inlines`, inlines(text))
   write(`markdown/${name}.json`, anchorsOf(text, true))
 }
 
@@ -152,6 +156,17 @@ const cove = fs.mkdtempSync(path.join(os.tmpdir(), 'cove-metafore-'))
 try {
   execFileSync('tar', ['-xzf', path.join(here, 'cove-metafore.tar.gz'), '-C', cove])
   write('golden/cove-metafore.json', treeGolden(cove, false))
+  // Each page's inline nodes, as digests.
+  const pages = {}
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((x, y) => (x.name < y.name ? -1 : 1))) {
+      const f = path.join(dir, e.name)
+      if (e.isDirectory()) walk(f)
+      else if (e.name.endsWith('.md')) pages[path.relative(cove, f).split(path.sep).join('/')] = digest(inlines(fs.readFileSync(f, 'utf8')))
+    }
+  }
+  walk(cove)
+  write('golden/cove-metafore-inlines.json', pages)
 } finally {
   fs.rmSync(cove, { recursive: true, force: true })
 }

@@ -149,12 +149,13 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, ou
 		err := &apiError{Message: envelope.Errors[0].Message}
 		var paths [][]any
 		for _, e := range envelope.Errors {
-			if !slices.Contains(e.Path, any("inverseRelations")) {
+			if !slices.Contains(e.Path, any("inverseRelations")) && !slices.Contains(e.Path, any("parent")) {
 				return err
 			}
 			paths = append(paths, e.Path)
 		}
-		// Every error is on a relation: the rest of data may still be read.
+		// Every error is on a relation or a parent: the rest of data may
+		// still be read.
 		err.RelationPaths = paths
 		if out != nil && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
 			if jerr := json.Unmarshal(envelope.Data, out); jerr != nil {
@@ -170,8 +171,9 @@ func (c *Client) post(ctx context.Context, query string, vars map[string]any, ou
 }
 
 // apiError is an error the Linear API answered a query with. When every
-// error is on an issue's relations (RelationPaths, each a GraphQL error
-// path through "inverseRelations", such as a blocker the token can't read),
+// error is on an issue's relations or parent (RelationPaths, each a GraphQL
+// error path through "inverseRelations" or "parent", such as a blocker or a
+// parent the token can't read),
 // post still decodes the rest of data into out, so a caller can read the
 // issues and hold the ones whose relations it didn't (relationsUnread).
 type apiError struct {

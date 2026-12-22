@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1113,56 +1114,109 @@ func TestRenamedListerStillRefusesRemove(t *testing.T) {
 
 const projectWithBooks = `kind: project
 version: 1
+members: [{user: you}]
+repos: [{repo: aethons-tools/cove, connection: gh}]
 books:
   importers: [editor]
+  writers: [editor]
+  reviewer: reviewer
+  approvers: [you]
+  copies:
+    help: {repo: aethons-tools/cove, path: metafore/books/help}
 `
 
-// A project's books.importers: planned, exported back as written, and a
-// role it names can't be deleted from under it.
-func TestPlanProjectBooks(t *testing.T) {
-	files := map[string]string{
-		"projects/app/project.yml":      projectWithBooks,
-		"projects/app/roles/editor.yml": "kind: role\nversion: 1\n",
+// booksTree is a project with every books setting, and the roles, member and
+// repo they name.
+func booksTree() map[string]string {
+	return map[string]string{
+		"projects/app/project.yml":        projectWithBooks,
+		"projects/app/roles/editor.yml":   "kind: role\nversion: 1\n",
+		"projects/app/roles/reviewer.yml": "kind: role\nversion: 1\n",
+		"users/you.yml":                   "kind: user\nversion: 1\n",
+		"connections/gh.yml":              "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
 	}
+}
+
+// A project's books settings: planned, exported back as written, and a
+// role, member or repo they name can't be deleted from under them.
+func TestPlanProjectBooks(t *testing.T) {
+	files := booksTree()
 	st := NewMemStore()
 	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
 	if got := ImportersFor(st, "app"); !slices.Equal(got, []string{"editor"}) {
 		t.Fatalf("ImportersFor = %q", got)
 	}
+	p, _ := st.GetProject("app")
+	you, _ := st.LookupName(ident.User, "you")
+	want := ProjectBooks{Importers: []string{"editor"}, Writers: []string{"editor"}, Reviewer: "reviewer", Approvers: []ident.ID{you},
+		Copies: map[string]BookCopy{"help": {Repo: "aethons-tools/cove", Path: "metafore/books/help"}}}
+	if !reflect.DeepEqual(p.Books, want) {
+		t.Fatalf("Books = %+v, want %+v", p.Books, want)
+	}
 	exp, err := ExportConfigTree(st.ExportConfig(), nil, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := exp.Files["projects/app/project.yml"]; !strings.Contains(got, "books:\n  importers:\n    - editor\n") {
+	wantYAML := "books:\n  importers:\n    - editor\n  writers:\n    - editor\n  reviewer: reviewer\n  approvers:\n    - you\n" +
+		"  copies:\n    help:\n      repo: aethons-tools/cove\n      path: metafore/books/help\n"
+	if got := exp.Files["projects/app/project.yml"]; !strings.Contains(got, wantYAML) {
 		t.Fatalf("exported:\n%s", got)
 	}
 	if again := planOn(t, st, exportTree(t, exp)); len(again.Refusals) > 0 || again.Counts()[ConfigUnchanged] != len(again.Ops) {
 		t.Fatalf("re-plan of the export: %+v", again)
 	}
-	noRole := map[string]string{"projects/app/project.yml": projectWithBooks}
-	want := "projects/app/project.yml: books.importers: editor is not a role of project app"
-	if p := planOn(t, st, treeOf(t, noRole)); !slices.Contains(p.Refusals, want) {
-		t.Fatalf("delete of an importer role: refusals %v, want %q", p.Refusals, want)
+	for _, tc := range []struct{ drop, replace, want string }{
+		{drop: "projects/app/roles/editor.yml", want: "projects/app/project.yml: books.importers: editor is not a role of project app"},
+		{drop: "projects/app/roles/editor.yml", want: "projects/app/project.yml: books.writers: editor is not a role of project app"},
+		{drop: "projects/app/roles/reviewer.yml", want: "projects/app/project.yml: books.reviewer: reviewer is not a role of project app"},
+		{replace: "members: [{user: you}]\n", want: "projects/app/project.yml: books.approvers: you is not a member of project app"},
+		{replace: "repos: [{repo: aethons-tools/cove, connection: gh}]\n", want: "projects/app/project.yml: books.copies.help.repo: aethons-tools/cove is not one of project app's repos"},
+	} {
+		changed := maps.Clone(files)
+		if tc.drop != "" {
+			delete(changed, tc.drop)
+		} else {
+			changed["projects/app/project.yml"] = strings.Replace(projectWithBooks, tc.replace, "", 1)
+		}
+		if p := planOn(t, st, treeOf(t, changed)); !slices.Contains(p.Refusals, tc.want) {
+			t.Errorf("refusals %v, want %q", p.Refusals, tc.want)
+		}
 	}
 	cleared := maps.Clone(files)
 	cleared["projects/app/project.yml"] = "kind: project\nversion: 1\nbooks: {importers: []}\n"
 	applyPlan(t, st, planOn(t, st, treeOf(t, cleared)))
-	if got := ImportersFor(st, "app"); got != nil {
-		t.Fatalf("cleared importers = %q", got)
+	if p, _ := st.GetProject("app"); !reflect.DeepEqual(p.Books, ProjectBooks{}) {
+		t.Fatalf("cleared books = %+v", p.Books)
 	}
 }
 
 func TestPlanProjectBooksRefusals(t *testing.T) {
 	for _, tc := range []struct{ books, want string }{
 		{"books: {importers: [ghost]}", "projects/app/project.yml: books.importers: ghost is not a role of project app"},
-		{"books: {importers: [editor, ' editor ']}", "books.importers lists editor twice"},
-		{"books: {importers: ['']}", "books.importers[0] is empty"},
+		{"books: {writers: [ghost]}", "projects/app/project.yml: books.writers: ghost is not a role of project app"},
+		{"books: {reviewer: ghost}", "projects/app/project.yml: books.reviewer: ghost is not a role of project app"},
+		{"books: {importers: [editor, ' editor ']}", "books.importers: lists editor twice"},
+		{"books: {writers: ['']}", "books.writers: entry 1 is empty"},
+		{"books: {approvers: [nobody]}", "books.approvers: nobody is not a user in the repo or Jam"},
+		{"books: {approvers: [alice]}", "projects/app/project.yml: books.approvers: alice is not a member of project app"},
+		{"books: {approvers: [you, you]}", "books.approvers: lists you twice"},
+		{"books: {copies: {help: {repo: aethons-tools/web, path: help}}}", "books.copies.help.repo: aethons-tools/web is not one of project app's repos"},
+		{"books: {copies: {help: {repo: not-a-repo, path: help}}}", "books.copies.help.repo: "},
+		{"books: {copies: {arch: {repo: aethons-tools/cove, path: docs}, help: {repo: Aethons-Tools/Cove, path: docs}}}", "books.copies.help.path: docs in aethons-tools/cove is book arch's copy too"},
+		{"books: {copies: {help: {repo: aethons-tools/cove, path: /abs}}}", `books.copies.help.path: "/abs" is not a clean relative path`},
+		{"books: {copies: {help: {repo: aethons-tools/cove, path: ../up}}}", `books.copies.help.path: "../up" is not a clean relative path`},
+		{"books: {copies: {help: {repo: aethons-tools/cove, path: a/./b}}}", `books.copies.help.path: "a/./b" is not a clean relative path`},
+		{"books: {copies: {help: {repo: aethons-tools/cove}}}", `books.copies.help.path: "" is not a clean relative path`},
+		{"books: {copies: {a/b: {repo: aethons-tools/cove, path: help}}}", `books.copies.a/b: "a/b" is not a book's folder name`},
 		{"books: {importers: [editor], exporters: [editor]}", `unknown field "exporters"`},
 	} {
 		files := map[string]string{
-			"projects/app/project.yml":      "kind: project\nversion: 1\n" + tc.books + "\n",
+			"projects/app/project.yml":      "kind: project\nversion: 1\nmembers: [{user: you}]\nrepos: [{repo: aethons-tools/cove, connection: gh}]\n" + tc.books + "\n",
 			"projects/app/roles/editor.yml": "kind: role\nversion: 1\n",
 			"projects/web/roles/ghost.yml":  "kind: role\nversion: 1\n", // another project's role
+			"users/you.yml":                 "kind: user\nversion: 1\n",
+			"users/alice.yml":               "kind: user\nversion: 1\n", // not a member
+			"connections/gh.yml":            "kind: connection\nversion: 1\nservice: github\ncred: gh-pat\n",
 		}
 		p := planOn(t, NewMemStore(), treeOf(t, files))
 		if !slices.ContainsFunc(p.Refusals, func(r string) bool { return strings.Contains(r, tc.want) }) {

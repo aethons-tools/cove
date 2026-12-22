@@ -30,7 +30,6 @@ type bookBundle struct {
 	Books    map[string]bookBundleDir `json:"books"`
 	Requests map[string]bookBundleDir `json:"requests"`
 	Map      string                   `json:"map,omitempty"`
-	Check    json.RawMessage          `json:"check,omitempty"`
 }
 
 type bookBundleDir struct {
@@ -42,11 +41,10 @@ type bookBundleDir struct {
 // protophor's catalog takes them.
 var bookFileRe = regexp.MustCompile(`(^|/)(images|attachments)/|\.md$`)
 
-// buildBookBundle reads dir's metafore/ and HEAD. check, when set, is a file
-// holding `request check --json`'s output for the checkout. It refuses a
+// buildBookBundle reads dir's metafore/ and HEAD. It refuses a
 // checkout whose metafore/ has changes HEAD doesn't hold, since the bundle
 // is imported as HEAD's.
-func buildBookBundle(ctx context.Context, dir, check string) (bookBundle, error) {
+func buildBookBundle(ctx context.Context, dir string) (bookBundle, error) {
 	b := bookBundle{Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
 	meta := filepath.Join(dir, "metafore")
 	if st, err := os.Stat(meta); err != nil || !st.IsDir() {
@@ -95,19 +93,6 @@ func buildBookBundle(ctx context.Context, dir, check string) (bookBundle, error)
 		b.Map = string(m)
 	case !errors.Is(err, fs.ErrNotExist):
 		return b, err
-	}
-	if check != "" {
-		raw, err := os.ReadFile(check)
-		if err != nil {
-			return b, fmt.Errorf("reading check: %w", err)
-		}
-		var c struct {
-			States map[string]json.RawMessage `json:"states"`
-		}
-		if err := json.Unmarshal(raw, &c); err != nil || c.States == nil {
-			return b, fmt.Errorf("check %s isn't request check --json's output (an object with states)", check)
-		}
-		b.Check = json.RawMessage(bytes.TrimSpace(raw))
 	}
 	return b, nil
 }
@@ -179,7 +164,7 @@ func readTree(root string, keep func(string) bool) (map[string][]byte, error) {
 
 type bookImportIn struct {
 	Dir   string `json:"dir" jsonschema:"the repository's root in your studio, a checkout of the project's first repos: entry on its default branch"`
-	Check string `json:"check,omitempty" jsonschema:"optional: a file holding request check --json's output for that checkout (cove: just request check --json); without it, every request is imported with no state"`
+	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import"`
 }
 
 type bookImportOut struct {
@@ -195,7 +180,7 @@ func (c *messagingClient) bookImport(ctx context.Context, in bookImportIn) (book
 	if in.Dir == "" {
 		return bookImportOut{}, errors.New("dir is required")
 	}
-	b, err := buildBookBundle(ctx, in.Dir, in.Check)
+	b, err := buildBookBundle(ctx, in.Dir)
 	if err != nil {
 		return bookImportOut{}, err
 	}
@@ -216,7 +201,7 @@ func (c *messagingClient) bookImport(ctx context.Context, in bookImportIn) (book
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxJamResponseBytes))
 	if resp.StatusCode != http.StatusOK {
-		return bookImportOut{}, bookImportRefusal(resp.StatusCode, raw)
+		return bookImportOut{}, booksRefusal("book_import", resp.StatusCode, raw)
 	}
 	var out bookImportOut
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -225,9 +210,9 @@ func (c *messagingClient) bookImport(ctx context.Context, in bookImportIn) (book
 	return out, nil
 }
 
-// bookImportRefusal is Jam's refusal as an error: its status, its reason,
-// and a 422's findings, one a line.
-func bookImportRefusal(status int, raw []byte) error {
+// booksRefusal is Jam's refusal of tool as an error: its status, its
+// reason, and its findings, one a line.
+func booksRefusal(tool string, status int, raw []byte) error {
 	var r struct {
 		Error    string `json:"error"`
 		Findings []struct {
@@ -241,7 +226,7 @@ func bookImportRefusal(status int, raw []byte) error {
 		r.Error = strings.TrimSpace(string(raw))
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "book_import refused (%d): %s", status, r.Error)
+	fmt.Fprintf(&sb, "%s refused (%d): %s", tool, status, r.Error)
 	for _, f := range r.Findings {
 		fmt.Fprintf(&sb, "\n%s:%d: %s: %s", f.File, f.Line, f.Code, f.Message)
 	}
@@ -252,7 +237,7 @@ func bookImportRefusal(status int, raw []byte) error {
 func addBookImportTool(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_import",
-		Description: "Import a checkout's metafore/ (its books, requests, and map.yml) at its HEAD commit into your project's books in Jam, replacing what Jam holds. dir is the repository's root; HEAD must be on the default branch of the project's first repos: entry, and not older than the last import. check is an optional file with `request check --json`'s output, which gives each request its state. Your role must be in the project's books.importers.",
+		Description: "Import a checkout's metafore/ (its books, requests, and map.yml) at its HEAD commit into your project's books in Jam, replacing what Jam holds. dir is the repository's root; HEAD must be on the default branch of the project's first repos: entry, and not older than the last import. Jam runs Check on what it imports and stores each request's Check state and findings (request_read answers them); check is ignored. Your role must be in the project's books.importers.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookImportIn) (*mcp.CallToolResult, bookImportOut, error) {
 		if cfgErr != nil {
 			return nil, bookImportOut{}, cfgErr

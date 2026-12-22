@@ -468,7 +468,7 @@ export interface FileChip {
  */
 export interface AskRef {
   id: string;
-  question: string;
+  question: string; // as one line of plain text, markdown markers stripped
 }
 /**
  * Conversation is the right-pane view of one open channel.
@@ -615,7 +615,17 @@ export interface RecipientsResponse {
  */
 export interface AskCard {
   id: string;
-  question: string;
+  question: string; // as asked (markdown source), for plain uses such as the comment box's label
+  /**
+   * QuestionHTML is the question rendered as markdown (squawkrender, like a
+   * message body): the app inserts it as HTML on the card.
+   */
+  questionHtml: string;
+  /**
+   * QuestionLine is the question as one line of plain text, markdown
+   * markers stripped (the Open asks panel).
+   */
+  questionLine: string;
   options: { id: string; label: string; detail?: string }[];
   version: number /* int */;
   state: string; // open | answered | withdrawn
@@ -731,7 +741,7 @@ export interface PaneBoard {
  */
 export interface PaneAsk {
   id: string;
-  question: string;
+  question: string; // as one line of plain text, markdown markers stripped
   state: string; // open | answered | withdrawn
 }
 /**
@@ -1024,25 +1034,11 @@ export interface StatusView {
    */
   outside: StatusBlocker[];
   /**
-   * Board is the spec board the view frames; absent when no agent in the
-   * chats (Agents) exposes one the viewer may open, and always with
-   * previews off.
-   */
-  board?: StatusBoard;
-  /**
    * Agents is the sessions of the agent chats, in the rail's order: the
    * rail's Agents in the project, less the ticket sessions.
    */
   agents: string[];
   fetched: string;
-}
-/**
- * StatusBoard is the spec board: the preview named specboard of the first
- * session in the agent chats' list that exposes one.
- */
-export interface StatusBoard {
-  session: string; // the session's id
-  preview: string; // the preview's URL
 }
 /**
  * StatusMap is map.json: the project's map of districts.
@@ -1160,15 +1156,22 @@ export interface BookPageEntry {
 }
 /**
  * BookRequestEntry is an open request: its id, its title, and its Check
- * state (absent when the import carried none).
+ * state (absent when Jam hasn't checked it, or when its request.yml
+ * doesn't parse).
  */
 export interface BookRequestEntry {
   id: string;
   title: string;
   state?: BookCheck;
+  /**
+   * Pages is the pages (and nav files) it has an anchor in, by their
+   * paths under metafore/books/; in BooksView only.
+   */
+  pages?: string[];
 }
 /**
- * BookCheck is a request's state, as protophor's Check gives it.
+ * BookCheck is a request's Check state, as Jam's Check gives it
+ * (books-requests.md, "A request's Check state").
  */
 export interface BookCheck {
   ready: boolean;
@@ -1177,6 +1180,7 @@ export interface BookCheck {
   blockedBy: string[];
   unanchored: string[];
   notAfter: string[];
+  deadLinks: string[]; // the links, as written, that name no page
   errors: number /* int */;
 }
 /**
@@ -1217,14 +1221,106 @@ export interface BookRevision {
   at: string;
 }
 /**
- * BookRequest is GET …/books/requests/{id}: an open request.
+ * BookRequest is GET …/books/requests/{id}: a request, with its lifecycle
+ * state, its version, its Check state (absent when Jam hasn't checked it),
+ * and the Check findings about it.
  */
 export interface BookRequest {
   id: string;
   title: string;
   config: string; // its request.yml
   files: BookRequestFile[]; // its new files, by path
+  lifecycle: string; // draft, proposed, approved, building, applied, or removed
+  version: number /* int */;
   state?: BookCheck;
+  findings: BookFinding[];
+  /**
+   * Moves is the moves the viewer may make on it now: edit, propose,
+   * approve, apply, and remove, as its state and their rights allow
+   * (books-lifecycle.md, "Who may do what").
+   */
+  moves: string[];
+}
+/**
+ * BookFinding is one Check finding: its level (error, decision, or info),
+ * its code, such as stale, and the file and line it is at (0: none).
+ */
+export interface BookFinding {
+  level: string;
+  code: string;
+  file: string;
+  line: number /* int */;
+  message: string;
+}
+/**
+ * BookRequestCreate is POST …/books/requests: a new request in draft on
+ * the parent unit Unit (its tracker key or its id), whose key becomes the
+ * request's id.
+ */
+export interface BookRequestCreate {
+  unit: string;
+  title: string;
+  changelog: string;
+}
+/**
+ * BookRequestEdit is POST …/books/requests/{id}/edit: ops, applied in
+ * order, all or none, written against the request's Version
+ * (books-lifecycle.md, "Editing a request").
+ */
+export interface BookRequestEdit {
+  version: number /* int */;
+  ops: BookEditOp[];
+}
+/**
+ * BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
+ * request's version the approver read, and is required (400 without it);
+ * Jam refuses (409) a request that has moved on since.
+ */
+export interface BookRequestApprove {
+  version: number /* int */;
+}
+/**
+ * BookEditOp is one of an edit's ops: Op names it (page, change, insert,
+ * delete, slot, drop, reanchor, add-page, remove-page, add-file, or
+ * fields), and the other fields are its arguments, as books-lifecycle.md's
+ * ops table has them.
+ */
+export interface BookEditOp {
+  op: string;
+  page?: string;
+  path?: string; // add-page's, remove-page's, and add-file's
+  find?: string;
+  before?: boolean; // an insert before find, not after
+  /**
+   * In has change, insert, and delete edit a slot's text of a request in
+   * this one's after, not the page.
+   */
+  in?: BookSlotRef;
+  text?: string;
+  slot?: string;
+  data?: string; // add-file's bytes, in base64
+  title?: string;
+  changelog?: string;
+  after?: string[];
+}
+/**
+ * BookSlotRef names a request's slot.
+ */
+export interface BookSlotRef {
+  request: string;
+  slot: string;
+}
+/**
+ * BookRequestRefusal is a refused write: an APIError (Code conflict for a
+ * 409, refused for a 422 naming the op), with, for a 409 on the version,
+ * the request's Version now, or, for a refusal because of Check, its
+ * findings.
+ */
+export interface BookRequestRefusal {
+  error: string;
+  code: string;
+  version?: number /* int */;
+  findings?: BookFinding[];
 }
 /**
  * BookRequestFile is a request's new file, by its path under

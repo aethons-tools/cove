@@ -1,6 +1,7 @@
 package userui
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -40,7 +42,7 @@ func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 				Config: []byte("name: jam\ntitle: Jam manual\nnav: [nav.md, more/nav.md, gone/nav.md]\n")},
 			Files: []books.File{
 				{Path: "start/signing-in.md", Data: []byte(booksStart)},
-				{Path: "glossary.md", Data: []byte("---\nid: terms\n---\n```\n# not a heading\n```\n## Glossary ##\n")},
+				{Path: "glossary.md", Data: []byte("---\nid: terms\n---\n```\n# not a heading\n```\n# Glossary #\n")},
 				{Path: "nav.md", Data: []byte(booksNav)},
 				{Path: "more/nav.md", Data: []byte("* [Terms](../glossary.md)\n")},
 				{Path: "img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}},
@@ -49,7 +51,7 @@ func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 			},
 		}},
 		Requests: []books.Request{
-			{ID: "COV-9", Config: []byte(booksReqYML), State: &status.Request{Ready: true},
+			{ID: "COV-9", Config: []byte(booksReqYML), Check: &status.Request{Ready: true},
 				Files: []books.File{{Path: "help/new.md", Data: []byte("# New\n")}, {Path: "help/img/new.png", Data: []byte("png")}}},
 			{ID: "COV-10", Config: []byte("title: \"Other\"\nchangelog: \"x\"\n")},
 		},
@@ -81,7 +83,8 @@ func TestBooksView(t *testing.T) {
 		Requests: []BookRequestEntry{
 			{ID: "COV-10", Title: "Other"},
 			{ID: "COV-9", Title: "Say more", State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{},
-				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}}},
+				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
+				Pages: []string{"help/start/signing-in.md"}},
 		},
 	}
 	if !reflect.DeepEqual(v, want) {
@@ -160,8 +163,9 @@ func TestBookRequest(t *testing.T) {
 	_, p, h := booksEnv(t)
 	v := decodeAs[BookRequest](t, booksGet(h, p, "proj/books/requests/COV-9"))
 	want := BookRequest{ID: "COV-9", Title: "Say more", Config: booksReqYML,
-		Files: []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
-		State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}}}
+		Files:     []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
+		State:     &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
+		Lifecycle: "approved", Version: 1, Findings: []BookFinding{}, Moves: []string{}} // writing is off
 	if !reflect.DeepEqual(v, want) {
 		t.Errorf("request =\n%+v\nwant\n%+v", v, want)
 	}
@@ -221,10 +225,19 @@ func TestEventsStreamsBooksToMembers(t *testing.T) {
 		return signal.Signal{V: signal.Version, ID: "books:" + project + ":c1", At: time.Now(), Source: signal.SourceBooks,
 			Books: &signal.Books{Project: project, Commit: "c1"}}
 	}
+	unitSignal := func(id string, seq int64) signal.Signal {
+		return signal.Signal{V: signal.Version, ID: id, At: time.Now(), Source: signal.SourceUnit,
+			Unit: &signal.Unit{Unit: "wrk_1", Kind: "unit.reported", Seq: seq}}
+	}
 	bus.Publish(booksSignal(string(other.ID)))
-	bus.Publish(signal.Signal{V: signal.Version, ID: "u1", At: time.Now(), Source: signal.SourceUnit,
-		Unit: &signal.Unit{Unit: "wrk_1", Kind: "unit.reported", Seq: 1}})
+	bus.Publish(unitSignal("u1", 1))
 	sseRead(t, lines, &buf, "event: changed")
+	// When both signals arrive in one burst, the stream writes books after
+	// changed: read up to a second changed, so a leaked books is already in.
+	bus.Publish(unitSignal("u2", 2))
+	var more strings.Builder
+	sseRead(t, lines, &more, "event: changed")
+	buf.WriteString(more.String())
 	if strings.Contains(buf.String(), "event: books") {
 		t.Fatalf("another project's books reached the stream:\n%s", buf.String())
 	}
@@ -241,4 +254,131 @@ func TestBurstOfBooksCoalesces(t *testing.T) {
 	if b.changed || !reflect.DeepEqual(b.books, []string{"prj_1", "prj_2"}) {
 		t.Fatalf("burst = %+v", b)
 	}
+}
+
+// booksWriteEnv is booksEnv with requests written through BookRequests:
+// alice approves, bob is a member who doesn't, and unit PROJ-1 is the
+// parent of the requests created.
+func booksWriteEnv(t *testing.T) (e *env, alice, bob jam.Participant, h http.Handler) {
+	t.Helper()
+	e, alice, _ = booksEnv(t)
+	if err := jam.AddPerson(e.st, "proj", jam.Human{Name: "bob", Identity: []jam.OIDCIdentity{{Issuer: "https://idp", Subject: "sub-bob"}}}); err != nil {
+		t.Fatal(err)
+	}
+	bobID, _ := e.st.LookupName(ident.User, "bob")
+	bob = jam.Participant{Issuer: "https://idp", Subject: "sub-bob", UserID: bobID, Projects: []string{"proj"}, Name: "bob"}
+	if err := e.st.SetProjectBooks("proj", jam.ProjectBooks{Approvers: []ident.ID{alice.UserID}}); err != nil {
+		t.Fatal(err)
+	}
+	proj, _ := e.st.GetProject("proj")
+	units := jam.NewMemUnitStore(nil, nil)
+	if _, err := units.Create(t.Context(), proj.ID, &jam.UnitRef{Connection: "con_lin", Key: "PROJ-1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	e.Deps.BookRequests = &jam.BookRequests{Store: e.st, Books: e.Deps.Books, Units: units, Talk: e.Intercom}
+	return e, alice, bob, Handler(e.Deps, nil)
+}
+
+func booksPost(h http.Handler, p jam.Participant, path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/app/user/api/projects/"+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, asPrincipal(req, p, false))
+	return rec
+}
+
+func booksRefused(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) BookRequestRefusal {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status = %d %s; want %d", rec.Code, rec.Body, status)
+	}
+	var r BookRequestRefusal
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Code != code || r.Error == "" {
+		t.Errorf("refusal = %+v; want code %s and a reason", r, code)
+	}
+	return r
+}
+
+func TestBookRequestWrites(t *testing.T) {
+	_, alice, bob, h := booksWriteEnv(t)
+	got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"Says one"}`))
+	if got.ID != "PROJ-1" || got.Lifecycle != "draft" || got.Version != 1 || got.Title != "One" {
+		t.Fatalf("create = %+v", got)
+	}
+	// Each answer has the moves its viewer may make: bob, its author, may
+	// edit, propose, and remove his draft; alice, a member and an approver,
+	// may too.
+	if !reflect.DeepEqual(got.Moves, []string{"edit", "propose", "remove"}) {
+		t.Errorf("bob's moves on his draft = %v", got.Moves)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/PROJ-1")).Moves; !reflect.DeepEqual(m, []string{"edit", "propose", "remove"}) {
+		t.Errorf("alice's moves on bob's draft = %v", m)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, bob, "proj/books/requests/COV-9")).Moves; !reflect.DeepEqual(m, []string{"edit"}) {
+		t.Errorf("bob's moves on an approved request = %v; want edit alone", m)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/COV-9")).Moves; !reflect.DeepEqual(m, []string{"edit", "apply", "remove"}) {
+		t.Errorf("alice's moves on an approved request = %v", m)
+	}
+	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"Again","changelog":"x"}`), http.StatusConflict, "conflict")
+	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-9","title":"None","changelog":"x"}`), http.StatusNotFound, "not_found")
+
+	edit := `{"version":1,"ops":[{"op":"change","page":"help/glossary.md","find":"Glossary","text":"Terms"}]}`
+	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit)); got.Version != 2 {
+		t.Errorf("edit = %+v; want version 2", got)
+	}
+	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusConflict, "conflict"); r.Version != 2 {
+		t.Errorf("a stale edit's refusal = %+v; want version 2", r)
+	}
+	bad := `{"version":2,"ops":[{"op":"change","page":"help/glossary.md","find":"Nowhere","text":"x"}]}`
+	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", bad), http.StatusUnprocessableEntity, "refused"); !strings.Contains(r.Error, "op 1 (change)") {
+		t.Errorf("refusal = %q; want it to name the op", r.Error)
+	}
+
+	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" || !reflect.DeepEqual(got.Moves, []string{"edit"}) {
+		t.Errorf("propose = %+v; want bob left with edit alone", got)
+	}
+	if m := decodeAs[BookRequest](t, booksGet(h, alice, "proj/books/requests/PROJ-1")).Moves; !reflect.DeepEqual(m, []string{"edit", "approve", "remove"}) {
+		t.Errorf("alice's moves on a proposed request = %v", m)
+	}
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusForbidden, "forbidden")
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusBadRequest, "bad_request")
+	if r := booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":1}`), http.StatusConflict, "conflict"); r.Version != 2 {
+		t.Errorf("approving a version not read = %+v; want version 2", r)
+	}
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":2}`)); got.Lifecycle != "approved" {
+		t.Errorf("approve = %+v", got)
+	}
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/apply", `{}`), http.StatusForbidden, "forbidden")
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/apply", `{}`)); got.Lifecycle != "applied" {
+		t.Errorf("apply = %+v", got)
+	}
+	page := decodeAs[BookPage](t, booksGet(h, alice, "proj/books/help/pages/glossary.md"))
+	if !strings.Contains(page.AsIs, "# Terms #") || len(page.Revisions) != 2 {
+		t.Errorf("glossary.md = %q, %d revisions; want PROJ-1 applied", page.AsIs, len(page.Revisions))
+	}
+
+	// Bob may remove only his own draft; alice, an approver, any open
+	// request.
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/COV-10/remove", `{}`), http.StatusForbidden, "forbidden")
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/COV-10/remove", `{}`)); got.Lifecycle != "removed" {
+		t.Errorf("remove = %+v", got)
+	}
+}
+
+func TestBookRequestWritesRefused(t *testing.T) {
+	e, alice, _, h := booksWriteEnv(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, asPrincipal(httptest.NewRequest("POST", "/app/user/api/projects/proj/books/requests/COV-9/propose", strings.NewReader("{}")), alice, false))
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a form post = %d; want 415", rec.Code)
+	}
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/merge", `{}`), http.StatusNotFound, "not_found")
+	booksRefused(t, booksPost(h, alice, "other/books/requests", `{"unit":"PROJ-1","title":"x","changelog":"x"}`), http.StatusNotFound, "not_found")
+	booksRefused(t, booksPost(h, alice, "proj/books/requests/COV-9/propose", `{}`), http.StatusConflict, "conflict")
+	e.Deps.BookRequests = nil
+	booksRefused(t, booksPost(Handler(e.Deps, nil), alice, "proj/books/requests/COV-9/propose", `{}`), http.StatusServiceUnavailable, "unavailable")
 }

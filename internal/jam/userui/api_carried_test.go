@@ -222,7 +222,7 @@ func TestAPISessionPaneArtifacts(t *testing.T) {
 		}
 	}
 	if _, err := e.Intercom.PostTrusted(home, intercom.Squawk{From: sid, Body: "asked", ContentType: intercom.ContentPlain,
-		Parts: []intercom.Part{intercom.AskPart(intercom.AskEvent{Event: intercom.AskEventAsk, Question: "Merge it?", Options: yesNoOpts})}}); err != nil {
+		Parts: []intercom.Part{intercom.AskPart(intercom.AskEvent{Event: intercom.AskEventAsk, Question: "Merge **it**?", Options: yesNoOpts})}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Deps.Boards.Create(jam.Poster{ID: p.UserID}, string(home.ID), "Plan", time.Now()); err != nil {

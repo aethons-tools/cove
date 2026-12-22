@@ -5,3 +5,4 @@ Yjs
 Pagefind
 [Pp]rotophor
 Linear's
+MDXEditor

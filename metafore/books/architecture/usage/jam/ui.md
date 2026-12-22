@@ -6,6 +6,7 @@ prereqs: serve.md for the admin listener + the off-loopback fail-closed rule; ro
 tier: leaf
 updated: 2026-11-14
 ---
+
 # The Jam app (`/app/`)
 
 `jam serve` serves one browser app on the same **admin listener** as the
@@ -17,7 +18,7 @@ http://127.0.0.1:8081/app/
 ```
 
 | Path | Holds |
-| --- | --- |
+| - | - |
 | `/app/user/*` | the Inbox—the Jam app ([intercom-ui](intercom-ui.md)) and its API—and [`POST /app/user/send`](#sending-post-appusersend) |
 | `/app/admin/*` | the admin console, the Jam app's admin area ([](ui-console.md)); its JSON API is `/app/admin/api/` ([web-app](../../web-app.md#admin-area)) |
 | `/app/auth/{login,callback,logout}` | the one browser login (not gated) |
@@ -46,8 +47,8 @@ you may use, then a theme toggle (light, dark or the OS setting), a **?** button
 account menu (name and roles—member / admin—and **Sign out**; a member's
 per-device **Notifications** and sounds in the Inbox when [push](push.md) is
 on; a loopback admin with no login reads "Local admin" and has no sign-out).
-The tabs are blended—**Inbox** for a member; *Dashboard · Config · Agents ·
-Health* for an admin, each with its [attention badge](ui-attention.md); the
+The tabs are blended—**Inbox** for a member; _Dashboard · Config · Agents ·
+Health_ for an admin, each with its [attention badge](ui-attention.md); the
 page's own tab is highlighted. In the console the bar also holds the
 [search box](ui-console.md#search).
 
@@ -66,16 +67,16 @@ Android) or **Add to Dock** (Safari on macOS); it opens in its own window at
 install: the browser has no service worker there, and the page skips it quietly.
 
 * **Nothing is cached**—the service worker is network-only, so the installed
-app is online-only and always current. It exists so the app is installable,
-and to show [push notifications](push.md) and the app badge (on iOS only the
-Home Screen app gets them).
+  app is online-only and always current. It exists so the app is installable,
+  and to show [push notifications](push.md) and the app badge (on iOS only the
+  Home Screen app gets them).
 * **Public files**—`/app/manifest.webmanifest`, `/app/sw.js` and the icons
-under `/app/static/icons/` are served without the gate (the browser fetches
-them without cookies); every other `/app/` path stays gated.
+  under `/app/static/icons/` are served without the gate (the browser fetches
+  them without cookies); every other `/app/` path stays gated.
 * **Icons** are PNGs rendered from the J mark and committed under
-`internal/jam/uiassets/static/icons/` and `web/vscode/media/icon.png`; regenerate them with `just icons` after
-changing the mark (a test fails when they drift). Also update by hand the extension's `media/jam-color.svg` (a copy
-of `brand/j-logo-plain.svg`) and `media/jam.svg` (its shapes in `currentColor`).
+  `internal/jam/uiassets/static/icons/` and `web/vscode/media/icon.png`; regenerate them with `just icons` after
+  changing the mark (a test fails when they drift). Also update by hand the extension's `media/jam-color.svg` (a copy
+  of `brand/j-logo-plain.svg`) and `media/jam.svg` (its shapes in `currentColor`).
 
 ## Signing in: one login, one Principal
 
@@ -86,38 +87,38 @@ the JSON admin API's authenticator (see the fail-closed rule in
 request to a **Principal**—a **user**, an **admin**, or both:
 
 * **User**—the login's ID token `(issuer, subject)` is bound to a Jam user
-(`jam user oidc <user> <issuer>:<subject>`; see
-[comms-addressing](comms-addressing.md)) who is a member of at least one
-project. Users are Jam-wide, so the Inbox spans all their projects.
+  (`jam user oidc <user> <issuer>:<subject>`; see
+  [comms-addressing](comms-addressing.md)) who is a member of at least one
+  project. Users are Jam-wide, so the Inbox spans all their projects.
 * **Admin**—the login's access token verifies with `require-scope`, exactly
-as for the admin API ([](operators.md)), or the request is
-loopback. Jam's own config never grants admin.
-*With `operator-auth.oidc.require-scope`
-empty, any access token for the audience verifies, so every signed-in user—Inbox
-members included—is an admin.* Set `require-scope` to keep the
-console to operators; `jam serve` warns at startup when browser login is
-configured without it.
+  as for the admin API ([](operators.md)), or the request is
+  loopback. Jam's own config never grants admin.
+  _With `operator-auth.oidc.require-scope`
+  empty, any access token for the audience verifies, so every signed-in user—Inbox
+  members included—is an admin._ Set `require-scope` to keep the
+  console to operators; `jam serve` warns at startup when browser login is
+  configured without it.
 
 `/app/user/*` needs a user, `/app/admin/*` an admin. How you reach it:
 
 * **Loopback** (local host, or an SSH tunnel to the admin port)—always an
-admin, with or without `operator-auth.oidc`. With no session you are the
-anonymous operator `local` (and the Inbox asks you to sign in); signed in, you
-keep your session's identity and gain admin, so the console knows _who_ you
-are (the [role Request](ui-editing.md#runtime-studios) action needs this). A
-missing or expired session falls back to `local`—no login redirect. The
-request's `Host` must be a loopback literal (`127.0.0.1`/`::1`/`localhost`)
-or listed in `ui-hosts` (see [](serve.md)), else it is refused as a
-possible DNS-rebinding attempt. For UI development,
-[`dev-identity`](serve.md) makes loopback requests act as a chosen user.
+  admin, with or without `operator-auth.oidc`. With no session you are the
+  anonymous operator `local` (and the Inbox asks you to sign in); signed in, you
+  keep your session's identity and gain admin, so the console knows _who_ you
+  are (the [role Request](ui-editing.md#runtime-studios) action needs this). A
+  missing or expired session falls back to `local`—no login redirect. The
+  request's `Host` must be a loopback literal (`127.0.0.1`/`::1`/`localhost`)
+  or listed in `ui-hosts` (see [](serve.md)), else it is refused as a
+  possible DNS-rebinding attempt. For UI development,
+  [`dev-identity`](serve.md) makes loopback requests act as a chosen user.
 * **Off-loopback, with a `browser-client-id`** in `operator-auth.oidc`—no
-session redirects to an OIDC **Authorization Code + PKCE** login
-(`/app/auth/login` → your IdP → `/app/auth/callback`) asking for `openid`
-plus `require-scope`. The session is two cookies—`jam_app_id` (ID token)
-and `jam_app_at` (access token), `Path=/app`, HttpOnly, Secure under TLS,
-SameSite=Lax—re-verified on every request; they never reach `/admin`.
+  session redirects to an OIDC **Authorization Code + PKCE** login
+  (`/app/auth/login` → your IdP → `/app/auth/callback`) asking for `openid`
+  plus `require-scope`. The session is two cookies—`jam_app_id` (ID token)
+  and `jam_app_at` (access token), `Path=/app`, HttpOnly, Secure under TLS,
+  SameSite\=Lax—re-verified on every request; they never reach `/admin`.
 * **Off-loopback, without a `browser-client-id`**—refused. The admin API
-is still reachable with a bearer token.
+  is still reachable with a bearer token.
 
 A valid login that is **neither** a user nor an admin gets **403** on every
 page, `/app/` included—never a login redirect, which would loop. So does a
@@ -144,19 +145,19 @@ agent `send` tool and the relay ingress write (never a parallel path); the UI is
 an in-process Log writer, not an egress engine.
 
 * **Identity is the resolved session**, never the body: the sender is the
-principal's user id.
+  principal's user id.
 * **`to` is a channel or a new conversation**—an open conversation's channel id
-(`chn_…`), or `user:<id|name>` / `session:<id|label>` to start (or reuse) a `dm` with
-a member of one of the person's projects or a live session in one,
-or `worker:<key>` for a `dm` with the live session working on that unit
-(`409` with `code: "no-worker"` when there is none). The
-[intercom](intercom.md#enabling-it) decides whether they may post there (a
-chat they're in; a ticket or room of a project they belong to—they join it)
-and records who hears it; a waiting session among them **wakes** exactly as on
-a relayed reply.
+  (`chn_…`), or `user:<id|name>` / `session:<id|label>` to start (or reuse) a `dm` with
+  a member of one of the person's projects or a live session in one,
+  or `worker:<key>` for a `dm` with the live session working on that unit
+  (`409` with `code: "no-worker"` when there is none). The
+  [intercom](intercom.md#enabling-it) decides whether they may post there (a
+  chat they're in; a ticket or room of a project they belong to—they join it)
+  and records who hears it; a waiting session among them **wakes** exactly as on
+  a relayed reply.
 * **Errors mirror the agent send** (`/squawks`): a channel they may not post in,
-or that doesn't exist, → **403** (alike); a person or session that doesn't
-resolve → **404**; an append failure → **502**; an empty `to`/`body` → **400**.
+  or that doesn't exist, → **403** (alike); a person or session that doesn't
+  resolve → **404**; an append failure → **502**; an empty `to`/`body` → **400**.
 
 ## Editing
 

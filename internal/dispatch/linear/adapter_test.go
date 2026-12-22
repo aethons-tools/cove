@@ -193,6 +193,7 @@ func TestChangesRelationErrorHoldsIssue(t *testing.T) {
 	for _, tc := range []struct{ name, data, path string }{
 		{"not on a relation", page, `["issues","nodes",0,"title"]`},
 		{"no such issue", page, `["issues","nodes",5,"inverseRelations"]`},
+		{"no such issue's parent", page, `["issues","nodes",5,"parent"]`},
 		{"no data", "null", `["issues","nodes",0,"inverseRelations"]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -314,6 +315,58 @@ func TestAdapterBlockers(t *testing.T) {
 	}
 	if !issues[1].Held || !slices.Equal(issues[1].Blockers, []string{"AET-10"}) {
 		t.Errorf("AET-2 = blockers %v, held %t; want the blockers read and held, past %d relations", issues[1].Blockers, issues[1].Held, nestedFirst)
+	}
+}
+
+func TestAdapterParent(t *testing.T) {
+	nodes := strings.Join([]string{
+		adapterNodeJSON("i1", "AET-1", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p1","identifier":"AET-9"}`, "", false),
+		// a parent the token can read only the id of stands in by its id
+		adapterNodeJSON("i2", "AET-2", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p2","identifier":""}`, "", false),
+		adapterNodeJSON("i3", "AET-3", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":null`, "", false),
+	}, ",")
+	c, _ := boardClient(t, func(q gqlReq) string {
+		if !strings.Contains(q.Query, "parent{id identifier}") {
+			t.Errorf("query reads no parent: %s", q.Query)
+		}
+		return boardPage(nodes, false, "")
+	})
+	issues, _, err := c.Changes(context.Background(), tracker.Cursor{})
+	if err != nil || len(issues) != 3 {
+		t.Fatalf("Changes = %+v, %v", issues, err)
+	}
+	for i, want := range []string{"AET-9", "p2", ""} {
+		if issues[i].Parent != want {
+			t.Errorf("%s parent = %q; want %q", issues[i].Key, issues[i].Parent, want)
+		}
+	}
+}
+
+// A parent the token can't read errors only its own path: the issue reads
+// with no parent, not held, and the rest of the page reads as usual.
+func TestAdapterParentErrorReadsNone(t *testing.T) {
+	page := `{"issues":{"nodes":[` +
+		adapterNodeJSON("i1", "AET-1", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p1","identifier":""}`, "", false) + `,` +
+		adapterNodeJSON("i2", "AET-2", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p2","identifier":"AET-9"}`, "", false) +
+		`],"pageInfo":{"hasNextPage":false,"endCursor":"p1"}}}`
+	c, _ := boardClient(t, func(gqlReq) string {
+		return relationError(page, `["issues","nodes",0,"parent"]`)
+	})
+	issues, _, err := c.Changes(context.Background(), tracker.Cursor{})
+	if err != nil || len(issues) != 2 {
+		t.Fatalf("Changes = %+v, %v; want both issues", issues, err)
+	}
+	if issues[0].Parent != "" || issues[0].Held || issues[1].Parent != "AET-9" {
+		t.Errorf("issues = %+v; want AET-1 with no parent, not held, and AET-2 under AET-9", issues)
+	}
+
+	c, _ = boardClient(t, func(gqlReq) string {
+		return relationError(`{"issue":`+adapterNodeJSON("i1", "AET-1", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p1","identifier":""}`, "", false)+`}`,
+			`["issue","parent"]`)
+	})
+	one, err := c.Issues(context.Background(), []string{"AET-1"}, false)
+	if err != nil || len(one) != 1 || one[0].Parent != "" || one[0].Held {
+		t.Fatalf("Issues = %+v, %v; want AET-1 with no parent, not held", one, err)
 	}
 }
 

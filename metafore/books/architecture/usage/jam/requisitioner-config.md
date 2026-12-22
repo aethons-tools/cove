@@ -6,6 +6,7 @@ prereqs: requisitioner.md for what each project's Requisitioner does; projects.m
 tier: leaf
 updated: 2026-12-14
 ---
+
 # Requisitioner config
 
 Jam runs **one Requisitioner per project** that sets one up:
@@ -23,33 +24,33 @@ and every 15 seconds,
 with no restart:
 
 * A new block starts that project's Requisitioner
-(`requisitioner: resident`), which polls at once.
+  (`requisitioner: resident`), which polls at once.
 * A changed block is used from its next poll:
-its role, cap, and poll interval,
-and its connection's tracker adapter, shared with every block that names the connection
-([tracker-adapters](tracker-adapters.md)), starts a resync when its tracker scope or connection changed ([the resync](tracker-adapters.md#the-resync)).
-A connection's adapter starts when a block first names it.
-It keeps running for a removed block until that block's last ticket session ends:
-it still pushes those sessions' reports and blocks to the block's scope, and its PR watcher still runs.
-The removed block's scope keeps only the units already in its project,
-and only while no running block reads that scope;
-when another project's block takes the scope over, the units move to that block at once.
-No unit moves into a removed block's project or is created there:
-a unit that leaves a running block's scope, or whose removed block's sessions have all ended, goes out of scope.
-When no block names the connection and the last of those sessions has ended,
-the adapter runs its last resync, for at most 10 minutes, and stops ([the resync](tracker-adapters.md#the-resync)).
-Its tracker relay restarts when its tracker or poll interval changed.
+  its role, cap, and poll interval,
+  and its connection's tracker adapter, shared with every block that names the connection
+  ([tracker-adapters](tracker-adapters.md)), starts a resync when its tracker scope or connection changed ([the resync](tracker-adapters.md#the-resync)).
+  A connection's adapter starts when a block first names it.
+  It keeps running for a removed block until that block's last ticket session ends:
+  it still pushes those sessions' reports and blocks to the block's scope, and its PR watcher still runs.
+  The removed block's scope keeps only the units already in its project,
+  and only while no running block reads that scope;
+  when another project's block takes the scope over, the units move to that block at once.
+  No unit moves into a removed block's project or is created there:
+  a unit that leaves a running block's scope, or whose removed block's sessions have all ended, goes out of scope.
+  When no block names the connection and the last of those sessions has ended,
+  the adapter runs its last resync, for at most 10 minutes, and stops ([the resync](tracker-adapters.md#the-resync)).
+  Its tracker relay restarts when its tracker or poll interval changed.
 * A removed block stops raising,
-and so does a block whose project is removed
-or whose role is no longer in the project
-(`requisitioner: stopped`; a missing role is logged once,
-and the block runs again once the role is back).
-A poll under way claims no further tickets;
-a ticket it already claimed is raised,
-or moved to Needs Input if the raise fails.
-Sessions already raised keep running,
-and Jam keeps their project's tracker open for `report` and wake-on
-until the last of them ends.
+  and so does a block whose project is removed
+  or whose role is no longer in the project
+  (`requisitioner: stopped`; a missing role is logged once,
+  and the block runs again once the role is back).
+  A poll under way claims no further tickets;
+  a ticket it already claimed is raised,
+  or moved to Needs Input if the raise fails.
+  Sessions already raised keep running,
+  and Jam keeps their project's tracker open for `report` and wake-on
+  until the last of them ends.
 
 A block whose connection or credential can't be resolved
 keeps serve from starting;
@@ -105,26 +106,26 @@ so a role, connection, or credential a block needs
 can't be removed from under it.
 
 * `role` and `connection` are required, `max-concurrent` is > 0,
-and `poll-interval` is a positive duration.
+  and `poll-interval` is a positive duration.
 * Set **exactly one** of `linear:`, `github:` or `gitlab:`.
-A Linear block needs its `team`;
-a GitHub block needs a valid `repo` and its five status labels;
-a GitLab block ([GitLab Issues](requisitioner-config.md)) a `project` of two or more segments (none empty, `.` or `..`),
-a valid `url` when set (no user, password, query or fragment), and its five status labels.
-Neither a Linear nor a GitHub block may carry the old `secrets:` map
-or its own `poll-interval`
-(set the block's `poll-interval`).
+  A Linear block needs its `team`;
+  a GitHub block needs a valid `repo` and its five status labels;
+  a GitLab block ([GitLab Issues](requisitioner-config.md)) a `project` of two or more segments (none empty, `.` or `..`),
+  a valid `url` when set (no user, password, query or fragment), and its five status labels.
+  Neither a Linear nor a GitHub block may carry the old `secrets:` map
+  or its own `poll-interval`
+  (set the block's `poll-interval`).
 * `role` must be a role in the same project.
 * The `connection` and `pull-requests` connections must exist
-and be of the right kind
-(the tracker's for `connection`, `github` or `gitlab` for `pull-requests`),
-and their credentials (`cred`, and `webhook-cred` when set)
-must be supplied by a [secret store](secret-stores.md).
-A connection a block names can't be deleted.
+  and be of the right kind
+  (the tracker's for `connection`, `github` or `gitlab` for `pull-requests`),
+  and their credentials (`cred`, and `webhook-cred` when set)
+  must be supplied by a [secret store](secret-stores.md).
+  A connection a block names can't be deleted.
 * **One tracker, one project.** No two projects may name the same Linear team,
-the same GitHub repo, or the same GitLab project on one host (case-insensitive),
-whatever the connection:
-both would claim the same tickets.
+  the same GitHub repo, or the same GitLab project on one host (case-insensitive),
+  whatever the connection:
+  both would claim the same tickets.
 
 Two projects may share a connection
 (one Linear workspace, two teams).

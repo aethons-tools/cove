@@ -6,6 +6,7 @@ prereqs: wake-on.md for who wakes; intercom.md for the tools and the squawk path
 tier: leaf
 updated: 2026-12-10
 ---
+
 # The session assistant
 
 A session whose model-spec names an [assistant spec](assistant-specs.md) has a **session assistant**:
@@ -36,7 +37,7 @@ with the value of the spec's `principal.credential` from Jam's
 and stops waiting after the duty's `timeouts` entry.
 
 | Provider | Request | Credential | `provider-env` |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `anthropic` | `POST https://api.anthropic.com/v1/messages` | An API key (`x-api-key`), or an OAuth token (`sk-ant-oat…`, as a bearer token) | None |
 | `vertex` | `…/publishers/anthropic/models/{model}:rawPredict` on Vertex AI | A GCP access token (a `gcp-exchange` credential) | `CLOUD_ML_REGION`, `ANTHROPIC_VERTEX_PROJECT_ID` |
 | `bedrock` | `POST https://bedrock-runtime.{region}.amazonaws.com/model/{model}/invoke` | A Bedrock API key | `AWS_REGION` |
@@ -50,9 +51,9 @@ and a Jam restart loses nothing.
 A request has two parts:
 
 * A fixed instruction for the duty, the same for every session,
-which the provider can cache.
+  which the provider can cache.
 * The call's input, named in each duty's section,
-which Jam reads from the channel log, the session record, and the session events.
+  which Jam reads from the channel log, the session record, and the session events.
 
 The assistant's own earlier replies and focus lines are in that input
 (the conversation's messages, the session's focus),

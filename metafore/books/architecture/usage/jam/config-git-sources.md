@@ -6,6 +6,7 @@ prereqs: config-git.md (layout, plan actions, marks); kits-git.md (source syntax
 tier: leaf
 updated: 2026-11-01
 ---
+
 # Config from git: following the repo, and kit references
 
 A Jam's configuration changes only by a commit to its config repo: by hand,
@@ -61,7 +62,7 @@ For every kind, the follower, sync and the branch editor read the followed branc
 The **follower** checks the branch now and every minute (`ls-remote`) and:
 
 | State | When | Does |
-| --- | --- | --- |
+| - | - | - |
 | `awaiting-confirm` | No commit from this repo has been applied yet: a new Jam, or the repo setting changed to another repo, branch, or dir. | Nothing. `config.follow` (info) asks for the confirm. |
 | `in-sync` | The head is the commit last applied. | Nothing; `config.follow` clears. |
 | (applies) | A new head. | Applies it. The repo always wins: an object changed in Jam since (a kit from its own source that moved, say) is updated to the repo's copy. |
@@ -75,7 +76,7 @@ on its own. The record is not part of `jam export`: a restored Jam asks again.
 ## Verbs
 
 | Command | Does |
-| --- | --- |
+| - | - |
 | `config sync [--yes]` | Apply the followed repo now: print the plan, prompt `Apply N change(s)? [y/N]` (unless `--yes`), apply. The first one is the confirm. |
 | `config status` | The follower's last check: state, source, head, applied commit, when, error. |
 | `config diff --git <src>` | Plan any source once; nothing is applied or recorded. |
@@ -98,44 +99,44 @@ git: https://github.com/acme/kits//api@main
 ```
 
 * **Fetching.** Every diff and apply fetches the referenced kits before
-planning, `--dir` uploads included (with the `serve` config's `kits.git` credentials).
-Each distinct repo and ref is fetched once, so two kits from one repo and ref
-share a commit. A tree may name at most 16 distinct kit sources, and one
-run's fetches share a 4-minute limit, counted from when the run starts
-(not while it waits behind another config run).
+  planning, `--dir` uploads included (with the `serve` config's `kits.git` credentials).
+  Each distinct repo and ref is fetched once, so two kits from one repo and ref
+  share a commit. A tree may name at most 16 distinct kit sources, and one
+  run's fetches share a 4-minute limit, counted from when the run starts
+  (not while it waits behind another config run).
 * **Planning.** The kit and its path parents in its repo are planned
-like inline kits (create, update, adopt, delete) and become managed.
-Each tracks its repo at its own dir: `{repo, dir, ref, commit}`, also recorded
-on every new version. A registry parent (`base: {kit: base}`) may be an
-inline kit of the config repo.
+  like inline kits (create, update, adopt, delete) and become managed.
+  Each tracks its repo at its own dir: `{repo, dir, ref, commit}`, also recorded
+  on every new version. A registry parent (`base: {kit: base}`) may be an
+  inline kit of the config repo.
 * **Canonical form.** A kit's canonical form is its config plus its tracked
-`repo//dir@ref`. A `kit sync` to content the config repo lacks, or a
-`kit untrack`, therefore shows as an `update` on the next config diff, and
-the next apply puts the repo's copy back. A `kit sync` to the same content
-changes nothing.
+  `repo//dir@ref`. A `kit sync` to content the config repo lacks, or a
+  `kit untrack`, therefore shows as an `update` on the next config diff, and
+  the next apply puts the repo's copy back. A `kit sync` to the same content
+  changes nothing.
 * **Inline kits are untracked.** An inline kit (`kits/<n>/kit.yml`) applied
-from git records `{config repo, <config dir>/kits/<n>, ref, commit}` and
-tracks nothing: the config repo owns it.
+  from git records `{config repo, <config dir>/kits/<n>, ref, commit}` and
+  tracks nothing: the config repo owns it.
 * **Writing.** `config write` renders every tracked kit as
-`kits/<n>.source.yml` and removes the managed kit's other form. A kit pinned
-to such a kit (`web@v3`) cannot be written: pin it by name (`web`).
+  `kits/<n>.source.yml` and removes the managed kit's other form. A kit pinned
+  to such a kit (`web@v3`) cannot be written: pin it by name (`web`).
 
 ## Refusals and errors
 
 * `kits/<n>.source.yml: git: source: …`: an unusable source. A pasted
-credential URL is refused this way and never echoed.
+  credential URL is refused this way and never echoed.
 * `kits/<n>.source.yml: kit <n> is also kits/<n>/kit.yml`: keep one form.
 * `kits/<n>.source.yml: <fetch error>`: the fetcher's redacted message
-([kits-git-errors](kits-git-errors.md)). This is a refusal,
-never a delete.
+  ([kits-git-errors](kits-git-errors.md)). This is a refusal,
+  never a delete.
 * `kits/<n>.source.yml: kit <a> is also <file>`: two references load
-different kits under one name.
+  different kits under one name.
 * `kits/<n>.source.yml: kit <n>'s base.kit <ref> pins a version; …`: versions are per-Jam.
 * `config source: <dir> is not a directory in the repo` (400): `//dir` is missing,
-or it is a file or a symlink.
+  or it is a file or a symlink.
 * `kits: N kit sources (distinct repo and ref); at most 16 per config repo`:
-too many kit references in one tree. A plan refusal (diff shows it, apply
-writes nothing), not a 502.
+  too many kit references in one tree. A plan refusal (diff shows it, apply
+  writes nothing), not a 502.
 * `no config repo is configured (config.github, config.gitlab or config.git in the serve config)` (409).
 
 Logs name a source as `repo//dir@ref` (an upload: `dir`), never with userinfo.
@@ -145,8 +146,8 @@ follower's applies); a failed follow logs `config follow: failed`.
 ## Routes
 
 | Route | Does |
-| --- | --- |
-| `POST /admin/config/diff` | As in config-git.md; a `{"source": "<src>"}` JSON body (`""` = the followed repo) instead of a tar. |
+| - | - |
+| `POST /admin/config/diff` | As in config-git.md; a `{"source": "<src>"}` JSON body (`""` \= the followed repo) instead of a tar. |
 | `POST /admin/config/sync?plan=<digest>` | Apply the followed repo (the confirm of the first apply), then refresh the follower; body `{}` (any other Content-Type is 415). |
 | `GET /admin/config/follow` | The follower's status: `{state, source, head, applied, error, checkedAt}`. |
 

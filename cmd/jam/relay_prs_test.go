@@ -244,15 +244,19 @@ func TestPRWatcherReviewsAndMergeOnce(t *testing.T) {
 	}
 
 	k.gh.AddReview(trackertest.GHReview{ID: 103, Pull: 5, State: "APPROVED", User: bot})
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: ann, ClosedBy: ann})
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
 	k.tick()
 	k.tick()
 	k.wantOnce("pr:acme/app#5:review:101", "pr:acme/app#5:review:103", "pr:acme/app#5:merged")
 	if es := k.entries(); es[2].Body != "merged pull request [#5: Fix the thing](https://github.com/acme/app/pull/5)" || k.ic.PartyOf(es[2].From).Label != "ann" {
 		t.Fatalf("merge entry = %+v", es[2])
 	}
-	if p := k.pr(); p.State != jam.PRMerged || p.Number != 5 {
-		t.Fatalf("PR = %+v, want merged", p)
+	if p := k.pr(); p.State != jam.PRMerged || p.Number != 5 || p.MergeCommit != "c0ffee" {
+		t.Fatalf("PR = %+v, want merged, with its merge commit", p)
+	}
+	evs := k.events()
+	if d := evs[len(evs)-1].Data.(jam.PRObservedData); d.State != jam.PRMerged || d.MergeCommit != "c0ffee" {
+		t.Fatalf("pr.observed = %+v, want the merge commit", d)
 	}
 }
 
@@ -300,13 +304,14 @@ func TestPRWatcherAppendsAfterAFailedAppend(t *testing.T) {
 func TestPRWatcherObservesATitle(t *testing.T) {
 	k := newPRKit(t)
 	k.tick()
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the other thing"})
+	// An open PR's merge_commit_sha is a test merge's, which isn't read.
+	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the other thing", MergeCommit: "test-merge"})
 	k.tick()
 	k.tick()
 	var titles []string
 	for _, ev := range k.events() {
 		d := ev.Data.(jam.PRObservedData)
-		if d.State != jam.PROpen || d.URL != prURL || d.Number != 5 {
+		if d.State != jam.PROpen || d.URL != prURL || d.Number != 5 || d.MergeCommit != "" {
 			t.Fatalf("pr.observed = %+v", d)
 		}
 		titles = append(titles, d.Title)

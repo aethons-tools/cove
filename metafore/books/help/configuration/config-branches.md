@@ -2,6 +2,7 @@
 id: ROOT/configuration/config-branches
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Editing on a branch and applying the config repo
 
 Every page under **Config** shows the config from one branch of the
@@ -167,25 +168,23 @@ Use it to confirm the first apply,
 or to see what the Jam would do with the branch now.
 
 :::internal
-
 ## Notes for the team
 
 * The branch lives in `sessionStorage` (`jam.admin.configBranch`) and is sent as `X-Jam-Config-Branch`,
-with the head read as `X-Jam-Config-Head` (`web/app/src/admin/branch/branch.ts`).
-A link with `?branch=<name>` opens that branch.
+  with the head read as `X-Jam-Config-Head` (`web/app/src/admin/branch/branch.ts`).
+  A link with `?branch=<name>` opens that branch.
 * Only config paths are served from the branch: `tree`, `users`, `connections`, `projects`, `roles`,
-`destinations`, `model-specs`, `kits`, `jam/context`.
-Live state under them (a user's accounts and app tokens, a project's agents, a role's Request) stays live
-(`internal/jam/adminui/branches.go`).
+  `destinations`, `model-specs`, `kits`, `jam/context`.
+  Live state under them (a user's accounts and app tokens, a project's agents, a role's Request) stays live
+  (`internal/jam/adminui/branches.go`).
 * A save's commit is authored `<operator> <operator>@jam`, with the message `jam: <METHOD> <api path>`;
-a merge commit's message is `jam: merge <branch>`.
+  a merge commit's message is `jam: merge <branch>`.
 * A save after which the branch would no longer load is 409 `not saved: the branch would no longer load: …`;
-a stale save is 409 `the branch moved since it was read; reload it`;
-a merge conflict is `merge conflict in: <files>`.
+  a stale save is 409 `the branch moved since it was read; reload it`;
+  a merge conflict is `merge conflict in: <files>`.
 * A local `config.git` repo refuses a save or merge onto a branch that is checked out there.
 * The PR's title is `Jam config: <branch>`; GitHub and GitLab need a token that can push and open PRs.
 * Tracking: `GET /app/admin/api/tracking`, `POST …/tracking/diff`, `POST …/tracking/apply` with the plan's digest
-(409 when stale). Without a git fetcher on the serve, **Diff** is replaced by "Git actions are not available on this serve."
+  (409 when stale). Without a git fetcher on the serve, **Diff** is replaced by "Git actions are not available on this serve."
 * Depth: `metafore/books/architecture/usage/jam/config-branches.md`, `ui-config.md`, `config-git-sources.md`.
-
 :::

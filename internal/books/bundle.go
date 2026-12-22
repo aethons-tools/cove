@@ -27,8 +27,8 @@ type BundleDir struct {
 	Files map[string][]byte `json:"files"`
 }
 
-// BundleCheck is `request check --json`'s output: its findings, which Jam
-// doesn't keep, and each open request's state.
+// BundleCheck is `request check --json`'s output. Jam ignores it: an
+// import stores Jam's own Check (books-requests.md, "Check in Go").
 type BundleCheck struct {
 	Problems json.RawMessage           `json:"problems,omitempty"`
 	States   map[string]status.Request `json:"states"`
@@ -46,15 +46,15 @@ var commitRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // SetOf turns a bundle into the set an import stores. err is a bundle Jam
 // can't read (no full commit id, a folder, id, or path that isn't a clean
 // relative one); findings are what is wrong with a book.yml or the map.yml,
-// or a book or request with no config. With no check, every request has
-// no state.
+// or a book or request with no config. No request has a Check state: the
+// bundle's check is ignored, and the import works out its own.
 func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 	if !commitRe.MatchString(b.Commit) {
 		return Set{}, nil, fmt.Errorf("commit %q is not a full commit id", b.Commit)
 	}
 	set.Commit = b.Commit
 	for _, folder := range sortedKeys(b.Books) {
-		if !cleanName(folder) {
+		if !CleanName(folder) {
 			return Set{}, nil, fmt.Errorf("book folder %q is not a folder name", folder)
 		}
 		file := "metafore/books/" + folder + "/" + BookConfigFile
@@ -71,7 +71,7 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 		set.Books = append(set.Books, BookFiles{Book: Book{Name: c.Name, Folder: folder, Config: cfg, Label: c.Label}, Files: files})
 	}
 	for _, id := range sortedKeys(b.Requests) {
-		if !cleanName(id) {
+		if !CleanName(id) {
 			return Set{}, nil, fmt.Errorf("request id %q is not a folder name", id)
 		}
 		files, cfg, err := dirFiles(b.Requests[id], RequestConfigFile)
@@ -82,18 +82,13 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 			findings = append(findings, Finding{Level: "error", File: "metafore/requests/" + id + "/" + RequestConfigFile, Line: 1, Message: "the request has no request.yml"})
 			continue
 		}
-		r := Request{ID: id, Config: cfg, Files: files}
-		if b.Check != nil {
-			if st, ok := b.Check.States[id]; ok {
-				r.State = &st
-			}
-		}
-		set.Requests = append(set.Requests, r)
+		set.Requests = append(set.Requests, Request{ID: id, Config: cfg, Files: files})
 	}
 	if b.Map != "" {
 		m, fs := ParseMap([]byte(b.Map))
 		findings = append(findings, fs...)
 		set.Map = m
+		set.MapYAML = []byte(b.Map)
 	}
 	if len(findings) > 0 {
 		return Set{}, findings, nil
@@ -107,7 +102,7 @@ func dirFiles(d BundleDir, config string) ([]File, []byte, error) {
 	var cfg []byte
 	files := []File{}
 	for _, p := range sortedKeys(d.Files) {
-		if !cleanPath(p) {
+		if !CleanPath(p) {
 			return nil, nil, fmt.Errorf("path %q is not a clean relative path", p)
 		}
 		data := d.Files[p]
@@ -123,14 +118,14 @@ func dirFiles(d BundleDir, config string) ([]File, []byte, error) {
 	return files, cfg, nil
 }
 
-// cleanName is one path segment that names a folder.
-func cleanName(s string) bool {
-	return cleanPath(s) && !strings.Contains(s, "/")
+// CleanName is one path segment that names a folder.
+func CleanName(s string) bool {
+	return CleanPath(s) && !strings.Contains(s, "/")
 }
 
-// cleanPath is a relative, /-separated path that path.Clean leaves alone and
+// CleanPath is a relative, /-separated path that path.Clean leaves alone and
 // that stays inside its folder.
-func cleanPath(p string) bool {
+func CleanPath(p string) bool {
 	return p != "" && p != "." && path.Clean(p) == p && !path.IsAbs(p) &&
 		p != ".." && !strings.HasPrefix(p, "../") && !strings.Contains(p, `\`)
 }

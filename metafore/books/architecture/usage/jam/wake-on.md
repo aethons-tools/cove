@@ -6,6 +6,7 @@ prereqs: intercom.md for the tools, the channel log and the relays; turn-end.md 
 tier: leaf
 updated: 2026-12-10
 ---
+
 # Waiting for a reply (wake-on)
 
 A raised studio is not one-shot. When its agent's turn ends (typically after asking
@@ -31,7 +32,7 @@ and doesn't wake the agent ([](personal-idle-ladder.md)).
 A standing session has no owner, so it gets no nags.
 
 A reply that lands while the studio is still **`running`** or
-**[`holding`](turn-end.md#holding)** also wakes it, at once. The Wake is written
+[**`holding`**](turn-end.md#holding) also wakes it, at once. The Wake is written
 straight into the live agent between turns (mid-turn, it is coalesced into one
 resume prompt at turn end), and it says why the agent was woken
 ([wake reasons](turn-end.md#wake-reasons)). A running or holding studio is never
@@ -56,8 +57,8 @@ runtime:
     warm-timeout: 5m     # how long a waiting cove stays live before it's paused (default 60s)
 ```
 
-Each field resolves independently: *`runtime.wake` > the matching `runtime.requisitioner`
-field* (`wake-poll-interval` / `warm-timeout`, kept as a fallback for
+Each field resolves independently: _`runtime.wake` > the matching `runtime.requisitioner`
+field_ (`wake-poll-interval` / `warm-timeout`, kept as a fallback for
 existing configs) **> the default**. An invalid `runtime.wake` duration fails `serve`
 at startup; an invalid Requisitioner value still falls back to the default.
 
@@ -82,14 +83,14 @@ but only some members wake for it
 (`wakes` in `internal/wakeon`):
 
 * In a `dm` or a `group`,
-every session member but the author wakes.
+  every session member but the author wakes.
 * In a `room`,
-only the session members the message mentions,
-plus those whose membership's wake mode is `all`.
+  only the session members the message mentions,
+  plus those whose membership's wake mode is `all`.
 * In a `work` log,
-only the unit's current worker (`Channel.Worker`),
-unless it's the author.
-A session called into the log doesn't wake for its messages.
+  only the unit's current worker (`Channel.Worker`),
+  unless it's the author.
+  A session called into the log doesn't wake for its messages.
 
 A session with a [session assistant](session-assistant-triage.md)
 has one more step:
@@ -140,10 +141,10 @@ The limit lifts in three ways:
 * The window slides past: the channel is quiet for long enough.
 * A person or an account posts in the channel.
 * Someone presses **Resume** in the session view
-(`POST /app/user/api/conversations/{id}/resume`).
-It's allowed to a person who may open the view of one of the channel's sessions:
-the operators, or a personal session's starter.
-Anyone else gets 404.
+  (`POST /app/user/api/conversations/{id}/resume`).
+  It's allowed to a person who may open the view of one of the channel's sessions:
+  the operators, or a personal session's starter.
+  Anyone else gets 404.
 
 **Resume** restarts the count:
 posts from before it never count toward the next trip,

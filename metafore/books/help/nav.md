@@ -11,7 +11,7 @@
   * [Destinations](concepts/destination.md)
   * [Kits and studios](concepts/kit.md)
   * [Books](concepts/books.md)
-  * [The spec board](concepts/spec-board.md)
+  * [Changing a project's books](projects/change-a-book.md)
   * [Model specs](concepts/model-spec.md)
   * [Session assistants](concepts/session-assistant.md)
   * [The config repo and its branches](concepts/config-repo.md)

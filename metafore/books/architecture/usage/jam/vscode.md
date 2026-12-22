@@ -6,6 +6,7 @@ prereqs: collaboration.md for who may SSH and the ssh_config block the CLI write
 tier: leaf
 updated: 2026-11-16
 ---
+
 # The Jam VS Code extension
 
 The extension opens a session's studio window in VS Code with one click, over Remote-SSH,
@@ -34,7 +35,7 @@ It needs:
 
 * the `jam` command-line tool from the same release or newer (the window's `ssh-proxy` is `jam`'s),
 * Microsoft's Remote - SSH extension (the extension offers to install it);
-in VSCodium, Open Remote - SSH instead (see [VSCodium](#vscodium)),
+  in VSCodium, Open Remote - SSH instead (see [VSCodium](#vscodium)),
 * macOS or Linux (Windows is refused).
 
 ## Updates
@@ -46,7 +47,7 @@ When Jam's is **newer** than the installed one it offers _Update_ or _Later_:
 * **Later** holds that version back for a day in every window; a newer one is offered at once.
 * One window offers each version per 6 h period (the notification lock, [](vscode-notifications.md)).
 * A Jam rolled back to an older extension never downgrades you, a dev build (`0.0.0`) never checks,
-and a failed check only writes a line to the Jam output channel.
+  and a failed check only writes a line to the Jam output channel.
 
 The routes: `GET /me/vscode` answers `{"available":true,"version":"0.<N>.0"}` (`{"available":false}` when the Jam has none)
 and `GET /me/vscode/jam.vsix` the file. They take an app token or a `jam login --participant` ID token;
@@ -58,7 +59,7 @@ All have the **`application`** scope: only your user settings apply, never a wor
 A repository you open can't point the extension at its own Jam or make it run its own binary.
 
 | Setting | Meaning |
-| --- | --- |
+| - | - |
 | `jam.url` | Your Jam's address, `https:` only (`http:` for localhost): the default Jam. |
 | `jam.urls` | More Jams' addresses (same rules); each gets its own sign-in and hub ([Several Jams](vscode-hub.md#several-jams)). `Jam: Add a Jam…` appends here. |
 | `jam.cliPath` | Absolute path to `jam`; empty searches `PATH`. |
@@ -80,7 +81,7 @@ the next open then reports you signed out and offers Sign In.
 Three ways in, all the same flow:
 
 * the **Open in VS Code** or **Open in VSCodium** button in the session header ([](session-view.md)),
-a `vscode://aethons.jam/session/<id>` (or `vscodium://…`) link;
+  a `vscode://aethons.jam/session/<id>` (or `vscodium://…`) link;
 * the same link from anywhere (`open vscode://aethons.jam/session/<id>`);
 * `Jam: Open Session…`, which lists your live sessions.
 
@@ -121,7 +122,7 @@ It asks the extension for everything; the webview never holds your token, the Ja
 * **Artifacts:** a file opens in the browser, a board thumb opens a board tab, and an ask reveals it in the session's conversation tab (opening the tab if needed).
 * **Board tabs:** one per board, several side by side, kept while hidden (`retainContextWhenHidden`) and restored after a reload. VS Code restores a background tab only when it is first shown, so a board opened again before then briefly has two tabs; showing the restored one closes it and reveals the other. The title is the board's, capped at 60 characters, "Whiteboard" if empty. _Open in the web app_ is in the tab. A stroke made in the last 300 ms before closing a tab may not be saved.
 * **Empty states:** "Sign in to Jam to see this conversation." (with Sign in); "Open a session to see its …" (a view in the hub with no session); "That conversation is gone, or you can't see it." (a tab); "That session has ended, or you can't see it." Only Sign in (and Try again, below) has an action.
-A failed lookup shows "Couldn't load the focused session: …" with Try again.
+  A failed lookup shows "Couldn't load the focused session: …" with Try again.
 * **Links:** the pane never navigates. `https:`, `http:` and `mailto:` links open in the browser; boards open as board tabs. `/app/user/c/<other>` opens the web app; `#ask-…` and own-conversation links scroll in place. `vscode://aethons.jam/session/<id>` (or `vscode-insiders:`) opens that session's window; `javascript:`, `command:`, `file:` and any other `vscode:` link do nothing.
 * **Push focus:** while a conversation tab is the active editor in a focused window, the extension reports its conversation as focused, so Web Push stays quiet for it. The suppression also applies to VS Code notifications, and works without Web Push configured.
 * **Live updates:** one stream per window, held from startup while signed in (no pane needs to be open), feeds the views and notifications; it restarts on sign-in, sign-out and when `jam.url` changes. Where Jam offers no live updates, the view polls every 30 s.
@@ -133,11 +134,11 @@ What notifies in VS Code and the OS, and the needs-you badge: [](vscode-notifica
 ## What it writes
 
 * **`~/.ssh/config`:** a `Host jam-<studio>` block between `# >>> jam <studio> >>>` and `# <<< jam <studio> <<<`,
-with the marker line `# managed by the Jam VS Code extension (aethons.jam)` right after the begin marker.
-The block is the one `jam ssh-config` writes ([collaboration](collaboration.md#the-ssh-commands)), plus the marker; a rerun replaces it.
-A block `jam ssh-config` wrote (no marker), or a hand-written `Host jam-<studio>`, is **left alone**.
+  with the marker line `# managed by the Jam VS Code extension (aethons.jam)` right after the begin marker.
+  The block is the one `jam ssh-config` writes ([collaboration](collaboration.md#the-ssh-commands)), plus the marker; a rerun replaces it.
+  A block `jam ssh-config` wrote (no marker), or a hand-written `Host jam-<studio>`, is **left alone**.
 * **`~/.config/jam/ssh/id_ed25519`** (the command-line tool's key, shared) and **`<studio>-cert.pub`** (an 8 h cert, renewed on open;
-the command-line tool's `ssh-proxy` renews it when a connection starts).
+  the command-line tool's `ssh-proxy` renews it when a connection starts).
 * **The token file** (described earlier).
 * **`<globalStorage>/studios/jam-<studio>.code-workspace`:** a studio window's workspace file (its remote folder named for the session, the window title, and the title-bar colors), rewritten on each open ([](session-colors.md)).
 
@@ -157,18 +158,18 @@ Microsoft's Remote - SSH is licensed to VS Code only, so in VSCodium the extensi
 Install it with `jam vscode install --code codium`. Sign-in, links and notifications use `vscodium://`; the token file is shared with VS Code.
 
 * **Server download in the studio.** Open Remote - SSH has no local download: the studio fetches
-`vscodium-reh-…` from GitHub releases (a redirect to `release-assets.githubusercontent.com`).
-A studio whose egress doesn't allow that can't install the server.
+  `vscodium-reh-…` from GitHub releases (a redirect to `release-assets.githubusercontent.com`).
+  A studio whose egress doesn't allow that can't install the server.
 * **Certificate login.** Its built-in ssh2 client can't present `CertificateFile`. The block's
-`PreferredAuthentications publickey,gssapi-with-mic` makes it fall back to your `ssh`, which can;
-OpenSSH still tries the cert first. Each connect costs one failed ssh2 attempt first, and the first
-connect to a studio asks once to trust its host key.
-A block written by an older `jam ssh-config` lacks the line: rerun `jam ssh-config --write <studio>`.
+  `PreferredAuthentications publickey,gssapi-with-mic` makes it fall back to your `ssh`, which can;
+  OpenSSH still tries the cert first. Each connect costs one failed ssh2 attempt first, and the first
+  connect to a studio asks once to trust its host key.
+  A block written by an older `jam ssh-config` lacks the line: rerun `jam ssh-config --write <studio>`.
 
 ## Troubleshooting
 
 | Symptom | Fix |
-| --- | --- |
+| - | - |
 | Remote-SSH: host identification changed (after a studio upgrade) | Run `Jam: Forget Host Key` (in the window, or pick the studio), then open the session again. |
 | "your participant sign-in is missing" from `ssh-proxy` | The `jam` command-line tool predates the extension. Install `jam` from the same release or newer. |
 | `The jam CLI was not found` | Install `jam` or set `jam.cliPath` to its absolute path. |

@@ -60,7 +60,7 @@ export function ConversationView({ id, withSession = true, frame }: {
       {q.error && <Problem error={q.error} here={here.pathname + here.search} />}
       <MessageList messages={messagesOf(q.data.pages)} channel={id} earlier={q.hasNextPage}
         loadingEarlier={q.isFetchingNextPage} onEarlier={() => void q.fetchNextPage()} stickToEnd={stick}
-        onDiscuss={c.sendTo ? (card) => composer.current?.discuss(card.id, card.question) : undefined} />
+        onDiscuss={c.sendTo ? (card) => composer.current?.discuss(card.id, card.questionLine) : undefined} />
       <PresenceStrip channel={id} />
       {c.sendTo
         ? <Composer ref={composer} key={c.sendTo} to={c.sendTo} label={c.label} attachMax={boot.attachMax} accent={c.color || undefined}

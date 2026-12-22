@@ -387,7 +387,7 @@ type FileChip struct {
 // AskRef points a reply at the ask it discusses.
 type AskRef struct {
 	ID       string `json:"id"`
-	Question string `json:"question"`
+	Question string `json:"question"` // as one line of plain text, markdown markers stripped
 }
 
 // Conversation is the right-pane view of one open channel.
@@ -504,18 +504,24 @@ type RecipientsResponse struct {
 
 // AskCard is one ask as the viewer sees it.
 type AskCard struct {
-	ID         string               `json:"id"`
-	Question   string               `json:"question"`
-	Options    []intercom.AskOption `json:"options"`
-	Version    int                  `json:"version"`
-	State      string               `json:"state"` // open | answered | withdrawn
-	AnsweredBy string               `json:"answeredBy"`
-	Choice     string               `json:"choice"` // the chosen option's label ("other" for Other)
-	Comment    string               `json:"comment"`
-	Reason     string               `json:"reason"`
-	Edited     bool                 `json:"edited"`
-	CanAnswer  bool                 `json:"canAnswer"`
-	For        string               `json:"for"` // who it is for, when Of names others than the viewer
+	ID       string `json:"id"`
+	Question string `json:"question"` // as asked (markdown source), for plain uses such as the comment box's label
+	// QuestionHTML is the question rendered as markdown (squawkrender, like a
+	// message body): the app inserts it as HTML on the card.
+	QuestionHTML template.HTML `json:"questionHtml"`
+	// QuestionLine is the question as one line of plain text, markdown
+	// markers stripped (the Open asks panel).
+	QuestionLine string               `json:"questionLine"`
+	Options      []intercom.AskOption `json:"options"`
+	Version      int                  `json:"version"`
+	State        string               `json:"state"` // open | answered | withdrawn
+	AnsweredBy   string               `json:"answeredBy"`
+	Choice       string               `json:"choice"` // the chosen option's label ("other" for Other)
+	Comment      string               `json:"comment"`
+	Reason       string               `json:"reason"`
+	Edited       bool                 `json:"edited"`
+	CanAnswer    bool                 `json:"canAnswer"`
+	For          string               `json:"for"` // who it is for, when Of names others than the viewer
 }
 
 // AnswerRequest is POST api/asks/{id}/answer: the version answered (a
@@ -607,8 +613,8 @@ type PaneBoard struct {
 // PaneAsk is an ask posted in the session's conversation, with its state.
 type PaneAsk struct {
 	ID       string `json:"id"`
-	Question string `json:"question"`
-	State    string `json:"state"` // open | answered | withdrawn
+	Question string `json:"question"` // as one line of plain text, markdown markers stripped
+	State    string `json:"state"`    // open | answered | withdrawn
 }
 
 // PaneLink is a URL from the session's conversation's messages.
@@ -856,21 +862,10 @@ type StatusView struct {
 	// Outside lists each blocker drawn on a district of its own (an outside
 	// team's), once.
 	Outside []StatusBlocker `json:"outside"`
-	// Board is the spec board the view frames; absent when no agent in the
-	// chats (Agents) exposes one the viewer may open, and always with
-	// previews off.
-	Board *StatusBoard `json:"board,omitempty"`
 	// Agents is the sessions of the agent chats, in the rail's order: the
 	// rail's Agents in the project, less the ticket sessions.
 	Agents  []string  `json:"agents"`
 	Fetched time.Time `json:"fetched"`
-}
-
-// StatusBoard is the spec board: the preview named specboard of the first
-// session in the agent chats' list that exposes one.
-type StatusBoard struct {
-	Session string `json:"session"` // the session's id
-	Preview string `json:"preview"` // the preview's URL
 }
 
 // StatusMap is map.json: the project's map of districts.
@@ -967,14 +962,19 @@ type BookPageEntry struct {
 }
 
 // BookRequestEntry is an open request: its id, its title, and its Check
-// state (absent when the import carried none).
+// state (absent when Jam hasn't checked it, or when its request.yml
+// doesn't parse).
 type BookRequestEntry struct {
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
 	State *BookCheck `json:"state,omitempty"`
+	// Pages is the pages (and nav files) it has an anchor in, by their
+	// paths under metafore/books/; in BooksView only.
+	Pages []string `json:"pages,omitempty"`
 }
 
-// BookCheck is a request's state, as protophor's Check gives it.
+// BookCheck is a request's Check state, as Jam's Check gives it
+// (books-requests.md, "A request's Check state").
 type BookCheck struct {
 	Ready      bool        `json:"ready"`
 	Conflicts  []string    `json:"conflicts"`
@@ -982,6 +982,7 @@ type BookCheck struct {
 	BlockedBy  []string    `json:"blockedBy"`
 	Unanchored []string    `json:"unanchored"`
 	NotAfter   []string    `json:"notAfter"`
+	DeadLinks  []string    `json:"deadLinks"` // the links, as written, that name no page
 	Errors     int         `json:"errors"`
 }
 
@@ -1015,13 +1016,94 @@ type BookRevision struct {
 	At     time.Time `json:"at"`
 }
 
-// BookRequest is GET …/books/requests/{id}: an open request.
+// BookRequest is GET …/books/requests/{id}: a request, with its lifecycle
+// state, its version, its Check state (absent when Jam hasn't checked it),
+// and the Check findings about it.
 type BookRequest struct {
-	ID     string            `json:"id"`
-	Title  string            `json:"title"`
-	Config string            `json:"config"` // its request.yml
-	Files  []BookRequestFile `json:"files"`  // its new files, by path
-	State  *BookCheck        `json:"state,omitempty"`
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	Config    string            `json:"config"`    // its request.yml
+	Files     []BookRequestFile `json:"files"`     // its new files, by path
+	Lifecycle string            `json:"lifecycle"` // draft, proposed, approved, building, applied, or removed
+	Version   int               `json:"version"`
+	State     *BookCheck        `json:"state,omitempty"`
+	Findings  []BookFinding     `json:"findings"`
+	// Moves is the moves the viewer may make on it now: edit, propose,
+	// approve, apply, and remove, as its state and their rights allow
+	// (books-lifecycle.md, "Who may do what").
+	Moves []string `json:"moves"`
+}
+
+// BookFinding is one Check finding: its level (error, decision, or info),
+// its code, such as stale, and the file and line it is at (0: none).
+type BookFinding struct {
+	Level   string `json:"level"`
+	Code    string `json:"code"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+}
+
+// BookRequestCreate is POST …/books/requests: a new request in draft on
+// the parent unit Unit (its tracker key or its id), whose key becomes the
+// request's id.
+type BookRequestCreate struct {
+	Unit      string `json:"unit"`
+	Title     string `json:"title"`
+	Changelog string `json:"changelog"`
+}
+
+// BookRequestEdit is POST …/books/requests/{id}/edit: ops, applied in
+// order, all or none, written against the request's Version
+// (books-lifecycle.md, "Editing a request").
+type BookRequestEdit struct {
+	Version int          `json:"version"`
+	Ops     []BookEditOp `json:"ops"`
+}
+
+// BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
+// request's version the approver read, and is required (400 without it);
+// Jam refuses (409) a request that has moved on since.
+type BookRequestApprove struct {
+	Version int `json:"version"`
+}
+
+// BookEditOp is one of an edit's ops: Op names it (page, change, insert,
+// delete, slot, drop, reanchor, add-page, remove-page, add-file, or
+// fields), and the other fields are its arguments, as books-lifecycle.md's
+// ops table has them.
+type BookEditOp struct {
+	Op     string `json:"op"`
+	Page   string `json:"page,omitempty"`
+	Path   string `json:"path,omitempty"` // add-page's, remove-page's, and add-file's
+	Find   string `json:"find,omitempty"`
+	Before bool   `json:"before,omitempty"` // an insert before find, not after
+	// In has change, insert, and delete edit a slot's text of a request in
+	// this one's after, not the page.
+	In        *BookSlotRef `json:"in,omitempty"`
+	Text      *string      `json:"text,omitempty"`
+	Slot      string       `json:"slot,omitempty"`
+	Data      string       `json:"data,omitempty"` // add-file's bytes, in base64
+	Title     *string      `json:"title,omitempty"`
+	Changelog *string      `json:"changelog,omitempty"`
+	After     *[]string    `json:"after,omitempty"`
+}
+
+// BookSlotRef names a request's slot.
+type BookSlotRef struct {
+	Request string `json:"request"`
+	Slot    string `json:"slot"`
+}
+
+// BookRequestRefusal is a refused write: an APIError (Code conflict for a
+// 409, refused for a 422 naming the op), with, for a 409 on the version,
+// the request's Version now, or, for a refusal because of Check, its
+// findings.
+type BookRequestRefusal struct {
+	Error    string        `json:"error"`
+	Code     string        `json:"code"`
+	Version  int           `json:"version,omitempty"`
+	Findings []BookFinding `json:"findings,omitempty"`
 }
 
 // BookRequestFile is a request's new file, by its path under

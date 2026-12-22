@@ -77,12 +77,8 @@ func (h *handler) apiStatus(w http.ResponseWriter, r *http.Request) {
 	for i, inst := range agents {
 		v.Agents[i] = inst.ActorID
 	}
-	v.Board = h.statusBoard(r, p, agents)
 	h.writeJSON(w, r, http.StatusOK, v)
 }
-
-// specboardPreview is the name the editor exposes the spec board under.
-const specboardPreview = "specboard"
 
 // statusAgents is the agent chats' list of project: the sessions of the
 // rail's Agents in project, less the ticket sessions, in the rail's order.
@@ -103,25 +99,6 @@ func (h *handler) statusAgents(r *http.Request, p jam.Participant, project strin
 	return out
 }
 
-// statusBoard is the preview named specboard of the first of agents (the
-// agent chats' list) whose studio exposes one the viewer may open, as its
-// Previews list shows it; nil when there is none or previews are off.
-func (h *handler) statusBoard(r *http.Request, p jam.Participant, agents []jam.Instance) *StatusBoard {
-	if h.d.PreviewURL == nil {
-		return nil
-	}
-	for _, inst := range agents {
-		var pane SessionPane
-		h.panePreviews(r, p, inst, &pane)
-		for _, pv := range pane.Previews {
-			if pv.Name == specboardPreview {
-				return &StatusBoard{Session: inst.ActorID, Preview: pv.URL}
-			}
-		}
-	}
-	return nil
-}
-
 // statusFailed answers 502 naming the source that failed.
 func (h *handler) statusFailed(w http.ResponseWriter, project, source string, err error) {
 	h.lg.Warn("status view: "+source+" failed", "project", project, "err", err)
@@ -129,11 +106,12 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 }
 
 // statusBooks is what the status view reads of proj from Jam's books store:
-// its map (nil when it has none), its requests' states by request id, and
-// its pages by label, each with its title and its route in the Books view.
-// With no books store, it is all empty.
-func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]status.Request, map[string]StatusPage, error) {
-	reqs, pages := map[string]status.Request{}, map[string]StatusPage{}
+// its map (nil when it has none), its requests by request id, and its pages
+// by label, each with its title and its route in the Books view. A book a
+// re-import removes while it reads is left out. With no books store, it is
+// all empty.
+func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]books.Request, map[string]StatusPage, error) {
+	reqs, pages := map[string]books.Request{}, map[string]StatusPage{}
 	if h.d.Books == nil {
 		return nil, reqs, pages, nil
 	}
@@ -150,16 +128,17 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 		return nil, nil, nil, err
 	}
 	for _, rq := range rqs {
-		if rq.State != nil {
-			reqs[rq.ID] = *rq.State
-		}
+		reqs[rq.ID] = rq
 	}
 	bs, err := h.d.Books.Books(ctx, id)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	for _, b := range bs {
-		files, err := h.d.Books.Files(ctx, id, b.Folder)
+		files, err := h.d.Books.Pages(ctx, id, b.Folder)
+		if errors.Is(err, books.ErrNotFound) { // a re-import removed it since Books
+			continue
+		}
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -193,11 +172,11 @@ func bookPageRoute(project, folder, p string) string {
 	return "/app/user/p/" + url.PathEscape(project) + "/books/" + url.PathEscape(folder) + "/" + strings.Join(segs, "/")
 }
 
-// statusView joins a project's board with its map, its requests' states and
-// its pages (statusBooks). A nil map is a project with no map: every ticket is on the
+// statusView joins a project's board with its map, its requests and its
+// pages (statusBooks). A nil map is a project with no map: every ticket is on the
 // Unplaced lot. A canceled ticket, or one done before the window, isn't
 // shown.
-func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request, pages map[string]StatusPage,
+func statusView(proj jam.Project, m *status.Map, reqs map[string]books.Request, pages map[string]StatusPage,
 	issues []tracker.BoardIssue, ownTeam string, now time.Time) StatusView {
 	v := StatusView{Project: proj.Name, MapMissing: m == nil,
 		Tickets: []StatusTicket{}, Outside: []StatusBlocker{}, Fetched: now}
@@ -211,10 +190,7 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request,
 		if i.Role == tracker.RoleCanceled || i.Role == tracker.RoleDone && i.DoneAt.Before(now.Add(-doneWindow)) {
 			continue
 		}
-		var req *status.Request
-		if r, ok := reqs[i.Identifier]; ok {
-			req = &r
-		}
+		req := ticketRequest(i, reqs)
 		t := StatusTicket{Identifier: i.Identifier, Title: i.Title, URL: i.URL, State: i.State,
 			Status: string(status.Classify(i, req)), District: status.Place(placing, ownTeam, i),
 			Pages: []StatusPage{}, Labels: nonNil(i.Labels), WaitsOn: nonNil(status.WaitsOn(i, req)), Blockers: []StatusBlocker{}}
@@ -241,6 +217,33 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]status.Request,
 		v.Tickets = append(v.Tickets, t)
 	}
 	return v
+}
+
+// ticketRequest is i's request as status.Classify takes it: its own Check
+// state when i is a request's parent unit, else its parent unit's request's;
+// marked Unapproved while its parent unit's request is draft or proposed,
+// even when i has its own request (books-lifecycle.md, "The states"); nil
+// when it has none, or one with no Check state that holds nothing up.
+func ticketRequest(i tracker.BoardIssue, reqs map[string]books.Request) *status.Request {
+	own, hasOwn := reqs[i.Identifier]
+	parent, hasParent := reqs[i.Parent]
+	hasParent = hasParent && i.Parent != ""
+	rq, ok := own, hasOwn
+	if !ok {
+		rq, ok = parent, hasParent
+	}
+	var out *status.Request
+	if ok && rq.Check != nil {
+		c := *rq.Check
+		out = &c
+	}
+	if hasParent && jam.Unapproved(parent.State) {
+		if out == nil {
+			out = &status.Request{Ready: true}
+		}
+		out.Unapproved = true
+	}
+	return out
 }
 
 // statusMap is m as the API carries it.

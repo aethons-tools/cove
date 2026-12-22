@@ -35,6 +35,9 @@ func TestClassify(t *testing.T) {
 		{"backlog", tracker.BoardIssue{Role: tracker.RoleUnmapped}, nil, Plan},
 		{"backlog, open blocker", tracker.BoardIssue{Role: tracker.RoleUnmapped, Blockers: open}, nil, Plan},
 		{"backlog, request not ready", tracker.BoardIssue{Role: tracker.RoleUnmapped}, notReady, Plan},
+		{"ready, request not approved", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Ready: true, Unapproved: true}, Waiting},
+		{"in progress, request not approved", tracker.BoardIssue{Role: tracker.RoleInProgress}, &Request{Ready: true, Unapproved: true}, Blocked},
+		{"backlog, request not approved", tracker.BoardIssue{Role: tracker.RoleUnmapped}, &Request{Ready: true, Unapproved: true}, Plan},
 	} {
 		if got := Classify(tc.i, tc.req); got != tc.want {
 			t.Errorf("%s: Classify = %q, want %q", tc.name, got, tc.want)
@@ -116,6 +119,9 @@ func TestWaitsOn(t *testing.T) {
 		{"ready, after-blocked request", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{BlockedBy: []string{"COV-555"}}, []string{"request: after COV-555"}},
 		{"ready, request not ready", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{}, []string{"request: not ready"}},
 		{"ready, request ready", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Ready: true}, nil},
+		{"ready, request not approved", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Ready: true, Unapproved: true}, []string{"request: not approved"}},
+		{"ready, request not approved, stale", tracker.BoardIssue{Role: tracker.RoleReady}, &Request{Unapproved: true, Stale: []Stale{{Slot: "2"}}},
+			[]string{"request: not approved", "request: stale"}},
 		{"done, canceled blocker", tracker.BoardIssue{Role: tracker.RoleDone, Blockers: canceled}, &Request{Conflicts: []string{"x"}}, nil},
 		{"in review", tracker.BoardIssue{Role: tracker.RoleInReview}, nil, nil},
 		{"in progress", tracker.BoardIssue{Role: tracker.RoleInProgress}, nil, nil},

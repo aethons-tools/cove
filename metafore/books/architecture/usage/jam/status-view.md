@@ -1,11 +1,12 @@
 ---
-summary: "The metafore status view's model: the board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), which `ListBoard` lists from the project's units in Jam's store, the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the JSON shapes of the map and the requests' states (`status.Map`, `status.Requests`) that Jam reads from its books store, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
-read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of the map or the requests' states as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`).
-owns: "the board types in `internal/tracker/board.go` and what `ListBoard` lists from Jam's units, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of the map and the requests' states as Jam reads them, and the `Status*` API types. Does NOT own the status API or the status page in the Jam app (status-page.md), how the map and the states reach Jam's store (books.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+summary: "The metafore status view's model: the board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), which `ListBoard` lists from the project's units in Jam's store, the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), among them a request that isn't `ready` and a parent's request that isn't approved, how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the JSON shapes of the map and the requests' Check states (`status.Map`, `status.Requests`) that Jam reads from its books store, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
+read_when: "You are implementing or changing a tracker's `ListBoard`, the status rules, why a ticket waits on its request (`request: not approved`), placement on the map, the shape of the map or the requests' states as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`)."
+owns: "the board types in `internal/tracker/board.go` and what `ListBoard` lists from Jam's units, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of the map and the requests' states as Jam reads them, and the `Status*` API types. Does NOT own the status API or the status page in the Jam app (status-page.md), the map's format (books-map.md), a request's Check state (books-requests.md) or its lifecycle (books-lifecycle.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
+
 # The status view
 
 The status view shows a project's tickets by status as markers on a map of the project's metaphor.
@@ -34,7 +35,8 @@ A tracker adapter reads the tracker into units as the rest of this section says 
 
 A `BoardIssue` carries the ticket's `Identifier`, `Title`, `URL`,
 the tracker's state name (`State`), its `Role`, its tracker team key or repository (`Team`),
-its `Labels`, `Updated`, `DoneAt` (zero unless done), and its `Blockers`.
+its `Labels`, `Updated`, `DoneAt` (zero unless done), its `Blockers`,
+and its `Parent`, the parent ticket's identifier (empty for none).
 
 `Role` is a `BoardRole`, read through the tracker's state map in the `requisitioner` block
 ([requisitioner-config](requisitioner-config.md)):
@@ -42,7 +44,7 @@ its `Labels`, `Updated`, `DoneAt` (zero unless done), and its `Blockers`.
 Two roles come from the tracker itself, because the state map has none for them:
 
 | Role | Linear | GitHub | GitLab |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `done` | state type `completed` | closed, any reason but `not_planned` | closed |
 | `canceled` | state type `canceled` | closed, reason `not_planned` | never |
 
@@ -70,7 +72,7 @@ and its `Team` and `Identifier` name the repository it is in now.
 A tracker's `Snapshot` reads a bounded board:
 
 | Tracker | Reads at most | Past the cap |
-| --- | --- | --- |
+| - | - | - |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
 | Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits. A tracker adapter's `Changes` reads on past the cap while its cursor would otherwise stick ([tracker-adapters](tracker-adapters.md#import)) |
 
@@ -86,7 +88,7 @@ an issue with more than 50 incoming relations is held, and shows `more relations
 A ticket takes the first that fits:
 
 | Status | Value | Rule |
-| --- | --- | --- |
+| - | - | - |
 | Done | `done` | role `done` (the board holds only those done since `doneSince`, 48 hours) |
 | Blocked | `blocked` | role `needs-input` or `blocked`; or role `in-progress` or `in-review`, and waiting (below) |
 | In review | `review` | role `in-review` |
@@ -95,20 +97,24 @@ A ticket takes the first that fits:
 | Ready | `ready` | role `ready` |
 | Needs planning | `plan` | any other open ticket, including one that waits |
 
-So *Blocked* holds the tickets that wait on a person:
+So _Blocked_ holds the tickets that wait on a person:
 their owner's answer, or the blocker or request that holds up work someone has started.
-*Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
+_Ready, blocked_ holds the tickets in the ready state that wait on another ticket or on a request.
 The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
-but it doesn't read the requests' states:
+and a ticket under the parent of a request that isn't approved,
+but it doesn't read the requests' Check states:
 it dispatches a ticket whose request isn't `ready`.
-A ticket in the backlog that waits is still *Needs planning*.
+A ticket in the backlog that waits is still _Needs planning_.
 
-A ticket is *waiting* when either of these holds:
+A ticket is _waiting_ when either of these holds:
 
-- One of its blockers isn't `Satisfied`.
-- Its request isn't `ready`. `req` is the state of the ticket's request in Jam's store ([](books.md)),
-  or nil when the ticket has no request there, or its request has no state.
-  A request that is `ready` doesn't hold up the ticket.
+* One of its blockers isn't `Satisfied`.
+* Its request isn't `ready`. A ticket's request is its own when the ticket is a request's parent unit,
+  or else its parent unit's request.
+  `req` is that request's Check state in Jam's store ([](books-requests.md#a-requests-check-state)),
+  or nil when the ticket has no request.
+* Its parent unit's request is `draft` or `proposed`:
+  its reason is `request: not approved`, and the Requisitioner doesn't dispatch it ([](books-lifecycle.md#the-states)).
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
 It is nil for any other ticket, such as a done ticket with a canceled blocker,
@@ -116,7 +122,7 @@ or a ticket in the backlog with an open blocker, whose card still shows each ope
 a done ticket's card shows none ([status page](status-page.md)).
 
 | Cause | Reason |
-| --- | --- |
+| - | - |
 | An unsatisfied blocker | `COV-601 (In Review)`: its identifier and state |
 | Role `needs-input` or `blocked` | `an answer from its owner` |
 | A request in conflict | `request: conflict` |
@@ -136,7 +142,7 @@ a done ticket's card shows none ([status page](status-page.md)).
    The project's own tickets are never placed by `teams`.
 2. Otherwise, the first of the ticket's `page:` labels that a district's `pages` glob matches
    (`path.Match`), taking the first such district in the map's order.
-3. Otherwise `_unplaced` (`status.Unplaced`), the lot the view always draws, named *Not on any page*.
+3. Otherwise `_unplaced` (`status.Unplaced`), the lot the view always draws, named _Not on any page_.
 
 A ticket is never placed by its title.
 Page labels have the tickets' form:
@@ -152,9 +158,8 @@ The ticket it blocks stays on its own district either way.
 
 ## The JSON files
 
-The map and the requests' states reach Jam's store in a project's import ([](books.md#the-import)):
-the map as `map.yml`'s text, which Jam parses as `status.Map`,
-and the states as the `states` of `request check --json`'s output, which Jam reads as `status.Requests`.
+Jam's store holds the map ([](books-map.md)), which Jam parses as `status.Map`,
+and each open request's Check state ([](books-requests.md#check-in-go)), which it reads as `status.Requests`.
 The shapes below are the ones the team site published, which the `status` package keeps.
 
 `map.json` is `metafore/map.yml` as JSON:
@@ -171,22 +176,22 @@ The shapes below are the ones the team site published, which the `status` packag
 and each pair in `links` is a line between two districts.
 
 `requests.json` holds Check's state for each open request, keyed by request id,
-as `analyze()` in `third_party/protophor/bookbuild/requests/model.js` gives it:
+as `anchors.Analyze` gives it:
 
 ```json
 {"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
-                         "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"errors":0}}}
+                         "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"deadLinks":[],"errors":0}}}
 ```
 
-A `stale` entry names a `slot` or a `page`; `errors` is a count.
+A `stale` entry names a `slot` or a `page`; `deadLinks` lists the links that name no page; `errors` is a count.
 
 ## The API types
 
 `internal/jam/userui/apitypes.go` holds the status API's answer, mirrored in `web/app/src/api/types.ts`:
 
 | Type | Holds |
-| --- | --- |
-| `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `board`; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
+| - | - |
+| `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
 | `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |
 | `StatusPage` | a `page:` label's `label`, `title`, and `url`, its route in the Books view; `url` is `""` when no page in the project's books has the label |

@@ -6,6 +6,7 @@ prereqs: ui.md (the Jam app, its login and installing it); credentials.md (suppl
 tier: leaf
 updated: 2026-11-15
 ---
+
 # Push notifications
 
 Jam uses standard **Web Push**: a member's browser subscribes with its own
@@ -17,15 +18,15 @@ member turns them on in each browser or installed app they want buzzed.
 ## Enabling push on a Jam
 
 1. **Generate a key pair**—`jam push keygen` prints a fresh VAPID pair:
-`private: …` and `public: …`. Only the private half is kept; Jam derives the
-public one from it.
+   `private: …` and `public: …`. Only the private half is kept; Jam derives the
+   public one from it.
 2. **Store the private key as a credential**—add it to the credentials file
-under a name of your choosing, for example `jam-vapid` (see
-[credentials](credentials.md)), and demand it under `credentials:` in the
-serve config. Like every Jam secret it is resolved on the host, held in
-memory and never written to disk, `argv`, or logs.
+   under a name of your choosing, for example `jam-vapid` (see
+   [credentials](credentials.md)), and demand it under `credentials:` in the
+   serve config. Like every Jam secret it is resolved on the host, held in
+   memory and never written to disk, `argv`, or logs.
 3. **Turn it on** with a `runtime.push` block (for its keys, see
-[The serve config](serve.md#the-serve-config)):
+   [The serve config](serve.md#the-serve-config)):
 
    ```yaml
    runtime:
@@ -35,10 +36,10 @@ memory and never written to disk, `argv`, or logs.
        preview: true
    ```
 4. **Open egress**—the Jam host needs outbound HTTPS to the push services:
-`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`
-and `*.notify.windows.com`.
+   `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`
+   and `*.notify.windows.com`.
 5. **Serve over HTTPS**—browsers offer push only to a secure origin (or
-`localhost`), the same rule as [installing the app](ui.md#installing-the-app).
+   `localhost`), the same rule as [installing the app](ui.md#installing-the-app).
 
 `jam serve` **refuses to start** when the block is set but the credential
 can't be resolved or isn't a valid P-256 private key; the error names the
@@ -56,7 +57,7 @@ menu at the right of the [title bar](ui.md#the-title-bar-and-look). It reflects
 this browser only:
 
 | The item reads | Meaning |
-| --- | --- |
+| - | - |
 | **`Notifications: Off`** | Click to turn on: the browser asks for permission, subscribes, and Jam stores the subscription. |
 | **`Notifications: On`** | Click to turn off: the browser unsubscribes and Jam deletes the subscription. |
 | **`Notifications: Blocked in browser settings`** | Permission was denied; allow notifications for the Jam site in the browser's settings, then reload. |
@@ -83,12 +84,12 @@ buzzed for:
 
 * any message in a **chat** (direct or group);
 * in a **room** or a **work log**, a message that mentions them
-(an `@<name>` in its body, recorded as its mentions:
-[wake-on](wake-on.md#who-wakes-depends-on-the-conversations-kind));
+  (an `@<name>` in its body, recorded as its mentions:
+  [wake-on](wake-on.md#who-wakes-depends-on-the-conversations-kind));
 * in any channel, an **ask** whose `of` names them, a **call-in** inviting them, or
-an **escalation** reaching them.
-An ask with no `of` (anyone in the channel may answer) buzzes no one as an ask;
-in a chat it buzzes as any message does.
+  an **escalation** reaching them.
+  An ask with no `of` (anyone in the channel may answer) buzzes no one as an ask;
+  in a chat it buzzes as any message does.
 
 The same set reaches the Jam VS Code extension
 ([notifications](vscode-notifications.md)).
@@ -107,21 +108,21 @@ stops suppressing within 60 s. Nothing about focus is stored. The suppression al
 ## On the device
 
 * **One notification per conversation.** A newer message replaces the
-conversation's notification instead of stacking another: it reads
-"_N_ new messages · latest: …" and buzzes again.
+  conversation's notification instead of stacking another: it reads
+  "_N_ new messages · latest: …" and buzzes again.
 * **Tapping it** opens the conversation—in an open Inbox window if there
-is one (focused and moved to it), else in a new one; an admin window is
-never navigated away.
+  is one (focused and moved to it), else in a new one; an admin window is
+  never navigated away.
 * **App badge.** Where the platform has one (the installed app on desktop
-Chrome/Edge, Android launchers that support it, iOS Home Screen), the icon
-shows your total unread in your live conversations (the rail's `me`,
-[rail-api](rail-api.md#sections); `jam.UnreadTotal`): set by each push, and updated by the Inbox as you
-read, so it clears once everything is read.
+  Chrome/Edge, Android launchers that support it, iOS Home Screen), the icon
+  shows your total unread in your live conversations (the rail's `me`,
+  [rail-api](rail-api.md#sections); `jam.UnreadTotal`): set by each push, and updated by the Inbox as you
+  read, so it clears once everything is read.
 * **Signing out** (principal menu → Sign out) first turns Notifications off
-for _this_ device—unsubscribing it and deleting its subscription—so the
-next person on a shared device isn't buzzed with your messages. If that
-fails, sign-out goes ahead and the subscription moves to whoever signs in
-next (as described earlier).
+  for _this_ device—unsubscribing it and deleting its subscription—so the
+  next person on a shared device isn't buzzed with your messages. If that
+  fails, sign-out goes ahead and the subscription moves to whoever signs in
+  next (as described earlier).
 
 ## Sounds
 
@@ -132,37 +133,37 @@ each **Off** or one of a few chimes, plus one volume and a ▶ preview. The
 settings stay in this browser.
 
 * **While a Jam window is open** (even a background tab), the Inbox plays the
-chime when something changes: the Needs you chime when a conversation starts needing
-you (an ask, a call-in or escalation, or a session waiting on a person),
-else the Messages chime when one has more unread. It stays quiet for the
-conversation you are looking at. Across your open Jam tabs it plays at
-most one chime a second (a Needs you chime still plays right after a
-Messages one; anything else in that second is dropped, not queued).
-Browsers play sound only after you've clicked or typed in the page once;
-until then the page stays quiet rather than chiming late.
+  chime when something changes: the Needs you chime when a conversation starts needing
+  you (an ask, a call-in or escalation, or a session waiting on a person),
+  else the Messages chime when one has more unread. It stays quiet for the
+  conversation you are looking at. Across your open Jam tabs it plays at
+  most one chime a second (a Needs you chime still plays right after a
+  Messages one; anything else in that second is dropped, not queued).
+  Browsers play sound only after you've clicked or typed in the page once;
+  until then the page stays quiet rather than chiming late.
 * **Push notifications** can't carry a custom sound—the web gives a
-notification only the OS's sound or none. Jam makes a push **silent** while
-a Jam page that can chime (clicked at least once, not frozen) has checked
-in within the last 90 seconds, or when that kind's sound is Off; otherwise
-the OS plays its notification sound (on macOS, set per app under System
-Settings → Notifications). Each push says which kind it is (`needs` for an
-ask, call-in or escalation).
+  notification only the OS's sound or none. Jam makes a push **silent** while
+  a Jam page that can chime (clicked at least once, not frozen) has checked
+  in within the last 90 seconds, or when that kind's sound is Off; otherwise
+  the OS plays its notification sound (on macOS, set per app under System
+  Settings → Notifications). Each push says which kind it is (`needs` for an
+  ask, call-in or escalation).
 
 ## Privacy and previews
 
 * Payloads are **end-to-end encrypted** to the browser; the push service sees
-only their size and timing.
+  only their size and timing.
 * With `preview: true` (the default) a notification shows the sender, the
-conversation and the start of the message—**on the lock screen**, too.
-`preview: false` replaces the text with `New message`.
-`preview` also governs the VS Code and OS notifications (it can only be set inside `runtime.push`), and whether an OS notification's body shows on the lock screen follows the OS's own settings.
+  conversation and the start of the message—**on the lock screen**, too.
+  `preview: false` replaces the text with `New message`.
+  `preview` also governs the VS Code and OS notifications (it can only be set inside `runtime.push`), and whether an OS notification's body shows on the lock screen follows the OS's own settings.
 * Jam picks a recipient's subscriptions itself; a member can only add or delete
-their own.
+  their own.
 
 ## Troubleshooting
 
 | Symptom | Fix |
-| --- | --- |
+| - | - |
 | `Notifications: Blocked in browser settings` | The browser's permission for the Jam site is _Block_. Allow notifications for the site (the padlock/site-settings menu), then reload. Jam can't re-ask once blocked. |
 | "Add Jam to your Home Screen …" on iPhone/iPad | iOS delivers push only to the Home Screen app: tap Share → Add to Home Screen, open Jam from the icon, turn Notifications on there. |
 | No Notifications item | Push isn't configured, you're not a member, or the browser has no Web Push (a non-HTTPS origin counts). |

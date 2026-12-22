@@ -44,14 +44,16 @@ type User struct {
 }
 
 // PullRequest is a pull request's state: open, merged or closed, and By who
-// merged or closed it (zero while open). Head is its head commit's sha.
+// merged or closed it (zero while open). Head is its head commit's sha, and
+// MergeCommit its merge commit's once merged ("" until then).
 type PullRequest struct {
-	Number  int
-	Title   string
-	State   string
-	By      User
-	HTMLURL string
-	Head    string
+	Number      int
+	Title       string
+	State       string
+	By          User
+	HTMLURL     string
+	Head        string
+	MergeCommit string
 }
 
 // CheckRun is one check run on a commit: Status queued, in_progress,
@@ -150,6 +152,9 @@ func (c *Client) PullRequest(ctx context.Context, repo string, n int) (PullReque
 		Head     struct {
 			SHA string `json:"sha"`
 		} `json:"head"`
+		// MergeCommitSHA is the merge commit once merged; before that, a
+		// test merge's, which isn't read.
+		MergeCommitSHA string `json:"merge_commit_sha"`
 	}
 	if _, err := c.getPull(ctx, base+"/pulls/"+strconv.Itoa(n), &pr); err != nil {
 		return PullRequest{}, err
@@ -157,7 +162,7 @@ func (c *Client) PullRequest(ctx context.Context, repo string, n int) (PullReque
 	out := PullRequest{Number: pr.Number, Title: pr.Title, State: PullOpen, HTMLURL: pr.HTMLURL, Head: pr.Head.SHA}
 	switch {
 	case pr.Merged:
-		out.State, out.By = PullMerged, pr.MergedBy.user()
+		out.State, out.By, out.MergeCommit = PullMerged, pr.MergedBy.user(), pr.MergeCommitSHA
 	case pr.State == "closed":
 		var is struct {
 			ClosedBy *ghUser `json:"closed_by"`

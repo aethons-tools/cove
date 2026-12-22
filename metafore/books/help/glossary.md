@@ -2,11 +2,14 @@
 id: ROOT/glossary
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Glossary
 
-<!-- Being filled in a term at a time. -->
-<!-- Idea waiting on it (Linear, label page:ROOT/glossary): -->
-<!-- COV-305, each manual should include a glossary. -->
+:::internal
+Being filled in a term at a time.
+Idea waiting on it (Linear, label page\:ROOT/glossary):
+COV-305, each manual should include a glossary.
+:::
 
 The words this manual uses for Jam's parts,
 each with a one-line meaning

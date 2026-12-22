@@ -6,6 +6,7 @@ prereqs: comms-addressing.md for a Project's members and rooms and `send(to=…)
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Discord delivery & reply attribution
 
 In a Project whose chat service is `discord`, Jam posts people's `dm` and `group` messages to their
@@ -51,7 +52,7 @@ user id binds **one person Jam-wide** (their Discord account in the
 **Copy User ID**.
 
 A project's chat service is `chat-service: discord` in its `project.yml`
-(absent = none), committed to the config repo. `jam project chat-service show --project <project>` prints the configured service or `(none)`, with the same
+(absent \= none), committed to the config repo. `jam project chat-service show --project <project>` prints the configured service or `(none)`, with the same
 admin-client flags as every other `jam` verb.
 
 ## Egress & the reply loop
@@ -59,9 +60,9 @@ admin-client flags as every other `jam` verb.
 **What's posted where.** The Discord relay renders the [channel log](intercom.md#enabling-it):
 
 * a `dm` or a `group` onto the inbox channel of each person in it (but the post's
-author) in a project whose chat service is `discord`—a person with no
-Discord inbox is reached on Linear instead
-([comms-addressing](comms-addressing.md), delivery and reply semantics);
+  author) in a project whose chat service is `discord`—a person with no
+  Discord inbox is reached on Linear instead
+  ([comms-addressing](comms-addressing.md), delivery and reply semantics);
 * a **room** bound to a Discord channel onto that channel.
 
 Nothing else is posted to Discord:
@@ -84,12 +85,12 @@ has no conversation to go to and is dropped. Who the
 reply is _from_ is decided by [the attribution rules](#who-a-discord-reply-is-from).
 
 * **In an inbox, only a reply routes.** A person's inbox is shared by all
-their `dm` and `group` conversations, so a bare post there belongs to none and is dropped (Jam's own
-posts, echoed back, are dropped the same way). A bare post in a **room's**
-channel goes to the room.
+  their `dm` and `group` conversations, so a bare post there belongs to none and is dropped (Jam's own
+  posts, echoed back, are dropped the same way). A bare post in a **room's**
+  channel goes to the room.
 * **Bots are not routed.**
 * **Receipts are currently unpruned**—one entry per post on local disk
-(a known follow-up, not a correctness issue).
+  (a known follow-up, not a correctness issue).
 
 ## Who a Discord reply is from
 
@@ -97,13 +98,13 @@ Jam decides a reply's sender from Discord's immutable **author id**, never the
 display name (which anyone can set), in order:
 
 1. An author id **bound** to exactly one member of the project → that user, in
-**any** channel, shared inboxes included.
+   **any** channel, shared inboxes included.
 2. A channel that is the `discord` inbox of **exactly one** member (and not also
-a room's) → that user, **only while they are unbound**.
+   a room's) → that user, **only while they are unbound**.
 3. Otherwise → the **account** their author id is recorded as on the discord
-connection (labelled with their display name)—or, once an operator links
-it to a user who is a member (`jam account list --connection discord`,
-then `account link <account> <user>`), that user.
+   connection (labelled with their display name)—or, once an operator links
+   it to a user who is a member (`jam account list --connection discord`,
+   then `account link <account> <user>`), that user.
 
 Rule 2 keeps unbound members working; once someone is bound, only their own
 Discord account counts as them, so someone else posting in their inbox is

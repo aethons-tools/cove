@@ -2,6 +2,7 @@
 id: ROOT/concepts/project
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Projects
 
 A **project** is one area of work on a Jam,
@@ -84,19 +85,17 @@ You cannot rename `default`,
 and you cannot rename another project to `default`.
 
 :::internal
-
 ## Notes for the team
 
 * A project is `projects/<name>/` in the config repo:
-`project.yml` (members, rooms, escalation, chat service),
-its agent context and `roles/`.
-Its id is `prj_…`; roles, grants and sessions refer to it by id.
+  `project.yml` (members, rooms, escalation, chat service),
+  its agent context and `roles/`.
+  Its id is `prj_…`; roles, grants and sessions refer to it by id.
 * `default` is created by the first write that names it.
 * The console's delete guard is `projectRef` (`internal/jam/adminui/projects.go`):
-members, standing agents, roles, sessions not yet gone, grants.
-Applying a removal from the config repo has its own guard (`config_plan_delete.go`).
+  members, standing agents, roles, sessions not yet gone, grants.
+  Applying a removal from the config repo has its own guard (`config_plan_delete.go`).
 * `jam project list` lists the projects.
 * Depth: `metafore/books/architecture/usage/jam/projects.md`,
-`comms-addressing.md` (members and rooms).
-
+  `comms-addressing.md` (members and rooms).
 :::

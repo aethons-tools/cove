@@ -4,18 +4,19 @@ read_when: You are running or administering a Jam service — standing it up, si
 owns: the map of the jam operator/usage docs and how they relate
 prereqs: ../../OVERVIEW.md for the studio image and its security model
 tier: section
-updated: 2026-12-17
+updated: 2026-12-22
 ---
+
 # `jam`—operating the central service
 
 `jam` is a **durable, always-on host service** that a fleet of hardened studios points at. It does three things for the studios it serves:
 
 * **Brokers credentials + egress**—a studio reaches Anthropic and git through
-Jam with only a scoped _identity token_; Jam holds the real credentials
-and injects them. The high-value secrets live in Jam, never in the studio.
+  Jam with only a scoped _identity token_; Jam holds the real credentials
+  and injects them. The high-value secrets live in Jam, never in the studio.
 * **Holds the roster (RBAC)**—a top-level **Actor** (one identity + token) is
-granted ***Role****s within **Project***s; a Role owns the security scope the broker
-enforces.
+  granted **Role**s within **Project**s; a Role owns the security scope the broker
+  enforces.
 * **Serves the kit registry**—named, versioned kit definitions a Role can bind.
 
 `jam` ships as one binary (minting is `jam mint`), released alongside
@@ -32,10 +33,10 @@ five pillars), see the design history:
 ## Which doc for which task
 
 | Doc | Read when |
-| --- | --- |
+| - | - |
 | [mint](mint.md) | You are supplying a credential that mints a token: a GitHub App installation token or an Anthropic WIF bearer. |
 | [dispatch-runbook](dispatch-runbook.md) | You are standing up (or reproducing) a real Linear→studio dispatch loop end to end and want the ordered steps + the field gotchas (egress, cert-name, flat-vs-grouped labels), not the per-field reference. |
-| [credentials](credentials.md) | You are supplying the real secrets a Jam brokers/uses—writing ~/.config/jam/credentials.yml, choosing value/command/global/mint per credential, or wiring credentials-file—and want the file format and the demand/supply split. For where the values come from (the credentials file or Google Secret Manager) read [secret-stores](secret-stores.md); for the Credentials page, [ui-credentials](ui-credentials.md). |
+| [credentials](credentials.md) | You are supplying the real secrets a Jam brokers/uses—writing \~/.config/jam/credentials.yml, choosing value/command/global/mint per credential, or wiring credentials-file—and want the file format and the demand/supply split. For where the values come from (the credentials file or Google Secret Manager) read [secret-stores](secret-stores.md); for the Credentials page, [ui-credentials](ui-credentials.md). |
 | [serve.md](serve.md) | Standing up the service: `jam serve`, the serve-config YAML (listen, TLS, `store-postgres`, `state-dir`, credentials, the subscription account pool) and its key table, the broker model, where studios run (Studio Managers), and the off-loopback exposure rule. |
 | [serve-store](serve-store.md) | You are writing the `store-postgres` block, `serve` refused to start over the store or a removed storage key, you want a local Postgres to develop against, or you need to know how Jam caps concurrent sessions (the allocation ledger). |
 | [serve-upgrades](serve-upgrades.md) | You are upgrading a Jam across the project-id or channel-log release, or one that moved the relay files into `state-dir`, and need the steps and what is lost if you skip one. |
@@ -45,12 +46,12 @@ five pillars), see the design history:
 | [destination-endpoints](destination-endpoints.md) | You are giving one service several addresses in one destination (an `endpoints:` list), a destination write or config plan was refused over an endpoint (a name, a clashing route, a reserved path, a subdomain), or you need to know which endpoint the broker picks for a host and path. |
 | [destination-api](destination-api.md) | You are calling or changing /app/admin/api/destinations (the destination page's reads and writes), or a destination write from the admin UI was refused and you want to know which field the error names. |
 | [destination-header-logging](destination-header-logging.md) | A brokered request fails auth and you need to see which identity header the studio sent or which credential and username Jam forwarded (redacted), or you are turning a destination's `log_headers_in`/`log_headers_out` on or off. |
-| [connector](connector.md) | Adding a destination a studio needs client-side setup for (environment variables like GH_HOST, git routing), wondering why a studio has some ANTHROPIC___/GH___ variable, or wiring `gh` through Jam. |
+| [connector](connector.md) | Adding a destination a studio needs client-side setup for (environment variables like GH_HOST, git routing), wondering why a studio has some ANTHROPIC\_\_\_/GH\_\_\_ variable, or wiring `gh` through Jam. |
 | [vertex.md](vertex.md) | You want a role's coves to run Claude on Vertex AI under Jam (the GCP credential brokered as `exchange: gcp`, a path-guarded destination per region), are adding a Vertex region/project, or a Vertex cove gets 403 `path not allowed` / 502 `credential unavailable`. |
 | [pool.md](pool.md) | Running coves on a subscription-OAuth account pool: identity→account binding + bearer injection, the broker's `oauth-2025-04-20` beta (replacing the removed `oauth_beta` / `--oauth-beta`), the `jam pool` verb, broker-owned token refresh, and the egress/rollout it needs. |
 | [monitoring.md](monitoring.md) | You want to be alerted when Jam needs a human, are setting up `metrics:` or the deploy/monitoring bundle, or a condition on the Health tab / a Discord alert from Jam needs explaining. |
 | [operators.md](operators.md) | Signing an operator in: `operator-auth.oidc`, `login`/`logout`/`whoami`, the `--token`/env fallback, and `settings.yml` app profiles (`--app`). |
-| [projects.md](projects.md) | You are starting a new project on a Jam, a grant or a config plan failed with `project not found`, you want to delete or rename a project, or you upgraded a Jam whose projects used to exist only as names. |
+| [projects.md](projects.md) | You are starting a new project on a Jam, setting its `repos:`, `docs-site:`, or `books:` (who may import, write, review, and approve its books, and their generated copies), a grant or a config plan failed with `project not found`, you want to delete or rename a project, or you upgraded a Jam whose projects used to exist only as names. |
 | [roster.md](roster.md) | You are deciding who can reach what on a Jam—adding or changing a role (its scope, kit, allocation), granting roles to actors, enrolling a studio, viewing the roster, or revoking an identity. |
 | [prompt-cache](prompt-cache.md) | You are building, configuring, or tuning a role's `cache` profile, checking why a session's cache writes are 5-minute or 1-hour writes, or why a waiting session was woken with `keep-warm` or `compact-due`, or compacted, before its cache went cold. |
 | [role-egress](role-egress.md) | You are limiting or widening what a role's studios may reach on the network (`scope.egress`), a raise failed naming a domain outside the kit's ceiling, or a studio was torn down after egress re-apply failures. |
@@ -87,7 +88,7 @@ five pillars), see the design history:
 | [vscode-hub.md](vscode-hub.md) | You are using or changing the VS Code rail or hub, or using several Jams—a rail click or double-click, ▣, the needs-you badge, Jam: Open Hub, the Jam Hub launcher, conversation tabs, the hub's views, the pending handoff—or a click went to the wrong window. |
 | [vscode-checklist.md](vscode-checklist.md) | You changed `web/vscode` or are cutting a release with it, and must build the `.vsix` or verify it by hand (VS Code can't run in CI). |
 | [previews.md](previews.md) | You want to open or script against a studio preview, set up previews on a Jam (`previews:`, DNS, wildcard cert), run your own web IDE in a studio, or a preview link returns 404, 403, 502, or 504. |
-| [requisitioner.md](requisitioner.md) | You are enabling Jam's always-on intake—raising a managed studio per ready unit of work its tracker adapter imports (Linear, GitHub Issues or GitLab Issues)—tuning its concurrency cap / poll interval, or setting up tracker webhooks. |
+| [requisitioner.md](requisitioner.md) | You are enabling Jam's always-on intake—raising a managed studio per ready unit of work its tracker adapter imports (Linear, GitHub Issues or GitLab Issues)—tuning its concurrency cap / poll interval, setting up tracker webhooks, or asking why a ready ticket wasn't raised (among the reasons, its parent unit's request is `draft` or `proposed`). |
 | [requisitioner-trackers](requisitioner-trackers.md) | You are pointing a Requisitioner at a Linear team, a GitHub repository, or a GitLab project (states, blockers, keys, token), still run the old `runtime.requisitioner` serve block, or a READY issue without a `dispatch:` label wasn't raised. |
 | [requisitioner-config.md](requisitioner-config.md) | You are writing a project's `requisitioner` block, setting `runtime.dispatch` or a connection's `webhook-cred`, a config plan refused a requisitioner block, or serve refused the old `runtime.requisitioner` beside a project's. |
 | [signal-index](signal-index.md) | You are running Jam where GitHub or a tracker can't reach it, setting up the signal hub's `jam-hub` receiver, or working on the signal hub: the bus, its sources and consumers, the signal format and receiver, or setting it up on Google Cloud. |
@@ -95,6 +96,10 @@ five pillars), see the design history:
 | [session-events.md](session-events.md) | You want to watch, audit, or export what a managed studio's agent did—the captured Claude Code event stream, its storage/retention config, redaction, and the export API. |
 | [session-observe.md](session-observe.md) | You are building, configuring, or reviewing a role that reads other sessions (the optimizer): the `scope.observe` grant and the `/squawks/observe` endpoints and tools. |
 | [comms-index](comms-index.md) | You are working on how sessions and people talk—the intercom tools, wake-on and turn end, the Jam app, addressing and members, names and short ids, push, Discord, whiteboards, attachments, asks, escalation—the map of those docs. |
+| [books-requests](books-requests.md) | You are changing a request's format, the anchors, the hash, or Check in Jam (`internal/books/anchors`, `internal/books`), a finding is reported on a request or the map and you need what it means, or you need what makes a request `ready`. |
+| [books-lifecycle](books-lifecycle.md) | You are changing how a request is created, edited, proposed, approved, applied, or removed in Jam, the editing tools or the books API's write routes, who may do which, or a request didn't apply when its pull request merged. |
+| [books-copy](books-copy.md) | You are changing `book_export`, the manifest, or `jam books verify`, the gate fails `jam books verify`, a build pull request's manifest conflicts, you are setting up a book's generated copy, or cutting a project over. |
+| [books-map](books-map.md) | You are drawing or changing a project's map, Check reports a map finding, you are changing `books.ParseMap` or the map tools (`map_read`, `map_edit`), or you need how a page's label matches a district. |
 | [app-tokens](app-tokens.md) | You are signing a client (the VS Code extension) in to Jam with an app token—the consent/PKCE flow, lifetimes, operator standing, what a bearer may reach (a 400/401/403), the per-user cap—or revoking one. |
 | [renamed-from-at.md](renamed-from-at.md) | You are upgrading from a release whose binaries were `at-jam`/`at-mint`/`at-studio-manager`, or you have a kit, script, environment variable, or path that still says `at-`, `cove-` or `harbor.cove`, and need the new name and the upgrade steps. |
 | [renamed-from-harbor.md](renamed-from-harbor.md) | You have a kit, config, script, or environment variable that still says `harbor`, or saw a `deprecated name` warning, and need the new name and how long the old one keeps working. |
@@ -106,11 +111,11 @@ five pillars), see the design history:
 1. **Run it**—write a serve config and start `jam serve` ([serve.md](serve.md)).
 2. **Gate the admin API** (beyond loopback) and sign in ([operators.md](operators.md)).
 3. **Point it at its config repo** ([config-git-sources](config-git-sources.md)): config
-changes only by a commit to it, by hand or on a branch ([config-branches](config-branches.md)).
+   changes only by a commit to it, by hand or on a branch ([config-branches](config-branches.md)).
 4. **Commit the project** ([projects.md](projects.md)), **destinations, roles**, and **kits**
-([kits](kits.md)), then **enroll** studios or grant roles ([roster.md](roster.md)).
+   ([kits](kits.md)), then **enroll** studios or grant roles ([roster.md](roster.md)).
 5. **Raise managed studios** against a role and track them through the runtime
-registry ([coves](coves.md)).
+   registry ([coves](coves.md)).
 
 Every admin verb (`destination`, `model-spec`, `project`, `role`, `grant`, `ungrant`, `actors`, `enroll`,
 `revoke`, `kit`, `studio`, `session`, `standing`, `config`) is a thin client of the running Jam's admin API: it takes

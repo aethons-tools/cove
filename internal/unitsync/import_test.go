@@ -398,3 +398,58 @@ func TestImportKeepsProjectTakesNoUnitsIn(t *testing.T) {
 		t.Errorf("moved AET-5 = %+v, want it out of scope in P2, not moved to the Keeps P", st)
 	}
 }
+
+func TestImportParent(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"})
+	// AET-1 is read before its parent AET-9 (an older update), which still
+	// gets its unit first; OPS-3 is in no scope and is only a blocker's
+	// reference unit; AET-4's parent has no unit, and isn't read.
+	r.fake.put(issue("OPS-3", "OPS", 0))
+	child := issue("AET-1", "AET", 1)
+	child.Parent = "AET-9"
+	r.fake.put(child)
+	r.fake.put(issue("AET-9", "AET", 2))
+	out := issue("AET-2", "AET", 3)
+	out.Parent, out.Blockers = "OPS-3", []string{"OPS-3"}
+	r.fake.put(out)
+	orphan := issue("AET-4", "AET", 4)
+	orphan.Parent = "AET-77"
+	r.fake.put(orphan)
+	r.importOnce()
+
+	parent := r.unit("AET-9")
+	if got := r.unit("AET-1").Parent; got != parent.ID {
+		t.Errorf("AET-1 parent = %q, want AET-9's unit %s", got, parent.ID)
+	}
+	if got := r.unit("OPS-3"); !got.Reference {
+		t.Fatalf("OPS-3 = %+v, want a reference unit", got)
+	}
+	if got := r.unit("AET-2").Parent; got != "" {
+		t.Errorf("AET-2 parent = %q, want none: its parent is out of scope", got)
+	}
+	if got := r.unit("AET-4").Parent; got != "" {
+		t.Errorf("AET-4 parent = %q, want none: its parent has no unit", got)
+	}
+	if calls := r.fake.takeCalls(); slices.ContainsFunc(calls, func(c string) bool { return c != "changes" && c != "issues:OPS-3,archived" }) {
+		t.Errorf("calls = %v, want no parent read", calls)
+	}
+	if got := r.unit("AET-9").Parent; got != "" {
+		t.Errorf("AET-9 parent = %q, want none", got)
+	}
+
+	// The parent removed is observed as none.
+	id, seq := r.unit("AET-1").ID, r.unit("AET-1").Seq
+	child.Parent, child.Updated = "", t0.Add(10*time.Minute)
+	r.fake.put(child)
+	r.importOnce()
+	evs := r.units.Events(id, seq, 0)
+	if len(evs) != 1 {
+		t.Fatalf("events = %v, want one observation", r.kinds(id, seq))
+	}
+	if d := evs[0].Data.(jam.IssueObservedData); d.Parent == nil || *d.Parent != "" || d.Title != nil {
+		t.Errorf("observation = %+v, want only the parent, cleared", d)
+	}
+	if got := r.unit("AET-1").Parent; got != "" {
+		t.Errorf("AET-1 parent = %q, want none", got)
+	}
+}

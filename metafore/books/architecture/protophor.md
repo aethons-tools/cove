@@ -4,8 +4,9 @@ read_when: You are building cove's books or its team site, moving third_party/pr
 owns: cove's use of protophor (third_party/protophor/ and its PIN, scripts/protophor-pin.sh, just protophor-check, cove's protophor.yml, and internal/books/anchors' golden files from the pinned copy) and cove's builds of metafore/books/ (scripts/manual-books.sh and its callers). Does NOT own the plugin (protophor-plugin.md, in the protophor repository), the versions and the manual's pages (manual.md), or the status view (usage/jam/status-view.md).
 prereqs: protophor-plugin.md
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
+
 # Protophor in cove
 
 Protophor is how a team writes its books and the changes it plans to them:
@@ -20,8 +21,8 @@ Protophor's own pages are in that repository's architecture book.
 * Its books, `metafore/books/help/` and `metafore/books/architecture/`,
   its requests in `metafore/requests/`, and its map, `metafore/map.yml`.
   Jam keeps a copy of all three, which the status view and the Books view read ([](usage/jam/books.md)):
-  cove's editor imports them with `book_import`, with `just request check --json`'s output,
-  after each merge to `main` that changes `metafore/`.
+  cove's editor imports them with `book_import` after each merge to `main` that changes `metafore/`,
+  and Jam runs Check on each import.
 * The status view ([](usage/jam/status-view.md)), which reads protophor's formats,
   so a change to them changes the status view in the same release of Jam.
 * The manual's screenshots, which shoot the Jam app ([](manual.md)).
@@ -55,13 +56,19 @@ A pull request that moves the pin changes cove's pages in the same pull request,
 when the release changes a format they use.
 
 `internal/books/anchors` ports protophor's request model to Go, for Jam:
-`FindAnchors`, `Strip`, the hashes, `ParseRequest`, and `Overlay`, as `requests/model.js` and `requests/overlay.js` have them.
+`FindAnchors`, `Strip`, the hashes, `ParseRequest`, and `Overlay`, as `requests/model.js` and `requests/overlay.js` have them;
+the writer (`PlaceAnchor`, `DropAnchor`, `Reanchor`, `WriteRequest`, `NextSlot`), as `requests/edit.js` has it;
+and `Apply` and `Remove`, as `requests/apply.js` has them.
+On top of the writer, `ApplyOps` applies the ops of Jam's request editing tools, the `page` op among them,
+which writes a request's slots from a whole page edited.
 Its golden files are the pinned copy's own output, over protophor's request fixtures and a snapshot of cove's `metafore/`,
-written by `node internal/books/anchors/testdata/gen.mjs`.
-A pull request that moves the pin runs it again,
+written by `node internal/books/anchors/testdata/gen.mjs`,
+and, for the writer and for `Apply` and `Remove`, by `edit.mjs` and `apply.mjs` beside it.
+A pull request that moves the pin runs them again,
 and changes the Go code in the same pull request when the release changes what the request commands do.
-It finds directives with its own Markdown scanner, which follows the book build's parser on the page structures books use:
-lists, quotes, definition lists, tables, code, raw HTML, and container directives.
+It reads pages with its own Markdown parser, which follows the book build's parser on the page structures books use:
+lists, quotes, definition lists, tables, code, raw HTML, and container directives,
+and the inline markup that the writer mustn't cut: emphasis, links and their definitions, code, HTML, and bare URLs.
 
 ## Cove's protophor.yml
 
@@ -89,7 +96,7 @@ Cove's architecture book's `book.yml` sets `label: arch/`.
 for each caller:
 
 | Caller | Runs |
-| --- | --- |
+| - | - |
 | `just manual [--requests <id,…\|all>]` | `manual-books.sh local`: the working tree as the version its branch is; `--requests` applies those requests and marks them |
 | `just manual-site`, the team site's workflow | `manual-books.sh site`: `release` and `main` as Released and Next, and `main` with all requests applied as Goal |
 | `scripts/manual.sh`, the gate's customer manual | `manual-books.sh customer <dir>`: `help/` from the working tree as Released, the customer build |

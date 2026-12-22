@@ -4,9 +4,10 @@ read_when: You are changing how Jam watches a unit's pull requests or merge requ
 owns: the PR watcher, its reads, the CI result and its reduction, its work-log entries and their ids, and its calls. Does NOT own the events and the state they project (work-unit-stream.md), the tracker adapter it belongs to (tracker-adapters.md), the `pull-requests` setting (requisitioner-config.md), or the signals that trigger a read (signal-format.md).
 prereqs: work-unit-stream.md for the events it appends; tracker-adapters.md for the adapter it is part of
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-22
 normative: true
 ---
+
 # The PR watcher
 
 The PR watcher (`cmd/jam/relay_prs.go`) is the pull request side of a `github` or `gitlab` connection's tracker adapter
@@ -21,18 +22,18 @@ which polls at the shortest `poll-interval` of those projects' blocks (a minute 
 ## When it reads
 
 * **On a signal.**
-A [signal](signal-format.md) on its connection that names an open PR the watcher reads
-MUST make the watcher read that PR at once,
-coalescing a burst into one read.
-A `github` signal names one by its `repo` and its `number` or `numbers`;
-a `gitlab` signal, by its `mr`.
-A CI signal (`check_suite`, `check_run`, or `status` from GitHub; `pipeline` from GitLab)
-also names each open PR whose head commit is its `sha`:
-a GitLab branch pipeline names no merge request, so the watcher MUST match it by `sha`.
+  A [signal](signal-format.md) on its connection that names an open PR the watcher reads
+  MUST make the watcher read that PR at once,
+  coalescing a burst into one read.
+  A `github` signal names one by its `repo` and its `number` or `numbers`;
+  a `gitlab` signal, by its `mr`.
+  A CI signal (`check_suite`, `check_run`, or `status` from GitHub; `pipeline` from GitLab)
+  also names each open PR whose head commit is its `sha`:
+  a GitLab branch pipeline names no merge request, so the watcher MUST match it by `sha`.
 * **The poll.**
-While the signals of its connection are healthy
-([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)),
-the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its `poll-interval`.
+  While the signals of its connection are healthy
+  ([webhooks](requisitioner.md#webhooks-and-the-backstop-poll)),
+  the full poll MUST run every `runtime.dispatch.backstop-interval` instead of its `poll-interval`.
 
 ## What it reads
 
@@ -64,7 +65,7 @@ The watcher MUST reduce a head commit's CI to one `result`.
 Each check run, commit status, or pipeline counts as one of these:
 
 | Counts as | GitHub check run | GitHub commit status | GitLab pipeline |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | failed | `failure`, `timed_out`, `cancelled`, `startup_failure`, `stale` | `failure`, `error` | `failed`, `canceling`, `canceled` |
 | waiting | `action_required` | | `manual`, `blocked` |
 | running | not `completed` | `pending` | `created`, `waiting_for_resource`, `waiting_for_callback`, `preparing`, `pending`, `running`, `scheduled` |
@@ -74,7 +75,7 @@ Each check run, commit status, or pipeline counts as one of these:
 The `result` is the first of these that holds:
 
 | `result` | When |
-| --- | --- |
+| - | - |
 | `failing` | Any failed. |
 | `waiting` | Any waits for a person to act. |
 | `pending` | Any is running. |
@@ -117,33 +118,36 @@ the member linked to that account, else the account
 (GitHub's `ghost` when GitHub names nobody).
 
 * **Like any entry.**
-The entry has no origin,
-so the tracker relay MUST mirror it onto the issue (as `pass:c[<account>: ]`, a person's prefix),
-and it wakes the unit's worker as a person's post does ([wake-on](wake-on.md)).
+  The entry has no origin,
+  so the tracker relay MUST mirror it onto the issue (as `pass:c[<account>: ]`, a person's prefix),
+  and it wakes the unit's worker as a person's post does ([wake-on](wake-on.md)).
 * **The event.**
-A review, an approval, or its removal is a `pr.reviewed`:
-`review` is the entry's id, `outcome` is `approved`, `changes-requested`, `commented`, `dismissed`, or `approval-removed`,
-and `link` is the entry's link.
-A change of the PR's title or state is a `pr.observed`;
-only one that merges or closes the PR posts an entry.
+  A review, an approval, or its removal is a `pr.reviewed`:
+  `review` is the entry's id, `outcome` is `approved`, `changes-requested`, `commented`, `dismissed`, or `approval-removed`,
+  and `link` is the entry's link.
+  A change of the PR's title or state is a `pr.observed`;
+  only one that merges or closes the PR posts an entry.
+  The `pr.observed` of a merge carries `merge_commit`, the PR's `merge_commit_sha` read with the merge
+  (before the merge, that SHA names a test merge, so it isn't read);
+  on a GitLab merge request, it carries none for now.
 * **Once.**
-The entry's id names the event:
-`pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;
-on GitLab, `mr:<group/project>!<iid>:approval:<user id>:<k>`, `mr:<group/project>!<iid>:approval-removed:<user id>:<k>`,
-`mr:<group/project>!<iid>:merged`, or `mr:<group/project>!<iid>:closed`,
-where `<k>` is 1 for that user's first approval of the merge request in the unit's events, 2 for the next, and so on, and a removal takes the `<k>` of the approval it removes,
-so an approval given again after its removal posts again.
-The event appended for it has the same id.
-The channel log refuses an id it already holds (`intercom.ErrDuplicateID`),
-and the watcher MUST treat that as posted,
-so a re-poll or a restart MUST NOT post an event twice,
-even when a restart comes between the post and recording the PR's state.
-The watcher MUST offer every submitted review of an open PR,
-not only those past a mark:
-GitHub gives a review its id when it's started,
-so a review left pending can be submitted after a later one.
-It remembers the ids it posted while it runs,
-so only the first poll after a restart offers the log a review again.
+  The entry's id names the event:
+  `pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;
+  on GitLab, `mr:<group/project>!<iid>:approval:<user id>:<k>`, `mr:<group/project>!<iid>:approval-removed:<user id>:<k>`,
+  `mr:<group/project>!<iid>:merged`, or `mr:<group/project>!<iid>:closed`,
+  where `<k>` is 1 for that user's first approval of the merge request in the unit's events, 2 for the next, and so on, and a removal takes the `<k>` of the approval it removes,
+  so an approval given again after its removal posts again.
+  The event appended for it has the same id.
+  The channel log refuses an id it already holds (`intercom.ErrDuplicateID`),
+  and the watcher MUST treat that as posted,
+  so a re-poll or a restart MUST NOT post an event twice,
+  even when a restart comes between the post and recording the PR's state.
+  The watcher MUST offer every submitted review of an open PR,
+  not only those past a mark:
+  GitHub gives a review its id when it's started,
+  so a review left pending can be submitted after a later one.
+  It remembers the ids it posted while it runs,
+  so only the first poll after a restart offers the log a review again.
 
 ## Its token and its calls
 
@@ -159,7 +163,7 @@ Each open PR costs, a poll:
 
 * On GitHub, four calls (five when it's closed): the PR, its reviews, its check runs, and its statuses.
 * On GitLab, three: the merge request, its approvals, and its head pipeline;
-and a fourth, the pipeline's jobs, when the pipeline failed.
+  and a fourth, the pipeline's jobs, when the pipeline failed.
 
 They come out of that token's budget,
 which an Issues tracker on the same connection shares with its own polls.

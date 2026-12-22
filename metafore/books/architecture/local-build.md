@@ -6,6 +6,7 @@ prereqs: DEVELOPMENT.md for the image tree and the release pipeline; usage/jam/k
 tier: leaf
 updated: 2026-11-11
 ---
+
 # A local build that points at itself: `just local`
 
 `just local` builds everything a local Jam needs from this checkout, wired together:
@@ -25,7 +26,7 @@ and the provenance gate rejects anything built FROM a local image.
 It ends by printing the refs and the `base:` for a kit on the local `jam-studio`.
 
 | Setting | Meaning |
-| --- | --- |
+| - | - |
 | `DOCKER_CONTEXT` | The Docker to build in: the one your Studio Manager builds studios in. Default `colima` when that context exists, else the current one. |
 | `LOCAL_SKIP_IMAGES=1` | Reuse the images `local.txt` names; rebuild only the binaries and `jam:dev`. |
 

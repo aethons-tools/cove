@@ -5,6 +5,7 @@ package bookstest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -38,6 +39,7 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		notFound(t, "Commit", func() error { _, err := s.Commit(ctx, prj); return err })
 		notFound(t, "Map", func() error { _, err := s.Map(ctx, prj); return err })
 		notFound(t, "Files", func() error { _, err := s.Files(ctx, prj, "help"); return err })
+		notFound(t, "Pages", func() error { _, err := s.Pages(ctx, prj, "help"); return err })
 		notFound(t, "File", func() error { _, err := s.File(ctx, prj, "help", "a.md"); return err })
 		notFound(t, "Revisions", func() error { _, err := s.Revisions(ctx, prj, "help", "a.md"); return err })
 		notFound(t, "Request", func() error { _, err := s.Request(ctx, prj, "COV-1"); return err })
@@ -62,7 +64,9 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Paths sort by their bytes: B.png first.
 		wantFiles := []books.File{
+			{Path: "B.png", Data: []byte{0x89, 'P', 'N', 'G', 'B'}},
 			{Path: "img/a.png", Data: []byte{0x89, 'P', 'N', 'G'}},
 			{Path: "nav.md", Data: []byte("- [Start](start.md)\n")},
 			{Path: "start.md", Data: []byte("# Start\n" + Anchor + "Hello.\n")},
@@ -71,8 +75,17 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 			t.Errorf("Files = %q; want %q", fs, wantFiles)
 		}
 		f, err := s.File(ctx, prj, "help", "start.md")
-		if err != nil || !reflect.DeepEqual(f, wantFiles[2]) {
-			t.Errorf("File = %q, %v; want %q", f, err, wantFiles[2])
+		if err != nil || !reflect.DeepEqual(f, wantFiles[3]) {
+			t.Errorf("File = %q, %v; want %q", f, err, wantFiles[3])
+		}
+		// Pages lists the same files, with only the pages' data.
+		ps, err := s.Pages(ctx, prj, "help")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantPages := []books.File{{Path: "B.png"}, {Path: "img/a.png"}, wantFiles[2], wantFiles[3]}
+		if !reflect.DeepEqual(ps, wantPages) {
+			t.Errorf("Pages = %q; want %q", ps, wantPages)
 		}
 		notFound(t, "File of another book", func() error { _, err := s.File(ctx, prj, "architecture", "start.md"); return err })
 
@@ -81,7 +94,7 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if len(revs) != 1 || revs[0].N != 1 || revs[0].Commit != "c1" || revs[0].At.IsZero() || string(revs[0].Data) != "# Start\nHello.\n" {
 			t.Errorf("Revisions(start.md) = %+v; want one of the as-is text at c1", revs)
 		}
-		if revs := revisions(t, s, prj, "help", "img/a.png"); len(revs) != 1 || !reflect.DeepEqual(revs[0].Data, wantFiles[0].Data) {
+		if revs := revisions(t, s, prj, "help", "img/a.png"); len(revs) != 1 || !reflect.DeepEqual(revs[0].Data, wantFiles[1].Data) {
 			t.Errorf("Revisions(img/a.png) = %+v; want one of its bytes", revs)
 		}
 
@@ -92,17 +105,17 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if len(rs) != 2 || rs[0].ID != "COV-1" || rs[1].ID != "COV-2" {
 			t.Fatalf("Requests = %+v; want COV-1 and COV-2", rs)
 		}
-		if !books.SameRequest(rs[0], set.Requests[1]) || !books.SameRequest(rs[1], set.Requests[0]) {
+		if !books.SameRequest(rs[0], books.Imported(set.Requests[1])) || !books.SameRequest(rs[1], books.Imported(set.Requests[0])) {
 			t.Errorf("Requests = %+v; want %+v", rs, set.Requests)
 		}
-		if rs[0].State != nil {
-			t.Errorf("COV-1's state = %+v; want none", rs[0].State)
+		if rs[0].Check != nil {
+			t.Errorf("COV-1's state = %+v; want none", rs[0].Check)
 		}
 		r, err := s.Request(ctx, prj, "COV-2")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State == nil || r.State.Ready || !reflect.DeepEqual(r.State.Conflicts, []string{"COV-1"}) || len(r.Files) != 2 || r.Files[0].Path != "architecture/new.md" {
+		if r.Check == nil || r.Check.Ready || !reflect.DeepEqual(r.Check.Conflicts, []string{"COV-1"}) || len(r.Files) != 3 || r.Files[0].Path != "architecture/new.md" || r.Files[1].Path != "help/Z.md" {
 			t.Errorf("Request(COV-2) = %+v", r)
 		}
 
@@ -174,9 +187,9 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 			"label":         func(s *books.Set) { s.Books[1].Label = "a/" },
 			"request.yml":   func(s *books.Set) { s.Requests[0].Config = []byte("title: Other\n") },
 			"request file":  func(s *books.Set) { s.Requests[0].Files[0].Data = []byte("# New, changed\n") },
-			"request state": func(s *books.Set) { s.Requests[0].State = &status.Request{Ready: true} },
-			"state dropped": func(s *books.Set) { s.Requests[0].State = nil },
-			"state given":   func(s *books.Set) { s.Requests[1].State = &status.Request{Ready: true} },
+			"request state": func(s *books.Set) { s.Requests[0].Check = &status.Request{Ready: true} },
+			"state dropped": func(s *books.Set) { s.Requests[0].Check = nil },
+			"state given":   func(s *books.Set) { s.Requests[1].Check = &status.Request{Ready: true} },
 			"map":           func(s *books.Set) { s.Map.Title = "Other" },
 			"map dropped":   func(s *books.Set) { s.Map = nil },
 		} {
@@ -231,6 +244,127 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 	})
 
+	t.Run("a store copies what it takes and gives", func(t *testing.T) {
+		s := newStore(t)
+		set := fixture("c1")
+		replace(t, s, prj, set, true)
+		// What the store holds, as JSON, so nothing can share its bytes.
+		held := func() (books.Set, string) {
+			t.Helper()
+			set, err := books.StoredSet(ctx, s, prj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j, err := json.Marshal(set)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return set, string(j)
+		}
+		_, want := held()
+		// Overwriting the bytes Replace took changes nothing stored.
+		scribble(set)
+		got, j := held()
+		if j != want {
+			t.Fatalf("after the set given was changed, the store holds %s; want %s", j, want)
+		}
+		// Nor does overwriting what the reads gave.
+		scribble(got)
+		for _, r := range got.Requests {
+			if r.Check != nil {
+				r.Check.Conflicts[0] = "COV-9"
+			}
+		}
+		got.Map.Districts[0].Teams[0] = "XXX"
+		f, _ := s.File(ctx, prj, "help", "start.md")
+		f.Data[0] = 'X'
+		ps, _ := s.Pages(ctx, prj, "help")
+		ps[3].Data[0] = 'X'
+		revs := revisions(t, s, prj, "help", "start.md")
+		revs[0].Data[0] = 'X'
+		r, _ := s.Request(ctx, prj, "COV-2")
+		r.Files[0].Data[0], r.Check.Conflicts[0] = 'X', "COV-9"
+		m, _ := s.Map(ctx, prj)
+		m.YAML[0], m.Map.Districts[0].Teams[0] = 'X', "XXX"
+		if _, j := held(); j != want {
+			t.Errorf("after what the reads gave was changed, the store holds %s; want %s", j, want)
+		}
+		if revs := revisions(t, s, prj, "help", "start.md"); string(revs[0].Data) != "# Start\nHello.\n" {
+			t.Errorf("Revisions = %+v; want the as-is text unchanged", revs)
+		}
+	})
+
+	t.Run("empty bytes read back nil", func(t *testing.T) {
+		s := newStore(t)
+		set := books.Set{Commit: "c1", Books: []books.BookFiles{{
+			Book:  books.Book{Name: "jam", Folder: "help"},
+			Files: []books.File{{Path: "a.md", Data: []byte{}}, {Path: "b.png"}},
+		}}, Requests: []books.Request{{ID: "COV-1", Config: []byte{}, Files: []books.File{{Path: "help/new.md", Data: []byte{}}}}}}
+		replace(t, s, prj, set, true)
+		if bs, err := s.Books(ctx, prj); err != nil || len(bs) != 1 || bs[0].Config != nil {
+			t.Errorf("Books = %+v, %v; want one with a nil Config", bs, err)
+		}
+		want := []books.File{{Path: "a.md"}, {Path: "b.png"}}
+		if fs, err := s.Files(ctx, prj, "help"); err != nil || !reflect.DeepEqual(fs, want) {
+			t.Errorf("Files = %#v, %v; want %#v", fs, err, want)
+		}
+		if f, err := s.File(ctx, prj, "help", "a.md"); err != nil || f.Data != nil {
+			t.Errorf("File = %#v, %v; want nil Data", f, err)
+		}
+		if revs := revisions(t, s, prj, "help", "b.png"); revs[0].Data != nil {
+			t.Errorf("Revisions = %#v; want nil Data", revs)
+		}
+		r, err := s.Request(ctx, prj, "COV-1")
+		if err != nil || r.Config != nil || len(r.Files) != 1 || r.Files[0].Data != nil {
+			t.Errorf("Request = %#v, %v; want a nil Config and file Data", r, err)
+		}
+	})
+
+	t.Run("two imports at once", func(t *testing.T) {
+		s := newStore(t)
+		for range 5 {
+			one, two := fixture("c1"), fixture("c2")
+			two.Books[0].Files[2].Data = []byte("# Start\nHello, two.\n")
+			two.Books = two.Books[:1]
+			errs := make(chan error, 2)
+			for _, set := range []books.Set{one, two} {
+				go func() {
+					_, err := s.Replace(ctx, prj, set)
+					errs <- err
+				}()
+			}
+			for range 2 {
+				if err := <-errs; err != nil {
+					t.Fatalf("Replace: %v", err)
+				}
+			}
+			// The project holds the whole of one set: the one that ran last.
+			got, err := books.StoredSet(ctx, s, prj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := one
+			if got.Commit == "c2" {
+				last = two
+			}
+			if len(got.Books) != len(last.Books) {
+				t.Fatalf("at %s, Books = %+v; want %s's", got.Commit, got.Books, got.Commit)
+			}
+			f, _ := s.File(ctx, prj, "help", "start.md")
+			if !reflect.DeepEqual(f.Data, last.Books[0].Files[2].Data) {
+				t.Errorf("at %s, start.md = %q; want %s's", got.Commit, f.Data, got.Commit)
+			}
+			// Each revision follows the one before it.
+			for i, r := range revisions(t, s, prj, "help", "start.md") {
+				if r.N != i+1 {
+					t.Errorf("revision %d is numbered %d", i+1, r.N)
+				}
+			}
+		}
+	})
+
+	runWrites(t, newStore)
+
 	t.Run("a bad set changes nothing", func(t *testing.T) {
 		for name, edit := range map[string]func(*books.Set){
 			"no commit":       func(s *books.Set) { s.Commit = "" },
@@ -274,6 +408,9 @@ func fixture(commit string) books.Set {
 					{Path: "img/a.png", Data: []byte{0x89, 'P', 'N', 'G'}},
 					{Path: "nav.md", Data: []byte("- [Start](start.md)\n")},
 					{Path: "start.md", Data: []byte("# Start\n" + Anchor + "Hello.\n")},
+					// After every lower-case name in byte order, before
+					// them in a locale's.
+					{Path: "B.png", Data: []byte{0x89, 'P', 'N', 'G', 'B'}},
 				},
 			},
 			{
@@ -288,11 +425,13 @@ func fixture(commit string) books.Set {
 				Files: []books.File{
 					{Path: "help/new.md", Data: []byte("# New\n")},
 					{Path: "architecture/new.md", Data: []byte("# New arch\n")},
+					{Path: "help/Z.md", Data: []byte("# Z\n")},
 				},
-				State: &status.Request{Conflicts: []string{"COV-1"}, Stale: []status.Stale{{Page: "help/start.md", Anchored: "sha256:a", Actual: "sha256:b"}}, Errors: 1},
+				Check: &status.Request{Conflicts: []string{"COV-1"}, Stale: []status.Stale{{Page: "help/start.md", Anchored: "sha256:a", Actual: "sha256:b"}}, Errors: 1},
 			},
 			{ID: "COV-1", Config: []byte("title: One\n")},
 		},
+		MapYAML: []byte(MapYAML),
 		Map: &status.Map{
 			Title:     "Cove",
 			Districts: []status.District{{ID: "jam", Name: "Jam", At: []float64{0, 0}, Size: []float64{2, 3}, Height: 1, Teams: []string{"COV"}, Pages: []string{"arch/usage/jam/*"}}},
@@ -301,8 +440,8 @@ func fixture(commit string) books.Set {
 	}
 }
 
-// Anchor is the suite's anchor; Anchor names it in the fixture.
-var _ = Anchor
+// MapYAML is the fixture's map as written, a comment and all.
+const MapYAML = "title: Cove # the map\ndistricts:\n  - {id: jam, name: Jam, at: [0, 0], size: [2, 3], teams: [COV], pages: [arch/usage/jam/*]}\nlinks:\n  - [jam, studio]\n"
 
 func replace(t *testing.T, s books.Store, project string, set books.Set, wantChanged bool) {
 	t.Helper()
@@ -322,6 +461,32 @@ func revisions(t *testing.T, s books.Store, project, folder, path string) []book
 		t.Fatalf("Revisions(%s/%s): %v", folder, path, err)
 	}
 	return revs
+}
+
+// scribble overwrites the first byte of each file's data, config, and map
+// YAML set holds.
+func scribble(set books.Set) {
+	poke := func(b []byte) {
+		if len(b) > 0 {
+			b[0] = 'X'
+		}
+	}
+	for _, b := range set.Books {
+		poke(b.Config)
+		for _, f := range b.Files {
+			poke(f.Data)
+		}
+	}
+	for _, r := range set.Requests {
+		poke(r.Config)
+		for _, f := range r.Files {
+			poke(f.Data)
+		}
+	}
+	poke(set.MapYAML)
+	if set.Map != nil {
+		set.Map.Districts[0].Teams[0] = "XXX"
+	}
 }
 
 func notFound(t *testing.T, what string, f func() error) {

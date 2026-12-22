@@ -6,6 +6,7 @@ prereqs: ui.md for the routes, the login and the title bar these pages sit under
 tier: leaf
 updated: 2026-12-12
 ---
+
 # The admin console (`/app/admin/`)
 
 The admin console is the Jam app's admin area: four title-bar tabs —
@@ -24,18 +25,18 @@ carries [attention badges](ui-attention.md). Its nodes:
 
 * **Tracking**—the followed config repo ([](ui-config.md)).
 * **Projects** → each project (its overview) → **Members** → each member,
-**Agents** → each role, **Intercom**, **Escalation**
-([](ui-projects.md)).
+  **Agents** → each role, **Intercom**, **Escalation**
+  ([](ui-projects.md)).
 * **Users** → each user; **Kits** → each kit (its Draft is a section of the
-kit's page); **Destinations** and **Model Specs** → each one
-([](ui-pages.md)). **Credentials**—every demanded credential and the store that supplies it, at `config/credentials` ([](ui-credentials.md)).
+  kit's page); **Destinations** and **Model Specs** → each one
+  ([](ui-pages.md)). **Credentials**—every demanded credential and the store that supplies it, at `config/credentials` ([](ui-credentials.md)).
 
 Pages have no tabs inside them: a page is a stack of sections, and a role's or
 an agent's **Setup** is a section read only when opened
 ([inspect](inspect.md#in-the-admin-ui)). The URLs, under `/app/admin/`:
 
 | Page | Path |
-| --- | --- |
+| - | - |
 | Dashboard | (the root) |
 | Tracking | `config/tracking` (`config` goes there) |
 | Projects · a project | `config/projects` · `config/projects/<p>` |
@@ -57,27 +58,27 @@ An unknown path says `No such page`.
 ## The tabs
 
 * **Dashboard** (`/app/admin/`)—summary tiles: running / waiting / setting-up /
-lost-or-terminating / idled agents, each opening the Agents list filtered to
-it, and counts of projects, agents, users and specs (kits + destinations\
-model-specs)—agents, users and specs open their page, projects are a plain
-count; Jam's **Needs attention** card; the Jam-wide **Agent context** card
-([Agent context cards](ui-pages.md#agent-context-cards)); the
-[Managers](studio-managers.md) card when any are configured; then the running
-agents. It refreshes every 3 seconds.
+  lost-or-terminating / idled agents, each opening the Agents list filtered to
+  it, and counts of projects, agents, users and specs (kits + destinations +
+  model-specs)—agents, users and specs open their page, projects are a plain
+  count; Jam's **Needs attention** card; the Jam-wide **Agent context** card
+  ([Agent context cards](ui-pages.md#agent-context-cards)); the
+  [Managers](studio-managers.md) card when any are configured; then the running
+  agents. It refreshes every 3 seconds.
 * **Config** (`/app/admin/config/tracking`)—the Config tree and its pages
-(earlier on this page).
+  (earlier on this page).
 * **Agents** (`/app/admin/agents`)—each enrolled identity and each studio, one row
-per id, with its **kind** (`standing`, `personal`, `ticket`—a session with
-a unit, `manual`, or `enrolled`—no studio), project, role, [status](ui-pages.md#agent-status),
-connector and image status ([coves](coves.md#the-studio-verbs)); it
-**auto-refreshes every 3 seconds**. Status filters
-(`?status=running|waiting|setting-up|idled|attention`) match the dashboard
-tiles. Enroll, raise and teardown: [](ui-editing.md). Each id
-opens the agent's page ([Agent pages](ui-pages.md#agent-pages)).
+  per id, with its **kind** (`standing`, `personal`, `ticket`—a session with
+  a unit, `manual`, or `enrolled`—no studio), project, role, [status](ui-pages.md#agent-status),
+  connector and image status ([coves](coves.md#the-studio-verbs)); it
+  **auto-refreshes every 3 seconds**. Status filters
+  (`?status=running|waiting|setting-up|idled|attention`) match the dashboard
+  tiles. Enroll, raise and teardown: [](ui-editing.md). Each id
+  opens the agent's page ([Agent pages](ui-pages.md#agent-pages)).
 * **Health** (`/app/admin/health`)—operator-attention conditions, open (with
-how to fix each) and resolved in the last 7 days, refreshed every 10 seconds;
-open critical and warning ones badge the Health tab—see [](monitoring.md). It links
-the [Channel log](#channel-log).
+  how to fix each) and resolved in the last 7 days, refreshed every 10 seconds;
+  open critical and warning ones badge the Health tab—see [](monitoring.md). It links
+  the [Channel log](#channel-log).
 
 ## Search
 
@@ -130,8 +131,8 @@ reads the Log (still a full snapshot per load—pagination is a later phase).
 
 ## Session timeline
 
-`/app/admin/agents/{id}/session` (linked from the agent's page as *Open live
-timeline*, and from each of its streams) shows a managed studio's agent
+`/app/admin/agents/{id}/session` (linked from the agent's page as _Open live
+timeline_, and from each of its streams) shows a managed studio's agent
 session in the same Thinking view a member sees
 ([Thinking](session-view.md#thinking)): a stream selector (`?stream=`,
 else the newest; with none yet it follows the first to start), header totals

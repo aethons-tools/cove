@@ -6,6 +6,7 @@ prereqs: ../jam/studio-managers.md for registering the manager and what Jam does
 tier: leaf
 updated: 2026-11-13
 ---
+
 # jam-colima
 
 `jam-colima` is the Studio Manager for a Colima host: it runs next to Colima, dials _into_ Jam over TLS and raises studios in a Colima VM on Jam's behalf.
@@ -74,12 +75,12 @@ It is a lowercase DNS name of at least two labels.
 If you set it, the manager does two things:
 
 * It bakes `.<domain>` (the domain and its subdomains) into the studio image's infra egress list
-([egress](../../OVERVIEW.md#egress-four-additive-allow-lists-and-a-ceiling)).
-The domain is part of the image tag, so a change rebuilds the kit images.
+  ([egress](../../OVERVIEW.md#egress-four-additive-allow-lists-and-a-ceiling)).
+  The domain is part of the image tag, so a change rebuilds the kit images.
 * At a raise, it adds each subdomain host that Jam sends to the studio's `/etc/hosts`, on the host gateway, as for `jam-host`.
-Jam sends the hosts of the subdomain endpoints of the destinations that the role grants.
-The manager accepts a host only if it is exactly one valid label under its own domain.
-It logs and skips every other host (`destination host refused`).
+  Jam sends the hosts of the subdomain endpoints of the destinations that the role grants.
+  The manager accepts a host only if it is exactly one valid label under its own domain.
+  It logs and skips every other host (`destination host refused`).
 
 If you do not set it, the images and their tags do not change, and studios cannot reach subdomain endpoints.
 `profile` names the Colima VM studios run in, read as colima reads `--profile`: `default` and `colima` are the default VM, and a `colima-` prefix is dropped (`colima-jam-b` is `jam-b`).
@@ -89,7 +90,7 @@ For a Jam in a container, `jam-addr` is the host's published 443 ([pointing mana
 
 ## TLS
 
-The manager connects only to Jam's cove-facing :443, trusting the system roots plus `ca-file`; set `server-name` when the certificate name differs from the `jam-addr` host.
+The manager connects only to Jam's cove-facing \:443, trusting the system roots plus `ca-file`; set `server-name` when the certificate name differs from the `jam-addr` host.
 Jam sends its SSH user CA in its Welcome, so the manager host needs no CA config.
 
 ## Reconnect
@@ -108,9 +109,9 @@ At the limit a raise is declined with `at capacity (<n>/<cap> studios)` and Jam 
 Every 30 seconds (and right after connecting) the manager reports its VM's memory and disk to Jam, which shows them and alerts on a full disk ([status reports](../jam/studio-managers.md#status-reports)).
 They are measured inside the `colima.profile` VM:
 
-* `colima ssh --profile <p> -- sh -c 'df -kP /var/lib/docker; cat /proc/meminfo'`: memory used is `MemTotal − MemAvailable`; disk is the filesystem holding Docker's data dir (the one data row of `df`, whatever its mount point; often `/`), with total = used + available, so the percentage matches the `Capacity` of `df` (root-reserved blocks excluded).
-* `docker --context <ctx> system df --format '{{json .}}'`: the Reclaimable of Images, Build Cache and Local Volumes (Docker's decimal sizes, `1.2GB` = 1.2×10⁹ bytes). Containers are not counted; they go with their studios.
-It walks every layer, so it runs at most every 10 minutes; if it fails (docker fails it while containers write, for example `failed to calculate image disk usage: lstat …: no such file or directory`) or is unreadable, the last figure is kept and it is retried on the next sample.
+* `colima ssh --profile <p> -- sh -c 'df -kP /var/lib/docker; cat /proc/meminfo'`: memory used is `MemTotal − MemAvailable`; disk is the filesystem holding Docker's data dir (the one data row of `df`, whatever its mount point; often `/`), with total \= used + available, so the percentage matches the `Capacity` of `df` (root-reserved blocks excluded).
+* `docker --context <ctx> system df --format '{{json .}}'`: the Reclaimable of Images, Build Cache and Local Volumes (Docker's decimal sizes, `1.2GB` \= 1.2×10⁹ bytes). Containers are not counted; they go with their studios.
+  It walks every layer, so it runs at most every 10 minutes; if it fails (docker fails it while containers write, for example `failed to calculate image disk usage: lstat …: no such file or directory`) or is unreadable, the last figure is kept and it is retried on the next sample.
 
 If the VM measurement fails, or the measurement takes over 20 seconds (a hung `colima ssh`), the report carries no host (one Warn in the manager's log until it recovers, then debug); Jam keeps the previous figures' condition as it was.
 

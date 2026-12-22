@@ -1,6 +1,7 @@
 ---
 conventions: []
 ---
+
 # `jam-hub` command syntax
 
 ```text

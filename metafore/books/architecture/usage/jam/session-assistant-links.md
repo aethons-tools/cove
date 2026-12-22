@@ -6,6 +6,7 @@ prereqs: session-assistant.md for the assistant; projects.md for `repos:` and `d
 tier: leaf
 updated: 2026-12-11
 ---
+
 # Session assistant links
 
 With the links duty on,
@@ -22,8 +23,8 @@ such as `COV-485` or `internal/jam/wakeon.go:88`.
 For each reference, Jam does the following:
 
 1. Checks that the text between the offsets is the key, as written,
-outside fenced code and existing links, not part of a longer word,
-and in a code span only as the span's whole content.
+   outside fenced code and existing links, not part of a longer word,
+   and in a code span only as the span's whole content.
 2. Builds the URL from the link map.
 3. Checks that the target exists, with the credential the link map names.
 4. Wraps the text in a markdown link.
@@ -59,7 +60,7 @@ each with the GitHub connection whose credential Jam checks it with.
 A connection that isn't live gives nothing.
 
 | Kind | Written as | Links to | Checked with |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `ticket` | `COV-485` (Linear); `group/project#12` (GitLab); in a GitHub-tracked project, `#12` too ([](session-assistant-links.md)) | the issue in the project's tracker | the tracker's connection (cached for 10 minutes) |
 | `pr` | `owner/name#813` for a repo in `repos:`, or a bare `#813` ([](session-assistant-links.md)) | the pull request | the repo's connection |
 | `code` | `path`, `path:line`, `path:start-end`, any of them with `@<commit or branch>` | the file in the first repo, at the commit the message refers to ([The commit a code link points at](#the-commit-a-code-link-points-at)) | the repo's connection |
@@ -100,7 +101,7 @@ Jam picks the first of these that applies:
 2. A commit hash the same message names (7 to 40 hex digits, not all of them digits).
 3. The head commit of a pull request the same message names.
 4. The head commit of the session's own open pull request
-([work-units](work-units.md) records it).
+   ([work-units](work-units.md) records it).
 5. The head of the repo's default branch when the message is sent.
 
 A step whose commit isn't in the first repo is skipped, and Jam moves on to the next step.

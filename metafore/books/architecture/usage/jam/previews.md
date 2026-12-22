@@ -4,8 +4,9 @@ read_when: You want to open or script against a studio preview, set up previews 
 owns: studio previews — expose/unexpose behaviour and limits, preview hosts and labels, the login host and the __Host-jam_preview session, framing in the Jam pane (frame tickets, __Host-jam_frame, frame-ancestors), bearer access to previews, request/response handling by the preview proxy, the previews setup steps, the web-IDE pattern (a kit's own IDE), preview limits and troubleshooting
 prereqs: "collaboration.md (who may connect, sharing, the tunnel), serve.md (the previews: block)"
 tier: leaf
-updated: 2026-12-12
+updated: 2026-12-22
 ---
+
 # Studio previews
 
 An agent serving a web app in its studio—a dev server, an API, a web IDE—
@@ -132,7 +133,7 @@ Requests keep their `Host` and carry
 `X-Forwarded-Proto: https`, `X-Forwarded-Host` and `X-Jam-User` (the caller's
 display name, for information only), plus `X-Jam-UI-Origins` (the
 [`ui-origins`](serve.md), space-separated, when set: where an app framed in the
-Jam app posts, as the [spec board](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html#in-the-status-page) does).
+Jam app posts).
 Jam never forwards its session cookie (the app's own cookies pass through), a
 Jam bearer, or a client's own `X-Jam-User`, `X-Jam-UI-Origins`, `Forwarded` or
 `X-Real-IP`. In responses Jam drops any
@@ -146,21 +147,21 @@ HTTP/2). `CONNECT` is refused (405).
 ## Setting up previews (operator)
 
 1. Pick a `<domain>` on its own registrable domain, apart from the admin
-site: `jam-previews.example` beside `jam.example`, not
-`preview.jam.example`. Preview apps can set cookies on their registrable
-domain, which the admin site would then receive (cookie tossing; framing
-works either way). serve logs a warning when they share one. Point DNS `*.<domain>` at the Jam host.
+   site: `jam-previews.example` beside `jam.example`, not
+   `preview.jam.example`. Preview apps can set cookies on their registrable
+   domain, which the admin site would then receive (cookie tossing; framing
+   works either way). serve logs a warning when they share one. Point DNS `*.<domain>` at the Jam host.
 2. Get a wildcard certificate for `*.<domain>`.
 3. In the IdP, add `https://jam.<domain>/__jam/auth/callback` as a redirect
-URI of the `/app` browser client ([](operators.md)). Add
-`:<port>` when the admin listener is not on 443: previews are served on
-the admin listener, so preview URLs then carry its port (for example,
-`https://app--…<domain>:8443/`); `:443` is the cove-facing listener.
+   URI of the `/app` browser client ([](operators.md)). Add
+   `:<port>` when the admin listener is not on 443: previews are served on
+   the admin listener, so preview URLs then carry its port (for example,
+   `https://app--…<domain>:8443/`); `:443` is the cove-facing listener.
 4. Add the [`previews:` block](serve.md) and restart `jam serve`. Its row
-lists the requirements. Keep the admin API and UI on a name outside
-`<domain>`.
+   lists the requirements. Keep the admin API and UI on a name outside
+   `<domain>`.
 5. Raise studios again (`jam standing upgrade` for a standing session).
-Older jam-studio-agents ignore the exposed ports, which gives a 504.
+   Older jam-studio-agents ignore the exposed ports, which gives a 504.
 
 ## A web IDE
 
@@ -188,7 +189,7 @@ after another lookup; reload.
 ## Troubleshooting
 
 | You see | Meaning / fix |
-| --- | --- |
+| - | - |
 | 404 "nothing is exposed at this address" | The name is not exposed (ask the agent to `expose` it again, for example after a restart), the studio is gone, or the Jam has no `previews:` block (its `expose` answers 409). |
 | 401 | No credentials, or the bearer is invalid or expired: log in again. |
 | 403 | No rule gives you `preview`, or your login is not linked to a Jam user. Ask for a share. |

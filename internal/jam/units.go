@@ -110,6 +110,7 @@ type (
 		Issue    *string     `json:"issue,omitempty"`
 		Title    *string     `json:"title,omitempty"`
 		Body     *string     `json:"body,omitempty"`
+		Parent   *ident.ID   `json:"parent,omitempty"` // the parent issue's unit; "" for none
 		URL      *string     `json:"url,omitempty"`
 		State    *string     `json:"state,omitempty"`
 		Status   *UnitStatus `json:"status,omitempty"`
@@ -164,6 +165,8 @@ type (
 		Number int     `json:"number,omitempty"`
 		Title  string  `json:"title,omitempty"`
 		State  PRState `json:"state"`
+		// MergeCommit is the merge commit's sha, once the PR has merged.
+		MergeCommit string `json:"merge_commit,omitempty"`
 	}
 	PRReviewedData struct {
 		URL     string `json:"url"`
@@ -338,6 +341,7 @@ func cloneUnitData(d any) any {
 		// The other pointers are to values, which no one changes through them
 		// once the copy has its own.
 		d.Key, d.Issue, d.Title, d.Body, d.URL, d.State = clonePtr(d.Key), clonePtr(d.Issue), clonePtr(d.Title), clonePtr(d.Body), clonePtr(d.URL), clonePtr(d.State)
+		d.Parent = clonePtr(d.Parent)
 		d.Status, d.Priority, d.Held, d.Created, d.DoneAt = clonePtr(d.Status), clonePtr(d.Priority), clonePtr(d.Held), clonePtr(d.Created), clonePtr(d.DoneAt)
 		return d
 	case CIChangedData:
@@ -376,6 +380,7 @@ type UnitObserved struct {
 	Issue    string     `json:"issue,omitempty"`
 	Title    string     `json:"title,omitempty"`
 	Body     string     `json:"body,omitempty"`
+	Parent   ident.ID   `json:"parent,omitempty"`
 	URL      string     `json:"url,omitempty"`
 	State    string     `json:"state,omitempty"`
 	Status   UnitStatus `json:"status,omitempty"`
@@ -426,12 +431,13 @@ const (
 // URL (0 when it has none), Title is "" until something reads it, CI is nil
 // until the PR watcher has read its CI.
 type UnitPR struct {
-	URL        string    `json:"url"`
-	Number     int       `json:"number,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	State      PRState   `json:"state"`
-	ReportedAt time.Time `json:"reported_at"`
-	CI         *UnitCI   `json:"ci,omitempty"`
+	URL         string    `json:"url"`
+	Number      int       `json:"number,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	State       PRState   `json:"state"`
+	MergeCommit string    `json:"merge_commit,omitempty"` // once merged, when the watcher read it
+	ReportedAt  time.Time `json:"reported_at"`
+	CI          *UnitCI   `json:"ci,omitempty"`
 }
 
 // CIResult is a PR's head commit's CI reduced to one result
@@ -492,6 +498,7 @@ type UnitState struct {
 
 	Title    string       `json:"title,omitempty"`
 	Body     string       `json:"body,omitempty"`
+	Parent   ident.ID     `json:"parent,omitempty"` // its parent issue's unit; "" for none
 	URL      string       `json:"url,omitempty"`
 	State    string       `json:"state,omitempty"` // the tracker's state name
 	Status   UnitStatus   `json:"status"`
@@ -522,6 +529,16 @@ func (s UnitState) CurrentWorker() (UnitWorker, bool) {
 		}
 	}
 	return UnitWorker{}, false
+}
+
+// Key is s's issue key (an unreadable blocker's is its tracker id), else
+// its unit id (a native unit): the id of the request whose parent unit s is
+// (books-lifecycle.md).
+func (s UnitState) Key() string {
+	if s.Ref != nil && s.Ref.Key != "" {
+		return s.Ref.Key
+	}
+	return string(s.ID)
 }
 
 // Clone returns a deep copy of s.
@@ -643,6 +660,7 @@ func ApplyUnitEvent(s UnitState, ev UnitEvent, labels UnitLabels) UnitState {
 		}
 		pr := &s.PRs[i]
 		pr.Number, pr.Title, pr.State = cmp.Or(d.Number, pr.Number, PRNumber(d.URL)), d.Title, d.State
+		pr.MergeCommit = cmp.Or(d.MergeCommit, pr.MergeCommit)
 	case PRReviewedData:
 		// Nothing: the PR watcher's work-log entry.
 	case CIChangedData:
@@ -685,6 +703,7 @@ func (s *UnitState) observe(d IssueObservedData, labels UnitLabels) {
 	}
 	set(&s.Title, &s.Observed.Title, d.Title)
 	set(&s.Body, &s.Observed.Body, d.Body)
+	set(&s.Parent, &s.Observed.Parent, d.Parent)
 	set(&s.State, &s.Observed.State, d.State)
 	set(&s.Priority, &s.Observed.Priority, d.Priority)
 	set(&s.Held, &s.Observed.Held, d.Held)

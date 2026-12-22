@@ -6,6 +6,7 @@ prereqs: serve.md for the rest of the serve config; credentials.md for supplying
 tier: leaf
 updated: 2026-11-30
 ---
+
 # The Postgres store and the allocation ledger
 
 The control plane lives in Postgres—the source of truth—while `serve`
@@ -58,12 +59,12 @@ append that writes a `reservation_granted` _if and only if_ the stream's outstan
 (`granted − released`) is below budget, gated by `UNIQUE(stream_id, stream_revision)`. The grant happens **before** the raise (it reserves the slot,
 so admission cannot overshoot the budget under concurrency), and a
 `reservation_released` is written on teardown **and** as compensation if the
-claim/prompt/raise fails after a grant. The cap is therefore per-normalized-`(project, role)` `Outstanding`, not a global instance count. With a Jam-wide cap (`runtime.dispatch.max-concurrent`), an ephemeral grant's same conditional append also requires the outstanding ephemeral reservations across every stream to be below it; those grants take a Postgres advisory lock for their transaction, so grants for different projects can't overshoot it together. `serve` always has the ledger. (A ledger-less Allocator, used only in tests, falls back to the *registry
-live instance count vs budget*.) A crash _between_ a grant and the raise leaves a dangling
+claim/prompt/raise fails after a grant. The cap is therefore per-normalized-`(project, role)` `Outstanding`, not a global instance count. With a Jam-wide cap (`runtime.dispatch.max-concurrent`), an ephemeral grant's same conditional append also requires the outstanding ephemeral reservations across every stream to be below it; those grants take a Postgres advisory lock for their transaction, so grants for different projects can't overshoot it together. `serve` always has the ledger. (A ledger-less Allocator, used only in tests, falls back to the _registry
+live instance count vs budget_.) A crash _between_ a grant and the raise leaves a dangling
 `reservation_granted` (a leaked slot); a resident **reconcile sweep**
 reclaims it, so the ledger self-heals. Every minute the Allocator releases each
 outstanding reservation (net `granted − released > 0`) whose latest grant is older
-than a ~5-minute grace window **and** whose actor has no live instance—the grace
+than a \~5-minute grace window **and** whose actor has no live instance—the grace
 window keeps an in-flight raise (instance not yet in the registry) from being
 swept. The sweep is best-effort (a per-reservation release failure is logged and
 retried on the next tick) and needs the ledger. The cap stays

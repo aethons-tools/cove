@@ -29,7 +29,7 @@ func (e *Engine) resync(ctx context.Context, all, retire bool) error {
 		return fmt.Errorf("snapshot: %w", err)
 	}
 	p := e.newPass(retire)
-	for _, is := range issues {
+	for _, is := range parentsFirst(issues) {
 		if _, err := p.sync(ctx, is, createInScope); err != nil {
 			return err
 		}
@@ -75,7 +75,7 @@ func (p *pass) reread(ctx context.Context, units []jam.UnitState) error {
 			continue
 		}
 		p.seen[st.ID] = true
-		if err := p.settle(ctx, st.ID, nil, nil); err != nil {
+		if err := p.settle(ctx, st.ID, nil, relations{}); err != nil {
 			return err
 		}
 	}

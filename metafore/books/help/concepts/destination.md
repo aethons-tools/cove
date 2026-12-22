@@ -2,6 +2,7 @@
 id: ROOT/concepts/destination
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Destinations
 
 A **destination** is an outside service,
@@ -98,7 +99,7 @@ Every agent that may use the destination gets these at its next start.
 A value can use these placeholders:
 
 * `{host:<endpoint>}`: the endpoint's host, such as `gh.jam.example.com`,
-or the Jam host when the endpoint has no subdomain.
+  or the Jam host when the endpoint has no subdomain.
 * `{url:<endpoint>}`: the endpoint's host and route, such as `https://gh.jam.example.com/api/v3`.
 * `{token}`: the agent's Jam identity.
 
@@ -127,20 +128,18 @@ Destinations defined before endpoints existed keep working unchanged:
 each is a destination with one endpoint on its route.
 
 :::internal
-
 ## Notes for the team
 
 * Shipped by COV-310: the endpoint model, path routing and its validation;
-by COV-314: the admin API reads and writes every endpoint, refusing per field.
-Shipped by COV-311: subdomains under a destinations domain (serve config `destinations:`,
-whose wildcard DNS and TLS the operator provides), routed by `Host` before path.
-Shipped by COV-313: the connector's `{host:<endpoint>}` and `{url:<endpoint>}` placeholders
-(`{url}`, `{base}` and `{host}` kept for one-endpoint destinations)
-and git routing by host (`git_host` on `/connector`, additive).
-Shipped by COV-312: studios reach subdomain endpoints. The manager's `colima.destinations-domain`
-admits `.<domain>` in the studio's egress, and a raise maps the hosts of the role's granted
-destinations to the host gateway, so a new one needs a restart of the session.
-Shipped by COV-315: the endpoints grid on the destination page.
+  by COV-314: the admin API reads and writes every endpoint, refusing per field.
+  Shipped by COV-311: subdomains under a destinations domain (serve config `destinations:`,
+  whose wildcard DNS and TLS the operator provides), routed by `Host` before path.
+  Shipped by COV-313: the connector's `{host:<endpoint>}` and `{url:<endpoint>}` placeholders
+  (`{url}`, `{base}` and `{host}` kept for one-endpoint destinations)
+  and git routing by host (`git_host` on `/connector`, additive).
+  Shipped by COV-312: studios reach subdomain endpoints. The manager's `colima.destinations-domain`
+  admits `.<domain>` in the studio's egress, and a raise maps the hosts of the role's granted
+  destinations to the host gateway, so a new one needs a restart of the session.
+  Shipped by COV-315: the endpoints grid on the destination page.
 * An existing destination's one endpoint is named after the destination.
-
 :::

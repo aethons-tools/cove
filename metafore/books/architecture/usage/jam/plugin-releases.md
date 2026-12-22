@@ -6,6 +6,7 @@ prereqs: model-spec-harness.md for the harness layer that installs the plugins
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Plugin releases
 
 A plugin id such as `protophor@aethons-tools` names a plugin, not a revision of it,
@@ -20,11 +21,11 @@ Jam resolves the plugins in two steps, in process with go-git and plain HTTP
 (the Jam host has no git binary), on the Jam host's network:
 
 1. For each marketplace, Jam lists the marketplace repository's refs
-(one request, like `git ls-remote`) for the tip of its default branch.
-When that tip has moved since Jam last read it,
-Jam reads the marketplace's `.claude-plugin/marketplace.json` at the tip:
-for a marketplace on GitHub, with one request to `raw.githubusercontent.com`;
-for one on another host, from a shallow clone (depth 1) that Jam keeps only in memory.
+   (one request, like `git ls-remote`) for the tip of its default branch.
+   When that tip has moved since Jam last read it,
+   Jam reads the marketplace's `.claude-plugin/marketplace.json` at the tip:
+   for a marketplace on GitHub, with one request to `raw.githubusercontent.com`;
+   for one on another host, from a shallow clone (depth 1) that Jam keeps only in memory.
 2. For each plugin, Jam reads the plugin's `source` in that file:
    * A source that names a repository (`github`, `url`, or `git-subdir`) resolves to its `sha` when it pins one.
      Otherwise, it resolves to the commit its `ref` names,

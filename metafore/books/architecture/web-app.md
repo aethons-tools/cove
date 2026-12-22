@@ -6,6 +6,7 @@ prereqs: usage/jam/intercom-ui.md for what the user area does; superpowers/specs
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The Jam app (`web/app`)
 
 The Jam app is the React single-page app that is the user area, served at **`/app/user/`**
@@ -95,7 +96,7 @@ Rules:
 ## Tests
 
 * **Go:** `internal/jam/userui`'s `api*_test.go` (shared fixture in `fixture_test.go`) and `webapp_test.go` (plain `go test`).
-* **App:** `npm run check` in `web/app` (typecheck, ESLint, Vitest with Testing Library and MSW). Mock the API with MSW handlers typed from `types.ts`. `renderApp` (`src/test/render.tsx`) mounts the whole app with Mantine's `env="test"`: jsdom has no layout, and without it Mantine hides menus and popovers whose anchor looks detached.
+* **App:** `npm run check` in `web/app` (typecheck, ESLint, Vitest with Testing Library and MSW). Mock the API with MSW handlers typed from `types.ts`. `renderApp` (`src/test/render.tsx`) mounts the whole app with Mantine's `env="test"`: jsdom has no layout, and without it Mantine hides menus and popovers whose anchor looks detached. A test of pure logic starts with `// @vitest-environment node`, which runs it without jsdom: `src/test/setup.ts` then skips its DOM half, `src/test/setup.dom.ts`.
 * **Browser:** `just test-browser` runs the `TestBrowserAdmin*` tests of `adminui` (helpers in `internal/jam/browsertest`) and the `app_browser_test.go` `TestBrowserApp*` tests of `userui` (rail, conversation, composer, asks, session pane, Thinking, Studio, boards, push) and the service worker's. It needs the bundle (`just app`) and a headless Chrome, and skips without either.
 
 ## Security

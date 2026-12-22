@@ -2,6 +2,7 @@
 id: ROOT/inbox/asks
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Answering asks
 
 An **ask** is a question from a session with answers to pick from.
@@ -34,6 +35,8 @@ An ask that is for other people shows **for** and their names.
 Each ask shows as a card where the session asked it.
 The card shows the question
 and, under it, one button for each answer.
+The question shows with its formatting, such as lists, bold text, and code,
+and the answer buttons show plain text.
 A button can have a short line of detail under its label.
 
 ![An open ask: two answers, Other…, a comment box and Discuss](../images/asks-card.png)
@@ -87,23 +90,21 @@ When an ask closes,
 its card changes:
 
 * An answered card shows ✓, who answered, the answer, and the comment.
-A line in the channel says the same.
+  A line in the channel says the same.
 * A withdrawn card shows **withdrawn** and the session's reason, if it gave one.
 
 When a session ends,
 its open asks close as withdrawn.
 
 :::internal
-
 ## Notes for the team
 
 * A session asks with its `ask` tool and rewords or withdraws with `amend` and `withdraw`.
-Limits: 2 to 8 answers, question up to 2 KiB, comment up to 4 KiB.
+  Limits: 2 to 8 answers, question up to 2 KiB, comment up to 4 KiB.
 * The app answers with `POST /app/user/api/asks/{id}/answer` (`{version, choice, comment}`).
-A stale version is `409 ask_changed`; a closed ask is `409 ask_closed`.
+  A stale version is `409 ask_changed`; a closed ask is `409 ask_closed`.
 * Cards: `web/app/src/asks` (`AskCard.tsx`, `OpenAsks.tsx`); the card's data is `userui.askCard` (`internal/jam/userui/asks.go`).
 * The Discord and tracker relays skip asks: they are answered in the app only.
 * Architecture page: `metafore/books/architecture/usage/jam/asks.md`.
 * Screenshots: the `chn_acme42` conversation in `web/app/src/shots/mocks.ts`.
-
 :::

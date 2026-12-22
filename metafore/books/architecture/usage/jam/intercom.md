@@ -4,8 +4,9 @@ read_when: You want a raised studio's agent to be able to read and post comments
 owns: the operator-facing intercom-MCP story — the `/squawks` broker endpoint and its wire shapes, the `mission` and `focus` tools and their `PUT /mission` and `PUT /focus` endpoints, content types, the channel log and its cutover from the legacy log, channel membership (call-in, join, leave, sessions in rooms), the inbox as a queue, the relays, the `jam-studio-agent mcp` stdio delivery, and how it's enabled. Does NOT own the target space or access-graph rules — see comms-addressing.md. Does NOT own escalation-category semantics for the `escalate` tool — see escalation.md. Does NOT own wake-on — see wake-on.md.
 prereqs: coves.md for the managed studio a squawk is scoped to; personal-sessions.md for a ticketless studio that talks to the person who started it; requisitioner.md for the tracker/Linear client this reuses; roster.md for the identity a squawk is attributed to; comms-addressing.md for addressing a target other than the studio's own ticket
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
+
 # The intercom MCP
 
 A managed studio's agent gets **Jam-brokered** tools—`read`, `send`,
@@ -28,6 +29,7 @@ A session has no channel of its own. Jam holds the tracker token, does the platf
 * **`send(…, attach?)`** and **`fetch(ref, path?)`**—attach files from the studio to a message, and download one into it; see [attachments](attachments.md).
 * **`board_create`**, **`boards`**, **`board_read`**, **`board_apply`**, **`board_snapshot`**—sketch with people on a conversation's whiteboard; see [whiteboards.md](whiteboards.md).
 * **`book_pages`**, **`book_read`**, **`request_read`**, **`map_read`** and **`book_import`**—read the session's project's books, requests, and map from Jam (`GET /squawks/books/…`), or import a checkout's `metafore/` (`POST /squawks/books/import`); see [books](books.md).
+* **`request_create`**, **`request_edit`**, **`request_propose`**, **`request_remove`**, **`map_edit`** and **`book_export`**—write the project's requests (`POST /squawks/books/requests…`) and its map (`POST /squawks/books/map`), and write a request's changes into a checkout's generated copy (`GET /squawks/books/export`), for a role in the project's `books.writers`; see [books-lifecycle](books-lifecycle.md#editing-a-request), [books-map](books-map.md#reading-and-changing-it), and [books-copy](books-copy.md#the-export).
 * **`ask(question, options, to?, of?)`**, **`amend`**, **`withdraw`** and **`asks`**—ask people a question with answers to pick from; the answer arrives through `read` as an entry carrying its ask part (`parts`). See [asks](asks.md).
 * **`escalate(category)`**—asks for a person: declares the block's category (picking the escalation tier chain) and, until the session is next woken, opens an escalation once it waits—each tier gets a dm or group with the session; see [escalation](escalation.md#when-it-opens-waiting-and-asking-for-a-person).
 
@@ -39,18 +41,18 @@ Every squawk carries a `content_type` (a MIME type) saying how its body is meant
 to be read:
 
 * **`text/markdown`**: the **default**. A send that omits `content_type`, a
-Linear comment, and a Discord message are all markdown. Squawks logged before
-the field existed read back as markdown too.
+  Linear comment, and a Discord message are all markdown. Squawks logged before
+  the field existed read back as markdown too.
 * **`text/plain`**: the **opt-out**, for text that would render badly as
-markdown (logs, ASCII art, stray `*` and `_`). Every surface shows it
-literally, never interpreted as markdown.
+  markdown (logs, ASCII art, stray `*` and `_`). Every surface shows it
+  literally, never interpreted as markdown.
 
 Each side can opt out:
 
 * an agent passes `content_type: "text/plain"` to `send` (`POST /squawks` takes
-the same optional field);
+  the same optional field);
 * a human ticks **Plain text** in the [`/app/user` composer](intercom-composer.md)
-(`POST /app/user/send` takes the same field).
+  (`POST /app/user/send` takes the same field).
 
 Anything else is a `400`, and nothing is appended. `read` (`GET /squawks`)
 returns each squawk's `content_type`, so an agent knows when a reply is meant
@@ -59,13 +61,13 @@ literally.
 **Rendering:**
 
 * The [`/app/user` inbox](intercom-ui.md) and the [admin Channel log](ui-console.md#channel-log)
-render markdown as sanitized HTML: raw HTML is omitted, `javascript:`-style
-link targets are dropped, and links open in a new tab. Plain text is shown
-as-is.
+  render markdown as sanitized HTML: raw HTML is omitted, `javascript:`-style
+  link targets are dropped, and links open in a new tab. Plain text is shown
+  as-is.
 * On the relays, markdown is posted byte-for-byte. Plain text is
-backslash-escaped for the surface's markdown flavor, so Linear and Discord
-display it literally. For Linear, newlines also become hard breaks and
-leading indentation is kept, so neither collapses nor turns into a code block.
+  backslash-escaped for the surface's markdown flavor, so Linear and Discord
+  display it literally. For Linear, newlines also become hard breaks and
+  leading indentation is kept, so neither collapses nor turns into a code block.
 
 ## How it's brokered and scoped
 
@@ -113,16 +115,16 @@ in a room, a session member whose mode is `all` wakes for every message
 A session is a member of a room in two ways:
 
 * Its role lists the room in `scope.rooms`
-([roster](roster.md)).
-`Intercom.SetUp` joins it to each listed live room,
-with the listed wake mode,
-when the session is raised,
-and `Intercom.Reconcile` does the same for running sessions at serve start.
-A listed room that was archived since is skipped.
-The session can't leave such a room.
+  ([roster](roster.md)).
+  `Intercom.SetUp` joins it to each listed live room,
+  with the listed wake mode,
+  when the session is raised,
+  and `Intercom.Reconcile` does the same for running sessions at serve start.
+  A listed room that was archived since is skipped.
+  The session can't leave such a room.
 * A member calls it in.
-It joins with wake mode `named`,
-and it may leave again.
+  It joins with wake mode `named`,
+  and it may leave again.
 
 A room's member list in the Inbox marks its sessions as agents
 ([intercom-ui](intercom-ui.md#membership-controls)).
@@ -172,15 +174,15 @@ delivered to it, a conversation to process in order, not an email list.
 > (`committed_cursor`/`page_first`/`page_last`/`up_to`); Jam resolves id↔seq.
 
 * **Commit cursor.** Each studio has a durable commit cursor (its last
-_processed_ squawk id), **initialized at raise to the log's tail**, so a
-freshly raised studio consumes what reaches it from then on. It is *separate
-from the wake-on `WaitSeq`* ([wake-on](wake-on.md)).
+  _processed_ squawk id), **initialized at raise to the log's tail**, so a
+  freshly raised studio consumes what reaches it from then on. It is _separate
+  from the wake-on `WaitSeq`_ ([wake-on](wake-on.md)).
 * **Seekable reads that never commit.** `anchor` × `dir` × `limit` page anywhere—
-re-read processed history, jump to the start/end, walk from an id.
+  re-read processed history, jump to the start/end, walk from an id.
 * **Explicit commit.** `commit(up_to)` advances the cursor (monotonic,
-forward-only, idempotent); a studio that restarts before committing
-re-consumes (at-least-once). Under the [structured turn end](structured-turn-end.md)
-the studio commits what a wake showed when the turn ends.
+  forward-only, idempotent); a studio that restarts before committing
+  re-consumes (at-least-once). Under the [structured turn end](structured-turn-end.md)
+  the studio commits what a wake showed when the turn ends.
 * **Nothing is pruned**—backward/`start` reads always work.
 
 Waiting for a reply—how a waiting studio is paused and woken, and `runtime.wake`: [wake-on](wake-on.md).

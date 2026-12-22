@@ -16,34 +16,37 @@ const (
 )
 
 // Books is a repository's books and requests: the pages, by their path
-// under metafore/books/; the requests, by id; and the ids of the request
+// under metafore/books/; the books' other files (images, attachments,
+// book.yml), by path; the requests, by id; and the ids of the request
 // directories with no request.yml that could be read.
 type Books struct {
 	Pages    map[string]string
+	Files    map[string]string
 	Requests map[string]*Request
 	Broken   map[string]bool
 }
 
-// Load reads the books and requests from a repository's tree: every .md
-// file under metafore/books/, and each directory under metafore/requests/
+// Load reads the books and requests from a repository's tree: every file
+// under metafore/books/ (a .md file is a page), and each directory under metafore/requests/
 // with its request.yml and new files. Dot files and folders are left out.
 // It returns ParseRequest's problems, and one for a directory with no
 // request.yml.
 func Load(fsys fs.FS) (Books, []Problem, error) {
-	b := Books{Pages: map[string]string{}, Requests: map[string]*Request{}, Broken: map[string]bool{}}
+	b := Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*Request{}, Broken: map[string]bool{}}
 	pages, err := files(fsys, BooksDir)
 	if err != nil {
 		return b, nil, err
 	}
 	for _, p := range pages {
-		if !strings.HasSuffix(p, ".md") {
-			continue
-		}
 		text, err := fs.ReadFile(fsys, path.Join(BooksDir, p))
 		if err != nil {
 			return b, nil, err
 		}
-		b.Pages[p] = string(text)
+		if strings.HasSuffix(p, ".md") {
+			b.Pages[p] = string(text)
+		} else {
+			b.Files[p] = string(text)
+		}
 	}
 	var problems []Problem
 	dirs, err := fs.ReadDir(fsys, RequestsDir)
@@ -89,8 +92,9 @@ func Load(fsys fs.FS) (Books, []Problem, error) {
 	return b, problems, nil
 }
 
-// files returns the paths of the files under dir, sorted, leaving out dot
-// files and folders; none when there is no dir.
+// files returns the paths of the regular files under dir, sorted, leaving
+// out dot files and folders, and symlinks, as model.js's files does; none
+// when there is no dir.
 func files(fsys fs.FS, dir string) ([]string, error) {
 	var out []string
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
@@ -106,7 +110,7 @@ func files(fsys fs.FS, dir string) ([]string, error) {
 			}
 			return nil
 		}
-		if !d.IsDir() {
+		if d.Type().IsRegular() {
 			out = append(out, strings.TrimPrefix(p, dir+"/"))
 		}
 		return nil
@@ -156,8 +160,15 @@ type analysis struct {
 	states   map[string]*State
 }
 
-// analyze works out the anchors and the state of each request in b, as
-// model.js's analyze does.
+// Analyze works out the findings about b's anchors and requests, and each
+// request's Check state, by its id, as protophor's model.js analyze does
+// (books-requests.md, "Check in Go").
+func Analyze(b Books) ([]Problem, map[string]*State) {
+	res := analyze(b)
+	return res.problems, res.states
+}
+
+// analyze is Analyze, with the anchors it found.
 func analyze(b Books) analysis {
 	var res analysis
 	scan := func(place Place, text string) {

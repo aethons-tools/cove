@@ -6,6 +6,7 @@ prereqs: requisitioner.md for what the Requisitioner does; requisitioner-config.
 tier: leaf
 updated: 2026-12-14
 ---
+
 # The Requisitioner's config and trackers
 
 A serve config's `runtime.requisitioner` block (see [](serve.md))
@@ -65,16 +66,16 @@ runtime:
 ```
 
 * **States are status labels.** Jam keeps exactly one on an issue, and done
-closes the issue (`states.done` is unused).
+  closes the issue (`states.done` is unused).
 * **Blockers.** Blockers are `Depends on #N` / `Blocked by #N` in the body, in the
-same repo; a cross-repo blocker is ignored with a warning.
+  same repo; a cross-repo blocker is ignored with a warning.
 * **Ticket keys and the token.** Ticket keys are `owner/repo#<n>`, on the
-tracker's repo: a session whose unit names another repo has no ticket,
-and a delivery there is skipped. The token needs
-Issues read/write and Metadata read on the repo (a fine-grained PAT).
-`tracker-token-cred` is Linear-only.
+  tracker's repo: a session whose unit names another repo has no ticket,
+  and a delivery there is skipped. The token needs
+  Issues read/write and Metadata read on the repo (a fine-grained PAT).
+  `tracker-token-cred` is Linear-only.
 * **The relay.** The tracker relay carries the issue's comments both ways; what it
-drops and how it waits out rate limits is in [intercom](intercom.md#enabling-it).
+  drops and how it waits out rate limits is in [intercom](intercom.md#enabling-it).
 
 ## GitLab Issues (`gitlab:`)
 
@@ -94,25 +95,25 @@ runtime:
 ```
 
 * **States are status labels**, as on GitHub. Jam moves an issue between them
-in one edit, adding the new label and removing the others,
-so an open issue never carries two. Done closes the issue (`states.done` is unused).
+  in one edit, adding the new label and removing the others,
+  so an open issue never carries two. Done closes the issue (`states.done` is unused).
 * **Blockers.** Blockers are `Depends on #N` / `Blocked by #N` in the description,
-in the same project; a cross-project blocker is ignored with a warning.
+  in the same project; a cross-project blocker is ignored with a warning.
 * **Ticket keys and the token.** Ticket keys are the project's lowercased path and the issue's `iid`,
-`acme/sub/board#12`, on the tracker's project:
-a session whose unit names another project has no ticket,
-and a delivery there is skipped.
-The token (a project or group access token, or a personal one) needs the `api` scope,
-and a role that can edit issues (Reporter or higher).
-`tracker-token-cred` is Linear-only.
+  `acme/sub/board#12`, on the tracker's project:
+  a session whose unit names another project has no ticket,
+  and a delivery there is skipped.
+  The token (a project or group access token, or a personal one) needs the `api` scope,
+  and a role that can edit issues (Reporter or higher).
+  `tracker-token-cred` is Linear-only.
 * **The relay.** The tracker relay carries the issue's notes both ways.
-Inbound, it reads the notes on each issue updated since its last poll,
-skips system notes (label and state changes) and internal notes,
-and drops Jam's own notes (by its username) and any bot user's
-(an access token's bot, or a user GitLab marks as a bot; Jam looks each author up once).
+  Inbound, it reads the notes on each issue updated since its last poll,
+  skips system notes (label and state changes) and internal notes,
+  and drops Jam's own notes (by its username) and any bot user's
+  (an access token's bot, or a user GitLab marks as a bot; Jam looks each author up once).
 * **Pull requests.** The PR watcher reads the units' pull requests or merge requests, and their CI,
-with the connection that `pull-requests` names (`github` or `gitlab`), else with the tracker's own
-([](pr-watcher.md)).
+  with the connection that `pull-requests` names (`github` or `gitlab`), else with the tracker's own
+  ([](pr-watcher.md)).
 
 The role must grant the `anthropic` and `git` destinations so the raised studio's
 agent can reach them ([](roster.md)).

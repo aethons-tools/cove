@@ -6,6 +6,7 @@ prereqs: intercom-ui.md for the rail and the live refresh; session-events.md for
 tier: leaf
 updated: 2026-12-10
 ---
+
 # The session status card
 
 A session's **status card** sums it up at a glance. It is a **row in the rail**
@@ -20,17 +21,17 @@ design: [session status card](https://github.com/aethons-tools/cove/blob/main/do
 
 * **Left border**—the session's color ([](session-colors.md); none without one).
 * **Icon**—a grey box (VS Code's 2px corners, everywhere) with a robot silhouette until real icons arrive. The **context bar** sits just right of it: how full the main thread's context window is, green through
-yellow to red, pulsing from 85%. No bar until the window is reported.
+  yellow to red, pulsing from 85%. No bar until the window is reported.
 * **Name** and the **state pill** (the tool in progress in its tooltip).
 * **Count icons**, each hidden at 0: open asks (orange, pulsing), alarms,
-previews, kept processes, running subagents.
+  previews, kept processes, running subagents.
 * **Mission** (the end goal or standing order) and **focus** (what the
-session is on now, in green)—both set by the agent
-([intercom](intercom.md#what-the-tools-do)).
-The card's `focus_by` says who set the focus: `assistant` for the session assistant,
-absent for the agent ([session-assistant](session-assistant.md#focus)).
+  session is on now, in green)—both set by the agent
+  ([intercom](intercom.md#what-the-tools-do)).
+  The card's `focus_by` says who set the focus: `assistant` for the session assistant,
+  absent for the agent ([session-assistant](session-assistant.md#focus)).
 * **Sparkline** of the last 10 minutes of states, high to low: thinking,
-working, waiting, idle, sleeping; a dashed mark at each `system/init`.
+  working, waiting, idle, sleeping; a dashed mark at each `system/init`.
 
 ## Data
 
@@ -39,7 +40,7 @@ working, waiting, idle, sleeping; a dashed mark at each `system/init`.
 Instance's lifecycle winning over the event stream (as for the status strip):
 
 | Session | State | Pill |
-| --- | --- | --- |
+| - | - | - |
 | paused | sleeping | paused (or needs you) |
 | starting | thinking | starting (recovering when re-raised) |
 | starting or recovering while a manager builds its kit image ([activities](studio-managers.md#activities)) | thinking | preparing kit |

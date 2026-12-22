@@ -4,8 +4,9 @@ read_when: You are changing what the protophor plugin holds, releasing it, addin
 owns: the aethons-tools/protophor repository's layout, the aethons-tools marketplace, the plugin's skills and the protophor command's subcommands, the protophor.yml format and its defaults, book.yml's label, and the release (the plugin branch and its tags). Does NOT own the books' format, requests, the map, the book build or the spec board (their own pages, which move into this repository with this one), or how cove uses the plugin (protophor.md).
 prereqs: protophor.md for why protophor is a plugin and what cove keeps
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-22
 ---
+
 # The protophor plugin
 
 Protophor is a Claude Code plugin, `protophor`,
@@ -68,7 +69,7 @@ so a studio needs no `node` or `npm`.
 Every subcommand runs in the repository at the current directory, or at `--root`.
 
 | Command | Does | Today |
-| --- | --- | --- |
+| - | - | - |
 | `protophor build [--requests <id,…\|all>]` | Builds the books, the working tree as the version its branch is | `just manual`, `cli.js` |
 | `protophor site [--customer]` | Writes the team site, or the customer site, for the repository to publish | `just manual-site`, `specboard site` |
 | `protophor request check\|apply\|remove\|overlay` | The request commands | `just request` |
@@ -146,14 +147,9 @@ Adding it is a code change in `internal/jam/modelspec`,
 as adding any marketplace is.
 An operator adds the plugin to a role in the console, in the model spec's **Plugins**.
 
-The spec board's Jam features, the status page's Board and pointing,
-work when the board runs in a Jam studio, as they do with request COV-661;
-elsewhere, the board works without them.
-Their interface stays in cove, with the status page ([Board](usage/jam/status-page.md#board)):
-the session and preview that Jam frames as the Board,
-and the `jam-point` message the board sends when you point at a page.
-Protophor's board keeps both as COV-661 sets them out,
-so a change to either is a change to cove's status view page and to protophor, released together.
+The spec board has no Jam features:
+the status page's Board is Jam's own Books view, and pointing at a page there is the app's ([Board](usage/jam/status-page.md#board)),
+so Jam frames no board and takes no message from one.
 
 ## Protophor's books
 

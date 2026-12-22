@@ -12,7 +12,7 @@ import (
 )
 
 // TestPullRequestReads pins the PR watcher's reads against the fake: a merged
-// pull request with who merged it, a closed one with who closed it, its
+// pull request with who merged it and its merge commit, a closed one with who closed it, its
 // reviews in id order across pages, and another repo's or a missing PR as
 // ErrNoPullRequest.
 func TestPullRequestReads(t *testing.T) {
@@ -20,9 +20,9 @@ func TestPullRequestReads(t *testing.T) {
 	gh := NewGitHub(t, "acme/app", "jam-bot")
 	gh.PerPage = 2
 	ann, bot := GHUser{Login: "ann", ID: 7}, GHUser{Login: "review-bot[bot]", ID: 9, Bot: true}
-	gh.AddPull(GHPull{Number: 5, Title: "Fix it", Merged: true, MergedBy: ann, ClosedBy: ann})
+	gh.AddPull(GHPull{Number: 5, Title: "Fix it", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
 	gh.AddPull(GHPull{Number: 6, Title: "Drop it", Closed: true, ClosedBy: bot})
-	gh.AddPull(GHPull{Number: 8, Title: "Open"})
+	gh.AddPull(GHPull{Number: 8, Title: "Open", MergeCommit: "test-merge"})
 	for _, st := range []string{"COMMENTED", "CHANGES_REQUESTED", "APPROVED"} {
 		gh.AddReview(GHReview{Pull: 5, State: st, User: bot})
 	}
@@ -35,13 +35,13 @@ func TestPullRequestReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Title != "Fix it" || p.State != githubissues.PullMerged || p.By != (githubissues.User{Login: "ann", ID: 7}) || p.HTMLURL != "https://github.com/acme/app/pull/5" {
+	if p.Title != "Fix it" || p.State != githubissues.PullMerged || p.By != (githubissues.User{Login: "ann", ID: 7}) || p.HTMLURL != "https://github.com/acme/app/pull/5" || p.MergeCommit != "c0ffee" {
 		t.Fatalf("merged PR = %+v", p)
 	}
 	if p, err = c.PullRequest(ctx, "acme/app", 6); err != nil || p.State != githubissues.PullClosed || p.By != (githubissues.User{Login: "review-bot[bot]", ID: 9, Bot: true}) {
 		t.Fatalf("closed PR = %+v, %v", p, err)
 	}
-	if p, err = c.PullRequest(ctx, "acme/app", 8); err != nil || p.State != githubissues.PullOpen || p.By != (githubissues.User{}) {
+	if p, err = c.PullRequest(ctx, "acme/app", 8); err != nil || p.State != githubissues.PullOpen || p.By != (githubissues.User{}) || p.MergeCommit != "" {
 		t.Fatalf("open PR = %+v, %v", p, err)
 	}
 

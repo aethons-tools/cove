@@ -2,6 +2,7 @@
 id: ROOT/concepts/books
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Books
 
 A project's **books** are its written description of what it builds:
@@ -31,8 +32,35 @@ Each page has two versions:
 Changed text is orange, added text is green, and removed text is struck through in red.
 
 To see one change on its own, pick it from the list of planned changes.
-A planned change is a *request*:
+A planned change is a _request_:
 a proposal for the books that your team agrees to before it's built.
+
+## Changing them
+
+You change a book by writing a request on its page, in the **Books** tab:
+you pick the text, type the new text, and the page shows it marked.
+A request goes through these stages:
+
+**Draft**
+: Being written.
+
+**Proposed**
+: Ready for review. Jam asks the project's reviewer to look at it.
+
+**Approved**
+: Agreed by one of the project's approvers, and ready to build.
+
+**Building**
+: Work on it has started.
+
+**Applied**
+: Built: its text is now the page's.
+
+**Removed**
+: Dropped: the page stays as it was.
+
+Each request belongs to a ticket, and its discussion happens on that ticket.
+For the steps, see [Changing a project's books](../projects/change-a-book.md).
 
 ## With the status page
 
@@ -48,6 +76,8 @@ Team-only notes show, marked as team-only.
 
 ## Where they come from
 
-A project's books are still written in its repository.
-An agent copies them into Jam whenever they change there,
-so the Books tab can be a few minutes behind the repository.
+A project's books are written in Jam.
+Your project can also keep a copy of them in its repository,
+so its agents read them next to the code.
+Jam writes that copy when a change is built,
+and nobody edits it by hand.

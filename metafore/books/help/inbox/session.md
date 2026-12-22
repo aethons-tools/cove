@@ -2,6 +2,7 @@
 id: ROOT/inbox/session
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Watching a session
 
 A **session view** shows one session:
@@ -117,7 +118,7 @@ An action that you can't use now is greyed out.
 If Jam refuses an action, a note says why.
 
 | Action | Who sees it | What it does |
-| --- | --- | --- |
+| - | - | - |
 | **Compact** | Everyone who sees the session | Shrinks the agent's conversation, so its context has room again. You can use it while the session runs, holds background work, or waits. |
 | **Clear** | Everyone who sees the session | Starts the agent's next turn with an empty conversation. The agent keeps its files and memory, but forgets the conversation, its mission, and its focus. You can use it only while the session waits. It asks you to confirm. |
 | **Release** | The owner of a personal session, and operators | Ends the personal session now. |
@@ -140,9 +141,9 @@ The open tab updates live, and at least every 30 seconds.
 ### Layout
 
 * **⇄** moves the pane between the right of the messages and below them.
-In a window narrower than 900 pixels, the pane is always below.
+  In a window narrower than 900 pixels, the pane is always below.
 * Drag the line between the messages and the pane to resize it.
-You can also click the line and use the arrow keys.
+  You can also click the line and use the arrow keys.
 * The composer stays under the messages.
 
 ![The Status pane below the messages](../images/session-below.png)
@@ -164,13 +165,13 @@ Each line has an icon and the time under it:
 * **💭** the agent's thinking;
 * **💬** what the agent wrote;
 * **▶** a tool call, such as **Bash** with its command.
-Under it, **✓** or **✗** shows how the call ended and how long it took.
+  Under it, **✓** or **✗** shows how the call ended and how long it took.
 * A line across the list ends each episode and shows its cost and duration.
 * **Woken** opens each turn a wake started
-and names what woke it, such as a new message or an alarm.
+  and names what woke it, such as a new message or an alarm.
 * **Unaddressed** marks a turn that ended with text the session sent nowhere,
-even after Jam returned the turn to it once
-([Ending a turn](../concepts/intercom.md#ending-a-turn)).
+  even after Jam returned the turn to it once
+  ([Ending a turn](../concepts/intercom.md#ending-a-turn)).
 
 While the agent works, "working…" shows at the end.
 
@@ -182,12 +183,12 @@ The bar at the top changes what you see:
 * **All tools** narrows the tool calls to one tool.
 * **Search** keeps only the lines that contain your text.
 * **Narrative** shows one line for each event.
-Click a line to see its details.
-**Detailed** shows all the details,
-and **Raw** shows each event as it was recorded.
+  Click a line to see its details.
+  **Detailed** shows all the details,
+  and **Raw** shows each event as it was recorded.
 * **Current** follows the newest run of the session.
-After a restart, the session has a new run,
-and you can pick an older one from the list.
+  After a restart, the session has a new run,
+  and you can pick an older one from the list.
 
 The list stays at the newest line while you are at the bottom.
 If you scroll up, it stays where you are,
@@ -211,11 +212,11 @@ by name and port.
 ![The Previews tab](../images/session-previews.png)
 
 * Click a name to open the preview in a new browser tab.
-You sign in there the first time.
+  You sign in there the first time.
 * Click **View here** to show the preview inside the pane.
-A bar preceding it has **← All previews**, which goes back to the list,
-and **Open in new tab**.
-The pane shows one preview at a time.
+  A bar preceding it has **← All previews**, which goes back to the list,
+  and **Open in new tab**.
+  The pane shows one preview at a time.
 
 If the preview can't show in the pane, a note says why.
 For example, some browsers, such as Safari, can't sign in inside the pane:
@@ -230,14 +231,14 @@ the tab says "Previews aren't available to you here."
 The **Artifacts** tab collects what the session's conversation holds, newest first:
 
 * **Whiteboards**, with a small picture of each.
-Click one to open it ([Whiteboards](whiteboards.md)).
+  Click one to open it ([Whiteboards](whiteboards.md)).
 * **Files** attached to messages.
-Images show small. Click a file to download it.
+  Images show small. Click a file to download it.
 * **Asks**, each with its state: open, answered, or withdrawn.
-Click one to go to it in the conversation
-([Answering asks](asks.md)).
+  Click one to go to it in the conversation
+  ([Answering asks](asks.md)).
 * **Links** from the messages, each one once, up to 50.
-A GitHub pull request or issue shows as, for example, `app PR #61`.
+  A GitHub pull request or issue shows as, for example, `app PR #61`.
 
 ![The Artifacts tab](../images/session-artifacts.png)
 
@@ -292,30 +293,28 @@ With more than 24 sessions, colors repeat.
 A session started before Jam had colors has none.
 
 :::internal
-
 ## Notes for the team
 
 * The VS Code session tab is `web/app/src/vscode/SessionTab.tsx` in the webview and `web/vscode/src/panes/sessiontab.ts` in the extension; its rules are in `metafore/books/architecture/usage/jam/vscode-hub.md` (_Session tabs_).
 * The session view is `/app/user/s/<session>` (`web/app/src/session/SessionPage.tsx`, `ActivityList`, `TurnFold`).
-The header and pane are `web/app/src/session/`
-(`SessionView`, `SessionHeader`, `PaneTabs`; Thinking in `thinking/`, View here in `frames/`).
-The server side is `internal/jam/userui` (`session.go`, `api_activity.go`, `sessionpane.go`, `thinking.go`).
+  The header and pane are `web/app/src/session/`
+  (`SessionView`, `SessionHeader`, `PaneTabs`; Thinking in `thinking/`, View here in `frames/`).
+  The server side is `internal/jam/userui` (`session.go`, `api_activity.go`, `sessionpane.go`, `thinking.go`).
 * Who may open it is `mayOpen` (`session.go`): operators, and a personal session's starter.
 * **Resume** is `POST /app/user/api/conversations/{id}/resume`;
-the limit is the wake-on engine's (`metafore/books/architecture/usage/jam/wake-on.md`).
+  the limit is the wake-on engine's (`metafore/books/architecture/usage/jam/wake-on.md`).
 * Routes: `GET /app/user/api/sessions/{id}` (the header),
-`GET …/sessions/{id}/activity` (paged like `read`),
-`POST …/sessions/{id}/interrupt|compact|clear|release|restart|end|upgrade`,
-`GET …/sessions/{id}/pane/{tab}`,
-`POST …/sessions/{id}/frame` (View here, 30 a minute per user),
-and the Thinking feed `GET /app/user/session/{id}/thinking/events` (SSE, 4 per viewer).
+  `GET …/sessions/{id}/activity` (paged like `read`),
+  `POST …/sessions/{id}/interrupt|compact|clear|release|restart|end|upgrade`,
+  `GET …/sessions/{id}/pane/{tab}`,
+  `POST …/sessions/{id}/frame` (View here, 30 a minute per user),
+  and the Thinking feed `GET /app/user/session/{id}/thinking/events` (SSE, 4 per viewer).
 * The pane layout is in `localStorage` under `jam-pane:<session>` and `jam-pane:last`;
-the Thinking choices under `jam-thinking`.
+  the Thinking choices under `jam-thinking`.
 * **Interrupt**, **Compact** and **Clear** show only when `jam serve` wires the session actions (`hd.Ops`), which it always does.
 * Colors: `internal/jam/sessioncolor.go`, the `session_colors` table.
 * Architecture pages: `metafore/books/architecture/usage/jam/session-view.md`,
-`session-colors.md`, `previews.md` and `session-card.md`.
+  `session-colors.md`, `previews.md` and `session-card.md`.
 * Screenshots: the `helper` session in `web/app/src/shots/mocks.ts`.
-The Thinking feed's mock is an `EventStream` (`web/app/build/mockApi.ts`).
-
+  The Thinking feed's mock is an `EventStream` (`web/app/build/mockApi.ts`).
 :::

@@ -6,6 +6,7 @@ prereqs: destination-endpoints.md for the endpoint model and its rules; ui-pages
 tier: leaf
 updated: 2026-11-12
 ---
+
 # Destinations admin API
 
 The destination page ([ui-pages](ui-pages.md#destination-pages)) and the list
@@ -20,7 +21,7 @@ and the distinct upstreams (`upstreams`).
 ## Reading
 
 `GET /app/admin/api/destinations/<name>` answers the page, its `fields` the destination as it is written:
-`credName`, `note`, `env` (the declared environment as `{key, template}` rows, by key; `[]` = none)
+`credName`, `note`, `env` (the declared environment as `{key, template}` rows, by key; `[]` \= none)
 and `endpoints[]`, each with every endpoint field —
 `name`, `subdomain`, `route`, `upstream`, `identityIn`/`apply` (a preset or `custom`),
 `identityInSpec` (`header`, `prefixes`, `encoding`) and `applySpec` (`header`, `template`, `encoding`, `basicUser`),

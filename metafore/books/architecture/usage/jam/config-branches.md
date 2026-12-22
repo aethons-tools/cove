@@ -6,6 +6,7 @@ prereqs: config-git-sources.md (following config.github, config.gitlab or config
 tier: leaf
 updated: 2026-11-14
 ---
+
 # The config branch editor
 
 Config changes only by a commit to the followed repo ([config-git-sources](config-git-sources.md)). In the admin console, the **Config** pages work on one branch of it at a time. The followed branch (`main`) is what's running and is the default view, read-only; editing happens on a branch and reaches the Jam only by **Merge**, or a merge in git (a pull request, or by hand).

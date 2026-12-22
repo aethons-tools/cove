@@ -6,6 +6,7 @@ prereqs: model-specs.md for the model-spec it hangs off; serve.md for serve-conf
 tier: leaf
 updated: 2026-12-10
 ---
+
 # Assistant specs
 
 An **assistant spec** is a named, stored description of a [session assistant](session-assistant.md):
@@ -54,7 +55,7 @@ Every write (a config plan, a branch save, a snapshot [import](backup.md)) is ch
 a refusal names the field, and nothing is stored.
 
 | Field | Rule |
-| --- | --- |
+| - | - |
 | `name` | Required; in the config repo, the filename. It is the key. |
 | `model.id` | Required; a non-empty model id. Jam doesn't check it against the provider's list at write; a model the provider refuses makes every call fail, which fails open ([session-assistant](session-assistant.md#failing-open)). |
 | `principal.credential` | Required; a [`credentials:`](serve.md#the-serve-config) name. Neither `pool` nor the pool's `cred-name` is accepted (a snapshot import checks only `pool`): the pool holds Claude Code subscriptions, not API keys. |
@@ -110,7 +111,7 @@ The model-spec form gains an **Assistant** select listing them, with **None** fi
 ## Admin API
 
 | Method + path | Effect |
-| --- | --- |
+| - | - |
 | `GET /admin/assistant-specs` | List (sorted by name), each with the model-specs that name it. |
 | `GET /admin/assistant-specs/{name}` | Show—404 if absent. |
 

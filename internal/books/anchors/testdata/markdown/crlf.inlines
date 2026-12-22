@@ -1,0 +1,5 @@
+block
+text 0-11 "CRLF line\r\n"
+textDirective 11-33 mf-insert
+block
+text 63-67 "Text"

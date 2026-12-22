@@ -15,6 +15,8 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
 )
@@ -110,6 +112,11 @@ func importOK(t *testing.T, w *httptest.ResponseRecorder) BooksImportResult {
 	return res
 }
 
+// importNoSignalWait is how long a test waits to see that no books signal
+// comes: the in-memory hub delivers after about 250 ms, so a shorter wait
+// would pass even if one were sent.
+const importNoSignalWait = 750 * time.Millisecond
+
 // expectRefusal checks the answer's code and error text, and that the
 // refused import changed nothing.
 func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder, code int, text string, before string) booksImportRefusal {
@@ -122,7 +129,7 @@ func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder
 	if before == "" && !errors.Is(err, books.ErrNotFound) || before != "" && got != before {
 		t.Fatalf("after a refusal, the last import's commit = %q (%v), want %q", got, err, before)
 	}
-	signaltest.None(t, f.sigs, 50*time.Millisecond)
+	signaltest.None(t, f.sigs, importNoSignalWait)
 	return res
 }
 
@@ -137,11 +144,39 @@ func TestBooksImportStoresTheBundle(t *testing.T) {
 	files, _ := f.books.Files(ctx, pid, "help")
 	reqs, _ := f.books.Requests(ctx, pid)
 	m, _ := f.books.Map(ctx, pid)
-	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].State != nil || m.Map.Title != "App" || m.Commit != c1 {
+	if len(bs) != 1 || bs[0].Name != "help" || len(files) != 3 || len(reqs) != 1 || reqs[0].Check == nil || m.Map.Title != "App" || m.Commit != c1 {
 		t.Fatalf("stored books %+v, files %d, requests %+v, map %+v", bs, len(files), reqs, m)
 	}
 	if s := signaltest.Recv(t, f.sigs); s.Books == nil || s.Books.Project != pid || s.Books.Commit != c1 {
 		t.Fatalf("signal = %+v", s)
+	}
+}
+
+// The import stores Jam's own Check of the set, its findings and each
+// request's state, and ignores the check the bundle carries.
+func TestBooksImportStoresJamsCheck(t *testing.T) {
+	f := newImportFixture(t)
+	b := importBundle(c1)
+	b.Requests["COV-1"].Files["request.yml"] = []byte("title: T\nchangelog: C\nslots:\n  1:\n    text: See [gone](gone.md).\n")
+	b.Books["help"].Files["a.md"] = []byte("# A\n\nOne.\n\n::mf-insert{req=COV-1 id=1}\n")
+	b.Check = &books.BundleCheck{States: map[string]status.Request{"COV-1": {Ready: true}}}
+	importOK(t, f.postBundle(t, "editor", b))
+	ctx, pid := context.Background(), string(f.app.ID)
+	rq, err := f.books.Request(ctx, pid, "COV-1")
+	if err != nil || rq.Check == nil || rq.Check.Ready || !slices.Equal(rq.Check.DeadLinks, []string{"gone.md"}) {
+		t.Fatalf("request = %+v (%v), want Jam's Check with the dead link", rq.Check, err)
+	}
+	if len(rq.Findings) != 1 || rq.Findings[0].Code != "dead-link" {
+		t.Fatalf("request findings = %+v", rq.Findings)
+	}
+	all, _ := f.books.Findings(ctx, pid)
+	var codes []string
+	for _, fd := range all {
+		codes = append(codes, fd.Code)
+	}
+	// The map's one district covers no page, so neither page is covered.
+	if want := []string{"map-uncovered-page", "map-uncovered-page", "map-empty-district", "dead-link"}; !slices.Equal(codes, want) {
+		t.Fatalf("findings = %+v, want codes %q", all, want)
 	}
 }
 
@@ -153,7 +188,7 @@ func TestBooksImportIdempotent(t *testing.T) {
 	if res := importOK(t, f.postBundle(t, "editor", importBundle(c1))); res.Changed {
 		t.Fatalf("re-import = %+v, want unchanged", res)
 	}
-	signaltest.None(t, f.sigs, 50*time.Millisecond)
+	signaltest.None(t, f.sigs, importNoSignalWait)
 	revs, _ := f.books.Revisions(context.Background(), string(f.app.ID), "help", "a.md")
 	if len(revs) != 1 {
 		t.Fatalf("revisions = %d, want 1", len(revs))
@@ -187,6 +222,18 @@ func TestBooksImportRefusals(t *testing.T) {
 		f := newImportFixture(t)
 		body, _ := json.Marshal(importBundle(c1))
 		f.expectRefusal(t, f.post(t, "bare", "editor", bytes.NewReader(body)), http.StatusConflict, "no repos", "")
+	})
+	t.Run("repo's connection not a live github connection", func(t *testing.T) {
+		for name, c := range map[string]Connection{
+			"not github": {Name: "gh", Kind: "linear", Status: StatusLive},
+			"not live":   {Name: "gh", Kind: "github", Status: StatusRemoved},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newImportFixture(t)
+				f.h.commits = &GitHubCommits{Store: connectionAs{Store: f.st, c: c}, Creds: staticCreds{}, API: "http://127.0.0.1:1"}
+				f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c1)), http.StatusConflict, "connection "+string(f.app.Repos[0].Connection)+" is not a live github connection", "")
+			})
+		}
 	})
 	t.Run("not on the default branch", func(t *testing.T) {
 		f := newImportFixture(t)
@@ -240,6 +287,14 @@ func TestBooksImportRefusals(t *testing.T) {
 
 // GitHubCommits reads the default branch and compares with the repos:
 // entry's connection's credential.
+// connectionAs is a Store whose every connection is c.
+type connectionAs struct {
+	Store
+	c Connection
+}
+
+func (s connectionAs) GetConnection(ident.ID) (Connection, bool) { return s.c, true }
+
 func TestGitHubCommits(t *testing.T) {
 	var auths []string
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

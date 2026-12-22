@@ -1,0 +1,6 @@
+block
+text 0-4 "Tabs"
+block
+text 34-40 "tabbed"
+block
+textDirective 48-70 mf-insert

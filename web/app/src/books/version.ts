@@ -1,11 +1,13 @@
 import type { BookCheck, BookRequest, BooksView } from "../api/types";
 import { order, place, type Left } from "./render/apply";
 import { parseRequest, type Request } from "./render/model";
+import { GOAL, NEXT } from "./where";
 
 // Version is what the view shows: NEXT (the as-is text), GOAL (every open
 // request applied), or a request's id (it and those in its after applied).
-export const NEXT = "next";
-export const GOAL = "goal";
+// The constants are where.tsx's, which the status page loads without the
+// view's chunk.
+export { GOAL, NEXT };
 
 // Applied is a version's requests, applied: apply turns a text (a page's or a
 // nav file's, its anchors in it) into the version's, marked; added is the
@@ -24,6 +26,12 @@ export type Applied = {
 // loaded (by id); undefined for NEXT, or while a request it needs is loading.
 export function applyVersion(v: string, view: BooksView, loaded: Map<string, BookRequest>): Applied | undefined {
   if (v === NEXT) return;
+  return applyRequests(v === GOAL ? view.requests.map((r) => r.id) : [v], view, loaded);
+}
+
+// applyRequests applies the requests ids names, and those in their after;
+// undefined while a request it needs is loading.
+export function applyRequests(ids: string[], view: BooksView, loaded: Map<string, BookRequest>): Applied | undefined {
   const requests = new Map<string, Request>();
   const states = new Map<string, BookCheck | undefined>();
   for (const e of view.requests) {
@@ -33,7 +41,7 @@ export function applyVersion(v: string, view: BooksView, loaded: Map<string, Boo
     if (r) requests.set(e.id, r);
     states.set(e.id, e.state);
   }
-  const { applied, left } = order(v === GOAL ? view.requests.map((r) => r.id) : [v], requests, states);
+  const { applied, left } = order(ids, requests, states);
   const added = new Map<string, string>();
   const removed = new Set<string>();
   for (const id of applied) {

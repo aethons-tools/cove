@@ -6,6 +6,7 @@ prereqs: ../jam/signal-hub.md for what the hub is; receiver.md for the receiver'
 tier: leaf
 updated: 2026-12-09
 ---
+
 # Setting up the signal hub on Google Cloud
 
 One Google Cloud project holds one Jam's hub:
@@ -22,7 +23,7 @@ and the Linear connection `linear-acme`.
    gcloud services enable pubsub.googleapis.com run.googleapis.com secretmanager.googleapis.com --project acme-jam
    ```
 2. Create the topic and this Jam's subscription,
-keeping a day of signals for a Jam that is down:
+   keeping a day of signals for a Jam that is down:
 
    ```
    gcloud pubsub topics create jam-signals --project acme-jam
@@ -33,15 +34,15 @@ keeping a day of signals for a Jam that is down:
 ## Deploy the receiver
 
 1. Store each source's webhook secret in Secret Manager.
-Use the same value as the connection's `webhook-cred` in Jam,
-so the source can also point at Jam directly:
+   Use the same value as the connection's `webhook-cred` in Jam,
+   so the source can also point at Jam directly:
 
    ```
    printf %s "$GH_SECRET" | gcloud secrets create jam-hub-gh-acme --data-file=- --project acme-jam
    printf %s "$LINEAR_SECRET" | gcloud secrets create jam-hub-linear-acme --data-file=- --project acme-jam
    ```
 2. Create the receiver's service account,
-and let it publish to the topic and read only its secrets:
+   and let it publish to the topic and read only its secrets:
 
    ```
    gcloud iam service-accounts create jam-hub-receiver --project acme-jam
@@ -53,8 +54,8 @@ and let it publish to the topic and read only its secrets:
 
    Repeat the last command for each secret.
 3. Copy the release image of `jam-hub` (`ghcr.io/aethons-tools/jam-hub`, private, like Jam's own)
-into an Artifact Registry repository,
-because Cloud Run can't pull from ghcr.io:
+   into an Artifact Registry repository,
+   because Cloud Run can't pull from ghcr.io:
 
    ```
    gcloud artifacts repositories create jam --repository-format docker --location us-central1 --project acme-jam
@@ -63,8 +64,8 @@ because Cloud Run can't pull from ghcr.io:
    docker push us-central1-docker.pkg.dev/acme-jam/jam/jam-hub:<version>
    ```
 4. Deploy it,
-open to unauthenticated callers
-(the webhook signature is its only check):
+   open to unauthenticated callers
+   (the webhook signature is its only check):
 
    ```
    gcloud run deploy jam-hub --project acme-jam --region us-central1 \
@@ -80,26 +81,26 @@ open to unauthenticated callers
 ## Point the webhooks at the receiver
 
 * **GitHub:** on the organization, or on each repository the Jam's agents work in,
-add a webhook to `https://<receiver>/hooks/gh-acme`,
-media type `application/json`, with the source's secret,
-for the events **Pull requests**, **Pull request reviews**, **Pull request review comments**,
-**Issues**, **Issue comments**, **Pushes**, **Check suites**, **Check runs**, and **Statuses**.
+  add a webhook to `https://<receiver>/hooks/gh-acme`,
+  media type `application/json`, with the source's secret,
+  for the events **Pull requests**, **Pull request reviews**, **Pull request review comments**,
+  **Issues**, **Issue comments**, **Pushes**, **Check suites**, **Check runs**, and **Statuses**.
 * **Linear:** in the workspace's API settings,
-add a webhook to `https://<receiver>/hooks/linear-acme`
-for **Issues**, **Comments**, and **Issue labels**,
-and set its signing secret to the source's secret.
+  add a webhook to `https://<receiver>/hooks/linear-acme`
+  for **Issues**, **Comments**, and **Issue labels**,
+  and set its signing secret to the source's secret.
 * **GitLab:** in the project's **Settings > Webhooks**,
-add a webhook to `https://<receiver>/hooks/<source>` (a `gitlab` source in `JAM_HUB_SOURCES`)
-for **Issues events**, **Comments**, **Merge request events**, and **Pipeline events**,
-and set its **Secret token** to the source's secret.
-Add a webhook with these events, to the source of the connection that reads them, on each project whose merge requests the PR watcher reads,
-so a review or a CI result reaches Jam at once ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
+  add a webhook to `https://<receiver>/hooks/<source>` (a `gitlab` source in `JAM_HUB_SOURCES`)
+  for **Issues events**, **Comments**, **Merge request events**, and **Pipeline events**,
+  and set its **Secret token** to the source's secret.
+  Add a webhook with these events, to the source of the connection that reads them, on each project whose merge requests the PR watcher reads,
+  so a review or a CI result reaches Jam at once ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
 
 ## Connect the Jam
 
 1. Create the Jam's service account,
-let it publish to the topic and read its own subscription,
-and make it a key:
+   let it publish to the topic and read its own subscription,
+   and make it a key:
 
    ```
    gcloud iam service-accounts create jam-main --project acme-jam
@@ -111,52 +112,52 @@ and make it a key:
      --iam-account jam-main@acme-jam.iam.gserviceaccount.com
    ```
 2. On a machine outside Google Cloud, add the key to the Jam's credentials file as `jam-hub-reader`
-(on a Google Cloud VM, attach the service account instead and skip the key)
-([credentials](../jam/credentials.md)),
-demand it in the serve config,
-and set `runtime.signal-hub`
-([config](../jam/signal-hub.md#config-runtimesignal-hub)).
+   (on a Google Cloud VM, attach the service account instead and skip the key)
+   ([credentials](../jam/credentials.md)),
+   demand it in the serve config,
+   and set `runtime.signal-hub`
+   ([config](../jam/signal-hub.md#config-runtimesignal-hub)).
 3. Allow the Jam host's egress to `pubsub.googleapis.com` and, with a key, `oauth2.googleapis.com` (where the key is exchanged for a token), both on 443.
 4. Restart serve.
 
 ## Check it
 
 1. In GitHub, on the webhook's **Recent Deliveries**, redeliver the `ping`:
-the receiver answers `200`.
+   the receiver answers `200`.
 2. Optionally, before you connect the Jam,
-open or comment on a pull request in a watched repository,
-then pull the signal it published
-(once the Jam reads the subscription, it takes them first):
+   open or comment on a pull request in a watched repository,
+   then pull the signal it published
+   (once the Jam reads the subscription, it takes them first):
 
    ```
    gcloud pubsub subscriptions pull jam-main --auto-ack --limit 5 --project acme-jam
    ```
 3. Once the Jam is connected,
-comment on an issue on a Requisitioner's tracker
-(a Linear issue, or an issue in a GitHub Issues tracker's repository).
-A pull request or CI event counts for the connection that reads that repository's or project's pull requests,
-whose PR watcher follows its webhook health ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
-Within a few seconds,
-Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
-and the status of each Requisitioner on that tracker's connection
-reports its webhooks as `healthy`
-([webhooks](../jam/requisitioner.md#webhooks-and-the-backstop-poll)).
+   comment on an issue on a Requisitioner's tracker
+   (a Linear issue, or an issue in a GitHub Issues tracker's repository).
+   A pull request or CI event counts for the connection that reads that repository's or project's pull requests,
+   whose PR watcher follows its webhook health ([PR watcher](../jam/pr-watcher.md#when-it-reads)).
+   Within a few seconds,
+   Jam's status (`GET /admin/signal-hub`) shows the bus as `healthy`,
+   and the status of each Requisitioner on that tracker's connection
+   reports its webhooks as `healthy`
+   ([webhooks](../jam/requisitioner.md#webhooks-and-the-backstop-poll)).
 4. If the webhooks stay `not heard from`,
-check the webhook's answer in **Recent Deliveries**
-and the receiver's logs (`gcloud run services logs read jam-hub`),
-which name each delivery's source, signal id, and answer.
-If the bus fails for over a minute,
-the `signal-hub:bus` condition names the last error.
+   check the webhook's answer in **Recent Deliveries**
+   and the receiver's logs (`gcloud run services logs read jam-hub`),
+   which name each delivery's source, signal id, and answer.
+   If the bus fails for over a minute,
+   the `signal-hub:bus` condition names the last error.
 
 ## Rotate a secret or the key
 
 * **A webhook secret:** add a version in Secret Manager,
-redeploy `jam-hub` (it reads `latest` on start),
-then change the secret in GitHub, Linear or GitLab and in the Jam's credentials file.
-Deliveries signed with the old secret are refused (`401`) in between;
-redeliver them from the source.
+  redeploy `jam-hub` (it reads `latest` on start),
+  then change the secret in GitHub, Linear or GitLab and in the Jam's credentials file.
+  Deliveries signed with the old secret are refused (`401`) in between;
+  redeliver them from the source.
 * **The Jam's key:** create a new key, replace it in the credentials file,
-restart serve, then delete the old key.
+  restart serve, then delete the old key.
 
 ## Cost
 

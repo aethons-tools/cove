@@ -6,6 +6,7 @@ prereqs: kits.md for the StudioKit schema, versions and the `kit` verbs
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Kits building on kits
 
 A studio kit can name another registered kit as its **parent**. Its image then
@@ -25,19 +26,19 @@ prompt: "You work on my-app …"
 ## The parent reference
 
 * **`kit: <name>`** follows the parent's _current_ version. It resolves to
-whatever is current when the version is stored, and at raise, build, and staleness time.
+  whatever is current when the version is stored, and at raise, build, and staleness time.
 * **`kit: <name>@v<N>`** pins version N (N ≥ 1). The parent's later versions
-don't affect the child. The config repo refuses a pin (versions are per-Jam:
-[config-git](config-git.md#layout)); a pin comes from a kit's own git
-source, or from a path parent (below).
+  don't affect the child. The config repo refuses a pin (versions are per-Jam:
+  [config-git](config-git.md#layout)); a pin comes from a kit's own git
+  source, or from a path parent (below).
 * **The child's own stage:** a `Dockerfile` next to the child's `kit.yml`
-makes its [directory](kits-directory.md#the-directory) the stage's build
-context; its `FROM ${JAM_STUDIO_BASE_IMAGE}` now resolves to the parent's stage.
+  makes its [directory](kits-directory.md#the-directory) the stage's build
+  context; its `FROM ${JAM_STUDIO_BASE_IMAGE}` now resolves to the parent's stage.
 * **No context:** the child reuses its parent's image as it is and only adds
-definition.
+  definition.
 * `kit` and `image` are mutually exclusive.
 * A value starting with `.` is a path parent in the same repo; see
-[Parents in the same repo](#parents-in-the-same-repo).
+  [Parents in the same repo](#parents-in-the-same-repo).
 
 **The chain** runs from the child up to its **root**, a kit whose base is not
 `kit:` (the blessed default, a gated `image:` or a plain context). It holds at
@@ -45,7 +46,7 @@ most **4 kits**, counting the kit itself. These fail when a version is stored (a
 at raise. A raise never falls back to another base:
 
 | Error | Means |
-| --- | --- |
+| - | - |
 | `kit web-dev (parent of my-app) is missing` | The parent isn't in the registry (or has no current version). |
 | `kit web-dev has no version v9 (parent of my-app)` | A pin names a version that doesn't exist. |
 | `kit web-dev@v3 (parent of my-app) is invalid: …` | The parent's stored config isn't a valid studio kit. |
@@ -57,7 +58,7 @@ at raise. A raise never falls back to another base:
 Root first, the kit itself last:
 
 | Field | Rule |
-| --- | --- |
+| - | - |
 | `egress` | union, sorted, deduplicated (still capped by the [ceiling](kits.md#the-egress-ceiling-cov-208)) |
 | `mcp-servers` | by name; the child's entry replaces the parent's |
 | `secrets` | union by name; the child's description wins |
@@ -89,12 +90,12 @@ Each kit's **base stage** is its image before harness and hardening. The
 launcher builds the chain from the root down:
 
 1. The root resolves as an unchained kit does: the blessed default, a gated
-`image:`, or a context built `FROM` the blessed base.
+   `image:`, or a context built `FROM` the blessed base.
 2. Each later kit with its own context builds `FROM` the previous stage. Every
-stage it builds is provenance-gated, so the chain must still descend from
-the blessed base. A kit with no context reuses the previous stage.
+   stage it builds is provenance-gated, so the chain must still descend from
+   the blessed base. A kit with no context reuses the previous stage.
 3. The harness and the sealed hardening layer are applied **once**, on the last
-stage.
+   stage.
 
 A stage is cached as `jam-kit-base:<32 hex>`, keyed on the parent stage, the
 kit's own `base` and its build context's tree hash. So siblings of one parent share its stage, and a pinned
@@ -103,12 +104,10 @@ child with identical contexts still build separate stages, because their
 `base.kit` text differs.
 
 :::note
-
 a root `image:` with a mutable tag (`foo:latest`) keys its stages by
 the tag text. When the tag moves upstream, cached child stages are reused, not
 rebuilt. The same holds for an unchained kit's cached image. Pin roots by
 digest.
-
 :::
 
 ## Staleness and running studios
@@ -132,25 +131,25 @@ notes come from the current chain.
 ## Guards
 
 * **Deleting a parent** (its `kits/<parent>/` removed from the config repo) is
-refused while any kit's _current_ version names it as parent, whether it
-follows or pins: `cannot delete kit web-dev: …` lists the children. The role
-guard is unchanged ([kits](kits.md#the-kit-verbs)).
+  refused while any kit's _current_ version names it as parent, whether it
+  follows or pins: `cannot delete kit web-dev: …` lists the children. The role
+  guard is unchanged ([kits](kits.md#the-kit-verbs)).
 * A role binds a chained kit like any other kit.
 
 ## Seeing the chain
 
 * **`kit show <name>`** prints the **effective** (merged) kit, with a header
-`# built on: default@v1 → web-dev (follows, now v5; pushed against v3)`. The
-direct parent is shown with how it's tracked; a pinned one reads
-`web-dev@v3 (pinned)`. A chained kit's effective output carries the comment
-`# effective view (base.kit flattened); use --own for the kit.yml to commit`.
-`--own` prints only the kit's own YAML (its `file:` notes read from its
-files into `body:`). A chain
-that doesn't resolve prints `# chain error: …` and falls back to the kit's own
-YAML.
+  `# built on: default@v1 → web-dev (follows, now v5; pushed against v3)`. The
+  direct parent is shown with how it's tracked; a pinned one reads
+  `web-dev@v3 (pinned)`. A chained kit's effective output carries the comment
+  `# effective view (base.kit flattened); use --own for the kit.yml to commit`.
+  `--own` prints only the kit's own YAML (its `file:` notes read from its
+  files into `body:`). A chain
+  that doesn't resolve prints `# chain error: …` and falls back to the kit's own
+  YAML.
 * **`kit list`** adds `parent=<name>[@vN]` to a chained kit's row.
 * **The kit page** shows _Built on_, _Effective_, and child kits under _Used by_
-([](ui-kit-pages.md)).
+  ([](ui-kit-pages.md)).
 
 ## Kits from git
 

@@ -2,6 +2,7 @@
 id: ROOT/concepts/work
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Units of work
 
 A **unit of work** is one piece of work, as Jam keeps it:
@@ -44,9 +45,9 @@ The log holds the record of the work:
 * The session's progress reports and its state changes, such as **in review**.
 * Messages that people and sessions post to the work.
 * Review outcomes of the unit's pull requests:
-each review, and the merge or the close,
-once each,
-saying who reviewed it, the outcome, and a link to the review.
+  each review, and the merge or the close,
+  once each,
+  saying who reviewed it, the outcome, and a link to the review.
 
 The log is mirrored to the issue in the tracker, both ways.
 Each entry becomes a comment on the issue,
@@ -75,16 +76,16 @@ so Jam doesn't need to ask the tracker each time you look.
 The tracker and Jam stay in step both ways:
 
 * When someone changes a ticket in the tracker,
-Jam sees the change within a few seconds when the tracker sends Jam its changes,
-and within ten minutes when it doesn't.
+  Jam sees the change within a few seconds when the tracker sends Jam its changes,
+  and within ten minutes when it doesn't.
 * When Jam changes the state of the work,
-for example when an agent reports that its work is in review,
-Jam moves the ticket in the tracker too.
-If the tracker doesn't accept the change at once,
-Jam tries again until it does,
-and says so in the work log if it gives up after a day.
+  for example when an agent reports that its work is in review,
+  Jam moves the ticket in the tracker too.
+  If the tracker doesn't accept the change at once,
+  Jam tries again until it does,
+  and says so in the work log if it gives up after a day.
 * If a person moves a ticket after Jam did,
-the person's move wins.
+  the person's move wins.
 
 A ticket from outside the project that blocks one of its tickets,
 such as one on another team,
@@ -161,26 +162,24 @@ If you may not read the unit's log,
 the page says it isn't found.
 
 :::internal
-
 ## Notes for the team
 
 * The targets are `work:<key>` (the log; `ticket:<key>` is an alias) and `worker:<key>` (the DM;
-`409 {"error": "no-worker"}` with no current worker).
-Both match a role's `ticket:` addressing globs.
+  `409 {"error": "no-worker"}` with no current worker).
+  Both match a role's `ticket:` addressing globs.
 * The log is a channel of kind `work`; it records its current worker.
 * The current worker reads the log's history with the intercom's `read` and `channel: work:<key>`;
-the ticket brief tells it so.
-See `work-log-history.md`.
+  the ticket brief tells it so.
+  See `work-log-history.md`.
 * People post to a unit's log with **Log** in the Inbox's **New message**,
-and DM its worker with **Worker**:
-a recipient's `worker` field (`worker:<key>`), offered while the unit has a live worker they may reach.
-From the Inbox, no worker is `409` with `code: "no-worker"`.
+  and DM its worker with **Worker**:
+  a recipient's `worker` field (`worker:<key>`), offered while the unit has a live worker they may reach.
+  From the Inbox, no worker is `409` with `code: "no-worker"`.
 * A unit of work's page is `/app/user/w/<key>` in the web app (COV-408),
-built on `GET /app/user/api/work/{key}` (COV-405);
-the current worker's status comes from the rail's `WorkWorker.state`, since `UnitWorker` has none.
-See `work-units.md#the-page`.
-In VS Code, a Work row still opens the work log.
+  built on `GET /app/user/api/work/{key}` (COV-405);
+  the current worker's status comes from the rail's `WorkWorker.state`, since `UnitWorker` has none.
+  See `work-units.md#the-page`.
+  In VS Code, a Work row still opens the work log.
 * Architecture pages: `metafore/books/architecture/usage/jam/comms-addressing.md` (targets and addressing),
-`intercom.md` (the channel log), `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
-
+  `intercom.md` (the channel log), `work-units.md` (the unit's API, and its page), `work-unit-stream.md` (the unit's events and its state), and `tracker-adapters.md` (reading the tracker and writing to it).
 :::

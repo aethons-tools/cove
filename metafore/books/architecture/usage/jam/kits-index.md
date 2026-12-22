@@ -6,12 +6,13 @@ prereqs: INDEX.md for the rest of the jam operator docs
 tier: section
 updated: 2026-11-13
 ---
+
 # Kits—section index
 
 A **kit** is the definition a studio is built and raised from; a role names one. Start at [kits](kits.md) for the model, then open the doc for your task.
 
 | Doc | Read when |
-| --- | --- |
+| - | - |
 | [kits](kits.md) | You are adding a kit to Jam, changing a kit's files or rolling one back, binding a kit to a role, giving a kit's sessions extra MCP servers, or making a kit build on another kit (the detail is in kits-inheritance.md). |
 | [kits-mcp-servers](kits-mcp-servers.md) | You are giving a kit's sessions extra MCP servers, a kit's `mcp-servers` entry was refused, or a kit's MCP server did not load in a session. |
 | [kits-directory](kits-directory.md) | You are laying out a kit directory (Dockerfile, scripts, note files) in the config repo, a config plan, draft or import refused a file (symlink, limit, unsafe name, packed-context field), or you want to know what a version stores. |

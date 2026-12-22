@@ -19,7 +19,7 @@ import (
 const adapterPageSize = 50
 
 // adapterFields is the GraphQL projection of an adapterNode.
-const adapterFields = `id identifier previousIdentifiers title description url priority createdAt updatedAt completedAt archivedAt trashed state{name type} team{key} labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id identifier} relatedIssue{id identifier}} pageInfo{hasNextPage}}`
+const adapterFields = `id identifier previousIdentifiers title description url priority createdAt updatedAt completedAt archivedAt trashed state{name type} team{key} labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id identifier} relatedIssue{id identifier}} pageInfo{hasNextPage}} parent{id identifier}`
 
 // adapterNode is an issue as the tracker adapter reads it.
 type adapterNode struct {
@@ -57,23 +57,26 @@ type adapterNode struct {
 			HasNextPage bool `json:"hasNextPage"`
 		} `json:"pageInfo"`
 	} `json:"inverseRelations"`
+	Parent *relationEnd `json:"parent"` // null for none
 	// relationsUnread is set when Linear answered an error on the issue's
 	// relations (markRelationsUnread): its blockers weren't all read.
 	relationsUnread bool
 }
 
 // markRelationsUnread takes a partial answer err of a query whose nodes
-// were read: when every error it carries is on the relations of an issue in
-// nodes (a blocker the token can't read, say), it marks those issues and
-// reports true, and the caller goes on with them held. In a page, a path
-// is issues.nodes.<i>.inverseRelations…; for one issue (list false), it is
-// issue.inverseRelations….
+// were read: when every error it carries is on the relations or the parent
+// of an issue in nodes (a blocker or a parent the token can't read, say),
+// it marks the issues whose relations erred, gives the ones whose parent
+// erred none (a parent the token can't see is out of scope), and reports
+// true, and the caller goes on with them. In a page, a path is
+// issues.nodes.<i>.inverseRelations… or issues.nodes.<i>.parent…; for one
+// issue (list false), it is issue.inverseRelations… or issue.parent….
 func markRelationsUnread(ctx context.Context, err error, nodes []adapterNode, list bool) bool {
 	apiErr, ok := errors.AsType[*apiError](err)
 	if !ok || len(apiErr.RelationPaths) == 0 {
 		return false
 	}
-	var marks []int
+	var marks, parents []int
 	for _, p := range apiErr.RelationPaths {
 		i, at := 0, 1
 		if list {
@@ -85,10 +88,22 @@ func markRelationsUnread(ctx context.Context, err error, nodes []adapterNode, li
 		} else if pathAt(p, 0) != "issue" {
 			return false
 		}
-		if pathAt(p, at) != "inverseRelations" || i < 0 || i >= len(nodes) || nodes[i].ID == "" {
+		if i < 0 || i >= len(nodes) || nodes[i].ID == "" {
 			return false
 		}
-		marks = append(marks, i)
+		switch pathAt(p, at) {
+		case "inverseRelations":
+			marks = append(marks, i)
+		case "parent":
+			parents = append(parents, i)
+		default:
+			return false
+		}
+	}
+	for _, i := range parents {
+		nodes[i].Parent = nil
+		logging.From(ctx).Warn("linear: reading no parent for an issue whose parent Linear answered with an error",
+			slog.String("issue", nodes[i].Identifier), slog.String("error", apiErr.Message))
 	}
 	for _, i := range marks {
 		nodes[i].relationsUnread = true
@@ -315,8 +330,8 @@ var pushRoles = map[tracker.BoardRole]scheduler.Role{
 
 // adapterIssue normalizes n for issue.observed: its status mapped through
 // the block's states as the board maps it (a canceled state is
-// RoleCanceled), its "blocks" blockers as keys, and Held when it has more
-// relations than nestedFirst or Linear answered an error on them.
+// RoleCanceled), its "blocks" blockers and its parent as keys, and Held when
+// it has more relations than nestedFirst or Linear answered an error on them.
 func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 	status, _ := c.boardRole(n.State.Name, n.State.Type)
 	labels := make([]string, len(n.Labels.Nodes))
@@ -333,6 +348,9 @@ func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 	}
 	if status == tracker.RoleDone && n.CompletedAt != nil {
 		is.DoneAt = *n.CompletedAt
+	}
+	if n.Parent != nil && n.Parent.ID != n.ID {
+		is.Parent = cmp.Or(n.Parent.Identifier, n.Parent.ID)
 	}
 	for _, rel := range n.InverseRelations.Nodes {
 		if rel.Type != "blocks" {

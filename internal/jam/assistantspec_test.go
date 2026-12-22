@@ -357,6 +357,10 @@ func TestPlanProjectTeamSiteIgnored(t *testing.T) {
 		"team-site: {url: https://team.example.com/, connection: team-access}",
 		"team-site: {url: http://nope, connection: ghost}",
 		"team-site: [an, old, value]",
+		"team-site: ''",
+		"team-site:",
+		"team-site: null",
+		"team-site: ~",
 	} {
 		files := map[string]string{"connections/team-access.yml": conn, "projects/app/project.yml": "kind: project\nversion: 1\n" + site + "\n"}
 		st := NewMemStore()

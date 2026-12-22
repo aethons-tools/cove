@@ -66,11 +66,7 @@ func bookCheckout(t *testing.T) (string, string) {
 
 func TestBuildBookBundle(t *testing.T) {
 	dir, head := bookCheckout(t)
-	check := filepath.Join(t.TempDir(), "check.json")
-	if err := os.WriteFile(check, []byte(`{"problems": [], "states": {"COV-1": {"ready": true}}}`+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b, err := buildBookBundle(context.Background(), dir, check)
+	b, err := buildBookBundle(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,41 +84,31 @@ func TestBuildBookBundle(t *testing.T) {
 			"help/start/b.md":   []byte("# B\n"),
 			"help/images/b.png": []byte("PNG2"),
 		}}},
-		Map:   "title: App\ndistricts: []\n",
-		Check: json.RawMessage(`{"problems": [], "states": {"COV-1": {"ready": true}}}`),
+		Map: "title: App\ndistricts: []\n",
 	}
 	if !reflect.DeepEqual(b, want) {
 		t.Fatalf("bundle = %+v\nwant %+v", b, want)
 	}
 
-	// Without check, no check; without a map.yml, no map.
+	// Without a map.yml, no map.
 	if err := os.Remove(filepath.Join(dir, "metafore", "map.yml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildBookBundle(context.Background(), dir, ""); err == nil || !strings.Contains(err.Error(), "commit or stash") {
+	if _, err := buildBookBundle(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "commit or stash") {
 		t.Fatalf("a metafore/ with changes: err = %v", err)
 	}
 	if out, err := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "no map").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	b, err = buildBookBundle(context.Background(), dir, "")
-	if err != nil || b.Map != "" || b.Check != nil || b.Commit == head {
+	b, err = buildBookBundle(context.Background(), dir)
+	if err != nil || b.Map != "" || b.Commit == head {
 		t.Fatalf("bundle = %+v, %v", b, err)
 	}
 }
 
 func TestBuildBookBundleRefuses(t *testing.T) {
-	dir, _ := bookCheckout(t)
-	bad := filepath.Join(t.TempDir(), "check.json")
-	_ = os.WriteFile(bad, []byte("request check: 0 errors\n"), 0o600)
-	for name, c := range map[string]struct{ dir, check string }{
-		"not a checkout":  {t.TempDir(), ""},
-		"check not JSON":  {dir, bad},
-		"check not there": {dir, filepath.Join(t.TempDir(), "none.json")},
-	} {
-		if _, err := buildBookBundle(context.Background(), c.dir, c.check); err == nil {
-			t.Errorf("%s: no error", name)
-		}
+	if _, err := buildBookBundle(context.Background(), t.TempDir()); err == nil {
+		t.Error("not a checkout: no error")
 	}
 }
 
@@ -163,7 +149,8 @@ func TestMCPBookImportPostsTheBundle(t *testing.T) {
 	dir, head := bookCheckout(t)
 	var got bookBundle
 	sess := bookImportSession(t, http.StatusOK, `{"commit":"`+head+`","changed":true,"books":1,"requests":1,"map":true}`, &got)
-	out := callTool(t, sess, "book_import", map[string]any{"dir": dir})
+	// check is ignored: a file that isn't there doesn't fail the import.
+	out := callTool(t, sess, "book_import", map[string]any{"dir": dir, "check": filepath.Join(t.TempDir(), "none.json")})
 	if out["commit"] != head || out["changed"] != true || out["books"] != float64(1) {
 		t.Fatalf("out = %v", out)
 	}
