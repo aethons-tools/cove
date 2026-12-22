@@ -285,7 +285,7 @@ var (
 	reCloseLine = regexp.MustCompile(`^\n[ \t>]*:{3,}[ \t]*$`)
 	reBareValue = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 	reBlankRun  = regexp.MustCompile(`\r?\n(?:[ \t]*\r?\n)+`)
-	reBlockLead = regexp.MustCompile(`^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]+))*`)
+	reBlockLead = regexp.MustCompile(`^(?:[ ]{0,3}(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]+))*`)
 )
 
 // place returns text with request r's anchors replaced, marked: a change's
@@ -321,7 +321,7 @@ func place(text string, r *Request) string {
 			slotText = trimJSSpaceEnd(*slot.Text)
 		}
 		if a.Form == Inline {
-			inlineSlotMarked(&by, slotText, attrs)
+			by.WriteString(inlineSlotMarked(text[:a.Start], slotText, text[a.End:], attrs))
 		} else {
 			if a.Kind == Delete {
 				// The enclosed blocks keep their place and their indentation.
@@ -367,50 +367,56 @@ func quote(v string) string {
 	return `"` + strings.ReplaceAll(v, `"`, "&quot;") + `"`
 }
 
-// inlineSlotMarked writes an inline slot's text marked. A blank line ends
-// the paragraph a text directive's label is in, so text that holds one is
-// marked in parts: the text before its first blank line and after its
-// last each as a text directive, and the blocks between as a block. A
-// part whose marks don't come off again as unmark takes them, in the line
-// it is in, is written unmarked.
-func inlineSlotMarked(b *strings.Builder, text, attrs string) {
+// inlineSlotMarked returns an inline slot's text marked, in the page
+// between before and after. A blank line ends the paragraph a text
+// directive's label is in, so text that holds one is marked in parts: the
+// text before its first blank line and after its last each as a text
+// directive, and the blocks between as a block. A part whose marks don't
+// come off again as unmark takes them, in the page and after the parts
+// before it as written, is written unmarked; and so is the whole text
+// when the parts marked together don't.
+func inlineSlotMarked(before, text, after, attrs string) string {
+	want := unmark(before + text + after)
+	var b strings.Builder
 	inline := func(s string) string {
 		var m strings.Builder
 		inlineMarked(&m, s, attrs)
 		return m.String()
 	}
-	// part writes text marked, or as it is when unmark, with before (the
-	// line it is in, and the slot text before it) and after round it,
-	// doesn't give it back.
-	part := func(before, text, marked, after string) {
-		if unmark(before+marked+after) != before+text+after {
-			marked = text
+	// part writes the text from done to end marked.
+	done := 0
+	part := func(end int, marked string) {
+		if unmark(before+b.String()+marked+text[end:]+after) != want {
+			marked = text[done:end]
 		}
 		b.WriteString(marked)
+		done = end
 	}
 	blanks := reBlankRun.FindAllStringIndex(text, -1)
 	if blanks == nil {
-		part("x ", text, inline(text), " x")
-		return
+		part(len(text), inline(text))
+		return b.String()
 	}
 	first, last := blanks[0], blanks[len(blanks)-1]
-	part("x ", text[:first[0]], inline(text[:first[0]]), "\n")
+	part(first[0], inline(text[:first[0]]))
 	if first[1] < last[0] {
 		// The opening marker goes on the blank run's first line, before
 		// its whitespace, where unmark leaves the line break after it; the
 		// end marker goes after a blank line, which unmark cuts with it.
 		sep, mid := text[first[0]:first[1]], text[first[1]:last[0]]
 		eol := sep[:strings.IndexByte(sep, '\n')+1]
-		marked := eol + "::overlay{" + attrs + " kind=new}" + sep[len(eol):] + mid + eol + eol + "::overlay-end"
-		part("x "+text[:first[0]], sep+mid, marked, text[last[0]:last[1]]+"x")
+		part(last[0], eol+"::overlay{"+attrs+" kind=new}"+sep[len(eol):]+mid+eol+eol+"::overlay-end")
 	} else {
 		last = first
 	}
-	b.WriteString(text[last[0]:last[1]])
 	// The markers that open the last part's block stay outside its mark.
 	rest := text[last[1]:]
 	lead := reBlockLead.FindString(rest)
-	part("x "+text[:last[1]], rest, lead+inline(rest[len(lead):]), " x")
+	part(len(text), text[last[0]:last[1]]+lead+inline(rest[len(lead):]))
+	if unmark(before+b.String()+after) != want {
+		return text
+	}
+	return b.String()
 }
 
 // inlineMarked writes text, put in a line by a request (attrs naming it),
