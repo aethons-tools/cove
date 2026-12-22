@@ -219,7 +219,6 @@ func TestPageOpRefusals(t *testing.T) {
 	})
 	view := viewOf(b)
 	for _, c := range []struct{ name, from, to, want string }{
-		{"front matter", "title: x", "title: y", "it changes the front matter"},
 		{"another request's anchor", "One :mf-change[old]{req=O id=1} text.", "One more text.", "O's anchor for slot 1, which isn't in R's after"},
 		{"across two places", "Para.\n\nTwo.", "Para!\n\nTwo!", "runs across the text of two places"},
 	} {

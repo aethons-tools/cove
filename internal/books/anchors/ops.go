@@ -24,6 +24,8 @@ type Op struct {
 	Page string `json:"page,omitempty"`
 	// Path is add-page's, remove-page's and add-file's page or file.
 	Path string `json:"path,omitempty"`
+	// Field is the front-matter field front sets or deletes.
+	Field string `json:"field,omitempty"`
 	// Find is the text change, insert and delete edit; Before puts an
 	// insert before it rather than after.
 	Find   string `json:"find,omitempty"`
@@ -74,6 +76,7 @@ func (w *working) mutable(id string) *Request {
 		c.After = slices.Clone(r.After)
 		c.Removes = slices.Clone(r.Removes)
 		c.Slots = slices.Clone(r.Slots)
+		c.Front = slices.Clone(r.Front)
 		c.Files = make(map[string]string, len(r.Files))
 		for p, f := range r.Files {
 			c.Files[p] = f
@@ -312,6 +315,8 @@ func (w *working) apply(op Op) string {
 		return w.fields(op)
 	case "page":
 		return w.page(op)
+	case "front":
+		return w.front(op)
 	}
 	return fmt.Sprintf("there's no op %q", op.Op)
 }
@@ -380,7 +385,10 @@ func (w *working) edit(op Op) string {
 	}
 	placed, err := placeAnchor(text, p, block)
 	if err != nil {
-		return reasons(err)
+		if why := reasons(err); why != "it's in the front matter" {
+			return why
+		}
+		return "it's in the front matter: change a field with {op: front, page, field, text}"
 	}
 	w.setText(where, placed.Text)
 	var anchored *string
@@ -663,6 +671,71 @@ func (w *working) fields(op Op) string {
 			}
 		}
 		r.After = slices.Clone(*op.After)
+	}
+	return ""
+}
+
+// front is the front op: it sets the page's field to text, or deletes it
+// when text is null (books-requests.md, "Front matter").
+func (w *working) front(op Op) string {
+	if op.Page == "" || op.Field == "" {
+		return "it needs a page and a field"
+	}
+	if why := w.pageFor(op.Page); why != "" {
+		return why
+	}
+	return w.setFront(op.Page, op.Field, op.Text)
+}
+
+// setFront writes the request's front entry for page's field, as the front
+// op says: its value text, or none to delete it. On one of the request's
+// new pages it edits the page's front matter as it is. An entry that comes
+// to change nothing goes.
+func (w *working) setFront(page, field string, text *string) string {
+	if strings.ContainsAny(field, "\r\n") || strings.TrimSpace(field) != field {
+		return fmt.Sprintf("%q isn't a field's name", field)
+	}
+	if text != nil && !frontValueOK(*text) {
+		return fmt.Sprintf("the text for %s isn't a YAML value", field)
+	}
+	if file, ok := w.request().Files[page]; ok {
+		if text == nil && frontValueOf(file, field) == nil {
+			return fmt.Sprintf("%s hasn't the field %s", page, field)
+		}
+		w.mutable(w.id).Files[page] = applyFront(file, []FrontEntry{{Field: field, Text: text}})
+		return ""
+	}
+	b := w.books()
+	for _, q := range sortedKeys(w.requests) {
+		if _, ok := w.requests[q].FrontEntry(page, field); q == w.id || !ok || isAfter(b, w.id, q) || isAfter(b, q, w.id) {
+			continue
+		}
+		return fmt.Sprintf("%s changes %s in %s too, and isn't in %s's after: add %s to after first, with {op: fields, after}", q, field, page, w.id, q)
+	}
+	base := frontBase(b, w.id, FrontEntry{Page: page, Field: field}, w.pages[page])
+	r := w.mutable(w.id)
+	at := slices.IndexFunc(r.Front, func(f FrontEntry) bool { return f.Page == page && f.Field == field })
+	e := FrontEntry{Page: page, Field: field, Text: text}
+	switch {
+	case base == nil && text == nil:
+		if at < 0 {
+			return fmt.Sprintf("%s hasn't the field %s", page, field)
+		}
+	case base != nil && text != nil && *text == *base:
+	default:
+		if base != nil {
+			h := Hash(*base)
+			e.Anchored = &h
+		}
+		if at >= 0 {
+			r.Front[at] = e
+		} else {
+			r.Front = append(r.Front, e)
+		}
+		return ""
+	}
+	if at >= 0 {
+		r.Front = slices.Delete(r.Front, at, at+1)
 	}
 	return ""
 }

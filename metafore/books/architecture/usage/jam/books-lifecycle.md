@@ -107,13 +107,15 @@ Jam refuses it when the request has moved on (409), so what is approved is what 
 | `{op: add-file, path, data}` | Adds an image or an attachment, its bytes in base64, by its path under `metafore/books/`; up to 10 MiB |
 | `{op: fields, title?, changelog?, after?}` | Changes the request's title, changelog, or `after` |
 
-
+`{op: front, page, field, text}` sets the front-matter field `field` of `page` to `text`, a YAML value,
+or deletes the field when `text` is null ([Front matter](books-requests.md#front-matter)).
+Jam writes the `front` entry and its `anchored` hash.
 
 With `in: {request, slot}`, a `change`, `insert`, or `delete` finds its text in that request's slot text and edits it there;
 the request must be in this one's `after`.
 A `find` inside another open request's anchor is refused, as in [Editing a whole page](#editing-a-whole-page).
 Jam refuses an edit that makes a format error, or a span it can't anchor:
-in front matter, a table, or code; across part of an anchor; or around another request's anchor.
+in front matter, which only a `front` op changes, a table, or code; across part of an anchor; or around another request's anchor.
 The refusal (422) names the op and the reason.
 
 ### Editing a whole page
@@ -146,7 +148,9 @@ Where the run's base blocks came from decides where the slot goes:
   the editor shows such a block locked, and the writer adds that request to `after` first
   (`{op: fields, after}`), which puts its text in the base.
 
-A difference in front matter is refused too.
+A difference in front matter becomes the request's `front` entries, one for each field that differs, as a `front` op writes them.
+A field that another open request's `front` changes is refused, as a block in its anchor is,
+until the writer adds that request to `after`.
 
 An edit to a `proposed` request keeps it `proposed`.
 An edit to an `approved` request returns it to `proposed`, so what was approved is what is built,
@@ -192,7 +196,7 @@ which it keeps with the project's books, so a restart goes on from there.
 When Jam first follows a copy, it starts from the latest commit that changes the manifest.
 The connection's token needs Contents read on the repository, as for reading the manifest.
 
-Applying puts each slot's text in place, deletes what `mf-delete` encloses,
+Applying puts each slot's text in place, sets and deletes the `front` fields, deletes what `mf-delete` encloses,
 adds the new files, removes the listed pages, and strips the request's anchors,
 in one transaction.
 Each file whose as-is text or bytes change gets a revision,
