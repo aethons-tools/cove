@@ -46,7 +46,9 @@ its **title** is its first level-1 heading (`# Title`, or `Title` over a line of
 
 **A revision** is one version of a file's as-is text, or of an image's or attachment's bytes.
 A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
-Each revision records the request that made it and the merge commit that landed it ([Applying](books-lifecycle.md#applying)),
+Each revision records the request that made it and the commit that landed it ([Applying](books-lifecycle.md#applying)):
+the commit on the default branch that changed the book copy's `.manifest`,
+which is a pull request's merge commit, or a commit pushed straight to the branch;
 or the commit it was imported from.
 The latest revision is the file's as-is version, _Next_.
 Only applying a request makes a revision once a project writes its requests in Jam;
