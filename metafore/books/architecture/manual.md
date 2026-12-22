@@ -23,16 +23,22 @@ branch builds under its own name). Goal is `main` with its requests applied.
 Manual files are identical on every
 branch, so merges never change version names.
 
-A feature is proposed as a **request** written in Jam,
+* **Released**: The manual on `release`. What the latest release does.
+  The default version; no banner.
+* **Next**: The manual on `main`. Merged, not released yet. It describes the
+  product as it works today and changes **in the same PR** as the code it
+  describes. A page that no longer matches the app is a bug.
+* **Goal**: `main` with All requests applied, each request's changes marked. It describes the
+  product the team is steering toward. A feature is proposed as a **request** written in Jam,
   with anchors in the pages it changes ([](usage/jam/books-requests.md));
-  an approver's approval means "agreed" ([](usage/jam/books-lifecycle.md)).
-  Since cove's cutover, `main` holds no requests,
-  so the team site's Goal is the same as Next, and Jam's Books view shows the requests instead ([](usage/jam/books-view.md)).
+  a person in `books.approvers` approves it, which means "agreed" ([](usage/jam/books-lifecycle.md)).
+  Since cove's cutover, `main` holds no requests, so the team site's Goal is the same as Next,
+  and Jam's Books view shows the requests instead ([](usage/jam/books-view.md)).
 * **The work to do** is the open requests in Jam.
   `git diff origin/release origin/main -- metafore/books/help/` is what the next release
   ships. When a feature ships, its build PR writes its request into the pages with `book_export`,
   in the same PR as the code ([](usage/jam/books-copy.md));
-  an approver removes a request that won't ship.
+  a person in `books.approvers` removes a request that won't ship.
 
 ## Marking a request's changes
 

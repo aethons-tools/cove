@@ -23,6 +23,11 @@ Protophor's own pages are in that repository's architecture book.
   Jam holds the books, their requests, and the map, which the status view and the Books view read ([](usage/jam/books.md)).
   Since cove's cutover, a page changes only through a request written in Jam,
   which its build PR writes into the checkout with `book_export`.
+* The status view ([](usage/jam/status-view.md)), which reads protophor's formats,
+  so a change to them changes the status view in the same release of Jam.
+* The manual's screenshots, which shoot the Jam app ([](manual.md)).
+* Vale and its pages' selection ([](manual-vale.md)), which `protophor.yml`'s `checks` name.
+* The `just` recipes, which run the pinned copy.
 
 ## Cove's studios
 
