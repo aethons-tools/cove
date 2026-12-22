@@ -82,6 +82,9 @@ site, a sibling subdomain included, can't post as you.
 
 A session's [ask](asks.md) renders as a **card** where it was asked: the
 question, a button per option (with its detail), **Other…** and a comment box.
+The card renders the question as markdown:
+the API's `questionHtml` is sanitized HTML from `squawkrender`, like a message body.
+Option labels and details are plain text.
 An answer is `409` if the ask changed since the card loaded (`review the new
 version`) or was already answered (`already answered by alice: …`), `403` if
 it isn't yours to answer. An answered card collapses to `✓ alice chose …`, a
@@ -90,6 +93,8 @@ someone else (`of`) is read-only, `for carol`. Its later events are one-line
 system notes. **Discuss** starts a reply about the ask: the reply carries
 `reply_to` and shows a **re:** chip linking the card. The **Open asks** panel
 preceding the messages lists the conversation's open asks.
+It shows each question as one line of plain text (`questionLine`),
+with the markdown markers stripped.
 
 The composer—sending, keys, saved reply, draft stack and attachments: [intercom-composer](intercom-composer.md).
 

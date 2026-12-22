@@ -509,7 +509,7 @@ const aliceDetail: UserDetail = { user: aliceUser, removed: false, loginSpec: al
 // alice to pick a fix (answered), withdrew one ask, reworded the merge ask
 // (open) and asked bob about staging (open, for bob only).
 const ask = (over: Partial<AskCard>): AskCard => ({
-  id: "", question: "", options: [], version: 1, state: "open", answeredBy: "", choice: "", comment: "", reason: "", edited: false, canAnswer: true, for: "", ...over,
+  id: "", question: "", questionHtml: `<p>${over.question ?? ""}</p>`, questionLine: over.question ?? "", options: [], version: 1, state: "open", answeredBy: "", choice: "", comment: "", reason: "", edited: false, canAnswer: true, for: "", ...over,
 });
 const askFix = ask({ id: "ask_fix", question: "Which fix do you want?", state: "answered", canAnswer: false, answeredBy: "alice", choice: "Poll for the form",
   comment: "keep the wait under 10 s", options: [{ id: "poll", label: "Poll for the form", detail: "Wait until the form shows" }, { id: "clock", label: "Mock the clock" }] });

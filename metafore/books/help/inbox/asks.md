@@ -35,6 +35,8 @@ An ask that is for other people shows **for** and their names.
 Each ask shows as a card where the session asked it.
 The card shows the question
 and, under it, one button for each answer.
+The question shows with its formatting, such as lists, bold text, and code,
+and the answer buttons show plain text.
 A button can have a short line of detail under its label.
 
 ![An open ask: two answers, Other…, a comment box and Discuss](../images/asks-card.png)

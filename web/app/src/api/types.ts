@@ -615,7 +615,17 @@ export interface RecipientsResponse {
  */
 export interface AskCard {
   id: string;
-  question: string;
+  question: string; // as asked (markdown source), for plain uses such as the comment box's label
+  /**
+   * QuestionHTML is the question rendered as markdown (squawkrender, like a
+   * message body): the app inserts it as HTML on the card.
+   */
+  questionHtml: string;
+  /**
+   * QuestionLine is the question as one line of plain text, markdown
+   * markers stripped (the Open asks panel).
+   */
+  questionLine: string;
   options: { id: string; label: string; detail?: string }[];
   version: number /* int */;
   state: string; // open | answered | withdrawn
