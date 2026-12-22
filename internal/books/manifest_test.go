@@ -32,11 +32,27 @@ func TestManifestRoundTrip(t *testing.T) {
 		!reflect.DeepEqual(got.Lines[1], ManifestLine{Path: "start/signing-in.md", Hash: FileHash([]byte("b")), Revision: 3}) {
 		t.Errorf("ParseManifest = %+v", got)
 	}
-	if line, ok := got.Line("concepts/books.md"); !ok || line.Request != "COV-1000" {
-		t.Errorf("Line = %+v, %v", line, ok)
+	if byPath := got.ByPath(); len(byPath) != 2 || byPath["concepts/books.md"].Request != "COV-1000" {
+		t.Errorf("ByPath = %+v", byPath)
 	}
-	if _, ok := got.Line("nope.md"); ok {
-		t.Error("Line found a path with no line")
+}
+
+// A path that starts with "#" is a file's line, not a comment.
+func TestManifestRoundTripHashPath(t *testing.T) {
+	m := Manifest{Lines: []ManifestLine{
+		{Path: "#notes.md", Hash: FileHash([]byte("n")), Revision: 4, Request: "COV-1000"},
+		{Path: "a.md", Hash: FileHash([]byte("a")), Revision: 1},
+	}}
+	b, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseManifest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Header != "" || !reflect.DeepEqual(got.Lines, m.Lines) {
+		t.Errorf("ParseManifest(%q) = %+v", b, got)
 	}
 }
 
@@ -53,11 +69,13 @@ func TestParseManifestRejects(t *testing.T) {
 		"too many fields": "a.md " + h + " 1 - x\n",
 		"bad hash prefix": "a.md md5:00 1 -\n",
 		"short hash":      "a.md sha256:abcd 1 -\n",
-		"upper-case hash": "a.md " + strings.ToUpper(h) + " 1 -\n",
+		"upper-case hash": "a.md sha256:" + strings.ToUpper(strings.TrimPrefix(h, "sha256:")) + " 1 -\n",
 		"bad revision":    "a.md " + h + " x -\n",
 		"zero revision":   "a.md " + h + " 0 -\n",
 		"absolute path":   "/a.md " + h + " 1 -\n",
 		"dotdot path":     "../a.md " + h + " 1 -\n",
+		"backslash path":  `a\\b.md ` + h + " 1 -\n",
+		"unclean path":    "a//b.md " + h + " 1 -\n",
 		"the manifest":    ".manifest " + h + " 1 -\n",
 		"duplicate path":  "a.md " + h + " 1 -\na.md " + h + " 2 -\n",
 	} {

@@ -3,9 +3,7 @@ package books
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,22 +33,21 @@ func ManifestHeader(project, book string) string {
 
 // FileHash is a file's hash as its manifest line has it.
 func FileHash(b []byte) string {
-	sum := sha256.Sum256(b)
-	return "sha256:" + hex.EncodeToString(sum[:])
+	return "sha256:" + Hash(b)
 }
 
-// Line is the line for path, if the manifest has one.
-func (m Manifest) Line(path string) (ManifestLine, bool) {
+// ByPath is the manifest's lines by path.
+func (m Manifest) ByPath() map[string]ManifestLine {
+	byPath := make(map[string]ManifestLine, len(m.Lines))
 	for _, l := range m.Lines {
-		if l.Path == path {
-			return l, true
-		}
+		byPath[l.Path] = l
 	}
-	return ManifestLine{}, false
+	return byPath
 }
 
-// ParseManifest reads a .manifest. Comment and blank lines are skipped; the
-// first comment is the header.
+// ParseManifest reads a .manifest. Blank lines and comments ("#" alone, or
+// "# " and text) are skipped; the first comment is the header. A path has no
+// spaces, so "#notes.md …" is a file's line, not a comment.
 func ParseManifest(b []byte) (Manifest, error) {
 	var m Manifest
 	seen := map[string]bool{}
@@ -59,7 +56,7 @@ func ParseManifest(b []byte) (Manifest, error) {
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
-		if c, ok := strings.CutPrefix(text, "#"); ok {
+		if c, ok := strings.CutPrefix(text, "# "); ok || text == "#" {
 			if m.Header == "" {
 				m.Header = strings.TrimSpace(c)
 			}
@@ -114,10 +111,10 @@ func validHash(h string) bool {
 	return true
 }
 
-// checkManifestPath refuses a path a line can't hold: not a clean relative
-// path, one with white space, or the manifest itself.
+// checkManifestPath refuses a path a line can't hold: one a store can't hold
+// (cleanPath), one with white space, or the manifest itself.
 func checkManifestPath(p string) error {
-	if !fs.ValidPath(p) || p == "." || strings.ContainsFunc(p, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }) {
+	if !cleanPath(p) || strings.ContainsAny(p, " \t\r\n") {
 		return fmt.Errorf("path %q isn't a clean relative path without spaces", p)
 	}
 	if p == ManifestFile {

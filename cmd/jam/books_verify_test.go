@@ -136,8 +136,6 @@ func TestBooksVerifyFails(t *testing.T) {
 	}
 }
 
-// A copy nested in another copy's folder is its own: the outer manifest
-// doesn't list its files.
 func TestBooksVerifyRefusesArguments(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := cmdBooksVerify([]string{"somewhere"}, cli.Globals{}, &out, &errb); code != 2 {
@@ -145,10 +143,85 @@ func TestBooksVerifyRefusesArguments(t *testing.T) {
 	}
 }
 
+// A copy nested in another copy's folder is its own: the outer manifest
+// doesn't list its files.
 func TestBooksVerifyNestedCopy(t *testing.T) {
 	root := fixtureRepo(t)
 	writeCopy(t, root, "metafore/books/help/inner", map[string]string{"x.md": "x\n"})
 	if code, _, errs := runVerify(t, root); code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errs)
+	}
+}
+
+// An outer line for a file in a nested copy names that copy.
+func TestBooksVerifyOuterLineInNestedCopy(t *testing.T) {
+	root := t.TempDir()
+	writeCopy(t, root, "c", map[string]string{"a.md": "a\n", "inner/x.md": "x\n"})
+	writeCopy(t, root, "c/inner", map[string]string{"x.md": "x\n"})
+	code, _, errs := runVerify(t, root)
+	if want := "c/inner/x.md: in the manifest, but in the copy at c/inner\n"; code != 1 || errs != want {
+		t.Errorf("code %d, stderr %q; want 1, %q", code, errs, want)
+	}
+}
+
+// A folder named .manifest isn't a manifest: its files are the copy's.
+func TestBooksVerifyManifestFolder(t *testing.T) {
+	root := t.TempDir()
+	writeCopy(t, root, "c", map[string]string{"a.md": "a\n"})
+	writeCopyFile(t, filepath.Join(root, "c/sub/.manifest/x"), "x\n")
+	code, _, errs := runVerify(t, root)
+	if want := "c/sub/.manifest/x: has no line in the manifest\n"; code != 1 || errs != want {
+		t.Errorf("code %d, stderr %q; want 1, %q", code, errs, want)
+	}
+}
+
+// A symlink in place of a listed file fails even when its target matches.
+func TestBooksVerifySymlink(t *testing.T) {
+	root := t.TempDir()
+	writeCopy(t, root, "c", map[string]string{"a.md": "a\n", "b.md": "b\n"})
+	outside := filepath.Join(t.TempDir(), "a.md")
+	writeCopyFile(t, outside, "a\n")
+	a := filepath.Join(root, "c/a.md")
+	if err := os.Remove(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(root, "c/dangling.md")); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runVerify(t, root)
+	want := "c/a.md: isn't a regular file\nc/dangling.md: has no line in the manifest\n"
+	if code != 1 || errs != want {
+		t.Errorf("code %d, stderr %q; want 1, %q", code, errs, want)
+	}
+}
+
+// An unreadable manifest is a difference; the other copies are still checked.
+func TestBooksVerifyUnreadableManifest(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 file")
+	}
+	root := t.TempDir()
+	writeCopy(t, root, "a", map[string]string{"x.md": "x\n"})
+	writeCopy(t, root, "b", map[string]string{"y.md": "y\n"})
+	writeCopyFile(t, filepath.Join(root, "b/z.md"), "z\n")
+	if err := os.Chmod(filepath.Join(root, "a", books.ManifestFile), 0); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runVerify(t, root)
+	got := strings.Split(strings.TrimSuffix(errs, "\n"), "\n")
+	if code != 1 || len(got) != 2 || !strings.HasPrefix(got[0], "a/.manifest: ") || got[1] != "b/z.md: has no line in the manifest" {
+		t.Errorf("code %d, stderr %q", code, errs)
+	}
+}
+
+func TestBooksVerifyOneCopy(t *testing.T) {
+	root := t.TempDir()
+	writeCopy(t, root, "c", map[string]string{"a.md": "a\n"})
+	code, out, _ := runVerify(t, root)
+	if want := "jam books verify: 1 copy matches its manifest\n"; code != 0 || out != want {
+		t.Errorf("code %d, stdout %q; want 0, %q", code, out, want)
 	}
 }
