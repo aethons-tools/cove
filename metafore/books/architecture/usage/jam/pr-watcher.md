@@ -127,7 +127,7 @@ and `link` is the entry's link.
 A change of the PR's title or state is a `pr.observed`;
 only one that merges or closes the PR posts an entry.
 The `pr.observed` of a merge carries `merge_commit`, the PR's `merge_commit_sha` read with the merge
-(before the merge, that sha names a test merge, so it isn't read);
+(before the merge, that SHA names a test merge, so it isn't read);
 on a GitLab merge request, it carries none for now.
 * **Once.**
 The entry's id names the event:
