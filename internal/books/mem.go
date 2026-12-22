@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -22,10 +23,13 @@ type Mem struct {
 }
 
 type memProject struct {
-	commit   string
-	books    map[string]*memBook // by folder
-	requests map[string]Request
-	m        *status.Map
+	commit     string
+	books      map[string]*memBook // by folder
+	requests   map[string]Request  // with no findings: Findings comes from findings
+	m          *status.Map
+	mapYAML    []byte
+	mapVersion int
+	findings   []Finding
 }
 
 type memBook struct {
@@ -57,8 +61,12 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 		old = &memProject{books: map[string]*memBook{}, requests: map[string]Request{}}
 	}
 	at := m.now().UTC()
-	p := &memProject{commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}}
-	changed := len(old.books) != len(set.Books) || len(old.requests) != len(set.Requests) || !SameJSON(old.m, set.Map)
+	p := &memProject{commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings}
+	if set.Map == nil {
+		set.MapYAML = nil
+	}
+	mapChanged := !SameJSON(old.m, set.Map) || !bytes.Equal(old.mapYAML, set.MapYAML)
+	changed := len(old.books) != len(set.Books) || len(old.requests) != len(set.Requests) || mapChanged
 	for _, b := range set.Books {
 		ob := old.books[b.Folder]
 		nb := &memBook{book: copyBook(b.Book), files: map[string]*memFile{}}
@@ -88,6 +96,7 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 		p.books[b.Folder] = nb
 	}
 	for _, r := range set.Requests {
+		r = Imported(r)
 		if or, ok := old.requests[r.ID]; !ok || !SameRequest(or, r) {
 			changed = true
 		}
@@ -95,6 +104,10 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 	}
 	if set.Map != nil {
 		p.m = copyMap(set.Map)
+		p.mapYAML = bytes.Clone(set.MapYAML)
+	}
+	if mapChanged {
+		p.mapVersion++
 	}
 	m.projects[project] = p
 	return changed, nil
@@ -180,7 +193,7 @@ func (m *Mem) Requests(_ context.Context, project string) ([]Request, error) {
 	}
 	out := make([]Request, 0, len(p.requests))
 	for _, r := range p.requests {
-		out = append(out, copyRequest(r))
+		out = append(out, p.request(r))
 	}
 	slices.SortFunc(out, func(a, b Request) int { return cmp.Compare(a.ID, b.ID) })
 	return out, nil
@@ -198,7 +211,7 @@ func (m *Mem) Request(_ context.Context, project, id string) (Request, error) {
 	if !ok {
 		return Request{}, ErrNotFound
 	}
-	return copyRequest(r), nil
+	return p.request(r), nil
 }
 
 // Map implements Store.
@@ -209,7 +222,243 @@ func (m *Mem) Map(_ context.Context, project string) (Map, error) {
 	if p == nil || p.m == nil {
 		return Map{}, ErrNotFound
 	}
-	return Map{Map: *copyMap(p.m), Commit: p.commit}, nil
+	return Map{Map: *copyMap(p.m), YAML: bytes.Clone(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
+}
+
+// Findings implements Store.
+func (m *Mem) Findings(_ context.Context, project string) ([]Finding, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return nil, nil
+	}
+	return slices.Clone(p.findings), nil
+}
+
+// CreateRequest implements Store.
+func (m *Mem) CreateRequest(_ context.Context, project string, r Request) (Request, error) {
+	if err := CheckRequest(r); err != nil {
+		return Request{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return Request{}, ErrNotFound
+	}
+	if _, ok := p.requests[r.ID]; ok {
+		return Request{}, ErrExists
+	}
+	nr := Request{ID: r.ID, Config: r.Config, Files: r.Files, State: Draft, Version: 1, Author: r.Author}
+	p.requests[r.ID] = copyRequest(nr)
+	return p.request(nr), nil
+}
+
+// UpdateRequest implements Store.
+func (m *Mem) UpdateRequest(_ context.Context, project, id string, version int, edit func(*RequestEdit) error) (Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, r, err := m.request(project, id)
+	if err != nil {
+		return Request{}, err
+	}
+	if !r.State.Open() {
+		return Request{}, ErrState
+	}
+	if r.Version != version {
+		return Request{}, ErrVersion
+	}
+	e := NewRequestEdit(r, func(path string) ([]byte, error) {
+		f := p.file(path)
+		if f == nil {
+			return nil, ErrNotFound
+		}
+		return bytes.Clone(f.data), nil
+	})
+	if err := edit(e); err != nil {
+		return Request{}, err
+	}
+	if e.State != r.State && !CanMove(r.State, e.State) {
+		return Request{}, ErrState
+	}
+	if err := CheckRequest(Request{ID: id, Files: e.Files}); err != nil {
+		return Request{}, err
+	}
+	if err := m.writePages(p, e.Pages); err != nil {
+		return Request{}, err
+	}
+	r.Config, r.Files, r.State, r.Version = e.Config, e.Files, e.State, r.Version+1
+	p.requests[id] = copyRequest(r)
+	return p.request(r), nil
+}
+
+// SetRequestState implements Store.
+func (m *Mem) SetRequestState(_ context.Context, project, id string, state State) (Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, r, err := m.request(project, id)
+	if err != nil {
+		return Request{}, err
+	}
+	if !CanMove(r.State, state) {
+		return Request{}, ErrState
+	}
+	r.State = state
+	p.requests[id] = r
+	return p.request(r), nil
+}
+
+// Apply implements Store.
+func (m *Mem) Apply(_ context.Context, project, id string, files []Write, commit string) (Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, r, err := m.request(project, id)
+	if err != nil {
+		return Request{}, err
+	}
+	if !CanMove(r.State, Applied) {
+		return Request{}, ErrState
+	}
+	if err := CheckWrites(files); err != nil {
+		return Request{}, err
+	}
+	for _, w := range files {
+		folder, _, _ := SplitPath(w.Path)
+		if p.books[folder] == nil {
+			return Request{}, fmt.Errorf("books: %s: %w", w.Path, ErrNotFound)
+		}
+	}
+	at := m.now().UTC()
+	for _, w := range files {
+		folder, path, _ := SplitPath(w.Path)
+		b := p.books[folder]
+		if w.Remove {
+			delete(b.files, path)
+			continue
+		}
+		f := b.files[path]
+		if f == nil {
+			f = &memFile{}
+			b.files[path] = f
+		}
+		f.data = bytes.Clone(w.Data)
+		rev := RevisionData(m.asIs, path, w.Data)
+		if n := len(f.revs); n == 0 || !bytes.Equal(f.revs[n-1].Data, rev) {
+			f.revs = append(slices.Clip(f.revs), Revision{N: n + 1, Request: id, Commit: commit, At: at, Data: bytes.Clone(rev)})
+		}
+	}
+	r.State = Applied
+	p.requests[id] = r
+	return p.request(r), nil
+}
+
+// Remove implements Store.
+func (m *Mem) Remove(_ context.Context, project, id string, pages []File) (Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, r, err := m.request(project, id)
+	if err != nil {
+		return Request{}, err
+	}
+	if !CanMove(r.State, Removed) {
+		return Request{}, ErrState
+	}
+	if err := m.writePages(p, pages); err != nil {
+		return Request{}, err
+	}
+	r.State = Removed
+	p.requests[id] = r
+	return p.request(r), nil
+}
+
+// SetMap implements Store.
+func (m *Mem) SetMap(_ context.Context, project string, yaml []byte, version int) (Map, error) {
+	parsed, err := ParseValidMap(yaml)
+	if err != nil {
+		return Map{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return Map{}, ErrNotFound
+	}
+	if p.mapVersion != version {
+		return Map{}, ErrVersion
+	}
+	p.m, p.mapYAML = parsed, bytes.Clone(yaml)
+	p.mapVersion++
+	return Map{Map: *copyMap(p.m), YAML: bytes.Clone(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
+}
+
+// SetCheck implements Store.
+func (m *Mem) SetCheck(_ context.Context, project string, findings []Finding, states map[string]status.Request) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return ErrNotFound
+	}
+	p.findings = slices.Clone(findings)
+	for id, r := range p.requests {
+		r.Check = nil
+		if st, ok := states[id]; ok {
+			r.Check = &st
+		}
+		p.requests[id] = copyRequest(r)
+	}
+	return nil
+}
+
+// request is a project's request, ErrNotFound when either is missing.
+func (m *Mem) request(project, id string) (*memProject, Request, error) {
+	p := m.projects[project]
+	if p == nil {
+		return nil, Request{}, ErrNotFound
+	}
+	r, ok := p.requests[id]
+	if !ok {
+		return nil, Request{}, ErrNotFound
+	}
+	return p, r, nil
+}
+
+// writePages writes pages into p's books, each keeping its as-is text, or
+// nothing when one doesn't.
+func (m *Mem) writePages(p *memProject, pages []File) error {
+	if err := CheckPages(pages); err != nil {
+		return err
+	}
+	for _, pg := range pages {
+		f := p.file(pg.Path)
+		if f == nil {
+			return fmt.Errorf("books: %s: %w", pg.Path, ErrNotFound)
+		}
+		if !bytes.Equal(f.revs[len(f.revs)-1].Data, RevisionData(m.asIs, pg.Path, pg.Data)) {
+			return fmt.Errorf("books: %s: %w", pg.Path, ErrAsIs)
+		}
+	}
+	for _, pg := range pages {
+		p.file(pg.Path).data = bytes.Clone(pg.Data)
+	}
+	return nil
+}
+
+// request is r with its findings, copied.
+func (p *memProject) request(r Request) Request {
+	r = copyRequest(r)
+	r.Findings = FindingsOf(p.findings, r.ID)
+	return r
+}
+
+// file is a book file by its path under metafore/books/.
+func (p *memProject) file(path string) *memFile {
+	folder, path, ok := SplitPath(path)
+	if !ok || p.books[folder] == nil {
+		return nil
+	}
+	return p.books[folder].files[path]
 }
 
 func (m *Mem) book(project, folder string) *memBook {
@@ -245,11 +494,12 @@ func copyRequest(r Request) Request {
 	}
 	sortFiles(files)
 	r.Files = files
-	if r.State != nil {
+	if r.Check != nil {
 		var s status.Request
-		copyJSON(r.State, &s)
-		r.State = &s
+		copyJSON(r.Check, &s)
+		r.Check = &s
 	}
+	r.Findings = nil
 	return r
 }
 

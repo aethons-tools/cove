@@ -76,7 +76,7 @@ type booksReadFixture struct {
 func newBooksReadFixture(t *testing.T) *booksReadFixture {
 	store := books.NewMem(anchors.Strip)
 	set := fixtureSet(t, overlayFixture)
-	set.Requests[slices.IndexFunc(set.Requests, func(r books.Request) bool { return r.ID == "COV-1004" })].State = &status.Request{BlockedBy: []string{"COV-1001"}}
+	set.Requests[slices.IndexFunc(set.Requests, func(r books.Request) bool { return r.ID == "COV-1004" })].Check = &status.Request{BlockedBy: []string{"COV-1001"}}
 	set.Map = &status.Map{Title: "Cove", Districts: []status.District{{ID: "jam", Name: "Jam"}}}
 	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
 		t.Fatal(err)

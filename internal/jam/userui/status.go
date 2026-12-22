@@ -150,8 +150,8 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 		return nil, nil, nil, err
 	}
 	for _, rq := range rqs {
-		if rq.State != nil {
-			reqs[rq.ID] = *rq.State
+		if rq.Check != nil {
+			reqs[rq.ID] = *rq.Check
 		}
 	}
 	bs, err := h.d.Books.Books(ctx, id)

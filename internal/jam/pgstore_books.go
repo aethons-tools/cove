@@ -16,7 +16,7 @@ import (
 
 // PgBookStore is the books.Store on Postgres (books.md, "The records"):
 // book_sets, books, book_files, book_revisions, book_requests, and
-// book_request_files. A Replace locks the project's book_sets row and
+// book_request_files. Each write locks the project's book_sets row and
 // writes only the rows that change, all in one transaction.
 type PgBookStore struct {
 	pool *pgxpool.Pool
@@ -47,6 +47,9 @@ func (s *PgBookStore) Replace(ctx context.Context, project string, set books.Set
 	if err := books.Check(set); err != nil {
 		return false, err
 	}
+	if set.Map == nil {
+		set.MapYAML = nil
+	}
 	at := s.now().UTC()
 	var changed bool
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -54,8 +57,8 @@ func (s *PgBookStore) Replace(ctx context.Context, project string, set books.Set
 		if _, err := tx.Exec(ctx, `INSERT INTO book_sets (project_id, commit, imported_at) VALUES ($1, $2, $3) ON CONFLICT (project_id) DO NOTHING`, project, set.Commit, at); err != nil {
 			return err
 		}
-		var oldMap []byte
-		if err := tx.QueryRow(ctx, `SELECT map FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&oldMap); err != nil {
+		var oldMap, oldYAML []byte
+		if err := tx.QueryRow(ctx, `SELECT map, map_yaml FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&oldMap, &oldYAML); err != nil {
 			return err
 		}
 		var m *status.Map
@@ -65,18 +68,19 @@ func (s *PgBookStore) Replace(ctx context.Context, project string, set books.Set
 				return fmt.Errorf("map: %w", err)
 			}
 		}
-		if !books.SameJSON(m, set.Map) {
-			changed = true
-		}
-		var newMap []byte
+		mapChanged := !books.SameJSON(m, set.Map) || !bytes.Equal(oldYAML, set.MapYAML)
+		changed = mapChanged
+		var newMap, newYAML []byte
 		if set.Map != nil {
 			j, err := json.Marshal(set.Map)
 			if err != nil {
 				return err
 			}
-			newMap = j
+			newMap, newYAML = j, nonNilBytes(set.MapYAML)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE book_sets SET commit = $2, imported_at = $3, map = $4 WHERE project_id = $1`, project, set.Commit, at, newMap); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE book_sets SET commit = $2, imported_at = $3, map = $4, map_yaml = $5,
+			map_version = map_version + CASE WHEN $6 THEN 1 ELSE 0 END WHERE project_id = $1`,
+			project, set.Commit, at, newMap, newYAML, mapChanged); err != nil {
 			return err
 		}
 		c, err := s.replaceBooksTx(ctx, tx, project, set, at)
@@ -198,28 +202,18 @@ func replaceRequestsTx(ctx context.Context, tx pgx.Tx, project string, reqs []bo
 	}
 	changed := false
 	for _, r := range reqs {
+		r = books.Imported(r)
 		o, ok := old[r.ID]
 		delete(old, r.ID)
 		if ok && books.SameRequest(o, r) {
 			continue
 		}
 		changed = true
-		var state []byte
-		if r.State != nil {
-			if state, err = json.Marshal(r.State); err != nil {
-				return false, err
-			}
-		}
 		if _, err := tx.Exec(ctx, `DELETE FROM book_requests WHERE project_id = $1 AND id = $2`, project, r.ID); err != nil {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO book_requests (project_id, id, config, state) VALUES ($1, $2, $3, $4)`, project, r.ID, nonNilBytes(r.Config), state); err != nil {
+		if err := insertRequestTx(ctx, tx, project, r); err != nil {
 			return false, err
-		}
-		for _, f := range r.Files {
-			if _, err := tx.Exec(ctx, `INSERT INTO book_request_files (project_id, request_id, path, data) VALUES ($1, $2, $3, $4)`, project, r.ID, f.Path, nonNilBytes(f.Data)); err != nil {
-				return false, err
-			}
 		}
 	}
 	for id := range old {
@@ -229,6 +223,31 @@ func replaceRequestsTx(ctx context.Context, tx pgx.Tx, project string, reqs []bo
 		}
 	}
 	return changed, nil
+}
+
+// insertRequestTx writes r's row and its files' rows.
+func insertRequestTx(ctx context.Context, tx pgx.Tx, project string, r books.Request) error {
+	var check []byte
+	if r.Check != nil {
+		var err error
+		if check, err = json.Marshal(r.Check); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO book_requests (project_id, id, config, check_state, state, version, author) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		project, r.ID, nonNilBytes(r.Config), check, string(r.State), r.Version, r.Author); err != nil {
+		return err
+	}
+	return insertRequestFilesTx(ctx, tx, project, r.ID, r.Files)
+}
+
+func insertRequestFilesTx(ctx context.Context, tx pgx.Tx, project, id string, files []books.File) error {
+	for _, f := range files {
+		if _, err := tx.Exec(ctx, `INSERT INTO book_request_files (project_id, request_id, path, data) VALUES ($1, $2, $3, $4)`, project, id, f.Path, nonNilBytes(f.Data)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Commit implements books.Store.
@@ -297,13 +316,13 @@ func (s *PgBookStore) File(ctx context.Context, project, folder, path string) (b
 
 // Revisions implements books.Store.
 func (s *PgBookStore) Revisions(ctx context.Context, project, folder, path string) ([]books.Revision, error) {
-	rows, err := s.pool.Query(ctx, `SELECT n, commit, imported_at, data FROM book_revisions WHERE project_id = $1 AND folder = $2 AND path = $3 ORDER BY n`, project, folder, path)
+	rows, err := s.pool.Query(ctx, `SELECT n, request, commit, imported_at, data FROM book_revisions WHERE project_id = $1 AND folder = $2 AND path = $3 ORDER BY n`, project, folder, path)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: books: revisions: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.Revision, error) {
 		var v books.Revision
-		err := r.Scan(&v.N, &v.Commit, &v.At, &v.Data)
+		err := r.Scan(&v.N, &v.Request, &v.Commit, &v.At, &v.Data)
 		v.At = v.At.UTC()
 		return v, err
 	})
@@ -346,7 +365,7 @@ func (s *PgBookStore) Request(ctx context.Context, project, id string) (books.Re
 func (s *PgBookStore) Map(ctx context.Context, project string) (books.Map, error) {
 	var j []byte
 	var m books.Map
-	err := s.pool.QueryRow(ctx, `SELECT commit, map FROM book_sets WHERE project_id = $1`, project).Scan(&m.Commit, &j)
+	err := s.pool.QueryRow(ctx, `SELECT commit, map, map_yaml, map_version FROM book_sets WHERE project_id = $1`, project).Scan(&m.Commit, &j, &m.YAML, &m.Version)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && j == nil {
 		return books.Map{}, books.ErrNotFound
 	}
@@ -362,31 +381,41 @@ func (s *PgBookStore) Map(ctx context.Context, project string) (books.Map, error
 // pgQuerier is a pool or a transaction.
 type pgQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 // requestsQ is the project's requests in id order, with their files; only
 // the one of id when id isn't "".
 func requestsQ(ctx context.Context, q pgQuerier, project, id string) ([]books.Request, error) {
-	rows, err := q.Query(ctx, `SELECT id, config, state FROM book_requests WHERE project_id = $1 AND ($2 = '' OR id = $2) ORDER BY id`, project, id)
+	rows, err := q.Query(ctx, `SELECT id, config, check_state, state, version, author FROM book_requests WHERE project_id = $1 AND ($2 = '' OR id = $2) ORDER BY id`, project, id)
 	if err != nil {
 		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.Request, error) {
 		var req books.Request
-		var state []byte
-		if err := r.Scan(&req.ID, &req.Config, &state); err != nil {
+		var check []byte
+		var state string
+		if err := r.Scan(&req.ID, &req.Config, &check, &state, &req.Version, &req.Author); err != nil {
 			return req, err
 		}
-		if state != nil {
-			req.State = &status.Request{}
-			if err := json.Unmarshal(state, req.State); err != nil {
-				return req, fmt.Errorf("request %s: state: %w", req.ID, err)
+		req.State = books.State(state)
+		if check != nil {
+			req.Check = &status.Request{}
+			if err := json.Unmarshal(check, req.Check); err != nil {
+				return req, fmt.Errorf("request %s: check state: %w", req.ID, err)
 			}
 		}
 		return req, nil
 	})
 	if err != nil || len(out) == 0 {
 		return out, err
+	}
+	findings, err := findingsQ(ctx, q, project)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Findings = books.FindingsOf(findings, out[i].ID)
 	}
 	rows, err = q.Query(ctx, `SELECT request_id, path, data FROM book_request_files WHERE project_id = $1 AND ($2 = '' OR request_id = $2) ORDER BY request_id, path`, project, id)
 	if err != nil {
@@ -422,4 +451,338 @@ func nonNilBytes(data []byte) []byte {
 		return []byte{}
 	}
 	return data
+}
+
+// findingsQ is the last Check's findings for the project (none before it
+// has a book_sets row).
+func findingsQ(ctx context.Context, q pgQuerier, project string) ([]books.Finding, error) {
+	var j []byte
+	err := q.QueryRow(ctx, `SELECT findings FROM book_sets WHERE project_id = $1`, project).Scan(&j)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []books.Finding
+	if err := json.Unmarshal(j, &out); err != nil {
+		return nil, fmt.Errorf("findings: %w", err)
+	}
+	return out, nil
+}
+
+// Findings implements books.Store.
+func (s *PgBookStore) Findings(ctx context.Context, project string) ([]books.Finding, error) {
+	out, err := findingsQ(ctx, s.pool, project)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: books: findings: %w", err)
+	}
+	return out, nil
+}
+
+// writeTx runs fn in a transaction that holds the project's book_sets row
+// (books.ErrNotFound when the project has none), so a project's writes
+// happen one at a time.
+func (s *PgBookStore) writeTx(ctx context.Context, what, project string, fn func(tx pgx.Tx) error) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var one int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM book_sets WHERE project_id = $1 FOR UPDATE`, project).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return books.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+	if err != nil {
+		return fmt.Errorf("pgstore: books: %s: %w", what, err)
+	}
+	return nil
+}
+
+// requestTx is one request, read in tx (books.ErrNotFound when the project
+// doesn't have it).
+func requestTx(ctx context.Context, tx pgx.Tx, project, id string) (books.Request, error) {
+	if id == "" {
+		return books.Request{}, books.ErrNotFound
+	}
+	out, err := requestsQ(ctx, tx, project, id)
+	if err != nil {
+		return books.Request{}, err
+	}
+	if len(out) == 0 {
+		return books.Request{}, books.ErrNotFound
+	}
+	return out[0], nil
+}
+
+// CreateRequest implements books.Store.
+func (s *PgBookStore) CreateRequest(ctx context.Context, project string, r books.Request) (books.Request, error) {
+	if err := books.CheckRequest(r); err != nil {
+		return books.Request{}, err
+	}
+	var out books.Request
+	err := s.writeTx(ctx, "create request", project, func(tx pgx.Tx) error {
+		if _, err := requestTx(ctx, tx, project, r.ID); err == nil {
+			return books.ErrExists
+		} else if !errors.Is(err, books.ErrNotFound) {
+			return err
+		}
+		nr := books.Request{ID: r.ID, Config: r.Config, Files: r.Files, State: books.Draft, Version: 1, Author: r.Author}
+		if err := insertRequestTx(ctx, tx, project, nr); err != nil {
+			return err
+		}
+		var err error
+		out, err = requestTx(ctx, tx, project, r.ID)
+		return err
+	})
+	return out, err
+}
+
+// UpdateRequest implements books.Store.
+func (s *PgBookStore) UpdateRequest(ctx context.Context, project, id string, version int, edit func(*books.RequestEdit) error) (books.Request, error) {
+	var out books.Request
+	err := s.writeTx(ctx, "update request", project, func(tx pgx.Tx) error {
+		r, err := requestTx(ctx, tx, project, id)
+		if err != nil {
+			return err
+		}
+		if !r.State.Open() {
+			return books.ErrState
+		}
+		if r.Version != version {
+			return books.ErrVersion
+		}
+		e := books.NewRequestEdit(r, func(path string) ([]byte, error) { return fileTx(ctx, tx, project, path) })
+		if err := edit(e); err != nil {
+			return err
+		}
+		if e.State != r.State && !books.CanMove(r.State, e.State) {
+			return books.ErrState
+		}
+		if err := books.CheckRequest(books.Request{ID: id, Files: e.Files}); err != nil {
+			return err
+		}
+		if err := s.writePagesTx(ctx, tx, project, e.Pages); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3, state = $4, version = version + 1 WHERE project_id = $1 AND id = $2`,
+			project, id, nonNilBytes(e.Config), string(e.State)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM book_request_files WHERE project_id = $1 AND request_id = $2`, project, id); err != nil {
+			return err
+		}
+		if err := insertRequestFilesTx(ctx, tx, project, id, e.Files); err != nil {
+			return err
+		}
+		out, err = requestTx(ctx, tx, project, id)
+		return err
+	})
+	return out, err
+}
+
+// SetRequestState implements books.Store.
+func (s *PgBookStore) SetRequestState(ctx context.Context, project, id string, state books.State) (books.Request, error) {
+	var out books.Request
+	err := s.writeTx(ctx, "set request state", project, func(tx pgx.Tx) error {
+		var err error
+		out, err = moveTx(ctx, tx, project, id, state)
+		return err
+	})
+	return out, err
+}
+
+// moveTx moves a request to state, when CanMove allows it.
+func moveTx(ctx context.Context, tx pgx.Tx, project, id string, state books.State) (books.Request, error) {
+	r, err := requestTx(ctx, tx, project, id)
+	if err != nil {
+		return books.Request{}, err
+	}
+	if !books.CanMove(r.State, state) {
+		return books.Request{}, books.ErrState
+	}
+	if _, err := tx.Exec(ctx, `UPDATE book_requests SET state = $3 WHERE project_id = $1 AND id = $2`, project, id, string(state)); err != nil {
+		return books.Request{}, err
+	}
+	r.State = state
+	return r, nil
+}
+
+// Apply implements books.Store.
+func (s *PgBookStore) Apply(ctx context.Context, project, id string, files []books.Write, commit string) (books.Request, error) {
+	if err := books.CheckWrites(files); err != nil {
+		return books.Request{}, err
+	}
+	at := s.now().UTC()
+	var out books.Request
+	err := s.writeTx(ctx, "apply", project, func(tx pgx.Tx) error {
+		var err error
+		if out, err = moveTx(ctx, tx, project, id, books.Applied); err != nil {
+			return err
+		}
+		for _, w := range files {
+			folder, path, _ := books.SplitPath(w.Path)
+			var one int
+			err := tx.QueryRow(ctx, `SELECT 1 FROM books WHERE project_id = $1 AND folder = $2`, project, folder).Scan(&one)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%s: %w", w.Path, books.ErrNotFound)
+			}
+			if err != nil {
+				return err
+			}
+			if w.Remove {
+				if _, err := tx.Exec(ctx, `DELETE FROM book_files WHERE project_id = $1 AND folder = $2 AND path = $3`, project, folder, path); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO book_files (project_id, folder, path, data, hash) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (project_id, folder, path) DO UPDATE SET data = EXCLUDED.data, hash = EXCLUDED.hash`,
+				project, folder, path, nonNilBytes(w.Data), books.Hash(w.Data)); err != nil {
+				return err
+			}
+			n, revHash, err := latestRevisionTx(ctx, tx, project, folder, path)
+			if err != nil {
+				return err
+			}
+			rev := books.RevisionData(s.asIs, path, w.Data)
+			if h := books.Hash(rev); n == 0 || h != revHash {
+				if _, err := tx.Exec(ctx, `INSERT INTO book_revisions (project_id, folder, path, n, request, commit, imported_at, data, hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+					project, folder, path, n+1, id, commit, at, nonNilBytes(rev), h); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// Remove implements books.Store.
+func (s *PgBookStore) Remove(ctx context.Context, project, id string, pages []books.File) (books.Request, error) {
+	var out books.Request
+	err := s.writeTx(ctx, "remove", project, func(tx pgx.Tx) error {
+		var err error
+		if out, err = moveTx(ctx, tx, project, id, books.Removed); err != nil {
+			return err
+		}
+		return s.writePagesTx(ctx, tx, project, pages)
+	})
+	return out, err
+}
+
+// SetMap implements books.Store.
+func (s *PgBookStore) SetMap(ctx context.Context, project string, yaml []byte, version int) (books.Map, error) {
+	m, err := books.ParseValidMap(yaml)
+	if err != nil {
+		return books.Map{}, err
+	}
+	j, err := json.Marshal(m)
+	if err != nil {
+		return books.Map{}, err
+	}
+	// The map as Map reads it back from its JSON.
+	out := books.Map{YAML: yaml}
+	if err := json.Unmarshal(j, &out.Map); err != nil {
+		return books.Map{}, err
+	}
+	err = s.writeTx(ctx, "set map", project, func(tx pgx.Tx) error {
+		var held int
+		if err := tx.QueryRow(ctx, `SELECT map_version FROM book_sets WHERE project_id = $1`, project).Scan(&held); err != nil {
+			return err
+		}
+		if held != version {
+			return books.ErrVersion
+		}
+		return tx.QueryRow(ctx, `UPDATE book_sets SET map = $2, map_yaml = $3, map_version = map_version + 1 WHERE project_id = $1 RETURNING map_version, commit`,
+			project, j, nonNilBytes(yaml)).Scan(&out.Version, &out.Commit)
+	})
+	if err != nil {
+		return books.Map{}, err
+	}
+	return out, nil
+}
+
+// SetCheck implements books.Store.
+func (s *PgBookStore) SetCheck(ctx context.Context, project string, findings []books.Finding, states map[string]status.Request) error {
+	if findings == nil {
+		findings = []books.Finding{}
+	}
+	fj, err := json.Marshal(findings)
+	if err != nil {
+		return err
+	}
+	return s.writeTx(ctx, "set check", project, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE book_sets SET findings = $2 WHERE project_id = $1`, project, fj); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE book_requests SET check_state = NULL WHERE project_id = $1`, project); err != nil {
+			return err
+		}
+		for id, st := range states {
+			j, err := json.Marshal(st)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE book_requests SET check_state = $3 WHERE project_id = $1 AND id = $2`, project, id, j); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// fileTx is a book file's data, by its path under metafore/books/.
+func fileTx(ctx context.Context, tx pgx.Tx, project, p string) ([]byte, error) {
+	folder, path, ok := books.SplitPath(p)
+	if !ok {
+		return nil, books.ErrNotFound
+	}
+	var data []byte
+	err := tx.QueryRow(ctx, `SELECT data FROM book_files WHERE project_id = $1 AND folder = $2 AND path = $3`, project, folder, path).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, books.ErrNotFound
+	}
+	return data, err
+}
+
+// latestRevisionTx is a file's latest revision's number and hash (0 when
+// it has none).
+func latestRevisionTx(ctx context.Context, tx pgx.Tx, project, folder, path string) (int, string, error) {
+	var n int
+	var hash string
+	err := tx.QueryRow(ctx, `SELECT n, hash FROM book_revisions WHERE project_id = $1 AND folder = $2 AND path = $3 ORDER BY n DESC LIMIT 1`,
+		project, folder, path).Scan(&n, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", nil
+	}
+	return n, hash, err
+}
+
+// writePagesTx writes pages into the books, each keeping its as-is text
+// (books.ErrAsIs otherwise).
+func (s *PgBookStore) writePagesTx(ctx context.Context, tx pgx.Tx, project string, pages []books.File) error {
+	if err := books.CheckPages(pages); err != nil {
+		return err
+	}
+	for _, pg := range pages {
+		folder, path, _ := books.SplitPath(pg.Path)
+		n, revHash, err := latestRevisionTx(ctx, tx, project, folder, path)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%s: %w", pg.Path, books.ErrNotFound)
+		}
+		if books.Hash(books.RevisionData(s.asIs, path, pg.Data)) != revHash {
+			return fmt.Errorf("%s: %w", pg.Path, books.ErrAsIs)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE book_files SET data = $4, hash = $5 WHERE project_id = $1 AND folder = $2 AND path = $3`,
+			project, folder, path, nonNilBytes(pg.Data), books.Hash(pg.Data)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

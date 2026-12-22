@@ -243,7 +243,7 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 		b.failed(w, err, "unknown request "+id)
 		return
 	}
-	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, State: rq.State}
+	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, State: rq.Check}
 	for _, f := range rq.Files {
 		out.Files = append(out.Files, f.Path)
 	}

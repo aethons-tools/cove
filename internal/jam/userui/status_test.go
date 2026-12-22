@@ -79,8 +79,8 @@ func statusSet(t *testing.T) books.Set {
 				Files: []books.File{{Path: "book-build.md", Data: []byte("# Another book build\n")}}},
 		},
 		Requests: []books.Request{
-			{ID: "COV-3", Config: []byte("title: x\n"), State: &status.Request{Conflicts: []string{"COV-9"}}},
-			{ID: "COV-2", Config: []byte("title: x\n"), State: &status.Request{Ready: true}},
+			{ID: "COV-3", Config: []byte("title: x\n"), Check: &status.Request{Conflicts: []string{"COV-9"}}},
+			{ID: "COV-2", Config: []byte("title: x\n"), Check: &status.Request{Ready: true}},
 			{ID: "COV-8", Config: []byte("title: x\n")},
 		},
 	}

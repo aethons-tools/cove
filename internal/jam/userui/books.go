@@ -119,7 +119,7 @@ func isBookPage(p string) bool { return books.IsPage(p) && !books.IsNav(p) }
 
 // requestEntry is a request's id, title, and state.
 func requestEntry(rq books.Request) BookRequestEntry {
-	e := BookRequestEntry{ID: rq.ID, State: bookCheck(rq.State)}
+	e := BookRequestEntry{ID: rq.ID, State: bookCheck(rq.Check)}
 	if parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config)); parsed != nil {
 		e.Title = parsed.Title
 	}
