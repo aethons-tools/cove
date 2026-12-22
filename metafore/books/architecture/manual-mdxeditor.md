@@ -41,7 +41,7 @@ It has three modes:
   paths check the pages among them
   (`scripts/books-roundtrip-check.sh` picks them: the Markdown under `metafore/books/`, but `nav.md`).
 * **Write** (`just books-roundtrip-write <page>…`): writes back to each page what MDXEditor gives back for it,
-  with team-only content edited in place.
+  with `:::internal` edited in place.
   Normalize a page this way, not by hand.
 
 A full run takes minutes, so the gate's `books` leg checks only the pages a change touches ([](DEVELOPMENT.md#ci-the-merge-gate)).
