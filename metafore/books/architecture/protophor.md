@@ -67,7 +67,7 @@ A pull request that moves the pin runs them again,
 and changes the Go code in the same pull request when the release changes what the request commands do.
 It reads pages with its own Markdown parser, which follows the book build's parser on the page structures books use:
 lists, quotes, definition lists, tables, code, raw HTML, and container directives,
-and the inline markup that the writer mustn't cut: emphasis, links and their definitions, code, HTML, and autolinks.
+and the inline markup that the writer mustn't cut: emphasis, links and their definitions, code, HTML, and bare URLs.
 
 ## Cove's protophor.yml
 
