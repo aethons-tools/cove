@@ -558,7 +558,7 @@ func (h recordHandler) WithGroup(string) slog.Handler      { return h }
 // Serve's PR watchers name their connection by its id in the events they
 // append, and read its signals by its name.
 func TestPRWatchersSource(t *testing.T) {
-	w := prWatchers(nil, nil, nil, nil, nil, nil, 0, nil, nil)(jam.Connection{ID: "con_gh", Name: "gh"}, nil, nil, nil, nil).(*prWatcher)
+	w := prWatchers(nil, nil, nil, nil, nil, nil, 0, nil)(jam.Connection{ID: "con_gh", Name: "gh"}, nil, nil, nil, nil).(*prWatcher)
 	if w.source != "con_gh" || w.conn != "gh" {
 		t.Fatalf("watcher source %q, conn %q", w.source, w.conn)
 	}

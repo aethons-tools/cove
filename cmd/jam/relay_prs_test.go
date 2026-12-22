@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -274,35 +273,6 @@ func TestPRWatcherClosedOnce(t *testing.T) {
 	if p := k.pr(); p.State != jam.PRClosed || p.Title != "Fix [the] thing" {
 		t.Fatalf("PR = %+v, want closed", p)
 	}
-}
-
-// A merge, recorded, tells merged of the PR and its merge commit, once; a
-// close tells it nothing.
-func TestPRWatcherTellsOfAMerge(t *testing.T) {
-	type merge struct {
-		project ident.ID
-		repo    string
-		n       int
-		commit  string
-	}
-	var got []merge
-	ann := trackertest.GHUser{Login: "ann", ID: 7}
-	k := newPRKit(t)
-	k.w.merged = func(_ context.Context, project ident.ID, repo string, n int, commit string) {
-		got = append(got, merge{project, repo, n, commit})
-	}
-	k.tick()
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Merged: true, MergedBy: ann, ClosedBy: ann, MergeCommit: "c0ffee"})
-	k.tick()
-	k.tick()
-	if want := []merge{{k.acme, "acme/app", 5, "c0ffee"}}; !slices.Equal(got, want) {
-		t.Fatalf("merged = %+v; want %+v", got, want)
-	}
-
-	k = newPRKit(t)
-	k.w.merged = func(context.Context, ident.ID, string, int, string) { t.Error("merged told of a close") }
-	k.gh.AddPull(trackertest.GHPull{Number: 5, Title: "Fix the thing", Closed: true, ClosedBy: ann})
-	k.tick()
 }
 
 // A crash between posting a merge and appending it: the next read appends

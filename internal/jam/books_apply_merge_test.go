@@ -2,25 +2,48 @@ package jam
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 )
 
 // fakeRepoFiles is a repository's pull request files and files at commits.
+// Every merge commit's first parent is mergeBase, and is on the default
+// branch unless offDefault.
 type fakeRepoFiles struct {
-	pulls map[int][]string
-	files map[string]string // commit + ":" + path
-	reads []string          // the paths FileAt read
+	pulls      map[int][]string
+	files      map[string]string // commit + ":" + path
+	reads      []string          // the paths FileAt read
+	fail       error             // PullFiles's error, while set
+	offDefault bool
 }
 
+const (
+	mergeCommit = "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+	mergeBase   = "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e"
+	mergePR     = "https://github.com/acme/app/pull/5"
+)
+
 func (f *fakeRepoFiles) PullFiles(_ context.Context, _ ProjectRepo, n int) ([]string, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	return f.pulls[n], nil
+}
+
+func (f *fakeRepoFiles) FirstParent(context.Context, ProjectRepo, string) (string, error) {
+	return mergeBase, nil
+}
+
+func (f *fakeRepoFiles) OnDefaultBranch(context.Context, ProjectRepo, string) (bool, error) {
+	return !f.offDefault, nil
 }
 
 func (f *fakeRepoFiles) FileAt(_ context.Context, _ ProjectRepo, commit, file string) ([]byte, error) {
@@ -32,11 +55,22 @@ func (f *fakeRepoFiles) FileAt(_ context.Context, _ ProjectRepo, commit, file st
 	return []byte(b), nil
 }
 
-const mergeCommit = "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+// projectAs is a Store whose project p is as given.
+type projectAs struct {
+	Store
+	p Project
+}
 
-// mergeFixture is a reqFixture whose ACME-7 changes help/start.md, the help
-// book's copy in acme/app at docs/help, and whose project reads acme/app
-// with connection gh.
+func (s projectAs) GetProject(name string) (Project, bool) {
+	if name == s.p.Name || name == string(s.p.ID) {
+		return s.p, true
+	}
+	return s.Store.GetProject(name)
+}
+
+// mergeFixture is a reqFixture whose ACME-7 changes help/start.md, whose
+// help book has its copy in acme/app at docs/help, and whose project reads
+// acme/app with connection con_gh. ACME-7's unit has pull request 5.
 type mergeFixture struct {
 	*reqFixture
 	repo  *fakeRepoFiles
@@ -48,10 +82,11 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 	t.Helper()
 	f := &mergeFixture{reqFixture: newReqFixture(t), repo: &fakeRepoFiles{pulls: map[int][]string{}, files: map[string]string{}}}
 	ctx := context.Background()
-	f.rq.Repos = f.repo
 	f.p = f.project
 	f.p.Repos = []ProjectRepo{{Repo: "acme/app", Connection: "con_gh"}}
 	f.p.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/help"}}
+	f.rq.Store = projectAs{Store: f.store, p: f.p}
+	f.rq.Repos = f.repo
 	f.create()
 	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
@@ -59,23 +94,17 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 		if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if state == books.Building {
-		if _, err := f.books.SetRequestState(ctx, string(f.project.ID), "ACME-7", books.Building); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// What book_export answers for ACME-7 while it is approved or building.
-	rq := f.state("ACME-7")
-	if rq.Check == nil || !rq.Check.Ready {
-		t.Fatalf("ACME-7's Check = %+v; want ready", rq.Check)
-	}
-	if state != books.Proposed {
+		// What book_export answers for ACME-7 while it is approved or building.
 		exp, err := (&BooksExport{books: f.books}).request(ctx, string(f.project.ID), f.p.Name, "ACME-7", f.p.Books.Copies)
 		if err != nil || len(exp) != 1 || len(exp[0].Files) != 1 {
 			t.Fatalf("export = %+v, %v", exp, err)
 		}
 		f.start = exp[0].Files[0].Hash
+	}
+	if state == books.Building {
+		if _, err := f.books.SetRequestState(ctx, string(f.project.ID), "ACME-7", books.Building); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for len(f.sigs) > 0 { // the moves' books signals
 		<-f.sigs
@@ -83,12 +112,33 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 	return f
 }
 
-// merge merges pull request 5, changing files, with docs/help/.manifest at
-// the merge commit holding lines.
+// merge has pull request 5 change files, with docs/help/.manifest holding
+// lines at the merge commit and none before it, and the PR watcher observe
+// it merged.
 func (f *mergeFixture) merge(changed []string, lines ...string) {
+	f.t.Helper()
 	f.repo.pulls[5] = changed
 	f.repo.files[mergeCommit+":docs/help/.manifest"] = "# " + books.ManifestHeader("acme", "help") + "\n" + strings.Join(lines, "\n") + "\n"
-	f.rq.prMergedIn(context.Background(), f.p, "acme/app", 5, mergeCommit)
+	ctx, now := context.Background(), time.Now()
+	evs := []UnitEvent{
+		NewUnitEvent(UnitSourceJam, now, UnitReportedData{State: ReportInReview, PR: mergePR}),
+		NewUnitEvent("github", now, PRObservedData{URL: mergePR, Number: 5, Title: "Build", State: PRMerged, MergeCommit: mergeCommit}),
+	}
+	if _, err := f.units.Append(ctx, f.unit.ID, evs...); err != nil {
+		f.t.Fatal(err)
+	}
+	f.rq.unitChanged(ctx, f.unit.ID)
+}
+
+// count is how many of the work log's entries contain text.
+func (f *mergeFixture) count(text string) int {
+	n := 0
+	for _, m := range f.log() {
+		if strings.Contains(m.Body, text) {
+			n++
+		}
+	}
+	return n
 }
 
 var changedManifest = []string{"src/main.go", "docs/help/start.md", "docs/help/.manifest"}
@@ -111,11 +161,12 @@ func TestPRMergedAppliesAMatch(t *testing.T) {
 	if !f.posted("Jam applied request ACME-7, as pull request #5 merged") {
 		t.Errorf("work log = %+v; want the apply", f.log())
 	}
-	// A second merge naming it passes over the applied request.
+	// The merge isn't checked again: a sweep, or another signal, says nothing more.
 	n := len(f.log())
-	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	f.rq.unitChanged(ctx, f.unit.ID)
 	if len(f.log()) != n {
-		t.Errorf("work log = %+v; want nothing more said of an applied request", f.log())
+		t.Errorf("work log = %+v; want nothing more said", f.log())
 	}
 }
 
@@ -151,11 +202,65 @@ func TestPRMergedNamingNoRequest(t *testing.T) {
 	if got := f.state("ACME-7").State; got != books.Building || len(f.log()) != n {
 		t.Errorf("ACME-7 is %s, work log %+v; want it left building, nothing said", got, f.log())
 	}
-	// A pull request that doesn't change a copy's manifest isn't read further.
-	f.repo.reads = nil
+}
+
+// A pull request that doesn't change a copy's manifest isn't read further.
+func TestPRMergedNotChangingAManifest(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
 	f.merge([]string{"src/main.go"}, "start.md "+f.start+" 2 ACME-7")
 	if got := f.state("ACME-7").State; got != books.Building || len(f.repo.reads) != 0 {
 		t.Errorf("ACME-7 is %s after reading %v; want no manifest read", got, f.repo.reads)
+	}
+}
+
+// Only the lines the pull request changed name requests: one named on a
+// line it left as it was isn't taken.
+func TestPRMergedTakesOnlyChangedLines(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	line := "start.md " + f.start + " 2 ACME-7"
+	f.repo.files[mergeBase+":docs/help/.manifest"] = line + "\n"
+	f.merge(changedManifest, line, "nav.md sha256:"+strings.Repeat("d", 64)+" 2 -")
+	if got := f.state("ACME-7").State; got != books.Building || f.posted("pull request #5") {
+		t.Errorf("ACME-7 is %s, work log %+v; want it left as it is, nothing said", got, f.log())
+	}
+}
+
+func TestPRMergedOffTheDefaultBranch(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	f.repo.offDefault = true
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	if got := f.state("ACME-7").State; got != books.Building || !f.posted("the default branch doesn't have the merge") {
+		t.Errorf("ACME-7 is %s, work log %+v; want it left building, and why", got, f.log())
+	}
+}
+
+// A check that fails is said once in the request's conversation, and the
+// next sweep checks the merge again.
+func TestPRMergedRetriesAFailedCheck(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.repo.fail = errors.New("github: HTTP 502")
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Building || f.count("couldn't yet check whether pull request #5") != 1 {
+		t.Fatalf("ACME-7 is %s, work log %+v; want it building, the failure said once", got, f.log())
+	}
+	f.repo.fail = nil
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Errorf("ACME-7 is %s after a sweep; want applied", got)
+	}
+}
+
+// After a restart, a merge is checked again, and what it said before isn't
+// said a second time.
+func TestPRMergedSaysNothingTwice(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	f.merge(changedManifest, "start.md sha256:"+strings.Repeat("b", 64)+" 2 ACME-7")
+	f.rq.merges = nil // a restart
+	f.rq.sweepMerges(context.Background())
+	if n := f.count("Jam didn't apply request ACME-7"); n != 1 {
+		t.Errorf("said %d times; want once: %+v", n, f.log())
 	}
 }
 
@@ -172,6 +277,8 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 			} else {
 				_, _ = io.WriteString(w, `[]`)
 			}
+		case "/repos/acme/app/commits/" + c2:
+			_, _ = io.WriteString(w, `{"sha":"`+c2+`","parents":[{"sha":"`+c1+`"},{"sha":"`+c3+`"}]}`)
 		case "/repos/acme/app/contents/docs/help/.manifest":
 			if r.URL.Query().Get("ref") != c1 {
 				http.NotFound(w, r)
@@ -188,6 +295,9 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 	repo, ctx := f.app.Repos[0], context.Background()
 	if files, err := g.PullFiles(ctx, repo, 5); err != nil || !slices.Equal(files, []string{"docs/help/.manifest", "src/main.go"}) {
 		t.Errorf("PullFiles = %v, %v", files, err)
+	}
+	if p, err := g.FirstParent(ctx, repo, c2); err != nil || p != c1 {
+		t.Errorf("FirstParent = %q, %v; want %s", p, err, c1)
 	}
 	if b, err := g.FileAt(ctx, repo, c1, "docs/help/.manifest"); err != nil || string(b) != "hello\n" {
 		t.Errorf("FileAt = %q, %v", b, err)
