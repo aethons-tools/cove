@@ -407,6 +407,14 @@ func (s *BookRequests) Approve(ctx context.Context, p Project, w BookWriter, id 
 	if err := s.move(ctx, p, id, books.Proposed, books.Approved); err != nil {
 		return books.Request{}, err
 	}
+	// A unit under the parent that started while the request was proposed
+	// moves it to building now: approving sends no unit signal.
+	if parent, ok := s.unit(p, id); ok {
+		builds := &RequestBuilds{Units: s.Units, Books: s.Books, Log: s.Log}
+		if err := builds.StartedUnder(ctx, parent); err != nil {
+			s.log().Warn("books: moving an approved request to building failed", "project", p.ID, "request", id, "err", err.Error())
+		}
+	}
 	return s.changed(ctx, p, w, id, fmt.Sprintf("approved request %s", id))
 }
 

@@ -220,30 +220,30 @@ func statusView(proj jam.Project, m *status.Map, reqs map[string]books.Request, 
 }
 
 // ticketRequest is i's request as status.Classify takes it: its own Check
-// state when i is a request's parent unit, else its parent unit's request's,
-// marked Unapproved while that request is draft or proposed
-// (books-lifecycle.md, "The states"); nil when it has none, or one with no
-// Check state that holds nothing up.
+// state when i is a request's parent unit, else its parent unit's request's;
+// marked Unapproved while its parent unit's request is draft or proposed,
+// even when i has its own request (books-lifecycle.md, "The states"); nil
+// when it has none, or one with no Check state that holds nothing up.
 func ticketRequest(i tracker.BoardIssue, reqs map[string]books.Request) *status.Request {
-	rq, ok := reqs[i.Identifier]
+	own, hasOwn := reqs[i.Identifier]
+	parent, hasParent := reqs[i.Parent]
+	hasParent = hasParent && i.Parent != ""
+	rq, ok := own, hasOwn
 	if !ok {
-		if rq, ok = reqs[i.Parent]; !ok || i.Parent == "" {
-			return nil
-		}
-		if jam.Unapproved(rq.State) {
-			out := status.Request{Ready: true}
-			if rq.Check != nil {
-				out = *rq.Check
-			}
-			out.Unapproved = true
-			return &out
-		}
+		rq, ok = parent, hasParent
 	}
-	if rq.Check == nil {
-		return nil
+	var out *status.Request
+	if ok && rq.Check != nil {
+		c := *rq.Check
+		out = &c
 	}
-	out := *rq.Check
-	return &out
+	if hasParent && jam.Unapproved(parent.State) {
+		if out == nil {
+			out = &status.Request{Ready: true}
+		}
+		out.Unapproved = true
+	}
+	return out
 }
 
 // statusMap is m as the API carries it.

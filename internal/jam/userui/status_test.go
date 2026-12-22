@@ -408,6 +408,8 @@ func TestStatusViewParentRequest(t *testing.T) {
 		"COV-30": {ID: "COV-30", State: books.Approved, Check: &status.Request{Ready: true}},
 		"COV-40": {ID: "COV-40", State: books.Building, Check: &status.Request{Conflicts: []string{"COV-9"}}},
 		"COV-50": {ID: "COV-50", State: books.Draft, Check: &status.Request{Ready: true}},
+		"COV-22": {ID: "COV-22", State: books.Approved, Check: &status.Request{Ready: true}},
+		"COV-32": {ID: "COV-32", State: books.Approved, Check: &status.Request{Conflicts: []string{"COV-9"}}},
 	}
 	issues := []tracker.BoardIssue{
 		{Identifier: "COV-11", Role: tracker.RoleReady, Parent: "COV-10"},
@@ -417,6 +419,8 @@ func TestStatusViewParentRequest(t *testing.T) {
 		{Identifier: "COV-50", Role: tracker.RoleReady},                      // its own draft request holds nothing up
 		{Identifier: "COV-51", Role: tracker.RoleUnmapped, Parent: "COV-10"}, // in the backlog: needs planning
 		{Identifier: "COV-61", Role: tracker.RoleReady, Parent: "COV-60"},    // its parent has no request
+		{Identifier: "COV-22", Role: tracker.RoleReady, Parent: "COV-20"},    // its own request, under a proposed one
+		{Identifier: "COV-32", Role: tracker.RoleReady, Parent: "COV-30"},    // its own request, under an approved one
 	}
 	v := statusView(jam.Project{Name: "proj"}, nil, reqs, map[string]StatusPage{}, issues, "COV", time.Now())
 	type row struct {
@@ -431,6 +435,8 @@ func TestStatusViewParentRequest(t *testing.T) {
 		"COV-50": {"ready", []string{}},
 		"COV-51": {"plan", []string{}},
 		"COV-61": {"ready", []string{}},
+		"COV-22": {"waiting", []string{"request: not approved"}},
+		"COV-32": {"waiting", []string{"request: conflict"}},
 	}
 	for _, tk := range v.Tickets {
 		if got := (row{tk.Status, tk.WaitsOn}); !reflect.DeepEqual(got, want[tk.Identifier]) {

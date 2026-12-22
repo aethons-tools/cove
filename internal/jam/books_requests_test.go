@@ -592,3 +592,24 @@ func TestBookRequestChangesHoldTheProjectLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Approving a request moves it to building when a unit under its parent
+// started while it was proposed: approving sends no unit signal.
+func TestBookRequestApproveStartedUnit(t *testing.T) {
+	f := newReqFixture(t)
+	ctx := context.Background()
+	f.create()
+	f.ok(f.ticket, "/requests/ACME-7/propose", "")
+	child, err := f.units.Create(ctx, f.project.ID, &UnitRef{Connection: "linear", Key: "ACME-8"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, parent := UnitInProgress, f.unit.ID
+	if _, err := f.units.Append(ctx, child.ID, NewUnitEvent("linear", time.Now(), IssueObservedData{Updated: time.Now(), Status: &started, Parent: &parent})); err != nil {
+		t.Fatal(err)
+	}
+	rq, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version)
+	if err != nil || rq.State != books.Building {
+		t.Fatalf("approve = %s, %v; want building", rq.State, err)
+	}
+}

@@ -196,7 +196,11 @@ func TestChangesReadsTheSubIssueParent(t *testing.T) {
 		 {"number":1,"state":"open","parent_issue_url":"https://api.github.com/repos/acme/board/issues/9"},
 		 {"number":2,"state":"open","parent_issue_url":"https://api.github.com/repos/Other/Repo/issues/4"},
 		 {"number":3,"state":"open"},
-		 {"number":4,"state":"open","parent_issue_url":"https://example.com/repos/acme/board/issues/9"}]`)
+		 {"number":4,"state":"open","parent_issue_url":"https://example.com/repos/acme/board/issues/9"},
+		 {"number":5,"state":"open","repository_url":"https://ghe.example.com/api/v3/repos/acme/board",
+		  "parent_issue_url":"https://ghe.example.com/api/v3/repos/acme/board/issues/9"},
+		 {"number":6,"state":"open","repository_url":"https://ghe.example.com/api/v3/repos/acme/board",
+		  "parent_issue_url":"https://api.github.com/repos/acme/board/issues/9"}]`)
 	})
 	got, _, err := newJamClient(t, mux).Changes(context.Background(), tracker.Cursor{})
 	if err != nil {
@@ -206,6 +210,8 @@ func TestChangesReadsTheSubIssueParent(t *testing.T) {
 	for key, want := range map[string]string{
 		"acme/board#1": "acme/board#9", "acme/board#2": "other/repo#4", // the parent's repo, whichever holds it
 		"acme/board#3": "", "acme/board#4": "", // none, and a URL that isn't GitHub's API
+		"acme/board#5": "acme/board#9", // GitHub Enterprise: the API root its repository_url names
+		"acme/board#6": "",             // a parent under another API root
 	} {
 		if p := m[key].Parent; p != want {
 			t.Errorf("%s parent = %q; want %q", key, p, want)
