@@ -341,8 +341,7 @@ func checkFront(b Books, id string, state *State) []Problem {
 			continue
 		}
 		for _, q := range sortedKeys(b.Requests) {
-			if _, ok := b.Requests[q].FrontEntry(f.Page, f.Field); q == id || !ok ||
-				slices.Contains(r.After, q) || slices.Contains(b.Requests[q].After, id) {
+			if _, ok := b.Requests[q].FrontEntry(f.Page, f.Field); q == id || !ok || isAfter(b, id, q) || isAfter(b, q, id) {
 				continue
 			}
 			if !slices.Contains(state.Conflicts, q) {
@@ -360,7 +359,7 @@ func checkFront(b Books, id string, state *State) []Problem {
 			report("decision", "stale", f, at+": the page isn't there")
 			continue
 		}
-		base := frontBase(b, r, f, text)
+		base := frontBase(b, id, f, text)
 		switch {
 		case f.Anchored == nil && base != nil:
 			report("error", "bad-request", f, at+" adds the field, which the page has")
@@ -376,24 +375,43 @@ func checkFront(b Books, id string, state *State) []Problem {
 	return problems
 }
 
-// frontBase returns the value that front entry f of r is written over: the
-// text of the entry for the field of the latest request in r's after that
-// changes it, or else the field's value in the page's text; nil when the
-// field isn't there.
-func frontBase(b Books, r *Request, f FrontEntry, text string) *string {
-	var earlier []string
-	for _, a := range r.After {
-		if q := b.Requests[a]; q != nil {
-			if _, ok := q.FrontEntry(f.Page, f.Field); ok {
-				earlier = append(earlier, a)
-			}
-		}
-	}
-	for _, a := range earlier {
-		if slices.ContainsFunc(earlier, func(x string) bool { return slices.Contains(b.Requests[x].After, a) }) {
+// isAfter says whether request id is after request q: q is in its after,
+// or in the after of a request in its after, and so on.
+func isAfter(b Books, id, q string) bool {
+	seen := map[string]bool{}
+	todo := []string{id}
+	for len(todo) > 0 {
+		x := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		r := b.Requests[x]
+		if seen[x] || r == nil {
 			continue
 		}
-		e, _ := b.Requests[a].FrontEntry(f.Page, f.Field)
+		seen[x] = true
+		if slices.Contains(r.After, q) {
+			return true
+		}
+		todo = append(todo, r.After...)
+	}
+	return false
+}
+
+// frontBase returns the value that front entry f of request id is written
+// over: the text of the entry for the field of the latest request it is
+// after (isAfter) that changes it, or else the field's value in the page's
+// text; nil when the field isn't there.
+func frontBase(b Books, id string, f FrontEntry, text string) *string {
+	var earlier []string
+	for _, q := range sortedKeys(b.Requests) {
+		if _, ok := b.Requests[q].FrontEntry(f.Page, f.Field); ok && q != id && isAfter(b, id, q) {
+			earlier = append(earlier, q)
+		}
+	}
+	for _, q := range earlier {
+		if slices.ContainsFunc(earlier, func(x string) bool { return isAfter(b, x, q) }) {
+			continue
+		}
+		e, _ := b.Requests[q].FrontEntry(f.Page, f.Field)
 		return e.Text
 	}
 	return frontValueOf(text, f.Field)

@@ -160,10 +160,15 @@ func blockCollection(value string) bool {
 }
 
 // frontValueOK says whether value, written as a field's value, reads as
-// one YAML value.
+// one YAML value, and a page with the field reads it back with the same
+// hash.
 func frontValueOK(value string) bool {
 	root, err := parseYAML(fieldLines("field", value, "\n") + "\n")
-	return err == nil && root != nil && root.Kind == yaml.MappingNode && len(root.Content) == 2
+	if err != nil || root == nil || root.Kind != yaml.MappingNode || len(root.Content) != 2 {
+		return false
+	}
+	back := frontValueOf(applyFront("", []FrontEntry{{Field: "field", Text: &value}}), "field")
+	return back != nil && Hash(*back) == Hash(value)
 }
 
 // field returns the page's field name.

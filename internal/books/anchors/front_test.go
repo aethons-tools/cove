@@ -187,6 +187,7 @@ func TestParseFrontProblems(t *testing.T) {
 		{"a bad hash", head + "front:\n  a.md:\n    f:\n      anchored: x\n", "front: a.md: f: anchored must be a sha256: hash"},
 		{"an unknown field", head + "front:\n  a.md:\n    f:\n      text: x\n      what: y\n", `front: a.md: f: unknown field "what"`},
 		{"text not text", head + "front:\n  a.md:\n    f:\n      text: [x]\n", "front: a.md: f: text must be text"},
+		{"text a quoted string on two lines", head + "front:\n  a.md:\n    f:\n      text: \"\\\"two\\nlines\\\"\"\n", "front: a.md: f: text isn't a YAML value"},
 		{"text not YAML", head + "front:\n  a.md:\n    f:\n      text: \"a: b: c\"\n", "front: a.md: f: text isn't a YAML value"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -250,6 +251,16 @@ func TestFrontFindings(t *testing.T) {
 			check: func(s map[string]*State) bool {
 				return s["COV-1"].Ready && slices.Equal(s["COV-2"].BlockedBy, []string{"COV-1"})
 			}},
+		{name: "a chain of after", requests: map[string][]FrontEntry{
+			"COV-1": {change(summary, "x")}, "COV-2": {change(Hash("x"), "y")}, "COV-3": {change(Hash("y"), "z")}},
+			after: map[string][]string{"COV-2": {"COV-1"}, "COV-3": {"COV-2"}},
+			check: func(s map[string]*State) bool {
+				return s["COV-1"].Ready && len(s["COV-3"].Conflicts) == 0 && len(s["COV-3"].Stale) == 0
+			}},
+		{name: "a chain of after, the middle on another field", requests: map[string][]FrontEntry{
+			"COV-1": {change(summary, "x")}, "COV-2": {{Page: page, Field: "owns", Anchored: ptr(Hash("x"))}}, "COV-3": {change(Hash("x"), "z")}},
+			after: map[string][]string{"COV-2": {"COV-1"}, "COV-3": {"COV-2"}},
+			check: func(s map[string]*State) bool { return s["COV-1"].Ready && len(s["COV-3"].Stale) == 0 }},
 		{name: "after, over the as-is text", requests: map[string][]FrontEntry{"COV-1": {change(summary, "x")}, "COV-2": {change(summary, "y")}},
 			after: map[string][]string{"COV-2": {"COV-1"}},
 			want:  []string{"stale COV-2 summary"}},
