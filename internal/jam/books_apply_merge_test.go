@@ -478,8 +478,8 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 }
 
 // The merge check's reads go through the repos: entry's connection gate: a
-// rate limit GitHub answers closes it, and a closed gate holds them back
-// without calling GitHub.
+// rate limit GitHub answers closes it, and while it is closed they answer a
+// rate limit at once without calling GitHub.
 func TestGitHubCommitsGate(t *testing.T) {
 	calls := 0
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -507,13 +507,15 @@ func TestGitHubCommitsGate(t *testing.T) {
 		t.Fatalf("the connection's gate lifts in %v; want about an hour", until)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if _, err := g.FileAt(ctx, repo, c1, "docs/help/.manifest"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("FileAt through a closed gate = %v; want the context's deadline", err)
-	}
-	if _, err := g.OnDefaultBranch(ctx, repo, c1); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("OnDefaultBranch through a closed gate = %v; want the context's deadline", err)
+	// A closed gate answers at once, without calling GitHub.
+	for name, read := range map[string]func() error{
+		"FileAt":          func() error { _, err := g.FileAt(t.Context(), repo, c1, "docs/help/.manifest"); return err },
+		"OnDefaultBranch": func() error { _, err := g.OnDefaultBranch(t.Context(), repo, c1); return err },
+	} {
+		err := read()
+		if rl, ok := errors.AsType[*tracker.RateLimitError](err); !ok || rl.RetryAfter < 50*time.Minute {
+			t.Fatalf("%s through a closed gate = %v; want a RateLimitError until the gate lifts", name, err)
+		}
 	}
 	if calls != 1 {
 		t.Fatalf("GitHub got %d calls; want only the one the gate closed on", calls)

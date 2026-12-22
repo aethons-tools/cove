@@ -243,7 +243,9 @@ func (g *GitHubCommits) Descends(ctx context.Context, repo ProjectRepo, base, co
 
 // get GETs path under repo's API URL with its connection's credential,
 // through the connection's gate at tracker.PriorityBooks. A rate limit is a
-// *tracker.RateLimitError, which closes the gate.
+// *tracker.RateLimitError, which closes the gate; while the gate is closed,
+// get answers one at once rather than wait, as an import is a session's
+// call and the merge check retries on its own.
 func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, out any) error {
 	c, ok := g.Store.GetConnection(repo.Connection)
 	if !ok || c.Status != StatusLive || c.Kind != "github" {
@@ -256,7 +258,11 @@ func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, 
 	if g.Gates == nil {
 		return g.send(ctx, repo, path, tok, out)
 	}
-	return g.Gates.For(string(c.ID)).Do(ctx, tracker.PriorityBooks, func(ctx context.Context) error {
+	gate := g.Gates.For(string(c.ID))
+	if wait := time.Until(gate.Until()); wait > 0 {
+		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: wait}
+	}
+	return gate.Do(ctx, tracker.PriorityBooks, func(ctx context.Context) error {
 		return g.send(ctx, repo, path, tok, out)
 	})
 }
