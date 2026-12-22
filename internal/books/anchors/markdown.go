@@ -132,6 +132,8 @@ func parse(src string) *node {
 		p.finalize(p.tip)
 	}
 	splitDefinitions(p.doc, src)
+	p.labels = map[string]int{}
+	linkLabels(p.doc, 0, p.labels)
 	group(p.doc)
 	p.inlines(p.doc)
 	return p.doc
@@ -160,6 +162,9 @@ type parser struct {
 	// holds the blocks it closed.
 	newContainer bool
 	closed       []*node
+	// labels holds the page's link reference definitions' labels, for
+	// image references.
+	labels map[string]int
 }
 
 // frontMatter adds the page's YAML front matter, if it has any, and returns
@@ -1073,13 +1078,14 @@ func group(n *node) {
 }
 
 // splitDefinitions splits the link reference definitions at the start of
-// each paragraph off into blocks of their own, as micromark has them; a
-// paragraph of only definitions goes.
+// each paragraph (or setext heading's text) off into blocks of their own, as
+// micromark has them; a paragraph of only definitions goes, and a setext
+// heading of only definitions leaves its underline.
 func splitDefinitions(n *node, src string) {
 	var out []*node
 	for _, c := range n.children {
 		splitDefinitions(c, src)
-		if c.kind != kindParagraph || c.isLabel || len(c.lines) == 0 {
+		if c.kind != kindParagraph && !(c.kind == kindHeading && c.setext) || c.isLabel || len(c.lines) == 0 {
 			out = append(out, c)
 			continue
 		}
@@ -1093,6 +1099,9 @@ func splitDefinitions(n *node, src string) {
 			out = append(out, &node{kind: kindDefinition, parent: n, start: s.at(d.at.start), end: s.end(d.at.end), def: &d})
 		}
 		if strings.TrimSpace(s.v[rest:]) == "" {
+			if c.setext {
+				out = append(out, underline(n, c, src))
+			}
 			continue
 		}
 		at := s.at(rest)
@@ -1107,10 +1116,50 @@ func splitDefinitions(n *node, src string) {
 			}
 			lines = append(lines, l)
 		}
-		c.lines, c.start = lines, at
+		c.lines = lines
+		// micromark's heading still starts where its definitions do.
+		if !c.setext {
+			c.start = at
+		}
 		out = append(out, c)
 	}
 	n.children = out
+}
+
+// underline returns what a setext heading's underline is once definitions
+// took all its text: a paragraph of `=`, or a thematic break.
+func underline(parent, h *node, src string) *node {
+	end := h.lastLineEnd
+	start := end
+	for start > 0 && (src[start-1] == ' ' || src[start-1] == '\t') {
+		start--
+	}
+	c := src[start-1]
+	for start > 0 && src[start-1] == c {
+		start--
+	}
+	if c == '-' {
+		return &node{kind: kindThematicBreak, parent: parent, start: start, end: end}
+	}
+	return &node{kind: kindParagraph, parent: parent, start: start, end: end, from: start, lines: []span{{start, end}}}
+}
+
+// linkLabels adds the labels of the link reference definitions under n to
+// labels, each with the offset from which text sees it, as parseText has
+// them.
+func linkLabels(n *node, from int, labels map[string]int) {
+	for _, c := range n.children {
+		if c.kind == kindDefinition {
+			if old, dup := labels[c.def.label]; !dup || from < old {
+				labels[c.def.label] = from
+			}
+		}
+		at := from
+		if c.kind == kindContainerDirective {
+			at = c.start
+		}
+		linkLabels(c, at, labels)
+	}
 }
 
 // inlines finds the text directives in every block that holds text.
@@ -1162,6 +1211,8 @@ type stream struct {
 	v   string
 	pos []int
 	raw []span
+	// labels are the page's link labels, for scan's image references.
+	labels map[string]int
 }
 
 func (p *parser) scanLines(lines []span) []*node {
@@ -1181,7 +1232,7 @@ func (p *parser) scanLines(lines []span) []*node {
 		}
 	}
 	pos = append(pos, lines[len(lines)-1].end)
-	s := &stream{v: b.String(), pos: pos}
+	s := &stream{v: b.String(), pos: pos, labels: p.labels}
 	return s.scan(0, len(s.v))
 }
 
@@ -1201,22 +1252,56 @@ var (
 	reHTMLText = regexp.MustCompile(`^(?:` + htmlOpenTag + `|` + htmlCloseTag + `|<!-->|<!--->|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>)`)
 )
 
+// opener is a link's or image's opening bracket in a stream.
+type opener struct {
+	at    int
+	image bool
+	// after says a bracket opened after it; found counts the directives
+	// found before it.
+	after bool
+	found int
+}
+
 // scan returns the text directives in v[from:to], parsed as one stream of
-// text, and notes the spans that aren't text in raw.
+// text, and notes the spans that aren't text in raw. An image's text is its
+// alt, a string, so it has no directives.
 func (s *stream) scan(from, to int) []*node {
 	var out []*node
 	escaped := false
-	brackets := 0
+	var open []opener
+	push := func(at int, image bool) {
+		if k := len(open); k > 0 {
+			open[k-1].after = true
+		}
+		open = append(open, opener{at: at, image: image, found: len(out)})
+	}
 	for i := from; i < to; {
 		c := s.v[i]
 		switch c {
+		case '!':
+			if i+1 < to && s.v[i+1] == '[' {
+				push(i, true)
+				i += 2
+				escaped = false
+				continue
+			}
 		case '[':
-			brackets++
+			push(i, false)
 		case ']':
-			if brackets > 0 {
-				brackets--
+			if k := len(open); k > 0 {
+				o := open[k-1]
+				open = open[:k-1]
 				if e, ok := linkResource(s.v[:to], i+1); ok {
 					s.raw = append(s.raw, span{s.at(i + 1), s.end(e)})
+					if o.image {
+						out = out[:o.found]
+					}
+					i = e
+					escaped = false
+					continue
+				}
+				if e, ok := s.imageReference(o, i, to); ok {
+					out = out[:o.found]
 					i = e
 					escaped = false
 					continue
@@ -1277,6 +1362,31 @@ func (s *stream) scan(from, to int) []*node {
 		i++
 	}
 	return out
+}
+
+// imageReference returns the end of an image's reference, `[label]`, `[]`
+// or none, after its text closes at v[i], when a definition the image sees
+// matches it.
+func (s *stream) imageReference(o opener, i, to int) (int, bool) {
+	if !o.image {
+		return 0, false
+	}
+	v := s.v[:to]
+	n := linkLabel(v, i+1)
+	label := ""
+	switch {
+	case n > 2:
+		label = v[i+2 : i+n]
+	case !o.after:
+		label = v[o.at+2 : i]
+	}
+	if label == "" {
+		return 0, false
+	}
+	if from, ok := s.labels[normalizeLabel(label)]; !ok || from > s.at(o.at) {
+		return 0, false
+	}
+	return i + 1 + n, true
 }
 
 // linkResource returns the end of a link's resource, `(destination
@@ -1686,10 +1796,12 @@ func lineOf(starts []int, offset int) int {
 	return sort.SearchInts(starts, offset+1)
 }
 
+// lineStarts returns where each line of src starts. A line ends at \n, \r\n
+// or a lone \r, as micromark has it.
 func lineStarts(src string) []int {
 	starts := []int{0}
 	for i := 0; i < len(src); i++ {
-		if src[i] == '\n' {
+		if src[i] == '\n' || src[i] == '\r' && (i+1 == len(src) || src[i+1] != '\n') {
 			starts = append(starts, i+1)
 		}
 	}

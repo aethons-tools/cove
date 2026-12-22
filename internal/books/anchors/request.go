@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"gopkg.in/yaml.v3"
 )
@@ -128,7 +130,7 @@ func ParseRequest(id, text string) (*Request, []Problem) {
 	}
 	r := &Request{ID: id, Title: title, Changelog: changelog, Files: map[string]string{}}
 	if n := get("standing"); n != nil {
-		if n.Kind != yaml.ScalarNode || n.Tag != "!!bool" {
+		if n.Kind != yaml.ScalarNode || tagOf(n) != "!!bool" {
 			bad("standing must be true or false")
 		} else {
 			r.Standing, _ = strconv.ParseBool(strings.ToLower(n.Value))
@@ -214,20 +216,37 @@ func ParseRequest(id, text string) (*Request, []Problem) {
 // parseYAML returns the document's root node (nil when it is empty), or why
 // it isn't one valid YAML document. A key twice in a mapping is invalid, as
 // the yaml package protophor uses has it.
+//
+// The yaml package reads YAML 1.2, yaml.v3 YAML 1.1 with some of 1.2, and
+// yaml.v3 refuses or misreads some text the yaml package reads, which
+// parseYAML hands it rewritten (yaml12), then puts back in the values read:
+//   - U+0085, U+2028 and U+2029 are line breaks in 1.1 and text in 1.2:
+//     each becomes a private-use character the text doesn't have.
+//   - yaml.v3 refuses a "\uD83D\uDE00" escape (a UTF-16 surrogate pair):
+//     each becomes a private-use character too, read back as the character
+//     the pair encodes in a double-quoted scalar and as written elsewhere.
+//   - yaml.v3 refuses a tab right after the spaces that indent a block
+//     scalar's first line (as writeRequest writes text starting with one),
+//     and a line holding only spaces and tabs outside a block scalar. Only
+//     when yaml.v3 refuses the text, such a tab becomes a private-use
+//     character and such a line an empty one; the result stands only if
+//     yaml.v3 reads the block scalars where the rewrite took them to be,
+//     with each such tab in a literal one.
 func parseYAML(text string) (*yaml.Node, error) {
-	dec := yaml.NewDecoder(strings.NewReader(text))
-	var doc yaml.Node
-	if err := dec.Decode(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, nil
+	y := newYAML12(text)
+	doc, err := decodeYAML(y.src)
+	if err != nil {
+		if src, blocks, tabs := y.fixTabs(); src != y.src {
+			if d, err2 := decodeYAML(src); err2 == nil && y.tabsFit(d, blocks, tabs) {
+				doc, err = d, nil
+			}
 		}
-		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
-	var more yaml.Node
-	if err := dec.Decode(&more); err == nil {
-		return nil, errors.New("Source contains multiple documents; please use YAML.parseAllDocuments()")
+	if err != nil || doc == nil {
+		return nil, err
 	}
-	root := resolve(&doc)
+	y.restore(doc)
+	root := resolve(doc)
 	if root.Kind == yaml.DocumentNode {
 		if len(root.Content) == 0 {
 			return nil, nil
@@ -253,6 +272,211 @@ func parseYAML(text string) (*yaml.Node, error) {
 		return nil, nil
 	}
 	return root, nil
+}
+
+// decodeYAML returns text's one document node (nil when there is none) as
+// yaml.v3 reads it, or why it can't.
+func decodeYAML(text string) (*yaml.Node, error) {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	var more yaml.Node
+	if err := dec.Decode(&more); err == nil {
+		return nil, errors.New("Source contains multiple documents; please use YAML.parseAllDocuments()")
+	}
+	return &doc, nil
+}
+
+var (
+	reSurrogates  = regexp.MustCompile(`\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}`)
+	reBlockHeader = regexp.MustCompile(`(?:^|[ \t])[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
+)
+
+// yaml12 is a request.yml's text rewritten for yaml.v3 (parseYAML says
+// how), and how to put back what it rewrote.
+type yaml12 struct {
+	src  string
+	used map[rune]bool
+	next rune
+	// back maps each private-use character in src to what it stands for,
+	// [0] in a double-quoted scalar and [1] elsewhere.
+	back map[rune][2]string
+	tab  rune
+}
+
+func newYAML12(text string) *yaml12 {
+	y := &yaml12{src: text, used: map[rune]bool{}, next: 0xE000, back: map[rune][2]string{}}
+	for _, c := range text {
+		y.used[c] = true
+	}
+	for _, br := range []rune{0x85, 0x2028, 0x2029} {
+		if !strings.ContainsRune(y.src, br) {
+			continue
+		}
+		if p, ok := y.placeholder(); ok {
+			y.src = strings.ReplaceAll(y.src, string(br), string(p))
+			y.back[p] = [2]string{string(br), string(br)}
+		}
+	}
+	pairs := map[string]rune{}
+	var b strings.Builder
+	at := 0
+	for _, m := range reSurrogates.FindAllStringIndex(y.src, -1) {
+		// An escape only when its backslash isn't itself escaped.
+		if (m[0]-len(strings.TrimRight(y.src[:m[0]], `\`)))%2 == 1 {
+			continue
+		}
+		esc := y.src[m[0]:m[1]]
+		p, ok := pairs[esc]
+		if !ok {
+			if p, ok = y.placeholder(); !ok {
+				continue
+			}
+			hi, _ := strconv.ParseUint(esc[2:6], 16, 16)
+			lo, _ := strconv.ParseUint(esc[8:12], 16, 16)
+			pairs[esc] = p
+			y.back[p] = [2]string{string(utf16.DecodeRune(rune(hi), rune(lo))), esc}
+		}
+		b.WriteString(y.src[at:m[0]])
+		b.WriteRune(p)
+		at = m[1]
+	}
+	b.WriteString(y.src[at:])
+	y.src = b.String()
+	return y
+}
+
+// placeholder returns a private-use character the text doesn't have and
+// none stands for yet.
+func (y *yaml12) placeholder() (rune, bool) {
+	for ; y.next <= 0xEFFF; y.next++ {
+		if !y.used[y.next] {
+			y.used[y.next] = true
+			return y.next, true
+		}
+	}
+	return 0, false
+}
+
+// fixTabs returns src with the tabs and lines yaml.v3 refuses rewritten,
+// the lines (from 1) of the block scalars' headers it took them to be at,
+// and how many tabs it rewrote, as y.tab.
+func (y *yaml12) fixTabs() (string, map[int]bool, int) {
+	tab, ok := y.placeholder()
+	if !ok {
+		return y.src, nil, 0
+	}
+	y.tab = tab
+	y.back[tab] = [2]string{"\t", "\t"}
+	tabs := 0
+	lines := strings.Split(y.src, "\n")
+	blocks := map[int]bool{}
+	// header: after a block scalar's header, before its first line;
+	// parent is the header's indentation and step its indentation
+	// indicator. inside: in the block scalar, its lines indented by indent.
+	header, inside := false, false
+	parent, step, indent := 0, 0, 0
+	for i, line := range lines {
+		text := strings.TrimSuffix(line, "\r")
+		lead := len(text) - len(strings.TrimLeft(text, " "))
+		blank := strings.TrimLeft(text, " \t") == ""
+		if header {
+			if lead == len(text) {
+				continue
+			}
+			header, inside, indent = false, true, lead
+			if step > 0 {
+				indent = parent + step
+			} else if lead > parent && text[lead] == '\t' {
+				lines[i] = line[:lead] + string(tab) + line[lead+1:]
+				tabs++
+			}
+			inside = indent > parent
+		}
+		if inside {
+			if blank || lead >= indent {
+				continue
+			}
+			inside = false
+		}
+		if blank && strings.Contains(text, "\t") {
+			lines[i] = ""
+			continue
+		}
+		if m := reBlockHeader.FindStringSubmatchIndex(text); m != nil {
+			step, _ = strconv.Atoi(text[m[2]:m[3]] + text[m[4]:m[5]])
+			header, parent = true, blockParent(text)
+			blocks[i+1] = true
+		}
+	}
+	return strings.Join(lines, "\n"), blocks, tabs
+}
+
+// blockParent returns the indentation of the block collection a block
+// scalar's header line is in: the column of its key, or of its "- " when
+// the header follows that.
+func blockParent(line string) int {
+	col := len(line) - len(strings.TrimLeft(line, " "))
+	for strings.HasPrefix(line[col:], "- ") {
+		next := col + 2 + len(line[col+2:]) - len(strings.TrimLeft(line[col+2:], " "))
+		if next < len(line) && (line[next] == '|' || line[next] == '>') {
+			break
+		}
+		col = next
+	}
+	return col
+}
+
+// tabsFit reports whether doc, read from fixTabs' text, has its block
+// scalars at the headers fixTabs found, and each of the tabs it rewrote in
+// a literal one (a folded one folds a line starting with a tab otherwise).
+func (y *yaml12) tabsFit(doc *yaml.Node, blocks map[int]bool, tabs int) bool {
+	found := map[int]bool{}
+	var walk func(*yaml.Node)
+	walk = func(n *yaml.Node) {
+		if n == nil {
+			return
+		}
+		if n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+			found[n.Line] = true
+			if n.Style&yaml.LiteralStyle != 0 {
+				tabs -= strings.Count(n.Value, string(y.tab))
+			}
+		}
+		for _, c := range n.Content {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return maps.Equal(found, blocks) && tabs == 0
+}
+
+// restore puts back in doc's scalars what the private-use characters in
+// them stand for.
+func (y *yaml12) restore(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && strings.ContainsFunc(n.Value, func(c rune) bool { _, ok := y.back[c]; return ok }) {
+		as := 1
+		if n.Style&yaml.DoubleQuotedStyle != 0 {
+			as = 0
+		}
+		var b strings.Builder
+		for _, c := range n.Value {
+			if s, ok := y.back[c]; ok {
+				b.WriteString(s[as])
+			} else {
+				b.WriteRune(c)
+			}
+		}
+		n.Value = b.String()
+	}
+	for _, c := range n.Content {
+		y.restore(c)
+	}
 }
 
 func resolve(n *yaml.Node) *yaml.Node {
@@ -284,11 +508,22 @@ type entry struct {
 
 // entries returns a mapping's entries in the order JavaScript gives an
 // object's keys: those that are array indexes first, ascending, then the
-// others in the order written.
+// others in the order written. A null key is "", as JavaScript has it, and
+// so ~ and "" are one key: where the first is, with the last's value.
 func entries(m *yaml.Node) []entry {
 	var out []entry
+	at := map[string]int{}
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		out = append(out, entry{keyString(m.Content[i]), resolve(m.Content[i+1])})
+		k := keyString(m.Content[i])
+		if isNull(m.Content[i]) {
+			k = ""
+		}
+		if j, ok := at[k]; ok {
+			out[j].value = resolve(m.Content[i+1])
+			continue
+		}
+		at[k] = len(out)
+		out = append(out, entry{k, resolve(m.Content[i+1])})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, aIndex := arrayIndex(out[i].key)
@@ -316,7 +551,7 @@ func keyString(k *yaml.Node) string {
 	if k.Kind != yaml.ScalarNode {
 		return "[object Object]"
 	}
-	switch k.Tag {
+	switch tagOf(k) {
 	case "!!null":
 		return "null"
 	case "!!bool":
@@ -336,30 +571,54 @@ func keyValue(k *yaml.Node) string {
 	if k.Kind != yaml.ScalarNode {
 		return fmt.Sprintf("%p", k)
 	}
-	switch k.Tag {
+	switch tagOf(k) {
 	case "!!int", "!!float":
 		return "n:" + keyString(k)
 	case "!!str":
 		return "s:" + k.Value
 	}
-	return k.Tag + ":" + keyString(k)
+	return tagOf(k) + ":" + keyString(k)
 }
 
+// coreTags is YAML 1.2's core schema as the yaml package tests a plain
+// scalar against it, in its order; a scalar none matches is a string.
+var coreTags = []struct {
+	tag string
+	re  *regexp.Regexp
+}{
+	{"!!null", regexp.MustCompile(`^(?:~|[Nn]ull|NULL)?$`)},
+	{"!!bool", regexp.MustCompile(`^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$`)},
+	{"!!int", regexp.MustCompile(`^(?:0o[0-7]+|[-+]?[0-9]+|0x[0-9a-fA-F]+)$`)},
+	{"!!float", regexp.MustCompile(`^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN|[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+|[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*))$`)},
+}
+
+// tagOf returns a node's tag as the yaml package resolves it. yaml.v3
+// resolves a plain scalar by YAML 1.1's rules too, so 2026-12-21 is a
+// timestamp, 1_000 and 0b1 are numbers and 017 is octal 15, where the core
+// schema has strings and 17; a plain scalar with no tag written is resolved
+// here by the core schema.
+func tagOf(n *yaml.Node) string {
+	if n.Kind != yaml.ScalarNode || n.Style != 0 {
+		return n.Tag
+	}
+	for _, c := range coreTags {
+		if c.re.MatchString(n.Value) {
+			return c.tag
+		}
+	}
+	return "!!str"
+}
+
+// number reads a number that tagOf finds !!int or !!float.
 func number(n *yaml.Node) (float64, bool) {
-	v := strings.ReplaceAll(n.Value, "_", "")
-	if n.Tag == "!!int" {
-		if i, err := strconv.ParseInt(v, 0, 64); err == nil {
-			return float64(i), true
+	v := n.Value
+	if tagOf(n) == "!!int" && (strings.HasPrefix(v, "0o") || strings.HasPrefix(v, "0x")) {
+		base := 8
+		if v[1] == 'x' {
+			base = 16
 		}
-		if strings.HasPrefix(v, "0o") {
-			if i, err := strconv.ParseInt(v[2:], 8, 64); err == nil {
-				return float64(i), true
-			}
-		}
-		if i, err := strconv.ParseInt(v, 10, 64); err == nil {
-			return float64(i), true
-		}
-		return 0, false
+		i, err := strconv.ParseUint(v[2:], base, 64)
+		return float64(i), err == nil
 	}
 	switch strings.ToLower(strings.TrimLeft(v, "+")) {
 	case ".inf":
@@ -383,6 +642,8 @@ func jsNumber(f float64) string {
 		return "-Infinity"
 	case math.IsNaN(f):
 		return "NaN"
+	case f == 0:
+		return "0" // -0 too
 	}
 	return strconv.FormatFloat(f, 'f', -1, 64)
 }
@@ -391,7 +652,7 @@ func jsNumber(f float64) string {
 // as the yaml package reads it).
 func stringValue(n *yaml.Node) (string, bool) {
 	n = resolve(n)
-	if n == nil || n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+	if n == nil || n.Kind != yaml.ScalarNode || tagOf(n) != "!!str" {
 		return "", false
 	}
 	return n.Value, true
@@ -399,7 +660,7 @@ func stringValue(n *yaml.Node) (string, bool) {
 
 func isNull(n *yaml.Node) bool {
 	n = resolve(n)
-	return n == nil || (n.Kind == yaml.ScalarNode && n.Tag == "!!null")
+	return n == nil || (n.Kind == yaml.ScalarNode && tagOf(n) == "!!null")
 }
 
 func seqItems(n *yaml.Node) []*yaml.Node {

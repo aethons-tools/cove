@@ -143,6 +143,31 @@ func TestBookPages(t *testing.T) {
 	}
 }
 
+// book_pages leaves out what protophor's catalog doesn't count as a page:
+// the nav files book.yml's nav names, and the files in its exclude folders.
+func TestBookPagesCatalogPages(t *testing.T) {
+	store := books.NewMem(anchors.Strip)
+	cfg := []byte("name: help\ntitle: Help\nnav: [guide.md]\nexclude: [drafts/]\n")
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{
+		Book: books.Book{Name: "help", Folder: "help", Config: cfg},
+		Files: []books.File{
+			{Path: "book.yml", Data: cfg},
+			{Path: "drafts/x.md", Data: []byte("# X\n")},
+			{Path: "guide.md", Data: []byte("* [Start](start.md)\n")},
+			{Path: "start.md", Data: []byte("# Start\n")},
+		},
+	}}}
+	if _, err := store.Replace(context.Background(), "prj_a", set); err != nil {
+		t.Fatal(err)
+	}
+	f := &booksReadFixture{t: t, store: store, b: &BookReader{Store: store, Log: slog.New(slog.DiscardHandler)}}
+	got := decodeOK[BookPagesView](t, f.get("/pages"))
+	want := []BookPageRef{{Path: "help/start.md", Label: "start", Title: "Start"}}
+	if len(got.Books) != 1 || !reflect.DeepEqual(got.Books[0].Pages, want) {
+		t.Errorf("book_pages = %+v; want pages %+v", got, want)
+	}
+}
+
 func TestBookReadAsIs(t *testing.T) {
 	f := newBooksReadFixture(t)
 	got := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md"))

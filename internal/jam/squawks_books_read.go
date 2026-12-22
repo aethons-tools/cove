@@ -141,7 +141,7 @@ func (b *BookReader) pages(ctx context.Context, w http.ResponseWriter, project, 
 		}
 		ob := BookPagesBook{Name: bk.Name, Folder: bk.Folder, Label: bk.Label, Pages: []BookPageRef{}}
 		for _, f := range files {
-			if !books.IsPage(f.Path) || books.IsNav(f.Path) {
+			if !books.IsBookPage(bk, f.Path) {
 				continue
 			}
 			text := anchors.Strip(string(f.Data))

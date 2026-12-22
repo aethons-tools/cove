@@ -42,7 +42,7 @@ func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 				Config: []byte("name: jam\ntitle: Jam manual\nnav: [nav.md, more/nav.md, gone/nav.md]\n")},
 			Files: []books.File{
 				{Path: "start/signing-in.md", Data: []byte(booksStart)},
-				{Path: "glossary.md", Data: []byte("---\nid: terms\n---\n```\n# not a heading\n```\n## Glossary ##\n")},
+				{Path: "glossary.md", Data: []byte("---\nid: terms\n---\n```\n# not a heading\n```\n# Glossary #\n")},
 				{Path: "nav.md", Data: []byte(booksNav)},
 				{Path: "more/nav.md", Data: []byte("* [Terms](../glossary.md)\n")},
 				{Path: "img/shot.png", Data: []byte{0x89, 'P', 'N', 'G'}},
@@ -357,7 +357,7 @@ func TestBookRequestWrites(t *testing.T) {
 		t.Errorf("apply = %+v", got)
 	}
 	page := decodeAs[BookPage](t, booksGet(h, alice, "proj/books/help/pages/glossary.md"))
-	if !strings.Contains(page.AsIs, "## Terms ##") || len(page.Revisions) != 2 {
+	if !strings.Contains(page.AsIs, "# Terms #") || len(page.Revisions) != 2 {
 		t.Errorf("glossary.md = %q, %d revisions; want PROJ-1 applied", page.AsIs, len(page.Revisions))
 	}
 

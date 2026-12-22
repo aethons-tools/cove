@@ -603,17 +603,17 @@ func WriteRequest(r *Request) (string, error) {
 		}
 		return b.String()
 	}
-	// A literal block can't hold some text, such as lines of only spaces,
-	// or one Go's YAML reader can't read back, such as a line that starts
-	// with a tab: that slot's text is written in double quotes instead.
+	// A literal block can't hold some text, such as lines of only spaces:
+	// that slot's text is written in double quotes instead.
 	double := map[string]bool{}
 	for _, s := range slots {
 		if s.Text == nil {
 			continue
 		}
-		var back map[string]map[string]*string
-		doc := "x:\n  text: " + yamlScalar(*s.Text, "    ", false, scalarLiteral) + "\n"
-		if err := yaml.Unmarshal([]byte(doc), &back); err != nil || back["x"]["text"] == nil || *back["x"]["text"] != *s.Text {
+		root, err := parseYAML("    text: " + yamlScalar(*s.Text, "      ", false, scalarLiteral) + "\n")
+		if err != nil || root == nil || root.Kind != yaml.MappingNode {
+			double[s.ID] = true
+		} else if back, ok := stringValue(fieldOf(root, "text")); !ok || back != *s.Text {
 			double[s.ID] = true
 		}
 	}

@@ -36,7 +36,8 @@ const MapFile = "metafore/map.yml"
 type BookConfig struct {
 	Name  string
 	Title string
-	Label string // "" when it has none
+	Label string   // "" when it has none
+	Nav   []string // its nav files; nil when it names none
 }
 
 // label is a book.yml's label: empty, or a prefix ending in / with nothing a
@@ -44,8 +45,8 @@ type BookConfig struct {
 var label = regexp.MustCompile(`^(?:[^\s*?[\\]+/)?$`)
 
 // ParseBookConfig reads a book.yml, as protophor's catalog reads it: it
-// needs a name and a title, and its label, when it has one, must be one.
-// file names it in the findings.
+// needs a name and a title, and its label, when it has one (a null one is
+// none), must be one. file names it in the findings.
 func ParseBookConfig(file string, yml []byte) (BookConfig, []Finding) {
 	var fs []Finding
 	bad := func(code, msg string) {
@@ -71,13 +72,16 @@ func ParseBookConfig(file string, yml []byte) (BookConfig, []Finding) {
 		}
 		*f.to = s
 	}
-	if n := get(top, "label"); n != nil {
+	if n := deref(get(top, "label")); n != nil && n.Tag != "!!null" {
 		s, ok := str(n)
 		if !ok || !label.MatchString(s) {
 			bad("bad-label", `book.yml's label is not a prefix of labels, ending in / with no space, *, ?, [ or \, such as arch/`)
 			s = ""
 		}
 		c.Label = s
+	}
+	if nav, ok := strs(get(top, "nav")); ok && len(nav) > 0 {
+		c.Nav = nav
 	}
 	return c, fs
 }
@@ -548,13 +552,17 @@ func catalogPage(b Book, ex []string, p string) bool {
 // deadLinks is the dead-link findings, and each request's dead links as
 // written: a link in a slot's text, from the page its anchor is in, or in a
 // new page, to a .md file that isn't a page with the request applied. A
-// link out of the books, or into a book's exclude folder, is protophor's
-// warning, not a dead link; so is a link in a slot with no anchor.
+// link out of metafore/books/, or into the target book's exclude folder,
+// isn't one, nor is a link in a slot with no anchor. A link out of the
+// page's own book to a missing page is one, though protophor's links.js
+// only warns about it.
 func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 	pages := map[string]bool{}
 	ex := map[string][]string{}
+	byFolder := map[string]Book{}
 	for _, b := range set.Books {
 		ex[b.Folder] = excludes(b.Book)
+		byFolder[b.Folder] = b.Book
 		for _, f := range b.Files {
 			if catalogPage(b.Book, ex[b.Folder], f.Path) {
 				pages[b.Folder+"/"+f.Path] = true
@@ -602,8 +610,11 @@ func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 	for _, id := range ids {
 		r := tree.Requests[id]
 		there := func(target string) bool {
-			if _, ok := r.Files[target]; ok && IsPage(target) {
-				return true
+			// A new file is a page as its book's catalog has it.
+			if _, ok := r.Files[target]; ok {
+				if folder, p, _ := SplitPath(target); catalogPage(byFolder[folder], ex[folder], p) {
+					return true
+				}
 			}
 			return pages[target] && !slices.ContainsFunc(r.Removes, func(rm anchors.Removal) bool { return rm.Page == target })
 		}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -142,6 +143,35 @@ func (w *working) setText(where Place, text string) {
 			r.Slots[i].Text = &t
 		}
 	}
+}
+
+// nextSlot returns the id of a new slot in the request: NextSlot's, or one
+// more than the highest number id of its anchors already in the books, so
+// that a stray anchor's id isn't given out again.
+func (w *working) nextSlot() string {
+	most, _ := strconv.Atoi(NextSlot(w.request()))
+	scan := func(text string) {
+		if !strings.Contains(text, w.id) {
+			return
+		}
+		anchors, _ := FindAnchors(text)
+		for _, a := range anchors {
+			if n, err := strconv.Atoi(a.ID); err == nil && a.Req == w.id && isDigits(a.ID) {
+				most = max(most, n+1)
+			}
+		}
+	}
+	for _, text := range w.pages {
+		scan(text)
+	}
+	for _, r := range w.requests {
+		for _, s := range r.Slots {
+			if s.Text != nil {
+				scan(*s.Text)
+			}
+		}
+	}
+	return strconv.Itoa(most)
 }
 
 // anchorOf returns where request req's anchor for slot is, and whether it
@@ -336,7 +366,7 @@ func (w *working) edit(op Op) string {
 		return why
 	}
 	end := start + len(op.Find)
-	slot := NextSlot(r)
+	slot := w.nextSlot()
 	p := Placement{Req: w.id, Slot: slot, Kind: Kind(op.Op), Start: start, End: end}
 	block := false
 	if op.Op == "insert" {
@@ -543,6 +573,15 @@ func (w *working) newFile(p string) string {
 	}
 	if _, ok := w.request().Files[p]; ok {
 		return fmt.Sprintf("%s already adds %s", w.id, p)
+	}
+	// Apply's rule: no folder of p may be a file the books keep.
+	for d := path.Dir(p); d != "."; d = path.Dir(d) {
+		_, page := w.pages[d]
+		_, file := w.b.Files[d]
+		kept := !slices.ContainsFunc(w.request().Removes, func(rm Removal) bool { return rm.Page == d })
+		if (page || file) && kept {
+			return fmt.Sprintf("%s needs a folder where the books have a file, %s", p, d)
+		}
 	}
 	return ""
 }

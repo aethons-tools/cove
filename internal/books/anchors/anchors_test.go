@@ -30,6 +30,48 @@ func TestFindAnchorsSkipsCodeAndReportsBadAnchors(t *testing.T) {
 	}
 }
 
+// The pages below have no anchor for protophor (micromark): an image's
+// text is its alt, a string; an autolink is a URL; and a definition's title,
+// in a setext heading's text too, is a string.
+func TestFindAnchorsFindsNoneWhereMicromarkHasNoText(t *testing.T) {
+	for name, text := range map[string]string{
+		"image":                "See ![a :mf-change[X]{req=R id=1} b](i.png) here.\n",
+		"image in a link":      "[![a :mf-insert{req=R id=1}](u)](v)\n",
+		"link in an image":     "![x [y](z) :mf-insert{req=R id=1}](u)\n",
+		"image reference":      "![a :mf-insert{req=R id=1}][B]\n\n[b]: /u\n",
+		"image shortcut":       "![a :mf-insert{req=R id=1}]\n\n[a :mf-insert{req=R id=1}]: /u\n",
+		"autolink":             "See <http://x/:mf-insert{req=R}> here.\n",
+		"definition title":     "[a]: /u \":mf-change[X]{req=R id=1}\"\n\nText.\n",
+		"title over setext":    "[a]: /u \":mf-change[X]{req=R id=1}\"\n===\n",
+		"title over a heading": "[a]: /u \":mf-change[X]{req=R id=1}\"\nText\n---\n",
+	} {
+		anchors, problems := FindAnchors(text)
+		if len(anchors) != 0 || len(problems) != 0 {
+			t.Errorf("%s: anchors %+v, problems %+v; want none", name, anchors, problems)
+		}
+		if got := Strip(text); got != text {
+			t.Errorf("%s: Strip = %q, want the page as is", name, got)
+		}
+	}
+	// An image without a link or a definition is text.
+	if anchors, _ := FindAnchors("![a :mf-insert{req=R id=1}](u v w)\n"); len(anchors) != 1 {
+		t.Errorf("anchors = %+v, want the one in the brackets' text", anchors)
+	}
+}
+
+func TestFindAnchorsCountsLinesAsMicromarkDoes(t *testing.T) {
+	for _, text := range []string{
+		"One\r\rTwo\r:mf-insert{req=R id=1}\r",
+		"One\r\n\r\nTwo\r\n:mf-insert{req=R id=1}\r\n",
+		"One\n\nTwo\n:mf-insert{req=R id=1}\n",
+	} {
+		anchors, _ := FindAnchors(text)
+		if len(anchors) != 1 || anchors[0].Line != 4 {
+			t.Errorf("FindAnchors(%q) = %+v, want one anchor on line 4", text, anchors)
+		}
+	}
+}
+
 func TestStripKeepsWhatChangesEncloseAndDropsInserts(t *testing.T) {
 	text := "A :mf-change[*b*]{req=R id=1} c:mf-insert{req=R id=2}.\n\n:::mf-delete{req=R id=3}\nD.\n:::\n"
 	if got, want := Strip(text), "A *b* c.\n\nD.\n"; got != want {

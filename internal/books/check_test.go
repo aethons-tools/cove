@@ -90,13 +90,20 @@ func TestParseMapBadYAML(t *testing.T) {
 }
 
 func TestParseBookConfig(t *testing.T) {
-	c, fs := books.ParseBookConfig("metafore/books/architecture/book.yml", []byte("name: arch\ntitle: Architecture\nlabel: arch/\n"))
-	if len(fs) > 0 || c != (books.BookConfig{Name: "arch", Title: "Architecture", Label: "arch/"}) {
+	c, fs := books.ParseBookConfig("metafore/books/architecture/book.yml", []byte("name: arch\ntitle: Architecture\nlabel: arch/\nnav: [nav.md, more.md]\n"))
+	if len(fs) > 0 || !reflect.DeepEqual(c, books.BookConfig{Name: "arch", Title: "Architecture", Label: "arch/", Nav: []string{"nav.md", "more.md"}}) {
 		t.Fatalf("config = %+v, findings = %+v", c, fs)
 	}
 	c, fs = books.ParseBookConfig("b.yml", []byte("name: help\ntitle: Help\n"))
 	if len(fs) > 0 || c.Label != "" {
 		t.Fatalf("no label: config = %+v, findings = %+v", c, fs)
+	}
+	// A null label is none, as protophor's catalog.js has it (yml.label ?? '').
+	for _, l := range []string{"", "~", "null"} {
+		c, fs := books.ParseBookConfig("b.yml", []byte("name: n\ntitle: T\nlabel: "+l+"\n"))
+		if len(fs) > 0 || c.Label != "" {
+			t.Errorf("label %q: config = %+v, findings = %+v", l, c, fs)
+		}
 	}
 	for _, l := range []string{"arch", "'a b/'", "'a*/'", "'[x]/'", `'a\/'`, "7"} {
 		_, fs := books.ParseBookConfig("b.yml", []byte("name: n\ntitle: T\nlabel: "+l+"\n"))
@@ -294,6 +301,23 @@ func TestCheckDeadLinks(t *testing.T) {
 		t.Fatalf("dead links = %q\nall findings %+v", got, fs)
 	}
 	if st := states["COV-1"]; !reflect.DeepEqual(st.DeadLinks, []string{"old.md", "../gone.md"}) || st.Ready {
+		t.Errorf("state = %+v", st)
+	}
+}
+
+// A request's new nav file, a nav.md or one book.yml's nav names, is no
+// page a link can name, as protophor's catalog has it.
+func TestCheckDeadLinksToNewNavFiles(t *testing.T) {
+	s := newCheckSet()
+	s.bookYML += "nav: [nav.md, guide.md]\n"
+	s.requests["COV-1"] = "title: T\nchangelog: C\nslots:\n  1:\n    text: |\n      See [nav](sub/nav.md), [guide](guide.md) and [new](sub/new.md).\n"
+	s.files["COV-1"] = []books.File{
+		{Path: "help/guide.md", Data: []byte("* [Start](start.md)\n")},
+		{Path: "help/sub/nav.md", Data: []byte("* [New](new.md)\n")},
+		{Path: "help/sub/new.md", Data: []byte("# New\n")},
+	}
+	_, states := books.Check(s.set())
+	if st := states["COV-1"]; !reflect.DeepEqual(st.DeadLinks, []string{"sub/nav.md", "guide.md"}) || st.Ready {
 		t.Errorf("state = %+v", st)
 	}
 }
