@@ -340,3 +340,123 @@ func TestOpsRefuseAFormatError(t *testing.T) {
 	// A slot's text with an anchor of its own request.
 	refusedOps(t, b, "R", "it makes format errors", Op{Op: "change", Page: "p.md", Find: "Fridays", Text: str(":mf-insert{req=R id=9}")})
 }
+
+// frontOf returns request r's front entry for p.md's field.
+func frontOf(t *testing.T, r *Request, field string) FrontEntry {
+	t.Helper()
+	f, ok := r.FrontEntry("p.md", field)
+	if !ok {
+		t.Fatalf("no front entry for %s in %+v", field, r.Front)
+	}
+	return f
+}
+
+func TestOpFront(t *testing.T) {
+	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
+	after, e := edited(t, b, "R",
+		Op{Op: "front", Page: "p.md", Field: "summary", Text: str(`"Releases: how they ship."`)},
+		Op{Op: "front", Page: "p.md", Field: "read_when", Text: str("- you ship\n- you tag\n")})
+	if len(e.Pages) != 0 {
+		t.Errorf("the page changed:\n%s", e.Pages["p.md"])
+	}
+	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || *f.Text != `"Releases: how they ship."` {
+		t.Errorf("set: %+v", f)
+	}
+	if f := frontOf(t, e.Request, "read_when"); f.Anchored != nil || *f.Text != "- you ship\n- you tag\n" {
+		t.Errorf("add: %+v", f)
+	}
+	want := "---\nsummary: \"Releases: how they ship.\"\nread_when:\n  - you ship\n  - you tag\n---\n"
+	if got := Overlay(after, []string{"R"}).Pages["p.md"]; !strings.HasPrefix(got, want) {
+		t.Errorf("view:\n%s", got)
+	}
+	// Deleting a field the request adds drops its entry; deleting one the
+	// page has writes an anchored-only entry.
+	after, e = edited(t, after, "R",
+		Op{Op: "front", Page: "p.md", Field: "read_when"},
+		Op{Op: "front", Page: "p.md", Field: "summary"})
+	if _, ok := e.Request.FrontEntry("p.md", "read_when"); ok {
+		t.Errorf("read_when kept: %+v", e.Request.Front)
+	}
+	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || f.Text != nil {
+		t.Errorf("delete: %+v", f)
+	}
+	// Setting a field back to its value drops its entry.
+	_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str("A page")})
+	if len(e.Request.Front) != 0 {
+		t.Errorf("front %+v", e.Request.Front)
+	}
+	yml, err := WriteRequest(frontRequest(t, b))
+	if err != nil || !strings.Contains(yml, "front:\n  p.md:\n    summary:\n") {
+		t.Errorf("request.yml %v:\n%s", err, yml)
+	}
+}
+
+// frontRequest returns R with a front op for p.md's summary applied.
+func frontRequest(t *testing.T, b Books) *Request {
+	t.Helper()
+	_, e := edited(t, b, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str("x")})
+	return e.Request
+}
+
+func TestOpFrontRefusals(t *testing.T) {
+	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{
+		"R": reqR,
+		"O": "title: O\nchangelog: O\nfront:\n  p.md:\n    summary:\n      anchored: " + Hash("A page") + "\n      text: B page\n",
+	})
+	for _, c := range []struct {
+		name string
+		op   Op
+		want string
+	}{
+		{"no field", Op{Op: "front", Page: "p.md"}, "it needs a page and a field"},
+		{"no page", Op{Op: "front", Page: "none.md", Field: "x", Text: str("x")}, "there's no page none.md"},
+		{"not YAML", Op{Op: "front", Page: "p.md", Field: "x", Text: str("[a")}, "isn't a YAML value"},
+		{"delete a field it hasn't", Op{Op: "front", Page: "p.md", Field: "x"}, "p.md hasn't the field x"},
+		{"another request's field", Op{Op: "front", Page: "p.md", Field: "summary", Text: str("x")}, "O changes summary in p.md too, and isn't in R's after: add O to after first"},
+	} {
+		t.Run(c.name, func(t *testing.T) { refusedOps(t, b, "R", c.want, c.op) })
+	}
+	refusedOps(t, b, "R", "change a field with {op: front", Op{Op: "change", Page: "p.md", Find: "A page", Text: str("x")})
+	// With O in after, the entry is written over O's text.
+	_, e := edited(t, b, "R", Op{Op: "fields", After: &[]string{"O"}}, Op{Op: "front", Page: "p.md", Field: "summary", Text: str("C page")})
+	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("B page") {
+		t.Errorf("after O: %+v", f)
+	}
+}
+
+func TestPageOpFront(t *testing.T) {
+	b := opsBooks(t, map[string]string{"p.md": "---\nsummary: A page\ntitle: T\nread_when: never\n---\n# P\n\nText.\n"}, map[string]string{
+		"R": reqR,
+		"O": "title: O\nchangelog: O\nfront:\n  p.md:\n    title:\n      anchored: " + Hash("T") + "\n      text: U\n",
+	})
+	view := viewOf(b)
+	text := strings.Replace(strings.Replace(view, "summary: A page", "summary: B page", 1), "read_when: never\n", "owns: it\n", 1)
+	text = strings.Replace(text, "Text.\n", "Text.\n\nMore.\n", 1)
+	after, e := pageOp(t, b, text)
+	if len(e.Request.Front) != 3 {
+		t.Errorf("front %+v", e.Request.Front)
+	}
+	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || *f.Text != "B page" {
+		t.Errorf("summary %+v", f)
+	}
+	if f := frontOf(t, e.Request, "read_when"); *f.Anchored != Hash("never") || f.Text != nil {
+		t.Errorf("read_when %+v", f)
+	}
+	if f := frontOf(t, e.Request, "owns"); f.Anchored != nil || *f.Text != "it" {
+		t.Errorf("owns %+v", f)
+	}
+	if strings.Contains(after.Pages["p.md"], "B page") || !strings.Contains(after.Pages["p.md"], "::mf-insert{req=R id=1}") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+	if got, want := viewOf(after), text[:frontEnd(text)]; !strings.HasPrefix(got, want) {
+		t.Errorf("view:\n%s\nwant its front matter:\n%s", got, want)
+	}
+	// O's field is refused until O is in after.
+	refusedOps(t, b, "R", "add O to after first", Op{Op: "page", Page: "p.md", Text: str(strings.Replace(view, "title: T", "title: V", 1))})
+	b.Requests["R"].After = []string{"O"}
+	view = viewOf(b)
+	_, e = pageOp(t, b, strings.Replace(view, "title: U", "title: V", 1))
+	if f := frontOf(t, e.Request, "title"); *f.Anchored != Hash("U") || *f.Text != "V" {
+		t.Errorf("title %+v", f)
+	}
+}

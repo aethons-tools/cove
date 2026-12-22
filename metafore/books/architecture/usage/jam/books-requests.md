@@ -33,6 +33,7 @@ An anchor's `req` is that id.
 | `after` | The ids of the requests this one is written against; empty by default. It can't name the request itself. |
 | `removes` | Each page the request removes, by its path under `metafore/books/`, with the hash of the whole page. |
 | `slots` | Each slot id with its `anchored` hash, its `text`, or both, as the anchor's kind needs ([Anchors](#anchors)). |
+| `front` | The front-matter fields the request changes, by page ([Front matter](#front-matter)); empty by default. |
 
 A slot id is a string, unique within the request.
 A hash is `sha256:` and 64 lowercase hexadecimal digits.
@@ -40,6 +41,8 @@ A request's **new files** are pages, images, and attachments it adds,
 each by its path under `metafore/books/`.
 The fields read and write as `request.yml`,
 so `book_import` and `request_read` carry them in that form.
+`front` is Jam's own: protophor's format has no such field,
+so a request that `book_import` reads never has one.
 
 ## Anchors
 
@@ -66,13 +69,50 @@ or without a `req` or an `id`, is a format error.
 
 A slot's `anchored` hash is over the text its anchor encloses, taken this way:
 
+
 1. Take the source text between the anchor's opening and its closing.
 2. Strip every other anchor in it: a change or delete keeps what it encloses, and an insert goes.
 3. Collapse each run of whitespace to one space, and drop whitespace at the start and end.
 4. Hash the result with SHA-256, as UTF-8.
 
+
+
 A `removes` hash is over the whole page, front matter and all, taken the same way.
 An insert has no hash.
+
+## Front matter
+
+A page's front matter is YAML, so no anchor can sit in it.
+A request changes it with `front` instead:
+for each page, by its path under `metafore/books/`,
+the fields it changes, each with the parts a slot has:
+
+| An entry has | It |
+| - | - |
+| `anchored` and `text` | Changes the field's value to `text`. |
+| `text` only | Adds the field, after the page's other fields. |
+| `anchored` only | Deletes the field. |
+
+```yaml
+front:
+  architecture/protophor.md:
+    summary:
+      anchored: sha256:…
+      text: "Protophor in cove: the books' build and requests in Jam."
+```
+
+`text` is the field's value as YAML, so a list, a quoted string, or a block scalar keeps its form.
+`anchored` is the hash of the field's as-is value as YAML,
+taken as [The hash](#the-hash) takes an anchor's text.
+A page that the request adds has its front matter in its new file, and no `front` entry.
+A `front` entry for a page the request removes,
+or one that adds a field the page has, is a `bad-request`.
+
+Two open requests that change one field of one page are in conflict with each other,
+unless one has the other in its `after`:
+then the later one's `anchored` is over the earlier one's `text`.
+Jam's editing refuses such an entry until the writer adds the earlier request to `after`,
+as it does for an anchor ([](books-lifecycle.md#editing-a-whole-page)).
 
 ## Conflicts
 
@@ -114,7 +154,7 @@ Jam doesn't apply a request with one.
 | `self-nested` | error | An anchor inside an anchor of its own request, or in its own request's slot text. |
 | `slot-mismatch` | error | A slot's fields don't fit its anchor's kind. |
 | `conflict` | decision | The request is in conflict. |
-| `stale` | decision | A slot's or removed page's text no longer matches its hash, or a removed page is gone. |
+| `stale` | decision | A slot's, `front` entry's, or removed page's text no longer matches its hash, or a removed page or a changed field is gone. |
 | `unanchored` | decision | A slot with no anchor. |
 | `not-after` | decision | See [After](#after). |
 | `after-cycle` | decision | See [After](#after). |
@@ -126,7 +166,7 @@ After-blocked isn't a finding: it settles itself when the earlier request is app
 ## A request's Check state
 
 Check gives each open request a state:
-the requests it's in conflict with (`conflicts`), its stale slots and pages (`stale`),
+the requests it's in conflict with (`conflicts`), its stale slots, `front` entries, and pages (`stale`),
 the open requests in its `after` (`blockedBy`), its slots with no anchor (`unanchored`),
 the requests whose slot text holds its anchors outside its `after` (`notAfter`),
 its links to no page (`deadLinks`), its count of format errors (`errors`),
@@ -139,7 +179,7 @@ The Check state is apart from the request's lifecycle state
 
 `anchors.Analyze(b anchors.Books)` (`internal/books/anchors/model.go`) works out the anchors,
 the findings, and each request's Check state,
-as protophor's `model.js` did.
+as protophor's `model.js` did, and checks the `front` entries, which `model.js` has no part in.
 Its tests compare it with protophor's on the same trees (`golden_test.go`) until protophor retires.
 `books.Check(set)` (`internal/books/check.go`) adds the map's findings and `dead-link`,
 and returns `[]books.Finding` and the states by request id.
@@ -149,3 +189,5 @@ an edit, a state change, an apply, a removal, or an import.
 It stores the findings and the states with the set, in the same transaction,
 so `request_read`, the books API, and the status page read them and never run Check.
 A change that would add a finding at level `error` is refused, and changes nothing.
+
+

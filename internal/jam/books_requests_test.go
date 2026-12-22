@@ -256,6 +256,21 @@ func TestBookRequestEditInAnotherRequest(t *testing.T) {
 	}
 }
 
+// The front op writes a front entry; a null text deletes the field.
+func TestBookRequestEditFront(t *testing.T) {
+	f := newReqFixture(t)
+	f.create()
+	got := f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":"Where to start."}]}`)
+	if want := "front:\n  help/start.md:\n    summary:\n      text: |-\n        Where to start.\n"; !strings.Contains(got.RequestYML, want) {
+		t.Errorf("request.yml = %q; want %q in it", got.RequestYML, want)
+	}
+	got = f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`)
+	if strings.Contains(got.RequestYML, "front:") {
+		t.Errorf("request.yml = %q; want no front entry", got.RequestYML)
+	}
+	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`, http.StatusUnprocessableEntity)
+}
+
 func TestBookRequestProposeAsksTheReviewer(t *testing.T) {
 	f := newReqFixture(t)
 	f.create()
