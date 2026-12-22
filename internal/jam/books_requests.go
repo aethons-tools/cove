@@ -38,7 +38,7 @@ type BookRequests struct {
 	mu       sync.Mutex
 	projects map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
 	done     map[ident.ID]bool        // the units WatchUnits has seen done
-	merges   map[string]bool          // the merged PRs checked for requests to apply, by mergeKey
+	merges   map[string]*mergeCheck   // the merged PRs checked for requests to apply, by mergeKey
 	started  time.Time                // when WatchUnits started
 }
 
@@ -766,5 +766,5 @@ func (s *BookRequests) unitChanged(ctx context.Context, unit ident.ID) {
 	if u.Status == UnitDone && !was {
 		s.unitDone(ctx, u, !before)
 	}
-	s.unitMerges(ctx, u)
+	s.unitMerges(ctx, u, false)
 }

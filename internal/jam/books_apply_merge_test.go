@@ -15,31 +15,27 @@ import (
 )
 
 // fakeRepoFiles is a repository's pull request files and files at commits.
-// Every merge commit's first parent is mergeBase, and is on the default
-// branch unless offDefault.
+// Every commit is on the default branch unless offDefault.
 type fakeRepoFiles struct {
 	pulls      map[int][]string
 	files      map[string]string // commit + ":" + path
 	reads      []string          // the paths FileAt read
 	fail       error             // PullFiles's error, while set
+	pullReads  int               // PullFiles calls
 	offDefault bool
 }
 
 const (
 	mergeCommit = "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
-	mergeBase   = "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e"
 	mergePR     = "https://github.com/acme/app/pull/5"
 )
 
 func (f *fakeRepoFiles) PullFiles(_ context.Context, _ ProjectRepo, n int) ([]string, error) {
+	f.pullReads++
 	if f.fail != nil {
 		return nil, f.fail
 	}
 	return f.pulls[n], nil
-}
-
-func (f *fakeRepoFiles) FirstParent(context.Context, ProjectRepo, string) (string, error) {
-	return mergeBase, nil
 }
 
 func (f *fakeRepoFiles) OnDefaultBranch(context.Context, ProjectRepo, string) (bool, error) {
@@ -113,8 +109,7 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 }
 
 // merge has pull request 5 change files, with docs/help/.manifest holding
-// lines at the merge commit and none before it, and the PR watcher observe
-// it merged.
+// lines at the merge commit, and the PR watcher observe it merged.
 func (f *mergeFixture) merge(changed []string, lines ...string) {
 	f.t.Helper()
 	f.repo.pulls[5] = changed
@@ -128,6 +123,15 @@ func (f *mergeFixture) merge(changed []string, lines ...string) {
 		f.t.Fatal(err)
 	}
 	f.rq.unitChanged(ctx, f.unit.ID)
+}
+
+// due makes pull request 5's merge due for its next check, as time passes.
+func (f *mergeFixture) due() {
+	f.rq.mu.Lock()
+	defer f.rq.mu.Unlock()
+	for _, c := range f.rq.merges {
+		c.next = time.Time{}
+	}
 }
 
 // count is how many of the work log's entries contain text.
@@ -213,15 +217,53 @@ func TestPRMergedNotChangingAManifest(t *testing.T) {
 	}
 }
 
-// Only the lines the pull request changed name requests: one named on a
-// line it left as it was isn't taken.
-func TestPRMergedTakesOnlyChangedLines(t *testing.T) {
+// Only the lines of files the pull request changed name requests: a line
+// naming a request for a file it left alone isn't taken.
+func TestPRMergedTakesOnlyChangedFiles(t *testing.T) {
 	f := newMergeFixture(t, books.Building)
-	line := "start.md " + f.start + " 2 ACME-7"
-	f.repo.files[mergeBase+":docs/help/.manifest"] = line + "\n"
-	f.merge(changedManifest, line, "nav.md sha256:"+strings.Repeat("d", 64)+" 2 -")
+	f.merge([]string{"docs/help/nav.md", "docs/help/.manifest"}, "nav.md sha256:"+strings.Repeat("d", 64)+" 2 -", "start.md "+f.start+" 2 ACME-7")
 	if got := f.state("ACME-7").State; got != books.Building || f.posted("pull request #5") {
 		t.Errorf("ACME-7 is %s, work log %+v; want it left as it is, nothing said", got, f.log())
+	}
+}
+
+// A rebase-merge's merge commit is the PR's last commit, which may change
+// no manifest line: the PR's files, not the commit's parent, say what it
+// built, so a request exported in an earlier commit of the PR applies.
+func TestPRMergedReadsOnlyTheMergeCommit(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Fatalf("ACME-7 is %s; want applied", got)
+	}
+	for _, r := range f.repo.reads {
+		if r != "docs/help/.manifest" {
+			t.Errorf("read %s; want only the manifest, at the merge commit", r)
+		}
+	}
+}
+
+// A merge that found a request not building checks it again while it is
+// building, and applies it then, saying so: whether it applies doesn't
+// hang on a restart.
+func TestPRMergedAppliesOnceBuilding(t *testing.T) {
+	f := newMergeFixture(t, books.Approved)
+	ctx := context.Background()
+	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	if !f.posted("it's approved, not building") {
+		t.Fatalf("work log = %+v; want why", f.log())
+	}
+	if _, err := f.books.SetRequestState(ctx, string(f.project.ID), "ACME-7", books.Building); err != nil {
+		t.Fatal(err)
+	}
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Building {
+		t.Fatalf("ACME-7 is %s before the merge's wait is over; want building", got)
+	}
+	f.due()
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied || f.count("Jam applied request ACME-7") != 1 {
+		t.Errorf("ACME-7 is %s, work log %+v; want applied, and said", got, f.log())
 	}
 }
 
@@ -234,22 +276,51 @@ func TestPRMergedOffTheDefaultBranch(t *testing.T) {
 	}
 }
 
-// A check that fails is said once in the request's conversation, and the
-// next sweep checks the merge again.
+// A check that fails is tried again only by the sweep, once its wait is
+// over, and said once in the request's conversation after mergeSayAfter
+// failures; a check that then succeeds applies the request.
 func TestPRMergedRetriesAFailedCheck(t *testing.T) {
 	f := newMergeFixture(t, books.Building)
 	ctx := context.Background()
 	f.repo.fail = errors.New("github: HTTP 502")
 	f.merge(changedManifest, "start.md "+f.start+" 2 ACME-7")
+	for range 5 {
+		f.rq.unitChanged(ctx, f.unit.ID)
+		f.rq.sweepMerges(ctx)
+	}
+	if f.repo.pullReads != 1 {
+		t.Fatalf("PullFiles read %d times before the wait was over; want once", f.repo.pullReads)
+	}
+	for range mergeSayAfter - 1 {
+		if f.posted("couldn't check") {
+			t.Fatalf("work log = %+v; want nothing said before %d failures", f.log(), mergeSayAfter)
+		}
+		f.due()
+		f.rq.sweepMerges(ctx)
+	}
+	f.due()
 	f.rq.sweepMerges(ctx)
-	if got := f.state("ACME-7").State; got != books.Building || f.count("couldn't yet check whether pull request #5") != 1 {
+	if got := f.state("ACME-7").State; got != books.Building || f.count("couldn't check whether pull request #5") != 1 {
 		t.Fatalf("ACME-7 is %s, work log %+v; want it building, the failure said once", got, f.log())
 	}
+	f.rq.mu.Lock()
+	c := *f.rq.merges[mergeKey(f.pr())]
+	f.rq.mu.Unlock()
+	if wait := time.Until(c.next); wait < 3*mergeRetry {
+		t.Errorf("next check in %s after %d tries; want the wait to have grown", wait, c.tries)
+	}
 	f.repo.fail = nil
+	f.due()
 	f.rq.sweepMerges(ctx)
 	if got := f.state("ACME-7").State; got != books.Applied {
 		t.Errorf("ACME-7 is %s after a sweep; want applied", got)
 	}
+}
+
+// pr is ACME-7's unit's pull request 5.
+func (f *mergeFixture) pr() UnitPR {
+	u, _ := f.units.Unit(f.unit.ID)
+	return u.PRs[0]
 }
 
 // After a restart, a merge is checked again, and what it said before isn't
@@ -277,8 +348,6 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 			} else {
 				_, _ = io.WriteString(w, `[]`)
 			}
-		case "/repos/acme/app/commits/" + c2:
-			_, _ = io.WriteString(w, `{"sha":"`+c2+`","parents":[{"sha":"`+c1+`"},{"sha":"`+c3+`"}]}`)
 		case "/repos/acme/app/contents/docs/help/.manifest":
 			if r.URL.Query().Get("ref") != c1 {
 				http.NotFound(w, r)
@@ -295,9 +364,6 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 	repo, ctx := f.app.Repos[0], context.Background()
 	if files, err := g.PullFiles(ctx, repo, 5); err != nil || !slices.Equal(files, []string{"docs/help/.manifest", "src/main.go"}) {
 		t.Errorf("PullFiles = %v, %v", files, err)
-	}
-	if p, err := g.FirstParent(ctx, repo, c2); err != nil || p != c1 {
-		t.Errorf("FirstParent = %q, %v; want %s", p, err, c1)
 	}
 	if b, err := g.FileAt(ctx, repo, c1, "docs/help/.manifest"); err != nil || string(b) != "hello\n" {
 		t.Errorf("FileAt = %q, %v", b, err)

@@ -20,24 +20,32 @@ import (
 // A request applies when the pull request that built it merges
 // (metafore/books/architecture/usage/jam/books-lifecycle.md, "Applying"):
 // WatchUnits sees a unit's pr.observed with merge_commit, and checks the
-// merge here. A check that fails, on a GitHub read or the store, is said
-// once in the request's conversation and tried again every mergeRetry, and
-// again after a restart; each post has an id of the merge's, so a check
-// run again never says a thing twice.
+// merge here. A merge is settled once every request it names is applied or
+// removed, or it names none. Until then, while one of them is building, the
+// sweep checks it again with backoff, so a request applies once its build's
+// copy matches it, restart or not. A check that fails, on a GitHub read or
+// the store, is tried again the same way, and said in the request's
+// conversation once it has failed mergeSayAfter times. Each post has an id
+// of the merge and its outcome, so a check run again never says a thing
+// twice.
 
-// mergeRetry is how often WatchUnits sweeps the merged pull requests it
-// hasn't checked: one whose check failed, or that merged while Jam was down.
-const mergeRetry = 10 * time.Minute
+const (
+	// mergeRetry is how often WatchUnits sweeps the merges not yet settled,
+	// and the first wait before a merge is checked again.
+	mergeRetry = 10 * time.Minute
+	// mergeBackoff caps the doublings of a merge's wait: 10 minutes to 5h20m.
+	mergeBackoff = 5
+	// mergeSayAfter is how many checks of a merge fail in a row before Jam
+	// says so in the request's conversation.
+	mergeSayAfter = 3
+)
 
 // RepoFiles reads a project's repository on GitHub with its repos: entry's
-// connection: what a pull request changes, a commit's first parent and
-// whether the default branch has it, and a file at a commit.
+// connection: what a pull request changes, whether the default branch has
+// a commit, and a file at a commit.
 type RepoFiles interface {
 	// PullFiles is the paths pull request n changes.
 	PullFiles(ctx context.Context, repo ProjectRepo, n int) ([]string, error)
-	// FirstParent is commit's first parent: for a merged pull request's
-	// merge commit, the base it merged onto.
-	FirstParent(ctx context.Context, repo ProjectRepo, commit string) (string, error)
 	// OnDefaultBranch reports whether commit is on repo's default branch.
 	OnDefaultBranch(ctx context.Context, repo ProjectRepo, commit string) (bool, error)
 	// FileAt is the bytes of the file at file in commit, ErrNoRepoFile
@@ -48,27 +56,42 @@ type RepoFiles interface {
 // ErrNoRepoFile is a file a commit doesn't have.
 var ErrNoRepoFile = errors.New("github: no such file")
 
+// mergeCheck is where a merged pull request's check stands.
+type mergeCheck struct {
+	settled  bool
+	tries    int       // checks since it was first seen, failed or not settled
+	failures int       // checks failed in a row
+	next     time.Time // when the sweep checks it again
+	seen     bool      // listed by the last sweep
+}
+
 // mergeKey names a merged pull request's check.
 func mergeKey(pr UnitPR) string { return pr.URL + " " + pr.MergeCommit }
 
-// unitMerges checks each of u's merged pull requests that it hasn't yet.
-func (s *BookRequests) unitMerges(ctx context.Context, u UnitState) {
+// merged reports whether pr is merged, with its merge commit.
+func merged(pr UnitPR) bool { return pr.State == PRMerged && pr.MergeCommit != "" }
+
+// unitMerges checks u's merged pull requests: those not seen before, and,
+// with due, those not settled whose wait is over.
+func (s *BookRequests) unitMerges(ctx context.Context, u UnitState, due bool) {
+	now := time.Now()
 	for _, pr := range u.PRs {
-		if pr.State == PRMerged && pr.MergeCommit != "" && !s.mergeChecked(pr) {
+		if !merged(pr) {
+			continue
+		}
+		s.mu.Lock()
+		c := s.merges[mergeKey(pr)]
+		skip := c != nil && (c.settled || !due || now.Before(c.next))
+		s.mu.Unlock()
+		if !skip {
 			s.checkMerge(ctx, u, pr)
 		}
 	}
 }
 
-func (s *BookRequests) mergeChecked(pr UnitPR) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.merges[mergeKey(pr)]
-}
-
-// sweepMerges checks the merged pull requests not yet checked of every unit
-// whose request, or whose parent unit's, is building: only those can apply
-// a request.
+// sweepMerges checks the merges not settled, whose wait is over, of every
+// unit whose request, or whose parent unit's, is building: only those can
+// apply a request. It forgets the merges of units no longer listed.
 func (s *BookRequests) sweepMerges(ctx context.Context) {
 	if s.Units == nil || s.Repos == nil {
 		return
@@ -91,12 +114,26 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		}
 		return ids[id]
 	}
-	for _, u := range s.Units.List(UnitFilter{}) {
-		if !slices.ContainsFunc(u.PRs, func(pr UnitPR) bool { return pr.State == PRMerged && pr.MergeCommit != "" && !s.mergeChecked(pr) }) {
+	units := s.Units.List(UnitFilter{})
+	s.mu.Lock()
+	for _, c := range s.merges {
+		c.seen = false
+	}
+	for _, u := range units {
+		for _, pr := range u.PRs {
+			if c := s.merges[mergeKey(pr)]; c != nil {
+				c.seen = true
+			}
+		}
+	}
+	maps.DeleteFunc(s.merges, func(_ string, c *mergeCheck) bool { return !c.seen })
+	s.mu.Unlock()
+	for _, u := range units {
+		if !slices.ContainsFunc(u.PRs, merged) {
 			continue
 		}
 		if slices.ContainsFunc(s.buildsFor(u), func(id string) bool { return isBuilding(u.Project, id) }) {
-			s.unitMerges(ctx, u)
+			s.unitMerges(ctx, u, true)
 		}
 	}
 }
@@ -114,41 +151,53 @@ func (s *BookRequests) buildsFor(u UnitState) []string {
 }
 
 // checkMerge checks pr, u's merged pull request, for requests to apply
-// (prMergedIn). A check that fails is said in the conversation of the
-// request u's work builds, and left to try again.
+// (prMergedIn), and records where it stands. A check that has failed
+// mergeSayAfter times in a row is said once in the conversation of the
+// request u's work builds.
 func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	p, ok := s.Store.GetProject(string(u.Project))
 	if !ok || p.Status == StatusRemoved || s.Repos == nil {
 		return
 	}
 	repo, n, ok := githubPull(pr.URL)
-	if !ok {
-		s.markMerge(pr)
-		return
+	settled, err := true, error(nil)
+	if ok {
+		settled, err = s.prMergedIn(ctx, p, repo, n, pr.MergeCommit)
 	}
-	err := s.prMergedIn(ctx, p, repo, n, pr.MergeCommit)
+	s.mu.Lock()
+	if s.merges == nil {
+		s.merges = map[string]*mergeCheck{}
+	}
+	c := s.merges[mergeKey(pr)]
+	if c == nil {
+		c = &mergeCheck{}
+		s.merges[mergeKey(pr)] = c
+	}
+	c.settled, c.seen = settled && err == nil, true
+	c.tries++
+	if err != nil {
+		c.failures++
+	} else {
+		c.failures = 0
+	}
+	c.next = time.Now().Add(mergeRetry << min(c.tries-1, mergeBackoff))
+	failures := c.failures
+	s.mu.Unlock()
 	if err == nil {
-		s.markMerge(pr)
 		return
 	}
-	s.log().Warn("books requests: checking a merged pull request failed; it is tried again", "project", p.Name, "pr", pr.URL, "commit", pr.MergeCommit, "error", err.Error())
+	s.log().Warn("books requests: checking a merged pull request failed; it is tried again", "project", p.Name, "pr", pr.URL, "commit", pr.MergeCommit, "tries", failures, "error", err.Error())
+	if failures < mergeSayAfter {
+		return
+	}
 	for _, id := range s.buildsFor(u) {
 		if rq, err := s.Books.Request(ctx, string(p.ID), id); err != nil || !rq.State.Open() {
 			continue
 		}
 		s.postAs(p, id, "books:"+id+":merge:"+pr.MergeCommit+":failed", p.mergeFrom(repo),
-			fmt.Sprintf("Jam couldn't yet check whether pull request #%d in %s (%s) built request %s: %v. It tries again every %s.",
-				n, repo, shortCommit(pr.MergeCommit), id, err, mergeRetry))
+			fmt.Sprintf("Jam couldn't check whether pull request #%d in %s (%s) built request %s, after %d tries: %v. It keeps trying, less often.",
+				n, repo, shortCommit(pr.MergeCommit), id, failures, err))
 	}
-}
-
-func (s *BookRequests) markMerge(pr UnitPR) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.merges == nil {
-		s.merges = map[string]bool{}
-	}
-	s.merges[mergeKey(pr)] = true
 }
 
 // mergeFrom is who Jam posts about a merge in repo as: the repos: entry's
@@ -162,18 +211,20 @@ func (p Project) mergeFrom(repo string) ident.ID {
 
 // prMergedIn applies the requests that pull request n of repo built, now
 // merged as commit, in project p. When the pull request changes the
-// manifest of a book's copy in repo, it reads that manifest at commit and
-// at its first parent, and takes each open request named on a line the
-// pull request changed: it applies one that is building, that Check gives
-// ready, and whose every file's hash in the copies' manifests is the hash
-// of that file with the request applied to the store's text now, when the
-// default branch has the merge. Each other request stays as it is, and Jam
-// says why in its conversation. A request already applied or removed is
-// passed over. It returns an error only for a check it couldn't finish.
-func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n int, commit string) error {
+// manifest of a book's copy in repo, it reads the manifests of repo's
+// copies at commit, and takes each open request named on the line of a
+// file the pull request changed (a file's line changes only with the file,
+// books-copy.md, "The manifest"): it applies one that is building, that
+// Check gives ready, and whose every file's hash in the copies' manifests
+// is the hash of that file with the request applied to the store's text
+// now, when the default branch has the merge. Each other request stays as
+// it is, and Jam says why in its conversation. It reports whether the merge
+// is settled: every request it names applied or removed. It returns an
+// error only for a check it couldn't finish.
+func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n int, commit string) (bool, error) {
 	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) })
 	if i < 0 {
-		return nil
+		return true, nil
 	}
 	m := &mergedCopies{repos: s.Repos, repo: p.Repos[i], commit: commit, copies: map[string]BookCopy{}, read: map[string]books.Manifest{}}
 	for folder, c := range p.Books.Copies {
@@ -182,116 +233,98 @@ func (s *BookRequests) prMergedIn(ctx context.Context, p Project, repo string, n
 		}
 	}
 	if len(m.copies) == 0 {
-		return nil
+		return true, nil
 	}
 	changed, err := s.Repos.PullFiles(ctx, m.repo, n)
 	if err != nil {
-		return fmt.Errorf("reading the pull request's files: %w", err)
+		return false, fmt.Errorf("reading the pull request's files: %w", err)
 	}
-	var touched []string // the copies whose manifest it changes
-	for _, folder := range slices.Sorted(maps.Keys(m.copies)) {
-		if slices.Contains(changed, m.manifestPath(folder)) {
-			touched = append(touched, folder)
-		}
-	}
-	if len(touched) == 0 {
-		return nil
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(m.copies)), func(folder string) bool { return slices.Contains(changed, m.manifestPath(folder)) }) {
+		return true, nil
 	}
 	// Each copy's manifest is read here, before the project's lock.
-	for _, folder := range slices.Sorted(maps.Keys(m.copies)) {
-		if _, err := m.manifest(ctx, folder, commit); err != nil {
-			return err
-		}
-	}
-	base, err := s.Repos.FirstParent(ctx, m.repo, commit)
-	if err != nil {
-		return fmt.Errorf("reading the merge commit's parent: %w", err)
-	}
 	named := map[string]bool{}
-	for _, folder := range touched {
-		before, err := m.manifest(ctx, folder, base)
+	for _, folder := range slices.Sorted(maps.Keys(m.copies)) {
+		man, err := m.manifest(ctx, folder)
 		if err != nil {
-			return err
+			return false, err
 		}
-		was := before.ByPath()
-		for _, l := range m.read[folder].Lines {
-			if l.Request != "" && was[l.Path] != l {
+		for _, l := range man.Lines {
+			if l.Request != "" && slices.Contains(changed, path.Join(m.copies[folder].Path, l.Path)) {
 				named[l.Request] = true
 			}
 		}
 	}
 	if len(named) == 0 {
-		return nil
+		return true, nil
 	}
 	onDefault, err := s.Repos.OnDefaultBranch(ctx, m.repo, commit)
 	if err != nil {
-		return fmt.Errorf("finding the merge commit on the default branch: %w", err)
+		return false, fmt.Errorf("finding the merge commit on the default branch: %w", err)
 	}
 	defer s.lock(p.ID)()
+	settled := true
 	for _, id := range slices.Sorted(maps.Keys(named)) {
-		if err := s.applyMerged(ctx, p, m, n, id, onDefault); err != nil {
-			return err
+		open, err := s.applyMerged(ctx, p, m, n, id, onDefault)
+		if err != nil {
+			return false, err
 		}
+		settled = settled && !open
 	}
-	return nil
+	return settled, nil
 }
 
-// applyMerged applies request id, which a manifest line pull request n
-// changed names, or says in its conversation why it doesn't.
-func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopies, n int, id string, onDefault bool) error {
+// applyMerged applies request id, which the line of a file pull request n
+// changed names, or says in its conversation why it doesn't. It reports
+// whether the request is still open.
+func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopies, n int, id string, onDefault bool) (bool, error) {
 	rq, err := s.Books.Request(ctx, string(p.ID), id)
 	if errors.Is(err, books.ErrNotFound) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("reading request %s: %w", id, err)
+		return false, fmt.Errorf("reading request %s: %w", id, err)
 	}
 	if !rq.State.Open() {
-		return nil // applied, perhaps by an earlier build, or removed
+		return false, nil // applied, perhaps by an earlier build, or removed
 	}
 	from := m.repo.Connection
 	merged := fmt.Sprintf("pull request #%d merged in %s (%s)", n, m.repo.Repo, shortCommit(m.commit))
-	msgID := "books:" + id + ":merge:" + m.commit
-	why := func(reason string) {
-		s.postAs(p, id, msgID, from, fmt.Sprintf("Jam didn't apply request %s when %s: %s.", id, merged, reason))
+	why := func(outcome, reason string) (bool, error) {
+		s.postAs(p, id, "books:"+id+":merge:"+m.commit+":"+outcome, from, fmt.Sprintf("Jam didn't apply request %s when %s: %s.", id, merged, reason))
+		return true, nil
 	}
 	switch {
 	case !onDefault:
-		why("the default branch doesn't have the merge")
-		return nil
+		return why("off-default", "the default branch doesn't have the merge")
 	case rq.State != books.Building:
-		why(fmt.Sprintf("it's %s, not building", rq.State))
-		return nil
+		return why(string(rq.State), fmt.Sprintf("it's %s, not building; Jam checks again while it is building", rq.State))
 	case rq.Check == nil || !rq.Check.Ready:
-		why("Check doesn't give it ready")
-		return nil
+		return why("not-ready", "Check doesn't give it ready")
 	}
 	want, err := (&BooksExport{books: s.Books, log: s.log()}).request(ctx, string(p.ID), p.Name, id, m.copies)
 	if x, ok := errors.AsType[*exportRefusal](err); ok {
-		why(x.msg)
-		return nil
+		return why("refused", x.msg)
 	}
 	if err != nil {
-		return fmt.Errorf("working out request %s's files: %w", id, err)
+		return false, fmt.Errorf("working out request %s's files: %w", id, err)
 	}
 	if differ := m.differ(id, want); len(differ) > 0 {
-		why("the copy isn't the request applied to the books now (" + strings.Join(differ, "; ") + "): export it again, or fix the request")
-		return nil
+		return why("differs", "the copy isn't the request applied to the books now ("+strings.Join(differ, "; ")+"): export it again, or fix the request")
 	}
 	tree, _, err := s.tree(ctx, string(p.ID))
 	if err != nil {
-		return fmt.Errorf("reading the books: %w", err)
+		return false, fmt.Errorf("reading the books: %w", err)
 	}
 	if err := s.applyTree(ctx, p, tree, id, m.commit); err != nil {
 		if _, refused := errors.AsType[*BookRequestError](err); !refused {
-			return fmt.Errorf("applying request %s: %w", id, err)
+			return false, fmt.Errorf("applying request %s: %w", id, err)
 		}
-		why(err.Error())
-		return nil
+		return why("refused", err.Error())
 	}
 	s.recheck(ctx, p)
-	s.postAs(p, id, msgID, from, fmt.Sprintf("Jam applied request %s, as %s: its text is the books' now.", id, merged))
-	return nil
+	s.postAs(p, id, "books:"+id+":merge:"+m.commit+":applied", from, fmt.Sprintf("Jam applied request %s, as %s: its text is the books' now.", id, merged))
+	return false, nil
 }
 
 // mergedCopies is the copies in a merged pull request's repo, and their
@@ -308,26 +341,24 @@ func (m *mergedCopies) manifestPath(folder string) string {
 	return path.Join(m.copies[folder].Path, books.ManifestFile)
 }
 
-// manifest is the manifest of folder's copy at commit, kept when commit is
-// the merge's; a copy with none has no lines.
-func (m *mergedCopies) manifest(ctx context.Context, folder, commit string) (books.Manifest, error) {
-	if man, ok := m.read[folder]; ok && commit == m.commit {
+// manifest is the manifest of folder's copy at the merge commit, read
+// once; a copy with none has no lines.
+func (m *mergedCopies) manifest(ctx context.Context, folder string) (books.Manifest, error) {
+	if man, ok := m.read[folder]; ok {
 		return man, nil
 	}
-	b, err := m.repos.FileAt(ctx, m.repo, commit, m.manifestPath(folder))
+	b, err := m.repos.FileAt(ctx, m.repo, m.commit, m.manifestPath(folder))
 	if errors.Is(err, ErrNoRepoFile) {
 		b, err = nil, nil
 	}
 	if err != nil {
-		return books.Manifest{}, fmt.Errorf("reading %s at %s: %w", m.manifestPath(folder), shortCommit(commit), err)
+		return books.Manifest{}, fmt.Errorf("reading %s at %s: %w", m.manifestPath(folder), shortCommit(m.commit), err)
 	}
 	man, err := books.ParseManifest(b)
 	if err != nil {
-		return books.Manifest{}, fmt.Errorf("%s at %s: %w", m.manifestPath(folder), shortCommit(commit), err)
+		return books.Manifest{}, fmt.Errorf("%s at %s: %w", m.manifestPath(folder), shortCommit(m.commit), err)
 	}
-	if commit == m.commit {
-		m.read[folder] = man
-	}
+	m.read[folder] = man
 	return man, nil
 }
 
@@ -412,26 +443,6 @@ func (g *GitHubCommits) PullFiles(ctx context.Context, repo ProjectRepo, n int) 
 		}
 	}
 	return out, nil
-}
-
-// FirstParent implements RepoFiles.
-func (g *GitHubCommits) FirstParent(ctx context.Context, repo ProjectRepo, commit string) (string, error) {
-	var c struct {
-		Parents []struct {
-			SHA string `json:"sha"`
-		} `json:"parents"`
-	}
-	err := g.get(ctx, repo, "/commits/"+url.PathEscape(commit), &c)
-	if errors.Is(err, errNoCommit) {
-		return "", fmt.Errorf("github: %s has no commit %s", repo.Repo, shortCommit(commit))
-	}
-	if err != nil {
-		return "", err
-	}
-	if len(c.Parents) == 0 {
-		return "", fmt.Errorf("github: commit %s has no parent", shortCommit(commit))
-	}
-	return c.Parents[0].SHA, nil
 }
 
 // FileAt implements RepoFiles: GitHub's contents of file at commit, up to
