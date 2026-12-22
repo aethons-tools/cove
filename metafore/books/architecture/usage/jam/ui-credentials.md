@@ -7,6 +7,7 @@ tier: leaf
 updated: 2026-12-13
 normative: true
 ---
+
 # Credentials page
 
 The **Credentials** page (`/app/admin/config/credentials`,

@@ -2,6 +2,7 @@
 id: ROOT/configuration/roles
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Configuring roles and raising agents
 
 A project's [roles](../concepts/agent.md) and agents are on its **Agents** page,
@@ -223,24 +224,22 @@ Raising, requesting, upgrading and tearing down need Jam to run agents.
 On a Jam that runs none, those buttons do not show.
 
 :::internal
-
 ## Notes for the team
 
 * Pages: `web/app/src/admin/roles/AgentsPage.tsx` and `RolePage.tsx`;
-API under `/app/admin/api/projects/<project>/agents` and `…/roles/<role>`
-(`internal/jam/adminui/api_roles.go`).
+  API under `/app/admin/api/projects/<project>/agents` and `…/roles/<role>`
+  (`internal/jam/adminui/api_roles.go`).
 * **Request**, **Upgrade** and **Reset** show when a runtime supervisor runs (`canRequest`);
-**Delete**, **Dismiss** and the edit panels only on a branch.
+  **Delete**, **Dismiss** and the edit panels only on a branch.
 * A role's file: `projects/<project>/roles/<name>.yml`.
-The allocation fields are `allocation.max-ephemeral`, `max-personal`, `max-personal-per-owner`,
-`idle-after`, `nag-every`, `reclaim-after`;
-an unset `max-ephemeral` falls back to the requisitioner's `max-concurrent`.
-The idle timeout is `turn-end`;
-the collaboration policy (`collaborate`) is not shown on the role page.
+  The allocation fields are `allocation.max-ephemeral`, `max-personal`, `max-personal-per-owner`,
+  `idle-after`, `nag-every`, `reclaim-after`;
+  an unset `max-ephemeral` falls back to the requisitioner's `max-concurrent`.
+  The idle timeout is `turn-end`;
+  the collaboration policy (`collaborate`) is not shown on the role page.
 * The cache profile is `cache: {ttl, keep-warm, threshold}`
-(`metafore/books/architecture/usage/jam/prompt-cache.md`).
+  (`metafore/books/architecture/usage/jam/prompt-cache.md`).
 * The Request prompt is `requestPrompt` (`internal/jam/adminui/role_request.go`).
 * Depth: `metafore/books/architecture/usage/jam/ui-projects.md` (#role-pages),
-`roster.md`, `standing-sessions.md`, `personal-sessions.md`, `ui-editing.md`.
-
+  `roster.md`, `standing-sessions.md`, `personal-sessions.md`, `ui-editing.md`.
 :::

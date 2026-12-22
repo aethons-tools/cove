@@ -10,7 +10,7 @@ name: gate
 # real-ssh integration suite is deliberately out (it is tracked separately).
 #
 # On a pull request, a leg whose inputs the PR doesn't touch is skipped (the
-# `changes` job decides); push and merge_group runs always run both legs.
+# `changes` job decides); push and merge_group runs always run every leg.
 
 on:
   pull_request:
@@ -30,7 +30,7 @@ permissions:
 
 jobs:
   # Which legs a pull request needs: each filter is what its leg reads, erring
-  # on the side of running. Other events skip this job and run both legs.
+  # on the side of running. Other events skip this job and run every leg.
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -40,6 +40,7 @@ jobs:
     outputs:
       go: ${{ steps.go.outputs.rest == 'true' || steps.filter.outputs.go_reads == 'true' }}
       web: ${{ steps.filter.outputs.web }}
+      books: ${{ steps.filter.outputs.books }}
     steps:
       # The go leg reads every tracked file: go test ./... scans the whole tree
       # for old and deleted names (deleted_test.go, renamed_test.go). So it runs
@@ -81,9 +82,18 @@ jobs:
               - '.github/**'
               - 'scripts/**'
               - 'justfile'
+            books:
+              - 'metafore/books/**'
+              - 'web/app/scripts/books-roundtrip.ts'
+              - 'web/app/package-lock.json'
+              - 'scripts/books-roundtrip-check.sh'
+              - 'scripts/books-roundtrip-check.test.sh'
+              - 'scripts/npm-ci.sh'
+              - '.github/workflows/gate.yml'
 
-  # Two legs run side by side — Go (tests, installer, image script, lint) and
-  # web (the app's checks, the VS Code extension, the books) — and `gate` joins them.
+  # Three legs run side by side — Go (tests, installer, image script, lint),
+  # web (the app's checks, the VS Code extension, the books) and books (the
+  # MDXEditor round trip of the changed book pages) — and `gate` joins them.
   go:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true') }}
@@ -263,6 +273,35 @@ jobs:
           name: jam-vscode
           path: web/vscode/dist/jam.vsix
 
+  # The book pages a change touches come back from MDXEditor as they are
+  # (scripts/books-roundtrip-check.sh, manual-mdxeditor.md): the pages changed
+  # since the PR's base, the merge group's base, or the push's previous commit.
+  # Its own leg, as a change to many pages takes minutes.
+  books:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.books == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      - name: books round-trip check test
+        run: bash scripts/books-roundtrip-check.test.sh
+      - name: books round-trip check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "No base commit to compare with: nothing to check."
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE"
+          scripts/books-roundtrip-check.sh --changed "$BASE"
+
   # The race detector (needs cgo, so not in a studio) on the managers hub,
   # with the stream-replacement test repeated: a lost race there is rare. Its
   # own check; `gate` doesn't wait for it.
@@ -305,11 +344,11 @@ jobs:
   # NOTE: this job's name ("gate") is what branch protection lists as the
   # required status check. Renaming it silently un-gates main — protection goes
   # on waiting for a check that no longer reports — so only rename it together
-  # with the branch-protection setting. It passes only when both legs passed,
+  # with the branch-protection setting. It passes only when every leg passed,
   # or, on a pull request, a leg `changes` skipped (always() so a failed leg
   # still reports a failed gate, not a skipped one).
   gate:
-    needs: [changes, go, web]
+    needs: [changes, go, web, books]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -320,15 +359,16 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
+          BOOKS_LEG: ${{ needs.books.result }}
         run: |
-          echo "changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG"
+          echo "changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG, books: $BOOKS_LEG"
           if [ "$EVENT" = pull_request ]; then
             # A leg skipped because the PR doesn't touch it passes; a failed
             # or cancelled one, or a failed `changes`, fails.
             test "$CHANGES" = success
-            for leg in "$GO_LEG" "$WEB_LEG"; do
+            for leg in "$GO_LEG" "$WEB_LEG" "$BOOKS_LEG"; do
               case "$leg" in success | skipped) ;; *) exit 1 ;; esac
             done
           else
-            test "$GO_LEG" = success && test "$WEB_LEG" = success
+            test "$GO_LEG" = success && test "$WEB_LEG" = success && test "$BOOKS_LEG" = success
           fi

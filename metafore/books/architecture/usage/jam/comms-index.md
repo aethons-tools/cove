@@ -6,12 +6,13 @@ prereqs: INDEX.md for the rest of the jam operator docs
 tier: section
 updated: 2026-12-17
 ---
+
 # Sessions and people talking—section index
 
 Sessions and people talk in **channels** of Jam's channel log. An agent uses the [intercom](intercom.md) tools; a person uses the [Jam app](intercom-ui.md), Discord, or the tracker. Open the doc for your task.
 
 | Doc | Read when |
-| --- | --- |
+| - | - |
 | [intercom](intercom.md) | You want a raised studio's agent to read/send comments on its own ticket (the brokered intercom MCP), or you're wiring the `/squawks` endpoint + its `jam-studio-agent mcp` delivery, wake-on (`runtime.wake`), or running the intercom without a Requisitioner. |
 | [wake-on](wake-on.md) | You need to know why a waiting studio did or did not wake on a reply or was paused, you are tuning `runtime.wake`, or sessions stopped waking each other. |
 | [work-log-history](work-log-history.md) | A re-dispatched ticket's session needs the history on its work log, or you are changing `read`'s `channel` (reading a unit's log from the start) or the brief line about it. |
@@ -38,7 +39,7 @@ Sessions and people talk in **channels** of Jam's channel log. An agent uses the
 | [ids](ids.md) | You are showing a name, a short id (`blb_aa1032`) or a full id to a person or a session, taking an id as input, adding a kind of id, or a short id doesn't resolve. |
 | [project-members](project-members.md) | You are adding or changing a project's members or rooms, linking a user's login, OIDC identity or tracker/Discord account, using `jam user\|account\|connection\|room`, or a members or rooms change was refused. |
 | [discord](discord.md) | You are setting up a human's Discord inbox or binding them to their Discord user id (a member's `delivery` in the config repo, `account add --connection discord --uid`), setting a project's chat service, or a Discord reply was routed or attributed (to a member vs a display name) differently than you expected. |
-| [whiteboards.md](whiteboards.md) | You want people and agents to sketch together on a shared canvas in a conversation—board access, per-element merge, sync routes, the board_* agent tools, the server-side renderer, and the board editor in the Jam app. |
+| [whiteboards.md](whiteboards.md) | You want people and agents to sketch together on a shared canvas in a conversation—board access, per-element merge, sync routes, the board\_\* agent tools, the server-side renderer, and the board editor in the Jam app. |
 | [attachments](attachments.md) | You want people or agents to share files (screenshots, logs, PDFs) in a conversation, you're setting up the attachments bucket (Garage/S3/R2), or an upload or download is refused—upload → reference → access-checked download, `attach`/`fetch`. |
 | [asks](asks.md) | You want an agent to ask people a question with answers to pick from (approve, choose A/B/C) and get the answer through `read`—the `ask`/`amend`/`withdraw`/`asks` tools, who may answer, and how open asks count as asking for a person. |
 | [escalation](escalation.md) | You want a waiting session that asked for a person to actively reach people—configuring a Project's ordered, category-keyed escalation tiers (messaged in a dm or group with the session) + per-tier timeouts, the `escalate(category)` tool, and operating the resident escalation engine. |

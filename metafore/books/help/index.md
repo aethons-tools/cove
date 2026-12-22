@@ -1,6 +1,7 @@
 ---
 id: about
 ---
+
 # About this manual
 
 This manual describes the Jam app the way you use it:

@@ -6,13 +6,14 @@ prereqs: ../../OVERVIEW.md for the image + egress model; host.md#config for the 
 tier: leaf
 updated: 2026-11-11
 ---
+
 # Docker inside the sandbox
 
-Set `colima.docker: true` in a Studio Manager's config and its studios get a *working Docker for testing
-workloads*—`docker build`, `docker compose up`, and **testcontainers** all run
+Set `colima.docker: true` in a Studio Manager's config and its studios get a _working Docker for testing
+workloads_—`docker build`, `docker compose up`, and **testcontainers** all run
 _inside_ the sandbox—with the egress lock and the rest of the hardening intact.
-It runs on the **Sysbox** runtime, which requires a *one-time install in the
-colima VM* (below); the manager's preflight fails fast and points you here if missing.
+It runs on the **Sysbox** runtime, which requires a _one-time install in the
+colima VM_ (below); the manager's preflight fails fast and points you here if missing.
 
 For _why_ this design is safe (no `--privileged`, no host socket) and the full
 threat model, see the [Sysbox docker-in-sandbox design](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-08-08-sysbox-docker-in-sandbox-design.md).
@@ -30,12 +31,12 @@ colima:
 When set, every studio that manager raises runs so that:
 
 * the **studio container itself** runs under `--runtime=sysbox-runc`, which lets a
-normal **rootful `dockerd`** run inside an _unprivileged_ container;
+  normal **rootful `dockerd`** run inside an _unprivileged_ container;
 * the inner daemon is exposed on the default socket, so the `agent` user runs
-`docker …` with **no `DOCKER_HOST` to set** (it is in the `docker` group);
+  `docker …` with **no `DOCKER_HOST` to set** (it is in the `docker` group);
 * a **bounded cache volume** (`<container>-docker`) is mounted at the inner
-`/var/lib/docker`, so pulled layers and build cache last the studio's life;
-teardown removes it ([](../jam/standing-state.md)).
+  `/var/lib/docker`, so pulled layers and build cache last the studio's life;
+  teardown removes it ([](../jam/standing-state.md)).
 
 A manager without the setting is **byte-for-byte unchanged**—no Sysbox runtime, no
 cache volume, no systemd.
@@ -45,8 +46,8 @@ cache volume, no systemd.
 Sysbox is a **VM-level runtime**—Jam _detects_ it but never installs it. Two
 things must hold, both surviving `colima stop/start`: Sysbox installed in the colima
 VM, and Docker having the `sysbox-runc` runtime **registered**. Configure them
-separately, because *colima owns `/etc/docker/daemon.json` and regenerates it on
-every start*—a runtime entry written by the Sysbox `.deb` postinstall (or by
+separately, because _colima owns `/etc/docker/daemon.json` and regenerates it on
+every start_—a runtime entry written by the Sysbox `.deb` postinstall (or by
 hand) is wiped on the next boot, so register it through colima's own config.
 
 **The quick way—`jam-colima colima setup-docker`.** On the colima host (the [manager host](host.md)), run:
@@ -160,17 +161,17 @@ would sidestep the agent's `output`-chain egress lock. An **always-on** `nftable
 `forward`-chain drop closes that gap (accepting only established/related), so:
 
 * **Inter-container and localhost traffic just works**—same-network
-container-to-container is L2-bridged and never traverses the `forward` hook, and
-loopback is unaffected. Typical single-network `docker compose` / testcontainers
-setups need nothing extra.
+  container-to-container is L2-bridged and never traverses the `forward` hook, and
+  loopback is unaffected. Typical single-network `docker compose` / testcontainers
+  setups need nothing extra.
 * **The sandbox reaches its containers.** The `output` chain accepts traffic onto the
-sandbox's own docker bridges (`docker0`, `br-*`), so host-run code—a dev server,
-migrations, `psql`, testcontainers' published ports—connects to a nested container
-by published port (`127.0.0.1:5432`) or container IP. That traffic never leaves the
-sandbox; a container's own onward traffic is still forwarded and dropped.
+  sandbox's own docker bridges (`docker0`, `br-*`), so host-run code—a dev server,
+  migrations, `psql`, testcontainers' published ports—connects to a nested container
+  by published port (`127.0.0.1:5432`) or container IP. That traffic never leaves the
+  sandbox; a container's own onward traffic is still forwarded and dropped.
 * **A container that needs the _external_ network must go through the proxy.** Point
-standard proxy environment at the sandbox's squid, reachable on the Docker bridge gateway
-(`172.17.0.1` on the default bridge):
+  standard proxy environment at the sandbox's squid, reachable on the Docker bridge gateway
+  (`172.17.0.1` on the default bridge):
 
   ```console
   $ docker run --rm \
@@ -188,13 +189,13 @@ The full egress model is in the
 ## Limitations
 
 * **No `--privileged` containers** inside the sandbox—Sysbox provides isolation
-host-side; nested workloads run unprivileged.
+  host-side; nested workloads run unprivileged.
 * **Cross-_network_ container routing is dropped.** The `forward` drop also blocks
-routing between two nested bridges (multi-network compose that routes between
-networks). Single-network setups are fine.
+  routing between two nested bridges (multi-network compose that routes between
+  networks). Single-network setups are fine.
 * **The cache is bounded, not durable storage.** The `/var/lib/docker` volume is
-BuildKit-GC-capped—treat it as a cache for build layers and base images, not an
-image archive.
+  BuildKit-GC-capped—treat it as a cache for build layers and base images, not an
+  image archive.
 * **Requires Sysbox in the colima VM** (see earlier); the preflight guides you if absent.
 
 See the [design spec §J](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-08-08-sysbox-docker-in-sandbox-design.md#j-limitations-document-up-front)

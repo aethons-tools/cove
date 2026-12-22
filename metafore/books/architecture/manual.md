@@ -6,6 +6,7 @@ prereqs: superpowers/specs/2026-11-05-manual-first-operating-model-design.md for
 tier: leaf
 updated: 2026-12-17
 ---
+
 # The Jam manual (`metafore/books/help/`)
 
 `metafore/books/help/` is the **user-facing** manual: what each part of the Jam app does,
@@ -23,19 +24,19 @@ Manual files are identical on every
 branch, so merges never change version names.
 
 * **Released**: The manual on `release`. What the latest release does.
-The default version; no banner.
+  The default version; no banner.
 * **Next**: The manual on `main`. Merged, not released yet. It describes the
-product as it works today and changes **in the same PR** as the code it
-describes. A page that no longer matches the app is a bug.
+  product as it works today and changes **in the same PR** as the code it
+  describes. A page that no longer matches the app is a bug.
 * **Goal**: `main` with All requests applied, each request's changes marked. It describes the
-product the team is steering toward. A feature is proposed as a **request**
-on `main`: a directory under `metafore/requests/`, with anchors in the pages
-it changes ([Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html)); merging it means "agreed."
-The spec whiteboard ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)) writes a request with someone, on the request's own branch.
+  product the team is steering toward. A feature is proposed as a **request**
+  on `main`: a directory under `metafore/requests/`, with anchors in the pages
+  it changes ([Requests](https://aethons-tools.github.io/protophor/architecture/next/metafore-requests.html)); merging it means "agreed."
+  The spec whiteboard ([The spec whiteboard](https://aethons-tools.github.io/protophor/architecture/next/manual-specboard.html)) writes a request with someone, on the request's own branch.
 * **The work to do** is the open requests: the directories in `metafore/requests/`.
-`git diff origin/release origin/main -- metafore/books/help/` is what the next release
-ships. When a feature ships, `just request apply <id>` lands its request in the pages,
-in the same PR as the code; `just request remove <id>` drops a request that won't ship.
+  `git diff origin/release origin/main -- metafore/books/help/` is what the next release
+  ships. When a feature ships, `just request apply <id>` lands its request in the pages,
+  in the same PR as the code; `just request remove <id>` drops a request that won't ship.
 
 ## Marking a request's changes
 
@@ -65,30 +66,30 @@ just manual-shot 'admin/config/projects/acme?branch=jam/docs' \
 ```
 
 * It serves the app with Vite on mock data (`web/app/vite.shot.config.ts`):
-the API answers from `web/app/src/shots/mocks.ts`, a map of
-`"METHOD /path"` (query optional) to JSON built from the tests'
-`fixtures.ts`, or to a function of the request's JSON body that returns it,
-for state a `--click` changes, such as the scope the picker saves.
-A request with no entry answers 404, is logged as
-`mock-api: no mock for …` and fails the shot (non-zero exit, no PNG
-written): add the entry. `?branch=<name>` in the route
-opens a config branch, so edit controls show.
+  the API answers from `web/app/src/shots/mocks.ts`, a map of
+  `"METHOD /path"` (query optional) to JSON built from the tests'
+  `fixtures.ts`, or to a function of the request's JSON body that returns it,
+  for state a `--click` changes, such as the scope the picker saves.
+  A request with no entry answers 404, is logged as
+  `mock-api: no mock for …` and fails the shot (non-zero exit, no PNG
+  written): add the entry. `?branch=<name>` in the route
+  opens a config branch, so edit controls show.
 * It shoots with the kit's headless Chrome
-(`/opt/chrome-headless-shell/chrome-headless-shell`; `JAM_BROWSER`
-overrides), which resolves no host but loopback.
+  (`/opt/chrome-headless-shell/chrome-headless-shell`; `JAM_BROWSER`
+  overrides), which resolves no host but loopback.
 * Flags: `--out` (from the repo root), `--selector` (crop to the first match,
-plus `--pad`, default 8 CSS pixels; without it, the whole page), `--width`
-(default 1280) and `--height` (800; grown to the page), `--scale` (device
-pixels per CSS pixel, default 2), `--click <css>` (click the first match
-once the view is ready, before the shot; repeat it to click in order, for
-example a card's Edit button, then a row's toggle), and `--type <css>=<text>`
-(type text into the first input matching the CSS selector, which is everything before
-the last `=`, such as the rail's lookup box; clicks and types run in the order given).
+  plus `--pad`, default 8 CSS pixels; without it, the whole page), `--width`
+  (default 1280) and `--height` (800; grown to the page), `--scale` (device
+  pixels per CSS pixel, default 2), `--click <css>` (click the first match
+  once the view is ready, before the shot; repeat it to click in order, for
+  example a card's Edit button, then a row's toggle), and `--type <css>=<text>`
+  (type text into the first input matching the CSS selector, which is everything before
+  the last `=`, such as the rail's lookup box; clicks and types run in the order given).
 * Output is deterministic: light scheme, no animations or caret, fonts
-(the bundled IBM Plex) loaded, the network quiet. Rerunning on unchanged
-code and mocks, with the same Chrome, gives the same bytes.
+  (the bundled IBM Plex) loaded, the network quiet. Rerunning on unchanged
+  code and mocks, with the same Chrome, gives the same bytes.
 * To refresh, rerun the command that made the image; record a new image's
-command in the PR.
+  command in the PR.
 
 ## Marking content internal
 
@@ -98,7 +99,7 @@ A page can't change which build it is in.
 How to mark each size of content, from a phrase to a whole area, is in [Team-only content](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html#team-only-content).
 
 | What | Customer build |
-| --- | --- |
+| - | - |
 | A `:::internal` container, or an `:internal[phrase]` | removed |
 | A page with `internal: true` | the page and its nav entry dropped |
 | An area in `book.yml`'s `internal_areas` | every page in it, and its nav, dropped |
@@ -107,55 +108,56 @@ How to mark each size of content, from a phrase to a whole area, is in [Team-onl
 | A diagram in internal content | its SVG file not published, as any image ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)) |
 
 * **The team build marks it**: a dashed "Team" box around a container, a dotted underline under a phrase,
-and a "Team only" badge on internal pages and areas in the nav.
+  and a "Team only" badge on internal pages and areas in the nav.
 * **Leaks fail the customer build**, each an error naming the page and line:
-a kept page that links to a dropped page or to a section the build dropped;
-a book whose start page is internal;
-and, as a backstop, any published page still carrying the class `internal`.
+  a kept page that links to a dropped page or to a section the build dropped;
+  a book whose start page is internal;
+  and, as a backstop, any published page still carrying the class `internal`.
 * **How**: the book build's `internal.js` plugin drops the content, and its site step drops the pages, areas, nav entries, and files
-([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
+  ([The book build](https://aethons-tools.github.io/protophor/architecture/next/book-build.html)).
 * **Tests**: `just manual-check` builds the fixture book as customer and as team, and checks each leak ([Tests](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#tests)).
 
 ## Building
 
 * `just manual` builds your working tree (uncommitted edits included) into
-`manual/build/site/`: one version, the one checked out (named from the
-branch, so `main` builds as _Next_), with the architecture book (`metafore/books/architecture/`)
-of the same tree.
-`just manual --requests <id>` builds it with that request applied and marked,
-to review one request (ids comma-separated, or `all`).
+  `manual/build/site/`: one version, the one checked out (named from the
+  branch, so `main` builds as _Next_), with the architecture book (`metafore/books/architecture/`)
+  of the same tree.
+  `just manual --requests <id>` builds it with that request applied and marked,
+  to review one request (ids comma-separated, or `all`).
 * `just manual-site` builds the **team site**: `release` as _Released_, `main` as _Next_,
-and `main` with All requests applied as _Goal_, with a switcher, opening on Released:
-your local branch of each name if you have one, else origin's, as committed
-(Goal from a temporary worktree of `main`). Fetch first. It adds the architecture book
-from each branch that has `metafore/books/architecture/book.yml` ([](manual-books.md)); a missing book or
-branch is a warning, not a failure.
+  and `main` with All requests applied as _Goal_, with a switcher, opening on Released:
+  your local branch of each name if you have one, else origin's, as committed
+  (Goal from a temporary worktree of `main`). Fetch first. It adds the architecture book
+  from each branch that has `metafore/books/architecture/book.yml` ([](manual-books.md)); a missing book or
+  branch is a warning, not a failure.
 * The **team site** is the same build, deployed to Cloudflare Pages at
-https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
-`.github/workflows/manual-site.yml` on every push to `release` or `main`. It needs the secret `CLOUDFLARE_API_TOKEN` and the repository
-variable `CLOUDFLARE_ACCOUNT_ID`; the deploy runs `wrangler`, pinned in the
-workflow (not in `third_party/protophor/package.json`, so manual builds never install it).
-The build always uses `main`'s book build, whichever branch
-pushed. A branch that does not exist yet is skipped.
-Every site has a `404.html`, so Pages answers a missing path with it.
-*The deployed site includes internal content and is safe only because
-Cloudflare Access gates it.* Never remove the Access policy (it must cover
-the production host `aethons-tools-jam.pages.dev`, not just preview
-deployments), and never deploy the customer build there.
+  https://aethons-tools-jam.pages.dev (behind Cloudflare Access) by
+  `.github/workflows/manual-site.yml` on every push to `release` or `main`. It needs the secret `CLOUDFLARE_API_TOKEN` and the repository
+  variable `CLOUDFLARE_ACCOUNT_ID`; the deploy runs `wrangler`, pinned in the
+  workflow (not in `third_party/protophor/package.json`, so manual builds never install it).
+  The build always uses `main`'s book build, whichever branch
+  pushed. A branch that does not exist yet is skipped.
+  Every site has a `404.html`, so Pages answers a missing path with it.
+  _The deployed site includes internal content and is safe only because
+  Cloudflare Access gates it._ Never remove the Access policy (it must cover
+  the production host `aethons-tools-jam.pages.dev`, not just preview
+  deployments), and never deploy the customer build there.
 * The **customer manual** (Released only, without internal content) is built by
-`scripts/manual.sh` with the customer layout into
-`internal/jam/uiassets/manual/` (git-ignored), which `jam` embeds and serves
-at `/app/manual/` ([](web-app.md)). The build drops internal content and
-fails on a leak, on a warning, and on inline script or style
-([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)).
-It has no search. `just build` and the
-release run it; it reads your working tree's `HEAD` but names the version
-`released`.
+  `scripts/manual.sh` with the customer layout into
+  `internal/jam/uiassets/manual/` (git-ignored), which `jam` embeds and serves
+  at `/app/manual/` ([](web-app.md)). The build drops internal content and
+  fails on a leak, on a warning, and on inline script or style
+  ([The site](https://aethons-tools.github.io/protophor/architecture/next/book-build.html#the-site)).
+  It has no search. `just build` and the
+  release run it; it reads your working tree's `HEAD` but names the version
+  `released`.
 
 Both need Node/npm (the book build's packages are pinned in `third_party/protophor/package.json`; [](protophor.md)),
 and a headless Chrome for diagrams ([Diagrams in the books](https://aethons-tools.github.io/protophor/architecture/next/manual-diagrams.html)).
 
 The team site's books (the architecture book included; the process book is its own site, at https://process.aethons.tools) and search: [](manual-books.md).
 
-
 Vale lints the prose of every book's pages, locally (`just vale`) and in the gate: [](manual-vale.md).
+
+The pages are kept in the Markdown MDXEditor writes, which the Books view's page editor is built on, and the gate checks it on the pages a change touches: [](manual-mdxeditor.md).

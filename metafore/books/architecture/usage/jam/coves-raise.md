@@ -6,6 +6,7 @@ prereqs: coves.md for the runtime registry and the `studio` verbs; kits.md for t
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Raising a real managed studio
 
 `studio raise --prompt-file <f>` on a Studio Manager runs the whole lifecycle end to end: Jam starts a
@@ -13,8 +14,8 @@ Colima studio from the configured image, injects the agent connector—the clien
 and git routing declared by the role's destinations ([connector](connector.md))—plus the jam-studio-agent environment, your prompt and the compiled [session context](session-context.md) over SSH, and starts
 `jam-studio-agent`, which runs `claude -p` on the prompt. The studio reports
 `running` → `waiting` over the [Attach stream](../jam-studio-agent/attach.md#the-attach-stream) after each turn,
-and the supervisor tears it down when Jam ends the session ([turn-end.md](turn-end.md)). The *role must grant the `anthropic` and `git`
-destinations* for the agent to reach them. This validates the managed-cove
+and the supervisor tears it down when Jam ends the session ([turn-end.md](turn-end.md)). The _role must grant the `anthropic` and `git`
+destinations_ for the agent to reach them. This validates the managed-cove
 lifecycle; automated result-handling (commit/push/PR after the agent) comes with the
 Requisitioner. With `runtime.studio-managers` off, `raise` records a placeholder Instance only
 (no real studio).
@@ -41,7 +42,7 @@ exit status.
 
 ## The StudioKit and its kit-prepare protocol
 
-The real launcher raises from a **[StudioKit](kits.md#the-studiokit)**—the
+The real launcher raises from a [**StudioKit**](kits.md#the-studiokit)—the
 role's named kit, or the seeded `default` ([kits](kits.md#role-to-kit-and-the-default-kit)).
 Its egress ceiling excludes Anthropic (COV-208). It is built on demand via a
 **light-reference / lazy-prepare** handshake that tolerates a remote-building

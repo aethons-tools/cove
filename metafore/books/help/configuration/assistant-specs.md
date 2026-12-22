@@ -2,6 +2,7 @@
 id: ROOT/configuration/assistant-specs
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Configuring an assistant spec
 
 You see the assistant specs under **Config › Assistant Specs**.
@@ -86,13 +87,11 @@ A change to **Focus** also changes what the session is told to do,
 at the start of its next turn.
 
 :::internal
-
 ## Notes for the team
 
 * The spec is the `assistant-spec` entity: `assistant-specs/<name>.yml` in the config repo,
-the `assistant_specs` table,
-and `GET /admin/assistant-specs`.
+  the `assistant_specs` table,
+  and `GET /admin/assistant-specs`.
 * `jam assistant-spec list` and `jam assistant-spec show <name>` read specs from the command line.
 * Depth: `metafore/books/architecture/usage/jam/assistant-specs.md`.
-
 :::

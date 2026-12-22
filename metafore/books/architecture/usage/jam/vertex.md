@@ -6,10 +6,11 @@ prereqs: "destinations.md for the destination verb; credentials.md for `exchange
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Claude on Vertex AI through Jam
 
-A cove on a `provider: vertex` model-spec reaches Vertex *only through the
-broker*. The Google credentials JSON stays on the Jam host as an
+A cove on a `provider: vertex` model-spec reaches Vertex _only through the
+broker_. The Google credentials JSON stays on the Jam host as an
 [`exchange: gcp`](credentials.md#demand-and-supply) credential. The broker
 injects a short-lived access token that it refreshes itself, so the cove holds
 nothing but its Jam identity. This is the same model as the
@@ -74,17 +75,17 @@ allow_paths:
 ```
 
 * **Always set `allow_paths`.** A `cloud-platform` token would otherwise
-turn the route into a general Vertex AI proxy holding the service account's
-powers. The patterns pin the project, the region and Anthropic's
-publisher models. Token counting (`count-tokens:rawPredict`) is covered by the
-first pattern. See [Destinations](destinations.md) for the pattern rules.
+  turn the route into a general Vertex AI proxy holding the service account's
+  powers. The patterns pin the project, the region and Anthropic's
+  publisher models. Token counting (`count-tokens:rawPredict`) is covered by the
+  first pattern. See [Destinations](destinations.md) for the pattern rules.
 * The cove's `Authorization` carries its identity token, as on the anthropic
-route. The broker strips it and applies the GCP token, so the identity never
-reaches Google.
+  route. The broker strips it and applies the GCP token, so the identity never
+  reaches Google.
 * Add a second region as a second destination, with its own route, upstream, and
-patterns. Grant a role **one** vertex destination: two would both set
-`ANTHROPIC_VERTEX_BASE_URL` to different values, which is a
-[connector conflict](connector.md#assembly-and-conflicts) (fail closed).
+  patterns. Grant a role **one** vertex destination: two would both set
+  `ANTHROPIC_VERTEX_BASE_URL` to different values, which is a
+  [connector conflict](connector.md#assembly-and-conflicts) (fail closed).
 
 ## 3. The model-spec and role
 
@@ -109,7 +110,7 @@ the preceding routing environment, and `provider-env` can never override it. A s
 ## Troubleshooting
 
 | Symptom | Cause |
-| --- | --- |
+| - | - |
 | 403 `path not allowed on this destination` | The spec's project/region (or the model path) doesn't match the destination's `allow_paths`. The broker logs `reason="path not in allow_paths"` with the path. |
 | 502 `credential unavailable` | The token exchange failed: the supplied JSON is wrong or revoked, a user login's session lapsed (see the `GCP credential unavailable` WARN and [re-login](#1-the-credential)), or the Jam host can't reach `oauth2.googleapis.com`. |
 | 401 `missing identity` | The cove lacks `ANTHROPIC_CUSTOM_HEADERS`: the role isn't granted the destination, or the destination's `env` is incomplete. |

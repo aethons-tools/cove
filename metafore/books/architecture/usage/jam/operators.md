@@ -6,6 +6,7 @@ prereqs: serve.md for where operator-auth.oidc sits in the serve config; INDEX.m
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Operator sign-in & the admin client
 
 Every `jam` admin verb (`destination`, `role`, `grant`, `ungrant`, `actors`, `user`, `account`,
@@ -59,7 +60,7 @@ jam logout                                            # clear the cached token
 ```
 
 `login` self-configures from Jam's auth-exempt `GET /admin/login-config`
-(`{issuer, audience, client_id, scope}`), runs the device flow (prints a URL\
+(`{issuer, audience, client_id, scope}`), runs the device flow (prints a URL +
 user code to approve in a browser), and caches the resulting operator token at
 `~/.config/jam/{app}-admin-token.json` (mode `0600`).
 An expired cache triggers a fresh `login` on the next verb.
@@ -131,9 +132,9 @@ dev-app:
 ```
 
 * Every verb takes `--app <name>` (default `default`) to pick the profile; the
-token cache is per-app (`{app}-admin-token.json`).
+  token cache is per-app (`{app}-admin-token.json`).
 * `--admin-url` overrides the profile's `admin-url` for one invocation; passing it
-to `login` **persists** it to the profile.
+  to `login` **persists** it to the profile.
 * `--base-url` (on `enroll`) overrides `base-url` for the printed snippet.
 
 So `jam --app dev-app actors` lists the dev Jam's actors using the dev

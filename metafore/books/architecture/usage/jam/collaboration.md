@@ -6,6 +6,7 @@ prereqs: serve.md (serve config, credentials), roster.md (roles, users), operato
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Studio collaboration (SSH, IDEs and previews)
 
 A person can work _in_ an agent's running studio—a shell, VS Code
@@ -21,12 +22,12 @@ studio's port over a tunnel the studio dials back.
 
 1. Make the CA key: `ssh-keygen -t ed25519 -f jam-ssh-ca -N ''`.
 2. Demand and supply it in `credentials.yml`
-([credentials](credentials.md)), for example
-`jam-ssh-ca: { command: ["cat", "/path/to/jam-ssh-ca"] }`.
+   ([credentials](credentials.md)), for example
+   `jam-ssh-ca: { command: ["cat", "/path/to/jam-ssh-ca"] }`.
 3. Add `ssh: { ca-cred: jam-ssh-ca }` to the serve config
-([serve.md](serve.md)) and restart `jam serve`.
+   ([serve.md](serve.md)) and restart `jam serve`.
 4. Let members in where wanted: `collaborate: {ssh: members}` in the role's
-file in the config repo ([roster.md](roster.md#roles)).
+   file in the config repo ([roster.md](roster.md#roles)).
 
 Studios raised after the restart trust the CA; one already running does not
 until its next raise. The same holds for rotating the CA key: a studio picks
@@ -48,7 +49,7 @@ their operator login instead (`--operator`).
 
 `login --participant` runs the operator device flow ([operators.md](operators.md))
 but signs you in as a **participant**—a Jam user, not an operator. It caches
-only the OIDC **ID token** (audience = `device-client-id`, so `device-scope`
+only the OIDC **ID token** (audience \= `device-client-id`, so `device-scope`
 must include `openid`) in `~/.config/jam/{app}-participant-token.json`,
 never touching the operator token. Your IdP login must be linked to a Jam user
 ([roster.md](roster.md)). `logout --participant` clears it.
@@ -68,7 +69,7 @@ when `ssh:` is set; `operator-auth.oidc.device-client-id` only adds ID tokens. O
 ## The ssh commands
 
 | Command | What it does |
-| --- | --- |
+| - | - |
 | `jam ssh-config [--write] <studio>` | Prints a `Host jam-<studio>` block (`User agent`, `ProxyCommand <this jam's absolute path> ssh-proxy …`—so it works when `jam` isn't on the `PATH` of `ssh`, for example a `dist/` build; rerun `ssh-config --write` after moving the binary —, `IdentityFile`/`CertificateFile` under `~/.config/jam/ssh/`, `StrictHostKeyChecking accept-new`, `PreferredAuthentications publickey,gssapi-with-mic` for VSCodium ([vscode.md](vscode.md#vscodium))) and fetches the studio's cert. `--write` installs it in `~/.ssh/config` between `# >>> jam <studio>` markers—at the top, since OpenSSH takes the first value it finds and an earlier `Host *` would win—ending in `Match all` so options below it still apply to every host; a rerun replaces the block in place. |
 | `jam ssh-config --prune [--dry-run]` | Removes the `~/.ssh/config` blocks of studios their Jam no longer has, with each one's cert and its pinned host key (`ssh-keygen -R jam-<studio>`). Each block is checked against the Jam, app and plane its ProxyCommand pins (`GET …/studios/<studio>/access`); only a definite "no such studio" (404) removes it—a refusal, an unreachable Jam or one with `ssh:` off keeps it, with a note on stderr. `--dry-run` only reports. |
 | `jam ssh-proxy <studio>` | The ProxyCommand: renews the cert when under 1 h remains, then tunnels the stdio of `ssh` through Jam (`GET …/studios/<studio>/ssh`, `Upgrade: jam-tunnel`). |
@@ -98,8 +99,8 @@ Jam checks each cert request and each connection against four rules, in order:
 1. **Operators**—always.
 2. **The requester** of a personal session ([personal-sessions.md](personal-sessions.md)).
 3. **Project members**, as the role's collaboration policy says:
-`--collaborate-ssh members|none` (default `none`), `--collaborate-preview`
-(default `members`; see [previews.md](previews.md))—see [roster.md](roster.md).
+   `--collaborate-ssh members|none` (default `none`), `--collaborate-preview`
+   (default `members`; see [previews.md](previews.md))—see [roster.md](roster.md).
 4. **A share grant** for the user on this session, unexpired, holding the right.
 
 A removed user matches none of them. A studio that is terminating or gone
@@ -125,17 +126,17 @@ or stopping takes no new tunnels (409, retry).
 ## How it works
 
 1. `jam ssh-proxy` asks Jam's admin/UI listener for the tunnel
-(`GET …/studios/<studio>/ssh`, HTTP/1.1 `Upgrade: jam-tunnel`).
+   (`GET …/studios/<studio>/ssh`, HTTP/1.1 `Upgrade: jam-tunnel`).
 2. Jam authorizes the caller, then pushes `OpenTunnel{id, port 2222}` down the
-studio's Attach stream ([jam-studio-agent/attach](../jam-studio-agent/attach.md#the-attach-stream)).
+   studio's Attach stream ([jam-studio-agent/attach](../jam-studio-agent/attach.md#the-attach-stream)).
 3. The studio's jam-studio-agent dials the `Tunnel` RPC back to Jam on 443 (the
-same egress as Attach), claims the id, and connects it to its loopback sshd
-(`127.0.0.1:2222`). It dials only loopback, and only sshd's port and the
-ports the session exposes as [previews](previews.md)
-([allow-list](../jam-studio-agent/attach.md#the-attach-stream)).
+   same egress as Attach), claims the id, and connects it to its loopback sshd
+   (`127.0.0.1:2222`). It dials only loopback, and only sshd's port and the
+   ports the session exposes as [previews](previews.md)
+   ([allow-list](../jam-studio-agent/attach.md#the-attach-stream)).
 4. Jam answers `101` and splices the two; every allowed request is audited
-(user, session, reason, port—never a key, token or cert) and the session
-gets a "connected over SSH" notice.
+   (user, session, reason, port—never a key, token or cert) and the session
+   gets a "connected over SSH" notice.
 
 The cert is signed by Jam's CA for principal `agent`, valid 8 h, key-id
 `user=<user> studio=<session>` (sshd logs it), usable only from the studio's
@@ -155,7 +156,7 @@ covered in [previews.md](previews.md).
 ## Troubleshooting
 
 | You see | Meaning / fix |
-| --- | --- |
+| - | - |
 | 401 / "participant sign-in is missing or expired" | Run `jam login --participant` again (the ID token's lifetime is your IdP's). If it says you're already logged in, the cached sign-in hasn't expired but Jam refuses it: run `jam login --participant --force`. |
 | 403 "not linked to a Jam user" | Ask an operator to link your IdP login to your Jam user. |
 | 403 "you don't have SSH access" | No rule allows you; ask for a share (`jam studio share`). |

@@ -6,6 +6,7 @@ prereqs: intercom.md for the /squawks endpoint and jam-studio-agent mcp delivery
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Comms addressing (target space & access-graph)
 
 A studio's `send` can reach
@@ -14,15 +15,15 @@ a group of people and sessions (a `group`),
 a **room**,
 a unit of work's **log**,
 or the unit's current **worker**—
-each a channel of the [channel log](intercom.md#enabling-it)—gated by a *comms
-access-graph* that mirrors the broker's `Scope`/`Grant` model.
+each a channel of the [channel log](intercom.md#enabling-it)—gated by a _comms
+access-graph_ that mirrors the broker's `Scope`/`Grant` model.
 
 ## The target space
 
 A target is **kind-prefixed**, and names a channel:
 
 | Target | Channel |
-| --- | --- |
+| - | - |
 | `user:<name>` / `user:<usr_id>` | the `dm` between the session and that person |
 | `session:<label>` / `session:<ses_id>` | the `dm` between the session and that session. The `<ses_id>` can be the session's short id, such as `session:ses_aa1032` ([ids](ids.md)); a short id resolves before a label, so no session label can look like one. A ticket session is reached like any other (no `ticket:` addressing needed); a label two live sessions share names neither, and a session naming itself names nothing (`404`). A session of another project is `session:<project>/<label>` or `session:<project>/<ses_id>` ([Sessions in other projects](#sessions-in-other-projects)). |
 | `chat:<member>,<member>…` | the `dm` (one member) or `group` (more) of the session and exactly those members, each a `user:` or `session:` target |
@@ -86,14 +87,14 @@ Some sends never consult the access-graph—only the token's expiry:
 * Its own unit's log (`work:<its key>`).
 * For a personal session, the person who started it (`user:<starter>`, or that person in a `chat:`).
 * A **reply**: any target naming an existing conversation the session was delivered a message in.
-A reply goes through where the send would otherwise get a 403 or a 404, for every target kind.
-A `user:` or `session:` target names the `dm` with them once they wrote to the session there,
-so a person escalated to can be answered by name.
-Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:
-`chat:<the other members>` for a `dm` or `group`,
-naming each member as [ids](ids.md#names-on-screen) says,
-`channel:<room>`, or `work:<key>`. In a `chat:`, a session of another project carries its project, `session:<project>/<label>` or `session:<project>/<ses_id>`.
-An archived session channel an older Jam made has none.
+  A reply goes through where the send would otherwise get a 403 or a 404, for every target kind.
+  A `user:` or `session:` target names the `dm` with them once they wrote to the session there,
+  so a person escalated to can be answered by name.
+  Each inbox entry carries `reply_to` (`Intercom.ReplyTo`), a target that replies in its conversation:
+  `chat:<the other members>` for a `dm` or `group`,
+  naming each member as [ids](ids.md#names-on-screen) says,
+  `channel:<room>`, or `work:<key>`. In a `chat:`, a session of another project carries its project, `session:<project>/<label>` or `session:<project>/<ses_id>`.
+  An archived session channel an older Jam made has none.
 
 **Authorization is checked before existence.** A target whose form no grant's addressing
 allows returns **403**—the send is denied without ever asking whether the target
@@ -135,23 +136,23 @@ It refuses a label that looks like a short id, such as `ses_aa0003`, too, so `se
 Two things must allow the send:
 
 * The addressing of the sender's grants in its own project, as for any target.
-It must name the other project:
-`session:jam/j.editor`, `session:jam/*` or `session:*/*`
-([the target space](#the-target-space)).
+  It must name the other project:
+  `session:jam/j.editor`, `session:jam/*` or `session:*/*`
+  ([the target space](#the-target-space)).
 * The receiving project's `accept-sessions-from` in its `project.yml`:
-a list of the projects whose sessions may message its sessions,
-each a project's name or id, or `*` for every project.
-With no list, or an empty one, the project accepts no other project's sessions.
-Jam stores each project by id and writes it back out by name,
-so a listed project keeps its acceptance through a rename,
-and a new project that takes a listed project's old name gets none.
-A name must be a project of the Jam, and the project can't list itself.
-A removed project's entry is written out as its id and accepts no one; delete it from the list.
-While a config-repo project lists a project, deleting that project in the repo,
-or deleting it in the admin UI, is refused until the list drops it.
-A restored backup that lists names stores them by id,
-and drops a name no live project holds and an id no project has.
-`*` can't be a project name.
+  a list of the projects whose sessions may message its sessions,
+  each a project's name or id, or `*` for every project.
+  With no list, or an empty one, the project accepts no other project's sessions.
+  Jam stores each project by id and writes it back out by name,
+  so a listed project keeps its acceptance through a rename,
+  and a new project that takes a listed project's old name gets none.
+  A name must be a project of the Jam, and the project can't list itself.
+  A removed project's entry is written out as its id and accepts no one; delete it from the list.
+  While a config-repo project lists a project, deleting that project in the repo,
+  or deleting it in the admin UI, is refused until the list drops it.
+  A restored backup that lists names stores them by id,
+  and drops a name no live project holds and an id no project has.
+  `*` can't be a project name.
 
 ```yaml
 # projects/jam/project.yml
@@ -194,7 +195,7 @@ session) and is rendered onto the channel's surfaces by the relays
 ([intercom](intercom.md#enabling-it)):
 
 | Channel | Rendered | Replies come back |
-| --- | --- | --- |
+| - | - | - |
 | work | a comment on its tracker issue | comments on the issue → the work log |
 | dm, group | each person's Discord inbox (a Discord-chat project); a person with none is `@<handle>`-mentioned on the ticket of a session in it | a Discord reply to the post → the `dm` or `group`; a tracker reply lands in the work log, which the worker is in too |
 | room | its bound surface (a Linear issue or a Discord channel); a room bound to the same issue as a work log only posts to it | from that surface → the room, unless a work log took the issue's binding |

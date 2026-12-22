@@ -6,6 +6,7 @@ prereqs: ../usage/jam/model-spec-harness.md for what a harness is
 tier: leaf
 updated: 2026-12-02
 ---
+
 # ADR 0001: Strands Agents as a session harness
 
 **Status:** deferred, December 2, 2026.
@@ -31,30 +32,30 @@ The full report is
 It found the following:
 
 * **The harness fits.**
-A TypeScript agent of about 560 lines speaks the stream-json subset
-that `agentrun.Claude` parses,
-so a Strands `Harness` overrides only `Validate`, `Prepare`, and `Command`.
-Interrupts work,
-and the intercom tools are native.
+  A TypeScript agent of about 560 lines speaks the stream-json subset
+  that `agentrun.Claude` parses,
+  so a Strands `Harness` overrides only `Validate`, `Prepare`, and `Command`.
+  Interrupts work,
+  and the intercom tools are native.
 * **Jam can hold the session.**
-A Strands `Storage` backed by a Jam endpoint restored the conversation
-after a `kill -9` and a fresh working directory.
+  A Strands `Storage` backed by a Jam endpoint restored the conversation
+  after a `kill -9` and a fresh working directory.
 * **The loop can enforce policy.**
-A before-tool hook applies a model-spec's `policy.allow` and `policy.deny`.
-Its matcher is weaker than Claude Code's:
-for example, `echo $(rm -rf x)` passes a `Bash(rm:*)` deny.
+  A before-tool hook applies a model-spec's `policy.allow` and `policy.deny`.
+  Its matcher is weaker than Claude Code's:
+  for example, `echo $(rm -rf x)` passes a `Bash(rm:*)` deny.
 * **The pool is out.**
-Anthropic's terms allow OAuth tokens from Free, Pro, and Max accounts
-only in Claude Code and Claude.ai,
-and name the Agent SDK as a use they forbid.
-A Strands role must bind an API-key or Vertex principal
-and pay API prices.
+  Anthropic's terms allow OAuth tokens from Free, Pro, and Max accounts
+  only in Claude Code and Claude.ai,
+  and name the Agent SDK as a use they forbid.
+  A Strands role must bind an API-key or Vertex principal
+  and pay API prices.
 * **Roles lose tooling.**
-Strands has no counterpart for subagent types, background agents and tasks,
-the LSP tool, plugins and marketplaces, managed settings, `Workflow`,
-or Jam's compact flow.
-Skills parse,
-but skills that use Claude-only tools don't carry over.
+  Strands has no counterpart for subagent types, background agents and tasks,
+  the LSP tool, plugins and marketplaces, managed settings, `Workflow`,
+  or Jam's compact flow.
+  Skills parse,
+  but skills that use Claude-only tools don't carry over.
 
 ## Options
 
@@ -85,10 +86,10 @@ The final decision depends on Anthropic's pricing.
 Reopen this decision if either of the following happens:
 
 * Anthropic allows subscription-pool credentials in a third-party harness
-or in the Agent SDK.
+  or in the Agent SDK.
 * API pricing,
-or a plan built for agent SDKs,
-brings a role's sessions close to what the pool costs.
+  or a plan built for agent SDKs,
+  brings a role's sessions close to what the pool costs.
 
 ## Work to do when reopened
 
@@ -96,11 +97,11 @@ The spike lists the prerequisites,
 in its _Recommendation_ section:
 
 1. A live run on an API-key principal,
-to measure cost per session and check prompt caching through the broker.
+   to measure cost per session and check prompt caching through the broker.
 2. An append-only session-state endpoint in Jam,
-scoped to the session's identity,
-with retention that matches the session sweep.
+   scoped to the session's identity,
+   with retention that matches the session sweep.
 3. A `type: strands` model-spec body that refuses pool principals at validation.
 4. A policy matcher that follows Claude Code's rule semantics,
-installed root-owned so that the model can't edit it.
+   installed root-owned so that the model can't edit it.
 5. A per-role check of the tooling gap.

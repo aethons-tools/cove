@@ -6,6 +6,7 @@ prereqs: projects.md for a project and its settings; protophor's metafore-reques
 tier: leaf
 updated: 2026-12-21
 ---
+
 # Books in Jam
 
 Jam keeps each project's books, requests, and map as its own records,

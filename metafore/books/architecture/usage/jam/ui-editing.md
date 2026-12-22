@@ -6,6 +6,7 @@ prereqs: ui.md for reaching the UI and its sections; roster.md for the RBAC mode
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Editing from the admin UI
 
 Beyond viewing, the [admin UI](ui.md) can do the roster day-job and raise and tear
@@ -22,28 +23,28 @@ Beyond viewing, the UI can do the roster day-job—the same actions as the comma
 verbs in [](roster.md):
 
 * **Enroll** an agent on the Agents tab (**Enroll agent**: id, role, project, optional destination overrides).
-The identity token is shown **once**, right after enrolling—copy it then; it
-is never shown again, stored in a list, or logged. For the full connection
-snippet (environment variables / git config), use `jam enroll` on the command line.
+  The identity token is shown **once**, right after enrolling—copy it then; it
+  is never shown again, stored in a list, or logged. For the full connection
+  snippet (environment variables / git config), use `jam enroll` on the command line.
 * **Revoke** an agent and **add/remove** its grants on its
-[agent page](ui-pages.md#agent-pages). On a branch, **create/delete** a role (and edit it
-on its [role page](ui-projects.md#role-pages)).
+  [agent page](ui-pages.md#agent-pages). On a branch, **create/delete** a role (and edit it
+  on its [role page](ui-projects.md#role-pages)).
 * Destination fields (role, enroll/grant overrides) take the command line's
-`name=credential` syntax ([Roles](roster.md#roles)); an unknown credential
-or a mapping for a destination not in scope is rejected. Credential _names_
-are references, not secrets, so the UI shows them (a project's role list renders
-`git → git-pat`); credential _values_ never appear.
+  `name=credential` syntax ([Roles](roster.md#roles)); an unknown credential
+  or a mapping for a destination not in scope is rejected. Credential _names_
+  are references, not secrets, so the UI shows them (a project's role list renders
+  `git → git-pat`); credential _values_ never appear.
 * Every field that names another entity is a **type-ahead**: projects, roles
-(of the project in the same form), kits, destinations and—after `=` in a
-destinations list—credentials, roster targets (`user:`/`channel:` in
-addressing; only `user:` in escalation tiers, which name people only),
-Intercom participants, and chat services.
-In list fields it completes the entry under the cursor. ↑/↓ move, Enter or
-Tab accept, Esc closes. Suggestions guide but don't restrict: the server
-still validates, so a glob like `user:*` is fine and an unknown project is
-refused (a project must exist first—[](projects.md)). Project
-fields start at `default`. Credential suggestions are the names on the
-[Credentials page](ui-credentials.md) (names only, never values).
+  (of the project in the same form), kits, destinations and—after `=` in a
+  destinations list—credentials, roster targets (`user:`/`channel:` in
+  addressing; only `user:` in escalation tiers, which name people only),
+  Intercom participants, and chat services.
+  In list fields it completes the entry under the cursor. ↑/↓ move, Enter or
+  Tab accept, Esc closes. Suggestions guide but don't restrict: the server
+  still validates, so a glob like `user:*` is fine and an unknown project is
+  refused (a project must exist first—[](projects.md)). Project
+  fields start at `default`. Credential suggestions are the names on the
+  [Credentials page](ui-credentials.md) (names only, never values).
 
 Create forms sit in collapsed panels (**New project**, **New role**,
 **Enroll agent**, **Raise agent**, **Add member**, …). A form shows it is
@@ -71,9 +72,9 @@ When Jam is configured with a runtime supervisor (`runtime:` in the serve
 config—see [coves](coves.md)), the Agents tab can also:
 
 * **Raise a managed studio** (**Raise agent**)—a label, role, optional project/unit and a workload
-prompt. Jam handles the studio's identity token and launch secret internally;
-they are never shown in the browser (use `jam studio raise` on the command line for
-manual wiring).
+  prompt. Jam handles the studio's identity token and launch secret internally;
+  they are never shown in the browser (use `jam studio raise` on the command line for
+  manual wiring).
 * **Tear down a studio** (confirmed)—from its row or its agent's page.
 
 A project's role list (**Request**, on its Agents page) and each role page (**Request agent**) raise a
@@ -94,14 +95,14 @@ obey the same gate, CSRF, and audit-logging as the earlier roster edits.
 On a branch only; each save is a commit to it ([config-branches](config-branches.md)).
 
 * **Kits**—create a kit (name + studio-kit YAML, validated like a kit in the config repo)
-and delete an unused one; each kit's page shows its versions, diffs them,
-pins one, and pushes new versions—see [Kit pages](ui-kit-pages.md); its
-Draft section edits a draft ([kits-drafts-ui](kits-drafts-ui.md)).
+  and delete an unused one; each kit's page shows its versions, diffs them,
+  pins one, and pushes new versions—see [Kit pages](ui-kit-pages.md); its
+  Draft section edits a draft ([kits-drafts-ui](kits-drafts-ui.md)).
 * **Destinations**—create one (every field, including client environment, git
-routing and the session note) and remove one; each destination's page shows and
-edits it—see [Destination pages](ui-pages.md#destination-pages).
+  routing and the session note) and remove one; each destination's page shows and
+  edits it—see [Destination pages](ui-pages.md#destination-pages).
 * **Model-specs**—create, edit and delete one, validated exactly like
-`jam model-spec`—see [Model-spec pages](ui-pages.md#model-spec-pages).
+  `jam model-spec`—see [Model-spec pages](ui-pages.md#model-spec-pages).
 
 A kit config references credentials by name only (no secret values), and a
 destination's `cred-name` (or a model-spec's principal) is a reference, not a secret—the UI shows the name

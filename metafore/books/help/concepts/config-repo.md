@@ -2,6 +2,7 @@
 id: ROOT/concepts/config-repo
 conventions: [labels-are-in-sentence-case]
 ---
+
 # The config repo and its branches
 
 Jam keeps its configuration in a git repository,
@@ -19,7 +20,7 @@ see [](../configuration/config-branches.md).
 **Config** is what the repo holds:
 
 * [projects](project.md),
-with their members, rooms, escalation and agent context;
+  with their members, rooms, escalation and agent context;
 * the [roles](agent.md) of each project;
 * users;
 * [kits](kit.md);
@@ -105,21 +106,19 @@ without the console.
 Jam applies those commits in the same way.
 
 :::internal
-
 ## Notes for the team
 
 * The repo is named by `config.github`, `config.gitlab` or `config.git` in the serve config;
-exactly one is set.
-`branch` defaults to `main`; `dir` names a folder inside the repo.
+  exactly one is set.
+  `branch` defaults to `main`; `dir` names a folder inside the repo.
 * File layout: `users/<n>.yml`, `connections/<n>.yml`, `destinations/<n>.yml`, `model-specs/<n>.yml`,
-`kits/<n>/kit.yml` or `kits/<n>.source.yml`,
-`projects/<n>/project.yml`, `projects/<n>/context.md`, `projects/<n>/roles/<r>.yml`,
-`context.md` (Jam-wide) and `jam.yml` (portable serve settings, which the console never writes).
+  `kits/<n>/kit.yml` or `kits/<n>.source.yml`,
+  `projects/<n>/project.yml`, `projects/<n>/context.md`, `projects/<n>/roles/<r>.yml`,
+  `context.md` (Jam-wide) and `jam.yml` (portable serve settings, which the console never writes).
 * The follower is `ConfigFollowEvery` (one minute) in `internal/jam/config_follow.go`;
-its states are `awaiting-confirm`, `in-sync`, `failed` and `off`.
+  its states are `awaiting-confirm`, `in-sync`, `failed` and `off`.
 * Managed marks live in the Jam's store, not the repo, and are not in `jam export`.
 * Command line: `jam config write|diff|sync|status`. No admin API or `jam` command writes config live.
 * Depth: `metafore/books/architecture/usage/jam/config-git.md`,
-`config-git-sources.md`, `config-branches.md`, `backup.md`.
-
+  `config-git-sources.md`, `config-branches.md`, `backup.md`.
 :::

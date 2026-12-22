@@ -6,6 +6,7 @@ prereqs: roster.md for what Roles and Grants are; operators.md for the admin-cli
 tier: leaf
 updated: 2026-12-11
 ---
+
 # Projects
 
 A **Project** is a first-class record on a Jam: you create it before anything
@@ -79,14 +80,14 @@ nothing.
 **Rename.** A project's name is its directory: moving `projects/acme/` to
 `projects/apex/` is a delete of `acme` and a create of `apex`, a new project
 with a new id, under the preceding removal rules. The admin console's **Rename** on
-a branch commits the same move. *Update anything that names the project by
-name* too: a serve config's `runtime.requisitioner.project`, a
+a branch commits the same move. _Update anything that names the project by
+name_ too: a serve config's `runtime.requisitioner.project`, a
 `dev-identity`'s deprecated `{project, human}` form, and scripts.
 
 ## Admin API
 
 | Route | Result |
-| --- | --- |
+| - | - |
 | `GET /admin/projects` | **200** a sorted JSON array of project names. |
 
 ## Upgrading an existing Jam
@@ -95,8 +96,8 @@ Before this change a project existed only as a string on a role or grant. On
 upgrade every such name gets an empty project record, so nothing dangles:
 
 * **Postgres** (`store-postgres`): migration `0003` inserts the missing
-`projects` rows from `roles` and actor grants, then adds a foreign key from
-`roles.project` to `projects.name`. Grants live inside the actor document, so
-the store enforces their project reference itself.
+  `projects` rows from `roles` and actor grants, then adds a foreign key from
+  `roles.project` to `projects.name`. Grants live inside the actor document, so
+  the store enforces their project reference itself.
 * **`jam import`**: an older backup whose roles or grants name projects it
-has no record for gets the same empty records (see [backup](backup.md)).
+  has no record for gets the same empty records (see [backup](backup.md)).

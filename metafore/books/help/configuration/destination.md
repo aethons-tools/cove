@@ -2,6 +2,7 @@
 id: ROOT/configuration/destination
 conventions: [labels-are-in-sentence-case, short-lists-are-quiet-grids, long-items-are-collapsible-rows, add-from-the-bottom-of-the-list, limits-show-as-thermometers, one-layout-for-viewing-and-editing, errors-show-at-the-field]
 ---
+
 # Configuring a destination
 
 You see and edit a [destination](../concepts/destination.md) on its page,
@@ -101,12 +102,12 @@ choosing **expression** opens the row,
 starting from the preset it replaces:
 
 * **Identity in**: the header the identity arrives in,
-the prefixes to cut from it (comma-separated),
-and its encoding (`raw` or `basic`).
+  the prefixes to cut from it (comma-separated),
+  and its encoding (`raw` or `basic`).
 * **Apply as**: the header to set,
-a template with `{cred}` exactly once,
-its encoding,
-and, for `basic`, the user to send.
+  a template with `{cred}` exactly once,
+  its encoding,
+  and, for `basic`, the user to send.
 
 ## Header logging
 
@@ -151,14 +152,12 @@ a problem it finds shows on its field the same way,
 and nothing is saved.
 
 :::internal
-
 ## Notes for the team
 
 * Shipped by COV-315: the **Destination** card with the endpoints grid,
-view-then-edit, and errors at each field (the admin API's per-field refusals, COV-314).
+  view-then-edit, and errors at each field (the admin API's per-field refusals, COV-314).
 * The connector's placeholders keep `{url}`, `{base}` and `{host}` for one-endpoint destinations.
 * Studios reach subdomains (COV-312); a session started before an endpoint was added needs a restart.
 * A subdomain on a Jam with no domain, a reserved route and a clash with another destination are checked by the server only;
-they show at the field after **Save destination**.
-
+  they show at the field after **Save destination**.
 :::

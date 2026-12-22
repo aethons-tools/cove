@@ -170,6 +170,23 @@ manual-shot *ARGS:
 books-roundtrip:
     cd web/app && ../../scripts/npm-ci.sh && npm run books-roundtrip
 
+# check that book pages come back from MDXEditor as they are, naming each block that
+# doesn't: every page, the pages among PATHS, or `--changed REF` the pages changed since REF
+# (the gate runs that on a change's pages; metafore/books/architecture/manual-mdxeditor.md)
+[positional-arguments]
+books-roundtrip-check *ARGS:
+    scripts/books-roundtrip-check.sh "$@"
+
+# test the pages scripts/books-roundtrip-check.sh picks and what fails it
+test-books-roundtrip-check:
+    bash scripts/books-roundtrip-check.test.sh
+
+# normalize the book pages among PAGES (default every page) to the Markdown MDXEditor
+# writes: each page is written back as MDXEditor gives it back
+[positional-arguments]
+books-roundtrip-write *PAGES:
+    cd web/app && ../../scripts/npm-ci.sh && npm run books-roundtrip -- --write "$@"
+
 # lint the books' prose with Vale (.vale.ini: the Vale, Google and Jam styles), on
 # every Markdown page under metafore/books/, or on the pages among PATHS; errors and warnings fail it
 # (metafore/books/architecture/manual-vale.md). e.g. `just vale metafore/books/architecture/manual.md`

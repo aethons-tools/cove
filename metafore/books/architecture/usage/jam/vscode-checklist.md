@@ -6,6 +6,7 @@ prereqs: vscode.md for what the extension does
 tier: leaf
 updated: 2026-10-31
 ---
+
 # Building and verifying the VS Code extension
 
 `web/vscode` is a separate npm package (esbuild bundle, vitest) built into a `.vsix`, with the panes' webview bundle from `web/app`.
@@ -51,7 +52,7 @@ What the extension does: [](vscode.md).
 ## Steps
 
 * [ ] Install the `.vsix` (_Install from VSIX…_).
-* [ ] Set `jam.url`, run Sign In; the consent page names "VS Code on &lt;host>"; Connected apps lists it.
+* [ ] Set `jam.url`, run Sign In; the consent page names "VS Code on \<host>"; Connected apps lists it.
 * [ ] Open in VS Code from the session header: the studio window opens on `/home/agent/workspace`, the terminal works, and its Jam views show the session. There's no status-bar item.
 * [ ] The same link again focuses that window.
 * [ ] Close the studio window: the studio can idle. The link opens it again.
@@ -98,7 +99,7 @@ Conversation tabs and views:
 * [ ] Clicking a session in the rail opens its tab in the hub (opening the hub, whether it was closed or open), also when its studio window is open; only a double-click brings that window to the front.
 * [ ] `Jam: Open Hub` opens the hub; again, it focuses it. `open vscode://aethons.jam/hub` does the same.
 * [ ] macOS: `jam vscode install` adds `~/Applications/Jam Hub (<host>).app` with the J icon; it opens VS Code on the hub (VS Code closed and open) and stays in the Dock when kept there.
-* [ ] Linux: the _Jam Hub (&lt;host>)_ entry shows in the app menu with the J icon and opens the hub.
+* [ ] Linux: the _Jam Hub (\<host>)_ entry shows in the app menu with the J icon and opens the hub.
 * [ ] `jam vscode install --code codium` adds a `… VSCodium` launcher that opens VSCodium.
 * [ ] A launcher for an unlisted Jam warns with _Add it_ and opens nothing.
 * [ ] Several Jams: `Jam: Add a Jam…` adds a second Jam and signs in to it; _Open its hub_ opens `Jam Hub (<host>)`.

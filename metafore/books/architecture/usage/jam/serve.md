@@ -6,6 +6,7 @@ prereqs: INDEX.md for the service overview; operators.md for the `operator-auth.
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Running Jam (`jam serve`)
 
 `jam serve --config <file>` runs one process that is both the **broker**
@@ -75,14 +76,14 @@ runtime:                            # optional — supervisor lease/reconcile ti
 ```
 
 The cove-facing `listen:`/`tls:` endpoint serves **both** the HTTP broker and the
-[Attach](../jam-studio-agent/attach.md#the-attach-stream) gRPC stream on the one :443 TLS port: Jam
+[Attach](../jam-studio-agent/attach.md#the-attach-stream) gRPC stream on the one \:443 TLS port: Jam
 terminates TLS once, then multiplexes the decrypted stream by `content-type`
 (`application/grpc` → the Attach server, everything else → the broker). This is
 why a hardened studio—whose sealed egress only permits `CONNECT … :443`—can
 reach the Attach stream at all. `runtime.listen` is now only an **optional plaintext dev listener** (no TLS, for local testing), not the production path.
 
 | Key | Required | Purpose |
-| --- | --- | --- |
+| - | - | - |
 | `display-name` | no | Names this Jam in the [admin UI](ui.md): the title bar and browser tab title read `<name> Jam`. One line of printable text, at most 64 characters, trimmed; anything else fails serve at startup. Unset, the UI says `Jam`. Don't end it in `Jam`—the title bar adds that. |
 | `operator-notes` | no | The Jam's operator notes (markdown, operators only). Not a serve setting: serve ignores it, a config apply takes it from the followed repo—[](operator-notes.md). |
 | `listen` | yes | Address the cove-facing endpoint serves on—**both** the broker and the [Attach](../jam-studio-agent/attach.md#the-attach-stream) gRPC stream, multiplexed by `content-type`. Use `:443` in production—a sealed studio can only `CONNECT` to 443. |
@@ -116,7 +117,7 @@ reach the Attach stream at all. `runtime.listen` is now only an **optional plain
 | `runtime.push` | no | Web Push notifications for the Jam app. `vapid-private-key-cred` (required): a `credentials:` entry holding the base64url P-256 VAPID private key, resolved on the host—never on disk, in `argv` or logs; `subject` (required): `mailto:` or `https:` contact for the push service; `preview` (default `true`; `false` sends the body "New message"). Runs the egress-only push relay engine (its mark lives in `relay-markers.json`). Omitted ⇒ push off. Generate a key with `jam push keygen`. |
 | `runtime.signal-hub` | no | The signal hub every "something changed" signal takes: `topic` and `subscription` (`gcppubsub://` URLs) both or neither, and `cred`, a `credentials:` entry holding a Google service account key (unset: Application Default Credentials). Omitted ⇒ an in-memory bus. See [signal-hub](signal-hub.md#config-runtimesignal-hub). |
 | `runtime.wake` | no | Wake-on engine timing: `poll-interval`, `warm-timeout` (`wait-max` is deprecated and ignored: no session is torn down for waiting). `session-wake-limit` is the deprecated name of `runtime.agent-wakes.count` (accepted with a warning; setting both is an error). Each field falls back to the matching `runtime.requisitioner` field, then the default. See [wake-on](wake-on.md). |
-| `runtime.agent-wakes` | no | The agent-to-agent limit: `count` (default 8; `0` = session posts never wake sessions; negative refused) and `window` (a positive duration, default `10m`). Past it, session posts in a channel wake no session. See [wake-on](wake-on.md#sessions-wake-sessions-up-to-the-agent-to-agent-limit). |
+| `runtime.agent-wakes` | no | The agent-to-agent limit: `count` (default 8; `0` \= session posts never wake sessions; negative refused) and `window` (a positive duration, default `10m`). Past it, session posts in a channel wake no session. See [wake-on](wake-on.md#sessions-wake-sessions-up-to-the-agent-to-agent-limit). |
 | `runtime.escalation-poll-interval` | no | How often the escalation engine checks waiting sessions (default `30s`; falls back to `runtime.requisitioner.escalation-poll-interval`). The engine runs with or without a Requisitioner. See [escalation](escalation.md). |
 
 ### Postgres store (`store-postgres`)
@@ -139,9 +140,9 @@ install. A studio re-addresses Jam per service (`ANTHROPIC_BASE_URL=<base>/anthr
 git `insteadOf` → `<base>/git/`), presents only its **identity token**, and Jam:
 
 1. authenticates the identity (by token hash) and authorizes the request against
-the actor's role scope (see [](roster.md)),
+   the actor's role scope (see [](roster.md)),
 2. swaps the identity token for the **real** downstream credential (from
-`credentials:`), and
+   `credentials:`), and
 3. re-originates the request upstream.
 
 The conscious trade: Jam sees the plaintext of brokered traffic (the client
@@ -154,8 +155,8 @@ A destination is one brokered upstream, a file in the config repo; its fields an
 
 ## The subscription account pool (`pool:`)
 
-The optional `pool:` block runs cove `claude` as a *pooled subscription
-principal* (cheaper, model-entitled) instead of the federated `anthropic-key`
+The optional `pool:` block runs cove `claude` as a _pooled subscription
+principal_ (cheaper, model-entitled) instead of the federated `anthropic-key`
 credential: the anthropic destination flips to `bearer`, each cove is seeded a
 dummy subscription credential whose access token is its own identity, and the
 broker injects a pooled account's real token per request. See
@@ -164,8 +165,8 @@ refresh, and the egress it needs.
 
 ## Exposing the admin API (fail-closed)
 
-A loopback `admin-listen` stays plain HTTP. The admin API *refuses to bind
-off-loopback unless both* a TLS cert (`admin-tls` or `tls`) **and**
+A loopback `admin-listen` stays plain HTTP. The admin API _refuses to bind
+off-loopback unless both_ a TLS cert (`admin-tls` or `tls`) **and**
 `operator-auth.oidc` are configured—an unauthenticated, plaintext control plane
 can never be exposed to the network by accident. To administer a Jam from
 another machine, give it a routable `admin-listen`, TLS, and OIDC, then point

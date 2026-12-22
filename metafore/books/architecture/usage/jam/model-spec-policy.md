@@ -6,12 +6,13 @@ prereqs: model-specs.md for the spec schema and the policy.mode validation
 tier: leaf
 updated: 2026-10-05
 ---
+
 # Model-spec permission policy
 
 Jam owns the agent's permission policy; the `claude` harness renders `policy` as flags:
 
 | `policy` | `argv` |
-| --- | --- |
+| - | - |
 | `mode` empty, or no spec delivered | `--dangerously-skip-permissions` (exactly the `argv` before model-specs) |
 | `mode: bypassPermissions` (`claude-default`) | `--dangerously-skip-permissions` too—the same session mode as `--permission-mode=bypassPermissions`, kept byte-identical so existing roles launch unchanged |
 | any other `mode` | `--permission-mode=MODE`, then the [always-allowed rules](#always-allowed-in-non-bypass-modes) |

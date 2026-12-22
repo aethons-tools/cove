@@ -6,6 +6,7 @@ prereqs: config-git.md (plan actions, marks); config-git-sources.md (the followe
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Tracking page
 
 The **Tracking** page (`/app/admin/config/tracking`, the first node of the
@@ -19,15 +20,15 @@ Changing config happens on a branch of the followed repo: [config-branches](conf
 ## The page
 
 * **Source**—the followed repo, dir and branch, and the commit and time of
-the last apply from it (linked on GitHub and GitLab). **Following** is the
-follower's state (`in sync`, `waiting for you`, `failed`, or `not checked yet`—state
-`off`, before the follower's first check) and when it last
-checked; **Head** is the branch head it saw. `waiting for you` means the first
-apply awaits confirmation: open **Diff**, review the plan, then **Apply this plan**. A failed check shows its
-error; the Jam retries every minute. Without a config repo the card says
-to set `config.github`, `config.gitlab` or `config.git`. There is no Track or Untrack: the serve config names the repo.
+  the last apply from it (linked on GitHub and GitLab). **Following** is the
+  follower's state (`in sync`, `waiting for you`, `failed`, or `not checked yet`—state
+  `off`, before the follower's first check) and when it last
+  checked; **Head** is the branch head it saw. `waiting for you` means the first
+  apply awaits confirmation: open **Diff**, review the plan, then **Apply this plan**. A failed check shows its
+  error; the Jam retries every minute. Without a config repo the card says
+  to set `config.github`, `config.gitlab` or `config.git`. There is no Track or Untrack: the serve config names the repo.
 * **Managed objects**—every object the repo manages, linked to its page
-(a connection has none), with the commit it was applied from and when.
+  (a connection has none), with the commit it was applied from and when.
 
 ## Diff and apply
 

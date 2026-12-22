@@ -6,6 +6,7 @@ prereqs: vscode.md (installing and signing in); kits-drafts.md (drafts, the file
 tier: leaf
 updated: 2026-11-04
 ---
+
 # Editing kits in VS Code
 
 An operator edits a kit as an ordinary folder in the hub window. The files are
@@ -18,29 +19,29 @@ commits it to the branch, and merging stays in the console.
 
 Kit editing needs a sign-in that may use the admin API: an operator's, made
 after admin access existed ([app-tokens](app-tokens.md#operator-standing)).
-Otherwise the Kits view shows *Kit editing needs an operator sign-in—sign in
-again*, which runs `Jam: Sign In`.
+Otherwise the Kits view shows _Kit editing needs an operator sign-in—sign in
+again_, which runs `Jam: Sign In`.
 
 ## The `Kits` view
 
 The **Kits** view is in the Jam sidebar of the hub (collapsed at first).
 
 * Its first row is the branch: **`Branch: jam/ann`** (click to switch, or
-create one), or **Create branch jam/ann** when your default branch doesn't
-exist yet. The choice is remembered per Jam. The followed branch is never
-offered: it is read-only ([config-branches](config-branches.md)).
+  create one), or **Create branch jam/ann** when your default branch doesn't
+  exist yet. The choice is remembered per Jam. The followed branch is never
+  offered: it is read-only ([config-branches](config-branches.md)).
 * Then the kits: `v<N>`, `draft` when one is open, or **from its git repo**
-for a kit with its own source, which you edit in that repo.
+  for a kit with its own source, which you edit in that repo.
 * Click a kit to open it. With no draft, one is opened from the current
-version. Open kits are under one folder of the hub, *Jam kits
-(&lt;jam host>)*, as `<branch>/<kit>/` (a branch's `/` shows as `~`): the
-explorer, search and editors work on them as on any folder. That folder
-joins the hub with the first kit you open, which restarts the extensions
-once (VS Code does that when a window's first folder changes); it then
-stays.
+  version. Open kits are under one folder of the hub, _Jam kits
+  (\<jam host>)_, as `<branch>/<kit>/` (a branch's `/` shows as `~`): the
+  explorer, search and editors work on them as on any folder. That folder
+  joins the hub with the first kit you open, which restarts the extensions
+  once (VS Code does that when a window's first folder changes); it then
+  stays.
 * A kit with a draft has **Build** and **Publish** buttons, and **Discard** and
-**Open in Console** in its menu. The view's title has Refresh, Switch Config
-Branch… and Open in Console (the console opens on the same branch).
+  **Open in Console** in its menu. The view's title has Refresh, Switch Config
+  Branch… and Open in Console (the console opens on the same branch).
 
 ## Files and saves
 
@@ -50,14 +51,14 @@ reloads; [kits-drafts](kits-drafts.md#file-api)), so an edit to another
 file, in the console or another window, never refuses it.
 
 * **"… changed on the Jam since you opened it"**: someone changed that file.
-Nothing was overwritten. Run `File: Compare Active File with Saved` to see
-the Jam's version, then save again (that overwrites it).
+  Nothing was overwritten. Run `File: Compare Active File with Saved` to see
+  the Jam's version, then save again (that overwrites it).
 * **"the draft is gone (discarded, or the Jam restarted)"**: the draft no
-longer exists; drafts live in memory. Your unsaved editors stay open. The
-kit reads **draft gone—reopen**: click it, then save again.
+  longer exists; drafts live in memory. Your unsaved editors stay open. The
+  kit reads **draft gone—reopen**: click it, then save again.
 * New folders exist only in VS Code until a file is saved in them.
 * VS Code has no executable bit: use **Toggle Executable** on a file in the
-explorer.
+  explorer.
 
 The draft's problems (a bad `kit.yml`, a missing parent) are in the Problems
 view, on the file they name or on `kit.yml`, after every save.

@@ -2,6 +2,7 @@
 id: ROOT/configuration/credentials
 conventions: [labels-are-in-sentence-case, short-lists-are-quiet-grids, add-from-the-bottom-of-the-list, errors-show-at-the-field]
 ---
+
 # Credentials
 
 A **credential** is a secret that Jam uses for agents,
@@ -132,17 +133,15 @@ To delete a value,
 delete it in Google Cloud.
 
 :::internal
-
 ## Notes for the team
 
 * Stores are the `secret-stores:` list in the serve config;
-without it, one `file` store named `local` at `credentials-file`.
+  without it, one `file` store named `local` at `credentials-file`.
 * The lookup order, the refresh rules and the store interface:
-`metafore/books/architecture/usage/jam/secret-stores.md`;
-the page's API and what the console may write: `ui-credentials.md`.
+  `metafore/books/architecture/usage/jam/secret-stores.md`;
+  the page's API and what the console may write: `ui-credentials.md`.
 * The file's format and which names are demanded:
-`metafore/books/architecture/usage/jam/credentials.md`.
+  `metafore/books/architecture/usage/jam/credentials.md`.
 * Saves are audited with the name, the store and the version, never the value.
 * Prototype: [](../attachments/credentials-prototype.html).
-
 :::

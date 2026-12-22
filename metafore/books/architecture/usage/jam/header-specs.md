@@ -6,20 +6,21 @@ prereqs: destinations.md for the destination verb
 tier: leaf
 updated: 2026-11-13
 ---
+
 # Destination header specs (`identity_in` / `apply`)
 
 Every destination endpoint ([](destination-endpoints.md)) has two header specs (header auth only):
 
 * **inbound** (`identity_in`)—where the studio presents its Jam identity
-token: `{header, prefixes, encoding}`. Jam reads the header, cuts the first
-matching prefix (none listed ⇒ the bare value), or with `encoding: basic`
-takes the basic-auth password. This header is always stripped before
-forwarding (and so is `Authorization`), so an identity token never reaches
-the upstream.
+  token: `{header, prefixes, encoding}`. Jam reads the header, cuts the first
+  matching prefix (none listed ⇒ the bare value), or with `encoding: basic`
+  takes the basic-auth password. This header is always stripped before
+  forwarding (and so is `Authorization`), so an identity token never reaches
+  the upstream.
 * **outbound** (`apply`)—how Jam sets the real credential:
-`{header, template, encoding, basic_user}`. `{cred}` in `template` is
-replaced by the credential; with `encoding: basic` the rendered value is the
-password and the header is `Basic base64(basic_user:value)`.
+  `{header, template, encoding, basic_user}`. `{cred}` in `template` is
+  replaced by the credential; with `encoding: basic` the rendered value is the
+  password and the header is `Basic base64(basic_user:value)`.
 
 ## Presets
 
@@ -27,7 +28,7 @@ password and the header is `Basic base64(basic_user:value)`.
 the UI select and every pre-existing destination use):
 
 | Preset | Inbound | Outbound |
-| --- | --- | --- |
+| - | - | - |
 | `bearer` | `Authorization`, prefixes `pass:c[Bearer ]`, `pass:c[token ]` (`gh` to a GHE host) | `Authorization: Bearer {cred}` |
 | `basic-password` | `Authorization`, basic (password; 401 challenges with `WWW-Authenticate: Basic`) | basic: a `user:token` credential sends that user and token (for example Atlassian's `email:api_token`); a bare token goes as the password with user `x-access-token` |
 | `x-api-key` | `X-Api-Key`, bare | `X-Api-Key: {cred}` |

@@ -6,6 +6,7 @@ prereqs: rail-api.md for the rail's sections
 tier: leaf
 updated: 2026-12-17
 ---
+
 # The app scope
 
 A person's **scope** is the set of projects, and **Common**, that the Jam app shows them.
@@ -53,7 +54,7 @@ so the scope never hides what needs a person.
 ## What a scope limits
 
 | Part | Filters |
-| --- | --- |
+| - | - |
 | The rail (`web/app/src/rail/RailSections.tsx`) of the Jam app and of VS Code | The `me`, `work`, and `agents` rows out of scope. The `history` rows and the lookup aren't filtered. What the rail shows when the scope hides every row is in [rail-api](rail-api.md#how-the-clients-show-it). |
 | The title bar's **Status** tab (`appui.TitlebarFor`) | It opens the first project in scope that the person is a member of. When no project in scope is theirs, it opens their first project. An open Status page (`p/:project/status`) whose project the person takes out of scope goes to that same first project, replacing the page in the history. When no project in scope is theirs, the page stays. |
 | The admin **Agents** list | Agents whose role is in a project out of scope, and agents in no project when **Common** is out of scope. When the scope hides every agent, the list says so and points to the Jam app's scope picker. |

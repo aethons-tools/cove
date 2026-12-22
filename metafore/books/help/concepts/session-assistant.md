@@ -2,6 +2,7 @@
 id: ROOT/concepts/session-assistant
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Session assistants
 
 A **session assistant** is a small, fast model that works beside a session
@@ -50,7 +51,7 @@ The words of the message don't change.
 
 A message that the assistant wrote shows in a lighter shade,
 with a small `✻` after its time.
-Point at the `✻` to see **Sent by &lt;session>'s assistant**.
+Point at the `✻` to see **Sent by \<session>'s assistant**.
 A focus line that the assistant set shows the same `✻`.
 
 Links in a session's messages look like any other link.
@@ -77,12 +78,12 @@ as if the session had no assistant.
 The assistant never keeps any of these messages quiet:
 
 * A message that starts with `!!`.
-To make sure a session wakes for a message,
-start it with `!!`.
-The session gets the message without the `!!`.
+  To make sure a session wakes for a message,
+  start it with `!!`.
+  The session gets the message without the `!!`.
 * Any message from a person while the session is asking for one:
-it has an open ask, it reported that it needs input, or it asked for help
-([Escalation](escalation.md)).
+  it has an open ask, it reported that it needs input, or it asked for help
+  ([Escalation](escalation.md)).
 * An answer to one of the session's asks.
 * A message with a file.
 * A message in a room that mentions the session by name.
@@ -102,12 +103,10 @@ The assistant can use a different provider or account from the session's own mod
 Then the session's messages also go to that provider.
 
 :::internal
-
 ## Notes for the team
 
 * The assistant runs in Jam, not in the studio, so it doesn't unpause a paused studio.
 * Architecture pages: `metafore/books/architecture/usage/jam/session-assistant.md` (the duties, the context, failing open),
-`session-assistant-links.md` (the link map),
-and `assistant-specs.md` (the spec).
-
+  `session-assistant-links.md` (the link map),
+  and `assistant-specs.md` (the spec).
 :::

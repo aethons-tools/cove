@@ -8,6 +8,7 @@
   * [](protophor.md)
   * [](protophor-plugin.md)
   * [](manual-vale.md)
+  * [](manual-mdxeditor.md)
   * [](TODO.md)
 * [](decisions/INDEX.md)
   * [](decisions/0001-strands-harness.md)

@@ -6,6 +6,7 @@ prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The status view
 
 The status view shows a project's tickets by status as markers on a map of the project's metaphor.
@@ -42,7 +43,7 @@ its `Labels`, `Updated`, `DoneAt` (zero unless done), and its `Blockers`.
 Two roles come from the tracker itself, because the state map has none for them:
 
 | Role | Linear | GitHub | GitLab |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `done` | state type `completed` | closed, any reason but `not_planned` | closed |
 | `canceled` | state type `canceled` | closed, reason `not_planned` | never |
 
@@ -70,7 +71,7 @@ and its `Team` and `Identifier` name the repository it is in now.
 A tracker's `Snapshot` reads a bounded board:
 
 | Tracker | Reads at most | Past the cap |
-| --- | --- | --- |
+| - | - | - |
 | GitHub, GitLab | 1,000 issues per list, open and closed (10 pages of 100) | a warning is logged, and the rest are left off the board |
 | Linear | 1,000 issues (40 pages of 25); 50 relations and 50 labels per issue | a warning is logged for the issues; an issue with more relations gets a blocker named `more relations than read`, in the state `unknown`, so the ticket still waits. A tracker adapter's `Changes` reads on past the cap while its cursor would otherwise stick ([tracker-adapters](tracker-adapters.md#import)) |
 
@@ -86,7 +87,7 @@ an issue with more than 50 incoming relations is held, and shows `more relations
 A ticket takes the first that fits:
 
 | Status | Value | Rule |
-| --- | --- | --- |
+| - | - | - |
 | Done | `done` | role `done` (the board holds only those done since `doneSince`, 48 hours) |
 | Blocked | `blocked` | role `needs-input` or `blocked`; or role `in-progress` or `in-review`, and waiting (below) |
 | In review | `review` | role `in-review` |
@@ -103,7 +104,7 @@ The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitione
 it dispatches a ticket whose request isn't `ready`.]{req=COV-899 id=27}
 A ticket in the backlog that waits is still *Needs planning*.
 
-A ticket is *waiting* when either of these holds:
+A ticket is _waiting_ when either of these holds:
 
 :::mf-change{req=COV-899 id=15}
 
@@ -120,7 +121,7 @@ or a ticket in the backlog with an open blocker, whose card still shows each ope
 a done ticket's card shows none ([status page](status-page.md)).
 
 | Cause | Reason |
-| --- | --- |
+| - | - |
 | An unsatisfied blocker | `COV-601 (In Review)`: its identifier and state |
 | Role `needs-input` or `blocked` | `an answer from its owner` |
 | A request in conflict | `request: conflict` |
@@ -140,7 +141,7 @@ a done ticket's card shows none ([status page](status-page.md)).
    The project's own tickets are never placed by `teams`.
 2. Otherwise, the first of the ticket's `page:` labels that a district's `pages` glob matches
    (`path.Match`), taking the first such district in the map's order.
-3. Otherwise `_unplaced` (`status.Unplaced`), the lot the view always draws, named *Not on any page*.
+3. Otherwise `_unplaced` (`status.Unplaced`), the lot the view always draws, named _Not on any page_.
 
 A ticket is never placed by its title.
 Page labels have the tickets' form:

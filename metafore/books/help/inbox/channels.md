@@ -2,6 +2,7 @@
 id: ROOT/inbox/channels
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Reading and replying
 
 The **Inbox** is where you read and answer your [conversations](../concepts/intercom.md).
@@ -34,10 +35,10 @@ Each is one compact row:
 
 * its name;
 * for a DM with an agent, the agent's status, such as **working** or **idle**;
-otherwise, its kind;
+  otherwise, its kind;
 * a dot when it needs you:
-an agent in it asked for a person or is blocked,
-or it has an open ask you can answer;
+  an agent in it asked for a person or is blocked,
+  or it has an open ask you can answer;
 * the number of unread messages.
 
 Drag a row to put it where you want it.
@@ -172,11 +173,11 @@ The header has the controls for who is in the conversation:
 
 * **Join** shows on a room or a work log that you can see but are not in.
 * **Leave** shows on one you are in.
-DMs and group DMs have neither, because their members are fixed.
+  DMs and group DMs have neither, because their members are fixed.
 * **Call in…** lists the people of the project who are not in the conversation,
-and the live agents you can reach.
-Pick one and click **Call in**.
-An agent you call into a room wakes only for messages that mention it.
+  and the live agents you can reach.
+  Pick one and click **Call in**.
+  An agent you call into a room wakes only for messages that mention it.
 
 A room's header also lists its members,
 with its agents marked **(agent)**.
@@ -186,22 +187,20 @@ with its agents marked **(agent)**.
 You also join a room or a work log when you post in it.
 
 :::internal
-
 ## Notes for the team
 
 * The Inbox is the web app under `/app/user/` (`web/app/src/rail`, `conversation`).
-A conversation is `/app/user/c/<channel>`.
-The old Inbox's `?c=` links redirect.
+  A conversation is `/app/user/c/<channel>`.
+  The old Inbox's `?c=` links redirect.
 * The rail is `GET /app/user/api/rail`'s sections (`web/app/src/rail/RailSections.tsx`, shared with the VS Code rail);
-the saved order is `PUT /app/user/api/rail/order`.
+  the saved order is `PUT /app/user/api/rail/order`.
 * Looking up is `GET /app/user/api/lookup` (`web/app/src/rail/Lookup.tsx`; the app only, not yet the VS Code rail),
-built by COV-409; its interface is `metafore/books/architecture/usage/jam/rail-api.md#looking-up`.
-A finished conversation's `Conversation.finished` says why; it has no composer, and a post to it is `409`.
+  built by COV-409; its interface is `metafore/books/architecture/usage/jam/rail-api.md#looking-up`.
+  A finished conversation's `Conversation.finished` says why; it has no composer, and a post to it is `409`.
 * The header shows the conversation kind (`dm`, `group`, `room`, `work`);
-an archived session channel an older Jam made reads **agent**.
-Jam archives them at serve start (`Intercom.Reconcile`): their members can still read them, and they take no posts.
+  an archived session channel an older Jam made reads **agent**.
+  Jam archives them at serve start (`Intercom.Reconcile`): their members can still read them, and they take no posts.
 * Live refresh is the `/app/user/events` stream, with a 30-second poll as fallback.
 * Architecture page: `metafore/books/architecture/usage/jam/intercom-ui.md`.
 * Screenshots: the mock Inbox in `web/app/src/shots/mocks.ts`.
-
 :::

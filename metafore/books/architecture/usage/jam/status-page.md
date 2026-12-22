@@ -6,6 +6,7 @@ prereqs: status-view.md for the statuses, the map, and the API types
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The status page and its API
 
 This page is how Jam serves a project's status view and draws it:
@@ -35,7 +36,7 @@ A page's URL is its route in the Books view ([](books-view.md)).
 A label that no page in the project's books has keeps its label as its title, and has no URL.
 
 | Jam's store has | Result |
-| --- | --- |
+| - | - |
 | no map for the project | no map: `mapMissing` is true and every ticket is on `_unplaced` |
 | no state for a request | the ticket waits only on its blockers |
 | no books for the project | no page links: each page keeps its label as its title |
@@ -65,7 +66,7 @@ and shows the API's error text in place of the map when it fails.
 When a later refresh fails, the page keeps the last answer and says it couldn't refresh.
 
 | Part | File | Shows |
-| --- | --- | --- |
+| - | - | - |
 | Top bar | `StatusPage.tsx` | the map's title, a meter per status with its count (clicking one hides or shows that status's markers), and **Books**, which opens the project's Books view ([](books-view.md)) |
 | Status lists | `StatusLists.tsx` | the tickets by status, in the order `done`, `review`, `progress`, `ready`, `waiting`, `blocked`, `plan`; a `blocked` or `waiting` row adds its `waitsOn`, in its status's color, and hovering a row highlights its marker |
 | Map | `IsoMap.tsx`, `iso.ts` | the districts as isometric blocks in SVG, drawn back to front, with the `links` as dashed lines and the labels on a layer over the markers |
@@ -76,7 +77,7 @@ When a later refresh fails, the page keeps the last answer and says it couldn't 
 `iso.ts` holds the projection and `markerSlots(district, n)`,
 which puts `n` markers in rows on a district's top face, inset from its edges,
 and packs them closer when they don't fit, so a busy district never draws a marker outside its face.
-`layoutDistricts` adds the *Not on any page* lot right of the map, or alone when the project has no map;
+`layoutDistricts` adds the _Not on any page_ lot right of the map, or alone when the project has no map;
 then a note at the top of the map says the project has no map yet.
 A done ticket is a small dot, the other statuses are pins in their colors, and in-progress pins pulse.
 An in-review pin is teal, and doesn't pulse: the ticket waits on its reviewer.

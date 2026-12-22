@@ -2,6 +2,7 @@
 id: ROOT/configuration/kits
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Configuring a kit
 
 You see the kits under **Config › Kits**.
@@ -246,19 +247,17 @@ set **Kit** on the role's page
 ([](roles.md)).
 
 :::internal
-
 ## Notes for the team
 
 * Screens: `web/app/src/admin/kits/KitsPage.tsx`, `KitPage.tsx`, `KitParts.tsx`, `VersionRail.tsx`, `DraftSection.tsx`, `DraftEditor.tsx`, `DraftPublish.tsx`.
-API: `internal/jam/adminui/api_kits.go` (`/app/admin/api/kits…`) and `api_kit_draft.go` (`…/kits/<kit>/draft…`).
+  API: `internal/jam/adminui/api_kits.go` (`/app/admin/api/kits…`) and `api_kit_draft.go` (`…/kits/<kit>/draft…`).
 * The page's selectors are in the URL: `?v=N`, `?v=N&diff=M`, `&file=<path>`; the draft's open file is `?dfile=<path>` and its diff `&ddiff=1`.
 * `kits/import`, `kits/<name>/sync` and `kits/<name>/source` are live even on a branch (`branchLive` in `internal/jam/adminui/branches.go`); every other kit write is a branch save.
-Without a git fetcher on the serve, **Import from git**, **Track…**, **Sync** and **Untrack** are hidden.
+  Without a git fetcher on the serve, **Import from git**, **Track…**, **Sync** and **Untrack** are hidden.
 * The list's **Delete** checks only roles; the server also refuses while another kit builds on it, and the kit page disables **Delete** for both and always for `default`.
 * **Push new version** replaces `kit.yml` only (`jam.ReplaceKitYML`); the version keeps its other files.
 * A `kit.yml` with a packed `base.context` (from before kits were folders) is shown masked, or not at all, with a note to rewrite it with `jam config write`.
 * Publishing never pins followers: the config repo names a parent without a version.
 * Draft test builds have no console screen; the VS Code extension's **Build Kit Draft** runs them.
 * Depth: `metafore/books/architecture/usage/jam/ui-pages.md` (Kit pages), `kits-drafts-ui.md`, `kits-drafts.md` and `kits-git.md`.
-
 :::

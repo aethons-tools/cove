@@ -6,6 +6,7 @@ prereqs: protophor's markdown-books.md for the format and book-build.md for the 
 tier: leaf
 updated: 2026-12-13
 ---
+
 # ADR 0003: Markdown books, a Jam capability built by Jam's own book build
 
 **Status:** accepted, December 11, 2026 (COV-572).
@@ -58,12 +59,12 @@ so a page looks the same in the editor and on the site.
 **Capability first, then migration**, in this order:
 
 1. **The capability.** The book build, Markdown books in the spec board, Jam's `page` links on a book build's site,
-and the customer manual's content security policy.
-The spec board keeps working on AsciiDoc books as it does today,
-so no installation has to move.
+   and the customer manual's content security policy.
+   The spec board keeps working on AsciiDoc books as it does today,
+   so no installation has to move.
 2. **cove's books.** The one-time conversion, cove's builds and checks switched to the book build, and `goal` converted after `main`.
 3. **Later, each on its own decision.** The process book and donuts,
-and retiring the spec board's AsciiDoc support when no book needs it.
+   and retiring the spec board's AsciiDoc support when no book needs it.
 
 **Script files, not inline script.**
 The customer manual's policy moves from `script-src 'none'` to the Jam app's `script-src 'self'`:
@@ -74,7 +75,7 @@ and no page has inline script or inline style ([The site](https://aethons-tools.
 ## Options weighed
 
 | Option | Trade-off | Outcome |
-| --- | --- | --- |
+| - | - | - |
 | **A book build of Jam's own** on `unified` and `remark` | One parser for the site, the preview, and the editor. No layout has inline script or style, so the customer manual fits Jam's policy without exceptions. Versions stay branches, built one by one, as today. It costs a few hundred lines that Jam keeps: the catalog, the nav, the layouts, and the version and book switchers. | **Chosen** (the user) |
 | Astro Starlight | Navigation, search, and a polished look come with it. Its pages carry inline scripts, such as the one that sets the color theme before the first paint, and its code blocks set inline styles: Jam's policy blocks both unless each one's hash is pinned and kept up to date across upgrades. Versions need a plugin from outside the project. Its Markdown runs through the Astro pipeline, a second configuration beside the editor's. | Rejected |
 | VitePress | A fast site with search built in. Each page is a client-side app, and it has no versions. | Rejected |
@@ -85,24 +86,24 @@ and no page has inline script or inline style ([The site](https://aethons-tools.
 ## Consequences
 
 * **Two formats in the spec board for a while.**
-It kept its AsciiDoc path, with Antora, until COV-666 retired that support.
-New editing features, such as part A's editor, come to Markdown books only.
+  It kept its AsciiDoc path, with Antora, until COV-666 retired that support.
+  New editing features, such as part A's editor, come to Markdown books only.
 * **The shared standards.** The book build's plugins ship with Jam, not in jam-config's `standards/`.
-Once cove's books move, cove stops loading `standards/extensions/` and `standards/ui/`,
-which stay in its copy, unchanged, for the gate's check.
-It keeps `standards/vale/` and `standards/scripts/`,
-and two shared scripts learn about Markdown in aethons-tools/jam-config ([](../manual-vale.md)).
+  Once cove's books move, cove stops loading `standards/extensions/` and `standards/ui/`,
+  which stay in its copy, unchanged, for the gate's check.
+  It keeps `standards/vale/` and `standards/scripts/`,
+  and two shared scripts learn about Markdown in aethons-tools/jam-config ([](../manual-vale.md)).
 * **The conversion** of cove's books uses a one-time tool
-(`manual/tools/adoc-to-md.js`, removed once `goal` was [frozen](../manual-books.md#goals-changes)),
-and each page is reviewed rendered.
-The plan was that, once it merged into `main`, the editor would convert `goal`'s pages with the same tool before the next sync,
-so the sync would compare Markdown with Markdown,
-and that a spec board topic still open then would be proposed or converted first.
-`goal` was frozen instead ([Goal's changes](../manual-books.md#goals-changes)), so its pages were never converted.
+  (`manual/tools/adoc-to-md.js`, removed once `goal` was [frozen](../manual-books.md#goals-changes)),
+  and each page is reviewed rendered.
+  The plan was that, once it merged into `main`, the editor would convert `goal`'s pages with the same tool before the next sync,
+  so the sync would compare Markdown with Markdown,
+  and that a spec board topic still open then would be proposed or converted first.
+  `goal` was frozen instead ([Goal's changes](../manual-books.md#goals-changes)), so its pages were never converted.
 * **The team site's look** changes: the Spring UI bundle is an Antora theme,
-so the book build has a style sheet of its own, which both sites and the preview use.
+  so the book build has a style sheet of its own, which both sites and the preview use.
 * **Anchors** are the headings' GitHub slugs.
-A link from outside the books to an explicit AsciiDoc id that differs from its heading's slug stops landing on the section.
+  A link from outside the books to an explicit AsciiDoc id that differs from its heading's slug stops landing on the section.
 
 ## What would reopen it
 

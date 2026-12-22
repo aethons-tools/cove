@@ -6,6 +6,7 @@ prereqs: requisitioner.md for webhooks today; turn-end.md for alarms; wake-on.md
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The signal hub
 
 The **signal hub** is the one path a "something changed" signal takes through Jam.
@@ -31,16 +32,16 @@ and a subscription Jam reads from,
 opened by URL with `gocloud.dev/pubsub`:
 
 * **No hub configured:** an in-memory topic (`mem://`).
-A signal Jam publishes reaches its own subscribers in-process.
+  A signal Jam publishes reaches its own subscribers in-process.
 * **A Google Cloud hub:** the in-memory topic, plus a Pub/Sub topic and this Jam's own subscription to it
-(`gcppubsub://`; setup in [jam-hub/gcp](../jam-hub/gcp.md)).
-A signal Jam publishes reaches its own subscribers in-process at once,
-exactly as with no hub,
-and also goes to Pub/Sub for any other Jam on the hub.
-What Jam reads from its subscription goes to its subscribers too,
-except a signal it published itself:
-Jam recognizes its own by `origin` ([the envelope](signal-format.md#the-envelope)) and acknowledges it unread.
-The receiver's webhooks arrive only this way.
+  (`gcppubsub://`; setup in [jam-hub/gcp](../jam-hub/gcp.md)).
+  A signal Jam publishes reaches its own subscribers in-process at once,
+  exactly as with no hub,
+  and also goes to Pub/Sub for any other Jam on the hub.
+  What Jam reads from its subscription goes to its subscribers too,
+  except a signal it published itself:
+  Jam recognizes its own by `origin` ([the envelope](signal-format.md#the-envelope)) and acknowledges it unread.
+  The receiver's webhooks arrive only this way.
 
 Consumers see one interface either way;
 the hub only adds the Pub/Sub half.
@@ -51,7 +52,7 @@ The format is in [signal-format](signal-format.md).
 ## What publishes a signal
 
 | Source | Publishes when |
-| --- | --- |
+| - | - |
 | `github` | the receiver, or Jam's own webhook route, verifies a GitHub webhook |
 | `linear` | the receiver, or Jam's own webhook route, verifies a Linear webhook |
 | `gitlab` | the receiver, or Jam's own webhook route, verifies a GitLab webhook (an issue, or a comment on one) |
@@ -76,7 +77,7 @@ works the same with or without a hub
 ## What consumes a signal
 
 | Consumer | Takes | Does |
-| --- | --- | --- |
+| - | - | - |
 | Tracker adapter | `github`, `linear`, `gitlab` on its connection | reads the tracker's changes at once ([import](tracker-adapters.md#import)) |
 | Requisitioner | `unit` naming its project | makes a pass at once ([requisitioner](requisitioner.md#the-flow-per-poll)) |
 | Tracker relay | `github`, `linear`, `gitlab` on its connection | reads the comment feed at once |
@@ -92,20 +93,20 @@ a forged or replayed signal costs one read, or one gate run, and nothing more.
 ## Delivery
 
 * **At least once.**
-Jam acknowledges a signal once every consumer has taken it.
-A redelivered or duplicate signal repeats a read;
-consumers MUST be safe to run twice.
+  Jam acknowledges a signal once every consumer has taken it.
+  A redelivered or duplicate signal repeats a read;
+  consumers MUST be safe to run twice.
 * **Not ordered.**
-A consumer MUST NOT depend on the order of signals.
+  A consumer MUST NOT depend on the order of signals.
 * **Coalesced.**
-Each consumer coalesces a burst into one read,
-as the wake-on engine and the live refresh do today.
+  Each consumer coalesces a burst into one read,
+  as the wake-on engine and the live refresh do today.
 * **After a restart.**
-With a Google Cloud hub,
-the subscription keeps what arrived while Jam was down (up to its retention, 1 day),
-and Jam reads it on start.
-Every consumer also runs once on start,
-so nothing depends on that backlog.
+  With a Google Cloud hub,
+  the subscription keeps what arrived while Jam was down (up to its retention, 1 day),
+  and Jam reads it on start.
+  Every consumer also runs once on start,
+  so nothing depends on that backlog.
 
 ## Backstops
 
@@ -165,6 +166,6 @@ an append, a transition, or a webhook never fails because the hub did.
 ## Not yet
 
 * **Several Jams on one hub** get every signal each (one subscription each),
-but the Requisitioner still runs on one Jam only;
-electing which one is a later decision.
+  but the Requisitioner still runs on one Jam only;
+  electing which one is a later decision.
 * **Per-source topics or Pub/Sub filters**: one topic carries every source.

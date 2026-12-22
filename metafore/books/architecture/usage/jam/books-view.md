@@ -6,6 +6,7 @@ prereqs: books.md for the records and the API the view reads
 tier: leaf
 updated: 2026-12-21
 ---
+
 # The Books view
 
 The Books view shows a project's books in the Jam app:
@@ -15,7 +16,7 @@ the page tree, a page rendered, its versions, and the requests that change it.
 ## Routes and the tab
 
 | Route | Shows |
-| --- | --- |
+| - | - |
 | `p/:project/books` | the first book's start page, the first entry in its `nav.md` |
 | `p/:project/books/:book/*` | the page at that path in the book, such as `p/jam/books/architecture/usage/jam/books` |
 
@@ -29,7 +30,7 @@ A `books` live event invalidates `["books"]`, so the view refreshes when a proje
 ## The screen
 
 | Part | File | Shows |
-| --- | --- | --- |
+| - | - | - |
 | Book switcher | `BookSwitcher.tsx` | the project's books by name, with the open book selected |
 | Page tree | `PageTree.tsx` | the book's nav, from its `nav.md` files, with the open page highlighted; a page no `nav.md` lists goes under **Other pages** |
 | Version | `VersionSwitch.tsx` | **Next** (as-is) and **Goal** (every open request applied and marked), and a request picker that applies one request and those in its `after` |

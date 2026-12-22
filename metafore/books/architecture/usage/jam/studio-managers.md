@@ -6,6 +6,7 @@ prereqs: coves.md#managers-and-placement for how a raise picks a manager; serve.
 tier: leaf
 updated: 2026-11-05
 ---
+
 # Studio Managers
 
 A **Studio Manager** is a remote process that hosts studios on another machine and dials _into_ Jam; Jam registers it under a name.
@@ -27,7 +28,7 @@ Jam then treats their studios as dead: each is torn down (a no-op, since no mana
 All are clients of the admin API (see [](operators.md) for the client flags).
 
 | Verb | Does |
-| --- | --- |
+| - | - |
 | `jam manager add <name>` | Registers a manager and prints `manager <name> token (shown once): <token>`. |
 | `jam manager rotate <name>` | Mints a new token, same output line; the old token stops working. |
 | `jam manager list` | One line per manager: `<name>\tconnected=<bool>\tversion=<v>\tstudios=<n>\tcapacity=<c>\tlast-seen=<RFC3339\|->\tstrays=<n>\tmem=<used>/<total>\tdisk=<used>/<total>(<pct>%)\tactivities=<n>`; sizes in binary units (`46.0GiB`), `mem=-`/`disk=-` when not reported; `activities` counts its [work in progress](#activities). |
@@ -40,10 +41,10 @@ Managers are not part of config export/import ([backup](backup.md)); a restored 
 
 ## How a manager connects
 
-The manager calls the gRPC method `jam.manager.v1.StudioManager/Connect` on the cove-facing TLS port (:443) with metadata `authorization: Bearer <token>`.
+The manager calls the gRPC method `jam.manager.v1.StudioManager/Connect` on the cove-facing TLS port (\:443) with metadata `authorization: Bearer <token>`.
 
 * **Security:** the same RPC is also served on the plaintext dev listener `runtime.listen`, which is not loopback-enforced.
-Managers must use the TLS :443 endpoint, because the dev listener carries the bearer token in clear.
+  Managers must use the TLS \:443 endpoint, because the dev listener carries the bearer token in clear.
 * The `Hello` name must match the token's name, otherwise the stream is refused (`PermissionDenied`).
 * The `Hello` version must equal Jam's exactly, otherwise it is refused with `version mismatch: jam <J>, manager <M>`.
 * One stream per name: a new connection replaces the old one.
@@ -85,7 +86,7 @@ While a manager is disconnected, Jam does not guess:
 * Probe answers Unknown, so its studios are not reaped.
 * Teardown, Pause, Unpause and egress changes fail with "manager unavailable" until it is back; the reconciler re-drives teardown every tick.
 * A raise interrupted by a dropped stream fails and is not retried on another manager.
-Any studio it left is reported as a stray on reconnect.
+  Any studio it left is reported as a stray on reconnect.
 
 ## Reconnect
 
@@ -115,7 +116,7 @@ Remove the block, run [jam-colima](../jam-colima/host.md) next to Colima, set `r
 What Jam does at the cutover:
 
 * **Old studios are reaped.** Studios recorded on `local` (or on no manager, from before managers existed) have their identity revoked and their record dropped, with no call to any host.
-Live or idled studios whose lease Jam itself holds go on the next reconcile pass; any held under another lease go when that lease expires.
+  Live or idled studios whose lease Jam itself holds go on the next reconcile pass; any held under another lease go when that lease expires.
 * **Their containers keep running** on the Colima daemon until you remove them.
 * **Standing sessions pinned to `local` are placed fresh** on a connected manager and re-pinned there; their state is not carried over.
 

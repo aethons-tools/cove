@@ -6,6 +6,7 @@ prereqs: none
 tier: section
 updated: 2026-12-04
 ---
+
 # `jam-studio-agent`—the process in a studio
 
 `jam-studio-agent` ships in every studio image.
@@ -14,7 +15,7 @@ Nobody runs it by hand.
 Its two forms, `jam-studio-agent` and `jam-studio-agent mcp`, are in the manual (`metafore/books/help/commands/jam-studio-agent/command-syntax.md`).
 
 | Doc | Read when |
-| --- | --- |
+| - | - |
 | [attach](attach.md) | You are configuring or debugging `jam-studio-agent`, or need how an agent episode is run, woken, interrupted, compacted, or cleared. |
 | [open-episode](open-episode.md) | You need why an agent's process stays alive between turns, or what closes it. |
 

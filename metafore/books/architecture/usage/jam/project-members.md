@@ -6,26 +6,27 @@ prereqs: comms-addressing.md for how a target names a member or room; roster.md 
 tier: leaf
 updated: 2026-11-14
 ---
+
 # Project members and rooms
 
 A **Project** (the same namespace a `Role` lives in—see [roster.md](roster.md))
 has two kinds of addressable things:
 
 * **Members**—users in the Jam-wide [identity registry](roster.md) with a
-membership in the project. A member is addressed by their user name or id
-(`user:<name|usr_id>`). Their tracker `@`-handle is the **account** linked to
-them on the connection of the tracker's kind (`linear`, or their login on
-`github` for a GitHub-tracked Jam, whatever handle they hold on the other);
-their Discord user id is the account on the `discord` connection. Their
-per-project **delivery** addresses (for example, a Discord inbox) live on the membership. A user's **logins** link them to
-their admin login (OIDC `sub`, or `local` on loopback), so Jam knows who is
-behind an admin request, for example to own a
-[personal session](personal-sessions.md). Their **OIDC identity bindings**
-`{Issuer, Subject}` are for a browser login, for example [`/app/user`](intercom-ui.md);
-they are opaque, never secrets, and both parts are non-empty.
+  membership in the project. A member is addressed by their user name or id
+  (`user:<name|usr_id>`). Their tracker `@`-handle is the **account** linked to
+  them on the connection of the tracker's kind (`linear`, or their login on
+  `github` for a GitHub-tracked Jam, whatever handle they hold on the other);
+  their Discord user id is the account on the `discord` connection. Their
+  per-project **delivery** addresses (for example, a Discord inbox) live on the membership. A user's **logins** link them to
+  their admin login (OIDC `sub`, or `local` on loopback), so Jam knows who is
+  behind an admin request, for example to own a
+  [personal session](personal-sessions.md). Their **OIDC identity bindings**
+  `{Issuer, Subject}` are for a browser login, for example [`/app/user`](intercom-ui.md);
+  they are opaque, never secrets, and both parts are non-empty.
 * **Rooms**—the project's named channels (`channel:<name>`) in Jam's channel
-registry, each with an id and a **binding** of a `Ref` (a tracker issue
-identifier like `ACME-1`, or a Discord channel id) on a connection.
+  registry, each with an id and a **binding** of a `Ref` (a tracker issue
+  identifier like `ACME-1`, or a Discord channel id) on a connection.
 
 A ref receives replies for at most one room: binding a taken ref is refused
 (`409`). Removing a room archives it.

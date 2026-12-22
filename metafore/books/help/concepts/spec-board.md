@@ -2,6 +2,7 @@
 id: ROOT/concepts/spec-board
 conventions: [labels-are-in-sentence-case]
 ---
+
 # The spec board
 
 The **spec board** is where you and an agent write a change to your product's docs together.
@@ -10,7 +11,7 @@ changed text in orange, added text in green, and removed text struck through in 
 A page a request adds shows on the board right away, all in green, in its place among your docs' pages.
 You select text and type to change it,
 and you both edit at once.
-Your docs keep each change as a *request*:
+Your docs keep each change as a _request_:
 a proposal for the docs that your team reviews and agrees to before it's built.
 
 Any Jam installation can use the spec board,
@@ -47,9 +48,9 @@ and it opens the request for review.
 The `protophor` plugin does more than edit your docs:
 
 * It builds your docs site, for you to publish,
-with a version for what's released, what's built, and what's planned,
-and a second copy for your customers without your team-only notes.
+  with a version for what's released, what's built, and what's planned,
+  and a second copy for your customers without your team-only notes.
 * It checks each request before review:
-broken links, style, and changes that clash with another request.
+  broken links, style, and changes that clash with another request.
 * When an agent names one of your pages in a conversation,
-the name links to the page on your docs site.
+  the name links to the page on your docs site.

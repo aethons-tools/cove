@@ -6,6 +6,7 @@ prereqs: standing-sessions.md for standing sessions, reset and the reconciler; s
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Upgrading a session
 
 A studio keeps the image it was raised on.
@@ -17,13 +18,13 @@ build, a build-changing kit edit, a [model-spec](model-specs.md) change, or a [r
 All of these queue the same upgrade, keyed by the session's id:
 
 * `jam studio upgrade --id <label|id> [--force] [--wait] [--wait-timeout 15m]`
-(admin `POST /admin/coves/{id}/upgrade[?force=true]`), for every session kind;
+  (admin `POST /admin/coves/{id}/upgrade[?force=true]`), for every session kind;
 * `jam standing upgrade --project P --role R <name>`
-(admin `POST /admin/roles/{project}/{role}/standing/{name}/upgrade[?force=true]`),
-which names a declared standing session;
+  (admin `POST /admin/roles/{project}/{role}/standing/{name}/upgrade[?force=true]`),
+  which names a declared standing session;
 * **Upgrade** on the role page's standing rows
-([ui-projects](ui-projects.md)),
-highlighted when the session's image is `stale`.
+  ([ui-projects](ui-projects.md)),
+  highlighted when the session's image is `stale`.
 
 A request records intent and answers at once, without waiting for a build.
 A request that is refused (**404** or **409** below) answers without resolving anything.
@@ -36,11 +37,11 @@ and the resolution goes on without it, for at most 2 minutes.
 It MUST answer:
 
 * **202** `{"pending":true,"state":"queued"}` when it queues one.
-A re-queue keeps the one upgrade, OR-ing `force`.
+  A re-queue keeps the one upgrade, OR-ing `force`.
 * **200** `{"pending":false,"reason":"already current"}` when the studio's image is `ok`,
-unless `force`; `unknown` is queued.
+  unless `force`; `unknown` is queued.
 * **409** when the session asked to `end`, when a reset is pending (the reset raises it fresh anyway),
-or when it was raised before recovery existed (`not restartable`: end it instead).
+  or when it was raised before recovery existed (`not restartable`: end it instead).
 * **404** for no such session, or one that has ended.
 
 Only operators may request an upgrade.
@@ -50,34 +51,34 @@ Only operators may request an upgrade.
 The supervisor's reconcile loop takes each pending upgrade through these passes:
 
 1. **Prepare** (`preparing`): it builds the image a raise would run now, off its lock, and
-waits until that image is ready,
-on the manager that holds the session's state only:
-a standing session's [pin](coves.md#managers-and-placement),
-and any other session's manager, where its recovery re-raises it.
-An unavailable manager keeps it `preparing`.
-Nothing is torn down meanwhile; a slow or failed build is no raise failure.
-While the build runs, the
-state carries the manager's reported step (`preparing: building step 7/12`;
-[activities](studio-managers.md#activities)).
+   waits until that image is ready,
+   on the manager that holds the session's state only:
+   a standing session's [pin](coves.md#managers-and-placement),
+   and any other session's manager, where its recovery re-raises it.
+   An unavailable manager keeps it `preparing`.
+   Nothing is torn down meanwhile; a slow or failed build is no raise failure.
+   While the build runs, the
+   state carries the manager's reported step (`preparing: building step 7/12`;
+   [activities](studio-managers.md#activities)).
 2. **Wait for idle** (`waiting-for-idle: <state>`): right before the teardown
-it re-checks that the session is between episodes—`idled`, or live and
-`waiting`, `blocked` or `done`. `running`, `raising`, an unreported activity,
-and [`holding`](turn-end.md#holding) (background tasks a teardown would stop)
-are busy: the upgrade waits, it is never refused. `--force` skips the wait.
+   it re-checks that the session is between episodes—`idled`, or live and
+   `waiting`, `blocked` or `done`. `running`, `raising`, an unreported activity,
+   and [`holding`](turn-end.md#holding) (background tasks a teardown would stop)
+   are busy: the upgrade waits, it is never refused. `--force` skips the wait.
 3. **Restart**: the session's [Restart](session-view.md), once the image is ready.
-A standing session gets a plain teardown, and its reconciler raises it again.
-Any other session is [recovered](coves.md#recovery) at once:
-its studio is torn down and re-raised under the same id, on the same manager.
-The restart pass MUST re-check that manager first:
-if it has dropped out since the prepare pass, the upgrade stays pending (`waiting-for-manager`)
-rather than restarting the session on a manager without its volumes.
-Either way its volumes are kept, and the new studio **resumes its conversation, workspace, and [session record](standing-state.md#the-session-record-across-a-restart)** (its Docker
-cache starts clean: it is the studio's).
-A failed teardown stays pending
-(`teardown-failed: <reason>`), retried every pass.
-A failed re-raise is the reconciler's (a standing name backs off)
-or recovery's (attempts back off, and recovery gives up as it would after a crash).
-A standing name with no studio is just raised, its backoff cleared.
+   A standing session gets a plain teardown, and its reconciler raises it again.
+   Any other session is [recovered](coves.md#recovery) at once:
+   its studio is torn down and re-raised under the same id, on the same manager.
+   The restart pass MUST re-check that manager first:
+   if it has dropped out since the prepare pass, the upgrade stays pending (`waiting-for-manager`)
+   rather than restarting the session on a manager without its volumes.
+   Either way its volumes are kept, and the new studio **resumes its conversation, workspace, and** [**session record**](standing-state.md#the-session-record-across-a-restart) (its Docker
+   cache starts clean: it is the studio's).
+   A failed teardown stays pending
+   (`teardown-failed: <reason>`), retried every pass.
+   A failed re-raise is the reconciler's (a standing name backs off)
+   or recovery's (attempts back off, and recovery gives up as it would after a crash).
+   A standing name with no studio is just raised, its backoff cleared.
 
 An End, a standing dismissal, or a reset that lands while an upgrade is pending MUST drop it.
 
@@ -87,13 +88,13 @@ An upgraded ticket worker is the same session,
 so it MUST keep everything a recovery keeps:
 
 * its ticket, its report, and its allocator slot.
-Its instance stays through the restart,
-so the [Requisitioner](requisitioner.md) never sees the ticket as free;
+  Its instance stays through the restart,
+  so the [Requisitioner](requisitioner.md) never sees the ticket as free;
 * its place as the unit's current worker.
-The re-raise records the same worker again,
-which adds no turn to the unit's record ([work-units](work-units.md#writes));
+  The re-raise records the same worker again,
+  which adds no turn to the unit's record ([work-units](work-units.md#writes));
 * its work log, its channels, and the messages that arrive while it restarts,
-which its `read` returns once it's back.
+  which its `read` returns once it's back.
 
 ## Watching an upgrade
 

@@ -2,6 +2,7 @@
 id: ROOT/inbox/composer
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Writing a message
 
 You write in the **composer**, the box at the bottom of a conversation.
@@ -14,14 +15,14 @@ To start a new conversation, click **New message** at the top of the rail.
 **New message** lists everyone you can write to, grouped by project:
 
 * People, marked **person**.
-Click one for a DM.
-For a group DM, tick the boxes of several people in one project,
-then click **Message** and their names.
+  Click one for a DM.
+  For a group DM, tick the boxes of several people in one project,
+  then click **Message** and their names.
 * Live agents, marked **agent**. Your message goes to a DM with the agent.
 * Units of work, marked **work**.
-Choose **Log** to post to the work log,
-or **Worker** to DM the agent working on it now
-([Reaching the work](../concepts/work.md#reaching-the-work)).
+  Choose **Log** to post to the work log,
+  or **Worker** to DM the agent working on it now
+  ([Reaching the work](../concepts/work.md#reaching-the-work)).
 * Rooms, marked **room**.
 
 Type in the search box to filter the list,
@@ -127,16 +128,14 @@ its chip says why, and the file is not sent.
 Attachments also work in a new message.
 
 :::internal
-
 ## Notes for the team
 
 * The composer is `web/app/src/composer/Composer.tsx`;
-New message is `web/app/src/compose` (`RecipientPicker`, `NewMessage`, route `/app/user/new?to=…`).
+  New message is `web/app/src/compose` (`RecipientPicker`, `NewMessage`, route `/app/user/new?to=…`).
 * A send is `POST /app/user/api/messages`
-(`to`: a channel id, `user:<id>`, `chat:user:<id>,user:<id>…`, `session:<actor>`, or `worker:<key>`);
-uploads are `POST /app/user/uploads`.
+  (`to`: a channel id, `user:<id>`, `chat:user:<id>,user:<id>…`, `session:<actor>`, or `worker:<key>`);
+  uploads are `POST /app/user/uploads`.
 * Drafts and the draft stack are in the tab's `sessionStorage` (`me-reply:` and `me-drafts:` keys). For the composer's modes and where it keeps the mode, see `metafore/books/architecture/usage/jam/intercom-composer.md#modes`.
 * Architecture pages: `metafore/books/architecture/usage/jam/intercom-ui.md` (the composer)
-and `attachments.md`.
-
+  and `attachments.md`.
 :::

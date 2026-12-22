@@ -7,6 +7,7 @@ tier: leaf
 updated: 2026-11-30
 normative: true
 ---
+
 # Observing sessions
 
 Operators read other sessions in the admin timeline, the NDJSON export, and the session view.
@@ -23,17 +24,17 @@ scope:
 ```
 
 * `all` is the only value; the config repo MUST refuse any other.
-A role without `scope.observe` MUST get `403` from every endpoint below.
-Jam reads the grant on each request, so removing it takes effect at the next one.
+  A role without `scope.observe` MUST get `403` from every endpoint below.
+  Jam reads the grant on each request, so removing it takes effect at the next one.
 * It grants reading only.
-An observing session MUST NOT be able to message, steer, interrupt, or end the sessions it reads,
-and its reads MUST NOT be visible to them:
-every endpoint is a `GET`, and none moves a cursor or writes to the intercom.
+  An observing session MUST NOT be able to message, steer, interrupt, or end the sessions it reads,
+  and its reads MUST NOT be visible to them:
+  every endpoint is a `GET`, and none moves a cursor or writes to the intercom.
 * It covers every session: standing, ticket, manual, and personal sessions, with their DMs.
 * `jam role list` prints `observe=all` or `observe=none`,
-the admin API's `GET /admin/roles` carries `observe`,
-and the admin console's role page shows **Observes sessions** (`RoleDetail.observes`).
-Only the config repo sets it.
+  the admin API's `GET /admin/roles` carries `observe`,
+  and the admin console's role page shows **Observes sessions** (`RoleDetail.observes`).
+  Only the config repo sets it.
 
 ## Endpoints
 
@@ -45,7 +46,7 @@ which keeps a session's events after it ends
 the store has no session record of its own once Jam tears a session down.
 
 | Request | Returns |
-| --- | --- |
+| - | - |
 | `GET /squawks/observe/sessions?since=<RFC 3339>&until=<RFC 3339>` | `{"sessions": [...]}`: every session with a stream active in the window (default: the 24 hours before `until`, which defaults to now), most recently active first. A stream is active when its first and last event times (`StreamInfo.FirstAt`, `LastAt`) overlap the window. Each entry has `id`, the session's short id ([ids](ids.md#names-on-screen)); `label`, from the session's intercom party, which outlives it, with a full id in it (a session without a label) shown as its short id; `kind`, `project`, `role`, `unit`, `owner`, and `raised_at`, from its newest event's stamp; `first_at` and `last_at`, its streams' first and last event times (a session that ended has no other end time); `live`, whether Jam still runs it; its **lifetime** `totals` (`sessionevents.Totals`: `turns`, `episodes`, `tool_calls`, `errors`, `input_tokens`, `output_tokens`, `cost_usd`); and `window_totals`, the same fields over the events observed in the window alone. Both MUST count each turn's cost once ([Turn cost](#turn-cost)). |
 | `GET /squawks/observe/sessions/{id}/activity?anchor=&id=&dir=&limit=` | The session's messages in and out, in every conversation, paged as the session view's activity is ([session-activity](session-activity.md)): `anchor` (`end`, the default, `start`, or `id`), `id`, `dir` (`forward`, the default, or `backward`), and `limit` (default 50, at most 500). `{"messages", "page_first", "page_last", "earlier", "later"}`; each message has the `read` entry's fields (`id`, `at`, `body`, `content_type`, `from`, `channel`, `parts`) and `out`, whether the session sent it. |
 | `GET /squawks/observe/sessions/{id}/streams` | `{"streams": [...]}`: the session's streams, one for each agent process, oldest first: `stream_id`, `first_at`, `last_at`, `last_seq`, and `events`. |
@@ -67,7 +68,7 @@ in the order the events were observed, whatever order it reads the streams in,
 so no turn is counted twice.
 
 * `404` for an unknown session (no events and no record in Jam) or stream; `400` for a bad parameter;
-`405` for any method but `GET`; `503` when the Jam records no session events.
+  `405` for any method but `GET`; `503` when the Jam records no session events.
 * Events keep jam-studio-agent's redaction; nothing more is removed.
 
 ## Tools

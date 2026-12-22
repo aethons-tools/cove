@@ -6,6 +6,7 @@ prereqs: roster.md for roles; standing-state.md for what a restart keeps; coves.
 tier: leaf
 updated: 2026-12-18
 ---
+
 # Standing sessions
 
 A **standing session** is a named, long-lived agent that an operator declares on
@@ -40,12 +41,12 @@ Like every admin verb they take `--app`/`--admin-url`/`--token`
 ([](operators.md)); without `--project` they act on the `default` project.
 
 * **list** prints each declared name, its session id (`-` until first raised), and that
-studio's `phase` and [`image`](coves.md#the-studio-verbs) status (`-` when none runs,
-or—with a warning on stderr—when Jam can't list studios).
+  studio's `phase` and [`image`](coves.md#the-studio-verbs) status (`-` when none runs,
+  or—with a warning on stderr—when Jam can't list studios).
 * **reset** keeps the name but deletes its studio and state, so Jam raises it
-fresh (see [Reset](#reset)).
+  fresh (see [Reset](#reset)).
 * **upgrade** queues a restart on the current image, keeping its state
-(`--force`, `--wait`; see [](standing-upgrade.md)).
+  (`--force`, `--wait`; see [](standing-upgrade.md)).
 
 Each declaration **is a session** (Jam's standing-session map): its first raise
 starts one with a minted `ses_…` id (`standing list` shows it); every restart or
@@ -58,7 +59,7 @@ or looks like a short id, such as `ses_aa0003` ([ids](ids.md)), since a short id
 ## The admin routes
 
 | Route | Result |
-| --- | --- |
+| - | - |
 | `GET /admin/roles/{project}/{role}/standing` | **200** with the declared list, prompts included, each with its pending `upgrade` state (omitted when none). **404** for an unknown role. |
 | `POST /admin/roles/{project}/{role}/standing/{name}/upgrade[?force=true]` | **202** `{"pending":true,"state":…}` queued; **200** already current or not started yet. **409** a reset is pending or the session id is held by another studio; **404**; **503** without the standing reconciler. See [Upgrading](standing-upgrade.md). |
 | `POST /admin/roles/{project}/{role}/standing/{name}/reset` | **200** `{"pending":false}`: studio torn down and state deleted, declaration kept. **202** `{"pending":true,"reason":…}`: still in progress (see [Reset](#reset)). **404** if the role or the name doesn't exist. **409** if the session id is held by a studio that isn't this session. **503** without the standing reconciler. |
@@ -74,13 +75,13 @@ name:
 
 * **Its studio is live**: nothing to do.
 * **It has no studio**: Jam asks the Allocator for a standing slot (see
-[Admission](#admission)), then raises the studio as the name's session, with
-the declared prompt as-is. Who it is (the standing session `<name>`) and how to
-message people come from the Boilerplate of its [session context](session-context.md).
+  [Admission](#admission)), then raises the studio as the name's session, with
+  the declared prompt as-is. Who it is (the standing session `<name>`) and how to
+  message people come from the Boilerplate of its [session context](session-context.md).
 * **Its studio died**: the supervisor detects it and tears it down (see
-[coves](coves.md#the-model)). That frees its reservation, and the next pass
-raises the name again. The new studio **resumes** the old one's conversation
-and workspace ([State across restarts](#state-across-restarts)).
+  [coves](coves.md#the-model)). That frees its reservation, and the next pass
+  raises the name again. The new studio **resumes** the old one's conversation
+  and workspace ([State across restarts](#state-across-restarts)).
 
 **Backoff.** If a raise fails, Jam releases the slot and waits before trying
 that name again: 30 seconds, then doubling (1 minute, 2 minutes, …) up to 30 minutes. The backoff is per name,
@@ -116,8 +117,8 @@ and the resume rules are in [](standing-state.md). A standing session is pinned 
 
 ## Reset
 
-`standing reset` (or the UI's **Reset**) tears the name's studio down, *deletes
-its volumes and ends its session*, keeping the declaration; the reconciler then
+`standing reset` (or the UI's **Reset**) tears the name's studio down, _deletes
+its volumes and ends its session_, keeping the declaration; the reconciler then
 starts a **new session** (a new id, so a new inbox too) with the declared prompt. It runs inside the reconciler (one pass
 at a time) and clears the name's raise backoff. Use it when a session's
 conversation or workspace has gone bad. A name that is down has its volumes
@@ -149,11 +150,11 @@ resuming its state.
 A standing grant must name a declared session. Otherwise it is denied.
 
 * The grant goes through the allocation ledger and is
-capped at **the number of names declared on the role**
-([The allocation ledger](serve-store.md#the-allocation-ledger)). Standing
-reservations are counted separately from ephemeral and personal ones, so a dead
-name's slot can't be taken by another kind. A standing reservation leaked by a
-crash between the grant and the raise is reclaimed by the reconcile sweep.
+  capped at **the number of names declared on the role**
+  ([The allocation ledger](serve-store.md#the-allocation-ledger)). Standing
+  reservations are counted separately from ephemeral and personal ones, so a dead
+  name's slot can't be taken by another kind. A standing reservation leaked by a
+  crash between the grant and the raise is reclaimed by the reconcile sweep.
 
 ## Messaging
 

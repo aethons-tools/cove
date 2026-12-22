@@ -7,6 +7,7 @@ tier: leaf
 updated: 2026-11-18
 normative: true
 ---
+
 # Keeping an episode open until the idle deadline
 
 An episode whose process stopped as soon as its turn was over
@@ -28,16 +29,16 @@ so its episodes end at the turn's end;
 so does any jam-studio-agent that has received no `IdleTimeout`.
 
 * `IdleTimeout{ms}`: the timeout that applies at the next turn end,
-in milliseconds, `0` for none.
-That is the role's timeout, or the agent's `idle_timeout` override when one applies to that turn end.
-Jam MUST send it first on every Attach stream and each time that value changes,
-including when an override is set during a turn.
+  in milliseconds, `0` for none.
+  That is the role's timeout, or the agent's `idle_timeout` override when one applies to that turn end.
+  Jam MUST send it first on every Attach stream and each time that value changes,
+  including when an override is set during a turn.
 * `IdleDeadline{at}`: the armed deadline, a Unix time in milliseconds, `0` for none.
-Jam MUST send it each time it arms, changes, or disarms the deadline
-while the session is `holding` or `waiting`.
-Jam MUST NOT push the deadline it clears when a turn starts:
-jam-studio-agent drops its deadline itself when it starts a turn,
-so a late push can't close an episode that should stay open.
+  Jam MUST send it each time it arms, changes, or disarms the deadline
+  while the session is `holding` or `waiting`.
+  Jam MUST NOT push the deadline it clears when a turn starts:
+  jam-studio-agent drops its deadline itself when it starts a turn,
+  so a late push can't close an episode that should stay open.
 
 Jam sees a role edit's new timeout on its next reconcile tick, and pushes it then.
 It pushes the deadline at every turn end, `0` included, so a studio never keeps one from an earlier turn,
@@ -84,13 +85,13 @@ unless it needs a new episode.
 It needs one when:
 
 * the deadline has passed, whichever side saw it first:
-the wake's reasons include `idle`,
-or the agent's deadline is past when the wake arrives (for example, after its studio was paused);
+  the wake's reasons include `idle`,
+  or the agent's deadline is past when the wake arrives (for example, after its studio was paused);
 * the connector or the model spec changed since the episode started.
-Before writing a wake into an open episode,
-jam-studio-agent re-fetches the connector (`GET /connector`),
-as it re-fetches the session context
-([session-context](../jam/session-context.md#refresh)).
+  Before writing a wake into an open episode,
+  jam-studio-agent re-fetches the connector (`GET /connector`),
+  as it re-fetches the session context
+  ([session-context](../jam/session-context.md#refresh)).
 
 For a wake that needs a new episode, jam-studio-agent closes stdin,
 waits for the process to exit,
@@ -105,8 +106,8 @@ so keeping the cache warm starts no process.
 
 * **Interrupt** is ignored as `not in a turn`, as it is between turns.
 * **Compact** is written into the open episode at once, as it is while holding;
-no maintenance episode runs.
-The episode stays open afterward, until the deadline.
+  no maintenance episode runs.
+  The episode stays open afterward, until the deadline.
 * **Clear** closes the open episode, then applies as it does while waiting:
-the next episode starts without `--continue`
-([session controls](attach.md#session-controls-interrupt-compact-clear)).
+  the next episode starts without `--continue`
+  ([session controls](attach.md#session-controls-interrupt-compact-clear)).

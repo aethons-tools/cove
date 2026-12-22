@@ -2,6 +2,7 @@
 id: ROOT/concepts/model-spec
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Model specs
 
 A **model spec** says how a role's agents run.
@@ -165,23 +166,21 @@ This includes `claude-default`
 while any role names no spec.
 
 :::internal
-
 ## Notes for the team
 
 * The spec is the `model-spec` entity: `model-specs/<name>.yml` in the config repo
-(`kind: model-spec`, the Claude Code version as `harness-version`, no `name:`),
-the `model_specs` table, and the `model_spec` field of `GET /connector`.
+  (`kind: model-spec`, the Claude Code version as `harness-version`, no `name:`),
+  the `model_specs` table, and the `model_spec` field of `GET /connector`.
 * The harness checks and applies the spec before each episode (`internal/agentrun/workload.go`);
-the version and plugins are build inputs of the harness layer, so they are in the image's build digest.
+  the version and plugins are build inputs of the harness layer, so they are in the image's build digest.
 * The seed is `jam.EnsureDefaultModelSpec` at `jam serve` startup, version `modelspec.DefaultClaudeVersion`.
-With no pool and no `anthropic` destination, nothing is seeded:
-unbound roles get no spec, and their studios keep the built-in defaults with no version check.
+  With no pool and no `anthropic` destination, nothing is seeded:
+  unbound roles get no spec, and their studios keep the built-in defaults with no version check.
 * Header rules apply only on the destination that serves the provider's API
-(the one whose connector sets `ANTHROPIC_BASE_URL`, or `ANTHROPIC_VERTEX_BASE_URL` for vertex);
-`bedrock` specs have none, so their rules apply nowhere.
-A rule that names a header the destination's identity-in or apply spec uses is skipped, with a WARN.
+  (the one whose connector sets `ANTHROPIC_BASE_URL`, or `ANTHROPIC_VERTEX_BASE_URL` for vertex);
+  `bedrock` specs have none, so their rules apply nowhere.
+  A rule that names a header the destination's identity-in or apply spec uses is skipped, with a WARN.
 * `model.effort` is not checked at write; Claude Code takes `low` to `max`.
 * Depth: `metafore/books/architecture/usage/jam/model-specs.md`, `model-spec-harness.md`,
-`model-spec-headers.md` and `model-spec-policy.md`.
-
+  `model-spec-headers.md` and `model-spec-policy.md`.
 :::

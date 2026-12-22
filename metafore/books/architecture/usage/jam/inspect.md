@@ -6,6 +6,7 @@ prereqs: coves.md, session-context.md, connector.md
 tier: leaf
 updated: 2026-11-01
 ---
+
 # Inspecting a studio's setup
 
 `jam role inspect <project>/<role>` shows what a studio of the role raised
@@ -15,7 +16,7 @@ now; `identity` is never diffed; a deleted role gives a note instead). Both take
 `--json` and `--section <name>` (repeatable or comma-separated; an unknown name
 is an error). A bare `<role>` is in the default project; a studio is its
 session id or the label of a live manual session; an unknown role or studio is
-404. Inspect never fails as a whole: a part that cannot be produced renders
+404\. Inspect never fails as a whole: a part that cannot be produced renders
 `unavailable` with a fixed reason and the rest renders.
 
 Routes (operator auth, like every `/admin/*` route; each call is logged
@@ -42,8 +43,8 @@ as in the command-line tool (a bidi override shows as `\u202e`). Opening it neve
 agent or role page, and a read is never retried or repeated on focus. Chips
 filter to one section (the API's `?sections=`). An image-manager selector
 shows when two or more managers are connected. On a studio, a `stale vs role`
-button loads that section's diff against a raise now in place, and *Diff vs
-role* (`?diff=role`) diffs every section. Read-only, behind the same admin auth;
+button loads that section's diff against a raise now in place, and _Diff vs
+role_ (`?diff=role`) diffs every section. Read-only, behind the same admin auth;
 each load is logged `ui setup inspected` (operator, subject, sections).
 
 ## Sections
@@ -51,7 +52,7 @@ each load is logged `ui setup inspected` (operator, subject, sections).
 In this order:
 
 | Section | Shows |
-| --- | --- |
+| - | - |
 | `identity` | project, role, session kind, studio id, phase, raised at (a role render is a would-be ephemeral session: no unit, no owner) |
 | `context` | every [session-context](session-context.md) file at its real path under `/agent-data/context/`, sizes, each layer's core budget used, compile warnings |
 | `egress` | the effective allow-list—the role's list (marked when outside the kit ceiling) or the kit default—then the sealed base rows |

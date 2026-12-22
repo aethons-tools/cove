@@ -6,6 +6,7 @@ prereqs: none
 tier: leaf
 updated: 2026-12-21
 ---
+
 # cove—Project Overview
 
 This repo builds Jam and the **hardened Claude Code studios** it runs: a Studio
@@ -26,19 +27,19 @@ or change files it shouldn't.
 The Studio Manager puts the agent inside a sandbox with three properties baked in:
 
 1. **Egress is locked down**—the VM can only reach an allow-listed set of domains (Anthropic, GitHub, PyPI, …)
-through an in-VM Squid proxy,
-with `nftables` dropping everything else.
-The allow-list is **additive**—a sealed base, an always-on infra list and the
-kit's list, which a Jam role's policy may replace within the kit's ceiling (see
-[Egress: four additive allow-lists and a ceiling](#egress-four-additive-allow-lists-and-a-ceiling))—so a kit can _widen_ egress without ever weakening the sealed base. A user's own kit files can never weaken this.
+   through an in-VM Squid proxy,
+   with `nftables` dropping everything else.
+   The allow-list is **additive**—a sealed base, an always-on infra list and the
+   kit's list, which a Jam role's policy may replace within the kit's ceiling (see
+   [Egress: four additive allow-lists and a ceiling](#egress-four-additive-allow-lists-and-a-ceiling))—so a kit can _widen_ egress without ever weakening the sealed base. A user's own kit files can never weaken this.
 2. **Secrets never reach disk or the host process table**—Jam's broker holds the real credentials and a studio holds only a scoped identity
-token ([connector](usage/jam/connector.md)); what a raise stages into the studio
-(jam-studio-agent's environment and prompt) goes over SSH stdin into tmpfs, never `argv`, and never disk.
+   token ([connector](usage/jam/connector.md)); what a raise stages into the studio
+   (jam-studio-agent's environment and prompt) goes over SSH stdin into tmpfs, never `argv`, and never disk.
 3. **The hardening is foolproof**—the security-critical files (egress rules, sshd config, entrypoint) ship embedded in the binary
-and are layered on _last_,
-so they always win over anything the user supplies.
-Agent docs and skills are not security-critical:
-they ship in the kit base (`jam-studio-base`), so a kit can override them.
+   and are layered on _last_,
+   so they always win over anything the user supplies.
+   Agent docs and skills are not security-critical:
+   they ship in the kit base (`jam-studio-base`), so a kit can override them.
 
 The Studio Manager reaches every studio over SSH (`internal/sshargs`) with a key it
 bakes into the image.
@@ -51,18 +52,18 @@ is no kit overlay. The image is layered
 **`FROM ${BASE}` → harness → hardening**:
 
 1. **Harness layer** (generated, `internal/harnessinstall`)—a `FROM ${BASE} AS harness`
-stage that installs the agent's command-line tool at the model-spec's **exact version** (`claude`:
-the native installer `curl -fsSL https://claude.ai/install.sh | bash -s X.Y.Z`
-as `agent`, the `/usr/local/bin/claude` symlink, `ENV DISABLE_AUTOUPDATER=1`),
-then seeds the spec's `claude.plugins` (below), merges the baseline Claude
-preferences under the first-boot user `settings.json`, and last installs
-Claude Code's managed settings `/etc/claude-code/managed-settings.json`—sandbox-wide policy only, Claude-specific so not a hardening file; see
-[Managed settings vs. preferences (COV-245)](usage/jam/model-spec-harness.md#managed-settings-vs-preferences-cov-245). It is *model-spec-mediated, not
-a hardening concern*: a studio gets its raising role's spec's version and plugins
-([](usage/jam/model-spec-harness.md)), or with none the
-default install—the pinned `modelspec.DefaultClaudeVersion` (bumped by Renovate) and its plugins.
-Sitting after the kit base, a bump of that tool rebuilds only from this stage on (Docker
-layer cache). It needs no secret—the install is unauthenticated.
+   stage that installs the agent's command-line tool at the model-spec's **exact version** (`claude`:
+   the native installer `curl -fsSL https://claude.ai/install.sh | bash -s X.Y.Z`
+   as `agent`, the `/usr/local/bin/claude` symlink, `ENV DISABLE_AUTOUPDATER=1`),
+   then seeds the spec's `claude.plugins` (below), merges the baseline Claude
+   preferences under the first-boot user `settings.json`, and last installs
+   Claude Code's managed settings `/etc/claude-code/managed-settings.json`—sandbox-wide policy only, Claude-specific so not a hardening file; see
+   [Managed settings vs. preferences (COV-245)](usage/jam/model-spec-harness.md#managed-settings-vs-preferences-cov-245). It is _model-spec-mediated, not
+   a hardening concern_: a studio gets its raising role's spec's version and plugins
+   ([](usage/jam/model-spec-harness.md)), or with none the
+   default install—the pinned `modelspec.DefaultClaudeVersion` (bumped by Renovate) and its plugins.
+   Sitting after the kit base, a bump of that tool rebuilds only from this stage on (Docker
+   layer cache). It needs no secret—the install is unauthenticated.
 2. **Non-overridable hardening** (embedded; `FROM harness`)—`nftables.conf`, `squid.conf` (its four additive allow-list ACLs—base, infra, kit, session—and the empty session egress file the session ACL reads), sshd hardening, the entrypoint and its `/agent-data` seeding _mechanism_ (`seed-agent-data.sh`—not the seeded content), `sshd` `AcceptEnv` config, the git credential helper, the managed Claude settings, the sealed environment (`CLAUDE_CONFIG_DIR=/agent-data`, the proxy vars), the version-locked `jam-studio-agent` binary, and—for the opt-in `docker:true` boot path—the systemd egress unit (`jam-egress.service`) plus the `docker`/`ssh` ordering drop-ins and the inner-dockerd `daemon.json` (see the [Sysbox docker-in-sandbox design](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-08-08-sysbox-docker-in-sandbox-design.md#d-init-model--daemon-lifecycle)).
 3. **Generated**—the kit's egress list (baked into `allowed_domains.kit.txt` and the `egress_ceiling.txt` bound), the Jam host (and the destinations domain's subdomains, if set) into `allowed_domains.infra.txt`, the kit's MCP servers, and the managed public key (see [Egress: four additive allow-lists and a ceiling](#egress-four-additive-allow-lists-and-a-ceiling)).
 
@@ -162,7 +163,7 @@ request passes if it matches **any**, so a kit can only _widen_ egress, never by
 the sealed base or the `nftables` lock:
 
 | file | source | when | scope |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `allowed_domains.txt` | sealed hardening | baked | base, unconditional |
 | `allowed_domains.infra.txt` | the Jam host (the manager's `colima.jam-host`), and `.<domain>` when the manager sets `colima.destinations-domain` | baked at build | every studio; a role can't remove it |
 | `allowed_domains.kit.txt` | the **active policy list**: the studio kit's `egress:` by default | baked at build; replaced at raise for a Jam role with a policy | every studio |
@@ -218,7 +219,7 @@ published port; that traffic stays inside the sandbox.
 How the running pieces connect:
 
 | Piece | Runs | Links |
-| --- | --- | --- |
+| - | - | - |
 | Jam (`jam serve`) | anywhere, including [a container](usage/jam/container.md) | [](usage/jam/serve.md) |
 | Studio Managers (`jam-colima`) | bare-metal next to their substrate (Colima), dialing Jam | [](usage/jam-colima/host.md), [](usage/jam/studio-managers.md) |
 | Studios (`jam-studio-agent`) | on a manager's host, dialing Jam's Attach stream | [jam-studio-agent/attach](usage/jam-studio-agent/attach.md#jam-studio-agent-the-in-cove-client) |
@@ -326,7 +327,7 @@ change. A checksum mismatch aborts before anything is written.
 Optional knobs:
 
 | Environment variable | Effect |
-| --- | --- |
+| - | - |
 | `JAM_VERSION=<N>-<MMDD>` | Install a specific release instead of the latest. |
 | `BINDIR=<dir>` | Install into `<dir>` (wins over the other two). |
 | `JAM_SYSTEM=1` | Install into `/usr/local/bin` (uses `sudo` if the dir is not writable). Default is `~/.local/bin`. |
@@ -370,8 +371,8 @@ and exercises the ssh `argv` builders and TOFU end-to-end without Docker.
 The sandbox images are built from a shared, pinned, multi-arch **image tree**
 (`jam-studio-base` → `jam-studio`) published to GHCR and consumed by both CI and
 the sandboxes—see [The image tree](DEVELOPMENT.md#the-image-tree). The images,
-the blessed-base snapshot, and the host binaries are all built by *one
-monolithic continuous-delivery pipeline* on every merge into `release`, which decides
+the blessed-base snapshot, and the host binaries are all built by _one
+monolithic continuous-delivery pipeline_ on every merge into `release`, which decides
 from the repo diff what to rebuild and tags everything `<N>-<MMDD>`—see
 [the release pipeline](DEVELOPMENT.md#ci-the-release-pipeline).
 
@@ -380,4 +381,4 @@ from the repo diff what to rebuild and tags everything `<N>-<MMDD>`—see
 * [](usage/INDEX.md)—running the binaries (Jam, `jam mint`, docker-in-sandbox).
 * [](DEVELOPMENT.md)—the dev sandbox, CI, and the release pipeline.
 * `superpowers/`—the design history (dated specs and plans); the
-[jam-only design](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-10-26-jam-only-design.md) is the current direction.
+  [jam-only design](https://github.com/aethons-tools/cove/blob/main/docs/superpowers/specs/2026-10-26-jam-only-design.md) is the current direction.

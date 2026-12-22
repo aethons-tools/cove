@@ -2,6 +2,7 @@
 id: ROOT/concepts/books
 conventions: [labels-are-in-sentence-case]
 ---
+
 # Books
 
 A project's **books** are its written description of what it builds:
@@ -31,7 +32,7 @@ Each page has two versions:
 Changed text is orange, added text is green, and removed text is struck through in red.
 
 To see one change on its own, pick it from the list of planned changes.
-A planned change is a *request*:
+A planned change is a _request_:
 a proposal for the books that your team agrees to before it's built.
 
 ::mf-insert{req=COV-899 id=20}

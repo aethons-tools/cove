@@ -7,6 +7,7 @@ tier: leaf
 updated: 2026-12-16
 normative: true
 ---
+
 # Units of work: the record, its API, and its page
 
 A unit of work is Jam's own record of one piece of work:
@@ -20,36 +21,36 @@ the PR watcher has its own ([](pr-watcher.md)).
 The unit's state holds:
 
 * **The issue:** its key, title, and URL, as the unit's tracker adapter last observed them, and the unit's projected status
-([](tracker-adapters.md)).
+  ([](tracker-adapters.md)).
 * **Workers:** every session that has been the unit's worker,
-in the order they started, with its label, when it started, and when it stopped.
+  in the order they started, with its label, when it started, and when it stopped.
 * **Pull requests:** every PR reported for the unit,
-in the order first reported: URL, number, title, state (`open`, `merged`, or `closed`), its CI result ([pr-watcher](pr-watcher.md#the-ci-result)), and when it was first reported.
-A PR is a GitHub pull request or a GitLab merge request.
+  in the order first reported: URL, number, title, state (`open`, `merged`, or `closed`), its CI result ([pr-watcher](pr-watcher.md#the-ci-result)), and when it was first reported.
+  A PR is a GitHub pull request or a GitLab merge request.
 * **Reported state:** the unit's state as last reported
-(`in-progress`, `in-review`, `needs-input`, `blocked`, or `done`), and when.
+  (`in-progress`, `in-review`, `needs-input`, `blocked`, or `done`), and when.
 
 The API below, the rail's `WorkRow.state`, the Requisitioner, and the [PR watcher](#the-pr-watcher) read it.
 
 ## Writes
 
 * **A worker swap.**
-When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
-Jam MUST append `worker.started`, which stops the previous worker at the same time.
-The event's id is `start:<session>`,
-so recording the current worker again is a no-op,
-and a restart or an upgrade doesn't add a turn.
+  When a session becomes the unit's worker (`Intercom.ownTicketChannel`, at raise and at serve start),
+  Jam MUST append `worker.started`, which stops the previous worker at the same time.
+  The event's id is `start:<session>`,
+  so recording the current worker again is a no-op,
+  and a restart or an upgrade doesn't add a turn.
 * **A session ends** (`Intercom.Ended`):
-Jam MUST append `worker.stopped` when it's the current worker,
-and `claim.released` when it holds the unit's claim.
+  Jam MUST append `worker.stopped` when it's the current worker,
+  and `claim.released` when it holds the unit's claim.
 * **A report** (the `POST /report` handler, before it posts the report's entry to the log):
-Jam MUST append `unit.reported` with the state, the summary, and the `pr` URL
-([turn-end](turn-end.md#reporting-a-ticket)),
-except when the unit's last event that set its status is a `unit.reported` from the same session with the same state, summary, and `pr`:
-that is a retry, and Jam posts that event's entry again.
-The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
+  Jam MUST append `unit.reported` with the state, the summary, and the `pr` URL
+  ([turn-end](turn-end.md#reporting-a-ticket)),
+  except when the unit's last event that set its status is a `unit.reported` from the same session with the same state, summary, and `pr`:
+  that is a retry, and Jam posts that event's entry again.
+  The number is parsed from the URL's `/pull/<n>` (or `/merge_requests/<n>`); `0` when it has none.
 * **An unfinished session ends** (wake-on's `blocked`, for a session that ended without a final report):
-Jam MUST append `unit.blocked`.
+  Jam MUST append `unit.blocked`.
 * **The PR watcher** appends a unit's pull request events.
 
 A failed append of a worker's start or stop is logged and MUST NOT fail the swap or the end.
@@ -75,14 +76,14 @@ or its `wrk_` id,
 in the caller's projects.
 
 * Access MUST follow the work log's when the unit has one:
-someone who may read the log (a project member, or a member of the log) may read the unit.
-A unit with no log yet MAY be read by its project's members.
-Anyone else, and a key with no live unit, MUST get `404` with `code: "not_found"`, the same answer.
+  someone who may read the log (a project member, or a member of the log) may read the unit.
+  A unit with no log yet MAY be read by its project's members.
+  Anyone else, and a key with no live unit, MUST get `404` with `code: "not_found"`, the same answer.
 * A unit with no workers or pull requests yet MUST return empty `workers` and `pullRequests`,
-and a unit with no log an empty `log`.
+  and a unit with no log an empty `log`.
 
 | Field | Holds |
-| --- | --- |
+| - | - |
 | `key`, `title`, `url` | The issue key, title, and page. `title` falls back to the current worker's `UnitTitle`; empty when not known. |
 | `log` | The work log's channel id. |
 | `state` | The last reported state; empty when none. |
@@ -105,21 +106,21 @@ from [its API](#api), in the [Jam app](intercom-ui.md).
 A Work row in the rail and a ticket session's ticket in the session header open it.
 
 * **Header:** the key and title, each linking to the issue's `url`;
-the state as a chip (`in-progress`, `in-review`, `needs-input`, `blocked`, `done`; none when empty);
-the tracker's name (**Linear**, **GitHub**, else the URL's host) linking to the issue;
-and the work log's **Needs you**, **Call in**, **Join**, and **Leave**, as a conversation header's.
+  the state as a chip (`in-progress`, `in-review`, `needs-input`, `blocked`, `done`; none when empty);
+  the tracker's name (**Linear**, **GitHub**, else the URL's host) linking to the issue;
+  and the work log's **Needs you**, **Call in**, **Join**, and **Leave**, as a conversation header's.
 * **The log:** the work log as the conversation view shows it (`ConversationView` with a `frame`):
-its messages, open asks, status strip, and a composer posting to the log; it marks the log read.
+  its messages, open asks, status strip, and a composer posting to the log; it marks the log read.
 * **The panel** (`WorkPanel`), folded to a strip by **Hide** and back by its **⟨** (in the page only, not remembered):
-**Agents** lists the current worker first, then the past ones, newest first,
-each with when it worked as far as the record knows;
-the current worker's status is the rail's `WorkRow.worker.state` (a `UnitWorker` has none),
-shown when the rail's worker is that session.
-A worker links to its `view` when set, otherwise its label is plain text.
-**Pull requests** lists each with its `#<n>` (the URL when `0`) linking to it, its title, its state as a chip,
-and, when its `ci` has a `result` other than `none`, that result as a chip (**passing**, **failing**, **running** for `pending`, or **waiting**) linking to its `link`,
-with a `failing` chip followed by the names in `failed`.
+  **Agents** lists the current worker first, then the past ones, newest first,
+  each with when it worked as far as the record knows;
+  the current worker's status is the rail's `WorkRow.worker.state` (a `UnitWorker` has none),
+  shown when the rail's worker is that session.
+  A worker links to its `view` when set, otherwise its label is plain text.
+  **Pull requests** lists each with its `#<n>` (the URL when `0`) linking to it, its title, its state as a chip,
+  and, when its `ci` has a `result` other than `none`, that result as a chip (**passing**, **failing**, **running** for `pending`, or **waiting**) linking to its `link`,
+  with a `failing` chip followed by the names in `failed`.
 * **Narrow screens** (`(max-width: 900px)`, the session pane's breakpoint):
-the log and the panel are two tabs, **Log** and **Agents & pull requests**.
+  the log and the panel are two tabs, **Log** and **Agents & pull requests**.
 * **Not found:** a `404` from the API (no such unit, or one the viewer may not read) MUST show the app's "Nothing here." page.
-The page refreshes with the `work` query on every `changed` signal and the 30 s poll.
+  The page refreshes with the `work` query on every `changed` signal and the 30 s poll.

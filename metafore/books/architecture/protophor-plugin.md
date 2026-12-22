@@ -6,6 +6,7 @@ prereqs: protophor.md for why protophor is a plugin and what cove keeps
 tier: leaf
 updated: 2026-12-17
 ---
+
 # The protophor plugin
 
 Protophor is a Claude Code plugin, `protophor`,
@@ -68,7 +69,7 @@ so a studio needs no `node` or `npm`.
 Every subcommand runs in the repository at the current directory, or at `--root`.
 
 | Command | Does | Today |
-| --- | --- | --- |
+| - | - | - |
 | `protophor build [--requests <id,…\|all>]` | Builds the books, the working tree as the version its branch is | `just manual`, `cli.js` |
 | `protophor site [--customer]` | Writes the team site, or the customer site, for the repository to publish | `just manual-site`, `specboard site` |
 | `protophor request check\|apply\|remove\|overlay` | The request commands | `just request` |
