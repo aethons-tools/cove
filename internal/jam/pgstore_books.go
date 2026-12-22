@@ -68,6 +68,8 @@ func (s *PgBookStore) Replace(ctx context.Context, project string, set books.Set
 				return fmt.Errorf("map: %w", err)
 			}
 		}
+		// A map stored before migration 0040 has no YAML, so its first
+		// import after it counts as a change.
 		mapChanged := !books.SameJSON(m, set.Map) || !bytes.Equal(oldYAML, set.MapYAML)
 		changed = mapChanged
 		var newMap, newYAML []byte
@@ -558,7 +560,7 @@ func (s *PgBookStore) UpdateRequest(ctx context.Context, project, id string, ver
 		if err := edit(e); err != nil {
 			return err
 		}
-		if e.State != r.State && !books.CanMove(r.State, e.State) {
+		if e.State != r.State && !books.CanSet(r.State, e.State) {
 			return books.ErrState
 		}
 		if err := books.CheckRequest(books.Request{ID: id, Files: e.Files}); err != nil {
@@ -588,19 +590,20 @@ func (s *PgBookStore) SetRequestState(ctx context.Context, project, id string, s
 	var out books.Request
 	err := s.writeTx(ctx, "set request state", project, func(tx pgx.Tx) error {
 		var err error
-		out, err = moveTx(ctx, tx, project, id, state)
+		out, err = moveTx(ctx, tx, project, id, state, books.CanSet)
 		return err
 	})
 	return out, err
 }
 
-// moveTx moves a request to state, when CanMove allows it.
-func moveTx(ctx context.Context, tx pgx.Tx, project, id string, state books.State) (books.Request, error) {
+// moveTx moves a request to state, when can (books.CanMove or
+// books.CanSet) allows it.
+func moveTx(ctx context.Context, tx pgx.Tx, project, id string, state books.State, can func(from, to books.State) bool) (books.Request, error) {
 	r, err := requestTx(ctx, tx, project, id)
 	if err != nil {
 		return books.Request{}, err
 	}
-	if !books.CanMove(r.State, state) {
+	if !can(r.State, state) {
 		return books.Request{}, books.ErrState
 	}
 	if _, err := tx.Exec(ctx, `UPDATE book_requests SET state = $3 WHERE project_id = $1 AND id = $2`, project, id, string(state)); err != nil {
@@ -612,14 +615,14 @@ func moveTx(ctx context.Context, tx pgx.Tx, project, id string, state books.Stat
 
 // Apply implements books.Store.
 func (s *PgBookStore) Apply(ctx context.Context, project, id string, files []books.Write, commit string) (books.Request, error) {
-	if err := books.CheckWrites(files); err != nil {
-		return books.Request{}, err
-	}
 	at := s.now().UTC()
 	var out books.Request
 	err := s.writeTx(ctx, "apply", project, func(tx pgx.Tx) error {
 		var err error
-		if out, err = moveTx(ctx, tx, project, id, books.Applied); err != nil {
+		if out, err = moveTx(ctx, tx, project, id, books.Applied, books.CanMove); err != nil {
+			return err
+		}
+		if err := books.CheckWrites(files); err != nil {
 			return err
 		}
 		for _, w := range files {
@@ -665,7 +668,7 @@ func (s *PgBookStore) Remove(ctx context.Context, project, id string, pages []bo
 	var out books.Request
 	err := s.writeTx(ctx, "remove", project, func(tx pgx.Tx) error {
 		var err error
-		if out, err = moveTx(ctx, tx, project, id, books.Removed); err != nil {
+		if out, err = moveTx(ctx, tx, project, id, books.Removed, books.CanMove); err != nil {
 			return err
 		}
 		return s.writePagesTx(ctx, tx, project, pages)
@@ -684,7 +687,7 @@ func (s *PgBookStore) SetMap(ctx context.Context, project string, yaml []byte, v
 		return books.Map{}, err
 	}
 	// The map as Map reads it back from its JSON.
-	out := books.Map{YAML: yaml}
+	out := books.Map{YAML: bytes.Clone(yaml)}
 	if err := json.Unmarshal(j, &out.Map); err != nil {
 		return books.Map{}, err
 	}

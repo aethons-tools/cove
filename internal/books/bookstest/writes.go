@@ -125,9 +125,18 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if _, err := s.CreateRequest(ctx, prj, books.Request{ID: "COV-1"}); !errors.Is(err, books.ErrExists) {
 			t.Errorf("CreateRequest(COV-1) = %v; want ErrExists", err)
 		}
-		if _, err := s.CreateRequest(ctx, prj, books.Request{ID: "a/b"}); err == nil {
-			t.Error("CreateRequest of a bad id succeeded")
+		for _, id := range []string{"", "a/b", ".", "..", `a\b`} {
+			if _, err := s.CreateRequest(ctx, prj, books.Request{ID: id}); err == nil {
+				t.Errorf("CreateRequest of id %q succeeded", id)
+			}
 		}
+		for _, path := range []string{"../x.md", "help/../../x.md", "/x.md", "help//x.md", "./x.md"} {
+			bad := books.Request{ID: "COV-4", Files: []books.File{{Path: path, Data: []byte("x")}}}
+			if _, err := s.CreateRequest(ctx, prj, bad); err == nil {
+				t.Errorf("CreateRequest with file %q succeeded", path)
+			}
+		}
+		notFound(t, "a refused request", func() error { _, err := s.Request(ctx, prj, "COV-4"); return err })
 	})
 
 	t.Run("update a request", func(t *testing.T) {
@@ -168,9 +177,22 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 			edit    func(*books.RequestEdit) error
 			want    error
 		}{
-			"an older version":  {1, func(*books.RequestEdit) error { return nil }, books.ErrVersion},
-			"the edit's error":  {2, func(*books.RequestEdit) error { return errBoom }, errBoom},
-			"a move not listed": {2, func(e *books.RequestEdit) error { e.State = books.Building; return nil }, books.ErrState},
+			"an older version":        {1, func(*books.RequestEdit) error { return nil }, books.ErrVersion},
+			"the edit's error":        {2, func(*books.RequestEdit) error { return errBoom }, errBoom},
+			"a move not listed":       {2, func(e *books.RequestEdit) error { e.State = books.Building; return nil }, books.ErrState},
+			"a move to a final state": {2, func(e *books.RequestEdit) error { e.State = books.Removed; return nil }, books.ErrState},
+			"a file outside the request": {2, func(e *books.RequestEdit) error {
+				e.Files = []books.File{{Path: "../COV-2/request.yml", Data: []byte("x")}}
+				return nil
+			}, nil},
+			"a page outside the books": {2, func(e *books.RequestEdit) error {
+				e.Pages = []books.File{{Path: "help/../../evil.md", Data: []byte("x")}}
+				return nil
+			}, nil},
+			"a book's book.yml": {2, func(e *books.RequestEdit) error {
+				e.Pages = []books.File{{Path: "help/book.yml", Data: []byte("name: x\n")}}
+				return nil
+			}, nil},
 			"an as-is change": {2, func(e *books.RequestEdit) error {
 				e.Pages = []books.File{{Path: "help/start.md", Data: []byte("# Start\nBye.\n")}}
 				return nil
@@ -185,7 +207,8 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 					e.Config = []byte("title: changed\n")
 					return c.edit(e)
 				})
-				if !errors.Is(err, c.want) {
+				// A nil want is any error.
+				if err == nil || c.want != nil && !errors.Is(err, c.want) {
 					t.Errorf("UpdateRequest = %v; want %v", err, c.want)
 				}
 				if got := mustRequest(t)(s.Request(ctx, prj, "COV-1")); !books.SameRequest(got, r) {
@@ -198,7 +221,7 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 
 		// A request that isn't open takes no edit.
-		mustRequest(t)(s.SetRequestState(ctx, prj, "COV-2", books.Removed))
+		mustRequest(t)(s.Remove(ctx, prj, "COV-2", nil))
 		if _, err := s.UpdateRequest(ctx, prj, "COV-2", 1, func(*books.RequestEdit) error { return nil }); !errors.Is(err, books.ErrState) {
 			t.Errorf("UpdateRequest of a removed request = %v; want ErrState", err)
 		}
@@ -212,7 +235,9 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 			ok bool
 		}{
 			{books.Approved, false}, {books.Proposed, true}, {books.Draft, false}, {books.Approved, true},
-			{books.Building, true}, {books.Proposed, false}, {books.Applied, true}, {books.Removed, false},
+			{books.Building, true}, {books.Proposed, false},
+			// Only Apply and Remove make a request final.
+			{books.Applied, false}, {books.Removed, false},
 		} {
 			r, err := s.SetRequestState(ctx, prj, "COV-3", step.to)
 			switch {
@@ -222,8 +247,8 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 				t.Errorf("SetRequestState(%s) = %v; want ErrState", step.to, err)
 			}
 		}
-		if r := mustRequest(t)(s.Request(ctx, prj, "COV-3")); r.State != books.Applied || r.Version != 1 {
-			t.Errorf("Request = %+v; want applied, version 1", r)
+		if r := mustRequest(t)(s.Request(ctx, prj, "COV-3")); r.State != books.Building || r.Version != 1 {
+			t.Errorf("Request = %+v; want building, version 1", r)
 		}
 	})
 
@@ -245,8 +270,13 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if _, err := s.Apply(ctx, prj, "COV-2", bad, "m1"); !errors.Is(err, books.ErrNotFound) {
 			t.Errorf("Apply into a book it doesn't have = %v; want ErrNotFound", err)
 		}
-		if _, err := s.Apply(ctx, prj, "COV-2", []books.Write{{Path: "start.md"}}, "m1"); err == nil {
-			t.Error("Apply of a path with no book succeeded")
+		for _, path := range []string{"start.md", "help/book.yml", "help/../evil.md", "help/./x.md", "help//x.md", "../x.md", "/help/x.md"} {
+			if _, err := s.Apply(ctx, prj, "COV-2", []books.Write{{Path: path, Data: []byte("x")}}, "m1"); err == nil {
+				t.Errorf("Apply of %q succeeded", path)
+			}
+		}
+		if fs, _ := s.Files(ctx, prj, "help"); len(fs) != 3 {
+			t.Errorf("help's files after refusals = %+v; want the three imported", fs)
 		}
 		if r := mustRequest(t)(s.Request(ctx, prj, "COV-2")); r.State != books.Approved {
 			t.Errorf("COV-2 after refusals = %s; want approved", r.State)
@@ -296,6 +326,9 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		stripped := []books.File{{Path: "help/start.md", Data: []byte("# Start\nHello.\n")}}
 		if _, err := s.Remove(ctx, prj, "COV-1", []books.File{{Path: "help/start.md", Data: []byte("# Gone\n")}}); !errors.Is(err, books.ErrAsIs) {
 			t.Errorf("Remove with an as-is change = %v; want ErrAsIs", err)
+		}
+		if _, err := s.Remove(ctx, prj, "COV-1", []books.File{{Path: "help/book.yml", Data: []byte("name: x\n")}}); err == nil {
+			t.Error("Remove writing help/book.yml succeeded")
 		}
 		if r := mustRequest(t)(s.Request(ctx, prj, "COV-1")); r.State != books.Approved {
 			t.Errorf("COV-1 after a refused Remove = %s; want approved", r.State)

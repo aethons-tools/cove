@@ -55,6 +55,11 @@ const (
 	Removed  State = "removed"  // dropped, its anchors stripped; final
 )
 
+// CanSet reports whether SetRequestState, or an UpdateRequest edit, may
+// move a request from one state to another: a move CanMove allows to a
+// state that is open. Only Apply and Remove make a request final.
+func CanSet(from, to State) bool { return CanMove(from, to) && to.Open() }
+
 // Open reports whether a request in state s is open: not applied or
 // removed.
 func (s State) Open() bool { return s != Applied && s != Removed }
@@ -225,14 +230,16 @@ type Store interface {
 	CreateRequest(ctx context.Context, project string, r Request) (Request, error)
 	// UpdateRequest edits an open request written against version: edit
 	// changes a RequestEdit of it, and, when edit returns nil, the store
-	// writes the result and raises the version. A version that isn't the
-	// request's now is ErrVersion, a state move CanMove doesn't allow is
+	// writes the result and raises the version. The store holds a lock
+	// while edit runs, so edit may read files only through the
+	// RequestEdit's Read, never through the store. A version that isn't the
+	// request's now is ErrVersion, a state move CanSet doesn't allow is
 	// ErrState, and a page write that changes a page's as-is text, or names
 	// a file the project doesn't have, is an error (ErrAsIs, ErrNotFound);
 	// each changes nothing.
 	UpdateRequest(ctx context.Context, project, id string, version int, edit func(*RequestEdit) error) (Request, error)
-	// SetRequestState moves a request to state (ErrState when CanMove
-	// doesn't allow it).
+	// SetRequestState moves a request to state (ErrState when CanSet
+	// doesn't allow it: only Apply and Remove make a request final).
 	SetRequestState(ctx context.Context, project, id string, state State) (Request, error)
 	// Apply writes files into the books, and moves the request, Approved
 	// or Building, to Applied. A written file whose as-is text or bytes
@@ -314,29 +321,30 @@ func Check(set Set) error {
 // CheckRequest reports what makes a new request, or an edited one's files,
 // one a store can't hold.
 func CheckRequest(r Request) error {
-	if r.ID == "" || strings.Contains(r.ID, "/") {
+	if !cleanName(r.ID) {
 		return fmt.Errorf("books: request id %q isn't one", r.ID)
 	}
-	if err := checkFiles(r.Files); err != nil {
+	if err := checkCleanFiles(r.Files); err != nil {
 		return fmt.Errorf("books: request %q: %w", r.ID, err)
 	}
 	return nil
 }
 
-// CheckPages reports a page write with no book folder, or given twice.
+// CheckPages reports a page write that isn't a clean path to a file in a
+// book's folder (its book.yml isn't one), or that is given twice.
 func CheckPages(pages []File) error {
-	if err := checkFiles(pages); err != nil {
+	if err := checkCleanFiles(pages); err != nil {
 		return fmt.Errorf("books: %w", err)
 	}
 	for _, p := range pages {
-		if _, _, ok := SplitPath(p.Path); !ok {
-			return fmt.Errorf("books: %q isn't a path under metafore/books/", p.Path)
+		if _, path, ok := SplitPath(p.Path); !ok || path == BookConfigFile {
+			return fmt.Errorf("books: %q isn't a path to a book file under metafore/books/", p.Path)
 		}
 	}
 	return nil
 }
 
-// CheckWrites reports an Apply's write with no book folder, or given twice.
+// CheckWrites reports an Apply's write as CheckPages does.
 func CheckWrites(writes []Write) error {
 	files := make([]File, len(writes))
 	for i, w := range writes {
@@ -358,6 +366,19 @@ func ParseValidMap(yaml []byte) (*status.Map, error) {
 		return nil, errors.New("books: the map isn't valid")
 	}
 	return m, nil
+}
+
+// checkCleanFiles is checkFiles, and an error for a path that isn't clean.
+func checkCleanFiles(files []File) error {
+	if err := checkFiles(files); err != nil {
+		return err
+	}
+	for _, f := range files {
+		if !cleanPath(f.Path) {
+			return fmt.Errorf("file path %q isn't a clean relative path", f.Path)
+		}
+	}
+	return nil
 }
 
 func checkFiles(files []File) error {

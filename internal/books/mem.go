@@ -279,7 +279,7 @@ func (m *Mem) UpdateRequest(_ context.Context, project, id string, version int, 
 	if err := edit(e); err != nil {
 		return Request{}, err
 	}
-	if e.State != r.State && !CanMove(r.State, e.State) {
+	if e.State != r.State && !CanSet(r.State, e.State) {
 		return Request{}, ErrState
 	}
 	if err := CheckRequest(Request{ID: id, Files: e.Files}); err != nil {
@@ -301,7 +301,7 @@ func (m *Mem) SetRequestState(_ context.Context, project, id string, state State
 	if err != nil {
 		return Request{}, err
 	}
-	if !CanMove(r.State, state) {
+	if !CanSet(r.State, state) {
 		return Request{}, ErrState
 	}
 	r.State = state
