@@ -63,6 +63,31 @@ describe("project books", () => {
     expect(screen.getByText("editor, coder")).toBeInTheDocument();
   });
 
+  it("keeps a list's order when a pick is unchecked and checked again", async () => {
+    tree();
+    const sent: ProjectBooksSave[] = [];
+    // The stored order is not the roles' order.
+    const both = { ...stored, importers: ["editor", "coder"] };
+    server.use(
+      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project(both))),
+      http.put("/app/admin/api/projects/acme/books", async ({ request }) => {
+        const body = await request.json() as ProjectBooksSave;
+        sent.push(body);
+        return HttpResponse.json(project(body));
+      }),
+    );
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const editor = within(group("Agents that import books")).getByRole("checkbox", { name: "editor" });
+    await user.click(editor);
+    await user.click(editor);
+    // A pick the project didn't have goes after the stored ones.
+    await user.click(within(group("Agents that write books")).getByRole("checkbox", { name: "coder" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{ ...both, writers: ["editor", "coder"] }]));
+  });
+
   it("adds a copy and saves it with the other fields", async () => {
     const sent = saving();
     const user = userEvent.setup();

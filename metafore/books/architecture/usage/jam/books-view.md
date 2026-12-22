@@ -99,7 +99,8 @@ A mark's **Undo** puts the base's block back.:mf-insert{req=COV-938 id=10}
 Changes inside a block are marked in the view, not in the editor.
 
 Front matter isn't shown.
-An image added from the toolbar is sent as an `add-file` op, under the book's `images/`, in the same `edit`.
+An image added from the toolbar is sent as an `add-file` op, under the book's `images/`, in the same `edit`,
+while a page still links it: one deleted from the page again isn't sent.
 In edit mode, a page's menu in the tree offers **Add page** and **Remove page**;
 a page the request adds opens in the page editor whole.
 

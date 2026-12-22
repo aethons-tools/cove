@@ -105,3 +105,22 @@ func TestAPIAskQuestionMarkdown(t *testing.T) {
 		t.Errorf("questionLine = %q, want %q", card.QuestionLine, want)
 	}
 }
+
+// A reply about an ask carries the question as one plain line, for its re: chip.
+func TestAPIReplyAboutAskIsPlain(t *testing.T) {
+	e, p := fixture()
+	ask := e.ask(intercom.AskEvent{Question: "Merge **PR #12**?\n\n- `now`", Options: yesNoOpts})
+	if _, err := e.Intercom.PostTrusted(e.room, intercom.Squawk{From: askerID, Body: "about that", ReplyTo: ask.ID}); err != nil {
+		t.Fatal(err)
+	}
+	_, c, _ := getConv(t, e, p, engID, "")
+	var re *AskRef
+	for i := range c.Messages {
+		if c.Messages[i].ReAsk != nil {
+			re = c.Messages[i].ReAsk
+		}
+	}
+	if re == nil || re.Question != "Merge PR #12? now" {
+		t.Fatalf("reAsk = %+v", re)
+	}
+}

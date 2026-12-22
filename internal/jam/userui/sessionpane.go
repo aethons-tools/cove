@@ -12,6 +12,7 @@ import (
 	"github.com/aethons-tools/cove/internal/intercom"
 	"github.com/aethons-tools/cove/internal/jam"
 	"github.com/aethons-tools/cove/internal/jam/collab"
+	"github.com/aethons-tools/cove/internal/jam/push"
 	"github.com/aethons-tools/cove/internal/jam/sessionevents"
 	"github.com/aethons-tools/cove/internal/numfmt"
 )
@@ -121,7 +122,7 @@ func (h *handler) paneArtifacts(conv string, pane *SessionPane) {
 	}
 	asks := h.d.Log.ListAsks(intercom.AskFilter{Channel: ch})
 	for i := len(asks) - 1; i >= 0; i-- {
-		pane.Asks = append(pane.Asks, PaneAsk{ID: asks[i].ID, Question: asks[i].Question, State: string(asks[i].State)})
+		pane.Asks = append(pane.Asks, PaneAsk{ID: asks[i].ID, Question: push.StripMarkdown(asks[i].Question), State: string(asks[i].State)})
 	}
 }
 

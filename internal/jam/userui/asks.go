@@ -57,7 +57,7 @@ func decorateAsk(row *MessageRow, p jam.Participant, d Deps, m intercom.Squawk) 
 	}
 	if m.ReplyTo != "" {
 		if a, ok := d.Intercom.GetAsk(m.ReplyTo); ok && a.Channel == m.Channel {
-			row.ReAsk = &AskRef{ID: a.ID, Question: a.Question}
+			row.ReAsk = &AskRef{ID: a.ID, Question: push.StripMarkdown(a.Question)}
 		}
 	}
 }

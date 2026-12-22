@@ -26,13 +26,23 @@ describe("an edit session", () => {
 
   it("sends a page op for each page changed, with its front matter, and an add-file op for each image", () => {
     const s: EditSession = { id: "COV-1", version: 3, after: [], files: new Map([["help/images/a.png", { data: "AAAA", url: "blob:x" }]]), drafts: new Map([
-      ["help/a.md", { front: "---\nid: a\n---\n", loaded: "# A\n", text: "# A\n\nMore." }],
+      ["help/a.md", { front: "---\nid: a\n---\n", loaded: "# A\n", text: "# A\n\n![A](images/a.png)" }],
       ["help/b.md", { front: "", loaded: "# B\n", text: "# B\n" }],
     ]) };
     expect(ops(s)).toEqual([
-      { op: "page", page: "help/a.md", text: "---\nid: a\n---\n# A\n\nMore.\n" },
+      { op: "page", page: "help/a.md", text: "---\nid: a\n---\n# A\n\n![A](images/a.png)\n" },
       { op: "add-file", path: "help/images/a.png", data: "AAAA" },
     ]);
+  });
+
+  it("sends only the images some draft still links", () => {
+    const file = { data: "AAAA", url: "blob:x" };
+    const s: EditSession = { id: "COV-1", version: 3, after: [], drafts: new Map([
+      ["help/start/a.md", { front: "", loaded: "# A\n", text: "# A\n\n![A](../images/a.png)\n\n![C][c]\n\n[c]: ../images/c.png\n" }],
+      ["help/b.md", { front: "", loaded: "# B\n![B](images/b.png)\n", text: "# B\n" }],
+    ]), files: new Map([["help/images/a.png", file], ["help/images/b.png", file], ["help/images/c.png", file]]) };
+    // b.png was added to b.md, then deleted from it.
+    expect(ops(s).filter((o) => o.op === "add-file").map((o) => o.path)).toEqual(["help/images/a.png", "help/images/c.png"]);
   });
 
   it("places a refusal on the page its op names, and on the anchor it names", () => {

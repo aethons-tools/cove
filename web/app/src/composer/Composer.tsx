@@ -66,8 +66,8 @@ export function Composer({ to, label, attachMax, onSent, ref, autoFocus, accent 
   const draftsRef = useRef(drafts);
   const setDrafts = (d: typeof drafts) => { draftsRef.current = d; setDraftsState(d); saveDrafts(to, d); };
 
-  // discuss starts a reply about an ask: it carries replyTo, and an empty
-  // box gets a "re:" line (as the old Inbox's meDiscuss); text already
+  // discuss starts a reply about an ask, given its question as one plain
+  // line: it carries replyTo, and an empty box gets a "re:" line (as the old Inbox's meDiscuss); text already
   // there is never overwritten.
   useImperativeHandle(ref, () => ({
     discuss(id: string, question: string) {

@@ -33,8 +33,9 @@ export function AskCardView({ card, channel, onDiscuss }: { card: AskCard; chann
   return (
     <Paper id={`ask-${card.id}`} withBorder p="sm" my={6} maw="85%" style={{ borderLeft: `3px solid var(--mantine-color-${card.state === "open" ? "yellow" : "gray"}-6)` }}>
       <Group gap={6} mb={6} align="flex-start" wrap="nowrap">
-        {/* The question renders as markdown, like a message body; option labels stay plain text. */}
-        <div style={{ fontWeight: 600, minWidth: 0 }}><MessageBody html={card.questionHtml} plain={false} /></div>
+        {/* The question renders as markdown, like a message body; option labels stay plain text.
+            Its weight stays under bold's 700, so **bold** in it stands out. */}
+        <div className="ask-question" style={{ fontWeight: 500, minWidth: 0 }}><MessageBody html={card.questionHtml} plain={false} /></div>
         {card.edited && <Badge size="xs" variant="light" color="gray">edited</Badge>}
         {card.for && <Text size="xs" c="dimmed">for {card.for}</Text>}
       </Group>

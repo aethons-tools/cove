@@ -13,12 +13,17 @@ export const useScope = (enabled = true) => useQuery<ScopeResponse, ApiError>({
   enabled,
 });
 
+// SAVE_SCOPE keys useSaveScope's mutation, so a view can tell a scope that
+// is still being saved (useIsMutating) from a saved one.
+export const SAVE_SCOPE = ["save-scope"];
+
 // useSaveScope saves a new scope at once (PUT api/scope). The picker and the
 // rail take it before the save settles; a refused save goes back to the
 // saved scope and says so.
 export function useSaveScope() {
   const client = useQueryClient();
   return useMutation<void, ApiError, ScopeRequest, { before?: ScopeResponse }>({
+    mutationKey: SAVE_SCOPE,
     mutationFn: (s) => apiPut("scope", s),
     onMutate: async (s) => {
       await client.cancelQueries({ queryKey: ["scope"] });

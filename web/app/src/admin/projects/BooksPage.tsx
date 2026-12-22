@@ -131,11 +131,14 @@ function Settings({ d }: { d: ProjectDetail }) {
   const roles = (stored: string[]) => withStored(d.roleNames, stored);
   const members = withStored(d.members.map((m) => m.name).sort(), d.approvers);
   const list = (xs: string[]) => <Text size="sm">{xs.length ? xs.join(", ") : "None."}</Text>;
-  const picks = (label: string, options: string[], value: string[], onChange: (v: string[]) => void, none: string) => options.length === 0
+  // picks lists options to check. Checkbox.Group appends a checked option,
+  // so onChange gets the picks in stored's order, then options' order:
+  // unchecking and checking one again leaves project.yml as it was.
+  const picks = (label: string, options: string[], stored: string[], value: string[], onChange: (v: string[]) => void, none: string) => options.length === 0
     ? <Text size="sm" c="dimmed">{none}</Text>
     : (
       <div role="group" aria-label={label}>
-        <Checkbox.Group value={value} onChange={onChange}>
+        <Checkbox.Group value={value} onChange={(v) => onChange([...stored, ...options].filter((o, i, all) => v.includes(o) && all.indexOf(o) === i))}>
           <Group gap="md" mt={4}>{options.map((o) => <Checkbox key={o} value={o} label={o} />)}</Group>
         </Checkbox.Group>
       </div>
@@ -158,11 +161,11 @@ function Settings({ d }: { d: ProjectDetail }) {
       <Stack gap="lg">
         <Field label="Agents that import books" error={problems.importers}
           help="The roles whose agents may copy the project's books into Jam from its repository, before the project writes its books in Jam.">
-          {editing ? picks("Agents that import books", roles(draft.importers), draft.importers, (v) => change({ importers: v }, "importers"), "The project has no roles.") : list(draft.importers)}
+          {editing ? picks("Agents that import books", roles(draft.importers), d.importers, draft.importers, (v) => change({ importers: v }, "importers"), "The project has no roles.") : list(draft.importers)}
         </Field>
         <Field label="Agents that write books" error={problems.writers}
           help="The roles whose agents may write requests and change the project's map. Every member of the project can write requests in the Books tab.">
-          {editing ? picks("Agents that write books", roles(draft.writers), draft.writers, (v) => change({ writers: v }, "writers"), "The project has no roles.") : list(draft.writers)}
+          {editing ? picks("Agents that write books", roles(draft.writers), d.writers, draft.writers, (v) => change({ writers: v }, "writers"), "The project has no roles.") : list(draft.writers)}
         </Field>
         <Field label="Reviewer" error={problems.reviewer} help="The role whose agent Jam asks for a review when a request is proposed.">
           {editing
@@ -171,7 +174,7 @@ function Settings({ d }: { d: ProjectDetail }) {
             : <Text size="sm">{draft.reviewer || "None."}</Text>}
         </Field>
         <Field label="Approvers" error={problems.approvers} help="The people who may approve, apply, and remove requests.">
-          {editing ? picks("Approvers", members, draft.approvers, (v) => change({ approvers: v }, "approvers"), "The project has no members.") : list(draft.approvers)}
+          {editing ? picks("Approvers", members, d.approvers, draft.approvers, (v) => change({ approvers: v }, "approvers"), "The project has no members.") : list(draft.approvers)}
         </Field>
         <Field label="Copies" help="For each book, the repository and the folder where Jam writes its copy. Once a book has a copy, the project writes its books only in Jam.">
           <Copies draft={draft} editing={editing} repos={withStored(d.repoNames, draft.copies.map((c) => c.repo).filter(Boolean))} problems={problems}

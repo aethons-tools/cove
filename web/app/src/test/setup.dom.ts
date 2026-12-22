@@ -1,7 +1,7 @@
 import { cleanup as cleanupRendered, configure } from "@testing-library/react";
 import { notifications } from "@mantine/notifications";
 
-// The DOM half of setup.ts, loaded only under jsdom.
+// The DOM half of setup.ts, loaded only when a document exists.
 
 // Mantine reads these; jsdom has neither.
 window.matchMedia ??= ((query: string) => ({

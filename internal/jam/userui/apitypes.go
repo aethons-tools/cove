@@ -387,7 +387,7 @@ type FileChip struct {
 // AskRef points a reply at the ask it discusses.
 type AskRef struct {
 	ID       string `json:"id"`
-	Question string `json:"question"`
+	Question string `json:"question"` // as one line of plain text, markdown markers stripped
 }
 
 // Conversation is the right-pane view of one open channel.
@@ -613,8 +613,8 @@ type PaneBoard struct {
 // PaneAsk is an ask posted in the session's conversation, with its state.
 type PaneAsk struct {
 	ID       string `json:"id"`
-	Question string `json:"question"`
-	State    string `json:"state"` // open | answered | withdrawn
+	Question string `json:"question"` // as one line of plain text, markdown markers stripped
+	State    string `json:"state"`    // open | answered | withdrawn
 }
 
 // PaneLink is a URL from the session's conversation's messages.
