@@ -475,6 +475,8 @@ func where(p anchors.Problem, configs map[string][]byte) (string, int) {
 	}
 	file := requestFile(p.Req)
 	switch {
+	case pl != nil && p.Field != "":
+		return file, yamlAt(cfg, "front", pl.Page, p.Field)
 	case pl != nil && pl.Page != "":
 		return file, yamlAt(cfg, "removes", pl.Page)
 	case p.Code == "after-cycle":

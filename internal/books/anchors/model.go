@@ -122,10 +122,10 @@ func files(fsys fs.FS, dir string) ([]string, error) {
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // State is a request's state (metafore-requests.md, "The module"): the
-// requests it is in conflict with, its stale slots and pages, the open
-// requests in its after, its slots with no anchor, the requests whose slot
-// text holds its anchors outside its after, its count of format errors, and
-// whether Apply may take it.
+// requests it is in conflict with, its stale slots, front entries and
+// pages, the open requests in its after, its slots with no anchor, the
+// requests whose slot text holds its anchors outside its after, its count
+// of format errors, and whether Apply may take it.
 type State struct {
 	Conflicts  []string `json:"conflicts"`
 	Stale      []Stale  `json:"stale"`
@@ -136,11 +136,13 @@ type State struct {
 	Ready      bool     `json:"ready"`
 }
 
-// Stale is a slot, or a page the request removes, whose hash no longer
-// matches: Actual is empty for a removed page that isn't there.
+// Stale is a slot, a page the request removes, or a front-matter field it
+// changes (Page's Field), whose hash no longer matches: Actual is empty for
+// a removed page or a changed field that isn't there.
 type Stale struct {
 	Slot     string `json:"slot,omitempty"`
 	Page     string `json:"page,omitempty"`
+	Field    string `json:"field,omitempty"`
 	Anchored string `json:"anchored"`
 	Actual   string `json:"actual"`
 }
@@ -161,7 +163,8 @@ type analysis struct {
 }
 
 // Analyze works out the findings about b's anchors and requests, and each
-// request's Check state, by its id, as protophor's model.js analyze does
+// request's Check state, by its id, as protophor's model.js analyze does,
+// and checks the requests' front entries, which model.js has no part in
 // (books-requests.md, "Check in Go").
 func Analyze(b Books) ([]Problem, map[string]*State) {
 	res := analyze(b)
@@ -288,6 +291,7 @@ func analyze(b Books) analysis {
 			}
 			res.problems = append(res.problems, Problem{Level: "decision", Code: "stale", Req: id, Place: &Place{Page: rm.Page}, Message: message})
 		}
+		res.problems = append(res.problems, checkFront(b, id, state)...)
 		for _, a := range r.After {
 			if b.Requests[a] != nil || b.Broken[a] {
 				state.BlockedBy = append(state.BlockedBy, a)
@@ -315,6 +319,84 @@ func analyze(b Books) analysis {
 			len(s.Unanchored) == 0 && len(s.NotAfter) == 0
 	}
 	return res
+}
+
+// checkFront checks request id's front entries (books-requests.md, "Front
+// matter"), noting in state the stale ones and the requests it is in
+// conflict with over a field, and returns its findings.
+func checkFront(b Books, id string, state *State) []Problem {
+	r := b.Requests[id]
+	var problems []Problem
+	report := func(level, code string, f FrontEntry, message string) {
+		problems = append(problems, Problem{Level: level, Code: code, Req: id, Field: f.Field, Place: &Place{Page: f.Page}, Message: message})
+	}
+	for _, f := range r.Front {
+		at := id + "'s front entry for " + f.Field + " in " + f.Page
+		if slices.ContainsFunc(r.Removes, func(rm Removal) bool { return rm.Page == f.Page }) {
+			report("error", "bad-request", f, at+": the request removes the page")
+			continue
+		}
+		if _, ok := r.Files[f.Page]; ok {
+			report("error", "bad-request", f, at+": the request adds the page, whose front matter is in its new file")
+			continue
+		}
+		for _, q := range sortedKeys(b.Requests) {
+			if _, ok := b.Requests[q].FrontEntry(f.Page, f.Field); q == id || !ok ||
+				slices.Contains(r.After, q) || slices.Contains(b.Requests[q].After, id) {
+				continue
+			}
+			if !slices.Contains(state.Conflicts, q) {
+				state.Conflicts = append(state.Conflicts, q)
+			}
+			report("decision", "conflict", f, id+" is in conflict: "+q+" changes "+f.Field+" in "+f.Page+" too")
+		}
+		text, ok := b.Pages[f.Page]
+		if !ok {
+			if f.Anchored != nil {
+				state.Stale = append(state.Stale, Stale{Page: f.Page, Field: f.Field, Anchored: *f.Anchored})
+			} else {
+				state.Stale = append(state.Stale, Stale{Page: f.Page, Field: f.Field})
+			}
+			report("decision", "stale", f, at+": the page isn't there")
+			continue
+		}
+		base := frontBase(b, r, f, text)
+		switch {
+		case f.Anchored == nil && base != nil:
+			report("error", "bad-request", f, at+" adds the field, which the page has")
+		case f.Anchored == nil:
+		case base == nil:
+			state.Stale = append(state.Stale, Stale{Page: f.Page, Field: f.Field, Anchored: *f.Anchored})
+			report("decision", "stale", f, at+": the page hasn't the field")
+		case Hash(*base) != *f.Anchored:
+			state.Stale = append(state.Stale, Stale{Page: f.Page, Field: f.Field, Anchored: *f.Anchored, Actual: Hash(*base)})
+			report("decision", "stale", f, at+": the field's value has changed")
+		}
+	}
+	return problems
+}
+
+// frontBase returns the value that front entry f of r is written over: the
+// text of the entry for the field of the latest request in r's after that
+// changes it, or else the field's value in the page's text; nil when the
+// field isn't there.
+func frontBase(b Books, r *Request, f FrontEntry, text string) *string {
+	var earlier []string
+	for _, a := range r.After {
+		if q := b.Requests[a]; q != nil {
+			if _, ok := q.FrontEntry(f.Page, f.Field); ok {
+				earlier = append(earlier, a)
+			}
+		}
+	}
+	for _, a := range earlier {
+		if slices.ContainsFunc(earlier, func(x string) bool { return slices.Contains(b.Requests[x].After, a) }) {
+			continue
+		}
+		e, _ := b.Requests[a].FrontEntry(f.Page, f.Field)
+		return e.Text
+	}
+	return frontValueOf(text, f.Field)
 }
 
 // goesRound reports whether id is among the ids before(id) leads to.

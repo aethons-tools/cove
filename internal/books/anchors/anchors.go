@@ -79,6 +79,7 @@ type Problem struct {
 	Code    string `json:"code"`
 	Req     string `json:"req,omitempty"`
 	Slot    string `json:"slot,omitempty"`
+	Field   string `json:"field,omitempty"`
 	Place   *Place `json:"place,omitempty"`
 	Line    int    `json:"line,omitempty"`
 	Message string `json:"message"`

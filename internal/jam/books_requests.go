@@ -508,14 +508,19 @@ func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.Bo
 }
 
 // requestPaths is the files under metafore/books/ that request id changes
-// in tree: the pages with its anchors, its new files, and the pages it
-// removes.
+// in tree: the pages with its anchors, its new files, the pages it
+// removes, and those whose front matter it changes.
 func requestPaths(tree anchors.Books, id string) []string {
 	var out []string
 	if r := tree.Requests[id]; r != nil {
 		out = slices.Collect(maps.Keys(r.Files))
 		for _, rm := range r.Removes {
 			out = append(out, rm.Page)
+		}
+		for _, f := range r.Front {
+			if !slices.Contains(out, f.Page) {
+				out = append(out, f.Page)
+			}
 		}
 	}
 	for path, text := range tree.Pages {
