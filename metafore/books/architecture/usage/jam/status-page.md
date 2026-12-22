@@ -34,6 +34,8 @@ drops canceled tickets and older done ones,
 and joins the board with the project's map, its requests' states, and its pages' labels and titles, all from Jam's store.
 A page's URL is its route in the Books view ([](books-view.md)).
 A label that no page in the project's books has keeps its label as its title, and has no URL.
+The handler reads each book's pages with `books.Store.Pages`;
+a book that a re-import removes while it reads is left out.
 
 | Jam's store has | Result |
 | - | - |

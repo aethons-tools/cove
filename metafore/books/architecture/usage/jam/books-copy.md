@@ -27,7 +27,8 @@ books:
     architecture: {repo: aethons-tools/cove, path: metafore/books/architecture}
 ```
 
-`repo` must be one of the project's `repos:` entries.
+`repo` must be one of the project's `repos:` entries, matched ignoring case;
+a copy saved in the console keeps the project's own spelling of it.
 Each copy is editable in the console, in the project's **Books** section ([projects](projects.md)).
 
 ## What the copy holds

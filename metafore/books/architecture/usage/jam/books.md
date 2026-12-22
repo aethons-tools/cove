@@ -31,6 +31,10 @@ A project moving in imports its books from a checkout first ([The import](#the-i
 its `book.yml`, and its `label` from there (such as `arch/`).
 Its **files** are its pages, its `nav.md` files, its images, and its attachments,
 each by its path in the book.
+The store lists books, files, and requests in the byte order of their names (`B.png` before `a.md`),
+and gives an empty file's bytes as nil, on Postgres as in memory.
+`Store.Pages` lists a book's files with only its pages' text, not its images' or attachments' bytes:
+the reading tools and the status view read pages with it.
 
 **A page's text** is its Markdown with the open requests' anchors in it,
 as a page in `metafore/books/` holds them.

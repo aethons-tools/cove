@@ -133,7 +133,7 @@ func (b *BookReader) pages(ctx context.Context, w http.ResponseWriter, project, 
 		if book != "" && book != bk.Folder && book != bk.Name {
 			continue
 		}
-		files, err := b.Store.Files(ctx, project, bk.Folder)
+		files, err := b.Store.Pages(ctx, project, bk.Folder)
 		if err != nil {
 			b.failed(w, err, "no book "+bk.Folder)
 			return
@@ -208,8 +208,10 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 
 // tree is the project's books and open requests as anchors.Books holds
 // them: every file of every book by its path under metafore/books/ (a
-// Markdown file is a page), and each open request read from its request.yml
-// (Broken when it can't be). An applied or removed request is history.
+// Markdown file is a page; another file is there by its path only, as the
+// overlay reads no file's bytes but a page's), and each open request read
+// from its request.yml (Broken when it can't be). An applied or removed
+// request is history.
 func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
 	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
 	all, err := b.Store.Books(ctx, project)
@@ -217,7 +219,7 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 		return t, err
 	}
 	for _, bk := range all {
-		files, err := b.Store.Files(ctx, project, bk.Folder)
+		files, err := b.Store.Pages(ctx, project, bk.Folder)
 		if err != nil {
 			return t, err
 		}

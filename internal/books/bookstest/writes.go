@@ -318,8 +318,8 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 				t.Errorf("Apply of %q succeeded", path)
 			}
 		}
-		if fs, _ := s.Files(ctx, prj, "help"); len(fs) != 3 {
-			t.Errorf("help's files after refusals = %+v; want the three imported", fs)
+		if fs, _ := s.Files(ctx, prj, "help"); len(fs) != 4 {
+			t.Errorf("help's files after refusals = %+v; want the four imported", fs)
 		}
 		if r := mustRequest(t)(s.Request(ctx, prj, "COV-2")); r.State != books.Approved {
 			t.Errorf("COV-2 after refusals = %s; want approved", r.State)

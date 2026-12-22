@@ -226,6 +226,10 @@ type Store interface {
 	// Files lists a book's files, by its folder (ErrNotFound for a book the
 	// project doesn't have).
 	Files(ctx context.Context, project, folder string) ([]File, error)
+	// Pages lists a book's files as Files does, with only its pages' data
+	// (IsPage): an image's or attachment's Data is nil, so a caller that
+	// lists or overlays pages doesn't read their bytes.
+	Pages(ctx context.Context, project, folder string) ([]File, error)
 	// File is one file of a book, by its folder and path.
 	File(ctx context.Context, project, folder, path string) (File, error)
 	// Revisions lists a file's revisions (ErrNotFound for a file the

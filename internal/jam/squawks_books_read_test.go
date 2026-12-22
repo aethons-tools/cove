@@ -3,6 +3,7 @@ package jam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -333,5 +334,26 @@ func TestSquawksBooksOff(t *testing.T) {
 		if rec := f.do(c.method, c.path, f.ticket, "{}"); rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s %s = %d %s", c.method, c.path, rec.Code, rec.Body)
 		}
+	}
+}
+
+// pagesOnly is a books store whose Files fails: a reading route that lists
+// or overlays pages reads them with Pages, never every file's bytes.
+type pagesOnly struct{ books.Store }
+
+func (pagesOnly) Files(context.Context, string, string) ([]books.File, error) {
+	return nil, errors.New("Files read every file's bytes")
+}
+
+func TestBookReadReadsOnlyPages(t *testing.T) {
+	f := newBooksReadFixture(t)
+	want := decodeOK[BookPagesView](t, f.get("/pages"))
+	wantText := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=all"))
+	f.b.Store = pagesOnly{f.store}
+	if got := decodeOK[BookPagesView](t, f.get("/pages")); !reflect.DeepEqual(got, want) {
+		t.Errorf("book_pages = %+v; want %+v", got, want)
+	}
+	if got := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=all")); !reflect.DeepEqual(got, wantText) {
+		t.Errorf("book_read = %+v; want %+v", got, wantText)
 	}
 }

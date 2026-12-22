@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/jam/sessionctx"
 	"github.com/aethons-tools/cove/internal/ticketkey"
 )
@@ -95,8 +96,9 @@ func normalizeBookCopies(copies map[string]BookCopy, fe *sessionctx.FieldErrors)
 }
 
 // normalizeBooks checks b's syntax (normalizeBookNames,
-// normalizeBookCopies) and returns it trimmed.
-func normalizeBooks(b ProjectBooks) (ProjectBooks, sessionctx.FieldErrors) {
+// normalizeBookCopies) and returns it trimmed. An approver listed twice is
+// named by nameOf.
+func normalizeBooks(b ProjectBooks, nameOf func(ident.ID) string) (ProjectBooks, sessionctx.FieldErrors) {
 	var fe sessionctx.FieldErrors
 	out := ProjectBooks{
 		Importers: normalizeBookNames("importers", b.Importers, &fe),
@@ -106,7 +108,7 @@ func normalizeBooks(b ProjectBooks) (ProjectBooks, sessionctx.FieldErrors) {
 	}
 	for _, id := range b.Approvers {
 		if slices.Contains(out.Approvers, id) {
-			addBooksProblem(&fe, "approvers", "lists %s twice", id)
+			addBooksProblem(&fe, "approvers", "lists %s twice", nameOf(id))
 			continue
 		}
 		out.Approvers = append(out.Approvers, id)
@@ -135,36 +137,63 @@ func (m *memState) booksProblems(p Project, b ProjectBooks) sessionctx.FieldErro
 	}
 	for _, id := range b.Approvers {
 		if _, ok := m.members[p.ID][id]; !ok {
-			n, ok := m.userNameOf(id)
-			if !ok {
-				n = string(id)
-			}
-			addBooksProblem(&fe, "approvers", "%s is not a member of project %s", n, p.Name)
+			addBooksProblem(&fe, "approvers", "%s is not a member of project %s", m.approverName(id), p.Name)
 		}
 	}
 	for _, book := range slices.Sorted(maps.Keys(b.Copies)) {
 		repo := b.Copies[book].Repo
-		if !slices.ContainsFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) }) {
+		if _, ok := projectRepo(p, repo); !ok {
 			addBooksProblem(&fe, "copies."+book+".repo", "%s is not one of project %s's repos", repo, p.Name)
 		}
 	}
 	return fe
 }
 
+// approverName is an approver's user name, or its id when it isn't a user.
+// Caller holds mu.
+func (m *memState) approverName(id ident.ID) string {
+	if n, ok := m.userNameOf(id); ok {
+		return n
+	}
+	return string(id)
+}
+
+// projectRepo is p's own spelling of repo, matched ignoring case.
+func projectRepo(p Project, repo string) (string, bool) {
+	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, repo) })
+	if i < 0 {
+		return "", false
+	}
+	return p.Repos[i].Repo, true
+}
+
+// CheckProjectBooks implements RegistryStore.
+func (m *memState) CheckProjectBooks(project string, b ProjectBooks) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, err := m.prepareSetProjectBooks(project, b)
+	return err
+}
+
 // prepareSetProjectBooks validates SetProjectBooks: the project (a live
 // one) and b (normalizeBooks, then booksProblems). It returns the project
-// to write. Caller holds mu.
+// to write, each copy's repo spelled as the project spells it. Caller
+// holds mu.
 func (m *memState) prepareSetProjectBooks(project string, b ProjectBooks) (Project, error) {
 	p, ok := m.resolveProject(project)
 	if !ok || p.Status == StatusRemoved {
 		return Project{}, fmt.Errorf("%w: %q", ErrProjectNotFound, project)
 	}
-	b, fe := normalizeBooks(b)
+	b, fe := normalizeBooks(b, m.approverName)
 	if len(fe) == 0 {
 		fe = m.booksProblems(p, b)
 	}
 	if err := BooksError(fe); err != nil {
 		return Project{}, err
+	}
+	for book, c := range b.Copies {
+		c.Repo, _ = projectRepo(p, c.Repo)
+		b.Copies[book] = c
 	}
 	p = copyProject(p)
 	p.Books = b
