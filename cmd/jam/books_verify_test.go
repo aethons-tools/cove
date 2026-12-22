@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -240,5 +241,46 @@ func TestBooksCommand(t *testing.T) {
 		if code := run(args, env, &out, &errb); code != 2 || !strings.Contains(errb.String(), "verify") {
 			t.Errorf("jam %v = %d, stderr %q", args, code, errb.String())
 		}
+	}
+}
+
+// A .manifest that isn't a regular file is a difference, not a skipped copy.
+func TestBooksVerifySymlinkManifest(t *testing.T) {
+	root := t.TempDir()
+	writeCopy(t, root, "c", map[string]string{"a.md": "a\n"})
+	writeCopyFile(t, filepath.Join(root, "d/a.md"), "edited\n")
+	if err := os.Symlink(filepath.Join(root, "c", books.ManifestFile), filepath.Join(root, "d", books.ManifestFile)); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runVerify(t, root)
+	if want := "d/.manifest: isn't a regular file\n"; code != 1 || errs != want {
+		t.Errorf("code %d, stderr %q; want 1, %q", code, errs, want)
+	}
+}
+
+// An unreadable folder is a difference, once; its manifest lines aren't
+// missing, and the other copies are still checked.
+func TestBooksVerifyUnreadableFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 folder")
+	}
+	root := t.TempDir()
+	writeCopy(t, root, "a", map[string]string{"x.md": "x\n", "sub/y.md": "y\n"})
+	writeCopy(t, root, "b", map[string]string{"y.md": "y\n"})
+	writeCopyFile(t, filepath.Join(root, "b/z.md"), "z\n")
+	writeCopyFile(t, filepath.Join(root, "other/w.md"), "w\n")
+	for _, dir := range []string{"a/sub", "other"} {
+		dir = filepath.Join(root, dir)
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	}
+	code, _, errs := runVerify(t, root)
+	got := strings.Split(strings.TrimSuffix(errs, "\n"), "\n")
+	slices.Sort(got)
+	if code != 1 || len(got) != 3 || !strings.HasPrefix(got[0], "a/sub: ") || got[1] != "b/z.md: has no line in the manifest" ||
+		!strings.HasPrefix(got[2], "other: ") {
+		t.Errorf("code %d, stderr %q", code, errs)
 	}
 }

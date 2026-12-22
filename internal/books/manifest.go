@@ -112,10 +112,14 @@ func validHash(h string) bool {
 }
 
 // checkManifestPath refuses a path a line can't hold: one a store can't hold
-// (CleanPath), one with white space, or the manifest itself.
+// (CleanPath), one with white space, "#" (a comment line), or the manifest
+// itself.
 func checkManifestPath(p string) error {
 	if !CleanPath(p) || strings.ContainsAny(p, " \t\r\n") {
 		return fmt.Errorf("path %q isn't a clean relative path without spaces", p)
+	}
+	if p == "#" {
+		return fmt.Errorf("path %q would read as a comment", p)
 	}
 	if p == ManifestFile {
 		return fmt.Errorf("the manifest can't list itself")
@@ -128,6 +132,9 @@ func checkManifestPath(p string) error {
 func (m Manifest) Marshal() ([]byte, error) {
 	lines := slices.Clone(m.Lines)
 	slices.SortFunc(lines, func(a, b ManifestLine) int { return strings.Compare(a.Path, b.Path) })
+	if strings.ContainsAny(m.Header, "\r\n") {
+		return nil, fmt.Errorf("header %q has a line break", m.Header)
+	}
 	var buf bytes.Buffer
 	if m.Header != "" {
 		fmt.Fprintf(&buf, "# %s\n", m.Header)

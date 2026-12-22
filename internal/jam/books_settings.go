@@ -118,7 +118,8 @@ func normalizeBooks(b ProjectBooks, nameOf func(ident.ID) string) (ProjectBooks,
 
 // booksProblems checks normalized settings b against project p: each
 // importer and writer, and the reviewer, a role of p; each approver a member
-// of p; each copy's repo one of p's repos. Caller holds mu.
+// of p; each copy's repo one of p's repos, and no two copies in one repo's
+// folder. Caller holds mu.
 func (m *memState) booksProblems(p Project, b ProjectBooks) sessionctx.FieldErrors {
 	var fe sessionctx.FieldErrors
 	role := func(field, r string) {
@@ -140,11 +141,21 @@ func (m *memState) booksProblems(p Project, b ProjectBooks) sessionctx.FieldErro
 			addBooksProblem(&fe, "approvers", "%s is not a member of project %s", m.approverName(id), p.Name)
 		}
 	}
+	type place struct{ repo, path string }
+	at := map[place]string{} // the first book at each repo's folder
 	for _, book := range slices.Sorted(maps.Keys(b.Copies)) {
-		repo := b.Copies[book].Repo
-		if _, ok := projectRepo(p, repo); !ok {
-			addBooksProblem(&fe, "copies."+book+".repo", "%s is not one of project %s's repos", repo, p.Name)
+		c := b.Copies[book]
+		repo, ok := projectRepo(p, c.Repo)
+		if !ok {
+			addBooksProblem(&fe, "copies."+book+".repo", "%s is not one of project %s's repos", c.Repo, p.Name)
+			continue
 		}
+		k := place{repo, c.Path}
+		if other, dup := at[k]; dup {
+			addBooksProblem(&fe, "copies."+book+".path", "%s in %s is book %s's copy too", c.Path, repo, other)
+			continue
+		}
+		at[k] = book
 	}
 	return fe
 }
