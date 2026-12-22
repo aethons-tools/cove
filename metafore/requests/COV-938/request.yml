@@ -5,8 +5,8 @@ slots:
     anchored: sha256:0fac1b945e0a139ba460326d857bc5c721f9e2862fdeb60c48837a1d31ff87bf
     text: |
       the page moves to that project too,
-        unless no project in your scope is yours:
-        then the page stays.
+      unless no project in your scope is yours:
+      then the page stays.
   2:
     text: "\nFor how a scope change moves an open Status page to another project,\nsee [What a scope limits](app-scope.md#what-a-scope-limits)."
   3:
@@ -20,9 +20,7 @@ slots:
   6:
     text: ', roles importing books'
   7:
-    text: |
-      The `{book}` segment is the book's folder under `metafore/books/`, such as `help`,
-      not the `name` in its `book.yml`.
+    text: "\nIn these routes, `{book}` is the book's folder under `metafore/books/`, such as `help`,\nnot the `name` in its `book.yml`."
   8:
     text: ' A test of pure logic starts with `// @vitest-environment node`, which runs it without jsdom: `src/test/setup.ts` then skips its DOM half, `src/test/setup.dom.ts`.'
   9:
@@ -51,3 +49,11 @@ slots:
     text: the books API's read routes
   16:
     text: 'its editor (**New request**, the request panel, the page editor, locked blocks, change marks), '
+  17:
+    anchored: sha256:12f5aedc5d39035cfd80b4569a521de7b4b577cf206326a6fced1572006c4b04
+    text: Five
+  18:
+    anchored: sha256:190d1509fc3a9e00fcf8d22ae0a5cb2f8f047556b6121f8f79812fb9761fb5c2
+    text: |-
+      its escalation chains,
+      and the roles that import its books.
