@@ -30,7 +30,8 @@ const (
 const Unplaced = "_unplaced"
 
 // Request is Check's state for one open request, as requests.json carries it
-// (analyze() in third_party/protophor/bookbuild/requests/model.js).
+// and books.Check works it out (books-requests.md, "A request's Check
+// state"). DeadLinks lists the links, as written, that name no page.
 type Request struct {
 	Ready      bool     `json:"ready"`
 	Conflicts  []string `json:"conflicts"`
@@ -38,6 +39,7 @@ type Request struct {
 	BlockedBy  []string `json:"blockedBy"`
 	Unanchored []string `json:"unanchored"`
 	NotAfter   []string `json:"notAfter"`
+	DeadLinks  []string `json:"deadLinks"`
 	Errors     int      `json:"errors"`
 }
 

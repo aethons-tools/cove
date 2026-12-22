@@ -282,10 +282,10 @@ func Hash(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Check reports what makes set one a store can't hold: no commit, a book
+// Validate reports what makes set one a store can't hold: no commit, a book
 // with no folder or name, a folder, a path in one book, or a request id
 // given twice, or a file or request with no path or id.
-func Check(set Set) error {
+func Validate(set Set) error {
 	if set.Commit == "" {
 		return errors.New("books: a set needs its commit")
 	}

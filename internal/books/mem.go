@@ -51,7 +51,7 @@ func NewMem(asIs AsIs) *Mem {
 
 // Replace implements Store.
 func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) {
-	if err := Check(set); err != nil {
+	if err := Validate(set); err != nil {
 		return false, err
 	}
 	m.mu.Lock()

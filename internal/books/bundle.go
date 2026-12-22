@@ -27,8 +27,8 @@ type BundleDir struct {
 	Files map[string][]byte `json:"files"`
 }
 
-// BundleCheck is `request check --json`'s output: its findings, which Jam
-// doesn't keep, and each open request's state.
+// BundleCheck is `request check --json`'s output. Jam ignores it: an
+// import stores Jam's own Check (books-requests.md, "Check in Go").
 type BundleCheck struct {
 	Problems json.RawMessage           `json:"problems,omitempty"`
 	States   map[string]status.Request `json:"states"`
@@ -46,8 +46,8 @@ var commitRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // SetOf turns a bundle into the set an import stores. err is a bundle Jam
 // can't read (no full commit id, a folder, id, or path that isn't a clean
 // relative one); findings are what is wrong with a book.yml or the map.yml,
-// or a book or request with no config. With no check, every request has
-// no state.
+// or a book or request with no config. No request has a Check state: the
+// bundle's check is ignored, and the import works out its own.
 func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 	if !commitRe.MatchString(b.Commit) {
 		return Set{}, nil, fmt.Errorf("commit %q is not a full commit id", b.Commit)
@@ -82,13 +82,7 @@ func SetOf(b Bundle) (set Set, findings []Finding, err error) {
 			findings = append(findings, Finding{Level: "error", File: "metafore/requests/" + id + "/" + RequestConfigFile, Line: 1, Message: "the request has no request.yml"})
 			continue
 		}
-		r := Request{ID: id, Config: cfg, Files: files}
-		if b.Check != nil {
-			if st, ok := b.Check.States[id]; ok {
-				r.Check = &st
-			}
-		}
-		set.Requests = append(set.Requests, r)
+		set.Requests = append(set.Requests, Request{ID: id, Config: cfg, Files: files})
 	}
 	if b.Map != "" {
 		m, fs := ParseMap([]byte(b.Map))

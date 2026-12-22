@@ -21,8 +21,8 @@ Protophor's own pages are in that repository's architecture book.
 * Its books, `metafore/books/help/` and `metafore/books/architecture/`,
   its requests in `metafore/requests/`, and its map, `metafore/map.yml`.
   Jam keeps a copy of all three, which the status view and the Books view read ([](usage/jam/books.md)):
-  cove's editor imports them with `book_import`, with `just request check --json`'s output,
-  after each merge to `main` that changes `metafore/`.
+  cove's editor imports them with `book_import` after each merge to `main` that changes `metafore/`,
+  and Jam runs Check on each import.
 * The status view ([](usage/jam/status-view.md)), which reads protophor's formats,
   so a change to them changes the status view in the same release of Jam.
 * The manual's screenshots, which shoot the Jam app ([](manual.md)).

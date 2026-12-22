@@ -974,7 +974,8 @@ type BookRequestEntry struct {
 	State *BookCheck `json:"state,omitempty"`
 }
 
-// BookCheck is a request's state, as protophor's Check gives it.
+// BookCheck is a request's Check state, as Jam's Check gives it
+// (books-requests.md, "A request's Check state").
 type BookCheck struct {
 	Ready      bool        `json:"ready"`
 	Conflicts  []string    `json:"conflicts"`
@@ -982,6 +983,7 @@ type BookCheck struct {
 	BlockedBy  []string    `json:"blockedBy"`
 	Unanchored []string    `json:"unanchored"`
 	NotAfter   []string    `json:"notAfter"`
+	DeadLinks  []string    `json:"deadLinks"` // the links, as written, that name no page
 	Errors     int         `json:"errors"`
 }
 
@@ -1015,13 +1017,28 @@ type BookRevision struct {
 	At     time.Time `json:"at"`
 }
 
-// BookRequest is GET …/books/requests/{id}: an open request.
+// BookRequest is GET …/books/requests/{id}: a request, with its lifecycle
+// state, its version, its Check state (absent when Jam hasn't checked it),
+// and the Check findings about it.
 type BookRequest struct {
-	ID     string            `json:"id"`
-	Title  string            `json:"title"`
-	Config string            `json:"config"` // its request.yml
-	Files  []BookRequestFile `json:"files"`  // its new files, by path
-	State  *BookCheck        `json:"state,omitempty"`
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	Config    string            `json:"config"`    // its request.yml
+	Files     []BookRequestFile `json:"files"`     // its new files, by path
+	Lifecycle string            `json:"lifecycle"` // draft, proposed, approved, building, applied, or removed
+	Version   int               `json:"version"`
+	State     *BookCheck        `json:"state,omitempty"`
+	Findings  []BookFinding     `json:"findings"`
+}
+
+// BookFinding is one Check finding: its level (error, decision, or info),
+// its code, such as stale, and the file and line it is at (0: none).
+type BookFinding struct {
+	Level   string `json:"level"`
+	Code    string `json:"code"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Message string `json:"message"`
 }
 
 // BookRequestFile is a request's new file, by its path under

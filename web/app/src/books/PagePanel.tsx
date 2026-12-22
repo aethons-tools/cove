@@ -104,6 +104,7 @@ function stateOf(s?: BookCheck): { text: string; color: string } {
   if (s.blockedBy.length) return { text: "blocked", color: "orange" };
   if (s.unanchored.length) return { text: "unanchored", color: "orange" };
   if (s.notAfter.length) return { text: "not after", color: "orange" };
+  if (s.deadLinks.length) return { text: "dead links", color: "orange" };
   return s.ready ? { text: "ready", color: "green" } : { text: "not ready", color: "gray" };
 }
 

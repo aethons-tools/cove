@@ -61,13 +61,17 @@ type BookPageText struct {
 }
 
 // BookRequestRead is GET /squawks/books/requests/{id}: its request.yml, its
-// new files' paths under metafore/books/, and its Check state (null when its
-// import carried none).
+// new files' paths under metafore/books/, its lifecycle state and version,
+// its Check state (null when Jam hasn't checked it), and the Check findings
+// about it, as Jam stored them on the set's last change.
 type BookRequestRead struct {
 	ID         string          `json:"id"`
 	RequestYML string          `json:"request_yml"`
 	Files      []string        `json:"files"`
+	Lifecycle  books.State     `json:"lifecycle"`
+	Version    int             `json:"version"`
 	State      *status.Request `json:"state"`
+	Findings   []books.Finding `json:"findings"`
 }
 
 // ServeRead serves /squawks/books{rest} for project's session, and reports
@@ -246,7 +250,11 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 		b.failed(w, err, "unknown request "+id)
 		return
 	}
-	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, State: rq.Check}
+	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, Lifecycle: rq.State, Version: rq.Version,
+		State: rq.Check, Findings: rq.Findings}
+	if out.Findings == nil {
+		out.Findings = []books.Finding{}
+	}
 	for _, f := range rq.Files {
 		out.Files = append(out.Files, f.Path)
 	}
