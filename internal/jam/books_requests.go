@@ -496,7 +496,12 @@ func (s *BookRequests) changed(ctx context.Context, p Project, w BookWriter, id,
 // stores it, then sends a books signal. A failure is logged: the change
 // it follows is stored.
 func (s *BookRequests) recheck(ctx context.Context, p Project) {
-	if err := Recheck(ctx, s.Books, string(p.ID)); err != nil {
+	set, err := books.StoredSet(ctx, s.Books, string(p.ID))
+	if err == nil {
+		findings, states := books.Check(set)
+		err = s.Books.SetCheck(ctx, string(p.ID), findings, states)
+	}
+	if err != nil {
 		s.log().Error("books requests: Check failed", "project", p.Name, "error", err.Error())
 	}
 	if s.Bus != nil {
@@ -504,40 +509,6 @@ func (s *BookRequests) recheck(ctx context.Context, p Project) {
 		s.Bus.Publish(signal.Signal{V: signal.Version, ID: fmt.Sprintf("books:%s:%d", p.ID, now.UnixNano()), At: now, Source: signal.SourceBooks,
 			Books: &signal.Books{Project: string(p.ID)}})
 	}
-}
-
-// Recheck runs Check over project's books, map, and open requests in bs,
-// and stores the result (books-requests.md, "Check in Go").
-func Recheck(ctx context.Context, bs books.Store, project string) error {
-	set := books.Set{}
-	all, err := bs.Books(ctx, project)
-	if err != nil {
-		return err
-	}
-	for _, b := range all {
-		files, err := bs.Files(ctx, project, b.Folder)
-		if err != nil {
-			return err
-		}
-		set.Books = append(set.Books, books.BookFiles{Book: b, Files: files})
-	}
-	reqs, err := bs.Requests(ctx, project)
-	if err != nil {
-		return err
-	}
-	for _, rq := range reqs {
-		if rq.State.Open() {
-			set.Requests = append(set.Requests, rq)
-		}
-	}
-	switch m, err := bs.Map(ctx, project); {
-	case err == nil:
-		set.Map, set.MapYAML = &m.Map, m.YAML
-	case !errors.Is(err, books.ErrNotFound):
-		return err
-	}
-	findings, states := books.Check(set)
-	return bs.SetCheck(ctx, project, findings, states)
 }
 
 // tree is the project's books and open requests as the engine reads them,

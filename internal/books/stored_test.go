@@ -26,7 +26,7 @@ func TestStoredSet(t *testing.T) {
 	if _, err := s.Replace(ctx, "prj", set); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Remove(ctx, "prj", "COV-2", nil); err != nil {
+	if _, err := s.Remove(ctx, "prj", "COV-2", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := books.StoredSet(ctx, s, "prj")
