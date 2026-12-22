@@ -30,7 +30,6 @@ type bookBundle struct {
 	Books    map[string]bookBundleDir `json:"books"`
 	Requests map[string]bookBundleDir `json:"requests"`
 	Map      string                   `json:"map,omitempty"`
-	Check    json.RawMessage          `json:"check,omitempty"`
 }
 
 type bookBundleDir struct {
@@ -42,11 +41,10 @@ type bookBundleDir struct {
 // protophor's catalog takes them.
 var bookFileRe = regexp.MustCompile(`(^|/)(images|attachments)/|\.md$`)
 
-// buildBookBundle reads dir's metafore/ and HEAD. check, when set, is a file
-// holding `request check --json`'s output for the checkout. It refuses a
+// buildBookBundle reads dir's metafore/ and HEAD. It refuses a
 // checkout whose metafore/ has changes HEAD doesn't hold, since the bundle
 // is imported as HEAD's.
-func buildBookBundle(ctx context.Context, dir, check string) (bookBundle, error) {
+func buildBookBundle(ctx context.Context, dir string) (bookBundle, error) {
 	b := bookBundle{Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
 	meta := filepath.Join(dir, "metafore")
 	if st, err := os.Stat(meta); err != nil || !st.IsDir() {
@@ -95,19 +93,6 @@ func buildBookBundle(ctx context.Context, dir, check string) (bookBundle, error)
 		b.Map = string(m)
 	case !errors.Is(err, fs.ErrNotExist):
 		return b, err
-	}
-	if check != "" {
-		raw, err := os.ReadFile(check)
-		if err != nil {
-			return b, fmt.Errorf("reading check: %w", err)
-		}
-		var c struct {
-			States map[string]json.RawMessage `json:"states"`
-		}
-		if err := json.Unmarshal(raw, &c); err != nil || c.States == nil {
-			return b, fmt.Errorf("check %s isn't request check --json's output (an object with states)", check)
-		}
-		b.Check = json.RawMessage(bytes.TrimSpace(raw))
 	}
 	return b, nil
 }
@@ -179,7 +164,7 @@ func readTree(root string, keep func(string) bool) (map[string][]byte, error) {
 
 type bookImportIn struct {
 	Dir   string `json:"dir" jsonschema:"the repository's root in your studio, a checkout of the project's first repos: entry on its default branch"`
-	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import; a file holding request check --json's output, which older Jams read"`
+	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import"`
 }
 
 type bookImportOut struct {
@@ -195,7 +180,7 @@ func (c *messagingClient) bookImport(ctx context.Context, in bookImportIn) (book
 	if in.Dir == "" {
 		return bookImportOut{}, errors.New("dir is required")
 	}
-	b, err := buildBookBundle(ctx, in.Dir, in.Check)
+	b, err := buildBookBundle(ctx, in.Dir)
 	if err != nil {
 		return bookImportOut{}, err
 	}

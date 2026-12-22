@@ -15,6 +15,7 @@ import (
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/signal/signaltest"
@@ -111,6 +112,11 @@ func importOK(t *testing.T, w *httptest.ResponseRecorder) BooksImportResult {
 	return res
 }
 
+// importNoSignalWait is how long a test waits to see that no books signal
+// comes: the in-memory hub delivers after about 250 ms, so a shorter wait
+// would pass even if one were sent.
+const importNoSignalWait = 750 * time.Millisecond
+
 // expectRefusal checks the answer's code and error text, and that the
 // refused import changed nothing.
 func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder, code int, text string, before string) booksImportRefusal {
@@ -123,7 +129,7 @@ func (f *importFixture) expectRefusal(t *testing.T, w *httptest.ResponseRecorder
 	if before == "" && !errors.Is(err, books.ErrNotFound) || before != "" && got != before {
 		t.Fatalf("after a refusal, the last import's commit = %q (%v), want %q", got, err, before)
 	}
-	signaltest.None(t, f.sigs, 50*time.Millisecond)
+	signaltest.None(t, f.sigs, importNoSignalWait)
 	return res
 }
 
@@ -182,7 +188,7 @@ func TestBooksImportIdempotent(t *testing.T) {
 	if res := importOK(t, f.postBundle(t, "editor", importBundle(c1))); res.Changed {
 		t.Fatalf("re-import = %+v, want unchanged", res)
 	}
-	signaltest.None(t, f.sigs, 50*time.Millisecond)
+	signaltest.None(t, f.sigs, importNoSignalWait)
 	revs, _ := f.books.Revisions(context.Background(), string(f.app.ID), "help", "a.md")
 	if len(revs) != 1 {
 		t.Fatalf("revisions = %d, want 1", len(revs))
@@ -216,6 +222,18 @@ func TestBooksImportRefusals(t *testing.T) {
 		f := newImportFixture(t)
 		body, _ := json.Marshal(importBundle(c1))
 		f.expectRefusal(t, f.post(t, "bare", "editor", bytes.NewReader(body)), http.StatusConflict, "no repos", "")
+	})
+	t.Run("repo's connection not a live github connection", func(t *testing.T) {
+		for name, c := range map[string]Connection{
+			"not github": {Name: "gh", Kind: "linear", Status: StatusLive},
+			"not live":   {Name: "gh", Kind: "github", Status: StatusRemoved},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newImportFixture(t)
+				f.h.commits = &GitHubCommits{Store: connectionAs{Store: f.st, c: c}, Creds: staticCreds{}, API: "http://127.0.0.1:1"}
+				f.expectRefusal(t, f.postBundle(t, "editor", importBundle(c1)), http.StatusConflict, "connection "+string(f.app.Repos[0].Connection)+" is not a live github connection", "")
+			})
+		}
 	})
 	t.Run("not on the default branch", func(t *testing.T) {
 		f := newImportFixture(t)
@@ -269,6 +287,14 @@ func TestBooksImportRefusals(t *testing.T) {
 
 // GitHubCommits reads the default branch and compares with the repos:
 // entry's connection's credential.
+// connectionAs is a Store whose every connection is c.
+type connectionAs struct {
+	Store
+	c Connection
+}
+
+func (s connectionAs) GetConnection(ident.ID) (Connection, bool) { return s.c, true }
+
 func TestGitHubCommits(t *testing.T) {
 	var auths []string
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

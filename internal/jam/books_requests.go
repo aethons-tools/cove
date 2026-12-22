@@ -380,19 +380,23 @@ func (s *BookRequests) Propose(ctx context.Context, p Project, w BookWriter, id 
 }
 
 // Approve moves a proposed request to approved, for an approver, unless
-// Check has an error in it. version, when it isn't 0, is the version the
-// approver read: a request that has moved on since is refused (409), so
-// what is approved is what they read.
+// Check has an error in it. version is the version the approver read, and
+// is required (400 without it): a request that has moved on since is
+// refused (409), so what is approved is what they read.
 func (s *BookRequests) Approve(ctx context.Context, p Project, w BookWriter, id string, version int) (books.Request, error) {
 	defer s.lock(p.ID)()
 	if err := mayApprove(p, w, "approve"); err != nil {
 		return books.Request{}, err
 	}
+	if version < 1 {
+		return books.Request{}, &BookRequestError{Status: http.StatusBadRequest,
+			Msg: fmt.Sprintf("approving request %s needs the version you read", id)}
+	}
 	rq, err := s.request(ctx, p, id)
 	if err != nil {
 		return books.Request{}, err
 	}
-	if version != 0 && rq.Version != version {
+	if rq.Version != version {
 		return books.Request{}, &BookRequestError{Status: http.StatusConflict, Version: rq.Version,
 			Msg: fmt.Sprintf("request %s is at version %d, not %d: read it again before approving it", id, rq.Version, version)}
 	}
@@ -718,7 +722,12 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 	if !rq.State.Open() {
 		return
 	}
-	if tree, _, err := s.tree(ctx, string(p.ID)); err != nil || len(copiedBooks(p, requestPaths(tree, id))) > 0 {
+	tree, _, err := s.tree(ctx, string(p.ID))
+	if err != nil {
+		s.log().Error("books requests: reading the books failed", "project", p.Name, "request", id, "error", err.Error())
+		return
+	}
+	if len(copiedBooks(p, requestPaths(tree, id))) > 0 {
 		return // it applies when its build pull request merges
 	}
 	if rq.State != books.Approved && rq.State != books.Building {

@@ -675,6 +675,22 @@ func (k *ignoredKey) UnmarshalYAML(*yaml.Node) error {
 // IsZero omits the key on export.
 func (ignoredKey) IsZero() bool { return true }
 
+// hasTopKey reports whether data's top-level mapping has key, whatever its
+// value.
+func hasTopKey(data []byte, key string) bool {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return false
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
+}
+
 // RepoFile is one of project.yml's repos: a GitHub repository, owner/name,
 // and its github connection by name.
 type RepoFile struct {
@@ -940,6 +956,11 @@ func ParseProjectFile(path, name string, data []byte) (ProjectFile, error) {
 	}
 	if err := checkHeader(path, ConfigKindProject, f.Kind, f.Version, name, &f.Name); err != nil {
 		return f, err
+	}
+	// yaml.v3 doesn't call UnmarshalYAML for a null value (team-site:, null,
+	// ~), so the key's presence is read from the document itself.
+	if !f.TeamSite.Present && hasTopKey(data, "team-site") {
+		f.TeamSite.Present = true
 	}
 	if err := f.normalize(); err != nil {
 		return f, fmt.Errorf("%s: %w", path, err)

@@ -67,8 +67,8 @@ book_import(dir, check?)
 ```
 
 `dir` is the repository's root in the session's studio.
-`check` is a file that holds `request check --json`'s output for that checkout.
-Jam ignores it: it runs Check on the set it imports (`books.Check`),
+`check` is ignored, and the tool doesn't read it:
+Jam runs Check on the set it imports (`books.Check`),
 and stores the findings and each request's Check state with the set.
 The tool reads `metafore/books/`, `metafore/requests/`, `metafore/map.yml`, and the checkout's `HEAD` commit,
 and posts them to `POST /squawks/books/import` as one bundle, for the session's project:
@@ -77,8 +77,7 @@ and posts them to `POST /squawks/books/import` as one bundle, for the session's 
 {"commit":"b86eb3b1…",
  "books":{"help":{"files":{"book.yml":"<base64>","nav.md":"<base64>","start/signing-in.md":"<base64>"}}},
  "requests":{"COV-877":{"files":{"request.yml":"<base64>","architecture/usage/jam/books.md":"<base64>"}}},
- "map":"<map.yml's text>",
- "check":{"problems":[],"states":{"COV-877":{"ready":true}}}}
+ "map":"<map.yml's text>"}
 ```
 
 An import replaces the project's books, requests, and map with the bundle's, all at once:
@@ -97,6 +96,7 @@ Importing the same tree twice changes nothing.
 | with a book with no `book.yml`, or a request with no `request.yml` | 422, and the finding |
 | larger than 64 MiB | 413 |
 | that isn't a bundle: no full commit id, or a folder or path that isn't a clean relative one | 400 |
+| when the first `repos:` entry's connection isn't a live GitHub connection | 409 |
 | when GitHub can't answer the check | 502 |
 
 Jam checks the commit through GitHub's compare API with the `repos:` entry's connection,
@@ -143,8 +143,8 @@ each a route under `/squawks/books/`:
 | Tool | Answers |
 | - | - |
 | `book_pages(book?)` | Each book's name and label, and its pages' paths, labels, and titles |
-| `book_read(page, requests?)` | A page's Markdown by its path under `metafore/books/`: its as-is text, or, with `requests` (ids, or `all`), its text with them applied, in `after` order, as `overlay` applies them |
-| `request_read(id)` | A request's fields as `request.yml`, its new files' paths, its lifecycle state, its version, its Check state, and its findings |
+| `book_read(page, requests?)` | A page's Markdown by its path under `metafore/books/`: its as-is text, or, with `requests` (ids, or `all`; `all` anywhere in the list means all), its text with them applied, in `after` order, as `overlay` applies them |
+| `request_read(id)` | A request's fields as `request.yml`, its new files' paths, its lifecycle state, its version, its Check state (null when Jam hasn't checked it, or when its `request.yml` doesn't parse), and its findings |
 | `map_read()` | The map, as `status.Map`, its YAML as written, and its version ([](books-map.md#reading-and-changing-it)) |
 
 The editing tools are in [](books-lifecycle.md#editing-a-request),
@@ -161,7 +161,7 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 | `GET /app/user/api/projects/{project}/books` | `BooksView`: each book's name, label, and nav, and the open requests with their titles and states |
 | `GET …/books/{book}/pages/{path}` | `BookPage`: the page's text, its as-is text, its label, its title, its revisions (commit and time), and the open requests with an anchor in it |
 | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
-| `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, its lifecycle state, its version, its Check state, and its findings |
+| `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, its lifecycle state, its version, its Check state (null when Jam hasn't checked it, or when its `request.yml` doesn't parse), and its findings |
 
 The editor writes through the routes in [](books-lifecycle.md#editing-a-request).
 

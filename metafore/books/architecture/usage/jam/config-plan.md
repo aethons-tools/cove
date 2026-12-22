@@ -42,7 +42,7 @@ Refusal texts (any one blocks the whole apply; nothing is written):
 
 Warnings name what the plan ignores in the repo; none blocks the apply, and they are not in the plan's digest.
 The Config page shows them over the plan, and Apply stays.
-The one warning is `<file>: team-site: is ignored: …`, for a `project.yml` that still has the retired `team-site:` key, whatever it holds.
+The one warning is `<file>: team-site: is ignored: …`, for a `project.yml` that still has the retired `team-site:` key, whatever it holds (null included).
 
 Order: creates/updates run users, connections → destinations, model specs →
 kits (parents first) → projects → roles → Jam context; deletes the reverse.

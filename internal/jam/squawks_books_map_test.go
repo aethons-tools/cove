@@ -153,7 +153,7 @@ func TestBooksMapEditAfterTheMapIsDropped(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	(&BookReader{Store: f.books}).ServeRead(w, httptest.NewRequest(http.MethodGet, "/squawks/books/map", nil), f.pid, "/map")
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "at version 2") {
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "against version 2") {
 		t.Fatalf("map_read with the map dropped = %d %s; want 404 naming version 2", w.Code, w.Body)
 	}
 	var res booksMapRefusal
@@ -162,6 +162,26 @@ func TestBooksMapEditAfterTheMapIsDropped(t *testing.T) {
 	}
 	if got := decodeOK[BookMapRead](t, f.edit("editor", mapV2, *res.Version)); got.Version != 3 || got.YAML != mapV2 {
 		t.Fatalf("map_edit on version 2 = %+v; want version 3", got)
+	}
+}
+
+// versionRace is a books store whose SetMap loses to a concurrent edit,
+// though MapVersion reads the version the edit was written against.
+type versionRace struct{ books.Store }
+
+func (versionRace) SetMap(context.Context, string, []byte, int) (books.Map, error) {
+	return books.Map{}, books.ErrVersion
+}
+
+func (versionRace) MapVersion(context.Context, string) (int, error) { return 1, nil }
+
+// A 409 never says the map is at the version the edit was written against.
+func TestBooksMapEditConflictNamesNoSameVersion(t *testing.T) {
+	f := newMapFixture(t)
+	f.h.books = versionRace{f.books}
+	res := f.expectRefusal(f.edit("editor", mapV2, 1), http.StatusConflict, "the map has changed since version 1")
+	if res.Version != nil {
+		t.Fatalf("refusal names version %d", *res.Version)
 	}
 }
 

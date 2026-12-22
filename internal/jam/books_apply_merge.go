@@ -33,8 +33,13 @@ const (
 	// mergeRetry is how often WatchUnits sweeps the merges not yet settled,
 	// and the first wait before a merge is checked again.
 	mergeRetry = 10 * time.Minute
-	// mergeBackoff caps the doublings of a merge's wait: 10 minutes to 5h20m.
+	// mergeBackoff caps the doublings of a merge's wait after a check that
+	// failed: 10 minutes to 5h20m.
 	mergeBackoff = 5
+	// mergeSettleBackoff caps them after a check that succeeded but left the
+	// merge unsettled, so a request applies soon after its store text is
+	// fixed: 10 minutes to 40.
+	mergeSettleBackoff = 2
 	// mergeSayAfter is how many checks of a merge fail in a row before Jam
 	// says so in the request's conversation.
 	mergeSayAfter = 3
@@ -180,7 +185,11 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	} else {
 		c.failures = 0
 	}
-	c.next = time.Now().Add(mergeRetry << min(c.tries-1, mergeBackoff))
+	backoff := mergeSettleBackoff
+	if err != nil {
+		backoff = mergeBackoff
+	}
+	c.next = time.Now().Add(mergeRetry << min(c.tries-1, backoff))
 	failures := c.failures
 	s.mu.Unlock()
 	if err == nil {
@@ -419,12 +428,17 @@ func githubPull(raw string) (repo string, n int, ok bool) {
 	return seg[0] + "/" + seg[1], n, true
 }
 
+// pullFilesPages is how many pages of a pull request's files PullFiles
+// reads, as GitHub lists no more.
+const pullFilesPages = 30
+
 // PullFiles implements RepoFiles: GitHub's list of a pull request's files,
-// up to the 3000 it lists.
+// up to the 3000 it lists. It logs a pull request that has that many, as
+// GitHub leaves the rest out.
 func (g *GitHubCommits) PullFiles(ctx context.Context, repo ProjectRepo, n int) ([]string, error) {
 	const perPage = 100
 	var out []string
-	for page := 1; page <= 30; page++ {
+	for page := 1; page <= pullFilesPages; page++ {
 		var files []struct {
 			Filename string `json:"filename"`
 		}
@@ -439,9 +453,11 @@ func (g *GitHubCommits) PullFiles(ctx context.Context, repo ProjectRepo, n int) 
 			out = append(out, f.Filename)
 		}
 		if len(files) < perPage {
-			break
+			return out, nil
 		}
 	}
+	g.log().Warn("github: a pull request changes more files than GitHub lists; Jam reads only the first of them",
+		"repo", repo.Repo, "pr", n, "files", len(out))
 	return out, nil
 }
 

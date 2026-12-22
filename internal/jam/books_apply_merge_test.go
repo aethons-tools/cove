@@ -1,12 +1,17 @@
 package jam
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +92,7 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
 	if state != books.Proposed {
-		if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); err != nil {
+		if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
 			t.Fatal(err)
 		}
 		// What book_export answers for ACME-7 while it is approved or building.
@@ -317,6 +322,28 @@ func TestPRMergedRetriesAFailedCheck(t *testing.T) {
 	}
 }
 
+// A check that succeeds but leaves the merge unsettled backs off to
+// mergeSettleBackoff's cap, not mergeBackoff's, so a request whose store
+// text is fixed applies soon.
+func TestPRMergedUnsettledWaitStaysShort(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.merge(changedManifest, "start.md sha256:"+strings.Repeat("b", 64)+" 2 ACME-7")
+	for range mergeBackoff + 1 {
+		f.due()
+		f.rq.sweepMerges(ctx)
+	}
+	f.rq.mu.Lock()
+	c := *f.rq.merges[mergeKey(f.pr())]
+	f.rq.mu.Unlock()
+	if c.settled || c.failures != 0 || c.tries <= mergeSettleBackoff+1 {
+		t.Fatalf("check = %+v; want it unsettled, not failed, tried more than %d times", c, mergeSettleBackoff+1)
+	}
+	if wait := time.Until(c.next); wait > mergeRetry<<mergeSettleBackoff {
+		t.Errorf("next check in %s after %d tries; want at most %s", wait, c.tries, mergeRetry<<mergeSettleBackoff)
+	}
+}
+
 // pr is ACME-7's unit's pull request 5.
 func (f *mergeFixture) pr() UnitPR {
 	u, _ := f.units.Unit(f.unit.ID)
@@ -332,6 +359,48 @@ func TestPRMergedSaysNothingTwice(t *testing.T) {
 	f.rq.sweepMerges(context.Background())
 	if n := f.count("Jam didn't apply request ACME-7"); n != 1 {
 		t.Errorf("said %d times; want once: %+v", n, f.log())
+	}
+}
+
+// PullFiles reads every page of a pull request's files, up to
+// pullFilesPages of them, and logs a pull request with more.
+func TestGitHubCommitsPullFilesPages(t *testing.T) {
+	for _, c := range []struct {
+		total, want int
+		logged      bool
+	}{
+		{150, 150, false},
+		{100, 100, false},
+		{pullFilesPages*100 + 50, pullFilesPages * 100, true},
+	} {
+		pages := 0
+		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			pages++
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+			var files []map[string]string
+			for i := (page - 1) * per; i < min(page*per, c.total); i++ {
+				files = append(files, map[string]string{"filename": fmt.Sprintf("f%d", i)})
+			}
+			if files == nil {
+				files = []map[string]string{}
+			}
+			_ = json.NewEncoder(w).Encode(files)
+		}))
+		var logs bytes.Buffer
+		f := newImportFixture(t)
+		g := &GitHubCommits{Store: f.st, Creds: staticCreds{"gh-pat": "tok"}, API: gh.URL, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+		files, err := g.PullFiles(context.Background(), f.app.Repos[0], 5)
+		gh.Close()
+		if err != nil || len(files) != c.want || files[len(files)-1] != fmt.Sprintf("f%d", c.want-1) {
+			t.Errorf("%d files: PullFiles = %d files, %v; want %d", c.total, len(files), err, c.want)
+		}
+		if got := strings.Contains(logs.String(), "more files than GitHub lists"); got != c.logged {
+			t.Errorf("%d files: logged %v, log %q", c.total, got, logs.String())
+		}
+		if c.total == 150 && pages != 2 {
+			t.Errorf("150 files: read %d pages; want 2", pages)
+		}
 	}
 }
 

@@ -28,7 +28,7 @@ type bookPagesIn struct {
 
 type bookReadIn struct {
 	Page     string   `json:"page" jsonschema:"the page's path under metafore/books/, as book_pages gives it, such as help/start/signing-in.md"`
-	Requests []string `json:"requests,omitempty" jsonschema:"optional request ids to apply, such as [COV-1000], or [all] for every open request; default none: the page as-is"`
+	Requests []string `json:"requests,omitempty" jsonschema:"optional request ids to apply, such as [COV-1000], or [all] for every open request (all anywhere in the list means all); default none: the page as-is"`
 }
 
 type requestReadIn struct {
@@ -86,7 +86,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_read",
-		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without requests: its as-is text, every request anchor stripped. With requests (ids, or [all] for every open request): its text with them applied, as protophor's overlay applies them; the requests in their after are applied first, in after order. The answer lists the requests applied and those left out and why (conflict, after, errors, cycle); other open requests' anchors stay in the text.",
+		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without requests: its as-is text, every request anchor stripped. With requests (ids, or [all] for every open request; all anywhere in the list means all): its text with them applied, as protophor's overlay applies them; the requests in their after are applied first, in after order. The answer lists the requests applied and those left out and why (conflict, after, errors, cycle); other open requests' anchors stay in the text.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -95,18 +95,22 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		requests := in.Requests
 		for _, id := range in.Requests {
 			if !bookRequestRe.MatchString(id) {
 				return nil, nil, fmt.Errorf("%q is not a request id (such as COV-1000, or all)", id)
 			}
+			if id == "all" { // all anywhere in the list is every open request
+				requests = []string{"all"}
+			}
 		}
 		q := url.Values{}
-		setIf(q, "requests", strings.Join(in.Requests, ","))
+		setIf(q, "requests", strings.Join(requests, ","))
 		return client.booksGet(ctx, path, q)
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "request_read",
-		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths under metafore/books/, its lifecycle state and version, its Check state (null when Jam hasn't checked it), and its Check findings, as Jam worked them out on the books' last change.",
+		Description: "Read one of your project's requests by its id: its request.yml, its new files' paths under metafore/books/, its lifecycle state and version, its Check state (null when Jam hasn't checked it, or when its request.yml doesn't parse), and its Check findings, as Jam worked them out on the books' last change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in requestReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -118,7 +122,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "map_read",
-		Description: "Read your project's map as JSON: map, parsed (its title, its districts (id, name, position, size, teams, page-label globs), and its links); yaml, map.yml as written; and version, which map_edit takes.",
+		Description: "Read your project's map as JSON: map, parsed (its title, its districts (id, name, position, size, teams, page-label globs), and its links); yaml, map.yml as written; and version, which map_edit takes. With no map, its refusal (404) names the version map_edit writes against.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

@@ -1,9 +1,11 @@
 package jam
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -278,15 +280,19 @@ func TestBookRequestApprove(t *testing.T) {
 	ctx := context.Background()
 	f.create()
 	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); !refusedWith(err, http.StatusConflict) {
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 2); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("approving a draft = %v; want 409", err)
 	}
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, SessionWriter(f.ticket), "ACME-7", 0); !refusedWith(err, http.StatusForbidden) {
+	if _, err := f.rq.Approve(ctx, f.project, SessionWriter(f.ticket), "ACME-7", 2); !refusedWith(err, http.StatusForbidden) {
 		t.Errorf("a session approving = %v; want 403", err)
 	}
-	if _, err := f.rq.Approve(ctx, f.project, PersonWriter(f.bob.ID, f.bob.Name), "ACME-7", 0); !refusedWith(err, http.StatusForbidden) {
+	if _, err := f.rq.Approve(ctx, f.project, PersonWriter(f.bob.ID, f.bob.Name), "ACME-7", 2); !refusedWith(err, http.StatusForbidden) {
 		t.Errorf("bob, no approver, approving = %v; want 403", err)
+	}
+	// The version is required.
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); !refusedWith(err, http.StatusBadRequest) {
+		t.Errorf("approving without a version = %v; want 400", err)
 	}
 	// Approving a version the approver didn't read: 409, with the version now.
 	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 1); !refusedWith(err, http.StatusConflict) {
@@ -311,7 +317,7 @@ func TestBookRequestApproveRefusedOnCheckErrors(t *testing.T) {
 	if err := f.books.SetCheck(ctx, pid, findings, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0)
+	_, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version)
 	be, ok := errors.AsType[*BookRequestError](err)
 	if !ok || be.Status != http.StatusConflict || len(be.Findings) != 1 {
 		t.Fatalf("approve = %v; want 409 with the finding", err)
@@ -331,7 +337,7 @@ func TestBookRequestApply(t *testing.T) {
 	if _, err := f.rq.Apply(ctx, f.project, alice, "ACME-7"); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("applying a proposed request = %v; want 409", err)
 	}
-	if _, err := f.rq.Approve(ctx, f.project, alice, "ACME-7", 0); err != nil {
+	if _, err := f.rq.Approve(ctx, f.project, alice, "ACME-7", f.state("ACME-7").Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.rq.Apply(ctx, f.project, SessionWriter(f.ticket), "ACME-7"); !refusedWith(err, http.StatusForbidden) {
@@ -418,7 +424,7 @@ func TestBookRequestUnitDone(t *testing.T) {
 		t.Fatalf("UnitDone on a draft: %s, work log %+v", f.state("ACME-7").State, f.log())
 	}
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); err != nil {
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
 		t.Fatal(err)
 	}
 	f.rq.UnitDone(ctx, u)
@@ -427,6 +433,36 @@ func TestBookRequestUnitDone(t *testing.T) {
 	}
 	if page := f.page(); !strings.Contains(page, "Hi.") {
 		t.Errorf("start.md = %q; want ACME-7 applied", page)
+	}
+}
+
+// requestsFail is a books store whose Requests fails, so reading the
+// books' tree fails.
+type requestsFail struct{ books.Store }
+
+func (requestsFail) Requests(context.Context, string) ([]books.Request, error) {
+	return nil, errors.New("store down")
+}
+
+// UnitDone logs a failure to read the books, and applies nothing.
+func TestBookRequestUnitDoneLogsATreeFailure(t *testing.T) {
+	f := newReqFixture(t)
+	ctx := context.Background()
+	f.create()
+	f.ok(f.ticket, "/requests/ACME-7/propose", "")
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	f.rq.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	f.rq.Books = requestsFail{f.books}
+	u, _ := f.units.Unit(f.unit.ID)
+	f.rq.UnitDone(ctx, u)
+	if !strings.Contains(logs.String(), "reading the books failed") || !strings.Contains(logs.String(), "store down") {
+		t.Errorf("log = %q; want the failure", logs.String())
+	}
+	if f.state("ACME-7").State != books.Approved {
+		t.Errorf("state = %s; want approved", f.state("ACME-7").State)
 	}
 }
 

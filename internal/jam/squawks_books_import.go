@@ -117,10 +117,19 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx := r.Context()
-	on, err := b.commits.OnDefaultBranch(ctx, repo, set.Commit)
-	if err != nil {
+	// checkFailed refuses an import whose commit couldn't be checked: 409
+	// when the repos: entry's connection can't be used, else 502.
+	checkFailed := func(err error) {
+		if errors.Is(err, errRepoConnection) {
+			refuse(http.StatusConflict, nil, "%v", err)
+			return
+		}
 		b.log.Warn("books import: checking the commit failed", "project", p.Name, "repo", repo.Repo, "commit", set.Commit, "error", err.Error())
 		refuse(http.StatusBadGateway, nil, "could not check commit %s against %s: %v", set.Commit, repo.Repo, err)
+	}
+	on, err := b.commits.OnDefaultBranch(ctx, repo, set.Commit)
+	if err != nil {
+		checkFailed(err)
 		return
 	}
 	if !on {
@@ -139,8 +148,7 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	case last != set.Commit:
 		ok, err := b.commits.Descends(ctx, repo, last, set.Commit)
 		if err != nil {
-			b.log.Warn("books import: checking the commit failed", "project", p.Name, "repo", repo.Repo, "commit", set.Commit, "error", err.Error())
-			refuse(http.StatusBadGateway, nil, "could not check commit %s against %s: %v", set.Commit, repo.Repo, err)
+			checkFailed(err)
 			return
 		}
 		if !ok {
@@ -181,7 +189,19 @@ type GitHubCommits struct {
 	Creds CredResolver
 	API   string       // "" = https://api.github.com
 	HTTP  *http.Client // nil = a client with a 30s timeout
+	Log   *slog.Logger // nil = slog.Default()
 }
+
+func (g *GitHubCommits) log() *slog.Logger {
+	if g.Log == nil {
+		return slog.Default()
+	}
+	return g.Log
+}
+
+// errRepoConnection is a repos: entry whose connection isn't a live github
+// connection: a configuration problem, not GitHub's.
+var errRepoConnection = errors.New("not a live github connection")
 
 // errNoCommit is a commit or ref GitHub doesn't have.
 var errNoCommit = errors.New("github: no such commit")
@@ -223,7 +243,7 @@ func (g *GitHubCommits) Descends(ctx context.Context, repo ProjectRepo, base, co
 func (g *GitHubCommits) get(ctx context.Context, repo ProjectRepo, path string, out any) error {
 	c, ok := g.Store.GetConnection(repo.Connection)
 	if !ok || c.Status != StatusLive || c.Kind != "github" {
-		return fmt.Errorf("the repos: entry's connection %s is not a live github connection", repo.Connection)
+		return fmt.Errorf("the repos: entry's connection %s is %w", repo.Connection, errRepoConnection)
 	}
 	tok, err := g.Creds.Resolve(c.CredName)
 	if err != nil {

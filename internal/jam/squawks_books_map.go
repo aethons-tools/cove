@@ -109,8 +109,10 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 	case errors.Is(err, books.ErrVersion):
 		// The version now, which a session can't read from map_read when
 		// the project has no map (books-map.md, "Reading and changing it").
+		// A concurrent edit can move it on again before it is read, even
+		// back to edit.Version's number: then it names no version.
 		now, verr := b.books.MapVersion(ctx, project)
-		if verr != nil {
+		if verr != nil || now == edit.Version {
 			refuse(http.StatusConflict, nil, "the map has changed since version %d: read it again with map_read and redo the change", edit.Version)
 			return
 		}

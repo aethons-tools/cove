@@ -1156,7 +1156,8 @@ export interface BookPageEntry {
 }
 /**
  * BookRequestEntry is an open request: its id, its title, and its Check
- * state (absent when the import carried none).
+ * state (absent when Jam hasn't checked it, or when its request.yml
+ * doesn't parse).
  */
 export interface BookRequestEntry {
   id: string;
@@ -1271,12 +1272,12 @@ export interface BookRequestEdit {
   ops: BookEditOp[];
 }
 /**
- * BookRequestApprove is POST …/books/requests/{id}/approve: Version, when
- * set, is the request's version the approver read; Jam refuses (409) a
- * request that has moved on since.
+ * BookRequestApprove is POST …/books/requests/{id}/approve: Version is the
+ * request's version the approver read, and is required (400 without it);
+ * Jam refuses (409) a request that has moved on since.
  */
 export interface BookRequestApprove {
-  version?: number /* int */;
+  version: number /* int */;
 }
 /**
  * BookEditOp is one of an edit's ops: Op names it (page, change, insert,
