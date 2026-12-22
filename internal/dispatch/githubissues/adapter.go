@@ -34,6 +34,9 @@ type adapterIssue struct {
 	NodeID        string    `json:"node_id"` // the issue's id across every repo, which tracker.Issue.ID carries
 	CreatedAt     time.Time `json:"created_at"`
 	RepositoryURL string    `json:"repository_url"` // api.github.com/repos/{owner}/{repo}
+	// ParentIssueURL is a sub-issue's parent, as api.github.com/repos/{owner}/{repo}/issues/{n};
+	// absent for none.
+	ParentIssueURL string `json:"parent_issue_url"`
 }
 
 // repoOf is the repo that holds n, from its repository_url; c's own repo
@@ -55,8 +58,9 @@ func (c *Client) adapterStatus(n adapterIssue) (tracker.BoardRole, string) {
 }
 
 // trackerIssue normalizes n for an issue.observed event. Its id is the
-// issue's node id, and its blockers are the body's same-repo markers
-// (parseBlockers), as keys in the repo that holds n.
+// issue's node id, its blockers are the body's same-repo markers
+// (parseBlockers), as keys in the repo that holds n, and its parent is its
+// sub-issue parent's key, in whichever repo holds that.
 func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue {
 	repo := c.repoOf(n)
 	status, state := c.adapterStatus(n)
@@ -71,7 +75,23 @@ func (c *Client) trackerIssue(ctx context.Context, n adapterIssue) tracker.Issue
 	if status == tracker.RoleDone {
 		is.DoneAt = n.ClosedAt
 	}
+	is.Parent = parentKey(n.ParentIssueURL)
 	return is
+}
+
+// parentKey is the key of the issue at u, an API issue URL
+// (parent_issue_url); "" when u isn't one.
+func parentKey(u string) string {
+	rest, ok := strings.CutPrefix(u, api+"/repos/")
+	if !ok {
+		return ""
+	}
+	repo, num, ok := strings.Cut(rest, "/issues/")
+	n, err := strconv.Atoi(num)
+	if !ok || err != nil || n <= 0 || ticketkey.ValidRepo(repo) != nil {
+		return ""
+	}
+	return ticketkey.GitHub(strings.ToLower(repo), n)
 }
 
 // Changes reads the repo's issues updated at or after since, oldest update

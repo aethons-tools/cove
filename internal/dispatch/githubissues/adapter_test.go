@@ -189,6 +189,30 @@ func TestChangesMapsStatusAndBlockers(t *testing.T) {
 	}
 }
 
+func TestChangesReadsTheSubIssueParent(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/acme/board/issues", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `[
+		 {"number":1,"state":"open","parent_issue_url":"https://api.github.com/repos/acme/board/issues/9"},
+		 {"number":2,"state":"open","parent_issue_url":"https://api.github.com/repos/Other/Repo/issues/4"},
+		 {"number":3,"state":"open"},
+		 {"number":4,"state":"open","parent_issue_url":"https://example.com/repos/acme/board/issues/9"}]`)
+	})
+	got, _, err := newJamClient(t, mux).Changes(context.Background(), tracker.Cursor{})
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	m := byKey(t, got)
+	for key, want := range map[string]string{
+		"acme/board#1": "acme/board#9", "acme/board#2": "other/repo#4", // the parent's repo, whichever holds it
+		"acme/board#3": "", "acme/board#4": "", // none, and a URL that isn't GitHub's API
+	} {
+		if p := m[key].Parent; p != want {
+			t.Errorf("%s parent = %q; want %q", key, p, want)
+		}
+	}
+}
+
 func TestSnapshotListsOpenAndRecentlyClosed(t *testing.T) {
 	doneSince := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	mux := http.NewServeMux()

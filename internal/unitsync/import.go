@@ -28,7 +28,7 @@ func (e *Engine) Import(ctx context.Context) error {
 		return fmt.Errorf("changes: %w", err)
 	}
 	p := e.newPass(false)
-	for _, is := range issues {
+	for _, is := range parentsFirst(issues) {
 		if _, err := p.sync(ctx, is, createInScope); err != nil {
 			return err
 		}
@@ -84,14 +84,15 @@ func (p *pass) sync(ctx context.Context, is tracker.Issue, create createPolicy) 
 	p.seen[st.ID] = true
 	// A connection no project uses any more makes no units: its last resync
 	// keeps each unit's blockers as they are.
-	blockers := st.Observed.Blockers
+	rel := relations{blockers: st.Observed.Blockers, parent: st.Observed.Parent}
 	if !p.retire {
 		var err error
-		if blockers, err = p.blockers(ctx, is); err != nil {
+		if rel.blockers, err = p.blockers(ctx, is); err != nil {
 			return "", err
 		}
+		rel.parent = p.parent(is)
 	}
-	if err := p.settle(ctx, st.ID, &is, blockers); err != nil {
+	if err := p.settle(ctx, st.ID, &is, rel); err != nil {
 		if errors.Is(err, jam.ErrUnitRefTaken) {
 			p.e.cfg.Log.Warn("tracker adapter: issue's key is another unit's", "connection", p.e.cfg.Connection, "key", is.Key, "unit", st.ID, "err", err)
 			return st.ID, nil
@@ -228,6 +229,51 @@ func (p *pass) blockers(ctx context.Context, is tracker.Issue) ([]ident.ID, erro
 	return ids, nil
 }
 
+// parent is the unit of is's parent: none when is has no parent, or when
+// its parent has no unit, or is outside every scope the connection's
+// projects use (a reference unit, or one gone out of scope). Unlike a
+// blocker, a parent with no unit isn't read (tracker-adapters.md#import).
+func (p *pass) parent(is tracker.Issue) ident.ID {
+	if is.Parent == "" {
+		return ""
+	}
+	if st, ok := p.unitByKey(is.Parent); ok && !st.Reference && st.Gone != jam.GoneOutOfScope {
+		return st.ID
+	}
+	return ""
+}
+
+// parentsFirst orders issues so that an issue comes after its parent when
+// both are in issues, and otherwise as they were: syncing the parent first
+// gives it its unit before its children are observed.
+func parentsFirst(issues []tracker.Issue) []tracker.Issue {
+	byKey := map[string]int{}
+	for i, is := range issues {
+		for _, k := range append([]string{is.Key, is.ID}, is.PreviousKeys...) {
+			if _, ok := byKey[k]; k != "" && !ok {
+				byKey[k] = i
+			}
+		}
+	}
+	out := make([]tracker.Issue, 0, len(issues))
+	placed := make([]bool, len(issues))
+	var place func(i int)
+	place = func(i int) {
+		if placed[i] {
+			return
+		}
+		placed[i] = true // before its parent, so a cycle of parents ends
+		if j, ok := byKey[issues[i].Parent]; ok && issues[i].Parent != "" {
+			place(j)
+		}
+		out = append(out, issues[i])
+	}
+	for i := range issues {
+		place(i)
+	}
+	return out
+}
+
 // unitByKey finds a blocker's unit by the key an issue names it by: its
 // tracker key, or its tracker id when the adapter can't read it.
 func (p *pass) unitByKey(k string) (jam.UnitState, bool) {
@@ -259,10 +305,16 @@ func (p *pass) unreadableBlocker(ctx context.Context, key string) error {
 // between its read and its append.
 const maxSettleTries = 5
 
+// relations are an issue's blockers and parent as unit ids.
+type relations struct {
+	blockers []ident.ID
+	parent   ident.ID
+}
+
 // settle appends, under AppendAt, what differs from the unit's state: the
-// place rules' events for is's place, and is's observation with blockers.
+// place rules' events for is's place, and is's observation with rel.
 // A nil is is a unit that Issues didn't return: its place is unreadable.
-func (p *pass) settle(ctx context.Context, unit ident.ID, is *tracker.Issue, blockers []ident.ID) error {
+func (p *pass) settle(ctx context.Context, unit ident.ID, is *tracker.Issue, rel relations) error {
 	for range maxSettleTries {
 		st, ok := p.e.cfg.Units.Unit(unit)
 		if !ok {
@@ -270,7 +322,7 @@ func (p *pass) settle(ctx context.Context, unit ident.ID, is *tracker.Issue, blo
 		}
 		evs := p.placeEvents(st, p.placeOf(st, is))
 		if is != nil {
-			if ev, ok := p.observation(st, *is, blockers); ok {
+			if ev, ok := p.observation(st, *is, rel); ok {
 				evs = append(evs, ev)
 			}
 		}
@@ -289,7 +341,7 @@ func (p *pass) settle(ctx context.Context, unit ident.ID, is *tracker.Issue, blo
 // that changed since the adapter's previous observation (st.Observed). It
 // is none (ok=false) when no field other than updated did, or when is is
 // older than what the unit holds.
-func (p *pass) observation(st jam.UnitState, is tracker.Issue, blockers []ident.ID) (jam.UnitEvent, bool) {
+func (p *pass) observation(st jam.UnitState, is tracker.Issue, rel relations) (jam.UnitEvent, bool) {
 	if is.Updated.Before(st.Updated) {
 		return jam.UnitEvent{}, false
 	}
@@ -319,8 +371,11 @@ func (p *pass) observation(st jam.UnitState, is tracker.Issue, blockers []ident.
 		labels := slices.Clone(is.Labels)
 		d.Labels, changed = &labels, true
 	}
-	if !slices.Equal(blockers, o.Blockers) {
-		d.Blockers, changed = &blockers, true
+	if !slices.Equal(rel.blockers, o.Blockers) {
+		d.Blockers, changed = &rel.blockers, true
+	}
+	if rel.parent != o.Parent {
+		d.Parent, changed = &rel.parent, true
 	}
 	if is.Held != o.Held {
 		d.Held, changed = &is.Held, true

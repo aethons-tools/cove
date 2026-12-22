@@ -4,7 +4,7 @@ read_when: You are changing how Jam watches a unit's pull requests or merge requ
 owns: the PR watcher, its reads, the CI result and its reduction, its work-log entries and their ids, and its calls. Does NOT own the events and the state they project (work-unit-stream.md), the tracker adapter it belongs to (tracker-adapters.md), the `pull-requests` setting (requisitioner-config.md), or the signals that trigger a read (signal-format.md).
 prereqs: work-unit-stream.md for the events it appends; tracker-adapters.md for the adapter it is part of
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-22
 normative: true
 ---
 # The PR watcher
@@ -126,6 +126,9 @@ A review, an approval, or its removal is a `pr.reviewed`:
 and `link` is the entry's link.
 A change of the PR's title or state is a `pr.observed`;
 only one that merges or closes the PR posts an entry.
+The `pr.observed` of a merge carries `merge_commit`, the PR's `merge_commit_sha` read with the merge
+(before the merge, that SHA names a test merge, so it isn't read);
+on a GitLab merge request, it carries none for now.
 * **Once.**
 The entry's id names the event:
 `pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;

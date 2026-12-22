@@ -55,15 +55,17 @@ func (u GHUser) json() map[string]any {
 }
 
 // GHPull is one pull request in the fake repo: closed (and merged, by
-// MergedBy) or open. ClosedBy is who closed it (the issue's closed_by).
+// MergedBy, as MergeCommit) or open. ClosedBy is who closed it (the issue's
+// closed_by).
 type GHPull struct {
-	Number   int
-	Title    string
-	Closed   bool
-	Merged   bool
-	MergedBy GHUser
-	ClosedBy GHUser
-	Head     string // its head commit's sha
+	Number      int
+	Title       string
+	Closed      bool
+	Merged      bool
+	MergedBy    GHUser
+	ClosedBy    GHUser
+	Head        string // its head commit's sha
+	MergeCommit string // merge_commit_sha: the merge commit once merged, a test merge's before
 }
 
 // GHCheckRun is one check run on a commit in the fake repo: Status
@@ -408,7 +410,10 @@ func (g *GitHub) pullJSON(p *GHPull) map[string]any {
 	}
 	out := map[string]any{"number": p.Number, "title": p.Title, "state": state, "merged": p.Merged,
 		"html_url": "https://github.com/" + g.Repo + "/pull/" + strconv.Itoa(p.Number), "merged_by": nil,
-		"head": map[string]any{"sha": p.Head}}
+		"head": map[string]any{"sha": p.Head}, "merge_commit_sha": nil}
+	if p.MergeCommit != "" {
+		out["merge_commit_sha"] = p.MergeCommit
+	}
 	if p.Merged {
 		out["merged_by"] = p.MergedBy.json()
 	}

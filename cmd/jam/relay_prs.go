@@ -422,7 +422,7 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 	var body string
 	switch pr.State {
 	case githubissues.PullMerged:
-		obs.State, body = jam.PRMerged, "merged "+what+"("+pr.HTMLURL+")"
+		obs.State, obs.MergeCommit, body = jam.PRMerged, pr.MergeCommit, "merged "+what+"("+pr.HTMLURL+")"
 	case githubissues.PullClosed:
 		obs.State, body = jam.PRClosed, "closed "+what+"("+pr.HTMLURL+") without merging"
 	}
