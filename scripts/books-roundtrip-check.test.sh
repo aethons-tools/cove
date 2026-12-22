@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # books-roundtrip-check.test.sh — test for scripts/books-roundtrip-check.sh:
 # the pages it picks, and that the check passes a page in MDXEditor's form and
-# fails one that isn't, naming its block (a temp git repo). The check runs
-# MDXEditor, so it needs web/app's packages (scripts/npm-ci.sh installs them).
+# fails one that isn't, naming its block, team-only content's too (a temp
+# git repo); and that a change to the check or web/app's packages picks every
+# page. The check runs MDXEditor, so it needs web/app's packages
+# (scripts/npm-ci.sh installs them).
 # Run: bash scripts/books-roundtrip-check.test.sh
 set -euo pipefail
 
@@ -47,7 +49,6 @@ expect "given paths: only the pages among them" \
 expect "no pages changed: nothing to check, and it passes" \
   "No book pages to check." \
   "$(cd "$repo" && "$root/scripts/books-roundtrip-check.sh" --changed HEAD)"
-
 # --- the check ---
 out="$tmp/out"
 status=0
@@ -59,5 +60,27 @@ expect "a page that isn't fails" "1 FAIL" "$status $(grep -o '^FAIL' "$out" || t
 expect "the failure names the page, the block and the change" \
   "help/bad.md: paragraph: emphasis marker changed" \
   "$(grep -o '^help/bad.md: paragraph: [a-z ]*' "$out" || true)"
+printf '# Team\n\nA *star* and :internal[a secret] here.\n' >"$repo/metafore/books/help/team.md"
+status=0
+(cd "$repo" && "$root/scripts/books-roundtrip-check.sh" metafore/books/help/team.md >"$out" 2>&1) || status=$?
+expect "a block with :internal[] in a line is checked, not only locked" \
+  "1 help/team.md (team-only content edited in place): paragraph: emphasis marker changed" \
+  "$status $(grep -o '^help/team.md ([a-z -]*): paragraph: [a-z ]*' "$out" || true)"
+rm "$repo/metafore/books/help/team.md"
+
+# --- every page when the check or the packages change ---
+for checker in web/app/package-lock.json web/app/scripts/books-roundtrip.ts web/app/scripts/books-roundtrip-compare.ts \
+  web/app/src/books/render/tree.ts web/app/src/books/edit/markdown.ts; do
+  mkdir -p "$repo/$(dirname "$checker")"
+  echo "change" >>"$repo/$checker"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=t -c user.email=t@t commit -qm "$checker"
+  expect "$checker changed: every page" \
+    "metafore/books/help/bad.md,metafore/books/help/fine.md" \
+    "$(cd "$repo" && "$root/scripts/books-roundtrip-check.sh" --list --changed HEAD^1 | paste -sd, -)"
+done
+expect "other web/app files changed: no pages" \
+  "" \
+  "$(cd "$repo" && echo x >web/app/other.ts && git add -A && git -c user.name=t -c user.email=t@t commit -qm other && "$root/scripts/books-roundtrip-check.sh" --list --changed HEAD^1 | paste -sd, -)"
 
 exit "$fail"

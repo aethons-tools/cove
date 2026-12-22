@@ -61,7 +61,6 @@ var renamedAllow = []struct {
 	// The VS Code extension's port of the CLI's legacy-block strip, and its test.
 	{"web/vscode/src/ssh/config.ts", []string{`[<>]{3} at-jam`, `at-jam`}},
 	{"web/vscode/test/sshconfig.test.ts", []string{`[<>]{3} at-jam`, `at-jam`}},
-	{"web/app/books-roundtrip-report.md", nil}, // generated: quotes the book pages it measures, renamed-from-*.md among them
 }
 
 func renamedAllowed(rel, token string) bool {

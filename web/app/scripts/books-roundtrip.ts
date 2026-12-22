@@ -6,16 +6,16 @@
 // use, takes its Markdown back, and compares the two block by block as Jam
 // compares a `page` op with its base (books-lifecycle.md, "Editing a whole
 // page"): code blocks and tables on their exact text, any other block on its
-// anchor hash. It writes books-roundtrip-report.md and prints PASS or FAIL; it
-// exits 0 either way, as it's a measurement.
+// anchor hash (books-roundtrip-compare.ts). It writes books-roundtrip-report.md
+// and prints PASS or FAIL; it exits 0 either way, as it's a measurement.
 //
 // The books are kept in the form MDXEditor writes (COV-916), so that the page
 // editor changes only what a person changes. Two more modes keep them so:
 // --check round-trips the pages as the measurement does, writes no report,
 // and exits 1 naming each block that came back changed (the gate runs it on
 // the pages a change touches: scripts/books-roundtrip-check.sh); --write
-// writes back to each page what MDXEditor gives back for it, with
-// `:::internal` edited in place, so a page is normalized by the editor itself,
+// writes back to each page what MDXEditor gives back for it, with team-only
+// content edited in place, so a page is normalized by the editor itself,
 // not by hand.
 //
 //   npm run books-roundtrip                                (or `just books-roundtrip`)
@@ -25,7 +25,6 @@
 // A page argument is a path, absolute or under the repository's root, such as
 // metafore/books/help/glossary.md, or any part of a path under metafore/books/;
 // without one, every page.
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +33,9 @@ import { unified } from "unified";
 import { remarkDefinitionList } from "remark-definition-list";
 import { parsePage, type MdNode } from "../src/books/render/tree.ts";
 import { DIRECTIVES, LINKS, TABLES, TO_MARKDOWN, lockedKind as locked } from "../src/books/edit/markdown.ts";
+import {
+  CHANGES, blocksOf, comparePage, exactKind, hasTeamOnly, pageResult, type Block, type Change, type PageResult,
+} from "./books-roundtrip-compare.ts";
 
 const APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ROOT = path.resolve(APP, "../..");
@@ -81,19 +83,6 @@ let source = "";
 // Whether team-only content is edited in place, in a nested editor, rather
 // than locked: the second pass.
 let internalEditable = false;
-
-// hash is the anchor hash (third_party/protophor/bookbuild/requests/model.js
-// `hash`): sha256 of the text with each run of whitespace collapsed to one
-// space, and none at the ends.
-function hash(text: string): string {
-  return `sha256:${crypto.createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex")}`;
-}
-
-const isDirective = (n: MdNode) => /^(container|leaf|text)Directive$/.test(n.type);
-const isInternal = (n: MdNode) => n.type === "containerDirective" && n.name === "internal";
-function contains(node: MdNode, test: (n: MdNode) => boolean): boolean {
-  return test(node) || (node.children ?? []).some((c) => contains(c, test));
-}
 
 // lockedKind says why the page editor locks a block, or undefined: team-only
 // content too in the first pass, as `:::internal` is edited in place only in
@@ -209,7 +198,6 @@ async function roundTrip(markdown: string): Promise<string> {
     // that all of the page makes the trip.
     const nested = [...container.querySelectorAll("[data-lexical-editor]")]
       .filter((el) => el.parentElement?.closest("[data-lexical-editor]")).reverse();
-    if (process.env.DBG) console.log("nested", nested.length, container.querySelectorAll("[data-lexical-editor]").length);
     await act(async () => {
       for (const el of nested) el.dispatchEvent(new dom.window.FocusEvent("blur", { relatedTarget: null }));
     });
@@ -221,151 +209,6 @@ async function roundTrip(markdown: string): Promise<string> {
   }
 }
 
-// Block is a top-level block of a page, as the book build parses it; or, in
-// the second pass, a block in a `:::internal` block (inner), or the fences
-// around one: its opening and closing lines, matched on their exact text.
-type Block = { kind: string; text: string; key: string; locked?: string; inner?: "fence" | "block" };
-const FENCE = "`:::internal` fence";
-
-function blocksOf(text: string): Block[] {
-  const out: Block[] = [];
-  const slice = (from: number | undefined, to: number | undefined) => text.slice(from, to);
-  const add = (node: MdNode, inner: boolean) => {
-    const at = node.position!;
-    const kids = node.children ?? [];
-    if (internalEditable && isInternal(node) && kids.length) {
-      const fence = `${slice(at.start.offset, kids[0]!.position!.start.offset).trim()}\n…\n` +
-        slice(kids.at(-1)!.position!.end.offset, at.end.offset).trim();
-      out.push({ kind: FENCE, text: fence, key: `exact:${fence}`, inner: "fence" });
-      for (const c of kids) add(c, true);
-      return;
-    }
-    // A definition list's place takes in the blank lines after it: they
-    // aren't the block's.
-    const t = slice(at.start.offset, at.end.offset).trimEnd();
-    const kind = node.type === "code" ? `code${node.lang ? ` (${node.lang})` : ""}`
-      : isDirective(node) ? `${node.type} ${node.name}` : node.type;
-    const exact = node.type === "code" || node.type === "table";
-    out.push({ kind, text: t, key: exact ? `exact:${t}` : hash(t), locked: lockedKind(node), inner: inner ? "block" : undefined });
-  };
-  for (const node of parsePage(text).children ?? []) add(node, false);
-  return out;
-}
-
-// match pairs a's and b's blocks in order (a longest common subsequence of
-// their keys) and returns, for each of a's blocks, the index of its match in
-// b, or -1.
-function match(a: Block[], b: Block[]): number[] {
-  const n = a.length, m = b.length;
-  const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i]![j] = a[i]!.key === b[j]!.key ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
-    }
-  }
-  const out = new Array<number>(n).fill(-1);
-  for (let i = 0, j = 0; i < n && j < m;) {
-    if (a[i]!.key === b[j]!.key) out[i++] = j++;
-    else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) i++;
-    else j++;
-  }
-  return out;
-}
-
-// Change is one of a page's blocks that came back unmatched (or, locked, not
-// as it was), with what came back in its place.
-type Change = { kind: string; changes: string[]; before: string; after: string; locked?: string; inner?: Block["inner"] };
-// PageResult is a page's blocks, and its changed ones; lockedBy has a locked
-// block's reason for each, inner the second pass's inner blocks and fences.
-type PageResult = {
-  page: string; blocks: number; lockedBy: string[]; inner: Block[]; changes: Change[]; error?: string;
-};
-
-// CHANGES name what MDXEditor did to a block: each undoes one kind of change
-// on both texts, for changeKinds to find which ones a block shows. They only
-// sort the differences in the report: the matching itself compares the texts
-// as they are.
-const CHANGES: [string, (t: string) => string][] = [
-  ["table delimiter row rewritten", (t) => t.replace(/\|(?: *:?-+:? *\|)+/g, (row) => row.replace(/-+/g, "-"))],
-  ["empty table cell respaced", (t) => t.replace(/\| {2,}(?=\|)/g, "| ")],
-  ["hard line break dropped", (t) => t.replace(/\\(?=\s)/g, "")],
-  ["character reference rewritten", (t) => t.replace(/&(lt|gt|amp|quot|#x[0-9a-f]+|#[0-9]+);/gi, (_, r: string) =>
-    ({ lt: "<", gt: ">", amp: "&", quot: "\"" } as Record<string, string>)[r.toLowerCase()] ??
-    String.fromCodePoint(r[1] === "x" || r[1] === "X" ? parseInt(r.slice(2), 16) : parseInt(r.slice(1), 10)))],
-  ["characters escaped", (t) => t.replace(/\\([!-/:-@[-`{-~])/g, "$1")],
-  ["emphasis marker changed", (t) => t.replace(/(?<![\w*\\])\*(?![\s*])([^*\n]*?[^\s*\\])\*(?![\w*])/g, "_$1_")],
-  ["strong moved into a link", (t) => t.replace(/\[\*\*([^\]]*)\*\*\]\(([^)]*)\)/g, "**[$1]($2)**")],
-];
-
-// changeKinds names what MDXEditor did to a block, from the two texts: the
-// CHANGES that, undone in turn, bring the two closer, and "other" when they
-// still differ after them all.
-function changeKinds(before: string, after: string | undefined, exact: boolean): string[] {
-  if (after === undefined) return ["dropped"];
-  const flat = (t: string) => exact ? t : t.replace(/\s+/g, " ").trim();
-  let x = flat(before), y = flat(after);
-  if (x === y) return ["whitespace"];
-  const kinds: string[] = [];
-  for (const [name, undo] of CHANGES) {
-    const nx = flat(undo(x)), ny = flat(undo(y));
-    if (apart(nx, ny) < apart(x, y)) kinds.push(name);
-    x = nx;
-    y = ny;
-    if (x === y) return kinds;
-  }
-  return [...kinds, "other"];
-}
-
-// apart is how much of two texts differs: their length past what they share at
-// each end.
-function apart(x: string, y: string): number {
-  let p = 0;
-  while (p < x.length && p < y.length && x[p] === y[p]) p++;
-  let e = 0;
-  while (e < x.length - p && e < y.length - p && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
-  return x.length + y.length - 2 * (p + e);
-}
-
-const exactKind = (b: { kind: string; locked?: string }) =>
-  b.kind.startsWith("code") || b.kind === "table" || b.kind === FENCE || !!b.locked;
-
-function pageResult(page: string, blocks: Block[], changes: Change[], error?: string): PageResult {
-  return { page, blocks: blocks.length, lockedBy: blocks.flatMap((b) => b.locked ? [b.locked] : []), inner: blocks.filter((b) => b.inner), changes, error };
-}
-
-function comparePage(page: string, before: string, after: string): PageResult {
-  const a = blocksOf(before);
-  const b = blocksOf(after);
-  const m = match(a, b);
-  const changes: Change[] = [];
-  // The result's blocks in each gap between matches, to show beside the
-  // unmatched original blocks there.
-  let next = 0;
-  for (let i = 0; i < a.length;) {
-    if (m[i] !== -1) {
-      const blk = a[i]!, got = b[m[i]!]!;
-      if (blk.locked && got.text !== blk.text) {
-        changes.push({ kind: blk.kind, locked: blk.locked, inner: blk.inner, changes: changeKinds(blk.text, got.text, exactKind(blk)), before: blk.text, after: got.text });
-      }
-      next = m[i]! + 1;
-      i++;
-      continue;
-    }
-    let end = i;
-    while (end < a.length && m[end] === -1) end++;
-    const stop = end < a.length ? m[end]! : b.length;
-    const got = b.slice(next, stop);
-    for (let k = i; k < end; k++) {
-      const blk = a[k]!;
-      const after = got[k - i]?.text;
-      changes.push({ kind: blk.kind, locked: blk.locked, inner: blk.inner, changes: changeKinds(blk.text, after, exactKind(blk)), before: blk.text, after: after ?? "" });
-    }
-    i = end;
-    next = stop;
-  }
-  return pageResult(page, a, changes);
-}
-
 function pages(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
@@ -373,7 +216,6 @@ function pages(dir: string): string[] {
     return e.isFile() && e.name.endsWith(".md") && e.name !== "nav.md" ? [p] : [];
   }).sort();
 }
-
 
 // runPass round-trips the pages and compares each with what came back.
 async function runPass(files: string[]): Promise<PageResult[]> {
@@ -385,10 +227,10 @@ async function runPass(files: string[]): Promise<PageResult[]> {
     try {
       after = await roundTrip(text);
     } catch (e) {
-      results.push(pageResult(page, blocksOf(text), [], String((e as Error).message ?? e).split("\n")[0]));
+      results.push(pageResult(page, blocksOf(text, internalEditable), [], String((e as Error).message ?? e).split("\n")[0]));
       continue;
     }
-    results.push(comparePage(page, text, after));
+    results.push(comparePage(page, text, after, internalEditable));
   }
   return results;
 }
@@ -420,26 +262,27 @@ if (mode === "write") {
 }
 
 console.log("Round-tripping the books' pages through MDXEditor: this takes a few minutes.");
-// The first pass locks team-only content. The second edits `:::internal` in
-// place: it only round-trips the pages that have one again, as the others
-// come back as in the first.
+// The first pass locks team-only content. The second edits it in place: it
+// only round-trips the pages that have some again, `:::internal` or
+// `:internal[]` in a line, as the others come back as in the first.
 const first = await runPass(files);
 internalEditable = true;
-const withInternal = files.filter((f) => contains(parsePage(fs.readFileSync(f, "utf8")), isInternal));
+const withInternal = files.filter((f) => hasTeamOnly(parsePage(fs.readFileSync(f, "utf8"))));
 const again = new Map((await runPass(withInternal)).map((r) => [r.page, r]));
 const second = first.map((r) => again.get(r.page) ?? r);
 
 if (mode === "check") {
   // Every block of the first pass that came back changed, and the second
-  // pass's own: the `:::internal` blocks' fences and inner blocks.
+  // pass's own: the `:::internal` blocks' fences and inner blocks, and the
+  // blocks with `:internal[]` in a line, which the first pass locks.
   const bad = [
     ...first.flatMap((r) => r.error ? [`${r.page}: failed to import: ${r.error}`] : r.changes.map((c) => checkLine(r.page, c))),
-    ...[...again.values()].flatMap((r) => r.error ? [`${r.page} (\`:::internal\` edited in place): failed to import: ${r.error}`]
-      : r.changes.filter((c) => c.inner).map((c) => checkLine(`${r.page} (\`:::internal\` edited in place)`, c))),
+    ...[...again.values()].flatMap((r) => r.error ? [`${r.page} (team-only content edited in place): failed to import: ${r.error}`]
+      : r.changes.filter((c) => c.inner).map((c) => checkLine(`${r.page} (team-only content edited in place)`, c))),
   ];
   for (const line of bad) console.log(line);
   console.log(bad.length
-    ? `FAIL: ${bad.length} blocks came back changed from MDXEditor. Normalize the pages with \`just books-roundtrip-write <page>…\` (metafore/books/architecture/markdown-books.md).`
+    ? `FAIL: ${bad.length} blocks came back changed from MDXEditor. Normalize the pages with \`just books-roundtrip-write <page>…\` (metafore/books/architecture/manual-mdxeditor.md).`
     : `PASS: every block of the ${files.length} pages came back from MDXEditor as it was.`);
   dom.window.close();
   process.exit(bad.length ? 1 : 0);
@@ -472,8 +315,8 @@ function totals(results: PageResult[]) {
   };
 }
 const t1 = totals(first), t2 = totals(second);
-// The second pass's own blocks: the `:::internal` blocks' fences, and the
-// blocks inside them.
+// The second pass's own blocks: the `:::internal` blocks' fences, the blocks
+// inside them, and the blocks with `:internal[]` in a line.
 const innerOf = (r: PageResult, what: Block["inner"]) => r.inner.filter((b) => b.inner === what && !b.locked).length;
 const innerChanged = (r: PageResult, what: Block["inner"]) => r.changes.filter((c) => c.inner === what && !c.locked).length;
 const fences = t2.ok.reduce((s, r) => s + innerOf(r, "fence"), 0);
@@ -481,6 +324,8 @@ const innerBlocks = t2.ok.reduce((s, r) => s + innerOf(r, "block"), 0);
 const innerLocked = t2.ok.reduce((s, r) => s + r.inner.filter((b) => b.locked).length, 0);
 const fencesChanged = t2.ok.reduce((s, r) => s + innerChanged(r, "fence"), 0);
 const innerUnmatched = t2.ok.reduce((s, r) => s + innerChanged(r, "block"), 0);
+const inline = t2.ok.reduce((s, r) => s + innerOf(r, "inline"), 0);
+const inlineUnmatched = t2.ok.reduce((s, r) => s + innerChanged(r, "inline"), 0);
 
 // kindsOf counts each kind of change, with the blocks that show it by their
 // kind, worst first.
@@ -521,7 +366,8 @@ const summary = (t: ReturnType<typeof totals>) =>
   `${t.lockedBad} of ${t.locked} locked blocks didn't come back verbatim, and ${t.failed.length} of ${first.length} pages failed to import`;
 const worstLine = (w: typeof worst) => w.slice(0, 5).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
 const innerLine = `${fences} \`:::internal\` blocks, ${innerBlocks} inner blocks (and ${innerLocked} locked in them), ` +
-  `${innerUnmatched} unmatched inner blocks, and ${fencesChanged} fences not as they were. Worst kinds of change: ${worstLine(worstInner)}.`;
+  `${innerUnmatched} unmatched inner blocks, ${fencesChanged} fences not as they were, ` +
+  `and ${inline} blocks with \`:internal[]\` in a line, ${inlineUnmatched} of them unmatched. Worst kinds of change: ${worstLine(worstInner)}.`;
 const turns = t1.pass && !t2.pass ? "This pass alone turns PASS into FAIL: COV-912 keeps `:::internal` locked."
   : !t1.pass ? `This pass doesn't turn PASS into FAIL: the first pass already fails${t2.pass ? ", and the second passes" : ""}.`
   : "Both passes pass.";
@@ -537,7 +383,7 @@ const kindsTable = (w: typeof worst) => !w.length ? ["None."] : [
 const changeRows = (changes: Change[]) => changes.map((c) => {
   const flat = (t: string) => exactKind(c) ? t : t.replace(/\s+/g, " ").trim();
   const [before, after] = c.after ? around(flat(c.before), flat(c.after)) : [c.before, ""];
-  return `| ${c.kind}${c.locked ? ` (locked: ${c.locked})` : ""} | ${c.changes.join(", ")} | ${short(before)} | ${after ? short(after) : ""} |`;
+  return `| ${c.kind}${c.locked ? ` (locked: ${c.locked})` : ""} | ${c.changes.join(", ")} | ${before ? short(before) : ""} | ${after ? short(after) : ""} |`;
 });
 
 const lines = [
@@ -569,7 +415,7 @@ const lines = [
   "A top-level block is locked when it is, or holds, a request anchor (`mf-*`), a definition list, or a `mermaid` fence, " +
     "and, in the first pass, team-only content (`:::internal`, or `:internal[]` in a line): a `locked` directive node keeps its Markdown as it is. " +
     "In the second pass a `:::internal` block is edited in place: its fences and the blocks in it are matched as the page's are, " +
-    "and a block in it that holds one of the locked kinds is locked. " +
+    "and a block in it that holds one of the locked kinds is locked; so is a top-level block with `:internal[]` in a line, matched as any other. " +
     `Locked in the first pass: ${lockedList(t1)}; in the second: ${lockedList(t2)}` +
     `${t1.lockedBy.has("mermaid") ? "" : " (no page has a `mermaid` fence)"}.`,
   "",
@@ -584,13 +430,13 @@ const lines = [
   "",
   "What MDXEditor did to the blocks that came back unmatched or, locked, not verbatim, in the first pass. A block may show more than one: " +
     CHANGES.map(([k]) => `\`${k}\``).join(", ") + ", or `other` (whatever is left once those are undone); " +
-    "`whitespace` (only spacing or line breaks, in a block matched on its exact text), or `dropped` (nothing came back in its place).",
+    "`whitespace` (only spacing or line breaks, in a block matched on its exact text), `dropped` (nothing came back in its place), or `added` (a block came back where the page had none).",
   "",
   ...kindsTable(worst),
   "",
   "### Inside `:::internal` blocks, edited in place",
   "",
-  "What MDXEditor did to the blocks in `:::internal` blocks, and to their fences, in the second pass.",
+  "What MDXEditor did to the blocks in `:::internal` blocks, to their fences, and to the blocks with `:internal[]` in a line, in the second pass.",
   "",
   ...kindsTable(worstInner),
   "",
@@ -602,9 +448,10 @@ if (t1.failed.length || t2.failed.length) {
 }
 const secondCols = (r: PageResult | undefined) => !r ? "| | | |"
   : r.error ? "| failed to import | | |"
-  : `| ${innerOf(r, "fence")} | ${innerOf(r, "block")} | ${innerChanged(r, "block") + innerChanged(r, "fence")} |`;
+  : `| ${innerOf(r, "fence")} | ${innerOf(r, "block") + innerOf(r, "inline")} | ${innerChanged(r, "block") + innerChanged(r, "fence") + innerChanged(r, "inline")} |`;
 lines.push("## Pages", "",
-  "The first pass's numbers, and the second's for the pages with a `:::internal` block: those blocks, the blocks in them, and how many of either came back unmatched.", "",
+  "The first pass's numbers, and the second's for the pages with team-only content: their `:::internal` blocks, the blocks in them and the blocks with `:internal[]` in a line (inner blocks), " +
+    "and how many of either came back unmatched.", "",
   "| Page | Blocks | Locked | Unmatched | Locked not verbatim | `:::internal` | Inner blocks | Inner unmatched |",
   "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ...first.map((r) => (r.error
@@ -615,7 +462,7 @@ lines.push("## Changed blocks", "");
 for (const r of t1.ok.filter((x) => x.changes.length)) {
   lines.push(`### \`${r.page}\``, "", "| Kind | Change | Before | After |", "| --- | --- | --- | --- |", ...changeRows(r.changes), "");
 }
-lines.push("## Changed blocks inside `:::internal` blocks", "");
+lines.push("## Changed blocks inside `:::internal` blocks, and with `:internal[]` in a line", "");
 const innerPages = [...again.values()].filter((r) => !r.error && innerChanges(r).length);
 if (!innerPages.length) lines.push("None.", "");
 for (const r of innerPages) {

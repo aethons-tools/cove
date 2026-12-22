@@ -10,7 +10,7 @@ name: gate
 # real-ssh integration suite is deliberately out (it is tracked separately).
 #
 # On a pull request, a leg whose inputs the PR doesn't touch is skipped (the
-# `changes` job decides); push and merge_group runs always run every leg.
+# `gate-changes` job decides); push and merge_group runs always run every leg.
 
 on:
   pull_request:
@@ -31,7 +31,9 @@ permissions:
 jobs:
   # Which legs a pull request needs: each filter is what its leg reads, erring
   # on the side of running. Other events skip this job and run every leg.
-  changes:
+  # (gate-changes, not changes, tells it from release.yml's job among a pull
+  # request's checks.)
+  gate-changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -84,7 +86,12 @@ jobs:
               - 'justfile'
             books:
               - 'metafore/books/**'
+              # the check, the parser and editor settings it imports, and
+              # web/app's packages: a change to any checks every page
               - 'web/app/scripts/books-roundtrip.ts'
+              - 'web/app/scripts/books-roundtrip-compare.ts'
+              - 'web/app/src/books/render/tree.ts'
+              - 'web/app/src/books/edit/markdown.ts'
               - 'web/app/package-lock.json'
               - 'scripts/books-roundtrip-check.sh'
               - 'scripts/books-roundtrip-check.test.sh'
@@ -95,8 +102,8 @@ jobs:
   # web (the app's checks, the VS Code extension, the books) and books (the
   # MDXEditor round trip of the changed book pages) — and `gate` joins them.
   go:
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true') }}
+    needs: gate-changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -199,8 +206,8 @@ jobs:
           key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
 
   web:
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}
+    needs: gate-changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -278,8 +285,8 @@ jobs:
   # since the PR's base, the merge group's base, or the push's previous commit.
   # Its own leg, as a change to many pages takes minutes.
   books:
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.books == 'true') }}
+    needs: gate-changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.gate-changes.outputs.books == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -345,10 +352,10 @@ jobs:
   # required status check. Renaming it silently un-gates main — protection goes
   # on waiting for a check that no longer reports — so only rename it together
   # with the branch-protection setting. It passes only when every leg passed,
-  # or, on a pull request, a leg `changes` skipped (always() so a failed leg
+  # or, on a pull request, a leg `gate-changes` skipped (always() so a failed leg
   # still reports a failed gate, not a skipped one).
   gate:
-    needs: [changes, go, web, books]
+    needs: [gate-changes, go, web, books]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -356,15 +363,15 @@ jobs:
       - name: the legs passed
         env:
           EVENT: ${{ github.event_name }}
-          CHANGES: ${{ needs.changes.result }}
+          CHANGES: ${{ needs.gate-changes.result }}
           GO_LEG: ${{ needs.go.result }}
           WEB_LEG: ${{ needs.web.result }}
           BOOKS_LEG: ${{ needs.books.result }}
         run: |
-          echo "changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG, books: $BOOKS_LEG"
+          echo "gate-changes: $CHANGES, go: $GO_LEG, web: $WEB_LEG, books: $BOOKS_LEG"
           if [ "$EVENT" = pull_request ]; then
             # A leg skipped because the PR doesn't touch it passes; a failed
-            # or cancelled one, or a failed `changes`, fails.
+            # or cancelled one, or a failed `gate-changes`, fails.
             test "$CHANGES" = success
             for leg in "$GO_LEG" "$WEB_LEG" "$BOOKS_LEG"; do
               case "$leg" in success | skipped) ;; *) exit 1 ;; esac
