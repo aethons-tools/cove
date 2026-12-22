@@ -13,6 +13,8 @@ package anchors
 //
 // They are leaf and text directives, so they nest in any container a page
 // has, and a later request's anchors in an earlier one's text stay anchors.
+// A request's front entries change the front matter unmarked, as no
+// directive can sit in it.
 
 import (
 	"regexp"
@@ -203,6 +205,17 @@ func overlay(b Books, ids []string) *Overlaid {
 				changed[page] = true
 			}
 			o.Marked[page] = placed
+		}
+		pages, entries := frontPages(r)
+		for _, p := range pages {
+			text, ok := o.Marked[p]
+			if !ok {
+				continue
+			}
+			if put := applyFront(text, entries[p]); put != text {
+				o.Marked[p] = put
+				changed[p] = true
+			}
 		}
 		for _, p := range sortedKeys(r.Files) {
 			if !strings.HasSuffix(p, ".md") {

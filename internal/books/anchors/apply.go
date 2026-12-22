@@ -30,7 +30,8 @@ type Result struct {
 }
 
 // Apply lands request id in b: it puts each slot's text in place of its
-// anchor, deletes what an mf-delete encloses, removes the pages in removes,
+// anchor, sets, adds and deletes the front-matter fields its front entries
+// change, deletes what an mf-delete encloses, removes the pages in removes,
 // puts the request's new files in the books, and strips its anchors in
 // other requests' slot text. A standing request stays, with no slots,
 // removes or new files left. It refuses a request that isn't ready (in
@@ -83,6 +84,14 @@ func Apply(b Books, id string) (Result, error) {
 		s, _ := r.Slot(a.ID)
 		return putEdits(a.text, a, s)
 	}, &out)
+	pages, entries := frontPages(r)
+	for _, p := range pages {
+		text, ok := out.Written[p]
+		if !ok {
+			text = b.Pages[p]
+		}
+		out.Written[p] = applyFront(text, entries[p])
+	}
 	for _, rm := range r.Removes {
 		out.Deleted = append(out.Deleted, rm.Page)
 		delete(out.Written, rm.Page)
@@ -95,7 +104,7 @@ func Apply(b Books, id string) (Result, error) {
 		return out, nil
 	}
 	kept := *r
-	kept.Slots, kept.Removes, kept.Files = nil, nil, map[string]string{}
+	kept.Slots, kept.Removes, kept.Front, kept.Files = nil, nil, nil, map[string]string{}
 	out.Requests[id] = &kept
 	return out, nil
 }
@@ -159,6 +168,10 @@ func notReady(res analysis, id string) []string {
 	}
 	for _, x := range s.Stale {
 		switch {
+		case x.Field != "" && x.Actual != "":
+			reasons = append(reasons, fmt.Sprintf("its front entry for %s in %s is stale: the field's value has changed", x.Field, x.Page))
+		case x.Field != "":
+			reasons = append(reasons, fmt.Sprintf("its front entry for %s in %s is stale: the field isn't there", x.Field, x.Page))
 		case x.Slot != "":
 			reasons = append(reasons, fmt.Sprintf("slot %s is stale: the text its anchor encloses has changed", x.Slot))
 		case x.Actual != "":

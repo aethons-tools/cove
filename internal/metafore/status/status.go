@@ -47,10 +47,12 @@ type Request struct {
 	Unapproved bool     `json:"-"`
 }
 
-// Stale is a slot or page whose anchor no longer matches the book.
+// Stale is a slot, page, or front-matter field (Page's Field) whose hash
+// no longer matches the book.
 type Stale struct {
 	Slot     string `json:"slot,omitempty"`
 	Page     string `json:"page,omitempty"`
+	Field    string `json:"field,omitempty"`
 	Anchored string `json:"anchored"`
 	Actual   string `json:"actual"`
 }
