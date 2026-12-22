@@ -166,7 +166,8 @@ func writeExportCopy(dir, request string, c jam.BookExportCopy) (bookExportCopy,
 		sent[f.Path] = true
 		lines[f.Path] = books.ManifestLine{Path: f.Path, Hash: f.Hash, Revision: f.Revision, Request: request}
 	}
-	removed := slices.Clone(c.Removed)
+	// A path both sent and removed is a page replaced: the file sent wins.
+	removed := slices.DeleteFunc(slices.Clone(c.Removed), func(p string) bool { return sent[p] })
 	if whole {
 		stray, err := strayFiles(root, sent)
 		if err != nil {

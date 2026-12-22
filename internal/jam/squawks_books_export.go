@@ -248,6 +248,9 @@ func (b *BooksExport) request(ctx context.Context, project, name, id string, cop
 		c.Files = append(c.Files, exportFile(path, data, n+1))
 	}
 	for _, p := range res.Deleted {
+		if _, replaced := res.Written[p]; replaced {
+			continue // removed and added again: Apply's new file wins
+		}
 		folder, path, ok := books.SplitPath(p)
 		if _, has := copies[folder]; ok && has {
 			c := copyOf(folder)

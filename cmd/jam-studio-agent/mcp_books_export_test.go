@@ -269,3 +269,21 @@ func TestRepoOfRemote(t *testing.T) {
 		}
 	}
 }
+
+// A path Jam sends both as a file and removed is a page the request
+// replaces: the tool keeps the file it wrote, and its line.
+func TestWriteBookExportReplacedPage(t *testing.T) {
+	dir := exportCheckout(t, map[string]string{"docs/help/old.md": "# Old\n"})
+	out, err := writeBookExport(dir, jam.BookExport{Repo: "acme/app", Request: "COV-7", Copies: []jam.BookExportCopy{
+		helpCopy([]jam.BookExportFile{exportFile("old.md", "# Old\n\nNew now.\n", 2)}, "old.md"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []bookExportCopy{{Book: "help", Written: []string{"docs/help/old.md"}}}; !reflect.DeepEqual(out.Copies, want) {
+		t.Fatalf("copies = %+v, want %+v", out.Copies, want)
+	}
+	if _, files := readCopy(t, dir); files["old.md"] != "# Old\n\nNew now.\n" {
+		t.Fatalf("files = %q", files)
+	}
+}

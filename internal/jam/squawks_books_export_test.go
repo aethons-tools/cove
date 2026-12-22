@@ -264,6 +264,41 @@ func TestBooksExportRefusesWhatApplyRefuses(t *testing.T) {
 	}
 }
 
+// A request that removes a page and adds a new file at its path exports the
+// new file, not a removal; when its as-is text is the old page's, nothing.
+func TestBooksExportReplacedPage(t *testing.T) {
+	f := newExportFixture(t)
+	ctx := context.Background()
+	replace := func(id, text string) {
+		t.Helper()
+		rq := books.Request{ID: id, Config: []byte("title: " + id + "\nremoves:\n  help/old.md: " + anchors.PageHash(exportOld) + "\n"),
+			Files: []books.File{{Path: "help/old.md", Data: []byte(text)}}}
+		if _, err := f.books.CreateRequest(ctx, f.pid, rq); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []books.State{books.Proposed, books.Approved} {
+			if _, err := f.books.SetRequestState(ctx, f.pid, id, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.books.SetCheck(ctx, f.pid, nil, map[string]status.Request{id: {Ready: true}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace("COV-7", "# Old\n\nNew now.\n")
+	want := []BookExportCopy{{
+		Book: "help", Path: "docs/help", Header: books.ManifestHeader("app", "help"),
+		Files: []BookExportFile{file("old.md", "# Old\n\nNew now.\n", 2)},
+	}}
+	if got := f.export("COV-7").Copies; !reflect.DeepEqual(got, want) {
+		t.Fatalf("COV-7's copies = %+v, want %+v", got, want)
+	}
+	replace("COV-8", exportOld)
+	if got := f.export("COV-8").Copies; len(got) != 0 {
+		t.Fatalf("COV-8's copies = %+v, want none", got)
+	}
+}
+
 func TestBooksExportOnlyGET(t *testing.T) {
 	f := newExportFixture(t)
 	w := httptest.NewRecorder()
