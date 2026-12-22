@@ -2,29 +2,36 @@
 
 # MDXEditor round trip of the books
 
-**FAIL**: 260 of 3952 blocks outside the locked kinds came back unmatched (6.58%; the threshold is 1.00%), 0 of 101 locked blocks didn't come back verbatim, and 0 of 198 pages failed to import.
+**FAIL** with team-only content locked: 260 of 3952 blocks outside the locked kinds came back unmatched (6.58%; the threshold is 1.00%), 0 of 101 locked blocks didn't come back verbatim, and 0 of 198 pages failed to import.
+
+**FAIL** with `:::internal` edited in place: 260 of 4056 blocks outside the locked kinds came back unmatched (6.41%; the threshold is 1.00%), 0 of 66 locked blocks didn't come back verbatim, and 0 of 198 pages failed to import.
+
+Team-only content edited in place (the second pass): 35 `:::internal` blocks, 69 inner blocks (and 0 locked in them), 0 unmatched inner blocks, and 0 fences not as they were. Worst kinds of change: none. This pass doesn't turn PASS into FAIL: the first pass already fails.
 
 `@mdxeditor/editor` 4.6.5, with the headings, lists, quote, link, image, table, thematic break, code block, front matter and directives plugins, and the locked block.
 
 Settings used:
 
 * `toMarkdownOptions`: `` {"bullet":"*","emphasis":"_","strong":"*","rule":"-","fence":"`"} ``
-* `directivesPlugin`: `{"escapeUnknownTextDirectives":true}`, and a generic descriptor for `:::note`
+* `directivesPlugin`: `{"escapeUnknownTextDirectives":true}`, a generic descriptor for `:::note`, and, in the second pass, a descriptor for `:::internal` whose editor is a `NestedLexicalEditor`, as MDXEditor's admonitions have
 * `linkPlugin`: `{"disableAutoLink":true}`
 * `tablePlugin`: `{"tablePipeAlign":false}`
 * `codeBlockPlugin`: one plain descriptor for every language
 
-A top-level block is locked when it is, or holds, team-only content (`:::internal`, or `:internal[]` in a line), a request anchor (`mf-*`), a definition list, or a `mermaid` fence: a `locked` directive node keeps its Markdown as it is. Locked here: definition list 35, team-only 35, request anchor 31 (no page has a `mermaid` fence).
+A nested editor (a table cell, a `:::note`'s or a `:::internal`'s content) writes its content back through Lexical only when it loses focus, as after a person's edit there: each one is blurred, innermost first, before the Markdown is taken, so all of the page makes the trip.
+
+A top-level block is locked when it is, or holds, a request anchor (`mf-*`), a definition list, or a `mermaid` fence, and, in the first pass, team-only content (`:::internal`, or `:internal[]` in a line): a `locked` directive node keeps its Markdown as it is. In the second pass a `:::internal` block is edited in place: its fences and the blocks in it are matched as the page's are, and a block in it that holds one of the locked kinds is locked. Locked in the first pass: definition list 35, team-only 35, request anchor 31; in the second: definition list 35, request anchor 31 (no page has a `mermaid` fence).
 
 ## Totals
 
-| Pages | Failed to import | Blocks | Locked | Unmatched (unlocked) | Locked not verbatim |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 198 | 0 | 4053 | 101 | 260 | 0 |
+| Pass | Verdict | Pages | Failed to import | Blocks | Locked | Unmatched (unlocked) | Share | Locked not verbatim |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Team-only content locked | FAIL | 198 | 0 | 4053 | 101 | 260 | 6.58% | 0 |
+| `:::internal` edited in place | FAIL | 198 | 0 | 4122 | 66 | 260 | 6.41% | 0 |
 
 ## Kinds of change
 
-What MDXEditor did to the blocks that came back unmatched or, locked, not verbatim. A block may show more than one: `table delimiter row rewritten`, `empty table cell respaced`, `hard line break dropped`, `character reference rewritten`, `characters escaped`, `emphasis marker changed`, `strong moved into a link`, or `other` (whatever is left once those are undone); `whitespace` (only spacing or line breaks, in a block matched on its exact text), or `dropped` (nothing came back in its place).
+What MDXEditor did to the blocks that came back unmatched or, locked, not verbatim, in the first pass. A block may show more than one: `table delimiter row rewritten`, `empty table cell respaced`, `hard line break dropped`, `character reference rewritten`, `characters escaped`, `emphasis marker changed`, `strong moved into a link`, or `other` (whatever is left once those are undone); `whitespace` (only spacing or line breaks, in a block matched on its exact text), or `dropped` (nothing came back in its place).
 
 | Change | Blocks | By kind of block |
 | --- | ---: | --- |
@@ -38,208 +45,216 @@ What MDXEditor did to the blocks that came back unmatched or, locked, not verbat
 | strong moved into a link | 4 | paragraph 2, list 2 |
 | dropped | 3 | html 3 |
 
+### Inside `:::internal` blocks, edited in place
+
+What MDXEditor did to the blocks in `:::internal` blocks, and to their fences, in the second pass.
+
+None.
+
 ## Pages
 
-| Page | Blocks | Locked | Unmatched | Locked not verbatim |
-| --- | ---: | ---: | ---: | ---: |
-| `architecture/DEVELOPMENT.md` | 55 | 0 | 4 | 0 |
-| `architecture/INDEX.md` | 4 | 1 | 0 | 0 |
-| `architecture/OVERVIEW.md` | 54 | 0 | 5 | 0 |
-| `architecture/TODO.md` | 3 | 0 | 0 | 0 |
-| `architecture/decisions/0001-strands-harness.md` | 16 | 1 | 0 | 0 |
-| `architecture/decisions/0002-signal-hub.md` | 16 | 0 | 1 | 0 |
-| `architecture/decisions/0003-markdown-books.md` | 20 | 0 | 1 | 0 |
-| `architecture/decisions/INDEX.md` | 4 | 0 | 1 | 0 |
-| `architecture/local-build.md` | 17 | 0 | 1 | 0 |
-| `architecture/manual-books.md` | 7 | 0 | 0 | 0 |
-| `architecture/manual-vale.md` | 4 | 0 | 0 | 0 |
-| `architecture/manual.md` | 23 | 0 | 2 | 0 |
-| `architecture/protophor-plugin.md` | 30 | 1 | 1 | 0 |
-| `architecture/protophor.md` | 21 | 0 | 1 | 0 |
-| `architecture/usage/INDEX.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/build-tools/INDEX.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/build-tools/tools.md` | 8 | 0 | 0 | 0 |
-| `architecture/usage/jam-colima/INDEX.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/jam-colima/docker-in-sandbox.md` | 38 | 0 | 2 | 0 |
-| `architecture/usage/jam-colima/host.md` | 47 | 0 | 2 | 0 |
-| `architecture/usage/jam-colima/live-test.md` | 9 | 0 | 0 | 0 |
-| `architecture/usage/jam-hub/INDEX.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/jam-hub/gcp.md` | 17 | 0 | 0 | 0 |
-| `architecture/usage/jam-hub/receiver.md` | 8 | 0 | 2 | 0 |
-| `architecture/usage/jam-studio-agent/INDEX.md` | 5 | 0 | 1 | 0 |
-| `architecture/usage/jam-studio-agent/attach.md` | 23 | 0 | 2 | 0 |
-| `architecture/usage/jam-studio-agent/open-episode.md` | 20 | 0 | 0 | 0 |
-| `architecture/usage/jam/INDEX.md` | 11 | 0 | 2 | 0 |
-| `architecture/usage/jam/alarms.md` | 13 | 0 | 2 | 0 |
-| `architecture/usage/jam/app-scope.md` | 17 | 1 | 1 | 0 |
-| `architecture/usage/jam/app-tokens.md` | 30 | 0 | 2 | 0 |
-| `architecture/usage/jam/asks.md` | 12 | 0 | 1 | 0 |
-| `architecture/usage/jam/assistant-specs.md` | 25 | 0 | 2 | 0 |
-| `architecture/usage/jam/attachments.md` | 16 | 0 | 0 | 0 |
-| `architecture/usage/jam/backup.md` | 24 | 0 | 0 | 0 |
-| `architecture/usage/jam/books-view.md` | 16 | 3 | 2 | 0 |
-| `architecture/usage/jam/books.md` | 33 | 11 | 0 | 0 |
-| `architecture/usage/jam/collaboration-sharing.md` | 6 | 0 | 1 | 0 |
-| `architecture/usage/jam/collaboration.md` | 34 | 0 | 3 | 0 |
-| `architecture/usage/jam/comms-addressing.md` | 37 | 0 | 3 | 0 |
-| `architecture/usage/jam/comms-index.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/jam/config-branches.md` | 22 | 0 | 0 | 0 |
-| `architecture/usage/jam/config-git-sources.md` | 31 | 0 | 3 | 0 |
-| `architecture/usage/jam/config-git.md` | 27 | 0 | 2 | 0 |
-| `architecture/usage/jam/config-plan.md` | 13 | 0 | 2 | 0 |
-| `architecture/usage/jam/connector.md` | 19 | 0 | 1 | 0 |
-| `architecture/usage/jam/container.md` | 34 | 0 | 3 | 0 |
-| `architecture/usage/jam/coves-raise.md` | 10 | 0 | 2 | 0 |
-| `architecture/usage/jam/coves.md` | 31 | 0 | 0 | 0 |
-| `architecture/usage/jam/credentials.md` | 25 | 0 | 2 | 0 |
-| `architecture/usage/jam/destination-api.md` | 10 | 0 | 1 | 0 |
-| `architecture/usage/jam/destination-endpoints.md` | 22 | 0 | 0 | 0 |
-| `architecture/usage/jam/destination-header-logging.md` | 15 | 0 | 1 | 0 |
-| `architecture/usage/jam/destinations.md` | 12 | 0 | 0 | 0 |
-| `architecture/usage/jam/discord.md` | 22 | 0 | 1 | 0 |
-| `architecture/usage/jam/dispatch-runbook.md` | 13 | 0 | 1 | 0 |
-| `architecture/usage/jam/escalation.md` | 33 | 0 | 2 | 0 |
-| `architecture/usage/jam/header-specs.md` | 13 | 0 | 1 | 0 |
-| `architecture/usage/jam/ids.md` | 27 | 0 | 2 | 0 |
-| `architecture/usage/jam/inspect.md` | 20 | 0 | 3 | 0 |
-| `architecture/usage/jam/intercom-composer.md` | 7 | 0 | 0 | 0 |
-| `architecture/usage/jam/intercom-ui.md` | 25 | 0 | 4 | 0 |
-| `architecture/usage/jam/intercom.md` | 42 | 0 | 1 | 0 |
-| `architecture/usage/jam/kits-directory.md` | 25 | 0 | 1 | 0 |
-| `architecture/usage/jam/kits-drafts-ui.md` | 6 | 0 | 0 | 0 |
-| `architecture/usage/jam/kits-drafts.md` | 20 | 0 | 2 | 0 |
-| `architecture/usage/jam/kits-git-errors.md` | 5 | 0 | 1 | 0 |
-| `architecture/usage/jam/kits-git.md` | 33 | 0 | 1 | 0 |
-| `architecture/usage/jam/kits-index.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/jam/kits-inheritance.md` | 31 | 0 | 2 | 0 |
-| `architecture/usage/jam/kits-mcp-servers.md` | 4 | 0 | 0 | 0 |
-| `architecture/usage/jam/kits-path-parents.md` | 23 | 0 | 2 | 0 |
-| `architecture/usage/jam/kits.md` | 30 | 0 | 3 | 0 |
-| `architecture/usage/jam/mint.md` | 22 | 0 | 4 | 0 |
-| `architecture/usage/jam/model-spec-harness.md` | 24 | 0 | 3 | 0 |
-| `architecture/usage/jam/model-spec-headers.md` | 20 | 0 | 1 | 0 |
-| `architecture/usage/jam/model-spec-policy.md` | 8 | 0 | 1 | 0 |
-| `architecture/usage/jam/model-specs.md` | 32 | 0 | 5 | 0 |
-| `architecture/usage/jam/monitoring.md` | 15 | 0 | 3 | 0 |
-| `architecture/usage/jam/operator-notes.md` | 18 | 0 | 1 | 0 |
-| `architecture/usage/jam/operators.md` | 29 | 0 | 1 | 0 |
-| `architecture/usage/jam/personal-idle-ladder.md` | 7 | 0 | 0 | 0 |
-| `architecture/usage/jam/personal-sessions.md` | 27 | 0 | 2 | 0 |
-| `architecture/usage/jam/plugin-releases.md` | 10 | 0 | 0 | 0 |
-| `architecture/usage/jam/pool.md` | 24 | 0 | 4 | 0 |
-| `architecture/usage/jam/pr-watcher.md` | 22 | 0 | 2 | 0 |
-| `architecture/usage/jam/previews.md` | 25 | 0 | 1 | 0 |
-| `architecture/usage/jam/project-members.md` | 14 | 0 | 0 | 0 |
-| `architecture/usage/jam/projects.md` | 18 | 1 | 2 | 0 |
-| `architecture/usage/jam/prompt-cache.md` | 22 | 1 | 2 | 0 |
-| `architecture/usage/jam/push-delivery.md` | 12 | 0 | 2 | 0 |
-| `architecture/usage/jam/push.md` | 29 | 0 | 2 | 0 |
-| `architecture/usage/jam/rail-api.md` | 21 | 0 | 1 | 0 |
-| `architecture/usage/jam/renamed-from-at.md` | 24 | 0 | 5 | 0 |
-| `architecture/usage/jam/renamed-from-harbor.md` | 5 | 0 | 1 | 0 |
-| `architecture/usage/jam/requisitioner-config.md` | 26 | 0 | 0 | 0 |
-| `architecture/usage/jam/requisitioner-trackers.md` | 14 | 0 | 0 | 0 |
-| `architecture/usage/jam/requisitioner.md` | 17 | 1 | 0 | 0 |
-| `architecture/usage/jam/role-egress.md` | 8 | 0 | 2 | 0 |
-| `architecture/usage/jam/roster.md` | 25 | 0 | 2 | 0 |
-| `architecture/usage/jam/secret-stores.md` | 25 | 0 | 1 | 0 |
-| `architecture/usage/jam/serve-layering.md` | 9 | 0 | 1 | 0 |
-| `architecture/usage/jam/serve-store.md` | 12 | 0 | 1 | 0 |
-| `architecture/usage/jam/serve-upgrades.md` | 12 | 0 | 1 | 0 |
-| `architecture/usage/jam/serve.md` | 27 | 0 | 4 | 0 |
-| `architecture/usage/jam/session-activity.md` | 11 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-assistant-links.md` | 18 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-assistant-triage.md` | 15 | 0 | 0 | 0 |
-| `architecture/usage/jam/session-assistant.md` | 29 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-card.md` | 15 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-colors.md` | 10 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-context-authoring.md` | 19 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-context.md` | 19 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-events.md` | 25 | 0 | 3 | 0 |
-| `architecture/usage/jam/session-observe.md` | 17 | 0 | 1 | 0 |
-| `architecture/usage/jam/session-view.md` | 33 | 0 | 4 | 0 |
-| `architecture/usage/jam/signal-format.md` | 16 | 0 | 1 | 0 |
-| `architecture/usage/jam/signal-hub.md` | 28 | 0 | 2 | 0 |
-| `architecture/usage/jam/signal-index.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/jam/standing-sessions.md` | 35 | 0 | 2 | 0 |
-| `architecture/usage/jam/standing-state.md` | 9 | 0 | 0 | 0 |
-| `architecture/usage/jam/standing-upgrade.md` | 19 | 0 | 1 | 0 |
-| `architecture/usage/jam/status-page.md` | 21 | 1 | 3 | 0 |
-| `architecture/usage/jam/status-view.md` | 40 | 7 | 6 | 0 |
-| `architecture/usage/jam/structured-turn-end.md` | 37 | 0 | 1 | 0 |
-| `architecture/usage/jam/studio-kit-migration.md` | 7 | 0 | 0 | 0 |
-| `architecture/usage/jam/studio-managers.md` | 36 | 0 | 3 | 0 |
-| `architecture/usage/jam/tracker-adapters.md` | 32 | 0 | 1 | 0 |
-| `architecture/usage/jam/turn-end.md` | 22 | 0 | 4 | 0 |
-| `architecture/usage/jam/ui-attention.md` | 6 | 0 | 1 | 0 |
-| `architecture/usage/jam/ui-config.md` | 9 | 0 | 0 | 0 |
-| `architecture/usage/jam/ui-console.md` | 20 | 0 | 3 | 0 |
-| `architecture/usage/jam/ui-credentials.md` | 8 | 0 | 0 | 0 |
-| `architecture/usage/jam/ui-editing.md` | 18 | 0 | 0 | 0 |
-| `architecture/usage/jam/ui-index.md` | 4 | 0 | 1 | 0 |
-| `architecture/usage/jam/ui-kit-pages.md` | 9 | 0 | 1 | 0 |
-| `architecture/usage/jam/ui-old-links.md` | 7 | 0 | 1 | 0 |
-| `architecture/usage/jam/ui-pages.md` | 30 | 0 | 3 | 0 |
-| `architecture/usage/jam/ui-projects.md` | 11 | 0 | 2 | 0 |
-| `architecture/usage/jam/ui.md` | 26 | 0 | 4 | 0 |
-| `architecture/usage/jam/vertex.md` | 18 | 0 | 2 | 0 |
-| `architecture/usage/jam/vscode-checklist.md` | 19 | 0 | 2 | 0 |
-| `architecture/usage/jam/vscode-hub.md` | 18 | 0 | 1 | 0 |
-| `architecture/usage/jam/vscode-kits.md` | 16 | 0 | 2 | 0 |
-| `architecture/usage/jam/vscode-notifications.md` | 4 | 0 | 0 | 0 |
-| `architecture/usage/jam/vscode.md` | 45 | 0 | 2 | 0 |
-| `architecture/usage/jam/wake-on.md` | 23 | 0 | 2 | 0 |
-| `architecture/usage/jam/whiteboards.md` | 16 | 0 | 2 | 0 |
-| `architecture/usage/jam/work-log-history.md` | 5 | 0 | 0 | 0 |
-| `architecture/usage/jam/work-unit-stream.md` | 26 | 2 | 3 | 0 |
-| `architecture/usage/jam/work-units.md` | 21 | 0 | 1 | 0 |
-| `architecture/web-app.md` | 22 | 0 | 0 | 0 |
-| `help/commands/build-tools/command-syntax.md` | 13 | 0 | 1 | 0 |
-| `help/commands/build-tools/index.md` | 5 | 0 | 1 | 0 |
-| `help/commands/index.md` | 6 | 0 | 1 | 0 |
-| `help/commands/jam-colima/command-syntax.md` | 7 | 0 | 1 | 0 |
-| `help/commands/jam-colima/index.md` | 6 | 0 | 0 | 0 |
-| `help/commands/jam-hub/command-syntax.md` | 4 | 0 | 0 | 0 |
-| `help/commands/jam-hub/index.md` | 6 | 1 | 0 | 0 |
-| `help/commands/jam-studio-agent/command-syntax.md` | 5 | 0 | 1 | 0 |
-| `help/commands/jam-studio-agent/index.md` | 4 | 0 | 0 | 0 |
-| `help/commands/jam/command-syntax.md` | 118 | 1 | 22 | 0 |
-| `help/commands/jam/index.md` | 8 | 1 | 0 | 0 |
-| `help/concepts/agent.md` | 31 | 1 | 2 | 0 |
-| `help/concepts/books.md` | 17 | 3 | 1 | 0 |
-| `help/concepts/config-repo.md` | 22 | 1 | 0 | 0 |
-| `help/concepts/destination.md` | 26 | 1 | 0 | 0 |
-| `help/concepts/escalation.md` | 25 | 1 | 0 | 0 |
-| `help/concepts/ids.md` | 16 | 1 | 1 | 0 |
-| `help/concepts/intercom.md` | 39 | 3 | 0 | 0 |
-| `help/concepts/kit.md` | 36 | 2 | 0 | 0 |
-| `help/concepts/model-spec.md` | 28 | 3 | 0 | 0 |
-| `help/concepts/project.md` | 13 | 2 | 0 | 0 |
-| `help/concepts/session-assistant.md` | 21 | 2 | 1 | 0 |
-| `help/concepts/spec-board.md` | 13 | 0 | 1 | 0 |
-| `help/concepts/work.md` | 27 | 3 | 0 | 0 |
-| `help/configuration/agents.md` | 31 | 1 | 0 | 0 |
-| `help/configuration/assistant-specs.md` | 15 | 2 | 0 | 0 |
-| `help/configuration/config-branches.md` | 37 | 2 | 0 | 0 |
-| `help/configuration/credentials.md` | 20 | 3 | 0 | 0 |
-| `help/configuration/dashboard.md` | 50 | 2 | 0 | 0 |
-| `help/configuration/destination.md` | 27 | 2 | 0 | 0 |
-| `help/configuration/kits.md` | 36 | 4 | 0 | 0 |
-| `help/configuration/model-specs.md` | 21 | 3 | 0 | 0 |
-| `help/configuration/projects.md` | 57 | 3 | 0 | 0 |
-| `help/configuration/roles.md` | 34 | 5 | 0 | 0 |
-| `help/configuration/users.md` | 25 | 2 | 0 | 0 |
-| `help/conventions/index.md` | 19 | 0 | 0 | 0 |
-| `help/glossary.md` | 7 | 1 | 3 | 0 |
-| `help/inbox/account.md` | 31 | 2 | 0 | 0 |
-| `help/inbox/asks.md` | 24 | 1 | 0 | 0 |
-| `help/inbox/channels.md` | 46 | 2 | 0 | 0 |
-| `help/inbox/composer.md` | 34 | 2 | 0 | 0 |
-| `help/inbox/session.md` | 61 | 3 | 1 | 0 |
-| `help/inbox/whiteboards.md` | 21 | 1 | 0 | 0 |
-| `help/index.md` | 5 | 0 | 0 | 0 |
-| `help/projects/agent-context.md` | 19 | 1 | 0 | 0 |
-| `help/start/signing-in.md` | 39 | 2 | 0 | 0 |
+The first pass's numbers, and the second's for the pages with a `:::internal` block: those blocks, the blocks in them, and how many of either came back unmatched.
+
+| Page | Blocks | Locked | Unmatched | Locked not verbatim | `:::internal` | Inner blocks | Inner unmatched |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `architecture/DEVELOPMENT.md` | 55 | 0 | 4 | 0 | | | |
+| `architecture/INDEX.md` | 4 | 1 | 0 | 0 | | | |
+| `architecture/OVERVIEW.md` | 54 | 0 | 5 | 0 | | | |
+| `architecture/TODO.md` | 3 | 0 | 0 | 0 | | | |
+| `architecture/decisions/0001-strands-harness.md` | 16 | 1 | 0 | 0 | | | |
+| `architecture/decisions/0002-signal-hub.md` | 16 | 0 | 1 | 0 | | | |
+| `architecture/decisions/0003-markdown-books.md` | 20 | 0 | 1 | 0 | | | |
+| `architecture/decisions/INDEX.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/local-build.md` | 17 | 0 | 1 | 0 | | | |
+| `architecture/manual-books.md` | 7 | 0 | 0 | 0 | | | |
+| `architecture/manual-vale.md` | 4 | 0 | 0 | 0 | | | |
+| `architecture/manual.md` | 23 | 0 | 2 | 0 | | | |
+| `architecture/protophor-plugin.md` | 30 | 1 | 1 | 0 | | | |
+| `architecture/protophor.md` | 21 | 0 | 1 | 0 | | | |
+| `architecture/usage/INDEX.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/build-tools/INDEX.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/build-tools/tools.md` | 8 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam-colima/INDEX.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam-colima/docker-in-sandbox.md` | 38 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam-colima/host.md` | 47 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam-colima/live-test.md` | 9 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam-hub/INDEX.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam-hub/gcp.md` | 17 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam-hub/receiver.md` | 8 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam-studio-agent/INDEX.md` | 5 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam-studio-agent/attach.md` | 23 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam-studio-agent/open-episode.md` | 20 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/INDEX.md` | 11 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/alarms.md` | 13 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/app-scope.md` | 17 | 1 | 1 | 0 | | | |
+| `architecture/usage/jam/app-tokens.md` | 30 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/asks.md` | 12 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/assistant-specs.md` | 25 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/attachments.md` | 16 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/backup.md` | 24 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-view.md` | 16 | 3 | 2 | 0 | | | |
+| `architecture/usage/jam/books.md` | 33 | 11 | 0 | 0 | | | |
+| `architecture/usage/jam/collaboration-sharing.md` | 6 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/collaboration.md` | 34 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/comms-addressing.md` | 37 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/comms-index.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/config-branches.md` | 22 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/config-git-sources.md` | 31 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/config-git.md` | 27 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/config-plan.md` | 13 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/connector.md` | 19 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/container.md` | 34 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/coves-raise.md` | 10 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/coves.md` | 31 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/credentials.md` | 25 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/destination-api.md` | 10 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/destination-endpoints.md` | 22 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/destination-header-logging.md` | 15 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/destinations.md` | 12 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/discord.md` | 22 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/dispatch-runbook.md` | 13 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/escalation.md` | 33 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/header-specs.md` | 13 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/ids.md` | 27 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/inspect.md` | 20 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/intercom-composer.md` | 7 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/intercom-ui.md` | 25 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/intercom.md` | 42 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/kits-directory.md` | 25 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/kits-drafts-ui.md` | 6 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/kits-drafts.md` | 20 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/kits-git-errors.md` | 5 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/kits-git.md` | 33 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/kits-index.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/kits-inheritance.md` | 31 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/kits-mcp-servers.md` | 4 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/kits-path-parents.md` | 23 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/kits.md` | 30 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/mint.md` | 22 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/model-spec-harness.md` | 24 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/model-spec-headers.md` | 20 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/model-spec-policy.md` | 8 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/model-specs.md` | 32 | 0 | 5 | 0 | | | |
+| `architecture/usage/jam/monitoring.md` | 15 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/operator-notes.md` | 18 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/operators.md` | 29 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/personal-idle-ladder.md` | 7 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/personal-sessions.md` | 27 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/plugin-releases.md` | 10 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/pool.md` | 24 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/pr-watcher.md` | 22 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/previews.md` | 25 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/project-members.md` | 14 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/projects.md` | 18 | 1 | 2 | 0 | | | |
+| `architecture/usage/jam/prompt-cache.md` | 22 | 1 | 2 | 0 | 1 | 2 | 0 |
+| `architecture/usage/jam/push-delivery.md` | 12 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/push.md` | 29 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/rail-api.md` | 21 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/renamed-from-at.md` | 24 | 0 | 5 | 0 | | | |
+| `architecture/usage/jam/renamed-from-harbor.md` | 5 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/requisitioner-config.md` | 26 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/requisitioner-trackers.md` | 14 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/requisitioner.md` | 17 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/role-egress.md` | 8 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/roster.md` | 25 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/secret-stores.md` | 25 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/serve-layering.md` | 9 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/serve-store.md` | 12 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/serve-upgrades.md` | 12 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/serve.md` | 27 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/session-activity.md` | 11 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-assistant-links.md` | 18 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-assistant-triage.md` | 15 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/session-assistant.md` | 29 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-card.md` | 15 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-colors.md` | 10 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-context-authoring.md` | 19 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-context.md` | 19 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-events.md` | 25 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/session-observe.md` | 17 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/session-view.md` | 33 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/signal-format.md` | 16 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/signal-hub.md` | 28 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/signal-index.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/standing-sessions.md` | 35 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/standing-state.md` | 9 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/standing-upgrade.md` | 19 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/status-page.md` | 21 | 1 | 3 | 0 | | | |
+| `architecture/usage/jam/status-view.md` | 40 | 7 | 6 | 0 | | | |
+| `architecture/usage/jam/structured-turn-end.md` | 37 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/studio-kit-migration.md` | 7 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/studio-managers.md` | 36 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/tracker-adapters.md` | 32 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/turn-end.md` | 22 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/ui-attention.md` | 6 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/ui-config.md` | 9 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/ui-console.md` | 20 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/ui-credentials.md` | 8 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/ui-editing.md` | 18 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/ui-index.md` | 4 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/ui-kit-pages.md` | 9 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/ui-old-links.md` | 7 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/ui-pages.md` | 30 | 0 | 3 | 0 | | | |
+| `architecture/usage/jam/ui-projects.md` | 11 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/ui.md` | 26 | 0 | 4 | 0 | | | |
+| `architecture/usage/jam/vertex.md` | 18 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/vscode-checklist.md` | 19 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/vscode-hub.md` | 18 | 0 | 1 | 0 | | | |
+| `architecture/usage/jam/vscode-kits.md` | 16 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/vscode-notifications.md` | 4 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/vscode.md` | 45 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/wake-on.md` | 23 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/whiteboards.md` | 16 | 0 | 2 | 0 | | | |
+| `architecture/usage/jam/work-log-history.md` | 5 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/work-unit-stream.md` | 26 | 2 | 3 | 0 | | | |
+| `architecture/usage/jam/work-units.md` | 21 | 0 | 1 | 0 | | | |
+| `architecture/web-app.md` | 22 | 0 | 0 | 0 | | | |
+| `help/commands/build-tools/command-syntax.md` | 13 | 0 | 1 | 0 | | | |
+| `help/commands/build-tools/index.md` | 5 | 0 | 1 | 0 | | | |
+| `help/commands/index.md` | 6 | 0 | 1 | 0 | | | |
+| `help/commands/jam-colima/command-syntax.md` | 7 | 0 | 1 | 0 | | | |
+| `help/commands/jam-colima/index.md` | 6 | 0 | 0 | 0 | | | |
+| `help/commands/jam-hub/command-syntax.md` | 4 | 0 | 0 | 0 | | | |
+| `help/commands/jam-hub/index.md` | 6 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/commands/jam-studio-agent/command-syntax.md` | 5 | 0 | 1 | 0 | | | |
+| `help/commands/jam-studio-agent/index.md` | 4 | 0 | 0 | 0 | | | |
+| `help/commands/jam/command-syntax.md` | 118 | 1 | 22 | 0 | 1 | 2 | 0 |
+| `help/commands/jam/index.md` | 8 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/agent.md` | 31 | 1 | 2 | 0 | 1 | 2 | 0 |
+| `help/concepts/books.md` | 17 | 3 | 1 | 0 | | | |
+| `help/concepts/config-repo.md` | 22 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/destination.md` | 26 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/escalation.md` | 25 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/ids.md` | 16 | 1 | 1 | 0 | 1 | 2 | 0 |
+| `help/concepts/intercom.md` | 39 | 3 | 0 | 0 | 2 | 3 | 0 |
+| `help/concepts/kit.md` | 36 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/model-spec.md` | 28 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/project.md` | 13 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/session-assistant.md` | 21 | 2 | 1 | 0 | 1 | 2 | 0 |
+| `help/concepts/spec-board.md` | 13 | 0 | 1 | 0 | | | |
+| `help/concepts/work.md` | 27 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/agents.md` | 31 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/assistant-specs.md` | 15 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/config-branches.md` | 37 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/credentials.md` | 20 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/dashboard.md` | 50 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/destination.md` | 27 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/kits.md` | 36 | 4 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/model-specs.md` | 21 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/projects.md` | 57 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/roles.md` | 34 | 5 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/users.md` | 25 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/conventions/index.md` | 19 | 0 | 0 | 0 | | | |
+| `help/glossary.md` | 7 | 1 | 3 | 0 | | | |
+| `help/inbox/account.md` | 31 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/inbox/asks.md` | 24 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/inbox/channels.md` | 46 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/inbox/composer.md` | 34 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/inbox/session.md` | 61 | 3 | 1 | 0 | 1 | 2 | 0 |
+| `help/inbox/whiteboards.md` | 21 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/index.md` | 5 | 0 | 0 | 0 | | | |
+| `help/projects/agent-context.md` | 19 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/start/signing-in.md` | 39 | 2 | 0 | 0 | 1 | 2 | 0 |
 
 ## Changed blocks
 
@@ -1157,3 +1172,7 @@ What MDXEditor did to the blocks that came back unmatched or, locked, not verbat
 | Kind | Change | Before | After |
 | --- | --- | --- | --- |
 | table | table delimiter row rewritten | `` …\| What it does \|⏎\| --- \| --- \| --- \|⏎\| **Compact** \| … `` | `` …\| What it does \|⏎\| - \| - \| - \|⏎\| **Compact** \| … `` |
+
+## Changed blocks inside `:::internal` blocks
+
+None.
