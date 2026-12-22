@@ -288,6 +288,14 @@ type Store interface {
 	// SetCheck stores a Check of the whole set: findings, and each
 	// request's state by its id. A request states doesn't hold has none.
 	SetCheck(ctx context.Context, project string, findings []Finding, states map[string]status.Request) error
+	// CopyCursor is the last commit Jam read of a generated copy's
+	// manifest on its repository's default branch, by the copy's key
+	// (books-lifecycle.md, "Applying"): "" when it has read none. An
+	// import leaves it alone.
+	CopyCursor(ctx context.Context, project, copy string) (string, error)
+	// SetCopyCursor records commit as the last commit read of copy's
+	// manifest.
+	SetCopyCursor(ctx context.Context, project, copy, commit string) error
 }
 
 // IsPage reports whether a file is Markdown (a page or a nav.md), whose

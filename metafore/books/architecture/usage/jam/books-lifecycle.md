@@ -107,6 +107,8 @@ Jam refuses it when the request has moved on (409), so what is approved is what 
 | `{op: add-file, path, data}` | Adds an image or an attachment, its bytes in base64, by its path under `metafore/books/`; up to 10 MiB |
 | `{op: fields, title?, changelog?, after?}` | Changes the request's title, changelog, or `after` |
 
+
+
 With `in: {request, slot}`, a `change`, `insert`, or `delete` finds its text in that request's slot text and edits it there;
 the request must be in this one's `after`.
 A `find` inside another open request's anchor is refused, as in [Editing a whole page](#editing-a-whole-page).
@@ -159,24 +161,36 @@ for a member, with the rights in [Who may do what](#who-may-do-what).
 
 Jam applies a request to its store when it is built:
 
-* **With a generated copy.** When a pull request merges that changes a book's generated copy,
-  the PR watcher ([pr-watcher](pr-watcher.md)) gives Jam its merge commit:
-  `pr.observed` gains `merge_commit`, which the watcher reads from GitHub with the merge.
-  Jam reads that copy's manifest at the merge commit, through the `repos:` entry's `github` connection,
+* **With a generated copy.** Jam follows the copy's manifest on the repository's default branch.
+  For each commit there that changes the copy's `.manifest`, oldest first,
+  Jam reads the manifest at that commit, through the `repos:` entry's `github` connection,
   and takes each request it names ([](books-copy.md#the-manifest)).
-  It applies the request when the request is `building` and Check gives it `ready`,
+  It applies the request when the request is `approved` or `building` and Check gives it `ready`,
   and each file's hash in the manifest is the hash of that file with the request applied to the store's text now.
+  So a build pull request applies its request whoever opened it,
+  and whether or not a unit reported it.
 * **With no generated copy.** When every book the request changes has no copy,
   Jam applies it when its parent unit is done,
   or when an approver presses **Apply** on an `approved` request.
 
 Otherwise Jam doesn't apply it:
-the request stays as it is, and Jam says why in its conversation.
+the request stays as it is, and Jam says why in its conversation, once for each commit:
+the request isn't `approved` or `building`, Check doesn't give it `ready`, or the files whose hashes differ.
 Git never overrides the store: an approver fixes the request, or the copy is exported again.
-While the request is `building`, Jam checks the merge again, so it applies once fixed:
+While the request is `approved` or `building`, Jam checks the commit again, so it applies once fixed:
 the wait between checks doubles from 10 minutes up to 40,
 or up to 5h20m while the check fails on a GitHub or store read.
 Jam reads the first 3000 files a pull request changes, as GitHub lists no more, and logs a pull request with that many.
+
+Jam lists the commits that change a copy's `.manifest` on the default branch
+(`RepoFiles.ManifestCommits`, `internal/jam/books_apply_merge.go`)
+every 10 minutes, with the merge sweep,
+and at once when the PR watcher gives Jam a merged pull request's merge commit
+([pr-watcher](pr-watcher.md)): `pr.observed` gains `merge_commit`.
+It lists from the last commit it read for that copy,
+which it keeps with the project's books, so a restart goes on from there.
+When Jam first follows a copy, it starts from the latest commit that changes the manifest.
+The connection's token needs Contents read on the repository, as for reading the manifest.
 
 Applying puts each slot's text in place, deletes what `mf-delete` encloses,
 adds the new files, removes the listed pages, and strips the request's anchors,

@@ -16,7 +16,7 @@ import (
 
 // PgBookStore is the books.Store on Postgres (books.md, "The records"):
 // book_sets, books, book_files, book_revisions, book_requests, and
-// book_request_files. Each write locks the project's book_sets row and
+// book_request_files; book_sets also holds each copy's cursor. Each write locks the project's book_sets row and
 // writes only the rows that change, all in one transaction.
 type PgBookStore struct {
 	pool *pgxpool.Pool
@@ -521,6 +521,30 @@ func (s *PgBookStore) Findings(ctx context.Context, project string) ([]books.Fin
 		return nil, fmt.Errorf("pgstore: books: findings: %w", err)
 	}
 	return out, nil
+}
+
+// CopyCursor implements books.Store.
+func (s *PgBookStore) CopyCursor(ctx context.Context, project, copy string) (string, error) {
+	var commit *string
+	err := s.pool.QueryRow(ctx, `SELECT copy_cursors->>$2 FROM book_sets WHERE project_id = $1`, project, copy).Scan(&commit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", books.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("pgstore: books: copy cursor: %w", err)
+	}
+	if commit == nil {
+		return "", nil
+	}
+	return *commit, nil
+}
+
+// SetCopyCursor implements books.Store.
+func (s *PgBookStore) SetCopyCursor(ctx context.Context, project, copy, commit string) error {
+	return s.writeTx(ctx, "set copy cursor", project, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE book_sets SET copy_cursors = jsonb_set(copy_cursors, ARRAY[$2::text], to_jsonb($3::text)) WHERE project_id = $1`, project, copy, commit)
+		return err
+	})
 }
 
 // writeTx runs fn in a transaction that holds the project's book_sets row

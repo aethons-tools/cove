@@ -30,6 +30,7 @@ type memProject struct {
 	mapYAML    []byte
 	mapVersion int
 	findings   []Finding
+	cursors    map[string]string // by copy
 }
 
 type memBook struct {
@@ -61,7 +62,7 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 		old = &memProject{books: map[string]*memBook{}, requests: map[string]Request{}}
 	}
 	at := m.now().UTC()
-	p := &memProject{commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings}
+	p := &memProject{commit: set.Commit, books: map[string]*memBook{}, requests: map[string]Request{}, mapVersion: old.mapVersion, findings: old.findings, cursors: old.cursors}
 	if set.Map == nil {
 		set.MapYAML = nil
 	}
@@ -259,6 +260,32 @@ func (m *Mem) Findings(_ context.Context, project string) ([]Finding, error) {
 		return nil, nil
 	}
 	return slices.Clone(p.findings), nil
+}
+
+// CopyCursor implements Store.
+func (m *Mem) CopyCursor(_ context.Context, project, copy string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return "", ErrNotFound
+	}
+	return p.cursors[copy], nil
+}
+
+// SetCopyCursor implements Store.
+func (m *Mem) SetCopyCursor(_ context.Context, project, copy, commit string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return ErrNotFound
+	}
+	if p.cursors == nil {
+		p.cursors = map[string]string{}
+	}
+	p.cursors[copy] = commit
+	return nil
 }
 
 // CreateRequest implements Store.

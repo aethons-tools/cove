@@ -32,13 +32,14 @@ type BookRequests struct {
 	Units UnitStore  // finds a request's parent unit; nil: none is found, so create is refused
 	Talk  BookTalk   // the conversation; nil: nothing is posted
 	Bus   signal.Bus // nil: no books signal
-	Repos RepoFiles  // reads a merged build's manifests (books_apply_merge.go); nil: no request applies on a merge
+	Repos RepoFiles  // reads the copies' manifests on the default branch (books_apply_merge.go); nil: no request applies on a merge
 	Log   *slog.Logger
 
 	mu       sync.Mutex
 	projects map[ident.ID]*sync.Mutex // one per project: a change reads, works out, and writes with no other between
 	done     map[ident.ID]bool        // the units WatchUnits has seen done
 	merges   map[string]*mergeCheck   // the merged PRs checked for requests to apply, by mergeKey
+	follows  map[string]*copyFollow   // each copy's manifest followed on the default branch, by copyKey
 	started  time.Time                // when WatchUnits started
 }
 
@@ -761,8 +762,9 @@ func (s *BookRequests) unitDoneIn(ctx context.Context, p Project, u UnitState, t
 // WatchUnits applies the requests of units as they go done (UnitDone), and
 // those their merged pull requests built (books_apply_merge.go), from the
 // unit signals on bus, until ctx ends. A unit counts once each time it is
-// seen go done. It sweeps every unit's merged pull requests when it starts
-// and every mergeRetry, for a merge it missed or couldn't check.
+// seen go done. It sweeps every unit's merged pull requests, and follows
+// every copy's manifest on the default branch, when it starts and every
+// mergeRetry, for a merge it missed or couldn't check.
 func (s *BookRequests) WatchUnits(ctx context.Context, bus signal.Bus) {
 	s.mu.Lock()
 	s.started = time.Now()
