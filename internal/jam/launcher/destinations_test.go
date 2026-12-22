@@ -150,6 +150,23 @@ func TestRaiseAddsDestinationHosts(t *testing.T) {
 	}
 }
 
+// A JamIP reaches the run beside the hosts, so they resolve to it rather than
+// the gateway; without one the run gets "" (the gateway) — COV-949.
+func TestRaisePassesJamIP(t *testing.T) {
+	for _, ip := range []string{"", "192.0.2.10"} {
+		ops := &fakeOps{}
+		l := newDestLauncher(ops, "dest.example.com", &bytes.Buffer{})
+		l.cfg.JamIP = ip
+		spec := jam.RaiseSpec{ActorID: "w1", Kit: testKitRef, DestinationHosts: []string{"gh.dest.example.com"}}
+		if _, err := l.Raise(context.Background(), spec, jam.LaunchCreds{IdentityToken: "t", LaunchSecret: "s"}); err != nil {
+			t.Fatal(err)
+		}
+		if ops.runHostIP != ip || !slices.Equal(ops.runAddHost, []string{"jam.example.com", "gh.dest.example.com"}) {
+			t.Fatalf("JamIP %q: run got hosts %v on %q", ip, ops.runAddHost, ops.runHostIP)
+		}
+	}
+}
+
 // A launcher without a destinations domain maps none of them: its studios'
 // egress does not admit them either.
 func TestRaiseWithoutDomainAddsNoDestinationHosts(t *testing.T) {

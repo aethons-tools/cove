@@ -22,7 +22,7 @@ var (
 // worker container (COV-117); docker:false is volume-less, exactly as before.
 // Each mount adds `-v <volume>:<target>`: named volumes survive the --rm
 // (which removes only anonymous ones), so a re-run re-attaches them (COV-249).
-func (c *Colima) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
+func (c *Colima) RunEphemeral(image, digest, name string, labels []string, dns, addHosts []string, hostIP string, docker bool, mounts ...backend.Mount) (backend.Instance, error) {
 	if err := c.preflight(); err != nil {
 		return backend.Instance{}, err
 	}
@@ -45,7 +45,7 @@ func (c *Colima) RunEphemeral(image, digest, name string, labels []string, dns, 
 	runArgs = append(runArgs, initArgs(docker)...)
 	runArgs = append(runArgs, "--cap-add=NET_ADMIN")
 	runArgs = append(runArgs, dnsArgs(dns)...)
-	runArgs = append(runArgs, addHostArgs(addHosts)...)
+	runArgs = append(runArgs, addHostArgs(addHosts, hostIP)...)
 	runArgs = append(runArgs, dockerArgs(docker, naming.DockerVolume(name))...)
 	for _, m := range mounts {
 		runArgs = append(runArgs, "-v", m.Volume+":"+m.Target)
