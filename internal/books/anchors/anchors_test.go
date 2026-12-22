@@ -136,7 +136,16 @@ func TestOverlayMarksAnInlineSlotWithABlankLine(t *testing.T) {
 		{"one.\n\n# Two\n\n```\na\n\nb\n```\n\n[three]",
 			"> Run :overlay[one.]{req=COV-1}\n::overlay{req=COV-1 kind=new}\n# Two\n\n```\na\n\nb\n```\n\n::overlay-end\n\n:overlay[[three]]{req=COV-1} now.\n"},
 		{"one.\r\n\r\nTwo\r\n\r\nthree",
-			"> Run :overlay[one.]{req=COV-1}\r\n::overlay{req=COV-1 kind=new}\r\nTwo\n\n::overlay-end\r\n\r\n:overlay[three]{req=COV-1} now.\n"},
+			"> Run :overlay[one.]{req=COV-1}\r\n::overlay{req=COV-1 kind=new}\r\nTwo\r\n\r\n::overlay-end\r\n\r\n:overlay[three]{req=COV-1} now.\n"},
+		{"one.\n    \nTwo\n\nthree",
+			"> Run :overlay[one.]{req=COV-1}\n::overlay{req=COV-1 kind=new}    \nTwo\n\n::overlay-end\n\n:overlay[three]{req=COV-1} now.\n"},
+		{"one.\n\t\nTwo\n\nthree",
+			"> Run :overlay[one.]{req=COV-1}\n::overlay{req=COV-1 kind=new}\t\nTwo\n\n::overlay-end\n\n:overlay[three]{req=COV-1} now.\n"},
+		// What a mark can't hold stays unmarked.
+		{"a\n\n```\ncode\n```",
+			"> Run :overlay[a]{req=COV-1}\n\n```\ncode\n``` now.\n"},
+		{"a\n\n```\nx\n\ny",
+			"> Run :overlay[a]{req=COV-1}\n\n```\nx\n\ny now.\n"},
 	} {
 		b := Books{
 			Pages:    map[string]string{"p.md": page},

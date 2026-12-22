@@ -370,25 +370,39 @@ func quote(v string) string {
 // inlineSlotMarked writes an inline slot's text marked. A blank line ends
 // the paragraph a text directive's label is in, so text that holds one is
 // marked in parts: the text before its first blank line and after its
-// last each as a text directive, and the blocks between as a block.
+// last each as a text directive, and the blocks between as a block. A
+// part whose marks don't come off again as unmark takes them, in the line
+// it is in, is written unmarked.
 func inlineSlotMarked(b *strings.Builder, text, attrs string) {
+	inline := func(s string) string {
+		var m strings.Builder
+		inlineMarked(&m, s, attrs)
+		return m.String()
+	}
+	// part writes text marked, or as it is when unmark, with before (the
+	// line it is in, and the slot text before it) and after round it,
+	// doesn't give it back.
+	part := func(before, text, marked, after string) {
+		if unmark(before+marked+after) != before+text+after {
+			marked = text
+		}
+		b.WriteString(marked)
+	}
 	blanks := reBlankRun.FindAllStringIndex(text, -1)
 	if blanks == nil {
-		inlineMarked(b, text, attrs)
+		part("x ", text, inline(text), " x")
 		return
 	}
 	first, last := blanks[0], blanks[len(blanks)-1]
-	inlineMarked(b, text[:first[0]], attrs)
+	part("x ", text[:first[0]], inline(text[:first[0]]), "\n")
 	if first[1] < last[0] {
-		// unmark leaves the line break after the opening marker, so the
-		// opening takes the place of the blank run's own last line break,
-		// and cuts the blank line before the end marker with it.
-		sep := text[first[0]:first[1]]
-		eol := "\n"
-		if strings.HasSuffix(sep, "\r\n") {
-			eol = "\r\n"
-		}
-		b.WriteString(sep[:len(sep)-len(eol)] + "::overlay{" + attrs + " kind=new}" + eol + text[first[1]:last[0]] + "\n\n::overlay-end")
+		// The opening marker goes on the blank run's first line, before
+		// its whitespace, where unmark leaves the line break after it; the
+		// end marker goes after a blank line, which unmark cuts with it.
+		sep, mid := text[first[0]:first[1]], text[first[1]:last[0]]
+		eol := sep[:strings.IndexByte(sep, '\n')+1]
+		marked := eol + "::overlay{" + attrs + " kind=new}" + sep[len(eol):] + mid + eol + eol + "::overlay-end"
+		part("x "+text[:first[0]], sep+mid, marked, text[last[0]:last[1]]+"x")
 	} else {
 		last = first
 	}
@@ -396,8 +410,7 @@ func inlineSlotMarked(b *strings.Builder, text, attrs string) {
 	// The markers that open the last part's block stay outside its mark.
 	rest := text[last[1]:]
 	lead := reBlockLead.FindString(rest)
-	b.WriteString(lead)
-	inlineMarked(b, rest[len(lead):], attrs)
+	part("x "+text[:last[1]], rest, lead+inline(rest[len(lead):]), " x")
 }
 
 // inlineMarked writes text, put in a line by a request (attrs naming it),
@@ -576,7 +589,8 @@ func unmark(text string) string {
 					break
 				}
 				if o != nil {
-					cuts = append(cuts, cut{from: o.start, to: o.end})
+					// The whitespace after the opening marker stays.
+					cuts = append(cuts, cut{from: o.start, to: o.start + len(trimJSSpaceEnd(text[o.start:o.end]))})
 				}
 				// The blank line place puts before the end marker goes with
 				// it.
@@ -584,8 +598,11 @@ func unmark(text string) string {
 				from := c.start
 				if line > 0 {
 					blank := strings.LastIndexByte(text[:line], '\n')
-					if text[blank+1:line] == trimJSSpaceEnd(text[line+1:c.start]) {
+					if strings.TrimSuffix(text[blank+1:line], "\r") == trimJSSpaceEnd(text[line+1:c.start]) {
 						from = blank
+						if blank > 0 && text[blank-1] == '\r' {
+							from--
+						}
 					}
 				}
 				cuts = append(cuts, cut{from: from, to: c.end})
