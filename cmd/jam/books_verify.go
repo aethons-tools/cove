@@ -15,6 +15,19 @@ import (
 	"github.com/aethons-tools/cove/internal/cli"
 )
 
+// cmdBooks is `jam books`: its one subcommand is verify.
+func cmdBooks(args []string, g cli.Globals, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "jam books: expected verify")
+		return 2
+	}
+	if args[0] != "verify" {
+		fmt.Fprintf(stderr, "jam books: unknown subcommand %q (want verify)\n", args[0])
+		return 2
+	}
+	return cmdBooksVerify(args[1:], g, stdout, stderr)
+}
+
 // cmdBooksVerify checks each book copy in a checkout against its .manifest
 // (books-copy.md, "jam books verify"): it prints each difference, one a line,
 // and exits 1; it exits 0 when every copy matches. It reads only the checkout,

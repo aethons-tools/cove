@@ -1,8 +1,8 @@
 ---
-summary: "The Books view in the Jam app (`web/app/src/books/`): its routes and the **Books** tab, the page tree, a page rendered in the browser with the book build's unified plugins (anchors as-is, or requests applied and marked), Mermaid in the browser, links between pages, Next and Goal, a page's requests and revisions, and how the view links to and from the status page."
-read_when: You are changing the Books view in the Jam app, how it renders a page or a request's changes, its routes or the **Books** tab, or how the status page links to a page.
-owns: "the Books view (`web/app/src/books/`, `src/routes/Books.tsx`), its routes and the **Books** tab, its rendering of pages in the browser (`web/app/src/books/render/`), and its links to and from the status page. Does NOT own the books records or the books API (books.md), the page format (protophor's markdown-books.md), or the status page (status-page.md)."
-prereqs: books.md for the records and the API the view reads
+summary: "The Books view in the Jam app (`web/app/src/books/`): its routes and the **Books** tab, the page tree, a page rendered in the browser with the book build's unified plugins (anchors as-is, or requests applied and marked), Mermaid in the browser, links between pages, Next and Goal, a page's requests and revisions, its editor (`web/app/src/books/edit/`, on MDXEditor), where a member writes a request on the page as it looks, and how the view links to and from the status page, whose **Board** shows it."
+read_when: You are changing the Books view in the Jam app, how it renders a page or a request's changes, its editor (**New request**, the request panel, the page editor, locked blocks, change marks), its routes or the **Books** tab, or how the status page links to a page.
+owns: "the Books view (`web/app/src/books/`, `src/routes/Books.tsx`), its routes and the **Books** tab, its rendering of pages in the browser (`web/app/src/books/render/`), its editor (`web/app/src/books/edit/`), and its links to and from the status page. Does NOT own the books records or the books API's read routes (books.md), a request's lifecycle, its rights, or the write routes the editor calls (books-lifecycle.md), the page format (protophor's markdown-books.md), MDXEditor's settings and the round trip (manual-mdxeditor.md), or the status page (status-page.md)."
+prereqs: books.md for the records and the API the view reads; books-lifecycle.md for the moves and edits the editor makes
 tier: leaf
 updated: 2026-12-22
 ---
@@ -71,7 +71,7 @@ with the request picked in the version switch ([](books-lifecycle.md)).
 built on `@mdxeditor/editor` (MIT), loaded as a lazy chunk.
 
 | Part | File | Shows |
-| --- | --- | --- |
+| - | - | - |
 | **New request** | `NewRequest.tsx` | in the version switch: a parent unit, picked by its key or title, and the title and changelog; **Create** makes a `draft` and shows it |
 | Request panel | `RequestPanel.tsx` | in place of the page panel while a request is shown: its title, changelog, lifecycle state, Check state and findings, the requests it's written after, the pages it changes, a link to its conversation, and the buttons that its state and the viewer's rights allow: **Edit**, **Propose**, **Approve**, **Apply**, and **Remove** |
 | Page editor | `PageEditor.tsx` | in edit mode, the page with the request applied, in the editor library, with its toolbar: text styles, headings, lists, links, tables, images, and code |

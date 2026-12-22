@@ -174,6 +174,7 @@ func runWith(argv []string, getenv func(string) string, stdout, stderr io.Writer
 				return mintcmd.Run(a, version, os.LookupEnv, http.DefaultClient, out, errw)
 			}},
 			{Name: "update", Brief: "update the Jam installation (jam, jam-colima) to the latest release", Run: cmdUpdate(getenv)},
+			{Name: "books", Brief: "check each book's generated copy in this checkout against its manifest (verify), from the repository's root", Run: cmdBooks},
 			{Name: "vscode", Brief: "install the Jam VS Code extension this Jam serves (install), with `code --install-extension`; it then offers its own updates", Run: cmdVSCode},
 		},
 	}
@@ -2293,11 +2294,21 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	units.KeepLogs(pgStore)
 	ic.SetUnits(units)
 	// Each project's books, requests, and map (usage/jam/books.md): sessions
-	// import and read them over /squawks/books/, and the app's Books view and
-	// status page read them.
+	// import, read, and write them over /squawks/books/, and the app's Books
+	// view and status page read and write them. The requests' lifecycle
+	// (usage/jam/books-lifecycle.md) posts each move in its parent unit's work
+	// log, and applies a request when its build merges or its unit is done.
 	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
-	bookReader := &jam.BookReader{Store: bookStore, Log: log}
-	booksImport := jam.NewBooksImport(st, bookStore, &jam.GitHubCommits{Store: st, Creds: creds}, signalBus, log)
+	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds}
+	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Log: log}
+	go bookRequests.WatchUnits(context.Background(), signalBus)
+	booksRoutes := &jam.BooksRoutes{
+		Read:     &jam.BookReader{Store: bookStore, Log: log},
+		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, log),
+		Map:      jam.NewBooksMap(st, bookStore, signalBus, log),
+		Export:   jam.NewBooksExport(st, bookStore, log),
+		Requests: &jam.BookRequestWrites{Requests: bookRequests},
+	}
 	sup.SetUnits(units) // an alarm's unit entries name units
 	// Attachments (nil: no blobs block, off); pending uploads past 24h are
 	// swept hourly.
@@ -2509,7 +2520,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Built here so reads mark what its triage kept quiet; set up below.
 	wcfg := cfg.wakeSettings()
 	eng := wakeon.New(st, rsrv /*ControlSink Waker*/, sup /*Reaper*/, sup /*Idler*/, jam.SessionInbox{Log: chlog, Legacy: ml} /*Inbox*/, wcfg, log)
-	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: bookReader, booksImport: booksImport}, dc != nil, tickets, previewURL, log)
+	httpHandler := coveHTTPHandler(broker, st, sup, &messaging{ic: ic, log: chlog, legacy: ml, att: att, boards: boards, events: sessStore, quiet: eng, books: booksRoutes}, dc != nil, tickets, previewURL, log)
 	if cfg.Metrics != nil {
 		tok, err := storeCreds.Resolve(cfg.Metrics.TokenCred)
 		if err != nil {
@@ -3050,10 +3061,11 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		sendH.SetAttachments(att)
 		userMux.Handle("/app/user/send", sendH)
 		userDeps := userui.Deps{Send: sendH, Store: st, Intercom: ic, Log: chlog, Legacy: ml, Attachments: att, Boards: boards, Ops: sessionOps{store: st, sup: sup, res: sup, cmd: rsrv, lines: sup, log: log}, Totals: sessionevents.NewTotalsCache(sessStore), PreviewURL: previewURL, Events: sessStore, Hub: sessHub,
-			AgentLimit: eng,                                // the session view's Resume
-			Status:     statusBoards{st: st, units: units}, // the status view
-			Units:      units,                              // api/work
-			Books:      bookStore,                          // api/projects/{project}/books, and the status view's map
+			AgentLimit:   eng,                                // the session view's Resume
+			Status:       statusBoards{st: st, units: units}, // the status view
+			Units:        units,                              // api/work
+			Books:        bookStore,                          // api/projects/{project}/books, and the status view's map
+			BookRequests: bookRequests,                       // the Books view's editor: api/projects/{project}/books/requests
 		}
 		if managerHub != nil {
 			userDeps.KitActivity = managerHub.KitActivity // a raise waiting on its kit build says so

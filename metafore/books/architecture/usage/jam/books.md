@@ -1,8 +1,8 @@
 ---
-summary: "Books in Jam: the records Jam keeps for each project's books, requests, and map (`internal/books`, `books.Store`), what a page's text, its as-is text, and its revisions are, the import from a checkout (`book_import`, `POST /squawks/books/import`) and who may run it, the reading tools (`book_pages`, `book_read`, `request_read`, `map_read`), and the API the Jam app's Books view reads."
-read_when: You are changing how Jam stores a project's books, requests, or map, importing a checkout's `metafore/`, a `book_import` was refused (also after the default branch's history was rewritten), you are adding or changing a book reading tool or the books API, or you need where the status view's map and request states come from.
-owns: "the books records and `books.Store` (books, files, revisions, requests, the map), the import (its bundle, its route, its rules, and the project's `books` settings that say who may run it), the reading tools, and the books API (`/app/user/api/projects/{project}/books…`). Does NOT own the formats of a page, a request, or the map (protophor's markdown-books.md, metafore-requests.md, and metafore-map.md), the Books view in the Jam app (books-view.md), or the status view (status-view.md and status-page.md)."
-prereqs: projects.md for a project and its settings; protophor's metafore-requests.md for a request's format
+summary: "Books in Jam: the records Jam keeps for each project's books, requests, and map (`internal/books`, `books.Store`), what a page's text, its as-is text, and its revisions are, what a request's record holds (its fields, lifecycle state, version, and Check state), the import from a checkout (`book_import`, `POST /squawks/books/import`) and who may run it, the project's `books` settings, the reading tools (`book_pages`, `book_read`, `request_read`, `map_read`), and the books API's read routes, which the Jam app's Books view reads."
+read_when: You are changing how Jam stores a project's books, requests, or map, importing a checkout's `metafore/`, a `book_import` was refused (also after the default branch's history was rewritten), you are adding or changing a book reading tool or the books API's read routes, or you need where the status view's map and request states come from.
+owns: "the books records and `books.Store` (books, files, revisions, requests, the map), the import (its bundle, its route, its rules, and `books.importers`), the project's `books` settings block, the reading tools, and the books API's read routes (`/app/user/api/projects/{project}/books…`). Does NOT own a request's format and Check (books-requests.md), its lifecycle, the editing tools, and the API's write routes (books-lifecycle.md), the map's format and `map_edit` (books-map.md), the generated copy and `book_export` (books-copy.md), a page's Markdown (protophor's markdown-books.md), the Books view in the Jam app (books-view.md), or the status view (status-view.md and status-page.md)."
+prereqs: projects.md for a project and its settings
 tier: leaf
 updated: 2026-12-22
 ---
@@ -44,7 +44,7 @@ its **title** is its first heading.
 A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
 Each revision records the request that made it and the merge commit that landed it ([Applying](books-lifecycle.md#applying)),
 or the commit it was imported from.
-The latest revision is the file's as-is version, *Next*.
+The latest revision is the file's as-is version, _Next_.
 Only applying a request makes a revision once a project writes its requests in Jam;
 before that, any import that changes a file does.
 
@@ -87,7 +87,7 @@ and a file whose as-is text or bytes differ from its latest revision gets a new 
 Importing the same tree twice changes nothing.
 
 | Jam refuses an import | With |
-| --- | --- |
+| - | - |
 | from a session whose role the project's `books.importers` doesn't list | 403 |
 | of a commit that isn't on the default branch of the project's first `repos:` entry, or that the last import's commit isn't an ancestor of | 409, naming the commit |
 | for a project with no `repos:` entry | 409 |
@@ -141,7 +141,7 @@ A session reads its project's books with these tools,
 each a route under `/squawks/books/`:
 
 | Tool | Answers |
-| --- | --- |
+| - | - |
 | `book_pages(book?)` | Each book's name and label, and its pages' paths, labels, and titles |
 | `book_read(page, requests?)` | A page's Markdown by its path under `metafore/books/`: its as-is text, or, with `requests` (ids, or `all`), its text with them applied, in `after` order, as `overlay` applies them |
 | `request_read(id)` | A request's fields as `request.yml`, its new files' paths, its lifecycle state, its version, its Check state, and its findings |
@@ -157,7 +157,7 @@ The Jam app reads a project's books from these routes,
 for a member of the project; anyone else gets 404, as for an unknown project:
 
 | Route | Answers |
-| --- | --- |
+| - | - |
 | `GET /app/user/api/projects/{project}/books` | `BooksView`: each book's name, label, and nav, and the open requests with their titles and states |
 | `GET …/books/{book}/pages/{path}` | `BookPage`: the page's text, its as-is text, its label, its title, its revisions (commit and time), and the open requests with an anchor in it |
 | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |

@@ -1,10 +1,10 @@
 ---
-summary: The unit of work as Jam's own record—its id (`wrk_…`), its tracker reference, its event stream (the kinds, who appends each, idempotent ids), the state Jam projects from the stream, the `UnitStore` interface, its tables and backfill, and `GET /app/user/api/work/\{key}/events`.
-read_when: You are adding or changing a kind of unit event, how the unit's state is projected, the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migrations that backfill them from the old `work_units` tables and then drop those, or anything in Jam that reads a unit's state in place of asking a tracker.
+summary: The unit of work as Jam's own record—its id (`wrk_…`), its tracker reference, its event stream (the kinds, who appends each, idempotent ids), the state Jam projects from the stream (among it the unit's `parent` and each merged pull request's `merge_commit`), the `UnitStore` interface, its tables and backfill, and `GET /app/user/api/work/\{key}/events`.
+read_when: You are adding or changing a kind of unit event, how the unit's state is projected (its `parent`, a PR's `merge_commit`), the `UnitStore` interface or its tables (`units`, `unit_events`, `unit_state`), the migrations that backfill them from the old `work_units` tables and then drop those, or anything in Jam that reads a unit's state in place of asking a tracker.
 owns: the unit's identity and reference, the event kinds and their fields, the projection rules and normalized statuses, `jam.UnitStore`, the `units`, `unit_events`, and `unit_state` tables and their backfill, and the events API. Does NOT own the adapters that observe trackers and push to them (tracker-adapters.md), the Requisitioner's use of the state (requisitioner.md), the work log (intercom.md), or the unit's other API and page (work-units.md).
 prereqs: work-units.md for the unit's API and page; tracker-adapters.md for where observed events come from
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-22
 normative: true
 ---
 
@@ -74,7 +74,7 @@ and a `pr.observed`'s or `pr.reviewed`'s is its work-log entry's id ([pr-watcher
 a Jam event's id is a fresh `ident` body unless its row says otherwise.
 
 | Kind | Source | Data | Sets |
-| --- | --- | --- | --- |
+| - | - | - | - |
 | `unit.created` | `jam` | `project`, `ref`, `reference` | identity; `status` `backlog` |
 | `issue.observed` | adapter | `updated`, and the fields that changed among `key`, `issue` (the tracker's id, which the first observation of a backfilled unit sets), `title`, `body`, `parent` (its parent issue's unit id), `url`, `state`, `status`, `priority`, `labels`, `blockers` (unit ids), `held` (more relations than the adapter reads), `created`, `done_at` | `observed` and `updated`; those fields, but `status` only as [the state](#the-state) says; `dispatch` and `class` from `labels` |
 | `issue.gone` | adapter | `reason`: `deleted`, `out-of-scope`, or `unreadable` | `gone` (the reason); `status` unchanged |

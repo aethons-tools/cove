@@ -61,6 +61,7 @@ The following sections list only the flags that a command adds to these.
 | [`login`, `logout`, `whoami`](#login-logout-and-whoami) | Sign in to a Jam, sign out, and show who you're signed in as. |
 | [`ssh`, `ssh-config`, `ssh-proxy`](#ssh-ssh-config-and-ssh-proxy) | Reach a studio over SSH. |
 | [`vscode`](#vscode) | Install the Jam VS Code extension. |
+| [`books`](#books) | Check the generated copies of a project's books in a checkout against their manifests. |
 | [`config`](#config) | Keep the Jam's configuration in a git repository. |
 | [`export`, `import`](#export-and-import) | Back up the Jam's configuration, and restore it into an empty Jam. |
 | [`kit`](#kit) | List, show, and compare kits, and bring kits in from git. |
@@ -215,6 +216,21 @@ After that, the extension offers its own updates.
 | - | - |
 | `--code <command>` | Install with this VS Code command, for example `code-insiders`. The default is `code`. |
 | `--no-launcher` | Don't add the Jam Hub launcher to your applications. |
+
+## `books`
+
+```text
+jam books verify
+```
+
+Check each book's generated copy in a checkout against its manifest.
+Run it from the repository's root:
+it finds each `.manifest` file in the checkout,
+and reports a file that has no line in its manifest, a line whose file is missing, and a file whose hash differs from its line's.
+It prints each difference on its own line and exits with status 1,
+or exits with status 0 when every copy matches.
+It reads only the checkout, so it doesn't need to reach a Jam.
+A repository's gate runs it.
 
 ## `config`
 

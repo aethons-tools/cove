@@ -1,10 +1,10 @@
 ---
-summary: "The metafore status view's model: the board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), which `ListBoard` lists from the project's units in Jam's store, the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the JSON shapes of the map and the requests' states (`status.Map`, `status.Requests`) that Jam reads from its books store, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
-read_when: You are implementing or changing a tracker's `ListBoard`, the status rules, placement on the map, the shape of the map or the requests' states as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`).
-owns: "the board types in `internal/tracker/board.go` and what `ListBoard` lists from Jam's units, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of the map and the requests' states as Jam reads them, and the `Status*` API types. Does NOT own the status API or the status page in the Jam app (status-page.md), how the map and the states reach Jam's store (books.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
+summary: "The metafore status view's model: the board (`tracker.BoardLister`, `BoardIssue`, `BoardBlocker`, `BoardRole`), which `ListBoard` lists from the project's units in Jam's store, the seven statuses and how `status.Classify` picks one, what a blocked or waiting ticket waits on (`status.WaitsOn`), among them a request that isn't `ready` and a parent's request that isn't approved, how `status.Place` and `status.PlaceBlocker` put tickets and outside blockers on the map's districts, the JSON shapes of the map and the requests' Check states (`status.Map`, `status.Requests`) that Jam reads from its books store, and the API types `StatusView` and `StatusTicket`; the status API and the page that serve and draw it have a page of their own."
+read_when: "You are implementing or changing a tracker's `ListBoard`, the status rules, why a ticket waits on its request (`request: not approved`), placement on the map, the shape of the map or the requests' states as Jam reads them, or the status API's types (`userui.StatusView` and its parts, `web/app/src/api/types.ts`)."
+owns: "the board types in `internal/tracker/board.go` and what `ListBoard` lists from Jam's units, the `internal/metafore/status` package (statuses, `Classify`, `WaitsOn`, `Place`, `PlaceBlocker`, `Unplaced`), the JSON shapes of the map and the requests' states as Jam reads them, and the `Status*` API types. Does NOT own the status API or the status page in the Jam app (status-page.md), the map's format (books-map.md), a request's Check state (books-requests.md) or its lifecycle (books-lifecycle.md), the `requisitioner` block or a tracker's state map (requisitioner-config.md), or how the Requisitioner dispatches (requisitioner.md)."
 prereqs: requisitioner.md for the trackers and their state map
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # The status view
@@ -97,23 +97,23 @@ A ticket takes the first that fits:
 | Ready | `ready` | role `ready` |
 | Needs planning | `plan` | any other open ticket, including one that waits |
 
-So *Blocked* holds the tickets that wait on a person:
+So _Blocked_ holds the tickets that wait on a person:
 their owner's answer, or the blocker or request that holds up work someone has started.
-*Ready, blocked* holds the tickets in the ready state that wait on another ticket or on a request.
+_Ready, blocked_ holds the tickets in the ready state that wait on another ticket or on a request.
 The Requisitioner holds back a ticket with an unsatisfied blocker ([requisitioner](requisitioner.md)),
 and a ticket under the parent of a request that isn't approved,
 but it doesn't read the requests' Check states:
 it dispatches a ticket whose request isn't `ready`.
-A ticket in the backlog that waits is still *Needs planning*.
+A ticket in the backlog that waits is still _Needs planning_.
 
 A ticket is _waiting_ when either of these holds:
 
-- One of its blockers isn't `Satisfied`.
-- Its request isn't `ready`. A ticket's request is its own when the ticket is a request's parent unit,
+* One of its blockers isn't `Satisfied`.
+* Its request isn't `ready`. A ticket's request is its own when the ticket is a request's parent unit,
   or else its parent unit's request.
   `req` is that request's Check state in Jam's store ([](books-requests.md#a-requests-check-state)),
   or nil when the ticket has no request.
-- Its parent unit's request is `draft` or `proposed`:
+* Its parent unit's request is `draft` or `proposed`:
   its reason is `request: not approved`, and the Requisitioner doesn't dispatch it ([](books-lifecycle.md#the-states)).
 
 `status.WaitsOn(issue, req)` lists what a ticket that `Classify` gives `blocked` or `waiting` waits on, for people.
@@ -190,7 +190,7 @@ A `stale` entry names a `slot` or a `page`; `deadLinks` lists the links that nam
 `internal/jam/userui/apitypes.go` holds the status API's answer, mirrored in `web/app/src/api/types.ts`:
 
 | Type | Holds |
-| --- | --- |
+| - | - |
 | `StatusView` | `project`; `map`, absent when there is none, and `mapMissing`; `tickets`; `outside`, each blocker that `PlaceBlocker` puts on a district, once; `agents`, the agent chats' sessions ([status-page](status-page.md)); and `fetched` |
 | `StatusMap`, `StatusDistrict` | `map.json`, as in [The JSON files](#the-json-files) |
 | `StatusTicket` | `identifier`, `title`, `url`, `state`; `status` (a `Classify` value); `district` (a `Place` value); `pages`; `labels`; `waitsOn` (`WaitsOn`); `blockers` |

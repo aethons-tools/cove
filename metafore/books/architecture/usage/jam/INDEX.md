@@ -4,7 +4,7 @@ read_when: You are running or administering a Jam service — standing it up, si
 owns: the map of the jam operator/usage docs and how they relate
 prereqs: ../../OVERVIEW.md for the studio image and its security model
 tier: section
-updated: 2026-12-17
+updated: 2026-12-22
 ---
 
 # `jam`—operating the central service
@@ -96,6 +96,10 @@ five pillars), see the design history:
 | [session-events.md](session-events.md) | You want to watch, audit, or export what a managed studio's agent did—the captured Claude Code event stream, its storage/retention config, redaction, and the export API. |
 | [session-observe.md](session-observe.md) | You are building, configuring, or reviewing a role that reads other sessions (the optimizer): the `scope.observe` grant and the `/squawks/observe` endpoints and tools. |
 | [comms-index](comms-index.md) | You are working on how sessions and people talk—the intercom tools, wake-on and turn end, the Jam app, addressing and members, names and short ids, push, Discord, whiteboards, attachments, asks, escalation—the map of those docs. |
+| [books-requests](books-requests.md) | You are changing a request's format, the anchors, the hash, or Check in Jam (`internal/books/anchors`, `internal/books`), a finding is reported on a request or the map and you need what it means, or you need what makes a request `ready`. |
+| [books-lifecycle](books-lifecycle.md) | You are changing how a request is created, edited, proposed, approved, applied, or removed in Jam, the editing tools or the books API's write routes, who may do which, or a request didn't apply when its pull request merged. |
+| [books-copy](books-copy.md) | You are changing `book_export`, the manifest, or `jam books verify`, the gate fails `jam books verify`, a build pull request's manifest conflicts, you are setting up a book's generated copy, or cutting a project over. |
+| [books-map](books-map.md) | You are drawing or changing a project's map, Check reports a map finding, you are changing `books.ParseMap` or the map tools (`map_read`, `map_edit`), or you need how a page's label matches a district. |
 | [app-tokens](app-tokens.md) | You are signing a client (the VS Code extension) in to Jam with an app token—the consent/PKCE flow, lifetimes, operator standing, what a bearer may reach (a 400/401/403), the per-user cap—or revoking one. |
 | [renamed-from-at.md](renamed-from-at.md) | You are upgrading from a release whose binaries were `at-jam`/`at-mint`/`at-studio-manager`, or you have a kit, script, environment variable, or path that still says `at-`, `cove-` or `harbor.cove`, and need the new name and the upgrade steps. |
 | [renamed-from-harbor.md](renamed-from-harbor.md) | You have a kit, config, script, or environment variable that still says `harbor`, or saw a `deprecated name` warning, and need the new name and how long the old one keeps working. |
