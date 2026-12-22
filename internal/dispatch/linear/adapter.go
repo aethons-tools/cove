@@ -64,17 +64,19 @@ type adapterNode struct {
 }
 
 // markRelationsUnread takes a partial answer err of a query whose nodes
-// were read: when every error it carries is on the relations of an issue in
-// nodes (a blocker the token can't read, say), it marks those issues and
-// reports true, and the caller goes on with them held. In a page, a path
-// is issues.nodes.<i>.inverseRelations…; for one issue (list false), it is
-// issue.inverseRelations….
+// were read: when every error it carries is on the relations or the parent
+// of an issue in nodes (a blocker or a parent the token can't read, say),
+// it marks the issues whose relations erred, gives the ones whose parent
+// erred none (a parent the token can't see is out of scope), and reports
+// true, and the caller goes on with them. In a page, a path is
+// issues.nodes.<i>.inverseRelations… or issues.nodes.<i>.parent…; for one
+// issue (list false), it is issue.inverseRelations… or issue.parent….
 func markRelationsUnread(ctx context.Context, err error, nodes []adapterNode, list bool) bool {
 	apiErr, ok := errors.AsType[*apiError](err)
 	if !ok || len(apiErr.RelationPaths) == 0 {
 		return false
 	}
-	var marks []int
+	var marks, parents []int
 	for _, p := range apiErr.RelationPaths {
 		i, at := 0, 1
 		if list {
@@ -86,10 +88,22 @@ func markRelationsUnread(ctx context.Context, err error, nodes []adapterNode, li
 		} else if pathAt(p, 0) != "issue" {
 			return false
 		}
-		if pathAt(p, at) != "inverseRelations" || i < 0 || i >= len(nodes) || nodes[i].ID == "" {
+		if i < 0 || i >= len(nodes) || nodes[i].ID == "" {
 			return false
 		}
-		marks = append(marks, i)
+		switch pathAt(p, at) {
+		case "inverseRelations":
+			marks = append(marks, i)
+		case "parent":
+			parents = append(parents, i)
+		default:
+			return false
+		}
+	}
+	for _, i := range parents {
+		nodes[i].Parent = nil
+		logging.From(ctx).Warn("linear: reading no parent for an issue whose parent Linear answered with an error",
+			slog.String("issue", nodes[i].Identifier), slog.String("error", apiErr.Message))
 	}
 	for _, i := range marks {
 		nodes[i].relationsUnread = true

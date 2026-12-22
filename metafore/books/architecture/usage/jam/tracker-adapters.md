@@ -86,7 +86,8 @@ so the Requisitioner holds it, as dispatch does today,
 and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
 * **Parent.** An issue's `parent` is its parent issue's unit id,
 read with the issue's relations:
-Linear's `parent` (its id when the token can't read its key),
+Linear's `parent` (its id when the token can't read its key;
+none when Linear answers the parent with an error, which doesn't fail the read),
 and GitHub's sub-issue parent (`parent_issue_url`), in whichever repository holds it.
 GitLab gives none for now.
 Unlike a blocker, a parent with no unit isn't read:
