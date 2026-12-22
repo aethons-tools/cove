@@ -1064,6 +1064,13 @@ type BookRequestEdit struct {
 	Ops     []BookEditOp `json:"ops"`
 }
 
+// BookRequestApprove is POST …/books/requests/{id}/approve: Version, when
+// set, is the request's version the approver read; Jam refuses (409) a
+// request that has moved on since.
+type BookRequestApprove struct {
+	Version int `json:"version,omitempty"`
+}
+
 // BookEditOp is one of an edit's ops: Op names it (page, change, insert,
 // delete, slot, drop, reanchor, add-page, remove-page, add-file, or
 // fields), and the other fields are its arguments, as books-lifecycle.md's

@@ -13,6 +13,10 @@ func TestSameAsIs(t *testing.T) {
 		{"\n# A\n\nHi.\n", "# A\n\nHi.\n", true},
 		{"# A\n  \nHi.\n", "# A\n\nHi.\n", true},
 		{"# A\nHi.\n", "# A\n\nHi.\n", false},
+		// Blank lines in fenced code count; after the fence they don't.
+		{"```\na\n\nb\n```\n\n\nHi.\n", "```\na\nb\n```\n\nHi.\n", false},
+		{"~~~~\na\n~~~\n\n\nb\n~~~~\n", "~~~~\na\n~~~\n\nb\n~~~~\n", false},
+		{"```go\na\n\nb\n```\n\n\nHi.\n", "```go\na\n\nb\n```\n\nHi.\n", true},
 		{"# A\n\nHi.\n", "# A\n\nBye.\n", false},
 	} {
 		if got := SameAsIs([]byte(c.a), []byte(c.b)); got != c.same {

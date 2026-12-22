@@ -317,7 +317,10 @@ func TestBookRequestWrites(t *testing.T) {
 		t.Errorf("propose = %+v", got)
 	}
 	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/approve", `{}`), http.StatusForbidden, "forbidden")
-	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{}`)); got.Lifecycle != "approved" {
+	if r := booksRefused(t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":1}`), http.StatusConflict, "conflict"); r.Version != 2 {
+		t.Errorf("approving a version not read = %+v; want version 2", r)
+	}
+	if got := decodeAs[BookRequest](t, booksPost(h, alice, "proj/books/requests/PROJ-1/approve", `{"version":2}`)); got.Lifecycle != "approved" {
 		t.Errorf("approve = %+v", got)
 	}
 	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/apply", `{}`), http.StatusForbidden, "forbidden")

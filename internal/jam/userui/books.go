@@ -299,16 +299,22 @@ func (h *handler) apiBookRequestCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiBookRequestMove is POST api/projects/{project}/books/requests/{id}/{move}:
-// edit (a BookRequestEdit), propose, approve, apply, or remove.
+// edit (a BookRequestEdit), propose, approve (a BookRequestApprove), apply,
+// or remove.
 func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 	move := r.PathValue("move")
 	var edit BookRequestEdit
+	var approve BookRequestApprove
 	switch move {
 	case "edit":
 		if !decodeJSONMax(w, r, &edit, jam.MaxBookEditBytes) {
 			return
 		}
-	case "propose", "approve", "apply", "remove":
+	case "approve":
+		if !decodeJSON(w, r, &approve) {
+			return
+		}
+	case "propose", "apply", "remove":
 		var none struct{}
 		if !decodeJSON(w, r, &none) {
 			return
@@ -330,7 +336,7 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 	case "propose":
 		rq, err = br.Propose(ctx, proj, writer, id)
 	case "approve":
-		rq, err = br.Approve(ctx, proj, writer, id)
+		rq, err = br.Approve(ctx, proj, writer, id, approve.Version)
 	case "apply":
 		rq, err = br.Apply(ctx, proj, writer, id)
 	case "remove":

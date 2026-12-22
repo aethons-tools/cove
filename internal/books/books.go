@@ -299,18 +299,29 @@ func RevisionData(asIs AsIs, path string, data []byte) []byte {
 // SameAsIs reports whether two revisions' data are the same as-is text,
 // but for the blank lines between blocks: placing and stripping a block
 // anchor adds and drops the blank lines around its line (anchors.Remove),
-// which a page write may change without changing the page.
+// which a page write may change without changing the page. Blank lines in
+// fenced code count.
 func SameAsIs(a, b []byte) bool {
 	return bytes.Equal(a, b) || bytes.Equal(collapseBlank(a), collapseBlank(b))
 }
 
-// collapseBlank is text with each run of blank lines one blank line, and
-// none at its start or end.
+// collapseBlank is text with each run of blank lines outside fenced code
+// one blank line, and none at its start or end.
 func collapseBlank(text []byte) []byte {
 	var out [][]byte
 	blank := true // at the start: drop leading blank lines
+	var fence []byte
 	for _, line := range bytes.Split(text, []byte("\n")) {
-		if len(bytes.TrimSpace(line)) == 0 {
+		trimmed := bytes.TrimSpace(line)
+		switch {
+		case fence != nil:
+			if bytes.HasPrefix(trimmed, fence) && len(bytes.Trim(trimmed, string(fence[:1]))) == 0 {
+				fence = nil
+			}
+		case bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")):
+			n := len(trimmed) - len(bytes.TrimLeft(trimmed, string(trimmed[:1])))
+			fence = trimmed[:n]
+		case len(trimmed) == 0:
 			if !blank {
 				out = append(out, nil)
 			}

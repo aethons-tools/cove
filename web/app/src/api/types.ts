@@ -1274,6 +1274,14 @@ export interface BookRequestEdit {
   ops: BookEditOp[];
 }
 /**
+ * BookRequestApprove is POST …/books/requests/{id}/approve: Version, when
+ * set, is the request's version the approver read; Jam refuses (409) a
+ * request that has moved on since.
+ */
+export interface BookRequestApprove {
+  version?: number /* int */;
+}
+/**
  * BookEditOp is one of an edit's ops: Op names it (page, change, insert,
  * delete, slot, drop, reanchor, add-page, remove-page, add-file, or
  * fields), and the other fields are its arguments, as books-lifecycle.md's

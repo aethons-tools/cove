@@ -278,17 +278,21 @@ func TestBookRequestApprove(t *testing.T) {
 	ctx := context.Background()
 	f.create()
 	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7"); !refusedWith(err, http.StatusConflict) {
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("approving a draft = %v; want 409", err)
 	}
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, SessionWriter(f.ticket), "ACME-7"); !refusedWith(err, http.StatusForbidden) {
+	if _, err := f.rq.Approve(ctx, f.project, SessionWriter(f.ticket), "ACME-7", 0); !refusedWith(err, http.StatusForbidden) {
 		t.Errorf("a session approving = %v; want 403", err)
 	}
-	if _, err := f.rq.Approve(ctx, f.project, PersonWriter(f.bob.ID, f.bob.Name), "ACME-7"); !refusedWith(err, http.StatusForbidden) {
+	if _, err := f.rq.Approve(ctx, f.project, PersonWriter(f.bob.ID, f.bob.Name), "ACME-7", 0); !refusedWith(err, http.StatusForbidden) {
 		t.Errorf("bob, no approver, approving = %v; want 403", err)
 	}
-	rq, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7")
+	// Approving a version the approver didn't read: 409, with the version now.
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 1); !refusedWith(err, http.StatusConflict) {
+		t.Errorf("approving version 1 of version 2 = %v; want 409", err)
+	}
+	rq, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 2)
 	if err != nil || rq.State != books.Approved {
 		t.Fatalf("approve = %+v, %v", rq, err)
 	}
@@ -307,7 +311,7 @@ func TestBookRequestApproveRefusedOnCheckErrors(t *testing.T) {
 	if err := f.books.SetCheck(ctx, pid, findings, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7")
+	_, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0)
 	be, ok := errors.AsType[*BookRequestError](err)
 	if !ok || be.Status != http.StatusConflict || len(be.Findings) != 1 {
 		t.Fatalf("approve = %v; want 409 with the finding", err)
@@ -327,7 +331,7 @@ func TestBookRequestApply(t *testing.T) {
 	if _, err := f.rq.Apply(ctx, f.project, alice, "ACME-7"); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("applying a proposed request = %v; want 409", err)
 	}
-	if _, err := f.rq.Approve(ctx, f.project, alice, "ACME-7"); err != nil {
+	if _, err := f.rq.Approve(ctx, f.project, alice, "ACME-7", 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.rq.Apply(ctx, f.project, SessionWriter(f.ticket), "ACME-7"); !refusedWith(err, http.StatusForbidden) {
@@ -414,7 +418,7 @@ func TestBookRequestUnitDone(t *testing.T) {
 		t.Fatalf("UnitDone on a draft: %s, work log %+v", f.state("ACME-7").State, f.log())
 	}
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
-	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7"); err != nil {
+	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 0); err != nil {
 		t.Fatal(err)
 	}
 	f.rq.UnitDone(ctx, u)
@@ -494,5 +498,61 @@ func TestBookRequestRoutes(t *testing.T) {
 	(&BookRequestWrites{}).Serve(rec, httptest.NewRequest(http.MethodPost, "/squawks/books/requests", strings.NewReader("{}")), f.ticket, f.project, "/requests")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("with no BookRequests = %d; want 503", rec.Code)
+	}
+}
+
+// A unit's done says nothing of a request on a book with a generated copy,
+// even one Jam couldn't apply: it applies when its build merges.
+func TestBookRequestUnitDoneQuietForACopy(t *testing.T) {
+	f := newReqFixture(t)
+	ctx := context.Background()
+	f.create()
+	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	copied := f.project
+	copied.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/help"}}
+	u, _ := f.units.Unit(f.unit.ID)
+	f.rq.unitDoneIn(ctx, copied, u, true)
+	if f.posted("didn't apply") || f.state("ACME-7").State != books.Draft {
+		t.Errorf("work log = %+v; want nothing said of a copied book's request", f.log())
+	}
+}
+
+// A unit that went done before WatchUnits started (Jam restarted) has its
+// request applied, but Jam doesn't say again why it didn't.
+func TestBookRequestWatchUnitsAfterARestart(t *testing.T) {
+	f := newReqFixture(t)
+	ctx := context.Background()
+	f.create()
+	done, past := UnitDone, time.Now().Add(-time.Hour)
+	obs := NewUnitEvent("linear", past, IssueObservedData{Updated: past, Status: &done, DoneAt: &past})
+	obs.ID = ObservedEventID(string(f.tracker.ID), "iss-7", past)
+	if _, err := f.units.Append(ctx, f.unit.ID, obs); err != nil {
+		t.Fatal(err)
+	}
+	f.rq.started = time.Now()
+	f.rq.unitChanged(ctx, f.unit.ID)
+	if f.posted("didn't apply") {
+		t.Errorf("work log = %+v; want nothing said again after a restart", f.log())
+	}
+}
+
+// Each change holds its project's lock from reading the books to writing
+// them, so no other change lands in between.
+func TestBookRequestChangesHoldTheProjectLock(t *testing.T) {
+	f := newReqFixture(t)
+	unlock := f.rq.lock(f.project.ID)
+	ran := make(chan error, 1)
+	go func() {
+		_, err := f.rq.Remove(context.Background(), f.project, f.alicePerson(), "COV-1")
+		ran <- err
+	}()
+	select {
+	case <-ran:
+		t.Fatal("Remove ran while another change held the project's lock")
+	case <-time.After(50 * time.Millisecond):
+	}
+	unlock()
+	if err := <-ran; err != nil {
+		t.Fatal(err)
 	}
 }
