@@ -32,6 +32,7 @@ type BookRequests struct {
 	Units UnitStore  // finds a request's parent unit; nil: none is found, so create is refused
 	Talk  BookTalk   // the conversation; nil: nothing is posted
 	Bus   signal.Bus // nil: no books signal
+	Repos RepoFiles  // reads a merged build's manifests (PRMerged); nil: no request applies on a merge
 	Log   *slog.Logger
 
 	mu       sync.Mutex
@@ -434,6 +435,13 @@ func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
 		return &BookRequestError{Status: http.StatusConflict, copied: true,
 			Msg: fmt.Sprintf("request %s changes book %s, which has a generated copy: it applies when its build pull request merges", id, strings.Join(copied, ", "))}
 	}
+	return s.applyTree(ctx, p, tree, id, "")
+}
+
+// applyTree applies request id to tree, the project's books now, and
+// stores the result, each revision recorded with commit ("" for none). It
+// refuses (409) a request the engine won't apply, saying why.
+func (s *BookRequests) applyTree(ctx context.Context, p Project, tree anchors.Books, id, commit string) error {
 	res, err := anchors.Apply(tree, id)
 	if err != nil {
 		findings, _ := s.Books.Findings(ctx, string(p.ID))
@@ -451,7 +459,7 @@ func (s *BookRequests) apply(ctx context.Context, p Project, id string) error {
 			writes = append(writes, books.Write{Path: path, Remove: true})
 		}
 	}
-	if _, err := s.Books.Apply(ctx, string(p.ID), id, writes, ""); err != nil {
+	if _, err := s.Books.Apply(ctx, string(p.ID), id, writes, commit); err != nil {
 		return s.storeFailed(err, p.Name, "request "+id)
 	}
 	return nil

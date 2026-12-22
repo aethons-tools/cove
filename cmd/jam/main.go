@@ -2747,7 +2747,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		}
 		return githubissues.NewReader(tok, nil)
 	}
-	adapters.prWatcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, log)
+	adapters.prWatcher = prWatchers(units, st, dir, ic, signalBus, trackers.health, backstop, nil, log) // merged: the wire-up (COV-914) passes BookRequests.PRMerged
 	adapters.follow(context.Background(), signalBus)
 	reqs.adapters = adapters
 	// Each project's tracker relay, on each tracker its Requisitioner opens

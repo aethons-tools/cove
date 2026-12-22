@@ -130,6 +130,9 @@ the member linked to that account, else the account
   The `pr.observed` of a merge carries `merge_commit`, the PR's `merge_commit_sha` read with the merge
   (before the merge, that SHA names a test merge, so it isn't read);
   on a GitLab merge request, it carries none for now.
+  Once it has recorded a GitHub merge with its merge commit,
+  the watcher hands the PR and the commit to `BookRequests.PRMerged` (`internal/jam/books_apply_merge.go`),
+  which applies the book requests the PR built (request COV-899's `books-lifecycle.md`, "Applying").
 * **Once.**
   The entry's id names the event:
   `pr:<owner/repo>#<n>:review:<review id>`, `pr:<owner/repo>#<n>:merged`, or `pr:<owner/repo>#<n>:closed`;

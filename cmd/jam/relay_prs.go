@@ -33,6 +33,11 @@ type pullReader interface {
 // prSignalSettle is how long a burst of signals gathers before the read.
 const prSignalSettle = time.Second
 
+// prMerged is told that pull request n of repo, a unit's in project,
+// merged as commit: jam.BookRequests.PRMerged, which applies the requests
+// the pull request built (books-lifecycle.md, "Applying").
+type prMerged func(ctx context.Context, project ident.ID, repo string, n int, commit string)
+
 // prReader is a PR watcher's client: a pullReader on a github connection,
 // an mrReader on a gitlab one.
 type prReader any
@@ -77,6 +82,7 @@ type prWatcher struct {
 	health   *signal.Health       // conn's signals' health; nil: never healthy
 	backstop time.Duration        // runtime.dispatch.backstop-interval
 	settle   time.Duration        // how long a burst of signals gathers; 0: prSignalSettle
+	merged   prMerged             // told of each merged github PR with its merge commit; nil: no one
 
 	mu       sync.Mutex
 	held     map[string]bool            // prKeys and shaKeys signals named that a rate limit kept from a read
@@ -431,6 +437,9 @@ func (w *prWatcher) watch(ctx context.Context, u jam.UnitState, ch jam.Channel, 
 			return err
 		}
 		w.forget(pk) // no longer read
+		if obs.MergeCommit != "" && w.merged != nil {
+			w.merged(ctx, u.Project, repo, n, obs.MergeCommit)
+		}
 		return ciErr
 	}
 	return w.retitled(ctx, u.ID, p, obs, ciErr)
@@ -546,13 +555,13 @@ var ghost = githubissues.User{Login: "ghost", ID: 10137}
 // connection's PR watcher over units, reading with prs (a pullReader or an
 // mrReader), posting to the work logs in st through ic as dir names each
 // author, its events' source the connection's id.
-func prWatchers(units jam.UnitStore, st jam.Store, dir *directory, ic *jam.Intercom, signals signal.Bus, health *signal.Health, backstop time.Duration, log *slog.Logger) func(jam.Connection, *tracker.Gate, prReader, func() []ident.ID, func() time.Duration) loopRunner {
+func prWatchers(units jam.UnitStore, st jam.Store, dir *directory, ic *jam.Intercom, signals signal.Bus, health *signal.Health, backstop time.Duration, merged prMerged, log *slog.Logger) func(jam.Connection, *tracker.Gate, prReader, func() []ident.ID, func() time.Duration) loopRunner {
 	return func(c jam.Connection, gate *tracker.Gate, prs prReader, projects func() []ident.ID, poll func() time.Duration) loopRunner {
 		if log != nil {
 			log.Info("Jam relay (pull requests): resident", "connection", c.Name)
 		}
 		w := &prWatcher{conn: c.Name, source: string(c.ID), projects: projects, units: units, store: st, dir: dir, ic: ic, gate: gate,
-			pollFn: poll, log: log, signals: signals, health: health, backstop: backstop}
+			pollFn: poll, log: log, signals: signals, health: health, backstop: backstop, merged: merged}
 		switch r := prs.(type) {
 		case mrReader:
 			w.gl = r
