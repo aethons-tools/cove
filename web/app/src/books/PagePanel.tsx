@@ -96,7 +96,7 @@ function OnTheMap({ project, label, v }: { project: string; label: string; v: St
 }
 
 // stateOf is a request's Check state, in a word.
-function stateOf(s?: BookCheck): { text: string; color: string } {
+export function stateOf(s?: BookCheck): { text: string; color: string } {
   if (!s) return { text: "no state", color: "gray" };
   if (s.errors) return { text: "errors", color: "red" };
   if (s.conflicts.length) return { text: "conflicts", color: "red" };

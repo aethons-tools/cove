@@ -150,6 +150,35 @@ func mayApprove(p Project, w BookWriter, move string) error {
 	return nil
 }
 
+// RequestMoves is the moves w may make on rq now, as the Jam app's request
+// panel offers them: edit, propose, approve, apply, and remove, each when
+// rq's state allows it and w has the right (Who may do what). Apply is
+// offered on any approved request: Jam still refuses one whose books have a
+// generated copy.
+func RequestMoves(p Project, w BookWriter, rq books.Request) []string {
+	out := []string{}
+	if !rq.State.Open() {
+		return out
+	}
+	write, approve := mayWrite(p, w) == nil, mayApprove(p, w, "") == nil
+	if write && rq.State != books.Building {
+		out = append(out, "edit")
+	}
+	if write && rq.State == books.Draft {
+		out = append(out, "propose")
+	}
+	if approve && rq.State == books.Proposed {
+		out = append(out, "approve")
+	}
+	if approve && rq.State == books.Approved {
+		out = append(out, "apply")
+	}
+	if approve || write && rq.State == books.Draft && rq.Author == w.Name {
+		out = append(out, "remove")
+	}
+	return out
+}
+
 // RequestID is the id of the request whose parent unit is u: its tracker
 // key, or its id for a unit with no issue.
 func RequestID(u UnitState) string {

@@ -40,7 +40,7 @@ const pages: Record<string, BookPage> = {
 };
 
 const request: BookRequest = {
-  id: "COV-9", title: "The Books view", state: check, lifecycle: "approved", version: 1, findings: [],
+  id: "COV-9", title: "The Books view", state: check, lifecycle: "approved", version: 1, findings: [], moves: ["edit", "apply", "remove"],
   config: "title: The Books view\nchangelog: The Books view.\nslots:\n  n: {text: \"[Views](usage/views.md)\"}\n  c: {text: \"New words.\\n\"}\n",
   files: [{ path: "architecture/usage/views.md", text: "# Views\n\nAll new.\n" }],
 };

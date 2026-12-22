@@ -77,6 +77,8 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 		h.booksFailed(w, proj.Name, "books", err)
 		return
 	}
+	// changes is the pages each request has an anchor in, by its id.
+	changes := map[string][]string{}
 	for _, b := range bs {
 		files, err := h.d.Books.Files(ctx, id, b.Folder)
 		if err != nil {
@@ -84,6 +86,18 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v.Books = append(v.Books, bookEntry(b, files))
+		for _, f := range files {
+			if !books.IsPage(f.Path) {
+				continue
+			}
+			found, _ := anchors.FindAnchors(string(f.Data))
+			for _, a := range found {
+				p := b.Folder + "/" + f.Path
+				if !slices.Contains(changes[a.Req], p) {
+					changes[a.Req] = append(changes[a.Req], p)
+				}
+			}
+		}
 	}
 	reqs, err := h.d.Books.Requests(ctx, id)
 	if err != nil {
@@ -91,7 +105,12 @@ func (h *handler) apiBooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, rq := range reqs {
-		v.Requests = append(v.Requests, requestEntry(rq))
+		e := requestEntry(rq)
+		e.Pages = changes[rq.ID]
+		if e.Pages == nil {
+			e.Pages = []string{}
+		}
+		v.Requests = append(v.Requests, e)
 	}
 	h.writeJSON(w, r, http.StatusOK, v)
 }
@@ -245,14 +264,24 @@ func (h *handler) apiBookRequest(w http.ResponseWriter, r *http.Request) {
 		h.booksFailed(w, proj.Name, "request", err)
 		return
 	}
-	h.writeJSON(w, r, http.StatusOK, bookRequest(rq))
+	h.writeJSON(w, r, http.StatusOK, bookRequest(rq, h.moves(r, proj, rq)))
 }
 
-// bookRequest is rq as the books API answers it.
-func bookRequest(rq books.Request) BookRequest {
+// moves is the moves the viewer may make on rq: none when writing requests
+// is off on this Jam.
+func (h *handler) moves(r *http.Request, proj jam.Project, rq books.Request) []string {
+	p, _ := jam.ParticipantFrom(r)
+	if h.d.BookRequests == nil {
+		return []string{}
+	}
+	return jam.RequestMoves(proj, jam.PersonWriter(p.UserID, p.Name), rq)
+}
+
+// bookRequest is rq as the books API answers it, with the viewer's moves.
+func bookRequest(rq books.Request, moves []string) BookRequest {
 	e := requestEntry(rq)
 	v := BookRequest{ID: rq.ID, Title: e.Title, Config: string(rq.Config), Files: []BookRequestFile{}, Lifecycle: string(rq.State),
-		Version: rq.Version, State: e.State, Findings: bookFindings(rq.Findings)}
+		Version: rq.Version, State: e.State, Findings: bookFindings(rq.Findings), Moves: moves}
 	for _, f := range rq.Files {
 		bf := BookRequestFile{Path: f.Path}
 		if books.IsPage(f.Path) {
@@ -295,7 +324,7 @@ func (h *handler) apiBookRequestCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rq, err := h.d.BookRequests.Create(r.Context(), proj, writer, req.Unit, req.Title, req.Changelog)
-	h.bookMoved(w, r, rq, err)
+	h.bookMoved(w, r, proj, rq, err)
 }
 
 // apiBookRequestMove is POST api/projects/{project}/books/requests/{id}/{move}:
@@ -342,7 +371,7 @@ func (h *handler) apiBookRequestMove(w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		rq, err = br.Remove(ctx, proj, writer, id)
 	}
-	h.bookMoved(w, r, rq, err)
+	h.bookMoved(w, r, proj, rq, err)
 }
 
 // engineOps is ops as the editing engine takes them.
@@ -359,9 +388,9 @@ func engineOps(ops []BookEditOp) []anchors.Op {
 }
 
 // bookMoved answers a write: the request, or its refusal.
-func (h *handler) bookMoved(w http.ResponseWriter, r *http.Request, rq books.Request, err error) {
+func (h *handler) bookMoved(w http.ResponseWriter, r *http.Request, proj jam.Project, rq books.Request, err error) {
 	if err == nil {
-		h.writeJSON(w, r, http.StatusOK, bookRequest(rq))
+		h.writeJSON(w, r, http.StatusOK, bookRequest(rq, h.moves(r, proj, rq)))
 		return
 	}
 	be, ok := errors.AsType[*jam.BookRequestError](err)

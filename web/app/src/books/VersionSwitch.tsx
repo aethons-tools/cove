@@ -10,20 +10,22 @@ const WHY: Record<Left["reason"], string> = {
 
 // VersionSwitch picks the version shown: Next (as-is), Goal (every open
 // request applied and marked), or a request (it and those in its after). It
-// says which requests the version leaves out, and why.
-export function VersionSwitch({ version, requests, left, onVersion }: {
+// says which requests the version leaves out, and why. It is off while the
+// request shown is edited.
+export function VersionSwitch({ version, requests, left, onVersion, disabled }: {
   version: string;
   requests: BookRequestEntry[];
   left: Left[];
   onVersion: (v: string) => void;
+  disabled?: boolean;
 }) {
   const request = version !== NEXT && version !== GOAL ? version : "";
   return (
     <Group gap="sm" className="book-version">
-      <SegmentedControl size="xs" aria-label="Version" value={request ? "" : version} onChange={onVersion}
+      <SegmentedControl size="xs" aria-label="Version" disabled={disabled} value={request ? "" : version} onChange={onVersion}
         data={[{ value: NEXT, label: "Next" }, { value: GOAL, label: "Goal" }]} />
       {requests.length > 0 && (
-        <NativeSelect size="xs" aria-label="Request" value={request} onChange={(e) => onVersion(e.currentTarget.value || NEXT)}
+        <NativeSelect size="xs" aria-label="Request" disabled={disabled} value={request} onChange={(e) => onVersion(e.currentTarget.value || NEXT)}
           data={[{ value: "", label: "A request…" }, ...requests.map((r) => ({ value: r.id, label: r.title ? `${r.id}: ${r.title}` : r.id }))]} />
       )}
       {left.length > 0 && (

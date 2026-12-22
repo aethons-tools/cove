@@ -4,7 +4,7 @@ read_when: You are changing how Jam stores a project's books, requests, or map, 
 owns: "the books records and `books.Store` (books, files, revisions, requests, the map), the import (its bundle, its route, its rules, and the project's `books` settings that say who may run it), the reading tools, and the books API (`/app/user/api/projects/{project}/books…`). Does NOT own the formats of a page, a request, or the map (protophor's markdown-books.md, metafore-requests.md, and metafore-map.md), the Books view in the Jam app (books-view.md), or the status view (status-view.md and status-page.md)."
 prereqs: projects.md for a project and its settings; protophor's metafore-requests.md for a request's format
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Books in Jam
@@ -186,5 +186,8 @@ and everything else, HTML and SVG included, is served as a download (`Content-Di
 so a file in a book never runs as Jam's page.
 
 `internal/jam/userui/apitypes.go` holds the types, mirrored in `web/app/src/api/types.ts`.
+In `BooksView`, each open request has the pages it has an anchor in (`pages`);
+`BookRequest` has the moves the viewer may make on it now (`moves`: `edit`, `propose`, `approve`, `apply`, `remove`),
+as its state and their rights allow, which the Books view's request panel offers as buttons.
 A `books` signal reaches the app's live events on each import that changes a project's records,
 as `changed` does for units.

@@ -49,3 +49,35 @@
 .book-doc div.overlay-old > .change-nav { color: var(--mantine-color-red-8); }
 .book-doc ins.overlay-new, .book-doc ins.overlay-changed { text-decoration: none; background: var(--mantine-color-green-light); border-radius: 3px; padding: 0 2px; }
 .book-doc ins.overlay-changed { background: var(--mantine-color-orange-light); }
+
+/* The page editor (books-view.md, "Editing"): the page in MDXEditor, its locked and team-only blocks, and the change marks beside it. */
+.book-bar { align-items: center; }
+.book-edit { flex: 1; min-width: 0; max-width: 900px; }
+.book-editor { position: relative; padding-right: 64px; }
+.book-editor .mdxeditor-toolbar { position: sticky; top: 0; z-index: 2; }
+.book-editor-doc { outline: 2px solid var(--mantine-primary-color-light); outline-offset: 6px; border-radius: 4px; margin: 12px 0 12px 16px; min-height: 160px; max-width: none; }
+.book-editor-doc > [data-mark] { position: relative; }
+.book-editor-doc > [data-mark]::before { content: ""; position: absolute; left: -14px; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--mantine-color-green-6); }
+.book-editor-doc > [data-mark="changed"]::before { background: var(--mantine-color-orange-6); }
+.book-marks { position: absolute; top: 0; left: 0; right: 0; height: 0; z-index: 3; pointer-events: none; }
+.book-marks-listed { position: static; height: auto; margin-bottom: 8px; }
+.book-mark { position: absolute; left: 16px; right: 0; }
+.book-marks-listed .book-mark, .book-marks-listed .book-mark-refused { position: static; }
+.book-mark-undo { position: absolute; right: 0; top: 0; pointer-events: auto; }
+.book-marks-listed .book-mark-undo { position: static; }
+.book-mark-copy { margin-right: 64px; border-left: 3px solid var(--mantine-color-red-6); background: var(--mantine-color-red-light); border-radius: 0 6px 6px 0; padding: 0 12px; color: var(--mantine-color-dimmed); }
+.book-mark-copy del { text-decoration: line-through; }
+.book-mark-copy .book-doc { max-width: none; }
+.book-mark-refused { position: absolute; right: 64px; transform: translateY(-100%); background: var(--mantine-color-body); padding: 0 4px; pointer-events: auto; }
+.book-locked, .book-team-only { position: relative; border: 1px dashed var(--mantine-primary-color-filled); border-radius: 6px; padding: 18px 12px 8px; margin: 14px 0; }
+.book-locked-other { border-color: var(--mantine-color-orange-6); }
+.book-locked[data-refused] { border-color: var(--mantine-color-red-6); }
+.book-team-only { border-color: var(--mantine-color-dimmed); padding-bottom: 4px; }
+.book-locked-label, .book-team-only-label { position: absolute; top: -9px; left: 10px; background: var(--mantine-color-body); padding: 0 6px; color: var(--mantine-primary-color-filled); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.book-locked-other > .book-locked-label { color: var(--mantine-color-orange-7); }
+.book-team-only-label { color: var(--mantine-color-dimmed); }
+.book-locked .book-doc { max-width: none; }
+.book-team-only-inline { text-decoration: underline dotted var(--mantine-primary-color-filled); text-underline-offset: 3px; }
+.book-code { margin: 8px 0; }
+.book-code-lang { font-size: 11px; color: var(--mantine-color-dimmed); }
+.book-tree-menu { display: inline-flex; margin-left: 4px; vertical-align: middle; }
