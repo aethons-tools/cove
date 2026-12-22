@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -82,6 +81,7 @@ type BookRequestRead struct {
 func (b *BookReader) ServeRead(w http.ResponseWriter, r *http.Request, project, rest string) bool {
 	page, isPage := strings.CutPrefix(rest, "/pages/")
 	id, isRequest := strings.CutPrefix(rest, "/requests/")
+	isRequest = isRequest && !strings.Contains(id, "/") // …/{id}/edit and the like are the editing tools'
 	if rest != "/pages" && rest != "/map" && !isPage && !isRequest {
 		return false
 	}
@@ -205,10 +205,10 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: text, Applied: o.Applied, Left: o.Left})
 }
 
-// tree is the project's books and requests as anchors.Books holds them: every
-// file of every book by its path under metafore/books/ (a Markdown file is a
-// page), and each request read from its request.yml (Broken when it can't
-// be).
+// tree is the project's books and open requests as anchors.Books holds
+// them: every file of every book by its path under metafore/books/ (a
+// Markdown file is a page), and each open request read from its request.yml
+// (Broken when it can't be). An applied or removed request is history.
 func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
 	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
 	all, err := b.Store.Books(ctx, project)
@@ -233,6 +233,9 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 		return t, err
 	}
 	for _, rq := range reqs {
+		if !rq.State.Open() {
+			continue
+		}
 		parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config))
 		if parsed == nil {
 			t.Broken[rq.ID] = true
@@ -252,16 +255,7 @@ func (b *BookReader) request(ctx context.Context, w http.ResponseWriter, project
 		b.failed(w, err, "unknown request "+id)
 		return
 	}
-	out := BookRequestRead{ID: rq.ID, RequestYML: string(rq.Config), Files: []string{}, Lifecycle: rq.State, Version: rq.Version,
-		State: rq.Check, Findings: rq.Findings}
-	if out.Findings == nil {
-		out.Findings = []books.Finding{}
-	}
-	for _, f := range rq.Files {
-		out.Files = append(out.Files, f.Path)
-	}
-	slices.Sort(out.Files)
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, BookRequestReadOf(rq))
 }
 
 // readMap answers the map, its YAML as written, and its version.

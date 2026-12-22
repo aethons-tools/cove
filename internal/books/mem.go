@@ -275,6 +275,12 @@ func (m *Mem) UpdateRequest(_ context.Context, project, id string, version int, 
 			return nil, ErrNotFound
 		}
 		return bytes.Clone(f.data), nil
+	}, func(id string) (Request, error) {
+		r, ok := p.requests[id]
+		if !ok {
+			return Request{}, ErrNotFound
+		}
+		return copyRequest(r), nil
 	})
 	if err := edit(e); err != nil {
 		return Request{}, err
@@ -285,9 +291,13 @@ func (m *Mem) UpdateRequest(_ context.Context, project, id string, version int, 
 	if err := CheckRequest(Request{ID: id, Files: e.Files}); err != nil {
 		return Request{}, err
 	}
+	if err := checkOthers(p, id, e.Requests); err != nil {
+		return Request{}, err
+	}
 	if err := m.writePages(p, e.Pages); err != nil {
 		return Request{}, err
 	}
+	writeOthers(p, e.Requests)
 	r.Config, r.Files, r.State, r.Version = e.Config, e.Files, e.State, r.Version+1
 	p.requests[id] = copyRequest(r)
 	return p.request(r), nil
@@ -354,7 +364,7 @@ func (m *Mem) Apply(_ context.Context, project, id string, files []Write, commit
 }
 
 // Remove implements Store.
-func (m *Mem) Remove(_ context.Context, project, id string, pages []File) (Request, error) {
+func (m *Mem) Remove(_ context.Context, project, id string, pages []File, requests []RequestConfig) (Request, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, r, err := m.request(project, id)
@@ -364,9 +374,13 @@ func (m *Mem) Remove(_ context.Context, project, id string, pages []File) (Reque
 	if !CanMove(r.State, Removed) {
 		return Request{}, ErrState
 	}
+	if err := checkOthers(p, id, requests); err != nil {
+		return Request{}, err
+	}
 	if err := m.writePages(p, pages); err != nil {
 		return Request{}, err
 	}
+	writeOthers(p, requests)
 	r.State = Removed
 	p.requests[id] = r
 	return p.request(r), nil
@@ -424,6 +438,34 @@ func (m *Mem) request(project, id string) (*memProject, Request, error) {
 	return p, r, nil
 }
 
+// checkOthers reports a write of other requests that isn't one: a request
+// given twice, the request written itself, or one p doesn't have or that
+// isn't open.
+func checkOthers(p *memProject, self string, others []RequestConfig) error {
+	if err := CheckOthers(self, others); err != nil {
+		return err
+	}
+	for _, o := range others {
+		r, ok := p.requests[o.ID]
+		if !ok {
+			return fmt.Errorf("books: request %s: %w", o.ID, ErrNotFound)
+		}
+		if !r.State.Open() {
+			return fmt.Errorf("books: request %s: %w", o.ID, ErrState)
+		}
+	}
+	return nil
+}
+
+// writeOthers writes other requests' request.yml, raising their versions.
+func writeOthers(p *memProject, others []RequestConfig) {
+	for _, o := range others {
+		r := p.requests[o.ID]
+		r.Config, r.Version = bytes.Clone(o.Config), r.Version+1
+		p.requests[o.ID] = r
+	}
+}
+
 // writePages writes pages into p's books, each keeping its as-is text, or
 // nothing when one doesn't.
 func (m *Mem) writePages(p *memProject, pages []File) error {
@@ -435,7 +477,7 @@ func (m *Mem) writePages(p *memProject, pages []File) error {
 		if f == nil {
 			return fmt.Errorf("books: %s: %w", pg.Path, ErrNotFound)
 		}
-		if !bytes.Equal(f.revs[len(f.revs)-1].Data, RevisionData(m.asIs, pg.Path, pg.Data)) {
+		if !SameAsIs(f.revs[len(f.revs)-1].Data, RevisionData(m.asIs, pg.Path, pg.Data)) {
 			return fmt.Errorf("books: %s: %w", pg.Path, ErrAsIs)
 		}
 	}
