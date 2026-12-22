@@ -165,6 +165,11 @@ request *ARGS:
 manual-shot *ARGS:
     ./scripts/manual-shot.sh "$@"
 
+# measure MDXEditor's Markdown round trip on every book page (COV-900): writes
+# web/app/books-roundtrip-report.md and prints PASS or FAIL; exits 0 either way
+books-roundtrip:
+    cd web/app && ../../scripts/npm-ci.sh && npm run books-roundtrip
+
 # lint the books' prose with Vale (.vale.ini: the Vale, Google and Jam styles), on
 # every Markdown page under metafore/books/, or on the pages among PATHS; errors and warnings fail it
 # (metafore/books/architecture/manual-vale.md). e.g. `just vale metafore/books/architecture/manual.md`
