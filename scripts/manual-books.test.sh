@@ -167,6 +167,8 @@ git -C "$repo" checkout -q -- metafore
 # The fixture's COV-1000 and COV-1001 have anchors but no directory: errors.
 refute "request check fails on an anchor with no request" node "$root/third_party/protophor/bookbuild/requests/cli.js" check --root "$repo"
 check "  and says where" sh -c "node '$root/third_party/protophor/bookbuild/requests/cli.js' check --root '$repo' | grep -q '^error: metafore/books/help/index.md:6: no-request: '"
+
+# --- the gate checks each book copy against its manifest ---
 check "the gate runs jam books verify" grep -Eq 'run: go run \./cmd/jam books verify' "$root/.github/workflows/gate.yml"
 
 # --- the wiring: each build goes through manual-books.sh, and none through Antora ---
