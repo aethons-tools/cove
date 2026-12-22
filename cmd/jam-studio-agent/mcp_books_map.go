@@ -17,7 +17,7 @@ import (
 
 type mapEditIn struct {
 	YAML    string `json:"yaml" jsonschema:"the whole map as map.yml: it replaces the project's map"`
-	Version int    `json:"version" jsonschema:"the map's version as map_read gave it; 0 for a project that has never had a map"`
+	Version int    `json:"version" jsonschema:"the map's version as map_read gave it; with no map, the version map_read's refusal names (0 for a project that has never had one)"`
 }
 
 type mapEditOut struct {
@@ -52,7 +52,7 @@ func addMapEditTool(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "map_edit",
 		Description: "Replace your project's map with yaml, the whole map.yml, written against version, the map's version as map_read gave it. Answers the map's new version. " +
-			"Jam refuses an edit on an older version (409: read the map again and redo your change), a map that isn't valid (422, with the bad-map findings), and a session whose role isn't in the project's books.writers (403). An edit that stands runs Check and redraws the status page.",
+			"Jam refuses an edit on an older version (409, naming the version now: read the map again and redo your change), a map that isn't valid (422, with the bad-map findings), and a session whose role isn't in the project's books.writers (403). An edit that stands runs Check and redraws the status page.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mapEditIn) (*mcp.CallToolResult, mapEditOut, error) {
 		if cfgErr != nil {
 			return nil, mapEditOut{}, cfgErr

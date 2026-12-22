@@ -64,6 +64,9 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		set.Map, set.MapYAML = nil, nil
 		replace(t, s, prj, set, true)
 		notFound(t, "a dropped map", func() error { _, err := s.Map(ctx, prj); return err })
+		if v, err := s.MapVersion(ctx, prj); err != nil || v != 3 {
+			t.Errorf("MapVersion of a dropped map = %d (%v); want 3, the version it last had", v, err)
+		}
 
 		// SetMap is written against the version the map last had.
 		const yml = "title: Other\ndistricts: []\n"
@@ -86,6 +89,9 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if got := mustMap(t, s); got.Version != 4 {
 			t.Errorf("Map's version after a bad map = %d; want 4", got.Version)
 		}
+		if v, err := s.MapVersion(ctx, prj); err != nil || v != 4 {
+			t.Errorf("MapVersion = %d (%v); want 4", v, err)
+		}
 	})
 
 	t.Run("writes need an import", func(t *testing.T) {
@@ -95,6 +101,7 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 			return err
 		})
 		notFound(t, "SetMap", func() error { _, err := s.SetMap(ctx, prj, []byte("title: x\ndistricts: []\n"), 0); return err })
+		notFound(t, "MapVersion", func() error { _, err := s.MapVersion(ctx, prj); return err })
 		notFound(t, "SetCheck", func() error { return s.SetCheck(ctx, prj, nil, nil) })
 		s = imported(t)
 		notFound(t, "UpdateRequest", func() error {

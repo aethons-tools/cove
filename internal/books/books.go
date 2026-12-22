@@ -220,6 +220,9 @@ type Store interface {
 	Request(ctx context.Context, project, id string) (Request, error)
 	// Map is the project's map (ErrNotFound when it has none).
 	Map(ctx context.Context, project string) (Map, error)
+	// MapVersion is the map's version, or, when the project has no map,
+	// the version it last had (0 for none): what SetMap is written against.
+	MapVersion(ctx context.Context, project string) (int, error)
 	// Findings is the last SetCheck's findings, about the requests, the
 	// map, and the books.
 	Findings(ctx context.Context, project string) ([]Finding, error)

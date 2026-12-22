@@ -60,10 +60,11 @@ type BookMapRead struct {
 }
 
 // booksMapRefusal is a refused edit's answer, with the bad-map findings of
-// a 422.
+// a 422, or the map's version now with a 409.
 type booksMapRefusal struct {
 	Error    string          `json:"error"`
 	Findings []books.Finding `json:"findings,omitempty"`
+	Version  *int            `json:"version,omitempty"`
 }
 
 // Handle serves POST /squawks/books/map for inst's session.
@@ -106,7 +107,15 @@ func (b *BooksMap) Handle(w http.ResponseWriter, r *http.Request, inst Instance)
 	m, err := b.books.SetMap(ctx, project, yml, edit.Version)
 	switch {
 	case errors.Is(err, books.ErrVersion):
-		refuse(http.StatusConflict, nil, "the map has changed since version %d: read it again with map_read and redo the change", edit.Version)
+		// The version now, which a session can't read from map_read when
+		// the project has no map (books-map.md, "Reading and changing it").
+		now, verr := b.books.MapVersion(ctx, project)
+		if verr != nil {
+			refuse(http.StatusConflict, nil, "the map has changed since version %d: read it again with map_read and redo the change", edit.Version)
+			return
+		}
+		writeJSON(w, http.StatusConflict, booksMapRefusal{Version: &now,
+			Error: fmt.Sprintf("the map is at version %d, not %d: read it again with map_read and redo the change", now, edit.Version)})
 		return
 	case errors.Is(err, books.ErrNotFound):
 		refuse(http.StatusNotFound, nil, "project %s's books haven't been imported", p.Name)

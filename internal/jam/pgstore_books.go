@@ -380,6 +380,19 @@ func (s *PgBookStore) Map(ctx context.Context, project string) (books.Map, error
 	return m, nil
 }
 
+// MapVersion implements books.Store.
+func (s *PgBookStore) MapVersion(ctx context.Context, project string) (int, error) {
+	var v int
+	err := s.pool.QueryRow(ctx, `SELECT map_version FROM book_sets WHERE project_id = $1`, project).Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, books.ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("pgstore: books: map version: %w", err)
+	}
+	return v, nil
+}
+
 // pgQuerier is a pool or a transaction.
 type pgQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
