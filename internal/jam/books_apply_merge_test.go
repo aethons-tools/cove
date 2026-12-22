@@ -645,6 +645,31 @@ func TestManifestListingRetries(t *testing.T) {
 	}
 }
 
+// A manifest Jam can't read as one, the copy's own or another copy's in
+// the repo, doesn't stop Jam following the copy: it goes on past it.
+func TestManifestCommitNotAManifest(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		f := newMergeFixture(t, books.Building)
+		ctx := context.Background()
+		if other {
+			f.p.Books.Copies["guide"] = BookCopy{Repo: "acme/app", Path: "docs/guide"}
+			f.rq.Store = projectAs{Store: f.store, p: f.p}
+		}
+		f.commitManifest(manifestC1, "start.md sha256:"+strings.Repeat("c", 64)+" 1 -")
+		f.rq.sweepMerges(ctx)
+		f.commitManifest(manifestC2, "not a manifest line")
+		f.commitManifest(manifestC3, "start.md "+f.start+" 2 ACME-7")
+		if other {
+			f.repo.files[manifestC2+":docs/help/.manifest"] = f.repo.files[manifestC3+":docs/help/.manifest"]
+			f.repo.files[manifestC2+":docs/guide/.manifest"] = "not a manifest line\n"
+		}
+		f.rq.sweepMerges(ctx)
+		if got := f.state("ACME-7").State; got != books.Applied || f.cursor() != manifestC3 {
+			t.Errorf("other copy %v: ACME-7 is %s, cursor %q; want applied, at %s (work log %+v)", other, got, f.cursor(), manifestC3, f.log())
+		}
+	}
+}
+
 func TestGitHubCommitsManifestCommits(t *testing.T) {
 	var shas []string // newest first
 	for i := 250; i >= 1; i-- {

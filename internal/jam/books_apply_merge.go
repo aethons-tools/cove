@@ -71,6 +71,14 @@ type RepoFiles interface {
 // ErrNoRepoFile is a file a commit doesn't have.
 var ErrNoRepoFile = errors.New("github: no such file")
 
+// ErrRepoFileNotWhole is a file GitHub doesn't answer whole: too large, or
+// not a file. Reading it again doesn't help.
+var ErrRepoFileNotWhole = errors.New("github: not a file GitHub answers whole")
+
+// errBadManifest is a manifest Jam can't read as one: it doesn't parse, or
+// GitHub doesn't answer it whole. Checking it again doesn't help.
+var errBadManifest = errors.New("not a manifest Jam can read")
+
 // mergeCheck is where a merged pull request's check stands.
 type mergeCheck struct {
 	settled  bool
@@ -103,8 +111,9 @@ func mergeKey(pr UnitPR) string { return pr.URL + " " + pr.MergeCommit }
 func merged(pr UnitPR) bool { return pr.State == PRMerged && pr.MergeCommit != "" }
 
 // unitMerges checks u's merged pull requests: those not seen before, and,
-// with due, those not settled whose wait is over. A merge not seen before
-// has Jam follow the copies' manifests of u's project at once.
+// with due, those not settled whose wait is over. A merge not seen before,
+// but for the sweep's (due), which follows them itself, has Jam follow the
+// copies' manifests of u's project at once.
 func (s *BookRequests) unitMerges(ctx context.Context, u UnitState, due bool) {
 	now := time.Now()
 	fresh := false
@@ -116,7 +125,7 @@ func (s *BookRequests) unitMerges(ctx context.Context, u UnitState, due bool) {
 		c := s.merges[mergeKey(pr)]
 		skip := c != nil && (c.settled || !due || now.Before(c.next))
 		s.mu.Unlock()
-		fresh = fresh || c == nil
+		fresh = fresh || c == nil && !due
 		if !skip {
 			s.checkMerge(ctx, u, pr)
 		}
@@ -486,7 +495,10 @@ func (s *BookRequests) followed(p Project, folder string, f *copyFollow, commit 
 // folder's copy's manifest: it reads the manifests of repo's copies at
 // commit, and takes each request folder's manifest names, applying it as a
 // merged build's (applyMerged). It reports whether the check is settled,
-// and returns an error only for a check it couldn't finish.
+// and returns an error only for a check it couldn't finish. A manifest Jam
+// can't read as one is no check to try again: when it is folder's, the
+// commit is settled, naming nothing; another copy's counts as having no
+// lines. Either is logged.
 func (s *BookRequests) manifestChanged(ctx context.Context, p Project, repo ProjectRepo, folder, commit string) (bool, error) {
 	m := &mergedCopies{repos: s.Repos, repo: repo, commit: commit, copies: map[string]BookCopy{}, read: map[string]books.Manifest{}}
 	for f, c := range p.Books.Copies {
@@ -496,7 +508,16 @@ func (s *BookRequests) manifestChanged(ctx context.Context, p Project, repo Proj
 	}
 	// Each copy's manifest is read here, before the project's lock.
 	for _, f := range slices.Sorted(maps.Keys(m.copies)) {
-		if _, err := m.manifest(ctx, f); err != nil {
+		_, err := m.manifest(ctx, f)
+		if errors.Is(err, errBadManifest) {
+			s.log().Warn("books requests: a copy's manifest at a commit isn't one Jam can read; Jam goes on past it", "project", p.Name, "copy", f, "commit", commit, "error", err.Error())
+			if f == folder {
+				return true, nil
+			}
+			m.read[f] = books.Manifest{}
+			continue
+		}
+		if err != nil {
 			return false, err
 		}
 	}
@@ -529,7 +550,8 @@ func (m *mergedCopies) manifestPath(folder string) string {
 }
 
 // manifest is the manifest of folder's copy at the merge commit, read
-// once; a copy with none has no lines.
+// once; a copy with none has no lines. One Jam can't read as a manifest is
+// errBadManifest.
 func (m *mergedCopies) manifest(ctx context.Context, folder string) (books.Manifest, error) {
 	if man, ok := m.read[folder]; ok {
 		return man, nil
@@ -538,12 +560,15 @@ func (m *mergedCopies) manifest(ctx context.Context, folder string) (books.Manif
 	if errors.Is(err, ErrNoRepoFile) {
 		b, err = nil, nil
 	}
+	if errors.Is(err, ErrRepoFileNotWhole) {
+		return books.Manifest{}, fmt.Errorf("%w: %v", errBadManifest, err)
+	}
 	if err != nil {
 		return books.Manifest{}, fmt.Errorf("reading %s at %s: %w", m.manifestPath(folder), shortCommit(m.commit), err)
 	}
 	man, err := books.ParseManifest(b)
 	if err != nil {
-		return books.Manifest{}, fmt.Errorf("%s at %s: %w", m.manifestPath(folder), shortCommit(m.commit), err)
+		return books.Manifest{}, fmt.Errorf("%w: %s at %s: %v", errBadManifest, m.manifestPath(folder), shortCommit(m.commit), err)
 	}
 	m.read[folder] = man
 	return man, nil
@@ -702,7 +727,7 @@ func (g *GitHubCommits) FileAt(ctx context.Context, repo ProjectRepo, commit, fi
 		return nil, err
 	}
 	if c.Type != "file" || c.Encoding != "base64" {
-		return nil, fmt.Errorf("github: %s at %s isn't a file GitHub answers whole (type %q, encoding %q)", file, shortCommit(commit), c.Type, c.Encoding)
+		return nil, fmt.Errorf("%w: %s at %s (type %q, encoding %q)", ErrRepoFileNotWhole, file, shortCommit(commit), c.Type, c.Encoding)
 	}
 	return base64.StdEncoding.DecodeString(strings.ReplaceAll(c.Content, "\n", ""))
 }
