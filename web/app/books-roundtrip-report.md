@@ -2,11 +2,11 @@
 
 # MDXEditor round trip of the books
 
-**PASS** with team-only content locked: 0 of 3961 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 102 locked blocks didn't come back verbatim, and 0 of 199 pages failed to import.
+**PASS** with team-only content locked: 0 of 4103 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 88 locked blocks didn't come back verbatim, and 0 of 203 pages failed to import.
 
-**PASS** with `:::internal` edited in place: 0 of 4067 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 66 locked blocks didn't come back verbatim, and 0 of 199 pages failed to import.
+**PASS** with `:::internal` edited in place: 0 of 4211 blocks outside the locked kinds came back unmatched (0.00%; the threshold is 1.00%), 0 of 52 locked blocks didn't come back verbatim, and 0 of 203 pages failed to import.
 
-Team-only content edited in place (the second pass): 36 `:::internal` blocks, 70 inner blocks (and 0 locked in them), 0 unmatched inner blocks, and 0 fences not as they were. Worst kinds of change: none. Both passes pass.
+Team-only content edited in place (the second pass): 37 `:::internal` blocks, 71 inner blocks (and 1 locked in them), 0 unmatched inner blocks, 0 fences not as they were, and 0 blocks with `:internal[]` in a line, 0 of them unmatched. Worst kinds of change: none. Both passes pass.
 
 `@mdxeditor/editor` 4.6.5, with the headings, lists, quote, link, image, table, thematic break, code block, front matter and directives plugins, and the locked block.
 
@@ -20,30 +20,30 @@ Settings used:
 
 A nested editor (a table cell, a `:::note`'s or a `:::internal`'s content) writes its content back through Lexical only when it loses focus, as after a person's edit there: each one is blurred, innermost first, before the Markdown is taken, so all of the page makes the trip.
 
-A top-level block is locked when it is, or holds, a request anchor (`mf-*`), a definition list, or a `mermaid` fence, and, in the first pass, team-only content (`:::internal`, or `:internal[]` in a line): a `locked` directive node keeps its Markdown as it is. In the second pass a `:::internal` block is edited in place: its fences and the blocks in it are matched as the page's are, and a block in it that holds one of the locked kinds is locked. Locked in the first pass: team-only 36, definition list 35, request anchor 31; in the second: definition list 35, request anchor 31 (no page has a `mermaid` fence).
+A top-level block is locked when it is, or holds, a request anchor (`mf-*`), a definition list, or a `mermaid` fence, and, in the first pass, team-only content (`:::internal`, or `:internal[]` in a line): a `locked` directive node keeps its Markdown as it is. In the second pass a `:::internal` block is edited in place: its fences and the blocks in it are matched as the page's are, and a block in it that holds one of the locked kinds is locked; so is a top-level block with `:internal[]` in a line, matched as any other. Locked in the first pass: definition list 37, team-only 36, request anchor 15; in the second: definition list 37, request anchor 15 (no page has a `mermaid` fence).
 
 ## Totals
 
 | Pass | Verdict | Pages | Failed to import | Blocks | Locked | Unmatched (unlocked) | Share | Locked not verbatim |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Team-only content locked | PASS | 199 | 0 | 4063 | 102 | 0 | 0.00% | 0 |
-| `:::internal` edited in place | PASS | 199 | 0 | 4133 | 66 | 0 | 0.00% | 0 |
+| Team-only content locked | PASS | 203 | 0 | 4191 | 88 | 0 | 0.00% | 0 |
+| `:::internal` edited in place | PASS | 203 | 0 | 4263 | 52 | 0 | 0.00% | 0 |
 
 ## Kinds of change
 
-What MDXEditor did to the blocks that came back unmatched or, locked, not verbatim, in the first pass. A block may show more than one: `table delimiter row rewritten`, `empty table cell respaced`, `hard line break dropped`, `character reference rewritten`, `characters escaped`, `emphasis marker changed`, `strong moved into a link`, or `other` (whatever is left once those are undone); `whitespace` (only spacing or line breaks, in a block matched on its exact text), or `dropped` (nothing came back in its place).
+What MDXEditor did to the blocks that came back unmatched or, locked, not verbatim, in the first pass. A block may show more than one: `table delimiter row rewritten`, `empty table cell respaced`, `hard line break dropped`, `character reference rewritten`, `characters escaped`, `emphasis marker changed`, `strong moved into a link`, or `other` (whatever is left once those are undone); `whitespace` (only spacing or line breaks, in a block matched on its exact text), `dropped` (nothing came back in its place), or `added` (a block came back where the page had none).
 
 None.
 
 ### Inside `:::internal` blocks, edited in place
 
-What MDXEditor did to the blocks in `:::internal` blocks, and to their fences, in the second pass.
+What MDXEditor did to the blocks in `:::internal` blocks, to their fences, and to the blocks with `:internal[]` in a line, in the second pass.
 
 None.
 
 ## Pages
 
-The first pass's numbers, and the second's for the pages with a `:::internal` block: those blocks, the blocks in them, and how many of either came back unmatched.
+The first pass's numbers, and the second's for the pages with team-only content: their `:::internal` blocks, the blocks in them and the blocks with `:internal[]` in a line (inner blocks), and how many of either came back unmatched.
 
 | Page | Blocks | Locked | Unmatched | Locked not verbatim | `:::internal` | Inner blocks | Inner unmatched |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `architecture/usage/jam-studio-agent/INDEX.md` | 5 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-studio-agent/attach.md` | 23 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam-studio-agent/open-episode.md` | 20 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/INDEX.md` | 11 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/INDEX.md` | 11 | 1 | 0 | 0 | | | |
 | `architecture/usage/jam/alarms.md` | 13 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/app-scope.md` | 17 | 1 | 0 | 0 | | | |
 | `architecture/usage/jam/app-tokens.md` | 30 | 0 | 0 | 0 | | | |
@@ -83,8 +83,12 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `architecture/usage/jam/assistant-specs.md` | 25 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/attachments.md` | 16 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/backup.md` | 24 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/books-view.md` | 16 | 3 | 0 | 0 | | | |
-| `architecture/usage/jam/books.md` | 33 | 11 | 0 | 0 | | | |
+| `architecture/usage/jam/books-copy.md` | 27 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-lifecycle.md` | 33 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-map.md` | 19 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/books-requests.md` | 28 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/books-view.md` | 23 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/books.md` | 34 | 1 | 0 | 0 | | | |
 | `architecture/usage/jam/collaboration-sharing.md` | 6 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/collaboration.md` | 34 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/comms-addressing.md` | 37 | 0 | 0 | 0 | | | |
@@ -145,7 +149,7 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `architecture/usage/jam/renamed-from-harbor.md` | 5 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/requisitioner-config.md` | 26 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/requisitioner-trackers.md` | 14 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/requisitioner.md` | 17 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/requisitioner.md` | 17 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/role-egress.md` | 8 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/roster.md` | 25 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/secret-stores.md` | 25 | 0 | 0 | 0 | | | |
@@ -170,8 +174,8 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `architecture/usage/jam/standing-sessions.md` | 35 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/standing-state.md` | 9 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/standing-upgrade.md` | 19 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/status-page.md` | 21 | 1 | 0 | 0 | | | |
-| `architecture/usage/jam/status-view.md` | 40 | 7 | 0 | 0 | | | |
+| `architecture/usage/jam/status-page.md` | 22 | 1 | 0 | 0 | | | |
+| `architecture/usage/jam/status-view.md` | 40 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/structured-turn-end.md` | 37 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/studio-kit-migration.md` | 7 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/studio-managers.md` | 36 | 0 | 0 | 0 | | | |
@@ -186,7 +190,7 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `architecture/usage/jam/ui-kit-pages.md` | 9 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/ui-old-links.md` | 7 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/ui-pages.md` | 30 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/ui-projects.md` | 11 | 0 | 0 | 0 | | | |
+| `architecture/usage/jam/ui-projects.md` | 11 | 3 | 0 | 0 | | | |
 | `architecture/usage/jam/ui.md` | 26 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/vertex.md` | 18 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/vscode-checklist.md` | 19 | 0 | 0 | 0 | | | |
@@ -197,9 +201,9 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `architecture/usage/jam/wake-on.md` | 23 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/whiteboards.md` | 16 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/work-log-history.md` | 5 | 0 | 0 | 0 | | | |
-| `architecture/usage/jam/work-unit-stream.md` | 26 | 2 | 0 | 0 | | | |
+| `architecture/usage/jam/work-unit-stream.md` | 26 | 0 | 0 | 0 | | | |
 | `architecture/usage/jam/work-units.md` | 21 | 0 | 0 | 0 | | | |
-| `architecture/web-app.md` | 22 | 0 | 0 | 0 | | | |
+| `architecture/web-app.md` | 22 | 1 | 0 | 0 | | | |
 | `help/commands/build-tools/command-syntax.md` | 13 | 0 | 0 | 0 | | | |
 | `help/commands/build-tools/index.md` | 5 | 0 | 0 | 0 | | | |
 | `help/commands/index.md` | 6 | 0 | 0 | 0 | | | |
@@ -209,20 +213,19 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `help/commands/jam-hub/index.md` | 6 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/commands/jam-studio-agent/command-syntax.md` | 5 | 0 | 0 | 0 | | | |
 | `help/commands/jam-studio-agent/index.md` | 4 | 0 | 0 | 0 | | | |
-| `help/commands/jam/command-syntax.md` | 118 | 1 | 0 | 0 | 1 | 2 | 0 |
+| `help/commands/jam/command-syntax.md` | 121 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/commands/jam/index.md` | 8 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/agent.md` | 31 | 1 | 0 | 0 | 1 | 2 | 0 |
-| `help/concepts/books.md` | 17 | 3 | 0 | 0 | | | |
+| `help/concepts/books.md` | 20 | 2 | 0 | 0 | | | |
 | `help/concepts/config-repo.md` | 22 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/destination.md` | 26 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/escalation.md` | 25 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/ids.md` | 16 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/intercom.md` | 39 | 3 | 0 | 0 | 2 | 3 | 0 |
 | `help/concepts/kit.md` | 36 | 2 | 0 | 0 | 1 | 2 | 0 |
-| `help/concepts/model-spec.md` | 28 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/concepts/model-spec.md` | 28 | 2 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/project.md` | 13 | 2 | 0 | 0 | 1 | 2 | 0 |
 | `help/concepts/session-assistant.md` | 21 | 2 | 0 | 0 | 1 | 2 | 0 |
-| `help/concepts/spec-board.md` | 13 | 0 | 0 | 0 | | | |
 | `help/concepts/work.md` | 27 | 3 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/agents.md` | 31 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/assistant-specs.md` | 15 | 2 | 0 | 0 | 1 | 2 | 0 |
@@ -232,7 +235,7 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `help/configuration/destination.md` | 27 | 2 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/kits.md` | 36 | 4 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/model-specs.md` | 21 | 3 | 0 | 0 | 1 | 2 | 0 |
-| `help/configuration/projects.md` | 57 | 3 | 0 | 0 | 1 | 2 | 0 |
+| `help/configuration/projects.md` | 58 | 5 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/roles.md` | 34 | 5 | 0 | 0 | 1 | 2 | 0 |
 | `help/configuration/users.md` | 25 | 2 | 0 | 0 | 1 | 2 | 0 |
 | `help/conventions/index.md` | 19 | 0 | 0 | 0 | | | |
@@ -245,10 +248,11 @@ The first pass's numbers, and the second's for the pages with a `:::internal` bl
 | `help/inbox/whiteboards.md` | 21 | 1 | 0 | 0 | 1 | 2 | 0 |
 | `help/index.md` | 5 | 0 | 0 | 0 | | | |
 | `help/projects/agent-context.md` | 19 | 1 | 0 | 0 | 1 | 2 | 0 |
-| `help/start/signing-in.md` | 39 | 2 | 0 | 0 | 1 | 2 | 0 |
+| `help/projects/change-a-book.md` | 18 | 1 | 0 | 0 | 1 | 1 | 0 |
+| `help/start/signing-in.md` | 39 | 3 | 0 | 0 | 1 | 2 | 0 |
 
 ## Changed blocks
 
-## Changed blocks inside `:::internal` blocks
+## Changed blocks inside `:::internal` blocks, and with `:internal[]` in a line
 
 None.

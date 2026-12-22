@@ -8,7 +8,8 @@
 #
 #   scripts/books-roundtrip-check.sh                    # every page
 #   scripts/books-roundtrip-check.sh metafore/books/help # the pages among these paths
-#   scripts/books-roundtrip-check.sh --changed REF      # the pages changed since REF
+#   scripts/books-roundtrip-check.sh --changed REF      # the pages changed since REF (every page
+#                                                       # when the check or web/app's packages changed)
 #   scripts/books-roundtrip-check.sh --list ...         # print the pages instead of checking
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,6 +30,13 @@ done
 # page.
 top="$(git rev-parse --show-toplevel)"
 cd "$top"
+# A change to the check itself (the round trip, the parser it imports, the
+# page editor's settings and locks) or to web/app's packages (an MDXEditor
+# bump, say) checks every page, against the new editor.
+checker='^web/app/(scripts/books-roundtrip(-compare)?\.ts|src/books/render/tree\.ts|src/books/edit/markdown\.ts|package-lock\.json)$'
+if [ -n "$changed" ] && grep -qE "$checker" <<<"$(git diff --name-only "$changed")"; then
+  changed=""
+fi
 if [ -n "$changed" ]; then
   files="$(git diff --name-only --diff-filter=d "$changed" -- ${paths[@]+"${paths[@]}"})"
 else
