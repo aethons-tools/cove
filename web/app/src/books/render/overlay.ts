@@ -12,7 +12,8 @@
 //   - `:overlay[…]{req=…}`, the text it put in a line, is an
 //     <ins class="overlay-new"> (overlay-changed with kind=changed) with the
 //     request's name as its title.
-// Each has the request's id as data-req. context.overlay.titles (a Map of id
+// Each has the request's id as data-req and its slot's as data-slot, and a
+// marked passage spans its markers' lines. context.overlay.titles (a Map of id
 // to title) gives the names their titles. Without context.overlay, a marker
 // is blocks.ts's unknown directive.
 import { walk, type MdNode } from "./tree";
@@ -30,7 +31,7 @@ export default function overlay(context: { overlay?: OverlayOptions }) {
       if (node.type === "textDirective" && node.name === "overlay") {
         const req = node.attributes?.req ?? "";
         const cls = node.attributes?.kind === "changed" ? CLASSES.changed : CLASSES.new;
-        node.data = { ...node.data, hName: "ins", hProperties: { className: [cls], dataReq: req, title: name(req) } };
+        node.data = { ...node.data, hName: "ins", hProperties: { className: [cls], dataReq: req, dataSlot: node.attributes?.slot ?? "", title: name(req) } };
         return;
       }
       if (node.children) node.children = wrap(node.children, name);
@@ -50,7 +51,7 @@ function wrap(children: MdNode[], name: (req: string) => string): MdNode[] {
       open.push({ node, children: [] });
     } else if (node.type === "leafDirective" && node.name === "overlay-end") {
       const o = open.pop();
-      if (o) (open.at(-1)?.children ?? out).push(marker(o.node, o.children, name));
+      if (o) (open.at(-1)?.children ?? out).push(marker(o.node, o.children, name, node));
     } else into.push(node);
   }
   // A marker with no end (the page's text cut it short) takes what follows it.
@@ -63,7 +64,7 @@ function wrap(children: MdNode[], name: (req: string) => string): MdNode[] {
 
 // marker is a marked passage: the request's name, then the blocks in an <ins>
 // or a <del>.
-function marker(node: MdNode, children: MdNode[], name: (req: string) => string): MdNode {
+function marker(node: MdNode, children: MdNode[], name: (req: string) => string, end?: MdNode): MdNode {
   const req = node.attributes?.req ?? "";
   const kind = node.attributes?.kind ?? "new";
   const old = kind === "old";
@@ -78,8 +79,8 @@ function marker(node: MdNode, children: MdNode[], name: (req: string) => string)
   const body: MdNode = { type: "overlayText", data: { hName: old ? "del" : "ins" }, children };
   return {
     type: "overlayMarker",
-    position: node.position,
-    data: { hName: "div", hProperties: { className: [CLASSES[kind] ?? CLASSES.new], dataReq: req } },
+    position: node.position && { start: node.position.start, end: (end ?? children.at(-1) ?? node).position?.end ?? node.position.end },
+    data: { hName: "div", hProperties: { className: [CLASSES[kind] ?? CLASSES.new], dataReq: req, dataSlot: node.attributes?.slot ?? "" } },
     children: [label, body],
   };
 }

@@ -4,7 +4,7 @@ read_when: You are changing the Books view in the Jam app, how it renders a page
 owns: "the Books view (`web/app/src/books/`, `src/routes/Books.tsx`), its routes and the **Books** tab, its rendering of pages in the browser (`web/app/src/books/render/`), and its links to and from the status page. Does NOT own the books records or the books API (books.md), the page format (protophor's markdown-books.md), or the status page (status-page.md)."
 prereqs: books.md for the records and the API the view reads
 tier: leaf
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # The Books view
@@ -26,6 +26,8 @@ The query `?v=goal`, or `?v=` and a request's id, names the version shown; with 
 The title bar's **Books** tab opens the Books view of the project that the **Status** tab opens ([app-scope](app-scope.md)),
 and a principal who is no member has no such tab.
 A `books` live event invalidates `["books"]`, so the view refreshes when a project's books are imported.
+When the status page's **Board** shows the view ([status-page](status-page.md#board)), the status page's route stays:
+the view keeps the page it shows itself, as an `Embed` (`src/books/where.tsx`), and its links to its own pages go there, not to the routes, unless opened in a new tab.
 
 ## The screen
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { BooksLink } from "./where";
 import type { NavItem } from "./nav";
 
 type Menu = (path: string, title: string) => ReactNode;
@@ -37,7 +37,7 @@ function Items({ items, open, href, menu }: { items: NavItem[]; open: string; hr
         return (
           <li key={i} className={cls}>
             {item.path
-              ? <><Link to={href(item.path)} className={here ? "on" : undefined} aria-current={here ? "page" : undefined}>{item.title}</Link>{menu?.(item.path, item.title)}</>
+              ? <><BooksLink to={href(item.path)} className={here ? "on" : undefined} aria-current={here ? "page" : undefined}>{item.title}</BooksLink>{menu?.(item.path, item.title)}</>
               : item.url
                 ? <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
                 : <span className="book-tree-head">{item.title}</span>}

@@ -1,7 +1,7 @@
 import { Group, Loader, Stack, Text, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, type ComponentProps } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useCallback, useEffect, useEffectEvent, useMemo, type ComponentProps } from "react";
+import { useLocation, useParams } from "react-router";
 import type { BookEntry, BookPage as BookPageT, BookRequest, BooksView } from "../api/types";
 import { Problem } from "../Problem";
 import { booksPath } from "../paths";
@@ -18,19 +18,28 @@ import { useEdit, type Edit } from "./edit/useEdit";
 import { firstPage, listed, readNav, type NavItem } from "./nav";
 import { PagePanel } from "./PagePanel";
 import { PageTree } from "./PageTree";
+import type { Point } from "./point";
 import type { RenderContext } from "./render";
 import { parseRequest } from "./render/model";
 import { headings, parsePage } from "./render/tree";
 import { applyVersion, GOAL, NEXT, type Applied } from "./version";
 import { VersionSwitch } from "./VersionSwitch";
+import { EmbedProvider, useEmbed, useGo, useWhere, type Embed } from "./where";
 import "./books.css";
 
 // BooksPage is a project's Books view (metafore/books/architecture/usage/jam/books-view.md):
 // the book switcher and the page tree on the left, the version switch and the
 // page rendered in the middle, and the page panel on the right. The route
 // names the book and the page (p/<project>/books/<book>/<path>); ?v= names
-// the version: Next (none), goal, or a request's id.
-export default function BooksPage() {
+// the version: Next (none), goal, or a request's id. In embed, as the status
+// page's Board shows it, the view keeps where it is itself, and tells
+// embed.onPoint the page it shows, and a change or a selection the viewer
+// points at on it.
+export default function BooksPage({ embed }: { embed?: Embed }) {
+  return <EmbedProvider value={embed ?? null}><Books /></EmbedProvider>;
+}
+
+function Books() {
   const { project = "" } = useParams();
   const q = useBooks(project);
   const here = useLocation();
@@ -48,11 +57,9 @@ export default function BooksPage() {
 }
 
 function View({ project, view }: { project: string; view: BooksView }) {
-  const { book: bookParam, "*": splat = "" } = useParams();
-  const [search] = useSearchParams();
-  const navigate = useNavigate();
+  const { book: bookParam, path: splat, version } = useWhere();
+  const navigate = useGo();
   const qc = useQueryClient();
-  const version = search.get("v") || NEXT;
   const book = bookParam ? view.books.find((b) => b.folder === bookParam) : view.books[0];
   const ids = useMemo(() => view.requests.map((r) => r.id), [view.requests]);
   const shown = version !== NEXT && version !== GOAL && !ids.includes(version) ? [...ids, version] : ids;
@@ -161,8 +168,9 @@ function Page({ project, view, book, splat, version, applied, loaded, edit, to }
   loaded: Map<string, BookRequest>; edit: Edit; to: To;
 }) {
   const here = useLocation();
-  const navigate = useNavigate();
+  const navigate = useGo();
   const qc = useQueryClient();
+  const onPoint = useEmbed()?.onPoint;
   const pages = useMemo(() => pagesOf(book, applied), [book, applied]);
   const navs = useMemo(() => navsOf(book, applied).navs, [book, applied]);
   const path = openPath(book, navs, splat);
@@ -182,6 +190,12 @@ function Page({ project, view, book, splat, version, applied, loaded, edit, to }
   const key = `${book.folder}/${path}`;
   const added = applied?.added.get(key);
   const request = version !== NEXT && version !== GOAL ? loaded.get(version) : undefined;
+  // The page shown is what the viewer points at until they point at a
+  // change or a selection on it.
+  const shownIn = version !== NEXT && version !== GOAL ? version : undefined;
+  const pointPage = useEffectEvent(() => onPoint?.({ request: shownIn, page: key }));
+  useEffect(() => pointPage(), [shownIn, key]);
+  const pointAt = useMemo(() => onPoint && ((at: Omit<Point, "page">) => onPoint({ request: shownIn, ...at, page: key })), [onPoint, shownIn, key]);
   const editing = !!request && edit.session?.id === request.id;
   const panel = (label: string, page?: BookPageT) => request
     ? (
@@ -213,7 +227,7 @@ function Page({ project, view, book, splat, version, applied, loaded, edit, to }
   const text = !page ? added! : !applied ? page.asIs : added ?? applied.apply(page.text);
   return (
     <div className="books-page">
-      <BookPage text={text} context={context} mark={!page ? "new" : removed ? "old" : undefined} />
+      <BookPage text={text} context={context} mark={!page ? "new" : removed ? "old" : undefined} pointAt={pointAt} />
       {panel(page?.label ?? "", page)}
     </div>
   );

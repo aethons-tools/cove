@@ -8,7 +8,7 @@
 import remarkRehype from "remark-rehype";
 import { defListHastHandlers } from "remark-definition-list";
 import rehypeSlug from "rehype-slug";
-import type { Root as HastRoot } from "hast";
+import type { Element, Root as HastRoot, RootContent } from "hast";
 import type { Root as MdastRoot } from "mdast";
 import { VFile } from "vfile";
 import { parser, type MdNode } from "./tree";
@@ -29,6 +29,9 @@ declare module "vfile" {
 export type RenderContext = LinkContext & ImageContext & {
   // overlay renders the markers of a text apply.ts has marked.
   overlay?: OverlayOptions;
+  // lines gives each element its lines in the text as data-lines
+  // ("<first>-<last>"), for the view to point at what it shows.
+  lines?: boolean;
 };
 
 // Message is a problem the plugins found on the page.
@@ -53,9 +56,25 @@ export function render(text: string, context: RenderContext): { hast: HastRoot; 
     // tableHtml parses and checks.
     .use(remarkRehype, { handlers: defListHastHandlers, allowDangerousHtml: true })
     .use(tableHtml)
-    .use(rehypeSlug);
+    .use(rehypeSlug)
+    .use(lineData, context);
   const file = new VFile({ path: context.path, value: text });
   const hast = processor.runSync(processor.parse(file), file) as HastRoot;
   const messages = file.messages.map((m): Message => ({ level: m.fatal ? "error" : "warning", line: m.line ?? 1, message: m.reason }));
   return { hast, title: file.data.title, messages };
+}
+
+// lineData is a rehype plugin: with context.lines, each element with a
+// position in the text gets its lines as data-lines.
+function lineData(context: RenderContext) {
+  if (!context.lines) return;
+  const each = (nodes: RootContent[]) => {
+    for (const n of nodes) {
+      if (n.type !== "element") continue;
+      const { position: at } = n as Element;
+      if (at) n.properties.dataLines = `${at.start.line}-${at.end.line}`;
+      each(n.children);
+    }
+  };
+  return (tree: HastRoot) => each(tree.children);
 }

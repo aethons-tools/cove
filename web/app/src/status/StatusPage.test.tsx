@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { theme } from "../theme";
-import type { Conversation, RailResponse, SessionActivity, SessionCard, SessionPane, StatusBlocker, StatusTicket, StatusView } from "../api/types";
+import type { BookPage, BookRequest, BooksView, Conversation, RailResponse, SessionActivity, SessionCard, StatusBlocker, StatusTicket, StatusView } from "../api/types";
 import { Status } from "../routes/Status";
 import { BootContext } from "../BootContext";
 import { boot } from "../test/render";
@@ -459,175 +459,172 @@ describe("the status view", () => {
 });
 
 describe("the status view's Board", () => {
-  const preview = "https://specboard--j.editor.preview.test/";
-  const board = { session: "j.editor", preview };
-  // frames answers the frame route and the agents' Previews lists (with the
-  // specboard preview, framed or not, when frame is set); it returns the
-  // sessions and names minted.
-  function frames(previewsOff = false, frame?: boolean) {
-    const minted: string[] = [];
+  const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
+  const cardText = "# Session cards\n\n:::mf-change{req=COV-9 id=c}\nOld words.\n:::\n\nMore.\n";
+  const books: BooksView = {
+    project: "jam", commit: "b86eb3b1",
+    books: [{
+      folder: "architecture", name: "architecture", title: "Architecture", label: "arch/",
+      nav: [{ path: "nav.md", text: "* [Overview](index.md)\n* [](usage/jam/session-card.md)\n" }],
+      pages: [
+        { path: "index.md", label: "arch/index", title: "Overview" },
+        { path: "usage/jam/session-card.md", label: "arch/usage/jam/session-card", title: "Session cards" },
+      ],
+    }],
+    requests: [{ id: "COV-9", title: "Say more", state: check }],
+  };
+  const pages: Record<string, BookPage> = {
+    "index.md": { book: "architecture", path: "index.md", label: "arch/index", title: "Overview", text: "# Overview\n\nThe start.\n", asIs: "# Overview\n\nThe start.\n", revisions: [], requests: [] },
+    "usage/jam/session-card.md": {
+      book: "architecture", path: "usage/jam/session-card.md", label: "arch/usage/jam/session-card", title: "Session cards",
+      text: cardText, asIs: "# Session cards\n\nOld words.\n\nMore.\n", revisions: [], requests: [{ id: "COV-9", title: "Say more", state: check }],
+    },
+  };
+  const request: BookRequest = {
+    id: "COV-9", title: "Say more", state: check, lifecycle: "draft", version: 1, findings: [], moves: [],
+    config: "title: Say more\nchangelog: x\nslots:\n  c: {text: \"New words.\\n\"}\n", files: [],
+  };
+  // serveBooks answers the books API; it returns the paths asked for.
+  function serveBooks() {
+    const asked: string[] = [];
     server.use(
-      http.post("/app/user/api/sessions/:s/frame", async ({ params, request }) => {
-        minted.push(`${String(params.s)} ${((await request.json()) as { name: string }).name}`);
-        return HttpResponse.json({ url: `${preview}__jam/frame?t=1`, open: preview });
+      http.get("/app/user/api/projects/jam/books", () => {
+        asked.push("books");
+        return HttpResponse.json(books);
       }),
-      http.get("/app/user/api/sessions/:s/pane/previews", ({ params }) => HttpResponse.json({
-        id: String(params.s), tab: "previews", previewsOff,
-        previews: frame === undefined ? [] : [{ name: "specboard", url: preview, port: 8080, frame }], boards: [], files: [], asks: [], links: [], status: [], streams: [], eventsOff: false,
-      } as unknown as SessionPane)),
+      http.get("/app/user/api/projects/jam/books/requests/:id", () => HttpResponse.json(request)),
+      http.get("/app/user/api/projects/jam/books/architecture/pages/*", ({ request: r }) => {
+        const p = pages[decodeURIComponent(new URL(r.url).pathname.split("/pages/")[1]!)];
+        return p ? HttpResponse.json(p) : HttpResponse.json({ error: "no such page" }, { status: 404 });
+      }),
     );
-    return minted;
+    return asked;
   }
-  const iframe = () => document.querySelector<HTMLIFrameElement>(".status-view iframe");
-  // post sends data from source (default: the board's frame) and origin
-  // (default: the preview's).
-  const post = (data: unknown, source: MessageEventSource | null = iframe()!.contentWindow, origin = "https://specboard--j.editor.preview.test") =>
-    act(() => { window.dispatchEvent(new MessageEvent("message", { data, source, origin })); });
-  const point = { type: "jam-point", point: { request: "COV-700", page: "help/concepts/releases.md", lines: [12, 14], slot: "3", text: "Each release has ship notes" } };
+  const board = () => document.querySelector<HTMLElement>(".status-view .board")!;
   const toBoard = async (user: ReturnType<typeof userEvent.setup>) => {
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(screen.getByRole("button", { name: "Board" }));
+    await within(board()).findByText("The start.");
   };
+  const chats = () => screen.getByRole("complementary", { name: "Agents" });
 
-  it("switches between the map and the board, framing the editor's specboard preview", async () => {
-    serve(view({ board }));
-    const minted = frames();
+  it("shows the Books view in the map's place, with the chats over it", async () => {
+    serve();
+    serveBooks();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
     expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("group", { name: "Jam map" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Work" })).toBeNull();
-    await waitFor(() => expect(iframe()).not.toBeNull());
-    expect(iframe()).toHaveAttribute("src", `${preview}__jam/frame?t=1`);
-    expect(minted).toEqual(["j.editor specboard"]);
-    // The chats float over the board.
-    expect(screen.getByRole("complementary", { name: "Agents" })).toBeInTheDocument();
+    expect(within(board()).getByRole("navigation", { name: "Pages" })).toBeInTheDocument();
+    expect(chats()).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(screen.getByRole("group", { name: "Jam map" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Work" })).toBeInTheDocument();
   });
 
-  it("keeps the board and the map mounted, so a switch mints no new frame and keeps the map's windows", async () => {
-    serve(view({ board }));
-    const minted = frames();
-    const user = userEvent.setup();
+  it("mounts the Books view when the Board first shows it", async () => {
+    serve();
+    const asked = serveBooks();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
-    await user.click(screen.getByRole("button", { name: "Board" }));
-    await waitFor(() => expect(iframe()).not.toBeNull());
-    const framed = iframe();
+    expect(board()).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("keeps both mounted, so the Books view keeps its page and the map its windows, and stays on the status page", async () => {
+    serve();
+    serveBooks();
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    await user.click(within(board()).getByRole("link", { name: "Session cards" }));
+    await within(board()).findByText("Old words.");
+    expect(screen.queryByText(/^Books view/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Map" }));
     await user.click(marker("COV-3")!);
     expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Board" }));
     expect(screen.queryByRole("dialog", { name: "COV-3" })).toBeNull();
-    expect(iframe()).toBe(framed);
+    expect(within(board()).getByText("Old words.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
-    expect(minted).toEqual(["j.editor specboard"]);
   });
 
-  it("mints no frame until the Board is first shown", async () => {
-    serve(view({ board }));
-    const minted = frames();
-    renderStatus();
-    await screen.findByRole("group", { name: "Jam map" });
-    expect(iframe()).toBeNull();
-    expect(minted).toEqual([]);
-  });
-
-  it("says framing needs ui-origins when the specboard preview has no frame", async () => {
-    serve(view({ board }));
-    const minted = frames(false, false);
-    const user = userEvent.setup();
-    renderStatus();
-    await toBoard(user);
-    expect(await screen.findByText(/framing needs the Jam app's origin in ui-origins/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open in new tab" })).toHaveAttribute("href", preview);
-    expect(iframe()).toBeNull();
-    expect(minted).toEqual([]);
-  });
-
-  it("says no board is open when there is none", async () => {
+  it("opens the map at a ticket the Books view links to", async () => {
     serve();
-    const minted = frames();
+    serveBooks();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    expect(await screen.findByText("No spec board is open. The editor opens one when you ask it in its chat.")).toBeInTheDocument();
-    expect(iframe()).toBeNull();
-    expect(minted).toEqual([]);
+    await user.click(within(board()).getByRole("link", { name: "Session cards" }));
+    await user.click(await within(board()).findByRole("link", { name: "COV-3" }));
+    expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("dialog", { name: "COV-3" })).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-3")).toBeInTheDocument();
   });
 
-  it("says previews are off, or not the viewer's to open, when the Previews list says so", async () => {
+  it("points the chats at the page shown, with no request on Next, and sends it as the last line", async () => {
+    const sent = serve();
+    serveBooks();
+    const user = userEvent.setup();
+    renderStatus();
+    await toBoard(user);
+    await within(chats()).findByText("Morning. Part B is close.");
+    expect(within(chats()).getByText("architecture/index.md")).toBeInTheDocument();
+    await user.type(within(chats()).getByRole("textbox", { name: "Message j.editor" }), "Say when");
+    await user.click(within(chats()).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: "Say when\n\nPointing at: architecture/index.md" }]));
+  });
+
+  it("points the chats at a selection, by its lines in the page", async () => {
     serve();
-    frames(true);
+    serveBooks();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    expect(await screen.findByText("Previews are off on this Jam, or you can't open this agent's previews, so the spec board can't show here.")).toBeInTheDocument();
+    const text = within(board()).getByText("The start.").firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 4);
+    range.setEnd(text, 9);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.mouseUp(within(board()).getByText("The start."));
+    expect(within(chats()).getByText('architecture/index.md:3-3 "start"')).toBeInTheDocument();
+    window.getSelection()!.removeAllRanges();
   });
 
-  it("points the chats at a point on the board, and sends it as the last line", async () => {
-    const sent = serve(view({ board }));
-    frames();
+  it("points the chats at a change, in its request, by its slot and its lines in the page as shown", async () => {
+    serve();
+    serveBooks();
     const user = userEvent.setup();
     renderStatus();
     await toBoard(user);
-    await waitFor(() => expect(iframe()).not.toBeNull());
-    const chats = screen.getByRole("complementary", { name: "Agents" });
-    await within(chats).findByText("Morning. Part B is close.");
-    expect(within(chats).getByText("Pointing at nothing: click the board to point")).toBeInTheDocument();
-    post(point);
-    const label = 'COV-700 help/concepts/releases.md:12-14, slot 3 "Each release has ship notes"';
-    expect(within(chats).getByText(label)).toBeInTheDocument();
-    await user.type(within(chats).getByRole("textbox", { name: "Message j.editor" }), "Say when");
-    await user.click(within(chats).getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(sent).toEqual([{ to: "session:j.editor", body: `Say when\n\nPointing at: ${label}` }]));
-    // A page alone has no lines.
-    post({ type: "jam-point", point: { request: "COV-700", page: "help/concepts/releases.md" } });
-    expect(within(chats).getByText("COV-700 help/concepts/releases.md")).toBeInTheDocument();
+    await user.click(within(board()).getByRole("link", { name: "Session cards" }));
+    await user.click(await within(board()).findByRole("link", { name: "COV-9" }));
+    await within(board()).findByText("New words.");
+    expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md")).toBeInTheDocument();
+    await user.click(within(board()).getByText("New words."));
+    expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md:3-3, slot c")).toBeInTheDocument();
+    expect(screen.queryByText(/^Books view/)).toBeNull();
   });
 
   it("points the chats at the target of the view on screen", async () => {
-    serve(view({ board }));
-    frames();
+    serve();
+    serveBooks();
     const user = userEvent.setup();
     renderStatus();
     await screen.findByRole("group", { name: "Jam map" });
     await user.click(marker("COV-3")!);
-    const chats = screen.getByRole("complementary", { name: "Agents" });
-    await within(chats).findByText("COV-3");
+    await within(chats()).findByText("COV-3");
     await user.click(screen.getByRole("button", { name: "Board" }));
-    await waitFor(() => expect(iframe()).not.toBeNull());
-    expect(within(chats).getByText("Pointing at nothing: click the board to point")).toBeInTheDocument();
-    post(point);
-    expect(within(chats).getByText(/^COV-700 help/)).toBeInTheDocument();
+    await within(chats()).findByText("architecture/index.md");
+    expect(within(chats()).queryByText("COV-3")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Map" }));
-    expect(within(chats).getByText("COV-3")).toBeInTheDocument();
-    expect(within(chats).queryByText(/^COV-700 help/)).toBeNull();
+    expect(within(chats()).getByText("COV-3")).toBeInTheDocument();
+    expect(within(chats()).queryByText("architecture/index.md")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Board" }));
-    expect(within(chats).getByText(/^COV-700 help/)).toBeInTheDocument();
-  });
-
-  it("ignores a point from anywhere but the board's frame and the preview's origin", async () => {
-    serve(view({ board }));
-    frames();
-    const user = userEvent.setup();
-    renderStatus();
-    await toBoard(user);
-    await waitFor(() => expect(iframe()).not.toBeNull());
-    const chats = screen.getByRole("complementary", { name: "Agents" });
-    await within(chats).findByText("Morning. Part B is close.");
-    post(point, window);
-    post(point, null);
-    const other = document.createElement("iframe");
-    document.body.append(other);
-    post(point, other.contentWindow);
-    other.remove();
-    post(point, iframe()!.contentWindow, "https://evil.example");
-    post({ type: "other", point: point.point });
-    expect(within(chats).getByText("Pointing at nothing: click the board to point")).toBeInTheDocument();
+    expect(within(chats()).getByText("architecture/index.md")).toBeInTheDocument();
   });
 });

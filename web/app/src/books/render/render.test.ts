@@ -59,20 +59,30 @@ describe("applying requests", () => {
   const one = request("COV-1", "title: One\nchangelog: x\nslots:\n  '1': {text: \"New text.\\n\"}\n");
   const two = request("COV-2", "title: Two\nchangelog: x\nafter: [COV-1]\nslots:\n  '1': {text: \"Added text.\\n\"}\n  '2': {anchored: x}\n");
 
-  it("marks a change, an insert, and a delete, each named by its request", () => {
+  it("marks a change, an insert, and a delete, each named by its request and slot", () => {
     let text = page;
     for (const r of [one, two]) text = place(text, r);
     const out = toHtml(render(text, { ...ctx, overlay: { titles: new Map([["COV-1", "One"], ["COV-2", "Two"]]) } }).hast);
-    expect(out).toContain('<div class="overlay-changed" data-req="COV-1"><div class="change-nav"><span class="change-name">COV-1: One</span></div><ins><p>New text.</p></ins></div>');
-    expect(out).toContain('<div class="overlay-new" data-req="COV-2"><div class="change-nav"><span class="change-name">COV-2: Two</span></div><ins><p>Added text.</p></ins></div>');
-    expect(out).toContain('<div class="overlay-old" data-req="COV-2"><div class="change-nav"><span class="change-name">COV-2: Two</span></div><del><p>Gone text.</p></del></div>');
+    expect(out).toContain('<div class="overlay-changed" data-req="COV-1" data-slot="1"><div class="change-nav"><span class="change-name">COV-1: One</span></div><ins><p>New text.</p></ins></div>');
+    expect(out).toContain('<div class="overlay-new" data-req="COV-2" data-slot="1"><div class="change-nav"><span class="change-name">COV-2: Two</span></div><ins><p>Added text.</p></ins></div>');
+    expect(out).toContain('<div class="overlay-old" data-req="COV-2" data-slot="2"><div class="change-nav"><span class="change-name">COV-2: Two</span></div><del><p>Gone text.</p></del></div>');
     expect(out).not.toContain("Old text.");
   });
 
   it("marks text a request puts in a line", () => {
     const r = request("COV-3", "title: Three\nchangelog: x\nslots:\n  a: {text: \"new [words]\"}\n");
     const out = toHtml(render(place("# Books\n\nSome :mf-change[old words]{req=COV-3 id=a} here.\n", r), { ...ctx, overlay: {} }).hast);
-    expect(out).toContain('<p>Some <ins class="overlay-changed" data-req="COV-3" title="COV-3">new [words]</ins> here.</p>');
+    expect(out).toContain('<p>Some <ins class="overlay-changed" data-req="COV-3" data-slot="a" title="COV-3">new [words]</ins> here.</p>');
+  });
+
+  it("gives each element its lines with lines, a marked passage from its marker to its end", () => {
+    const text = place(page, one);
+    const out = toHtml(render(text, { ...ctx, lines: true, overlay: {} }).hast);
+    expect(out).toContain('<h1 id="books" data-lines="1-1">Books</h1>');
+    // The change's passage: its marker (line 3) to its end marker (line 6).
+    expect(out).toContain('<div class="overlay-changed" data-req="COV-1" data-slot="1" data-lines="3-6">');
+    expect(out).toContain('<p data-lines="4-4">New text.</p>');
+    expect(toHtml(render(text, { ...ctx, overlay: {} }).hast)).not.toContain("data-lines");
   });
 
   it("orders requests by their after, takes in those a request's after names, and leaves out one that conflicts", () => {
