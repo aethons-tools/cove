@@ -2,12 +2,13 @@
 // "Editing"): the pages changed so far, each as the page editor gives it
 // back, the images added, and the request's version read when the edit
 // began; and what Save sends: one `page` op for each page changed, with an
-// `add-file` op for each image, in one `edit` (books-lifecycle.md, "Editing a
+// `add-file` op for each image a page links, in one `edit` (books-lifecycle.md, "Editing a
 // whole page").
 import type { BookEditOp, BookRequest, BooksView } from "../../api/types";
 import { unmark } from "../render/apply";
 import { parseRequest, strip } from "../render/model";
 import { dirname, join } from "../render/path";
+import { parsePage, walk } from "../render/tree";
 import { applyRequests } from "../version";
 import { splitFront } from "./markdown";
 
@@ -61,11 +62,27 @@ export function newPageDraft(text: string): Draft {
 export const changed = (d: Draft) => d.loaded !== undefined && d.text !== d.loaded;
 
 // ops is what Save sends: a page op for each page changed, then an add-file
-// op for each image added.
+// op for each image added that a draft still links: one deleted from its
+// page again is left out.
 export function ops(s: EditSession): BookEditOp[] {
   const out: BookEditOp[] = [];
   for (const [page, d] of s.drafts) if (changed(d)) out.push({ op: "page", page, text: d.front + d.text.replace(/\n*$/, "\n") });
-  for (const [path, f] of s.files) out.push({ op: "add-file", path, data: f.data });
+  const used = linked(s.drafts);
+  for (const [path, f] of s.files) if (used.has(path)) out.push({ op: "add-file", path, data: f.data });
+  return out;
+}
+
+// linked is the paths under metafore/books/ of the images the drafts link,
+// by an image or a definition (an image reference's).
+function linked(drafts: Map<string, Draft>): Set<string> {
+  const out = new Set<string>();
+  for (const [page, d] of drafts) {
+    walk(parsePage(d.text), (n) => {
+      if ((n.type !== "image" && n.type !== "definition") || !n.url) return;
+      const p = resolveSrc(page, n.url);
+      if (p !== undefined) out.add(p);
+    });
+  }
   return out;
 }
 

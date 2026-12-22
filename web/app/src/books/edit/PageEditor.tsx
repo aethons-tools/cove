@@ -1,6 +1,6 @@
 import "@mdxeditor/editor/style.css";
 import { MDXEditor, type MDXEditorMethods } from "@mdxeditor/editor";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ChangeMarks } from "./ChangeMarks";
 import { EditorContext, type EditorContextValue } from "./context";
 import { blocksOf, changeMarks, TO_MARKDOWN, undo, type Mark } from "./markdown";
@@ -58,12 +58,26 @@ export default function PageEditor({ handle, initial, base, onLoad, onChange, co
     onChange(md);
     mark(md);
   }, [read, onChange, mark]);
+  // later refreshes 250 ms after the last change; timer is set while one waits.
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const later = useCallback(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(refresh, 250);
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      refresh();
+    }, 250);
   }, [refresh]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // A refresh still waiting when the editor goes (the tree opened another
+  // page) runs then, or the page's last keystrokes would be lost. A layout
+  // effect's cleanup runs while the editor is still there to read.
+  const flush = useRef(refresh);
+  useLayoutEffect(() => { flush.current = refresh; }, [refresh]);
+  useLayoutEffect(() => () => {
+    if (timer.current === undefined) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    flush.current();
+  }, []);
 
   // Once the page has loaded, onLoad has it as the editor gives it back.
   useEffect(() => {

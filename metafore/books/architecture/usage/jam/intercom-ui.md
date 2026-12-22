@@ -95,6 +95,8 @@ system notes. **Discuss** starts a reply about the ask: the reply carries
 preceding the messages lists the conversation's open asks.
 It shows each question as one line of plain text (`questionLine`),
 with the markdown markers stripped.
+So do the **re:** chip, the composer's **Replying about** line and the `re:` line
+**Discuss** puts in an empty box, and a session pane's **Asks** list.
 
 The composer—sending, keys, saved reply, draft stack and attachments: [intercom-composer](intercom-composer.md).
 

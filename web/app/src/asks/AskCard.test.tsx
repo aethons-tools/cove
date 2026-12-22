@@ -120,6 +120,8 @@ describe("ask cards", () => {
     const box = await screen.findByText("Open asks");
     const el = document.getElementById("ask-ask_1")!;
     expect(within(el).getByText("bold").tagName).toBe("STRONG");
+    // The question's weight is under bold's, so the bold shows.
+    expect(Number((el.querySelector(".ask-question") as HTMLElement).style.fontWeight)).toBeLessThan(600);
     expect(within(el).getByText("code").tagName).toBe("CODE");
     expect(within(el).getAllByRole("listitem")).toHaveLength(2);
     expect(within(el).queryByText(/\*\*/)).toBeNull();
@@ -135,6 +137,15 @@ describe("ask cards", () => {
     renderApp(boot, "/app/user/c/chn_a");
     await userEvent.click(await screen.findByRole("button", { name: "Discuss" }));
     expect(screen.getByRole("textbox", { name: "Message eng" })).toHaveValue("re: Merge PR #12?\n");
+  });
+
+  it("Discuss shows a markdown question as one plain line", async () => {
+    sessionStorage.clear(); // an earlier test's saved reply would keep the box
+    serve(() => conv([card({ question: "Merge **PR #12**?\n\n- `now`", questionLine: "Merge PR #12? now" })]));
+    renderApp(boot, "/app/user/c/chn_a");
+    await userEvent.click(await screen.findByRole("button", { name: "Discuss" }));
+    expect(screen.getByText("Replying about: Merge PR #12? now")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message eng" })).toHaveValue("re: Merge PR #12? now\n");
   });
 
   it("takes one answer: the other choices wait while it's sent, and the rail refreshes", async () => {

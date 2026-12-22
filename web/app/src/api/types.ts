@@ -468,7 +468,7 @@ export interface FileChip {
  */
 export interface AskRef {
   id: string;
-  question: string;
+  question: string; // as one line of plain text, markdown markers stripped
 }
 /**
  * Conversation is the right-pane view of one open channel.
@@ -741,7 +741,7 @@ export interface PaneBoard {
  */
 export interface PaneAsk {
   id: string;
-  question: string;
+  question: string; // as one line of plain text, markdown markers stripped
   state: string; // open | answered | withdrawn
 }
 /**

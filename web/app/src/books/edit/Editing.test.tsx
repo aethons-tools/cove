@@ -179,6 +179,34 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     await waitFor(() => expect(within(panel()).getByRole("button", { name: "Edit" })).toBeInTheDocument());
   });
 
+  it("keeps the last keystrokes when another page opens at once", async () => {
+    const posted = serve();
+    // A second page in the book.
+    const otherText = "---\nid: other\n---\n# Other\n\nOther words.\n";
+    const other: BookPage = { ...page, path: "other.md", label: "other", title: "Other", text: otherText, asIs: otherText, requests: [] };
+    const book = view.books[0]!;
+    server.use(
+      http.get("/app/user/api/projects/jam/books", () => HttpResponse.json({
+        ...view, books: [{ ...book, nav: [{ path: "nav.md", text: "* [Start](start.md)\n* [Other](other.md)\n" }], pages: [...book.pages, { path: "other.md", label: "other", title: "Other" }] }],
+      })),
+      http.get("/app/user/api/projects/jam/books/help/pages/other.md", () => HttpResponse.json(other)),
+    );
+    const user = userEvent.setup();
+    const { router } = open("/app/user/p/jam/books/help/start?v=COV-1");
+    await startEditing(user);
+    await typeAt(user, within(editorRoot()).getByText("Plain words here."), " And more.");
+    // Inside the editor's 250 ms wait.
+    await act(() => router.navigate("/app/user/p/jam/books/help/other?v=COV-1"));
+    await waitFor(() => expect(within(editorRoot()).getByText("Other words.")).toBeInTheDocument(), { timeout: 10_000 });
+    const save = within(panel()).getByRole("button", { name: "Save" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(editsOf(posted)).toHaveLength(1));
+    const ops = editsOf(posted)[0]!.ops;
+    expect(ops.map((o) => o.page)).toEqual(["help/start.md"]);
+    expect(ops[0]!.text).toContain("Plain words here. And more.");
+  });
+
   it("edits team-only content in place, and Save reads a nested editor that hasn't lost focus", async () => {
     const posted = serve();
     const user = userEvent.setup();
