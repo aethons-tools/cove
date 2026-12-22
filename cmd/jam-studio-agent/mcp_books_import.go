@@ -216,7 +216,7 @@ func (c *messagingClient) bookImport(ctx context.Context, in bookImportIn) (book
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxJamResponseBytes))
 	if resp.StatusCode != http.StatusOK {
-		return bookImportOut{}, bookImportRefusal(resp.StatusCode, raw)
+		return bookImportOut{}, booksRefusal("book_import", resp.StatusCode, raw)
 	}
 	var out bookImportOut
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -225,9 +225,9 @@ func (c *messagingClient) bookImport(ctx context.Context, in bookImportIn) (book
 	return out, nil
 }
 
-// bookImportRefusal is Jam's refusal as an error: its status, its reason,
-// and a 422's findings, one a line.
-func bookImportRefusal(status int, raw []byte) error {
+// booksRefusal is Jam's refusal of tool as an error: its status, its
+// reason, and its findings, one a line.
+func booksRefusal(tool string, status int, raw []byte) error {
 	var r struct {
 		Error    string `json:"error"`
 		Findings []struct {
@@ -241,7 +241,7 @@ func bookImportRefusal(status int, raw []byte) error {
 		r.Error = strings.TrimSpace(string(raw))
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "book_import refused (%d): %s", status, r.Error)
+	fmt.Fprintf(&sb, "%s refused (%d): %s", tool, status, r.Error)
 	for _, f := range r.Findings {
 		fmt.Fprintf(&sb, "\n%s:%d: %s: %s", f.File, f.Line, f.Code, f.Message)
 	}

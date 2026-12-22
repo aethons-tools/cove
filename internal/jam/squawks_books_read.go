@@ -199,11 +199,12 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: text, Applied: o.Applied, Left: o.Left})
 }
 
-// tree is the project's pages and requests as anchors.Books holds them: every
-// Markdown file of every book by its path under metafore/books/, and each
-// request read from its request.yml (Broken when it can't be).
+// tree is the project's books and requests as anchors.Books holds them: every
+// file of every book by its path under metafore/books/ (a Markdown file is a
+// page), and each request read from its request.yml (Broken when it can't
+// be).
 func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
-	t := anchors.Books{Pages: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
+	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
 	all, err := b.Store.Books(ctx, project)
 	if err != nil {
 		return t, err
@@ -216,6 +217,8 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 		for _, f := range files {
 			if books.IsPage(f.Path) {
 				t.Pages[bk.Folder+"/"+f.Path] = string(f.Data)
+			} else {
+				t.Files[bk.Folder+"/"+f.Path] = string(f.Data)
 			}
 		}
 	}
