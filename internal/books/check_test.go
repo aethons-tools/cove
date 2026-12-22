@@ -12,9 +12,9 @@ import (
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
-// Cove's own map.yml reads with no finding.
+// Cove's map.yml, as it stood in git before Jam held it, reads with no finding.
 func TestParseMapCove(t *testing.T) {
-	yml, err := os.ReadFile("../../metafore/map.yml")
+	yml, err := os.ReadFile("testdata/cove-map.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
