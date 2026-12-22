@@ -1,6 +1,7 @@
 package adminui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -34,10 +35,17 @@ func booksOf(store jam.Store, p jam.Project, out *ProjectDetail) {
 }
 
 // setProjectBooks replaces project's books settings with f, each approver
-// a user by name; a name that isn't a user is refused at approvers, every
-// other rule is the store's (jam.ProjectBooks).
+// a user by name; a name that isn't a user is refused at approvers, along
+// with the other fields' problems, and every other rule is the store's
+// (jam.ProjectBooks).
 func setProjectBooks(store jam.Store, project string, f ProjectBooksSave) error {
 	b := jam.ProjectBooks{Importers: f.Importers, Writers: f.Writers, Reviewer: f.Reviewer}
+	for book, c := range f.Copies {
+		if b.Copies == nil {
+			b.Copies = map[string]jam.BookCopy{}
+		}
+		b.Copies[book] = jam.BookCopy{Repo: c.Repo, Path: c.Path}
+	}
 	var fe sessionctx.FieldErrors
 	for i, n := range f.Approvers {
 		n = strings.TrimSpace(n)
@@ -51,14 +59,14 @@ func setProjectBooks(store jam.Store, project string, f ProjectBooksSave) error 
 			b.Approvers = append(b.Approvers, id)
 		}
 	}
-	if err := jam.BooksError(fe); err != nil {
-		return err
-	}
-	for book, c := range f.Copies {
-		if b.Copies == nil {
-			b.Copies = map[string]jam.BookCopy{}
+	if len(fe) > 0 {
+		var we *jam.WriteError
+		if err := store.CheckProjectBooks(project, b); errors.As(err, &we) {
+			fe = append(fe, we.Fields...)
+		} else if err != nil {
+			return err
 		}
-		b.Copies[book] = jam.BookCopy{Repo: c.Repo, Path: c.Path}
+		return jam.BooksError(fe)
 	}
 	return store.SetProjectBooks(project, b)
 }

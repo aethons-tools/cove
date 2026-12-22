@@ -370,8 +370,46 @@ func TestProjectBooksAPI(t *testing.T) {
 			t.Errorf("%s: got %d %s", tc.field, rec.Code, rec.Body)
 		}
 	}
+	// A refusal names a user by name, and an unknown approver comes with
+	// the other fields' problems.
+	for _, tc := range []struct {
+		edit func(*adminui.ProjectBooksSave)
+		want []adminui.FieldError
+	}{
+		{
+			edit: func(s *adminui.ProjectBooksSave) { s.Approvers = []string{"you", "you"} },
+			want: []adminui.FieldError{{Field: "approvers", Message: "lists you twice"}},
+		},
+		{
+			edit: func(s *adminui.ProjectBooksSave) {
+				s.Approvers, s.Writers = []string{"nobody", "alice"}, []string{"ghost"}
+			},
+			want: []adminui.FieldError{
+				{Field: "approvers", Message: "nobody is not a user"},
+				{Field: "writers", Message: "ghost is not a role of project acme"},
+				{Field: "approvers", Message: "alice is not a member of project acme"},
+			},
+		},
+	} {
+		bad := full
+		tc.edit(&bad)
+		rec := apiDo(t, h, "PUT", path, bad, nil)
+		var ae adminui.APIError
+		if rec.Code != 400 || json.Unmarshal(rec.Body.Bytes(), &ae) != nil || !reflect.DeepEqual(ae.Errors, tc.want) {
+			t.Errorf("got %d %s; want %+v", rec.Code, rec.Body, tc.want)
+		}
+	}
 	if after, _ := e.Store().GetProject("acme"); !reflect.DeepEqual(after.Books, stored.Books) {
 		t.Errorf("after refusals = %+v", after.Books)
+	}
+	// A copy's repo is kept as the project spells it.
+	cased := full
+	cased.Copies = map[string]adminui.BookCopyRow{"help": {Repo: "AETHONS-TOOLS/Cove", Path: "metafore/books/help"}}
+	if rec := apiDo(t, h, "PUT", path, cased, nil); rec.Code != 200 {
+		t.Fatalf("put = %d %s", rec.Code, rec.Body)
+	}
+	if after, _ := e.Store().GetProject("acme"); after.Books.Copies["help"].Repo != "aethons-tools/cove" {
+		t.Errorf("copy's repo = %q; want the project's spelling, aethons-tools/cove", after.Books.Copies["help"].Repo)
 	}
 	var cleared adminui.ProjectDetail // fresh: decoding into d would merge its copies
 	apiDo(t, h, "PUT", path, adminui.ProjectBooksSave{}, &cleared)

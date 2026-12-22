@@ -157,6 +157,9 @@ type Store interface {
 	// SetProjectBooks replaces project's books settings: each importer a
 	// role of the project (empty: no session may import its books).
 	SetProjectBooks(project string, b ProjectBooks) error
+	// CheckProjectBooks is the error SetProjectBooks would refuse b with,
+	// without writing it.
+	CheckProjectBooks(project string, b ProjectBooks) error
 	// SetProjectRequisitioner replaces project's requisitioner block (nil
 	// removes it), unchecked: SetRequisitioner checks it first.
 	SetProjectRequisitioner(project string, r *ProjectRequisitioner) error

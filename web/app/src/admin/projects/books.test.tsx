@@ -23,7 +23,8 @@ beforeEach(() => setBranch("jam/test"));
 afterEach(() => setBranch(""));
 
 describe("project books", () => {
-  it("edits every field and saves them in one request", async () => {
+  // saving serves acme's stored settings and records each save.
+  const saving = () => {
     tree();
     const sent: ProjectBooksSave[] = [];
     server.use(
@@ -34,6 +35,11 @@ describe("project books", () => {
         return HttpResponse.json(project(body));
       }),
     );
+    return sent;
+  };
+
+  it("edits the agents, reviewer and approvers and saves them in one request", async () => {
+    const sent = saving();
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
     // Viewing: each field's value, in the same place its input takes.
@@ -48,6 +54,20 @@ describe("project books", () => {
     await user.click(within(group("Agents that write books")).getByRole("checkbox", { name: "coder" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Reviewer" }), "");
     await user.click(within(group("Approvers")).getByRole("checkbox", { name: "alice" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{
+      importers: ["editor"], writers: ["editor", "coder"], reviewer: "", approvers: [], copies: stored.copies,
+    }]));
+    // Saved: back to viewing, showing the answer.
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.getByText("editor, coder")).toBeInTheDocument();
+  });
+
+  it("adds a copy and saves it with the other fields", async () => {
+    const sent = saving();
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
     await user.click(screen.getByRole("button", { name: "+ Add a copy" }));
     // Pasted, not typed: a keystroke each would make this test slow.
     await user.click(screen.getByRole("textbox", { name: "Book, copy 2" }));
@@ -56,29 +76,17 @@ describe("project books", () => {
     await user.paste("metafore/books/architecture");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toEqual([{
-      importers: ["editor"], writers: ["editor", "coder"], reviewer: "", approvers: [],
+      ...stored,
       copies: {
         help: { repo: "aethons-tools/cove", path: "metafore/books/help" },
         architecture: { repo: "aethons-tools/cove", path: "metafore/books/architecture" },
       },
     }]));
-    // Saved: back to viewing, showing the answer.
-    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByText("metafore/books/architecture")).toBeInTheDocument();
-    expect(screen.getByText("editor, coder")).toBeInTheDocument();
+    expect(await screen.findByText("metafore/books/architecture")).toBeInTheDocument();
   });
 
   it("removes a copy", async () => {
-    tree();
-    const sent: ProjectBooksSave[] = [];
-    server.use(
-      http.get("/app/admin/api/projects/acme", () => HttpResponse.json(project(stored))),
-      http.put("/app/admin/api/projects/acme/books", async ({ request }) => {
-        const body = await request.json() as ProjectBooksSave;
-        sent.push(body);
-        return HttpResponse.json(project(body));
-      }),
-    );
+    const sent = saving();
     const user = userEvent.setup();
     renderAdmin(adminBoot, at);
     await user.click(await screen.findByRole("button", { name: "Edit" }));

@@ -107,8 +107,9 @@ func (h *handler) statusFailed(w http.ResponseWriter, project, source string, er
 
 // statusBooks is what the status view reads of proj from Jam's books store:
 // its map (nil when it has none), its requests by request id, and its pages
-// by label, each with its title and its route in the Books view. With no
-// books store, it is all empty.
+// by label, each with its title and its route in the Books view. A book a
+// re-import removes while it reads is left out. With no books store, it is
+// all empty.
 func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Map, map[string]books.Request, map[string]StatusPage, error) {
 	reqs, pages := map[string]books.Request{}, map[string]StatusPage{}
 	if h.d.Books == nil {
@@ -134,7 +135,10 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 		return nil, nil, nil, err
 	}
 	for _, b := range bs {
-		files, err := h.d.Books.Files(ctx, id, b.Folder)
+		files, err := h.d.Books.Pages(ctx, id, b.Folder)
+		if errors.Is(err, books.ErrNotFound) { // a re-import removed it since Books
+			continue
+		}
 		if err != nil {
 			return nil, nil, nil, err
 		}

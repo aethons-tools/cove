@@ -441,3 +441,40 @@ func TestStatusViewParentRequest(t *testing.T) {
 		t.Errorf("%d tickets; want %d", len(v.Tickets), len(want))
 	}
 }
+
+// removedBook is a books store where a re-import removed the architecture
+// book between Books and its pages, and whose Files fails: the status view
+// reads pages with Pages, not every file's bytes.
+type removedBook struct{ books.Store }
+
+func (s removedBook) Pages(ctx context.Context, project, folder string) ([]books.File, error) {
+	if folder == "architecture" {
+		return nil, books.ErrNotFound
+	}
+	return s.Store.Pages(ctx, project, folder)
+}
+
+func (removedBook) Files(context.Context, string, string) ([]books.File, error) {
+	return nil, errors.New("Files read every file's bytes")
+}
+
+// A book removed while the status view reads it is left out, not a 500.
+func TestStatusAPIBookRemoved(t *testing.T) {
+	set := statusSet(t)
+	e, p, _, _ := statusEnv(t, &fakeStatus{board: &fakeBoard{issues: statusIssues(time.Now())}, ownTeam: "COV"}, &set)
+	e.Deps.Books = removedBook{e.Deps.Books}
+	rec := getStatus(Handler(e.Deps, slog.New(slog.DiscardHandler)), p, "proj")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	v := decodeAs[StatusView](t, rec)
+	want := []StatusPage{
+		{Label: "arch/book-build", Title: "Another book build", URL: "/app/user/p/proj/books/zcopy/book-build"},
+		{Label: "arch/nowhere", Title: "arch/nowhere"},
+	}
+	for _, tk := range v.Tickets {
+		if tk.Identifier == "COV-2" && !reflect.DeepEqual(tk.Pages, want) {
+			t.Errorf("COV-2 pages = %+v\nwant %+v", tk.Pages, want)
+		}
+	}
+}

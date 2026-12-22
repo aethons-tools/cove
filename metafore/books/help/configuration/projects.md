@@ -268,6 +268,7 @@ On a branch:
 A project's **Books** page says who may change its books, and where Jam keeps a copy of them
 ([Books](../concepts/books.md)).
 Click **Edit**, change the fields, then click **Save**.
+If Jam refuses a change, it shows every problem at its field at once, and keeps your changes.
 
 **Agents that import books**
 : The roles whose agents may copy the project's books into Jam from its repository,
@@ -285,6 +286,7 @@ Every member of the project can write requests in the **Books** tab.
 
 **Copies**
 : For each book, the repository and the folder where Jam writes its copy.
+The repository is one of the project's; Jam keeps the project's spelling of its name.
 Once a book has a copy, the project writes its books only in Jam.
 
 A project's `project.yml` can still name a team site (`team-site:`):

@@ -78,7 +78,7 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 			if ob != nil {
 				of = ob.files[f.Path]
 			}
-			nf := &memFile{data: bytes.Clone(f.Data)}
+			nf := &memFile{data: cloneBytes(f.Data)}
 			if of != nil {
 				nf.revs = of.revs
 				if !bytes.Equal(of.data, f.Data) {
@@ -89,7 +89,7 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 			}
 			rev := RevisionData(m.asIs, f.Path, f.Data)
 			if n := len(nf.revs); n == 0 || !bytes.Equal(nf.revs[n-1].Data, rev) {
-				nf.revs = append(slices.Clip(nf.revs), Revision{N: n + 1, Commit: set.Commit, At: at, Data: bytes.Clone(rev)})
+				nf.revs = append(slices.Clip(nf.revs), Revision{N: n + 1, Commit: set.Commit, At: at, Data: cloneBytes(rev)})
 			}
 			nb.files[f.Path] = nf
 		}
@@ -104,7 +104,7 @@ func (m *Mem) Replace(_ context.Context, project string, set Set) (bool, error) 
 	}
 	if set.Map != nil {
 		p.m = copyMap(set.Map)
-		p.mapYAML = bytes.Clone(set.MapYAML)
+		p.mapYAML = cloneBytes(set.MapYAML)
 	}
 	if mapChanged {
 		p.mapVersion++
@@ -142,6 +142,16 @@ func (m *Mem) Books(_ context.Context, project string) ([]Book, error) {
 
 // Files implements Store.
 func (m *Mem) Files(_ context.Context, project, folder string) ([]File, error) {
+	return m.files(project, folder, func(string) bool { return true })
+}
+
+// Pages implements Store.
+func (m *Mem) Pages(_ context.Context, project, folder string) ([]File, error) {
+	return m.files(project, folder, IsPage)
+}
+
+// files lists a book's files, each with its data when withData(path).
+func (m *Mem) files(project, folder string, withData func(path string) bool) ([]File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b := m.book(project, folder)
@@ -150,7 +160,11 @@ func (m *Mem) Files(_ context.Context, project, folder string) ([]File, error) {
 	}
 	out := make([]File, 0, len(b.files))
 	for path, f := range b.files {
-		out = append(out, File{Path: path, Data: bytes.Clone(f.data)})
+		nf := File{Path: path}
+		if withData(path) {
+			nf.Data = cloneBytes(f.data)
+		}
+		out = append(out, nf)
 	}
 	sortFiles(out)
 	return out, nil
@@ -164,7 +178,7 @@ func (m *Mem) File(_ context.Context, project, folder, path string) (File, error
 	if f == nil {
 		return File{}, ErrNotFound
 	}
-	return File{Path: path, Data: bytes.Clone(f.data)}, nil
+	return File{Path: path, Data: cloneBytes(f.data)}, nil
 }
 
 // Revisions implements Store.
@@ -177,7 +191,7 @@ func (m *Mem) Revisions(_ context.Context, project, folder, path string) ([]Revi
 	}
 	out := make([]Revision, len(f.revs))
 	for i, r := range f.revs {
-		r.Data = bytes.Clone(r.Data)
+		r.Data = cloneBytes(r.Data)
 		out[i] = r
 	}
 	return out, nil
@@ -222,7 +236,7 @@ func (m *Mem) Map(_ context.Context, project string) (Map, error) {
 	if p == nil || p.m == nil {
 		return Map{}, ErrNotFound
 	}
-	return Map{Map: *copyMap(p.m), YAML: bytes.Clone(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
+	return Map{Map: *copyMap(p.m), YAML: cloneBytes(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
 }
 
 // MapVersion implements Store.
@@ -285,7 +299,7 @@ func (m *Mem) UpdateRequest(_ context.Context, project, id string, version int, 
 		if f == nil {
 			return nil, ErrNotFound
 		}
-		return bytes.Clone(f.data), nil
+		return cloneBytes(f.data), nil
 	}, func(id string) (Request, error) {
 		r, ok := p.requests[id]
 		if !ok {
@@ -363,10 +377,10 @@ func (m *Mem) Apply(_ context.Context, project, id string, files []Write, commit
 			f = &memFile{}
 			b.files[path] = f
 		}
-		f.data = bytes.Clone(w.Data)
+		f.data = cloneBytes(w.Data)
 		rev := RevisionData(m.asIs, path, w.Data)
 		if n := len(f.revs); n == 0 || !bytes.Equal(f.revs[n-1].Data, rev) {
-			f.revs = append(slices.Clip(f.revs), Revision{N: n + 1, Request: id, Commit: commit, At: at, Data: bytes.Clone(rev)})
+			f.revs = append(slices.Clip(f.revs), Revision{N: n + 1, Request: id, Commit: commit, At: at, Data: cloneBytes(rev)})
 		}
 	}
 	r.State = Applied
@@ -412,9 +426,9 @@ func (m *Mem) SetMap(_ context.Context, project string, yaml []byte, version int
 	if p.mapVersion != version {
 		return Map{}, ErrVersion
 	}
-	p.m, p.mapYAML = parsed, bytes.Clone(yaml)
+	p.m, p.mapYAML = parsed, cloneBytes(yaml)
 	p.mapVersion++
-	return Map{Map: *copyMap(p.m), YAML: bytes.Clone(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
+	return Map{Map: *copyMap(p.m), YAML: cloneBytes(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
 }
 
 // SetCheck implements Store.
@@ -472,7 +486,7 @@ func checkOthers(p *memProject, self string, others []RequestConfig) error {
 func writeOthers(p *memProject, others []RequestConfig) {
 	for _, o := range others {
 		r := p.requests[o.ID]
-		r.Config, r.Version = bytes.Clone(o.Config), r.Version+1
+		r.Config, r.Version = cloneBytes(o.Config), r.Version+1
 		p.requests[o.ID] = r
 	}
 }
@@ -493,7 +507,7 @@ func (m *Mem) writePages(p *memProject, pages []File) error {
 		}
 	}
 	for _, pg := range pages {
-		p.file(pg.Path).data = bytes.Clone(pg.Data)
+		p.file(pg.Path).data = cloneBytes(pg.Data)
 	}
 	return nil
 }
@@ -535,15 +549,15 @@ func sortFiles(files []File) {
 }
 
 func copyBook(b Book) Book {
-	b.Config = bytes.Clone(b.Config)
+	b.Config = cloneBytes(b.Config)
 	return b
 }
 
 func copyRequest(r Request) Request {
-	r.Config = bytes.Clone(r.Config)
+	r.Config = cloneBytes(r.Config)
 	files := make([]File, len(r.Files))
 	for i, f := range r.Files {
-		files[i] = File{Path: f.Path, Data: bytes.Clone(f.Data)}
+		files[i] = File{Path: f.Path, Data: cloneBytes(f.Data)}
 	}
 	sortFiles(files)
 	r.Files = files
@@ -572,4 +586,13 @@ func copyJSON(in, out any) {
 	if err := json.Unmarshal(j, out); err != nil {
 		panic(err)
 	}
+}
+
+// cloneBytes copies b, nil when it is empty, as a store on Postgres reads
+// an empty bytea column back.
+func cloneBytes(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return bytes.Clone(b)
 }

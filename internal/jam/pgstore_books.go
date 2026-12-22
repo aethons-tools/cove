@@ -267,13 +267,14 @@ func (s *PgBookStore) Commit(ctx context.Context, project string) (string, error
 
 // Books implements books.Store.
 func (s *PgBookStore) Books(ctx context.Context, project string) ([]books.Book, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, folder, config, label FROM books WHERE project_id = $1 ORDER BY folder`, project)
+	rows, err := s.pool.Query(ctx, `SELECT name, folder, config, label FROM books WHERE project_id = $1 ORDER BY folder COLLATE "C"`, project)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: books: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.Book, error) {
 		var b books.Book
 		err := r.Scan(&b.Name, &b.Folder, &b.Config, &b.Label)
+		b.Config = nilIfEmpty(b.Config)
 		return b, err
 	})
 	if err != nil {
@@ -284,23 +285,38 @@ func (s *PgBookStore) Books(ctx context.Context, project string) ([]books.Book, 
 
 // Files implements books.Store.
 func (s *PgBookStore) Files(ctx context.Context, project, folder string) ([]books.File, error) {
+	out, err := s.files(ctx, project, folder, `data`)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: books: files: %w", err)
+	}
+	return out, nil
+}
+
+// Pages implements books.Store. A page is a .md file (books.IsPage).
+func (s *PgBookStore) Pages(ctx context.Context, project, folder string) ([]books.File, error) {
+	out, err := s.files(ctx, project, folder, `CASE WHEN path LIKE '%.md' THEN data END`)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: books: pages: %w", err)
+	}
+	return out, nil
+}
+
+// files lists a book's files in path order, selecting data as the column
+// expression data.
+func (s *PgBookStore) files(ctx context.Context, project, folder, data string) ([]books.File, error) {
 	var one int
 	err := s.pool.QueryRow(ctx, `SELECT 1 FROM books WHERE project_id = $1 AND folder = $2`, project, folder).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, books.ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("pgstore: books: files: %w", err)
+		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT path, data FROM book_files WHERE project_id = $1 AND folder = $2 ORDER BY path`, project, folder)
+	rows, err := s.pool.Query(ctx, `SELECT path, `+data+` FROM book_files WHERE project_id = $1 AND folder = $2 ORDER BY path COLLATE "C"`, project, folder)
 	if err != nil {
-		return nil, fmt.Errorf("pgstore: books: files: %w", err)
+		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, scanFile)
-	if err != nil {
-		return nil, fmt.Errorf("pgstore: books: files: %w", err)
-	}
-	return out, nil
+	return pgx.CollectRows(rows, scanFile)
 }
 
 // File implements books.Store.
@@ -313,6 +329,7 @@ func (s *PgBookStore) File(ctx context.Context, project, folder, path string) (b
 	if err != nil {
 		return books.File{}, fmt.Errorf("pgstore: books: file: %w", err)
 	}
+	f.Data = nilIfEmpty(f.Data)
 	return f, nil
 }
 
@@ -325,7 +342,7 @@ func (s *PgBookStore) Revisions(ctx context.Context, project, folder, path strin
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (books.Revision, error) {
 		var v books.Revision
 		err := r.Scan(&v.N, &v.Request, &v.Commit, &v.At, &v.Data)
-		v.At = v.At.UTC()
+		v.At, v.Data = v.At.UTC(), nilIfEmpty(v.Data)
 		return v, err
 	})
 	if err != nil {
@@ -377,6 +394,7 @@ func (s *PgBookStore) Map(ctx context.Context, project string) (books.Map, error
 	if err := json.Unmarshal(j, &m.Map); err != nil {
 		return books.Map{}, fmt.Errorf("pgstore: books: map: %w", err)
 	}
+	m.YAML = nilIfEmpty(m.YAML)
 	return m, nil
 }
 
@@ -402,7 +420,7 @@ type pgQuerier interface {
 // requestsQ is the project's requests in id order, with their files; only
 // the one of id when id isn't "".
 func requestsQ(ctx context.Context, q pgQuerier, project, id string) ([]books.Request, error) {
-	rows, err := q.Query(ctx, `SELECT id, config, check_state, state, version, author FROM book_requests WHERE project_id = $1 AND ($2 = '' OR id = $2) ORDER BY id`, project, id)
+	rows, err := q.Query(ctx, `SELECT id, config, check_state, state, version, author FROM book_requests WHERE project_id = $1 AND ($2 = '' OR id = $2) ORDER BY id COLLATE "C"`, project, id)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +431,7 @@ func requestsQ(ctx context.Context, q pgQuerier, project, id string) ([]books.Re
 		if err := r.Scan(&req.ID, &req.Config, &check, &state, &req.Version, &req.Author); err != nil {
 			return req, err
 		}
-		req.State = books.State(state)
+		req.State, req.Config = books.State(state), nilIfEmpty(req.Config)
 		if check != nil {
 			req.Check = &status.Request{}
 			if err := json.Unmarshal(check, req.Check); err != nil {
@@ -432,7 +450,7 @@ func requestsQ(ctx context.Context, q pgQuerier, project, id string) ([]books.Re
 	for i := range out {
 		out[i].Findings = books.FindingsOf(findings, out[i].ID)
 	}
-	rows, err = q.Query(ctx, `SELECT request_id, path, data FROM book_request_files WHERE project_id = $1 AND ($2 = '' OR request_id = $2) ORDER BY request_id, path`, project, id)
+	rows, err = q.Query(ctx, `SELECT request_id, path, data FROM book_request_files WHERE project_id = $1 AND ($2 = '' OR request_id = $2) ORDER BY request_id COLLATE "C", path COLLATE "C"`, project, id)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +463,7 @@ func requestsQ(ctx context.Context, q pgQuerier, project, id string) ([]books.Re
 	var f books.File
 	if _, err := pgx.ForEachRow(rows, []any{&reqID, &f.Path, &f.Data}, func() error {
 		if i, ok := byID[reqID]; ok {
-			out[i].Files = append(out[i].Files, books.File{Path: f.Path, Data: bytes.Clone(f.Data)})
+			out[i].Files = append(out[i].Files, books.File{Path: f.Path, Data: nilIfEmpty(bytes.Clone(f.Data))})
 		}
 		return nil
 	}); err != nil {
@@ -457,6 +475,7 @@ func requestsQ(ctx context.Context, q pgQuerier, project, id string) ([]books.Re
 func scanFile(r pgx.CollectableRow) (books.File, error) {
 	var f books.File
 	err := r.Scan(&f.Path, &f.Data)
+	f.Data = nilIfEmpty(f.Data)
 	return f, err
 }
 
@@ -464,6 +483,15 @@ func scanFile(r pgx.CollectableRow) (books.File, error) {
 func nonNilBytes(data []byte) []byte {
 	if data == nil {
 		return []byte{}
+	}
+	return data
+}
+
+// nilIfEmpty is data, or nil when it is empty: what a bytea column holds,
+// read back as books.Mem returns it (nonNilBytes's inverse).
+func nilIfEmpty(data []byte) []byte {
+	if len(data) == 0 {
+		return nil
 	}
 	return data
 }
