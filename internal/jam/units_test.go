@@ -207,15 +207,15 @@ func TestProjectUnitObservation(t *testing.T) {
 	first := IssueObservedData{
 		Updated: minute(1), Title: ptrTo("Fix the login"), Body: ptrTo("It fails."), State: ptrTo("Todo"), Status: ptrTo(UnitReady),
 		Priority: ptrTo(2), Labels: ptrTo([]string{"bug", "class:go", "dispatch:yes"}), Blockers: ptrTo([]ident.ID{"wrk_b"}),
-		Held: ptrTo(true), Created: ptrTo(minute(0)),
+		Held: ptrTo(true), Created: ptrTo(minute(0)), Parent: ptrTo[ident.ID]("wrk_p"),
 	}
 	second := IssueObservedData{Updated: minute(2), Key: ptrTo("BLD-3"), Issue: ptrTo("uuid-42b"), URL: ptrTo("https://linear.app/acme/issue/BLD-3"), Held: ptrTo(false), DoneAt: ptrTo(minute(2))}
 	want := UnitState{
 		ID: testUnit, Project: "prj_a", Ref: &UnitRef{Connection: "linear", Key: "BLD-3", Issue: "uuid-42b", URL: "https://linear.app/acme/issue/BLD-3"},
 		Title: "Fix the login", Body: "It fails.", URL: "https://linear.app/acme/issue/BLD-3", State: "Todo", Status: UnitReady, Priority: 2,
-		Labels: []string{"bug", "class:go", "dispatch:yes"}, Dispatch: true, Class: "go", Blockers: []ident.ID{"wrk_b"},
+		Labels: []string{"bug", "class:go", "dispatch:yes"}, Dispatch: true, Class: "go", Blockers: []ident.ID{"wrk_b"}, Parent: "wrk_p",
 		Observed: UnitObserved{
-			Updated: minute(2), Key: "BLD-3", Issue: "uuid-42b", Title: "Fix the login", Body: "It fails.", URL: "https://linear.app/acme/issue/BLD-3",
+			Updated: minute(2), Key: "BLD-3", Issue: "uuid-42b", Title: "Fix the login", Body: "It fails.", URL: "https://linear.app/acme/issue/BLD-3", Parent: "wrk_p",
 			State: "Todo", Status: UnitReady, Priority: 2, Labels: []string{"bug", "class:go", "dispatch:yes"}, Blockers: []ident.ID{"wrk_b"},
 			Created: minute(0), DoneAt: minute(2),
 		},
@@ -225,6 +225,16 @@ func TestProjectUnitObservation(t *testing.T) {
 		func(ident.ID) LabelPrefixes { return LabelPrefixes{Class: "class:"} })
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("state =\n%+v\nwant\n%+v", s, want)
+	}
+
+	// A parent removed is observed as none; an observation without parent
+	// keeps it.
+	cleared := ApplyUnitEvent(s, numbered([]UnitEvent{NewUnitEvent("linear", minute(3), IssueObservedData{Updated: minute(3), Parent: ptrTo[ident.ID]("")})})[0], nil)
+	if cleared.Parent != "" || cleared.Observed.Parent != "" {
+		t.Errorf("parent cleared = %q (observed %q), want none", cleared.Parent, cleared.Observed.Parent)
+	}
+	if kept := ApplyUnitEvent(s, numbered([]UnitEvent{observed(3, "")})[0], nil); kept.Parent != "wrk_p" {
+		t.Errorf("parent = %q after an observation without one, want wrk_p kept", kept.Parent)
 	}
 }
 
@@ -314,12 +324,12 @@ func TestProjectUnitReportsAndPRs(t *testing.T) {
 	s := project(
 		NewUnitEvent(UnitSourceJam, minute(1), UnitReportedData{State: ReportInReview, PR: pr, Session: "ses_a"}),
 		NewUnitEvent(UnitSourceJam, minute(2), UnitReportedData{State: ReportInReview, PR: pr, Session: "ses_a"}),
-		NewUnitEvent("github", minute(3), PRObservedData{URL: pr, Title: "Fix it", State: PRMerged}),
+		NewUnitEvent("github", minute(3), PRObservedData{URL: pr, Title: "Fix it", State: PRMerged, MergeCommit: "c0ffee"}),
 		NewUnitEvent("github", minute(4), PRReviewedData{URL: pr, Review: "approved"}),
 		NewUnitEvent("github", minute(5), PRObservedData{URL: "https://github.com/acme/app/pull/13", Number: 13, Title: "Follow-up", State: PROpen}),
 	)
 	want := []UnitPR{
-		{URL: pr, Number: 12, Title: "Fix it", State: PRMerged, ReportedAt: minute(1)},
+		{URL: pr, Number: 12, Title: "Fix it", State: PRMerged, MergeCommit: "c0ffee", ReportedAt: minute(1)},
 		{URL: "https://github.com/acme/app/pull/13", Number: 13, Title: "Follow-up", State: PROpen, ReportedAt: minute(5)},
 	}
 	if !reflect.DeepEqual(s.PRs, want) {

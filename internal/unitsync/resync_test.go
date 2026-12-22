@@ -347,3 +347,30 @@ func TestImportWithNoProjectsReadsBlockers(t *testing.T) {
 		t.Errorf("AET-1 blockers %v, want [%s]", got, blocker.ID)
 	}
 }
+
+// A parent read in the same snapshot as its child gets its unit first; a
+// parent gone out of scope is none at the child's next observation.
+func TestResyncParent(t *testing.T) {
+	r := newRig(t, Project{ID: projP, Scope: "AET"}, Project{ID: projQ, Scope: "OPS"})
+	child := issue("AET-1", "AET", 1)
+	child.Parent = "OPS-9"
+	r.fake.put(child)
+	r.fake.put(issue("OPS-9", "OPS", 2))
+	r.resync(false)
+	parent := r.unit("OPS-9")
+	if got := r.unit("AET-1").Parent; got != parent.ID {
+		t.Fatalf("AET-1 parent = %q, want OPS-9's unit %s", got, parent.ID)
+	}
+
+	r.setProjects(Project{ID: projP, Scope: "AET"})
+	r.resync(true)
+	if st := r.unit("OPS-9"); st.Gone != jam.GoneOutOfScope {
+		t.Fatalf("OPS-9 = %+v, want gone out of scope", st)
+	}
+	child.Title, child.Updated = "edited", t0.Add(10*time.Minute)
+	r.fake.put(child)
+	r.importOnce()
+	if got := r.unit("AET-1").Parent; got != "" {
+		t.Errorf("AET-1 parent = %q, want none: its parent left every scope", got)
+	}
+}

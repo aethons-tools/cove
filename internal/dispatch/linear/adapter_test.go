@@ -317,6 +317,30 @@ func TestAdapterBlockers(t *testing.T) {
 	}
 }
 
+func TestAdapterParent(t *testing.T) {
+	nodes := strings.Join([]string{
+		adapterNodeJSON("i1", "AET-1", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p1","identifier":"AET-9"}`, "", false),
+		// a parent the token can read only the id of stands in by its id
+		adapterNodeJSON("i2", "AET-2", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":{"id":"p2","identifier":""}`, "", false),
+		adapterNodeJSON("i3", "AET-3", "Todo", "unstarted", "2026-12-12T09:00:00.000Z", `"parent":null`, "", false),
+	}, ",")
+	c, _ := boardClient(t, func(q gqlReq) string {
+		if !strings.Contains(q.Query, "parent{id identifier}") {
+			t.Errorf("query reads no parent: %s", q.Query)
+		}
+		return boardPage(nodes, false, "")
+	})
+	issues, _, err := c.Changes(context.Background(), tracker.Cursor{})
+	if err != nil || len(issues) != 3 {
+		t.Fatalf("Changes = %+v, %v", issues, err)
+	}
+	for i, want := range []string{"AET-9", "p2", ""} {
+		if issues[i].Parent != want {
+			t.Errorf("%s parent = %q; want %q", issues[i].Key, issues[i].Parent, want)
+		}
+	}
+}
+
 func TestSnapshotQuery(t *testing.T) {
 	since := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
 	c, seen := boardClient(t, func(q gqlReq) string {

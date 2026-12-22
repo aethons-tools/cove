@@ -4,7 +4,7 @@ read_when: You are changing how Jam reads a tracker or writes to one, the `track
 owns: "`tracker.Adapter` and its implementations, import (cursor, resync, reference units), the outbox and its push rules, the adapter's rate-limit handling, and its status. Does NOT own the events and the state they project (work-unit-stream.md), the Requisitioner (requisitioner.md), the webhook route and the backstop's health check (requisitioner.md#webhooks-and-the-backstop-poll), or the comment relay's mapping of comments to entries (intercom.md)."
 prereqs: work-unit-stream.md for the events an adapter appends; requisitioner-config.md for the connections and state maps
 tier: leaf
-updated: 2026-12-17
+updated: 2026-12-22
 normative: true
 ---
 # Tracker adapters
@@ -42,7 +42,7 @@ type Adapter interface {
 
 `tracker.Issue` is an issue normalized for `issue.observed`:
 its key, the tracker's id (unique within the connection: [identity](work-unit-stream.md#identity)), and the event's fields,
-with `status` mapped from the block's `states` and blockers as keys,
+with `status` mapped from the block's `states`, and its blockers and parent as keys,
 and `Trashed` set for a Linear issue in the trash.
 The Linear, GitHub Issues, and GitLab Issues clients implement it,
 and the comment relay's calls (`CommentFeed`, `CommentFeedCursor`, `Viewer`) stay on the same client.
@@ -84,6 +84,18 @@ or whose relations Linear answers with an error (a blocker the token can't read,
 and an error on one issue's relations MUST NOT fail the rest of the read,
 so the Requisitioner holds it, as dispatch does today,
 and the status view shows it waiting on `more relations than read` ([status-view](status-view.md)).
+* **Parent.** An issue's `parent` is its parent issue's unit id,
+read with the issue's relations:
+Linear's `parent` (its id when the token can't read its key),
+and GitHub's sub-issue parent (`parent_issue_url`), in whichever repository holds it.
+GitLab gives none for now.
+Unlike a blocker, a parent with no unit isn't read:
+a parent that has no unit, or is outside every scope the connection's projects use
+(a [reference unit](#reference-units), or one `gone` as `out-of-scope`),
+MUST be observed as none.
+So that a parent read in the same `Changes` or `Snapshot` has its unit first,
+the adapter MUST observe a parent before its children in that read.
+A child keeps the `parent` it was last observed with until the tracker updates the child again.
 * **The cursor.** It MUST keep one cursor for each tracker scope that its connection's blocks name
 (a Linear team, a GitHub repository, or a GitLab project).
 A `Cursor` holds them by scope (`Cursor.Scopes`).

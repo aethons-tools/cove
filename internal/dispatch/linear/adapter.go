@@ -19,7 +19,7 @@ import (
 const adapterPageSize = 50
 
 // adapterFields is the GraphQL projection of an adapterNode.
-const adapterFields = `id identifier previousIdentifiers title description url priority createdAt updatedAt completedAt archivedAt trashed state{name type} team{key} labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id identifier} relatedIssue{id identifier}} pageInfo{hasNextPage}}`
+const adapterFields = `id identifier previousIdentifiers title description url priority createdAt updatedAt completedAt archivedAt trashed state{name type} team{key} labels(first:$nested){nodes{name}} inverseRelations(first:$nested){nodes{type issue{id identifier} relatedIssue{id identifier}} pageInfo{hasNextPage}} parent{id identifier}`
 
 // adapterNode is an issue as the tracker adapter reads it.
 type adapterNode struct {
@@ -57,6 +57,7 @@ type adapterNode struct {
 			HasNextPage bool `json:"hasNextPage"`
 		} `json:"pageInfo"`
 	} `json:"inverseRelations"`
+	Parent *relationEnd `json:"parent"` // null for none
 	// relationsUnread is set when Linear answered an error on the issue's
 	// relations (markRelationsUnread): its blockers weren't all read.
 	relationsUnread bool
@@ -315,8 +316,8 @@ var pushRoles = map[tracker.BoardRole]scheduler.Role{
 
 // adapterIssue normalizes n for issue.observed: its status mapped through
 // the block's states as the board maps it (a canceled state is
-// RoleCanceled), its "blocks" blockers as keys, and Held when it has more
-// relations than nestedFirst or Linear answered an error on them.
+// RoleCanceled), its "blocks" blockers and its parent as keys, and Held when
+// it has more relations than nestedFirst or Linear answered an error on them.
 func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 	status, _ := c.boardRole(n.State.Name, n.State.Type)
 	labels := make([]string, len(n.Labels.Nodes))
@@ -333,6 +334,9 @@ func (c *Client) adapterIssue(n adapterNode) tracker.Issue {
 	}
 	if status == tracker.RoleDone && n.CompletedAt != nil {
 		is.DoneAt = *n.CompletedAt
+	}
+	if n.Parent != nil && n.Parent.ID != n.ID {
+		is.Parent = cmp.Or(n.Parent.Identifier, n.Parent.ID)
 	}
 	for _, rel := range n.InverseRelations.Nodes {
 		if rel.Type != "blocks" {
