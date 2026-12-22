@@ -321,7 +321,7 @@ func Check(set Set) error {
 // CheckRequest reports what makes a new request, or an edited one's files,
 // one a store can't hold.
 func CheckRequest(r Request) error {
-	if !cleanName(r.ID) {
+	if !CleanName(r.ID) {
 		return fmt.Errorf("books: request id %q isn't one", r.ID)
 	}
 	if err := checkCleanFiles(r.Files); err != nil {
@@ -374,7 +374,7 @@ func checkCleanFiles(files []File) error {
 		return err
 	}
 	for _, f := range files {
-		if !cleanPath(f.Path) {
+		if !CleanPath(f.Path) {
 			return fmt.Errorf("file path %q isn't a clean relative path", f.Path)
 		}
 	}
