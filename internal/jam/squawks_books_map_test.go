@@ -127,10 +127,42 @@ func TestBooksMapEdit(t *testing.T) {
 	}
 }
 
+// A 409 names the map's version now.
 func TestBooksMapEditRefusesAnOlderVersion(t *testing.T) {
 	f := newMapFixture(t)
-	f.expectRefusal(f.edit("editor", mapV2, 0), http.StatusConflict, "read it again")
-	f.expectRefusal(f.edit("editor", mapV2, 2), http.StatusConflict, "read it again")
+	for _, v := range []int{0, 2} {
+		res := f.expectRefusal(f.edit("editor", mapV2, v), http.StatusConflict, "read it again")
+		if res.Version == nil || *res.Version != 1 || !strings.Contains(res.Error, "at version 1") {
+			t.Errorf("version %d: refusal = %+v; want it to name version 1", v, res)
+		}
+	}
+}
+
+// Once a re-import drops the map, map_read's 404 and map_edit's 409 name the
+// version it last had, which a new map is written against.
+func TestBooksMapEditAfterTheMapIsDropped(t *testing.T) {
+	f := newMapFixture(t)
+	ctx := context.Background()
+	set, err := books.StoredSet(ctx, f.books, f.pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Map, set.MapYAML = nil, nil
+	if _, err := f.books.Replace(ctx, f.pid, set); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	(&BookReader{Store: f.books}).ServeRead(w, httptest.NewRequest(http.MethodGet, "/squawks/books/map", nil), f.pid, "/map")
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "at version 2") {
+		t.Fatalf("map_read with the map dropped = %d %s; want 404 naming version 2", w.Code, w.Body)
+	}
+	var res booksMapRefusal
+	if w := f.edit("editor", mapV2, 1); w.Code != http.StatusConflict || json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Version == nil || *res.Version != 2 {
+		t.Fatalf("map_edit on version 1 = %d %s; want 409 with version 2", w.Code, w.Body)
+	}
+	if got := decodeOK[BookMapRead](t, f.edit("editor", mapV2, *res.Version)); got.Version != 3 || got.YAML != mapV2 {
+		t.Fatalf("map_edit on version 2 = %+v; want version 3", got)
+	}
 }
 
 func TestBooksMapEditRefusesABadMap(t *testing.T) {

@@ -225,6 +225,17 @@ func (m *Mem) Map(_ context.Context, project string) (Map, error) {
 	return Map{Map: *copyMap(p.m), YAML: bytes.Clone(p.mapYAML), Version: p.mapVersion, Commit: p.commit}, nil
 }
 
+// MapVersion implements Store.
+func (m *Mem) MapVersion(_ context.Context, project string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.projects[project]
+	if p == nil {
+		return 0, ErrNotFound
+	}
+	return p.mapVersion, nil
+}
+
 // Findings implements Store.
 func (m *Mem) Findings(_ context.Context, project string) ([]Finding, error) {
 	m.mu.Lock()
