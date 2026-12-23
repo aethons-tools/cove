@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -385,6 +386,30 @@ func TestPRMergedRetriesAFailedCheck(t *testing.T) {
 	f.rq.sweepMerges(ctx)
 	if got := f.state("ACME-7").State; got != books.Applied {
 		t.Errorf("ACME-7 is %s after a sweep; want applied", got)
+	}
+}
+
+// A merge whose manifest Jam can't read as one is settled: it is said once,
+// at once, in the request's conversation, and never checked again.
+func TestPRMergedNotAManifest(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.merge(changedManifest, "not a manifest line")
+	for range mergeSayAfter + 1 {
+		f.due()
+		f.rq.sweepMerges(ctx)
+	}
+	if got := f.state("ACME-7").State; got != books.Building || f.count("couldn't check whether pull request #5") != 1 || !f.posted("It doesn't check it again") {
+		t.Errorf("ACME-7 is %s, work log %+v; want it building, said once that Jam doesn't check it again", got, f.log())
+	}
+	if f.repo.pullReads != 1 {
+		t.Errorf("PullFiles read %d times; want once", f.repo.pullReads)
+	}
+	f.rq.mu.Lock()
+	c := *f.rq.merges[mergeKey(f.pr())]
+	f.rq.mu.Unlock()
+	if !c.settled || f.rq.rechecking() {
+		t.Errorf("merge check = %+v; want it settled, and nothing waiting", c)
 	}
 }
 
@@ -933,5 +958,182 @@ func TestManifestPushKeepsTheBackoff(t *testing.T) {
 	f.rq.pushed(ctx, pushSignal("main", manifestC1))
 	if len(f.repo.afters) != 1 {
 		t.Errorf("listed %d times; want once, the push waiting as the sweep does", len(f.repo.afters))
+	}
+}
+
+// The sweep forgets the follow of a copy no project still has, moved or
+// its project removed, so an unsettled check of it no longer keeps the
+// sweep at mergeRetry.
+func TestMergeSweepForgetsGoneCopies(t *testing.T) {
+	for _, gone := range []string{"moved", "removed"} {
+		t.Run(gone, func(t *testing.T) {
+			f := newMergeFixture(t, books.Building)
+			ctx := context.Background()
+			f.repo.listFail = errors.New("github: HTTP 502")
+			f.rq.sweepMerges(ctx)
+			if !f.rq.rechecking() {
+				t.Fatal("a listing that failed isn't waiting to be tried again")
+			}
+			f.repo.listFail = nil
+			if gone == "moved" {
+				f.p.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/moved"}}
+			} else {
+				f.p.Status = StatusRemoved
+			}
+			f.rq.Store = projectAs{Store: f.store, p: f.p}
+			f.rq.sweepMerges(ctx)
+			f.rq.mu.Lock()
+			_, kept := f.rq.follows[copyKey("help", BookCopy{Repo: "acme/app", Path: "docs/help"})]
+			f.rq.mu.Unlock()
+			if kept || f.rq.rechecking() {
+				t.Errorf("the old copy's follow kept %v, rechecking %v; want it forgotten", kept, f.rq.rechecking())
+			}
+		})
+	}
+}
+
+// lockedRepo is a RepoFiles whose calls take turns with the test's changes
+// to its files, under mu.
+type lockedRepo struct {
+	mu sync.Mutex
+	r  *fakeRepoFiles
+}
+
+func (l *lockedRepo) DefaultBranch(ctx context.Context, repo ProjectRepo) (string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.r.DefaultBranch(ctx, repo)
+}
+
+func (l *lockedRepo) ManifestCommits(ctx context.Context, repo ProjectRepo, file, after string) ([]string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.r.ManifestCommits(ctx, repo, file, after)
+}
+
+func (l *lockedRepo) PullFiles(ctx context.Context, repo ProjectRepo, n int) ([]string, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.r.PullFiles(ctx, repo, n)
+}
+
+func (l *lockedRepo) OnDefaultBranch(ctx context.Context, repo ProjectRepo, commit string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.r.OnDefaultBranch(ctx, repo, commit)
+}
+
+func (l *lockedRepo) FileAt(ctx context.Context, repo ProjectRepo, commit, file string) ([]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.r.FileAt(ctx, repo, commit, file)
+}
+
+// sourceBus is a signal.Bus with an unbuffered channel for each source
+// subscribed: a send returns only once the subscriber has taken it.
+type sourceBus struct {
+	mu   sync.Mutex
+	subs map[signal.Source]chan signal.Signal
+}
+
+func (b *sourceBus) Publish(signal.Signal) {}
+
+func (b *sourceBus) Subscribe(f signal.Filter) (<-chan signal.Signal, func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.subs == nil {
+		b.subs = map[signal.Source]chan signal.Signal{}
+	}
+	ch := make(chan signal.Signal)
+	for _, src := range f.Sources {
+		b.subs[src] = ch
+	}
+	return ch, func() {}
+}
+
+// send hands sig to its source's subscriber, failing t when it isn't taken
+// within a second.
+func (b *sourceBus) send(t *testing.T, sig signal.Signal) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		b.mu.Lock()
+		ch := b.subs[sig.Source]
+		b.mu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- sig:
+				return
+			case <-time.After(time.Second):
+				t.Fatalf("a %s signal wasn't taken within a second: WatchUnits stopped draining it", sig.Source)
+			}
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("nothing subscribed to %s signals", sig.Source)
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+// WatchUnits drains both its subscriptions while the change a push or a
+// unit set off waits on the project's books lock, and does that change once
+// the lock is let go: the push's follow applies the request it names, and
+// the unit's change sees it done.
+func TestWatchUnitsDrainsWhileAChangeWaitsOnTheLock(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	repo := &lockedRepo{r: f.repo}
+	f.rq.Repos = repo
+	bus := &sourceBus{}
+	ctx, cancel := context.WithCancel(context.Background())
+	unlock, err := f.rq.lock(ctx, f.project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		f.rq.WatchUnits(ctx, bus)
+	}()
+	defer func() {
+		cancel()
+		<-watched
+	}()
+
+	repo.mu.Lock()
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	repo.mu.Unlock()
+	for i := range 3 * 64 { // three times a subscriber's buffer
+		bus.send(t, pushSignal("main", fmt.Sprintf("%040x", i+1)))
+	}
+	bus.send(t, pushSignal("main", manifestC1))
+
+	done, now := UnitDone, time.Now()
+	obs := NewUnitEvent("linear", now, IssueObservedData{Updated: now, Status: &done})
+	obs.ID = ObservedEventID(string(f.tracker.ID), "iss-7", now)
+	if _, err := f.units.Append(ctx, f.unit.ID, obs); err != nil {
+		t.Fatal(err)
+	}
+	unitSig := signal.Signal{Source: signal.SourceUnit, Unit: &signal.Unit{Unit: string(f.unit.ID), Kind: "issue.observed"}}
+	for range 3 * 64 {
+		bus.send(t, unitSig)
+	}
+	if got := f.state("ACME-7").State; got != books.Building {
+		t.Fatalf("ACME-7 is %s while the lock is held; want building", got)
+	}
+
+	unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.rq.mu.Lock()
+		seen := f.rq.done[f.unit.ID]
+		f.rq.mu.Unlock()
+		if f.state("ACME-7").State == books.Applied && seen {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ACME-7 is %s, unit seen done %v; want applied by the push, and the unit seen done", f.state("ACME-7").State, seen)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

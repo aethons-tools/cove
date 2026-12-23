@@ -41,7 +41,7 @@ func newUnitBoard(st jam.Store, units jam.UnitStore, project string) (unitBoard,
 
 // ListBoard implements tracker.BoardLister: the project's open units that
 // aren't gone or reference units, plus those done since doneSince, never
-// canceled ones, each with its parent unit's key.
+// canceled ones, each with its parent unit's key and project.
 func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]tracker.BoardIssue, error) {
 	no := false
 	var out []tracker.BoardIssue
@@ -61,7 +61,7 @@ func (b unitBoard) ListBoard(_ context.Context, doneSince time.Time) ([]tracker.
 		}
 		if u.Parent != "" {
 			if pu, ok := b.units.Unit(u.Parent); ok {
-				issue.Parent = pu.Key()
+				issue.Parent, issue.ParentProject = pu.Key(), string(pu.Project)
 			}
 		}
 		for _, id := range u.Blockers {

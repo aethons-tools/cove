@@ -43,13 +43,16 @@ a book that a re-import removes while it reads is left out.
 | no state for a request | the ticket waits only on its blockers |
 | no books for the project | no page links: each page keeps its label as its title |
 
+A ticket whose parent unit is in another project waits on that parent's request as it stands in that project's books ([](status-view.md#statuses)):
+the handler reads those requests from the books store by `ParentProject` (`parentRequests`).
+
 The store is read on each request, as the board is.
 
 In `jam serve`, `statusBoards` (`cmd/jam/status_adapter.go`) is the `StatusSource`.
 Its `BoardLister` lists the project's units from Jam's store (`UnitStore.List`) and calls no tracker
 ([work-unit-stream](work-unit-stream.md#the-state)):
 each open unit that isn't `gone` or a reference unit, of the project now ([`unit.moved`](work-unit-stream.md#events)), and each unit done since `doneSince`, never a canceled one, as a `BoardIssue`,
-with its parent unit's key as `Parent`, its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
+with its parent unit's key as `Parent` and that unit's project as `ParentProject`, its blockers' units as `BoardBlocker`s, and, for a `held` unit, a blocker named `more relations than read`, in the state `unknown`.
 It answers `ErrNoBoard` when the project has no Requisitioner, or its block was removed.
 The own team is the requisitioner block's Linear `team`, GitHub `repo`, or GitLab `project`, as a blocker's unit names its team.
 
