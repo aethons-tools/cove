@@ -95,7 +95,7 @@ func (c *Client) send(ctx context.Context, method, u string, payload []byte) (in
 func (c *Client) do(ctx context.Context, method, u string, payload []byte) (int, []byte, error) {
 	code, h, raw, err := c.send(ctx, method, u, payload)
 	if err == nil {
-		if rl := rateLimit(code, h, raw, time.Now()); rl != nil {
+		if rl := tracker.GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
 			return code, raw, rl
 		}
 	}
@@ -112,29 +112,6 @@ func (c *Client) bodyText(raw []byte) string {
 	return strings.ReplaceAll(text, c.token, "[redacted]")
 }
 
-// rateLimit reads a GitHub rate-limit refusal: a 403 or 429 with Retry-After
-// (at least a second: Retry-After: 0 is not a busy retry), or with
-// X-RateLimit-Remaining: 0 (wait until X-RateLimit-Reset), a 403
-// whose body names a secondary rate limit, or any 429 (both: wait a
-// minute). Any other 403 is a permissions error: nil.
-func rateLimit(code int, h http.Header, body []byte, now time.Time) error {
-	if code != http.StatusForbidden && code != http.StatusTooManyRequests {
-		return nil
-	}
-	if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil && s >= 0 {
-		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: max(time.Duration(s)*time.Second, time.Second)}
-	}
-	if h.Get("X-RateLimit-Remaining") == "0" {
-		if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-			return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: max(time.Unix(reset, 0).Sub(now), time.Second)}
-		}
-	}
-	if code == http.StatusTooManyRequests || bytes.Contains(bytes.ToLower(body), []byte("secondary rate limit")) {
-		return &tracker.RateLimitError{Service: tracker.KindGitHub, RetryAfter: time.Minute}
-	}
-	return nil
-}
-
 // getJSON performs a GET and unmarshals a 200 body into out, erroring
 // otherwise. A rate limit is a *tracker.RateLimitError.
 func (c *Client) getJSON(ctx context.Context, u string, out any) error {
@@ -148,7 +125,7 @@ func (c *Client) getJSONLink(ctx context.Context, u string, out any) (string, er
 	if err != nil {
 		return "", err
 	}
-	if rl := rateLimit(code, h, raw, time.Now()); rl != nil {
+	if rl := tracker.GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
 		return "", rl
 	}
 	if code != http.StatusOK {
@@ -555,7 +532,7 @@ func (c *Client) CommentFeedCursor(ctx context.Context, since time.Time, limit i
 		if err != nil {
 			return nil, from, err
 		}
-		if rl := rateLimit(code, h, raw, time.Now()); rl != nil {
+		if rl := tracker.GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
 			return nil, from, rl
 		}
 		if code != http.StatusOK {
@@ -628,7 +605,7 @@ func (c *Client) Viewer(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if rl := rateLimit(code, h, raw, time.Now()); rl != nil {
+	if rl := tracker.GitHubRateLimit(code, h, raw, time.Now()); rl != nil {
 		return "", rl
 	}
 	if code == http.StatusForbidden && bytes.Contains(raw, []byte("Resource not accessible by integration")) {

@@ -135,7 +135,7 @@ usage/jam/status-view.md sha256:c3900b05912995ee311be6488f86981910e8576ad3998675
 usage/jam/structured-turn-end.md sha256:5a2013bcd6e3cd2af4cb2fbc516e721d3cf59734f6d5183001756dc03f951695 2 -
 usage/jam/studio-kit-migration.md sha256:8d2218b877a9a9b8f33583a81c1dc200e462d0fa48c54169c7a13a088d564c6b 2 -
 usage/jam/studio-managers.md sha256:f7b048c8c4b3da620f144346f68da4f5b63680b3530c64882b17fa34c2872467 2 -
-usage/jam/tracker-adapters.md sha256:d0587496935afb242c3bc7d28310e2b22e2bae1fd4df5051f8f1b57ec8d9266e 3 -
+usage/jam/tracker-adapters.md sha256:c6d5bbea5e8bf41be74aab3d097b90692d97df514995631a5011b9509834c73f 4 COV-918
 usage/jam/turn-end.md sha256:13b685a16a6128fbedea40f6df7d2fdad38d5b66ec4f4272119edd14e67f2224 2 -
 usage/jam/ui-attention.md sha256:fd56128e9a300f346e35024f29198c7b66910fd8436b647cd42e99e6f77c0827 2 -
 usage/jam/ui-config.md sha256:aca3bdf3779462b6c3ee1dc7e84b94c79fdd2cf6d0453f66e810b16a3ba81573 2 -

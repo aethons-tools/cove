@@ -13,11 +13,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/metafore/status"
+	"github.com/aethons-tools/cove/internal/tracker"
 )
 
 // fakeRepoFiles is a repository's pull request files, the commits on its
@@ -473,6 +475,51 @@ func TestGitHubCommitsRepoFiles(t *testing.T) {
 	}
 	if _, err := g.FileAt(ctx, repo, c2, "docs/help/.manifest"); err != ErrNoRepoFile {
 		t.Errorf("FileAt a commit without it = %v; want ErrNoRepoFile", err)
+	}
+}
+
+// The merge check's reads go through the repos: entry's connection gate: a
+// rate limit GitHub answers closes it, and while it is closed they answer a
+// rate limit at once without calling GitHub.
+func TestGitHubCommitsGate(t *testing.T) {
+	var calls atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(gh.Close)
+	f := newImportFixture(t)
+	gates := &tracker.Gates{}
+	g := &GitHubCommits{Store: f.st, Creds: staticCreds{"gh-pat": "tok"}, API: gh.URL, Gates: gates}
+	repo := f.app.Repos[0]
+	conn, ok := f.st.GetConnection(repo.Connection)
+	if !ok {
+		t.Fatal("no repos: connection")
+	}
+	gate := gates.For(string(conn.ID))
+
+	_, err := g.PullFiles(t.Context(), repo, 5)
+	if rl, ok := errors.AsType[*tracker.RateLimitError](err); !ok || rl.RetryAfter < 50*time.Minute {
+		t.Fatalf("PullFiles on a rate limit = %v; want a RateLimitError of about an hour", err)
+	}
+	if until := time.Until(gate.Until()); until < 50*time.Minute {
+		t.Fatalf("the connection's gate lifts in %v; want about an hour", until)
+	}
+
+	// A closed gate answers at once, without calling GitHub.
+	for name, read := range map[string]func() error{
+		"FileAt":          func() error { _, err := g.FileAt(t.Context(), repo, c1, "docs/help/.manifest"); return err },
+		"OnDefaultBranch": func() error { _, err := g.OnDefaultBranch(t.Context(), repo, c1); return err },
+	} {
+		err := read()
+		if rl, ok := errors.AsType[*tracker.RateLimitError](err); !ok || rl.RetryAfter < 50*time.Minute {
+			t.Fatalf("%s through a closed gate = %v; want a RateLimitError until the gate lifts", name, err)
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("GitHub got %d calls; want only the one the gate closed on", n)
 	}
 }
 
