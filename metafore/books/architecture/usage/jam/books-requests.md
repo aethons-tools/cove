@@ -129,7 +129,10 @@ and then writes the new text in that request's slot ([](books-lifecycle.md#editi
 
 An edit to text an open request changes is written against that request's text:
 its anchors sit in the earlier request's slot text, and its `after` names the earlier request.
-A request is _after-blocked_ until each request in its `after` is applied.
+A request is _after-blocked_ until each request in its `after` is applied,
+or, for a standing request such as _Fixes_, has no slots:
+applying a standing request empties it and keeps it open,
+so it blocks only while it holds text.
 Jam refuses to remove a request while another open request has it in `after`,
 so a request in an `after` is never removed while it blocks.
 A request with an anchor in another request's slot text, without that request in its `after`,

@@ -293,7 +293,7 @@ func analyze(b Books) analysis {
 		}
 		res.problems = append(res.problems, checkFront(b, id, state)...)
 		for _, a := range r.After {
-			if b.Requests[a] != nil || b.Broken[a] {
+			if (b.Requests[a] != nil && !b.Requests[a].emptied()) || b.Broken[a] {
 				state.BlockedBy = append(state.BlockedBy, a)
 			}
 		}
