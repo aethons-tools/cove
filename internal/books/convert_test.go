@@ -147,3 +147,51 @@ func TestConvertSetEscapesEveryStrayDirective(t *testing.T) {
 		t.Errorf("COV-1 = %+v; want ready: its removes names the escaped page's revision", states["COV-1"])
 	}
 }
+
+// A page whose as-is text already holds an escaped directive, in code or
+// not, converts: its own backslashes aren't the conversion's change.
+func TestConvertSetKeepsAnEscapeAlreadyThere(t *testing.T) {
+	page := "# P\n\nWrite `\\:mf-del[y]{req=Q}` in code, or \\:mf-ins[z]{req=Q}.\n\n:::mf-change{req=COV-1 id=1}\nOld.\n:::\n"
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")},
+		Files: []books.File{{Path: "p.md", Data: []byte(page)}}}},
+		Requests: []books.Request{{ID: "COV-1", Config: []byte("title: One\nchangelog: C\nslots:\n  1:\n    anchored: " + anchors.Hash("Old.") + "\n    text: |\n      New.\n")}}}
+	out, problems := books.ConvertSet(set)
+	if len(problems) > 0 {
+		t.Fatalf("problems = %+v", problems)
+	}
+	converted := out.Books[0].Files[0].Data
+	if !books.SameConverted([]byte(anchors.Strip(page)), []byte(anchors.StripMarks(string(converted)))) {
+		t.Errorf("SameConverted = false for %q", converted)
+	}
+	// As the store converts it: its revision is protophor's as-is text.
+	onMarks := false
+	s := books.NewMem(func(p string) string {
+		if onMarks {
+			return anchors.StripMarks(p)
+		}
+		return anchors.Strip(p)
+	})
+	if _, err := s.Replace(t.Context(), "prj", set); err != nil {
+		t.Fatal(err)
+	}
+	onMarks = true
+	if err := s.Convert(t.Context(), "prj", []books.File{{Path: "help/p.md", Data: converted}}, out.Requests, nil, nil); err != nil {
+		t.Fatalf("Convert = %v", err)
+	}
+}
+
+// A request with fields only marks write, whose new page holds protophor's
+// anchors, converts as protophor's, with a note saying so.
+func TestConvertSetMixedFormatRequest(t *testing.T) {
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help"}, Files: []books.File{
+		{Path: "p.md", Data: []byte("---\nsummary: Old.\n---\n# P\n")},
+	}}}, Requests: []books.Request{
+		{ID: "COV-1", Config: []byte("title: One\nchangelog: C\nafter: [COV-2]\nslots:\n  1:\n    text: |\n      Hi.\n")},
+		{ID: "COV-2", Config: []byte("title: Two\nchangelog: C\nfront:\n  help/p.md:\n    summary:\n      was: Old.\n      text: New.\n"),
+			Files: []books.File{{Path: "help/new.md", Data: []byte("# New\n\n::mf-insert{req=COV-1 id=1}\n")}}},
+	}}
+	out, problems := books.ConvertSet(set)
+	if len(problems) != 1 || problems[0].Code != "mixed-format" || problems[0].Req != "COV-2" || books.NeedsConversion(out) {
+		t.Fatalf("problems = %+v, NeedsConversion = %v; want COV-2's mixed-format note, and none left", problems, books.NeedsConversion(out))
+	}
+}

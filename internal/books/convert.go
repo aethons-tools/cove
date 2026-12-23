@@ -133,6 +133,11 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 		if onMarks[r.ID] {
 			continue
 		}
+		if marksOnlyFields(r) {
+			problems = append(problems, anchors.Problem{Level: "decision", Code: "mixed-format", Req: r.ID,
+				Message: r.ID + "'s " + anchors.RequestYML + " has fields only marks write, but its new pages hold protophor's anchors: " +
+					"it converts as protophor's, so a removes entry's revision and a front entry's was are read anew"})
+		}
 		parsed, _ := anchors.ParseRequest(r.ID, string(r.Config))
 		if parsed == nil {
 			tree.Broken[r.ID] = true
@@ -253,8 +258,25 @@ var reEscape = regexp.MustCompile(`\\(:+mf-)`)
 // (converted) is its as-is text before it (rev), but for the backslashes
 // escapeMarks puts before a directive, and the blank lines between blocks
 // (SameAsIs): the only change a conversion makes to a page's as-is text.
+// Such a backslash already in the text before reads the same.
 func SameConverted(rev, converted []byte) bool {
-	return SameAsIs(rev, reEscape.ReplaceAll(converted, []byte("$1")))
+	unescape := func(b []byte) []byte { return reEscape.ReplaceAll(b, []byte("$1")) }
+	return SameAsIs(unescape(rev), unescape(converted))
+}
+
+// marksOnlyFields reports whether request r's request.yml reads as one in
+// the marks model with no problem, has none of protophor's fields, and has
+// a field only the marks model writes (a removes entry's revision, a front
+// entry's was).
+func marksOnlyFields(r Request) bool {
+	if protophorRequest(r.Config) {
+		return false
+	}
+	parsed, problems := anchors.ParseMarkRequest(r.ID, string(r.Config))
+	if parsed == nil || len(problems) > 0 {
+		return false
+	}
+	return len(parsed.Removes) > 0 || slices.ContainsFunc(parsed.Front, func(f anchors.FrontChange) bool { return f.Was != nil })
 }
 
 // alreadyOnMarks reports whether request r is written in the marks model,
@@ -264,15 +286,7 @@ func SameConverted(rev, converted []byte) bool {
 // new pages hold no anchor. A request with neither reads the same in both,
 // and converts with no change.
 func alreadyOnMarks(r Request) bool {
-	if protophorRequest(r.Config) {
-		return false
-	}
-	parsed, problems := anchors.ParseMarkRequest(r.ID, string(r.Config))
-	if parsed == nil || len(problems) > 0 {
-		return false
-	}
-	marksOnly := len(parsed.Removes) > 0 || slices.ContainsFunc(parsed.Front, func(f anchors.FrontChange) bool { return f.Was != nil })
-	if !marksOnly {
+	if !marksOnlyFields(r) {
 		return false
 	}
 	for _, f := range r.Files {
