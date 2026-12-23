@@ -108,6 +108,20 @@ describe("pinsOf", () => {
     expect(pins.find((p) => p.marker.kind === "ticket" && p.marker.t.identifier === "done-0")!.at[0]).toBe(front);
   });
 
+  it("keeps pins on a district too small for its label, even one of no size", () => {
+    for (const size of [[0.5, 0.5], [0, 0]] as [number, number][]) {
+      const tiny = { ...jamMap.districts[0]!, at: [2, 3] as [number, number], size };
+      const pins = pinsOf([tiny], new Map([[tiny.id, Array.from({ length: 9 }, (_, i) => ticket(`COV-${i}`, i % 2 ? "done" : "plan"))]]));
+      expect(pins).toHaveLength(9);
+      for (const p of pins) {
+        expect(p.at[0]).toBeGreaterThanOrEqual(2);
+        expect(p.at[0]).toBeLessThanOrEqual(2 + size[0]);
+        expect(p.at[2]).toBeGreaterThanOrEqual(3);
+        expect(p.at[2]).toBeLessThanOrEqual(3 + size[1]);
+      }
+    }
+  });
+
   it("drops markers on districts the map doesn't have", () => {
     expect(pinsOf(jamMap.districts, new Map([["nowhere", [ticket("COV-1")]]]))).toEqual([]);
   });

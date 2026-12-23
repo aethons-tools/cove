@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type WheelEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type WheelEvent } from "react";
 import { markersOf, type MapProps, type Marker } from "../map";
 import { shade } from "../iso";
 import { statusOf } from "../statuses";
@@ -83,7 +83,7 @@ export function ModelMap(p: MapProps) {
             </radialGradient>
           ))}
         </defs>
-        <rect width={size.w} height={size.h} fill={GROUND} onClick={() => p.onGround()} />
+        <rect width={size.w} height={size.h} fill={GROUND} onClick={() => { zoom.set(1); p.onGround(); }} />
         <g opacity={0.22} filter="url(#model-soft)">
           {scene.plinth && <polygon points={pts(P, faces(scene.plinth.center, scene.plinth.size).shadow)} />}
           {slabs.map((b) => <polygon key={b.id} points={pts(P, faces(b.center, b.size).shadow)} />)}
@@ -174,15 +174,17 @@ const FALLBACK = { w: 960, h: 600 };
 // useSize is an element's size in CSS pixels, kept up to date.
 function useSize(): [(el: HTMLDivElement | null) => void, { w: number; h: number }] {
   const [size, setSize] = useState(FALLBACK);
-  const ref = (el: HTMLDivElement | null) => {
+  // The ref is stable: a new one would make React reattach it, and the new
+  // observer's first report would re-render the map every frame.
+  const ref = useCallback((el: HTMLDivElement | null) => {
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([e]) => { if (e) {
       const w = Math.round(e.contentRect.width), h = Math.round(e.contentRect.height);
-      if (w > 0 && h > 0) setSize({ w, h });
+      if (w > 0 && h > 0) setSize((s) => s.w === w && s.h === h ? s : { w, h });
     } });
     ro.observe(el);
     return () => ro.disconnect();
-  };
+  }, []);
   return [ref, size];
 }
 

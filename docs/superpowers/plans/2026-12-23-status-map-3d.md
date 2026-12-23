@@ -1,5 +1,7 @@
 # The status map in 3D: implementation plan
 
+> **Superseded:** the map shipped in SVG, not three.js, and `MapView` is gone; see [What shipped instead](../specs/2026-12-23-status-map-3d-design.md#what-shipped-instead).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Draw the status view's map as a white study model in three.js (soft shadows, ambient occlusion, high perspective camera, tilt-shift), keeping today's SVG map as the fallback.

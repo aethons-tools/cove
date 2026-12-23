@@ -111,7 +111,8 @@ const GAP = 0.6;
 // columns is where the pins of columns of counts stand on b, as grid (x, y):
 // each column as many lanes wide as it needs to fit between the label and the
 // back edge, filled a row at a time from the front, and the columns centred
-// left to right. A crowded district packs them closer.
+// left to right. A crowded district packs them closer, and a district too
+// small for its label keeps them on its slab all the same.
 function columns(b: Box, counts: number[]): [number, number][][] {
   const long = Math.max(0, b.w - BAND - PAD), wide = Math.max(0, b.d - 2 * PAD);
   let p = PITCH, rows = 1, lanes: number[] = [], span = 0;
@@ -126,9 +127,15 @@ function columns(b: Box, counts: number[]): [number, number][][] {
   return counts.map((c, i) => {
     const n = lanes[i]!, left = z;
     z -= (n + GAP) * p;
-    return Array.from({ length: c }, (_, j): [number, number] => [front - Math.floor(j / n) * p, left - (j % n) * p]);
+    return Array.from({ length: c }, (_, j): [number, number] => [
+      clamp(front - Math.floor(j / n) * p, b.x, b.x + b.w),
+      clamp(left - (j % n) * p, b.y, b.y + b.d),
+    ]);
   });
 }
+
+// clamp keeps a pin on its slab, however small the slab.
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 // rank is a marker's place in a district's timeline.
 const rank = (m: Marker) => m.kind === "blocker" ? MORNING.length : MORNING.indexOf(statusOf(m.t));
