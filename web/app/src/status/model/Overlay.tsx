@@ -22,10 +22,10 @@ const activate = (f: () => void) => ({
 
 const place = (p: [number, number]) => ({ transform: `translate(${p[0]}px, ${p[1]}px)` });
 
-// Overlay is the 3D map's labels and buttons: plain DOM over the canvas, at
-// the screen points ModelMap projects through its camera. Each district's
-// label is its button; each visible pin has an unseen button over it that
-// takes the keyboard focus and shows the focus ring.
+// Overlay is the 3D map's buttons: plain DOM over the canvas, at the screen
+// points ModelMap projects through its camera. Each district's printed name
+// and each visible pin has an unseen button over it that takes the keyboard
+// focus and shows the focus ring.
 export function Overlay(p: Props) {
   return (
     <div className="overlay">

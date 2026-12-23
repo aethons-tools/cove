@@ -92,8 +92,6 @@
 .model { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .model .overlay { position: absolute; inset: 0; pointer-events: none; }
 .model .overlay button { position: absolute; left: 0; top: 0; pointer-events: auto; margin: 0; cursor: pointer; }
-.model .overlay .lbl { padding: 0; border: 0; background: none; font: 600 13px/1 system-ui, sans-serif; color: #2b2830; text-shadow: 0 0 3px #fff, 0 0 3px #fff; white-space: nowrap; translate: 0 -50%; }
-.model .overlay .lbl.ext { color: #6b6680; font-weight: 500; }
-.model .overlay .district.sel .lbl { color: #1f6fd1; }
+.model .overlay .lbl { padding: 2px 4px; border: 0; background: none; font: 600 13px/1 system-ui, sans-serif; color: transparent; white-space: nowrap; translate: -50% -50%; }
 .model .overlay .pin { width: 16px; height: 16px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; translate: -50% -50%; }
 .model .overlay .pin.hl, .model .overlay button:focus-visible { border-color: #fff; outline: 2px solid #5aa9ff; }
