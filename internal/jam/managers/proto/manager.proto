@@ -34,6 +34,9 @@ message Hello {
   // The manager protocol version (managerpb.Protocol). Jam refuses a stream
   // whose protocol differs from its own; 0 is an old manager that sent none.
   uint32 protocol = 6;
+  // Whether the manager can run docker inside the sandbox (its colima.docker
+  // setting). An old manager sends none: false, no docker.
+  bool docker = 7;
 }
 
 message Studio {

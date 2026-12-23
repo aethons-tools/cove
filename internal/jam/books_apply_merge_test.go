@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 	"github.com/aethons-tools/cove/internal/signal"
@@ -125,12 +126,20 @@ type mergeFixture struct {
 
 func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 	t.Helper()
-	return newMergeFixtureOp(t, state, `{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}`)
+	return newMergeFixtureOp(t, state, func(f *reqFixture) { f.change("ACME-7", "Hello.", "Hi.") })
 }
 
-// newMergeFixtureOp is newMergeFixture with ACME-7 written by op; start is
-// set only when ACME-7's export writes one file.
-func newMergeFixtureOp(t *testing.T, state books.State, op string) *mergeFixture {
+// removesStart writes ACME-7 removing help/start.md.
+func removesStart(f *reqFixture) {
+	rev := anchors.PageRevisionID(f.page())
+	f.write("ACME-7", func(e *books.RequestEdit) {
+		e.Config = []byte("title: Seven\nchangelog: Says hi\nremoves:\n  help/start.md: " + rev + "\n")
+	})
+}
+
+// newMergeFixtureOp is newMergeFixture with ACME-7 written by write; start
+// is set only when ACME-7's export writes one file.
+func newMergeFixtureOp(t *testing.T, state books.State, write func(*reqFixture)) *mergeFixture {
 	t.Helper()
 	f := &mergeFixture{reqFixture: newReqFixture(t), repo: &fakeRepoFiles{pulls: map[int][]string{}, files: map[string]string{}}}
 	ctx := context.Background()
@@ -140,7 +149,7 @@ func newMergeFixtureOp(t *testing.T, state books.State, op string) *mergeFixture
 	f.rq.Store = projectAs{Store: f.store, p: f.p}
 	f.rq.Repos = f.repo
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[`+op+`]}`)
+	write(f.reqFixture)
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
 	if state != books.Proposed {
 		if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
@@ -776,7 +785,7 @@ func TestManifestCommitNotAManifest(t *testing.T) {
 // manifest commit that drops the page's line applies it, and one that still
 // lists the page doesn't.
 func TestManifestCommitAppliesARemoval(t *testing.T) {
-	f := newMergeFixtureOp(t, books.Building, `{"op":"remove-page","path":"help/start.md"}`)
+	f := newMergeFixtureOp(t, books.Building, removesStart)
 	ctx := context.Background()
 	other := "nav.md sha256:" + strings.Repeat("a", 64) + " 1 -"
 	listed := "start.md sha256:" + strings.Repeat("c", 64) + " 1 -"
@@ -804,7 +813,7 @@ func TestManifestCommitAppliesARemoval(t *testing.T) {
 // is, said once for the commit that drops its page, and nothing for a later
 // commit that drops nothing.
 func TestManifestCommitRemovalNotReady(t *testing.T) {
-	f := newMergeFixtureOp(t, books.Building, `{"op":"remove-page","path":"help/start.md"}`)
+	f := newMergeFixtureOp(t, books.Building, removesStart)
 	ctx := context.Background()
 	f.notReady()
 	other := "nav.md sha256:" + strings.Repeat("a", 64) + " 1 -"

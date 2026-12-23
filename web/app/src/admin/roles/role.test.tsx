@@ -121,6 +121,40 @@ describe("a role's page", () => {
     await waitFor(() => expect(sent).toEqual({ maxEphemeral: "", maxPersonal: "2", maxPersonalPerOwner: "", idleAfter: "4h", nagEvery: "", reclaimAfter: "" }));
   });
 
+  it("shows an empty placement as every manager", async () => {
+    tree(); serve();
+    renderAdmin(adminBoot, at);
+    expect(await screen.findByText("Placement")).toBeInTheDocument();
+    expect(screen.getByText("Every manager, in registration order.")).toBeInTheDocument();
+  });
+
+  it("flags a listed manager that isn't registered", async () => {
+    tree(); serve(role({ placementStrategy: "spread", placementManagers: ["mac-b", "gone"] }));
+    renderAdmin(adminBoot, at);
+    expect(await screen.findByText("spread", { selector: "p" })).toBeInTheDocument();
+    for (const b of screen.getAllByText(/1\. mac-b/)) expect(b).not.toHaveTextContent("not registered");
+    for (const b of screen.getAllByText(/2\. gone/)) expect(b).toHaveTextContent("not registered");
+  });
+
+  it("saves placement: the strategy and the ordered managers", async () => {
+    tree(); serve(role({ placementManagers: ["gone"] }));
+    let sent: unknown;
+    server.use(http.post(api + "/placement", async ({ request }) => {
+      sent = await request.json();
+      return ok(role({ placementStrategy: "roomiest", placementManagers: ["mac-b", "gone"] }));
+    }));
+    const user = userEvent.setup();
+    renderAdmin(adminBoot, at);
+    await user.click(await screen.findByText("Edit placement"));
+    await user.selectOptions(screen.getByLabelText("Strategy"), "roomiest");
+    await user.selectOptions(screen.getByLabelText("Manager to add"), "mac-b");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Move mac-b up" }));
+    await user.click(screen.getByRole("button", { name: "Save placement" }));
+    await waitFor(() => expect(sent).toEqual({ placementStrategy: "roomiest", placementManagers: ["mac-b", "gone"] }));
+    expect(await screen.findByText("roomiest", { selector: "p" })).toBeInTheDocument();
+  });
+
   it("declares, upgrades and dismisses standing agents", async () => {
     const managed = role();
     tree(); serve(managed);

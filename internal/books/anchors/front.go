@@ -226,17 +226,3 @@ func applyFrontEntry(text string, e FrontEntry) string {
 	}
 	return text[:fp.close] + lines + text[fp.close:]
 }
-
-// frontPages returns the pages r's front entries change, in the order
-// first named, each with its entries.
-func frontPages(r *Request) ([]string, map[string][]FrontEntry) {
-	var pages []string
-	by := map[string][]FrontEntry{}
-	for _, f := range r.Front {
-		if _, ok := by[f.Page]; !ok {
-			pages = append(pages, f.Page)
-		}
-		by[f.Page] = append(by[f.Page], f)
-	}
-	return pages, by
-}

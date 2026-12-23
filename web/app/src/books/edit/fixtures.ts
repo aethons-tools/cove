@@ -4,7 +4,7 @@
 // deletes a block, and another open request, COV-1012, changes one.
 import type { BookPage, BookRequest, BooksView } from "../../api/types";
 
-const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
+const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const text = `---
 id: concepts/books
@@ -18,22 +18,30 @@ so you read them in the Jam app, next to the project's tickets.
 
 ## Versions
 
-:::mf-change{req=COV-1000 id=1}
+:::mf-del{req=COV-1000}
 Each page has two versions.
+:::
+:::mf-ins{req=COV-1000}
+Each page has two versions, and every request adds one of its own.
 :::
 
 **Next** is the page as it is now.
 **Goal** is the page with every planned change in place.
 
-::mf-insert{req=COV-1000 id=2}
+:::mf-ins{req=COV-1000}
+A request goes through these stages: draft, proposed, approved, building, and applied.
+:::
 
 To see one change on its own, pick it from the list of planned changes.
 
-:::mf-change{req=COV-1012 id=1}
+:::mf-del{req=COV-1012}
 A planned change is a request.
 :::
+:::mf-ins{req=COV-1012}
+A planned change is a _request_: a change to the books that your team agrees to before it's built.
+:::
 
-:::mf-delete{req=COV-1000 id=3}
+:::mf-del{req=COV-1000}
 Requests are written in the repository, as files.
 :::
 
@@ -69,14 +77,10 @@ export const booksEditRequests: BookRequest[] = [
   {
     id: "COV-1000", title: "Explain the request stages", lifecycle: "draft", version: 4, state: check, findings: [], files: [],
     moves: ["edit", "propose", "remove"],
-    config: "title: Explain the request stages\nchangelog: The books page explains a request's stages\nslots:\n" +
-      "  1: {text: \"Each page has two versions, and every request adds one of its own.\\n\"}\n" +
-      "  2: {text: \"A request goes through these stages: draft, proposed, approved, building, and applied.\\n\"}\n" +
-      "  3: {}\n",
+    config: "title: Explain the request stages\nchangelog: The books page explains a request's stages\n",
   },
   {
     id: "COV-1012", title: "Name requests", lifecycle: "proposed", version: 2, state: check, findings: [], files: [], moves: ["edit"],
-    config: "title: Name requests\nchangelog: The books page names a request\nslots:\n" +
-      "  1: {text: \"A planned change is a _request_: a change to the books that your team agrees to before it's built.\\n\"}\n",
+    config: "title: Name requests\nchangelog: The books page names a request\n",
   },
 ];

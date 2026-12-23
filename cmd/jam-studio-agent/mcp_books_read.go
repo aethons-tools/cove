@@ -86,7 +86,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_read",
-		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without requests: its as-is text, every request anchor stripped. With requests (ids, or [all] for every open request; all anywhere in the list means all): its text with them applied, as protophor's overlay applies them; the requests in their after are applied first, in after order. The answer lists the requests applied and those left out and why (conflict, after, errors, cycle); other open requests' anchors stay in the text.",
+		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without requests: its as-is text, every request mark taken out (each mf-ins with its text; each mf-del keeping its text). With requests (ids, or [all] for every open request; all anywhere in the list means all): its text with them applied (their mf-ins kept, their mf-del dropped); the requests in their after are applied first, in after order. The answer lists the requests applied and those left out and why (conflict, after, errors, cycle); other open requests' marks stay in the text.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr

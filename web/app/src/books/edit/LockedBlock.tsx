@@ -3,27 +3,26 @@ import { lexical, type DirectiveEditorProps } from "@mdxeditor/editor";
 import { useContext, useMemo, useState } from "react";
 import { BookPage } from "../BookPage";
 import { place } from "../render/apply";
-import { findAnchors } from "../render/model";
+import { findMarks } from "../render/model";
 import { EditorContext } from "./context";
 
 // LockedBlock is a block the page editor locks (markdown.ts lockedKind), drawn
 // as the view draws it, with its Markdown kept as it is
 // (books-view.md, "Editing"): a definition list or a diagram has Edit
 // source, which opens its Markdown in a code editor; a block with another
-// open request's anchor is drawn with that request's change marked, and has
+// open request's mark is drawn with that request's change marked, and has
 // Write after.
 export function LockedBlock({ mdastNode, lexicalNode, parentEditor }: DirectiveEditorProps) {
   const ctx = useContext(EditorContext)!;
   const source = (mdastNode.data as { source: string }).source;
-  const others = useMemo(() => [...new Set(findAnchors(source).map((a) => a.req))].filter((r) => r !== ctx.self), [source, ctx.self]);
+  const others = useMemo(() => [...new Set(findMarks(source).map((m) => m.req))].filter((r) => r !== ctx.self), [source, ctx.self]);
   const [open, setOpen] = useState(false);
   const shown = useMemo(() => others.reduce((t, r) => (ctx.requests.has(r) ? place(t, ctx.requests.get(r)!) : t), source), [others, source, ctx.requests]);
   const render = useMemo(() => ({ ...ctx.render, overlay: { titles: ctx.titles } }), [ctx.render, ctx.titles]);
   const setSource = (text: string) => parentEditor.update(() => {
     (lexical.$getNodeByKey(lexicalNode.getKey()) as typeof lexicalNode | null)?.setMdastNode({ ...mdastNode, data: { source: text } } as never);
   });
-  const refused = ctx.refused?.anchor && others.includes(ctx.refused.anchor.req) &&
-    findAnchors(source).some((a) => a.req === ctx.refused!.anchor!.req && a.id === ctx.refused!.anchor!.slot) ? ctx.refused.message : undefined;
+  const refused = ctx.refused?.mark && others.includes(ctx.refused.mark.req) ? ctx.refused.message : undefined;
   return (
     <div className={`book-locked${others.length ? " book-locked-other" : ""}`} contentEditable={false} data-refused={refused ? "" : undefined}>
       <span className="book-locked-label">{others.length ? `${others.join(", ")} changes this · locked` : "Locked"}</span>

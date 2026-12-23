@@ -18,7 +18,7 @@ This run gated the removal of the in-process launcher (done in plan 6); the runb
 
 * A Mac with Colima running, and the repo checked out.
 * A trusted cert for `jam.local.aethons.tools` in the secrets directory's `tls/`, and the OIDC tenant from the container config ([container](../jam/container.md#running-it-with-the-dev-compose)).
-* Jam and the manager on one version ([lockstep](../jam/container.md#version-lockstep)): `just build && just jam-image` from one checkout, or a release image with that release's `jam-colima`.
+* Jam and the manager on one version, so their protocol versions match ([manager versions](../jam/container.md#manager-versions)): `just build && just jam-image` from one checkout, or a release image with that release's `jam-colima`.
 * The `anthropic` and `git` destinations need credentials in the container: uncomment the `anthropic-key` and `git-pat` placeholders in `dev/jam.container.yml` and the secrets directory's `credentials.yml`, fill in real values, and restart Jam (`just dev-jam-up`).
 * After step 2, a project and a role that grant the `anthropic` and `git` destinations ([](../jam/roster.md), [coves-raise](../jam/coves-raise.md)), and a kit for the role ([kits](../jam/kits.md)), committed to the config repo the Jam follows (a local one: [dev/README.md](https://github.com/aethons-tools/cove/blob/main/dev/README.md#config-a-local-repo)).
 * `jam` on the Mac, signed in: `jam login --admin-url https://jam.local.aethons.tools:8081` ([admin access](../jam/container.md#admin-access)).

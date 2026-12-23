@@ -55,20 +55,21 @@ It isn't in `vendor/`: a `vendor/` folder at the root puts Go in vendor mode, an
 A pull request that moves the pin changes cove's pages in the same pull request,
 when the release changes a format they use.
 
-`internal/books/anchors` ports protophor's request model to Go, for Jam:
-`FindAnchors`, `Strip`, the hashes, `ParseRequest`, and `Overlay`, as `requests/model.js` and `requests/overlay.js` have them;
-the writer (`PlaceAnchor`, `DropAnchor`, `Reanchor`, `WriteRequest`, `NextSlot`), as `requests/edit.js` has it;
-and `Apply` and `Remove`, as `requests/apply.js` has them.
-On top of the writer, `ApplyOps` applies the ops of Jam's request editing tools, the `page` op among them,
-which writes a request's slots from a whole page edited.
-Its golden files are the pinned copy's own output, over protophor's request fixtures and a snapshot of cove's `metafore/`,
-written by `node internal/books/anchors/testdata/gen.mjs`,
-and, for the writer and for `Apply` and `Remove`, by `edit.mjs` and `apply.mjs` beside it.
-A pull request that moves the pin runs them again,
-and changes the Go code in the same pull request when the release changes what the request commands do.
+`internal/books/anchors` holds Jam's request model on marks:
+`FindMarks`, `Analyze`, `OverlayMarks`, `ApplyMarks`, `RemoveMarks`, and `ApplyOps`.
+It also keeps a Go port of the part of protophor's request model that reads a request:
+`Load`, `FindAnchors`, `Strip`, the hashes, and `ParseRequest`, as `requests/model.js` has them.
+`ApplyOps` applies the ops of Jam's request editing tools, the `page` op among them,
+which writes a request's marks from a whole page edited.
+Jam's own format replaced protophor's ([From protophor's format](usage/jam/books-requests.md#from-protophors-format)):
+the port reads protophor's anchors and slots only to convert them (`anchors.Convert`).
+The port's golden files are the pinned copy's own output, over protophor's request fixtures and a snapshot of cove's `metafore/`,
+written by `node internal/books/anchors/testdata/gen.mjs`.
+A pull request that moves the pin runs it again,
+and changes the port in the same pull request when the release changes how protophor reads a request.
 It reads pages with its own Markdown parser, which follows the book build's parser on the page structures books use:
 lists, quotes, definition lists, tables, code, raw HTML, and container directives,
-and the inline markup that the writer mustn't cut: emphasis, links and their definitions, code, HTML, and bare URLs.
+and the inline markup that `ApplyOps` mustn't cut: emphasis, links and their definitions, code, HTML, and bare URLs.
 
 ## Cove's protophor.yml
 

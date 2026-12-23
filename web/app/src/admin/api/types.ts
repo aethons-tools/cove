@@ -635,6 +635,19 @@ export interface RoleDetail {
   egressDomains: string[];
   allocation: Setting[];
   cache: Setting[]; // the cache profile, set in the config repo
+  /**
+   * PlacementStrategy is the strategy the role's placement resolves to
+   * (ordered when unset); PlacementManagers its ordered manager list
+   * (empty = every manager, in order).
+   */
+  placementStrategy: string;
+  placementManagers: string[];
+  /**
+   * RegisteredManagers are the registered managers, in registration
+   * order: what the Placement section picks from, and flags a listed
+   * name outside of as not registered.
+   */
+  registeredManagers: string[];
   standing: StandingRow[];
   holders: HolderRow[];
   running: CoveRow[];
@@ -644,6 +657,14 @@ export interface RoleDetail {
   setupEnabled: boolean;
   attn?: AttnFlag | null;
   notes: OperatorNotes; // operators only
+}
+/**
+ * PlacementSave is a role's placement write: the strategy ("" = ordered)
+ * and the ordered manager list (empty = every manager, in order).
+ */
+export interface PlacementSave {
+  placementStrategy: string;
+  placementManagers: string[];
 }
 /**
  * RoleResult answers a role write: the role after it and a message ("" = none).
@@ -1483,6 +1504,7 @@ export interface ManagerRow {
   name: string;
   connected: boolean;
   version: string;
+  docker: boolean; // it can run docker inside the sandbox; false while disconnected
   studios: number /* int */;
   capacity: number /* int */; // 0 = unbounded
   lastSeen: string; // "15:04:05"; "" = never

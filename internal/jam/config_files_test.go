@@ -81,6 +81,66 @@ func TestRoleFileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRoleFilePlacement(t *testing.T) {
+	const head = "kind: role\nversion: 1\n"
+	parse := func(body string) (RoleFile, Role, error) {
+		t.Helper()
+		f, err := ParseRoleFile("projects/app/roles/ic.yml", "ic", []byte(head+body))
+		if err != nil {
+			return f, Role{}, err
+		}
+		r, err := f.role()
+		return f, r, err
+	}
+	render := func(f RoleFile) string { return string(f.configFiles()["projects/app/roles/ic.yml"]) }
+
+	// The list keeps its order; the strategy is kept as written.
+	f, r, err := parse("placement: {strategy: spread, managers: [mac-b, mac-a]}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Placement.Strategy != PlacementSpread || !slices.Equal(r.Placement.Managers, []string{"mac-b", "mac-a"}) {
+		t.Fatalf("placement = %+v", r.Placement)
+	}
+	if got := render(f); !strings.Contains(got, "placement:\n  strategy: spread\n  managers:\n    - mac-b\n    - mac-a\n") {
+		t.Fatalf("render:\n%s", got)
+	}
+
+	// strategy defaults to ordered, which the canonical file leaves out.
+	f, r, err = parse("placement: {strategy: ordered, managers: [mac-a]}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Placement.Strategy != "" || r.Placement.StrategyName() != PlacementOrdered {
+		t.Fatalf("placement = %+v", r.Placement)
+	}
+	if got := render(f); strings.Contains(got, "strategy") || !strings.Contains(got, "placement:\n  managers:\n    - mac-a\n") {
+		t.Fatalf("render:\n%s", got)
+	}
+
+	// Unset (or only the default strategy) leaves placement out entirely.
+	for _, body := range []string{"", "placement: {}\n", "placement: {strategy: ordered, managers: []}\n"} {
+		f, r, err = parse(body)
+		if err != nil {
+			t.Fatalf("%q: %v", body, err)
+		}
+		if r.Placement.Strategy != "" || r.Placement.Managers != nil || strings.Contains(render(f), "placement") {
+			t.Fatalf("%q: placement = %+v, render:\n%s", body, r.Placement, render(f))
+		}
+	}
+
+	// An unknown strategy, an empty name and a name listed twice are refused.
+	for body, want := range map[string]string{
+		"placement: {strategy: random}\n":         `projects/app/roles/ic.yml: placement strategy "random": want ordered, spread or roomiest`,
+		"placement: {managers: [mac-a, \"\"]}\n":  "projects/app/roles/ic.yml: placement managers: a manager needs a name",
+		"placement: {managers: [mac-a, mac-a]}\n": "projects/app/roles/ic.yml: placement managers: mac-a is listed twice",
+	} {
+		if _, _, err := parse(body); err == nil || err.Error() != want {
+			t.Errorf("%q: err = %v, want %s", body, err, want)
+		}
+	}
+}
+
 func TestRoleFileAddressingByName(t *testing.T) {
 	r := Role{Name: "ic", Scope: Scope{Addressing: []string{"user:usr_01hx0000000000000000000000", "channel:*"}}}
 	f := roleFileOf("app", "ic", r, func(id ident.ID) (string, bool) { return "bob", id == "usr_01hx0000000000000000000000" })

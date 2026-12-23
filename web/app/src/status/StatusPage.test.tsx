@@ -459,8 +459,8 @@ describe("the status view", () => {
 });
 
 describe("the status view's Board", () => {
-  const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
-  const cardText = "# Session cards\n\n:::mf-change{req=COV-9 id=c}\nOld words.\n:::\n\nMore.\n";
+  const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
+  const cardText = "# Session cards\n\n:::mf-del{req=COV-9}\nOld words.\n:::\n:::mf-ins{req=COV-9}\nNew words.\n:::\n\nMore.\n";
   const books: BooksView = {
     project: "jam", commit: "b86eb3b1",
     books: [{
@@ -482,7 +482,7 @@ describe("the status view's Board", () => {
   };
   const request: BookRequest = {
     id: "COV-9", title: "Say more", state: check, lifecycle: "draft", version: 1, findings: [], moves: [],
-    config: "title: Say more\nchangelog: x\nslots:\n  c: {text: \"New words.\\n\"}\n", files: [],
+    config: "title: Say more\nchangelog: x\n", files: [],
   };
   // serveBooks answers the books API; it returns the paths asked for.
   function serveBooks() {
@@ -595,7 +595,7 @@ describe("the status view's Board", () => {
     window.getSelection()!.removeAllRanges();
   });
 
-  it("points the chats at a change, in its request, by its slot and its lines in the page as shown", async () => {
+  it("points the chats at a change, in its request, by its lines in the page with the request applied", async () => {
     serve();
     serveBooks();
     const user = userEvent.setup();
@@ -606,7 +606,7 @@ describe("the status view's Board", () => {
     await within(board()).findByText("New words.");
     expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md")).toBeInTheDocument();
     await user.click(within(board()).getByText("New words."));
-    expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md:3-3, slot c")).toBeInTheDocument();
+    expect(within(chats()).getByText("COV-9 architecture/usage/jam/session-card.md:3-3")).toBeInTheDocument();
     expect(screen.queryByText(/^Books view/)).toBeNull();
   });
 

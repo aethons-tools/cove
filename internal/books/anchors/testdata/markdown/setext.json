@@ -1,0 +1,165 @@
+{
+ "anchors": [
+  {
+   "req": "R",
+   "id": "1",
+   "kind": "insert",
+   "form": "inline",
+   "start": 72,
+   "end": 94,
+   "inner": null,
+   "line": 5,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "2",
+   "kind": "insert",
+   "form": "inline",
+   "start": 119,
+   "end": 141,
+   "inner": null,
+   "line": 9,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "3",
+   "kind": "insert",
+   "form": "inline",
+   "start": 174,
+   "end": 196,
+   "inner": null,
+   "line": 14,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "4",
+   "kind": "insert",
+   "form": "inline",
+   "start": 224,
+   "end": 246,
+   "inner": null,
+   "line": 20,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "5",
+   "kind": "insert",
+   "form": "inline",
+   "start": 273,
+   "end": 295,
+   "inner": null,
+   "line": 24,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "6",
+   "kind": "insert",
+   "form": "inline",
+   "start": 319,
+   "end": 341,
+   "inner": null,
+   "line": 28,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "7",
+   "kind": "insert",
+   "form": "inline",
+   "start": 362,
+   "end": 384,
+   "inner": null,
+   "line": 33,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "8",
+   "kind": "insert",
+   "form": "inline",
+   "start": 419,
+   "end": 441,
+   "inner": null,
+   "line": 37,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "9",
+   "kind": "insert",
+   "form": "inline",
+   "start": 477,
+   "end": 499,
+   "inner": null,
+   "line": 41,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "10",
+   "kind": "insert",
+   "form": "inline",
+   "start": 524,
+   "end": 547,
+   "inner": null,
+   "line": 45,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "11",
+   "kind": "insert",
+   "form": "inline",
+   "start": 568,
+   "end": 591,
+   "inner": null,
+   "line": 49,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "12",
+   "kind": "insert",
+   "form": "inline",
+   "start": 618,
+   "end": 641,
+   "inner": null,
+   "line": 53,
+   "within": []
+  },
+  {
+   "req": "R",
+   "id": "13",
+   "kind": "insert",
+   "form": "inline",
+   "start": 672,
+   "end": 695,
+   "inner": null,
+   "line": 59,
+   "within": []
+  }
+ ],
+ "problems": [],
+ "strip": "# Setext headings whose text is all definitions\n\n[a]: /u\n===\n[b]: /u \"t \"\n\n[c]: /u\n===\nLazy text \nmore\n\n[d]: /u\n---\nAfter a break \n\n[e]: /u\n===\ntwo\n===\nUnder \n\n> [f]: /u\n> ===\n> Quoted \n\n[g]: /u\n===\n# Heading \n\n[h]: /u\n===\n\nApart \n\n[i]: /u\n--\nOn the same paragraph \n\n[j]: /u\n- - -\nAfter spaced dashes \n\n[k]: /u\n:--\nIn a table \n\n> [l]: /u\n===\nLazy \n\n[m]: /u\n===\n    indented \n\n[n]: /u\n===\n[o]: /u\n===\nText \n",
+ "pageHash": "sha256:3f9ad94e57f6a2bf4e22edb33db7982929fdb441e6ab29564edaa8da7992107f",
+ "enclosed": [
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ ]
+}

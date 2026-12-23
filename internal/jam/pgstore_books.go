@@ -820,8 +820,64 @@ func (s *PgBookStore) Remove(ctx context.Context, project, id string, pages []bo
 	return out, err
 }
 
-// writeOthersTx writes other open requests' request.yml, raising their
-// versions.
+// Convert implements books.Store.
+func (s *PgBookStore) Convert(ctx context.Context, project string, pages []books.File, requests []books.Request, findings []books.Finding, states map[string]status.Request) error {
+	at := s.now().UTC()
+	return s.writeTx(ctx, "convert", project, func(tx pgx.Tx) error {
+		if err := books.CheckPages(pages); err != nil {
+			return err
+		}
+		for _, pg := range pages {
+			folder, path, _ := books.SplitPath(pg.Path)
+			var n int
+			var last []byte
+			err := tx.QueryRow(ctx, `SELECT n, data FROM book_revisions WHERE project_id = $1 AND folder = $2 AND path = $3 ORDER BY n DESC LIMIT 1`,
+				project, folder, path).Scan(&n, &last)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%s: %w", pg.Path, books.ErrNotFound)
+			}
+			if err != nil {
+				return err
+			}
+			rev := books.RevisionData(s.asIs, path, pg.Data)
+			if !books.SameConverted(last, rev) {
+				return fmt.Errorf("%s: %w", pg.Path, books.ErrAsIs)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE book_files SET data = $4, hash = $5 WHERE project_id = $1 AND folder = $2 AND path = $3`,
+				project, folder, path, nonNilBytes(pg.Data), books.Hash(pg.Data)); err != nil {
+				return err
+			}
+			if !books.SameAsIs(last, rev) {
+				if _, err := tx.Exec(ctx, `INSERT INTO book_revisions (project_id, folder, path, n, request, commit, imported_at, data, hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+					project, folder, path, n+1, "", "", at, nonNilBytes(rev), books.Hash(rev)); err != nil {
+					return err
+				}
+			}
+		}
+		for _, rq := range requests {
+			if err := books.CheckRequest(books.Request{ID: rq.ID, Files: rq.Files}); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3 WHERE project_id = $1 AND id = $2`, project, rq.ID, nonNilBytes(rq.Config))
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return fmt.Errorf("request %s: %w", rq.ID, books.ErrNotFound)
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM book_request_files WHERE project_id = $1 AND request_id = $2`, project, rq.ID); err != nil {
+				return err
+			}
+			if err := insertRequestFilesTx(ctx, tx, project, rq.ID, rq.Files); err != nil {
+				return err
+			}
+		}
+		return setCheckTx(ctx, tx, project, findings, states)
+	})
+}
+
+// writeOthersTx writes other open requests' request.yml, and new files
+// when given, raising their versions.
 func writeOthersTx(ctx context.Context, tx pgx.Tx, project, self string, others []books.RequestConfig) error {
 	if err := books.CheckOthers(self, others); err != nil {
 		return err
@@ -836,6 +892,18 @@ func writeOthersTx(ctx context.Context, tx pgx.Tx, project, self string, others 
 		}
 		if _, err := tx.Exec(ctx, `UPDATE book_requests SET config = $3, version = version + 1 WHERE project_id = $1 AND id = $2`,
 			project, o.ID, nonNilBytes(o.Config)); err != nil {
+			return err
+		}
+		if o.Files == nil {
+			continue
+		}
+		if err := books.CheckRequest(books.Request{ID: o.ID, Files: o.Files}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM book_request_files WHERE project_id = $1 AND request_id = $2`, project, o.ID); err != nil {
+			return err
+		}
+		if err := insertRequestFilesTx(ctx, tx, project, o.ID, o.Files); err != nil {
 			return err
 		}
 	}

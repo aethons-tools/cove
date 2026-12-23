@@ -34,7 +34,7 @@ func requestsJam(t *testing.T) func(string) string {
 		t.Fatal(err)
 	}
 	p, _ := st.GetProject("acme")
-	bs := books.NewMem(anchors.Strip)
+	bs := books.NewMem(anchors.StripMarks)
 	set := books.Set{Commit: "c1", Books: []books.BookFiles{{
 		Book:  books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")},
 		Files: []books.File{{Path: "start.md", Data: []byte("# Start\n\nHello.\n")}},

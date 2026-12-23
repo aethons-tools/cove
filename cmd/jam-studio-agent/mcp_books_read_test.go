@@ -17,23 +17,23 @@ import (
 )
 
 // booksJam is a fake Jam serving the reading routes from an in-memory
-// store: book help, whose start.md has COV-1's anchor, and COV-2, written
+// store: book help, whose start.md has COV-1's mark, and COV-2, written
 // against COV-1's text (after: [COV-1]). It records the last request's URI.
 func booksJam(t *testing.T) (env func(string) string, uri *string) {
 	t.Helper()
-	store := books.NewMem(anchors.Strip)
+	store := books.NewMem(anchors.StripMarks)
 	set := books.Set{
 		Commit: "c1",
 		Books: []books.BookFiles{{
 			Book: books.Book{Name: "jam", Folder: "help", Label: "help/"},
 			Files: []books.File{
 				{Path: "nav.md", Data: []byte("* [](start.md)\n")},
-				{Path: "start.md", Data: []byte("# Start\n\n::mf-insert{req=COV-1 id=1}\n")},
+				{Path: "start.md", Data: []byte("# Start\n\n:::mf-ins{req=COV-1}\nSign in :mf-ins[with your key]{req=COV-2} first.\n:::\n")},
 			},
 		}},
 		Requests: []books.Request{
-			{ID: "COV-1", Config: []byte("title: One\nslots:\n  1:\n    text: |\n      Sign in :mf-insert{req=COV-2 id=1} first.\n")},
-			{ID: "COV-2", Config: []byte("title: Two\nafter: [COV-1]\nslots:\n  1:\n    text: with your key\n"),
+			{ID: "COV-1", Config: []byte("title: One\n")},
+			{ID: "COV-2", Config: []byte("title: Two\nafter: [COV-1]\n"),
 				Check: &status.Request{BlockedBy: []string{"COV-1"}}},
 		},
 		Map:     &status.Map{Title: "Cove"},

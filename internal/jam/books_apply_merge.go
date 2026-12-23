@@ -798,7 +798,7 @@ func (s *BookRequests) removing(ctx context.Context, p Project, m *mergedCopies,
 		if !rq.State.Open() {
 			continue
 		}
-		parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config))
+		parsed, _ := anchors.ParseMarkRequest(rq.ID, string(rq.Config))
 		if parsed == nil {
 			continue
 		}

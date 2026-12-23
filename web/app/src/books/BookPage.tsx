@@ -59,10 +59,10 @@ function pointed(article: HTMLElement, target: EventTarget, lines: Lines): Omit<
     const l = span(at(r.startContainer), at(r.endContainer));
     if (l) return { lines: l, text: sel.toString() };
   }
-  const change = target instanceof Element ? target.closest<HTMLElement>("[data-slot]") : null;
+  const change = target instanceof Element ? target.closest<HTMLElement>("[data-req]") : null;
   const l = change && span(change, change);
   if (!change || !l) return;
-  return { request: change.dataset.req, lines: l, slot: change.dataset.slot };
+  return { request: change.dataset.req, lines: l };
 }
 
 // BookLink is a link on a page: to a route in the app, a heading on the page,

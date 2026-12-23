@@ -111,10 +111,11 @@ In dev, both its `jam-addr` and `colima.runtime-addr` are `jam.local.aethons.too
 Studios still reach the same address through the `--add-host <jam-host>:host-gateway` mapping.
 Register each manager with `manager add` ([studio-managers.md](studio-managers.md)).
 
-## Version lockstep
+## Manager versions
 
-Jam refuses a manager whose version differs from its own ([How a manager connects](studio-managers.md#how-a-manager-connects)).
-The image tag is the release version, so run `ghcr.io/aethons-tools/jam:<N>-<MMDD>` with managers on that same release.
-Locally, `just jam-image` and `just build` stamp the same `git describe` version when run from the same checkout.
+Jam refuses a manager whose protocol version, an integer, differs from its own ([How a manager connects](studio-managers.md#how-a-manager-connects)).
+A manager on a different build with the same protocol version connects, and the Managers panel shows its build version.
+The image tag is the release version, `ghcr.io/aethons-tools/jam:<N>-<MMDD>`; a manager from the same release always speaks its protocol.
+Locally, `just jam-image` and `just build` from the same checkout stamp the same `git describe` version.
 
 A live run of this setup, end to end, is [live-test.md](../jam-colima/live-test.md).

@@ -35,11 +35,11 @@ type reqFixture struct {
 	other    Instance // a session of role impl, on no unit
 }
 
-const reqStart = "# Start\n\nHello.\n\n::mf-insert{req=COV-1 id=1}\n"
+const reqStart = "# Start\n\nHello.\n\n:::mf-ins{req=COV-1}\nWelcome.\n:::\n"
 
 func newReqFixture(t *testing.T) *reqFixture {
 	t.Helper()
-	f := &reqFixture{logsFixture: newLogsFixture(t), books: books.NewMem(anchors.Strip)}
+	f := &reqFixture{logsFixture: newLogsFixture(t), books: books.NewMem(anchors.StripMarks)}
 	ctx := context.Background()
 	if err := f.store.PutRole("acme", Role{Name: "reviewer", Allocation: RoleAllocation{Standing: []StandingSession{{Name: "rev"}}}}); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func newReqFixture(t *testing.T) *reqFixture {
 		Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\n")}, Files: []books.File{
 			{Path: "start.md", Data: []byte(reqStart)},
 		}}},
-		Requests: []books.Request{{ID: "COV-1", Config: []byte("title: One\nchangelog: Welcomes\nslots:\n  1:\n    text: |\n      Welcome.\n")}},
+		Requests: []books.Request{{ID: "COV-1", Config: []byte("title: One\nchangelog: Welcomes\n")}},
 	}
 	if _, err := f.books.Replace(ctx, string(f.project.ID), set); err != nil {
 		t.Fatal(err)
@@ -160,6 +160,28 @@ func (f *reqFixture) signalled() {
 	}
 }
 
+// change writes request id's change of find, in start.md, to text into the
+// store, as an edit does, and runs Check.
+func (f *reqFixture) change(id, find, text string) {
+	f.t.Helper()
+	marked := strings.Replace(f.page(), find, ":mf-del["+find+"]{req="+id+"}:mf-ins["+text+"]{req="+id+"}", 1)
+	f.write(id, func(e *books.RequestEdit) { e.Pages = []books.File{{Path: "help/start.md", Data: []byte(marked)}} })
+}
+
+// write writes an edit of request id into the store at its version now, and
+// runs Check.
+func (f *reqFixture) write(id string, edit func(*books.RequestEdit)) {
+	f.t.Helper()
+	ctx := context.Background()
+	if _, err := f.books.UpdateRequest(ctx, string(f.project.ID), id, f.state(id).Version, func(e *books.RequestEdit) error {
+		edit(e)
+		return nil
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	f.rq.recheck(ctx, f.project)
+}
+
 func TestBookRequestCreate(t *testing.T) {
 	f := newReqFixture(t)
 	got := f.create()
@@ -196,11 +218,11 @@ func TestBookRequestEdit(t *testing.T) {
 	if got.Version != 2 || got.Lifecycle != books.Draft {
 		t.Fatalf("edit = %+v; want version 2, still a draft", got)
 	}
-	if page := f.page(); !strings.Contains(page, "req=ACME-7") || anchors.Strip(page) != anchors.Strip(reqStart) {
-		t.Errorf("start.md = %q; want ACME-7's anchor, its as-is text unchanged", page)
+	if page := f.page(); !strings.Contains(page, ":mf-del[Hello.]{req=ACME-7}:mf-ins[Hi.]{req=ACME-7}") || anchors.StripMarks(page) != anchors.StripMarks(reqStart) {
+		t.Errorf("start.md = %q; want ACME-7's marks, its as-is text unchanged", page)
 	}
 	tree, _, _ := f.rq.tree(context.Background(), string(f.project.ID))
-	if o := anchors.Overlay(tree, []string{"ACME-7"}); !strings.Contains(o.Pages["help/start.md"], "Hi.") {
+	if o := anchors.OverlayMarks(tree, []string{"ACME-7"}); !strings.Contains(o.Pages["help/start.md"], "Hi.") {
 		t.Errorf("start.md with ACME-7 = %q; want Hi.", o.Pages["help/start.md"])
 	}
 
@@ -218,9 +240,11 @@ func TestBookRequestEdit(t *testing.T) {
 	}
 	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[]}`, http.StatusBadRequest)
 	f.refused(f.ticket, "/requests/ACME-9/edit", `{"version":1,"ops":[{"op":"fields","title":"x"}]}`, http.StatusNotFound)
+	// The old model's ops are gone.
+	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":2,"ops":[{"op":"reanchor","slot":"1"}]}`, http.StatusUnprocessableEntity)
 
 	// An edit to an approved request returns it to proposed; a building
-	// one takes only reanchor.
+	// one takes no edit.
 	ctx, pid := context.Background(), string(f.project.ID)
 	for _, s := range []books.State{books.Proposed, books.Approved} {
 		if _, err := f.books.SetRequestState(ctx, pid, "ACME-7", s); err != nil {
@@ -239,24 +263,28 @@ func TestBookRequestEdit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"fields","title":"z"}]}`, http.StatusConflict)
-	if got := f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"reanchor","slot":"1"}]}`); got.Lifecycle != books.Building {
-		t.Errorf("reanchor of a building request = %+v; want it still building", got)
+	if r := f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"fields","title":"z"}]}`, http.StatusConflict); !strings.Contains(r.Error, "building") {
+		t.Errorf("refusal = %q; want it to say the request is building", r.Error)
 	}
 }
 
-// An edit in an after request's slot text writes that request too.
+// An edit in the text an after request adds writes its marks in that
+// request's mf-ins.
 func TestBookRequestEditInAnotherRequest(t *testing.T) {
 	f := newReqFixture(t)
 	f.create()
 	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"fields","after":["COV-1"]},`+
-		`{"op":"change","in":{"request":"COV-1","slot":"1"},"find":"Welcome.","text":"Welcome back."}]}`)
-	if one := f.state("COV-1"); !strings.Contains(string(one.Config), "req=ACME-7") || one.Version != 2 {
-		t.Errorf("COV-1 = version %d, %q; want ACME-7's anchor in its slot, version 2", one.Version, one.Config)
+		`{"op":"change","in":"COV-1","find":"Welcome.","text":"Welcome back."}]}`)
+	if page := f.page(); !strings.Contains(page, ":::mf-ins{req=COV-1}\n:mf-del[Welcome.]{req=ACME-7}:mf-ins[Welcome back.]{req=ACME-7}\n:::") {
+		t.Errorf("start.md = %q; want ACME-7's marks in COV-1's mf-ins", page)
+	}
+	if s := f.state("ACME-7"); s.Check == nil || s.Check.Errors > 0 || len(s.Check.NotAfter) > 0 || !slices.Equal(s.Check.BlockedBy, []string{"COV-1"}) {
+		t.Errorf("ACME-7's Check = %+v; want it only after COV-1", s.Check)
 	}
 }
 
-// The front op writes a front entry; a null text deletes the field.
+// The front op writes a front entry, with the field's as-is value as its
+// was; a null text deletes the field.
 func TestBookRequestEditFront(t *testing.T) {
 	f := newReqFixture(t)
 	f.create()
@@ -269,6 +297,16 @@ func TestBookRequestEditFront(t *testing.T) {
 		t.Errorf("request.yml = %q; want no front entry", got.RequestYML)
 	}
 	f.refused(f.ticket, "/requests/ACME-7/edit", `{"version":3,"ops":[{"op":"front","page":"help/start.md","field":"summary","text":null}]}`, http.StatusUnprocessableEntity)
+}
+
+// A block insert writes a container mf-ins, keeping the page's as-is text.
+func TestBookRequestEditBlockInsert(t *testing.T) {
+	f := newReqFixture(t)
+	f.create()
+	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"insert","page":"help/start.md","find":"Hello.","text":"A new paragraph.\n"}]}`)
+	if page := f.page(); !strings.Contains(page, ":::mf-ins{req=ACME-7}\n\nA new paragraph.\n\n:::") {
+		t.Errorf("start.md = %q; want ACME-7's container mf-ins", page)
+	}
 }
 
 func TestBookRequestProposeAsksTheReviewer(t *testing.T) {
@@ -294,7 +332,7 @@ func TestBookRequestApprove(t *testing.T) {
 	f := newReqFixture(t)
 	ctx := context.Background()
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.change("ACME-7", "Hello.", "Hi.")
 	if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", 2); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("approving a draft = %v; want 409", err)
 	}
@@ -347,7 +385,7 @@ func TestBookRequestApply(t *testing.T) {
 	ctx, pid := context.Background(), string(f.project.ID)
 	alice := f.alicePerson()
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.change("ACME-7", "Hello.", "Hi.")
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
 	if _, err := f.rq.Apply(ctx, f.project, alice, "ACME-7"); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("applying a proposed request = %v; want 409", err)
@@ -368,7 +406,7 @@ func TestBookRequestApply(t *testing.T) {
 		t.Fatalf("apply = %+v, %v", rq, err)
 	}
 	if page := f.page(); strings.Contains(page, "ACME-7") || !strings.Contains(page, "Hi.") || !strings.Contains(page, "req=COV-1") {
-		t.Errorf("start.md = %q; want ACME-7's text in place, COV-1's anchor kept", page)
+		t.Errorf("start.md = %q; want ACME-7's text in place, COV-1's mark kept", page)
 	}
 	revs, _ := f.books.Revisions(ctx, pid, "help", "start.md")
 	if last := revs[len(revs)-1]; len(revs) != 2 || last.Request != "ACME-7" || last.Commit != "" {
@@ -383,7 +421,7 @@ func TestBookRequestRemove(t *testing.T) {
 	f := newReqFixture(t)
 	ctx := context.Background()
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.change("ACME-7", "Hello.", "Hi.")
 	// Another writer may not remove the ticket session's draft.
 	if r := f.refused(f.other, "/requests/ACME-7/remove", "", http.StatusForbidden); !strings.Contains(r.Error, "draft you created") {
 		t.Errorf("refusal = %q", r.Error)
@@ -393,7 +431,7 @@ func TestBookRequestRemove(t *testing.T) {
 		t.Fatalf("remove = %+v", got)
 	}
 	if page := f.page(); page != reqStart {
-		t.Errorf("start.md = %q; want ACME-7's anchors stripped", page)
+		t.Errorf("start.md = %q; want ACME-7's marks taken out", page)
 	}
 	if !f.posted("removed request ACME-7") {
 		t.Errorf("work log = %+v; want the move", f.log())
@@ -412,7 +450,7 @@ func TestBookRequestRemove(t *testing.T) {
 		t.Errorf("alice removing COV-1 = %+v, %v", rq, err)
 	}
 	if page := f.page(); strings.Contains(page, "COV-1") {
-		t.Errorf("start.md = %q; want COV-1's anchor stripped", page)
+		t.Errorf("start.md = %q; want COV-1's mark taken out", page)
 	}
 }
 
@@ -420,7 +458,7 @@ func TestBookRequestRemove(t *testing.T) {
 func TestBookRequestRemoveRefusedWhileAfter(t *testing.T) {
 	f := newReqFixture(t)
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"fields","after":["COV-1"]}]}`)
+	f.write("ACME-7", func(e *books.RequestEdit) { e.Config = []byte("title: Seven\nchangelog: Says hi\nafter:\n  - COV-1\n") })
 	if _, err := f.rq.Remove(context.Background(), f.project, f.alicePerson(), "COV-1"); !refusedWith(err, http.StatusConflict) {
 		t.Errorf("removing COV-1, which ACME-7 is after = %v; want 409", err)
 	}
@@ -430,7 +468,7 @@ func TestBookRequestUnitDone(t *testing.T) {
 	f := newReqFixture(t)
 	ctx := context.Background()
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.change("ACME-7", "Hello.", "Hi.")
 	u, _ := f.units.Unit(f.unit.ID)
 
 	// A draft isn't applied; Jam says why.
@@ -525,16 +563,6 @@ func refusedWith(err error, status int) bool {
 	return ok && be.Status == status
 }
 
-// A block insert places a block anchor, with the blank lines around it.
-func TestBookRequestEditBlockInsert(t *testing.T) {
-	f := newReqFixture(t)
-	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"insert","page":"help/start.md","find":"Hello.","text":"A new paragraph.\n"}]}`)
-	if page := f.page(); !strings.Contains(page, "::mf-insert{req=ACME-7") {
-		t.Errorf("start.md = %q; want ACME-7's block anchor", page)
-	}
-}
-
 // The editing tools' routes are the POSTs under /requests; the reading
 // route keeps GET /requests/{id}.
 func TestBookRequestRoutes(t *testing.T) {
@@ -568,7 +596,7 @@ func TestBookRequestUnitDoneQuietForACopy(t *testing.T) {
 	f := newReqFixture(t)
 	ctx := context.Background()
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.change("ACME-7", "Hello.", "Hi.")
 	copied := f.project
 	copied.Books.Copies = map[string]BookCopy{"help": {Repo: "acme/app", Path: "docs/help"}}
 	u, _ := f.units.Unit(f.unit.ID)

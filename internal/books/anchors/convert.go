@@ -20,15 +20,6 @@ import (
 	"strings"
 )
 
-// MarkBooks is a project's books and requests in the marks model: the
-// pages, by their path under metafore/books/, with the open requests'
-// marks; the books' other files, by path; and the requests, by id.
-type MarkBooks struct {
-	Pages    map[string]string
-	Files    map[string]string
-	Requests map[string]*MarkRequest
-}
-
 // Convert returns b in the marks model, with revision giving the id of a
 // page's revision now, for the pages the requests remove. Its problems say
 // what didn't convert as written, each with its request and place:
@@ -54,9 +45,12 @@ type MarkBooks struct {
 // A mark's container fence is longer than any fence in what it holds, and
 // a container directive that holds a mark gets a longer fence too when it
 // needs one.
-func Convert(b Books, revision func(page string) string) (MarkBooks, []Problem) {
+func Convert(b ProtophorBooks, revision func(page string) string) (Books, []Problem) {
 	c := &converter{b: b, used: map[string]bool{}, active: map[string]int{}}
-	out := MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*MarkRequest{}}
+	out := Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*MarkRequest{}, Broken: map[string]bool{}}
+	for id := range b.Broken {
+		out.Broken[id] = true
+	}
 	for _, p := range sortedKeys(b.Pages) {
 		out.Pages[p] = c.convertText(b.Pages[p], Place{Page: p})
 	}
@@ -137,7 +131,7 @@ func Convert(b Books, revision func(page string) string) (MarkBooks, []Problem) 
 }
 
 type converter struct {
-	b Books
+	b ProtophorBooks
 	// used holds the slots an anchor has used, as req/slot.
 	used map[string]bool
 	// active counts, by request, its slots whose text is being converted.

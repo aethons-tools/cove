@@ -13,6 +13,7 @@ export const role = (r: Partial<RoleDetail> = {}): RoleDetail => ({
   dests: [{ name: "gh", cred: "gh-pat", credIsRole: true, route: "/gh/", missing: false }, { name: "old", cred: "", credIsRole: false, route: "", missing: true }],
   addressing: ["user:*"], rooms: [{ name: "ops", wake: "all" }], observes: false, egressManaged: true, egressDomains: ["a.example.com"],
   allocation: [{ label: "Max personal agents", value: "2", unset: false }, { label: "Reclaim after", value: "never", unset: true }],
+  placementStrategy: "ordered", placementManagers: [], registeredManagers: ["mac-a", "mac-b"],
   cache: [{ label: "TTL", value: "harness default", unset: true }, { label: "Keep warm", value: "off", unset: true }, { label: "Threshold", value: "0 tokens", unset: true }],
   standing: [{ name: "ic", prompt: "Mind the shop.", actorId: "ses_2", shortId: "ses_aa0002", status: "waiting", image: "stale", upgrade: "" }],
   holders: [{ id: "ses_9", shortId: "ses_aa0009", override: true }],

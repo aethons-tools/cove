@@ -96,7 +96,7 @@ export default function PageEditor({ handle, initial, base, onLoad, onChange, co
     editor.current?.setMarkdown(next);
     refresh();
   };
-  const refused = context.refused && !context.refused.anchor ? context.refused.message : undefined;
+  const refused = context.refused && !context.refused.mark ? context.refused.message : undefined;
   return (
     <EditorContext.Provider value={context}>
       {/* An edit in a nested editor reaches the page on its blur: input marks it too. */}

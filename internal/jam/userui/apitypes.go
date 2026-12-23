@@ -976,24 +976,21 @@ type BookRequestEntry struct {
 // BookCheck is a request's Check state, as Jam's Check gives it
 // (books-requests.md, "A request's Check state").
 type BookCheck struct {
-	Ready      bool        `json:"ready"`
-	Conflicts  []string    `json:"conflicts"`
-	Stale      []BookStale `json:"stale"`
-	BlockedBy  []string    `json:"blockedBy"`
-	Unanchored []string    `json:"unanchored"`
-	NotAfter   []string    `json:"notAfter"`
-	DeadLinks  []string    `json:"deadLinks"` // the links, as written, that name no page
-	Errors     int         `json:"errors"`
+	Ready     bool        `json:"ready"`
+	Conflicts []string    `json:"conflicts"`
+	Stale     []BookStale `json:"stale"`
+	BlockedBy []string    `json:"blockedBy"`
+	NotAfter  []string    `json:"notAfter"`
+	DeadLinks []string    `json:"deadLinks"` // the links, as written, that name no page
+	Errors    int         `json:"errors"`
 }
 
-// BookStale is a slot, page, or front-matter field (page's field) whose
-// hash no longer matches the book.
+// BookStale is a page a request removes that has changed or is gone since
+// the request was written, or, with field, a front-matter field of page
+// that the request changes, whose value has changed or is gone.
 type BookStale struct {
-	Slot     string `json:"slot,omitempty"`
-	Page     string `json:"page,omitempty"`
-	Field    string `json:"field,omitempty"`
-	Anchored string `json:"anchored"`
-	Actual   string `json:"actual"`
+	Page  string `json:"page"`
+	Field string `json:"field,omitempty"`
 }
 
 // BookPage is GET …/books/{book}/pages/{path}: a page of a book.
@@ -1071,30 +1068,24 @@ type BookRequestApprove struct {
 }
 
 // BookEditOp is one of an edit's ops: Op names it (page, change, insert,
-// delete, slot, drop, reanchor, add-page, remove-page, add-file, or
-// fields), and the other fields are its arguments, as books-lifecycle.md's
-// ops table has them.
+// delete, front, drop, add-page, remove-page, add-file, or fields), and the
+// other fields are its arguments, as books-lifecycle.md's ops table has
+// them.
 type BookEditOp struct {
 	Op     string `json:"op"`
 	Page   string `json:"page,omitempty"`
-	Path   string `json:"path,omitempty"` // add-page's, remove-page's, and add-file's
+	Path   string `json:"path,omitempty"`  // add-page's, remove-page's, and add-file's
+	Field  string `json:"field,omitempty"` // front's
 	Find   string `json:"find,omitempty"`
 	Before bool   `json:"before,omitempty"` // an insert before find, not after
-	// In has change, insert, and delete edit a slot's text of a request in
-	// this one's after, not the page.
-	In        *BookSlotRef `json:"in,omitempty"`
-	Text      *string      `json:"text,omitempty"`
-	Slot      string       `json:"slot,omitempty"`
-	Data      string       `json:"data,omitempty"` // add-file's bytes, in base64
-	Title     *string      `json:"title,omitempty"`
-	Changelog *string      `json:"changelog,omitempty"`
-	After     *[]string    `json:"after,omitempty"`
-}
-
-// BookSlotRef names a request's slot.
-type BookSlotRef struct {
-	Request string `json:"request"`
-	Slot    string `json:"slot"`
+	// In has change, insert, and delete find their text in the text that
+	// request, one in this one's after, adds, and write their marks there.
+	In        string    `json:"in,omitempty"`
+	Text      *string   `json:"text,omitempty"`
+	Data      string    `json:"data,omitempty"` // add-file's bytes, in base64
+	Title     *string   `json:"title,omitempty"`
+	Changelog *string   `json:"changelog,omitempty"`
+	After     *[]string `json:"after,omitempty"`
 }
 
 // BookRequestRefusal is a refused write: an APIError (Code conflict for a

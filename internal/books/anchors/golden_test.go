@@ -104,21 +104,10 @@ func checkTree(t *testing.T, fsys fs.FS, golden string, full bool) {
 		}
 	}
 	got["slots"] = slots
-	problems, states := Analyze(b)
-	got["analyze"] = map[string]any{"problems": problemsOf(problems), "states": states}
-	overlays := map[string]any{}
-	ids := append(append([]string{"all"}, sortedKeys(b.Requests)...), sortedKeys(b.Broken)...)
-	for _, id := range append(ids, "NOPE-1") {
-		var o *Overlaid
-		if id == "all" {
-			o = OverlayAll(b)
-		} else {
-			o = Overlay(b, []string{id})
-		}
-		overlays[id] = overlaidOf(o, full)
-	}
-	got["overlay"] = overlays
-	for _, part := range []string{"load", "pages", "slots", "analyze", "overlay"} {
+	// The golden file's analyze and overlay are protophor's Check and
+	// overlay, which Jam no longer runs on protophor's format: it converts
+	// it (TestConvertKeepsTheText reads the overlay).
+	for _, part := range []string{"load", "pages", "slots"} {
 		gotJSON, err := json.Marshal(got[part])
 		if err != nil {
 			t.Fatal(err)
@@ -234,29 +223,6 @@ func textOrNull(s string) any {
 		return nil
 	}
 	return s
-}
-
-func overlaidOf(o *Overlaid, full bool) map[string]any {
-	pages := map[string]string{}
-	for p, text := range o.Pages {
-		pages[p] = textOf(text, full)
-	}
-	marked := map[string]string{}
-	for p, text := range o.Marked {
-		marked[p] = textOf(text, full)
-	}
-	changes := map[string]any{}
-	for id, c := range o.Changes {
-		removed := []map[string]string{}
-		for _, r := range c.Removed {
-			removed = append(removed, map[string]string{"page": r.Page, "text": textOf(r.Text, full)})
-		}
-		changes[id] = map[string]any{"changed": c.Changed, "added": c.Added, "removed": removed}
-	}
-	return map[string]any{
-		"pages": pages, "marked": marked, "files": sortedKeys(o.Files),
-		"applied": o.Applied, "left": o.Left, "changes": changes,
-	}
 }
 
 func compareJSON(t *testing.T, golden string, got any) {

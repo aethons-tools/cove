@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/metafore/status"
 )
 
@@ -52,7 +53,7 @@ const (
 	Approved State = "approved" // agreed, not yet built
 	Building State = "building" // approved, and a unit of its build is in progress
 	Applied  State = "applied"  // its text is the as-is text; final
-	Removed  State = "removed"  // dropped, its anchors stripped; final
+	Removed  State = "removed"  // dropped, its marks taken out; final
 )
 
 // CanSet reports whether SetRequestState, or an UpdateRequest edit, may
@@ -83,8 +84,8 @@ func CanMove(from, to State) bool {
 	return false
 }
 
-// AsIs is a page's as-is text: its text with every request anchor stripped,
-// as protophor's strip strips them. A store takes it as a dependency.
+// AsIs is a page's as-is text: its text with every request's marks taken
+// out (anchors.StripMarks). A store takes it as a dependency.
 type AsIs func(page string) string
 
 // Book is one book of a project: a folder under metafore/books/.
@@ -99,7 +100,7 @@ type Book struct {
 // attachment), or one new file of a request.
 type File struct {
 	Path string // in the book, or, for a request, under metafore/books/
-	Data []byte // as imported: a page's text holds the open requests' anchors
+	Data []byte // a page's text holds the open requests' marks
 }
 
 // Revision is one version of a file's as-is text, or of an image's or
@@ -143,11 +144,12 @@ type RequestEdit struct {
 	readRequest func(id string) (Request, error)
 }
 
-// RequestConfig is a request's new request.yml, which a write that edits
-// another request's slot text writes with it.
+// RequestConfig is a request's new request.yml, and its new files, which a
+// write that edits another request's text writes with it.
 type RequestConfig struct {
 	ID     string
 	Config []byte
+	Files  []File // its new files, which replace its own; nil: they stay
 }
 
 // NewRequestEdit is an edit of r that reads a book file's text with read,
@@ -293,8 +295,8 @@ type Store interface {
 	// file goes with its revisions. A path in a book the project doesn't
 	// have is ErrNotFound.
 	Apply(ctx context.Context, project, id string, files []Write, commit string) (Request, error)
-	// Remove writes pages, the request's anchors stripped, and other open
-	// requests' request.yml, its anchors stripped from their slot text
+	// Remove writes pages, the request's marks taken out, and other open
+	// requests' request.yml and new pages, its marks taken out of them
 	// (raising their versions), and moves the open request to Removed. Each
 	// page must keep its as-is text (ErrAsIs); each other request must be
 	// open (ErrState).
@@ -311,6 +313,17 @@ type Store interface {
 	// SetCopyCursor records commit as the last commit read of copy's
 	// manifest.
 	SetCopyCursor(ctx context.Context, project, copy, commit string) error
+	// Convert writes the one-time conversion of the project's books from
+	// protophor's format to marks (books-requests.md, "From protophor's
+	// format"), then SetCheck with findings and states, in one step: pages
+	// (ErrNotFound for one the project doesn't have), each keeping its as-is
+	// text but for the escapes the conversion puts in (SameConverted;
+	// ErrAsIs), a page whose as-is text changes so getting a revision with
+	// no request or commit, and each of
+	// requests' Config and Files, which replace the request's own, its
+	// state, version, and author kept (ErrNotFound for a request the project
+	// doesn't have).
+	Convert(ctx context.Context, project string, pages []File, requests []Request, findings []Finding, states map[string]status.Request) error
 }
 
 // IsPage reports whether a file is Markdown (a page or a nav.md), whose
@@ -327,44 +340,13 @@ func RevisionData(asIs AsIs, path string, data []byte) []byte {
 }
 
 // SameAsIs reports whether two revisions' data are the same as-is text,
-// but for the blank lines between blocks: placing and stripping a block
-// anchor adds and drops the blank lines around its line (anchors.Remove),
-// which a page write may change without changing the page. Blank lines in
-// fenced code count.
+// but for the blank lines between blocks (anchors.CollapseBlank): settling
+// a block mark adds and drops the blank lines around its lines
+// (anchors.RemoveMarks), which a page write may change without changing
+// the page. Blank lines in fenced code count. Two such texts have one
+// revision id (anchors.RevisionID).
 func SameAsIs(a, b []byte) bool {
-	return bytes.Equal(a, b) || bytes.Equal(collapseBlank(a), collapseBlank(b))
-}
-
-// collapseBlank is text with each run of blank lines outside fenced code
-// one blank line, and none at its start or end.
-func collapseBlank(text []byte) []byte {
-	var out [][]byte
-	blank := true // at the start: drop leading blank lines
-	var fence []byte
-	for _, line := range bytes.Split(text, []byte("\n")) {
-		trimmed := bytes.TrimSpace(line)
-		switch {
-		case fence != nil:
-			if bytes.HasPrefix(trimmed, fence) && len(bytes.Trim(trimmed, string(fence[:1]))) == 0 {
-				fence = nil
-			}
-		case bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")):
-			n := len(trimmed) - len(bytes.TrimLeft(trimmed, string(trimmed[:1])))
-			fence = trimmed[:n]
-		case len(trimmed) == 0:
-			if !blank {
-				out = append(out, nil)
-			}
-			blank = true
-			continue
-		}
-		out = append(out, line)
-		blank = false
-	}
-	for len(out) > 0 && out[len(out)-1] == nil {
-		out = out[:len(out)-1]
-	}
-	return bytes.Join(out, []byte("\n"))
+	return bytes.Equal(a, b) || anchors.CollapseBlank(string(a)) == anchors.CollapseBlank(string(b))
 }
 
 // Hash is the hex SHA-256 of data, as stores compare files and revisions by.

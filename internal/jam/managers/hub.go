@@ -391,6 +391,7 @@ func (h *Hub) Connect(stream managerpb.StudioManager_ConnectServer) error {
 		delete(h.live, name)
 		if st := h.status[name]; st != nil {
 			st.Connected = false
+			st.Docker = false // known only while connected
 			st.LastSeen = h.cfg.Now()
 			st.Activities = nil // stale at once; Host keeps its At
 		}
@@ -442,7 +443,7 @@ func (h *Hub) admit(name, hash string, hello *managerpb.Hello, c *conn, send fun
 		host = old.Host
 	}
 	h.status[name] = &jam.ManagerStatus{
-		Name: name, Connected: true, Version: hello.GetVersion(), Capacity: int(hello.GetCapacity()),
+		Name: name, Connected: true, Version: hello.GetVersion(), Capacity: int(hello.GetCapacity()), Docker: hello.GetDocker(),
 		ConnectedAt: now, LastSeen: now, Strays: rc.Strays, Host: host,
 	}
 	// Attach under h.mu so live[name] and the Remote's current conn always

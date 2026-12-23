@@ -46,9 +46,14 @@ The manager calls the gRPC method `jam.manager.v1.StudioManager/Connect` on the 
 * **Security:** the same RPC is also served on the plaintext dev listener `runtime.listen`, which is not loopback-enforced.
   Managers must use the TLS \:443 endpoint, because the dev listener carries the bearer token in clear.
 * The `Hello` name must match the token's name, otherwise the stream is refused (`PermissionDenied`).
-* The `Hello` version must equal Jam's exactly, otherwise it is refused with `version mismatch: jam <J>, manager <M>`.
+* The `Hello` protocol version, an integer, must equal Jam's, otherwise the stream is refused (`FailedPrecondition`) with `protocol mismatch: jam <J>, manager <M>`.
+  A manager that sends no protocol version (an older binary) is refused the same way, shown as protocol `0`.
+* The `Hello` build version may differ from Jam's.
+  Jam still keeps it and shows it in the Managers panel and `jam manager list`, so a manager on another build stays visible.
 * One stream per name: a new connection replaces the old one.
 * Heartbeats every 10 seconds; a manager silent for 30 seconds is dead and shown disconnected.
+
+
 
 ## Status reports
 

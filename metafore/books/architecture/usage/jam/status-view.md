@@ -132,7 +132,6 @@ a done ticket's card shows none ([status page](status-page.md)).
 | A request in conflict | `request: conflict` |
 | A stale request | `request: stale` |
 | A request in `not-after` | `request: not-after` |
-| A slot with no anchor | `request: unanchored slot` |
 | A format error | `request: format error` |
 | A request in its `after` still open | `request: after COV-555`, one per request |
 | A request not ready for no listed finding | `request: not ready` |
@@ -183,11 +182,11 @@ and each pair in `links` is a line between two districts.
 as `anchors.Analyze` gives it:
 
 ```json
-{"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"slot":"2","anchored":"sha256:…","actual":"sha256:…"}],
-                         "blockedBy":["COV-555"],"unanchored":[],"notAfter":[],"deadLinks":[],"errors":0}}}
+{"requests":{"COV-586":{"ready":false,"conflicts":[],"stale":[{"page":"help/start/signing-in.md","field":"summary"}],
+                         "blockedBy":["COV-555"],"notAfter":[],"deadLinks":[],"errors":0}}}
 ```
 
-A `stale` entry names a `slot` or a `page`; `deadLinks` lists the links that name no page; `errors` is a count.
+A `stale` entry names a `page`, and a `field` for a `front` entry; `deadLinks` lists the links that name no page; `errors` is a count.
 
 ## The API types
 

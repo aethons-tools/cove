@@ -573,15 +573,31 @@ type RoleDetail struct {
 	EgressDomains    []string      `json:"egressDomains"`
 	Allocation       []Setting     `json:"allocation"`
 	Cache            []Setting     `json:"cache"` // the cache profile, set in the config repo
-	Standing         []StandingRow `json:"standing"`
-	Holders          []HolderRow   `json:"holders"`
-	Running          []CoveRow     `json:"running"`
-	Form             RoleForm      `json:"form"`
-	Context          ContextPanel  `json:"context"`
-	CanRequest       bool          `json:"canRequest"`
-	SetupEnabled     bool          `json:"setupEnabled"`
-	Attn             *AttnFlag     `json:"attn" tstype:"AttnFlag | null"`
-	Notes            OperatorNotes `json:"notes"` // operators only
+	// PlacementStrategy is the strategy the role's placement resolves to
+	// (ordered when unset); PlacementManagers its ordered manager list
+	// (empty = every manager, in order).
+	PlacementStrategy string   `json:"placementStrategy"`
+	PlacementManagers []string `json:"placementManagers"`
+	// RegisteredManagers are the registered managers, in registration
+	// order: what the Placement section picks from, and flags a listed
+	// name outside of as not registered.
+	RegisteredManagers []string      `json:"registeredManagers"`
+	Standing           []StandingRow `json:"standing"`
+	Holders            []HolderRow   `json:"holders"`
+	Running            []CoveRow     `json:"running"`
+	Form               RoleForm      `json:"form"`
+	Context            ContextPanel  `json:"context"`
+	CanRequest         bool          `json:"canRequest"`
+	SetupEnabled       bool          `json:"setupEnabled"`
+	Attn               *AttnFlag     `json:"attn" tstype:"AttnFlag | null"`
+	Notes              OperatorNotes `json:"notes"` // operators only
+}
+
+// PlacementSave is a role's placement write: the strategy ("" = ordered)
+// and the ordered manager list (empty = every manager, in order).
+type PlacementSave struct {
+	PlacementStrategy string   `json:"placementStrategy"`
+	PlacementManagers []string `json:"placementManagers"`
 }
 
 // RoleResult answers a role write: the role after it and a message ("" = none).
@@ -1349,6 +1365,7 @@ type ManagerRow struct {
 	Name      string       `json:"name"`
 	Connected bool         `json:"connected"`
 	Version   string       `json:"version"`
+	Docker    bool         `json:"docker"` // it can run docker inside the sandbox; false while disconnected
 	Studios   int          `json:"studios"`
 	Capacity  int          `json:"capacity"`                         // 0 = unbounded
 	LastSeen  string       `json:"lastSeen"`                         // "15:04:05"; "" = never

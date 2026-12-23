@@ -32,8 +32,8 @@ export type EditSession = {
 };
 
 // Refused is a refused Save, placed where the editor shows it: its page, and
-// the request anchor (another request's) it names, when it names one.
-export type Refused = { message: string; page?: string; anchor?: { req: string; slot: string } };
+// the request (another one) whose mark it names, when it names one.
+export type Refused = { message: string; page?: string; mark?: { req: string } };
 
 export function newSession(r: BookRequest): EditSession {
   return { id: r.id, version: r.version, after: parseRequest(r.id, r.config)?.after ?? [], drafts: new Map(), files: new Map() };
@@ -91,15 +91,15 @@ function linked(drafts: Map<string, Draft>): Set<string> {
 }
 
 // refusedAt places a refusal of ops: the op it names ("op 2 (page): …") is
-// its page, and an anchor it names ("…in COV-7's anchor for slot 3…", "…holds
-// COV-7's change for slot 3…") the block that holds it.
+// its page, and a request's mark it names ("…holds COV-7's mark…", "…holds
+// COV-7's change in a line…") the block that holds it.
 export function refusedAt(message: string, sent: BookEditOp[]): Refused {
   const out: Refused = { message };
   const op = /\bop (\d+) \(/.exec(message);
   const page = op ? sent[Number(op[1]) - 1]?.page : undefined;
   if (page) out.page = page;
-  const anchor = /\b([\w.-]+)'s (?:anchor for|change for) slot ([\w.-]+)/.exec(message);
-  if (anchor) out.anchor = { req: anchor[1]!, slot: anchor[2]! };
+  const mark = /\b([\w.-]+)'s (?:mark|change in a line)\b/.exec(message);
+  if (mark) out.mark = { req: mark[1]! };
   return out;
 }
 

@@ -559,7 +559,7 @@ func cmdRole(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for _, r := range roles {
-			fmt.Fprintf(stdout, "%s\tdests=%s\tmodel-spec=%s\taddressing=%s\tttl=%s\tmax-ephemeral=%d\tmax-personal=%d\tmax-personal-per-owner=%d\tidle-after=%s\tnag-every=%s\treclaim-after=%s\tidle-timeout=%s\ton-idle=%s\ttime-zone=%s\tegress=%s\tcollaborate-preview=%s\tcollaborate-ssh=%s\tobserve=%s\tcache-ttl=%s\tcache-keep-warm=%s\tcache-threshold=%d\n", r.Name, jam.FormatDestinations(r.Scope.Destinations, r.Scope.Credentials), r.ModelSpecName(), strings.Join(r.Scope.Addressing, ","), r.Scope.TTL, r.Allocation.MaxEphemeral, r.Allocation.MaxPersonal, r.Allocation.MaxPersonalPerOwner, r.Allocation.IdleAfter, r.Allocation.NagEvery, r.Allocation.ReclaimAfter, r.TurnEnd.IdleTimeout, r.TurnEnd.Action(), r.TurnEnd.Location(), egressState(r.Scope.Egress), collabLabel(r.Collaborate.Preview, "members"), collabLabel(r.Collaborate.SSH, "none"), cmp.Or(r.Scope.Observe, "none"), cacheTTLLabel(r.Cache.TTL), r.Cache.KeepWarm, r.Cache.Threshold)
+			fmt.Fprintf(stdout, "%s\tdests=%s\tmodel-spec=%s\taddressing=%s\tttl=%s\tmax-ephemeral=%d\tmax-personal=%d\tmax-personal-per-owner=%d\tidle-after=%s\tnag-every=%s\treclaim-after=%s\tidle-timeout=%s\ton-idle=%s\ttime-zone=%s\tegress=%s\tcollaborate-preview=%s\tcollaborate-ssh=%s\tobserve=%s\tcache-ttl=%s\tcache-keep-warm=%s\tcache-threshold=%d\tplacement-strategy=%s\tplacement-managers=%s\n", r.Name, jam.FormatDestinations(r.Scope.Destinations, r.Scope.Credentials), r.ModelSpecName(), strings.Join(r.Scope.Addressing, ","), r.Scope.TTL, r.Allocation.MaxEphemeral, r.Allocation.MaxPersonal, r.Allocation.MaxPersonalPerOwner, r.Allocation.IdleAfter, r.Allocation.NagEvery, r.Allocation.ReclaimAfter, r.TurnEnd.IdleTimeout, r.TurnEnd.Action(), r.TurnEnd.Location(), egressState(r.Scope.Egress), collabLabel(r.Collaborate.Preview, "members"), collabLabel(r.Collaborate.SSH, "none"), cmp.Or(r.Scope.Observe, "none"), cacheTTLLabel(r.Cache.TTL), r.Cache.KeepWarm, r.Cache.Threshold, r.Placement.StrategyName(), placementManagersLabel(r.Placement.Managers))
 		}
 	case "images":
 		if len(pos) != 1 || pos[0] == "" {
@@ -2301,15 +2301,26 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	// Each connection's rate-limit gate, which every caller on it shares
 	// (tracker-adapters.md#rate-limits).
 	trackerGates := &tracker.Gates{}
-	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
+	bookStore := jam.NewPgBookStore(pgPool, anchors.StripMarks)
 	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
 	// One lock per project over its books' writes, which the import,
 	// map_edit, the requests' moves, and the request builds share.
 	booksLocks := &jam.BooksLocks{}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Locks: booksLocks, Log: log}
+	// The one-time move of the store's books from protophor's format to
+	// self-contained marks (books-requests.md, "From protophor's format"),
+	// before anything reads them; a project already on marks is left alone.
+	// A project left on protophor's format would be read as marks, so a
+	// failure stops Jam, as a failed store migration does.
+	if err := bookRequests.ConvertBooks(context.Background()); err != nil {
+		fmt.Fprintln(stderr, "jam: moving the books' requests to marks:", err)
+		return 1
+	}
+	booksImport := jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log)
+	booksImport.Requests = bookRequests
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Log: log},
-		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log),
+		Import:   booksImport,
 		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
 		Export:   jam.NewBooksExport(st, bookStore, log),
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
@@ -3105,7 +3116,7 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 		uiOpts := []adminui.Option{adminui.WithTrustedOrigins(cfg.UIOrigins...), adminui.WithSessions(sessStore, sessHub), adminui.WithCredentials(newServeCredentials(cfg, st, stores)), adminui.WithPoolConfigured(cfg.Pool != nil), adminui.WithConditions(conds, alertmanagerURL(cfg)), adminui.WithKitFetcher(kitFetcher), adminui.WithConfigFetcher(configFetcher), adminui.WithConfigEnv(cfgEnv), adminui.WithSetupDeps(setupDeps),
 			adminui.WithAppTokenRevoke(appTokenLive.Revoke), adminui.WithRequisitioners(trackers.status, jamWideMax), adminui.WithUnits(units)}
 		if built.router != nil {
-			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames))
+			uiOpts = append(uiOpts, adminui.WithSetupManagers(built.router.AvailableNames), adminui.WithRegisteredManagers(built.router.Names))
 		}
 		if managerHub != nil {
 			uiOpts = append(uiOpts, adminui.WithManagers(managerHub.Statuses))
@@ -3548,6 +3559,15 @@ func collabLabel(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// placementManagersLabel shows a role's placement managers, comma-joined;
+// "all" when it lists none (every manager, in order).
+func placementManagersLabel(m []string) string {
+	if len(m) == 0 {
+		return "all"
+	}
+	return strings.Join(m, ",")
 }
 
 // cacheTTLLabel shows a role's cache.ttl, spelling out the default.

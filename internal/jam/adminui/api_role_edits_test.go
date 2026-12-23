@@ -130,3 +130,58 @@ func TestRoleAPIScopeEditKeepsAbsentKitAndSpec(t *testing.T) {
 		t.Errorf("kit empty: kit %q; want cleared", r.Kit)
 	}
 }
+
+// A placement edit sets the strategy and the ordered manager list, keeps the
+// rest of the role, and the role detail answers it; an unknown strategy or a
+// name listed twice is refused, and a name that isn't a registered manager is
+// accepted. The role detail lists the registered managers to pick from.
+func TestRoleAPIPlacementEdit(t *testing.T) {
+	registered := func() []string { return []string{"mac-a", "mac-b"} }
+	e := editOn(t, editSetup{seed: seedRichRole(t), cred: richRoleCred, opts: []adminui.Option{adminui.WithRegisteredManagers(registered)}})
+	h := e.H
+	before, _ := e.Store().GetRole("acme", "review")
+	const path = "/app/admin/api/projects/acme/roles/review/placement"
+	var d adminui.RoleDetail
+	apiDo(t, h, "GET", "/app/admin/api/projects/acme/roles/review", nil, &d)
+	if d.PlacementStrategy != jam.PlacementOrdered || len(d.PlacementManagers) != 0 {
+		t.Fatalf("unset placement = %q %v", d.PlacementStrategy, d.PlacementManagers)
+	}
+	if !reflect.DeepEqual(d.RegisteredManagers, registered()) {
+		t.Errorf("registered managers = %v, want %v", d.RegisteredManagers, registered())
+	}
+	var res adminui.RoleResult
+	if rec := apiDo(t, h, "POST", path, adminui.PlacementSave{PlacementStrategy: "spread", PlacementManagers: []string{" mac-b", "not-a-manager"}}, &res); rec.Code != 200 {
+		t.Fatalf("placement = %d %s", rec.Code, rec.Body)
+	}
+	r, _ := e.Store().GetRole("acme", "review")
+	if want := (jam.PlacementPolicy{Strategy: "spread", Managers: []string{"mac-b", "not-a-manager"}}); !reflect.DeepEqual(r.Placement, want) {
+		t.Fatalf("placement = %+v, want %+v", r.Placement, want)
+	}
+	if res.Role.PlacementStrategy != "spread" || !reflect.DeepEqual(res.Role.PlacementManagers, []string{"mac-b", "not-a-manager"}) {
+		t.Errorf("answered placement = %q %v", res.Role.PlacementStrategy, res.Role.PlacementManagers)
+	}
+	if !reflect.DeepEqual(res.Role.RegisteredManagers, registered()) {
+		t.Errorf("answered registered managers = %v", res.Role.RegisteredManagers)
+	}
+	if !reflect.DeepEqual(r.Scope, before.Scope) || !reflect.DeepEqual(r.Allocation, before.Allocation) {
+		t.Errorf("a placement edit changed scope or allocation")
+	}
+	for name, body := range map[string]adminui.PlacementSave{
+		"unknown strategy": {PlacementStrategy: "random"},
+		"listed twice":     {PlacementManagers: []string{"mac-a", "mac-a"}},
+		"empty name":       {PlacementManagers: []string{" "}},
+	} {
+		if rec := apiDo(t, h, "POST", path, body, nil); rec.Code != 400 {
+			t.Errorf("%s = %d %s, want 400", name, rec.Code, rec.Body)
+		}
+	}
+	if after, _ := e.Store().GetRole("acme", "review"); !reflect.DeepEqual(after.Placement, r.Placement) {
+		t.Errorf("a refused edit changed the placement: %+v", after.Placement)
+	}
+	// ordered with no list clears it back to unset.
+	apiDo(t, h, "POST", path, adminui.PlacementSave{PlacementStrategy: "ordered"}, nil)
+	if after, _ := e.Store().GetRole("acme", "review"); !reflect.DeepEqual(after.Placement, jam.PlacementPolicy{}) {
+		t.Errorf("cleared placement = %+v", after.Placement)
+	}
+	wantErr(t, apiDo(t, h, "POST", "/app/admin/api/projects/acme/roles/ghost/placement", adminui.PlacementSave{}, nil), 404, "not_found")
+}

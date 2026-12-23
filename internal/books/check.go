@@ -386,38 +386,17 @@ func num(n *yaml.Node) (float64, bool) {
 
 // Check works out a project's whole set's findings and each open request's
 // Check state, by its id (books-requests.md, "Check in Go"): the requests'
-// and anchors' findings, as anchors.Analyze gives them, with the requests'
-// own bad-request findings; dead-link; and the map's (books-map.md, "The
-// findings"). Findings come sorted by file and line.
+// and marks' findings, as anchors.Analyze gives them, with the
+// requests' own bad-request findings; dead-link; and the map's
+// (books-map.md, "The findings"). Findings come sorted by file and line.
 func Check(set Set) ([]Finding, map[string]status.Request) {
-	tree := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
-	for _, b := range set.Books {
-		for _, f := range b.Files {
-			p := b.Folder + "/" + f.Path
-			if IsPage(f.Path) {
-				tree.Pages[p] = string(f.Data)
-			} else {
-				tree.Files[p] = string(f.Data)
-			}
-		}
-	}
+	tree, problems := MarkTree(set)
 	configs := map[string][]byte{}
-	var problems []anchors.Problem
 	for _, r := range set.Requests {
 		configs[r.ID] = r.Config
-		parsed, found := anchors.ParseRequest(r.ID, string(r.Config))
-		problems = append(problems, found...)
-		if parsed == nil {
-			tree.Broken[r.ID] = true
-			continue
-		}
-		for _, f := range r.Files {
-			parsed.Files[f.Path] = string(f.Data)
-		}
-		tree.Requests[r.ID] = parsed
 	}
 	analyzed, states := anchors.Analyze(tree)
-	// The requests' own format errors count, as the anchors' do.
+	// The requests' own format errors count, as the marks' do.
 	for _, p := range problems {
 		if s := states[p.Req]; s != nil && p.Level == "error" {
 			s.Errors++
@@ -437,7 +416,7 @@ func Check(set Set) ([]Finding, map[string]status.Request) {
 	out := make(map[string]status.Request, len(states))
 	for id, s := range states {
 		st := status.Request{Conflicts: s.Conflicts, Stale: make([]status.Stale, len(s.Stale)), BlockedBy: s.BlockedBy,
-			Unanchored: s.Unanchored, NotAfter: s.NotAfter, DeadLinks: []string{}, Errors: s.Errors}
+			NotAfter: s.NotAfter, DeadLinks: []string{}, Errors: s.Errors}
 		for i, x := range s.Stale {
 			st.Stale[i] = status.Stale(x)
 		}
@@ -453,21 +432,54 @@ func Check(set Set) ([]Finding, map[string]status.Request) {
 	return findings, out
 }
 
+// MarkTree is set's books and open requests as the marks model reads them
+// (anchors.Books): every file of every book by its path under
+// metafore/books/, and each request read from its request.yml, with its
+// new files; Broken when its request.yml can't be read. It returns the
+// requests' bad-request problems.
+func MarkTree(set Set) (anchors.Books, []anchors.Problem) {
+	tree := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.MarkRequest{}, Broken: map[string]bool{}}
+	for _, b := range set.Books {
+		for _, f := range b.Files {
+			p := b.Folder + "/" + f.Path
+			if IsPage(f.Path) {
+				tree.Pages[p] = string(f.Data)
+			} else {
+				tree.Files[p] = string(f.Data)
+			}
+		}
+	}
+	var problems []anchors.Problem
+	for _, r := range set.Requests {
+		parsed, found := anchors.ParseMarkRequest(r.ID, string(r.Config))
+		problems = append(problems, found...)
+		if parsed == nil {
+			tree.Broken[r.ID] = true
+			continue
+		}
+		for _, f := range r.Files {
+			parsed.Files[f.Path] = string(f.Data)
+		}
+		tree.Requests[r.ID] = parsed
+	}
+	return tree, problems
+}
+
 // requestFile is a request's request.yml, by its path in a checkout.
 func requestFile(id string) string {
 	return anchors.RequestsDir + "/" + id + "/" + RequestConfigFile
 }
 
-// where is a problem's file and line, as protophor's check.js gives them: an
-// anchor's in its page, or in its slot's text in request.yml; else the
-// request.yml entry it is about. Line 0 is none: a request Jam doesn't have.
+// where is a problem's file and line: a mark's in its page, or in the new
+// page of a request it is in; else the request.yml entry it is about. Line
+// 0 is none: a request Jam doesn't have.
 func where(p anchors.Problem, configs map[string][]byte) (string, int) {
 	pl := p.Place
 	if pl != nil && pl.Page != "" && p.Line > 0 {
+		if pl.Req != "" {
+			return anchors.RequestsDir + "/" + pl.Req + "/" + pl.Page, p.Line
+		}
 		return anchors.BooksDir + "/" + pl.Page, p.Line
-	}
-	if pl != nil && pl.Req != "" {
-		return requestFile(pl.Req), textLine(configs[pl.Req], pl.Slot, p.Line)
 	}
 	cfg, ok := configs[p.Req]
 	if !ok {
@@ -481,8 +493,6 @@ func where(p anchors.Problem, configs map[string][]byte) (string, int) {
 		return file, yamlAt(cfg, "removes", pl.Page)
 	case p.Code == "after-cycle":
 		return file, yamlAt(cfg, "after")
-	case p.Slot != "":
-		return file, yamlAt(cfg, "slots", p.Slot)
 	}
 	return file, 1
 }
@@ -511,21 +521,6 @@ func yamlAt(yml []byte, keys ...string) int {
 	return line
 }
 
-// textLine is the line in a request.yml of line (from 1) of a slot's text:
-// exact in a literal block scalar (|), whose lines are the file's; the
-// text: entry's line in any other scalar.
-func textLine(yml []byte, slot string, line int) int {
-	top, _ := parseYAML(yml)
-	text := deref(get(get(get(top, "slots"), slot), "text"))
-	if text == nil {
-		return yamlAt(yml, "slots", slot)
-	}
-	if text.Style&yaml.LiteralStyle != 0 && line > 0 {
-		return text.Line + line
-	}
-	return text.Line
-}
-
 // excludes is a book's exclude folders, from its book.yml, without their
 // trailing slashes.
 func excludes(b Book) []string {
@@ -545,109 +540,111 @@ func inFolders(p string, folders []string) bool {
 	return slices.ContainsFunc(folders, func(f string) bool { return strings.HasPrefix(p, f+"/") })
 }
 
-// catalogPage reports whether p is a page of book b, as protophor's catalog
-// has it: Markdown, not a nav file, and not in an exclude folder.
-func catalogPage(b Book, ex []string, p string) bool {
-	return IsPage(p) && !IsNav(p) && !slices.Contains(NavFiles(b), p) && !inFolders(p, ex)
-}
-
 // deadLinks is the dead-link findings, and each request's dead links as
-// written: a link in a slot's text, from the page its anchor is in, or in a
-// new page, to a .md file that isn't a page with the request applied. A
-// link out of metafore/books/, or into the target book's exclude folder,
-// isn't one, nor is a link in a slot with no anchor. A link out of the
-// page's own book to a missing page is one, though protophor's links.js
-// only warns about it.
+// written: a link in the text a request adds, its mf-ins, from the page
+// the mark is in, or in a new page, to a .md file that isn't a page with
+// the request applied. A link out of metafore/books/, or into the target
+// book's exclude folder, isn't one. A link out of the page's own book to a
+// missing page is one, though protophor's links.js only warns about it.
 func deadLinks(set Set, tree anchors.Books) ([]Finding, map[string][]string) {
 	pages := map[string]bool{}
 	ex := map[string][]string{}
-	byFolder := map[string]Book{}
+	isPage := map[string]func(string) bool{}
 	for _, b := range set.Books {
 		ex[b.Folder] = excludes(b.Book)
-		byFolder[b.Folder] = b.Book
+		isPage[b.Folder] = BookPages(b.Book)
 		for _, f := range b.Files {
-			if catalogPage(b.Book, ex[b.Folder], f.Path) {
+			if isPage[b.Folder](f.Path) {
 				pages[b.Folder+"/"+f.Path] = true
 			}
 		}
 	}
-	// placed is where each slot's first anchor is: a page, or a slot's text.
-	placed := map[[2]string]anchors.Place{}
-	place := func(text string, at anchors.Place) {
-		found, _ := anchors.FindAnchors(text)
-		for _, a := range found {
-			if _, ok := placed[[2]string{a.Req, a.ID}]; !ok {
-				placed[[2]string{a.Req, a.ID}] = at
-			}
+	// pageIn reports whether p is a page of the book in folder, as its
+	// catalog has it.
+	noBook := BookPages(Book{})
+	pageIn := func(folder, p string) bool {
+		if f, ok := isPage[folder]; ok {
+			return f(p)
 		}
-	}
-	for _, p := range slices.Sorted(maps.Keys(tree.Pages)) {
-		place(tree.Pages[p], anchors.Place{Page: p})
-	}
-	ids := slices.Sorted(maps.Keys(tree.Requests))
-	for _, id := range ids {
-		for _, s := range tree.Requests[id].Slots {
-			if s.Text != nil {
-				place(*s.Text, anchors.Place{Req: id, Slot: s.ID})
-			}
-		}
-	}
-	pageOf := func(req, slot string) string {
-		for range len(placed) + 1 {
-			at, ok := placed[[2]string{req, slot}]
-			if !ok || at.Page != "" {
-				return at.Page
-			}
-			req, slot = at.Req, at.Slot
-		}
-		return "" // anchors in each other's text: a conflict, which Analyze reports
-	}
-
-	configs := map[string][]byte{}
-	for _, r := range set.Requests {
-		configs[r.ID] = r.Config
+		return noBook(p)
 	}
 	var findings []Finding
 	links := map[string][]string{}
-	for _, id := range ids {
+	check := func(id, base, text, file string, line func(int) int) {
 		r := tree.Requests[id]
+		if r == nil {
+			return
+		}
 		there := func(target string) bool {
 			// A new file is a page as its book's catalog has it.
 			if _, ok := r.Files[target]; ok {
-				if folder, p, _ := SplitPath(target); catalogPage(byFolder[folder], ex[folder], p) {
+				if folder, p, _ := SplitPath(target); pageIn(folder, p) {
 					return true
 				}
 			}
-			return pages[target] && !slices.ContainsFunc(r.Removes, func(rm anchors.Removal) bool { return rm.Page == target })
+			return pages[target] && !slices.ContainsFunc(r.Removes, func(rm anchors.PageRevision) bool { return rm.Page == target })
 		}
-		check := func(base, text, file string, line func(int) int) {
-			for _, l := range anchors.PageLinks(text) {
-				target, ok := anchors.ResolveLink(base, l.Path)
-				if !ok || there(target) {
-					continue
-				}
-				if folder, p, ok := SplitPath(target); ok && inFolders(p, ex[folder]) {
-					continue
-				}
-				findings = append(findings, Finding{Level: "decision", Code: "dead-link", Request: id, File: file, Line: line(l.Line),
-					Message: id + " links to " + l.URL + ", which is no page with " + id + " applied"})
-				if !slices.Contains(links[id], l.URL) {
-					links[id] = append(links[id], l.URL)
-				}
+		for _, l := range anchors.PageLinks(text) {
+			target, ok := anchors.ResolveLink(base, l.Path)
+			if !ok || there(target) {
+				continue
+			}
+			if folder, p, ok := SplitPath(target); ok && inFolders(p, ex[folder]) {
+				continue
+			}
+			findings = append(findings, Finding{Level: "decision", Code: "dead-link", Request: id, File: file, Line: line(l.Line),
+				Message: id + " links to " + l.URL + ", which is no page with " + id + " applied"})
+			if !slices.Contains(links[id], l.URL) {
+				links[id] = append(links[id], l.URL)
 			}
 		}
-		for _, s := range r.Slots {
-			if base := pageOf(id, s.ID); s.Text != nil && base != "" {
-				check(base, *s.Text, requestFile(id), func(n int) int { return textLine(configs[id], s.ID, n) })
-			}
+	}
+	// marks checks the text each mf-ins in text holds, from base, and, for
+	// a new page of request owner, the text outside them.
+	marks := func(text, base, file, owner string) {
+		found, _ := anchors.FindMarks(text)
+		if owner != "" {
+			check(owner, base, blankIns(text, found, -1), file, func(n int) int { return n })
 		}
+		for i, m := range found {
+			if m.Kind != anchors.Ins || m.Inner == nil {
+				continue
+			}
+			first := strings.Count(text[:m.Inner.Start], "\n")
+			inner := blankIns(text, found, i)[m.Inner.Start:m.Inner.End]
+			check(m.Req, base, inner, file, func(n int) int { return first + n })
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(tree.Pages)) {
+		marks(tree.Pages[p], p, anchors.BooksDir+"/"+p, "")
+	}
+	for _, id := range slices.Sorted(maps.Keys(tree.Requests)) {
+		r := tree.Requests[id]
 		for _, p := range slices.Sorted(maps.Keys(r.Files)) {
-			if IsPage(p) && !IsNav(p) {
-				check(p, r.Files[p], anchors.RequestsDir+"/"+id+"/"+p, func(n int) int { return n })
+			if folder, bp, ok := SplitPath(p); ok && pageIn(folder, bp) {
+				marks(r.Files[p], p, anchors.RequestsDir+"/"+id+"/"+p, id)
 			}
 		}
 	}
 	return findings, links
+}
+
+// blankIns is text with the text each mf-ins in marks holds blanked, but
+// its line breaks, so another request's added text isn't read as the
+// holder's: those inside marks[holder], or, with holder -1, all.
+func blankIns(text string, marks []anchors.Mark, holder int) string {
+	b := []byte(text)
+	for _, m := range marks {
+		if m.Kind != anchors.Ins || holder >= 0 && !slices.Contains(m.Within, holder) {
+			continue
+		}
+		for k := m.Start; k < m.End; k++ {
+			if b[k] != '\n' {
+				b[k] = ' '
+			}
+		}
+	}
+	return string(b)
 }
 
 // mapFindings is the map's findings (books-map.md, "The findings"): each
@@ -665,10 +662,10 @@ func mapFindings(set Set) []Finding {
 				fs = append(fs, f)
 			}
 		}
-		ex := excludes(b.Book)
+		isPage := BookPages(b.Book)
 		for _, f := range b.Files {
-			if catalogPage(b.Book, ex, f.Path) {
-				pages = append(pages, page{dir + f.Path, PageLabel(c.Label, f.Path, anchors.Strip(string(f.Data)))})
+			if isPage(f.Path) {
+				pages = append(pages, page{dir + f.Path, PageLabel(c.Label, f.Path, anchors.StripMarks(string(f.Data)))})
 			}
 		}
 	}

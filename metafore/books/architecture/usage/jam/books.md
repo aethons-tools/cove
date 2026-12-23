@@ -16,7 +16,7 @@ A project has zero or more books, zero or more requests, and at most one map.
 The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`.
 
 The records hold a page's Markdown ([Markdown books](https://aethons-tools.github.io/protophor/architecture/next/markdown-books.html)),
-a request's fields and its anchors ([](books-requests.md)),
+a request's fields and its marks ([](books-requests.md)),
 and the map's YAML ([](books-map.md)).
 People and sessions write requests in Jam,
 and Jam applies them to its store when they're built ([](books-lifecycle.md)).
@@ -36,16 +36,15 @@ and gives an empty file's bytes as nil, on Postgres as in memory.
 `Store.Pages` lists a book's files with only its pages' text, not its images' or attachments' bytes:
 the reading tools and the status view read pages with it.
 
-**A page's text** is its Markdown with the open requests' anchors in it,
-as a page in `metafore/books/` holds them.
-Its **as-is text** is that text with every anchor stripped, as `strip` strips them ([The hash](books-requests.md#the-hash)).
+**A page's text** is its Markdown with the open requests' marks in it ([Marks](books-requests.md#marks)).
+Its **as-is text** is that text with each `mf-ins` dropped with what it holds, and what each `mf-del` holds kept (`anchors.StripMarks`).
 A page's **label** is its book's `label` and its catalog id,
 the front matter's `id` or else its path without `.md`,
 as a ticket's `page:` label names it;
 its **title** is its first level-1 heading (`# Title`, or `Title` over a line of `=`s), as protophor's catalog has it.
 
 **A revision** is one version of a file's as-is text, or of an image's or attachment's bytes.
-A change that leaves the as-is text alone, such as placing or dropping an anchor, makes no revision.
+A change that leaves the as-is text alone, such as writing or dropping a mark, makes no revision.
 Each revision records the request that made it and the commit that landed it ([Applying](books-lifecycle.md#applying)):
 the commit on the default branch that changed the book copy's `.manifest`,
 which is a pull request's merge commit, or a commit pushed straight to the branch;
@@ -81,7 +80,7 @@ A session imports a checkout's `metafore/` with the `book_import` tool:
 book_import(dir, check?)
 ```
 
-`dir` is the repository's root in the session's studio.
+`dir` is the repository's root in the session's studio, or a folder in it: the tool reads the checkout's root (`git rev-parse --show-toplevel`).
 `check` is ignored, and the tool doesn't read it:
 Jam runs Check on the set it imports (`books.Check`),
 and stores the findings and each request's Check state with the set.
@@ -113,6 +112,7 @@ Importing the same tree twice changes nothing.
 | larger than 64 MiB | 413 |
 | that isn't a bundle: no full commit id, or a folder or path that isn't a clean relative one | 400 |
 | when the first `repos:` entry's connection isn't a live GitHub connection | 409 |
+| while the first `repos:` entry's connection is rate limited, without asking GitHub | 429, with `Retry-After` in seconds; the error says when the limit lifts |
 | when GitHub can't answer the check | 502 |
 
 Jam checks the commit through GitHub's compare API with the `repos:` entry's connection,
@@ -175,7 +175,7 @@ for a member of the project; anyone else gets 404, as for an unknown project:
 | Route | Answers |
 | - | - |
 | `GET /app/user/api/projects/{project}/books` | `BooksView`: each book's name, label, and nav, and the open requests with their titles and states |
-| `GET …/books/{book}/pages/{path}` | `BookPage`: the page's text, its as-is text, its label, its title, its revisions (commit and time), and the open requests with an anchor in it |
+| `GET …/books/{book}/pages/{path}` | `BookPage`: the page's text, its as-is text, its label, its title, its revisions (commit and time), and the open requests with a mark in it |
 | `GET …/books/{book}/files/{path}` | an image or an attachment, as [attachments](attachments.md#safety) serves a download |
 | `GET …/books/requests/{id}` | `BookRequest`: its `request.yml`, its new files, its lifecycle state, its version, its Check state (null when Jam hasn't checked it, or when its `request.yml` doesn't parse), and its findings |
 
@@ -190,7 +190,7 @@ and everything else, HTML and SVG included, is served as a download (`Content-Di
 so a file in a book never runs as Jam's page.
 
 `internal/jam/userui/apitypes.go` holds the types, mirrored in `web/app/src/api/types.ts`.
-In `BooksView`, each open request has the pages it has an anchor in (`pages`);
+In `BooksView`, each open request has the pages it has a mark in (`pages`);
 `BookRequest` has the moves the viewer may make on it now (`moves`: `edit`, `propose`, `approve`, `apply`, `remove`),
 as its state and their rights allow, which the Books view's request panel offers as buttons.
 A `books` signal reaches the app's live events on each import that changes a project's records,

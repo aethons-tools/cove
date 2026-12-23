@@ -11,10 +11,11 @@ import type { BookEditOp, BookPage, BookRequest, BooksView, StatusView } from ".
 // refusal, a 409 and Reload, Write after, Edit source, team-only content
 // edited in place, and the change marks with Undo.
 
-const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
+const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
-const startText = "---\nid: start\n---\n# Start\n\n:::mf-change{req=COV-1 id=1}\nOld words.\n:::\n\nPlain words here.\n\n" +
-  ":::mf-change{req=COV-2 id=1}\nTheirs.\n:::\n\n:::internal\nTeam note.\n:::\n\n:::mf-delete{req=COV-1 id=3}\nGone soon.\n:::\n\nTerm\n: Its definition.\n\n::mf-insert{req=COV-1 id=2}\n";
+const startText = "---\nid: start\n---\n# Start\n\n:::mf-del{req=COV-1}\nOld words.\n:::\n:::mf-ins{req=COV-1}\nNew words.\n:::\n\nPlain words here.\n\n" +
+  ":::mf-del{req=COV-2}\nTheirs.\n:::\n:::mf-ins{req=COV-2}\nTheir new words.\n:::\n\n:::internal\nTeam note.\n:::\n\n:::mf-del{req=COV-1}\nGone soon.\n:::\n\nTerm\n: Its definition.\n\n" +
+  ":::mf-ins{req=COV-1}\nAdded words.\n:::\n";
 
 const view: BooksView = {
   project: "jam", commit: "c1",
@@ -37,12 +38,12 @@ const page: BookPage = {
 const cov1 = (version = 3, after = ""): BookRequest => ({
   id: "COV-1", title: "Say more", lifecycle: "draft", version, state: check, moves: ["edit", "propose", "remove"],
   findings: [{ level: "decision", code: "review", file: "help/start.md", line: 6, message: "Read this one" }],
-  config: `title: Say more\nchangelog: The start says more\n${after}slots:\n  1: {text: "New words.\\n"}\n  2: {text: "Added words.\\n"}\n  3: {}\n`,
+  config: `title: Say more\nchangelog: The start says more\n${after}`,
   files: [],
 });
 const cov2: BookRequest = {
   id: "COV-2", title: "Theirs", lifecycle: "proposed", version: 1, state: check, moves: ["edit"], findings: [],
-  config: "title: Theirs\nchangelog: Theirs\nslots:\n  1: {text: \"Their new words.\\n\"}\n", files: [],
+  config: "title: Theirs\nchangelog: Theirs\n", files: [],
 };
 
 const status = { project: "jam", mapMissing: false, fetched: "2026-12-21T10:00:00Z", outside: [], agents: [], map: null,
@@ -173,7 +174,8 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     const text = edit!.ops[0]!.text!;
     expect(text.startsWith("---\nid: start\n---\n# Start\n\nNew words.\n")).toBe(true);
     expect(text).toContain("Plain words here. And more.");
-    expect(text).toContain(":::mf-change{req=COV-2 id=1}\nTheirs.\n:::"); // the locked block, as it was
+    expect(text).toContain(":::mf-del{req=COV-2}\nTheirs.\n:::"); // the locked blocks, as they were
+    expect(text).toContain(":::mf-ins{req=COV-2}\nTheir new words.\n:::");
     expect(text).toContain("Term\n: Its definition.");
     // Save ends edit mode.
     await waitFor(() => expect(within(panel()).getByRole("button", { name: "Edit" })).toBeInTheDocument());
@@ -241,8 +243,8 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     await waitFor(() => expect(save).toBeEnabled());
   });
 
-  it("shows a refusal that names another request's anchor at the block that holds it", async () => {
-    serve({ edit: () => HttpResponse.json({ error: "op 1 (page): it changes text in COV-2's anchor for slot 1, which isn't in COV-1's after: add COV-2 to after first", code: "refused" }, { status: 422 }) });
+  it("shows a refusal that names another request's mark at the block that holds it", async () => {
+    serve({ edit: () => HttpResponse.json({ error: "op 1 (page): it changes a block that holds COV-2's mark, and COV-2 isn't in COV-1's after: add COV-2 to after first, with {op: fields, after}", code: "refused" }, { status: 422 }) });
     const user = userEvent.setup();
     open("/app/user/p/jam/books/help/start?v=COV-1");
     await startEditing(user);
@@ -250,8 +252,8 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     const save = within(panel()).getByRole("button", { name: "Save" });
     await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);
-    const locked = within(editorRoot()).getByText("COV-2 changes this · locked").closest(".book-locked") as HTMLElement;
-    expect(await within(locked).findByRole("alert")).toHaveTextContent("COV-2's anchor for slot 1");
+    const locked = within(editorRoot()).getAllByText("COV-2 changes this · locked")[0]!.closest(".book-locked") as HTMLElement;
+    expect(await within(locked).findByRole("alert")).toHaveTextContent("COV-2's mark");
   });
 
   it("adds and removes a page from the tree's page menu, with the changes so far", async () => {
@@ -302,8 +304,11 @@ describe("editing a request in the Books view", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     open("/app/user/p/jam/books/help/start?v=COV-1");
     await startEditing(user);
-    const locked = within(editorRoot()).getByText("COV-2 changes this · locked").closest(".book-locked") as HTMLElement;
-    // Drawn with that request's change marked.
+    // Its mf-del and its mf-ins are each a block, locked, and drawn with
+    // that request's change marked.
+    const [removes, adds] = within(editorRoot()).getAllByText("COV-2 changes this · locked").map((l) => l.closest(".book-locked") as HTMLElement);
+    expect(within(removes!).getByText("Theirs.").closest("del")).not.toBeNull();
+    const locked = adds!;
     expect(within(locked).getByText("Their new words.").closest("ins")).not.toBeNull();
     await user.click(within(locked).getByRole("button", { name: "Write after" }));
     await waitFor(() => expect(editsOf(posted)).toHaveLength(1));

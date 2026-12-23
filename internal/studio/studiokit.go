@@ -19,7 +19,7 @@ const Kind = "studio"
 
 // StudioKit is the parsed contents of a studio kit's config. Build-affecting
 // fields (Base, Egress, BuildArgs) key the built image (see BuildDigest);
-// raise-time fields (Secrets, Prompt) do not.
+// raise-time fields (Secrets, Prompt, Docker) do not.
 //
 // A kit does not name itself: the registry key (the push's name) is its name.
 type StudioKit struct {
@@ -33,6 +33,10 @@ type StudioKit struct {
 	BuildArgs  map[string]string           `yaml:"build-args,omitempty" json:"build-args,omitempty"`
 	Secrets    map[string]kit.SecretConfig `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	Prompt     string                      `yaml:"prompt,omitempty" json:"prompt,omitempty"`
+	// Docker asks for docker inside the sandbox; false = none. Like Prompt, a
+	// raise-time input: outside the build digest. A chain takes the kit's
+	// own (Merge).
+	Docker bool `yaml:"docker,omitempty" json:"docker,omitempty"`
 	// Notes are leaves the kit ships into its sessions' context (kit/<name>).
 	// Like Prompt, a raise-time input: outside the build digest.
 	Notes []KitNote `yaml:"notes,omitempty" json:"notes,omitempty"`

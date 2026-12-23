@@ -28,7 +28,7 @@ const exportOld = "# Old\n\nGone soon.\n"
 // docs/help), guide (its copy in acme/site), and notes (no copy), and
 // requests: COV-1 inserts into help/a.md, guide/g.md, and notes/n.md, adds
 // help/images/new.png, and removes help/old.md; COV-2 inserts into
-// help/a.md at another anchor; COV-3 is proposed; COV-4 isn't ready; COV-5
+// help/a.md elsewhere; COV-3 is proposed; COV-4 isn't ready; COV-5
 // has no Check state.
 func newExportFixture(t *testing.T) *exportFixture {
 	t.Helper()
@@ -42,43 +42,39 @@ func newExportFixture(t *testing.T) *exportFixture {
 	st := NewMemStore()
 	applyPlan(t, st, planOn(t, st, treeOf(t, files)))
 	app, _ := st.GetProject("app")
-	insert := func(id, text string) []byte {
-		return []byte("title: " + id + "\nslots:\n  1:\n    text: |\n      " + text + "\n")
-	}
 	set := books.Set{
 		Commit: c1,
 		Books: []books.BookFiles{
 			{Book: books.Book{Name: "help", Folder: "help", Config: []byte("name: help\ntitle: Help\n")}, Files: []books.File{
 				{Path: "nav.md", Data: []byte("* [A](a.md)\n")},
-				{Path: "a.md", Data: []byte("# A\n\n::mf-insert{req=COV-1 id=1}\n\nMiddle.\n\n::mf-insert{req=COV-2 id=1}\n")},
+				{Path: "a.md", Data: []byte("# A\n\n:::mf-ins{req=COV-1}\nFirst.\n:::\n\nMiddle.\n\n:::mf-ins{req=COV-2}\nSecond.\n:::\n")},
 				{Path: "old.md", Data: []byte(exportOld)},
 				{Path: "images/shot.png", Data: []byte("PNG")},
 			}},
 			{Book: books.Book{Name: "guide", Folder: "guide", Config: []byte("name: guide\ntitle: Guide\n")}, Files: []books.File{
-				{Path: "g.md", Data: []byte("# G\n\n::mf-insert{req=COV-1 id=2}\n")},
+				{Path: "g.md", Data: []byte("# G\n\n:::mf-ins{req=COV-1}\nGuided.\n:::\n")},
 			}},
 			{Book: books.Book{Name: "notes", Folder: "notes", Config: []byte("name: notes\ntitle: Notes\n")}, Files: []books.File{
-				{Path: "n.md", Data: []byte("# N\n\n::mf-insert{req=COV-1 id=3}\n")},
+				{Path: "n.md", Data: []byte("# N\n\n:::mf-ins{req=COV-1}\nNoted.\n:::\n")},
 			}},
 		},
 		Requests: []books.Request{
-			{ID: "COV-1", Config: []byte("title: One\nremoves:\n  help/old.md: " + anchors.PageHash(exportOld) + "\nslots:\n" +
-				"  1:\n    text: |\n      First.\n  2:\n    text: |\n      Guided.\n  3:\n    text: |\n      Noted.\n"),
+			{ID: "COV-1", Config: []byte("title: One\nchangelog: C\nremoves:\n  help/old.md: " + anchors.RevisionID(exportOld) + "\n"),
 				Files: []books.File{{Path: "help/images/new.png", Data: []byte("NEWPNG")}}},
-			{ID: "COV-2", Config: insert("COV-2", "Second.")},
+			{ID: "COV-2", Config: []byte("title: Two\nchangelog: C\n")},
 			{ID: "COV-3", Config: []byte("title: Three\n")},
 			{ID: "COV-4", Config: []byte("title: Four\n")},
 			{ID: "COV-5", Config: []byte("title: Five\n")},
 		},
 	}
-	bs := books.NewMem(anchors.Strip)
+	bs := books.NewMem(anchors.StripMarks)
 	ctx, pid := context.Background(), string(app.ID)
 	if _, err := bs.Replace(ctx, pid, set); err != nil {
 		t.Fatal(err)
 	}
 	ready := status.Request{Ready: true}
 	findings := []books.Finding{{Level: "decision", Code: "stale", File: "metafore/requests/COV-4/request.yml", Message: "slot 1 is stale", Request: "COV-4"}}
-	if err := bs.SetCheck(ctx, pid, findings, map[string]status.Request{"COV-1": ready, "COV-2": ready, "COV-3": ready, "COV-4": {Stale: []status.Stale{{Slot: "1"}}}}); err != nil {
+	if err := bs.SetCheck(ctx, pid, findings, map[string]status.Request{"COV-1": ready, "COV-2": ready, "COV-3": ready, "COV-4": {Stale: []status.Stale{{Page: "help/old.md"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bs.SetRequestState(ctx, pid, "COV-3", books.Proposed); err != nil {
@@ -111,7 +107,7 @@ func (f *exportFixture) apply(id string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	res, err := anchors.Apply(tree, id)
+	res, err := anchors.ApplyMarks(tree, id)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -245,9 +241,9 @@ func TestBooksExportRefusals(t *testing.T) {
 func TestBooksExportRefusesWhatApplyRefuses(t *testing.T) {
 	f := newExportFixture(t)
 	f.apply("COV-1")
-	// COV-6 has a slot with no anchor, but Check said ready.
+	// COV-6 is after COV-2, still open, but Check said ready.
 	ctx := context.Background()
-	if _, err := f.books.CreateRequest(ctx, f.pid, books.Request{ID: "COV-6", Config: []byte("title: Six\nslots:\n  1:\n    text: x\n")}); err != nil {
+	if _, err := f.books.CreateRequest(ctx, f.pid, books.Request{ID: "COV-6", Config: []byte("title: Six\nchangelog: C\nafter: [COV-2]\n")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []books.State{books.Proposed, books.Approved} {
@@ -259,7 +255,7 @@ func TestBooksExportRefusesWhatApplyRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := f.get("editor", url.Values{"repo": {"acme/app"}, "request": {"COV-6"}})
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "has no anchor") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "still open") {
 		t.Fatalf("export = %d %s, want 409 with Apply's refusal", w.Code, w.Body)
 	}
 }
@@ -271,7 +267,7 @@ func TestBooksExportReplacedPage(t *testing.T) {
 	ctx := context.Background()
 	replace := func(id, text string) {
 		t.Helper()
-		rq := books.Request{ID: id, Config: []byte("title: " + id + "\nremoves:\n  help/old.md: " + anchors.PageHash(exportOld) + "\n"),
+		rq := books.Request{ID: id, Config: []byte("title: " + id + "\nchangelog: C\nremoves:\n  help/old.md: " + anchors.RevisionID(exportOld) + "\n"),
 			Files: []books.File{{Path: "help/old.md", Data: []byte(text)}}}
 		if _, err := f.books.CreateRequest(ctx, f.pid, rq); err != nil {
 			t.Fatal(err)

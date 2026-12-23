@@ -6,11 +6,12 @@ import { draftFor, imagePath, ops, refusedAt, relative, resolveSrc, unsaved, typ
 const view = { project: "jam", commit: "", books: [], requests: [{ id: "COV-1", title: "One" }, { id: "COV-2", title: "Two" }, { id: "COV-3", title: "Three" }] } as BooksView;
 const req = (id: string, config: string) => ({ id, config, files: [], findings: [], lifecycle: "draft", version: 1, title: "", moves: [] }) as BookRequest;
 const loaded = new Map([
-  ["COV-1", req("COV-1", "title: One\nafter: [COV-2]\nslots:\n  a: {text: \"One's.\\n\"}\n")],
-  ["COV-2", req("COV-2", "title: Two\nslots:\n  x: {text: \"Two's.\\n\"}\n")],
-  ["COV-3", req("COV-3", "title: Three\nslots:\n  y: {text: \"Three's.\\n\"}\n")],
+  ["COV-1", req("COV-1", "title: One\nafter: [COV-2]\n")],
+  ["COV-2", req("COV-2", "title: Two\n")],
+  ["COV-3", req("COV-3", "title: Three\n")],
 ]);
-const page = "---\nid: p\n---\n# P\n\n:::mf-change{req=COV-1 id=a}\nOld.\n:::\n\n:::mf-change{req=COV-2 id=x}\nOlder.\n:::\n\n:::mf-change{req=COV-3 id=y}\nOther.\n:::\n";
+const page = "---\nid: p\n---\n# P\n\n:::mf-del{req=COV-1}\nOld.\n:::\n:::mf-ins{req=COV-1}\nOne's.\n:::\n\n" +
+  ":::mf-del{req=COV-2}\nOlder.\n:::\n:::mf-ins{req=COV-2}\nTwo's.\n:::\n\n:::mf-del{req=COV-3}\nOther.\n:::\n:::mf-ins{req=COV-3}\nThree's.\n:::\n";
 
 describe("an edit session", () => {
   it("loads a page with the request and its after applied, and marks against the page with only its after applied", () => {
@@ -18,7 +19,7 @@ describe("an edit session", () => {
     expect(d.front).toBe("---\nid: p\n---\n");
     expect(d.text).toContain("One's.");
     expect(d.text).toContain("Two's.");
-    expect(d.text).toContain(":::mf-change{req=COV-3 id=y}\nOther.\n:::"); // another open request's anchor stays
+    expect(d.text).toContain(":::mf-del{req=COV-3}\nOther.\n:::\n:::mf-ins{req=COV-3}\nThree's.\n:::"); // another open request's marks stay
     expect(d.base).toContain("Old.");
     expect(d.base).not.toContain("COV-1");
     expect(d.base).toContain("Two's.");
@@ -54,10 +55,12 @@ describe("an edit session", () => {
     expect(unsaved(s)).toBe(true);
   });
 
-  it("places a refusal on the page its op names, and on the anchor it names", () => {
+  it("places a refusal on the page its op names, and on the mark it names", () => {
     const sent = [{ op: "page", page: "help/a.md" }, { op: "page", page: "help/b.md" }];
-    expect(refusedAt("op 2 (page): it changes text in COV-7's anchor for slot 3, which isn't in COV-1's after", sent))
-      .toEqual({ message: expect.any(String), page: "help/b.md", anchor: { req: "COV-7", slot: "3" } });
+    expect(refusedAt("op 2 (page): it changes a block that holds COV-7's mark, and COV-7 isn't in COV-1's after: add COV-7 to after first", sent))
+      .toEqual({ message: expect.any(String), page: "help/b.md", mark: { req: "COV-7" } });
+    expect(refusedAt("op 1 (page): it changes a block that holds COV-2's change in a line: edit it with {op: change, page, find, text, in: COV-2}", sent))
+      .toMatchObject({ mark: { req: "COV-2" } });
     expect(refusedAt("op 1 (page): it's in a table", sent)).toEqual({ message: "op 1 (page): it's in a table", page: "help/a.md" });
   });
 

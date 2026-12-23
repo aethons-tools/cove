@@ -1125,6 +1125,9 @@ func validateConfigRole(store Store, r *Role, credExists func(string) bool) erro
 	if err := r.Collaborate.Validate(); err != nil {
 		return err
 	}
+	if err := r.Placement.Validate(); err != nil {
+		return err
+	}
 	if err := ValidateTurnEnd(r.TurnEnd); err != nil {
 		return err
 	}

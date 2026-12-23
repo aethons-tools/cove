@@ -3,6 +3,7 @@ package anchors
 import (
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,30 +22,29 @@ It ships on Fridays.
 Run ` + "`just ship`" + ` to ship.
 `
 
-// opsBooks returns books with pages and requests (request.yml texts, by id).
+// opsBooks returns books with pages and requests (request.yml texts, by
+// id), in the marks model.
 func opsBooks(t *testing.T, pages map[string]string, requests map[string]string) Books {
 	t.Helper()
-	files := map[string]string{}
+	b := Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*MarkRequest{}, Broken: map[string]bool{}}
 	for p, text := range pages {
-		files[BooksDir+"/"+p] = text
+		b.Pages[p] = text
 	}
 	for id, yml := range requests {
-		files[RequestsDir+"/"+id+"/"+RequestYML] = yml
+		r, problems := ParseMarkRequest(id, yml)
+		if len(problems) > 0 {
+			t.Fatalf("%s: %+v", id, problems)
+		}
+		b.Requests[id] = r
 	}
-	return loadTree(t, files)
+	return b
 }
 
 func str(s string) *string { return &s }
 
-// edited applies ops to request id and returns the books after, failing on
-// a refusal, or when the request is left with a finding Check would report.
-func edited(t *testing.T, b Books, id string, ops ...Op) (Books, Edited) {
-	t.Helper()
-	e, err := ApplyOps(b, id, ops)
-	if err != nil {
-		t.Fatalf("ApplyOps: %v", err)
-	}
-	after := Books{Pages: map[string]string{}, Files: b.Files, Requests: map[string]*Request{}, Broken: b.Broken}
+// withEdit returns b with e's changes to request id in it.
+func withEdit(b Books, id string, e Edited) Books {
+	after := Books{Pages: map[string]string{}, Files: b.Files, Requests: map[string]*MarkRequest{}, Broken: b.Broken}
 	for p, text := range b.Pages {
 		after.Pages[p] = text
 	}
@@ -58,8 +58,21 @@ func edited(t *testing.T, b Books, id string, ops ...Op) (Books, Edited) {
 		after.Requests[q] = r
 	}
 	after.Requests[id] = e.Request
-	for _, p := range analyze(after).problems {
-		if p.Req == id && p.Code != "unanchored" {
+	return after
+}
+
+// edited applies ops to request id and returns the books after, failing on
+// a refusal, or when the request is left with a finding Check would report.
+func edited(t *testing.T, b Books, id string, ops ...Op) (Books, Edited) {
+	t.Helper()
+	e, err := ApplyOps(b, id, ops)
+	if err != nil {
+		t.Fatalf("ApplyOps: %v", err)
+	}
+	after := withEdit(b, id, e)
+	problems, _ := Analyze(after)
+	for _, p := range problems {
+		if p.Req == id {
 			t.Errorf("finding after the ops: %+v", p)
 		}
 	}
@@ -76,35 +89,46 @@ func refusedOps(t *testing.T, b Books, id, want string, ops ...Op) {
 	}
 }
 
-const reqR = "title: R\nchangelog: R\n"
+// viewOf returns page p.md as book_read(p.md, [R]) gives it.
+func viewOf(b Books) string { return OverlayMarks(b, []string{"R"}).Pages["p.md"] }
 
-func slotOf(t *testing.T, r *Request, id string) Slot {
-	t.Helper()
-	s, ok := r.Slot(id)
-	if !ok {
-		t.Fatalf("no slot %s in %+v", id, r.Slots)
-	}
-	return s
-}
+const reqR = "title: R\nchangelog: R\n"
 
 func TestOpChange(t *testing.T) {
 	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
 	after, e := edited(t, b, "R", Op{Op: "change", Page: "p.md", Find: "and a tag", Text: str("and a signed tag")})
-	if !strings.Contains(after.Pages["p.md"], ":mf-change[and a tag]{req=R id=1}") {
+	if !strings.Contains(after.Pages["p.md"], ":mf-del[and a tag]{req=R}:mf-ins[and a signed tag]{req=R}.") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
-	s := slotOf(t, e.Request, "1")
-	if *s.Text != "and a signed tag" || *s.Anchored != Hash("and a tag") {
-		t.Errorf("slot %+v", s)
+	if len(e.Requests) != 0 {
+		t.Errorf("other requests changed: %v", e.Requests)
 	}
-	// A second change takes the next slot.
-	_, e = edited(t, after, "R", Op{Op: "change", Page: "p.md", Find: "Fridays", Text: str("Mondays")})
-	slotOf(t, e.Request, "2")
+	if got := viewOf(after); !strings.Contains(got, "*ship notes* and a signed tag.") {
+		t.Errorf("view:\n%s", got)
+	}
+	// A change that cuts emphasis takes all of it.
+	after, _ = edited(t, b, "R", Op{Op: "change", Page: "p.md", Find: "ship notes* and", Text: str("notes* and")})
+	if !strings.Contains(after.Pages["p.md"], "has :mf-del[*ship notes* and]{req=R}:mf-ins[*notes* and]{req=R} a tag") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+	// A change across blocks is container marks around the blocks it
+	// touches.
+	after, _ = edited(t, b, "R", Op{Op: "change", Page: "p.md", Find: "Fridays.\n\n* One", Text: str("Mondays.\n\n* First")})
+	want := ":::mf-del{req=R}\n\nEach release has *ship notes* and a tag.\nIt ships on Fridays.\n\n* One item\n* Two items\n\n:::\n\n" +
+		":::mf-ins{req=R}\n\nEach release has *ship notes* and a tag.\nIt ships on Mondays.\n\n* First item\n* Two items\n\n:::\n\nRun"
+	if !strings.Contains(after.Pages["p.md"], want) {
+		t.Errorf("page:\n%s\nwant it to hold:\n%s", after.Pages["p.md"], want)
+	}
+	// A change to text with a blank line in it is blocks.
+	after, _ = edited(t, b, "R", Op{Op: "change", Page: "p.md", Find: "Fridays.", Text: str("Fridays.\n\nAnd Mondays.")})
+	if !strings.Contains(after.Pages["p.md"], ":::mf-ins{req=R}\n\nEach release has *ship notes* and a tag.\nIt ships on Fridays.\n\nAnd Mondays.\n\n:::") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
 }
 
 func TestOpChangeRefusals(t *testing.T) {
-	b := opsBooks(t, map[string]string{"p.md": opsPage, "q.md": "Keep :mf-change[this]{req=O id=1} here.\n"},
-		map[string]string{"R": reqR, "O": "title: O\nchangelog: O\nslots:\n  1:\n    anchored: " + Hash("this") + "\n    text: that\n"})
+	b := opsBooks(t, map[string]string{"p.md": opsPage, "q.md": "Keep :mf-del[this]{req=O}:mf-ins[that]{req=O} here.\n"},
+		map[string]string{"R": reqR, "O": "title: O\nchangelog: O\n"})
 	for _, c := range []struct {
 		name string
 		op   Op
@@ -117,15 +141,20 @@ func TestOpChangeRefusals(t *testing.T) {
 		{"no page", Op{Op: "change", Page: "none.md", Find: "x", Text: str("x")}, "there's no page none.md"},
 		{"no text", Op{Op: "change", Page: "p.md", Find: "Fridays"}, "it needs text"},
 		{"no find", Op{Op: "change", Page: "p.md", Text: str("x")}, "it needs find"},
-		{"other request", Op{Op: "change", Page: "q.md", Find: "is", Text: str("x")}, "inside O's anchor for slot 1"},
-		{"in not after", Op{Op: "change", In: &SlotRef{"O", "1"}, Find: "that", Text: str("x")}, "O isn't in R's after"},
+		{"in another's mf-del", Op{Op: "change", Page: "q.md", Find: "his", Text: str("x")}, "it's in text O removes"},
+		{"in another's mf-ins", Op{Op: "change", Page: "q.md", Find: "hat", Text: str("x")}, "it's in text O adds: add O to R's after"},
+		{"around another's mark", Op{Op: "change", Page: "q.md", Find: "Keep :mf-del[this]{req=O}", Text: str("x")}, "it's around O's mf-del"},
+		{"across part of a mark", Op{Op: "change", Page: "q.md", Find: "Keep :mf-del[th", Text: str("x")}, "it's across part of O's mf-del"},
+		{"in not after", Op{Op: "change", In: "O", Find: "that", Text: str("x")}, "O isn't in R's after"},
 		{"unknown op", Op{Op: "rename"}, `there's no op "rename"`},
+		{"slot is gone", Op{Op: "slot", Text: str("x")}, `there's no op "slot"`},
+		{"reanchor is gone", Op{Op: "reanchor"}, `there's no op "reanchor"`},
 	} {
 		t.Run(c.name, func(t *testing.T) { refusedOps(t, b, "R", c.want, c.op) })
 	}
 	// The refusal names the op, and the ops before it don't stay.
-	_, err := ApplyOps(b, "R", []Op{{Op: "change", Page: "p.md", Find: "Fridays", Text: str("x")}, {Op: "drop", Slot: "9"}})
-	if err == nil || !strings.Contains(err.Error(), "op 2 (drop): R has no slot 9") {
+	_, err := ApplyOps(b, "R", []Op{{Op: "change", Page: "p.md", Find: "Fridays", Text: str("x")}, {Op: "drop", Page: "p.md", Find: "nowhere"}})
+	if err == nil || !strings.Contains(err.Error(), "op 2 (drop): find isn't in the text") {
 		t.Errorf("got %v", err)
 	}
 	if strings.Contains(b.Pages["p.md"], "mf-") {
@@ -135,111 +164,131 @@ func TestOpChangeRefusals(t *testing.T) {
 
 func TestOpInsert(t *testing.T) {
 	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
-	after, e := edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "a tag", Text: str(" and a date")})
-	if !strings.Contains(after.Pages["p.md"], "a tag:mf-insert{req=R id=1}.") {
+	after, _ := edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "a tag", Text: str(" and a date")})
+	if !strings.Contains(after.Pages["p.md"], "a tag:mf-ins[ and a date]{req=R}.") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
-	}
-	if s := slotOf(t, e.Request, "1"); s.Anchored != nil || *s.Text != " and a date" {
-		t.Errorf("slot %+v", s)
 	}
 	after, _ = edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "Each", Before: true, Text: str("Before ")})
-	if !strings.Contains(after.Pages["p.md"], ":mf-insert{req=R id=1}Each release") {
+	if !strings.Contains(after.Pages["p.md"], ":mf-ins[Before ]{req=R}Each release") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+	// Text with a bracket that has no partner is written as a character
+	// reference, which the view turns back.
+	after, _ = edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "a tag", Text: str(" [sic")})
+	if got := viewOf(after); !strings.Contains(got, "a tag [sic.") {
+		t.Errorf("view:\n%s\npage:\n%s", got, after.Pages["p.md"])
 	}
 	// Text that ends with a line break is blocks, after the block find ends
 	// in, or before the one it starts in.
 	after, _ = edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "ship notes", Text: str("A new paragraph.\n")})
-	if !strings.Contains(after.Pages["p.md"], "It ships on Fridays.\n\n::mf-insert{req=R id=1}\n\n* One item") {
+	if !strings.Contains(after.Pages["p.md"], "It ships on Fridays.\n\n:::mf-ins{req=R}\n\nA new paragraph.\n\n:::\n\n* One item") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
 	after, _ = edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "Two items", Before: true, Text: str("Intro.\n")})
-	if !strings.Contains(after.Pages["p.md"], "It ships on Fridays.\n\n::mf-insert{req=R id=1}\n\n* One item") {
+	if !strings.Contains(after.Pages["p.md"], "It ships on Fridays.\n\n:::mf-ins{req=R}\n\nIntro.\n\n:::\n\n* One item") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
 	after, _ = edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "to ship.", Text: str("The end.\n")})
-	if !strings.HasSuffix(after.Pages["p.md"], "to ship.\n\n::mf-insert{req=R id=1}\n") {
+	if !strings.HasSuffix(after.Pages["p.md"], "to ship.\n\n:::mf-ins{req=R}\n\nThe end.\n\n:::\n") {
 		t.Errorf("page:\n%q", after.Pages["p.md"])
 	}
 	refusedOps(t, b, "R", "in code", Op{Op: "insert", Page: "p.md", Find: "`just", Text: str("x")})
 	refusedOps(t, b, "R", "a delete takes no text", Op{Op: "delete", Page: "p.md", Find: "Fridays", Text: str("x")})
+	refusedOps(t, b, "R", "an insert needs text", Op{Op: "insert", Page: "p.md", Find: "Fridays", Text: str("")})
+	refusedOps(t, opsBooks(t, map[string]string{"p.md": "A [link](https://example.com) here.\n"}, map[string]string{"R": reqR}), "R",
+		"it's inside markup", Op{Op: "insert", Page: "p.md", Find: "https://", Text: str("x")})
 }
 
 func TestOpDelete(t *testing.T) {
 	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
-	after, e := edited(t, b, "R", Op{Op: "delete", Page: "p.md", Find: "Two"})
-	if !strings.Contains(after.Pages["p.md"], ":::mf-delete{req=R id=1}\n\n* One item\n* Two items\n\n:::") {
+	after, _ := edited(t, b, "R", Op{Op: "delete", Page: "p.md", Find: "Two"})
+	if !strings.Contains(after.Pages["p.md"], "* One item\n* :mf-del[Two]{req=R} items") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
-	if s := slotOf(t, e.Request, "1"); s.Text != nil || *s.Anchored != Hash("* One item * Two items") {
-		t.Errorf("slot %+v", s)
+	after, _ = edited(t, b, "R", Op{Op: "delete", Page: "p.md", Find: "item\n* Two"})
+	if !strings.Contains(after.Pages["p.md"], ":::mf-del{req=R}\n\n* One item\n* Two items\n\n:::") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+	if got := viewOf(after); strings.Contains(got, "One item") {
+		t.Errorf("view:\n%s", got)
 	}
 }
 
-// afterBooks has request A, whose change slot text holds a paragraph, and
-// R, after A.
+// afterBooks has request A, which changes a paragraph to another, and R,
+// after A.
 func afterBooks(t *testing.T) Books {
-	page := "One.\n\n:::mf-change{req=A id=1}\n\nOld.\n\n:::\n\nTwo.\n"
+	page := "One.\n\n:::mf-del{req=A}\n\nOld.\n\n:::\n\n:::mf-ins{req=A}\n\nNew text here.\n\n:::\n\nTwo.\n"
 	return opsBooks(t, map[string]string{"p.md": page}, map[string]string{
-		"A": "title: A\nchangelog: A\nslots:\n  1:\n    anchored: " + Hash("Old.") + "\n    text: |\n      New text here.\n",
+		"A": "title: A\nchangelog: A\n",
 		"R": reqR + "after: [A]\n",
 	})
 }
 
-func TestOpsInAnotherRequestsSlot(t *testing.T) {
+func TestOpsInTheTextAnotherRequestAdds(t *testing.T) {
 	b := afterBooks(t)
-	after, e := edited(t, b, "R", Op{Op: "change", In: &SlotRef{"A", "1"}, Find: "text", Text: str("words")})
-	if got := *slotOf(t, after.Requests["A"], "1").Text; got != "New :mf-change[text]{req=R id=1} here.\n" {
-		t.Errorf("A's slot text %q", got)
-	}
-	if _, ok := e.Requests["A"]; !ok {
-		t.Error("A isn't among the requests edited")
-	}
-	if len(e.Pages) != 0 {
-		t.Errorf("pages edited: %v", e.Pages)
-	}
-	// Dropping the slot strips the anchor from A's slot text.
-	after, _ = edited(t, after, "R", Op{Op: "drop", Slot: "1"})
-	if got := *slotOf(t, after.Requests["A"], "1").Text; got != "New text here.\n" {
-		t.Errorf("A's slot text %q", got)
-	}
-}
-
-func TestOpSlotDropReanchor(t *testing.T) {
-	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
-	after, _ := edited(t, b, "R",
-		Op{Op: "change", Page: "p.md", Find: "and a tag", Text: str("x")},
-		Op{Op: "delete", Page: "p.md", Find: "Two items"},
-		Op{Op: "slot", Slot: "1", Text: str("and two tags")})
-	if got := *slotOf(t, after.Requests["R"], "1").Text; got != "and two tags" {
-		t.Errorf("slot 1 text %q", got)
-	}
-	refusedOps(t, after, "R", "slot 2 is a delete's", Op{Op: "slot", Slot: "2", Text: str("x")})
-	refusedOps(t, after, "R", "R has no slot 7", Op{Op: "slot", Slot: "7", Text: str("x")})
-
-	// A stale slot reanchors to what its anchor encloses now.
-	stale := after.Pages["p.md"]
-	after.Pages = map[string]string{"p.md": strings.Replace(stale, "[and a tag]", "[and a\n  big tag]", 1)}
-	if s := analyze(after).states["R"]; len(s.Stale) != 1 {
-		t.Fatalf("stale %v", s.Stale)
-	}
-	after, _ = edited(t, after, "R", Op{Op: "reanchor", Slot: "1"})
-	if got := *slotOf(t, after.Requests["R"], "1").Anchored; got != Hash("and a big tag") {
-		t.Errorf("anchored %s", got)
-	}
-
-	after, e := edited(t, after, "R", Op{Op: "drop", Slot: "2"})
-	if strings.Contains(after.Pages["p.md"], "mf-delete") {
+	after, e := edited(t, b, "R", Op{Op: "change", In: "A", Find: "text", Text: str("words")})
+	if !strings.Contains(after.Pages["p.md"], ":::mf-ins{req=A}\n\nNew :mf-del[text]{req=R}:mf-ins[words]{req=R} here.\n\n:::") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
-	if _, ok := e.Request.Slot("2"); ok {
-		t.Error("slot 2 is still there")
+	if len(e.Requests) != 0 {
+		t.Errorf("requests edited: %v", e.Requests)
 	}
-	// A slot with no anchor drops too.
-	b.Requests["R"].Slots = []Slot{{ID: "5", Text: str("x")}}
-	_, e = edited(t, b, "R", Op{Op: "drop", Slot: "5"})
-	if len(e.Request.Slots) != 0 {
-		t.Errorf("slots %+v", e.Request.Slots)
+	if got := viewOf(after); !strings.Contains(got, "New words here.") {
+		t.Errorf("view:\n%s", got)
 	}
+	// Container marks inside A's mf-ins lengthen its fences.
+	after, _ = edited(t, b, "R", Op{Op: "delete", In: "A", Find: "New text here."})
+	want := "::::mf-ins{req=A}\n\n:::mf-del{req=R}\n\nNew text here.\n\n:::\n\n::::"
+	if !strings.Contains(after.Pages["p.md"], want) {
+		t.Errorf("page:\n%s\nwant it to hold:\n%s", after.Pages["p.md"], want)
+	}
+	// Dropping R's mark leaves A's text as it was.
+	after, _ = edited(t, after, "R", Op{Op: "drop", Page: "p.md", Find: "New text here."})
+	if strings.Contains(after.Pages["p.md"], "req=R") || !strings.Contains(viewOf(after), "New text here.") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+	// In A's new page, a mark goes in its text.
+	b.Requests["A"].Files = map[string]string{"new.md": "# New\n\nFresh words.\n"}
+	_, e = edited(t, b, "R", Op{Op: "change", In: "A", Page: "new.md", Find: "Fresh", Text: str("Fresher")})
+	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R}:mf-ins[Fresher]{req=R} words.\n" {
+		t.Errorf("A's new page %q", got)
+	}
+	refusedOps(t, b, "R", "find isn't in the text A adds", Op{Op: "change", In: "A", Find: "Two", Text: str("x")})
+	refusedOps(t, b, "R", "it's in text A removes", Op{Op: "change", Page: "p.md", Find: "Old", Text: str("x")})
+}
+
+func TestOpsOnTheRequestsOwnMarks(t *testing.T) {
+	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
+	after, _ := edited(t, b, "R", Op{Op: "change", Page: "p.md", Find: "and a tag", Text: str("and a signed tag")})
+	// An edit in the text the request adds edits it as it is.
+	again, _ := edited(t, after, "R", Op{Op: "change", Page: "p.md", Find: "signed", Text: str("dated")})
+	if !strings.Contains(again.Pages["p.md"], ":mf-del[and a tag]{req=R}:mf-ins[and a dated tag]{req=R}.") {
+		t.Errorf("page:\n%s", again.Pages["p.md"])
+	}
+	// Deleting all of it drops the mf-ins, leaving the mf-del.
+	again, _ = edited(t, after, "R", Op{Op: "delete", Page: "p.md", Find: "and a signed tag"})
+	if !strings.Contains(again.Pages["p.md"], "*ship notes* :mf-del[and a tag]{req=R}.") {
+		t.Errorf("page:\n%s", again.Pages["p.md"])
+	}
+	refusedOps(t, after, "R", "it's in text R removes: drop that mark first", Op{Op: "change", Page: "p.md", Find: "and a tag", Text: str("x")})
+	refusedOps(t, after, "R", "it's around R's own mf-del", Op{Op: "change", Page: "p.md", Find: "notes* :mf-del[and a tag]{req=R}", Text: str("x")})
+
+	// drop takes a mark out: an mf-del keeps its text, an mf-ins goes.
+	dropped, _ := edited(t, after, "R", Op{Op: "drop", Page: "p.md", Find: "signed"})
+	if !strings.Contains(dropped.Pages["p.md"], "*ship notes* :mf-del[and a tag]{req=R}.") {
+		t.Errorf("page:\n%s", dropped.Pages["p.md"])
+	}
+	dropped, _ = edited(t, dropped, "R", Op{Op: "drop", Page: "p.md", Find: "and a tag"})
+	if dropped.Pages["p.md"] != opsPage {
+		t.Errorf("page:\n%s", dropped.Pages["p.md"])
+	}
+	blocks, _ := edited(t, b, "R", Op{Op: "delete", Page: "p.md", Find: "item\n* Two"})
+	dropped, _ = edited(t, blocks, "R", Op{Op: "drop", Page: "p.md", Find: "One item"})
+	if dropped.Pages["p.md"] != opsPage {
+		t.Errorf("page:\n%q", dropped.Pages["p.md"])
+	}
+	refusedOps(t, b, "R", "find isn't in a mark of R", Op{Op: "drop", Page: "p.md", Find: "Fridays"})
+	refusedOps(t, b, "R", "it needs a page and find", Op{Op: "drop", Page: "p.md"})
 }
 
 func TestOpPages(t *testing.T) {
@@ -259,7 +308,7 @@ func TestOpPages(t *testing.T) {
 	if r.Files["images/b.png"] != "BYTES" {
 		t.Errorf("files %v", r.Files)
 	}
-	if len(r.Removes) != 1 || r.Removes[0] != (Removal{"old.md", PageHash("# Old\n")}) {
+	if len(r.Removes) != 1 || r.Removes[0] != (PageRevision{"old.md", PageRevisionID("# Old\n")}) {
 		t.Errorf("removes %+v", r.Removes)
 	}
 	// Removing a new page drops it; a page op on one rewrites it.
@@ -285,7 +334,8 @@ func TestOpPages(t *testing.T) {
 	} {
 		refusedOps(t, b, "R", c.want, c.op)
 	}
-	// A folder where a page the request removes was is fine, as for Apply.
+	// A folder where a page the request removes was is fine, as for
+	// ApplyMarks.
 	edited(t, after, "R", Op{Op: "add-page", Path: "old.md/new.md", Text: str("# New\n")})
 	refusedOps(t, after, "R", "R already removes old.md", Op{Op: "remove-page", Path: "old.md"})
 	refusedOps(t, after, "R", "R removes old.md", Op{Op: "change", Page: "old.md", Find: "Old", Text: str("x")})
@@ -304,47 +354,19 @@ func TestOpFields(t *testing.T) {
 }
 
 func TestOpsRefuseARequestThatIsntThere(t *testing.T) {
-	refusedOps(t, afterBooks(t), "NOPE", "there's no request NOPE", Op{Op: "fields", Title: str("x")})
-}
-
-// A new slot's id is past those of the request's anchors already in the
-// books, even one with no slot, so that no two anchors share an id.
-func TestOpsNewSlotPassesStrayAnchors(t *testing.T) {
-	b := opsBooks(t, map[string]string{"p.md": opsPage, "q.md": "# Q\n\n:mf-change[Stray]{req=R id=1}\n"}, map[string]string{"R": reqR})
-	e, err := ApplyOps(b, "R", []Op{{Op: "change", Page: "p.md", Find: "Fridays", Text: str("Mondays")}})
-	if err != nil {
-		t.Fatalf("ApplyOps: %v", err)
-	}
-	if len(e.Request.Slots) != 1 || e.Request.Slots[0].ID != "2" {
-		t.Errorf("slots %+v, want one slot 2", e.Request.Slots)
-	}
-	after := Books{Pages: map[string]string{"p.md": e.Pages["p.md"], "q.md": b.Pages["q.md"]}, Requests: map[string]*Request{"R": e.Request}}
-	for _, p := range analyze(after).problems {
-		if p.Code == "duplicate-slot" {
-			t.Errorf("finding after the op: %+v", p)
-		}
-	}
-	// The page op takes the same ids.
-	text := strings.Replace(opsPage, "Two items", "Two more items", 1)
-	e, err = ApplyOps(b, "R", []Op{{Op: "page", Page: "p.md", Text: &text}})
-	if err != nil {
-		t.Fatalf("ApplyOps: %v", err)
-	}
-	if len(e.Request.Slots) != 1 || e.Request.Slots[0].ID != "2" {
-		t.Errorf("slots %+v, want one slot 2", e.Request.Slots)
-	}
+	refusedOps(t, afterBooks(t), "NOPE", "there's no open request NOPE", Op{Op: "fields", Title: str("x")})
 }
 
 func TestOpsRefuseAFormatError(t *testing.T) {
 	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{"R": reqR})
-	// A slot's text with an anchor of its own request.
-	refusedOps(t, b, "R", "it makes format errors", Op{Op: "change", Page: "p.md", Find: "Fridays", Text: str(":mf-insert{req=R id=9}")})
+	// Text with a mark of its own request in it.
+	refusedOps(t, b, "R", "it makes format errors", Op{Op: "change", Page: "p.md", Find: "Fridays", Text: str(":mf-ins[x]{req=R}")})
 }
 
 // frontOf returns request r's front entry for p.md's field.
-func frontOf(t *testing.T, r *Request, field string) FrontEntry {
+func frontOf(t *testing.T, r *MarkRequest, field string) FrontChange {
 	t.Helper()
-	f, ok := r.FrontEntry("p.md", field)
+	f, ok := r.frontChange("p.md", field)
 	if !ok {
 		t.Fatalf("no front entry for %s in %+v", field, r.Front)
 	}
@@ -359,49 +381,52 @@ func TestOpFront(t *testing.T) {
 	if len(e.Pages) != 0 {
 		t.Errorf("the page changed:\n%s", e.Pages["p.md"])
 	}
-	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || *f.Text != `"Releases: how they ship."` {
+	if f := frontOf(t, e.Request, "summary"); *f.Was != "A page" || *f.Text != `"Releases: how they ship."` {
 		t.Errorf("set: %+v", f)
 	}
-	if f := frontOf(t, e.Request, "read_when"); f.Anchored != nil || *f.Text != "- you ship\n- you tag\n" {
+	if f := frontOf(t, e.Request, "read_when"); f.Was != nil || *f.Text != "- you ship\n- you tag\n" {
 		t.Errorf("add: %+v", f)
 	}
 	want := "---\nsummary: \"Releases: how they ship.\"\nread_when:\n  - you ship\n  - you tag\n---\n"
-	if got := Overlay(after, []string{"R"}).Pages["p.md"]; !strings.HasPrefix(got, want) {
+	if got := viewOf(after); !strings.HasPrefix(got, want) {
 		t.Errorf("view:\n%s", got)
 	}
 	// Deleting a field the request adds drops its entry; deleting one the
-	// page has writes an anchored-only entry.
+	// page has writes an entry with only was.
 	after, e = edited(t, after, "R",
 		Op{Op: "front", Page: "p.md", Field: "read_when"},
 		Op{Op: "front", Page: "p.md", Field: "summary"})
-	if _, ok := e.Request.FrontEntry("p.md", "read_when"); ok {
+	if _, ok := e.Request.frontChange("p.md", "read_when"); ok {
 		t.Errorf("read_when kept: %+v", e.Request.Front)
 	}
-	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || f.Text != nil {
+	if f := frontOf(t, e.Request, "summary"); *f.Was != "A page" || f.Text != nil {
 		t.Errorf("delete: %+v", f)
 	}
-	// Setting a field back to its value drops its entry.
-	_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str("A page")})
-	if len(e.Request.Front) != 0 {
-		t.Errorf("front %+v", e.Request.Front)
+	// Setting a field back to its value drops its entry, a line break
+	// after it or not.
+	for _, v := range []string{"A page", "A page\n"} {
+		_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str(v)})
+		if len(e.Request.Front) != 0 {
+			t.Errorf("%q: front %+v", v, e.Request.Front)
+		}
 	}
-	yml, err := WriteRequest(frontRequest(t, b))
-	if err != nil || !strings.Contains(yml, "front:\n  p.md:\n    summary:\n") {
+	// A change only in whitespace is a change.
+	for _, v := range []string{"A  page", "\"A page\"", "|\n  A page\n"} {
+		_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str(v)})
+		if f := frontOf(t, e.Request, "summary"); *f.Text != v {
+			t.Errorf("%q: %+v", v, f)
+		}
+	}
+	yml, err := WriteMarkRequest(e.Request)
+	if err != nil || !strings.Contains(yml, "front:\n  p.md:\n    summary:\n      was: |-\n        A page\n") {
 		t.Errorf("request.yml %v:\n%s", err, yml)
 	}
-}
-
-// frontRequest returns R with a front op for p.md's summary applied.
-func frontRequest(t *testing.T, b Books) *Request {
-	t.Helper()
-	_, e := edited(t, b, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str("x")})
-	return e.Request
 }
 
 func TestOpFrontRefusals(t *testing.T) {
 	b := opsBooks(t, map[string]string{"p.md": opsPage}, map[string]string{
 		"R": reqR,
-		"O": "title: O\nchangelog: O\nfront:\n  p.md:\n    summary:\n      anchored: " + Hash("A page") + "\n      text: B page\n",
+		"O": "title: O\nchangelog: O\nfront:\n  p.md:\n    summary:\n      was: A page\n      text: B page\n",
 	})
 	for _, c := range []struct {
 		name string
@@ -419,7 +444,7 @@ func TestOpFrontRefusals(t *testing.T) {
 	refusedOps(t, b, "R", "change a field with {op: front", Op{Op: "change", Page: "p.md", Find: "A page", Text: str("x")})
 	// With O in after, the entry is written over O's text.
 	_, e := edited(t, b, "R", Op{Op: "fields", After: &[]string{"O"}}, Op{Op: "front", Page: "p.md", Field: "summary", Text: str("C page")})
-	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("B page") {
+	if f := frontOf(t, e.Request, "summary"); *f.Was != "B page" {
 		t.Errorf("after O: %+v", f)
 	}
 }
@@ -427,7 +452,7 @@ func TestOpFrontRefusals(t *testing.T) {
 func TestPageOpFront(t *testing.T) {
 	b := opsBooks(t, map[string]string{"p.md": "---\nsummary: A page\ntitle: T\nread_when: never\n---\n# P\n\nText.\n"}, map[string]string{
 		"R": reqR,
-		"O": "title: O\nchangelog: O\nfront:\n  p.md:\n    title:\n      anchored: " + Hash("T") + "\n      text: U\n",
+		"O": "title: O\nchangelog: O\nfront:\n  p.md:\n    title:\n      was: T\n      text: U\n",
 	})
 	view := viewOf(b)
 	text := strings.Replace(strings.Replace(view, "summary: A page", "summary: B page", 1), "read_when: never\n", "owns: it\n", 1)
@@ -436,27 +461,155 @@ func TestPageOpFront(t *testing.T) {
 	if len(e.Request.Front) != 3 {
 		t.Errorf("front %+v", e.Request.Front)
 	}
-	if f := frontOf(t, e.Request, "summary"); *f.Anchored != Hash("A page") || *f.Text != "B page" {
+	if f := frontOf(t, e.Request, "summary"); *f.Was != "A page" || *f.Text != "B page" {
 		t.Errorf("summary %+v", f)
 	}
-	if f := frontOf(t, e.Request, "read_when"); *f.Anchored != Hash("never") || f.Text != nil {
+	if f := frontOf(t, e.Request, "read_when"); *f.Was != "never" || f.Text != nil {
 		t.Errorf("read_when %+v", f)
 	}
-	if f := frontOf(t, e.Request, "owns"); f.Anchored != nil || *f.Text != "it" {
+	if f := frontOf(t, e.Request, "owns"); f.Was != nil || *f.Text != "it" {
 		t.Errorf("owns %+v", f)
 	}
-	if strings.Contains(after.Pages["p.md"], "B page") || !strings.Contains(after.Pages["p.md"], "::mf-insert{req=R id=1}") {
+	if strings.Contains(after.Pages["p.md"], "B page") || !strings.Contains(after.Pages["p.md"], ":::mf-ins{req=R}\n\nMore.\n\n:::") {
 		t.Errorf("page:\n%s", after.Pages["p.md"])
 	}
 	if got, want := viewOf(after), text[:frontEnd(text)]; !strings.HasPrefix(got, want) {
 		t.Errorf("view:\n%s\nwant its front matter:\n%s", got, want)
+	}
+	// Front matter the op can't write as fields' values is refused: YAML
+	// that doesn't parse as a whole, an edit that isn't a field's value,
+	// and front matter with no closing fence.
+	for _, c := range []struct{ name, from, to, want string }{
+		{"not YAML", "summary: A page", "summary: a: b", "the front matter isn't valid YAML"},
+		{"a comment", "summary: A page\n", "summary: A page\n# note\n", "the front matter changes more than its fields' values"},
+		{"reordered", "summary: A page\ntitle: T\n", "title: T\nsummary: A page\n", "the front matter changes more than its fields' values"},
+		{"a field added between", "title: T\n", "owns: it\ntitle: T\n", "the front matter changes more than its fields' values"},
+		{"unclosed", "read_when: never\n---\n", "read_when: never\n", "the front matter has no closing ---"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			refusedOps(t, b, "R", c.want, Op{Op: "page", Page: "p.md", Text: str(strings.Replace(viewOf(b), c.from, c.to, 1))})
+		})
+	}
+	// A change only in whitespace is a change.
+	_, e = pageOp(t, b, strings.Replace(viewOf(b), "summary: A page", "summary: \"A  page\"", 1))
+	if f := frontOf(t, e.Request, "summary"); *f.Text != "\"A  page\"" {
+		t.Errorf("summary %+v", f)
+	}
+	// A blank line, and a field's value written otherwise, aren't refused.
+	_, e = pageOp(t, b, strings.Replace(viewOf(b), "read_when: never\n", "read_when:   never\n\n", 1))
+	if len(e.Request.Front) != 0 {
+		t.Errorf("front %+v", e.Request.Front)
 	}
 	// O's field is refused until O is in after.
 	refusedOps(t, b, "R", "add O to after first", Op{Op: "page", Page: "p.md", Text: str(strings.Replace(view, "title: T", "title: V", 1))})
 	b.Requests["R"].After = []string{"O"}
 	view = viewOf(b)
 	_, e = pageOp(t, b, strings.Replace(view, "title: U", "title: V", 1))
-	if f := frontOf(t, e.Request, "title"); *f.Anchored != Hash("U") || *f.Text != "V" {
+	if f := frontOf(t, e.Request, "title"); *f.Was != "U" || *f.Text != "V" {
 		t.Errorf("title %+v", f)
+	}
+}
+
+// Blocks put between two blocks with no blank line between them would
+// leave one in the as-is text: the block before takes them in, as a
+// change.
+func TestOpInsertWithNoBlankLine(t *testing.T) {
+	page := "---\nsummary: S\n---\n# Title\nFirst paragraph.\n"
+	b := opsBooks(t, map[string]string{"p.md": page}, map[string]string{"R": reqR})
+	after, _ := edited(t, b, "R", Op{Op: "insert", Page: "p.md", Find: "# Title", Text: str("Intro.\n")})
+	want := "---\nsummary: S\n---\n:::mf-del{req=R}\n\n# Title\n\n:::\n\n:::mf-ins{req=R}\n\n# Title\n\nIntro.\n\n:::\nFirst paragraph.\n"
+	if after.Pages["p.md"] != want {
+		t.Errorf("page:\n%q\nwant:\n%q", after.Pages["p.md"], want)
+	}
+	if StripMarks(after.Pages["p.md"]) != page {
+		t.Errorf("as-is:\n%q", StripMarks(after.Pages["p.md"]))
+	}
+	if got := viewOf(after); !slices.Equal(keysOf(got), keysOf("---\nsummary: S\n---\n# Title\n\nIntro.\n\nFirst paragraph.\n")) {
+		t.Errorf("view:\n%s", got)
+	}
+	// The page op does the same.
+	after, _ = pageOp(t, b, "---\nsummary: S\n---\n# Title\n\nIntro.\n\nFirst paragraph.\n")
+	if StripMarks(after.Pages["p.md"]) != page || !strings.Contains(after.Pages["p.md"], ":::mf-ins{req=R}\n\n# Title\n\nIntro.\n\n:::") {
+		t.Errorf("page op:\n%q", after.Pages["p.md"])
+	}
+}
+
+// A container mark in a team-only block would need the block's fence to
+// grow, which changes the as-is text: such an edit is refused, but a
+// change in a line of it isn't.
+func TestOpsInAContainerDirective(t *testing.T) {
+	page := "# P\n\n::::mf-ins{req=A}\n\n:::internal\nTeam.\n:::\n\n::::\n"
+	b := opsBooks(t, map[string]string{"p.md": page}, map[string]string{"A": "title: A\nchangelog: A\n", "R": reqR + "after: [A]\n"})
+	// The internal block is the top-level block of A's text that the mark
+	// goes around, so A's fence grows, not the internal block's.
+	after, _ := edited(t, b, "R", Op{Op: "delete", In: "A", Find: "Team."})
+	if !strings.Contains(after.Pages["p.md"], ":::::mf-ins{req=A}\n\n::::mf-del{req=R}\n\n:::internal\nTeam.\n:::\n\n::::\n\n:::::") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+	after, _ = edited(t, b, "R", Op{Op: "change", In: "A", Find: "Team.", Text: str("The team.")})
+	if !strings.Contains(after.Pages["p.md"], ":::internal\n:mf-del[Team.]{req=R}:mf-ins[The team.]{req=R}\n:::") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+}
+
+// The page op leaves another open request's marks as they are, and edits
+// around them.
+func TestPageOpAroundAnotherRequestsMarks(t *testing.T) {
+	page := "# P\n\nOne.\n\n:::mf-del{req=O}\nOld.\n:::\n:::mf-ins{req=O}\nNew.\n:::\n\nTwo.\n"
+	b := opsBooks(t, map[string]string{"p.md": page}, map[string]string{"O": "title: O\nchangelog: O\n", "R": reqR})
+	view := viewOf(b)
+	if !strings.Contains(view, ":::mf-ins{req=O}\nNew.\n:::") {
+		t.Fatalf("view:\n%s", view)
+	}
+	_, e := pageOp(t, b, view)
+	if len(e.Pages) != 0 {
+		t.Errorf("the view as it is changed the page:\n%s", e.Pages["p.md"])
+	}
+	after, _ := pageOp(t, b, strings.Replace(view, "Two.", "Two more.", 1))
+	if !strings.Contains(after.Pages["p.md"], ":::mf-ins{req=O}\nNew.\n:::\n\n:::mf-del{req=R}\n\nTwo.\n\n:::\n\n:::mf-ins{req=R}\n\nTwo more.\n\n:::\n") {
+		t.Errorf("page:\n%s", after.Pages["p.md"])
+	}
+}
+
+// A request's own text that holds a later request's marks keeps them: drop,
+// and edits to its new page, refuse to take them out; and the later
+// request drops its marks in that new page.
+func TestOpsKeepALaterRequestsMarks(t *testing.T) {
+	b := afterBooks(t)
+	after, _ := edited(t, b, "R", Op{Op: "change", In: "A", Find: "text", Text: str("words")})
+	refusedOps(t, after, "A", "the mark holds R's mark", Op{Op: "drop", Page: "p.md", Find: "New"})
+
+	b.Requests["A"].Files = map[string]string{"new.md": "# New\n\nFresh words.\n"}
+	after, _ = edited(t, b, "R", Op{Op: "change", In: "A", Page: "new.md", Find: "Fresh", Text: str("Fresher")})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "change", Page: "new.md", Find: "Fresh]", Text: str("x")})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "delete", Page: "new.md", Find: "words."})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "page", Page: "new.md", Text: str("# New\n")})
+	refusedOps(t, after, "A", "holds R's mark", Op{Op: "remove-page", Path: "new.md"})
+	edited(t, after, "A", Op{Op: "change", Page: "new.md", Find: "# New", Text: str("# Newer")})
+	refusedOps(t, after, "A", "inside R's mark", Op{Op: "insert", Page: "new.md", Find: "Fresher", Text: str(" and")})
+	edited(t, after, "A", Op{Op: "insert", Page: "new.md", Find: "words.", Text: str(" More.")})
+	refusedOps(t, after, "R", "times", Op{Op: "drop", Page: "new.md", Find: "e"})
+	_, e := edited(t, after, "R", Op{Op: "drop", Page: "new.md", Find: "Fresher"})
+	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R} words.\n" {
+		t.Errorf("A's new page %q", got)
+	}
+
+	// R's drop finds the new page that holds its mark, not an earlier
+	// request's page of the same path that only names R.
+	b.Requests["0"] = &MarkRequest{ID: "0", Title: "0", Changelog: "0", Files: map[string]string{"new.md": "# New\n\nFresher, as R said.\n"}}
+	after, _ = edited(t, b, "R", Op{Op: "change", In: "A", Page: "new.md", Find: "Fresh", Text: str("Fresher")})
+	_, e = edited(t, after, "R", Op{Op: "drop", Page: "new.md", Find: "Fresher]"})
+	if got := e.Requests["A"].Files["new.md"]; got != "# New\n\n:mf-del[Fresh]{req=R} words.\n" {
+		t.Errorf("A's new page %q", got)
+	}
+}
+
+// Dropping an mf-del keeps what it holds, another request's mark too.
+func TestDropADelThatHoldsAMark(t *testing.T) {
+	page := "# P\n\n::::mf-del{req=A}\n\n:::mf-del{req=R}\nOld.\n:::\n\n::::\n"
+	b := opsBooks(t, map[string]string{"p.md": page}, map[string]string{"A": "title: A\nchangelog: A\n", "R": reqR})
+	after, _ := edited(t, b, "A", Op{Op: "drop", Page: "p.md", Find: "Old."})
+	if got := after.Pages["p.md"]; !strings.Contains(got, ":::mf-del{req=R}\nOld.\n:::") || strings.Contains(got, "req=A") {
+		t.Errorf("page:\n%s", got)
 	}
 }
