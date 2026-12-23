@@ -3,8 +3,7 @@ package anchors
 // marks.go: the marks model (books-requests.md, "Marks"), where a request's
 // marks in a page hold all of its change, the text it removes (mf-del) and
 // the text it adds (mf-ins), and a request has no slots and no hashes.
-// Nothing in Jam reads it yet beside protophor's anchors; Convert writes it
-// from protophor's format.
+// Convert writes it from protophor's format.
 
 import (
 	"fmt"

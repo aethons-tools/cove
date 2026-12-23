@@ -174,7 +174,7 @@ func (b *BooksExport) whole(ctx context.Context, project, name string, copies ma
 			if err != nil {
 				return nil, err
 			}
-			c.Files = append(c.Files, exportFile(f.Path, books.RevisionData(anchors.StripPage, f.Path, f.Data), max(n, 1)))
+			c.Files = append(c.Files, exportFile(f.Path, books.RevisionData(anchors.StripMarksPage, f.Path, f.Data), max(n, 1)))
 		}
 		slices.SortFunc(c.Files, func(x, y BookExportFile) int { return strings.Compare(x.Path, y.Path) })
 		out = append(out, c)
@@ -211,7 +211,7 @@ func (b *BooksExport) request(ctx context.Context, project, name, id string, cop
 	if err != nil {
 		return nil, err
 	}
-	res, err := anchors.Apply(tree, id)
+	res, err := anchors.ApplyMarks(tree, id)
 	if err != nil {
 		// Check gave it ready, but the text now says otherwise.
 		return nil, refused(http.StatusConflict, findings, "%v", err)
@@ -230,12 +230,12 @@ func (b *BooksExport) request(ctx context.Context, project, name, id string, cop
 		if _, has := copies[folder]; !ok || !has {
 			continue
 		}
-		data := books.RevisionData(anchors.StripPage, path, []byte(res.Written[p]))
+		data := books.RevisionData(anchors.StripMarksPage, path, []byte(res.Written[p]))
 		n := int64(0)
 		f, err := b.books.File(ctx, project, folder, path)
 		switch {
 		case err == nil:
-			if bytes.Equal(books.RevisionData(anchors.StripPage, path, f.Data), data) {
+			if bytes.Equal(books.RevisionData(anchors.StripMarksPage, path, f.Data), data) {
 				continue // its as-is text doesn't change: no revision
 			}
 			if n, err = b.latest(ctx, project, folder, path); err != nil {

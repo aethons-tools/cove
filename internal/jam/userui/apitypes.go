@@ -976,24 +976,21 @@ type BookRequestEntry struct {
 // BookCheck is a request's Check state, as Jam's Check gives it
 // (books-requests.md, "A request's Check state").
 type BookCheck struct {
-	Ready      bool        `json:"ready"`
-	Conflicts  []string    `json:"conflicts"`
-	Stale      []BookStale `json:"stale"`
-	BlockedBy  []string    `json:"blockedBy"`
-	Unanchored []string    `json:"unanchored"`
-	NotAfter   []string    `json:"notAfter"`
-	DeadLinks  []string    `json:"deadLinks"` // the links, as written, that name no page
-	Errors     int         `json:"errors"`
+	Ready     bool        `json:"ready"`
+	Conflicts []string    `json:"conflicts"`
+	Stale     []BookStale `json:"stale"`
+	BlockedBy []string    `json:"blockedBy"`
+	NotAfter  []string    `json:"notAfter"`
+	DeadLinks []string    `json:"deadLinks"` // the links, as written, that name no page
+	Errors    int         `json:"errors"`
 }
 
-// BookStale is a slot, page, or front-matter field (page's field) whose
-// hash no longer matches the book.
+// BookStale is a page a request removes that has changed or is gone since
+// the request was written, or, with field, a front-matter field of page
+// that the request changes, whose value has changed or is gone.
 type BookStale struct {
-	Slot     string `json:"slot,omitempty"`
-	Page     string `json:"page,omitempty"`
-	Field    string `json:"field,omitempty"`
-	Anchored string `json:"anchored"`
-	Actual   string `json:"actual"`
+	Page  string `json:"page"`
+	Field string `json:"field,omitempty"`
 }
 
 // BookPage is GET …/books/{book}/pages/{path}: a page of a book.

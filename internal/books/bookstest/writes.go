@@ -411,6 +411,53 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		}
 	})
 
+	t.Run("convert", func(t *testing.T) {
+		s := imported(t)
+		mustRequest(t)(s.SetRequestState(ctx, prj, "COV-1", books.Proposed))
+		page := []books.File{{Path: "help/start.md", Data: []byte("# Start\n" + Anchor + Anchor + "Hello.\n")}}
+		two := books.Request{ID: "COV-2", Config: []byte("title: Two, converted\n"), Files: []books.File{{Path: "help/new.md", Data: []byte("# New, converted\n")}}}
+		states := map[string]status.Request{"COV-1": {Ready: true}}
+		if err := s.Convert(ctx, prj, []books.File{{Path: "help/gone.md", Data: []byte("# Gone\n")}}, nil, nil, nil); !errors.Is(err, books.ErrNotFound) {
+			t.Errorf("Convert of a page it doesn't have = %v; want ErrNotFound", err)
+		}
+		if err := s.Convert(ctx, prj, nil, []books.Request{{ID: "COV-9", Config: []byte("title: x\n")}}, nil, nil); !errors.Is(err, books.ErrNotFound) {
+			t.Errorf("Convert of a request it doesn't have = %v; want ErrNotFound", err)
+		}
+		if err := s.Convert(ctx, prj, page, []books.Request{two}, []books.Finding{{Level: "decision", Code: "stale", Request: "COV-2"}}, states); err != nil {
+			t.Fatal(err)
+		}
+		if f, _ := s.File(ctx, prj, "help", "start.md"); string(f.Data) != string(page[0].Data) {
+			t.Errorf("start.md = %q; want %q", f.Data, page[0].Data)
+		}
+		if revs := revisions(t, s, prj, "help", "start.md"); len(revs) != 1 {
+			t.Errorf("Convert made a revision: %+v", revs)
+		}
+		got := mustRequest(t)(s.Request(ctx, prj, "COV-2"))
+		if string(got.Config) != "title: Two, converted\n" || len(got.Files) != 1 || string(got.Files[0].Data) != "# New, converted\n" ||
+			got.State != books.Approved || got.Version != 1 || got.Check != nil || len(got.Findings) != 1 {
+			t.Errorf("COV-2 = %+v; want its new request.yml and files, as it was otherwise, with the new Check", got)
+		}
+		if one := mustRequest(t)(s.Request(ctx, prj, "COV-1")); one.State != books.Proposed || one.Version != 1 || one.Check == nil || !one.Check.Ready {
+			t.Errorf("COV-1 = %+v; want proposed at version 1, ready", one)
+		}
+		// A page may change its as-is text only by the conversion's escapes,
+		// and gets a revision for them, with no request.
+		if err := s.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte("# Gone\n")}}, nil, nil, states); !errors.Is(err, books.ErrAsIs) {
+			t.Errorf("Convert with an as-is change = %v; want ErrAsIs", err)
+		}
+		escaped := "# Start\nHello \\:mf-ins[x]{req=X-1}.\n"
+		s2 := newStore(t)
+		set := fixture("c1")
+		set.Books[0].Files[2].Data = []byte("# Start\nHello :mf-ins[x]{req=X-1}.\n")
+		replace(t, s2, prj, set, true)
+		if err := s2.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte(escaped)}}, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if revs := revisions(t, s2, prj, "help", "start.md"); len(revs) != 2 || revs[1].Request != "" || string(revs[1].Data) != escaped {
+			t.Errorf("revisions = %+v; want a second, with no request", revs)
+		}
+	})
+
 	t.Run("copy cursors", func(t *testing.T) {
 		s := imported(t)
 		if got, err := s.CopyCursor(ctx, prj, "help acme/app docs/help"); err != nil || got != "" {

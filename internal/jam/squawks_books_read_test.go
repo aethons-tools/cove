@@ -27,7 +27,7 @@ import (
 const overlayFixture = "../../third_party/protophor/bookbuild/test/fixture-requests-overlay"
 
 // fixtureSet reads a fixture's metafore/ into a books.Set, as an import
-// carries it.
+// carries it, converted to marks, as an import converts it.
 func fixtureSet(t *testing.T, dir string) books.Set {
 	t.Helper()
 	fsys := os.DirFS(dir)
@@ -66,7 +66,8 @@ func fixtureSet(t *testing.T, dir string) books.Set {
 		}
 		set.Requests = append(set.Requests, rq)
 	}
-	return set
+	converted, _ := books.ConvertSet(set)
+	return converted
 }
 
 type booksReadFixture struct {
@@ -76,7 +77,7 @@ type booksReadFixture struct {
 }
 
 func newBooksReadFixture(t *testing.T) *booksReadFixture {
-	store := books.NewMem(anchors.Strip)
+	store := books.NewMem(anchors.StripMarks)
 	set := fixtureSet(t, overlayFixture)
 	set.Map = &status.Map{Title: "Cove", Districts: []status.District{{ID: "jam", Name: "Jam"}}}
 	set.MapYAML = []byte(readMapYAML)
@@ -147,7 +148,7 @@ func TestBookPages(t *testing.T) {
 // book_pages leaves out what protophor's catalog doesn't count as a page:
 // the nav files book.yml's nav names, and the files in its exclude folders.
 func TestBookPagesCatalogPages(t *testing.T) {
-	store := books.NewMem(anchors.Strip)
+	store := books.NewMem(anchors.StripMarks)
 	cfg := []byte("name: help\ntitle: Help\nnav: [guide.md]\nexclude: [drafts/]\n")
 	set := books.Set{Commit: "c1", Books: []books.BookFiles{{
 		Book: books.Book{Name: "help", Folder: "help", Config: cfg},
@@ -209,8 +210,9 @@ func TestBookReadAppliesRequestsAfterFirst(t *testing.T) {
 	}
 
 	all := decodeOK[BookPageText](t, f.get("/pages/architecture/plan.md?requests=all"))
-	// COV-1001 conflicts with COV-1000, and COV-1004 is after it.
-	wantLeft := []anchors.Left{{Req: "COV-1001", Reason: "conflict", With: []string{"COV-1000"}}, {Req: "COV-1004", Reason: "after", With: []string{"COV-1001"}}}
+	// COV-1001 conflicts with COV-1000, and so does COV-1004, whose mark is
+	// in COV-1001's text, inside COV-1000's mf-del.
+	wantLeft := []anchors.Left{{Req: "COV-1001", Reason: "conflict", With: []string{"COV-1000"}}, {Req: "COV-1004", Reason: "conflict", With: []string{"COV-1000"}}}
 	if !slices.Equal(all.Applied, []string{"COV-1000", "COV-1002", "COV-1003", "fixes"}) || !reflect.DeepEqual(all.Left, wantLeft) {
 		t.Errorf("all applied = %v, left = %v", all.Applied, all.Left)
 	}
@@ -240,7 +242,7 @@ func TestBookReadUnknown(t *testing.T) {
 func TestRequestRead(t *testing.T) {
 	f := newBooksReadFixture(t)
 	got := decodeOK[BookRequestRead](t, f.get("/requests/COV-1004"))
-	if got.ID != "COV-1004" || !strings.Contains(got.RequestYML, "after: [COV-1001]") || len(got.Files) != 0 {
+	if got.ID != "COV-1004" || !strings.Contains(got.RequestYML, "after:\n  - COV-1001\n") || len(got.Files) != 0 {
 		t.Errorf("request_read(COV-1004) = %+v", got)
 	}
 	if got.Lifecycle != books.Approved || got.Version != 1 {
@@ -250,12 +252,11 @@ func TestRequestRead(t *testing.T) {
 		t.Errorf("state = %+v; want blocked by COV-1001", got.State)
 	}
 	withFile := decodeOK[BookRequestRead](t, f.get("/requests/COV-1003"))
-	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State == nil || len(withFile.State.Stale) != 1 {
+	// COV-1003's stale slot converted with the text its anchor enclosed.
+	if !slices.Equal(withFile.Files, []string{"architecture/new-page.md"}) || withFile.State == nil || !withFile.State.Ready {
 		t.Errorf("request_read(COV-1003) = %+v", withFile)
 	}
-	if len(withFile.Findings) != 1 || withFile.Findings[0].Code != "stale" {
-		t.Errorf("findings = %+v; want its stale slot", withFile.Findings)
-	}
+
 }
 
 const readMapYAML = "title: Cove # the map\ndistricts:\n  - {id: jam, name: Jam, at: [0, 0], size: [1, 1]}\n"
@@ -298,7 +299,7 @@ func TestBookReaderRoutes(t *testing.T) {
 // session reads its own project's records.
 func TestSquawksRoutesBooks(t *testing.T) {
 	f := newSqFixture(t)
-	store := books.NewMem(anchors.Strip)
+	store := books.NewMem(anchors.StripMarks)
 	set := books.Set{Commit: "c1", Requests: []books.Request{
 		{ID: "targets", Config: []byte("title: T\n")}, {ID: "commit", Config: []byte("title: C\n")}, {ID: "uploads", Config: []byte("title: U\n")},
 	}}

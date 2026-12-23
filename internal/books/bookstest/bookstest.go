@@ -465,7 +465,7 @@ func fixture(commit string) books.Set {
 					{Path: "architecture/new.md", Data: []byte("# New arch\n")},
 					{Path: "help/Z.md", Data: []byte("# Z\n")},
 				},
-				Check: &status.Request{Conflicts: []string{"COV-1"}, Stale: []status.Stale{{Page: "help/start.md", Anchored: "sha256:a", Actual: "sha256:b"}}, Errors: 1},
+				Check: &status.Request{Conflicts: []string{"COV-1"}, Stale: []status.Stale{{Page: "help/start.md"}}, Errors: 1},
 			},
 			{ID: "COV-1", Config: []byte("title: One\n")},
 		},

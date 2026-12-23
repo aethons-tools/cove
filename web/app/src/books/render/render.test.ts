@@ -88,7 +88,7 @@ describe("applying requests", () => {
   it("orders requests by their after, takes in those a request's after names, and leaves out one that conflicts", () => {
     const reqs = new Map([["COV-1", one], ["COV-2", two]]);
     expect(order(["COV-2"], reqs, new Map())).toEqual({ applied: ["COV-1", "COV-2"], left: [] });
-    const conflicted = new Map([["COV-1", { ready: false, conflicts: ["COV-9"], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 }]]);
+    const conflicted = new Map([["COV-1", { ready: false, conflicts: ["COV-9"], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 }]]);
     expect(order(["COV-2"], reqs, conflicted)).toEqual({ applied: [], left: [{ req: "COV-1", reason: "conflict" }, { req: "COV-2", reason: "after" }] });
   });
 });

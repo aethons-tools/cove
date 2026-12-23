@@ -6,7 +6,7 @@ import { server } from "../test/server";
 import { boot, renderApp } from "../test/render";
 import type { BookPage, BookRequest, BooksView, StatusView } from "../api/types";
 
-const check = { ready: true, conflicts: [], stale: [], blockedBy: [], unanchored: [], notAfter: [], deadLinks: [], errors: 0 };
+const check = { ready: true, conflicts: [], stale: [], blockedBy: [], notAfter: [], deadLinks: [], errors: 0 };
 
 const books: BooksView = {
   project: "jam", commit: "b86eb3b1",

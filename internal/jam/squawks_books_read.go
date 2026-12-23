@@ -161,7 +161,7 @@ func bookPages(bk books.Book, files []books.File) BookPagesBook {
 		if !isPage(f.Path) {
 			continue
 		}
-		text := anchors.Strip(string(f.Data))
+		text := anchors.StripMarks(string(f.Data))
 		ob.Pages = append(ob.Pages, BookPageRef{
 			Path:  bk.Folder + "/" + f.Path,
 			Label: books.PageLabel(bk.Label, f.Path, text),
@@ -172,7 +172,7 @@ func bookPages(bk books.Book, files []books.File) BookPagesBook {
 }
 
 // page answers a page's as-is text, or, with requests (ids, comma-separated,
-// or all), its text with them applied, as anchors.Overlay applies them.
+// or all), its text with them applied, as anchors.OverlayMarks applies them.
 func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, page, requests string) {
 	folder, p, ok := strings.Cut(page, "/")
 	if !ok || folder == "" || !books.IsPage(p) {
@@ -185,7 +185,7 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 			b.failed(w, err, "unknown page "+page)
 			return
 		}
-		writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: anchors.Strip(string(f.Data))})
+		writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: anchors.StripMarks(string(f.Data))})
 		return
 	}
 	tree, err := b.tree(ctx, project)
@@ -195,7 +195,7 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	}
 	var o *anchors.Overlaid
 	if requests == "all" {
-		o = anchors.OverlayAll(tree)
+		o = anchors.OverlayAllMarks(tree)
 	} else {
 		ids := strings.Split(requests, ",")
 		for _, id := range ids {
@@ -204,7 +204,7 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 				return
 			}
 		}
-		o = anchors.Overlay(tree, ids)
+		o = anchors.OverlayMarks(tree, ids)
 	}
 	text, ok := o.Pages[page]
 	if !ok {
@@ -218,14 +218,14 @@ func (b *BookReader) page(ctx context.Context, w http.ResponseWriter, project, p
 	writeJSON(w, http.StatusOK, BookPageText{Page: page, Text: text, Applied: o.Applied, Left: o.Left})
 }
 
-// tree is the project's books and open requests as anchors.Books holds
-// them: every file of every book by its path under metafore/books/ (a
+// tree is the project's books and open requests as anchors.MarkBooks
+// holds them: every file of every book by its path under metafore/books/ (a
 // Markdown file is a page; another file is there by its path only, as the
 // overlay reads no file's bytes but a page's), and each open request read
 // from its request.yml (Broken when it can't be). An applied or removed
 // request is history.
-func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, error) {
-	var t anchors.Books
+func (b *BookReader) tree(ctx context.Context, project string) (anchors.MarkBooks, error) {
+	var t anchors.MarkBooks
 	err := b.Store.View(ctx, project, func(r books.Reader) error {
 		var err error
 		t, _, err = treeIn(ctx, r, project)
@@ -236,8 +236,8 @@ func (b *BookReader) tree(ctx context.Context, project string) (anchors.Books, e
 
 // treeIn is tree, read from r, and every request (open or not)
 // as r lists them.
-func treeIn(ctx context.Context, r books.Reader, project string) (anchors.Books, []books.Request, error) {
-	t := anchors.Books{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.Request{}, Broken: map[string]bool{}}
+func treeIn(ctx context.Context, r books.Reader, project string) (anchors.MarkBooks, []books.Request, error) {
+	t := anchors.MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*anchors.MarkRequest{}, Broken: map[string]bool{}}
 	all, err := r.Books(ctx, project)
 	if err != nil {
 		return t, nil, err
@@ -263,7 +263,7 @@ func treeIn(ctx context.Context, r books.Reader, project string) (anchors.Books,
 		if !rq.State.Open() {
 			continue
 		}
-		parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config))
+		parsed, _ := anchors.ParseMarkRequest(rq.ID, string(rq.Config))
 		if parsed == nil {
 			t.Broken[rq.ID] = true
 			continue

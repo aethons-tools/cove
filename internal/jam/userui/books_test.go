@@ -24,19 +24,19 @@ import (
 // over an in-memory books.Store.
 
 const (
-	booksStart  = "---\nsummary: Start here.\n---\n# Signing in\n\nHello.\n\n::mf-insert{req=COV-9 id=1}\n"
+	booksStart  = "---\nsummary: Start here.\n---\n# Signing in\n\nHello.\n\n:::mf-ins{req=COV-9}\nMore.\n:::\n"
 	booksNav    = "* [Signing in](start/signing-in.md)\n* [Glossary](glossary.md)\n"
-	booksReqYML = "title: \"Say more\"\nchangelog: \"More\"\nslots:\n  1:\n    text: |\n      More.\n"
+	booksReqYML = "title: \"Say more\"\nchangelog: \"More\"\n"
 )
 
 // booksEnv is the user area with proj's books imported at commit c1: the
 // help book (two pages, two navs, a png, an svg, and an html prototype) and
-// requests COV-9 (with a state, anchored in start/signing-in.md) and
+// requests COV-9 (with a state, a mark in start/signing-in.md) and
 // COV-10 (none).
 func booksEnv(t *testing.T) (*env, jam.Participant, http.Handler) {
 	t.Helper()
 	e, p := fixture()
-	st := books.NewMem(anchors.Strip)
+	st := books.NewMem(anchors.StripMarks)
 	proj, _ := e.st.GetProject("proj")
 	set := books.Set{Commit: "c1",
 		Books: []books.BookFiles{{
@@ -85,7 +85,7 @@ func TestBooksView(t *testing.T) {
 		Requests: []BookRequestEntry{
 			{ID: "COV-10", Title: "Other"},
 			{ID: "COV-9", Title: "Say more", State: &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{},
-				BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
+				BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
 				Pages: []string{"help/start/signing-in.md"}},
 		},
 	}
@@ -126,7 +126,7 @@ func TestBooksViewBookRemoved(t *testing.T) {
 
 func TestBooksViewEmpty(t *testing.T) {
 	e, p := fixture()
-	e.Deps.Books = books.NewMem(anchors.Strip)
+	e.Deps.Books = books.NewMem(anchors.StripMarks)
 	rec := booksGet(Handler(e.Deps, nil), p, "proj/books")
 	v := decodeAs[BooksView](t, rec)
 	if v.Commit != "" || v.Books == nil || len(v.Books) != 0 || v.Requests == nil || len(v.Requests) != 0 {
@@ -141,7 +141,7 @@ func TestBookPage(t *testing.T) {
 		if v.Book != "help" || v.Path != "start/signing-in.md" || v.Label != "help/start/signing-in" || v.Title != "Signing in" {
 			t.Errorf("%s: page = %+v", path, v)
 		}
-		if v.Text != booksStart || v.AsIs != anchors.Strip(booksStart) || strings.Contains(v.AsIs, "mf-insert") {
+		if v.Text != booksStart || v.AsIs != anchors.StripMarks(booksStart) || strings.Contains(v.AsIs, "mf-ins") {
 			t.Errorf("%s: text = %q, asIs = %q", path, v.Text, v.AsIs)
 		}
 		if len(v.Revisions) != 1 || v.Revisions[0].N != 1 || v.Revisions[0].Commit != "c1" || v.Revisions[0].At.IsZero() {
@@ -196,7 +196,7 @@ func TestBookRequest(t *testing.T) {
 	v := decodeAs[BookRequest](t, booksGet(h, p, "proj/books/requests/COV-9"))
 	want := BookRequest{ID: "COV-9", Title: "Say more", Config: booksReqYML,
 		Files:     []BookRequestFile{{Path: "help/img/new.png"}, {Path: "help/new.md", Text: "# New\n"}},
-		State:     &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, Unanchored: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
+		State:     &BookCheck{Ready: true, Conflicts: []string{}, Stale: []BookStale{}, BlockedBy: []string{}, NotAfter: []string{}, DeadLinks: []string{}},
 		Lifecycle: "approved", Version: 1, Findings: []BookFinding{}, Moves: []string{}} // writing is off
 	if !reflect.DeepEqual(v, want) {
 		t.Errorf("request =\n%+v\nwant\n%+v", v, want)
@@ -335,7 +335,7 @@ func booksRefused(t *testing.T, rec *httptest.ResponseRecorder, status int, code
 }
 
 func TestBookRequestWrites(t *testing.T) {
-	_, alice, bob, h := booksWriteEnv(t)
+	e, alice, bob, h := booksWriteEnv(t)
 	got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"One","changelog":"Says one"}`))
 	if got.ID != "PROJ-1" || got.Lifecycle != "draft" || got.Version != 1 || got.Title != "One" {
 		t.Fatalf("create = %+v", got)
@@ -358,16 +358,20 @@ func TestBookRequestWrites(t *testing.T) {
 	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-1","title":"Again","changelog":"x"}`), http.StatusConflict, "conflict")
 	booksRefused(t, booksPost(h, bob, "proj/books/requests", `{"unit":"PROJ-9","title":"None","changelog":"x"}`), http.StatusNotFound, "not_found")
 
+	// Editing is off until editing on marks lands (COV-971): PROJ-1's
+	// change is written into the store as an edit wrote it.
 	edit := `{"version":1,"ops":[{"op":"change","page":"help/glossary.md","find":"Glossary","text":"Terms"}]}`
-	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit)); got.Version != 2 {
-		t.Errorf("edit = %+v; want version 2", got)
+	booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusServiceUnavailable, "unavailable")
+	proj, _ := e.st.GetProject("proj")
+	marked := "---\nid: terms\n---\n```\n# not a heading\n```\n# :mf-del[Glossary]{req=PROJ-1}:mf-ins[Terms]{req=PROJ-1} #\n"
+	if _, err := e.Deps.Books.UpdateRequest(t.Context(), string(proj.ID), "PROJ-1", 1, func(re *books.RequestEdit) error {
+		re.Pages = []books.File{{Path: "help/glossary.md", Data: []byte(marked)}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", edit), http.StatusConflict, "conflict"); r.Version != 2 {
 		t.Errorf("a stale edit's refusal = %+v; want version 2", r)
-	}
-	bad := `{"version":2,"ops":[{"op":"change","page":"help/glossary.md","find":"Nowhere","text":"x"}]}`
-	if r := booksRefused(t, booksPost(h, bob, "proj/books/requests/PROJ-1/edit", bad), http.StatusUnprocessableEntity, "refused"); !strings.Contains(r.Error, "op 1 (change)") {
-		t.Errorf("refusal = %q; want it to name the op", r.Error)
 	}
 
 	if got := decodeAs[BookRequest](t, booksPost(h, bob, "proj/books/requests/PROJ-1/propose", `{}`)); got.Lifecycle != "proposed" || !reflect.DeepEqual(got.Moves, []string{"edit"}) {

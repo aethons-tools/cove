@@ -8,18 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"maps"
 	"net/http"
 	"os/exec"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"testing/fstest"
 
-	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -210,74 +205,6 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// convertBundle returns b with its requests converted from protophor's
-// format to marks (anchors.Convert): its pages with the requests' marks,
-// and each request's request.yml and new pages, with revision giving the
-// id of the revision of a page a request removes. It returns Load's and
-// Convert's problems. It refuses, with them, a bundle with a request whose
-// request.yml can't be read or whose converted fields can't be written, so
-// that a bundle is never left half in each format.
-//
-// The import doesn't convert yet: Jam reads protophor's format until it
-// switches to marks (COV-970), which turns this on.
-func convertBundle(b bookBundle, revision func(page string) string) (bookBundle, []anchors.Problem, error) {
-	fsys := fstest.MapFS{}
-	for f, d := range b.Books {
-		for rel, data := range d.Files {
-			fsys[path.Join(anchors.BooksDir, f, rel)] = &fstest.MapFile{Data: data}
-		}
-	}
-	for id, d := range b.Requests {
-		for rel, data := range d.Files {
-			fsys[path.Join(anchors.RequestsDir, id, rel)] = &fstest.MapFile{Data: data}
-		}
-	}
-	return convertTree(b, fsys, revision)
-}
-
-// convertTree is convertBundle with b's files as fsys holds them, under
-// metafore/: a MapFS's reads don't fail, but another fs.FS's may.
-func convertTree(b bookBundle, fsys fs.FS, revision func(page string) string) (bookBundle, []anchors.Problem, error) {
-	books, problems, err := anchors.Load(fsys)
-	if err != nil {
-		return b, problems, fmt.Errorf("reading the bundle: %w", err)
-	}
-	m, converted := anchors.Convert(books, revision)
-	problems = append(problems, converted...)
-	var refused []string
-	for _, id := range slices.Sorted(maps.Keys(books.Broken)) {
-		refused = append(refused, id+"'s "+anchors.RequestYML+" can't be read")
-	}
-	out := bookBundle{Commit: b.Commit, Map: b.Map, Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
-	for _, id := range slices.Sorted(maps.Keys(m.Requests)) {
-		r := m.Requests[id]
-		yml, err := anchors.WriteMarkRequest(r)
-		if err != nil {
-			refused = append(refused, err.Error())
-			continue
-		}
-		files := map[string][]byte{anchors.RequestYML: []byte(yml)}
-		for rel, text := range r.Files {
-			files[rel] = []byte(text)
-		}
-		out.Requests[id] = bookBundleDir{Files: files}
-	}
-	if len(refused) > 0 {
-		return b, problems, fmt.Errorf("converting the requests: %s", strings.Join(refused, "; "))
-	}
-	for f, d := range b.Books {
-		files := map[string][]byte{}
-		for rel, data := range d.Files {
-			if text, ok := m.Pages[f+"/"+rel]; ok {
-				data = []byte(text)
-			}
-			files[rel] = data
-		}
-		out.Books[f] = bookBundleDir{Files: files}
-	}
-	return out, problems, nil
-}
-
 type bookImportIn struct {
 	Dir   string `json:"dir" jsonschema:"the root of a checkout in your studio of the project's first repos: entry on its default branch, or a folder in it"`
 	Check string `json:"check,omitempty" jsonschema:"optional and ignored: Jam runs Check itself on every import"`
@@ -289,6 +216,9 @@ type bookImportOut struct {
 	Books    int    `json:"books"`
 	Requests int    `json:"requests"`
 	Map      bool   `json:"map"`
+	// Notes says what didn't convert as written, when the checkout was in
+	// protophor's format and Jam converted it to marks.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // bookImport builds dir's bundle and posts it to Jam.

@@ -110,7 +110,7 @@ func statusEnv(t *testing.T, src StatusSource, set *books.Set) (*env, jam.Partic
 	t.Helper()
 	e, p := fixture()
 	e.Deps.Status = src
-	st := books.NewMem(anchors.Strip)
+	st := books.NewMem(anchors.StripMarks)
 	if set != nil {
 		proj, _ := e.st.GetProject("proj")
 		if _, err := st.Replace(t.Context(), string(proj.ID), *set); err != nil {
@@ -404,7 +404,7 @@ func TestStatusAPIAgentsOfTheViewedProject(t *testing.T) {
 func TestStatusViewParentRequest(t *testing.T) {
 	reqs := map[string]books.Request{
 		"COV-10": {ID: "COV-10", State: books.Draft},
-		"COV-20": {ID: "COV-20", State: books.Proposed, Check: &status.Request{Stale: []status.Stale{{Slot: "1"}}}},
+		"COV-20": {ID: "COV-20", State: books.Proposed, Check: &status.Request{Stale: []status.Stale{{Page: "help/a.md"}}}},
 		"COV-30": {ID: "COV-30", State: books.Approved, Check: &status.Request{Ready: true}},
 		"COV-40": {ID: "COV-40", State: books.Building, Check: &status.Request{Conflicts: []string{"COV-9"}}},
 		"COV-50": {ID: "COV-50", State: books.Draft, Check: &status.Request{Ready: true}},

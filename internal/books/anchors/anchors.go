@@ -9,8 +9,11 @@
 // editing tools. It works on text in memory; it stores nothing.
 //
 // Beside it is the marks model (books-requests.md, "Marks"), which Jam
-// moves to: FindMarks, MarkRequest with its request.yml, and Convert, which
-// turns books in protophor's format into it. Nothing in Jam reads it yet.
+// reads and writes: FindMarks, MarkRequest with its request.yml, Check
+// (AnalyzeMarks), the as-is text (StripMarks), OverlayMarks, ApplyMarks and
+// RemoveMarks, and Convert, which turns books in protophor's format into it.
+// Of protophor's model, Jam keeps only what Convert reads, and the editing
+// engine (ApplyOps), until editing moves to marks (COV-971).
 //
 // Offsets are bytes in the UTF-8 text, where protophor's are UTF-16 code
 // units. A page may start with a byte-order mark, which its first line
@@ -182,15 +185,26 @@ func Strip(text string) string {
 // page. Strip keeps those lines, so a page whose anchors stood between
 // blocks would come out with runs of blank lines. It hashes as Strip does.
 func StripPage(text string) string {
-	const mark = "\x00" // where an anchor was cut
+	const mark = cutMark
 	if strings.Contains(text, mark) {
 		return Strip(text)
 	}
 	anchors, _ := FindAnchors(text)
+	return pageLines(stripSpan(text, anchors, 0, len(text), mark), mark)
+}
+
+// cutMark is what StripPage and StripMarksPage put where a cut was.
+const cutMark = "\x00"
+
+// pageLines returns stripped, a page's text with mark where each cut was,
+// as StripPage writes it out: a line that a cut leaves blank goes, and so
+// does a blank line it would leave next to another blank line or at either
+// end of the page.
+func pageLines(stripped, mark string) string {
 	blank := func(line string) bool { return strings.Trim(line, " \t\r\n") == "" }
 	var out []string
 	gap := false // a line was dropped since the last line that isn't blank
-	for _, line := range strings.SplitAfter(stripSpan(text, anchors, 0, len(text), mark), "\n") {
+	for _, line := range strings.SplitAfter(stripped, "\n") {
 		cut := strings.Contains(line, mark)
 		line = strings.ReplaceAll(line, mark, "")
 		switch {

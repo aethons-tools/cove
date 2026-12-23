@@ -157,7 +157,7 @@ func (h *handler) statusBooks(ctx context.Context, proj jam.Project) (*status.Ma
 			if _, ok := pages[label]; ok { // the first book, then path, has it
 				continue
 			}
-			title := books.PageTitle(anchors.Strip(text))
+			title := books.PageTitle(anchors.StripMarks(text))
 			if title == "" {
 				title = label
 			}
