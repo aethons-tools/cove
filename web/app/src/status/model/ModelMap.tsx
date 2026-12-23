@@ -20,15 +20,15 @@ type Props = IsoMapProps & { onContextLost: () => void };
 export default function ModelMap(p: Props) {
   const scene = useMemo(() => sceneOf(p.districts, p.links), [p.districts, p.links]);
   return (
-    <Canvas className="model" shadows dpr={[1, 2]} frameloop="demand" camera={{ fov: FOV, near: 0.1, far: 500 }}
+    <Canvas className="model" shadows gl={{ toneMappingExposure: 0.8 }} dpr={[1, 2]} frameloop="demand" camera={{ fov: FOV, near: 0.1, far: 500 }}
       aria-label={`${p.title} map`}
       onCreated={({ gl }) => gl.domElement.addEventListener("webglcontextlost", p.onContextLost)}>
       <Frame scene={scene} />
       <Environment resolution={256} frames={1}>
-        <Lightformer form="rect" intensity={1.2} position={[0, 10, 0]} rotation-x={Math.PI / 2} scale={[30, 30, 1]} />
-        <Lightformer form="rect" intensity={0.5} position={[-10, 4, -10]} scale={[20, 6, 1]} />
+        <Lightformer form="rect" intensity={0.6} position={[0, 10, 0]} rotation-x={Math.PI / 2} scale={[30, 30, 1]} />
+        <Lightformer form="rect" intensity={0.25} position={[-10, 4, -10]} scale={[20, 6, 1]} />
       </Environment>
-      <ambientLight intensity={0.15} />
+      <ambientLight intensity={0.05} />
       <KeyLight scene={scene} />
       <Blocks scene={scene} />
       <EffectComposer multisampling={0}>
@@ -63,8 +63,8 @@ function KeyLight({ scene }: { scene: Scene }) {
   return (
     <>
     <primitive object={target} />
-    <directionalLight castShadow intensity={1.6} position={[cx - 12, 20, cz - 8]} target={target}
-      shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.02}
+    <directionalLight castShadow intensity={2.2} position={[cx - 14, 12, cz - 6]} target={target}
+      shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.02} shadow-radius={6} shadow-blurSamples={16}
       shadow-camera-left={-r} shadow-camera-right={r} shadow-camera-top={r} shadow-camera-bottom={-r} shadow-camera-far={80} />
     </>
   );

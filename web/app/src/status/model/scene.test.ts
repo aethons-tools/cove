@@ -24,8 +24,8 @@ describe("sceneOf", () => {
     const s = sceneOf(jamMap.districts, [...jamMap.links, ["hub", "nowhere"], ["solo"]]);
     expect(s.strips).toHaveLength(jamMap.links.length);
     const hub = s.strips.find((l) => l.from === "hub" && l.to === "intercom")!;
-    expect(hub.start).toEqual([9.8, 0.02, 9]);
-    expect(hub.end).toEqual([2, 0.02, 1.5]);
+    expect(hub.start).toEqual([9.8, 0.095, 9]);
+    expect(hub.end).toEqual([2, 0.095, 1.5]);
   });
 
   it("lays the ground under every district, with room around it", () => {

@@ -28,8 +28,8 @@ export type Scene = {
 const GROUND_MARGIN = 0.8;
 const PLINTH_MARGIN = 0.4;
 const PLINTH_HEIGHT = 0.08;
-// STRIP_Y is a strip's height above the ground.
-const STRIP_Y = 0.02;
+// STRIP_Y is a strip's height: on top of the plinth.
+const STRIP_Y = PLINTH_HEIGHT + 0.015;
 
 const top = (d: StatusDistrict): Vec3 => {
   const b = box(d);

@@ -6,7 +6,7 @@ import type { Scene } from "./scene";
 // touch warmer.
 export const WHITE = "#f4f3f0";
 export const GREY = "#d9d7d3";
-export const GROUND = "#ebe6dc";
+export const GROUND = "#d8d2c6";
 
 const BEVEL = 0.04;
 const STRIP = { w: 0.08, h: 0.03 };
@@ -20,7 +20,7 @@ export function Blocks({ scene }: { scene: Scene }) {
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} position={ground.center} receiveShadow>
-        <planeGeometry args={[ground.size[0] + 40, ground.size[1] + 40]} />
+        <planeGeometry args={[ground.size[0] + 400, ground.size[1] + 400]} />
         {matte(GROUND)}
       </mesh>
       {plinth && (
