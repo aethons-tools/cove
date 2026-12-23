@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/ident"
 	"github.com/aethons-tools/cove/internal/metafore/status"
+	"github.com/aethons-tools/cove/internal/signal"
 	"github.com/aethons-tools/cove/internal/tracker"
 )
 
@@ -26,15 +28,26 @@ import (
 // default branch that change a manifest, and files at commits. Every
 // commit is on the default branch unless offDefault.
 type fakeRepoFiles struct {
-	pulls      map[int][]string
-	files      map[string]string // commit + ":" + path
-	commits    []string          // the commits that change docs/help/.manifest, oldest first
-	reads      []string          // the paths FileAt read
-	fail       error             // PullFiles's error, while set
-	listFail   error             // ManifestCommits's error, while set
-	pullReads  int               // PullFiles calls
-	afters     []string          // ManifestCommits's afters
-	offDefault bool
+	pulls       map[int][]string
+	files       map[string]string // commit + ":" + path
+	commits     []string          // the commits that change docs/help/.manifest, oldest first
+	reads       []string          // the paths FileAt read
+	fail        error             // PullFiles's error, while set
+	listFail    error             // ManifestCommits's error, while set
+	pullReads   int               // PullFiles calls
+	afters      []string          // ManifestCommits's afters
+	branchReads int               // DefaultBranch calls
+	offDefault  bool
+}
+
+// calls is how many GitHub calls f has answered.
+func (f *fakeRepoFiles) calls() int {
+	return f.pullReads + len(f.afters) + len(f.reads) + f.branchReads
+}
+
+func (f *fakeRepoFiles) DefaultBranch(context.Context, ProjectRepo) (string, error) {
+	f.branchReads++
+	return "main", nil
 }
 
 const (
@@ -89,6 +102,14 @@ func (s projectAs) GetProject(name string) (Project, bool) {
 		return s.p, true
 	}
 	return s.Store.GetProject(name)
+}
+
+// GetConnection answers con_gh as the github connection gh.
+func (s projectAs) GetConnection(id ident.ID) (Connection, bool) {
+	if id == "con_gh" {
+		return Connection{ID: id, Kind: "github", Name: "gh", Status: StatusLive}, true
+	}
+	return s.Store.GetConnection(id)
 }
 
 // mergeFixture is a reqFixture whose ACME-7 changes help/start.md, whose
@@ -811,5 +832,106 @@ func TestGitHubCommitsManifestCommits(t *testing.T) {
 	}
 	if got, err := g.ManifestCommits(ctx, repo, "docs/help/.manifest", strings.Repeat("f", 40)); err != nil || !slices.Equal(got, []string{sha(250)}) || !strings.Contains(logs.String(), "isn't in its history") {
 		t.Errorf("after a commit gone = %v, %v, log %q; want the latest, logged", got, err, logs.String())
+	}
+}
+
+// pushSignal is a github push of sha to ref in acme/app.
+func pushSignal(ref, sha string) signal.Signal {
+	return signal.Signal{Source: signal.SourceGitHub, Connection: "gh", GitHub: &signal.GitHub{Repo: "acme/app", Event: "push", Ref: ref, SHA: sha}}
+}
+
+// A push to the default branch of a commit Jam hasn't read lists the
+// manifest's commits at once, and applies the request one names; a push to
+// another branch lists nothing.
+func TestManifestFollowedOnAPush(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.rq.pushed(ctx, pushSignal("feature", manifestC1))
+	if len(f.repo.afters) != 0 {
+		t.Fatalf("listed after %q on another branch's push; want nothing", f.repo.afters)
+	}
+	f.rq.pushed(ctx, pushSignal("main", manifestC1))
+	if got := f.state("ACME-7").State; got != books.Applied || f.cursor() != manifestC1 {
+		t.Fatalf("ACME-7 is %s, cursor %q; want applied, at %s (work log %+v)", got, f.cursor(), manifestC1, f.log())
+	}
+	if f.repo.branchReads != 1 {
+		t.Errorf("read the default branch %d times; want once", f.repo.branchReads)
+	}
+}
+
+// A push of the last commit Jam read for the copy, its cursor or a push it
+// listed for, makes no GitHub call.
+func TestManifestPushOfTheLastReadIsFree(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	if f.cursor() != manifestC1 {
+		t.Fatalf("cursor = %q; want %s", f.cursor(), manifestC1)
+	}
+	n := f.repo.calls()
+	f.rq.pushed(ctx, pushSignal("main", manifestC1))
+	if got := f.repo.calls(); got != n {
+		t.Errorf("a push of the cursor made %d GitHub calls; want none", got-n)
+	}
+	const other = "3333333333333333333333333333333333333333" // changes no manifest
+	f.rq.pushed(ctx, pushSignal("main", other))
+	if got := f.repo.afters; len(got) != 2 || got[1] != manifestC1 {
+		t.Fatalf("listed after %q; want once more, from the cursor", got)
+	}
+	n = f.repo.calls()
+	f.rq.pushed(ctx, pushSignal("main", other))
+	if got := f.repo.calls(); got != n {
+		t.Errorf("a push listed for already made %d GitHub calls; want none", got-n)
+	}
+}
+
+// While the copies' connections' signals are healthy, the sweep runs every
+// backstop, until they stop being healthy; else every mergeRetry.
+func TestMergeSweepStretchesWhileSignalsAreHealthy(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	now := time.Now()
+	f.rq.Health = signal.NewHealth(func() time.Time { return now })
+	f.rq.Backstop = time.Hour
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Fatalf("before any signal, every %s; want %s", every, mergeRetry)
+	}
+	f.rq.Health.Observe(pushSignal("main", manifestC1))
+	every, lapse := f.rq.sweepEvery()
+	if every != time.Hour || !lapse.Equal(now.Add(time.Hour)) {
+		t.Errorf("healthy: every %s, lapse %s; want an hour, an hour from now", every, lapse)
+	}
+	now = now.Add(2 * time.Hour)
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Errorf("signals stopped: every %s; want %s", every, mergeRetry)
+	}
+	f.rq.Health.Observe(pushSignal("main", manifestC1))
+	f.rq.Backstop = time.Minute
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Errorf("a backstop under %s: every %s; want %s", mergeRetry, every, mergeRetry)
+	}
+	f.rq.Backstop = time.Hour
+	f.commitManifest(manifestC1, "start.md sha256:"+strings.Repeat("b", 64)+" 2 ACME-7")
+	f.rq.sweepMerges(context.Background())
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Errorf("a check waiting: every %s; want %s, so it is tried again on time", every, mergeRetry)
+	}
+	f.rq.Health = nil
+	if every, _ := f.rq.sweepEvery(); every != mergeRetry {
+		t.Errorf("no health: every %s; want %s", every, mergeRetry)
+	}
+}
+
+// A push doesn't skip the wait of a listing that failed.
+func TestManifestPushKeepsTheBackoff(t *testing.T) {
+	f := newMergeFixture(t, books.Building)
+	ctx := context.Background()
+	f.repo.listFail = errors.New("github: HTTP 502")
+	f.commitManifest(manifestC1, "start.md "+f.start+" 2 ACME-7")
+	f.rq.sweepMerges(ctx)
+	f.rq.pushed(ctx, pushSignal("main", manifestC1))
+	if len(f.repo.afters) != 1 {
+		t.Errorf("listed %d times; want once, the push waiting as the sweep does", len(f.repo.afters))
 	}
 }

@@ -210,19 +210,28 @@ var errNoCommit = errors.New("github: no such commit")
 
 // OnDefaultBranch implements CommitChecker.
 func (g *GitHubCommits) OnDefaultBranch(ctx context.Context, repo ProjectRepo, commit string) (bool, error) {
+	branch, err := g.DefaultBranch(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	return g.Descends(ctx, repo, commit, branch)
+}
+
+// DefaultBranch implements RepoFiles: GitHub's repository's default_branch.
+func (g *GitHubCommits) DefaultBranch(ctx context.Context, repo ProjectRepo) (string, error) {
 	var r struct {
 		DefaultBranch string `json:"default_branch"`
 	}
 	if err := g.get(ctx, repo, "", &r); err != nil {
 		if errors.Is(err, errNoCommit) {
-			return false, fmt.Errorf("github: no repository %s", repo.Repo)
+			return "", fmt.Errorf("github: no repository %s", repo.Repo)
 		}
-		return false, err
+		return "", err
 	}
 	if r.DefaultBranch == "" {
-		return false, fmt.Errorf("github: %s has no default branch", repo.Repo)
+		return "", fmt.Errorf("github: %s has no default branch", repo.Repo)
 	}
-	return g.Descends(ctx, repo, commit, r.DefaultBranch)
+	return r.DefaultBranch, nil
 }
 
 // Descends implements CommitChecker: GitHub's compare of base...commit is

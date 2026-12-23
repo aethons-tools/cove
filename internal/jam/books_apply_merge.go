@@ -16,13 +16,15 @@ import (
 	"github.com/aethons-tools/cove/internal/books"
 	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
+	"github.com/aethons-tools/cove/internal/signal"
 )
 
 // A request applies when its build reaches the default branch
 // (metafore/books/architecture/usage/jam/books-lifecycle.md, "Applying"),
 // seen two ways. Jam follows each copy's manifest on the default branch:
-// every mergeRetry, and at once when a unit's pr.observed gains
-// merge_commit, it lists the commits that changed the manifest since the
+// on each sweep (sweepEvery), at once on a github push to the default
+// branch of a commit it hasn't read for the copy, and at once when a
+// unit's pr.observed gains merge_commit, it lists the commits that changed the manifest since the
 // last one it read (the copy's cursor, kept in the books store), and checks
 // each, oldest first, for the requests its manifest names and those that
 // remove a page whose line it drops. And when a
@@ -38,8 +40,9 @@ import (
 // so a check run again, either way, never says a thing twice.
 
 const (
-	// mergeRetry is how often WatchUnits sweeps the merges not yet settled,
-	// and the first wait before a merge is checked again.
+	// mergeRetry is how often WatchUnits sweeps the merges not yet settled
+	// while the signals aren't healthy (sweepEvery), and the first wait
+	// before a merge is checked again.
 	mergeRetry = 10 * time.Minute
 	// mergeBackoff caps the doublings of a merge's wait after a check that
 	// failed: 10 minutes to 5h20m.
@@ -54,9 +57,12 @@ const (
 )
 
 // RepoFiles reads a project's repository on GitHub with its repos: entry's
-// connection: what a pull request changes, whether the default branch has
-// a commit, the commits there that change a file, and a file at a commit.
+// connection: what a pull request changes, its default branch, whether
+// that has a commit, the commits there that change a file, and a file at a
+// commit.
 type RepoFiles interface {
+	// DefaultBranch is the name of repo's default branch.
+	DefaultBranch(ctx context.Context, repo ProjectRepo) (string, error)
 	// ManifestCommits is the commits on repo's default branch that change
 	// file, after commit after, oldest first. With after "", or after no
 	// longer in the file's history there, it is only the latest of them.
@@ -176,6 +182,7 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 	}
 	units := s.Units.List(UnitFilter{})
 	s.mu.Lock()
+	s.waiting = false
 	for _, c := range s.merges {
 		c.seen = false
 	}
@@ -194,6 +201,13 @@ func (s *BookRequests) sweepMerges(ctx context.Context) {
 		}
 		if slices.ContainsFunc(s.buildsFor(u), func(id string) bool { return isBuilding(u.Project, id) }) {
 			s.unitMerges(ctx, u, true)
+			s.mu.Lock()
+			for _, pr := range u.PRs {
+				if c := s.merges[mergeKey(pr)]; c != nil && !c.settled {
+					s.waiting = true
+				}
+			}
+			s.mu.Unlock()
 		}
 	}
 }
@@ -235,6 +249,7 @@ func (s *BookRequests) checkMerge(ctx context.Context, u UnitState, pr UnitPR) {
 	}
 	c.checked(settled, err)
 	failures := c.failures
+	s.waiting = s.waiting || !c.settled
 	s.mu.Unlock()
 	if err == nil {
 		return
@@ -391,9 +406,11 @@ func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopi
 
 // copyFollow is where following a copy's manifest stands: the last commit
 // checked, the commit before it that changed the manifest ("" when Jam
-// doesn't know it), and its check.
+// doesn't know it), and its check; and the last pushed commit Jam listed
+// the manifest's commits for.
 type copyFollow struct {
 	commit, prev string
+	pushed       string
 	mergeCheck
 }
 
@@ -421,21 +438,24 @@ func (s *BookRequests) followCopies(ctx context.Context, p Project, now bool) {
 // and its wait is over, or with now, or when it was never checked here
 // (Jam restarted since). A copy whose cursor is unset starts from the
 // latest commit that changed its manifest. A read or check that fails
-// waits, as a merge's does, unless now.
-func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string, now bool) {
+// waits, as a merge's does, unless now. It reports whether it listed the
+// commits.
+func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string, now bool) bool {
+	s.following.Lock()
+	defer s.following.Unlock()
 	c := p.Books.Copies[folder]
 	i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, c.Repo) })
 	if i < 0 {
-		return
+		return false
 	}
 	repo, key, file := p.Repos[i], copyKey(folder, c), path.Join(c.Path, books.ManifestFile)
 	cursor, err := s.Books.CopyCursor(ctx, string(p.ID), key)
 	if errors.Is(err, books.ErrNotFound) {
-		return // no books imported yet
+		return false // no books imported yet
 	}
 	if err != nil {
 		s.log().Error("books requests: reading a copy's cursor failed", "project", p.Name, "copy", folder, "error", err.Error())
-		return
+		return false
 	}
 	s.mu.Lock()
 	if s.follows == nil {
@@ -450,12 +470,12 @@ func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string,
 	failing := waiting && f.failures > 0
 	s.mu.Unlock()
 	if failing {
-		return
+		return false
 	}
 	commits, err := s.Repos.ManifestCommits(ctx, repo, file, cursor)
 	if err != nil {
 		s.followed(p, folder, f, "", cursor, false, fmt.Errorf("listing the commits that change %s: %w", file, err))
-		return
+		return false
 	}
 	if len(commits) == 0 {
 		s.mu.Lock()
@@ -469,21 +489,168 @@ func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string,
 			settled, err := s.manifestChanged(ctx, p, repo, folder, prev, cursor)
 			s.followed(p, folder, f, prev, cursor, settled, err)
 		}
-		return
+		return true
 	}
 	prev := cursor
 	for _, commit := range commits {
 		settled, err := s.manifestChanged(ctx, p, repo, folder, prev, commit)
 		s.followed(p, folder, f, prev, commit, settled, err)
 		if err != nil {
-			return
+			return true
 		}
 		prev = commit
 		if err := s.Books.SetCopyCursor(ctx, string(p.ID), key, commit); err != nil {
 			s.log().Error("books requests: storing a copy's cursor failed", "project", p.Name, "copy", folder, "commit", commit, "error", err.Error())
-			return
+			return true
 		}
 	}
+	return true
+}
+
+// pushed follows at once each copy's manifest in the repo of sig, a github
+// push, when it pushed the repo's default branch to a commit Jam hasn't
+// read for the copy: its cursor, or the last push it listed the commits
+// for. A push of a commit read costs no GitHub call; the default branch is
+// read once for each repo.
+func (s *BookRequests) pushed(ctx context.Context, sig signal.Signal) {
+	g := sig.GitHub
+	if s.Repos == nil || g == nil || g.Event != "push" || g.Ref == "" || g.SHA == "" {
+		return
+	}
+	for _, name := range s.Store.ListProjects() {
+		p, ok := s.Store.GetProject(name)
+		if !ok || p.Status == StatusRemoved {
+			continue
+		}
+		for _, folder := range slices.Sorted(maps.Keys(p.Books.Copies)) {
+			c := p.Books.Copies[folder]
+			i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, c.Repo) })
+			if !strings.EqualFold(c.Repo, g.Repo) || i < 0 {
+				continue
+			}
+			key := copyKey(folder, c)
+			cursor, err := s.Books.CopyCursor(ctx, string(p.ID), key)
+			if err != nil {
+				continue // followCopy logs it on the sweep
+			}
+			s.mu.Lock()
+			f := s.follows[key]
+			read := g.SHA == cursor || f != nil && f.pushed == g.SHA
+			s.mu.Unlock()
+			if read {
+				continue
+			}
+			branch, err := s.defaultBranch(ctx, p.Repos[i])
+			if err != nil {
+				s.log().Warn("books requests: reading a repo's default branch failed; the sweep follows its copies", "project", p.Name, "repo", c.Repo, "error", err.Error())
+				continue
+			}
+			if g.Ref != branch || !s.followCopy(ctx, p, folder, false) {
+				continue
+			}
+			s.mu.Lock()
+			if f := s.follows[key]; f != nil {
+				f.pushed = g.SHA
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+// repoKey is the key of repo's default branch.
+func repoKey(repo ProjectRepo) string {
+	return strings.ToLower(repo.Repo) + " " + string(repo.Connection)
+}
+
+// defaultBranch is repo's default branch, read once.
+func (s *BookRequests) defaultBranch(ctx context.Context, repo ProjectRepo) (string, error) {
+	s.mu.Lock()
+	branch, ok := s.branches[repoKey(repo)]
+	s.mu.Unlock()
+	if ok {
+		return branch, nil
+	}
+	branch, err := s.Repos.DefaultBranch(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	if s.branches == nil {
+		s.branches = map[string]string{}
+	}
+	s.branches[repoKey(repo)] = branch
+	s.mu.Unlock()
+	return branch, nil
+}
+
+// sweepEvery is how often WatchUnits sweeps now: every Backstop, and no
+// more often than mergeRetry, while the signals of each connection a copy
+// is followed through are healthy, as a push signal then wakes the check,
+// and no check waits to be tried again (rechecking); else every
+// mergeRetry, so a check waiting is tried again once its wait is over.
+// lapse, when not zero, is when the first of them stops being healthy, so
+// the sweep may be due sooner.
+func (s *BookRequests) sweepEvery() (every time.Duration, lapse time.Time) {
+	if s.Health == nil || s.Backstop <= mergeRetry || s.rechecking() {
+		return mergeRetry, time.Time{}
+	}
+	conns := s.followedConnections()
+	if len(conns) == 0 {
+		return mergeRetry, time.Time{}
+	}
+	for _, name := range conns {
+		if !s.Health.Healthy(name, s.Backstop) {
+			return mergeRetry, time.Time{}
+		}
+		at, _ := s.Health.Last(name)
+		if end := at.Add(s.Backstop); lapse.IsZero() || end.Before(lapse) {
+			lapse = end
+		}
+	}
+	return s.Backstop, lapse
+}
+
+// rechecking reports whether a check waits to be tried again: a building
+// unit's merge, or a copy's commit, left unsettled.
+func (s *BookRequests) rechecking() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting || slices.ContainsFunc(slices.Collect(maps.Values(s.follows)), func(f *copyFollow) bool { return f.tries > 0 && !f.settled })
+}
+
+// sweepWait is how long after now WatchUnits next looks at the sweep: when
+// it is due since the sweep at last, or sooner, when a connection's
+// signals stop being healthy, which shortens the interval; and at least
+// every mergeRetry, as a merge or a push may leave a check waiting since.
+func (s *BookRequests) sweepWait(last time.Time) time.Duration {
+	every, lapse := s.sweepEvery()
+	d := min(time.Until(last.Add(every)), mergeRetry)
+	if !lapse.IsZero() {
+		d = min(d, time.Until(lapse)+time.Millisecond)
+	}
+	return max(d, 0)
+}
+
+// followedConnections is the names of the connections of the repos:
+// entries every project's copies are followed through.
+func (s *BookRequests) followedConnections() []string {
+	var out []string
+	for _, name := range s.Store.ListProjects() {
+		p, ok := s.Store.GetProject(name)
+		if !ok || p.Status == StatusRemoved {
+			continue
+		}
+		for _, c := range p.Books.Copies {
+			i := slices.IndexFunc(p.Repos, func(r ProjectRepo) bool { return strings.EqualFold(r.Repo, c.Repo) })
+			if i < 0 {
+				continue
+			}
+			if conn, ok := s.Store.GetConnection(p.Repos[i].Connection); ok && !slices.Contains(out, conn.Name) {
+				out = append(out, conn.Name)
+			}
+		}
+	}
+	return out
 }
 
 // followed records f's check of commit, a fresh one, after prev, for a

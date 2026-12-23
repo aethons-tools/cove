@@ -2304,7 +2304,6 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	bookStore := jam.NewPgBookStore(pgPool, anchors.Strip)
 	ghCommits := &jam.GitHubCommits{Store: st, Creds: creds, Gates: trackerGates}
 	bookRequests := &jam.BookRequests{Store: st, Books: bookStore, Units: units, Talk: ic, Bus: signalBus, Repos: ghCommits, Log: log}
-	go bookRequests.WatchUnits(context.Background(), signalBus)
 	booksRoutes := &jam.BooksRoutes{
 		Read:     &jam.BookReader{Store: bookStore, Log: log},
 		Import:   jam.NewBooksImport(st, bookStore, ghCommits, signalBus, log),
@@ -2439,6 +2438,10 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	trackers.instances = st.ListInstances
 	trackers.hub = cfg.Runtime.SignalHub != nil
 	trackers.follow(context.Background(), signalBus)
+	// The books' merge sweep stretches to the backstop while the copies'
+	// connections' signals are healthy (books-lifecycle.md, "Applying").
+	bookRequests.Health, bookRequests.Backstop = trackers.health, backstop
+	go bookRequests.WatchUnits(context.Background(), signalBus)
 	var reqProject string // the legacy block's project, by id
 	if cfg.Runtime.Requisitioner != nil {
 		reqProject = resolveRequisitionerProject(st, cfg.Runtime.Requisitioner, log)
