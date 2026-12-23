@@ -1,0 +1,53 @@
+block
+text 2-47 "Setext headings whose text is all definitions"
+block
+text 57-72 "===\n[b]: /u \"t "
+textDirective 72-94 mf-insert
+text 94-95 "\""
+block
+text 105-119 "===\nLazy text "
+textDirective 119-141 mf-insert
+text 141-146 "\nmore"
+block
+text 160-174 "After a break "
+textDirective 174-196 mf-insert
+block
+text 206-213 "===\ntwo"
+block
+text 218-224 "Under "
+textDirective 224-246 mf-insert
+block
+text 260-273 "===\nQuoted "
+textDirective 273-295 mf-insert
+block
+text 305-308 "==="
+block
+text 311-319 "Heading "
+textDirective 319-341 mf-insert
+block
+text 351-354 "==="
+block
+text 356-362 "Apart "
+textDirective 362-384 mf-insert
+block
+text 394-419 "--\nOn the same paragraph "
+textDirective 419-441 mf-insert
+block
+text 457-477 "After spaced dashes "
+textDirective 477-499 mf-insert
+block
+text 501-508 "[k]: /u"
+block
+text 513-524 "In a table "
+textDirective 524-547 mf-insert
+block
+text 559-568 "===\nLazy "
+textDirective 568-591 mf-insert
+block
+text 601-618 "===\nindented "
+textDirective 618-641 mf-insert
+block
+text 651-662 "===\n[o]: /u"
+block
+text 667-672 "Text "
+textDirective 672-695 mf-insert

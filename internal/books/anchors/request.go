@@ -372,9 +372,17 @@ func decodeYAML(text string) (*yaml.Node, error) {
 	return &doc, nil
 }
 
+// reKey matches a mapping key and its ":": quoted, or plain with no ": "
+// or " #" in it.
+const reKey = `(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"](?:[^:\s]|:\S|[ \t]+[^#\s])*?)[ \t]*:[ \t]+`
+
 var (
-	reSurrogates  = regexp.MustCompile(`\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}`)
-	reBlockHeader = regexp.MustCompile(`(?:^|[ \t])[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
+	reSurrogates = regexp.MustCompile(`\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}`)
+	// reBlockHeader matches a block scalar's header line: its "|" or ">"
+	// after a key, a "- ", or a tag or anchor; not a plain scalar or a
+	// comment that ends in one.
+	reBlockHeader = regexp.MustCompile(`^[ \t]*(?:(?:-[ \t]+)+(?:` + reKey + `)?|` + reKey + `|(?:-[ \t]+)*[!&]\S*[ \t]+)` +
+		`(?:[!&]\S*[ \t]+)*[|>]([1-9]?)[+-]?([1-9]?)[ \t]*(?:#.*)?$`)
 )
 
 // yaml12 is a request.yml's text rewritten for yaml.v3 (parseYAML says
