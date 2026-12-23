@@ -507,12 +507,12 @@ func (y *yaml12) fixTabs() (string, map[int]bool, int) {
 
 // blockParent returns the indentation of the block collection a block
 // scalar's header line is in: the column of its key, or of its "- " when
-// the header follows that.
+// the header, or a tag or anchor before it, follows that.
 func blockParent(line string) int {
 	col := len(line) - len(strings.TrimLeft(line, " "))
 	for strings.HasPrefix(line[col:], "- ") {
 		next := col + 2 + len(line[col+2:]) - len(strings.TrimLeft(line[col+2:], " "))
-		if next < len(line) && (line[next] == '|' || line[next] == '>') {
+		if next < len(line) && strings.IndexByte("|>!&", line[next]) >= 0 {
 			break
 		}
 		col = next

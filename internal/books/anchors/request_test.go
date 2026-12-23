@@ -28,6 +28,7 @@ func TestParseRequestReadsYAML12(t *testing.T) {
 			title: "Document the shell prompts $ and >", slots: []string{"1=\tx"}},
 		{name: "a comment ending in |", yml: head + "# the text: |\nslots:\n  1:\n    text: |-\n      \tx\n", slots: []string{"1=\tx"}},
 		{name: "a tagged text", yml: head + "slots:\n  1:\n    text: !!str |-\n      \tx\n", slots: []string{"1=\tx"}},
+		{name: "a sequence's tagged text", yml: head + "after:\n  - !!str |-\n    \tx\n", after: []string{"\tx"}},
 		{name: "a sequence's text after a key", yml: head + "slots:\n  - - |-\n      \tx\n", problems: []string{"slots must map slot ids to slots"}},
 		{name: "a line only a tab", yml: "title: T\n\t\nchangelog: C\n  \t\n"},
 		{name: "line separators", yml: "title: a\xe2\x80\xa8b\nchangelog: C\nslots:\n  1:\n    text: |-\n      a\xe2\x80\xa8b\xe2\x80\xa9c\xc2\x85d\n      e\n",

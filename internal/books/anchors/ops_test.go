@@ -388,6 +388,13 @@ func TestOpFront(t *testing.T) {
 			t.Errorf("%q: front %+v", v, e.Request.Front)
 		}
 	}
+	// A change only in whitespace is a change.
+	for _, v := range []string{"A  page", "\"A page\"", "|\n  A page\n"} {
+		_, e = edited(t, after, "R", Op{Op: "front", Page: "p.md", Field: "summary", Text: str(v)})
+		if f := frontOf(t, e.Request, "summary"); *f.Text != v {
+			t.Errorf("%q: %+v", v, f)
+		}
+	}
 	yml, err := WriteRequest(frontRequest(t, b))
 	if err != nil || !strings.Contains(yml, "front:\n  p.md:\n    summary:\n") {
 		t.Errorf("request.yml %v:\n%s", err, yml)
