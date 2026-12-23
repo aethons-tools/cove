@@ -64,6 +64,15 @@ and the units under that parent are its build.
 **The map** is its YAML ([](books-map.md)), parsed into `status.Map` ([The JSON files](status-view.md#the-json-files)),
 with its `version`, which each `map_edit` raises, and the commit it was last imported from.
 
+`Store.View` reads a project's records in one snapshot:
+a read-only repeatable-read transaction on Postgres,
+and a copy of the project taken at once in the memory store.
+The reading tools, Check's `books.StoredSet`, and the editing tools' tree read with it,
+so a read never mixes two imports, or gives a book that an import dropped meanwhile.
+The Jam app's read routes don't read with it yet.
+An import stores its records and its Check in one transaction (`Store.ReplaceChecked`):
+if the Check fails to store, nothing changes, and the retry sends the `books` signal.
+
 ## The import
 
 A session imports a checkout's `metafore/` with the `book_import` tool:
