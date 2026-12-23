@@ -7,7 +7,7 @@ import { jamMap } from "./fixture";
 import { overview } from "./camera";
 import { pinsOf, sceneOf } from "./scene";
 
-const ticket = (identifier: string): Marker => ({ kind: "ticket", t: { identifier, title: identifier } as StatusTicket });
+const ticket = (identifier: string, status = "plan"): Marker => ({ kind: "ticket", t: { identifier, title: identifier, status } as StatusTicket });
 
 describe("sceneOf", () => {
   it("makes a block per district, standing on the ground", () => {
@@ -73,6 +73,17 @@ describe("pinsOf", () => {
       expect(p.at[1]).toBe(intercom.height);
     }
     expect(new Set(pins.map((p) => p.at.join(","))).size).toBe(60);
+  });
+
+  it("stands them in timeline order from the left of the view: done, in review, in progress, ...", () => {
+    const order = ["done", "review", "progress", "ready", "waiting", "blocked", "plan"];
+    const ms = [...order].reverse().flatMap((st) => [1, 2, 3].map((i) => ticket(`${st}-${i}`, st)));
+    const pins = pinsOf(jamMap.districts, new Map([["intercom", ms]]));
+    // The camera looks from the +x +z corner: the view's left is low x - z.
+    const left = (at: number[]) => at[0]! - at[2]!;
+    const sorted = [...pins].sort((a, b) => left(a.at) - left(b.at));
+    const ranks = sorted.map((p) => order.indexOf(p.marker.kind === "ticket" ? p.marker.t.status : ""));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
   });
 
   it("drops markers on districts the map doesn't have", () => {

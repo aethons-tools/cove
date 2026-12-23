@@ -41,6 +41,23 @@ const activate = (f: () => void) => ({
   onKeyDown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); f(); } },
 });
 
+// markersOf is each district's markers: its outside blockers, then its
+// tickets in URGENT order. A ticket on a district the map lacks stands on
+// the lot.
+export function markersOf(p: Pick<IsoMapProps, "districts" | "tickets" | "outside">): Map<string, Marker[]> {
+  const ids = new Set(p.districts.map((d) => d.id));
+  const markers = new Map<string, Marker[]>();
+  for (const bl of p.outside) if (ids.has(bl.district)) markers.set(bl.district, [...(markers.get(bl.district) ?? []), { kind: "blocker", b: bl }]);
+  for (const st of URGENT) {
+    for (const t of p.tickets) {
+      if (statusOf(t) !== st) continue;
+      const at = ids.has(t.district) ? t.district : UNPLACED;
+      markers.set(at, [...(markers.get(at) ?? []), { kind: "ticket", t }]);
+    }
+  }
+  return markers;
+}
+
 // IsoMap is the project's map in isometric view, as the mockup draws it:
 // the links as dashed lines, the districts as blocks drawn back to front,
 // each with its markers on its top face, and the labels on a layer above.
@@ -61,15 +78,7 @@ export function IsoMap(p: IsoMapProps) {
   const camera = `translate(${cx}px, ${cy}px) scale(${s}) translate(${-fx}px, ${-fy}px)`;
 
   const own = p.districts.filter((d) => !d.outside);
-  const markers = new Map<string, Marker[]>();
-  for (const bl of p.outside) if (byId.has(bl.district)) markers.set(bl.district, [...(markers.get(bl.district) ?? []), { kind: "blocker", b: bl }]);
-  for (const st of URGENT) {
-    for (const t of p.tickets) {
-      if (statusOf(t) !== st) continue;
-      const at = byId.has(t.district) ? t.district : UNPLACED;
-      markers.set(at, [...(markers.get(at) ?? []), { kind: "ticket", t }]);
-    }
-  }
+  const markers = markersOf(p);
   const onWheel = (e: WheelEvent) => setZoom((z) => Math.max(0.6, Math.min(3, z * (e.deltaY < 0 ? 1.12 : 0.9))));
 
   return (

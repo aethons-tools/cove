@@ -5,6 +5,7 @@
 import type { StatusDistrict } from "../../api/types";
 import type { Marker } from "../IsoMap";
 import { bounds, box, markerSlots, type Bounds } from "../iso";
+import { MORNING, statusOf } from "../statuses";
 
 export type Vec3 = [number, number, number];
 
@@ -67,11 +68,17 @@ export function sceneOf(districts: StatusDistrict[], links: string[][]): Scene {
 }
 
 // pinsOf is where each district's markers stand on its top face, in the
-// slots IsoMap gives them; markers on a district the map lacks are left out.
+// slots IsoMap gives them, read as a timeline from the left of the view
+// (the camera looks from the +x +z corner, so its left is low x - z): done,
+// in review, in progress and on in MORNING's order, then outside blockers.
+// Markers on a district the map lacks are left out.
 export function pinsOf(districts: StatusDistrict[], markers: Map<string, Marker[]>): { marker: Marker; at: Vec3; district: string }[] {
   return districts.flatMap((d) => {
-    const ms = markers.get(d.id) ?? [];
-    const slots = markerSlots(d, ms.length);
+    const ms = [...(markers.get(d.id) ?? [])].sort((a, b) => rank(a) - rank(b));
+    const slots = markerSlots(d, ms.length).sort((a, b) => (a.x - a.y) - (b.x - b.y) || (b.x + b.y) - (a.x + a.y));
     return ms.map((marker, i) => ({ marker, district: d.id, at: [slots[i]!.x, d.height, slots[i]!.y] as Vec3 }));
   });
 }
+
+// rank is a marker's place in a district's timeline.
+const rank = (m: Marker) => m.kind === "blocker" ? MORNING.length : MORNING.indexOf(statusOf(m.t));
