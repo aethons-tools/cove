@@ -31,14 +31,29 @@ func recoverable(inst Instance) bool {
 }
 
 // recoverableHere is recoverable, and inst's manager still configured: a
-// studio lost with its manager (removed, or force-revoked) took its state
-// with it, so the session is ended instead.
+// studio lost with its manager (removed, or force-revoked) took its state with
+// it, so the session is ended instead.
 func (s *Supervisor) recoverableHere(inst Instance) bool {
 	if !recoverable(inst) {
 		return false
 	}
 	pl, ok := s.launcher.(PlacingLauncher)
 	return !ok || pl.HasManager(cmp.Or(inst.Manager, LocalManager))
+}
+
+// unplaced reports whether inst runs on a configured manager that its role's
+// placement no longer lists: recovery moves it to a listed one, its state left
+// behind.
+func (s *Supervisor) unplaced(inst Instance) bool {
+	pl, ok := s.launcher.(PlacingLauncher)
+	return ok && inst.Manager != "" && pl.HasManager(inst.Manager) && !s.roleLists(inst)
+}
+
+// roleLists reports whether inst's role's placement lists its manager; a
+// missing role lists none.
+func (s *Supervisor) roleLists(inst Instance) bool {
+	role, ok := s.store.GetRole(inst.Project, inst.Role)
+	return ok && role.Placement.Lists(inst.Manager)
 }
 
 // ErrKitPreparing is a raise deferred while its kit's image builds.
@@ -145,9 +160,10 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 }
 
 // reraise raises inst again under its id, with the spec it was raised with,
-// on its manager while that is still configured, then restores what the
-// session had: its inbox cursor, focus, ticket report, alarms and escalation
-// category.
+// on its manager while that is still configured and its role's placement lists
+// it, then restores what the session had: its inbox cursor, focus, ticket
+// report, alarms and escalation category. One its role's placement no longer
+// lists is placed afresh by the role's placement (MovedFrom), with empty state.
 func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 	spec := RaiseSpec{
 		ActorID: inst.ActorID, Project: inst.Project, Role: inst.Role, Unit: inst.Unit, UnitID: inst.UnitID, UnitTitle: inst.UnitTitle, UnitURL: inst.UnitURL,
@@ -155,15 +171,23 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 		Owner: inst.Owner, OwnerID: inst.OwnerID, Name: inst.Name, SessionKind: inst.SessionKind,
 		recovering: true,
 	}
-	if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) {
+	if s.unplaced(inst) {
+		spec.MovedFrom = inst.Manager
+	} else if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) {
 		spec.Placement = Placement{Managers: []string{inst.Manager}}
 	}
-	if _, _, _, err := s.Raise(ctx, spec); err != nil {
+	raised, _, _, err := s.Raise(ctx, spec)
+	if err != nil {
 		return err
 	}
 	s.patchInstance(inst.ActorID, recordOf(inst).restore)
 	if s.log != nil {
-		s.log.Info("recovery: session re-raised", "id", inst.ActorID)
+		if spec.MovedFrom != "" {
+			s.log.Warn("recovery: session moved off a manager its role's placement no longer lists; its state stayed there",
+				"id", inst.ActorID, "from", spec.MovedFrom, "to", raised.Manager)
+		} else {
+			s.log.Info("recovery: session re-raised", "id", inst.ActorID)
+		}
 	}
 	return nil
 }

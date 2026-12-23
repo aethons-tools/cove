@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -513,5 +514,29 @@ func TestRecoveringOnARemovedManagerGivesUp(t *testing.T) {
 	}
 	if len(s.raised) != 1 {
 		t.Fatalf("re-raised elsewhere: %v", s.raised)
+	}
+}
+
+// Restart moves a session whose role's placement no longer lists its
+// manager to one it lists, telling the new studio, as recovery does.
+func TestRestartMovesSessionOffItsRolePlacement(t *testing.T) {
+	p := newPlacingFake("a", "b")
+	sup, store, _ := supTestKit(t, p)
+	if _, _, _, err := sup.Raise(context.Background(), RaiseSpec{ActorID: "w1", Role: "guest", Prompt: "P", Placement: Placement{Managers: []string{"a"}}}); err != nil {
+		t.Fatal(err)
+	}
+	setPlacement(t, store, "default", "guest", PlacementPolicy{Managers: []string{"b"}})
+	if err := sup.Restart(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sup.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := store.GetInstance("w1")
+	if !ok || got.Phase != PhaseLive || got.Manager != "b" || got.RaisePrompt != "P" {
+		t.Fatalf("instance %+v, %v; want live on b, its prompt kept", got, ok)
+	}
+	if spec := p.by["b"].gotSpec; spec.MovedFrom != "a" || !strings.HasPrefix(spec.Prompt, "Jam moved this session from manager a to manager b") {
+		t.Fatalf("spec on b = %+v", spec)
 	}
 }

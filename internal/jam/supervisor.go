@@ -106,6 +106,24 @@ type RaiseSpec struct {
 	turnProtocol int
 	// Placement is where a raise may land: managers in preference order, and how long to look.
 	Placement Placement
+	// MovedFrom is the manager a recovery's re-raise moves the session off,
+	// because its role's placement no longer lists it; "" = no move. The
+	// launcher placing the raise tells the new studio (On).
+	MovedFrom string
+}
+
+// On is spec as raised on manager: a moved session's prompt opens with the
+// move, since its new studio starts with empty state.
+func (spec RaiseSpec) On(manager string) RaiseSpec {
+	if spec.MovedFrom == "" || spec.MovedFrom == manager {
+		return spec
+	}
+	note := fmt.Sprintf("Jam moved this session from manager %s to manager %s: its studio was replaced, and role %s's placement no longer lists %s. "+
+		"Its earlier conversation and workspace stayed on %s; this studio starts with empty state. "+
+		"Read your inbox, and your work log if you have one, to pick up where the session left off.",
+		spec.MovedFrom, manager, spec.Role, spec.MovedFrom, spec.MovedFrom)
+	spec.Prompt = strings.TrimSpace(note + "\n\n" + spec.Prompt)
+	return spec
 }
 
 // LaunchCreds carries the per-instance credentials the supervisor mints and the
@@ -478,9 +496,18 @@ func (s *Supervisor) Raise(ctx context.Context, spec RaiseSpec) (Instance, strin
 	if projectOK {
 		spec.Project = string(projectID) // stored references name the project by id
 	}
+	// The role's placement bounds where it may run: a named manager it leaves
+	// out is refused, before enrolling, so the refusal leaves nothing to roll
+	// back. A missing role fails at Enroll below.
+	placeRole, placeRoleOK := s.store.GetRole(spec.Project, spec.Role)
+	if placeRoleOK {
+		if err := spec.Placement.ApplyRole(placeRole); err != nil {
+			return Instance{}, "", "", err
+		}
+	}
 	// A standing session lives on one manager: pin it before enrolling, so a
 	// refusal leaves nothing to roll back.
-	pin, err := s.applyStandingPin(&spec, projectID, projectOK)
+	pin, err := s.applyStandingPin(&spec, projectID, projectOK, placeRole.Placement)
 	if err != nil {
 		return Instance{}, "", "", err
 	}
@@ -867,7 +894,11 @@ func (s *Supervisor) raiseDraft(ctx context.Context, spec RaiseSpec, role Role) 
 	if err != nil {
 		return draftRaise{}, err
 	}
-	img, manager, objs, err := s.draftBuilds.Ensure(ctx, def, ref, "studio raise "+spec.Name, spec.Placement.Managers)
+	candidates := spec.Placement.Managers
+	if len(candidates) == 0 {
+		candidates = spec.Placement.Role // the role's list bounds the build too
+	}
+	img, manager, objs, err := s.draftBuilds.Ensure(ctx, def, ref, "studio raise "+spec.Name, candidates)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		// The raise's request went away while it waited for the build;
 		// the build runs on, for a later raise to reuse.
@@ -987,16 +1018,21 @@ type standingPin struct {
 // applyStandingPin enforces a standing session's pin on spec's placement. Only
 // a standing, named raise through a PlacingLauncher is pinned; others pass
 // untouched. A pin the request excludes fails (ErrPinExcluded); a pin to a
-// manager that is no longer configured is cleared, so the session places fresh.
-func (s *Supervisor) applyStandingPin(spec *RaiseSpec, project ident.ID, projectOK bool) (standingPin, error) {
+// manager that is no longer configured, or that the role's placement no longer
+// lists, is cleared, so the session places fresh.
+func (s *Supervisor) applyStandingPin(spec *RaiseSpec, project ident.ID, projectOK bool, placement PlacementPolicy) (standingPin, error) {
 	pl, ok := s.launcher.(PlacingLauncher)
 	if !ok || !projectOK || spec.SessionKind != SessionKindStanding || spec.Name == "" {
 		return standingPin{}, nil
 	}
 	pin := s.store.StandingSessionManager(project, spec.Role, spec.Name)
-	if pin != "" && !pl.HasManager(pin) {
+	if pin != "" && (!pl.HasManager(pin) || !placement.Lists(pin)) {
+		why := "is not configured"
+		if pl.HasManager(pin) {
+			why = "is not in its role's placement"
+		}
 		if s.log != nil {
-			s.log.Warn("standing session's pinned manager is not configured; placing fresh, state not carried over",
+			s.log.Warn("standing session's pinned manager "+why+"; placing fresh, state not carried over",
 				"id", spec.ActorID, "project", spec.Project, "role", spec.Role, "name", spec.Name, "pin", pin)
 		}
 		if err := s.store.SetStandingSessionManager(project, spec.Role, spec.Name, ""); err != nil {

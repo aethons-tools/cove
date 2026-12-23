@@ -5,15 +5,49 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
 
-// Placement is where a raise may land: Managers in preference order ("" / nil = any, registration order),
-// and how long to look for one that accepts (0 = do not wait).
+// Placement is where a raise may land: Managers, the managers named for it,
+// tried in that order; with none named, the role's placement (Role, Strategy)
+// ranks the candidates. Timeout is how long to look for one that accepts
+// (0 = do not wait).
 type Placement struct {
 	Managers []string
 	Timeout  time.Duration
+	// Role is the role's ordered manager list (nil = every registered
+	// manager, in registration order); a name not registered is skipped.
+	// Strategy ranks it ("" = PlacementOrdered). Both are ignored when
+	// Managers names any.
+	Role     []string
+	Strategy string
+}
+
+// ApplyRole narrows p to role's placement: a named manager the role's list
+// leaves out is refused (400), and the role's list and strategy rank the
+// candidates when none is named.
+func (p *Placement) ApplyRole(role Role) error {
+	if err := CheckPlacement(role, p.Managers); err != nil {
+		return err
+	}
+	if len(p.Managers) > 0 {
+		return nil
+	}
+	p.Role, p.Strategy = slices.Clone(role.Placement.Managers), role.Placement.StrategyName()
+	return nil
+}
+
+// CheckPlacement refuses (400) a named manager that role's placement leaves
+// out; a role with no list allows any.
+func CheckPlacement(role Role, managers []string) error {
+	for _, m := range managers {
+		if !role.Placement.Lists(m) {
+			return writeErr(http.StatusBadRequest, "manager %s is not in role %s's placement", m, role.Name)
+		}
+	}
+	return nil
 }
 
 // Placed is the result of a successful raise on a manager.

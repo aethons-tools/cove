@@ -28,6 +28,7 @@ type fakeManager struct {
 	probed   []string
 	purged   []string
 	raised   []string
+	prompts  []string
 	prepared []string
 	paused   []string
 }
@@ -65,6 +66,7 @@ func (f *fakeManager) Raise(_ context.Context, spec jam.RaiseSpec, _ jam.LaunchC
 		return "", jam.ErrKitNotReady
 	}
 	f.rec(&f.raised, spec.Role)
+	f.rec(&f.prompts, spec.Prompt)
 	return f.name + "-loc", nil
 }
 

@@ -12,7 +12,7 @@ import (
 
 // placingFake is a minimal in-package PlacingLauncher over named fakeLaunchers.
 // (fleet.Router is the real one, but fleet imports jam, so jam tests cannot use it.)
-// It honours Placement.Managers order (registration order when empty) and
+// It honours Placement.Managers order (else the role's list, else registration order) and
 // per-manager availability; timeouts are not modelled.
 type placingFake struct {
 	*fakeLauncher // default Launcher behaviour: the first manager
@@ -34,6 +34,9 @@ func newPlacingFake(names ...string) *placingFake {
 func (p *placingFake) RaiseOn(ctx context.Context, spec RaiseSpec, creds LaunchCreds) (Placed, error) {
 	names := spec.Placement.Managers
 	if len(names) == 0 {
+		names = spec.Placement.Role
+	}
+	if len(names) == 0 {
 		names = p.order
 	}
 	var reasons []string
@@ -47,7 +50,7 @@ func (p *placingFake) RaiseOn(ctx context.Context, spec RaiseSpec, creds LaunchC
 			reasons = append(reasons, n+": "+ErrManagerUnavailable.Error())
 			continue
 		}
-		loc, err := fl.Raise(ctx, spec, creds)
+		loc, err := fl.Raise(ctx, spec.On(n), creds)
 		if errors.Is(err, ErrKitNotReady) {
 			return Placed{}, &KitNotReadyError{Manager: n}
 		}

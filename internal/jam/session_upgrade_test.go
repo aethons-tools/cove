@@ -267,3 +267,27 @@ func TestSessionUpgradeKeepsTicketWorker(t *testing.T) {
 		t.Fatalf("work log's worker = %s, want %s", ch.Worker, id)
 	}
 }
+
+// A session whose role's placement no longer lists its manager keeps its
+// upgrade pending as waiting-for-manager rather than restarting into a
+// recovery that would move it off its state; once the role lists the manager again the
+// upgrade goes ahead.
+func TestSessionUpgradeWaitsWhileRoleDropsManager(t *testing.T) {
+	sup, store, p, id := sessionUpgradeKit(t, "")
+	ctx := context.Background()
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0"}})
+	_ = sup.QueueUpgrade(id, false)
+	sup.AdvanceUpgrades(ctx)
+	if st := sup.UpgradeState(id); st != UpgradeWaitingManager+": m1 is not in role dev's placement" || len(p.tornDown) != 0 {
+		t.Fatalf("unlisted: state=%q torn=%v", st, p.tornDown)
+	}
+	if got, ok := store.GetInstance(id); !ok || got.Phase != PhaseLive {
+		t.Fatalf("unlisted: instance %+v, %v; want untouched", got, ok)
+	}
+	setPlacement(t, store, "default", "dev", PlacementPolicy{Managers: []string{"m0", "m1"}})
+	sup.AdvanceUpgrades(ctx) // prepared
+	sup.AdvanceUpgrades(ctx)
+	if got, _ := store.GetInstance(id); got.Phase != PhaseRecovering {
+		t.Fatalf("listed again: phase %s, want restarted", got.Phase)
+	}
+}

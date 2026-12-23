@@ -18,7 +18,8 @@ const (
 	UpgradeTeardownFailed = "teardown-failed"
 	UpgradeError          = "error"
 	// UpgradeWaitingManager: the manager holding a session's state (not a
-	// standing one's) is no longer configured, so it isn't restarted.
+	// standing one's) is no longer configured, or its role's placement no
+	// longer lists it, so it isn't restarted.
 	UpgradeWaitingManager = "waiting-for-manager"
 )
 
@@ -464,9 +465,9 @@ func (s *Supervisor) imageReady(ctx context.Context, id string, u pendingUpgrade
 // is on its own manager, where recovery re-raises it.
 //
 //  1. A session that ended, or asked to, drops the upgrade.
-//  2. Its manager must still be configured; one that dropped out keeps the
-//     upgrade "waiting-for-manager", so a restart never lands it on a manager
-//     without its volumes.
+//  2. Its manager must still be configured and listed by its role's
+//     placement; otherwise the upgrade waits "waiting-for-manager", so a
+//     restart never lands it on a manager without its volumes.
 //  3. Prepare on that manager, as advanceUpgrade does.
 //  4. Wait until it is idle (UpgradeBusy) unless forced.
 //  5. Restart through recovery (Restart): its studio is torn down and the
@@ -483,6 +484,10 @@ func (s *Supervisor) advanceSessionUpgrade(ctx context.Context, id string, u pen
 	manager := cmp.Or(inst.Manager, LocalManager) // raised before managers existed: it ran locally
 	if pl, ok := s.launcher.(PlacingLauncher); ok && !pl.HasManager(manager) {
 		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not configured")
+		return
+	}
+	if s.unplaced(inst) {
+		s.setUpgrade(id, UpgradeWaitingManager, manager+" is not in role "+inst.Role+"'s placement")
 		return
 	}
 	cur, ok := s.imageReady(ctx, id, u, inst.Project, inst.Role, manager)
