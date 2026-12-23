@@ -277,3 +277,49 @@ func TestParseMarkRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestConvertExact(t *testing.T) {
+	h := func(s string) *string { return ptr(Hash(s)) }
+	for _, tc := range []struct {
+		name, page string
+		slots      []Slot
+		want       string
+		problem    string
+	}{
+		{"unclosed at the end with no final newline", ":::mf-delete{req=A id=1}\nOld.", []Slot{{ID: "1", Anchored: h("Old.")}},
+			":::mf-del{req=A}\nOld.\n:::", ""},
+		{"unclosed delete in a list item", "- :::mf-delete{req=A id=1}\n  Old.\n- next\n", []Slot{{ID: "1", Anchored: h("Old.")}},
+			"- :::mf-del{req=A}\n  Old.\n  :::\n- next\n", ""},
+		{"unclosed change in a list item", "- :::mf-change{req=A id=1}\n  Old.\n- next\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New.\n")}},
+			"- :::mf-del{req=A}\n  Old.\n  :::\n  :::mf-ins{req=A}\n  New.\n  :::\n- next\n", ""},
+		{"a container around a longer fence", "::::note\n:::mf-change{req=A id=1}\nOld.\n:::\n::::\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr(":::tip\nHi.\n:::\n")}},
+			":::::note\n:::mf-del{req=A}\nOld.\n:::\n::::mf-ins{req=A}\n:::tip\nHi.\n:::\n::::\n:::::\n", ""},
+		{"CRLF", ":::mf-change{req=A id=1}\r\nOld.\r\n:::\r\n", []Slot{{ID: "1", Anchored: h("Old."), Text: ptr("New,\nnewer.\n")}},
+			":::mf-del{req=A}\r\nOld.\r\n:::\r\n:::mf-ins{req=A}\r\nNew,\r\nnewer.\r\n:::\r\n", ""},
+		{"an anchor in its own request's other slot", "::mf-insert{req=A id=1}\n", []Slot{{ID: "1", Text: ptr("x :mf-insert{req=A id=2}\n")}, {ID: "2", Text: ptr("y")}},
+			":::mf-ins{req=A}\nx \n:::\n", "self-nested"},
+		// The old Overlay marked such a slot in parts; a text directive's
+		// label can't hold a blank line, so its text is lost.
+		{"an inline slot with a blank line", "a :mf-insert{req=A id=1} b\n", []Slot{{ID: "1", Text: ptr("x\n\ny")}},
+			"a  b\n", "bad-mark"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := Books{Pages: map[string]string{"p.md": tc.page}, Requests: map[string]*Request{"A": {ID: "A", Slots: tc.slots}}}
+			m, problems := Convert(b, revisionOf)
+			if got := m.Pages["p.md"]; got != tc.want {
+				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+			var codes []string
+			for _, p := range problems {
+				codes = append(codes, p.Code)
+			}
+			want := []string{}
+			if tc.problem != "" {
+				want = []string{tc.problem}
+			}
+			if strings.Join(codes, ",") != strings.Join(want, ",") {
+				t.Errorf("problems: %+v, want %v", problems, want)
+			}
+		})
+	}
+}

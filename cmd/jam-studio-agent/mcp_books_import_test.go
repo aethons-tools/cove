@@ -234,10 +234,12 @@ func TestConvertBundle(t *testing.T) {
 				"request.yml":     []byte("title: T\nchangelog: C\nremoves:\n  help/start/gone.md: sha256:0000000000000000000000000000000000000000000000000000000000000000\nslots:\n  1:\n    anchored: sha256:0000000000000000000000000000000000000000000000000000000000000000\n    text: New.\n"),
 				"help/start/b.md": []byte("# B\n"),
 			}},
-			"COV-2": {Files: map[string][]byte{"request.yml": []byte("- not a mapping\n")}},
 		},
 	}
-	got, problems := convertBundle(b, func(page string) string { return "7" })
+	got, problems, err := convertBundle(b, func(page string) string { return "7" })
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Commit != "abc" || got.Map != "title: App\n" {
 		t.Errorf("commit and map: %q %q", got.Commit, got.Map)
 	}
@@ -255,9 +257,6 @@ func TestConvertBundle(t *testing.T) {
 	if string(r["help/start/b.md"]) != "# B\n" {
 		t.Errorf("new page: %q", r["help/start/b.md"])
 	}
-	if string(got.Requests["COV-2"].Files["request.yml"]) != "- not a mapping\n" {
-		t.Errorf("a broken request changed: %q", got.Requests["COV-2"].Files)
-	}
 	// Both hashes are stale.
 	var codes []string
 	for _, p := range problems {
@@ -265,5 +264,30 @@ func TestConvertBundle(t *testing.T) {
 	}
 	if !reflect.DeepEqual(codes, []string{"stale", "stale"}) {
 		t.Errorf("problems: %+v", problems)
+	}
+}
+
+func TestConvertBundleRefusesARequestItCantConvert(t *testing.T) {
+	page := []byte("# A\n\n:mf-insert{req=COV-1 id=1}\n")
+	for name, yml := range map[string]string{
+		"unreadable":   "- not a mapping\n",
+		"no changelog": "title: T\nslots:\n  1:\n    text: x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := bookBundle{
+				Books:    map[string]bookBundleDir{"help": {Files: map[string][]byte{"book.yml": []byte("name: help\n"), "a.md": page}}},
+				Requests: map[string]bookBundleDir{"COV-1": {Files: map[string][]byte{"request.yml": []byte(yml)}}},
+			}
+			got, problems, err := convertBundle(b, func(string) string { return "1" })
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if len(problems) == 0 {
+				t.Error("no problems")
+			}
+			if !reflect.DeepEqual(got, b) {
+				t.Errorf("the bundle changed: %+v", got)
+			}
+		})
 	}
 }

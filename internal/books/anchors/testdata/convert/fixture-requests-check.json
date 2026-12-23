@@ -72,12 +72,12 @@
     },
     {
       "level": "decision",
-      "code": "unanchored",
+      "code": "stale",
       "req": "COV-5",
       "place": {
         "page": "guide/gone.md"
       },
-      "message": "COV-5 removes guide/gone.md, which isn't there: the entry is dropped"
+      "message": "COV-5 removes guide/gone.md, which is gone: the entry is dropped"
     },
     {
       "level": "decision",

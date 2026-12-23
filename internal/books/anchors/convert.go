@@ -16,6 +16,7 @@ package anchors
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -34,23 +35,27 @@ type MarkBooks struct {
 //   - stale (decision): a slot whose anchor encloses text other than it was
 //     written against, which converts with the text it encloses now; a
 //     front entry whose field's value has changed, which converts with the
-//     value now as its was; or a page a request removes that has changed,
-//     whose revision is the one now.
-//   - unanchored (decision): a slot no anchor uses, which is dropped; and
-//     a removed page or front entry whose page or field is gone.
+//     value now as its was; a page a request removes that has changed,
+//     whose revision is the one now; and a removed page or front entry
+//     whose page or field is gone, which is dropped.
+//   - unanchored (decision): a slot no anchor uses, which is dropped.
 //   - no-request (error): an anchor of a request b hasn't (or whose
 //     request.yml can't be read), which is stripped, leaving the as-is
 //     text.
 //   - no-slot (error): an anchor whose request has no slot fit for it, which
 //     is stripped too.
+//   - self-nested (error): an anchor of a request in the text of one of its
+//     own slots, which is stripped there.
 //   - bad-mark (error): an inline slot's text that can't be a text
 //     directive's label (it holds a blank line, or a bracket with no
-//     partner in code), whose anchor is stripped; and a mark in the result
-//     that FindMarks doesn't read.
+//     partner in code), whose anchor is stripped, so that the slot's text
+//     is lost; and a mark in the result that FindMarks doesn't read.
 //
-// A request's anchors inside its own slot's text are stripped there.
+// A mark's container fence is longer than any fence in what it holds, and
+// a container directive that holds a mark gets a longer fence too when it
+// needs one.
 func Convert(b Books, revision func(page string) string) (MarkBooks, []Problem) {
-	c := &converter{b: b, used: map[string]bool{}, active: map[string]bool{}}
+	c := &converter{b: b, used: map[string]bool{}, active: map[string]int{}}
 	out := MarkBooks{Pages: map[string]string{}, Files: map[string]string{}, Requests: map[string]*MarkRequest{}}
 	for _, p := range sortedKeys(b.Pages) {
 		out.Pages[p] = c.convertText(b.Pages[p], Place{Page: p})
@@ -71,7 +76,7 @@ func Convert(b Books, revision func(page string) string) (MarkBooks, []Problem) 
 		for _, rm := range r.Removes {
 			text, ok := b.Pages[rm.Page]
 			if !ok {
-				c.note("decision", "unanchored", id, "", Place{Page: rm.Page}, id+" removes "+rm.Page+", which isn't there: the entry is dropped")
+				c.note("decision", "stale", id, "", Place{Page: rm.Page}, id+" removes "+rm.Page+", which is gone: the entry is dropped")
 				continue
 			}
 			if PageHash(text) != rm.Hash {
@@ -87,8 +92,8 @@ func Convert(b Books, revision func(page string) string) (MarkBooks, []Problem) 
 					base = frontBase(b, id, f, text)
 				}
 				if base == nil {
-					p := Problem{Level: "decision", Code: "unanchored", Req: id, Field: f.Field, Place: &Place{Page: f.Page},
-						Message: id + "'s front entry for " + f.Field + " in " + f.Page + ": the field isn't there: the entry is dropped"}
+					p := Problem{Level: "decision", Code: "stale", Req: id, Field: f.Field, Place: &Place{Page: f.Page},
+						Message: id + "'s front entry for " + f.Field + " in " + f.Page + ": the field is gone: the entry is dropped"}
 					c.problems = append(c.problems, p)
 					continue
 				}
@@ -135,8 +140,8 @@ type converter struct {
 	b Books
 	// used holds the slots an anchor has used, as req/slot.
 	used map[string]bool
-	// active holds the slots whose text is being converted, as req/slot.
-	active   map[string]bool
+	// active counts, by request, its slots whose text is being converted.
+	active   map[string]int
 	problems []Problem
 }
 
@@ -145,40 +150,116 @@ func (c *converter) note(level, code, req, slot string, place Place, message str
 }
 
 // convertText returns text (a page, or a slot's text) with its anchors
-// converted to marks.
+// converted to marks, and each container directive that holds a mark
+// whose fence grew given a longer fence too, so that none of its own is
+// taken by one inside it.
 func (c *converter) convertText(text string, place Place) string {
 	anchors, _ := FindAnchors(text)
-	return c.convertSpan(text, anchors, -1, 0, len(text), place)
+	t := &textConv{c: c, text: text, anchors: anchors, place: place}
+	isAnchor := map[int]bool{}
+	for i, a := range anchors {
+		isAnchor[a.Start] = true
+		t.items = append(t.items, item{start: a.Start, end: a.End, anchor: i})
+	}
+	var visit func(n *node)
+	visit = func(n *node) {
+		for _, ch := range n.children {
+			if ch.kind == kindContainerDirective && !isAnchor[ch.start] {
+				t.items = append(t.items, item{start: ch.start, end: ch.end, anchor: -1, box: ch})
+			}
+			visit(ch)
+		}
+	}
+	visit(parse(text))
+	sort.SliceStable(t.items, func(i, j int) bool {
+		if t.items[i].start != t.items[j].start {
+			return t.items[i].start < t.items[j].start
+		}
+		return t.items[i].end > t.items[j].end
+	})
+	return t.span(0, len(text))
 }
 
-// convertSpan returns text from start to end with the anchors in it
-// converted, those whose nearest enclosing anchor is parent (-1 for none)
-// and, through them, those they enclose.
-func (c *converter) convertSpan(text string, anchors []Anchor, parent, start, end int, place Place) string {
+// textConv is one text being converted: its anchors, and the items
+// convertText writes anew, the anchors and the other container directives,
+// in source order, an item before those it holds.
+type textConv struct {
+	c       *converter
+	text    string
+	anchors []Anchor
+	items   []item
+	place   Place
+}
+
+// item is an anchor (anchors[anchor]), or a container directive that
+// isn't one (box), at start..end.
+type item struct {
+	start, end int
+	anchor     int
+	box        *node
+}
+
+// span returns text from start to end with the items in it written anew.
+func (t *textConv) span(start, end int) string {
 	var b strings.Builder
 	at := start
-	for i, a := range anchors {
-		nearest := -1
-		if len(a.Within) > 0 {
-			nearest = a.Within[len(a.Within)-1]
-		}
-		if nearest != parent || a.Start < start || a.End > end {
+	for _, it := range t.items {
+		if it.start < at || it.end > end {
 			continue
 		}
-		b.WriteString(text[at:a.Start])
-		b.WriteString(c.convertAnchor(text, anchors, i, place))
-		at = a.End
+		b.WriteString(t.text[at:it.start])
+		if it.box != nil {
+			b.WriteString(t.boxText(it.box))
+		} else {
+			b.WriteString(t.anchorText(it.anchor))
+		}
+		at = it.end
 	}
-	b.WriteString(text[at:end])
+	b.WriteString(t.text[at:end])
 	return b.String()
 }
 
-// convertAnchor returns anchors[i], in text, as marks.
-func (c *converter) convertAnchor(text string, anchors []Anchor, i int, place Place) string {
-	a := anchors[i]
+// closeFence returns where the closing fence of the container directive
+// that ends at end starts, after its content, which ends at contentEnd;
+// false when it has none (it runs to the end of its own container).
+func (t *textConv) closeFence(contentEnd, end int) (int, bool) {
+	line := lineStart(t.text, end)
+	at := line + len(reQuoteLeadPrefix.FindString(lineText(t.text, line)))
+	if at < contentEnd || at > end || !reColons.MatchString(strings.TrimRight(t.text[at:end], " \t\r")) {
+		return 0, false
+	}
+	return at, true
+}
+
+// colonsAt returns the number of colons at text's offset at.
+func colonsAt(text string, at int) int {
+	return len(text[at:]) - len(strings.TrimLeft(text[at:], ":"))
+}
+
+// boxText returns container directive n, which isn't an anchor, with the
+// anchors in it converted, and its fences lengthened when a fence in it
+// is as long.
+func (t *textConv) boxText(n *node) string {
+	open := colonsAt(t.text, n.start)
+	openEnd := lineEnd(t.text, n.start)
+	head := t.span(n.start+open, openEnd)
+	closeAt, closed := t.closeFence(openEnd, n.end)
+	if !closed {
+		body := t.span(openEnd, n.end)
+		return fenceOf(max(open, longestFence(body)+1)) + head + body
+	}
+	body := t.span(openEnd, closeAt)
+	fence := fenceOf(max(open, longestFence(body)+1))
+	return fence + head + body + fence + t.text[closeAt+colonsAt(t.text, closeAt):n.end]
+}
+
+// anchorText returns anchors[i] as marks.
+func (t *textConv) anchorText(i int) string {
+	c, text, place := t.c, t.text, t.place
+	a := t.anchors[i]
 	inner := ""
 	if a.Inner != nil {
-		inner = c.convertSpan(text, anchors, i, a.Inner.Start, a.Inner.End, place)
+		inner = t.span(a.Inner.Start, a.Inner.End)
 	}
 	r := c.b.Requests[a.Req]
 	if r == nil {
@@ -188,7 +269,7 @@ func (c *converter) convertAnchor(text string, anchors []Anchor, i int, place Pl
 	}
 	key := a.Req + "/" + a.ID
 	slot, ok := r.Slot(a.ID)
-	if ok && !c.active[key] {
+	if ok {
 		c.used[key] = true
 	}
 	if why := slotMismatch(a.Kind, slot); !ok || why != "" {
@@ -199,20 +280,20 @@ func (c *converter) convertAnchor(text string, anchors []Anchor, i int, place Pl
 			Message: a.Req + "'s slot " + a.ID + " " + why + ": its anchor is stripped"})
 		return inner
 	}
-	if c.active[key] {
-		c.problems = append(c.problems, Problem{Level: "error", Code: "no-slot", Req: a.Req, Slot: a.ID, Place: &place, Line: a.Line,
-			Message: a.Req + "'s slot " + a.ID + " has its own anchor in its text: that anchor is stripped"})
+	if c.active[a.Req] > 0 {
+		c.problems = append(c.problems, Problem{Level: "error", Code: "self-nested", Req: a.Req, Slot: a.ID, Place: &place, Line: a.Line,
+			Message: "an anchor of " + a.Req + " in the text of its own slot: it is stripped"})
 		return inner
 	}
-	if slot.Anchored != nil && EnclosedHash(text, anchors, a) != *slot.Anchored {
+	if slot.Anchored != nil && EnclosedHash(text, t.anchors, a) != *slot.Anchored {
 		c.problems = append(c.problems, Problem{Level: "decision", Code: "stale", Req: a.Req, Slot: a.ID, Place: &place, Line: a.Line,
 			Message: a.Req + "'s slot " + a.ID + ": the text its anchor encloses has changed since it was written; it converts with the text it encloses now"})
 	}
 	added := ""
 	if slot.Text != nil {
-		c.active[key] = true
-		added = strings.TrimRight(c.convertText(*slot.Text, Place{Req: a.Req, Slot: a.ID}), "\n")
-		delete(c.active, key)
+		c.active[a.Req]++
+		added = strings.TrimRight(c.convertText(*slot.Text, Place{Req: a.Req, Slot: a.ID}), "\r\n")
+		c.active[a.Req]--
 	}
 	attrs := "{req=" + quote(a.Req) + "}"
 	eol := eolOf(text)
@@ -227,7 +308,7 @@ func (c *converter) convertAnchor(text string, anchors []Anchor, i int, place Pl
 			l, ok := label(added)
 			if !ok || reBlankRun.MatchString(added) {
 				c.problems = append(c.problems, Problem{Level: "error", Code: "bad-mark", Req: a.Req, Slot: a.ID, Place: &place, Line: a.Line,
-					Message: a.Req + "'s slot " + a.ID + "'s text can't be an inline mark's: its anchor is stripped"})
+					Message: a.Req + "'s slot " + a.ID + "'s text can't be an inline mark's: its anchor is stripped, and the slot's text is lost"})
 				return inner
 			}
 			b.WriteString(":mf-ins[" + indentLines(l, reQuoteLeadPrefix.FindString(lead), eol) + "]" + attrs)
@@ -246,24 +327,34 @@ func (c *converter) convertAnchor(text string, anchors []Anchor, i int, place Pl
 			return ' '
 		}, lead)
 	}
+	// What follows a container with no closing fence, up to its end, stays
+	// after the marks, which close their own.
+	trailing := ""
 	var parts []string
-	if a.Inner != nil {
-		fence := fenceOf(max(len(text[a.Start:])-len(strings.TrimLeft(text[a.Start:], ":")), longestFence(inner)+1))
-		open := lineEndNL(text, a.Start)
-		closeLine := lineStart(text, a.End)
-		closeAt := closeLine + len(reQuoteLeadPrefix.FindString(lineText(text, closeLine)))
-		closing := text[a.Inner.End:closeAt]
-		if closeAt <= a.Inner.End || !reColons.MatchString(strings.TrimRight(text[closeAt:a.End], " \t\r")) {
-			// No closing fence: the anchor ran to the end of its container.
-			closing = eol + pad
+	if a.Form == Container {
+		open := lineEnd(text, a.Start)
+		contentEnd := open
+		if a.Inner != nil {
+			contentEnd = a.Inner.End
 		}
-		parts = append(parts, fence+"mf-del"+attrs+text[open:a.Inner.Start]+inner+closing+fence)
+		closeAt, closed := t.closeFence(contentEnd, a.End)
+		if !closed {
+			trailing = text[contentEnd:a.End]
+		}
+		if a.Inner != nil {
+			fence := fenceOf(max(colonsAt(text, a.Start), longestFence(inner)+1))
+			closing := eol + pad
+			if closed {
+				closing = text[a.Inner.End:closeAt]
+			}
+			parts = append(parts, fence+"mf-del"+attrs+text[open:a.Inner.Start]+inner+closing+fence)
+		}
 	}
 	if added != "" {
 		fence := fenceOf(longestFence(added) + 1)
 		parts = append(parts, fence+"mf-ins"+attrs+eol+pad+indentLines(added, pad, eol)+eol+pad+fence)
 	}
-	return strings.Join(parts, eol+pad)
+	return strings.Join(parts, eol+pad) + trailing
 }
 
 // reFence finds the colons that open or close a container directive on a

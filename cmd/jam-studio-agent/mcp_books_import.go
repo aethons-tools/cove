@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os/exec"
 	"path"
@@ -203,14 +204,14 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 // convertBundle returns b with its requests converted from protophor's
 // format to marks (anchors.Convert): its pages with the requests' marks,
 // and each request's request.yml and new pages, with revision giving the
-// id of the revision of a page a request removes. A request whose
-// request.yml can't be read, or whose converted fields can't be written,
-// stays as it was. It returns Convert's problems, and one for each request
-// left as it was.
+// id of the revision of a page a request removes. It returns Load's and
+// Convert's problems. It refuses, with them, a bundle with a request whose
+// request.yml can't be read or whose converted fields can't be written, so
+// that a bundle is never left half in each format.
 //
 // The import doesn't convert yet: Jam reads protophor's format until it
 // switches to marks (COV-970), which turns this on.
-func convertBundle(b bookBundle, revision func(page string) string) (bookBundle, []anchors.Problem) {
+func convertBundle(b bookBundle, revision func(page string) string) (bookBundle, []anchors.Problem, error) {
 	fsys := fstest.MapFS{}
 	for f, d := range b.Books {
 		for rel, data := range d.Files {
@@ -222,12 +223,33 @@ func convertBundle(b bookBundle, revision func(page string) string) (bookBundle,
 			fsys[path.Join(anchors.RequestsDir, id, rel)] = &fstest.MapFile{Data: data}
 		}
 	}
-	books, _, err := anchors.Load(fsys)
+	books, problems, err := anchors.Load(fsys)
 	if err != nil {
-		return b, []anchors.Problem{{Level: "error", Code: "bad-request", Message: "reading the bundle: " + err.Error()}}
+		return b, problems, fmt.Errorf("reading the bundle: %w", err)
 	}
-	m, problems := anchors.Convert(books, revision)
+	m, converted := anchors.Convert(books, revision)
+	problems = append(problems, converted...)
+	var refused []string
+	for _, id := range slices.Sorted(maps.Keys(books.Broken)) {
+		refused = append(refused, id+"'s "+anchors.RequestYML+" can't be read")
+	}
 	out := bookBundle{Commit: b.Commit, Map: b.Map, Books: map[string]bookBundleDir{}, Requests: map[string]bookBundleDir{}}
+	for _, id := range slices.Sorted(maps.Keys(m.Requests)) {
+		r := m.Requests[id]
+		yml, err := anchors.WriteMarkRequest(r)
+		if err != nil {
+			refused = append(refused, err.Error())
+			continue
+		}
+		files := map[string][]byte{anchors.RequestYML: []byte(yml)}
+		for rel, text := range r.Files {
+			files[rel] = []byte(text)
+		}
+		out.Requests[id] = bookBundleDir{Files: files}
+	}
+	if len(refused) > 0 {
+		return b, problems, fmt.Errorf("converting the requests: %s", strings.Join(refused, "; "))
+	}
 	for f, d := range b.Books {
 		files := map[string][]byte{}
 		for rel, data := range d.Files {
@@ -238,25 +260,7 @@ func convertBundle(b bookBundle, revision func(page string) string) (bookBundle,
 		}
 		out.Books[f] = bookBundleDir{Files: files}
 	}
-	for id, d := range b.Requests {
-		r, ok := m.Requests[id]
-		if !ok {
-			out.Requests[id] = d
-			continue
-		}
-		yml, err := anchors.WriteMarkRequest(r)
-		if err != nil {
-			problems = append(problems, anchors.Problem{Level: "error", Code: "bad-request", Req: id, Message: err.Error() + ": the request stays as it was"})
-			out.Requests[id] = d
-			continue
-		}
-		files := map[string][]byte{anchors.RequestYML: []byte(yml)}
-		for rel, text := range r.Files {
-			files[rel] = []byte(text)
-		}
-		out.Requests[id] = bookBundleDir{Files: files}
-	}
-	return out, problems
+	return out, problems, nil
 }
 
 type bookImportIn struct {
