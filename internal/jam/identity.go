@@ -201,6 +201,12 @@ func (p PlacementPolicy) StrategyName() string {
 	return cmp.Or(p.Strategy, PlacementOrdered)
 }
 
+// Lists reports whether the policy lets its role's studios run on manager:
+// it is listed, or the list is empty.
+func (p PlacementPolicy) Lists(manager string) bool {
+	return len(p.Managers) == 0 || slices.Contains(p.Managers, manager)
+}
+
 // Validate refuses an unknown strategy, and a manager name that is empty or
 // listed twice.
 func (p PlacementPolicy) Validate() error {

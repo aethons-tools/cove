@@ -212,8 +212,12 @@ func StartPersonalSession(ctx context.Context, store Store, sup *Supervisor, all
 		return refuse(http.StatusBadRequest, "%s", err.Error())
 	}
 	project := orDefaultProject(b.Project)
-	if _, ok := store.GetRole(project, b.Role); !ok {
+	role, ok := store.GetRole(project, b.Role)
+	if !ok {
 		return refuse(http.StatusBadRequest, "role %s/%s does not exist", project, b.Role)
+	}
+	if err := CheckPlacement(role, placement.Managers); err != nil {
+		return refuse(http.StatusBadRequest, "%s", err.Error())
 	}
 	id := string(ident.New(ident.Session)) // each request starts a new session
 	granted, err := alloc.GrantPersonal(ctx, project, b.Role, id, string(owner.User.ID))

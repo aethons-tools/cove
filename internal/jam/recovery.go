@@ -30,15 +30,23 @@ func recoverable(inst Instance) bool {
 	return inst.Recoverable && inst.EndRequested == nil
 }
 
-// recoverableHere is recoverable, and inst's manager still configured: a
-// studio lost with its manager (removed, or force-revoked) took its state
-// with it, so the session is ended instead.
+// recoverableHere is recoverable, and inst's manager still configured and
+// listed by its role's placement: a studio lost with its manager (removed, or
+// force-revoked) took its state with it, and one its role may no longer run
+// there can't take its state elsewhere, so the session is ended instead.
 func (s *Supervisor) recoverableHere(inst Instance) bool {
 	if !recoverable(inst) {
 		return false
 	}
 	pl, ok := s.launcher.(PlacingLauncher)
-	return !ok || pl.HasManager(cmp.Or(inst.Manager, LocalManager))
+	return !ok || pl.HasManager(cmp.Or(inst.Manager, LocalManager)) && s.roleLists(inst)
+}
+
+// roleLists reports whether inst's role's placement lists its manager; a
+// missing role lists none.
+func (s *Supervisor) roleLists(inst Instance) bool {
+	role, ok := s.store.GetRole(inst.Project, inst.Role)
+	return ok && role.Placement.Lists(inst.Manager)
 }
 
 // ErrKitPreparing is a raise deferred while its kit's image builds.
@@ -145,7 +153,8 @@ func (s *Supervisor) recoverDue(ctx context.Context, inst Instance, now time.Tim
 }
 
 // reraise raises inst again under its id, with the spec it was raised with,
-// on its manager while that is still configured, then restores what the
+// on its manager while that is still configured and its role's placement lists
+// it, then restores what the
 // session had: its inbox cursor, focus, ticket report, alarms and escalation
 // category.
 func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
@@ -155,7 +164,7 @@ func (s *Supervisor) reraise(ctx context.Context, inst Instance) error {
 		Owner: inst.Owner, OwnerID: inst.OwnerID, Name: inst.Name, SessionKind: inst.SessionKind,
 		recovering: true,
 	}
-	if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) {
+	if pl, ok := s.launcher.(PlacingLauncher); ok && inst.Manager != "" && pl.HasManager(inst.Manager) && s.roleLists(inst) {
 		spec.Placement = Placement{Managers: []string{inst.Manager}}
 	}
 	if _, _, _, err := s.Raise(ctx, spec); err != nil {

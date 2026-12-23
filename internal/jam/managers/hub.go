@@ -116,10 +116,14 @@ func NewHub(cfg Config) *Hub {
 	if cfg.DeadAfter <= 0 {
 		cfg.DeadAfter = wire.DeadAfter
 	}
-	return &Hub{
+	h := &Hub{
 		cfg: cfg, log: cfg.Log,
 		remotes: map[string]*Remote{}, live: map[string]*conn{}, status: map[string]*jam.ManagerStatus{},
 	}
+	if cfg.Router != nil {
+		cfg.Router.SetStatuses(h.Statuses) // the load the spread and roomiest strategies rank by
+	}
+	return h
 }
 
 // Start registers every stored manager with the Router, disconnected, in

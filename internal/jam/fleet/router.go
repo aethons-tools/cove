@@ -40,9 +40,10 @@ type Router struct {
 	now     func() time.Time
 	poll    time.Duration // how often a waiting raise re-checks without a Kick
 
-	mu      sync.RWMutex
-	wake    chan struct{} // closed and replaced by Kick; guarded by mu
-	members []Manager     // registration order
+	mu       sync.RWMutex
+	wake     chan struct{}              // closed and replaced by Kick; guarded by mu
+	members  []Manager                  // registration order
+	statuses func() []jam.ManagerStatus // managers' load for ranking; nil = none known
 }
 
 // LocalName is the manager name legacy instances carry (Manager == "") and

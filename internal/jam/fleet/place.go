@@ -1,9 +1,11 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aethons-tools/cove/internal/jam"
@@ -19,20 +21,99 @@ type declineState struct {
 	last  string        // the decline's error text
 }
 
+// SetStatuses gives the router its managers' load — capacity, studios and
+// latest host report — for the spread and roomiest strategies; nil = none
+// known (spread sees no studios, roomiest no memory report).
+func (r *Router) SetStatuses(f func() []jam.ManagerStatus) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.statuses = f
+}
+
+// candidates is one round's managers to try, in order: the named managers as
+// named; else the role's list (every registered manager, in registration
+// order, when it has none) less the names not registered, ranked by the
+// strategy. skipped explains each listed name left out.
+func (r *Router) candidates(p jam.Placement) (names, skipped []string) {
+	if len(p.Managers) > 0 {
+		return p.Managers, nil
+	}
+	if len(p.Role) == 0 {
+		return r.rank(r.Names(), p.Strategy), nil
+	}
+	for _, name := range p.Role {
+		if r.HasManager(name) {
+			names = append(names, name)
+		} else {
+			skipped = append(skipped, name+": not registered")
+		}
+	}
+	return r.rank(names, p.Strategy), skipped
+}
+
+// rank orders names by strategy, ties keeping their order in names:
+// ordered keeps names as they are; spread puts the lowest share of capacity in
+// use first (a manager with no capacity set has none in use); roomiest puts the
+// most free memory first, a manager with no memory report after those with one.
+func (r *Router) rank(names []string, strategy string) []string {
+	if strategy != jam.PlacementSpread && strategy != jam.PlacementRoomiest {
+		return names
+	}
+	r.mu.RLock()
+	f := r.statuses
+	r.mu.RUnlock()
+	byName := map[string]jam.ManagerStatus{}
+	if f != nil {
+		for _, st := range f() {
+			byName[st.Name] = st
+		}
+	}
+	out := slices.Clone(names)
+	switch strategy {
+	case jam.PlacementSpread:
+		share := func(name string) float64 {
+			st := byName[name]
+			if st.Capacity <= 0 {
+				return 0
+			}
+			return float64(st.Studios) / float64(st.Capacity)
+		}
+		slices.SortStableFunc(out, func(a, b string) int { return cmp.Compare(share(a), share(b)) })
+	case jam.PlacementRoomiest:
+		free := func(name string) (uint64, bool) {
+			h := byName[name].Host
+			if h == nil || h.MemTotal == 0 {
+				return 0, false
+			}
+			return h.MemTotal - min(h.MemUsed, h.MemTotal), true
+		}
+		slices.SortStableFunc(out, func(a, b string) int {
+			fa, oka := free(a)
+			fb, okb := free(b)
+			if oka != okb {
+				if oka {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(fb, fa)
+		})
+	}
+	return out
+}
+
 // RaiseOn places the raise on the first manager that accepts it, trying the
-// spec's candidates in order. A manager that is unavailable or declines is
+// candidates in order each round. A manager that is unavailable or declines is
 // skipped (a decliner is retried after a doubling backoff, and a Kick makes it
 // eligible at once); a raise interrupted mid-call fails at once with
 // jam.ErrRaiseInterrupted, as its outcome is unknown, and one cut short by ctx
 // returns ctx's error. If none accepts, it waits (until a Kick, the poll tick,
-// the placement timeout or ctx) and tries again. An unregistered candidate fails
-// at once; a manager needing its kit prepared fails with KitNotReadyError.
+// the placement timeout or ctx) and tries again, ranking afresh. An
+// unregistered named manager fails at once; an unregistered name in the role's
+// list is skipped. A manager needing its kit prepared fails with
+// KitNotReadyError.
 func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.LaunchCreds) (jam.Placed, error) {
-	names := spec.Placement.Managers
-	if len(names) == 0 {
-		names = r.Names()
-	}
-	for _, name := range names {
+	for _, name := range spec.Placement.Managers {
 		if !r.HasManager(name) {
 			return jam.Placed{}, fmt.Errorf("%w: %s", jam.ErrUnknownManager, name)
 		}
@@ -41,7 +122,7 @@ func (r *Router) RaiseOn(ctx context.Context, spec jam.RaiseSpec, creds jam.Laun
 	backoff := map[string]*declineState{}
 	for {
 		wake := r.wakeChan() // taken before the round so a Kick during it is not lost
-		var reasons []string
+		names, reasons := r.candidates(spec.Placement)
 		for _, name := range names {
 			m, ok := r.get(name)
 			if !ok { // removed since the check above
