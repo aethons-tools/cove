@@ -440,11 +440,20 @@ func runWrites(t *testing.T, newStore func(t *testing.T) books.Store) {
 		if one := mustRequest(t)(s.Request(ctx, prj, "COV-1")); one.State != books.Proposed || one.Version != 1 || one.Check == nil || !one.Check.Ready {
 			t.Errorf("COV-1 = %+v; want proposed at version 1, ready", one)
 		}
-		// A page whose as-is text changes gets a revision, with no request.
-		if err := s.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte("# Start\nHello, escaped.\n")}}, nil, nil, states); err != nil {
+		// A page may change its as-is text only by the conversion's escapes,
+		// and gets a revision for them, with no request.
+		if err := s.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte("# Gone\n")}}, nil, nil, states); !errors.Is(err, books.ErrAsIs) {
+			t.Errorf("Convert with an as-is change = %v; want ErrAsIs", err)
+		}
+		escaped := "# Start\nHello \\:mf-ins[x]{req=X-1}.\n"
+		s2 := newStore(t)
+		set := fixture("c1")
+		set.Books[0].Files[2].Data = []byte("# Start\nHello :mf-ins[x]{req=X-1}.\n")
+		replace(t, s2, prj, set, true)
+		if err := s2.Convert(ctx, prj, []books.File{{Path: "help/start.md", Data: []byte(escaped)}}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		if revs := revisions(t, s, prj, "help", "start.md"); len(revs) != 2 || revs[1].Request != "" || string(revs[1].Data) != "# Start\nHello, escaped.\n" {
+		if revs := revisions(t, s2, prj, "help", "start.md"); len(revs) != 2 || revs[1].Request != "" || string(revs[1].Data) != escaped {
 			t.Errorf("revisions = %+v; want a second, with no request", revs)
 		}
 	})

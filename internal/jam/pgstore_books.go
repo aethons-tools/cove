@@ -839,11 +839,15 @@ func (s *PgBookStore) Convert(ctx context.Context, project string, pages []books
 			if err != nil {
 				return err
 			}
+			rev := books.RevisionData(s.asIs, path, pg.Data)
+			if !books.SameConverted(last, rev) {
+				return fmt.Errorf("%s: %w", pg.Path, books.ErrAsIs)
+			}
 			if _, err := tx.Exec(ctx, `UPDATE book_files SET data = $4, hash = $5 WHERE project_id = $1 AND folder = $2 AND path = $3`,
 				project, folder, path, nonNilBytes(pg.Data), books.Hash(pg.Data)); err != nil {
 				return err
 			}
-			if rev := books.RevisionData(s.asIs, path, pg.Data); !books.SameAsIs(last, rev) {
+			if !books.SameAsIs(last, rev) {
 				if _, err := tx.Exec(ctx, `INSERT INTO book_revisions (project_id, folder, path, n, request, commit, imported_at, data, hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 					project, folder, path, n+1, "", "", at, nonNilBytes(rev), books.Hash(rev)); err != nil {
 					return err

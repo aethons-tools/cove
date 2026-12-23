@@ -55,6 +55,9 @@ func (s *BookRequests) convertProject(ctx context.Context, p Project) error {
 		return err
 	}
 	converted, problems := books.ConvertSet(set)
+	if books.NeedsConversion(converted) {
+		return errors.New("protophor's format is left after the conversion")
+	}
 	findings, states := books.Check(converted)
 	var pages []books.File
 	for i, b := range converted.Books {

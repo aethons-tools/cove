@@ -1,6 +1,7 @@
 package books_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aethons-tools/cove/internal/books"
@@ -101,5 +102,48 @@ func TestConvertSetMarksAlreadyThere(t *testing.T) {
 	}
 	if _, states := books.Check(out); !states["COV-1"].Ready || !states["COV-3"].Ready {
 		t.Errorf("states = %+v; want both ready", states)
+	}
+}
+
+// A request whose request.yml reads the same in both formats is converted
+// with the rest: another request's anchor in its new page converts too.
+func TestConvertSetAnchorInANewPage(t *testing.T) {
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help"}, Files: []books.File{
+		{Path: "start.md", Data: []byte("# Start\n\n::mf-insert{req=COV-1 id=1}\n")},
+	}}}, Requests: []books.Request{
+		{ID: "COV-1", Config: []byte("title: One\nchangelog: C\nafter: [COV-2]\nslots:\n  1:\n    text: |\n      Hi.\n  2:\n    text: |\n      There.\n")},
+		{ID: "COV-2", Config: []byte("title: Two\nchangelog: C\n"), Files: []books.File{{Path: "help/new.md", Data: []byte("# New\n\n::mf-insert{req=COV-1 id=2}\n")}}},
+	}}
+	out, problems := books.ConvertSet(set)
+	if len(problems) > 0 || books.NeedsConversion(out) {
+		t.Fatalf("problems = %+v, NeedsConversion = %v; want none, and none left", problems, books.NeedsConversion(out))
+	}
+	if got := string(out.Requests[1].Files[0].Data); got != "# New\n\n:::mf-ins{req=COV-1}\nThere.\n:::\n" {
+		t.Errorf("COV-2's new page = %q", got)
+	}
+}
+
+// Every stray directive in a page is escaped, however many, and a removes
+// entry for the page names its revision with the escapes in.
+func TestConvertSetEscapesEveryStrayDirective(t *testing.T) {
+	page := "# Many\n\n" + strings.Repeat("A :mf-ins[word]{req=X-1} here.\n", 70)
+	set := books.Set{Commit: "c1", Books: []books.BookFiles{{Book: books.Book{Name: "help", Folder: "help"}, Files: []books.File{
+		{Path: "many.md", Data: []byte(page)},
+	}}}, Requests: []books.Request{
+		{ID: "COV-1", Config: []byte("title: One\nchangelog: C\nremoves:\n  help/many.md: " + anchors.PageHash(page) + "\n")},
+	}}
+	out, problems := books.ConvertSet(set)
+	if len(problems) != 70 {
+		t.Errorf("%d problems; want one for each of the 70 directives", len(problems))
+	}
+	got := string(out.Books[0].Files[0].Data)
+	if marks, _ := anchors.FindMarks(got); len(marks) != 0 || strings.Count(got, "\\:mf-ins") != 70 {
+		t.Errorf("many.md keeps %d marks, %d escaped", len(marks), strings.Count(got, "\\:mf-ins"))
+	}
+	if !books.SameConverted([]byte(page), []byte(anchors.StripMarks(got))) {
+		t.Error("SameConverted = false for the escaped page")
+	}
+	if _, states := books.Check(out); !states["COV-1"].Ready {
+		t.Errorf("COV-1 = %+v; want ready: its removes names the escaped page's revision", states["COV-1"])
 	}
 }

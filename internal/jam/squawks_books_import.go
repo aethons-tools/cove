@@ -143,6 +143,10 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			refuse(http.StatusUnprocessableEntity, refused, "requests in protophor's format that Jam can't convert to marks")
 			return
 		}
+		if books.NeedsConversion(converted) {
+			refuse(http.StatusUnprocessableEntity, nil, "Jam can't convert the books from protophor's format to marks: some of it is left")
+			return
+		}
 		set = converted
 	}
 

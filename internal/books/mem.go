@@ -504,8 +504,12 @@ func (m *Mem) Convert(_ context.Context, project string, pages []File, requests 
 		return err
 	}
 	for _, pg := range pages {
-		if p.file(pg.Path) == nil {
+		f := p.file(pg.Path)
+		if f == nil {
 			return fmt.Errorf("books: %s: %w", pg.Path, ErrNotFound)
+		}
+		if !SameConverted(f.revs[len(f.revs)-1].Data, RevisionData(m.asIs, pg.Path, pg.Data)) {
+			return fmt.Errorf("books: %s: %w", pg.Path, ErrAsIs)
 		}
 	}
 	at := m.now().UTC()

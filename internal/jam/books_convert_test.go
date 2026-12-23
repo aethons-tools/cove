@@ -17,8 +17,14 @@ func TestConvertBooks(t *testing.T) {
 	f := newReqFixture(t)
 	ctx, pid := context.Background(), string(f.project.ID)
 	// The store's revisions are as-is text as protophor's format strips it,
-	// as Jam made them before marks.
-	f.books = books.NewMem(func(page string) string { return anchors.StripMarks(anchors.Strip(page)) })
+	// as Jam made them before marks; from the conversion on, as marks do.
+	onMarks := false
+	f.books = books.NewMem(func(page string) string {
+		if onMarks {
+			return anchors.StripMarks(page)
+		}
+		return anchors.Strip(page)
+	})
 	f.rq.Books = f.books
 	page := "# Start\n\n:::mf-change{req=ACME-7 id=1}\nHello, now.\n:::\n\nSee :mf-insert{req=ACME-7 id=2} here.\n"
 	set := books.Set{
@@ -38,6 +44,7 @@ func TestConvertBooks(t *testing.T) {
 	if _, err := f.books.SetRequestState(ctx, pid, "ACME-7", books.Proposed); err != nil {
 		t.Fatal(err)
 	}
+	onMarks = true
 	if err := f.rq.ConvertBooks(ctx); err != nil {
 		t.Fatal(err)
 	}

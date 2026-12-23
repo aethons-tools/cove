@@ -92,16 +92,14 @@ func protophorRequest(config []byte) bool {
 // each with its request: what didn't convert as written. A request whose
 // request.yml can't be read, or whose converted fields can't be written,
 // stays as it was, with a bad-request problem, for Check to report. A
-// request already on marks stays as it is, its marks with it. An mf-del or
-// mf-ins directive of any other request, already in the text, is escaped so
-// it stays the text it was, with a bad-mark problem: it isn't a mark.
+// request already on marks (onMarks) stays as it is, its marks with it. An
+// mf-del or mf-ins directive of any other request, already in the text, is
+// escaped so it stays the text it was, with a bad-mark problem: it isn't a
+// mark. A caller checks that the set needs no conversion after it.
 func ConvertSet(set Set) (Set, []anchors.Problem) {
 	onMarks := map[string]bool{}
 	for _, r := range set.Requests {
-		if protophorRequest(r.Config) {
-			continue
-		}
-		if parsed, problems := anchors.ParseMarkRequest(r.ID, string(r.Config)); parsed != nil && len(problems) == 0 {
+		if alreadyOnMarks(r) {
 			onMarks[r.ID] = true
 		}
 	}
@@ -122,8 +120,10 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 		for _, f := range b.Files {
 			p := b.Folder + "/" + f.Path
 			if IsPage(f.Path) {
-				asIs[p] = anchors.StripMarks(anchors.Strip(string(f.Data)))
 				tree.Pages[p] = escape(string(f.Data), anchors.Place{Page: p})
+				// The revision a removes entry names is the page's as Check
+				// reads it after: its escapes in.
+				asIs[p] = anchors.StripMarks(anchors.Strip(tree.Pages[p]))
 			} else {
 				tree.Files[p] = string(f.Data)
 			}
@@ -154,6 +154,24 @@ func ConvertSet(set Set) (Set, []anchors.Problem) {
 		tree.Requests[r.ID] = parsed
 	}
 	m, converted := anchors.Convert(tree, func(page string) string { return anchors.RevisionID(asIs[page]) })
+	// A page that changed only by its escapes isn't stale for the request
+	// that removes it.
+	original := map[string]string{}
+	for _, b := range set.Books {
+		for _, f := range b.Files {
+			original[b.Folder+"/"+f.Path] = string(f.Data)
+		}
+	}
+	converted = slices.DeleteFunc(converted, func(pr anchors.Problem) bool {
+		r := tree.Requests[pr.Req]
+		if pr.Code != "stale" || pr.Field != "" || pr.Slot != "" || pr.Place == nil || r == nil {
+			return false
+		}
+		text, ok := original[pr.Place.Page]
+		return ok && slices.ContainsFunc(r.Removes, func(rm anchors.Removal) bool {
+			return rm.Page == pr.Place.Page && rm.Hash == anchors.PageHash(text)
+		})
+	})
 	problems = append(problems, converted...)
 
 	out := set
@@ -205,14 +223,62 @@ func escapeMarks(text string, take func(req string) bool) (string, []anchors.Mar
 	if !strings.Contains(text, ":mf-") {
 		return text, nil
 	}
-	for range 64 {
+	// Each pass escapes every such directive it finds; one that only an
+	// escaped one hid is found by the next. One still there after the
+	// passes stays a mark, and Store.Convert refuses the text it would lose
+	// (SameConverted).
+	for range 8 {
 		marks, _ := anchors.FindMarks(text)
-		i := slices.IndexFunc(marks, func(m anchors.Mark) bool { return take(m.Req) })
-		if i < 0 {
-			break
+		var starts []int
+		for _, m := range marks {
+			if take(m.Req) {
+				escaped = append(escaped, m)
+				starts = append(starts, m.Start)
+			}
 		}
-		escaped = append(escaped, marks[i])
-		text = text[:marks[i].Start] + "\\" + text[marks[i].Start:]
+		if len(starts) == 0 {
+			return text, escaped
+		}
+		for _, at := range slices.Backward(starts) {
+			text = text[:at] + "\\" + text[at:]
+		}
 	}
 	return text, escaped
+}
+
+// reEscape is a backslash escapeMarks put before an mf- directive.
+var reEscape = regexp.MustCompile(`\\(:+mf-)`)
+
+// SameConverted reports whether a page's as-is text after the conversion
+// (converted) is its as-is text before it (rev), but for the backslashes
+// escapeMarks puts before a directive, and the blank lines between blocks
+// (SameAsIs): the only change a conversion makes to a page's as-is text.
+func SameConverted(rev, converted []byte) bool {
+	return SameAsIs(rev, reEscape.ReplaceAll(converted, []byte("$1")))
+}
+
+// alreadyOnMarks reports whether request r is written in the marks model,
+// so a conversion leaves it as it is: its request.yml reads as one with no
+// problem, has none of protophor's fields, and has a field only the marks
+// model writes (a removes entry's revision, a front entry's was); and its
+// new pages hold no anchor. A request with neither reads the same in both,
+// and converts with no change.
+func alreadyOnMarks(r Request) bool {
+	if protophorRequest(r.Config) {
+		return false
+	}
+	parsed, problems := anchors.ParseMarkRequest(r.ID, string(r.Config))
+	if parsed == nil || len(problems) > 0 {
+		return false
+	}
+	marksOnly := len(parsed.Removes) > 0 || slices.ContainsFunc(parsed.Front, func(f anchors.FrontChange) bool { return f.Was != nil })
+	if !marksOnly {
+		return false
+	}
+	for _, f := range r.Files {
+		if found, _ := anchors.FindAnchors(string(f.Data)); IsPage(f.Path) && len(found) > 0 {
+			return false
+		}
+	}
+	return true
 }
