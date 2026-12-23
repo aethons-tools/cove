@@ -12,14 +12,17 @@ import (
 	"github.com/aethons-tools/cove/internal/signal"
 )
 
-// A request's build is the units under its parent unit
-// (metafore/books/architecture/usage/jam/books-lifecycle.md, "The states"):
-// the Requisitioner holds them while the request is draft or proposed, and
-// the first one to start moves an approved request to building.
+// A spec's build is its item and the units under it
+// (metafore/books/architecture/usage/jam/specs.md, "The approval gate"):
+// the Requisitioner holds them while the spec is draft or proposed
+// (HoldingSpec), and the first one to start moves an approved spec to
+// building.
 
-// RequestReader reads one of a project's requests (books.Store).
+// RequestReader reads one of a project's requests, by its id or by the
+// unit it is the spec of (books.Store).
 type RequestReader interface {
 	Request(ctx context.Context, project, id string) (books.Request, error)
+	Spec(ctx context.Context, project, unit string) (books.Request, error)
 }
 
 // RequestMover reads and moves a project's requests (books.Store).
@@ -28,40 +31,26 @@ type RequestMover interface {
 	SetRequestState(ctx context.Context, project, id string, state books.State) (books.Request, error)
 }
 
-// ParentRequest is the request whose parent unit is u's parent unit, by
-// the parent's key (UnitState.Key), in the parent's project. ok is false
-// when u has no parent, its parent unit isn't in units, or the parent has no
-// request.
+// ParentRequest is the spec of u's parent unit (UnitSpec), in the
+// parent's project. ok is false when u has no parent, its parent unit isn't
+// in units, or the parent has no spec.
 func ParentRequest(ctx context.Context, units UnitStore, reqs RequestReader, u UnitState) (rq books.Request, ok bool, err error) {
-	rq, _, ok, err = parentRequest(ctx, units, reqs, u)
-	return rq, ok, err
-}
-
-// parentRequest is ParentRequest, with the project the request is in.
-func parentRequest(ctx context.Context, units UnitStore, reqs RequestReader, u UnitState) (rq books.Request, project ident.ID, ok bool, err error) {
 	if u.Parent == "" {
-		return books.Request{}, "", false, nil
+		return books.Request{}, false, nil
 	}
 	parent, ok := units.Unit(u.Parent)
-	if !ok || parent.Project == "" {
-		return books.Request{}, "", false, nil
+	if !ok {
+		return books.Request{}, false, nil
 	}
-	rq, err = reqs.Request(ctx, string(parent.Project), parent.Key())
-	switch {
-	case errors.Is(err, books.ErrNotFound):
-		return books.Request{}, "", false, nil
-	case err != nil:
-		return books.Request{}, "", false, err
-	}
-	return rq, parent.Project, true, nil
+	return UnitSpec(ctx, reqs, parent)
 }
 
 // Unapproved reports whether a request holds up its build: it is draft or
 // proposed.
 func Unapproved(s books.State) bool { return s == books.Draft || s == books.Proposed }
 
-// RequestBuilds moves a request from approved to building when a unit under
-// its parent unit is in progress (or already in review).
+// RequestBuilds moves a spec from approved to building when its item, or a
+// unit under it, is in progress (or already in review).
 type RequestBuilds struct {
 	Units  UnitStore
 	Books  RequestMover
@@ -74,48 +63,61 @@ type RequestBuilds struct {
 // look at the units they name.
 const unitSignalSettle = 200 * time.Millisecond
 
-// Started moves the request of u's parent unit to building when u is in
-// progress or in review and the request is approved, and reports whether
-// it moved it. A request another unit moved first is left as it is.
+// Started moves each approved spec of u and of the units over it to
+// building when u is in progress or in review, and reports whether it moved
+// one. A spec another unit moved first is left as it is.
 func (b *RequestBuilds) Started(ctx context.Context, u UnitState) (bool, error) {
 	if u.Status != UnitInProgress && u.Status != UnitInReview {
 		return false, nil
 	}
-	if u.Parent == "" {
+	moved := false
+	for _, a := range lineage(b.Units, u) {
+		ok, err := b.build(ctx, a, u)
+		if err != nil {
+			return moved, err
+		}
+		moved = moved || ok
+	}
+	return moved, nil
+}
+
+// build moves item's spec to building, for u, a unit at or under item that
+// started, when the spec is approved, and reports whether it moved it.
+func (b *RequestBuilds) build(ctx context.Context, item, u UnitState) (bool, error) {
+	if item.Project == "" {
 		return false, nil
 	}
-	if parent, ok := b.Units.Unit(u.Parent); ok && parent.Project != "" {
-		unlock, err := b.Locks.Lock(ctx, string(parent.Project))
-		if err != nil {
-			return false, err
-		}
-		defer unlock()
+	unlock, err := b.Locks.Lock(ctx, string(item.Project))
+	if err != nil {
+		return false, err
 	}
-	rq, project, ok, err := parentRequest(ctx, b.Units, b.Books, u)
+	defer unlock()
+	rq, ok, err := UnitSpec(ctx, b.Books, item)
 	if err != nil || !ok || rq.State != books.Approved {
 		return false, err
 	}
-	_, err = b.Books.SetRequestState(ctx, string(project), rq.ID, books.Building)
+	_, err = b.Books.SetRequestState(ctx, string(item.Project), rq.ID, books.Building)
 	if errors.Is(err, books.ErrState) || errors.Is(err, books.ErrNotFound) {
 		return false, nil // moved, or gone, meanwhile
 	}
 	if err != nil {
 		return false, err
 	}
-	b.log().Info("books: request building", "project", project, "request", rq.ID, "unit", u.Key())
+	b.log().Info("books: spec building", "project", item.Project, "spec", rq.ID, "item", item.Key(), "unit", u.Key())
 	return true, nil
 }
 
-// StartedUnder is Started for each unit under parent that is in progress
-// or in review, in any project: approving parent's request sends no unit
-// signal, so a unit that started while it was proposed moves it here.
-func (b *RequestBuilds) StartedUnder(ctx context.Context, parent UnitState) error {
+// StartedUnder moves item's approved spec to building when item, or a
+// unit under it in any project, is in progress or in review: approving
+// item's spec sends no unit signal, so a unit that started while it was
+// proposed moves it here.
+func (b *RequestBuilds) StartedUnder(ctx context.Context, item UnitState) error {
 	no := false
 	for _, u := range b.Units.List(UnitFilter{Statuses: []UnitStatus{UnitInProgress, UnitInReview}, Reference: &no, Gone: &no}) {
-		if u.Parent != parent.ID {
+		if !Under(b.Units, u, item.ID) {
 			continue
 		}
-		if moved, err := b.Started(ctx, u); err != nil || moved {
+		if moved, err := b.build(ctx, item, u); err != nil || moved {
 			return err
 		}
 	}
@@ -164,7 +166,7 @@ func (b *RequestBuilds) Follow(ctx context.Context, bus signal.Bus) {
 // started is Started, logging a failure: the unit's next signal tries again.
 func (b *RequestBuilds) started(ctx context.Context, u UnitState) {
 	if _, err := b.Started(ctx, u); err != nil {
-		b.log().Warn("books: moving a request to building failed", "project", u.Project, "unit", u.Key(), "err", err.Error())
+		b.log().Warn("books: moving a spec to building failed", "project", u.Project, "unit", u.Key(), "err", err.Error())
 	}
 }
 

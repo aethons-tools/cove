@@ -22,7 +22,8 @@ import (
 //
 //	GET /squawks/books/export?repo=owner/name[&request=ID]
 //
-// With request, it answers the files the request changes, the request
+// request is a request's id, or a work item whose spec to export (its
+// tracker key or wrk_ id). With request, it answers the files the request changes, the request
 // applied to the store's text now, each with the revision applying it
 // makes, and the pages it removes. Without, it answers each copy whole, each
 // file at its latest revision.
@@ -30,6 +31,10 @@ type BooksExport struct {
 	store Store
 	books books.Store
 	log   *slog.Logger
+
+	// Units finds the unit an item names, for its spec; nil: request is a
+	// request's id.
+	Units UnitStore
 }
 
 // NewBooksExport returns the export route's handler.
@@ -114,9 +119,18 @@ func (b *BooksExport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 	ctx, project := r.Context(), string(p.ID)
 	out := BookExport{Repo: repo, Request: id, Copies: []BookExportCopy{}}
 	var err error
-	if id == "" {
+	if id != "" {
+		var ids []string
+		if ids, err = SpecIDs(ctx, b.Units, b.books, p.ID, []string{id}); err == nil {
+			id = ids[0]
+			out.Request = id
+		}
+	}
+	switch {
+	case err != nil:
+	case id == "":
 		out.Copies, err = b.whole(ctx, project, p.Name, copies)
-	} else {
+	default:
 		out.Copies, err = b.request(ctx, project, p.Name, id, copies)
 	}
 	if err != nil {

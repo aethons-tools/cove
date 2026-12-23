@@ -303,3 +303,18 @@ func TestBooksExportOnlyGET(t *testing.T) {
 		t.Fatalf("POST = %d", w.Code)
 	}
 }
+
+// An item names its spec: its wrk_ id exports the spec, by the spec's id.
+func TestBooksExportItem(t *testing.T) {
+	f := newExportFixture(t)
+	app, _ := f.h.store.GetProject("app")
+	units := NewMemUnitStore(nil, nil)
+	u, err := units.Create(context.Background(), app.ID, &UnitRef{Connection: "linear", Key: "COV-1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h.Units = units
+	if got, want := f.export(string(u.ID)), f.export("COV-1"); got.Request != "COV-1" || !reflect.DeepEqual(got, want) {
+		t.Errorf("export of COV-1's wrk_ id =\n%+v\nwant\n%+v", got, want)
+	}
+}

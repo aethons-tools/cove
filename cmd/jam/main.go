@@ -2318,11 +2318,13 @@ func cmdServe(args []string, _ cli.Globals, stdout, stderr io.Writer) int {
 	}
 	booksImport := jam.NewBooksImport(st, bookStore, ghCommits, signalBus, booksLocks, log)
 	booksImport.Requests = bookRequests
+	booksExport := jam.NewBooksExport(st, bookStore, log)
+	booksExport.Units = units
 	booksRoutes := &jam.BooksRoutes{
-		Read:     &jam.BookReader{Store: bookStore, Log: log},
+		Read:     &jam.BookReader{Store: bookStore, Units: units, Log: log},
 		Import:   booksImport,
 		Map:      jam.NewBooksMap(st, bookStore, signalBus, booksLocks, log),
-		Export:   jam.NewBooksExport(st, bookStore, log),
+		Export:   booksExport,
 		Requests: &jam.BookRequestWrites{Requests: bookRequests},
 	}
 	sup.SetUnits(units) // an alarm's unit entries name units

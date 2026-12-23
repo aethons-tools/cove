@@ -48,7 +48,7 @@ func requestsJam(t *testing.T) func(string) string {
 	}
 	log := slog.New(slog.DiscardHandler)
 	writes := &jam.BookRequestWrites{Requests: &jam.BookRequests{Store: st, Books: bs, Units: units, Log: log}}
-	reader := &jam.BookReader{Store: bs, Log: log}
+	reader := &jam.BookReader{Store: bs, Units: units, Log: log}
 	inst := jam.Instance{ActorID: string(ident.New(ident.Session)), Project: "acme", Role: "editor", Name: "j.editor"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest, ok := strings.CutPrefix(r.URL.Path, "/squawks/books")
@@ -140,6 +140,51 @@ func TestBookRequestToolsRefuse(t *testing.T) {
 		{"request_edit", map[string]any{"id": "../x", "version": 1, "ops": []map[string]any{{"op": "fields"}}}, "not a request id"},
 		{"request_propose", map[string]any{"id": "ACME-9"}, "(404)"},
 		{"request_remove", map[string]any{"id": "a/b"}, "not a request id"},
+	} {
+		text, isErr := toolText(t, sess, c.tool, c.args)
+		if !isErr || !strings.Contains(text, c.want) {
+			t.Errorf("%s %v → err=%v %s; want an error with %q", c.tool, c.args, isErr, text, c.want)
+		}
+	}
+}
+
+// The spec tools name a work item: spec_edit's first edit makes its draft
+// spec.
+func TestSpecTools(t *testing.T) {
+	env := requestsJam(t)
+	sess := connectRequestTools(t, env)
+	for _, c := range []struct {
+		tool  string
+		args  map[string]any
+		wants []string
+	}{
+		{"spec_edit", map[string]any{"item": "ACME-7", "version": 0, "ops": []map[string]any{
+			{"op": "fields", "title": "Seven", "changelog": "Says hi"},
+			{"op": "change", "page": "help/start.md", "find": "Hello.", "text": "Hi."},
+		}}, []string{`"id":"ACME-7"`, `"lifecycle":"draft"`, `"version":2`}},
+		{"spec_read", map[string]any{"item": "ACME-7"}, []string{`"id":"ACME-7"`, `"version":2`}},
+		{"spec_propose", map[string]any{"item": "ACME-7"}, []string{`"lifecycle":"proposed"`}},
+	} {
+		text, isErr := toolText(t, sess, c.tool, c.args)
+		if isErr {
+			t.Fatalf("%s %v → %s", c.tool, c.args, text)
+		}
+		for _, w := range c.wants {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s %v → %s; want %s in it", c.tool, c.args, text, w)
+			}
+		}
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"spec_read", map[string]any{"item": "ACME-9"}, "isn't one of project acme's"},
+		{"spec_read", map[string]any{"item": "../x"}, "not a work item"},
+		{"spec_edit", map[string]any{"item": "ACME-7", "version": 0, "ops": []map[string]any{{"op": "fields", "title": "x"}}}, "(409): request ACME-7 is at version 2"},
+		{"spec_edit", map[string]any{"item": "ACME-7", "version": 2, "ops": []map[string]any{}}, "needs ops"},
+		{"spec_remove", map[string]any{"item": "ACME-7"}, "(403)"},
 	} {
 		text, isErr := toolText(t, sess, c.tool, c.args)
 		if !isErr || !strings.Contains(text, c.want) {

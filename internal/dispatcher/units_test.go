@@ -664,10 +664,18 @@ func (f fakeRequests) Request(_ context.Context, project, id string) (books.Requ
 	return books.Request{ID: id, State: st}, nil
 }
 
+// Spec finds no request on a unit: each is found by its unit's key.
+func (f fakeRequests) Spec(_ context.Context, _, _ string) (books.Request, error) {
+	if f.err != nil {
+		return books.Request{}, f.err
+	}
+	return books.Request{}, books.ErrNotFound
+}
+
 func parent(id ident.ID) unitOpt { return func(d *jam.IssueObservedData) { d.Parent = &id } }
 
-// The Requisitioner doesn't dispatch a unit whose parent unit's request is
-// draft or proposed (books-lifecycle.md, "The states").
+// The Requisitioner doesn't dispatch a unit whose parent unit's spec is
+// draft or proposed (specs.md, "The approval gate").
 func TestUnitsHoldsUnapprovedRequests(t *testing.T) {
 	rig := newUnitsRig(t, linearUnitsConfig())
 	rig.u.requests = fakeRequests{states: map[string]books.State{
@@ -694,7 +702,8 @@ func TestUnitsHoldsUnapprovedRequests(t *testing.T) {
 	}
 }
 
-// A unit with a parent waits while its request can't be read.
+// A unit waits while the specs that may hold it can't be read: its own,
+// and its parent's.
 func TestUnitsHoldsWhenTheRequestCantBeRead(t *testing.T) {
 	rig := newUnitsRig(t, linearUnitsConfig())
 	rig.u.requests = fakeRequests{err: errors.New("store down")}
@@ -702,7 +711,25 @@ func TestUnitsHoldsWhenTheRequestCantBeRead(t *testing.T) {
 	rig.unit("AET-11", parent(p.ID))
 	rig.unit("AET-12")
 	rig.u.Pass(context.Background())
-	if got, want := rig.raised(), []string{"AET-12"}; !slices.Equal(got, want) {
+	if got := rig.raised(); len(got) != 0 {
+		t.Fatalf("raised %v, want none", got)
+	}
+}
+
+// An item whose own spec is draft or proposed waits, and so does every
+// unit any depth under it; an approved spec holds none, children planned
+// later too.
+func TestUnitsHoldsAnItemAndItsTreeForItsSpec(t *testing.T) {
+	rig := newUnitsRig(t, linearUnitsConfig())
+	rig.u.requests = fakeRequests{states: map[string]books.State{"AET-10": books.Proposed, "AET-30": books.Approved}}
+	rig.unit("AET-20") // no spec
+	p := rig.unit("AET-10")
+	c := rig.unit("AET-11", parent(p.ID), status(jam.UnitBacklog))
+	rig.unit("AET-111", parent(c.ID)) // under a proposed spec, two down
+	a := rig.unit("AET-30")
+	rig.unit("AET-31", parent(a.ID))
+	rig.u.Pass(context.Background())
+	if got, want := rig.raised(), []string{"AET-20", "AET-30", "AET-31"}; !slices.Equal(got, want) {
 		t.Fatalf("raised %v, want %v", got, want)
 	}
 }

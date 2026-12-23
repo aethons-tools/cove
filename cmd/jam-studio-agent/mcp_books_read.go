@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,7 +29,8 @@ type bookPagesIn struct {
 
 type bookReadIn struct {
 	Page     string   `json:"page" jsonschema:"the page's path under metafore/books/, as book_pages gives it, such as help/start/signing-in.md"`
-	Requests []string `json:"requests,omitempty" jsonschema:"optional request ids to apply, such as [COV-1000], or [all] for every open request (all anywhere in the list means all); default none: the page as-is"`
+	Specs    []string `json:"specs,omitempty" jsonschema:"optional work items whose specs to apply, by tracker key or wrk_ id, such as [COV-1000], or [all] for every open spec (all anywhere in the list means all); default none: the page as-is"`
+	Requests []string `json:"requests,omitempty" jsonschema:"optional: another name for specs, kept until the next release: request ids, such as [COV-1000], or [all]"`
 }
 
 type requestReadIn struct {
@@ -86,7 +88,7 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "book_read",
-		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without requests: its as-is text, every request mark taken out (each mf-ins with its text; each mf-del keeping its text). With requests (ids, or [all] for every open request; all anywhere in the list means all): its text with them applied (their mf-ins kept, their mf-del dropped); the requests in their after are applied first, in after order. The answer lists the requests applied and those left out and why (conflict, after, errors, cycle); other open requests' marks stay in the text.",
+		Description: "Read one of your project's book pages as Markdown, by its path under metafore/books/. Without specs: its as-is text, every spec's mark taken out (each mf-ins with its text; each mf-del keeping its text). With specs (work items, by tracker key or wrk_ id, or [all] for every open spec; all anywhere in the list means all): its text with their specs applied (their mf-ins kept, their mf-del dropped); the specs in their after are applied first, in after order. The answer lists the specs applied, by request id, and those left out and why (conflict, after, errors, cycle); other open specs' marks stay in the text. requests is another name for specs.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookReadIn) (*mcp.CallToolResult, any, error) {
 		if cfgErr != nil {
 			return nil, nil, cfgErr
@@ -95,10 +97,10 @@ func addBookReadTools(s *mcp.Server, client *messagingClient, cfgErr error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		requests := in.Requests
-		for _, id := range in.Requests {
+		requests := append(slices.Clone(in.Specs), in.Requests...)
+		for _, id := range slices.Clone(requests) {
 			if !bookRequestRe.MatchString(id) {
-				return nil, nil, fmt.Errorf("%q is not a request id (such as COV-1000, or all)", id)
+				return nil, nil, fmt.Errorf("%q is not a work item (such as COV-1000, a wrk_ id, or all)", id)
 			}
 			if id == "all" { // all anywhere in the list is every open request
 				requests = []string{"all"}

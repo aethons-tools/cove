@@ -33,7 +33,8 @@ const maxBooksExportBytes = 128 << 20
 
 type bookExportIn struct {
 	Dir     string `json:"dir" jsonschema:"the repository's root in your studio, a checkout of a repository with a copy of one of your project's books"`
-	Request string `json:"request,omitempty" jsonschema:"optional: the request to export, such as COV-1000, approved or building and ready; without it, each copy is written whole, as Jam has it now"`
+	Item    string `json:"item,omitempty" jsonschema:"optional: the work item whose spec to export (its tracker key, such as COV-1000, or its wrk_ id), approved or building and ready; without it or request, each copy is written whole, as Jam has it now"`
+	Request string `json:"request,omitempty" jsonschema:"optional: another name for item, kept until the next release: a request's id, such as COV-1000"`
 }
 
 type bookExportOut struct {
@@ -55,8 +56,14 @@ func (c *messagingClient) bookExport(ctx context.Context, in bookExportIn) (book
 	if in.Dir == "" {
 		return bookExportOut{}, errors.New("dir is required")
 	}
+	switch {
+	case in.Item != "" && in.Request != "" && in.Item != in.Request:
+		return bookExportOut{}, errors.New("give item or request, not both")
+	case in.Item != "":
+		in.Request = in.Item
+	}
 	if in.Request != "" && !bookRequestRe.MatchString(in.Request) {
-		return bookExportOut{}, fmt.Errorf("%q is not a request id (such as COV-1000)", in.Request)
+		return bookExportOut{}, fmt.Errorf("%q is not a work item (such as COV-1000, or a wrk_ id)", in.Request)
 	}
 	origin, err := git(ctx, in.Dir, "remote", "get-url", "origin")
 	if err != nil {
@@ -265,8 +272,8 @@ func pruneEmptyDirs(root, dir string) {
 func addBookExportTool(s *mcp.Server, client *messagingClient, cfgErr error) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "book_export",
-		Description: "Write your project's books into a checkout, for each book with a generated copy in its repository (books.copies): with request, the files that request changes, applied to Jam's text now, and the pages it removes deleted, for its build pull request; without, each copy whole. It rewrites each copy's .manifest lines. dir is the repository's root; commit what it wrote with your code. " +
-			"Jam refuses a request that isn't approved or building, or that Check doesn't give ready. Your role must be in the project's books.writers. After a rebase onto a main where another request changed the same file, run it again.",
+		Description: "Write your project's books into a checkout, for each book with a generated copy in its repository (books.copies): with item, the files that item's spec changes, applied to Jam's text now, and the pages it removes deleted, for a pull request of the item's work; without, each copy whole. It rewrites each copy's .manifest lines. dir is the repository's root; commit what it wrote with your code. " +
+			"Jam refuses a spec that isn't approved or building, or that Check doesn't give ready. Your role must be in the project's books.writers. After a rebase onto a main where another request changed the same file, run it again.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in bookExportIn) (*mcp.CallToolResult, bookExportOut, error) {
 		if cfgErr != nil {
 			return nil, bookExportOut{}, cfgErr

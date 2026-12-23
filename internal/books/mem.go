@@ -144,6 +144,7 @@ func (m *Mem) replace(project string, set Set) bool {
 	}
 	for _, r := range set.Requests {
 		r = Imported(r)
+		r.Unit = old.requests[r.ID].Unit
 		if or, ok := old.requests[r.ID]; !ok || !SameRequest(or, r) {
 			changed = true
 		}
@@ -275,6 +276,28 @@ func (m *Mem) Request(_ context.Context, project, id string) (Request, error) {
 	return p.request(r), nil
 }
 
+// Spec implements Store.
+func (m *Mem) Spec(_ context.Context, project, unit string) (Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p := m.projects[project]; p != nil && unit != "" {
+		if r, ok := p.spec(unit); ok {
+			return p.request(r), nil
+		}
+	}
+	return Request{}, ErrNotFound
+}
+
+// spec is the request on unit.
+func (p *memProject) spec(unit string) (Request, bool) {
+	for _, r := range p.requests {
+		if r.Unit == unit {
+			return r, true
+		}
+	}
+	return Request{}, false
+}
+
 // Map implements Store.
 func (m *Mem) Map(_ context.Context, project string) (Map, error) {
 	m.mu.Lock()
@@ -348,7 +371,10 @@ func (m *Mem) CreateRequest(_ context.Context, project string, r Request) (Reque
 	if _, ok := p.requests[r.ID]; ok {
 		return Request{}, ErrExists
 	}
-	nr := Request{ID: r.ID, Config: r.Config, Files: r.Files, State: Draft, Version: 1, Author: r.Author}
+	if _, ok := p.spec(r.Unit); ok && r.Unit != "" {
+		return Request{}, ErrExists
+	}
+	nr := Request{ID: r.ID, Unit: r.Unit, Config: r.Config, Files: r.Files, State: Draft, Version: 1, Author: r.Author}
 	p.requests[r.ID] = copyRequest(nr)
 	return p.request(nr), nil
 }
