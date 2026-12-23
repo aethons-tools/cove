@@ -471,6 +471,28 @@ func TestHubConnectMakesAvailableAndReconciles(t *testing.T) {
 	}
 }
 
+func TestHubKeepsDockerWhileConnected(t *testing.T) {
+	e := newHubEnv(t, nil, nil)
+	tok := e.add(t, "m1")
+	_, stop := runClient(t, e.cc, client.Config{Name: "m1", Token: tok, Docker: true, Launcher: &testLauncher{}})
+	eventually(t, "connected", func() bool { return e.available("m1") })
+	if st := e.status(t, "m1"); !st.Docker {
+		t.Fatalf("connected with docker: status = %+v", st)
+	}
+	stop()
+	eventually(t, "disconnected", func() bool { return !e.status(t, "m1").Connected })
+	if st := e.status(t, "m1"); st.Docker {
+		t.Fatalf("disconnected: status = %+v", st)
+	}
+
+	// A manager that doesn't report docker (an older binary) has none.
+	runClient(t, e.cc, client.Config{Name: "m1", Token: tok, Launcher: &testLauncher{}})
+	eventually(t, "reconnected", func() bool { return e.available("m1") })
+	if st := e.status(t, "m1"); st.Docker {
+		t.Fatalf("connected without docker: status = %+v", st)
+	}
+}
+
 func TestHubReplacesStream(t *testing.T) {
 	e := newHubEnv(t, nil, nil)
 	tok := e.add(t, "m1")

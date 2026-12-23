@@ -68,6 +68,7 @@ export function DashboardPage() {
             { key: "n", label: "Manager", render: (m) => <Text fw={600} ff="monospace" size="sm">{m.name}</Text> },
             { key: "s", label: "Status", render: (m) => <Badge size="sm" variant="light" color={m.connected ? "green" : "red"}>{m.connected ? "connected" : "disconnected"}</Badge> },
             { key: "v", label: "Version", render: (m) => dash(m.version && <Text span ff="monospace" size="sm">{m.version}</Text>) },
+            { key: "d", label: "Docker", render: (m) => m.docker ? "yes" : <Text span c="dimmed" size="sm">no</Text> },
             { key: "c", label: "Studios", render: (m) => m.capacity ? `${m.studios}/${m.capacity}` : m.studios },
             { key: "l", label: "Last seen", render: (m) => dash(m.lastSeen) },
             { key: "x", label: "Strays", render: (m) => m.strays.length ? <Text span size="sm" title={m.strays.join(", ")}>{m.strays.length}</Text> : <Text span c="dimmed" size="sm">0</Text> },

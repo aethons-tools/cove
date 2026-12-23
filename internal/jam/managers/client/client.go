@@ -24,6 +24,7 @@ import (
 type Config struct {
 	Name, Token, Version string
 	Capacity             int
+	Docker               bool                                                   // the manager can run docker inside the sandbox; sent in Hello
 	Launcher             jam.Launcher                                           // required; StateKeeper, ImageTagger, KitDraftBuilder asserted per request
 	Images               jam.ImageFactsReader                                   // nil: image-facts requests fail
 	Inventory            func(ctx context.Context) ([]jam.ManagedStudio, error) // nil: none
@@ -215,7 +216,7 @@ func orCtx(ctx context.Context, err error) error {
 }
 
 func buildHello(ctx context.Context, cfg Config) (*managerpb.Hello, error) {
-	h := &managerpb.Hello{Name: cfg.Name, Version: cfg.Version, Protocol: managerpb.Protocol, Capacity: int32(cfg.Capacity)}
+	h := &managerpb.Hello{Name: cfg.Name, Version: cfg.Version, Protocol: managerpb.Protocol, Capacity: int32(cfg.Capacity), Docker: cfg.Docker}
 	if cfg.Inventory != nil {
 		studios, err := cfg.Inventory(ctx)
 		if err != nil {

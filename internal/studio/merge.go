@@ -12,7 +12,7 @@ import (
 // egress unions (sorted, deduplicated), mcp-servers / build-args key-override,
 // secrets union with the child's description winning, prompts join root-first,
 // and notes merge by name in first-appearance order with a child's note
-// replacing the earlier one in place.
+// replacing the earlier one in place. Docker is the kit's own, not inherited.
 //
 // The result's Base is the last kit's own Base with Kit cleared. It is for
 // display only: builds walk the chain, not the merged Base. Inputs are not

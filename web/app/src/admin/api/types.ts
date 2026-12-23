@@ -1483,6 +1483,7 @@ export interface ManagerRow {
   name: string;
   connected: boolean;
   version: string;
+  docker: boolean; // it can run docker inside the sandbox; false while disconnected
   studios: number /* int */;
   capacity: number /* int */; // 0 = unbounded
   lastSeen: string; // "15:04:05"; "" = never

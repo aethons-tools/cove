@@ -78,10 +78,13 @@ type ManagerReconcile struct {
 
 // ManagerStatus is one manager's row in the admin listing.
 type ManagerStatus struct {
-	Name        string          `json:"name"`
-	Connected   bool            `json:"connected"`
-	Version     string          `json:"version,omitempty"`
-	Capacity    int             `json:"capacity,omitempty"`
+	Name      string `json:"name"`
+	Connected bool   `json:"connected"`
+	Version   string `json:"version,omitempty"`
+	Capacity  int    `json:"capacity,omitempty"`
+	// Docker is whether the manager can run docker inside the sandbox, from
+	// its Hello; false while disconnected and for a manager that sent none.
+	Docker      bool            `json:"docker,omitempty"`
 	Studios     int             `json:"studios"`
 	ConnectedAt time.Time       `json:"connected_at,omitzero"`
 	LastSeen    time.Time       `json:"last_seen,omitzero"`

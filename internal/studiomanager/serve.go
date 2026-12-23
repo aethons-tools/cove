@@ -125,7 +125,7 @@ func Serve(ctx context.Context, cfg Config, version string, log *slog.Logger, de
 			defer c.Close()
 		}
 		return client.Run(ctx, cc, client.Config{
-			Name: cfg.Name, Token: token, Version: version, Capacity: cfg.Capacity,
+			Name: cfg.Name, Token: token, Version: version, Capacity: cfg.Capacity, Docker: cfg.Colima.Docker,
 			Launcher: g, Images: images, Inventory: l.Studios, Log: log, Host: host,
 			StatusChanged: changed, Activities: acts.Snapshot,
 			OnWelcome: func(w *managerpb.Welcome) {
