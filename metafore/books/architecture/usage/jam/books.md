@@ -76,7 +76,8 @@ book_import(dir, check?)
 `check` is ignored, and the tool doesn't read it:
 Jam runs Check on the set it imports (`books.Check`),
 and stores the findings and each request's Check state with the set.
-The tool reads `metafore/books/`, `metafore/requests/`, `metafore/map.yml`, and the checkout's `HEAD` commit,
+The tool reads the checkout's `HEAD` commit, and `metafore/books/`, `metafore/requests/`, and `metafore/map.yml` as that commit holds them
+(`git ls-tree` and `git show HEAD:<path>`, never the working tree, so it never sends a file that git ignores or that isn't committed),
 and posts them to `POST /squawks/books/import` as one bundle, for the session's project:
 
 ```json
