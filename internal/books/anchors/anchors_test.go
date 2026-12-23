@@ -242,12 +242,14 @@ func TestOverlayKeepsABracketInABareURL(t *testing.T) {
 }
 
 // Overlay's marks come off the applied text whatever the anchor's line is
-// in: a part they can't be put round stays unmarked.
+// in: a part they can't be put round stays unmarked, and an end marker the
+// text holds with no opening marker before it stays.
 func TestOverlayAppliesAnInlineSlotInAnyContainer(t *testing.T) {
 	for _, lead := range []string{"", "> ", "- ", "> - ", "1. x\n\n   "} {
 		page := lead + "Run :mf-change[old]{req=COV-1 id=1} now.\n"
 		anchors, _ := FindAnchors(page)
-		for _, text := range []string{"Intro:\n\n- one\n\n    - deep", "\r\n    ~~~\r\n\r\n    ]", "a\n\n```\nx\n\ny", "one\n    \n# Two\n\n> three"} {
+		for _, text := range []string{"Intro:\n\n- one\n\n    - deep", "\r\n    ~~~\r\n\r\n    ]", "a\n\n```\nx\n\ny", "one\n    \n# Two\n\n> three",
+			"one\n\n::overlay-end\n\ntwo"} {
 			b := Books{
 				Pages:    map[string]string{"p.md": page},
 				Requests: map[string]*Request{"COV-1": {ID: "COV-1", Slots: []Slot{{ID: "1", Anchored: ptr(EnclosedHash(page, anchors, anchors[0])), Text: &text}}}},

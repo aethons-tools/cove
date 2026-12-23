@@ -631,11 +631,15 @@ func unmark(text string) string {
 					o = &open[len(open)-1]
 					open = open[:len(open)-1]
 				}
-				if o != nil && o.kind == "old" {
+				if o == nil {
+					// No marker opened it: text, not a mark.
+					break
+				}
+				if o.kind == "old" {
 					cuts = append(cuts, cut{from: o.start, to: c.end})
 					break
 				}
-				if o != nil && o.kind == "was" {
+				if o.kind == "was" {
 					// The line break and prefix after the old text go too.
 					to := c.end
 					if rest := text[to:]; strings.HasPrefix(rest, "\n") {
@@ -644,10 +648,8 @@ func unmark(text string) string {
 					cuts = append(cuts, cut{from: o.start, to: to})
 					break
 				}
-				if o != nil {
-					// The whitespace after the opening marker stays.
-					cuts = append(cuts, cut{from: o.start, to: o.start + len(trimJSSpaceEnd(text[o.start:o.end]))})
-				}
+				// The whitespace after the opening marker stays.
+				cuts = append(cuts, cut{from: o.start, to: o.start + len(trimJSSpaceEnd(text[o.start:o.end]))})
 				// The blank line place puts before the end marker goes with
 				// it.
 				line := strings.LastIndexByte(text[:c.start], '\n')
