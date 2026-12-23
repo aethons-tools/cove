@@ -377,3 +377,45 @@ func TestBooksImportAfterTheStoredCommitIsCleared(t *testing.T) {
 		t.Fatalf("stored commit = %q, want %q", got, c3)
 	}
 }
+
+// checkSaveFails is a books store whose Check fails to save while fail is
+// set: SetCheck fails, and ReplaceChecked fails having stored nothing, as
+// its one transaction does.
+type checkSaveFails struct {
+	*books.Mem
+	fail bool
+}
+
+func (s *checkSaveFails) SetCheck(ctx context.Context, project string, findings []books.Finding, states map[string]status.Request) error {
+	if s.fail {
+		return errors.New("saving the Check failed")
+	}
+	return s.Mem.SetCheck(ctx, project, findings, states)
+}
+
+func (s *checkSaveFails) ReplaceChecked(ctx context.Context, project string, set books.Set, findings []books.Finding, states map[string]status.Request) (bool, error) {
+	if s.fail {
+		return false, errors.New("saving the Check failed")
+	}
+	return s.Mem.ReplaceChecked(ctx, project, set, findings, states)
+}
+
+// An import whose Check fails to store is a 500 that changes nothing, and
+// its retry stores it and signals.
+func TestBooksImportRetriesAFailedCheckSave(t *testing.T) {
+	f := newImportFixture(t)
+	importOK(t, f.postBundle(t, "editor", importBundle(c1)))
+	signaltest.Recv(t, f.sigs)
+	s := &checkSaveFails{Mem: f.books, fail: true}
+	f.h.books = s
+	next := importBundle(c2)
+	next.Books["help"].Files["a.md"] = []byte("# A\n\nOne, again.\n")
+	f.expectRefusal(t, f.postBundle(t, "editor", next), http.StatusInternalServerError, "could not store the import", c1)
+	s.fail = false
+	if res := importOK(t, f.postBundle(t, "editor", next)); !res.Changed {
+		t.Fatalf("retry = %+v, want changed", res)
+	}
+	if sig := signaltest.Recv(t, f.sigs); sig.Books == nil || sig.Books.Commit != c2 {
+		t.Fatalf("signal = %+v, want c2's", sig)
+	}
+}

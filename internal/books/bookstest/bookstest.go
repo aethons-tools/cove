@@ -364,6 +364,7 @@ func Run(t *testing.T, newStore func(t *testing.T) books.Store) {
 	})
 
 	runWrites(t, newStore)
+	runView(t, newStore)
 
 	t.Run("a bad set changes nothing", func(t *testing.T) {
 		for name, edit := range map[string]func(*books.Set){

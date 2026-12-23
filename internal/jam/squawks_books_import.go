@@ -178,10 +178,9 @@ func (b *BooksImport) Handle(w http.ResponseWriter, r *http.Request, inst Instan
 			continue
 		}
 		if err == nil {
-			changed, err = b.books.Replace(ctx, string(p.ID), set)
-		}
-		if err == nil {
-			err = b.books.SetCheck(ctx, string(p.ID), checked, states)
+			// One step, so a Check that fails to store leaves the import
+			// unstored too, and its retry is a change that signals.
+			changed, err = b.books.ReplaceChecked(ctx, string(p.ID), set, checked, states)
 		}
 		unlock()
 		if err != nil {
