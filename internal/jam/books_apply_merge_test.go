@@ -103,6 +103,13 @@ type mergeFixture struct {
 
 func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 	t.Helper()
+	return newMergeFixtureOp(t, state, `{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}`)
+}
+
+// newMergeFixtureOp is newMergeFixture with ACME-7 written by op; start is
+// set only when ACME-7's export writes one file.
+func newMergeFixtureOp(t *testing.T, state books.State, op string) *mergeFixture {
+	t.Helper()
 	f := &mergeFixture{reqFixture: newReqFixture(t), repo: &fakeRepoFiles{pulls: map[int][]string{}, files: map[string]string{}}}
 	ctx := context.Background()
 	f.p = f.project
@@ -111,7 +118,7 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 	f.rq.Store = projectAs{Store: f.store, p: f.p}
 	f.rq.Repos = f.repo
 	f.create()
-	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[{"op":"change","page":"help/start.md","find":"Hello.","text":"Hi."}]}`)
+	f.ok(f.ticket, "/requests/ACME-7/edit", `{"version":1,"ops":[`+op+`]}`)
 	f.ok(f.ticket, "/requests/ACME-7/propose", "")
 	if state != books.Proposed {
 		if _, err := f.rq.Approve(ctx, f.project, f.alicePerson(), "ACME-7", f.state("ACME-7").Version); err != nil {
@@ -119,10 +126,12 @@ func newMergeFixture(t *testing.T, state books.State) *mergeFixture {
 		}
 		// What book_export answers for ACME-7 while it is approved or building.
 		exp, err := (&BooksExport{books: f.books}).request(ctx, string(f.project.ID), f.p.Name, "ACME-7", f.p.Books.Copies)
-		if err != nil || len(exp) != 1 || len(exp[0].Files) != 1 {
+		if err != nil || len(exp) != 1 {
 			t.Fatalf("export = %+v, %v", exp, err)
 		}
-		f.start = exp[0].Files[0].Hash
+		if len(exp[0].Files) == 1 {
+			f.start = exp[0].Files[0].Hash
+		}
 	}
 	if state == books.Building {
 		if _, err := f.books.SetRequestState(ctx, string(f.project.ID), "ACME-7", books.Building); err != nil {
@@ -714,6 +723,53 @@ func TestManifestCommitNotAManifest(t *testing.T) {
 		if got := f.state("ACME-7").State; got != books.Applied || f.cursor() != manifestC3 {
 			t.Errorf("other copy %v: ACME-7 is %s, cursor %q; want applied, at %s (work log %+v)", other, got, f.cursor(), manifestC3, f.log())
 		}
+	}
+}
+
+// A request that only removes a page has no manifest line to name it: a
+// manifest commit that drops the page's line applies it, and one that still
+// lists the page doesn't.
+func TestManifestCommitAppliesARemoval(t *testing.T) {
+	f := newMergeFixtureOp(t, books.Building, `{"op":"remove-page","path":"help/start.md"}`)
+	ctx := context.Background()
+	other := "nav.md sha256:" + strings.Repeat("a", 64) + " 1 -"
+	listed := "start.md sha256:" + strings.Repeat("c", 64) + " 1 -"
+	f.commitManifest(manifestC1, other, listed)
+	f.rq.sweepMerges(ctx)
+	f.commitManifest(manifestC2, other, listed, "guide.md sha256:"+strings.Repeat("d", 64)+" 1 -")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Building || f.count("Jam didn't apply request ACME-7") != 0 {
+		t.Fatalf("ACME-7 is %s, work log %+v; want building, nothing said, while start.md is listed", got, f.log())
+	}
+	f.commitManifest(manifestC3, other)
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Applied {
+		t.Fatalf("ACME-7 is %s; want applied (work log %+v)", got, f.log())
+	}
+	if _, err := f.books.File(ctx, string(f.project.ID), "help", "start.md"); !errors.Is(err, books.ErrNotFound) {
+		t.Errorf("start.md: %v; want it removed", err)
+	}
+	if !f.posted("Jam applied request ACME-7, as commit 333333333333 changed docs/help/.manifest in acme/app") {
+		t.Errorf("work log = %+v; want the apply", f.log())
+	}
+}
+
+// A removal is checked as a named request is: one not ready stays as it
+// is, said once for the commit that drops its page, and nothing for a later
+// commit that drops nothing.
+func TestManifestCommitRemovalNotReady(t *testing.T) {
+	f := newMergeFixtureOp(t, books.Building, `{"op":"remove-page","path":"help/start.md"}`)
+	ctx := context.Background()
+	f.notReady()
+	other := "nav.md sha256:" + strings.Repeat("a", 64) + " 1 -"
+	f.commitManifest(manifestC1, other, "start.md sha256:"+strings.Repeat("c", 64)+" 1 -")
+	f.rq.sweepMerges(ctx)
+	f.commitManifest(manifestC2, other)
+	f.rq.sweepMerges(ctx)
+	f.commitManifest(manifestC3, other, "guide.md sha256:"+strings.Repeat("d", 64)+" 1 -")
+	f.rq.sweepMerges(ctx)
+	if got := f.state("ACME-7").State; got != books.Building || f.count("Check doesn't give it ready") != 1 || !f.posted("commit 222222222222 changed") {
+		t.Errorf("ACME-7 is %s, work log %+v; want building, not ready said once, for the drop", got, f.log())
 	}
 }
 

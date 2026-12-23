@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aethons-tools/cove/internal/books"
+	"github.com/aethons-tools/cove/internal/books/anchors"
 	"github.com/aethons-tools/cove/internal/ident"
 )
 
@@ -23,7 +24,8 @@ import (
 // every mergeRetry, and at once when a unit's pr.observed gains
 // merge_commit, it lists the commits that changed the manifest since the
 // last one it read (the copy's cursor, kept in the books store), and checks
-// each, oldest first, for the requests its manifest names. And when a
+// each, oldest first, for the requests its manifest names and those that
+// remove a page whose line it drops. And when a
 // unit's pull request merges, it checks the merge for the requests on the
 // lines of the files the pull request changed.
 //
@@ -388,9 +390,10 @@ func (s *BookRequests) applyMerged(ctx context.Context, p Project, m *mergedCopi
 }
 
 // copyFollow is where following a copy's manifest stands: the last commit
-// checked, and its check.
+// checked, the commit before it that changed the manifest ("" when Jam
+// doesn't know it), and its check.
 type copyFollow struct {
-	commit string
+	commit, prev string
 	mergeCheck
 }
 
@@ -411,9 +414,10 @@ func (s *BookRequests) followCopies(ctx context.Context, p Project, now bool) {
 }
 
 // followCopy lists the commits on the default branch that changed folder's
-// copy's manifest since its cursor, checks each, oldest first
-// (manifestChanged), and moves the cursor past each one checked. With none
-// new, it checks the cursor's commit again when its check isn't settled
+// copy's manifest since its cursor, checks each, oldest first, against the
+// one before it (manifestChanged), and moves the cursor past each one
+// checked. With none new, it checks the cursor's commit again when its
+// check isn't settled
 // and its wait is over, or with now, or when it was never checked here
 // (Jam restarted since). A copy whose cursor is unset starts from the
 // latest commit that changed its manifest. A read or check that fails
@@ -450,25 +454,31 @@ func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string,
 	}
 	commits, err := s.Repos.ManifestCommits(ctx, repo, file, cursor)
 	if err != nil {
-		s.followed(p, folder, f, cursor, false, fmt.Errorf("listing the commits that change %s: %w", file, err))
+		s.followed(p, folder, f, "", cursor, false, fmt.Errorf("listing the commits that change %s: %w", file, err))
 		return
 	}
 	if len(commits) == 0 {
 		s.mu.Lock()
 		done := cursor == "" || f.commit == cursor && (f.settled || waiting)
+		prev := ""
+		if f.commit == cursor {
+			prev = f.prev
+		}
 		s.mu.Unlock()
 		if !done {
-			settled, err := s.manifestChanged(ctx, p, repo, folder, cursor)
-			s.followed(p, folder, f, cursor, settled, err)
+			settled, err := s.manifestChanged(ctx, p, repo, folder, prev, cursor)
+			s.followed(p, folder, f, prev, cursor, settled, err)
 		}
 		return
 	}
+	prev := cursor
 	for _, commit := range commits {
-		settled, err := s.manifestChanged(ctx, p, repo, folder, commit)
-		s.followed(p, folder, f, commit, settled, err)
+		settled, err := s.manifestChanged(ctx, p, repo, folder, prev, commit)
+		s.followed(p, folder, f, prev, commit, settled, err)
 		if err != nil {
 			return
 		}
+		prev = commit
 		if err := s.Books.SetCopyCursor(ctx, string(p.ID), key, commit); err != nil {
 			s.log().Error("books requests: storing a copy's cursor failed", "project", p.Name, "copy", folder, "commit", commit, "error", err.Error())
 			return
@@ -476,12 +486,12 @@ func (s *BookRequests) followCopy(ctx context.Context, p Project, folder string,
 	}
 }
 
-// followed records f's check of commit, a fresh one for a commit f didn't
-// check last, and logs a check that failed.
-func (s *BookRequests) followed(p Project, folder string, f *copyFollow, commit string, settled bool, err error) {
+// followed records f's check of commit, a fresh one, after prev, for a
+// commit f didn't check last, and logs a check that failed.
+func (s *BookRequests) followed(p Project, folder string, f *copyFollow, prev, commit string, settled bool, err error) {
 	s.mu.Lock()
 	if f.commit != commit {
-		f.commit, f.mergeCheck = commit, mergeCheck{}
+		f.commit, f.prev, f.mergeCheck = commit, prev, mergeCheck{}
 	}
 	f.checked(settled, err)
 	tries := f.failures
@@ -492,14 +502,16 @@ func (s *BookRequests) followed(p Project, folder string, f *copyFollow, commit 
 }
 
 // manifestChanged checks commit, on repo's default branch, which changed
-// folder's copy's manifest: it reads the manifests of repo's copies at
-// commit, and takes each request folder's manifest names, applying it as a
-// merged build's (applyMerged). It reports whether the check is settled,
+// folder's copy's manifest after prev: it reads the manifests of repo's
+// copies at commit, and takes each request folder's manifest names, and
+// each open request that removes a page whose line commit drops
+// (removing), applying it as a merged build's (applyMerged). It reports
+// whether the check is settled,
 // and returns an error only for a check it couldn't finish. A manifest Jam
 // can't read as one is no check to try again: when it is folder's, the
 // commit is settled, naming nothing; another copy's counts as having no
 // lines. Either is logged.
-func (s *BookRequests) manifestChanged(ctx context.Context, p Project, repo ProjectRepo, folder, commit string) (bool, error) {
+func (s *BookRequests) manifestChanged(ctx context.Context, p Project, repo ProjectRepo, folder, prev, commit string) (bool, error) {
 	m := &mergedCopies{repos: s.Repos, repo: repo, commit: commit, copies: map[string]BookCopy{}, read: map[string]books.Manifest{}}
 	for f, c := range p.Books.Copies {
 		if strings.EqualFold(c.Repo, repo.Repo) {
@@ -527,12 +539,76 @@ func (s *BookRequests) manifestChanged(ctx context.Context, p Project, repo Proj
 			named = append(named, l.Request)
 		}
 	}
+	removing, err := s.removing(ctx, p, m, folder, prev)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range removing {
+		if !slices.Contains(named, id) {
+			named = append(named, id)
+		}
+	}
 	if len(named) == 0 {
 		return true, nil
 	}
 	slices.Sort(named)
 	what := fmt.Sprintf("commit %s changed %s in %s", shortCommit(commit), m.manifestPath(folder), repo.Repo)
 	return s.applyNamed(ctx, p, m, what, named, true)
+}
+
+// removing is the open requests that remove a page of folder's copy whose
+// line commit m drops, as a removed page has no line to name its request:
+// a page listed in the manifest at prev, and not at m's commit. With prev
+// "", or a manifest there Jam can't read as one, it doesn't know what was
+// listed before, and takes each removed page with no line at m's commit.
+func (s *BookRequests) removing(ctx context.Context, p Project, m *mergedCopies, folder, prev string) ([]string, error) {
+	reqs, err := s.Books.Requests(ctx, string(p.ID))
+	if errors.Is(err, books.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the requests: %w", err)
+	}
+	// before is folder's lines at prev, read at the first page it needs;
+	// nil when Jam doesn't know them.
+	var before map[string]books.ManifestLine
+	readBefore := prev != ""
+	now := m.read[folder].ByPath()
+	var out []string
+	for _, rq := range reqs {
+		if !rq.State.Open() {
+			continue
+		}
+		parsed, _ := anchors.ParseRequest(rq.ID, string(rq.Config))
+		if parsed == nil {
+			continue
+		}
+		for _, rm := range parsed.Removes {
+			f, page, ok := books.SplitPath(rm.Page)
+			if !ok || f != folder {
+				continue
+			}
+			if _, listed := now[page]; listed {
+				continue
+			}
+			if readBefore {
+				readBefore = false
+				pm := &mergedCopies{repos: m.repos, repo: m.repo, commit: prev, copies: m.copies, read: map[string]books.Manifest{}}
+				man, err := pm.manifest(ctx, folder)
+				if err != nil && !errors.Is(err, errBadManifest) {
+					return nil, err
+				}
+				if err == nil {
+					before = man.ByPath()
+				}
+			}
+			if _, listed := before[page]; before == nil || listed {
+				out = append(out, rq.ID)
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 // mergedCopies is the copies in a merged pull request's repo, and their

@@ -16,6 +16,8 @@ asks for a review and an approval,
 and applies the request to its store when the request is built.
 The design is `docs/superpowers/specs/2026-12-21-protophor-in-jam-design.md`, §3.
 
+
+
 ## The states
 
 | State | Means | Moves to it |
@@ -168,7 +170,9 @@ Jam applies a request to its store when it is built:
 * **With a generated copy.** Jam follows the copy's manifest on the repository's default branch.
   For each commit there that changes the copy's `.manifest`, oldest first,
   Jam reads the manifest at that commit, through the `repos:` entry's `github` connection,
-  and takes each request it names ([](books-copy.md#the-manifest)).
+  and takes each request it names ([](books-copy.md#the-manifest)),
+    and each open request that `removes` a page whose manifest line the commit drops,
+    since a removed page has no line to name it.
   It applies the request when the request is `approved` or `building` and Check gives it `ready`,
   and each file's hash in the manifest is the hash of that file with the request applied to the store's text now.
   So a build pull request applies its request whoever opened it,
