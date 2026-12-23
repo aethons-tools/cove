@@ -676,7 +676,7 @@ func (w *working) fields(op Op) string {
 }
 
 // front is the front op: it sets the page's field to text, or deletes it
-// when text is null (books-requests.md, "Front matter").
+// when text is null or left out (books-requests.md, "Front matter").
 func (w *working) front(op Op) string {
 	if op.Page == "" || op.Field == "" {
 		return "it needs a page and a field"
